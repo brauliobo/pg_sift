@@ -7,7 +7,7 @@ use core::{ptr, slice};
 
 use crate::scan::fetch_part::sift_f2_scan_set_scope_router;
 use crate::scan::fill::CAggScan;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::{InjKeyCell, InjKeySet, common_grouping_key_mask};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
@@ -256,8 +256,7 @@ unsafe fn mark_slot0_derives(
     }
     need[k] = true;
     let drv = unsafe {
-        spec.cast::<u8>()
-            .add(OFF_SPEC_DERIVE + k * AGG_DERIVE_SIZE)
+        spec.byte_add(OFF_SPEC_DERIVE + k * AGG_DERIVE_SIZE)
             .cast::<c_void>()
     };
     let kind: u32 = unsafe { rd_off(drv, OFF_DRV_KIND) };
@@ -265,14 +264,13 @@ unsafe fn mark_slot0_derives(
         let ncond: c_int = unsafe { rd_off(drv, OFF_DRV_NCOND) };
         for i in 0..ncond {
             let cond = unsafe {
-                drv.cast::<u8>()
-                    .add(OFF_DRV_COND + (i as usize) * ACOL_SIZE)
+                drv.byte_add(OFF_DRV_COND + (i as usize) * ACOL_SIZE)
                     .cast::<c_void>()
             };
             unsafe { mark_slot0_derives(spec, cond, need, err) };
             return_on_error!(err);
         }
-        let src = unsafe { drv.cast::<u8>().add(OFF_DRV_SRC).cast::<c_void>() };
+        let src = unsafe { drv.byte_add(OFF_DRV_SRC).cast::<c_void>() };
         unsafe { mark_slot0_derives(spec, src, need, err) };
     } else {
         let mut buf = [0u8; 32 * ACOL_SIZE];
@@ -515,7 +513,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_preagg_map_injective(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_r3_rs_preagg_cover_parts(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     snap: *mut c_void,
     router: *const c_void,
@@ -559,8 +557,8 @@ pub unsafe extern "C" fn sift_r3_rs_two_preagg_ctx_init(
     ext: *const c_void,
     inner_spec: *const c_void,
     inner_group: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
     snap: *mut c_void,

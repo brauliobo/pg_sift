@@ -555,16 +555,16 @@ pub unsafe extern "C" fn sift_agg_join_add_key_expr_mode(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_unique_on_keys(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     d: *const CSiftAggJoinDim,
 ) -> bool {
     pg_call_ret(false, || unique_on_keys(u64_pm(root), u64_p(d)))
 }
 
 pub extern "C" fn sift_agg_join_rows_paths(
-    root: *mut c_void,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     k: u32,
     cut: *mut c_void,
 ) {
@@ -585,9 +585,9 @@ pub extern "C" fn sift_agg_join_rows_paths(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_lookup_paths(
-    root: *mut c_void,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut c_void,
     group_exprs: *mut c_void,
 ) {

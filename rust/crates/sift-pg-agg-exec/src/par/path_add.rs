@@ -395,7 +395,7 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
             let out: *mut c_void = u64_p(pf[1]);
             let mut sp = *serial;
             if !sift_parallel_scan
-                || c_try(|| agg_query_has_rls(root))?
+                || c_try(|| agg_query_has_rls(root.cast()))?
                 || unsafe_wk(root, &raw const sp, out, ptr::null_mut())?
             {
                 return Ok(c"a condition, an output or the scan is not parallel safe".as_ptr());
@@ -411,7 +411,8 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
                         .as_ptr(),
                 );
             }
-            let w_expr = c_try(|| sift_agg_spec_expr_serial_why(root, (&raw const sp).cast()))?;
+            let w_expr =
+                c_try(|| sift_agg_spec_expr_serial_why(root.cast(), (&raw const sp).cast()))?;
             if !w_expr.is_null() {
                 return Ok(w_expr);
             }
@@ -447,7 +448,7 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
             if !sources_par(&raw const sp)? {
                 return Ok(c"the parallel scan is unavailable within work_mem".as_ptr());
             }
-            let gwb = gran_wb(root, rel, &raw const sp, sc_p)?;
+            let gwb = gran_wb(root, rel.cast(), &raw const sp, sc_p)?;
             let max_w = (f64::from(max_parallel_workers_per_gather)).min(gwb) as i32;
             let wk = sift_agg_par_fit_workers(max_w, true, false);
             if wk < 1 {
@@ -577,7 +578,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
             if !as_w {
                 return Ok(c"it computes an output in another form than the statement writes it, which a Gather does not find".as_ptr());
             }
-            let w_ser = c_try(|| sift_agg_spec_serial_why(root, (&raw const sp).cast()))?;
+            let w_ser = c_try(|| sift_agg_spec_serial_why(root.cast(), (&raw const sp).cast()))?;
             if !w_ser.is_null() {
                 return Ok(w_ser);
             }
@@ -669,7 +670,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
             };
             pk.serial_ms = pk.scan_ms
                 + if groups >= COLD_GROUPS {
-                    pk.rows * cold_ns(root, rel, &raw const sp)? / 1e6
+                    pk.rows * cold_ns(root, rel.cast(), &raw const sp)? / 1e6
                 } else {
                     0.0
                 };
@@ -677,7 +678,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                 let a = &*sp.agg.add(j);
                 pk.values |= is_distinct_kind(a.kind);
                 if a.kind == SAGG_OSA {
-                    let nd = key_dist(root, rel, &raw const sp, &raw const a.arg)?;
+                    let nd = key_dist(root, rel.cast(), &raw const sp, &raw const a.arg)?;
                     pk.pairs += pk.rows.min(pk.groups * if nd > 0.0 { nd } else { pk.rows });
                 }
             }
@@ -694,7 +695,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
             }
             let inp = CSiftAggParInput {
                 parallel_scan: sift_parallel_scan,
-                has_rls: c_try(|| agg_query_has_rls(root))?,
+                has_rls: c_try(|| agg_query_has_rls(root.cast()))?,
                 hazard,
                 exact_float: agg_exact_float(),
                 float_sum_avg: sift_agg_has_float_sum_avg((&raw const sp).cast()),
@@ -705,7 +706,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                 nsets: sp.nsets,
                 _pad0: [0; 8],
                 est_rows: rel_rows,
-                granule_workers: gran_wb(root, rel, &raw const sp, sc)?,
+                granule_workers: gran_wb(root, rel.cast(), &raw const sp, sc)?,
                 est_groups: groups,
                 state_bytes: (size_of::<CSiftAggSlot64>()
                     + (sp.naggs as usize) * size_of::<CAggAcc>()
@@ -752,8 +753,16 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
             let reltarget: *mut c_void = u64_p(out_f[0]);
             let mut cpaths = cp;
             if sift_agg_spec_path_avgs(&raw const sp) > 0 {
-                let pgp =
-                    c_try(|| sift_agg_postgres_serial_path(root, rel, out, reltarget, hv, groups))?;
+                let pgp = c_try(|| {
+                    sift_agg_postgres_serial_path(
+                        root.cast(),
+                        rel.cast(),
+                        out,
+                        reltarget,
+                        hv,
+                        groups,
+                    )
+                })?;
                 if pgp.is_null() {
                     return Ok(
                         c"no serial PostgreSQL fallback path is available for path averages"
@@ -767,7 +776,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                 c_try(|| lappend(lappend(lappend(ptr::null_mut(), packed), tlist), hv))?;
             let cpath = c_try(|| {
                 sift_agg_make_parallel_path(
-                    out,
+                    out.cast(),
                     mth,
                     ptot,
                     ptot,
@@ -827,11 +836,11 @@ pub unsafe extern "C" fn sift_agg_join_parallel_safe(
             let of = node_fields(18, out)?;
             if rtf[1] == 0
                 || rf[3] == 0
-                || c_try(|| agg_query_has_rls(root))?
+                || c_try(|| agg_query_has_rls(root.cast()))?
                 || (*sp).text_indexoid != 0
                 || (*sp).nparts > 0
                 || (agg_exact_float() && sift_agg_has_float_sum_avg(sp.cast()))
-                || !c_try(|| sift_agg_spec_serial_why(root, sp.cast()))?.is_null()
+                || !c_try(|| sift_agg_spec_serial_why(root.cast(), sp.cast()))?.is_null()
                 || unsafe_wk(root, sp, out, hv)?
             {
                 return Ok(false);

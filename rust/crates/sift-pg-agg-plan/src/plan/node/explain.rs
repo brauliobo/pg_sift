@@ -251,12 +251,12 @@ fn explain_computed_key(e: *mut c_void, dpctx: *mut c_void) -> Result<String, Si
 /// # Safety
 /// `root` and `e` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_deparse_planning(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     e: *mut c_void,
     prefix: bool,
 ) -> *mut c_char {
     rs_out(|| {
-        let a = super::ca_call_b(21, 0, 0, root, e, prefix, false)?;
+        let a = super::ca_call_b(21, 0, 0, root.cast(), e, prefix, false)?;
         Ok(a.p[2].cast::<c_char>())
     })
 }
@@ -268,14 +268,14 @@ pub unsafe extern "C" fn sift_agg_deparse_planning(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_explain_reads(
     spec_ptr: *const CSiftAggSpec,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     es: *mut c_void,
 ) {
     rs_void(|| {
         // SAFETY: caller guarantees `spec_ptr` is valid.
         let spec = unsafe { &*spec_ptr };
-        let dp = super::ca_call(21, 1, 0, heap, ptr::null_mut())?;
+        let dp = super::ca_call(21, 1, 0, heap.cast(), ptr::null_mut())?;
         let dpctx = dp.p[2];
         // Read `spec->marker->qual` (offset 40 in `SiftAggMarker`: int+int+ptr+ptr+ptr = 32 -> qual is at offset 32).
         // Let's represent the prefix of `SiftAggMarker` cleanly.
@@ -315,7 +315,7 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
                 if !buf.is_empty() {
                     buf.push_str(" AND ");
                 }
-                buf.push_str(&deparse_expr(q, dpctx, false, Some(index))?);
+                buf.push_str(&deparse_expr(q, dpctx, false, Some(index.cast()))?);
                 buf.push_str(&step_txt);
             }
         }

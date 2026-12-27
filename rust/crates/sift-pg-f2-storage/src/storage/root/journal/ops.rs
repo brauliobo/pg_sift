@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::journal::{SIFT_KJ_MAGIC, SiftKeyJrnlHeader};
 use sift_f2_wire::key_journal::read::{self, NoKeys, Totals};
 use sift_f2_wire::key_journal::{Edit, write};
@@ -19,7 +19,7 @@ use super::identity::bind_lock_identity;
 use super::prims::*;
 use super::*;
 
-pub(super) unsafe fn journal_on_impl(index: *mut c_void) -> Result<bool, SiftError> {
+pub(super) unsafe fn journal_on_impl(index: *mut HostRel) -> Result<bool, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     let mut meta = CJrnlRelMeta::default();
     let st =
@@ -52,8 +52,8 @@ pub(super) unsafe fn journal_on_impl(index: *mut c_void) -> Result<bool, SiftErr
 }
 
 unsafe fn journal_for(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     snap: *mut c_void,
     latest: bool,
 ) -> Result<(c_int, Option<SiftKeyJrnlHeader>, u32, u32), SiftError> {
@@ -122,8 +122,8 @@ unsafe fn journal_for(
 }
 
 unsafe fn vouch(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stamp: &CConnStamp,
     snap: *mut c_void,
 ) -> Result<(c_int, Option<SiftKeyJrnlHeader>, u32), SiftError> {
@@ -153,8 +153,8 @@ unsafe fn vouch(
 }
 
 pub(super) unsafe fn unaffected_impl(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stamp: &CConnStamp,
     snap: *mut c_void,
     attrs: u64,
@@ -193,8 +193,8 @@ pub(super) unsafe fn unaffected_impl(
 }
 
 pub(super) unsafe fn walk_edits_rust<F: FnMut(&Edit) -> Result<(), SiftError>>(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stamp: &CConnStamp,
     snap: *mut c_void,
     mut f: F,
@@ -231,7 +231,7 @@ pub unsafe fn sift_f2_journal_flush() {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_journal_on(index: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_f2_journal_on(index: *mut HostRel) -> bool {
     // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
@@ -245,8 +245,8 @@ pub unsafe extern "C" fn sift_f2_journal_on(index: *mut c_void) -> bool {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_take(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     snap: *mut c_void,
     latest: bool,
     stamp: *mut CConnStamp,
@@ -282,8 +282,8 @@ pub unsafe extern "C" fn sift_f2_journal_take(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_unaffected(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stamp: *const CConnStamp,
     snap: *mut c_void,
     attrs: u64,
@@ -301,8 +301,8 @@ pub unsafe extern "C" fn sift_f2_journal_unaffected(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_jrnl_ops_take(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     snap: *mut c_void,
     stamp: *mut CConnStamp,
 ) -> c_int {
@@ -312,8 +312,8 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_take(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_jrnl_ops_vouches(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stamp: *const CConnStamp,
     snap: *mut c_void,
 ) -> c_int {
@@ -343,8 +343,8 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_vouches(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_jrnl_ops_inserted_rows(
-    _heap: *mut c_void,
-    index: *mut c_void,
+    _heap: *mut sift_abi::HostRel,
+    index: *mut HostRel,
     stamp: *const CConnStamp,
 ) -> u64 {
     // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
@@ -366,8 +366,8 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_inserted_rows(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_jrnl_ops_changed(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stamp: *const CConnStamp,
     snap: *mut c_void,
     cap: u32,
@@ -423,8 +423,8 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_changed(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_jrnl_ops_unchanged(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stamp: *const CConnStamp,
     snap: *mut c_void,
 ) -> bool {
@@ -476,7 +476,7 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_unchanged(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_jrnl_ops_state(
-    index: *mut c_void,
+    index: *mut HostRel,
     lineage: *mut u64,
     records: *mut u64,
 ) -> bool {
@@ -505,8 +505,8 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_state(
 /* ---- Create / enable / trim / check ---- */
 
 unsafe fn check_key_and_bind(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     referenced_key: i16,
 ) -> Result<i16, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
@@ -527,8 +527,8 @@ unsafe fn check_key_and_bind(
 }
 
 pub(crate) unsafe fn make_journal_impl(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     drained: bool,
     referenced_key: i16,
 ) -> Result<u64, SiftError> {
@@ -628,8 +628,8 @@ pub(crate) unsafe fn make_journal_impl(
 }
 
 pub(crate) unsafe fn journal_ready_inner(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut ceb = SiftErrBuf::zeroed();
@@ -649,8 +649,8 @@ pub(crate) unsafe fn journal_ready_inner(
 }
 
 pub(crate) unsafe fn journal_enable_inner(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     referenced_key: i16,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -675,7 +675,7 @@ pub(crate) unsafe fn journal_enable_inner(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_journal_ready(heap: *mut c_void, index: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_f2_journal_ready(heap: *mut HostRel, index: *mut HostRel) -> bool {
     // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
@@ -689,8 +689,8 @@ pub unsafe extern "C" fn sift_f2_journal_ready(heap: *mut c_void, index: *mut c_
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_enable(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     referenced_key: i16,
 ) {
     // SAFETY: `pg_rs_call` drops all Rust locals before any PG error raise.
@@ -701,7 +701,7 @@ pub unsafe extern "C" fn sift_f2_journal_enable(
     }
 }
 
-pub unsafe extern "C" fn sift_f2_journal_trim(index: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_f2_journal_trim(index: *mut HostRel) -> bool {
     // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
@@ -778,7 +778,7 @@ pub unsafe extern "C" fn sift_f2_journal_trim(index: *mut c_void) -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_journal_check(index: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_journal_check(index: *mut HostRel) {
     // SAFETY: `pg_rs_call` drops all Rust locals before any PG error raise.
     unsafe {
         pg_rs_call(index, |eb| {

@@ -18,7 +18,7 @@ pub struct CColSchema {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDerivedBase {
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub store: *mut CF2Store,
     pub leaf: *mut i16,
     pub required: *mut c_void,
@@ -91,7 +91,7 @@ pub struct CF2Store {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CListLookupSource {
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
     pub base: *mut c_void,
     pub schema: *const CColSchema,
     pub decl: *const c_void,

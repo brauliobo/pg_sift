@@ -29,7 +29,7 @@ const SAGG_TEST_BOOL_EXPR: u32 = 2;
 use super::exists_plan::*;
 use crate::abi::consts::PARAM_EXTERN;
 pub fn exists_test_subplan_impl(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     sh: *const CSiftAggJoinShape,
     ri: *const c_void,
 ) -> Result<*const c_void, SiftError> {
@@ -49,7 +49,7 @@ pub fn exists_test_subplan_impl(
 }
 
 pub unsafe extern "C" fn sift_agg_exists_test_subplan(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     sh: *const CSiftAggJoinShape,
     ri: *const c_void,
 ) -> *const c_void {
@@ -57,7 +57,7 @@ pub unsafe extern "C" fn sift_agg_exists_test_subplan(
 }
 
 fn run_test_dim(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     sh: *mut CSiftAggJoinShape,
     ri: *mut c_void,
     sp_in: *const c_void,
@@ -91,7 +91,7 @@ fn run_test_dim(
 }
 
 pub unsafe extern "C" fn sift_agg_exists_test_dim(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     sh: *mut CSiftAggJoinShape,
     ri: *mut c_void,
 ) -> bool {
@@ -101,7 +101,7 @@ pub unsafe extern "C" fn sift_agg_exists_test_dim(
 }
 
 pub unsafe fn sift_agg_exists_test_dim_expr(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     sh: *mut CSiftAggJoinShape,
     sp: *const c_void,
     mode: u32,
@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_agg_exists_in_stmt(
 }
 
 fn collect_clause_filter_dims(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     sh: *mut CSiftAggJoinShape,
     mode: u32,
     clause: *mut c_void,
@@ -224,7 +224,7 @@ fn collect_clause_filter_dims(
 }
 
 fn filter_dim_walk(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     sh: *mut CSiftAggJoinShape,
     n: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -260,7 +260,7 @@ fn filter_dim_walk(
 }
 
 pub unsafe extern "C" fn sift_agg_exists_collect_filter_dims(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     out: *const c_void,
     extra: *const c_void,
     sh: *mut CSiftAggJoinShape,
@@ -283,7 +283,7 @@ pub unsafe extern "C" fn sift_agg_exists_collect_filter_dims(
 }
 
 pub unsafe extern "C" fn sift_agg_exists_main_unique(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     sh: *const CSiftAggJoinShape,
 ) -> bool {
     ile_pg_entry!(true, {
@@ -304,7 +304,7 @@ pub unsafe extern "C" fn sift_agg_exists_main_unique(
 }
 
 fn split_walk(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     fact_relids: u64,
     sp: *const c_void,
     n: *mut c_void,
@@ -351,7 +351,7 @@ fn split_walk(
 }
 
 pub unsafe extern "C" fn sift_agg_exists_split(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     sh: *mut CSiftAggJoinShape,
     ri: *const c_void,
 ) -> bool {
@@ -547,7 +547,7 @@ pub unsafe extern "C" fn sift_agg_exists_filters_late(
 }
 
 pub unsafe extern "C" fn sift_agg_exists_join(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     sh: *mut CSiftAggJoinShape,
     ri: *mut c_void,
 ) -> bool {
@@ -589,7 +589,7 @@ pub unsafe extern "C" fn sift_agg_exists_subplan(clause: *const c_void) -> *cons
 }
 
 pub unsafe extern "C" fn sift_agg_exists_join_clause(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     sh: *const CSiftAggJoinShape,
     ri: *const c_void,
 ) -> bool {

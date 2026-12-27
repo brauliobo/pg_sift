@@ -14,11 +14,11 @@ host_group! { sys: SysHost {
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_r3_cache_total_bytes(out_bytes: *mut usize, err: *mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_extension_unlock(rel: *mut c_void);
+    raw_c sift_extension_unlock(rel: *mut sift_abi::HostRel);
     #[cfg(feature = "host-pg")]
-    raw_c sift_col_marks_paid(index: *mut c_void, meta: *const c_void, loggen: u64) -> u64;
+    raw_c sift_col_marks_paid(index: *mut sift_abi::HostRel, meta: *const c_void, loggen: u64) -> u64;
     #[cfg(feature = "host-pg")]
-    raw_c sift_cwbuf_decoded(index: *mut c_void, meta: *const c_void, gen_id: u64) -> u64;
+    raw_c sift_cwbuf_decoded(index: *mut sift_abi::HostRel, meta: *const c_void, gen_id: u64) -> u64;
     #[cfg(feature = "host-pg")]
     raw sift_rs_srcfold_any_gated(st: *const c_void) -> bool;
     #[cfg(feature = "host-pg")]
@@ -175,7 +175,7 @@ host_group! { sys: SysHost {
     ) -> *mut c_char;
     #[cfg(feature = "host-pg")]
     raw sift_names_renamed_options(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         c: *const crate::host::types::SiftNameChange
     ) -> *mut c_void;
     #[cfg(feature = "host-pg")]

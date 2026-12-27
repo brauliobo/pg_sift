@@ -9,7 +9,7 @@ use super::*;
 /// Caller upholds C-ABI invariants for `sift_l0_slab_read`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_slab_read(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: u64,
     p_2: u32,
     p_3: *mut c_void,
@@ -43,7 +43,7 @@ pub unsafe extern "C" fn sift_l0_slab_read(
 /// Caller upholds C-ABI invariants for `sift_l0_slab_read_cols`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_slab_read_cols(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: u64,
     p_2: u32,
     p_3: *mut c_void,
@@ -73,7 +73,7 @@ pub unsafe extern "C" fn sift_l0_slab_read_cols(
 }
 
 pub unsafe extern "C" fn sift_r3_l0_slab_read_full(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     head: u32,
     rb: *mut c_void,
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn sift_r3_l0_slab_read_full(
             // SAFETY: initializes `SiftHrefIo` buffer.
             unsafe { sift_r3_l0h_href_io_init(hbuf.as_mut_ptr().cast(), rel, part_id as u32) };
             // SAFETY: `SiftHrefIo.io` sits at offset 552.
-            let io_ptr = unsafe { hbuf.as_ptr().cast::<u8>().add(552).cast::<CL0PageIO>() };
+            let io_ptr = unsafe { hbuf.as_ptr().byte_add(552).cast::<CL0PageIO>() };
             let v = CL0ScanVisitor {
                 batch: Some(dd_batch_cb),
                 refs: None,
@@ -186,7 +186,7 @@ pub unsafe extern "C" fn sift_r3_l0_slab_read_full(
 }
 
 pub unsafe fn sift_r3_l0_slab_write_part(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     spec: *const c_void,
     rb_ptr: *mut c_void,
@@ -331,7 +331,7 @@ impl Drop for EncodedBatchesGuard {
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_slab_append(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
@@ -602,7 +602,7 @@ pub unsafe fn sift_r3_l0_slab_append(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_slab_append_deleting(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
@@ -628,7 +628,7 @@ pub unsafe fn sift_r3_l0_slab_append_deleting(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_slab_publish(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
     spec: *const c_void,

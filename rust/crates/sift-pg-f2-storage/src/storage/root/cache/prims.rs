@@ -3,7 +3,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::ffi::CSiftManifestScopeRef;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::CSiftManifestRead;
@@ -26,7 +26,7 @@ struct PlanPreaggHdr {
     cov: [f64; SIFT_PREAGG_MAX_CUBES],
 }
 
-pub(super) unsafe fn sift_f2s3_cache_env(rel: *mut c_void, out: &mut F2CacheEnv) {
+pub(super) unsafe fn sift_f2s3_cache_env(rel: *mut sift_abi::HostRel, out: &mut F2CacheEnv) {
     let mut c = leaf::RootCacheEnv::default();
     unsafe {
         crate::f2::storage::common::pg_rs_call(rel, |eb| leaf::f2r_cache_env(rel, &mut c, eb));
@@ -58,7 +58,7 @@ pub(super) unsafe fn sift_f2s3_cache_counted_note(hit: bool) -> bool {
 }
 
 pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     meta: &mut CShmIndexMeta,
     mr: *mut CSiftManifestRead,
     scopes: *mut *mut CSiftManifestScopeRef,
@@ -119,7 +119,7 @@ pub(super) unsafe fn sift_f2s3_cache_struct_end(sread: *mut c_void) {
 }
 
 pub(super) unsafe fn sift_f2s3_cache_meta_shm_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out: *mut CShmIndexMeta,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

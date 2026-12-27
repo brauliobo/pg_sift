@@ -22,13 +22,13 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_parallel_check_build();
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_morsel_init(q: *mut sift_pg_core::sys::runtime::shm_morsel::CMorselQueue, n_parts: u32, granules: *const u32, n_participants: u32);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_par_arenas_create(cx: *mut core::ffi::c_void, nthreads: u32, scratch_bytes: usize, state_bytes: usize, work_bytes: usize) -> *mut core::ffi::c_void;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_par_run(cfg: *const core::ffi::c_void, ops: *const core::ffi::c_void, ctx: *mut core::ffi::c_void, arenas: *mut core::ffi::c_void, rel: *mut core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_par_run(cfg: *const core::ffi::c_void, ops: *const core::ffi::c_void, ctx: *mut core::ffi::c_void, arenas: *mut core::ffi::c_void, rel: *mut sift_abi::HostRel) -> bool;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_progress_explain(es: *mut core::ffi::c_void, phase: core::ffi::c_int, row: *const core::ffi::c_void);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_mem_allocset_create(parent: *mut core::ffi::c_void, name: *const core::ffi::c_char) -> *mut core::ffi::c_void;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_mem_allocset_exact_create(parent: *mut core::ffi::c_void, name: *const core::ffi::c_char) -> *mut core::ffi::c_void;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_mem_commit(grant: *mut core::ffi::c_void, cx: *mut core::ffi::c_void, bytes: usize);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_shm_register_before_exit(func: crate::shared::sys_crt_host_shm_budget_host::PgOnExitCb, arg: usize);
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_struct_epoch_hold(rel: *mut core::ffi::c_void, owner: *mut core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_struct_epoch_hold(rel: *mut sift_abi::HostRel, owner: *mut core::ffi::c_void) -> bool;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *const core::ffi::c_void;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_store_ops_require(relid: u32, is_table: bool) -> *const core::ffi::c_void;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_store_order_ops(relid: u32, is_table: bool) -> *const core::ffi::c_void;

@@ -37,7 +37,7 @@ unsafe extern "C" fn drop_am_scan_state(p: *mut c_void) {
 }
 
 fn am_beginscan_impl(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     nkeys: c_int,
     norderbys: c_int,
 ) -> Result<*mut c_void, SiftError> {
@@ -248,7 +248,7 @@ fn am_endscan_impl(scan: *mut c_void) -> Result<(), SiftError> {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ambeginscan(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     nkeys: c_int,
     norderbys: c_int,
 ) -> *mut c_void {

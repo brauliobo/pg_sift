@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 
 use sift_abi::ffi::{CSiftExtent, CSiftGranuleDesc};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::shared::CSiftPartTailView;
 use crate::shared::CSiftPartitionEntry;
@@ -18,7 +18,7 @@ use super::host_try_copy;
 use super::part_manifest::*;
 
 pub(crate) unsafe fn sift_pg_w5a_cdi_snapshot_map(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     tail: *const CSiftPartTailView,
     version: u64,
@@ -31,7 +31,7 @@ pub(crate) unsafe fn sift_pg_w5a_cdi_snapshot_map(
         {
             let mut result_p6: *mut c_void = core::ptr::null_mut();
             crate::check_status(super::pg_storage::sift_f2s_pg_cdi_snapshot_map(
-                rel,
+                rel.cast(),
                 e.cast_mut().cast(),
                 tail.cast_mut().cast(),
                 part,
@@ -51,7 +51,7 @@ pub(crate) unsafe fn sift_pg_w5a_cdi_snapshot_map(
     }
 }
 pub(crate) unsafe fn sift_pg_w5a_cdi_read_tids(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *mut c_void,
     dir: *const CSiftGranuleDesc,
     g: u32,
@@ -104,7 +104,7 @@ pub(crate) unsafe fn sift_pg_replace_delta_next(
     }
 }
 pub(crate) unsafe fn sift_pg_w5a_l0_slab_stamp(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     head: u32,
     out: *mut CChainStamp,
@@ -122,7 +122,7 @@ pub(crate) unsafe fn sift_pg_w5a_l0_slab_stamp(
     }
 }
 pub(crate) unsafe fn sift_pg_w5a_l0_slab_read(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     head: u32,
     rb: *mut CRowBuf,
@@ -134,7 +134,7 @@ pub(crate) unsafe fn sift_pg_w5a_l0_slab_read(
     unsafe {
         host_try_copy(err, || {
             *href_out = crate::host::sift_l0_slab_read(
-                rel,
+                rel.cast(),
                 part_id,
                 head,
                 rb.cast(),
@@ -271,15 +271,15 @@ pub(crate) unsafe fn sift_pg_keystore_word_codes(
     st
 }
 pub(crate) unsafe fn sift_pg_mem_open_rel(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     spec: *const c_void,
     write: bool,
     map: *mut *mut c_void,
     oid: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { super::pg_open_keymap_rel(12, heap, index, spec, false, write, map, oid, err) }
+    unsafe { super::pg_open_keymap_rel(12, heap, index.cast(), spec, false, write, map, oid, err) }
 }
 pub(crate) unsafe fn sift_pg_w5b_keymap_collect_begin(
     km: *mut c_void,
@@ -336,7 +336,7 @@ pub(crate) unsafe fn sift_pg_cdict_intern(
     st
 }
 pub(crate) unsafe fn sift_pg_part_dict_code(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *mut c_void,
     key_leaf: i32,
     key: *const c_char,
@@ -489,7 +489,7 @@ pub(crate) unsafe fn sift_pg_w6b_par_setup(
 pub(crate) unsafe fn sift_pg_w6b_par_launch(
     ldr: *mut c_void,
     label: *const c_char,
-    idx: *mut c_void,
+    idx: *mut HostRel,
     nworkers: i32,
     phase: *mut c_void,
     launched_out: &mut i32,
@@ -504,7 +504,7 @@ pub(crate) unsafe fn sift_pg_w6b_par_launch(
                 i64::from(nworkers),
                 ldr,
                 label.cast_mut().cast(),
-                idx,
+                idx.cast(),
                 phase,
                 &raw mut result_i1,
                 &raw mut result_u1,

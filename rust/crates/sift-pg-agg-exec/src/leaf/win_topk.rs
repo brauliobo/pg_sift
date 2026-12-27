@@ -299,8 +299,8 @@ pub unsafe fn sift_r3_tf_run_raw(
                 f(
                     src.spec,
                     group.cast(),
-                    src.heap,
-                    src.index,
+                    src.heap.cast(),
+                    src.index.cast(),
                     keys,
                     nkeys,
                     snap,

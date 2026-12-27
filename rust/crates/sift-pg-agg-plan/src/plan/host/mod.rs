@@ -15,6 +15,7 @@ pub(crate) mod inspect;
 pub(crate) mod snapshot;
 
 pub(crate) mod operations;
+#[cfg(feature = "host-pg")]
 pub(crate) mod pg_leaf;
 
 pub(crate) mod invoke;

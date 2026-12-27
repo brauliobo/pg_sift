@@ -11,7 +11,7 @@ use sift_abi::col::{
     SIFT_COLOP_SHAPE, SIFT_COLOP_SUFFIX, SIFT_COLS_INT, SIFT_COLS_STR,
 };
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_granule::skip::{
     SKIP_BLOOM_MAX_PROBES, SKIP_GRAN_EMPTY, SKIP_GRAN_NONE, SKIP_GRAN_PRESENT, SKIP_MAGIC,
     SKIP_NKINDS, SKIP_SPAN, SKIP_VERSION, SkipColDesc, SkipIndexHeader, SkipKind, skip_hash_bytes,
@@ -382,7 +382,7 @@ unsafe fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_skip_open`.
 pub unsafe fn sift_rs_skip_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     out_reader: *mut *mut CSkipReader,
     err: *mut SiftErrBuf,
@@ -506,7 +506,7 @@ pub unsafe fn sift_rs_skip_open(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_skip_check`.
 pub unsafe fn sift_rs_skip_check(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut r: *mut CSkipReader = ptr::null_mut();

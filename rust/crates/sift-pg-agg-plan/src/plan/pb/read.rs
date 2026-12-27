@@ -157,7 +157,10 @@ fn btree_scan_of(p: *const c_void) -> *const c_void {
     }
 }
 
-pub fn native_read_cost_rs(root: *mut c_void, rel: *const c_void) -> Result<f64, SiftError> {
+pub fn native_read_cost_rs(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *const c_void,
+) -> Result<f64, SiftError> {
     let params = pg_cost_params();
     let ri = query::rel_info(rel.cast_mut());
     let relid = ri.relid;
@@ -188,7 +191,7 @@ pub fn native_read_cost_rs(root: *mut c_void, rel: *const c_void) -> Result<f64,
         }
         let mut sa = SiftPbLeafArgs::default();
         sa.u[0] = 1; // clauselist_selectivity(root, clauses, relid, JOIN_INNER, NULL)
-        sa.p[0] = root;
+        sa.p[0] = root.cast();
         sa.p[1] = clauses;
         sa.i[0] = relid as i64;
         backend::core_ops::tail::selectivity(&mut sa)?;
@@ -198,7 +201,7 @@ pub fn native_read_cost_rs(root: *mut c_void, rel: *const c_void) -> Result<f64,
 
         let mut ipf = SiftPbLeafArgs::default();
         ipf.u[0] = 2; // index_pages_fetched(rows, rel_pages, ix_pages, root)
-        ipf.p[0] = root;
+        ipf.p[0] = root.cast();
         ipf.d[0] = rows;
         ipf.d[1] = rel_pages;
         ipf.d[2] = ix_pages;
@@ -323,9 +326,9 @@ fn rel_scannable(root: *const c_void, rel: *const c_void) -> Result<bool, SiftEr
     let ri = query::rel_info(rel.cast_mut());
     let relid = ri.relid as i64;
     if !root.is_null() && relid > 0 {
-        let pi = query::planner_info(root.cast_mut());
+        let pi = query::planner_info(root.cast_mut().cast());
         if relid < pi.array_size {
-            let rta = query::planner_rt(root.cast_mut(), relid as u64);
+            let rta = query::planner_rt(root.cast_mut().cast(), relid as u64);
             let rti = query::rte_info(rta);
             if rti.kind == RTE_RELATION {
                 let ca = backend::sift_range::scannable(rti.relid)?;

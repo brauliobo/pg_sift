@@ -367,8 +367,8 @@ pub(super) unsafe fn sift_two_labels(t: *const CTwoPlan) -> Result<*mut c_void, 
 
 pub(super) unsafe fn sift_two_plan_sort(t: *mut CTwoPlan) -> Result<(), SiftError> {
     unsafe {
-        let rt_f = node_fields(19, (*t).root)?;
-        let rt_e = node_fields(21, (*t).root)?;
+        let rt_f = node_fields(19, (*t).root.cast())?;
+        let rt_e = node_fields(21, (*t).root.cast())?;
         let qf = node_fields(20, u64_p(rt_f[0]))?;
         (*t).sort_clauses = if (*t).sorted {
             u64_p(rt_e[0])

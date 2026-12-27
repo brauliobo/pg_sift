@@ -4,7 +4,7 @@ use core::ffi::c_void;
 use core::ptr;
 use std::cell::RefCell;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::host_palloc;
 use crate::ffi_guard;
@@ -212,7 +212,7 @@ fn ensure_entry(owner: *const c_void, cx: *mut c_void) -> Result<(), sift_host::
 pub(crate) unsafe fn sift_rs_f2b_bridge_pin(
     owner: *const c_void,
     cx: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {

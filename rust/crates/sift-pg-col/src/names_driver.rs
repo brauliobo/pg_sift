@@ -8,7 +8,7 @@ use crate::names_host;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::ffi_guard;
@@ -120,9 +120,9 @@ fn open_rel(is_index: bool, oid: u32, lock: i64) -> Result<*mut c_void, SiftErro
             crate::pg_prim::sift_cpg_table_open(oid, lock as c_int, &mut rel, eb)
         }
     })?;
-    Ok(rel)
+    Ok(rel.cast())
 }
-fn close_rel(is_index: bool, rel: *mut c_void, lock: i64) -> Result<(), SiftError> {
+fn close_rel(is_index: bool, rel: *mut sift_abi::HostRel, lock: i64) -> Result<(), SiftError> {
     unsafe {
         if is_index {
             crate::pg_prim::sift_cpg_index_close(rel, lock as c_int)
@@ -136,33 +136,36 @@ fn cci() -> Result<(), SiftError> {
     unsafe { pg_leaf!(crate::ks_host::sift_ks_advance_command) }
 }
 
-fn set_options(index: *mut c_void, renamed: *mut c_void) -> Result<(), SiftError> {
-    unsafe { pg_leaf!(access::sift_cm_names_set_options, index, renamed) }
+fn set_options(index: *mut sift_abi::HostRel, renamed: *mut c_void) -> Result<(), SiftError> {
+    unsafe { pg_leaf!(access::sift_cm_names_set_options, index.cast(), renamed) }
 }
 
-fn capture_derived(heap: *mut c_void, index: *mut c_void) -> Result<Option<(u32, u32)>, SiftError> {
+fn capture_derived(
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+) -> Result<Option<(u32, u32)>, SiftError> {
     let (c_b0, c_u0, c_u1) = unsafe {
         pg_leaf!(
             [c_b0, c_u0, c_u1],
             access::sift_cm_names_capture_identity,
-            heap,
-            index
+            heap.cast(),
+            index.cast()
         )
     }?;
     Ok(c_b0.then_some((c_u0 as u32, c_u1 as u32)))
 }
 
 fn rekey_derived(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     bhash: u32,
     shash: u32,
 ) -> Result<(), SiftError> {
     unsafe {
         pg_leaf!(
             access::sift_cm_names_rekey,
-            heap,
-            index,
+            heap.cast(),
+            index.cast(),
             u64::from(bhash),
             u64::from(shash)
         )
@@ -171,10 +174,10 @@ fn rekey_derived(
 
 fn follow_attribute(indexoid: u32, pos: i32, ch: &SiftNameChange) -> Result<(), SiftError> {
     let index = open_rel(true, indexoid, LOCK_ACCESS_EXCLUSIVE)?;
-    let built = unsafe { crate::pg_prim::sift_cpg_rel_kind(index) } as u8 == b'i';
+    let built = unsafe { crate::pg_prim::sift_cpg_rel_kind(index.cast()) } as u8 == b'i';
     // SAFETY: `index` is an open Relation and `ch` is valid.
-    let renamed = unsafe { sift_names_renamed_options(index, ch) };
-    close_rel(true, index, LOCK_NO)?;
+    let renamed = unsafe { sift_names_renamed_options(index.cast(), ch) };
+    close_rel(true, index.cast(), LOCK_NO)?;
     unsafe {
         pg_leaf!(
             access::sift_cm_names_rename_attribute,
@@ -184,7 +187,7 @@ fn follow_attribute(indexoid: u32, pos: i32, ch: &SiftNameChange) -> Result<(), 
         )
     }?;
     let index2 = open_rel(true, indexoid, LOCK_ACCESS_SHARE)?;
-    set_options(index2, renamed)?;
+    set_options(index2.cast(), renamed)?;
     if built {
         unsafe {
             pg_leaf!(
@@ -197,7 +200,7 @@ fn follow_attribute(indexoid: u32, pos: i32, ch: &SiftNameChange) -> Result<(), 
         }?;
     }
     cci()?;
-    close_rel(true, index2, LOCK_NO)
+    close_rel(true, index2.cast(), LOCK_NO)
 }
 
 fn derived_am(oid: u32) -> Result<(u64, bool), SiftError> {
@@ -216,15 +219,15 @@ fn follow_column(heapoid: u32, attno: i16, ch: &SiftNameChange) -> Result<(), Si
             continue;
         }
         let index = open_rel(true, indexoid, LOCK_SHARE_UPDATE_EXCLUSIVE)?;
-        if let Some((bhash, shash)) = capture_derived(heap, index)? {
+        if let Some((bhash, shash)) = capture_derived(heap.cast(), index.cast())? {
             derived.push((indexoid, bhash, shash));
         }
         // SAFETY: `index` is open and `ch` is valid.
-        let renamed = unsafe { sift_names_renamed_options(index, ch) };
+        let renamed = unsafe { sift_names_renamed_options(index.cast(), ch) };
         if !renamed.is_null() {
-            set_options(index, renamed)?;
+            set_options(index.cast(), renamed)?;
         }
-        close_rel(true, index, LOCK_NO)?;
+        close_rel(true, index.cast(), LOCK_NO)?;
     }
     for &indexoid in &indexes {
         let (am_u1, _) = derived_am(indexoid)?;
@@ -252,11 +255,11 @@ fn follow_column(heapoid: u32, attno: i16, ch: &SiftNameChange) -> Result<(), Si
         cci()?;
         for (oid, bhash, shash) in derived {
             let index = open_rel(true, oid, LOCK_NO)?;
-            rekey_derived(heap, index, bhash, shash)?;
-            close_rel(true, index, LOCK_NO)?;
+            rekey_derived(heap.cast(), index.cast(), bhash, shash)?;
+            close_rel(true, index.cast(), LOCK_NO)?;
         }
     }
-    close_rel(false, heap, LOCK_NO)
+    close_rel(false, heap.cast(), LOCK_NO)
 }
 
 fn follow_references(ch: &SiftNameChange) -> Result<(), SiftError> {
@@ -264,35 +267,35 @@ fn follow_references(ch: &SiftNameChange) -> Result<(), SiftError> {
     for indexoid in oids {
         let index = open_rel(true, indexoid, LOCK_ACCESS_SHARE)?;
         // SAFETY: `index` is open and `ch` is valid.
-        let named = !unsafe { sift_names_renamed_options(index, ch) }.is_null();
-        close_rel(true, index, LOCK_ACCESS_SHARE)?;
+        let named = !unsafe { sift_names_renamed_options(index.cast(), ch) }.is_null();
+        close_rel(true, index.cast(), LOCK_ACCESS_SHARE)?;
         if !named {
             continue;
         }
         let mut index = open_rel(true, indexoid, LOCK_SHARE_UPDATE_EXCLUSIVE)?;
         // SAFETY: `index` is open and `ch` is valid.
-        let renamed = unsafe { sift_names_renamed_options(index, ch) };
+        let renamed = unsafe { sift_names_renamed_options(index.cast(), ch) };
         if !renamed.is_null() {
             let (_, is_derived) = derived_am(indexoid)?;
             let mut heap = ptr::null_mut();
             let mut identity = None;
             if is_derived {
-                let info = unsafe { crate::am::relation_access::cm_rel_info(index) };
+                let info = unsafe { crate::am::relation_access::cm_rel_info(index.cast()) };
                 heap = open_rel(false, info.heap_oid, LOCK_ACCESS_SHARE)?;
-                identity = capture_derived(heap, index)?;
+                identity = capture_derived(heap.cast(), index.cast())?;
             }
-            set_options(index, renamed)?;
+            set_options(index.cast(), renamed)?;
             if let Some((bhash, shash)) = identity {
                 cci()?;
-                close_rel(true, index, LOCK_NO)?;
+                close_rel(true, index.cast(), LOCK_NO)?;
                 index = open_rel(true, indexoid, LOCK_NO)?;
-                rekey_derived(heap, index, bhash, shash)?;
+                rekey_derived(heap.cast(), index.cast(), bhash, shash)?;
             }
             if !heap.is_null() {
-                close_rel(false, heap, LOCK_ACCESS_SHARE)?;
+                close_rel(false, heap.cast(), LOCK_ACCESS_SHARE)?;
             }
         }
-        close_rel(true, index, LOCK_NO)?;
+        close_rel(true, index.cast(), LOCK_NO)?;
     }
     Ok(())
 }
@@ -399,7 +402,10 @@ fn change_of(stmt: *mut c_void, relid: u32) -> Result<Option<SiftNameChange>, Si
 ///
 /// # Safety
 /// `fcinfo` and `eb` must be valid.
-pub unsafe fn sift_rs_col_names_before(fcinfo: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_col_names_before(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    eb: *mut SiftErrBuf,
+) -> SiftStatus {
     ffi_guard!(eb, {
         let mut c_p1: *mut c_void = ptr::null_mut();
         let mut c_p2: *mut c_void = ptr::null_mut();
@@ -407,7 +413,7 @@ pub unsafe fn sift_rs_col_names_before(fcinfo: *mut c_void, eb: *mut SiftErrBuf)
         unsafe {
             pg_leaf!(
                 access::sift_cm_names_before_ddl,
-                fcinfo,
+                fcinfo.cast(),
                 &mut c_u0,
                 &mut c_p1,
                 &mut c_p2

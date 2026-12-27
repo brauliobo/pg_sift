@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::preagg::source_rank::{VisiblePartCand, select_and_sort_visible_parts};
 
 use super::abi::{
@@ -221,7 +221,7 @@ pub unsafe extern "C" fn sift_preagg_bind_save_layout(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_visible_parts(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     snap: *mut c_void,
     plan_p: *mut *const CSiftPlanSnapshot,
@@ -238,8 +238,12 @@ pub unsafe extern "C" fn sift_agg_preagg_visible_parts(
         run_pg_ret(ptr::null_mut(), empty, |err| {
             let mut parts: CSiftAggBaseParts = core::mem::zeroed();
             let host_s = super::abi::CSiftAggProjHost::for_base(
-                if heap != base { heap } else { ptr::null_mut() },
-                base,
+                if heap != base.cast() {
+                    heap
+                } else {
+                    ptr::null_mut()
+                },
+                base.cast(),
                 snap,
                 ptr::null_mut(),
                 att_bloom,
@@ -283,7 +287,8 @@ pub unsafe extern "C" fn sift_agg_preagg_visible_parts(
                 });
             }
             let mut kept = vec![0u32; n];
-            let nkept = select_and_sort_visible_parts(&cands, att_bloom, heap != base, &mut kept);
+            let nkept =
+                select_and_sort_visible_parts(&cands, att_bloom, heap != base.cast(), &mut kept);
             for (i, &idx) in kept[..nkept].iter().enumerate() {
                 *clean.add(i) = parts.part.add(idx as usize).cast();
                 *cd_bloom.add(i) = *parts.cd_bloom.add(idx as usize);
@@ -299,7 +304,7 @@ pub unsafe extern "C" fn sift_agg_preagg_visible_parts(
 }
 
 pub(crate) unsafe fn stored_candidates_inner(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     preferred: u32,
     veto: *const c_void,
     err: *mut SiftErrBuf,
@@ -338,7 +343,7 @@ pub(crate) unsafe fn stored_candidates_inner(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_candidates(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     preferred: u32,
     veto: *const c_void,
 ) -> *mut c_void {
@@ -351,7 +356,7 @@ pub unsafe extern "C" fn sift_preagg_stored_candidates(
 }
 
 pub(crate) unsafe fn stored_can_open_inner(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     derived: *mut c_void,
     fact_quals: *const c_void,
@@ -362,9 +367,9 @@ pub(crate) unsafe fn stored_can_open_inner(
 ) -> bool {
     // SAFETY: guarded PG calls.
     unsafe {
-        let di = pg_rel_info(derived, false, err);
+        let di = pg_rel_info(derived.cast(), false, err);
         return_on_error!(err, false);
-        let quar = sift_index_quarantined(derived);
+        let quar = sift_index_quarantined(derived.cast());
         if !di.indisvalid
             || sift_derived_kind(di.am) != SIFT_AM_PREAGG as u32
             || quar
@@ -372,18 +377,18 @@ pub(crate) unsafe fn stored_can_open_inner(
             || has_err(err)
         {
             if quar && !has_err(err) {
-                sift_quarantine_planned(derived);
+                sift_quarantine_planned(derived.cast());
             }
             return false;
         }
         let mut b = CSiftDerivedBase::default();
         if rel_base_ok(heap, base, err) {
-            let st = store_open_inner(base, err);
+            let st = store_open_inner(base.cast(), err);
             return_on_error!(err, false);
             sift_pg_pp_derived_op(
                 0,
                 heap,
-                derived,
+                derived.cast(),
                 base,
                 st,
                 &mut b,
@@ -400,7 +405,7 @@ pub(crate) unsafe fn stored_can_open_inner(
             sift_pg_pp_derived_op(
                 2,
                 heap,
-                derived,
+                derived.cast(),
                 ptr::null_mut(),
                 ptr::null_mut(),
                 &mut b,
@@ -428,7 +433,7 @@ pub(crate) unsafe fn stored_can_open_inner(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_can_open(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     derived: *mut c_void,
     fact_quals: *const c_void,
@@ -448,7 +453,7 @@ pub unsafe extern "C" fn sift_preagg_stored_can_open(
 
 pub(crate) unsafe fn stored_open_inner(
     stored: *mut CSiftPreaggStored,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     indexoid: u32,
     fact_quals: *const c_void,
@@ -486,7 +491,7 @@ pub(crate) unsafe fn stored_open_inner(
             sift_pg_pp_rel_op(
                 3,
                 0,
-                derived,
+                derived.cast(),
                 100 + ACCESS_SHARE_LOCK,
                 ptr::null(),
                 ptr::null(),
@@ -498,7 +503,7 @@ pub(crate) unsafe fn stored_open_inner(
         sift_pg_pp_derived_op(
             5,
             ptr::null_mut(),
-            derived,
+            derived.cast(),
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
@@ -508,13 +513,13 @@ pub(crate) unsafe fn stored_open_inner(
             &mut gran,
             err,
         );
-        let ri = pg_rel_info(derived, true, err);
+        let ri = pg_rel_info(derived.cast(), true, err);
         if has_err(err) {
             let mut close_eb = SiftErrBuf::zeroed();
             sift_pg_pp_rel_op(
                 3,
                 0,
-                derived,
+                derived.cast(),
                 100 + ACCESS_SHARE_LOCK,
                 ptr::null(),
                 ptr::null(),
@@ -524,11 +529,11 @@ pub(crate) unsafe fn stored_open_inner(
         }
         let sr = &mut *stored;
         let sp = &*spec;
-        sr.index = derived;
+        sr.index = derived.cast();
         sr.heap = heap;
         sr.att_bloom = sp.att_bloom;
         sr.inputs = sp.input_leaves;
-        sr.live = heap != base;
+        sr.live = heap != base.cast();
         sr.binding = binding;
         sr.granularity = gran;
         sr.has_lookup = !sp.lookup_decl.is_null();
@@ -557,7 +562,7 @@ pub(crate) unsafe fn stored_open_inner(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_open(
     stored: *mut CSiftPreaggStored,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     indexoid: u32,
     fact_quals: *const c_void,
@@ -573,7 +578,7 @@ pub unsafe extern "C" fn sift_preagg_stored_open(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_open_shared(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     fact_quals: *const c_void,
     group_leaf: c_int,

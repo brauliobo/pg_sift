@@ -186,8 +186,7 @@ pub struct RustTierPrefetch {
 unsafe fn remote_stream_base(r: *const c_void) -> u64 {
     // SAFETY: `r` points to a valid `SiftTierRemote`.
     let flags = unsafe {
-        r.cast::<u8>()
-            .add(OFF_REMOTE_REF + OFF_REF_FLAGS)
+        r.byte_add(OFF_REMOTE_REF + OFF_REF_FLAGS)
             .cast::<u32>()
             .read()
     };
@@ -196,8 +195,7 @@ unsafe fn remote_stream_base(r: *const c_void) -> u64 {
     } else {
         // SAFETY: `r` points to a valid `SiftTierRemote`.
         let header_len = unsafe {
-            r.cast::<u8>()
-                .add(OFF_REMOTE_HDR + OFF_HDR_HEADER_LEN)
+            r.byte_add(OFF_REMOTE_HDR + OFF_HDR_HEADER_LEN)
                 .cast::<u32>()
                 .read()
         };
@@ -209,8 +207,7 @@ unsafe fn remote_stream_base(r: *const c_void) -> u64 {
 unsafe fn remote_nranges(r: *const c_void) -> u32 {
     // SAFETY: `r` points to a valid `SiftTierRemote`.
     unsafe {
-        r.cast::<u8>()
-            .add(OFF_REMOTE_HDR + OFF_HDR_NRANGES)
+        r.byte_add(OFF_REMOTE_HDR + OFF_HDR_NRANGES)
             .cast::<u32>()
             .read()
     }
@@ -220,8 +217,7 @@ unsafe fn remote_nranges(r: *const c_void) -> u32 {
 unsafe fn remote_stream_len(r: *const c_void) -> u64 {
     // SAFETY: `r` points to a valid `SiftTierRemote`.
     unsafe {
-        r.cast::<u8>()
-            .add(OFF_REMOTE_HDR + OFF_HDR_STREAM_LEN)
+        r.byte_add(OFF_REMOTE_HDR + OFF_HDR_STREAM_LEN)
             .cast::<u64>()
             .read()
     }
@@ -231,8 +227,7 @@ unsafe fn remote_stream_len(r: *const c_void) -> u64 {
 unsafe fn remote_ranges(r: *const c_void) -> *const CRemoteRange {
     // SAFETY: `r` points to a valid `SiftTierRemote`.
     unsafe {
-        r.cast::<u8>()
-            .add(OFF_REMOTE_RANGES)
+        r.byte_add(OFF_REMOTE_RANGES)
             .cast::<*const CRemoteRange>()
             .read()
     }
@@ -241,13 +236,13 @@ unsafe fn remote_ranges(r: *const c_void) -> *const CRemoteRange {
 #[inline]
 unsafe fn remote_key_ptr(r: *const c_void) -> *const c_char {
     // SAFETY: `r` points to a valid `SiftTierRemote`.
-    unsafe { r.cast::<u8>().add(OFF_REMOTE_KEY).cast::<c_char>() }
+    unsafe { r.byte_add(OFF_REMOTE_KEY).cast::<c_char>() }
 }
 
 #[inline]
 unsafe fn remote_ref_ptr(r: *const c_void) -> *const c_void {
     // SAFETY: `r` points to a valid `SiftTierRemote`.
-    unsafe { r.cast::<u8>().add(OFF_REMOTE_REF).cast::<c_void>() }
+    unsafe { r.byte_add(OFF_REMOTE_REF).cast::<c_void>() }
 }
 
 impl RustTierPrefetch {
@@ -433,8 +428,7 @@ impl RustTierPrefetch {
         // SAFETY: reads `r->verified_gen` pointer from `SiftTierRemote`.
         let vgen = unsafe {
             self.remote
-                .cast::<u8>()
-                .add(OFF_REMOTE_VERIFIED_GEN)
+                .byte_add(OFF_REMOTE_VERIFIED_GEN)
                 .cast::<*mut u64>()
                 .read()
         };
@@ -562,8 +556,7 @@ pub unsafe extern "C" fn sift_tier_pf_open(
     }));
     // SAFETY: writes `r->pf = pf`.
     unsafe {
-        r.cast::<u8>()
-            .add(OFF_REMOTE_PF)
+        r.byte_add(OFF_REMOTE_PF)
             .cast::<*mut RustTierPrefetch>()
             .write(pf);
     }
@@ -586,8 +579,7 @@ pub unsafe extern "C" fn sift_tier_pf_close(pf: *mut RustTierPrefetch) {
         unsafe {
             let slot = state
                 .remote
-                .cast::<u8>()
-                .add(OFF_REMOTE_PF)
+                .byte_add(OFF_REMOTE_PF)
                 .cast::<*mut RustTierPrefetch>();
             if slot.read() == pf {
                 slot.write(ptr::null_mut());
@@ -776,7 +768,7 @@ pub(crate) unsafe fn sift_rs_tier_pf_read(
 /// Pointers must satisfy `sift_tier_pf_table_step` contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tier_pf_table_step(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pin: *mut c_void,
     g: u32,
     owner_cx: *mut c_void,
@@ -801,12 +793,7 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
         return Ok(());
     }
     // SAFETY: `part` is a valid `SiftPart`.
-    let remote = unsafe {
-        part.cast::<u8>()
-            .add(OFF_PART_REMOTE)
-            .cast::<*mut c_void>()
-            .read()
-    };
+    let remote = unsafe { part.byte_add(OFF_PART_REMOTE).cast::<*mut c_void>().read() };
     if remote.is_null() {
         return Ok(());
     }
@@ -816,12 +803,7 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
         return Ok(());
     }
     // SAFETY: reads `part->hdr.ngranules`.
-    let ng = unsafe {
-        part.cast::<u8>()
-            .add(OFF_PART_HDR_NGRANULES)
-            .cast::<u32>()
-            .read()
-    };
+    let ng = unsafe { part.byte_add(OFF_PART_HDR_NGRANULES).cast::<u32>().read() };
     if g >= ng {
         return Ok(());
     }

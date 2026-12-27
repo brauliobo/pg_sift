@@ -6,7 +6,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{CRelFileLocator, INVALID_BLOCK_NUMBER};
 use crate::f2::storage::abi::structs::CSiftL0Flush;
@@ -303,7 +303,7 @@ pub unsafe fn sift_rs_l0_dir_totals(
 /// Caller upholds C-ABI invariants for `sift_uniq_filter_begin`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_uniq_filter_begin(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: u64,
     p_2: *mut HostMemCtx,
 ) -> *mut c_void {
@@ -316,7 +316,7 @@ pub unsafe extern "C" fn sift_uniq_filter_begin(
 }
 
 pub unsafe extern "C" fn sift_rs_uniq_filter_begin(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     est_rows: u64,
     cx: *mut HostMemCtx,
     out_ptr: *mut *mut c_void,

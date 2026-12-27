@@ -101,8 +101,8 @@ pub(super) struct CountCacheRs {
 
 #[repr(C)]
 pub(super) struct TestScanRs {
-    pub(super) index: *mut c_void,
-    pub(super) heap: *mut c_void,
+    pub(super) index: *mut sift_abi::HostRel,
+    pub(super) heap: *mut sift_abi::HostRel,
     pub(super) src: *mut c_void,
     pub(super) top: *mut SiftColPredC,
     pub(super) ntop: c_int,
@@ -263,7 +263,10 @@ pub(super) fn wbuf_test_schema_ptr() -> Result<*mut c_void, SiftError> {
     Ok(c_res)
 }
 
-pub(super) fn cstr_arg(fcinfo: *mut c_void, i: c_int) -> Result<*mut c_char, SiftError> {
+pub(super) fn cstr_arg(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    i: c_int,
+) -> Result<*mut c_char, SiftError> {
     let mut p = ptr::null_mut();
     unsafe { pg_leaf!(sift_cpg_arg_cstr, fcinfo, i, &mut p) }?;
     Ok(p)
@@ -287,7 +290,7 @@ pub(super) fn text_datum_cstr(p: *const c_char) -> Result<usize, SiftError> {
 }
 
 pub(super) fn res_row(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     vals: &[usize],
     nulls: &[bool],
 ) -> Result<usize, SiftError> {
@@ -364,7 +367,7 @@ pub(super) fn open_test_scan(
         pg_leaf!(
             [schema, pagg, qtcbs, ncols, sb_shift],
             testing::sift_cm_test_scan_info,
-            idx
+            idx.cast()
         )
     }?;
     let mcxt = unsafe { sift_cpg_mcxt_current() };
@@ -398,7 +401,7 @@ pub(super) fn open_test_scan(
             pg_leaf!(
                 [kc_res],
                 testing::sift_cm_test_key_range,
-                idx,
+                idx.cast(),
                 top.cast(),
                 i64::from(ntop),
                 keys_buf.as_mut_ptr().cast()
@@ -533,7 +536,7 @@ fn fmt_col_val(vec: &SiftColVecC, k: usize, out: &mut Vec<u8>) -> Result<(), Sif
 }
 
 pub(super) fn run_col_read_or_counters(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     is_counters: bool,
 ) -> Result<usize, SiftError> {
     let oid = unsafe { sift_cpg_arg_oid(fcinfo, 0) };
@@ -718,9 +721,9 @@ unsafe extern "C" {
 }
 
 pub(super) fn open_arg_relation(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     lock: c_int,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::HostRel, SiftError> {
     let oid = unsafe {
         pg_leaf!(
             [oid],

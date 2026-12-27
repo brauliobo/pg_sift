@@ -10,7 +10,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::agg::SAGG_COUNT;
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 
 use super::{sift_agg_elem_eval_cols, spec_ring_get_rs, spec_ring_put_rs};
 use crate::common::{err_failed, host_alloc_in};
@@ -153,7 +153,7 @@ pub(crate) unsafe fn map_materialize_lazy_stored_rs(
             }
             let opened = sift_pg_map_stored_open(
                 st,
-                heap,
+                heap.cast(),
                 base,
                 cand.oid,
                 (*mr.spec).fact_quals,
@@ -170,14 +170,14 @@ pub(crate) unsafe fn map_materialize_lazy_stored_rs(
             }
         }
         if added {
-            map_sort_stored_rs(m, heap, base, err);
+            map_sort_stored_rs(m, heap.cast(), base, err);
         }
     }
 }
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn cached_map_preagg_spec_rs(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     oid: u32,
     fact_quals: *const c_void,
@@ -219,7 +219,7 @@ unsafe fn cached_map_preagg_spec_rs(
         let mut layout: CMapBindLayout = core::mem::zeroed();
         let mut implied = ptr::null_mut();
         let ok = sift_pg_map_probe_preagg_index(
-            heap,
+            heap.cast(),
             base,
             oid,
             base_oid,
@@ -278,7 +278,7 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
         return_on_error!(err);
         let mut oids = [0u32; 256];
         let noids = sift_pg_map_stored_candidates(
-            heap,
+            heap.cast(),
             map_preagg_preferred(mr.spec),
             (*mr.spec).derived_list_veto,
             oids.as_mut_ptr(),
@@ -287,7 +287,7 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
         );
         if err_failed(err) || noids <= 0 {
             if !err_failed(err) {
-                map_sort_stored_rs(m, heap, base, err);
+                map_sort_stored_rs(m, heap.cast(), base, err);
             }
             return;
         }
@@ -297,7 +297,7 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
             let mut layout: CMapBindLayout = core::mem::zeroed();
             let mut implied: *mut c_void = ptr::null_mut();
             if !cached_map_preagg_spec_rs(
-                heap,
+                heap.cast(),
                 base,
                 oid,
                 (*mr.spec).fact_quals,
@@ -377,7 +377,7 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
             }
             let opened = sift_pg_map_stored_open(
                 st.cast(),
-                heap,
+                heap.cast(),
                 base,
                 oid,
                 (*mr.spec).fact_quals,
@@ -395,7 +395,7 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
                 crate::common::host_free_ptr(st.cast());
             }
         }
-        map_sort_stored_rs(m, heap, base, err);
+        map_sort_stored_rs(m, heap.cast(), base, err);
     }
 }
 

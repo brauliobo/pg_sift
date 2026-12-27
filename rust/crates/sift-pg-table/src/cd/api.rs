@@ -144,7 +144,11 @@ pub unsafe extern "C" fn sift_col_delta_xlog_append(
     bt: *const CSiftColDeltaBatch,
 ) {
     // SAFETY: delegates via `rs_void`.
-    unsafe { crate::common::tbl_pg_void(r, || sift_rs_col_delta_xlog_append(r, b, db, bt)) };
+    unsafe {
+        crate::common::tbl_pg_void(r.cast(), || {
+            sift_rs_col_delta_xlog_append(r.cast(), b, db, bt)
+        })
+    };
 }
 
 /// # Safety
@@ -170,8 +174,8 @@ pub unsafe fn sift_cddir_xlog_append(
 ) {
     // SAFETY: delegates via `rs_void`.
     unsafe {
-        crate::common::tbl_pg_void(r, || {
-            sift_rs_cddir_xlog_append(r, db, tb, rec, nh, e, c, nc)
+        crate::common::tbl_pg_void(r.cast(), || {
+            sift_rs_cddir_xlog_append(r.cast(), db, tb, rec, nh, e, c, nc)
         })
     };
 }
@@ -200,7 +204,11 @@ pub unsafe fn sift_col_delta_sorted_gens(p: *const c_void, n: c_int) -> *mut u64
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_check(r: *mut c_void, e: *const c_void) {
     // SAFETY: delegates via `rs_void`.
-    unsafe { crate::common::tbl_pg_void(r, || crate::pg_leaf::cd_disk::cdxl_check_try(r, e)) };
+    unsafe {
+        crate::common::tbl_pg_void(r.cast(), || {
+            crate::pg_leaf::cd_disk::cdxl_check_try(r.cast(), e)
+        })
+    };
 }
 
 /// # Safety
@@ -367,7 +375,7 @@ pub unsafe fn sift_col_delta_disk_append_in_place(
     let rel = unsafe { *(d.cast::<*mut c_void>()) };
     // SAFETY: delegates via `rs_out`.
     unsafe {
-        crate::common::tbl_pg_out(rel, false, |ok| {
+        crate::common::tbl_pg_out(rel.cast(), false, |ok| {
             sift_rs_col_delta_disk_append_in_place(d, a, b, next.value, ok)
         })
     }
@@ -478,7 +486,7 @@ pub unsafe fn sift_par_cdview_attach(base: *const c_void, off: u32, tv: *mut c_v
 /// Pointers must match `sift_cddir_cov_format_page_gen` C signature.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cddir_cov_format_page_gen(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     blk: u32,
     gen_id: u64,
     pid: u32,

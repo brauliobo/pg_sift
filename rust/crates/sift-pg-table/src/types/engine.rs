@@ -73,16 +73,16 @@ pub const MAX_GENERIC_XLOG_PAGES: usize = 4;
 
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn rd_at<T: Copy>(base: *const c_void, off: usize) -> T {
+pub unsafe fn rd_at<T: Copy>(base: *const impl Sized, off: usize) -> T {
     // SAFETY: caller guarantees `base` is valid and `off` matches the C struct layout.
-    unsafe { core::ptr::read(base.cast::<u8>().add(off).cast::<T>()) }
+    unsafe { core::ptr::read(base.byte_add(off).cast::<T>()) }
 }
 
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn wr_at<T>(base: *mut c_void, off: usize, v: T) {
+pub unsafe fn wr_at<T>(base: *mut impl Sized, off: usize, v: T) {
     // SAFETY: caller guarantees `base` is valid writable memory and `off` matches C layout.
-    unsafe { core::ptr::write(base.cast::<u8>().add(off).cast::<T>(), v) }
+    unsafe { core::ptr::write(base.byte_add(off).cast::<T>(), v) }
 }
 
 #[cfg(feature = "host-pg")]
@@ -131,7 +131,7 @@ pub struct CF1IndexDelItem {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF1Xlog {
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
     pub state: *mut c_void,
     pub n: c_int,
     pub buf: [i32; crate::types::MAX_GENERIC_XLOG_PAGES],

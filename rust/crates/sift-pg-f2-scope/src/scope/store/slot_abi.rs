@@ -21,7 +21,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
 
 use sift_abi::ffi::{CSiftGranuleDesc, CSiftSecDirEntry};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::{
     SiftScopeCubeAccC, SiftScopeNeedMaskC, SiftScopePairMapC, SiftScopeShapeC,
@@ -365,7 +365,7 @@ const _: () = {
 /// Byte-offset accessors into `CScopeParts` for Wave 5A fields (verified against gcc probe).
 #[inline]
 pub(crate) unsafe fn parts_field<T>(p: *mut CScopeParts, off: usize) -> *mut T {
-    unsafe { p.cast::<u8>().add(off).cast::<T>() }
+    unsafe { p.byte_add(off).cast::<T>() }
 }
 
 pub(crate) const OFF_PARTS_XCX: usize = 72;
@@ -421,7 +421,7 @@ use super::pg_leaf::{sift_pg_part_open_desc, sift_pg_part_read_sec};
 
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_part_open_desc(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const CSiftPartDesc,
     part_id: u32,
     out: *mut *mut c_void,
@@ -432,7 +432,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_open_desc(
 
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_part_read_section(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *mut c_void,
     tag: u16,
     out: *mut *mut c_void,

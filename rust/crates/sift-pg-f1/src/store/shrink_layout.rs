@@ -6,7 +6,7 @@ use core::ffi::c_void;
 use core::{ptr, slice};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 
 use crate::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS};
@@ -23,7 +23,7 @@ use crate::store::types::{CSiftExtent, CSiftFreeExtent, CSiftSegEntry};
 /// Called via `SIFT_RS_CALL` trampoline for `sift_store_shrink`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_store_shrink(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     wt: *mut c_void,
     entry_ptr: *const CSiftSegEntry,
     keep: u32,
@@ -101,7 +101,7 @@ pub(crate) unsafe fn sift_rs_f1_store_shrink(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_store_shrink_layout`.
 pub(crate) unsafe fn sift_rs_f1_shrink_layout(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *const c_void,
     out: *mut *mut RsShrinkLayout,
 ) -> Result<(), sift_host::SiftError> {

@@ -206,7 +206,7 @@ pub unsafe extern "C" fn compile_preds(s: *mut c_void, schema: *const CSiftColSc
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn part_cfilt_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     schema: *const CSiftColSchema,
     exc: *const CVariantExcSummary,
@@ -302,7 +302,7 @@ pub(crate) unsafe fn part_cfilt_impl(
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_part_cfilt(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     schema: *const CSiftColSchema,
     exc: *const CVariantExcSummary,
@@ -319,7 +319,7 @@ pub unsafe extern "C" fn sift_f2_part_cfilt(
 }
 
 pub(crate) unsafe fn scan_part_preds_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *const c_void,
     schema: *const CSiftColSchema,
     part: *const CSiftPart,
@@ -384,7 +384,7 @@ pub(crate) unsafe fn scan_part_preds_impl(
 }
 
 pub(crate) unsafe fn load_pred_chunks_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *const c_void,
     schema: *const CSiftColSchema,
     lg: *mut CSiftLazyGranule,
@@ -418,7 +418,7 @@ pub(crate) unsafe fn load_pred_chunks_impl(
 }
 
 pub(crate) unsafe fn load_payload_chunks_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *const c_void,
     lg: *mut CSiftLazyGranule,
     need_tids: bool,
@@ -441,7 +441,7 @@ pub(crate) unsafe fn load_payload_chunks_impl(
 /// Caller upholds PostgreSQL C-ABI invariants for `load_rest`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn load_rest(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *const c_void,
     schema: *const CSiftColSchema,
     lg: *mut CSiftLazyGranule,
@@ -566,7 +566,7 @@ pub unsafe extern "C" fn sift_f2_scan_count(scan: *mut c_void) {
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_scan_plan_get`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_plan_get(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *const c_void,
 ) -> *const CPlanSnapshotPrefix {
     run_pg_out(rel, ptr::null(), || {

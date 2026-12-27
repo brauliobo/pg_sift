@@ -6,7 +6,7 @@ use core::ffi::c_void;
 use core::ptr;
 use std::collections::{HashMap, VecDeque};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::cd::dir_cov_pg::CSiftColDeltaPrune;
 use crate::cd::xlog::CSiftColDeltaAnchor;
@@ -84,7 +84,7 @@ struct ScanPart {
 
 #[derive(Debug)]
 pub struct SiftColDeltaScanRs {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     vis: *mut c_void,
     cx: *mut c_void,
     view: *const c_void,
@@ -141,7 +141,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_scan_release(arg: *mut c_void) {
 /// # Safety
 /// `rel`, `vis`, `cx`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_col_delta_scan_begin(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     vis: *mut c_void,
     cx: *mut c_void,
     point_lookup: bool,

@@ -255,7 +255,7 @@ pub unsafe fn am_index_validate_try(
         };
         c_op(12, &mut sc_io)?;
         let sc = sc_io.p2;
-        let nb = crate::pg_leaf::page_smp::virtual_blocks(tr)?;
+        let nb = crate::pg_leaf::page_smp::virtual_blocks(tr.cast())?;
         let bd = ((sift_mem_maint_kb() as u64) * 1024 / 3).min(MAX_ALLOC_SIZE as u64) as usize;
         let mut step = 1u64;
         let bmp = unsafe { sift_rs_f2_val_bmp_new(nb, bd, &mut step) };

@@ -46,7 +46,10 @@ pub unsafe fn sift_fsm_note_orphans(loc: *const CRelFileLocator) {
 }
 
 #[inline]
-pub unsafe fn sift_fsm_tail_shrink(rel: *mut c_void, force: bool) -> CSiftTailShrinkResult {
+pub unsafe fn sift_fsm_tail_shrink(
+    rel: *mut sift_abi::HostRel,
+    force: bool,
+) -> CSiftTailShrinkResult {
     // SAFETY: forwards to canonical `fsm_entry_ffi::sift_fsm_tail_shrink`.
     let r = unsafe { crate::f2::manifest::fsm_entry::sift_fsm_tail_shrink(rel, force) };
     CSiftTailShrinkResult {
@@ -59,7 +62,7 @@ pub unsafe fn sift_fsm_tail_shrink(rel: *mut c_void, force: bool) -> CSiftTailSh
 
 #[inline]
 pub(crate) unsafe fn sift_manifest_find_entry(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
     out: *mut CSiftPartitionEntry,
@@ -72,7 +75,7 @@ pub(crate) unsafe fn sift_manifest_find_entry(
 
 #[inline]
 pub(crate) unsafe fn sift_manifest_read_leaf_from(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     key: *const u8,
 ) -> CSiftManifestRead {
     // SAFETY: forwards to canonical `mf_rt_read::sift_manifest_read_leaf_from`.
@@ -88,14 +91,14 @@ pub(crate) unsafe fn sift_manifest_read_leaf_from(
 }
 
 #[inline]
-pub unsafe fn sift_manifest_commit(rel: *mut c_void, edit: *mut c_void) -> u64 {
+pub unsafe fn sift_manifest_commit(rel: *mut sift_abi::HostRel, edit: *mut c_void) -> u64 {
     // SAFETY: forwards to canonical `mf_rt_write::sift_manifest_commit`.
     unsafe { crate::f2::manifest::mf_rt_write::sift_manifest_commit(rel, edit.cast()) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_manifest_batch_begin(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const CSiftPartitionEntry,
     version: u64,
     key_sig: u32,
@@ -144,7 +147,7 @@ pub(crate) unsafe fn sift_manifest_batch_set_scope_ref(
 
 #[inline]
 pub unsafe fn sift_part_tail_read(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: *const CSiftPartitionEntry,
     out: *mut CSiftPartTailView,
 ) {
@@ -155,7 +158,7 @@ pub unsafe fn sift_part_tail_read(
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_tail_relocate_ex(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut CSiftF2Store,
     horizon: u64,
     hot_cut: i64,
@@ -181,7 +184,7 @@ pub unsafe fn sift_f2_tail_relocate_ex(
 
 #[inline]
 pub unsafe fn sift_f2_settled_manifest(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     spec: *const CSiftPartSpec,
 ) -> CSiftManifestRead {
     // SAFETY: forwards to canonical `f2_root_dml_ffi::write::sift_f2_settled_manifest`.
@@ -199,7 +202,7 @@ pub(crate) unsafe fn sift_f2_unnamed_path_ids(s: *const CSiftF2Store) -> *const 
 
 #[inline]
 pub unsafe fn sift_part_open_desc(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     d: *const CSiftPartDesc,
     part_id: u32,
 ) -> *mut crate::f2::storage::abi::structs::CSiftPart {
@@ -211,7 +214,7 @@ pub unsafe fn sift_part_open_desc(
 
 #[inline]
 pub(crate) unsafe fn sift_f2_pin_open(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut CSiftF2Store,
     d: *const CSiftPartDesc,
     part_id: u32,
@@ -229,7 +232,7 @@ pub(crate) unsafe fn sift_f2_pin_open(
 }
 
 #[inline]
-pub unsafe fn sift_part_write(rel: *mut c_void, inp: *const c_void) -> CSiftPartDesc {
+pub unsafe fn sift_part_write(rel: *mut sift_abi::HostRel, inp: *const c_void) -> CSiftPartDesc {
     const _: () = assert!(
         core::mem::size_of::<crate::f2::storage::abi::base::CPartDesc>()
             == core::mem::size_of::<CSiftPartDesc>()
@@ -275,7 +278,7 @@ pub unsafe fn sift_f2_kll_add_section(
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_del_bulk(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
     recs: *const c_void,
@@ -299,7 +302,7 @@ pub unsafe fn sift_del_bulk(
 
 #[inline]
 pub(crate) unsafe fn sift_l0_slab_due(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: *const CSiftPartitionEntry,
     horizon: u64,
 ) -> crate::f2::storage::compact::exec_core::vac_run_api::CSiftSlabDue {
@@ -314,7 +317,7 @@ pub(crate) unsafe fn sift_l0_slab_due(
 
 #[inline]
 pub(crate) unsafe fn sift_pend_del_worker_ready(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: *const CSiftPartitionEntry,
     rescan: bool,
 ) -> bool {
@@ -334,7 +337,7 @@ pub(crate) unsafe fn sift_dict_merge_spec(
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_compact_join_outputs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     out: *mut CSiftPartDesc,
     slots: *const c_int,
@@ -365,7 +368,7 @@ pub(crate) unsafe fn sift_compact_join_outputs(
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_compact_join_parts_at_level(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     at: *const *const CSiftPartDesc,
     n: c_int,

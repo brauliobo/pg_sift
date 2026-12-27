@@ -4,7 +4,6 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::HostRel;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_f2_fsm::wire::{
     SIFT_FSM_CLASS_QUEUE, SIFT_FSM_NCLASSES, SIFT_FSM_PAGE_CAP, SIFT_FSM_PAGE_DEFERRED,
@@ -71,7 +70,7 @@ pub(crate) unsafe fn page_lsn(page: *const u8) -> u64 {
 
 pub(crate) unsafe fn repack_op_rs(
     ctx: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     op: i32,
     a0: u64,
     a1: u64,
@@ -251,7 +250,7 @@ pub(crate) fn coalesce_lists_inner(c: &mut CFsmCtx, target: c_int) -> Result<boo
 }
 
 fn release_class(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     root: *mut u8,
     x: *mut CSiftXlog,
     e: &SiftFsmExtent,
@@ -281,7 +280,7 @@ fn promote_entries(
     }; SIFT_FSM_PAGE_CAP];
     let mut slots = [0i32; SIFT_FSM_PAGE_CAP];
     let nentries = unsafe { (*q).nentries } as usize;
-    let ext_base = unsafe { q.cast::<u8>().add(24).cast::<SiftFsmExtent>() };
+    let ext_base = unsafe { q.byte_add(24).cast::<SiftFsmExtent>() };
     let cls = release_class(c.rel, root, x, unsafe { &*ext_base.add(first) })?;
     let mut n = 0usize;
     for i in first..nentries {
@@ -496,7 +495,7 @@ pub unsafe extern "C" fn sift_fsm_reclaim_batch(c: *mut CFsmCtx) {
     pg_call_res(rel, || reclaim_batch_inner(unsafe { &mut *c }));
 }
 
-pub(crate) fn reclaim_maintenance_inner(rel: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn reclaim_maintenance_inner(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     let idle = {
         let root_buf = read_root_inner(rel, BUFFER_LOCK_SHARE)?;
         let mut is_idle = false;
@@ -532,7 +531,7 @@ pub(crate) fn reclaim_maintenance_inner(rel: *mut c_void) -> Result<(), SiftErro
 ///
 /// # Safety
 /// `rel` must be valid.
-pub unsafe extern "C" fn sift_fsm_reclaim_maintenance(rel: *mut c_void) {
+pub unsafe extern "C" fn sift_fsm_reclaim_maintenance(rel: *mut sift_abi::HostRel) {
     pg_call_res(rel, || reclaim_maintenance_inner(rel));
 }
 
@@ -609,14 +608,14 @@ pub(crate) fn queue_new_head_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub(crate) fn release_room_inner(rel: *mut c_void, n: c_int) -> Result<bool, SiftError> {
+pub(crate) fn release_room_inner(rel: *mut sift_abi::HostRel, n: c_int) -> Result<bool, SiftError> {
     let mut room = false;
-    unsafe { sift_rs_fsm_release_room(rel.cast::<HostRel>(), n, &mut room) }?;
+    unsafe { sift_rs_fsm_release_room(rel, n, &mut room) }?;
     Ok(room)
 }
 
 pub(crate) fn release_mvcc_in_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     x: *mut CSiftXlog,
     root: *mut u8,
     ext: &[CSiftExtent],

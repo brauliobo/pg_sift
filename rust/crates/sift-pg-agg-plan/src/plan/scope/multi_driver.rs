@@ -88,7 +88,7 @@ impl Drop for ScratchPlan {
 #[allow(clippy::too_many_arguments)]
 fn attach_dim_rels_and_check_ji(
     p: *mut CScopePlan,
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,
     out: *mut c_void,
     extra: *mut c_void,
@@ -124,7 +124,7 @@ fn attach_dim_rels_and_check_ji(
 
 fn compile_and_emit_summary(
     p: *mut CScopePlan,
-    input_rel: *mut c_void,
+    input_rel: *mut sift_abi::HostRelOptInfo,
     out: *mut c_void,
     extra: *mut c_void,
 ) -> Result<bool, SiftError> {
@@ -142,7 +142,7 @@ fn compile_and_emit_summary(
 fn init_pair_plan(
     scratch: &mut ScratchPlan,
     scope: *const c_void,
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rs: &[i32],
     fi: i32,
     pi: i32,
@@ -167,7 +167,7 @@ fn init_pair_plan(
 fn init_semi_pair_plan(
     scratch: &mut ScratchPlan,
     scope: *const c_void,
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     semi: *const CSiftScopeSemi,
     map_rel: *mut c_void,
     period_rel: *mut c_void,
@@ -180,7 +180,7 @@ fn init_semi_pair_plan(
         return Ok(None);
     };
     let is_outer = if check_outer {
-        rs.len() == 2 && outer_join(root)?
+        rs.len() == 2 && outer_join(root.cast())?
     } else {
         false
     };
@@ -268,8 +268,8 @@ fn run_pair_search(
 /// All pointers must be valid PG planner pointers.
 pub unsafe fn sift_agg_scope_try_dim_compose(
     scope: *const c_void,
-    root: *mut c_void,
-    input_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
     out: *mut c_void,
     extra: *mut c_void,
 ) -> bool {
@@ -277,7 +277,7 @@ pub unsafe fn sift_agg_scope_try_dim_compose(
     unsafe {
         scope_pg_call(false, || {
             let (mut rtis, mut nr) = (ptr::null_mut(), 0);
-            if !dim_compose_setup(root, input_rel, &mut rtis, &mut nr)? {
+            if !dim_compose_setup(root, input_rel.cast(), &mut rtis, &mut nr)? {
                 return Ok(false);
             }
             let rs = opt_slice(rtis, nr.max(0) as usize);
@@ -343,8 +343,8 @@ pub unsafe fn sift_agg_scope_compile_arr_filter(
 /// All pointers must be valid PG planner pointers.
 pub unsafe fn sift_agg_scope_try_map_each(
     scope: *const c_void,
-    root: *mut c_void,
-    input_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
     out: *mut c_void,
     extra: *mut c_void,
     semi: *const CSiftScopeSemi,
@@ -533,8 +533,8 @@ pub unsafe fn sift_agg_scope_map_each_agg(
 /// All pointers must be valid PG planner pointers.
 pub unsafe fn sift_agg_scope_try_deferred_lookup(
     scope: *const c_void,
-    root: *mut c_void,
-    input_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
     out: *mut c_void,
     extra: *mut c_void,
     semi: *const CSiftScopeSemi,

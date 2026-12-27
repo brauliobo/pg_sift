@@ -10,7 +10,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_SEG_IMMUTABLE};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::SiftSegEntry;
 
@@ -175,7 +175,7 @@ pub unsafe extern "C" fn sift_seg_close(seg: *mut CSiftSegment) {
 /// # Safety
 /// Caller provides valid `index`, `entry`, `mcxt`, and `out`.
 pub unsafe extern "C" fn sift_rs_r3_seg_open(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntry,
     mcxt: *mut c_void,
     once: bool,

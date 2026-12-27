@@ -6,7 +6,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::common::corrupt_err;
@@ -85,7 +85,10 @@ unsafe impl Sync for SyncGlobals {}
 
 static TRACK_G: SyncGlobals = SyncGlobals(UnsafeCell::new(BackendTrackingState::new()));
 
-fn channel_read(heap: *mut c_void, index: *mut c_void) -> Result<([bool; 2], [u32; 2]), SiftError> {
+fn channel_read(
+    heap: *mut HostRel,
+    index: *mut HostRel,
+) -> Result<([bool; 2], [u32; 2]), SiftError> {
     let mut h = [HearC::default(); 2];
     crate::guard::host_try(|eb| {
         // SAFETY: `heap` and `index` are valid Relations; `h` has 2 elements.
@@ -95,8 +98,8 @@ fn channel_read(heap: *mut c_void, index: *mut c_void) -> Result<([bool; 2], [u3
 }
 
 fn channel_vouched(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     log: *const c_void,
     chan: &SiftTombChanC,
 ) -> Result<bool, SiftError> {
@@ -110,15 +113,15 @@ fn channel_vouched(
 }
 
 fn channel_as_asked(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     log: *const c_void,
     chan: &SiftTombChanC,
 ) -> Result<bool, SiftError> {
     Ok(channel_vouched(heap, index, log, chan)? && chan.flags == SIFT_TOMB_CURRENT)
 }
 
-fn trackable_impl(heap: *mut c_void, index: *mut c_void) -> Result<bool, SiftError> {
+fn trackable_impl(heap: *mut HostRel, index: *mut HostRel) -> Result<bool, SiftError> {
     // SAFETY: `index` is valid.
     if !unsafe { sift_col_track_on(index) } {
         return Ok(false);
@@ -157,8 +160,8 @@ fn log_needs_rebaseline(chan: &SiftTombChanC, witness: [u32; 2]) -> Result<bool,
 }
 
 fn track_state(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
 ) -> Result<(bool, [bool; 2], [u32; 2]), SiftError> {
     // SAFETY: single-threaded Postgres backend.
     let g = unsafe { &mut *TRACK_G.0.get() };
@@ -199,7 +202,7 @@ fn track_state(
     Ok((trk, ok, witness))
 }
 
-pub(crate) fn track_check_impl(heap: *mut c_void, index: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn track_check_impl(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
     // SAFETY: `index` and `heap` are valid Relations.
     if unsafe { sift_col_track_ctid(index) && !sift_r3_trk_is_heap_am(heap) } {
         // SAFETY: raises PG feature-not-supported error.
@@ -223,8 +226,8 @@ pub(crate) fn track_check_impl(heap: *mut c_void, index: *mut c_void) -> Result<
 }
 
 pub(crate) fn track_install_impl(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     concurrent: bool,
 ) -> Result<(), SiftError> {
     let mut log: *mut c_void = ptr::null_mut();
@@ -293,7 +296,7 @@ pub(crate) fn track_install_impl(
 }
 
 unsafe fn set_log_chan_current(
-    index: *mut c_void,
+    index: *mut HostRel,
     log: *mut c_void,
     witness: [u32; 2],
 ) -> Result<(), SiftError> {
@@ -314,8 +317,8 @@ unsafe fn set_log_chan_current(
 /// # Safety
 /// `heap`, `index`, `eb` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_track_check(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, { track_check_impl(heap, index) })
@@ -324,8 +327,8 @@ pub unsafe fn sift_rs_col_track_check(
 /// # Safety
 /// `heap`, `index`, `eb` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_track_install(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     concurrent: bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -335,8 +338,8 @@ pub unsafe fn sift_rs_col_track_install(
 /// # Safety
 /// `index`, `heap`, `out_ran`, `eb` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_track_rebaseline(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     out_ran: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -402,8 +405,8 @@ pub unsafe fn sift_rs_col_track_rebaseline(
 /// # Safety
 /// `index`, `heap`, `out_ok`, `eb` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_track_rearmable(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     out_ok: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -420,8 +423,8 @@ pub unsafe fn sift_rs_col_track_rearmable(
 /// # Safety
 /// `index`, `heap`, `out_ok`, `eb` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_track_rearm(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     out_ok: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -455,8 +458,8 @@ pub unsafe fn sift_rs_col_track_rearm(
 /// # Safety
 /// `index`, `heap`, `eb` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_track_ask(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
@@ -519,9 +522,9 @@ pub unsafe fn sift_rs_col_track_rechain(relid: u32) -> Result<(), SiftError> {
 
 /// # Safety
 /// `index` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_col_f1_track_reconcile(index: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_col_f1_track_reconcile(index: *mut HostRel) -> Result<(), SiftError> {
     fn with_brief_heap<T>(
-        index: *mut c_void,
+        index: *mut HostRel,
         open_lock: c_int,
         close_lock: c_int,
         reason: &'static core::ffi::CStr,
@@ -532,7 +535,7 @@ pub unsafe fn sift_rs_col_f1_track_reconcile(index: *mut c_void) -> Result<(), S
         let res = f(heap);
         let mut heb_c = SiftErrBuf::default();
         // SAFETY: closes heap opened above with caller's close lock mode.
-        let _ = unsafe { sift_r3_trk_table_close(heap, close_lock, &mut heb_c) };
+        let _ = unsafe { sift_r3_trk_table_close(heap.cast(), close_lock, &mut heb_c) };
         res
     }
     // SAFETY: `index` is valid.
@@ -555,7 +558,7 @@ pub unsafe fn sift_rs_col_f1_track_reconcile(index: *mut c_void) -> Result<(), S
                 let chan = host_out(SiftTombChanC::default(), |output, err| unsafe {
                     sift_r3_trk_log_get(index, false, &mut log, output, err)
                 })?;
-                channel_as_asked(heap, index, log, &chan)
+                channel_as_asked(heap.cast(), index, log, &chan)
             },
         )?;
         if already_ok {
@@ -567,8 +570,8 @@ pub unsafe fn sift_rs_col_f1_track_reconcile(index: *mut c_void) -> Result<(), S
             0,
             c"change its track_changes triggers",
             |heap2| {
-                track_check_impl(heap2, index)?;
-                track_install_impl(heap2, index, false)
+                track_check_impl(heap2.cast(), index)?;
+                track_install_impl(heap2.cast(), index, false)
             },
         )?;
         // SAFETY: `index` is valid.
@@ -613,8 +616,8 @@ pub unsafe fn sift_rs_col_track_own(log: *const c_void) -> bool {
 }
 
 pub(crate) fn track_ok_log_impl(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     snap: *mut c_void,
     log: *const c_void,
 ) -> Result<bool, SiftError> {
@@ -652,8 +655,8 @@ pub(crate) fn track_ok_log_impl(
 /// # Safety
 /// `index`, `heap`, `snap`, `log`, `out_ok` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_track_ok_log(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     snap: *mut c_void,
     log: *const c_void,
     out_ok: *mut bool,
@@ -667,8 +670,8 @@ pub unsafe fn sift_rs_col_track_ok_log(
 /// # Safety
 /// `index`, `heap`, `snap`, `out_ok`, `eb` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_track_ok(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     snap: *mut c_void,
     out_ok: *mut bool,
     eb: *mut SiftErrBuf,
@@ -689,7 +692,7 @@ pub unsafe fn sift_rs_col_track_ok(
 /// # Safety
 /// `index`, `out_inc` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_track_incomplete(
-    index: *mut c_void,
+    index: *mut HostRel,
     out_inc: *mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: `out_inc` is non-null.
@@ -711,8 +714,8 @@ pub unsafe fn sift_rs_col_track_incomplete(
 /// # Safety
 /// `index`, `heap`, `out_vals`, `eb` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_f1_tracking(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     out_vals: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {

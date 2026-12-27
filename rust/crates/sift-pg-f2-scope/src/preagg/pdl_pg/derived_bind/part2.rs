@@ -3,34 +3,37 @@
 use super::*;
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_base_close(base: *mut CDerivedBase, heap: *mut c_void) {
+pub unsafe extern "C" fn sift_derived_base_close(
+    base: *mut CDerivedBase,
+    heap: *mut sift_abi::HostRel,
+) {
     pg_call(|| derived_base_close_rs(unsafe { &mut *base }, heap));
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_identity(
     base: *const CDerivedBase,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
 ) -> SiftDerivedLinkHeader {
     pg_call_val(|| {
-        let ops = derived_ops_rs(index)?;
-        let sh = sift_pdl_pg_describe_columns(index, ops.cast_mut().cast())?;
+        let ops = derived_ops_rs(index.cast())?;
+        let sh = sift_pdl_pg_describe_columns(index.cast(), ops.cast_mut().cast())?;
         let mut h = SiftDerivedLinkHeader {
             spec_hash: sh as u32,
             link_mode: PDL_DERIVED_PART_1TO1,
             ..SiftDerivedLinkHeader::default()
         };
-        if derived_kind_rs(rel_am(index)) == PDL_AM_PREAGG
-            && (preagg_index_granularity_rs(index) == PDL_PREAGG_GRANULE
-                || !list_lookup_option_ptr(index).is_null()
+        if derived_kind_rs(rel_am(index.cast())) == PDL_AM_PREAGG
+            && (preagg_index_granularity_rs(index.cast()) == PDL_PREAGG_GRANULE
+                || !list_lookup_option_ptr(index.cast()).is_null()
                 || preagg_index_uses_part_partials_rs(base, index)?)
         {
             h.link_mode = PDL_DERIVED_GRANULE_LINKS;
         }
         let brel = unsafe { (*base).rel };
         if !brel.is_null() {
-            h.base_relnumber = sift_pdl_rel_number(brel);
-            h.base_spc_oid = sift_pdl_tablespace(brel);
+            h.base_relnumber = sift_pdl_rel_number(brel.cast());
+            h.base_spc_oid = sift_pdl_tablespace(brel.cast());
             h.base_schema_hash = sift_pdl_schema_hash(unsafe { (*base).store.cast() });
         }
         Ok(h)
@@ -38,22 +41,28 @@ pub unsafe extern "C" fn sift_derived_identity(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_set_options(index: *mut c_void, cmds: *const c_void) {
+pub unsafe extern "C" fn sift_derived_set_options(
+    index: *mut sift_abi::HostRel,
+    cmds: *const c_void,
+) {
     pg_call(|| derived_set_options_rs(index, cmds));
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_localize_base(index: *mut c_void) {
+pub unsafe extern "C" fn sift_derived_localize_base(index: *mut sift_abi::HostRel) {
     pg_call(|| derived_localize_base_rs(index));
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_sync_parent_depend(index: *mut c_void) {
+pub unsafe extern "C" fn sift_derived_sync_parent_depend(index: *mut sift_abi::HostRel) {
     pg_call(|| {
-        let heap =
-            sift_pdl_pg_table_open(u64::from(rel_indrelid(index)), PDL_NO_LOCK, u64::from(true))?;
-        let old = derived_base_oid_rs(heap, rel_oid(index))?;
-        let baseoid = pinned_base(heap, index)?;
+        let heap = sift_pdl_pg_table_open(
+            u64::from(rel_indrelid(index.cast())),
+            PDL_NO_LOCK,
+            u64::from(true),
+        )?;
+        let old = derived_base_oid_rs(heap.cast(), rel_oid(index.cast()))?;
+        let baseoid = pinned_base(heap.cast(), index)?;
         if baseoid != 0 {
             let base = sift_pdl_pg_index_open(
                 u64::from(baseoid),
@@ -73,7 +82,7 @@ pub unsafe extern "C" fn sift_derived_sync_index_partitions(oid: u32) {
         let parent = sift_pdl_pg_index_open(u64::from(oid), PDL_NO_LOCK, u64::from(false))?;
         let ch = sift_pdl_pg_find_inheritance_children(u64::from(oid), PDL_NO_LOCK)?;
         let children = ch;
-        unsafe { sift_derived_sync_parent_depend(parent) };
+        unsafe { sift_derived_sync_parent_depend(parent.cast()) };
         for i in 0..list_len(children) {
             sync_attached(parent, list_nth_oid(children, i), false)?;
         }

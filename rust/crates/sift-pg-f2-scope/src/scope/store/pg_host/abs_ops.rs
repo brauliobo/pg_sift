@@ -6,7 +6,7 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 
 use sift_abi::ffi::CSiftGranuleDesc;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::SiftScopeAbsorbedCellC;
@@ -127,8 +127,8 @@ pub unsafe extern "C" fn sift_rs_f2b_abs_find_cb(
     let mut parts: *mut CSiftPartDesc = ptr::null_mut();
     let mut np = 0i32;
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(base, |eb| {
-            sift_pg_manifest_read_parts(base, entry, &mut parts, &mut np, eb)
+        sift_pg_base::pg::frame::pg_rs_call(base.cast(), |eb| {
+            sift_pg_manifest_read_parts(base.cast(), entry, &mut parts, &mut np, eb)
         });
         sift_f2s_phase_visit(116);
         let pid = (*entry).part_id as u32;
@@ -183,7 +183,7 @@ pub(crate) unsafe fn sift_pg_dv_read_for_part(
         return SiftStatus::Ok;
     }
     let mut dir: *const CSiftGranuleDesc = ptr::null();
-    crate::try_status!(unsafe { sift_pg_w5a_part_granule_dir(base, part, &mut dir, err) });
+    crate::try_status!(unsafe { sift_pg_w5a_part_granule_dir(base.cast(), part, &mut dir, err) });
     let ng = unsafe { (*(part.cast::<CSiftPart>())).hdr.ngranules } as usize;
     let mut grows = vec![0u16; ng.max(1)];
     for (g, slot) in grows.iter_mut().enumerate().take(ng) {
@@ -192,7 +192,7 @@ pub(crate) unsafe fn sift_pg_dv_read_for_part(
     let grows_ptr = grows.as_ptr();
     let st2 = unsafe {
         host_try_copy(err, || {
-            *dv_out = crate::host::sift_dv_read(base, d.cast(), part_id, grows_ptr).cast()
+            *dv_out = crate::host::sift_dv_read(base.cast(), d.cast(), part_id, grows_ptr).cast()
         })
     };
     drop(grows);
@@ -236,7 +236,7 @@ pub(crate) unsafe fn sift_pg_gran_counted_check(
 }
 
 pub(crate) unsafe fn sift_pg_deltas_unread_part(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     ver: u64,
     seen_u64: u64,
@@ -262,7 +262,7 @@ pub(crate) unsafe fn sift_pg_deltas_unread_part(
     let mut ha_u3: u64 = 0;
     crate::try_status!(unsafe {
         super::pg_storage::sift_f2s_pg_col_delta_data_head(
-            rel,
+            rel.cast(),
             (&raw const tv).cast_mut().cast(),
             u64::from(pid),
             ver,
@@ -280,7 +280,7 @@ pub(crate) unsafe fn sift_pg_deltas_unread_part(
                 let mut result_u6: u64 = 0;
                 let mut result_u7: u64 = 0;
                 crate::check_status(super::pg_storage::sift_f2s_pg_col_delta_disk_reader(
-                    rel,
+                    rel.cast(),
                     u64::from(pid),
                     ver,
                     u64::from(blk),
@@ -313,7 +313,7 @@ pub(crate) unsafe fn sift_pg_deltas_unread_part(
 }
 
 pub(crate) unsafe fn sift_pg_cd_settled_part_map(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pe: *const CSiftPartitionEntry,
     mr_ver: u64,
     part_gen: u64,
@@ -333,7 +333,7 @@ pub(crate) unsafe fn sift_pg_cd_settled_part_map(
                 let mut prune: crate::shared::CSiftColDeltaPrune = core::mem::zeroed();
                 prune.part_gen = part_gen;
                 read_ok = crate::host::sift_col_delta_read_captured_chain(
-                    rel,
+                    rel.cast(),
                     pe.cast(),
                     (&raw const tv).cast(),
                     mr_ver,
@@ -349,7 +349,7 @@ pub(crate) unsafe fn sift_pg_cd_settled_part_map(
     let mut a_p2: *mut c_void = core::ptr::null_mut();
     let st2 = unsafe {
         super::pg_storage::sift_f2s_pg_palloc(
-            rel,
+            rel.cast(),
             (&raw const chain).cast_mut().cast(),
             part_gen,
             u64::from(ng),
@@ -432,7 +432,7 @@ unsafe fn next_non_remap_patch(
 }
 
 pub(crate) unsafe fn sift_pg_pair_edits_count(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ord: i32,
     m: *const c_void,
     snap: *mut c_void,
@@ -451,7 +451,7 @@ pub(crate) unsafe fn sift_pg_pair_edits_count(
     let st = unsafe {
         super::pg_storage::sift_f2s_pg_scope_vouch(
             i64::from(ord),
-            rel,
+            rel.cast(),
             stamp.as_ptr().cast_mut().cast(),
             snap,
             &raw mut va_i1,
@@ -466,7 +466,7 @@ pub(crate) unsafe fn sift_pg_pair_edits_count(
     let st2 = unsafe {
         super::pg_storage::sift_f2s_pg_scope_changed(
             i64::from(ord),
-            rel,
+            rel.cast(),
             stamp.as_ptr().cast_mut().cast(),
             snap,
             core::ptr::null_mut(),

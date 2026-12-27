@@ -9,7 +9,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::bm::SiftMemTrackerC;
 use crate::abi::src::SiftColSourceC;
@@ -284,7 +284,7 @@ pub(crate) unsafe fn dir_copy_try(dir: *const c_void) -> Result<*mut c_void, sif
 }
 
 pub(crate) unsafe fn dir_read_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     scope: bool,
     keys: *const SiftKeyRangeC,
     out: *mut *mut c_void,
@@ -298,7 +298,7 @@ pub(crate) unsafe fn dir_read_try(
 }
 
 pub(crate) unsafe fn dir_read_segs_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -319,7 +319,7 @@ pub(crate) unsafe fn dir_read_segs_try(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn tomb_deleted_offsets_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     log: *mut c_void,
     snap: *mut c_void,
     blk: u32,
@@ -420,7 +420,7 @@ pub(crate) unsafe fn hf_open_pg_try(src_p: *mut c_void, err: *mut SiftErrBuf) ->
         && xid_is_normal(xmin)
         && unsafe { sift_col_track_on(src.index) }
     {
-        let lc = crate::pg_value!(unsafe { pg::raw::col_log(src.index, err) });
+        let lc = crate::pg_value!(unsafe { pg::raw::col_log(src.index.cast(), err) });
         let log = lc;
         src.hflog = log;
         if !log.is_null() {

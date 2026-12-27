@@ -120,9 +120,9 @@ pub fn agg_plan_view(p: *mut c_void) -> Result<AggPlanView, SiftError> {
     })
 }
 
-pub fn root_info(root: *mut c_void) -> Result<SiftUnPgReq, SiftError> {
+pub fn root_info(root: *mut sift_abi::HostPlannerInfo) -> Result<SiftUnPgReq, SiftError> {
     let mut r = SiftUnPgReq::default();
-    r.p[0] = root;
+    r.p[0] = root.cast();
     plan_op(3, r)
 }
 
@@ -132,17 +132,20 @@ pub fn rel_info(rel: *mut c_void) -> Result<SiftUnPgReq, SiftError> {
     plan_op(5, r)
 }
 
-pub fn simple_rel(root: *mut c_void, rti: i32) -> Result<*mut c_void, SiftError> {
+pub fn simple_rel(
+    root: *mut sift_abi::HostPlannerInfo,
+    rti: i32,
+) -> Result<*mut c_void, SiftError> {
     let mut r = SiftUnPgReq::default();
-    r.p[0] = root;
+    r.p[0] = root.cast();
     r.i32s[0] = 0;
     r.i32s[1] = rti;
     Ok(plan_op(4, r)?.p[0])
 }
 
-pub fn rte_fetch(root: *mut c_void, rti: u32) -> Result<*mut c_void, SiftError> {
+pub fn rte_fetch(root: *mut sift_abi::HostPlannerInfo, rti: u32) -> Result<*mut c_void, SiftError> {
     let mut r = SiftUnPgReq::default();
-    r.p[0] = root;
+    r.p[0] = root.cast();
     r.i32s[0] = 1;
     r.u32s[0] = rti;
     Ok(plan_op(4, r)?.p[0])
@@ -154,9 +157,9 @@ pub fn extra_having(extra: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(plan_op(9, r)?.p[0])
 }
 
-pub fn fact_ok(root: *mut c_void, fact: *mut c_void) -> Result<bool, SiftError> {
+pub fn fact_ok(root: *mut sift_abi::HostPlannerInfo, fact: *mut c_void) -> Result<bool, SiftError> {
     let mut r = SiftUnPgReq::default();
-    r.p[0] = root;
+    r.p[0] = root.cast();
     r.p[1] = fact;
     Ok(plan_op(20, r)?.u64s[0] != 0)
 }
@@ -184,9 +187,9 @@ pub fn plan_add_path(
 /// allocating a fresh `AggPlan` (freed on exit), passing `(p, src_info, source_rel)`
 /// to `f` whenever `plan_bind_source` succeeds. Stops early if `f` returns `Ok(false)`.
 pub fn for_each_source_plan<F>(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,
-    input_rel: *mut c_void,
+    input_rel: *mut sift_abi::HostRelOptInfo,
     out_rel: *mut c_void,
     mut precheck: impl FnMut(&SiftUnPgReq) -> Result<bool, SiftError>,
     mut f: F,
@@ -195,7 +198,7 @@ where
     F: FnMut(*mut c_void, &SiftUnPgReq, *mut c_void) -> Result<bool, SiftError>,
 {
     let mut sr = SiftUnPgReq::default();
-    sr.p[0] = root;
+    sr.p[0] = root.cast();
     sr.p[1] = fact;
     let so = plan_op(13, sr)?;
     let srcs = so.p[0];
@@ -209,9 +212,9 @@ where
             continue;
         }
         let mut ar = SiftUnPgReq::default();
-        ar.p[0] = root;
+        ar.p[0] = root.cast();
         ar.p[1] = fact;
-        ar.p[2] = input_rel;
+        ar.p[2] = input_rel.cast();
         ar.p[3] = out_rel;
         let p = plan_op(2, ar)?.p[0];
         let mut or = SiftUnPgReq::default();

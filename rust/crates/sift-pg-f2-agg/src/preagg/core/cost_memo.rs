@@ -6,7 +6,7 @@ use core::ptr;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostRel, SiftErrBuf};
 
 use super::abi::{
     CPgNodeView, CSiftColMetaPageData, CSiftDerivedBase, CSiftF2StoreView, CSiftPreaggCubeStats,
@@ -161,7 +161,7 @@ pub(crate) fn nv(n: *const c_void, strip: bool) -> CPgNodeView {
 #[inline]
 unsafe fn derived_hdr_op(
     op: c_int,
-    index: *mut c_void,
+    index: *mut HostRel,
     binding: &mut CSiftDerivedBase,
     hdr: &mut SiftDerivedLinkHeader,
     err: *mut SiftErrBuf,
@@ -252,7 +252,7 @@ pub(crate) unsafe fn scan_preds_inner(
     // SAFETY: guarded C/Rust scan key predicate compilation.
     unsafe {
         let mut cols = [0u8; 256]; // ColKeys (actual size verified by sift_r3_rs_f2_scan_col_keys)
-        sift_r3_rs_f2_scan_col_keys(base, cols.as_mut_ptr().cast(), err);
+        sift_r3_rs_f2_scan_col_keys(base.cast(), cols.as_mut_ptr().cast(), err);
         let mut quals: CSiftStoreQuals = core::mem::zeroed();
         quals.possible = true;
         if has_err(err) {
@@ -290,8 +290,8 @@ pub(crate) unsafe fn scan_preds_inner(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn bindable_quals(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     base: *mut c_void,
     store: *const c_void,
     spec_in: *const CSiftAggSpec,
@@ -345,7 +345,7 @@ pub(super) unsafe fn bindable_quals(
             }
             if (*spec).is_table {
                 sift_r3_rs_f2_store_compile_quals(
-                    base,
+                    base.cast(),
                     store,
                     plan_quals,
                     (*spec).jsonqual,
@@ -443,8 +443,8 @@ pub(super) unsafe fn bindable_quals(
 struct ReadCostFactsCtx {
     facts: *mut PreaggCostMemo,
     cached_def: *const CSiftPreaggIndexSpec,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     base: *mut c_void,
 }
 
@@ -455,14 +455,14 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
             let ctx = &*arg.cast::<ReadCostFactsCtx>();
             let facts = &mut *ctx.facts;
             let mut guarded = false;
-            (crate::host().sift_rs_r3_horizon_read_guard)(ctx.index, &mut guarded, err);
+            (crate::host().sift_rs_r3_horizon_read_guard)(ctx.index.cast(), &mut guarded, err);
             return_on_error!(err);
             let mut syn = [0u8; 3176];
             let mut has_syn = false;
             let mut meta: CSiftColMetaPageData = core::mem::zeroed();
             sift_pg_pp_call_c(
                 28,
-                ctx.index,
+                ctx.index.cast(),
                 syn.as_mut_ptr().cast(),
                 ptr::addr_of_mut!(has_syn).cast(),
                 ptr::addr_of_mut!(meta).cast(),
@@ -471,7 +471,7 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
                 err,
             );
             if has_err(err) {
-                (crate::host().sift_horizon_read_unguard)(ctx.index, guarded);
+                (crate::host().sift_horizon_read_unguard)(ctx.index.cast(), guarded);
                 return;
             }
             sift_pg_pp_note_stat(0);
@@ -491,7 +491,7 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
                 &mut hit,
                 err,
             );
-            (crate::host().sift_horizon_read_unguard)(ctx.index, guarded);
+            (crate::host().sift_horizon_read_unguard)(ctx.index.cast(), guarded);
             return_on_error!(err);
             let mut binding = CSiftDerivedBase::default();
             sift_pg_pp_derived_op(
@@ -536,7 +536,7 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
                     err,
                 );
                 let bp = if !has_err(err) {
-                    pg_plan_cache_get(ctx.base, ptr::null_mut(), true, false, err)
+                    pg_plan_cache_get(ctx.base.cast(), ptr::null_mut(), true, false, err)
                 } else {
                     ptr::null()
                 };
@@ -613,8 +613,8 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
 
 unsafe fn read_cost_facts(
     facts: &mut PreaggCostMemo,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     base: *mut c_void,
 ) {
     let mut ctx = ReadCostFactsCtx {
@@ -660,8 +660,8 @@ unsafe fn plan_memo_ctx() -> (*mut c_void, u64) {
 }
 
 pub(super) unsafe fn catalog_definition(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     base: *mut c_void,
     store: *mut c_void,
     local: &mut PreaggCostMemo,
@@ -674,7 +674,7 @@ pub(super) unsafe fn catalog_definition(
         let env = pg_env();
         let (cx, plan) = plan_memo_ctx();
         let ix_oid = pg_rel_info(index, false, err).oid;
-        let base_oid = pg_rel_info(base, false, err).oid;
+        let base_oid = pg_rel_info(base.cast(), false, err).oid;
         return_on_error!(err, ptr::null());
         let mut entry = memo_load_or_init(ix_oid, base_oid, env.inval, env.cid, cx, plan, local);
         if entry.definition != 0 {
@@ -747,8 +747,8 @@ pub(super) unsafe fn catalog_definition(
 }
 
 pub(crate) unsafe fn cost_facts(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     base: *mut c_void,
     local: &mut PreaggCostMemo,
     err: *mut SiftErrBuf,
@@ -758,7 +758,7 @@ pub(crate) unsafe fn cost_facts(
         let env = pg_env();
         let (cx, plan) = plan_memo_ctx();
         let ix_oid = pg_rel_info(index, false, err).oid;
-        let base_oid = pg_rel_info(base, false, err).oid;
+        let base_oid = pg_rel_info(base.cast(), false, err).oid;
         return_on_error!(err, PreaggCostMemo::default());
         let mut entry = memo_load_or_init(ix_oid, base_oid, env.inval, env.cid, cx, plan, local);
         if !entry.facts_loaded {
@@ -778,8 +778,8 @@ pub(crate) unsafe fn cost_facts(
 }
 
 pub unsafe extern "C" fn sift_agg_derived_preagg_share(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     base: *mut c_void,
 ) -> f64 {
     // SAFETY: runs inside PG FFI frame.
@@ -796,8 +796,8 @@ pub unsafe extern "C" fn sift_agg_derived_preagg_share(
 }
 
 pub(crate) unsafe fn catalog_def_inner(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     base: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> *const CSiftPreaggIndexSpec {
@@ -805,7 +805,7 @@ pub(crate) unsafe fn catalog_def_inner(
     unsafe {
         let mut local = PreaggCostMemo::default();
         let mut covered = false;
-        let store = store_open_inner(base, err);
+        let store = store_open_inner(base.cast(), err);
         return_on_error!(err, ptr::null());
         catalog_definition(heap, index, base, store, &mut local, &mut covered, err)
     }
@@ -813,8 +813,8 @@ pub(crate) unsafe fn catalog_def_inner(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_derived_preagg_catalog_def(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     base: *mut c_void,
 ) -> *const CSiftPreaggIndexSpec {
     // SAFETY: runs inside PG FFI frame.
@@ -826,8 +826,8 @@ pub unsafe extern "C" fn sift_agg_derived_preagg_catalog_def(
 }
 
 pub(crate) unsafe fn lookup_ready_inner(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     base: *mut c_void,
     def_out: *mut *const CSiftPreaggIndexSpec,
     err: *mut SiftErrBuf,

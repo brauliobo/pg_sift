@@ -690,7 +690,7 @@ pub unsafe extern "C" fn sift_agg_rows_add(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rows_source_scan_price(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     s: *const c_void,
     spec: *const CSiftAggSpec,
@@ -722,7 +722,7 @@ pub unsafe extern "C" fn sift_agg_rows_source_scan_price(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rows_index_price(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     ix: *mut c_void,
     spec: *const CSiftAggSpec,
@@ -748,7 +748,7 @@ pub unsafe extern "C" fn sift_agg_rows_index_price(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rows_store_path(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
 ) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
@@ -795,9 +795,9 @@ pub unsafe extern "C" fn sift_agg_rows_store_path(
 }
 
 pub unsafe fn sift_agg_add_rows_paths(
-    root: *mut c_void,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
 ) {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {

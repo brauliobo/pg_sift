@@ -35,9 +35,9 @@ use sift_pg_base::abi::consts::{RELKIND_MATVIEW, RELKIND_RELATION};
 const UPPERREL_ORDERED: i64 = 6;
 
 fn split_quals(
-    root: *mut c_void,
-    rel: *mut c_void,
-    ii: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+    ii: *mut sift_abi::HostIndexOptInfo,
     ranked: bool,
 ) -> Result<Option<ScanCand>, SiftError> {
     let cat = catalog_oids()?;
@@ -46,7 +46,7 @@ fn split_quals(
         return Ok(None);
     }
     let mut cand = ScanCand {
-        index: ii,
+        index: ii.cast(),
         ..ScanCand::default()
     };
     let br = host::rel_info(rel).restricts;
@@ -78,7 +78,7 @@ fn split_quals(
     Ok(Some(cand))
 }
 
-fn score_cutoffs(rel: *mut c_void) -> Result<*mut c_void, SiftError> {
+fn score_cutoffs(rel: *mut sift_abi::HostRelOptInfo) -> Result<*mut c_void, SiftError> {
     let ri = host::rel_info(rel);
     let relid = ri.relid as u32;
     let mut cuts = ptr::null_mut();
@@ -141,7 +141,10 @@ fn carry_scores(path: *mut c_void, scores: *mut c_void) -> Result<(), SiftError>
     Ok(())
 }
 
-fn carry_parent_scores(root: *mut c_void, rel: *mut c_void) -> Result<(), SiftError> {
+fn carry_parent_scores(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+) -> Result<(), SiftError> {
     let scores = score_exprs(root, rel)?;
     let plist = host::rel_paths(rel).paths;
     let n = list_len(plist);
@@ -155,8 +158,8 @@ fn carry_parent_scores(root: *mut c_void, rel: *mut c_void) -> Result<(), SiftEr
 }
 
 fn join_scores(
-    root: *mut c_void,
-    joinrel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    joinrel: *mut sift_abi::HostRelOptInfo,
     scored: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     let jrelids = host::rel_info(joinrel).relids;
@@ -164,17 +167,17 @@ fn join_scores(
     let n = list_len(scored);
     for i in 0..n {
         let r = list_nth(scored, i);
-        let rid = host::rel_info(r).relid as i32;
+        let rid = host::rel_info(r.cast()).relid as i32;
         if bms_is_member(rid, jrelids)? {
-            scores = list_concat_unique(scores, score_exprs(root, r)?)?;
+            scores = list_concat_unique(scores, score_exprs(root, r.cast())?)?;
         }
     }
     Ok(scores)
 }
 
 fn carry_join_scores(
-    root: *mut c_void,
-    joinrel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    joinrel: *mut sift_abi::HostRelOptInfo,
     scored: *mut c_void,
 ) -> Result<(), SiftError> {
     let scores = join_scores(root, joinrel, scored)?;
@@ -195,8 +198,8 @@ fn carry_join_scores(
 }
 
 pub(super) fn set_join_pathlist(
-    root: *mut c_void,
-    joinrel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    joinrel: *mut sift_abi::HostRelOptInfo,
     outerrel: *mut c_void,
     innerrel: *mut c_void,
     jointype: i32,
@@ -204,7 +207,7 @@ pub(super) fn set_join_pathlist(
 ) -> Result<(), SiftError> {
     let js = hook_dispatch::join_sources(
         root,
-        joinrel,
+        joinrel.cast(),
         outerrel,
         innerrel,
         extra,
@@ -214,7 +217,7 @@ pub(super) fn set_join_pathlist(
     let no_scores = join_scores(root, joinrel, scored)?.is_null();
     planner_costs::join_agg_paths(
         root,
-        joinrel,
+        joinrel.cast(),
         outerrel,
         innerrel,
         extra,
@@ -232,12 +235,12 @@ pub(super) fn set_join_pathlist(
 }
 
 pub(super) fn set_rel_pathlist(
-    root: *mut c_void,
-    rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
     rti: u32,
     rte: *mut c_void,
 ) -> Result<(), SiftError> {
-    let pre = planner_costs::rel_agg_paths(root, rel, rte, u64::from(rti))?;
+    let pre = planner_costs::rel_agg_paths(root, rel.cast(), rte, u64::from(rti))?;
     let (rtekind, relkind, reloptkind, cmd) = (pre.rtekind, pre.relkind, pre.kind, pre.command);
     let (inh, dummy, has_ret, has_rowmarks) =
         (pre.inherit, pre.dummy, pre.has_returning, pre.rowmarks);
@@ -320,7 +323,7 @@ pub(super) fn set_rel_pathlist(
         let ni = list_len(idxlist);
         for i in 0..ni {
             let ii = list_nth(idxlist, i);
-            let Some(mut cand) = split_quals(root, rel, ii, only_best)? else {
+            let Some(mut cand) = split_quals(root, rel, ii.cast(), only_best)? else {
                 continue;
             };
             let k0 = if cuts_from_above(cuts, rti)? {
@@ -439,7 +442,7 @@ fn plain_count(expr: *mut c_void) -> Result<bool, SiftError> {
 }
 
 fn count_match_groups(
-    ii: *mut c_void,
+    ii: *mut sift_abi::HostIndexOptInfo,
     group_exprs: *mut c_void,
     target_exprs: *mut c_void,
     cand: &mut ScanCand,
@@ -497,17 +500,17 @@ fn count_match_groups(
 }
 
 pub(crate) fn count_upper_paths(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     stage: i64,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<(), SiftError> {
     let g = planner_globals();
     let cat = catalog_oids()?;
     if stage != i64::from(pg_layout().upperrel_group_agg) || !g.enable_scan || cat.am == 0 {
         return Ok(());
     }
-    let chk = hook_dispatch::group_keys(root, input_rel, output_rel)?;
+    let chk = hook_dispatch::group_keys(root, input_rel.cast(), output_rel.cast())?;
     if !chk.valid {
         return Ok(());
     }
@@ -517,11 +520,11 @@ pub(crate) fn count_upper_paths(
     let mut matched = None;
     for i in 0..ni {
         let ii = list_nth(idxlist, i);
-        let Some(mut cand) = split_quals(root, input_rel, ii, false)? else {
+        let Some(mut cand) = split_quals(root, input_rel, ii.cast(), false)? else {
             continue;
         };
         if (cand.residual.is_null() || cand.attr_all)
-            && count_match_groups(ii, group_exprs, target_exprs, &mut cand)?
+            && count_match_groups(ii.cast(), group_exprs, target_exprs, &mut cand)?
         {
             matched = Some(cand);
             break;
@@ -563,10 +566,10 @@ fn sorted_gather_of_ranked(path: *mut c_void) -> Result<bool, SiftError> {
 }
 
 pub(super) fn upper_paths_post(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     stage: i64,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<(), SiftError> {
     if stage == i64::from(pg_layout().upperrel_group_agg) {
         let info = hook_dispatch::inheritance(root, input_rel)?;

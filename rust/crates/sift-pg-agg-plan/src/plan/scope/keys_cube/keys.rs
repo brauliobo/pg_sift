@@ -727,7 +727,7 @@ pub fn route_find(
             if ci[1] as u32 == scope_am
                 && (nkey < 1 || k0 == 0 || k0 == fact_att)
                 && cat(5, p2u(p), 0, 3, &[p2u(fact), cand])?[0] != 0
-                && unsafe { (*p).index } == ix
+                && unsafe { (*p).index } == ix.cast()
                 && unsafe { match_fn(p, arg) }
             {
                 unsafe { *summary = ci[0] as u32 };
@@ -740,7 +740,7 @@ pub fn route_find(
 
 pub fn route_members(
     scope: *const c_void,
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,
     dim: *mut c_void,
     ix: *mut c_void,
@@ -774,7 +774,7 @@ pub fn route_members(
     p.scope = scope;
     p.root = root;
     p.fact = fact;
-    p.index = ix;
+    p.index = ix.cast();
     p.route = true;
     let mut o_val = 0i32;
     if !ix.is_null()
@@ -805,12 +805,12 @@ pub fn route_members(
         cp.scope = scope;
         cp.root = root;
         cp.fact = fact;
-        cp.index = ix;
+        cp.index = ix.cast();
         cp.route = true;
         if ci[1] as u32 == scope_am
             && (nkey < 1 || k0 == 0 || k0 == fact_att)
             && cat(5, p2u(&cp), 0, 3, &[p2u(fact), cand])?[0] != 0
-            && cp.index == ix
+            && cp.index == ix.cast()
             && route_member_matches(&mut cp, dim, fact_att, &mut o_val)?
         {
             unsafe {
@@ -832,7 +832,7 @@ pub fn route_members(
 /// All pointers must be valid.
 pub unsafe extern "C" fn sift_agg_scope_route_member(
     scope: *const c_void,
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,
     dim: *mut c_void,
     ix: *mut c_void,

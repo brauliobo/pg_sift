@@ -5,7 +5,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::ws::{
     SiftColSelC, SiftColUnitC, allocset_create, sift_r3_mcxt_reset, sift_r3_mcxt_switch,
@@ -431,7 +431,7 @@ pub unsafe fn sift_rs_col_gettuple_inner(
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe fn sift_rs_col_ambeginscan(
-    index: *mut c_void,
+    index: *mut HostRel,
     nkeys: c_int,
     norderbys: c_int,
     out: *mut *mut c_void,
@@ -500,7 +500,7 @@ pub unsafe extern "C" fn sift_col_returns_str(
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe fn sift_rs_col_amcanreturn(
-    index: *mut c_void,
+    index: *mut HostRel,
     attno: c_int,
     out: *mut bool,
     err: *mut SiftErrBuf,

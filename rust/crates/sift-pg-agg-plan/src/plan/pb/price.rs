@@ -50,7 +50,7 @@ pub fn index_view(ix: *const c_void) -> Result<*const SiftCardStatsView, SiftErr
 }
 
 fn var_correlation(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     var: *mut c_void,
     lead_att: i16,
     strict_lead: bool,
@@ -64,7 +64,7 @@ fn var_correlation(
     if lead_att < 0 || (strict_lead && lead_att > 0) {
         return Ok(0.0);
     }
-    let sa = pb_op2(backend::core_ops::tail::stats, 5, root, var)?;
+    let sa = pb_op2(backend::core_ops::tail::stats, 5, root.cast(), var)?;
     Ok(sa.d[0])
 }
 
@@ -100,7 +100,7 @@ fn zone_answers(clause: *const c_void) -> Result<bool, SiftError> {
 }
 
 fn clause_share(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *const c_void,
     ri: *mut c_void,
     lead_att: i16,
@@ -147,12 +147,12 @@ fn clause_share(
             }
         }
     }
-    let sa = pb_op2(backend::core_ops::tail::selectivity, 4, root, ri)?;
+    let sa = pb_op2(backend::core_ops::tail::selectivity, 4, root.cast(), ri)?;
     Ok(clause_share_exact(sa.d[0], c, gran_rows))
 }
 
 pub(super) fn key_skew_or_excess(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     att: i16,
     excess_args: Option<(f64, f64)>,
@@ -164,7 +164,7 @@ pub(super) fn key_skew_or_excess(
     }
     let mut sa = SiftPbLeafArgs::default();
     sa.u[0] = 6; // key_mcv(root, rel, att) -> (got, nd, null_frac, numbers_ptr, nnumbers, slot_handle)
-    sa.p[0] = root;
+    sa.p[0] = root.cast();
     sa.p[1] = rel;
     sa.i[0] = att as i64;
     backend::core_ops::tail::stats(&mut sa)?;
@@ -218,7 +218,7 @@ pub fn sets_groups_rs(
 
     let est_one = |exprs: *mut c_void| -> Result<f64, SiftError> {
         if use_card {
-            card_group_estimate_rs(root, rel, ix, exprs, rows)
+            card_group_estimate_rs(root.cast(), rel, ix, exprs, rows)
         } else {
             let mut eg = SiftPbLeafArgs::default();
             eg.u[0] = 5;
@@ -284,7 +284,7 @@ pub(super) fn reported_groups_rs(
 }
 
 fn clauses_prune(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *const c_void,
     clauses: *const c_void,
     lead_att: i16,
@@ -298,7 +298,7 @@ fn clauses_prune(
 }
 
 pub fn clause_prune_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     clauses: *const c_void,
     lead_att: i16,
 ) -> Result<f64, SiftError> {
@@ -350,7 +350,7 @@ thread_local! {
 }
 
 pub(super) fn table_prune_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     relid: u32,
     clauses: *const c_void,
     lead_att: i16,
@@ -473,7 +473,7 @@ fn param_zone_clause(ri: *const c_void) -> Result<bool, SiftError> {
 }
 
 pub fn f_prune(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     ix: *const c_void,
     view: *const SiftCardStatsView,
@@ -517,7 +517,7 @@ pub fn f_prune(
 }
 
 pub fn index_prune_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     ix: *const c_void,
     clauses: *mut c_void,
@@ -569,6 +569,6 @@ pub(super) fn export_var_clustered(
     v: *mut c_void,
     ld: i16,
 ) -> Result<f64, SiftError> {
-    let c = var_correlation(r, v, ld, true)?;
+    let c = var_correlation(r.cast(), v, ld, true)?;
     Ok(var_clustered(c, false))
 }

@@ -87,7 +87,7 @@ pub unsafe fn sift_cpg_mcxt_current() -> *mut c_void {
 }
 
 unsafe extern "C" {
-    pub fn sift_col_options(index: *mut c_void) -> *const c_void;
+    pub fn sift_col_options(index: *mut sift_abi::HostRel) -> *const c_void;
 }
 
 #[repr(C)]
@@ -111,7 +111,7 @@ pub(crate) struct RelationInfo {
 }
 
 unsafe extern "C" {
-    pub(crate) fn cm_rel_info(rel: *mut c_void) -> RelationInfo;
+    pub(crate) fn cm_rel_info(rel: *mut sift_abi::HostRel) -> RelationInfo;
 }
 
 #[repr(C)]
@@ -131,7 +131,7 @@ unsafe extern "C" {
 }
 
 #[inline]
-pub unsafe fn cm_opt_str_raw(index: *mut c_void, field_id: i64) -> (*const c_char, i64) {
+pub unsafe fn cm_opt_str_raw(index: *mut sift_abi::HostRel, field_id: i64) -> (*const c_char, i64) {
     let o = unsafe { sift_col_options(index) };
 
     let option_string = unsafe { access::sift_cm_option_string(o as *mut c_void, field_id) };
@@ -155,10 +155,13 @@ pub unsafe fn cm_pstrdup(
 
 // ---- col_admin.rs host helpers ----
 
-pub unsafe fn sift_r3_cache_stats_init(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_cache_stats_init(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     let mut rsi = ptr::null_mut();
     crate::try_status!(unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, err) });
-    unsafe { access::sift_cm_cache_stats_init(fcinfo, err) }
+    unsafe { access::sift_cm_cache_stats_init(fcinfo.cast(), err) }
 }
 
 pub unsafe fn sift_r3_cache_kind_next(
@@ -200,7 +203,7 @@ pub unsafe fn sift_r3_cache_kind_next(
 }
 
 pub unsafe fn sift_r3_cache_stats_put(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     row: *const CR3CacheRow,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -226,13 +229,13 @@ pub unsafe fn sift_r3_cache_stats_put(
     ];
     let c_i0: i64 = 0;
 
-    let call_info = unsafe { access::sift_cm_call_info(fcinfo, c_i0) };
+    let call_info = unsafe { access::sift_cm_call_info(fcinfo.cast(), c_i0) };
     let rsi = call_info.result_info;
     unsafe { sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), err) }
 }
 
 pub unsafe fn sift_r3_shm_put_row(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     name: *const c_char,
     has_size: bool,
     size: u64,
@@ -261,7 +264,7 @@ pub unsafe fn sift_r3_shm_put_row(
     }
     let c_i0: i64 = 0;
 
-    let call_info = unsafe { access::sift_cm_call_info(fcinfo, c_i0) };
+    let call_info = unsafe { access::sift_cm_call_info(fcinfo.cast(), c_i0) };
     unsafe { sift_cpg_srf_put(call_info.result_info, vals.as_ptr(), nulls.as_ptr(), err) }
 }
 
@@ -300,7 +303,13 @@ pub unsafe fn sift_r3_proj_filter_served_pg(
     }
     let mut c_res: bool = false;
     let st = unsafe {
-        access::sift_cm_proj_filter_served_pg(heap, idx, filter as *mut c_void, &mut c_res, err)
+        access::sift_cm_proj_filter_served_pg(
+            heap.cast(),
+            idx.cast(),
+            filter as *mut c_void,
+            &mut c_res,
+            err,
+        )
     };
     unsafe {
         sift_cpg_rel_close(idx, ACCESS_SHARE_LOCK);
@@ -352,7 +361,7 @@ pub unsafe fn sift_r3_ix_att_pos_pg(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out = 0 };
-    let info = unsafe { cm_rel_info(ix) };
+    let info = unsafe { cm_rel_info(ix.cast()) };
     let natts = info.natts as usize;
     let keys = info.keys;
     for i in 0..natts {
@@ -373,7 +382,7 @@ pub unsafe fn sift_r3_ix_att_pos_pg(
 // ---- col_am_router.rs host helpers ----
 
 pub unsafe fn sift_r3_col_format1_only_try(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     out_only: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -390,7 +399,7 @@ pub unsafe fn sift_r3_col_reset_test_workers() {
 }
 
 pub unsafe fn sift_r3_col_quarantine_skips_try(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     skip_kind: c_int,
     out_skip: &mut bool,
     _err: *mut SiftErrBuf,
@@ -418,7 +427,7 @@ unsafe extern "C" {
 
 unsafe extern "C" {
     pub fn sift_r3_shm_notes_copy(copy: *mut CR3ShmNote) -> c_int;
-    pub fn sift_r3_ix_rel_can_ios(rel: *mut c_void, snap: *mut c_void) -> bool;
+    pub fn sift_r3_ix_rel_can_ios(rel: *mut sift_abi::HostRel, snap: *mut c_void) -> bool;
     pub fn sift_r3_ixscan_open_and_rescan(
         s: *mut CSiftIxScan,
         keys: *mut c_void,
@@ -466,21 +475,21 @@ unsafe extern "C" {
     pub fn sift_r3_col_ops_flush_held_try(ops: *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_r3_col_ops_check_build_try(
         ops: *const c_void,
-        heap: *mut c_void,
-        index: *mut c_void,
+        heap: *mut sift_abi::HostRel,
+        index: *mut sift_abi::HostRel,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_col_ambuild_run_try(
         ops: *const c_void,
-        heap: *mut c_void,
-        index: *mut c_void,
+        heap: *mut sift_abi::HostRel,
+        index: *mut sift_abi::HostRel,
         info: *mut c_void,
         out_res: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_col_ambuildempty_run_try(
         ops: *const c_void,
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }

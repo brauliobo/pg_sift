@@ -6,7 +6,7 @@ use core::mem::MaybeUninit;
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
@@ -58,7 +58,7 @@ unsafe fn pinned_leaf(lay: *const SiftSrcLayoutC, q: *mut c_void) -> Result<c_in
 
 unsafe fn gwalk_rows_impl(
     sh: &SiftF1GWalkShapeC,
-    index: *mut c_void,
+    index: *mut HostRel,
     indexqual: *mut c_void,
     sel: f64,
 ) -> Result<f64, SiftError> {
@@ -70,7 +70,7 @@ unsafe fn gwalk_rows_impl(
         .i(1, 0)
         .i(2, 2)
         .p(0, index)
-        .p(3, ptr::from_mut(&mut st).cast())
+        .p(3, ptr::from_mut(&mut st))
         .b(0, false);
     unsafe { f1a2_try(2, &mut rs)? };
     let group = st.gord_group[leaf as usize];
@@ -150,8 +150,8 @@ pub unsafe extern "C" fn sift_rs_f1_ord_scan_rows(
     rows: *mut c_void,
     totals: *mut c_void,
     star: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
     quals: *const c_void,
@@ -218,7 +218,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_walk_rows(spec_p: *const CSiftAggSpec, s
 
 struct TopNSrc {
     cx: *mut HostMemCtx,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     snapshot: *mut c_void,
     nkeys: usize,
     typid: [u32; SIFT_TOURN_MAX_KEYS],
@@ -272,8 +272,7 @@ unsafe extern "C" fn topn_scan_tramp(src: *mut c_void, t: *mut c_void, _tok: *co
                 let mut ro = SiftF1APgReq::sub(0)
                     .i(1, 4)
                     .i(2, 4)
-                    .p(0, t)
-                    .p(1, ptr::from_ref(&row).cast_mut().cast())
+                    .ptrs((t, ptr::from_ref(&row).cast_mut()))
                     .b(0, false);
                 f1a2_try(3, &mut ro)?;
             }
@@ -317,9 +316,7 @@ unsafe extern "C" fn topn_fetch_tramp(
             let td = key_to_tid_d(w.tid);
             let blk = (u32::from(td.bi_hi) << 16) | u32::from(td.bi_lo);
             let mut rf = SiftF1APgReq::sub(9)
-                .p(0, s.fetch)
-                .p(1, s.snapshot)
-                .p(2, s.slot)
+                .ptrs((s.fetch, s.snapshot, s.slot))
                 .u(0, blk)
                 .u(1, u32::from(td.ip_posid));
             call3(20, &mut rf)?;
@@ -393,8 +390,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
             let qcx: *mut HostMemCtx = res_es.p[1].cast();
             let snap = res_es.p[2];
             let mut rmc = SiftF1APgReq::sub(0)
-                .p(0, qcx.cast())
-                .p(1, c"sift f1 topn".as_ptr().cast_mut().cast())
+                .ptrs((qcx, c"sift f1 topn".as_ptr().cast_mut()))
                 .b(1, true);
             call3(10, &mut rmc)?;
             let cx: *mut HostMemCtx = rmc.p[2].cast();

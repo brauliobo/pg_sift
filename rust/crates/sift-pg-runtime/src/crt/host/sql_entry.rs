@@ -25,7 +25,7 @@ use super::sql_host::{
 };
 
 pub(crate) unsafe fn sift_crt_index_format(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,
     out_datum: *mut usize,
     err: *mut SiftErrBuf,
@@ -37,7 +37,7 @@ pub(crate) unsafe fn sift_crt_index_format(
     st_try!(unsafe {
         super::return_value(&mut d, |result| {
             pg::sift_crt_pg_result_row(
-                fcinfo,
+                fcinfo.cast(),
                 v.as_mut_ptr().cast(),
                 nulls.as_mut_ptr().cast(),
                 result,
@@ -57,14 +57,14 @@ struct CPartResult {
 }
 
 pub(crate) unsafe fn sift_crt_parts(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut rsi: *mut c_void = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut rsi, |result| {
-            pg::sift_crt_pg_init_srf(fcinfo, result, err)
+            pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
         })
     });
     let desc = unsafe { pg::sift_crt_pg_set_desc(rsi) as usize as *mut c_void };
@@ -78,14 +78,14 @@ pub(crate) unsafe fn sift_crt_parts(
 }
 
 pub(crate) unsafe fn sift_crt_space(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut rsi: *mut c_void = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut rsi, |result| {
-            pg::sift_crt_pg_init_srf(fcinfo, result, err)
+            pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
         })
     });
     let desc = unsafe { pg::sift_crt_pg_set_desc(rsi) as usize as *mut c_void };
@@ -104,7 +104,7 @@ pub(crate) unsafe fn sift_crt_space(
 }
 
 pub(crate) unsafe fn sift_crt_maintain(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -112,7 +112,7 @@ pub(crate) unsafe fn sift_crt_maintain(
     let mut rsi: *mut c_void = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut rsi, |result| {
-            pg::sift_crt_pg_init_srf(fcinfo, result, err)
+            pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
         })
     });
     let desc = unsafe { pg::sift_crt_pg_set_desc(rsi) as usize as *mut c_void };
@@ -151,7 +151,7 @@ pub(crate) unsafe fn sift_crt_maintain(
 }
 
 pub(crate) unsafe fn sift_crt_status(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     has_relid: bool,
     relid: u32,
     with_health: bool,
@@ -160,7 +160,7 @@ pub(crate) unsafe fn sift_crt_status(
     let mut rsi: *mut c_void = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut rsi, |result| {
-            pg::sift_crt_pg_init_srf(fcinfo, result, err)
+            pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
         })
     });
     let desc = unsafe { pg::sift_crt_pg_set_desc(rsi) as usize as *mut c_void };

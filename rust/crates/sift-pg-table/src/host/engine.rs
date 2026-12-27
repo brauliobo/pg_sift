@@ -7,7 +7,7 @@ host_table! {
 engine EngineHost;
 #[allow(non_snake_case)]
 rs_unsafe fn IsolationUsesXactSnapshot() -> bool;
-rs_safe fn direct_stor_op(rel: *mut c_void) -> Result<u16, sift_host::SiftError>;
+rs_safe fn direct_stor_op(rel: *mut sift_abi::HostRel) -> Result<u16, sift_host::SiftError>;
 rs_safe fn emit_pg_msg(
     elevel: i64,
     msg: &str,
@@ -22,11 +22,11 @@ rs_safe fn jpg_in(
     inp: &[u64],
 ) -> Result<u64, sift_host::SiftError>;
 rs_safe fn key_order_check_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     spec: *const c_char,
 ) -> Result<*mut c_char, sift_host::SiftError>;
 rs_safe fn key_order_notice_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     spec: *const c_char,
 ) -> Result<(), sift_host::SiftError>;
 rs_safe fn mcxt_delete(cx: *mut c_void) -> Result<(), sift_host::SiftError>;

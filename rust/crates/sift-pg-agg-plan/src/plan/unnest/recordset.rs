@@ -738,8 +738,7 @@ unsafe fn member_casts(
     unsafe {
         let ev_jbv = if !(*rv.elem_jbv).is_null() {
             (*rv.elem_jbv)
-                .cast::<u8>()
-                .add((k as usize) * jbv_sz)
+                .byte_add((k as usize) * jbv_sz)
                 .cast::<c_void>()
         } else {
             ptr::null_mut()

@@ -68,7 +68,7 @@ unsafe extern "C" fn add_page_cb(cp: *mut c_void, blk: u32, offmask: *const u64)
 /// `fcinfo`, `out_d` must be valid.
 pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
     which: c_int,
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     out_d: *mut usize,
 ) -> Result<(), SiftError> {
     unsafe { *out_d = 0 };

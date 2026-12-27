@@ -44,15 +44,10 @@ impl Default for CF1ScanHostOp {
     }
 }
 
-use crate::dml::gscan_exec::gscan_rel_nav_rs;
+use crate::dml::gscan_exec::{GscanState, gscan_rel_nav_rs};
 use crate::dml::leaf::Q_F1_SCAN_FIELDS;
 use crate::dml::scan_io::scan_host_op_impl;
 use crate::table::f2::leaf::tbl_q_ptr;
-
-#[inline]
-fn gscan_rel_nav(g: *mut c_void) -> (*mut c_void, *mut c_void) {
-    gscan_rel_nav_rs(g)
-}
 
 #[inline]
 fn scan_rel_rs(scan: *mut c_void) -> (*mut c_void, *mut c_void) {
@@ -73,10 +68,10 @@ fn scan_host_op(op: c_int, io: &mut CF1ScanHostOp) -> Result<(), SiftError> {
 ///
 /// # Safety
 /// `g` must be a valid `SiftTblGroupScan`.
-pub unsafe fn sift_tbl_gscan_seek_end(g: *mut c_void) {
+pub(crate) unsafe fn sift_tbl_gscan_seek_end(g: *mut GscanState) {
     // SAFETY: reads `g->rel` and `g->nav`, then invokes Rust navigator inside `SiftFfiFrame`.
     unsafe {
-        let (rel, nav) = gscan_rel_nav(g);
+        let (rel, nav) = gscan_rel_nav_rs(g);
         let _ = rs_out(rel, false, |out, eb| {
             sift_rs_f1_gnav_step(nav, g, 0, ptr::null_mut(), out, eb)
         });
@@ -87,10 +82,10 @@ pub unsafe fn sift_tbl_gscan_seek_end(g: *mut c_void) {
 ///
 /// # Safety
 /// `g` and `rv` must be valid pointers.
-pub unsafe fn sift_tbl_gscan_next(g: *mut c_void, rv: *mut c_void) -> bool {
+pub(crate) unsafe fn sift_tbl_gscan_next(g: *mut GscanState, rv: *mut c_void) -> bool {
     // SAFETY: invokes Rust navigator inside `SiftFfiFrame`.
     unsafe {
-        let (rel, nav) = gscan_rel_nav(g);
+        let (rel, nav) = gscan_rel_nav_rs(g);
         rs_out(rel, false, |out, eb| {
             sift_rs_f1_gnav_step(nav, g, 1, rv, out, eb)
         })
@@ -101,10 +96,10 @@ pub unsafe fn sift_tbl_gscan_next(g: *mut c_void, rv: *mut c_void) -> bool {
 ///
 /// # Safety
 /// `g` and `rv` must be valid pointers.
-pub unsafe fn sift_tbl_gscan_prev(g: *mut c_void, rv: *mut c_void) -> bool {
+pub(crate) unsafe fn sift_tbl_gscan_prev(g: *mut GscanState, rv: *mut c_void) -> bool {
     // SAFETY: invokes Rust navigator inside `SiftFfiFrame`.
     unsafe {
-        let (rel, nav) = gscan_rel_nav(g);
+        let (rel, nav) = gscan_rel_nav_rs(g);
         rs_out(rel, false, |out, eb| {
             sift_rs_f1_gnav_step(nav, g, 2, rv, out, eb)
         })
@@ -147,7 +142,7 @@ pub unsafe extern "C" fn sift_tbl_scan_getnextslot(
     // SAFETY: pushes errctx via host op, invokes Rust scan engine, pops errctx.
     unsafe {
         let (rel, rs) = scan_rel_rs(scan);
-        tbl_pg_val(rel, || {
+        tbl_pg_val(rel.cast(), || {
             let mut io = CF1ScanHostOp {
                 p0: scan,
                 p1: slot,
@@ -177,7 +172,7 @@ unsafe fn run_with_scan_ctx(
     // SAFETY: fetches scan metadata, pushes host guard, invokes callback, pops guard.
     unsafe {
         let (rel, rs) = scan_rel_rs(scan);
-        tbl_pg_val(rel, || {
+        tbl_pg_val(rel.cast(), || {
             let mut io = CF1ScanHostOp {
                 p0: scan,
                 ..Default::default()
@@ -227,7 +222,7 @@ pub unsafe extern "C" fn sift_tbl_scan_sample_next_tuple(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         let (rel, rs) = scan_rel_rs(scan);
-        rs_out(rel, false, |out, eb| {
+        rs_out(rel.cast(), false, |out, eb| {
             sift_rs_f1_scan_sample_tup(rs, scan, scanstate, slot, out, eb)
         })
     }
@@ -264,7 +259,7 @@ pub unsafe extern "C" fn sift_tbl_tuple_get_latest_tid(
     // SAFETY: invokes Rust latest-TID walker inside `SiftFfiFrame`.
     unsafe {
         let (rel, _rs) = scan_rel_rs(scan);
-        tbl_pg_void(rel, || {
+        tbl_pg_void(rel.cast(), || {
             let mut io = CF1ScanHostOp {
                 p0: scan,
                 u64_0: item_ptr_bound_pack(*tid),

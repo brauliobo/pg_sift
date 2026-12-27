@@ -2,7 +2,7 @@ use super::*;
 use crate::host::{sift_f2_gbuf_track_xact, sift_f2_gbuf_untrack_xact};
 
 pub unsafe fn cc_cd_create_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     tv: *const c_void,
     cx_out: *mut *mut c_void,
@@ -79,16 +79,7 @@ pub unsafe fn cc_cd_create_try(
             e.part_id
         ))
         .unwrap_or_default();
-        cd_op(
-            2,
-            &mut CSiftF2PgIo {
-                p0: rel,
-                a: 6,
-                b: 0,
-                cp0: msg.as_ptr().cast(),
-                ..Default::default()
-            },
-        )?;
+        report_chain_corruption(rel, &msg)?;
     }
     unsafe {
         sift_rs_col_delta_watch_set(&mut (*raw).watch, c_int::from(a.npages), &r);
@@ -123,7 +114,7 @@ unsafe extern "C" fn cc_cnt_rows_cb(arg: *mut c_void, page: *const c_char, _d: c
 }
 
 pub unsafe fn cc_cd_fits_read_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     a_p: *const CSiftColDeltaAnchor,
     rows_out: &mut u64,
@@ -193,7 +184,7 @@ pub unsafe fn gc_g_init() {
 }
 
 pub unsafe fn gc_g_key(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut c_void,
     pin: *mut c_void,
     g: u32,
@@ -285,8 +276,7 @@ unsafe fn lru_first_entry() -> *mut CF2GcEntry {
         }
         (*head)
             .next
-            .cast::<u8>()
-            .sub(
+            .byte_sub(
                 core::mem::offset_of!(CF2GcEntry, hold) + core::mem::offset_of!(CSiftLruHold, node),
             )
             .cast()
@@ -322,9 +312,9 @@ pub unsafe fn gc_g_drop_entry(e_raw: *mut c_void, gb: *mut c_void) {
     unsafe {
         dlist_delete(&raw mut e.hold.node);
         *gb.cast::<*mut c_void>() = ptr::null_mut();
-        *gb.cast::<u8>().add(376).cast::<*mut c_void>() = ptr::null_mut();
-        *gb.cast::<u8>().add(368).cast::<*mut c_void>() = ptr::null_mut();
-        *gb.cast::<u8>().add(364).cast::<bool>() = false;
+        *gb.byte_add(376).cast::<*mut c_void>() = ptr::null_mut();
+        *gb.byte_add(368).cast::<*mut c_void>() = ptr::null_mut();
+        *gb.byte_add(364).cast::<bool>() = false;
         sift_f2_gbuf_unref(gb);
         sift_host_free(e_raw);
         sift_mem_trim_if_free(256 * 1024);
@@ -333,12 +323,12 @@ pub unsafe fn gc_g_drop_entry(e_raw: *mut c_void, gb: *mut c_void) {
 
 pub unsafe fn gc_g_bytes(gb_p: *const c_void) -> usize {
     let g = unsafe { &*gb_p.cast::<CSiftF2GranuleBuf>() };
-    let cx = unsafe { *gb_p.cast::<u8>().add(16).cast::<*mut c_void>() };
+    let cx = unsafe { *gb_p.byte_add(16).cast::<*mut c_void>() };
     if !cx.is_null() {
         return unsafe { sift_f2_gbuf_bytes(gb_p) };
     }
     let data_len = unsafe { *g._gdesc_pad.as_ptr().add(32).cast::<u32>() } as usize;
-    let ncols = unsafe { *gb_p.cast::<u8>().add(78).cast::<u16>() } as usize;
+    let ncols = unsafe { *gb_p.byte_add(78).cast::<u16>() } as usize;
     let nrows = usize::from(g.nrows);
     let mut n = size_of::<CSiftF2GranuleBuf>()
         + data_len
@@ -360,14 +350,14 @@ pub unsafe fn gc_g_bytes(gb_p: *const c_void) -> usize {
 }
 
 pub unsafe fn gc_g_load_lazy_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     p: *mut c_void,
     g: u32,
 ) -> Result<(*mut c_void, usize), SiftError> {
     let mut io = CSiftF2PgIo {
         a: 3,
-        p0: rel,
+        p0: rel.cast(),
         p1: s,
         p2: p,
         b: g,
@@ -378,7 +368,7 @@ pub unsafe fn gc_g_load_lazy_try(
 }
 
 pub unsafe fn gc_g_track_uncached_try(gb: *mut c_void) -> Result<(), sift_host::SiftError> {
-    let gcx = unsafe { *gb.cast::<u8>().add(16).cast::<*mut c_void>() };
+    let gcx = unsafe { *gb.byte_add(16).cast::<*mut c_void>() };
     unsafe {
         sift_cache_adopt_in_raw(gcx, sift_f2_pg_top_xact_cx());
         sift_f2_gbuf_track_xact(gb);
@@ -408,11 +398,11 @@ pub unsafe fn gc_g_adopt_and_attach_try(
     }
     let e = unsafe { &mut *raw.cast::<CF2GcEntry>() };
     e.key = unsafe { *k };
-    let buf_cx = unsafe { *gb.cast::<u8>().add(16).cast::<*mut c_void>() };
+    let buf_cx = unsafe { *gb.byte_add(16).cast::<*mut c_void>() };
     unsafe {
         sift_cache_adopt_in_raw(buf_cx, gcx);
         sift_f2_gbuf_untrack_xact(gb);
-        *gb.cast::<u8>().add(364).cast::<bool>() = true;
+        *gb.byte_add(364).cast::<bool>() = true;
         let _ = sift_f2_gbuf_ref(gb);
         e.hold = CSiftLruHold {
             queue: F2_GC_EVICTION.0.get(),
@@ -436,8 +426,8 @@ pub unsafe fn gc_g_adopt_and_attach_try(
 
 pub unsafe fn gc_g_set_idle_cb(e: *mut c_void, gb: *mut c_void) {
     unsafe {
-        *gb.cast::<u8>().add(368).cast::<*mut c_void>() = e;
-        *gb.cast::<u8>().add(376).cast::<*const c_void>() = f2_gc_idle_cb as *const c_void;
+        *gb.byte_add(368).cast::<*mut c_void>() = e;
+        *gb.byte_add(376).cast::<*const c_void>() = f2_gc_idle_cb as *const c_void;
     }
 }
 
@@ -454,7 +444,7 @@ pub unsafe fn gc_g_release_hold(e_raw: *mut c_void) {
 }
 
 pub unsafe fn gc_g_refcnt(gb: *const c_void) -> i64 {
-    i64::from(unsafe { *gb.cast::<u8>().add(8).cast::<u32>() })
+    i64::from(unsafe { *gb.byte_add(8).cast::<u32>() })
 }
 
 pub unsafe fn gc_f_init() {
@@ -465,7 +455,7 @@ pub unsafe fn gc_f_init() {
 }
 
 pub unsafe fn gc_f_key(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     gb: *const c_void,
     ph: c_int,
     row: u16,
@@ -479,7 +469,7 @@ pub unsafe fn gc_f_key(
     let mut ok = false;
     let mut fref = [0u32; 2];
     let mut eb = SiftErrBuf::zeroed();
-    let view = unsafe { gb.cast::<u8>().add(112).cast() };
+    let view = unsafe { gb.byte_add(112).cast() };
     let st = unsafe {
         sift_rs_granule_frame_ref(view, ph, row, fref.as_mut_ptr().cast(), &mut ok, &mut eb)
     };
@@ -551,14 +541,14 @@ pub unsafe fn gc_f_inflate_try(
                     return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
                 }
                 unsafe { *fo = ptr_f.cast() };
-                let view = unsafe { gb.cast::<u8>().add(112).cast() };
+                let view = unsafe { gb.byte_add(112).cast() };
                 host_try(|eb2| unsafe {
                     sift_rs_granule_frame_f8(view, col as c_int, fr, ptr_f.cast(), eb2)
                 })?;
                 unsafe { *eb_out = 96 + SIFT_FRAME_ROWS * 8 };
             } else {
                 let mut nstr = 0i32;
-                let view = unsafe { gb.cast::<u8>().add(112).cast() };
+                let view = unsafe { gb.byte_add(112).cast() };
                 host_try(|eb2| unsafe {
                     sift_rs_granule_frame_str(view, col as c_int, fr, oo, bo, &mut nstr, eb2)
                 })?;
@@ -689,7 +679,7 @@ pub unsafe fn gc_b_init() {
 }
 
 pub unsafe fn gc_b_key(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pin: *mut c_void,
     blk: u32,
     uc: *mut bool,
@@ -725,7 +715,7 @@ pub unsafe fn gc_b_drop_unkept() {
 }
 
 pub unsafe fn gc_b_read_unkept_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pin: *mut c_void,
     blk: u32,
     out: *mut *const c_void,
@@ -751,7 +741,7 @@ pub unsafe fn gc_b_read_unkept_try(
 }
 
 pub unsafe fn gc_b_read_cached_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pin: *mut c_void,
     blk: u32,
     out: *mut *mut c_void,
@@ -769,7 +759,7 @@ pub unsafe fn gc_b_read_cached_try(
 }
 
 pub unsafe fn gc_locate_checked_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     tid: u64,
     loc: *mut c_void,

@@ -176,8 +176,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_mc_commit(
             stride: core::mem::size_of::<CMcSlot>(),
         };
         let queue = mc
-            .cast::<u8>()
-            .add(queues_offset + queue_idx * queue_stride)
+            .byte_add(queues_offset + queue_idx * queue_stride)
             .cast::<c_void>();
         let st = sift_r3_host_mc_submit(
             &arena,

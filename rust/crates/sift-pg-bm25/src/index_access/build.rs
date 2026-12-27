@@ -12,7 +12,7 @@ use crate::index_access::ranges_exec::{
 use crate::seg_abi::SIFT_ATTR_MAXCOLS;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_FIELDS;
 use sift_bm25::build_plan::{
     build_bounds, build_budget_split, build_participant_min, build_phase_name,
@@ -71,7 +71,7 @@ pub(crate) struct PageDoc {
 }
 
 pub(crate) struct BuildCtx {
-    pub index: *mut c_void,
+    pub index: *mut HostRel,
     pub cxt: *mut c_void,
     pub scancxt: *mut c_void,
     pub anctx: *mut c_void,
@@ -151,7 +151,7 @@ pub(crate) fn build_analyzer_reset(bs: &mut BuildCtx) -> Result<(), SiftError> {
 }
 
 pub(crate) fn build_begin(
-    index: *mut c_void,
+    index: *mut HostRel,
     info: &Bm25aIndexInfo,
     budget: usize,
     fill: usize,
@@ -472,7 +472,7 @@ unsafe extern "C" fn table_scan_cb(
 
 pub(crate) fn build_scan(
     bs: &mut BuildCtx,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     info: *mut c_void,
     use_parallel: bool,
     progress: bool,
@@ -512,7 +512,7 @@ unsafe extern "C" fn adopt_run_cb(ctx: *mut c_void, run: *mut c_void) {
     bs.runs.push(run);
 }
 
-fn build_participant_minimum(index: *mut c_void, unique: bool) -> Result<usize, SiftError> {
+fn build_participant_minimum(index: *mut HostRel, unique: bool) -> Result<usize, SiftError> {
     let mut types = [0u32; SIFT_ATTR_MAXCOLS];
     let attrs = build_attr_layout(index, &mut types);
     let mut cfg = crate::index_access::zeroed_analyzer_cfg();
@@ -528,8 +528,8 @@ fn build_participant_minimum(index: *mut c_void, unique: bool) -> Result<usize, 
 }
 
 fn ambuild_impl(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     info: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     let began = unsafe { bm25a_now_us() };
@@ -795,15 +795,15 @@ fn ambuild_impl(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ambuild(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     info: *mut c_void,
 ) -> *mut c_void {
     pg_call(index, || ambuild_impl(heap, index, info))
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ambuildempty(index: *mut c_void) {
+pub unsafe extern "C" fn sift_ambuildempty(index: *mut HostRel) {
     pg_call(index, || {
         let mut cfg = crate::index_access::zeroed_analyzer_cfg();
         unsafe { bm25a_analyzer_cfg_from_index_try(index, &mut cfg) }?;

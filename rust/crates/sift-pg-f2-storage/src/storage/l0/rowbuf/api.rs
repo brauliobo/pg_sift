@@ -19,10 +19,7 @@ use crate::f2::storage::l0::rowbuf::{
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_rowbuf_new_named`.
-pub unsafe fn sift_rowbuf_new_named(
-    spec: *const CPartSpec,
-    name: *const c_char,
-) -> *mut CRowBuf {
+pub unsafe fn sift_rowbuf_new_named(spec: *const CPartSpec, name: *const c_char) -> *mut CRowBuf {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |rb, eb| {

@@ -19,7 +19,7 @@ use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::{SIFT_COLTAG_UNSURE, SIFT_COLTAG_WIDE_BLOB};
 use sift_abi::pg::FROZEN_XID;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_shm::RelFileLocator;
 
@@ -102,7 +102,7 @@ struct CSiftTidHashHit {
 
 #[derive(Default)]
 struct SlotStateRs {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut CSiftF2Store,
     gb: *mut CSiftF2GranuleBuf,
     row: u16,
@@ -194,7 +194,7 @@ pub unsafe fn fetch_rel(d: *mut c_void) -> *mut c_void {
 }
 
 fn fill_att(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store_p: *mut c_void,
     src: &mut CellSource<'_>,
     mut gm: *const c_void,
@@ -305,14 +305,14 @@ fn fill_att(
             };
         }
         let g = unsafe { &**src.gb };
-        let lazy_ptr = unsafe { *(*src.gb).cast::<u8>().add(336).cast::<*mut c_void>() };
+        let lazy_ptr = unsafe { *(*src.gb).byte_add(336).cast::<*mut c_void>() };
         let mut framed = false;
         if k != SIFT_CELL_INT && !lazy_ptr.is_null() && !unsafe { *g.col_decoded.add(ph as usize) }
         {
             d2_op(
                 4,
                 &mut CSiftF2PgIo {
-                    p0: rel,
+                    p0: rel.cast(),
                     p1: (*src.gb).cast(),
                     a: (ph + 1) as u32,
                     ..Default::default()
@@ -422,7 +422,7 @@ fn fill_att(
         let lazy_ptr = if (*src.gb).is_null() {
             ptr::null_mut()
         } else {
-            unsafe { *(*src.gb).cast::<u8>().add(336).cast::<*mut c_void>() }
+            unsafe { *(*src.gb).byte_add(336).cast::<*mut c_void>() }
         };
         let stable = !copy_all && ((*src.gb).is_null() || lazy_ptr.is_null());
         let mut dio = CSiftF2PgIo {
@@ -585,7 +585,7 @@ fn fill_atts(
     })();
     unsafe { sift_r3_mcxt_switch(old) };
     res?;
-    if dec && !ss.gb.is_null() && unsafe { *ss.gb.cast::<u8>().add(376).cast::<bool>() } {
+    if dec && !ss.gb.is_null() && unsafe { *ss.gb.byte_add(376).cast::<bool>() } {
         let _ = unsafe { sift_cache_commit() };
     }
     Ok(())

@@ -2,7 +2,7 @@
 //! `sift_r3_fsm_pending_meta_info_try`.
 //!
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 
@@ -81,7 +81,7 @@ unsafe fn fsm_struct_mut<'a>(root: *mut u8) -> &'a mut SiftFsmStructQueue {
 
 /// Reads an FSM list page into `out_page` under share lock.
 pub(crate) fn read_list_page_copy(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     blk: u32,
     cls: c_int,
     out_page: &mut [u8; BLCKSZ],
@@ -93,7 +93,7 @@ pub(crate) fn read_list_page_copy(
 
 /// Snapshots the FSM root page into `out_root` under share lock.
 pub(crate) fn root_snapshot_copy(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     out_root: &mut [u8; BLCKSZ],
 ) -> Result<(), SiftError> {
     let buf = read_root_inner(rel, BUFFER_LOCK_SHARE)?;
@@ -102,14 +102,14 @@ pub(crate) fn root_snapshot_copy(
 }
 
 /// Reads `high_water` from Block 0 via cached meta read.
-pub(crate) fn read_meta_hw(rel: *mut c_void) -> Result<u32, SiftError> {
+pub(crate) fn read_meta_hw(rel: *mut sift_abi::HostRel) -> Result<u32, SiftError> {
     let mut meta = SiftColMetaPageData::default();
     host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(rel, &mut meta, eb) })?;
     Ok(meta.high_water)
 }
 
 /// Reads `high_water` from Block 0 under share lock.
-pub(crate) fn high_water_locked(rel: *mut c_void) -> Result<u32, SiftError> {
+pub(crate) fn high_water_locked(rel: *mut sift_abi::HostRel) -> Result<u32, SiftError> {
     let buf = PgBuf::lock_meta(rel, BUFFER_LOCK_SHARE)?;
     let hw = unsafe {
         (*buf
@@ -123,7 +123,7 @@ pub(crate) fn high_water_locked(rel: *mut c_void) -> Result<u32, SiftError> {
 
 /// Updates a quarantine directory trailer (and optionally swaps entries with `target`).
 pub(crate) fn write_tree(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     blk: u32,
     dir: &SiftQueueDirectory,
     target: u32,
@@ -180,7 +180,7 @@ pub(crate) struct RootPeek {
     pub fence_lsn: u64,
 }
 
-pub(crate) fn peek_root(rel: *mut c_void) -> Result<RootPeek, SiftError> {
+pub(crate) fn peek_root(rel: *mut sift_abi::HostRel) -> Result<RootPeek, SiftError> {
     let buf = read_root_inner(rel, BUFFER_LOCK_SHARE)?;
     let root = buf.page;
     let mut out = RootPeek {
@@ -224,7 +224,7 @@ pub(crate) struct StructHeadPeek {
 }
 
 pub(crate) fn peek_struct_head(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     struct_head: u32,
 ) -> Result<StructHeadPeek, SiftError> {
     let mut out = StructHeadPeek {
@@ -258,7 +258,7 @@ pub(crate) fn peek_struct_head(
 
 /// Walks all class lists, MVCC quarantine, and structural queue into `out_held`.
 pub(crate) unsafe fn collect_held(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     root: *const u8,
     out_held: *mut CFsmExtVec,
 ) -> Result<(), SiftError> {
@@ -291,7 +291,7 @@ pub(crate) unsafe fn collect_held(
 
 /// Quiet MVCC release swallowing errors into orphan hints.
 pub(crate) unsafe fn release_quiet(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     ext: *const CSiftExtent,
     n: c_int,
     safexid: u64,
@@ -308,7 +308,7 @@ pub(crate) unsafe fn release_quiet(
 
 /// Adopts `ext[0..n]` as metadata slabs inside a fresh `FsmCtx`.
 pub(crate) unsafe fn adopt_below(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     ext: *const CSiftExtent,
     n: c_int,
 ) -> Result<(), SiftError> {
@@ -397,7 +397,7 @@ pub(crate) unsafe fn rehome_list_page(
     Ok(res)
 }
 
-pub(crate) fn list_head(rel: *mut c_void, cls: c_int) -> Result<u32, SiftError> {
+pub(crate) fn list_head(rel: *mut sift_abi::HostRel, cls: c_int) -> Result<u32, SiftError> {
     let buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;
     let root = buf.page;
     let m = unsafe { fsm_meta_mut(root) };
@@ -415,13 +415,17 @@ pub(crate) fn list_head(rel: *mut c_void, cls: c_int) -> Result<u32, SiftError> 
     Ok(head)
 }
 
-pub(crate) fn list_next(rel: *mut c_void, cls: c_int, blk: u32) -> Result<u32, SiftError> {
+pub(crate) fn list_next(
+    rel: *mut sift_abi::HostRel,
+    cls: c_int,
+    blk: u32,
+) -> Result<u32, SiftError> {
     let buf = read_list_page_inner(rel, blk, cls as u16, BUFFER_LOCK_EXCLUSIVE)?;
     Ok(unsafe { list_page_mut(buf.page).next_blk })
 }
 
 pub(crate) unsafe fn dir_take_n(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     root_copy: *mut u8,
     out_blks: &mut [u32],
 ) -> Result<(), SiftError> {
@@ -537,7 +541,7 @@ pub(crate) unsafe fn coalesce_commit(
 
 /// Returns `(pool_blocks, found_end_slab, slab_nblocks, slab_used, meta_free, nslabs)`.
 pub(crate) fn pending_meta_info(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     end: u32,
 ) -> Result<(u64, bool, u32, u32, u32, u32), SiftError> {
     let buf = read_root_inner(rel, BUFFER_LOCK_SHARE)?;
@@ -570,7 +574,11 @@ pub(crate) fn pending_meta_info(
     ))
 }
 
-pub(crate) fn note_shrink_rel(rel: *mut c_void, blocked: u16, cut: bool) -> Result<(), SiftError> {
+pub(crate) fn note_shrink_rel(
+    rel: *mut sift_abi::HostRel,
+    blocked: u16,
+    cut: bool,
+) -> Result<(), SiftError> {
     let buf = PgBuf::lock_meta(rel, BUFFER_LOCK_EXCLUSIVE)?;
     let cur = unsafe {
         (*buf
@@ -586,7 +594,7 @@ pub(crate) fn note_shrink_rel(rel: *mut c_void, blocked: u16, cut: bool) -> Resu
 }
 
 pub(crate) fn tail_cut(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     relocated: bool,
     exclusive: bool,
     standby: u64,
@@ -605,18 +613,18 @@ pub(crate) fn tail_cut(
     Ok((cut, freed))
 }
 
-pub(crate) fn sweep_if_due(rel: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn sweep_if_due(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     if unsafe { sift_fsm_sweep_due(rel) } {
         let _ = sweep_orphans_inner(rel)?;
     }
     Ok(())
 }
 
-pub(crate) fn drain_meta_pool(rel: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn drain_meta_pool(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     meta_pool_drain_inner(rel)
 }
 
-pub(crate) fn reopen_ctx_box(rel: *mut c_void) -> Result<Box<CFsmCtx>, SiftError> {
+pub(crate) fn reopen_ctx_box(rel: *mut sift_abi::HostRel) -> Result<Box<CFsmCtx>, SiftError> {
     Ok(Box::new(unsafe { ctx_open_shared_inner(rel)? }))
 }
 

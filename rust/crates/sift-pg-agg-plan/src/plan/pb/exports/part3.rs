@@ -29,7 +29,9 @@ pub unsafe extern "C" fn sift_agg_join_memoize_params_may_raise(
     sh: *mut c_void,
 ) -> bool {
     unsafe {
-        planner_entry(|| crate::plan::pb::join_safety::join_memoize_params_may_raise_impl(r, sh))
+        planner_entry(|| {
+            crate::plan::pb::join_safety::join_memoize_params_may_raise_impl(r.cast(), sh)
+        })
     }
 }
 
@@ -384,7 +386,7 @@ pub unsafe extern "C" fn sift_agg_scope_spec_unpack(pk: *mut c_void) -> *mut c_v
 }
 
 pub unsafe extern "C" fn sift_scope_read_indexes(hp: *mut c_void) -> *mut c_void {
-    unsafe { planner_entry(|| crate::plan::pb::range_win::scope_read_indexes_rs(hp)) }
+    unsafe { planner_entry(|| crate::plan::pb::range_win::scope_read_indexes_rs(hp.cast())) }
 }
 
 #[unsafe(no_mangle)]
@@ -479,7 +481,7 @@ pub unsafe fn sift_agg_marker_explain(m: *mut c_void, ix: u32, es: *mut c_void) 
 }
 
 pub unsafe extern "C" fn sift_agg_stat_int_span(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     v: *const c_void,
     ru: bool,
     lo: *mut i64,
@@ -488,7 +490,7 @@ pub unsafe extern "C" fn sift_agg_stat_int_span(
     isdef: *mut bool,
 ) -> bool {
     let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = root;
+    _args.p[0] = root.cast();
     _args.p[1] = v.cast_mut();
     _args.u[0] = u64::from(ru);
     unsafe {

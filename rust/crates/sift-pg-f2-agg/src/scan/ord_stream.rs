@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{ord_fan_in_window, ord_heap_heapify, ord_heap_sift_down};
 
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in, host_realloc_ptr};
@@ -274,7 +274,7 @@ unsafe fn order_inputs(os: *mut c_void, err: *mut SiftErrBuf) {
         wr(os, OFF_OS_SORT_FORWARD, fwd);
         wr(os, OFF_OS_WINDOW_ROWS, i32::from(u16::MAX));
         if !itup_ok {
-            let all_leaves = os.cast::<u8>().add(OFF_OS_ALL_LEAVES).cast::<c_int>();
+            let all_leaves = os.byte_add(OFF_OS_ALL_LEAVES).cast::<c_int>();
             let nall: c_int = rd(os, OFF_OS_NALL_LEAVES);
             wr(s, OFF_S_SINK_LEAVES, all_leaves);
             wr(s, OFF_S_NSINK_LEAVES, nall);
@@ -404,7 +404,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2_ord_markpos(
             }
             let ncur: c_int = rd(os, OFF_OS_NCUR);
             let need = (ncur.max(1) as usize) * size_of::<COrdPos>();
-            let mark = &mut *os.cast::<u8>().add(OFF_OS_MARK).cast::<COrdMark>();
+            let mark = &mut *os.byte_add(OFF_OS_MARK).cast::<COrdMark>();
             let scx: *mut c_void = rd(s, OFF_S_CX);
             let pos_ptr = if mark.pos.is_null() {
                 host_alloc_in(scx.cast::<HostMemCtx>(), need, 8, false).cast::<COrdPos>()
@@ -464,8 +464,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2_ord_restrpos(
                 sift_f2as_pg_tuplesort_op(sort_ptr, 3, err);
                 break 'body;
             }
-            let valid =
-                !os.is_null() && (*os.cast::<u8>().add(OFF_OS_MARK).cast::<COrdMark>()).valid;
+            let valid = !os.is_null() && (*os.byte_add(OFF_OS_MARK).cast::<COrdMark>()).valid;
             if !valid {
                 sift_f2as_pg_err_raise(
                     2,
@@ -550,7 +549,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2_scan_sort_put(
 use crate::proj::ord_ops::sift_r3_pg_scan_col_keys;
 
 pub unsafe extern "C" fn sift_r3_rs_f2_scan_col_keys(
-    index: *mut c_void,
+    index: *mut HostRel,
     out: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

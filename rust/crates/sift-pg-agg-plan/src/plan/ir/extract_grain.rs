@@ -410,7 +410,7 @@ pub unsafe extern "C" fn sift_agg_compile_fact_source(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_compile_fact(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,
     out_rel: *mut c_void,
     ix: *mut c_void,
@@ -422,7 +422,7 @@ pub unsafe extern "C" fn sift_agg_compile_fact(
     crate::plan::bridge::pg_common::pg_call(|| {
         let mut a = SiftPmLeafArgs {
             p: [
-                root,
+                root.cast(),
                 fact,
                 out_rel,
                 ix,
@@ -444,13 +444,13 @@ pub unsafe extern "C" fn sift_agg_compile_fact(
 }
 
 pub unsafe extern "C" fn sift_agg_distinct_paths(
-    root: *mut c_void,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
 ) {
     crate::plan::bridge::pg_common::pg_call(|| {
         let mut ri = [0u64; 5];
-        let _ = leaf_q(4, root, ri.as_mut_ptr().cast(), 3);
+        let _ = leaf_q(4, root.cast(), ri.as_mut_ptr().cast(), 3);
         let q = ri[0] as usize as *const c_void;
         let mut qi = [0u64; 8];
         let _ = leaf_q(4, q, qi.as_mut_ptr().cast(), 0);
@@ -467,8 +467,8 @@ pub unsafe extern "C" fn sift_agg_distinct_paths(
         }
         let mut sa = SiftPmLeafArgs::default();
         sa.i[0] = 12;
-        sa.p[0] = root;
-        sa.p[1] = output_rel;
+        sa.p[0] = root.cast();
+        sa.p[1] = output_rel.cast();
         leaf_op(23, &mut sa)?;
         let mut keys: *mut c_void = ptr::null_mut();
         let dcl = qi[6] as usize as *const c_void;
@@ -483,13 +483,13 @@ pub unsafe extern "C" fn sift_agg_distinct_paths(
             keys = ka.p[2];
         }
         let mut ir = [0u64; 12];
-        let _ = leaf_q(4, input_rel, ir.as_mut_ptr().cast(), 4);
+        let _ = leaf_q(4, input_rel.cast(), ir.as_mut_ptr().cast(), 4);
         let call_paths = |sub: i64| -> Result<(), SiftError> {
             let mut pa = SiftPmLeafArgs::default();
             pa.i[0] = sub;
-            pa.p[0] = root;
-            pa.p[1] = input_rel;
-            pa.p[2] = output_rel;
+            pa.p[0] = root.cast();
+            pa.p[1] = input_rel.cast();
+            pa.p[2] = output_rel.cast();
             pa.p[3] = keys;
             leaf_op(23, &mut pa)
         };
@@ -498,14 +498,14 @@ pub unsafe extern "C" fn sift_agg_distinct_paths(
         } else {
             let mut sh = SiftPmLeafArgs::default();
             sh.i[0] = 9;
-            sh.p[0] = root;
-            sh.p[1] = input_rel;
-            sh.p[2] = output_rel;
+            sh.p[0] = root.cast();
+            sh.p[1] = input_rel.cast();
+            sh.p[2] = output_rel.cast();
             leaf_op(23, &mut sh)?;
             if sh.u[0] == 0 {
                 return Ok(());
             }
-            if ir[5] != 0 && leaf_q(1, root, ir[10] as usize as *const c_void, 11) != 0 {
+            if ir[5] != 0 && leaf_q(1, root.cast(), ir[10] as usize as *const c_void, 11) != 0 {
                 call_paths(15)?;
             } else {
                 call_paths(14)?;

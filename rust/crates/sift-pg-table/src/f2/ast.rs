@@ -102,14 +102,14 @@ pub fn index_stmt(node: *mut c_void) -> Result<IndexStmt, SiftError> {
     unsafe {
         let mut output: IndexStmt = Default::default();
         let n = node;
-        let rel: *mut c_void = rd_at(n, pg_layout().index_relation);
+        let rel: *mut sift_abi::HostRel = rd_at(n, pg_layout().index_relation);
         let am: *const c_char = rd_at(n, pg_layout().index_method);
         let brin = !am.is_null() && cstr_str(am) == "brin";
-        output.relation = rel;
+        output.relation = rel.cast();
         output.name = rd_at(rel, pg_layout().range_name);
         output.inherit = u64::from(rd_at::<bool>(rel, pg_layout().range_inh));
         output.oid = if brin {
-            match crate::f2::pg::range_oid(rel).map(|value| value as u64) {
+            match crate::f2::pg::range_oid(rel.cast()).map(|value| value as u64) {
                 Ok(v) => v,
                 Err(e) => return Err(e),
             }
@@ -135,7 +135,7 @@ pub fn alter_stmt(node: *mut c_void) -> Result<AlterStmt, SiftError> {
     unsafe {
         let mut output: AlterStmt = Default::default();
         let n = node;
-        let rel: *mut c_void = rd_at(n, pg_layout().alter_relation);
+        let rel: *mut sift_abi::HostRel = rd_at(n, pg_layout().alter_relation);
         let cmds: *mut c_void = rd_at(n, pg_layout().alter_cmds);
         let is_tbl = rd_at::<c_int>(n, pg_layout().alter_type) == pg_layout().object_table;
         let lock = if is_tbl {
@@ -147,7 +147,7 @@ pub fn alter_stmt(node: *mut c_void) -> Result<AlterStmt, SiftError> {
             8
         };
         output.inherit = u64::from(rd_at::<bool>(rel, pg_layout().range_inh));
-        output.relation = rel;
+        output.relation = rel.cast();
         output.name = rd_at(rel, pg_layout().range_name);
         output.commands = cmds;
         output.lock = lock;
@@ -167,9 +167,9 @@ pub fn schema_stmt(node: *mut c_void) -> Result<SchemaStmt, SiftError> {
     unsafe {
         let mut output: SchemaStmt = Default::default();
         let n = node;
-        let rel: *mut c_void = rd_at(n, pg_layout().schema_relation);
+        let rel: *mut sift_abi::HostRel = rd_at(n, pg_layout().schema_relation);
         output.inherit = u64::from(!rel.is_null() && rd_at::<bool>(rel, pg_layout().range_inh));
-        output.relation = rel;
+        output.relation = rel.cast();
         output.is_table =
             u64::from(rd_at::<c_int>(n, pg_layout().schema_type) == pg_layout().object_table);
 
@@ -253,8 +253,8 @@ pub fn rename_index(node: *mut c_void) -> Result<u64, SiftError> {
                 output = 0;
                 return Ok(output);
             }
-            let rel: *mut c_void = rd_at(n, pg_layout().rename_relation);
-            crate::f2::pg::range_oid(rel)
+            let rel: *mut sift_abi::HostRel = rd_at(n, pg_layout().rename_relation);
+            crate::f2::pg::range_oid(rel.cast())
                 .map(|value| value as u64)
                 .map(|v| {
                     output = v;
@@ -274,7 +274,7 @@ pub fn index_flags(node: *mut c_void) -> Result<IndexFlags, SiftError> {
         let mut output: IndexFlags = Default::default();
         {
             let n = node;
-            let rel: *mut c_void = rd_at(n, pg_layout().index_relation);
+            let rel: *mut sift_abi::HostRel = rd_at(n, pg_layout().index_relation);
             let am: *mut c_void = rd_at(n, pg_layout().index_method);
             let conc = rd_at::<bool>(n, pg_layout().index_stmt_concurrent);
             let inh = rd_at::<bool>(rel, pg_layout().range_inh);

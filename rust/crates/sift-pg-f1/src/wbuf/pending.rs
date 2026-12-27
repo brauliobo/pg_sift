@@ -2,12 +2,12 @@
 
 use crate::common::host_out;
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::pg::BLCKSZ;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::core::batch::SiftColRowC;
@@ -149,14 +149,14 @@ pub unsafe fn sift_rs_cwbuf_pending(index: *mut u32, out: *mut bool) -> Result<(
     Ok(())
 }
 
-unsafe fn pend_find(index: *mut c_void) -> Result<Option<usize>, SiftError> {
+unsafe fn pend_find(index: *mut HostRel) -> Result<Option<usize>, SiftError> {
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads `index->rd_locator`, relid, tablespace.
     let (oid, spc) = unsafe {
-        rel_locator(index, &mut loc);
+        rel_locator(index.cast(), &mut loc);
         (
             crate::col::pg_prim::sift_cpg_rel_oid(index),
-            rel_tablespace(index),
+            rel_tablespace(index.cast()),
         )
     };
     let direct = PEND.with(|cell| {
@@ -197,7 +197,7 @@ struct PendRec {
 }
 
 unsafe fn parse_pend_rec(
-    index: *mut c_void,
+    index: *mut HostRel,
     h: &SiftCWbufHintC,
     rows: &[u8],
     pos: usize,
@@ -236,7 +236,7 @@ unsafe fn parse_pend_rec(
     })
 }
 
-unsafe fn pend_flush_slot(index: *mut c_void, slot_idx: usize) -> Result<bool, SiftError> {
+unsafe fn pend_flush_slot(index: *mut HostRel, slot_idx: usize) -> Result<bool, SiftError> {
     let mut schema: *const SiftColSchema = ptr::null();
     // SAFETY: zero-init `SiftCWbufHintC`.
     let mut h: SiftCWbufHintC = unsafe { core::mem::zeroed() };
@@ -409,7 +409,7 @@ unsafe fn pend_flush_slot(index: *mut c_void, slot_idx: usize) -> Result<bool, S
     Ok(crossed)
 }
 
-pub(crate) unsafe fn cwbuf_flush_impl(index: *mut c_void) -> Result<bool, SiftError> {
+pub(crate) unsafe fn cwbuf_flush_impl(index: *mut HostRel) -> Result<bool, SiftError> {
     // SAFETY: finds slot for `index`.
     if let Some(slot) = unsafe { pend_find(index)? } {
         // SAFETY: flushes slot to lanes.
@@ -418,7 +418,7 @@ pub(crate) unsafe fn cwbuf_flush_impl(index: *mut c_void) -> Result<bool, SiftEr
     Ok(false)
 }
 
-pub(crate) unsafe fn wbuf_flush_for_read_impl(index: *mut c_void) -> Result<(), SiftError> {
+pub(crate) unsafe fn wbuf_flush_for_read_impl(index: *mut HostRel) -> Result<(), SiftError> {
     let any = PEND.with(|cell| cell.borrow().used > 0);
     if any {
         // SAFETY: flushes pending rows for `index` if present.
@@ -431,7 +431,7 @@ pub(crate) unsafe fn wbuf_flush_for_read_impl(index: *mut c_void) -> Result<(), 
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-pub unsafe fn sift_rs_cwbuf_flush(index: *mut c_void, out: *mut bool) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_cwbuf_flush(index: *mut HostRel, out: *mut bool) -> Result<(), SiftError> {
     // SAFETY: `index` is valid.
     let crossed = unsafe { cwbuf_flush_impl(index)? };
     // SAFETY: `out` is valid.
@@ -445,7 +445,7 @@ pub unsafe fn sift_rs_cwbuf_flush(index: *mut c_void, out: *mut bool) -> Result<
 /// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cwbuf_pend(
-    index: *mut c_void,
+    index: *mut HostRel,
     h: *mut SiftCWbufHintC,
     schema: *const SiftColSchema,
     row: *const SiftColRowC,
@@ -487,10 +487,10 @@ pub unsafe fn sift_rs_cwbuf_pend(
             let mut loc = CRelFileLocator::default();
             // SAFETY: reads `index` relid, tablespace, locator.
             let (oid, spc) = unsafe {
-                rel_locator(index, &mut loc);
+                rel_locator(index.cast(), &mut loc);
                 (
                     crate::col::pg_prim::sift_cpg_rel_oid(index),
-                    rel_tablespace(index),
+                    rel_tablespace(index.cast()),
                 )
             };
             let alloc = PEND.with(|cell| {
@@ -580,7 +580,7 @@ pub unsafe fn sift_rs_cwbuf_pend(
 }
 
 pub(crate) unsafe fn wbuf_count_rows_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: &SiftSegEntryC,
     first_only: bool,
 ) -> Result<u64, SiftError> {
@@ -624,7 +624,7 @@ pub(crate) unsafe fn wbuf_count_rows_impl(
 /// # Safety
 /// Caller must pass valid pointers.
 pub unsafe fn sift_rs_wbuf_count_rows(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntryC,
     first_only: bool,
     out: *mut u64,
@@ -641,7 +641,7 @@ pub unsafe fn sift_rs_wbuf_count_rows(
 /// # Safety
 /// Caller must pass valid pointers.
 pub unsafe extern "C" fn sift_rs_cwbuf_seal(
-    index: *mut c_void,
+    index: *mut HostRel,
     force: bool,
     out: *mut u64,
     err: *mut SiftErrBuf,
@@ -670,7 +670,7 @@ pub unsafe extern "C" fn sift_rs_cwbuf_seal(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-pub unsafe fn sift_rs_cwbuf_rotate(index: *mut c_void, out: *mut u64) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_cwbuf_rotate(index: *mut HostRel, out: *mut u64) -> Result<(), SiftError> {
     // SAFETY: `index` is valid.
     let format = unsafe { wbuf_new_format(index) };
     // SAFETY: flushes pending rows.
@@ -687,7 +687,7 @@ pub unsafe fn sift_rs_cwbuf_rotate(index: *mut c_void, out: *mut u64) -> Result<
 /// # Safety
 /// Caller must pass valid pointers.
 pub unsafe fn sift_rs_cwbuf_seal_vacuum(
-    index: *mut c_void,
+    index: *mut HostRel,
     out: *mut u64,
 ) -> Result<(), SiftError> {
     // SAFETY: `index` is valid.
@@ -736,7 +736,7 @@ pub unsafe fn sift_rs_cwbuf_seal_vacuum(
 /// # Safety
 /// Caller must pass valid pointers.
 pub unsafe fn sift_rs_cwbuf_flag_sealed(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntryC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

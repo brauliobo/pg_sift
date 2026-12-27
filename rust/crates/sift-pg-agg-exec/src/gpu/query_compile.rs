@@ -6,7 +6,7 @@ use core::ptr;
 
 use sift_abi::agg::{SCMP_EQ, SCMP_NE, SVEC_BOOL, SVEC_I64};
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_gpu::vk_types::{SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS};
 
 use crate::gpu::scan_api::{
@@ -50,7 +50,7 @@ pub struct GpuQueryBox {
     pub dict: CSiftGpuDictQual,
     pub zones: bool,
     pub cx: *mut HostMemCtx,
-    pub index: *mut c_void,
+    pub index: *mut HostRel,
     pub tin: *mut CSiftAggInput,
 }
 
@@ -142,7 +142,7 @@ impl GpuQueryBox {
     ) -> Result<c_int, SiftStatus> {
         let opf = if !self.index.is_null() {
             let mut io = CTgvIo::default()
-                .pointers(&[self.index])
+                .ptrs((self.index,))
                 .integers(&[i64::from(attno)]);
             // SAFETY: reads `index->rd_opfamily[attno - 1]`.
             let st = unsafe { sift_tgv_gpu_op(GPU_OP_INDEX_OPFAMILY, &mut io, eb) };
@@ -199,9 +199,7 @@ impl GpuQueryBox {
         node: *const c_void,
         eb: *mut SiftErrBuf,
     ) -> Result<Option<(c_int, CTgvIo)>, SiftStatus> {
-        let mut vc = CTgvIo::default()
-            .integers(&[kind])
-            .pointers(&[node.cast_mut()]);
+        let mut vc = CTgvIo::default().integers(&[kind]).ptrs((node.cast_mut(),));
         // SAFETY: inspects OpExpr/ScalarArrayOpExpr(Var, non-null Const).
         let st = unsafe { sift_tgv_gpu_op(GPU_OP_VAR_CONST, &mut vc, eb) };
         if st != SiftStatus::Ok {
@@ -389,7 +387,7 @@ impl GpuQueryBox {
     ) -> Result<bool, SiftStatus> {
         let mut root: *const CSiftVexprNode = ptr::null();
         self.zones = scan;
-        let mut li = CTgvIo::default().pointers(&[quals.cast_mut()]);
+        let mut li = CTgvIo::default().ptrs((quals.cast_mut(),));
         // SAFETY: queries `list_length(quals)`.
         let lst = unsafe { sift_tgv_vx_op(VX_OP_LIST_LEN, &mut li, eb) };
         if lst != SiftStatus::Ok {
@@ -399,7 +397,7 @@ impl GpuQueryBox {
         let nq = qual_count as c_int;
         for i in 0..nq {
             let mut ni = CTgvIo::default()
-                .pointers(&[quals.cast_mut()])
+                .ptrs((quals.cast_mut(),))
                 .integers(&[i64::from(i)]);
             // SAFETY: fetches `list_nth(quals, i)`.
             let nst = unsafe { sift_tgv_vx_op(VX_OP_LIST_NTH, &mut ni, eb) };
@@ -408,7 +406,7 @@ impl GpuQueryBox {
             }
             let [_, qual_node, ..] = ni.p;
             let qual = qual_node;
-            let mut ti = CTgvIo::default().pointers(&[qual]);
+            let mut ti = CTgvIo::default().ptrs((qual,));
             // SAFETY: classifies node tag (1=ScalarArrayOpExpr, 2=OpExpr, 3=NullTest).
             let tst = unsafe { sift_tgv_gpu_op(GPU_OP_NODE_TAG_GPU, &mut ti, eb) };
             if tst != SiftStatus::Ok {
@@ -423,7 +421,7 @@ impl GpuQueryBox {
             } else if node_kind == 2 {
                 unsafe { self.compile_compare(qual, eb) }?
             } else if node_kind == 3 {
-                let mut nti = CTgvIo::default().pointers(&[qual]);
+                let mut nti = CTgvIo::default().ptrs((qual,));
                 // SAFETY: inspects NullTest(Var).
                 let nt_st = unsafe { sift_tgv_gpu_op(GPU_OP_NULLTEST_VAR, &mut nti, eb) };
                 if nt_st != SiftStatus::Ok {

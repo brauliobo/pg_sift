@@ -6,7 +6,7 @@ use core::sync::atomic::AtomicU32;
 pub use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
 pub use sift_abi::pg::BLCKSZ;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::granule::CStringInfoData;
@@ -338,7 +338,7 @@ pub unsafe fn sift_r3_st_chunk_cx(ptr: *const c_void) -> *mut c_void {
 pub use crate::f2::storage::l0::uniq::sift_r3_uniq_index_nkeyatts as sift_r3_st_index_nkeys;
 #[inline]
 pub unsafe fn sift_r3_st_unique_order_matches_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     f: *const CF2Rel,
     out: *mut bool,
     err: *mut SiftErrBuf,

@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_check_interrupts, sift_host_free, sift_host_limit_get};
@@ -38,7 +38,7 @@ use crate::guard::host_try;
 
 #[inline]
 unsafe fn sift_l0_href_room(pg: *const c_char) -> u32 {
-    let page_rows = u32::from(unsafe { *pg.cast::<u8>().add(24 + 16).cast::<u16>() });
+    let page_rows = u32::from(unsafe { *pg.byte_add(24 + 16).cast::<u16>() });
     (SIFT_L0_HEAPREF_CAP as u32).saturating_sub(page_rows)
 }
 
@@ -98,7 +98,7 @@ pub unsafe fn sift_r3_l0h_spare_fill_try(h_raw: *mut c_void) -> Result<(), SiftE
             blks[i] = h.spare[i].blk;
         }
         let mut cr =
-            crate::f2::storage::build::bl_pg::bl_req(0, 6, h.rel, blks.as_mut_ptr().cast());
+            crate::f2::storage::build::bl_pg::bl_req(0, 6, h.rel.cast(), blks.as_mut_ptr().cast());
         cr.i32s[2] = h.nspare;
         unsafe { bl_op_res(5, &mut cr)? };
         Ok(())
@@ -112,7 +112,8 @@ pub unsafe fn sift_r3_l0h_spare_release_try(h_raw: *mut c_void) -> Result<(), Si
         for i in 0..h.nspare as usize {
             blks[i] = h.spare[i].blk;
         }
-        let mut r = crate::f2::storage::build::bl_pg::bl_req(0, 8, h.rel, blks.as_mut_ptr().cast());
+        let mut r =
+            crate::f2::storage::build::bl_pg::bl_req(0, 8, h.rel.cast(), blks.as_mut_ptr().cast());
         r.p[2] = (&raw mut h.nspare).cast();
         unsafe { bl_op_res(5, &mut r)? };
         r.p[1] = h.bare.as_mut_ptr().cast();
@@ -142,11 +143,11 @@ pub unsafe fn sift_r3_l0h_spare_abort(h_raw: *mut c_void, holdoff: u32) {
     for i in 0..h.nspare as usize {
         blks[i] = h.spare[i].blk;
     }
-    let mut r1 = SiftF2BlReq::default().with_i32s([2, 15]).with_ptrs([
+    let mut r1 = SiftF2BlReq::default().with_i32s([2, 15]).ptrs((
         h.rel,
-        blks.as_mut_ptr().cast(),
-        (&raw mut h.nspare).cast(),
-    ]);
+        blks.as_mut_ptr(),
+        &raw mut h.nspare,
+    ));
     unsafe { bl_fast(2, &mut r1) };
     r1.p[1] = h.bare.as_mut_ptr().cast();
     r1.p[2] = (&raw mut h.nbare).cast();
@@ -174,7 +175,7 @@ fn href_eff_limits() -> (u32, u32, u32) {
 }
 
 unsafe fn href_page_takes(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     tail: u32,
     pg: *const c_char,
@@ -223,7 +224,7 @@ unsafe fn href_page_takes(
 }
 
 pub unsafe fn sift_r3_l0h_seal_if_full_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     tail: u32,
     watchdog_out: *mut bool,
@@ -234,7 +235,7 @@ pub unsafe fn sift_r3_l0h_seal_if_full_try(
         let mut br = SiftF2BlReq::default()
             .with_i32s([1, 2, 1, 1])
             .with_u32s([tail, part_id as u32, u32::from(SIFT_PT_L0_SLAB)])
-            .with_ptrs([rel]);
+            .p(0, rel);
         unsafe { bl_op_res(5, &mut br)? };
         let sl = unsafe { br.p[1].cast::<u8>().add(24) };
         let flags = unsafe { *sl.add(4).cast::<u16>() };
@@ -256,7 +257,7 @@ pub unsafe fn sift_r3_l0h_seal_if_full_try(
                 let mut x = [0u8; 80];
                 let mut xr = SiftF2BlReq::default()
                     .with_i32s([1, 3, 0])
-                    .with_ptrs([rel, x.as_mut_ptr().cast()]);
+                    .ptrs((rel, x.as_mut_ptr()));
                 unsafe { bl_op_res(5, &mut xr)? };
                 xr.i32s[2] = 1;
                 xr.i32s[3] = br.i32s[4];
@@ -283,7 +284,7 @@ pub unsafe fn sift_r3_l0h_note_cold_href_flush() {
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0h_append_chain_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry_raw: *const c_void,
     tv_raw: *mut c_void,
     key_lo: *const u8,
@@ -411,7 +412,7 @@ pub(super) unsafe fn edit_set_l0_bounds(
 }
 
 pub(super) unsafe fn slab_pdel_can_place(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: &sift_f2_manifest::SiftPartitionEntry,
     tv: &CSiftPartTailView,
     dels: *const c_void,
@@ -429,7 +430,7 @@ pub(super) unsafe fn slab_pdel_can_place(
 }
 
 pub(super) unsafe fn slab_widen_bounds_if_head(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: &sift_f2_manifest::SiftPartitionEntry,
     tv: &CSiftPartTailView,
     bounds: *const CL0Bounds,
@@ -460,7 +461,7 @@ pub(super) unsafe fn init_slab_edit(
 }
 
 pub(super) unsafe fn slab_alloc_and_begin(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     guard: *mut u8,
     tv: &CSiftPartTailView,
     fail_tag: &core::ffi::CStr,
@@ -481,7 +482,7 @@ pub(super) unsafe fn slab_alloc_and_begin(
 }
 
 pub(super) unsafe fn slab_guard_setup(
-    rel: *mut c_void,
+    rel: *mut HostRel,
 ) -> Result<(*mut u8, *mut u8, u32), SiftError> {
     let guard = scope_alloc(1400, false)?.cast::<u8>();
     let x = scope_alloc(80, true)?.cast::<u8>();
@@ -518,7 +519,7 @@ pub(super) unsafe fn slab_guard_teardown(
 }
 
 pub(super) unsafe fn slab_pdel_place(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: &sift_f2_manifest::SiftPartitionEntry,
     tv: &CSiftPartTailView,
     dels: *const c_void,
@@ -541,7 +542,7 @@ pub(super) unsafe fn slab_pdel_place(
 }
 
 pub(super) unsafe fn slab_pdel_first(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     x: *mut u8,
     pp: CMetaNew,
     part_id: u64,
@@ -565,11 +566,11 @@ pub(super) unsafe fn slab_pdel_first(
     }
 }
 
-unsafe fn pin_blk(rel: *mut c_void, blk: u32, mode: i32) -> Result<i32, SiftError> {
+unsafe fn pin_blk(rel: *mut HostRel, blk: u32, mode: i32) -> Result<i32, SiftError> {
     Ok(unsafe { crate::f2::storage::build::bl_pg::bl_blk_open(rel, blk, mode, false, 0, 0)? }.0)
 }
 
-unsafe fn new_meta(rel: *mut c_void, guard: *mut u8) -> Result<CMetaNew, SiftError> {
+unsafe fn new_meta(rel: *mut HostRel, guard: *mut u8) -> Result<CMetaNew, SiftError> {
     let m = unsafe { crate::f2::storage::l0::del_ops::pg_leaf::meta_new_inner(rel, guard.cast())? };
     Ok(CMetaNew {
         blk: m.blk,
@@ -579,7 +580,7 @@ unsafe fn new_meta(rel: *mut c_void, guard: *mut u8) -> Result<CMetaNew, SiftErr
 }
 
 pub(super) unsafe fn alloc_head_pages(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     guard: *mut u8,
     tv: &CSiftPartTailView,
     slab_page: &mut CMetaNew,
@@ -603,17 +604,15 @@ pub(super) unsafe fn alloc_head_pages(
             hint: String::new(),
         });
     }
-    let mut xr = SiftF2BlReq::default()
-        .with_i32s([1, 3, 0])
-        .with_ptrs([rel, x.cast()]);
+    let mut xr = SiftF2BlReq::default().with_i32s([1, 3, 0]).ptrs((rel, x));
     unsafe { bl_op_res(5, &mut xr) }
 }
 
-pub(crate) unsafe fn part_change_unlock_l0(rel: *mut c_void, part_id: u64) {
+pub(crate) unsafe fn part_change_unlock_l0(rel: *mut HostRel, part_id: u64) {
     let mut r = SiftF2BlReq::default();
     r.i32s[0] = 2;
     r.i32s[1] = 10;
-    r.p[0] = rel;
+    r.p[0] = rel.cast();
     r.u64s[0] = part_id;
     r.i32s[2] = 0;
     unsafe { bl_fast(2, &mut r) };
@@ -621,7 +620,7 @@ pub(crate) unsafe fn part_change_unlock_l0(rel: *mut c_void, part_id: u64) {
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0h_append_deleting_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
@@ -643,7 +642,7 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
         let ho = unsafe { stor_globals().u32s[2] };
         let mut tbr = SiftF2BlReq::default()
             .with_i32s([2, 14])
-            .with_ptrs([(&raw const e).cast_mut().cast()]);
+            .p(0, (&raw const e).cast_mut());
         unsafe { bl_fast(2, &mut tbr) };
         let would_widen = tbr.i32s[2] != 0
             && tv.l0_head != INVALID_BLOCK_NUMBER
@@ -668,7 +667,7 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                 let mut br = SiftF2BlReq::default()
                     .with_i32s([1, 2, 2, 0])
                     .with_u32s([tv.l0_head])
-                    .with_ptrs([rel]);
+                    .p(0, rel);
                 unsafe { bl_op_res(5, &mut br)? };
                 let lb = br.i32s[4];
                 if !unsafe { href_page_takes(rel, part_id, tv.l0_head, br.p[1].cast(), n, true)? } {
@@ -699,7 +698,7 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                 let mut br = SiftF2BlReq::default()
                     .with_i32s([1, 2, 1, 0])
                     .with_u32s([tv.l0_head])
-                    .with_ptrs([rel]);
+                    .p(0, rel);
                 unsafe { bl_op_res(5, &mut br)? };
                 let r_ok =
                     unsafe { href_page_takes(rel, part_id, tv.l0_head, br.p[1].cast(), n, true) };
@@ -763,7 +762,8 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                 let pflags = unsafe { *pd.add(4).cast::<u16>() };
                 let pnext = unsafe { *pd.add(12).cast::<u32>() };
                 let pmax = unsafe { *pd.add(24).cast::<u64>() };
-                let mut wr = crate::f2::storage::build::bl_pg::bl_req(1, 9, rel, ptr::null_mut());
+                let mut wr =
+                    crate::f2::storage::build::bl_pg::bl_req(1, 9, rel.cast(), ptr::null_mut());
                 unsafe { bl_op_res(5, &mut wr)? };
                 head_ready = (pflags
                     & (SIFT_PEND_DEL_SETTLED | SIFT_PEND_DEL_WAITING | SIFT_PEND_DEL_WAIT_SLAB))
@@ -813,14 +813,14 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
             let mut rr = SiftF2BlReq::default();
             rr.i32s[0] = 1;
             rr.i32s[1] = 10;
-            rr.p[0] = rel;
+            rr.p[0] = rel.cast();
             rr.u64s[0] = part_id;
             rr.p[1] = key_lo.cast_mut().cast();
             unsafe { bl_op_res(5, &mut rr)? };
         } else {
             let mut rr = SiftF2BlReq::default().with_i32s([1, 11]);
             rr.i32s[3] = i32::from(head_ready);
-            rr.p[0] = rel;
+            rr.p[0] = rel.cast();
             rr.p[1] = (&raw const e).cast_mut().cast();
             rr.p[2] = (&raw const tv).cast_mut().cast();
             unsafe { bl_op_res(5, &mut rr)? };

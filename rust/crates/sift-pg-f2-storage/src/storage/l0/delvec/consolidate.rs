@@ -6,7 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_HAS_TIME0, SIFT_ZONE_NONE};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::delvec_algo::dv_dirty_zone_bounds;
 use sift_host::SiftError;
 
@@ -86,7 +86,7 @@ impl Drop for ScratchCxGuard {
 
 /// Pure-Rust replacement for `sift_r3_dv_settle_part_try`.
 pub(crate) unsafe fn dv_settle_part_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     d: *mut CPartDesc,
     horizon: u64,
@@ -182,7 +182,7 @@ pub(crate) unsafe fn dv_settle_part_impl(
 
 /// Pure-Rust replacement for `sift_r3_dv_set_meta_try`.
 pub(crate) unsafe fn sift_r3_dv_set_meta_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     h_ptr: *const CDvHeaderData,
     d: *mut CPartDesc,
@@ -273,7 +273,7 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
                 let ents = unsafe {
                     let eoff = dv_entries_off(h_ptr.cast::<u8>()) as usize;
                     opt_slice(
-                        h_ptr.cast::<u8>().add(eoff).cast::<CDvGranuleEntry>(),
+                        h_ptr.byte_add(eoff).cast::<CDvGranuleEntry>(),
                         ndirty as usize,
                     )
                 };

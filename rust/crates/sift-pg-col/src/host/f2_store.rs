@@ -110,7 +110,7 @@ host_group! { f2_store: F2StoreHost {
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_uniq_filter_begin(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         est_rows: u64,
         cx: *mut HostMemCtx,
         out_ptr: *mut *mut c_void,
@@ -119,7 +119,7 @@ host_group! { f2_store: F2StoreHost {
     #[cfg(feature = "host-pg")]
     raw_c sift_uniq_filter_finish(b: *mut c_void, len_out: *mut u64) -> *mut c_void;
     #[cfg(feature = "host-pg")]
-    raw_c sift_stage_has_pending(rel: *mut c_void) -> bool;
+    raw_c sift_stage_has_pending(rel: *mut sift_abi::HostRel) -> bool;
     raw_c sift_daymask_add_section(
         bp: *mut *mut crate::host::types::SiftDaymaskBuilder,
         secs: *mut crate::host::types::SiftSecInputC,
@@ -128,8 +128,8 @@ host_group! { f2_store: F2StoreHost {
     raw_c sift_mstats_set_ndv_exact(b: *mut crate::host::types::SiftMStatsBuilder, c: i32, ndv: u32);
     #[cfg(feature = "host-pg")]
     raw resolve_identity(
-        heap: *mut c_void,
-        index: *mut c_void,
+        heap: *mut sift_abi::HostRel,
+        index: *mut sift_abi::HostRel,
         referenced_key: i16,
         inspect_header: bool
     ) -> core::result::Result<crate::host::types::CJournalIdentity, sift_host::SiftError>;
@@ -225,13 +225,13 @@ host_group! { f2_store: F2StoreHost {
     raw sift_r3_gpu_release_pin(slot_ptr: *mut c_void);
     #[cfg(feature = "host-pg")]
     raw sift_f2d_prefetch_blocks_try(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         blks: *const u32,
         n: u32,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_kll_damage_data(rel: *mut c_void, part_gen: u64, err: *mut SiftErrBuf) -> SiftStatus;
+    raw sift_r3_kll_damage_data(rel: *mut sift_abi::HostRel, part_gen: u64, err: *mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     raw sift_r3_kll_parse_sketch_cols(
         sketches: *const c_char,
@@ -241,7 +241,7 @@ host_group! { f2_store: F2StoreHost {
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     raw sift_r3_kll_resolve_index_col(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         r_ptr: *const c_void,
         c: *const sift_pg_core::kll::SiftKllSpecCol,
         typid_out: *mut u32,

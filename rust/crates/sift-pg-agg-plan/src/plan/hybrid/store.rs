@@ -408,8 +408,8 @@ fn scan_struct_of(
         let st = &*ptr;
         let with_leaves = br != 0 || st.scan_columns;
         CSiftHybridScan {
-            heap: st.heap as usize as *mut c_void,
-            index: st.store_index as usize as *mut c_void,
+            heap: st.heap as usize as *mut sift_abi::HostRel,
+            index: st.store_index as usize as *mut sift_abi::HostRel,
             snap: st.snap as usize as *mut c_void,
             keys: st.scan_keys as usize as *mut c_void,
             nkeys: st.nscan,

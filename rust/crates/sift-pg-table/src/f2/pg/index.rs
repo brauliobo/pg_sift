@@ -2,7 +2,7 @@ use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
 unsafe extern "C" {
     pub fn sift_table_pg_drop_slot(in_slot: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_table_pg_result_row(
-        in_fc: *mut c_void,
+        in_fc: *mut sift_abi::HostCallInfo,
         in_values: *mut c_void,
         in_nulls: *mut c_void,
         out_value: *mut usize,
@@ -58,12 +58,12 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_relation_release(
-        in_relation: *mut c_void,
+        in_relation: *mut sift_abi::HostRel,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_chunk_context(in_arg: *mut c_void, out_value: *mut *mut c_void);
     pub fn sift_table_pg_column_expr(
-        in_relation: *mut c_void,
+        in_relation: *mut sift_abi::HostRel,
         in_number: i32,
         out_variable: *mut *mut c_void,
         out_expression: *mut *mut c_void,
@@ -121,7 +121,7 @@ unsafe extern "C" {
 
 pg_call!(drop_slot(in_slot: *mut c_void) => sift_table_pg_drop_slot);
 pg_call!(result_row(
-    in_fc: *mut c_void,
+    in_fc: *mut sift_abi::HostCallInfo,
     in_values: *mut c_void,
     in_nulls: *mut c_void
 ) -> usize => sift_table_pg_result_row);
@@ -144,7 +144,7 @@ pg_call!(virtual_minimal(
 ) -> *mut c_void => sift_table_pg_virtual_minimal);
 pg_call!(virtual_clear(in_slot: *mut c_void) => sift_table_pg_virtual_clear);
 pg_call!(relation_get(in_oid: u32) -> *mut c_void => sift_table_pg_relation_get);
-pg_call!(relation_release(in_relation: *mut c_void) => sift_table_pg_relation_release);
+pg_call!(relation_release(in_relation: *mut sift_abi::HostRel) => sift_table_pg_relation_release);
 #[inline]
 pub fn chunk_context(in_arg: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut output: *mut c_void = Default::default();
@@ -152,7 +152,7 @@ pub fn chunk_context(in_arg: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(output)
 }
 pg_call!(column_expr(
-    in_relation: *mut c_void,
+    in_relation: *mut sift_abi::HostRel,
     in_number: i32
 ) -> ColumnExpr { variable: *mut c_void, expression: *mut c_void } => sift_table_pg_column_expr);
 pg_call!(wide_type(in_oid: u32) -> bool => sift_table_pg_wide_type);

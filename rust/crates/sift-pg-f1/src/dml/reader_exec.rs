@@ -75,7 +75,7 @@ pub(crate) struct TblPartRs {
 }
 
 pub(crate) struct SiftF1TblRs {
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub st: *mut c_void,
     pub cxt: *mut c_void,
     pub snapshot: *mut c_void,
@@ -107,20 +107,20 @@ pub(crate) struct SiftF1TblRs {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut sift_abi::HostRel) -> *mut c_void {
     unsafe {
         tbl_pg_ptr(rel, || {
             let st = tbl_rel_impl(rel)?;
             let l = layout_of_rs(rel, st)?;
             let cur = (*l).schema;
-            let desc = crate::table::f2::leaf_fast::relation_desc(rel);
+            let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
             let natts = crate::table::f2::leaf_fast::natts(desc)? as c_int;
             let lay = pg_alloc_in(ptr::null_mut(), src_off::LAYOUT_SIZE, true)?;
             ptr::write_bytes(lay.cast::<u8>(), 0, src_off::LAYOUT_SIZE);
             wr_at::<u32>(
                 lay,
                 src_off::LAYOUT_HEAPOID,
-                tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32,
+                tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32,
             );
             wr_at::<bool>(lay, src_off::LAYOUT_IS_TABLE, true);
             wr_at::<c_int>(lay, src_off::LAYOUT_NATTS, natts);
@@ -141,12 +141,9 @@ pub unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut c_void) -> *mut c_void {
             let cols: *const u8 = rd_at(cur, col_off::SCHEMA_COLS);
             for i in 0..nleaves {
                 let def = cols.add(i * col_off::DEF_SIZE);
-                let lf = leaves
-                    .cast::<u8>()
-                    .add(i * src_off::LEAF_SIZE)
-                    .cast::<c_void>();
-                let attno: i16 = rd_at(def.cast(), col_off::DEF_ATTNO);
-                let path: *const c_char = rd_at(def.cast(), col_off::DEF_PATH);
+                let lf = leaves.byte_add(i * src_off::LEAF_SIZE).cast::<c_void>();
+                let attno: i16 = rd_at(def, col_off::DEF_ATTNO);
+                let path: *const c_char = rd_at(def, col_off::DEF_PATH);
                 if attno > 0 && !path.is_null() && *path != 0 {
                     crate::dml::stor_direct::src_def_leaf(
                         i as i64,
@@ -157,9 +154,9 @@ pub unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut c_void) -> *mut c_void {
                     continue;
                 }
                 let typid = sift_col_def_typid(desc, def.cast());
-                let store: u8 = rd_at(def.cast(), col_off::DEF_STORE);
-                let dtype: u8 = rd_at(def.cast(), col_off::DEF_TYPE);
-                let scale: u8 = rd_at(def.cast(), col_off::DEF_SCALE);
+                let store: u8 = rd_at(def, col_off::DEF_STORE);
+                let dtype: u8 = rd_at(def, col_off::DEF_TYPE);
+                let scale: u8 = rd_at(def, col_off::DEF_SCALE);
                 let is_wide_t = crate::table::f2::pg::wide_type(typid)?;
                 let wide = is_wide_t && store != SIFT_COLS_INT;
                 let att_info = crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), desc)?;
@@ -220,7 +217,7 @@ pub unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut c_void) -> *mut c_void {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_open(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     _index: *mut c_void,
     snapshot: *mut c_void,
     mcxt: *mut c_void,
@@ -234,8 +231,8 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_open(
             scan_note_rs(heap, st)?;
             let old = MemoryContextSwitchTo(mcxt);
             let open_res: Result<*mut c_void, SiftError> = (|| {
-                let reg_snap = crate::table::f2::pg::register_snapshot(snapshot)?;
-                let relid = tbl_q(Q_REL_OID, heap, ptr::null(), 0);
+                let reg_snap = crate::table::f2::pg::register_snapshot(snapshot.cast())?;
+                let relid = tbl_q(Q_REL_OID, heap.cast(), ptr::null(), 0);
                 let mut sel = [0u8; src_off::SEL_SIZE];
                 let _ =
                     crate::dml::stor_direct::init_selection(sel.as_mut_ptr().cast(), mcxt, relid)?;
@@ -254,7 +251,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_open(
                     if nw > 0 {
                         let off = maxalign(size_of::<TblViewHdr>() + vh.dir_len);
                         ptr::copy_nonoverlapping(
-                            view.cast::<u8>().add(off).cast::<CSiftTblSeg>(),
+                            view.byte_add(off).cast::<CSiftTblSeg>(),
                             wb.as_mut_ptr(),
                             nw,
                         );
@@ -273,7 +270,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_open(
                     }
                     for s in &mut wb {
                         crate::dml::stor_direct::reset_segment(
-                            heap,
+                            heap.cast(),
                             (s as *mut CSiftTblSeg).cast(),
                         )?;
                     }
@@ -293,30 +290,26 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_open(
                 let lay = sift_f1_tbl_layout(heap);
                 let nl = rd_at::<c_int>(lay, src_off::LAYOUT_NLEAVES).max(0) as usize;
                 let leaves: *const u8 = rd_at(lay, src_off::LAYOUT_LEAF);
-                let desc = crate::table::f2::leaf_fast::relation_desc(heap);
+                let desc = crate::table::f2::leaf_fast::relation_desc(heap.cast());
                 let mut absent = vec![[0u8; src_off::CONST_SIZE]; nl.max(1)];
                 for i in 0..nl {
                     let lf = leaves.add(i * src_off::LEAF_SIZE).cast::<c_void>();
                     let path: *const c_void = rd_at(lf, src_off::LEAF_PATH);
                     let parent: c_int = rd_at(lf, src_off::LEAF_PARENT);
                     if !path.is_null() || parent >= 0 {
-                        wr_at::<bool>(absent[i].as_mut_ptr().cast(), src_off::CONST_UNKNOWN, true);
+                        wr_at::<bool>(absent[i].as_mut_ptr(), src_off::CONST_UNKNOWN, true);
                         continue;
                     }
                     let attno: c_int = rd_at(lf, src_off::LEAF_ATTNO);
                     let ma = crate::table::f2::pg::missing_attr(desc, attno)?;
                     let isnull = ma.is_null;
-                    wr_at::<bool>(absent[i].as_mut_ptr().cast(), src_off::CONST_ISNULL, isnull);
+                    wr_at::<bool>(absent[i].as_mut_ptr(), src_off::CONST_ISNULL, isnull);
                     let nm = cstr_str(lf.cast::<u8>().add(src_off::LEAF_NAME).cast());
                     let wide: bool = rd_at(lf, src_off::LEAF_WIDE);
                     let vtype: c_int = rd_at(lf, src_off::LEAF_VTYPE);
                     let typid: u32 = rd_at(lf, src_off::LEAF_TYPID);
                     if nm == "#present" {
-                        wr_at::<i64>(
-                            absent[i].as_mut_ptr().cast(),
-                            src_off::CONST_V,
-                            i64::from(!isnull),
-                        );
+                        wr_at::<i64>(absent[i].as_mut_ptr(), src_off::CONST_V, i64::from(!isnull));
                     } else if !isnull && !wide && (vtype == SCV_I32 || vtype == SCV_I64) {
                         let d = ma.datum as u64;
                         let val: i64 = match typid {
@@ -330,7 +323,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_open(
                             }
                             _ => (d as u32 as i32) as i64,
                         };
-                        wr_at::<i64>(absent[i].as_mut_ptr().cast(), src_off::CONST_V, val);
+                        wr_at::<i64>(absent[i].as_mut_ptr(), src_off::CONST_V, val);
                     }
                 }
                 let nwbuf_c = wbuf.len() as c_int;
@@ -436,21 +429,21 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_open(
                     let mut leaf_of_col = vec![-1i32; sc_nc];
                     for i in 0..nl {
                         let want = cur_cols.add(i * col_off::DEF_SIZE);
-                        let w_att: i16 = rd_at(want.cast(), col_off::DEF_ATTNO);
-                        let w_path_p: *const c_char = rd_at(want.cast(), col_off::DEF_PATH);
+                        let w_att: i16 = rd_at(want, col_off::DEF_ATTNO);
+                        let w_path_p: *const c_char = rd_at(want, col_off::DEF_PATH);
                         let w_path = if w_path_p.is_null() {
                             ""
                         } else {
                             cstr_str(w_path_p)
                         };
-                        let w_kind: u8 = rd_at(want.cast(), col_off::DEF_KIND);
-                        let w_store: u8 = rd_at(want.cast(), col_off::DEF_STORE);
-                        let w_type: u8 = rd_at(want.cast(), col_off::DEF_TYPE);
+                        let w_kind: u8 = rd_at(want, col_off::DEF_KIND);
+                        let w_store: u8 = rd_at(want, col_off::DEF_STORE);
+                        let w_type: u8 = rd_at(want, col_off::DEF_TYPE);
                         let mut found = -1i32;
                         for j in 0..sc_nc {
                             let have = sc_cols.add(j * col_off::DEF_SIZE);
-                            let h_att: i16 = rd_at(have.cast(), col_off::DEF_ATTNO);
-                            let h_path_p: *const c_char = rd_at(have.cast(), col_off::DEF_PATH);
+                            let h_att: i16 = rd_at(have, col_off::DEF_ATTNO);
+                            let h_path_p: *const c_char = rd_at(have, col_off::DEF_PATH);
                             let h_path = if h_path_p.is_null() {
                                 ""
                             } else {
@@ -459,10 +452,10 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_open(
                             if h_att != w_att || h_path != w_path {
                                 continue;
                             }
-                            let h_store: u8 = rd_at(have.cast(), col_off::DEF_STORE);
+                            let h_store: u8 = rd_at(have, col_off::DEF_STORE);
                             if w_att > 0 && !w_path.is_empty() {
-                                let h_kind: u8 = rd_at(have.cast(), col_off::DEF_KIND);
-                                let h_type: u8 = rd_at(have.cast(), col_off::DEF_TYPE);
+                                let h_kind: u8 = rd_at(have, col_off::DEF_KIND);
+                                let h_type: u8 = rd_at(have, col_off::DEF_TYPE);
                                 if h_kind == w_kind && h_store == w_store && h_type == w_type {
                                     found = j as i32;
                                     break;
@@ -535,7 +528,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_view_export(impl_ptr: *mut c_void, buf: 
             let off = maxalign(size_of::<TblViewHdr>() + dlen);
             ptr::copy_nonoverlapping(
                 t.wbuf.as_ptr(),
-                buf.cast::<u8>().add(off).cast::<CSiftTblSeg>(),
+                buf.byte_add(off).cast::<CSiftTblSeg>(),
                 t.wbuf.len(),
             );
         }
@@ -550,7 +543,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_close(impl_ptr: *mut c_void) {
             for p in &t.parts {
                 crate::dml::stor_direct::col_close(p.src)?;
             }
-            crate::table::f2::pg::unregister_snapshot(t.snapshot)?;
+            crate::table::f2::pg::unregister_snapshot(t.snapshot.cast())?;
             Ok(())
         });
     }
@@ -563,7 +556,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_pruned(impl_ptr: *mut c_void, out: *mut 
         for p in &t.parts {
             sift_f1_units_pruned(p.src, out.cast());
         }
-        let skipped: u64 = rd_at(t.sel.as_ptr().cast(), src_off::SEL_SKIPPED);
+        let skipped: u64 = rd_at(t.sel.as_ptr(), src_off::SEL_SKIPPED);
         let cur: u64 = rd_at(out, 8);
         wr_at(out, 8, cur + skipped);
     }
@@ -650,8 +643,8 @@ fn begin_window_rs(t: &mut SiftF1TblRs, sb_lo: u32) -> Result<(), SiftError> {
             preds.as_mut_ptr().cast(),
             t.nprune,
         )? as i64;
-        let z_ptr: *mut c_void = unsafe { rd_at(p.zones.as_ptr().cast(), 8) };
-        let nz: c_int = unsafe { rd_at(p.zones.as_ptr().cast(), 16) };
+        let z_ptr: *mut c_void = unsafe { rd_at(p.zones.as_ptr(), 8) };
+        let nz: c_int = unsafe { rd_at(p.zones.as_ptr(), 16) };
         crate::dml::stor_direct::begin_filtered_zones(
             np,
             i64::from(nz),
@@ -693,7 +686,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_next(impl_ptr: *mut c_void, unit: *mut c
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
             loop {
-                wr_at::<bool>(t.sel.as_mut_ptr().cast(), src_off::SEL_COMPACT, false);
+                wr_at::<bool>(t.sel.as_mut_ptr(), src_off::SEL_COMPACT, false);
                 if t.last >= 0 {
                     let lp = &mut t.parts[t.last as usize];
                     lp.have =
@@ -717,7 +710,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_next(impl_ptr: *mut c_void, unit: *mut c
                 t.last = bk;
                 let best: *mut TblPartRs = &mut *t.parts[bk as usize];
                 let mut nrow = (*best).unit.nrows;
-                let keep: *const c_void = rd_at(t.sel.as_ptr().cast(), src_off::SEL_KEEP);
+                let keep: *const c_void = rd_at(t.sel.as_ptr(), src_off::SEL_KEEP);
                 if !keep.is_null() {
                     let u_a = crate::dml::stor_direct::selection_unit(
                         t.sel.as_mut_ptr().cast(),
@@ -741,7 +734,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_next(impl_ptr: *mut c_void, unit: *mut c
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_select(impl_ptr: *mut c_void, keep: *const c_void) {
     let t = unsafe { &mut *impl_ptr.cast::<SiftF1TblRs>() };
-    unsafe { wr_at(t.sel.as_mut_ptr().cast(), src_off::SEL_KEEP, keep) };
+    unsafe { wr_at(t.sel.as_mut_ptr(), src_off::SEL_KEEP, keep) };
 }
 
 #[unsafe(no_mangle)]
@@ -784,7 +777,7 @@ pub unsafe extern "C" fn sift_f1_tbl_filter_text(
     let t = unsafe { &*impl_ptr.cast::<SiftF1TblRs>() };
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
-            let compact: bool = rd_at(t.sel.as_ptr().cast(), src_off::SEL_COMPACT);
+            let compact: bool = rd_at(t.sel.as_ptr(), src_off::SEL_COMPACT);
             let p = &mut *rd_at::<*mut TblPartRs>(unit, src_off::UNIT_PRIV);
             let col = p.col[leaf as usize];
             if compact || col < 0 {

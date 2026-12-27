@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_stage_algo::{
     STAGE_TID_TOMB, stage_tid_htab_cap, stage_tid_htab_find_exact, stage_tid_htab_find_insert,
     stage_tid_htab_has, stage_tid_htab_last_row,
@@ -84,123 +84,123 @@ thread_local! {
 #[inline]
 fn st_relid_mut(st: *mut c_void) -> *mut u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(8).cast() }
+    unsafe { st.byte_add(8).cast() }
 }
 #[inline]
 fn st_locator(st: *const c_void) -> CRelFileLocator {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *st.cast::<u8>().add(12).cast() }
+    unsafe { *st.byte_add(12).cast() }
 }
 #[inline]
 pub(crate) fn st_mem_bytes_mut(st: *mut c_void) -> *mut u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(440).cast() }
+    unsafe { st.byte_add(440).cast() }
 }
 #[inline]
 pub(crate) fn st_total_rows_mut(st: *mut c_void) -> *mut u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(448).cast() }
+    unsafe { st.byte_add(448).cast() }
 }
 #[inline]
 fn st_tid_min_mut(st: *mut c_void) -> *mut u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(464).cast() }
+    unsafe { st.byte_add(464).cast() }
 }
 #[inline]
 fn st_tid_max_mut(st: *mut c_void) -> *mut u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(472).cast() }
+    unsafe { st.byte_add(472).cast() }
 }
 #[inline]
 fn st_tid_htab_slot(st: *mut c_void) -> *mut *mut CStageTidSlot {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(480).cast() }
+    unsafe { st.byte_add(480).cast() }
 }
 #[inline]
 fn st_tid_htab_mask_mut(st: *mut c_void) -> *mut u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(488).cast() }
+    unsafe { st.byte_add(488).cast() }
 }
 #[inline]
 fn st_tid_htab_used_mut(st: *mut c_void) -> *mut u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(492).cast() }
+    unsafe { st.byte_add(492).cast() }
 }
 #[inline]
 fn st_tid_htab_live_mut(st: *mut c_void) -> *mut u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(496).cast() }
+    unsafe { st.byte_add(496).cast() }
 }
 #[inline]
 fn st_tid_htab_valid_mut(st: *mut c_void) -> *mut bool {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(500).cast() }
+    unsafe { st.byte_add(500).cast() }
 }
 #[inline]
 fn st_capdels_mut(st: *mut c_void) -> *mut c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(516).cast() }
+    unsafe { st.byte_add(516).cast() }
 }
 #[inline]
 pub(crate) fn st_host_stage(st: *const c_void) -> *mut c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *st.cast::<u8>().add(544).cast() }
+    unsafe { *st.byte_add(544).cast() }
 }
 #[inline]
 pub(crate) fn st_bulk_rows_mut(st: *mut c_void) -> *mut u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(568).cast() }
+    unsafe { st.byte_add(568).cast() }
 }
 #[inline]
 pub(crate) fn st_bulk_budget_mut(st: *mut c_void) -> *mut u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(576).cast() }
+    unsafe { st.byte_add(576).cast() }
 }
 #[inline]
 fn st_host_pending(st: *const c_void) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *st.cast::<u8>().add(584).cast() }
+    unsafe { *st.byte_add(584).cast() }
 }
 #[inline]
 fn st_host_mem_mut(st: *mut c_void) -> *mut u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(592).cast() }
+    unsafe { st.byte_add(592).cast() }
 }
 
 #[inline]
 fn part_mem_seen_mut(p: *mut CStagePart) -> *mut u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.cast::<u8>().add(96).cast() }
+    unsafe { p.byte_add(96).cast() }
 }
 #[inline]
 fn part_rows_seen_mut(p: *mut CStagePart) -> *mut u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.cast::<u8>().add(104).cast() }
+    unsafe { p.byte_add(104).cast() }
 }
 #[inline]
 fn rb_ncols(rb: *const c_void) -> c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *rb.cast::<u8>().add(0).cast() }
+    unsafe { *rb.byte_add(0).cast() }
 }
 #[inline]
 fn rb_xmin(rb: *const c_void) -> *const u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *rb.cast::<u8>().add(32).cast() }
+    unsafe { *rb.byte_add(32).cast() }
 }
 #[inline]
 fn rb_cmin(rb: *const c_void) -> *const u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *rb.cast::<u8>().add(40).cast() }
+    unsafe { *rb.byte_add(40).cast() }
 }
 #[inline]
 fn rb_subxid(rb: *const c_void) -> *const u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *rb.cast::<u8>().add(48).cast() }
+    unsafe { *rb.byte_add(48).cast() }
 }
 #[inline]
 fn rb_cx(rb: *const c_void) -> *mut c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *rb.cast::<u8>().add(216).cast() }
+    unsafe { *rb.byte_add(216).cast() }
 }
 
 use crate::f2::manifest::aux::sift_l0_bounds_widen;
@@ -261,7 +261,7 @@ pub unsafe fn sift_r3_stg_bulk_budget() -> u64 {
     wm.max(crate::host::sift_mem_budget_bytes(2, 1, 4) as u64)
 }
 #[inline]
-pub unsafe fn sift_r3_stg_relid(rel: *mut c_void) -> u32 {
+pub unsafe fn sift_r3_stg_relid(rel: *mut HostRel) -> u32 {
     unsafe { sift_r3_host_rel_oid(rel) }
 }
 #[inline]
@@ -354,7 +354,7 @@ pub use crate::f2::storage::l0::ops::pg_stage::{
 };
 
 #[inline]
-unsafe fn sift_r3_host_rel_oid(rel: *mut c_void) -> u32 {
+unsafe fn sift_r3_host_rel_oid(rel: *mut HostRel) -> u32 {
     unsafe { crate::pg::externs::sift_r3_host_rel_oid(rel) }
 }
 
@@ -407,7 +407,7 @@ fn stage_find(loc: &CRelFileLocator) -> *mut c_void {
     })
 }
 
-fn stage_of(rel: *mut c_void) -> *mut c_void {
+fn stage_of(rel: *mut HostRel) -> *mut c_void {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let loc = unsafe { sift_r3_uniq_rel_locator(rel) };
     let st = stage_find(&loc);
@@ -464,7 +464,11 @@ fn stage_compact(st: *mut c_void) -> Result<(), SiftError> {
     Ok(())
 }
 
-fn flush_stage_rows_impl(rel: *mut c_void, st: *mut c_void, at_end: bool) -> Result<(), SiftError> {
+fn flush_stage_rows_impl(
+    rel: *mut HostRel,
+    st: *mut c_void,
+    at_end: bool,
+) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     if unsafe { *st_total_rows_mut(st) } > 0 {
@@ -486,7 +490,7 @@ fn flush_stage_rows_impl(rel: *mut c_void, st: *mut c_void, at_end: bool) -> Res
 }
 
 fn flush_rows_and_deletes_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     at_end: bool,
     drain: bool,
@@ -697,14 +701,14 @@ fn bound_stages(keep: *const c_void) -> Result<(), SiftError> {
             return Err(err_from_buf(rc, &eb));
         }
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let res = if !rel.is_null() && !unsafe { sift_r3_stg_quarantine_skips(rel) } {
-            flush_stage_rows_impl(rel, big, false)
+        let res = if !rel.is_null() && !unsafe { sift_r3_stg_quarantine_skips(rel.cast()) } {
+            flush_stage_rows_impl(rel.cast(), big, false)
         } else {
             drop_stage(big)
         };
         if !rel.is_null() {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_stg_rel_close(rel) };
+            unsafe { sift_r3_stg_rel_close(rel.cast()) };
         }
         res?;
     }
@@ -713,7 +717,7 @@ fn bound_stages(keep: *const c_void) -> Result<(), SiftError> {
 
 #[allow(clippy::too_many_arguments)]
 fn stage_row_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     p: *mut CStagePart,
     key: *const u8,
@@ -873,7 +877,7 @@ fn add_delete_impl(
         }
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
-            *st.cast::<u8>().add(504).cast::<*mut CStageDel>() = nd;
+            *st.byte_add(504).cast::<*mut CStageDel>() = nd;
             *cap_p = ncap;
         }
     }
@@ -924,9 +928,9 @@ fn add_delete_impl(
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
         }
-        let res = flush_rows_and_deletes_impl(rel, st, false, false);
+        let res = flush_rows_and_deletes_impl(rel.cast(), st, false, false);
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_stg_rel_close(rel) };
+        unsafe { sift_r3_stg_rel_close(rel.cast()) };
         res?;
     }
     Ok(())

@@ -5,7 +5,6 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::inspect_ops::{
     CSecDirEntry, compute_space_f2_blocks, extract_quarantine_info, preagg_section_bytes,
@@ -69,7 +68,7 @@ pub use sift_pg_base::abi::engine::CMetaPeek as CSiftMetaPeek;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CInspectRelation {
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub am: u32,
     pub peek: CSiftMetaPeek,
     pub inspect: *const c_void,
@@ -168,12 +167,12 @@ pub(crate) use super::core_f2_wrap_f2i::{
 };
 
 struct InspectHorizonGuard {
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     guarded: bool,
 }
 
 impl InspectHorizonGuard {
-    fn enter(rel: *mut c_void) -> Result<Self, SiftError> {
+    fn enter(rel: *mut sift_abi::HostRel) -> Result<Self, SiftError> {
         let mut guarded = false;
         unsafe { sift_f2i_pg_horizon_guard_try(rel, &mut guarded) }?;
         Ok(Self { rel, guarded })
@@ -186,9 +185,9 @@ impl Drop for InspectHorizonGuard {
     }
 }
 
-pub(crate) fn inspect_free_inner(rel: *mut c_void) -> Result<CSiftF2Free, SiftError> {
+pub(crate) fn inspect_free_inner(rel: *mut sift_abi::HostRel) -> Result<CSiftF2Free, SiftError> {
     let mut st = CSiftFsmStats::default();
-    host_try(|eb| unsafe { sift_rs_fsm_stats_fast(rel.cast::<HostRel>(), &mut st, eb) })?;
+    host_try(|eb| unsafe { sift_rs_fsm_stats_fast(rel, &mut st, eb) })?;
     let (reusable_blocks, reusable_extents, largest) =
         summarize_free_classes(&st.class_blocks, &st.class_extents);
     Ok(CSiftF2Free {
@@ -203,18 +202,18 @@ pub(crate) fn inspect_free_inner(rel: *mut c_void) -> Result<CSiftF2Free, SiftEr
     })
 }
 
-pub unsafe fn sift_f2_inspect_free(rel: *mut c_void) -> CSiftF2Free {
+pub unsafe fn sift_f2_inspect_free(rel: *mut sift_abi::HostRel) -> CSiftF2Free {
     pg_call_res(rel, || inspect_free_inner(rel))
 }
 
-pub(crate) fn col_meta_read(rel: *mut c_void) -> Result<SiftColMetaPageData, SiftError> {
+pub(crate) fn col_meta_read(rel: *mut sift_abi::HostRel) -> Result<SiftColMetaPageData, SiftError> {
     let mut m = SiftColMetaPageData::default();
     host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(rel, &mut m, eb) })?;
     Ok(m)
 }
 
 pub(crate) fn inspect_partitions_with<F>(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     read_lists: bool,
     mut visit: F,
 ) -> Result<CSiftF2Counts, SiftError>
@@ -266,7 +265,7 @@ where
 }
 
 pub unsafe fn sift_f2_inspect_partitions(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     read_lists: bool,
     visit: Option<SiftF2PartitionFn>,
     arg: *mut c_void,
@@ -295,7 +294,7 @@ pub unsafe fn sift_f2_inspect_partitions(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_l0_backlog_due(rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_f2_l0_backlog_due(rel: *mut sift_abi::HostRel) -> bool {
     pg_call_res(rel, || {
         let mut due = false;
         let _ = inspect_partitions_with(rel, true, |_e, _tail, parts| {
@@ -316,7 +315,7 @@ pub unsafe extern "C" fn sift_f2_l0_backlog_due(rel: *mut c_void) -> bool {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_quarantine_info(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     sqlerrcode: *mut c_int,
     reason: *mut c_char,
     reason_len: usize,
@@ -376,7 +375,7 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
         let mut tail_blks = 0u64;
         unsafe {
             sift_rs_fsm_tail_blocks_and_slab(
-                rel.cast::<HostRel>(),
+                rel,
                 meta.high_water,
                 rel_blks,
                 ptr::null_mut(),
@@ -387,13 +386,7 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
         let mut eff_hw = meta.high_water;
         if meta.high_water > rel_blks {
             host_try(|eb| unsafe {
-                sift_rs_fsm_effective_high_water(
-                    rel.cast::<HostRel>(),
-                    meta.high_water,
-                    rel_blks,
-                    &mut eff_hw,
-                    eb,
-                )
+                sift_rs_fsm_effective_high_water(rel, meta.high_water, rel_blks, &mut eff_hw, eb)
             })?;
         }
         sp.high_water = i64::from(eff_hw);
@@ -451,7 +444,7 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_parts(row: *mut c_void, rel: *mut c_void) {
+pub unsafe extern "C" fn sift_rs_f2_parts(row: *mut c_void, rel: *mut sift_abi::HostRel) {
     pg_call_res(rel, || {
         if unsafe { sift_f2_pg_rel_is_derived(rel) } {
             let _hg = InspectHorizonGuard::enter(rel)?;

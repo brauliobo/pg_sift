@@ -101,7 +101,7 @@ pub fn inner_var_bad_walk(
 /// All PG planner pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     joinrel: *mut c_void,
     outerrel: *mut c_void,
     innerrel: *mut c_void,

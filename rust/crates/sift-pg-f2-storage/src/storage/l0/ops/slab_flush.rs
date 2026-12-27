@@ -3,7 +3,7 @@
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::common::err_from_buf;
@@ -118,7 +118,7 @@ pub unsafe fn sift_l0_bounds_from_cells(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_slab_flush_available(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const c_void,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -169,7 +169,7 @@ pub unsafe fn sift_r3_l0_slab_flush_available(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_slab_flush_cold(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     spec: *const c_void,
@@ -186,7 +186,7 @@ pub unsafe fn sift_r3_l0_slab_flush_cold(
 }
 
 pub(super) fn read_part_tail(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const c_void,
     head: &mut u32,
     bounds: &mut CL0Bounds,
@@ -201,7 +201,7 @@ pub(super) fn read_part_tail(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_slab_flush_at(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     mut part_id: u64,
     mut key_lo: *const u8,
     spec: *const c_void,
@@ -399,7 +399,7 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
 }
 
 pub(crate) fn hot_widen_bounds_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,

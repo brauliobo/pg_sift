@@ -12,7 +12,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::{
@@ -163,7 +163,7 @@ unsafe fn read_input_part(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     full: *const c_void,
     mr: *const c_void,
     cap: u64,
@@ -309,7 +309,7 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -348,7 +348,7 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
             if due == SIFT_SCOPE_URGENT {
                 break;
             }
-            if !unsafe { sift_f2b_hook_cfg_supported(rel, store, s) } {
+            if !unsafe { sift_f2b_hook_cfg_supported(rel.cast(), store, s) } {
                 continue;
             }
             let mut m: SiftScopeMetaC = unsafe { core::mem::zeroed() };
@@ -407,7 +407,7 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_part_shape_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d_ptr: *const c_void,
     part_id: u32,
     ng: *mut u32,
@@ -457,7 +457,7 @@ fn sort_dedup_u64_in_place(ptr: *mut u64, n: u32) -> u32 {
 }
 
 pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     old_ptr: *const c_void,
     mr_ptr: *const c_void,
     allow_v3_skip: bool,
@@ -649,7 +649,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
         let mut cov_ok = false;
         crate::try_status!(unsafe {
             sift_pg_bridge_coverage(
-                rel,
+                rel.cast(),
                 d.retired,
                 d.nretired,
                 &live,

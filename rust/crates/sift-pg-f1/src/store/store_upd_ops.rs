@@ -23,7 +23,7 @@ fn meta_check_fields(m: &[u8; SIFT_META_SIZE]) -> (u32, u32, u32, u64) {
 
 #[allow(clippy::too_many_arguments)]
 pub fn store_update_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     chg: &CSiftDirChange,
     publish: bool,
     published: *mut c_void,
@@ -266,8 +266,7 @@ pub fn store_update_rs(
         }
         if chg.fn_cb.is_some() {
             let mut ma = SiftF1PgArgs::sub(11)
-                .p(0, ptr::from_mut(&mut parts).cast())
-                .p(1, ptr::from_ref(chg).cast_mut().cast());
+                .ptrs((ptr::from_mut(&mut parts), ptr::from_ref(chg).cast_mut()));
             ma.p[2] = unsafe { meta_ptr(mp) }.cast();
             ma.p[3] = edir.cast();
             ma.p[4] = xp.cast();
@@ -623,8 +622,8 @@ pub fn store_update_rs(
     if !published.is_null() {
         // `SiftWriteTarget.nspare` at 752, `ntaken` at 768.
         unsafe {
-            ptr::write_unaligned(published.cast::<u8>().add(752).cast::<i32>(), 0);
-            ptr::write_unaligned(published.cast::<u8>().add(768).cast::<i32>(), 0);
+            ptr::write_unaligned(published.byte_add(752).cast::<i32>(), 0);
+            ptr::write_unaligned(published.byte_add(768).cast::<i32>(), 0);
         }
     }
     if plan.flbuf != INVALID_BUFFER {
@@ -647,7 +646,11 @@ pub fn store_update_rs(
     SiftStatus::Ok
 }
 
-pub fn dir_update_rs(index: *mut c_void, chg: &CSiftDirChange, err: *mut SiftErrBuf) -> SiftStatus {
+pub fn dir_update_rs(
+    index: *mut sift_abi::HostRel,
+    chg: &CSiftDirChange,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     store_update_rs(index, chg, true, ptr::null_mut(), err)
 }
 

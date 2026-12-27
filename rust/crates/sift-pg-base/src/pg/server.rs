@@ -2,7 +2,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 
 unsafe extern "C" {
     pub fn AllocSetContextCreateInternal(
@@ -69,7 +69,7 @@ unsafe extern "C" {
     pub fn get_func_namespace(fnoid: u32) -> u32;
     pub fn get_sortgroupclause_expr(sgc: *mut c_void, tlist: *mut c_void) -> *mut c_void;
     pub fn get_typlenbyval(typid: u32, len: *mut i16, byval: *mut bool);
-    pub fn index_open(relid: u32, lock: c_int) -> *mut c_void;
+    pub fn index_open(relid: u32, lock: c_int) -> *mut HostRel;
     pub fn lappend(list: *mut c_void, datum: *mut c_void) -> *mut c_void;
     pub fn lappend_int(list: *mut c_void, datum: c_int) -> *mut c_void;
     pub fn list_concat(a: *mut c_void, b: *const c_void) -> *mut c_void;
@@ -96,7 +96,7 @@ unsafe extern "C" {
     ) -> *mut c_void;
     pub fn pg_verifymbstr(mbstr: *const c_char, len: c_int, noError: bool) -> bool;
     pub fn pull_var_clause(node: *mut c_void, flags: c_int) -> *mut c_void;
-    pub fn relation_open(relid: u32, lock: c_int) -> *mut c_void;
+    pub fn relation_open(relid: u32, lock: c_int) -> *mut HostRel;
     pub fn shm_mq_attach(mq: *mut c_void, seg: *mut c_void, bgwh: *mut c_void) -> *mut c_void;
     pub fn shm_mq_create(addr: *mut c_void, sz: usize) -> *mut c_void;
     pub fn shm_mq_receive(
@@ -114,7 +114,7 @@ unsafe extern "C" {
     ) -> u32;
     pub fn shm_mq_set_receiver(mq: *mut c_void, proc: *mut c_void);
     pub fn shm_mq_set_sender(mq: *mut c_void, proc: *mut c_void);
-    pub fn sift_page_edit_end(index: *mut c_void, e: *mut c_void, n: c_int);
-    pub fn table_open(relid: u32, lock: c_int) -> *mut c_void;
-    pub fn table_slot_create(rel: *mut c_void, reg: *mut *mut c_void) -> *mut c_void;
+    pub fn sift_page_edit_end(index: *mut HostRel, e: *mut c_void, n: c_int);
+    pub fn table_open(relid: u32, lock: c_int) -> *mut HostRel;
+    pub fn table_slot_create(rel: *mut HostRel, reg: *mut *mut c_void) -> *mut c_void;
 }

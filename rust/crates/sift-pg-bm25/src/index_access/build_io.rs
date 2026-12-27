@@ -8,7 +8,7 @@ use core::ptr;
 use sift_host::SiftError;
 
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_FIELDS;
 
 use crate::host::{
@@ -137,7 +137,7 @@ pub(crate) unsafe fn build_home_merge_progress_rs(
     }
 }
 
-pub(crate) unsafe fn build_forget_file_rs(index: *mut c_void) {
+pub(crate) unsafe fn build_forget_file_rs(index: *mut HostRel) {
     // SAFETY: `pg_rel_locator` returns `&index->rd_locator`.
     unsafe {
         let loc = crate::host_ops::live_ops::pg_rel_locator(index);
@@ -208,7 +208,7 @@ pub(crate) unsafe fn build_par_adopt_runs_rs(
     // SAFETY: waits for workers in C leaf op 38, then reads run manifests from spools in Rust.
     unsafe {
         guarded_call(|| {
-            let mut a = Bm25aCall::new([ldr]);
+            let mut a = Bm25aCall::new((ldr,));
             let mut eb = SiftErrBuf::zeroed();
             check_st(bm25a_leaf_build(38, &mut a, &mut eb), &eb);
             let sh = a.p[1];

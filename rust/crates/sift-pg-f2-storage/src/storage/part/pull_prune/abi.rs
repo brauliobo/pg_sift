@@ -152,7 +152,7 @@ pub struct CSiftLazyGranule {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2PullPrune {
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
     pub npred: c_int,
     pub _pad0: u32,
     pub pred: *const CColPred,

@@ -7,7 +7,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
@@ -109,7 +109,7 @@ use crate::host::{
 
 #[inline]
 unsafe fn sift_part_open_desc(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     desc: *const SiftPartDesc,
     pid: u32,
 ) -> *mut c_void {
@@ -208,10 +208,10 @@ unsafe fn sift_r3_derived_open_part_dir_try(
         *out_part = ptr::null();
         *out_dir = ptr::null();
         host_try_unit(err, || {
-            let p = sift_part_open_desc(base_rel, desc, part_id);
+            let p = sift_part_open_desc(base_rel.cast(), desc, part_id);
             *out_part = p;
             if !p.is_null() {
-                *out_dir = sift_part_granule_dir(base_rel, p);
+                *out_dir = sift_part_granule_dir(base_rel.cast(), p);
             }
         })
     }
@@ -230,8 +230,12 @@ unsafe fn sift_r3_derived_read_lineage_try(
     unsafe {
         *ok_out = false;
         host_try_unit(err, || {
-            *ok_out =
-                sift_compact_lineage_read_for_ledger(base_rel, part, previous, lin_out.cast());
+            *ok_out = sift_compact_lineage_read_for_ledger(
+                base_rel.cast(),
+                part,
+                previous,
+                lin_out.cast(),
+            );
         })
     }
 }
@@ -254,7 +258,7 @@ unsafe fn sift_r3_derived_dv_read_try(
             for g in 0..ng {
                 *grows.add(g) = (*dir.add(g)).nrows;
             }
-            *out_dv = sift_dv_read(base_rel, desc, part_id, grows);
+            *out_dv = sift_dv_read(base_rel.cast(), desc, part_id, grows);
             sift_host_free(grows.cast());
         })
     }
@@ -503,11 +507,7 @@ fn split_lineage_part(
     }
     // SAFETY: reads `previous->n` and `pp->source` fields.
     let (prev_n, desc, part_id, patched, dirty_bits) = unsafe {
-        let prev_n = previous
-            .cast::<u8>()
-            .add(OFF_LEDGER_N)
-            .cast::<c_int>()
-            .read();
+        let prev_n = previous.byte_add(OFF_LEDGER_N).cast::<c_int>().read();
         let p = pp.cast::<u8>();
         (
             prev_n,

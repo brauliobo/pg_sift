@@ -124,7 +124,7 @@ fn alter_index_options(stmt: *mut c_void, before: bool) -> Result<(), SiftError>
 }
 
 pub fn derived_ddl_dispatch(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     prepared_drop: *const c_void,
 ) -> Result<bool, SiftError> {
     let ev = evtrig_info_leaf(fcinfo)?;

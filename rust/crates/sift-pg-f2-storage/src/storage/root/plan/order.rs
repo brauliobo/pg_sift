@@ -5,7 +5,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use std::collections::HashSet;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::common::{err_from_buf, pg_rs_call, pg_rs_call_out};
@@ -72,7 +72,7 @@ use super::prims::{
 /// `heap`, `sample`, and `visit` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_sample_visit(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     sample: *const CSiftColSample,
     visit: SampleVisitFn,
     arg: *mut c_void,
@@ -141,7 +141,7 @@ pub unsafe extern "C" fn sift_col_sample_visit(
 /// `heap` and `sample` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_sample_collect(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     sample: *mut CSiftColSample,
     budget: usize,
 ) {
@@ -157,8 +157,8 @@ pub unsafe extern "C" fn sift_col_sample_collect(
 /// `heap`, `index`, and `sample` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_resolve_auto(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     sample: *const CSiftColSample,
 ) -> u32 {
     // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.

@@ -6,8 +6,8 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::zeroed;
 use core::{ptr, slice};
 
-use sift_abi::SiftErrBuf;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{CPartDesc, SIFT_CELL_F8, SIFT_CELL_INT, pg_free};
@@ -48,7 +48,7 @@ unsafe extern "C" {
     static sift_pend_del_reads: u64;
 }
 
-pub fn sql_f2_partitions(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_partitions(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let rsi = srf_begin(fcinfo)?;
     let (_, entries) = read_all_partitions(rel.raw())?;
@@ -73,7 +73,7 @@ pub fn sql_f2_partitions(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Void)
 }
 
-pub fn sql_f2_parts(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_parts(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let rsi = srf_begin(fcinfo)?;
     let (_, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
@@ -100,7 +100,7 @@ pub fn sql_f2_parts(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Void)
 }
 
-pub fn sql_f2_range(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_range(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let lo = arg_opt_i64(fcinfo, 1)?.map(encode_key);
     let hi = arg_opt_i64(fcinfo, 2)?.map(encode_key);
@@ -126,7 +126,7 @@ pub fn sql_f2_range(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 3])?))
 }
 
-pub fn sql_f2_check(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_check(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let parts = manifest_check(rel.raw())?;
     let st = fsm_check_rs(rel.raw())?;
@@ -136,9 +136,9 @@ pub fn sql_f2_check(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     ))
 }
 
-pub fn sql_f2_check_keys(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_check_keys(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
-    let mut c = F2tCall::default().with_ptrs([rel.raw()]);
+    let mut c = F2tCall::default().p(0, rel.raw());
     host_call(117, &mut c)?;
     // SAFETY: `sift_f2_check_keys` returns a NUL-terminated palloc'd C string.
     let s = unsafe { CStr::from_ptr(c.p[1].cast::<c_char>()) }
@@ -161,7 +161,7 @@ fn fmt_f64_17g(v: f64) -> String {
 #[allow(clippy::too_many_arguments)]
 fn leaves_of_granule(
     rsi: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     f: &CSiftF2Rel,
     schema: &CF2tColSchema,
     p: *const crate::f2::storage::abi::structs::CSiftPart,
@@ -203,7 +203,7 @@ fn leaves_of_granule(
 
     let cur_cx = pg_xact_ctx(0)?.cur_cx;
     let mut mc = F2tCall::default()
-        .with_ptrs([cur_cx, c"f2 test leaf value".as_ptr().cast_mut().cast()])
+        .ptrs((cur_cx, c"f2 test leaf value".as_ptr().cast_mut()))
         .with_i([1]);
     host_call(15, &mut mc)?;
     let row_cx = mc.p[0];
@@ -323,7 +323,7 @@ fn leaves_of_granule(
                             &eb,
                         )?;
                     }
-                    let mut sw = F2tCall::default().with_ptrs([row_cx]).with_i([2]);
+                    let mut sw = F2tCall::default().p(0, row_cx).with_i([2]);
                     host_call(15, &mut sw)?;
                     let old_cx = sw.p[0];
 
@@ -369,7 +369,7 @@ fn leaves_of_granule(
                         srf_put(rsi, &vals, &nulls)
                     })();
 
-                    let mut sw2 = F2tCall::default().with_ptrs([old_cx]).with_i([2]);
+                    let mut sw2 = F2tCall::default().p(0, old_cx).with_i([2]);
                     let _ = host_call(15, &mut sw2);
                     // SAFETY: `pg_mcxt_reset` uses `SIFT_HOST_TRY`.
                     unsafe { pg_mcxt_reset(row_cx) };
@@ -411,12 +411,12 @@ fn leaves_of_granule(
     run
 }
 
-pub fn sql_f2_leaves(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_col_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_NO)?;
     let rsi = srf_begin(fcinfo)?;
     let snap = pg_xact_ctx(8)?.snap;
 
-    let mut fc = F2tCall::default().with_ptrs([rel.raw()]).with_i([1]);
+    let mut fc = F2tCall::default().p(0, rel.raw()).with_i([1]);
     host_call(110, &mut fc)?;
     // SAFETY: `sift_f2_rel` returns a valid `CSiftF2Rel`.
     let f2rel = unsafe { &*fc.p[1].cast::<CSiftF2Rel>() };
@@ -462,7 +462,7 @@ pub fn sql_f2_leaves(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Void)
 }
 
-pub fn sql_f2_pending_dead(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_pending_dead(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let rsi = srf_begin(fcinfo)?;
     let snap = pg_xact_ctx(8)?.snap;
@@ -476,9 +476,9 @@ pub fn sql_f2_pending_dead(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Void)
 }
 
-pub fn sql_f2_array_layout(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_array_layout(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_col_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_NO)?;
-    let mut fc = F2tCall::default().with_ptrs([rel.raw()]).with_i([1]);
+    let mut fc = F2tCall::default().p(0, rel.raw()).with_i([1]);
     host_call(110, &mut fc)?;
     // SAFETY: `sift_f2_rel` returns a valid `CSiftF2Rel`.
     let f = unsafe { &*fc.p[1].cast::<CSiftF2Rel>() };
@@ -566,12 +566,12 @@ pub fn sql_f2_array_layout(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     ))
 }
 
-pub fn sql_stage_flushes(_fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_stage_flushes(_fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     // SAFETY: backend-local test counter.
     Ok(SqlRet::i64(unsafe { sift_stage_flushes as i64 }))
 }
 
-pub fn sql_pend_del_reads(_fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_pend_del_reads(_fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     // SAFETY: backend-local test counter.
     Ok(SqlRet::i64(unsafe { sift_pend_del_reads as i64 }))
 }

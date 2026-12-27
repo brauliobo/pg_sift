@@ -41,7 +41,7 @@ pub(crate) use crate::f2::preagg::pdl_pg::derived_am::sift_derived_refresh_mode;
 
 use core::ffi::{c_char, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::{
     SiftScopeL2RootC, SiftScopeMemberSpanC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC,
@@ -78,7 +78,7 @@ use super::store_abi::{
 use core::sync::atomic::{AtomicU64, Ordering, fence};
 
 #[inline]
-pub(crate) unsafe fn sift_pg_w5b_part_l0_head(rel: *mut c_void, e: *const c_void) -> u32 {
+pub(crate) unsafe fn sift_pg_w5b_part_l0_head(rel: *mut HostRel, e: *const c_void) -> u32 {
     let mut tv: crate::shared::CSiftPartTailView = unsafe { core::mem::zeroed() };
     unsafe { sift_part_tail_read(rel, e, &mut tv) };
     tv.l0_head
@@ -86,7 +86,7 @@ pub(crate) unsafe fn sift_pg_w5b_part_l0_head(rel: *mut c_void, e: *const c_void
 
 #[inline]
 pub(crate) unsafe fn sift_pg_w5b_part_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     part_gen: u64,
     out: *mut *mut c_void,
@@ -97,7 +97,7 @@ pub(crate) unsafe fn sift_pg_w5b_part_open(
 
 #[inline]
 pub(crate) unsafe fn sift_pg_w6a_fsm_release(
-    index: *mut c_void,
+    index: *mut HostRel,
     ext: *const c_void,
     n: i32,
     err: *mut SiftErrBuf,
@@ -106,7 +106,7 @@ pub(crate) unsafe fn sift_pg_w6a_fsm_release(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_meta_resolve_minor(rel: *mut c_void) -> i32 {
+pub(crate) unsafe fn sift_pg_w6b_meta_resolve_minor(rel: *mut HostRel) -> i32 {
     i32::from(unsafe { sift_meta_resolve_minor(rel) })
 }
 
@@ -226,7 +226,7 @@ pub(crate) unsafe fn sift_pg_w6a_note_full_build(kind: *const c_char, rebuilt_pa
 
 #[inline]
 pub(crate) unsafe fn open_temp_mcxt(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     name: *const c_char,
 ) -> (*mut c_void, *mut c_void) {
     let mut cx: *mut c_void = core::ptr::null_mut();
@@ -368,7 +368,7 @@ pub(crate) fn sift_pg_w6b_budget_maint_mem() -> u64 {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_progress_build(rel: *mut c_void, phase: *const c_char) {
+pub(crate) unsafe fn sift_pg_w6b_progress_build(rel: *mut HostRel, phase: *const c_char) {
     unsafe { sift_progress_build(rel, rel, phase) };
 }
 

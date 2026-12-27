@@ -2,13 +2,13 @@
 //! (replaces the non-shim logic of `src/host_pg/f2_root_pg_meta.c`).
 
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{
     SIFT_FIRST_SLAB_BLKNO, SIFT_META_INLINE_MAGIC, SIFT_META_INLINE_MAX_PARTS,
     SIFT_META_INLINE_VERSION, SIFT_OWNER_HEIGHT, SIFT_OWNER_LAYOUT, SIFT_PARTDIR_MAX_LEVEL,
@@ -177,7 +177,7 @@ pub unsafe extern "C" fn sift_f2s3_meta_validate_rs(
 /// # Safety
 /// `rel` must be a valid open PostgreSQL `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_meta_preagg_extrema(rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_col_meta_preagg_extrema(rel: *mut HostRel) -> bool {
     unsafe {
         pg_rs_call_out(rel, false, |out, eb| {
             run_ffi(eb, || {
@@ -195,7 +195,7 @@ pub unsafe extern "C" fn sift_col_meta_preagg_extrema(rel: *mut c_void) -> bool 
 }
 
 pub(crate) unsafe fn upgrade_minor_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     target_minor: u16,
     add_compat_flags: u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -229,7 +229,7 @@ pub(crate) unsafe fn upgrade_minor_inner(
 /// `rel` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_upgrade_minor(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     target_minor: u16,
     add_compat_flags: u64,
 ) {
@@ -245,7 +245,7 @@ pub unsafe extern "C" fn sift_col_meta_upgrade_minor(
 /// # Safety
 /// `rel` may be null or a valid open PostgreSQL `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_meta_maybe_upgrade_24(rel: *mut c_void) {
+pub unsafe extern "C" fn sift_col_meta_maybe_upgrade_24(rel: *mut HostRel) {
     if rel.is_null() {
         return;
     }
@@ -330,7 +330,7 @@ pub unsafe extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {
 
 /// # Safety
 /// `index` must be a valid open PostgreSQL `Relation`.
-pub unsafe fn sift_f2_track_defer_seal(index: *mut c_void, witness: u32, reindex: bool) {
+pub unsafe fn sift_f2_track_defer_seal(index: *mut HostRel, witness: u32, reindex: bool) {
     let oid = unsafe { sift_f2s3_meta_rel_id(index) };
     let need_reg = PENDING_SEALS.with(|c| {
         let mut st = c.borrow_mut();

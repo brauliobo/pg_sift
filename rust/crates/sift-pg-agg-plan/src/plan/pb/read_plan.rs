@@ -652,7 +652,7 @@ pub(super) fn export_rel_read_cost(l: *mut c_void) -> Result<f64, SiftError> {
 }
 
 pub(super) fn export_native_read_cost(r: *mut c_void, l: *mut c_void) -> Result<f64, SiftError> {
-    Ok(native_read_cost_rs(r, l)?)
+    Ok(native_read_cost_rs(r.cast(), l)?)
 }
 
 pub(super) fn export_probe_run_cost(i: *mut c_void) -> Result<f64, SiftError> {

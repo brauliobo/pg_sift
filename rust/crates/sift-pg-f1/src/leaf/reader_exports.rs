@@ -6,8 +6,8 @@ use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
-use sift_abi::HostMemCtx;
 use sift_abi::ffi::CItemPointerData;
+use sift_abi::{HostMemCtx, HostRel};
 
 use crate::abi::ws::{
     SiftCHeadEntC, SiftColSelC, SiftColUnitC, SiftColVecC, SiftColWTestC, SiftF1RangeC,
@@ -349,7 +349,7 @@ pub unsafe fn sift_src_def_leaf(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_idx_scope_stats(
-    index: *mut c_void,
+    index: *mut HostRel,
     st: *mut SiftSrcStatsC,
 ) -> bool {
     unsafe { pg_result_out(index, false, |o| sift_rs_f1_idx_scope_stats(index, st, o)) }
@@ -363,7 +363,7 @@ pub unsafe fn scan_view_load(
 ) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |o, eb| {
-            sift_rs_scan_view_load(s, h, v, k, o, eb)
+            sift_rs_scan_view_load(s, h.cast(), v, k, o, eb)
         })
     }
 }
@@ -391,7 +391,11 @@ pub unsafe extern "C" fn sift_scope_columns(
     k: *mut c_int,
     a: *mut c_int,
 ) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_scope_columns(i, kn, k, a)) };
+    unsafe {
+        pg_result(ptr::null_mut(), || {
+            sift_rs_scope_columns(i.cast(), kn, k, a)
+        })
+    };
 }
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
@@ -407,7 +411,7 @@ pub unsafe extern "C" fn sift_scope_groups(
 ) -> *mut i64 {
     unsafe {
         pg_result_out(ptr::null_mut(), ptr::null_mut(), |o| {
-            sift_rs_scope_groups(h, i, ord, km, sn, k, nk, n, o)
+            sift_rs_scope_groups(h.cast(), i.cast(), ord, km, sn, k, nk, n, o)
         })
     }
 }
@@ -425,7 +429,7 @@ pub unsafe extern "C" fn sift_scope_members(
 ) -> *mut i64 {
     unsafe {
         pg_result_out(ptr::null_mut(), ptr::null_mut(), |o| {
-            sift_rs_scope_members(h, i, kn, km, sn, k, nk, n, o)
+            sift_rs_scope_members(h.cast(), i.cast(), kn, km, sn, k, nk, n, o)
         })
     }
 }
@@ -442,7 +446,7 @@ pub unsafe fn sift_scope_key_pairs(
 ) -> *mut CSiftScopePair {
     unsafe {
         pg_result_out(ptr::null_mut(), ptr::null_mut(), |o| {
-            sift_rs_scope_key_pairs(h, i, kn, km, sn, k, nk, n, o)
+            sift_rs_scope_key_pairs(h.cast(), i.cast(), kn, km, sn, k, nk, n, o)
         })
     }
 }
@@ -624,11 +628,15 @@ pub unsafe fn sift_col_vet(u: *const SiftColUnitC, s: *mut SiftColSelC) -> bool 
 }
 
 pub unsafe fn sift_col_check_access(h: *mut c_void, f: u32) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_check_access(h, f, eb)) };
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            sift_rs_col_check_access(h.cast(), f, eb)
+        })
+    };
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_col_open_table(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     sc: *const SiftColSchema,
     d: *mut c_void,
     l: *const *const SiftColSchema,
@@ -654,7 +662,7 @@ pub unsafe fn sift_col_open(
 ) -> *mut c_void {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |o, eb| {
-            sift_rs_col_open(h, i, sn, mc, f, v, k, o, eb)
+            sift_rs_col_open(h.cast(), i.cast(), sn, mc, f, v, k, o, eb)
         })
     }
 }
@@ -762,8 +770,8 @@ pub unsafe fn sift_f1_member_raise(m: *const SiftF1MemberC, doc: usize, cx: *mut
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_par_plan(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     snap: *mut c_void,
     cx: *mut HostMemCtx,
     out: *mut SiftParPlanC,
@@ -772,7 +780,7 @@ pub unsafe extern "C" fn sift_f1_par_plan(
 }
 
 pub unsafe fn sift_f1_key_scan(
-    index: *mut c_void,
+    index: *mut HostRel,
     keys: *const c_void,
     nkeys: c_int,
     spec: *const c_void,
@@ -784,7 +792,11 @@ pub unsafe fn sift_f1_key_scan(
     }
 }
 
-pub unsafe fn sift_f1_star_prunes(index: *mut c_void, star: *const c_void, scan: *mut SiftF1ScanC) {
+pub unsafe fn sift_f1_star_prunes(
+    index: *mut HostRel,
+    star: *const c_void,
+    scan: *mut SiftF1ScanC,
+) {
     unsafe { pg_result(index, || sift_rs_f1_star_prunes(index, star, scan)) };
 }
 

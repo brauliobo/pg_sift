@@ -1,8 +1,6 @@
 //! Internal Rust helpers backed by `sift_f2_manifest::batch_ops` for
 //! `mf_rt_read::sift_source_next` and `mf_rt_write::sift_manifest_split_empty`.
 
-use core::ffi::c_void;
-
 use sift_f2_manifest::batch_ops::{SIFT_SOURCE_PAGE_PARTS, SourceCursorState, split_empty_entries};
 use sift_f2_manifest::bounds::BoundBytes;
 use sift_f2_manifest::partlist_stream::SourceDeltaInfo;
@@ -45,7 +43,7 @@ pub struct CRsSourceState {
 /// All pointers must be valid per `mf_rt_read::sift_source_next`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_mf_source_next(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const SiftPartitionEntry,
     max_steps: u64,
     state: *mut CRsSourceState,

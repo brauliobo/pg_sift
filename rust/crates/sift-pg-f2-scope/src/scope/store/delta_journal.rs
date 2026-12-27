@@ -5,7 +5,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::delta_journal::{
     SIFT_SCOPE_DELTA_MAGIC, SIFT_SCOPE_DELTA_VER, SIFT_SCOPE_DJ_INLINE_CAP, SIFT_SCOPE_DJ_LZ4,
     SIFT_SCOPE_DJ_ZSTD,
@@ -33,7 +33,7 @@ use super::dj_rt::{
 };
 
 fn read_dj_hdr_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     out: &mut CScopeDeltaJournalHdr,
 ) -> Result<bool, SiftError> {
@@ -69,7 +69,7 @@ fn read_dj_hdr_inner(
 }
 
 fn decode_dj_payload_palloc(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     hdr: &CScopeDeltaJournalHdr,
 ) -> Result<*mut u8, SiftError> {
@@ -181,7 +181,7 @@ fn decode_dj_payload_palloc(
 /// # Safety
 /// `rel`, `part`, `out`, `ok_out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_dj_read_hdr(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     out: *mut CScopeDeltaJournalHdr,
     ok_out: &mut bool,
@@ -201,7 +201,7 @@ pub(crate) unsafe fn sift_rs_f2b_dj_read_hdr(
 /// # Safety
 /// `rel`, `part`, `m`, `ok_out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_dj_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     m: *mut c_void,
     flags: u32,
@@ -234,7 +234,7 @@ pub(crate) unsafe fn sift_rs_f2b_dj_open(
 /// # Safety
 /// `rel`, `part`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_dj_verify(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

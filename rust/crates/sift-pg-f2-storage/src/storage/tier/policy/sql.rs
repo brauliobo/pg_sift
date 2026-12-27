@@ -47,7 +47,7 @@ const MONTHS_PER_YEAR: i64 = 12;
 const DAYS_PER_MONTH: i64 = 30;
 
 struct TierRelCloseGuard {
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     lockmode: c_int,
 }
 
@@ -66,7 +66,7 @@ impl Drop for TierRelCloseGuard {
     }
 }
 
-pub(crate) fn rel_name(rel: *mut c_void) -> String {
+pub(crate) fn rel_name(rel: *mut sift_abi::HostRel) -> String {
     let mut info = CTierPgOp {
         rel,
         ..Default::default()
@@ -192,7 +192,7 @@ fn require_positive_interval(iv: *const c_void, name: &str) -> Result<i64, SiftE
     Ok(us)
 }
 
-fn require_no_remote_parts(rel: *mut c_void, what: &str) -> Result<(), SiftError> {
+fn require_no_remote_parts(rel: *mut sift_abi::HostRel, what: &str) -> Result<(), SiftError> {
     let mut mo = CTierPgOp {
         rel,
         n0: 0,
@@ -213,7 +213,10 @@ fn require_no_remote_parts(rel: *mut c_void, what: &str) -> Result<(), SiftError
     Ok(())
 }
 
-fn require_store_reclaimed(rel: *mut c_void, old: &CSiftTierPolicy) -> Result<(), SiftError> {
+fn require_store_reclaimed(
+    rel: *mut sift_abi::HostRel,
+    old: &CSiftTierPolicy,
+) -> Result<(), SiftError> {
     let left = unsafe { tier_reclaim_impl(rel, old)? };
     let rname = rel_name(rel);
     if left < 0 {
@@ -322,7 +325,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_policy(
         let has_old = policy_row_by_relid(relid, &mut old)?;
         let mut changed = true;
         fn insert_policy_row(
-            rel: *mut c_void,
+            rel: *mut sift_abi::HostRel,
             uri: *const c_char,
             move_after: *const c_void,
             endpoint: *const c_char,
@@ -406,7 +409,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_clear_policy(relid: u32) -> bool {
     })
 }
 
-fn set_ttl_flag(rel: *mut c_void, on: bool) -> Result<(), SiftError> {
+fn set_ttl_flag(rel: *mut sift_abi::HostRel, on: bool) -> Result<(), SiftError> {
     let mut op = CTierPgOp {
         rel,
         b0: on,
@@ -417,7 +420,7 @@ fn set_ttl_flag(rel: *mut c_void, on: bool) -> Result<(), SiftError> {
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_ttl_rearm_rocompat`.
-pub unsafe fn sift_ttl_rearm_rocompat(rel: *mut c_void) -> bool {
+pub unsafe fn sift_ttl_rearm_rocompat(rel: *mut sift_abi::HostRel) -> bool {
     run_pg_out(rel, false, || {
         let mut pol = CSiftTtlPolicy::default();
         let mut pop = CTierPgOp {

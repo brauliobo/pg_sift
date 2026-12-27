@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_compact::epoch::{CompactCut, EpochKind};
 use sift_f2_compact::plan::{
     CompactChain, CompactGroup, CompactMode, CompactPolicy, compact_candidates,
@@ -76,7 +76,7 @@ pub struct CCompactChain {
     pub _pad0: [u8; 2],
     pub mode: i32,
     pub ranges: *mut c_void,
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub part_id: u64,
 }
 
@@ -187,7 +187,7 @@ fn to_compact_chain(ch: &CCompactChain, dead_pct: u64, allow_reorder: bool) -> C
 struct PgPlanHooks<'a> {
     c_parts: &'a [SiftPartDesc],
     ranges: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     dead_pct: u64,
     allow_reorder: bool,

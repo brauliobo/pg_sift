@@ -81,7 +81,7 @@ use crate::host::sift_part_read_section;
 
 #[inline]
 pub(crate) unsafe fn sift_part_open_desc(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     desc: *const crate::shared::SiftPartDesc,
     part_id: u32,
 ) -> *mut c_void {
@@ -199,7 +199,7 @@ pub unsafe extern "C" fn sift_preagg_cd_granule_digest(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cd_read(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     record: *const SiftDerivedRecord,
     part: *const c_void,
 ) -> *mut c_void {
@@ -320,7 +320,7 @@ pub(crate) unsafe fn sift_preagg_cd_serialize(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_preagg_dv_source_aligned(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     previous: *const SiftDerivedLedger,
     s: *const SiftCompactLineageSrcC,
 ) -> bool {
@@ -398,8 +398,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_source_aligned(
                                     .is_null()
                             {
                                 let ents = hdr
-                                    .cast::<u8>()
-                                    .add(ent_off as usize)
+                                    .byte_add(ent_off as usize)
                                     .cast::<super::abi::CDvGranuleEntry>();
                                 for i in 0..((*h).ndirty_granules as usize) {
                                     let e = &*ents.add(i);
@@ -432,7 +431,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_source_aligned(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_cd_folded_matches(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     r: *const SiftDerivedRecord,
     s: *const SiftCompactLineageSrcC,
     src_gran_base: u32,
@@ -588,7 +587,7 @@ pub unsafe extern "C" fn sift_preagg_cd_prior_granule(
 
 /// Opens `rec`'s derived part and reads `tag` section bytes.
 pub(crate) unsafe fn read_derived_part_section(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     rec: *const SiftDerivedRecord,
     tag: u16,
     len_out: &mut u64,

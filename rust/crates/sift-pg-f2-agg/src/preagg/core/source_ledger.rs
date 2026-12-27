@@ -4,8 +4,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
 use sift_abi::pg::BLCKSZ;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::preagg::source_rank::{
     StoredRankKey, cube_has_cal_leaf, cube_has_req_leaf, cube_time_grain, rank_stored_preaggs,
     whole_part_record_ok,
@@ -81,7 +81,7 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
             );
             return_on_error!(err);
             let mut guarded = false;
-            (crate::host().sift_rs_r3_horizon_read_guard)(sr.index, &mut guarded, err);
+            (crate::host().sift_rs_r3_horizon_read_guard)(sr.index.cast(), &mut guarded, err);
             return_on_error!(err);
             let mut meta = super::abi::CSiftColMetaPageData {
                 _pad0: [0; 16],
@@ -96,7 +96,7 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
             };
             sift_pg_pp_call_c(
                 19,
-                sr.index,
+                sr.index.cast(),
                 ptr::addr_of_mut!(meta).cast(),
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -105,7 +105,7 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
                 err,
             );
             if has_err(err) {
-                (crate::host().sift_horizon_read_unguard)(sr.index, guarded);
+                (crate::host().sift_horizon_read_unguard)(sr.index.cast(), guarded);
                 return;
             }
             let has_dir = sift_pg_pp_call_c(
@@ -122,7 +122,7 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
                 let mut cur: *mut c_void = ptr::null_mut();
                 sift_pg_pp_call_c(
                     20,
-                    sr.index,
+                    sr.index.cast(),
                     ptr::addr_of_mut!(meta).cast(),
                     ptr::addr_of_mut!(sr.ledger).cast(),
                     ptr::addr_of_mut!(cur).cast(),
@@ -134,7 +134,7 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
             } else {
                 sift_pg_pp_call_c(
                     21,
-                    sr.index,
+                    sr.index.cast(),
                     ptr::addr_of_mut!(meta).cast(),
                     ptr::addr_of_mut!(sr.ledger).cast(),
                     ptr::null_mut(),
@@ -144,7 +144,7 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
                 );
             }
             if has_err(err) {
-                (crate::host().sift_horizon_read_unguard)(sr.index, guarded);
+                (crate::host().sift_horizon_read_unguard)(sr.index.cast(), guarded);
                 return;
             }
             if sr.ledger.header.derived_state != SIFT_DERIVED_READY
@@ -154,7 +154,7 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
                     host_free_ptr(sr.cursor);
                 }
                 sr.cursor = ptr::null_mut();
-                (crate::host().sift_horizon_read_unguard)(sr.index, guarded);
+                (crate::host().sift_horizon_read_unguard)(sr.index.cast(), guarded);
                 sr.rejected = true;
                 return;
             }
@@ -212,7 +212,7 @@ pub(crate) unsafe fn stored_ensure_ledger_inner(
             1,
             sr.heap,
             sr.index,
-            sr.binding.rel,
+            sr.binding.rel.cast(),
             ptr::null_mut(),
             &mut full,
             ptr::null_mut(),
@@ -229,14 +229,11 @@ pub(crate) unsafe fn stored_ensure_ledger_inner(
         sr.binding = full;
         let mut gr = crate::leaf::pg_req::SiftF2AsPgReq::default()
             .p(0, sr.index)
-            .p(1, (ensure_ledger_cb as *const ()).cast_mut().cast())
-            .p(2, stored.cast())
+            .p(1, (ensure_ledger_cb as *const ()).cast_mut())
+            .p(2, stored)
             .p(
                 3,
-                c"could not be opened during execution"
-                    .as_ptr()
-                    .cast_mut()
-                    .cast(),
+                c"could not be opened during execution".as_ptr().cast_mut(),
             );
         let old_g = pg_mcxt_switch(sr.open_cx);
         let gst = crate::leaf::pg_req::sift_f2as_quarantine_guard(&mut gr, err);
@@ -384,7 +381,7 @@ unsafe fn stored_cov_misses(
 pub unsafe extern "C" fn sift_preagg_stored_sort(
     stored: *mut c_void,
     preferred: u32,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     req: *const CSiftPreaggCovReq,
 ) {
@@ -508,7 +505,7 @@ pub(crate) unsafe fn stored_close_inner(stored: *mut CSiftPreaggStored, err: *mu
             if !sr.cd_cx.is_null() {
                 sift_host_pg_mcxt_delete(sr.cd_cx.cast(), err);
             }
-            (crate::host().sift_horizon_read_unguard)(sr.index, sr.guarded);
+            (crate::host().sift_horizon_read_unguard)(sr.index.cast(), sr.guarded);
             sift_pg_pp_rel_op(
                 3,
                 0,
@@ -629,7 +626,7 @@ pub unsafe extern "C" fn sift_preagg_stored_part(
 }
 
 pub(crate) unsafe fn open_derived_part(
-    index: *mut c_void,
+    index: *mut HostRel,
     desc: *const SiftPartDesc,
     err: *mut SiftErrBuf,
 ) -> *const c_void {
@@ -672,7 +669,7 @@ pub(crate) unsafe fn stored_cd_inner(
         if !has_err(err) && !part.is_null() {
             sift_pg_pp_call_c(
                 12,
-                sr.index,
+                sr.index.cast(),
                 record.cast_mut().cast(),
                 part.cast_mut().cast(),
                 ptr::addr_of_mut!(cd).cast(),
@@ -743,7 +740,7 @@ unsafe fn stored_dv(
             dv_io = dptr;
             sift_pg_pp_call_c(
                 14,
-                sr.index,
+                sr.index.cast(),
                 record.cast_mut().cast(),
                 part.cast_mut().cast(),
                 ptr::addr_of_mut!(dv_io).cast(),
@@ -784,7 +781,7 @@ pub(crate) unsafe fn part_baseline_inner(
             let mut dv_io = dir;
             sift_pg_pp_call_c(
                 14,
-                sr.index,
+                sr.index.cast(),
                 record.cast_mut().cast(),
                 part.cast_mut().cast(),
                 ptr::addr_of_mut!(dv_io).cast(),

@@ -11,7 +11,7 @@ use crate::scope::store::Phase;
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostRel, SiftErrBuf};
 
 use crate::c_host::sift_host_check_interrupts;
 use crate::f2::cube::abi::{SiftScopeMemberSpanC, SiftScopePairMapC};
@@ -36,8 +36,8 @@ use super::*;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_read_members(
     r_ptr: *mut CMemberRead,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     spec: *const CScopeKeyDecl,
     snap: *mut c_void,
     km: *mut c_void,
@@ -57,7 +57,7 @@ pub unsafe extern "C" fn sift_f2s_read_members(
         unsafe {
             pg_rs_call(index, |eb| {
                 sift_pg_w5b_probe_keys(
-                    rel,
+                    rel.cast(),
                     ix,
                     member,
                     key,
@@ -76,18 +76,28 @@ pub unsafe extern "C" fn sift_f2s_read_members(
                     eb,
                 )
             });
-            sift_pg_w4_index_close_nolock(ix);
+            sift_pg_w4_index_close_nolock(ix.cast());
         }
     } else {
         unsafe {
             pg_rs_call(index, |eb| {
                 sift_pg_w5b_scan_pairs(
-                    btree, rel, member, r.map, key, km, snap, pairs, r_ptr, &mut pairs, eb,
+                    btree,
+                    rel.cast(),
+                    member,
+                    r.map,
+                    key,
+                    km,
+                    snap,
+                    pairs,
+                    r_ptr,
+                    &mut pairs,
+                    eb,
                 )
             });
         }
     }
-    unsafe { sift_pg_w4_table_close_nolock(rel) };
+    unsafe { sift_pg_w4_table_close_nolock(rel.cast()) };
     if !spec_r.joined.is_null()
         && !unsafe {
             probe_hops(

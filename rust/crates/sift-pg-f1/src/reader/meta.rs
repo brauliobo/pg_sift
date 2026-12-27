@@ -291,7 +291,9 @@ pub(crate) unsafe fn sift_rs_src_def_leaf(
     unsafe { src_def_leaf_impl(cols, i, desc, &mut *l) }
 }
 
-unsafe fn idx_layout_build(index: *mut c_void) -> Result<*mut SiftSrcLayoutC, SiftError> {
+unsafe fn idx_layout_build(
+    index: *mut sift_abi::HostRel,
+) -> Result<*mut SiftSrcLayoutC, SiftError> {
     let (mut heapoid, mut natts, mut ncols): (u32, c_int, c_int) = (0, 0, 0);
     let mut cols: *const SiftColDef = ptr::null();
     // SAFETY: `index` is a valid PG Relation.
@@ -337,7 +339,7 @@ unsafe fn idx_layout_build(index: *mut c_void) -> Result<*mut SiftSrcLayoutC, Si
 }
 
 pub(crate) unsafe fn f1_idx_layout_impl(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
 ) -> Result<*mut SiftSrcLayoutC, SiftError> {
     let mut plan: u64 = 0;
     // SAFETY: queries planner memo context.
@@ -387,7 +389,7 @@ pub(crate) unsafe fn f1_idx_layout_impl(
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_layout(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     out: *mut *mut SiftSrcLayoutC,
 ) -> Result<(), SiftError> {
     // SAFETY: caller provides valid pointers.
@@ -544,7 +546,7 @@ pub unsafe fn sift_src_leaf_stats(
 }
 
 unsafe fn fetch_col_index_meta(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
 ) -> Result<
     (
         SiftColLeafMemoC,
@@ -576,7 +578,7 @@ unsafe fn fetch_col_index_meta(
 }
 
 pub(crate) unsafe fn f1_idx_stats_impl(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     st: *mut SiftSrcStatsC,
 ) -> Result<(), SiftError> {
     // SAFETY: `index` is valid.
@@ -620,7 +622,7 @@ pub(crate) unsafe fn f1_idx_stats_impl(
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_stats(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     st: *mut SiftSrcStatsC,
 ) -> Result<(), SiftError> {
     // SAFETY: caller provides valid pointers.
@@ -630,7 +632,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_stats(
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_scope_stats(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     st: *mut SiftSrcStatsC,
     out: *mut bool,
 ) -> Result<(), SiftError> {

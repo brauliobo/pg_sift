@@ -21,7 +21,7 @@ pub(super) struct PreparedScan {
 
 unsafe extern "C" {
     pub(super) fn f2e_parallel_wanted(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         scan: *mut c_void,
         entry: *mut c_void,
         tail: *mut c_void,
@@ -41,7 +41,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2e_parallel_units(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         scan: *mut c_void,
         snapshot: *mut c_void,
         staged: *const u64,
@@ -58,7 +58,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2e_parallel_spans(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         scan: *mut c_void,
         metadata: *mut c_void,
         desc: *mut c_void,
@@ -91,7 +91,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2e_stream_delta(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         tail: *mut c_void,
         part_id: u32,
         version: u64,

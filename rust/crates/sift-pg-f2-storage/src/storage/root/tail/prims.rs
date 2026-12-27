@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 
 use sift_abi::ffi::CSiftManifestScopeRef;
 use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::tail_pass::rehome::Stats as RehomeStats;
 use sift_f2_wire::tail_pass::relocate::Cursor as TailCursor;
 use sift_f2_wire::tail_plan::{Extent, Part, Span};
@@ -280,7 +280,7 @@ pub unsafe fn sift_f2s3_tail_mcxt_current() -> *mut c_void {
 }
 
 pub unsafe fn sift_f2s3_tail_rel_snap_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     need_fsm_stats: bool,
     out: *mut CTailRelSnap,
@@ -341,7 +341,7 @@ pub unsafe fn sift_f2s3_tail_owner_counters(out: &mut CTailOwnerCounters) {
 }
 
 pub unsafe fn sift_f2s3_tail_fsm_is_meta_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -350,7 +350,7 @@ pub unsafe fn sift_f2s3_tail_fsm_is_meta_try(
 }
 
 pub unsafe fn sift_f2s3_tail_fsm_alloc_below_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     want: u64,
     cut: u32,
     exact: bool,
@@ -376,7 +376,7 @@ pub unsafe fn sift_f2s3_tail_fsm_alloc_below_try(
 }
 
 pub unsafe fn sift_f2s3_tail_fsm_release_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     exts: *const CExtent,
     n: c_int,
     err: *mut SiftErrBuf,
@@ -396,7 +396,7 @@ pub unsafe fn sift_f2s3_tail_fsm_release_try(
 pub use crate::f2::manifest::fsm_rehome_coalesce::sift_rs_fsm_move_meta_below as sift_f2s3_tail_fsm_move_meta_below_try;
 
 pub unsafe fn sift_f2s3_tail_fsm_action_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     action: c_int,
     a: u64,
     b: u64,
@@ -491,7 +491,7 @@ pub unsafe fn sift_f2s3_tail_fsm_action_try(
     st
 }
 
-pub unsafe fn sift_f2s3_tail_note_orphans(rel: *mut c_void) {
+pub unsafe fn sift_f2s3_tail_note_orphans(rel: *mut sift_abi::HostRel) {
     unsafe {
         let loc = crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(rel);
         crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans(loc);
@@ -499,7 +499,7 @@ pub unsafe fn sift_f2s3_tail_note_orphans(rel: *mut c_void) {
 }
 
 pub unsafe fn sift_f2s3_tail_mf_leaf_from_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     key: *const u8,
     out: *mut CSiftManifestRead,
     path_hi_out: &mut u32,
@@ -516,7 +516,7 @@ pub unsafe fn sift_f2s3_tail_mf_leaf_from_try(
 }
 
 pub unsafe fn sift_f2s3_tail_mf_parts_bounded_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     np_out: *mut c_int,
     left_inout: *mut c_int,
@@ -540,7 +540,7 @@ pub unsafe fn sift_f2s3_tail_mf_parts_bounded_try(
 }
 
 pub unsafe fn sift_f2s3_tail_mf_scopes_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     _high_water: u32,
     nscopes_out: &mut c_int,
     refs_out: *mut *mut CSiftManifestScopeRef,
@@ -566,7 +566,7 @@ pub unsafe fn sift_f2s3_tail_mf_scopes_try(
 }
 
 pub unsafe fn sift_f2s3_tail_mf_commit_flag_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     relist: bool,
@@ -588,7 +588,7 @@ pub unsafe fn sift_f2s3_tail_mf_commit_flag_try(
 }
 
 pub unsafe fn sift_f2s3_tail_mf_rehome_owners_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cut: u32,
     cursor_inout: *mut u64,
     moved_out: *mut c_int,
@@ -610,7 +610,7 @@ pub unsafe fn sift_f2s3_tail_mf_rehome_owners_try(
 }
 
 pub unsafe fn sift_f2s3_tail_mf_scopedir_from_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     lo: u32,
     has_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -619,7 +619,7 @@ pub unsafe fn sift_f2s3_tail_mf_scopedir_from_try(
 }
 
 pub unsafe fn sift_f2s3_tail_part_move_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     cut: u32,
     to: *const CExtent,
@@ -653,7 +653,7 @@ pub unsafe fn sift_f2s3_tail_part_move_try(
 }
 
 pub unsafe fn sift_f2s3_tail_dv_copy_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     from: *const CExtent,
     to: *const CExtent,
     n: c_int,
@@ -671,7 +671,7 @@ unsafe extern "C" {
     pub fn sift_f2s3_tail_stats_ptr() -> *mut RehomeStats;
     pub fn sift_f2s3_tail_visit(tag: c_int);
     fn sift_tail_rel_info(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         store: *const c_void,
         derived: bool,
         out: *mut CTailRelSnap,
@@ -679,13 +679,13 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub fn sift_f2s3_tail_io_snap(out: *mut CTailIoSnap);
     static mut sift_xlog_pages_written: u64;
-    pub fn sift_tail_cursor_get(rel: *mut c_void, out: *mut TailCursor);
-    pub fn sift_tail_cursor_set(rel: *mut c_void, out: *const TailCursor);
-    pub fn sift_f2s3_tail_unlock_rel(rel: *mut c_void);
+    pub fn sift_tail_cursor_get(rel: *mut sift_abi::HostRel, out: *mut TailCursor);
+    pub fn sift_tail_cursor_set(rel: *mut sift_abi::HostRel, out: *const TailCursor);
+    pub fn sift_f2s3_tail_unlock_rel(rel: *mut sift_abi::HostRel);
     #[cfg(feature = "testing")]
     fn sift_tail_test_move(err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_f2s3_tail_scope_root_read_try(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         part: *const CSiftPart,
         root_sec: *const c_void,
         chunks_out: *mut *mut CScopeChunkExtent,

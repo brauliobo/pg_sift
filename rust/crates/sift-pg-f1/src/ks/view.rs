@@ -9,7 +9,7 @@ use core::ffi::c_void;
 use core::ptr;
 use std::collections::{HashMap, VecDeque};
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_keystore::view::RunKey;
 
 use crate::store::types::CSiftSegEntry;
@@ -68,7 +68,7 @@ thread_local! {
 /// Live per-handle keystore view (`SiftKeyStore` backing state).
 #[derive(Debug)]
 pub struct RsKeyStore {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub view_cx: *mut HostMemCtx,
     pub epoch: u64,
     pub runs: Vec<CSiftSegEntry>,
@@ -83,7 +83,7 @@ pub struct RsKeyStore {
 }
 
 impl RsKeyStore {
-    pub fn new(rel: *mut c_void, view_cx: *mut HostMemCtx, epoch: u64) -> Self {
+    pub fn new(rel: *mut HostRel, view_cx: *mut HostMemCtx, epoch: u64) -> Self {
         Self {
             rel,
             view_cx,

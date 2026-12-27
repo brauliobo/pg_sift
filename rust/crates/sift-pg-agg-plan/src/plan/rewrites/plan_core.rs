@@ -344,7 +344,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_ds_add_var(p: *mut CAggPlan, e: *mut c_
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     _rel: *mut c_void,
     best: *mut c_void,
     tlist: *mut c_void,
@@ -571,7 +571,7 @@ pub unsafe extern "C" fn sift_agg_add_join_path(
 
 pub unsafe extern "C" fn sift_agg_add_group_path(
     p: *mut CAggPlan,
-    output_rel: *mut c_void,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     group_exprs: *mut c_void,
     having: *mut c_void,
 ) {
@@ -590,9 +590,9 @@ pub unsafe extern "C" fn sift_agg_group_methods() -> *const c_void {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scan_paths(
-    root: *mut c_void,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut c_void,
     group_exprs: *mut c_void,
 ) {
@@ -611,10 +611,10 @@ pub unsafe extern "C" fn sift_agg_scan_paths(
 }
 
 pub unsafe extern "C" fn sift_agg_upper_paths(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     stage: u32,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut c_void,
 ) {
     // SAFETY: zero live Drop locals across `run_pg`.

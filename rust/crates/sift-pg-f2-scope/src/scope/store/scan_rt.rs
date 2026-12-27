@@ -6,7 +6,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_check_interrupts;
 use crate::shared::CSiftPartTailView;
@@ -308,7 +308,7 @@ unsafe extern "C" fn write_owners_cb(arg: *mut c_void, out: *mut c_void) {
 }
 
 pub(crate) unsafe fn sift_f2b_hook_snapshot_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     version: *mut u64,
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,

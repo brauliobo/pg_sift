@@ -7,7 +7,7 @@ use core::mem::size_of;
 use core::ptr;
 use std::collections::HashMap;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid_locate::{GranSlotC, TidSlotC, build_tid_index_slots, fill_tid_slots_tree};
 use sift_host::SiftError;
 
@@ -228,7 +228,7 @@ pub unsafe fn f2_locate_invalidate_hits(hashvalue: u32) {
 }
 
 unsafe fn build_tid_index(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     v: &CSiftPlanSnapshot,
 ) -> Result<Box<TidIndex>, SiftError> {
     unsafe { sift_f2s3_loc_visit_build() };
@@ -311,7 +311,7 @@ unsafe extern "C" fn tid_visit_done_cb(arg: *mut c_void) {
 }
 
 pub(super) unsafe fn acquire_tid_index(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     v: &CSiftPlanSnapshot,
     mcxt: *mut c_void,
 ) -> Result<(*mut TidIndex, Option<Box<TidIndex>>), SiftError> {
@@ -404,7 +404,7 @@ use crate::guard::run_ffi;
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn locate_checked_packed_res(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     tid: u64,
     check: *const c_void,
@@ -457,7 +457,7 @@ pub unsafe fn locate_checked_packed_res(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_locate_checked_packed(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     tid: u64,
     check: *const c_void,
@@ -478,7 +478,7 @@ pub unsafe fn sift_f2_locate_checked_packed(
 }
 
 pub unsafe extern "C" fn sift_f2_locate_checked(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     tid: u64,
     check: *const c_void,

@@ -17,7 +17,7 @@ use core::ptr;
 use sift_abi::agg::{SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
 use sift_abi::format::SIFT_PART_EXT_REMOTE;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 #[cfg(feature = "testing")]
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_shm::RelFileLocator;
@@ -232,7 +232,7 @@ pub unsafe fn cd_entry_part_id(e: *const c_void) -> u64 {
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cd_fo_env_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     parts: *const c_void,
     np: c_int,
     hz_u64: u64,
@@ -368,7 +368,7 @@ pub unsafe fn cd_fo_open_hook_try(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cd_fo_apply_gran(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store_p: *const c_void,
     cx: *mut c_void,
     parts_p: *const c_void,
@@ -411,11 +411,11 @@ pub unsafe fn cd_fo_apply_gran(
                         k += 1;
                     }
                     let part = unsafe {
-                        sift_part_open(rel, (*parts.add(k)).header_blk, pg, part_id as u32)
+                        sift_part_open(rel.cast(), (*parts.add(k)).header_blk, pg, part_id as u32)
                     };
                     let mut rio = CSiftF2PgIo {
                         a: 9,
-                        p0: rel,
+                        p0: rel.cast(),
                         p1: part.cast(),
                         p3: cx,
                         cp0: store_p,
@@ -428,9 +428,8 @@ pub unsafe fn cd_fo_apply_gran(
                         sift_r3_mcxt_switch(o);
                     }
                 }
-                let sc = unsafe {
-                    *(*(*remap).cast::<u8>().add(24).cast::<*const i16>()).add(lf as usize)
-                } as u8;
+                let sc = unsafe { *(*(*remap).byte_add(24).cast::<*const i16>()).add(lf as usize) }
+                    as u8;
                 sift_col_delta_patch_widen(&mut pt, sc);
             }
             let (mut old, mut oldlen) = (ptr::null(), 0u32);
@@ -487,7 +486,7 @@ unsafe extern "C" fn place_match_cb(arg: *mut c_void, granule: u32, row: u16) {
 }
 
 pub unsafe fn sift_col_delta_fold_place_hashed(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d_p: *const CSiftPartDesc,
     part: *const c_void,
     dir: *const CGranuleDesc,
@@ -533,7 +532,7 @@ pub unsafe fn sift_col_delta_fold_place_hashed(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cd_fo_place_leaf(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pid: u64,
     out_p: *const c_void,
     nout: c_int,
@@ -581,9 +580,9 @@ pub unsafe fn cd_fo_place_leaf(
         }
         let d = unsafe { &*out.add(k) };
         unsafe { sift_r3_mcxt_switch(pcx) };
-        let pt = unsafe { sift_part_open(rel, d.header_blk, d.part_gen, pid as u32) }
+        let pt = unsafe { sift_part_open(rel.cast(), d.header_blk, d.part_gen, pid as u32) }
             .cast::<crate::types::CSiftPart>();
-        let dir = unsafe { sift_part_granule_dir(rel, pt.cast()) }.cast::<CGranuleDesc>();
+        let dir = unsafe { sift_part_granule_dir(rel.cast(), pt.cast()) }.cast::<CGranuleDesc>();
         let ngrans = unsafe { (*pt).hdr.ngranules };
         if !unsafe { sift_part_section(pt.cast(), SEC_TID_HASH) }.is_null()
             && nwant <= (ngrans as c_int * 4).max(16)
@@ -606,7 +605,7 @@ pub unsafe fn cd_fo_place_leaf(
                     continue;
                 }
                 unsafe { sift_r3_mcxt_switch(gcx) };
-                let tids = unsafe { sift_part_read_tids(rel, pt.cast(), dir.cast(), g) };
+                let tids = unsafe { sift_part_read_tids(rel.cast(), pt.cast(), dir.cast(), g) };
                 let nrows = unsafe { (*dir.add(g as usize)).nrows };
                 for r in 0..nrows {
                     if twice {

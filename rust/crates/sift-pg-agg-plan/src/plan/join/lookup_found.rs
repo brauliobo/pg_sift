@@ -601,7 +601,7 @@ pub extern "C" fn sift_agg_found_serves(
 }
 
 pub extern "C" fn sift_agg_found_planned(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     ops: *const c_void,
     fact_index: u32,
     x: *const CSiftAggExt,

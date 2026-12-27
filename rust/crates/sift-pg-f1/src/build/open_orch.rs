@@ -16,7 +16,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::col::{
     SIFT_COLD_SHAPE, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_VARLENA,
 };
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_codec::f8_key;
 use sift_host::SiftError;
 
@@ -216,7 +216,7 @@ pub fn sift_rs_colb_open_forced() -> bool {
 #[repr(C)]
 #[derive(Debug)]
 pub struct BuildWriterEnvC {
-    pub index: *mut c_void,
+    pub index: *mut HostRel,
     pub wt: *mut c_void,
     pub cxt: *mut HostMemCtx,
     pub schema: *const SiftColSchema,

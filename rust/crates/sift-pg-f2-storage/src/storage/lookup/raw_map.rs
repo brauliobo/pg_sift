@@ -244,8 +244,7 @@ pub unsafe fn sift_derived_list_matches_plan(
 ) -> bool {
     // SAFETY: reads `src->preagg` pointer.
     let pp_ptr = unsafe {
-        src.cast::<u8>()
-            .add(OFF_DLPART_PREAGG)
+        src.byte_add(OFF_DLPART_PREAGG)
             .cast::<*const CPreaggPart>()
             .read()
     };

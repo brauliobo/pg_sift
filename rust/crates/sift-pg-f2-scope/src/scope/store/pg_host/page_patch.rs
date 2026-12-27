@@ -4,7 +4,7 @@ use core::ptr;
 
 use sift_abi::ffi::CSiftSecDirEntry;
 use sift_abi::hash::crc32c_update;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC};
@@ -83,7 +83,7 @@ pub(crate) struct BuildRangeOut {
 unsafe fn open_patch_page(
     x: *mut c_void,
     x_n: &mut i32,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     orig_out: &mut *mut c_void,
     wk_out: &mut *mut c_void,
@@ -114,7 +114,7 @@ unsafe fn open_patch_page(
     crate::try_status!(unsafe {
         super::pg_storage::sift_f2s_pg_xlog_register(
             x,
-            rel,
+            rel.cast(),
             u64::from(blk),
             &raw mut ra_p2,
             &raw mut ra_p3,
@@ -136,7 +136,7 @@ unsafe fn open_patch_page(
 unsafe fn checked_patch_page(
     x: *mut c_void,
     x_n: &mut i32,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     blk: u32,
     ptype: u64,
@@ -148,7 +148,7 @@ unsafe fn checked_patch_page(
     let _ = unsafe {
         {
             crate::check_status(super::pg_storage::sift_f2s_pg_page_expect(
-                rel,
+                rel.cast(),
                 orig,
                 part.cast_mut().cast(),
                 u64::from(blk),
@@ -164,7 +164,7 @@ unsafe fn checked_patch_page(
 unsafe fn patch_range(
     x: *mut c_void,
     x_n: &mut i32,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     soff: u64,
     data: *const u8,
@@ -253,7 +253,7 @@ unsafe fn patch_range(
 }
 
 pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     r_raw: *const CScopeChunkReader,
     cth: *const CScopeChunkTreeHdr,
     nd: *const c_char,
@@ -272,7 +272,9 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
     let ho = unsafe { super::pg_reads::sift_f2s_pg_interrupt_holdoff() as u32 };
     let mut x_n = 0i32;
     let st = (|| -> SiftStatus {
-        crate::try_status!(unsafe { super::pg_storage::sift_f2s_pg_xlog_start(rel, x, err) });
+        crate::try_status!(unsafe {
+            super::pg_storage::sift_f2s_pg_xlog_start(rel.cast(), x, err)
+        });
         let mut cd = 0u32;
         if !inl {
             let mut d1 = 0u32;
@@ -393,7 +395,7 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
 
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_pg_fast_flip_verify_crc(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     part_gen: u64,
     expect_len: u64,
@@ -401,7 +403,7 @@ pub(crate) unsafe fn sift_pg_fast_flip_verify_crc(
 ) -> SiftStatus {
     unsafe {
         super::pg_storage::sift_f2s_pg_mem_allocset_create(
-            rel,
+            rel.cast(),
             u64::from(blk),
             part_gen,
             expect_len,

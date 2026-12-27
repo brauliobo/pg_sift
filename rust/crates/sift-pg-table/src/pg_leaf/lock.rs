@@ -16,7 +16,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::tier1::{RowLockEntry, RowLockKey};
@@ -410,7 +410,7 @@ pub fn spill_host_ops() -> *const CSpillHostOps {
 /* ---- Stage / dirty-snap / 2PC / MultiXact / Ask / Hold ---- */
 
 pub unsafe fn lock_stage_rows_among_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     tids: *const u64,
     n: c_int,
     held: *mut bool,
@@ -508,7 +508,7 @@ pub unsafe fn lock_2pc_probe(
     Ok(if io.u1 != 0 { TM_BEING_MODIFIED } else { TM_OK })
 }
 
-pub unsafe fn wait_staged(rel: *mut c_void, tid: u64, snap: *mut c_void) -> bool {
+pub unsafe fn wait_staged(rel: *mut HostRel, tid: u64, snap: *mut c_void) -> bool {
     let mut xmin = 0u32;
     let mut token = 0u32;
     unsafe { sift_f2_pg_point(c"sift-staged-unwritten".as_ptr()) };

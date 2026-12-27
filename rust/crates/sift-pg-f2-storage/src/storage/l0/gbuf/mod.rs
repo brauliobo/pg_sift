@@ -18,7 +18,7 @@ pub use slice::*;
 
 use core::ffi::{c_char, c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::granule::CStrCell;
 
@@ -101,7 +101,7 @@ pub unsafe fn sift_r3_gb_cache_create_cx_in(
 /// `rel`, `part`, `dst`, and `err` must uphold `sift_r3_part_read_bytes` invariants.
 #[inline]
 pub unsafe fn sift_r3_gb_part_read_bytes_no_page_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     off: u64,
     len: u64,
@@ -131,7 +131,7 @@ pub unsafe fn sift_r3_gb_part_read_bytes_no_page_try(
 /// `rel`, `part`, `ranges`, `dst`, and `err` must uphold `sift_r3_part_read_ranges` invariants.
 #[inline]
 pub unsafe fn sift_r3_gb_part_read_ranges_no_page_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     ranges: *const CByteRange,
     nr: c_int,

@@ -43,7 +43,7 @@ use sift_abi::format::SIFT_GRANULE_ROWS;
 #[repr(C)]
 #[derive(Debug)]
 pub struct F2DeferredLoadCtx {
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub s: *mut c_void,
     pub part: *const CSiftPart,
     pub pp: *const CPartPreds,
@@ -63,7 +63,7 @@ pub struct F2DeferredLoadCtx {
 #[repr(C)]
 #[derive(Debug)]
 pub struct F2GroupLoadCtx {
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub schema: *const CSiftColSchema,
     pub lg: *mut CSiftLazyGranule,
     pub v: *const CGranuleView,
@@ -84,7 +84,7 @@ pub(crate) unsafe fn gran_remaps(gm: *const c_void) -> bool {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_run_granule_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     schema: *const CSiftColSchema,
     part: *const CSiftPart,

@@ -58,8 +58,8 @@ use sift_f2_derived::parallel::SiftDerivedRefreshScan;
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn derived_plan_from_sorted(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     ops: *const c_void,
     spec: *const c_void,
@@ -205,8 +205,8 @@ pub(crate) unsafe fn sift_derived_dirty_plan_free(plan: *mut CDerivedDirtyPlan) 
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn derived_parallel_refresh(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     previous: *const SiftDerivedLedger,
     spec: *const c_void,
@@ -280,7 +280,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
             } else if act == SIFT_DSCAN_SPLIT_DIRTY {
                 ok = !derived_part_needs_repack(previous, (*pp).source.part.part_gen);
                 if ok {
-                    pg_result(base_rel, || {
+                    pg_result(base_rel.cast(), || {
                         sift_rs_derived_split_dirty_part(
                             base_rel,
                             pp.cast(),

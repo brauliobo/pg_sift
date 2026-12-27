@@ -319,7 +319,7 @@ pub fn try_cb_two(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftError
                 c_try(|| {
                     crate::host::sift_agg_star_scan_keys(
                         st.star,
-                        s0.index,
+                        s0.index.cast(),
                         s0.keys,
                         0,
                         in_max,
@@ -350,8 +350,8 @@ pub fn try_cb_two(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftError
                 f(
                     a.p0,
                     a.i0 as c_int,
-                    s0.heap,
-                    s0.index,
+                    s0.heap.cast(),
+                    s0.index.cast(),
                     ks,
                     nk,
                     crate::abi::pg_leaves::u64_p(es_info[0]),
@@ -473,7 +473,7 @@ pub fn try_cb_scan(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftErro
             let inp = mcxt_alloc0(mcxt_cur(), size_of::<CSiftAggInput>())?.cast::<CSiftAggInput>();
             c_try(|| {
                 if !a.p2.is_null() {
-                    sift_agg_input_init_rel(inp, a.p2);
+                    sift_agg_input_init_rel(inp, a.p2.cast());
                 } else {
                     sift_agg_input_init_table(inp, a.p1);
                 }
@@ -561,8 +561,10 @@ pub fn try_cb_scan(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftErro
         })()),
         41 => Some((|| unsafe {
             let mut nsrc: c_int = 0;
-            a.p0 = c_try(|| crate::host::sift_agg_rel_sources_alloc(a.p0, a.p1, &raw mut nsrc))?
-                .cast();
+            a.p0 = c_try(|| {
+                crate::host::sift_agg_rel_sources_alloc(a.p0.cast(), a.p1, &raw mut nsrc)
+            })?
+            .cast();
             a.i0 = i64::from(nsrc);
             Ok(())
         })()),
@@ -622,7 +624,7 @@ pub fn try_cb_scan(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftErro
 #[inline]
 pub fn try_cb_sql_stream(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftError>> {
     match op {
-        9 => Some(unsafe { c_try(|| InitMaterializedSRF(a.p0, 0)) }),
+        9 => Some(unsafe { c_try(|| InitMaterializedSRF(a.p0.cast(), 0)) }),
         14 => Some((|| unsafe {
             #[repr(C)]
             struct CApproxHashHead {
@@ -639,8 +641,10 @@ pub fn try_cb_sql_stream(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
         50 if a.u0 == 3 || a.u0 == 4 => Some((|| unsafe {
             if a.u0 == 4 {
                 let mut ns: c_int = 0;
-                a.p0 = c_try(|| crate::host::sift_agg_rel_sources_alloc(a.p0, a.p1, &raw mut ns))?
-                    .cast();
+                a.p0 = c_try(|| {
+                    crate::host::sift_agg_rel_sources_alloc(a.p0.cast(), a.p1, &raw mut ns)
+                })?
+                .cast();
                 a.i0 = i64::from(ns);
             } else {
                 use crate::abi::pg_leaves::{fast, p_u64, u64_p};
@@ -675,7 +679,7 @@ pub fn try_cb_sql_stream(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                 }
                 a.b0 = ok;
                 if ok {
-                    c_try(|| sift_agg_stage_target(a.p0, a.i0 as u32, a.p1))?;
+                    c_try(|| sift_agg_stage_target(a.p0.cast(), a.i0 as u32, a.p1.cast()))?;
                 }
             }
             Ok(())

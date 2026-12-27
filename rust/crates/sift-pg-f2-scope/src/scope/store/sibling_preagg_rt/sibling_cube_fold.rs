@@ -11,7 +11,7 @@ use super::super::pg_host::{
 use core::ffi::c_void;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::SiftScopePreaggCellC;
 use crate::shared::SiftMeasMaskC;
@@ -97,7 +97,7 @@ pub(super) unsafe fn load_dim_maps(
     p: *mut CScopeParts,
     s: *mut CScopeSlot,
     sp: &CSiblingPreagg,
-    index: *mut c_void,
+    index: *mut HostRel,
     ppart: *mut c_void,
     cd: &CPreaggCubeFull,
     cand: &SiblingPreaggCand,

@@ -142,7 +142,7 @@ unsafe fn put_slot(
         let csz = vec_cell_size(vv.vtype);
         sift_r3_sp_hbytes_put(
             b.cast(),
-            vv.data.cast::<u8>().add(r as usize * csz).cast(),
+            vv.data.byte_add(r as usize * csz).cast(),
             csz,
             err,
         )

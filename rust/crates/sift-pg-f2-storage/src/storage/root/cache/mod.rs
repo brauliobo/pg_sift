@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use sift_abi::ffi::CSiftManifestScopeRef;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::manifest::ops::sift_rs_mf_leaf_search;
@@ -446,7 +446,7 @@ pub unsafe extern "C" fn sift_plan_cache_forget(locator: *const CRelFileLocator)
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_manifest_meta(rel: *mut c_void) -> CShmIndexMeta {
+pub unsafe extern "C" fn sift_f2_manifest_meta(rel: *mut HostRel) -> CShmIndexMeta {
     unsafe {
         pg_rs_call_out(rel, CShmIndexMeta::default(), |out, eb| {
             sift_f2s3_cache_meta_shm_try(rel, out, eb)
@@ -454,7 +454,7 @@ pub unsafe extern "C" fn sift_f2_manifest_meta(rel: *mut c_void) -> CShmIndexMet
     }
 }
 
-pub unsafe fn sift_f2_manifest_meta_plan(rel: *mut c_void) -> CShmIndexMeta {
+pub unsafe fn sift_f2_manifest_meta_plan(rel: *mut HostRel) -> CShmIndexMeta {
     unsafe {
         pg_rs_call_out(rel, CShmIndexMeta::default(), |out, eb| {
             run_ffi(eb, || {
@@ -506,7 +506,7 @@ pub unsafe fn sift_f2_manifest_meta_plan(rel: *mut c_void) -> CShmIndexMeta {
     }
 }
 
-pub unsafe fn sift_plan_cache_directory(rel: *mut c_void) -> CSiftManifestRead {
+pub unsafe fn sift_plan_cache_directory(rel: *mut HostRel) -> CSiftManifestRead {
     unsafe {
         pg_rs_call_out(rel, zeroed(), |out, eb| {
             run_ffi(eb, || {
@@ -557,7 +557,7 @@ pub unsafe fn sift_plan_cache_directory(rel: *mut c_void) -> CSiftManifestRead {
     }
 }
 
-pub unsafe fn sift_plan_cache_l0_count(rel: *mut c_void, npartitions: &mut u32) -> u64 {
+pub unsafe fn sift_plan_cache_l0_count(rel: *mut HostRel, npartitions: &mut u32) -> u64 {
     let mut meta = unsafe { sift_f2_manifest_meta(rel) };
     if meta.l0_count_plus_one == 0 {
         let mr = unsafe { sift_plan_cache_directory(rel) };
@@ -577,14 +577,14 @@ pub unsafe fn sift_plan_cache_l0_count(rel: *mut c_void, npartitions: &mut u32) 
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_plan_cache_open_cached(rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_plan_cache_open_cached(rel: *mut HostRel) -> bool {
     let meta = unsafe { sift_f2_manifest_meta_plan(rel) };
     unsafe { sift_plan_cache_matches(rel, &meta) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_cache_matches(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     meta: *const CShmIndexMeta,
 ) -> bool {
     let mut env: F2CacheEnv = unsafe { zeroed() };
@@ -601,7 +601,7 @@ pub unsafe extern "C" fn sift_plan_cache_matches(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_cache_peek_route(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     key_bytes: *const u8,
     route: *mut CManifestRoute,
 ) -> bool {
@@ -628,7 +628,7 @@ pub unsafe extern "C" fn sift_plan_cache_peek_route(
 }
 
 pub unsafe fn sift_plan_cache_nparts(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     version: u64,
     out: &mut CPlanPartStats,
 ) -> bool {
@@ -680,7 +680,7 @@ pub unsafe fn sift_plan_cache_nparts(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_cache_get_meta(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     meta: *const CShmIndexMeta,
     mcxt: *mut c_void,
 ) -> *const CSiftPlanSnapshot {
@@ -719,7 +719,7 @@ pub unsafe extern "C" fn sift_plan_cache_get_meta(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_cache_get(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     mcxt: *mut c_void,
 ) -> *const CSiftPlanSnapshot {
     let meta = unsafe { sift_f2_manifest_meta(rel) };
@@ -727,7 +727,7 @@ pub unsafe extern "C" fn sift_plan_cache_get(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_plan_cache_get_plan(rel: *mut c_void) -> *const CSiftPlanSnapshot {
+pub unsafe extern "C" fn sift_plan_cache_get_plan(rel: *mut HostRel) -> *const CSiftPlanSnapshot {
     let mut env: F2CacheEnv = unsafe { zeroed() };
     unsafe { sift_f2s3_cache_env(rel, &mut env) };
     if env.memo_cx.is_null() {

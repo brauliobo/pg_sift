@@ -21,15 +21,13 @@ pub mod stats;
 pub mod wide;
 pub mod zone_point;
 
-use ::core::ffi::c_void;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::test_sql::host::{SqlRet, err_msg};
 use crate::ffi_guard;
 
-fn dispatch_sql(id: i32, fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+fn dispatch_sql(id: i32, fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     match id {
         0 => alloc::sql_f2_alloc(fcinfo),
         1 => alloc::sql_f2_pin_scale(fcinfo),
@@ -189,7 +187,7 @@ fn dispatch_sql(id: i32, fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_test_sql(
     id: i32,
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut u64,
     isnull: *mut bool,
     err: *mut SiftErrBuf,
@@ -224,7 +222,7 @@ pub unsafe extern "C" fn sift_rs_f2_test_sql(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_test_subxact(
     kind: i32,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     mode: i32,
     check: bool,
     err: *mut SiftErrBuf,

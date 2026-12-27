@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32, SIFT_PDIM_INT64};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_preagg::wire::{
     SIFT_PAG_HAS_DIM_NULLS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT,
     SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
@@ -97,7 +97,7 @@ pub struct CPreaggGran {
     pub ncells: u32,
     pub granule: u32,
     pub cells: *mut c_void,
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub pp: *const CPreaggPart,
     pub cx: *mut c_void,
     pub dist: SiftPartBuf,
@@ -142,7 +142,7 @@ use crate::host::host_try_unit;
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub(crate) unsafe fn sift_r3_part_read_sec_bytes_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     tag: u16,
     off: u64,
@@ -161,7 +161,7 @@ pub(crate) unsafe fn sift_r3_part_read_sec_bytes_try(
 
 #[inline]
 unsafe fn sift_r3_part_sec_len_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: *const c_void,
     out_len: *mut u64,
@@ -251,7 +251,7 @@ pub(crate) fn layout_wire_cell_size(cd: &SiftPreaggCubeDesc, layout: u32) -> u32
 }
 
 pub(crate) fn preagg_read_raw(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec_tag: u16,
     sec_base: u64,
@@ -269,7 +269,7 @@ pub(crate) fn preagg_read_raw(
 }
 
 pub(crate) fn preagg_read_bytes(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pp: &CPreaggPart,
     off: u64,
     len: u64,
@@ -588,12 +588,7 @@ pub(crate) fn check_sketches_impl(
     sketches: &[SiftPreaggSketchSpec],
 ) -> Result<(), SiftError> {
     // SAFETY: `part` is a valid `SiftPart`.
-    let part_ncols = unsafe {
-        part.cast::<u8>()
-            .add(OFF_PART_HDR_NCOLS)
-            .cast::<u16>()
-            .read()
-    };
+    let part_ncols = unsafe { part.byte_add(OFF_PART_HDR_NCOLS).cast::<u16>().read() };
     for &s in sketches.iter().take(usize::from(cd.nsketches)) {
         if !sketch_spec_ok(s, part_ncols) {
             return Err(corrupt("a sketch column of a cube"));
@@ -635,7 +630,7 @@ pub(crate) fn check_granule_dir_impl(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_preagg_part_open_embedded`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_part_open_embedded(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     tag: u16,
     off: u64,

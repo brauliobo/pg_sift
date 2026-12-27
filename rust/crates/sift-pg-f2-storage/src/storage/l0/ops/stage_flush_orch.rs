@@ -8,7 +8,7 @@ use core::mem::zeroed;
 use core::ptr;
 
 use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::del_route::SIFT_BULK_DEL_MIN;
 use sift_f2_l0::l0_stage_algo::stage_subxid_runs;
 use sift_f2_l0::pend_del::{SIFT_PD_TID_SUCC, SIFT_PD_TID_UPDATED};
@@ -120,7 +120,7 @@ impl Drop for ScratchTopCx {
 }
 
 struct SplitLockGuard {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     held: bool,
 }
 impl Drop for SplitLockGuard {
@@ -134,7 +134,7 @@ impl Drop for SplitLockGuard {
 }
 
 #[inline]
-pub(super) fn note_orphans(rel: *mut c_void) {
+pub(super) fn note_orphans(rel: *mut HostRel) {
     let loc = unsafe { sift_r3_uniq_rel_locator(rel) };
     unsafe { sift_fsm_note_orphans(&loc) };
 }
@@ -205,7 +205,7 @@ unsafe fn drop_done_dels(st: *mut c_void) {
     unsafe { *st_ndels_mut(st) = kept as c_int };
 }
 
-unsafe fn is_fused(rel: *mut c_void, p: &CStagePart, run: Option<&DelRun>) -> bool {
+unsafe fn is_fused(rel: *mut HostRel, p: &CStagePart, run: Option<&DelRun>) -> bool {
     let Some(r) = run else {
         return false;
     };
@@ -215,7 +215,7 @@ unsafe fn is_fused(rel: *mut c_void, p: &CStagePart, run: Option<&DelRun>) -> bo
 }
 
 unsafe fn fused_run_recs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     p: &CStagePart,
     r: &DelRun,
@@ -242,7 +242,7 @@ struct FusedArgs<'a> {
 }
 
 unsafe fn try_fused_append<F>(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     p: &CStagePart,
     run: Option<&mut DelRun>,
@@ -277,7 +277,7 @@ where
 }
 
 unsafe fn write_part_rust(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     p: &CStagePart,
     compressed_out: &mut bool,
@@ -431,7 +431,7 @@ unsafe fn write_part_rust(
 }
 
 unsafe fn flush_values_rust(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     p: &CStagePart,
     mut run: Option<&mut DelRun>,
@@ -523,7 +523,7 @@ unsafe fn flush_values_rust(
 }
 
 pub(super) unsafe fn flush_part_rust(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     p: *mut CStagePart,
     mut run: Option<&mut DelRun>,
@@ -684,7 +684,7 @@ pub(super) unsafe fn flush_part_rust(
 }
 
 unsafe fn flush_parts_rust(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     at_end: bool,
     fl: &mut Vec<FlushedPart>,
@@ -751,7 +751,7 @@ unsafe fn flush_parts_rust(
 }
 
 unsafe fn reroute_stage_parts(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
@@ -829,7 +829,7 @@ unsafe fn reroute_stage_parts(
 }
 
 pub(super) unsafe fn write_stage_rust(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     at_end: bool,
     err: *mut SiftErrBuf,

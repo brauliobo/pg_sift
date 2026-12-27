@@ -10,7 +10,7 @@ use sift_abi::col::{
 };
 use sift_abi::ffi::{CItemPointerData, CSiftScopePair};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{SIFT_COLOP_EQ, SIFT_COLOP_IN, SiftColSelC, SiftColUnitC, col_nwords};
@@ -450,7 +450,7 @@ pub unsafe fn sift_scope_pairs_distinct(p: *mut CSiftScopePair, n: u64) -> u64 {
 /// # Safety
 /// Caller must pass valid pointers.
 pub unsafe fn sift_rs_scope_columns(
-    index: *mut c_void,
+    index: *mut HostRel,
     key_name: *const c_char,
     kept: *mut c_int,
     all: *mut c_int,
@@ -468,8 +468,8 @@ pub unsafe fn sift_rs_scope_columns(
 /// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_groups(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     ord: c_int,
     km: *mut c_void,
     snap: *mut c_void,
@@ -491,8 +491,8 @@ pub unsafe fn sift_rs_scope_groups(
 /// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_members(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     key_name: *const c_char,
     km: *mut c_void,
     snap: *mut c_void,
@@ -514,8 +514,8 @@ pub unsafe fn sift_rs_scope_members(
 /// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_key_pairs(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     key_name: *const c_char,
     km: *mut c_void,
     snap: *mut c_void,

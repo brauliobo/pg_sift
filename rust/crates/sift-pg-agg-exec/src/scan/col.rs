@@ -290,7 +290,14 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
                 }
                 let mut opfam = false;
                 host_try(|e| {
-                    sift_rs_col_scan_opfamily_clause(root, src.ix, clause, relid, &mut opfam, e)
+                    sift_rs_col_scan_opfamily_clause(
+                        root.cast(),
+                        src.ix,
+                        clause,
+                        relid,
+                        &mut opfam,
+                        e,
+                    )
                 })?;
                 pushed_rinfos = b.list_append(pushed_rinfos as usize as u64, ri as usize as u64)?
                     as usize as *mut c_void;

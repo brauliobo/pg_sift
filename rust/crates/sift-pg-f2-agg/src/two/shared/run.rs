@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::format::SIFT_PART_EXT_PREAGG;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::shared_coord::{
     SharedStepAction, cov_ht_next_cap, cov_insert_one, cov_rehash, decide_whole_part_step,
     month_plans_equal, months_to_day_bounds,
@@ -171,7 +171,7 @@ pub(super) unsafe fn two_preagg_pull(
                 return false;
             }
             let _ = sift_r3_rs_preagg_probe_first_granule(
-                (*u).vet_heap,
+                (*u).vet_heap.cast(),
                 (*u).host,
                 snap,
                 sift_f2pg_two_solo_probe_cb as *const c_void,
@@ -200,7 +200,7 @@ pub(super) unsafe fn two_preagg_pull(
         {
             let mut plan: *const c_void = ptr::null();
             let _ = sift_r3_rs_preagg_cover_parts(
-                (*u).vet_heap,
+                (*u).vet_heap.cast(),
                 (*u).host,
                 snap,
                 (*u).ps.router,
@@ -226,7 +226,7 @@ pub(super) unsafe fn two_preagg_pull(
             sift_f2pg_two_rstat_inc(15, 1);
             let mut pull_p: *mut c_void = ptr::null_mut();
             let _ = sift_r3_rs_pull_begin(
-                (*u).host,
+                (*u).host.cast(),
                 snap,
                 (&raw const (*u).ps).cast(),
                 &mut pull_p,
@@ -307,8 +307,8 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level(
     plan: *const CSiftTwoCellsPlan,
     inner_spec: *const CSiftAggSpec,
     inner_group: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
     snap: *mut c_void,

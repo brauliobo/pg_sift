@@ -5,7 +5,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [] safe fn ca_call(op: u32, w0: u32, s0: i32, p0: *mut core::ffi::c_void, p1: *mut core::ffi::c_void) -> Result<crate::shared::plan_node::CoreAArgs, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn ca_op(op: u32, a: &mut crate::shared::plan_node::CoreAArgs) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn exec_agg_bind_params(st: *mut core::ffi::c_void);
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_rs_col_scan_opfamily_clause(root: *mut core::ffi::c_void, ix: *const core::ffi::c_void, clause: *const core::ffi::c_void, relid: u32, out: *mut bool, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_rs_col_scan_opfamily_clause(root: *mut sift_abi::HostPlannerInfo, ix: *const core::ffi::c_void, clause: *const core::ffi::c_void, relid: u32, out: *mut bool, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_key_generic(s: *const crate::abi::spec::CSiftAggSpec, c: *const crate::shared::exec_vexpr_expr_str::CSiftAggCol) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_native_datum(v: *const crate::shared::exec_abi_vec::CSiftVec, r: u16, typid: u32, scale: core::ffi::c_int) -> usize;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_numeric_from_words(words: *const u64, nwords: core::ffi::c_int, negative: bool, scale: core::ffi::c_int) -> usize;
@@ -14,7 +14,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_agg_result_vec_type(typid: u32) -> u32;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_agg_type_native(typid: u32) -> bool;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_agg_vec_type_of(typid: u32) -> u32;
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_deparse_planning(root: *mut core::ffi::c_void, e: *mut core::ffi::c_void, prefix: bool) -> *mut core::ffi::c_char;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_deparse_planning(root: *mut sift_abi::HostPlannerInfo, e: *mut core::ffi::c_void, prefix: bool) -> *mut core::ffi::c_char;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_explain_grouping(spec: *const crate::abi::spec::CSiftAggSpec, keys: *mut core::ffi::c_void, es: *mut core::ffi::c_void);
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_agg_explain_parallel_strategy(strategy: core::ffi::c_int) -> *const core::ffi::c_char;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_explain(es: *mut core::ffi::c_void, st_ptr: *const crate::abi::spec::CSiftAggExplainStats, simd: *const core::ffi::c_char, workers_launched: core::ffi::c_int, workers_planned: core::ffi::c_int);

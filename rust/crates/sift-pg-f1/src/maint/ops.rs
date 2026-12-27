@@ -7,7 +7,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_col_am::range::SiftBound;
 use sift_host::SiftError;
 
@@ -64,7 +64,7 @@ pub(crate) fn mnt_op(op: c_int, c: &mut CpgCall) -> Result<(), SiftError> {
 }
 
 fn dv_rekey_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     old: *const u64,
     nold: c_int,
     moves: *const SiftDvMoveC,
@@ -167,8 +167,7 @@ fn dv_rekey_impl(
                     )
                 })?;
                 let mut ec = CpgCall::default()
-                    .p(0, state)
-                    .p(1, keys_buf.as_ptr().cast_mut().cast())
+                    .ptrs((state, keys_buf.as_ptr().cast_mut()))
                     .u(0, u64::from(nm))
                     .b(0, false);
                 mnt_op(MNT_OP_DV_REKEY_EMIT, &mut ec)?;
@@ -183,14 +182,13 @@ fn dv_rekey_impl(
 }
 
 pub(crate) fn dv_fold_exec_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     log: *mut c_void,
     hz: u32,
     newest: u32,
 ) -> Result<u64, SiftError> {
     let mut bc = CpgCall::default()
-        .p(0, index)
-        .p(1, log)
+        .ptrs((index, log))
         .u(0, u64::from(hz))
         .u(1, u64::from(newest));
     mnt_op(MNT_OP_DV_FOLD_BEGIN, &mut bc)?;
@@ -232,7 +230,7 @@ pub(crate) fn dv_fold_exec_impl(
 /// # Safety
 /// `index`, `out_ok`, `eb` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_rs_col_adopt_partitions(
-    index: *mut c_void,
+    index: *mut HostRel,
     out_ok: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -268,10 +266,7 @@ pub unsafe extern "C" fn sift_rs_col_adopt_partitions(
                 ADOPT_TRIED_VER.store(c.u[1], Ordering::Relaxed);
                 if np >= 2 {
                     let mut cc = CpgCall::default()
-                        .p(0, index)
-                        .p(1, c.p[2])
-                        .p(2, idx.as_mut_ptr().cast())
-                        .p(3, los.as_mut_ptr().cast())
+                        .ptrs((index, c.p[2], idx.as_mut_ptr(), los.as_mut_ptr()))
                         .i(0, i64::from(np));
                     mnt_op(MNT_OP_ADOPT_COMMIT, &mut cc)?;
                     adopted = true;
@@ -293,7 +288,7 @@ pub unsafe extern "C" fn sift_rs_col_adopt_partitions(
 /// # Safety
 /// `index`, `eb` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_build_merge(
-    index: *mut c_void,
+    index: *mut HostRel,
     gap: u32,
     gapn: u32,
     workers: c_int,
@@ -305,7 +300,7 @@ pub unsafe fn sift_rs_col_build_merge(
 /// # Safety
 /// `index`, `out_step` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_f1_track_step(
-    index: *mut c_void,
+    index: *mut HostRel,
     out_step: *mut c_int,
 ) -> Result<(), SiftError> {
     let s = track_step_impl(index)?;
@@ -344,7 +339,7 @@ pub unsafe extern "C" fn sift_rs_maint_worker_step(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_maint_sql(
     which: c_int,
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     out_d: *mut usize,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -358,7 +353,7 @@ pub unsafe extern "C" fn sift_rs_col_maint_sql(
 /// # Safety
 /// `index`, `st`, `eb` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_stats(
-    index: *mut c_void,
+    index: *mut HostRel,
     st: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -368,7 +363,7 @@ pub unsafe fn sift_rs_col_stats(
 /// # Safety
 /// `index`, `old`, `moves` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_dv_rekey(
-    index: *mut c_void,
+    index: *mut HostRel,
     old: *const u64,
     nold: c_int,
     moves: *const c_void,
@@ -380,7 +375,7 @@ pub unsafe fn sift_rs_col_dv_rekey(
 /// # Safety
 /// `index` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_maint_relocated(
-    index: *mut c_void,
+    index: *mut HostRel,
     seg_gen: u64,
     gen2: u64,
     recut: u64,
@@ -399,7 +394,7 @@ pub unsafe fn sift_rs_maint_relocated(
 
 /// # Safety
 /// `index` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_maint_net_refresh(index: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_maint_net_refresh(index: *mut HostRel) -> Result<(), SiftError> {
     let mut bc = CpgCall::default().p(0, index);
     mnt_op(MNT_OP_NET_BEGIN, &mut bc)?;
     if !bc.b[0] {
@@ -425,10 +420,10 @@ pub unsafe fn sift_rs_maint_net_refresh(index: *mut c_void) -> Result<(), SiftEr
 /// # Safety
 /// `index`, `heap` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_maint_reap_overflow(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
 ) -> Result<(), SiftError> {
-    let mut bc = CpgCall::default().p(0, index).p(1, heap);
+    let mut bc = CpgCall::default().ptrs((index, heap));
     mnt_op(MNT_OP_REAP_BEGIN, &mut bc)?;
     if !bc.b[0] {
         return Ok(());
@@ -454,8 +449,8 @@ pub unsafe fn sift_rs_maint_reap_overflow(
 /// # Safety
 /// `index`, `heap`, `eb` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_maint_roots_verify(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, { roots_verify_impl(index, heap) })
@@ -464,7 +459,7 @@ pub unsafe fn sift_rs_maint_roots_verify(
 /// # Safety
 /// `index`, `out_step` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_maint_promote_next(
-    index: *mut c_void,
+    index: *mut HostRel,
     out_step: *mut c_int,
 ) -> Result<(), SiftError> {
     let s = promote_next_impl(index)?;
@@ -475,7 +470,7 @@ pub unsafe fn sift_rs_maint_promote_next(
 /// # Safety
 /// `index`, `eb` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_scope_stamp_concurrent(
-    index: *mut c_void,
+    index: *mut HostRel,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {

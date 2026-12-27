@@ -6,7 +6,7 @@ use sift_pg_base::pg::frame::pg_result_out;
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_point_dir_open`.
 pub unsafe fn sift_point_dir_open(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: *const c_void,
     p_2: *mut HostMemCtx,
 ) -> *mut CPointDir {
@@ -19,7 +19,7 @@ pub unsafe fn sift_point_dir_open(
 }
 
 pub unsafe fn sift_rs_point_dir_open(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     cx: *mut HostMemCtx,
     out_ptr: *mut *mut CPointDir,
@@ -211,7 +211,7 @@ fn cmp_col_val(a: &CColValue, b: &CColValue, is_str: bool) -> Ordering {
 /// Caller upholds C-ABI invariants for `sift_point_dir_cands`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_point_dir_cands(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: *const c_void,
     p_2: *const CPointDir,
     p_3: *const c_void,
@@ -229,7 +229,7 @@ pub unsafe extern "C" fn sift_point_dir_cands(
 }
 
 pub unsafe fn sift_rs_point_dir_cands(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     pd: *const CPointDir,
     schema: *const c_void,

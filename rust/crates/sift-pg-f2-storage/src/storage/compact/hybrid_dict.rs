@@ -4,7 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_compact::hybrid_codecs::{UnionDictOutcome, build_union_str_dict};
 use sift_f2_compact::hybrid_emit_ops::{ExcRaw, point_leaf_has_exception};
 use sift_f2_compact::hybrid_ops::{assemble_point_dir_wire, cubes_read_str_codes};
@@ -87,7 +87,7 @@ use crate::f2::storage::build::pruning_hooks::sift_f2d_part_dict_max;
 
 #[allow(clippy::too_many_arguments)]
 fn build_col_dict_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cins: &[CSiftHybridIn],
     dp: *mut CSiftHybridDictPlan,
     c: c_int,
@@ -275,7 +275,7 @@ fn preagg_cubes_need_col(
 /// All pointers match `hybrid_dict.c` caller invariants; `ok_out` writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_rs_hyb_build_dict_plan_full(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     in_parts: *const CSiftHybridIn,
     ngens: c_int,
     spec: *const CSiftPartSpec,

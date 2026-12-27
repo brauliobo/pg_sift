@@ -182,25 +182,25 @@ const _: () = {
 #[inline]
 pub(crate) unsafe fn pull_field<T: Copy>(p: *const c_void, off: usize) -> T {
     // SAFETY: caller ensures `p` points to a valid `SiftF2Pull` and `off` matches C layout.
-    unsafe { ptr::read(p.cast::<u8>().add(off).cast::<T>()) }
+    unsafe { ptr::read(p.byte_add(off).cast::<T>()) }
 }
 
 #[inline]
 pub(crate) unsafe fn pull_field_mut<T>(p: *mut c_void, off: usize) -> *mut T {
     // SAFETY: caller ensures `p` points to a valid `SiftF2Pull` and `off` matches C layout.
-    unsafe { p.cast::<u8>().add(off).cast::<T>() }
+    unsafe { p.byte_add(off).cast::<T>() }
 }
 
 #[inline]
 pub(crate) unsafe fn pull_spec<'a>(p: *const c_void) -> &'a CSiftF2PullSpec {
     // SAFETY: `p` is a valid `SiftF2Pull` outliving `'a`; `spec` sits at `OFF_SPEC`.
-    unsafe { &*p.cast::<u8>().add(OFF_SPEC).cast::<CSiftF2PullSpec>() }
+    unsafe { &*p.byte_add(OFF_SPEC).cast::<CSiftF2PullSpec>() }
 }
 
 #[inline]
 pub(crate) unsafe fn pull_spec_mut_ptr(p: *mut c_void) -> *mut CSiftF2PullSpec {
     // SAFETY: `p` is a valid `SiftF2Pull`; `spec` sits at `OFF_SPEC`.
-    unsafe { p.cast::<u8>().add(OFF_SPEC).cast::<CSiftF2PullSpec>() }
+    unsafe { p.byte_add(OFF_SPEC).cast::<CSiftF2PullSpec>() }
 }
 
 #[inline]
@@ -486,7 +486,7 @@ pub(crate) unsafe fn granule_tags(p: *mut c_void, i: c_int, err: *mut SiftErrBuf
         // SAFETY: `idx` indexes `spec.col`.
         let leaf = unsafe { (*spec.col.add(idx)).leaf };
         // SAFETY: guarded granule tag reader.
-        let gv = unsafe { p.cast::<u8>().add(OFF_GV).cast::<c_void>() };
+        let gv = unsafe { p.byte_add(OFF_GV).cast::<c_void>() };
         unsafe { sift_f2as_pg_gran_read(gv, leaf, 2, buf.cast(), ptr::null_mut(), 0, err) };
         return_on_error!(err, ptr::null());
         *slot = buf;
@@ -613,7 +613,7 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
     let mcur_arr = unsafe { pull_field::<*mut u8>(p, OFF_MCUR) };
     let mcur_on = unsafe { pull_field::<*mut bool>(p, OFF_MCUR_ON) };
     let rb = unsafe { pull_field::<*const CSiftRowBuf>(p, OFF_RB) };
-    let gv = unsafe { p.cast::<u8>().add(OFF_GV).cast::<c_void>() };
+    let gv = unsafe { p.byte_add(OFF_GV).cast::<c_void>() };
     let gcx = unsafe { pull_field::<*mut HostMemCtx>(p, OFF_GCX) };
     let gcx_gen = unsafe { pull_field::<u64>(p, OFF_GCX_GEN) };
 
@@ -659,7 +659,7 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
                     &mut has_exc,
                     err,
                 );
-                *cur_ptr.cast::<u8>().add(OFF_CUR_DICT_GCX_GEN).cast::<u64>() = gcx_gen;
+                *cur_ptr.byte_add(OFF_CUR_DICT_GCX_GEN).cast::<u64>() = gcx_gen;
             }
             !err_failed(err)
         };
@@ -790,7 +790,7 @@ pub(crate) unsafe fn pull_index_payload_impl(
     if !pull_holds_payload(tag, SIFT_COLTAG_STRING, SIFT_COLTAG_ARRAY) {
         return ptr::null();
     }
-    let gv = unsafe { p.cast::<u8>().add(OFF_GV).cast::<c_void>() };
+    let gv = unsafe { p.byte_add(OFF_GV).cast::<c_void>() };
     let gcx = unsafe { pull_field::<*mut HostMemCtx>(p, OFF_GCX) };
     unsafe { sift_f2as_pg_gran_exc_payload(gv, gcx, leaf, at as c_int, len, err) }
 }

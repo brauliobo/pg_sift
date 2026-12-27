@@ -428,7 +428,7 @@ pub(super) unsafe fn par_wrk_begin(
         if c.heaprelid == 0 {
             w.heap = ptr::null_mut();
             w.index = match super::open_relation(c.indexrelid, ACCESS_SHARE_LOCK, err) {
-                Ok(p) => p,
+                Ok(p) => p.cast(),
                 Err(st) => return st,
             };
             w.indexlock = ACCESS_SHARE_LOCK;
@@ -440,14 +440,14 @@ pub(super) unsafe fn par_wrk_begin(
                 ROW_EXCLUSIVE_LOCK
             };
             w.heap = match super::open_table(c.heaprelid, w.heaplock, err) {
-                Ok(p) => p,
+                Ok(p) => p.cast(),
                 Err(st) => return st,
             };
             w.index = ptr::null_mut();
             w.info = ptr::null_mut();
         } else {
             w.heap = match super::open_table(c.heaprelid, w.heaplock, err) {
-                Ok(p) => p,
+                Ok(p) => p.cast(),
                 Err(st) => return st,
             };
             if c.heaprelid == c.indexrelid {
@@ -456,13 +456,13 @@ pub(super) unsafe fn par_wrk_begin(
                 w.info = ptr::null_mut();
             } else {
                 w.index = match super::leaf_op::open_index_lock(c.indexrelid, w.indexlock, err) {
-                    Ok(p) => p,
+                    Ok(p) => p.cast(),
                     Err(st) => return st,
                 };
                 let mut bi_ret: u64 = 0;
 
                 st_try!(pg::sift_crt_pg_build_info(
-                    w.index,
+                    w.index.cast(),
                     u64::from(c.isconcurrent),
                     &mut bi_ret,
                     err

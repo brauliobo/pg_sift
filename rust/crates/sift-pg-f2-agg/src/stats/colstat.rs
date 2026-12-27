@@ -27,8 +27,8 @@ use crate::common::{slice_from_raw_mut_opt, slice_from_raw_opt};
 use crate::source::totals::CAggAcc;
 use sift_abi::agg::{SAGG_COUNT_STAR, SIFT_VEC_LEN};
 
-use sift_abi::SiftErrBuf;
 pub use sift_abi::ffi::CRelFileLocator;
+use sift_abi::{HostRel, SiftErrBuf};
 
 /// Extracted `SiftAggSpec` summary for `colstat.rs`.
 #[repr(C)]
@@ -129,7 +129,7 @@ pub unsafe extern "C" fn sift_agg_vis_init(m: *mut c_void, cx: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vis_fence(
     m: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     snap: *mut c_void,
     manifest_ver: u64,
 ) {
@@ -150,8 +150,8 @@ pub unsafe extern "C" fn sift_agg_vis_fence(
 /// # Safety
 /// `m` and `v` must be valid pointers; `index` may be null.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_vis_open(m: *mut c_void, v: *mut c_void, index: *mut c_void) {
-    let mut heap: *mut c_void = ptr::null_mut();
+pub unsafe extern "C" fn sift_agg_vis_open(m: *mut c_void, v: *mut c_void, index: *mut HostRel) {
+    let mut heap: *mut HostRel = ptr::null_mut();
     let mut snap: *mut c_void = ptr::null_mut();
     let mut cur_cx: *mut c_void = ptr::null_mut();
     // SAFETY: valid pointers from C caller.
@@ -204,7 +204,7 @@ pub unsafe extern "C" fn sift_agg_vis_set_sparse(m: *mut c_void, sparse: bool) {
 ///
 /// # Safety
 /// `v` and `index` must be valid pointers.
-pub unsafe extern "C" fn sift_agg_vis_ask_index(v: *mut c_void, index: *mut c_void) {
+pub unsafe extern "C" fn sift_agg_vis_ask_index(v: *mut c_void, index: *mut HostRel) {
     // SAFETY: delegated to PG hook.
     unsafe { sift_f2e_pg_vis_ask_index(v, index, SiftErrBuf::uninit_header().as_mut_ptr()) };
 }
@@ -214,7 +214,7 @@ pub unsafe extern "C" fn sift_agg_vis_ask_index(v: *mut c_void, index: *mut c_vo
 /// # Safety
 /// `v` and `index` must be valid pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_vis_ask_index_ver(v: *mut c_void, index: *mut c_void) -> u64 {
+pub unsafe extern "C" fn sift_agg_vis_ask_index_ver(v: *mut c_void, index: *mut HostRel) -> u64 {
     // SAFETY: delegated to PG hook.
     unsafe { sift_f2e_pg_vis_ask_index_ver(v, index, SiftErrBuf::uninit_header().as_mut_ptr()) }
 }
@@ -261,7 +261,7 @@ pub unsafe extern "C" fn sift_agg_vet_f2_row(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vis_range_all_visible(
     m: *mut c_void,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     d: *const c_void,
     tid_min: u64,
     tid_max: u64,
@@ -288,7 +288,7 @@ pub unsafe extern "C" fn sift_agg_vis_range_all_visible(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vis_part_all_visible(
     m: *mut c_void,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     d: *const c_void,
 ) -> bool {
     // SAFETY: `d` is a valid `SiftPartDesc`.
@@ -317,7 +317,7 @@ pub unsafe extern "C" fn sift_agg_vis_part_visible(
             return true;
         }
         let heap = sift_f2e_pg_vis_vet_heap(v);
-        sift_agg_vis_part_all_visible(m, heap, d)
+        sift_agg_vis_part_all_visible(m, heap.cast(), d)
     }
 }
 
@@ -447,7 +447,7 @@ pub unsafe extern "C" fn sift_agg_colstat_forget(rel: *const CRelFileLocator) {
 pub(crate) unsafe fn colstat_begin_impl(
     spec: *const c_void,
     g: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     first: *const c_int,
     cx: *mut c_void,
 ) -> *mut AggColStat {

@@ -279,7 +279,10 @@ pub unsafe extern "C" fn sift_freg_truncate(r: *mut CSiftFilterReg, n: c_int) {
     }
 }
 
-pub fn plan_query_ok_rs(root: *mut c_void, output_rel: *mut c_void) -> Result<bool, SiftError> {
+pub fn plan_query_ok_rs(
+    root: *mut sift_abi::HostPlannerInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
+) -> Result<bool, SiftError> {
     let g = query::guc_flags();
     let enable_agg = (g.flags & (1 << 0)) != 0;
     let without_sift_agg = (g.flags & (1 << 1)) != 0;
@@ -304,7 +307,7 @@ pub fn plan_query_ok_rs(root: *mut c_void, output_rel: *mut c_void) -> Result<bo
     if !has_aggs && group_clause.is_null() && distinct_clause.is_null() {
         return Ok(false);
     }
-    let ri = query::rel_info(output_rel);
+    let ri = query::rel_info(output_rel.cast());
     if ri.target.is_null() {
         // reltarget == NULL
         return Ok(false);
@@ -314,7 +317,10 @@ pub fn plan_query_ok_rs(root: *mut c_void, output_rel: *mut c_void) -> Result<bo
     Ok(ca == 0)
 }
 
-pub fn plan_fact_ok_rs(root: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
+pub fn plan_fact_ok_rs(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut c_void,
+) -> Result<bool, SiftError> {
     let ri = query::rel_info(rel);
     let reloptkind = ri.kind;
     let relid = ri.relid;
@@ -338,7 +344,10 @@ pub fn plan_fact_ok_rs(root: *mut c_void, rel: *mut c_void) -> Result<bool, Sift
     Ok(cb != 0)
 }
 
-pub fn plan_base_relids_rs(root: *mut c_void, rel: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn plan_base_relids_rs(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
     let ri = query::rel_info(rel);
     let relids = ri.relids;
     let pi = query::planner_info(root);
@@ -367,14 +376,14 @@ pub fn plan_base_relids_rs(root: *mut c_void, rel: *mut c_void) -> Result<*mut c
 }
 
 pub fn plan_shape_rs(
-    root: *mut c_void,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<bool, SiftError> {
     if !plan_query_ok_rs(root, output_rel)? {
         return Ok(false);
     }
-    let iri = query::rel_info(input_rel);
+    let iri = query::rel_info(input_rel.cast());
     let reloptkind = iri.kind;
     let relid = iri.relid;
     let lateral_relids = iri.lateral_relids;
@@ -382,7 +391,7 @@ pub fn plan_shape_rs(
     if reloptkind != RELOPT_BASEREL && reloptkind != RELOPT_OTHER_MEMBER_REL {
         return Ok(false);
     }
-    let ori = query::rel_info(output_rel);
+    let ori = query::rel_info(output_rel.cast());
     if !lateral_relids.is_null() || ori.target.is_null() {
         return Ok(false);
     }
@@ -396,7 +405,7 @@ pub fn plan_shape_rs(
     if rtekind != RTE_RELATION || !tablesample.is_null() {
         return Ok(false);
     }
-    let ca = backend::sift_range::relation_flags(root, input_rel, rte)?;
+    let ca = backend::sift_range::relation_flags(root, input_rel.cast(), rte)?;
     let sec_ok = (ca & 1) != 0;
     let rte_stored = (ca & 2) != 0;
     if !sec_ok {
@@ -443,7 +452,7 @@ fn dependent_cols_walk(
     pg_expr_walk(node, &mut |child| dependent_cols_walk(child, keys, grouped))
 }
 
-pub fn group_exprs_of_rs(root: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn group_exprs_of_rs(root: *mut sift_abi::HostPlannerInfo) -> Result<*mut c_void, SiftError> {
     let pi = query::planner_info(root);
     let parse = pi.parse;
     let proc_gc = pi.group_clause;
@@ -560,10 +569,10 @@ thread_local! {
     static SCOPE_MEMO_STATE: RefCell<ScopeMemoState> = RefCell::new(ScopeMemoState::default());
 }
 
-pub fn scope_specs_rs(index: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut c_void, SiftError> {
     query::node_fields::count_specs();
 
-    let rmeta = crate::plan::host::inspect::index_relation(index);
+    let rmeta = crate::plan::host::inspect::index_relation(index.cast());
     let relid = rmeta.oid;
     let relam = rmeta.am;
     let has_rd_index = rmeta.has_index;
@@ -576,7 +585,11 @@ pub fn scope_specs_rs(index: *mut c_void) -> Result<*mut c_void, SiftError> {
     let tbl_am = cat.table_am as u32;
 
     let text_ptr: *const c_char = if relam == scope_am {
-        let pa = pb_op1(backend::core_ops::path_properties::scope_memo_pg, 2, index)?;
+        let pa = pb_op1(
+            backend::core_ops::path_properties::scope_memo_pg,
+            2,
+            index.cast(),
+        )?;
         let pairs = pa.p[0].cast::<c_char>();
         if pairs.is_null() || member_att <= 0 {
             return Ok(ptr::null_mut());
@@ -591,10 +604,18 @@ pub fn scope_specs_rs(index: *mut c_void) -> Result<*mut c_void, SiftError> {
         )?;
         fa.p[0].cast()
     } else if relam == col_am {
-        let oa = pb_op1(backend::core_ops::path_properties::scope_memo_pg, 4, index)?;
+        let oa = pb_op1(
+            backend::core_ops::path_properties::scope_memo_pg,
+            4,
+            index.cast(),
+        )?;
         oa.p[0].cast()
     } else if !has_rd_index && relam == tbl_am {
-        let oa = pb_op1(backend::core_ops::path_properties::scope_memo_pg, 5, index)?;
+        let oa = pb_op1(
+            backend::core_ops::path_properties::scope_memo_pg,
+            5,
+            index.cast(),
+        )?;
         oa.p[0].cast()
     } else {
         return Ok(ptr::null_mut());
@@ -666,13 +687,13 @@ pub fn scope_specs_rs(index: *mut c_void) -> Result<*mut c_void, SiftError> {
 }
 
 pub fn scope_legs_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     scope: c_int,
     legs: *mut c_void,
 ) -> Result<c_int, SiftError> {
     query::node_fields::count_legs();
 
-    let rmeta = crate::plan::host::inspect::index_relation(index);
+    let rmeta = crate::plan::host::inspect::index_relation(index.cast());
     let relid = rmeta.oid;
 
     let mut la = SiftPbLeafArgs::default();
@@ -690,7 +711,7 @@ pub fn scope_legs_rs(
     fa.u[0] = 10; // memset(legs) + sift_scope_legs_find + check valid
     fa.u[1] = memo_gen;
     fa.i[0] = scope as i64;
-    fa.p[0] = index;
+    fa.p[0] = index.cast();
     fa.p[1] = legs;
     backend::core_ops::path_properties::scope_memo_pg(&mut fa)?;
     let n = fa.i[0] as c_int;

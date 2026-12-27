@@ -5,11 +5,11 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
 use sift_abi::col::{
     SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLOP_GE, SIFT_COLOP_IN, SIFT_COLOP_LE, SIFT_COLS_INT,
     SIFT_COLS_VAR,
 };
+use sift_abi::{HostRel, SiftErrBuf};
 
 use super::CSiftColPrune;
 use crate::common::{err_failed, err_status, host_alloc_in};
@@ -151,7 +151,7 @@ unsafe fn range_test(
 }
 
 unsafe fn net_ways(
-    index: *mut c_void,
+    index: *mut HostRel,
     cr: &CSiftColRelPrefix,
     in_r: &CSiftAggInput,
     q: *const c_void,
@@ -166,7 +166,7 @@ unsafe fn net_ways(
         let mut info = [0u32; 3];
         if !sift_pg_zones_eval_op(
             9,
-            index,
+            index.cast(),
             q,
             info.as_mut_ptr().cast(),
             0,
@@ -204,7 +204,7 @@ unsafe fn net_ways(
         let mut strat: c_int = 0;
         let _ = sift_pg_zones_eval_op(
             8,
-            index,
+            index.cast(),
             ptr::null(),
             ptr::null(),
             opno,
@@ -249,7 +249,7 @@ unsafe fn net_ways(
 }
 
 unsafe fn net_test(
-    index: *mut c_void,
+    index: *mut HostRel,
     cr: &CSiftColRelPrefix,
     in_r: &CSiftAggInput,
     q: *const c_void,
@@ -433,7 +433,7 @@ pub(crate) unsafe fn zone_tests_impl(
         let mut cr: *const CSiftColRelPrefix = ptr::null();
         let mut meta = CF2ScanRelMeta::default();
         if table {
-            if !sift_pg_scan_rel_meta(host, true, &mut meta, err) || err_failed(err) {
+            if !sift_pg_scan_rel_meta(host.cast(), true, &mut meta, err) || err_failed(err) {
                 return ptr::null();
             }
         } else {
@@ -479,7 +479,7 @@ pub(crate) unsafe fn zone_tests_impl(
             if rt_ok
                 || (!table
                     && net_test(
-                        host,
+                        host.cast(),
                         &*cr,
                         in_b.as_ref(),
                         clause,

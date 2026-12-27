@@ -5,10 +5,10 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::HostMemCtx;
 use sift_abi::pg::{
     DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
 };
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_COL_CUT_MAX, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SUPER_MIN_FAN};
@@ -83,7 +83,7 @@ pub unsafe extern "C" fn sift_f1_max_leaves() -> c_int {
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_derived_leaves(
-    index: *mut c_void,
+    index: *mut HostRel,
     r: *mut c_void,
     defs: *mut SiftColDef,
     n: c_int,
@@ -93,9 +93,7 @@ pub unsafe extern "C" fn sift_f1_derived_leaves(
     unsafe {
         pg_result(ptr::null_mut(), || {
             let mut req = SiftF1APgReq::sub(0)
-                .p(0, index)
-                .p(1, r)
-                .p(2, defs.cast())
+                .ptrs((index, r, defs))
                 .i(3, n)
                 .i(4, max);
             call3(13, &mut req)?;
@@ -107,7 +105,7 @@ pub unsafe extern "C" fn sift_f1_derived_leaves(
 }
 
 unsafe fn f1_init_rel_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     r: *mut c_void,
     defs: *const SiftColDef,
     names: *mut *mut c_char,
@@ -335,7 +333,7 @@ unsafe fn f1_init_rel_impl(
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_init_rel(
-    index: *mut c_void,
+    index: *mut HostRel,
     r: *mut c_void,
     defs: *const SiftColDef,
     names: *mut *mut c_char,
@@ -351,7 +349,7 @@ pub unsafe extern "C" fn sift_f1_init_rel(
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_stored_layout(
-    index: *mut c_void,
+    index: *mut HostRel,
     hash: *mut u32,
     flags: *mut u32,
 ) -> bool {
@@ -374,7 +372,7 @@ pub unsafe extern "C" fn sift_f1_stored_layout(
 }
 
 unsafe fn f1_rekey_layout_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     schema: *const SiftColSchema,
     cur_mcxt: *mut HostMemCtx,
 ) -> Result<bool, SiftError> {
@@ -389,10 +387,11 @@ unsafe fn f1_rekey_layout_impl(
             }
             if e.kind == SIFT_SEG_IMMUTABLE {
                 let seg = unsafe { cseg_open_impl(index, e as *const SiftSegEntry, cur_mcxt)? };
-                let mut r_sl = SiftF1APgReq::sub(5)
-                    .p(0, unsafe { (*seg).schema }.cast_mut().cast())
-                    .p(1, schema.cast_mut().cast())
-                    .p(2, index);
+                let mut r_sl = SiftF1APgReq::sub(5).ptrs((
+                    unsafe { (*seg).schema }.cast_mut(),
+                    schema.cast_mut(),
+                    index,
+                ));
                 let sl_res = unsafe { call3(0, &mut r_sl) };
                 let close_r = unsafe { cseg_close_impl(seg) };
                 sl_res?;
@@ -420,7 +419,7 @@ unsafe fn f1_rekey_layout_impl(
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_rekey_layout(
-    index: *mut c_void,
+    index: *mut HostRel,
     schema: *const SiftColSchema,
     _hash: u32,
     _attno: c_int,
@@ -442,7 +441,7 @@ pub unsafe extern "C" fn sift_f1_rekey_layout(
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_alter_check(index: *mut c_void, _before: u64) {
+pub unsafe extern "C" fn sift_f1_alter_check(index: *mut HostRel, _before: u64) {
     unsafe {
         pg_result(ptr::null_mut(), || relops_alter_check_rs(index));
     }
@@ -453,7 +452,7 @@ pub unsafe extern "C" fn sift_f1_alter_check(index: *mut c_void, _before: u64) {
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_check_build_features(heap: *mut c_void, index: *mut c_void) {
+pub unsafe extern "C" fn sift_f1_check_build_features(heap: *mut HostRel, index: *mut HostRel) {
     unsafe {
         pg_result(ptr::null_mut(), || {
             relops_check_build_features_rs(heap, index)
@@ -466,7 +465,7 @@ pub unsafe extern "C" fn sift_f1_check_build_features(heap: *mut c_void, index: 
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_pagg_hash(index: *mut c_void) -> u32 {
+pub unsafe extern "C" fn sift_col_pagg_hash(index: *mut HostRel) -> u32 {
     let mut h = 0u32;
     unsafe {
         pg_result(ptr::null_mut(), || {

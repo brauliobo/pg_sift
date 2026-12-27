@@ -10,7 +10,7 @@ use sift_abi::format::{
     SIFT_F2_FMT_2_4, SIFT_PART_FLAG_TIME_COLD, SIFT_PART_FLAG_TIME_HOT, SIFT_PART_FLAG_UNFROZEN,
 };
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{
     CExtent, CGranuleDesc, SEC_PREAGG, SEC_ZONES, pg_alloc, pg_free, sift_f2d_fsm_release_try,
@@ -68,7 +68,7 @@ use crate::f2::storage::compact::exec_core::f2cv_op::sift_transform_has_preagg;
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2d_compact_join_outputs_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     out: *mut u8,
     slots: *const c_int,
@@ -195,7 +195,7 @@ pub unsafe fn sift_f2d_partentry_idle(e: *const c_void) -> bool {
 
 #[inline]
 pub unsafe fn sift_f2d_parts_joinable_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     src: *const *mut c_void,
     n: c_int,
     freeze: bool,
@@ -226,7 +226,7 @@ unsafe fn w4b_can_freeze(part: &CSiftPartDesc, horizon: u64) -> bool {
 }
 
 unsafe fn w4b_mixed_time_nulls(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: &CSiftPartDesc,
     part: *const CSiftPart,
     spec: &CSiftPartSpec,
@@ -264,7 +264,7 @@ unsafe fn w4b_mixed_time_nulls(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2d_compact_join_scratch_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     at_in: *const *const c_void,
     n: c_int,
@@ -577,7 +577,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
 
 #[inline]
 pub unsafe fn sift_f2d_part_dict_load_str_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     phys_col: c_int,
     out_dict: *mut *const crate::f2::storage::compact::dict::CPartDict,
@@ -621,7 +621,7 @@ pub unsafe fn sift_f2d_cd_att_bit(attnum: i16) -> u64 {
 }
 
 pub unsafe fn sift_f2d_corr_row_enabled_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     enabled_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

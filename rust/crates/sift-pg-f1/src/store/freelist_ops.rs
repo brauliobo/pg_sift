@@ -6,7 +6,7 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::common::invariant_err;
 use crate::ffi_guard;
@@ -50,7 +50,7 @@ pub unsafe fn apply_free(meta: *mut c_void, flpage: *mut c_void, p: &CFreePlan) 
 /// # Safety
 /// Caller upholds the pointer contract of `alloc_blocks`.
 pub(crate) unsafe fn sift_rs_f1_alloc_blocks(
-    index: *mut c_void,
+    index: *mut HostRel,
     metabuf: i32,
     want: u32,
     min: u32,
@@ -71,7 +71,7 @@ pub(crate) unsafe fn sift_rs_f1_alloc_blocks(
 /// Caller upholds the pointer contract of `alloc_blocks_below`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_alloc_blocks_below(
-    index: *mut c_void,
+    index: *mut HostRel,
     metabuf: i32,
     want: u32,
     min: u32,
@@ -90,7 +90,7 @@ pub(crate) unsafe fn sift_rs_f1_alloc_blocks_below(
 }
 
 pub(crate) fn with_locked_meta<T>(
-    index: *mut c_void,
+    index: *mut HostRel,
     lock_mode: i32,
     f: impl FnOnce(i32, u32, u32) -> Result<T, sift_host::SiftError>,
 ) -> Result<T, sift_host::SiftError> {
@@ -109,7 +109,7 @@ pub(crate) fn with_locked_meta<T>(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_alloc_extent`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f1_alloc_extent(
-    index: *mut c_void,
+    index: *mut HostRel,
     nblocks: u32,
     ptype: u16,
     generation: u64,
@@ -147,7 +147,7 @@ pub unsafe fn sift_rs_f1_alloc_extent(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_alloc_page`.
 pub(crate) unsafe fn sift_rs_f1_alloc_page(
-    index: *mut c_void,
+    index: *mut HostRel,
     ptype: u16,
     generation: u64,
     buf_out: *mut i32,
@@ -182,7 +182,7 @@ pub(crate) unsafe fn sift_rs_f1_alloc_page(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `prepare_free`.
 pub(crate) unsafe fn sift_rs_f1_prepare_free(
-    index: *mut c_void,
+    index: *mut HostRel,
     metabuf: i32,
     release: *const CSiftExtent,
     nrelease: i32,
@@ -202,7 +202,7 @@ pub(crate) unsafe fn sift_rs_f1_prepare_free(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_recycle`.
 pub unsafe fn sift_rs_f1_recycle(
-    index: *mut c_void,
+    index: *mut HostRel,
     cleared_out: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -227,7 +227,7 @@ pub unsafe fn sift_rs_f1_recycle(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_store_tail_blocks`.
 pub(crate) unsafe fn sift_rs_f1_store_tail_blocks(
-    index: *mut c_void,
+    index: *mut HostRel,
     tail_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let tail = with_locked_meta(index, BUFFER_LOCK_SHARE, |metabuf, hwm, _| {
@@ -252,7 +252,7 @@ pub(crate) unsafe fn sift_rs_f1_store_tail_blocks(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_store_truncate`.
 pub(crate) unsafe fn sift_rs_f1_store_truncate(
-    index: *mut c_void,
+    index: *mut HostRel,
     freed_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let (hwm, mut newhwm) = with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, hwm, _| {

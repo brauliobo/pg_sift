@@ -139,7 +139,7 @@ pub(crate) unsafe fn derived_preserve_validated(
 /// # Safety
 /// `batch` holds `SIFT_FSM_QUEUE_CAP` entries; `ext` holds `n` entries.
 pub(crate) unsafe fn derived_retire_push(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     batch: *mut SiftExtentC,
     nbatch: &mut c_int,
     ext: *const SiftExtentC,

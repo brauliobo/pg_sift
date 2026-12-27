@@ -25,7 +25,7 @@ pub use sift_pg_f2_scope::shared::CMapTwoExtPlan;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapDerivedBase {
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub store: *const CMapF2Store,
     pub leaf: *const c_int,
     pub _pad0: [u8; 8],
@@ -34,7 +34,7 @@ pub struct CMapDerivedBase {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapPreaggStored {
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
     pub _pad0: [u8; 312],
     pub att_bloom: u64,
     pub inputs: *const c_void,

@@ -55,12 +55,7 @@ pub unsafe fn sift_idix_note(
     slot: u32,
 ) {
     // SAFETY: reads leading `i32` id at `slot * stride`.
-    let id = unsafe {
-        *base
-            .cast::<u8>()
-            .add((slot as usize) * stride)
-            .cast::<i32>()
-    };
+    let id = unsafe { *base.byte_add((slot as usize) * stride).cast::<i32>() };
     let mask = cap - 1;
     let mut at = id_hash(id) & mask;
     // SAFETY: open-addressed probe.
@@ -89,12 +84,7 @@ pub unsafe fn sift_idix_find(
             return -1;
         }
         // SAFETY: reads leading `i32` id at `(slot - 1) * stride`.
-        let cand = unsafe {
-            *base
-                .cast::<u8>()
-                .add(((slot - 1) as usize) * stride)
-                .cast::<i32>()
-        };
+        let cand = unsafe { *base.byte_add(((slot - 1) as usize) * stride).cast::<i32>() };
         if cand == id {
             return (slot - 1) as i32;
         }
@@ -116,7 +106,7 @@ pub unsafe fn sift_idix_search(
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
         // SAFETY: reads leading `i32` id at `mid * stride`.
-        let cand = unsafe { *base.cast::<u8>().add((mid as usize) * stride).cast::<i32>() };
+        let cand = unsafe { *base.byte_add((mid as usize) * stride).cast::<i32>() };
         if cand < id {
             lo = mid + 1;
         } else {
@@ -125,7 +115,7 @@ pub unsafe fn sift_idix_search(
     }
     let hit = lo < n && {
         // SAFETY: `lo < n`.
-        unsafe { *base.cast::<u8>().add((lo as usize) * stride).cast::<i32>() == id }
+        unsafe { *base.byte_add((lo as usize) * stride).cast::<i32>() == id }
     };
     *found = hit;
     lo

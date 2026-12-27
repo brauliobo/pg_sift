@@ -3,7 +3,7 @@
 use core::ffi::{CStr, c_char, c_int, c_void};
 
 pub use sift_abi::format::SIFT_F2_FMT_2_1;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::journal::SiftKeyJrnlHeader;
 use sift_f2_wire::key_journal::Edit;
 
@@ -181,7 +181,7 @@ pub const fn age_horizon_from(next_xid: u32) -> u32 {
     if xid_is_normal(h) { h } else { u32::MAX }
 }
 
-pub unsafe fn rel_or_att_name(rel: *mut c_void, att: i16) -> Result<String, SiftError> {
+pub unsafe fn rel_or_att_name(rel: *mut HostRel, att: i16) -> Result<String, SiftError> {
     let mut buf = [0u8; 128];
     unsafe { sift_jrnl_attname(rel, att, buf.as_mut_ptr().cast(), buf.len()) };
     // SAFETY: NUL-terminated by `strlcpy`.
@@ -221,7 +221,7 @@ fn jrnl_slot_valid(page: &[u8; sift_f2_wire::page::BLCKSZ], used: usize) -> bool
 }
 
 pub unsafe fn sift_f2s3_jrnl_lock_page_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     blk: u32,
     exclusive: bool,
     buf_out: &mut c_int,
@@ -304,7 +304,7 @@ const fn later_xid(a: u32, b: u32) -> u32 {
 }
 
 unsafe fn jrnl_write_page_inner(
-    index: *mut c_void,
+    index: *mut HostRel,
     buf: c_int,
     payload: *const u8,
     len: usize,
@@ -346,7 +346,7 @@ unsafe fn jrnl_write_page_inner(
 }
 
 pub unsafe fn sift_f2s3_jrnl_store_page_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     buf: c_int,
     payload: *const u8,
     len: usize,
@@ -360,7 +360,7 @@ pub unsafe fn sift_f2s3_jrnl_store_page_try(
 }
 
 pub unsafe fn sift_f2s3_jrnl_create_pages_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     h: *mut SiftKeyJrnlHeader,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -422,7 +422,7 @@ pub unsafe fn sift_f2s3_jrnl_create_pages_try(
     }
 }
 
-unsafe fn jrnl_meta_blk(index: *mut c_void, err: *mut SiftErrBuf) -> Result<u32, SiftStatus> {
+unsafe fn jrnl_meta_blk(index: *mut HostRel, err: *mut SiftErrBuf) -> Result<u32, SiftStatus> {
     let mut m = sift_f2_manifest::wire::SiftColMetaPageData::default();
     let st = unsafe {
         crate::f2::storage::root::rel::prims::sift_f2s3_meta_read_direct_try(index, &mut m, err)
@@ -434,7 +434,7 @@ unsafe fn jrnl_meta_blk(index: *mut c_void, err: *mut SiftErrBuf) -> Result<u32,
 }
 
 pub unsafe fn sift_f2s3_jrnl_write_hdr_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     h: *const SiftKeyJrnlHeader,
     is_v2: bool,
     err: *mut SiftErrBuf,
@@ -465,7 +465,7 @@ pub unsafe fn sift_f2s3_jrnl_write_hdr_try(
 }
 
 unsafe fn jrnl_edit_hdr_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     err: *mut SiftErrBuf,
     edit: impl FnOnce(&mut SiftKeyJrnlHeader) -> bool,
 ) -> SiftStatus {
@@ -501,7 +501,7 @@ unsafe fn jrnl_edit_hdr_try(
 }
 
 pub unsafe fn sift_f2s3_jrnl_raise_trim_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     trim: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -518,7 +518,7 @@ pub unsafe fn sift_f2s3_jrnl_raise_trim_try(
 }
 
 pub unsafe fn sift_f2s3_jrnl_restore_empty_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     lineage: u64,
     max_trim: u32,
     restored_out: &mut bool,
@@ -545,7 +545,7 @@ pub unsafe fn sift_f2s3_jrnl_restore_empty_try(
 }
 
 pub unsafe fn sift_f2s3_jrnl_peek_pages_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     blk: u32,
     page_out: *mut u8,
     err: *mut SiftErrBuf,
@@ -585,33 +585,36 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_f2s3_jrnl_rel_meta_try(
-        heap: *mut c_void,
-        index: *mut c_void,
+        heap: *mut sift_abi::HostRel,
+        index: *mut sift_abi::HostRel,
         need_minor: bool,
         out: *mut CJrnlRelMeta,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_f2s3_jrnl_col_rel_get_try(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         built_only: bool,
         has_out: *mut bool,
         out: *mut CJrnlColRelCache,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(crate) fn sift_jrnl_cache_key(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         lineage: u64,
         att: i16,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(crate) fn sift_jrnl_forget_key(index: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    pub(crate) fn sift_jrnl_forget_key(
+        index: *mut sift_abi::HostRel,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
     pub(crate) fn sift_jrnl_reset_hint(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         lineage: u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(crate) fn sift_jrnl_set_full_mask(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         mask: u16,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -622,16 +625,16 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(crate) fn sift_jrnl_index_close(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         queue_derived: bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(crate) fn sift_jrnl_lock(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         got: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(crate) fn sift_jrnl_unlock(index: *mut c_void);
+    pub(crate) fn sift_jrnl_unlock(index: *mut sift_abi::HostRel);
     pub(crate) fn sift_jrnl_memo_begin(
         map_specs: bool,
         generation: *mut u64,
@@ -639,8 +642,8 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(crate) fn sift_jrnl_memo_valid(map_specs: bool, generation: u64) -> bool;
     pub fn sift_f2s3_jrnl_hear_check_try(
-        heap: *mut c_void,
-        index: *mut c_void,
+        heap: *mut sift_abi::HostRel,
+        index: *mut sift_abi::HostRel,
         deaf_out: *mut bool,
         ok: *mut bool,
         witness: *mut u32,
@@ -648,17 +651,22 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_f2s3_jrnl_send_inval_try(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         shared: bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_f2s3_jrnl_changed_attrs_try(
-        heap: *mut c_void,
+        heap: *mut sift_abi::HostRel,
         old: *mut c_void,
         repl: *mut c_void,
         out: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_f2s3_jrnl_strong_rand_u64_try(out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    pub(crate) fn sift_jrnl_attname(rel: *mut c_void, att: i16, buf: *mut c_char, cap: usize);
+    pub(crate) fn sift_jrnl_attname(
+        rel: *mut sift_abi::HostRel,
+        att: i16,
+        buf: *mut c_char,
+        cap: usize,
+    );
 }

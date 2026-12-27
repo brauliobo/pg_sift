@@ -11,7 +11,7 @@ use sift_abi::col::{
     SIFT_COLS_INT, SIFT_COLS_STR,
 };
 use sift_abi::pg::{BPCHAROID, BYTEAOID, NUMERICOID, TEXTOID, UUIDOID, VARCHAROID};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{attr_num64_scale, store_attr_leaves};
 
 use crate::common::{err_failed, finish_out};
@@ -207,7 +207,7 @@ pub(crate) unsafe fn sift_r3_rs_ops_sorted_by(
             break 'body false;
         }
         let att_first: *const c_int = unsafe { rd_off(st, OFF_ST_ATT_FIRST) };
-        let key_cols = unsafe { st.cast::<u8>().add(OFF_ST_KEY_COLS).cast::<i16>() };
+        let key_cols = unsafe { st.byte_add(OFF_ST_KEY_COLS).cast::<i16>() };
         let sort_flags = unsafe { st.cast::<u8>().add(OFF_ST_SPEC_SORT_FLAGS) };
         for (i, &a) in unsafe { sift_pg_base::guard::opt_slice(atts, n.max(0) as usize) }
             .iter()
@@ -242,12 +242,12 @@ pub unsafe extern "C" fn sift_r3_rs_num64_datum(
 
 pub unsafe extern "C" fn sift_r3_rs_proj_am_base_index(
     rel: *const c_void,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let res = if base.is_null() || base == heap {
+    let res = if base.is_null() || base == heap.cast() {
         core::ptr::null_mut()
     } else {
         unsafe { sift_r3_pg_proj_am_base_index(rel, heap, base, err) }
@@ -266,7 +266,7 @@ pub unsafe extern "C" fn sift_r3_rs_proj_am_indexes(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_r3_rs_proj_am_pick(
-    index: *mut c_void,
+    index: *mut HostRel,
     base: *const c_void,
     cols: *const c_void,
     spec: *mut c_void,
@@ -281,7 +281,7 @@ pub unsafe extern "C" fn sift_r3_rs_proj_am_pick(
 
 pub unsafe extern "C" fn sift_r3_rs_proj_index_advice(
     root: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     table: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

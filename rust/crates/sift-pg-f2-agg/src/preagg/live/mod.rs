@@ -71,8 +71,8 @@ use crate::preagg::core::host::{
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use crate::preagg::scope::CSiftKeyDict;
-use sift_abi::SiftErrBuf;
 pub(crate) use sift_abi::format::SIFT_DV_MASK_WORDS;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::f2_proj::CSiftCell;
 use sift_pg_base::guard::opt_slice;
@@ -154,7 +154,7 @@ pub struct CLiveGran {
     pub ncells: u32,
     pub _pad0: u32,
     pub cells: *mut u8,
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub pp: *const c_void,
     pub cx: *mut c_void,
     pub dist: CLivePartBuf,
@@ -287,8 +287,8 @@ pub struct CLiveAggBind {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLiveStored {
-    pub index: *mut c_void,
-    pub heap: *mut c_void,
+    pub index: *mut HostRel,
+    pub heap: *mut HostRel,
     pub _pad0: [u8; 304],
     pub att_bloom: u64,
     pub inputs: *const c_void,

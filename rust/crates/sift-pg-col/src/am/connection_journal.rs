@@ -15,10 +15,10 @@ use crate::host::table::sift_rs_col_ops_of_major;
 use crate::host::types::{CJrnlCoversInfo, CServingCandInfo, CSiftConnSpec, CSiftConnSpecs};
 
 use crate::scope::journal::SiftConnStampC;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 pub unsafe fn cm_in_service_major(
-    idx: *mut c_void,
+    idx: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> Result<u16, SiftStatus> {
     let info = unsafe { cm_rel_info(idx) };
@@ -39,7 +39,7 @@ pub unsafe fn cm_in_service_major(
 }
 
 pub unsafe fn cm_col_ops(
-    idx: *mut c_void,
+    idx: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> Result<*const c_void, SiftStatus> {
     let info = unsafe { cm_rel_info(idx) };
@@ -50,8 +50,8 @@ pub unsafe fn cm_col_ops(
 }
 
 pub unsafe fn sift_r3_conn_jrnl_covers_info_try(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     out: *mut CJrnlCoversInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -70,7 +70,7 @@ pub unsafe fn sift_r3_conn_jrnl_covers_info_try(
         return SiftStatus::Ok;
     }
     let mut pc_res: bool = false;
-    crate::try_status!(unsafe { access::sift_cm_has_predicate(index, &mut pc_res, err) });
+    crate::try_status!(unsafe { access::sift_cm_has_predicate(index.cast(), &mut pc_res, err) });
     unsafe { (*out).is_partial = pc_res };
     if pc_res {
         return SiftStatus::Ok;
@@ -135,7 +135,7 @@ pub unsafe fn sift_r3_conn_snap_xmin(snap: *mut c_void) -> u32 {
 }
 
 pub unsafe fn sift_r3_conn_rel_is_f1_index_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out_is_f1_index: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -156,8 +156,8 @@ pub unsafe fn sift_r3_conn_rel_is_f1_index_try(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_conn_jrnl_changed_try(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stamp: *const SiftConnStampC,
     snap: *mut c_void,
     cap: u32,
@@ -169,8 +169,8 @@ pub unsafe fn sift_r3_conn_jrnl_changed_try(
     let mut c_res: i64 = 0;
     let st = unsafe {
         access::sift_cm_journal_changed(
-            index,
-            heap,
+            index.cast(),
+            heap.cast(),
             stamp as *mut c_void,
             snap,
             cap as u64,
@@ -187,8 +187,8 @@ pub unsafe fn sift_r3_conn_jrnl_changed_try(
 }
 
 pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stamp: *const SiftConnStampC,
     snap: *mut c_void,
     out_ok: *mut bool,
@@ -198,8 +198,8 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
     let mut c_b1: bool = false;
     crate::try_status!(unsafe {
         access::sift_cm_unchanged(
-            index,
-            heap,
+            index.cast(),
+            heap.cast(),
             stamp as *mut c_void,
             snap,
             &mut c_b1,
@@ -277,7 +277,7 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
     out_n: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (oids, n) = match unsafe { crate::common::rel_index_oids(parent, err) } {
+    let (oids, n) = match unsafe { crate::common::rel_index_oids(parent.cast(), err) } {
         Ok(v) => v,
         Err(st) => return st,
     };
@@ -293,7 +293,8 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
         ptr::null_mut()
     };
     let mut deaf_str: *const c_char = ptr::null();
-    let st = unsafe { crate::track::swap::sift_rs_col_track_deaf(parent, &mut deaf_str, err) };
+    let st =
+        unsafe { crate::track::swap::sift_rs_col_track_deaf(parent.cast(), &mut deaf_str, err) };
     if st != SiftStatus::Ok {
         if !oids.is_null() {
             unsafe { sift_cpg_pfree(oids.cast()) };
@@ -346,13 +347,15 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
                     }
                 }
                 let mut ic_res: i64 = key as i64;
-                loop_st = unsafe { access::sift_cm_index_column(idx, &mut ic_res, err) };
+                loop_st = unsafe { access::sift_cm_index_column(idx.cast(), &mut ic_res, err) };
                 if loop_st == SiftStatus::Ok {
                     cand.covers_key_col = ic_res != 0;
                 }
             }
             if loop_st == SiftStatus::Ok && auto_or_off && !deaf {
-                match unsafe { crate::host::f2_store::resolve_identity(parent, idx, key, false) } {
+                match unsafe {
+                    crate::host::f2_store::resolve_identity(parent.cast(), idx, key, false)
+                } {
                     Ok(res) => cand.f2_jid_uninspected_ok = res.status == 0,
                     Err(e) => {
                         loop_st = unsafe { crate::guard::run_ffi(err, || Err(e)) };
@@ -383,7 +386,10 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
                                 if maj == COL_FORMAT2_MAJOR {
                                     match unsafe {
                                         crate::host::f2_store::resolve_identity(
-                                            parent, idx, key, true,
+                                            parent.cast(),
+                                            idx,
+                                            key,
+                                            true,
                                         )
                                     } {
                                         Ok(res) => cand.f2_jid_inspected_ok = res.status == 0,
@@ -417,8 +423,8 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
 }
 
 pub unsafe fn sift_r3_conn_resolve_parent_rel_try(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     spec: *const CSiftConnSpec,
     parent_out: *mut *mut c_void,
     key_out: *mut i16,
@@ -443,7 +449,7 @@ pub unsafe fn sift_r3_conn_resolve_parent_rel_try(
     let mut fk_ok = false;
     if fk != 0 {
         let mut ic_res: i64 = fk as i64;
-        crate::try_status!(unsafe { access::sift_cm_index_column(index, &mut ic_res, err) });
+        crate::try_status!(unsafe { access::sift_cm_index_column(index.cast(), &mut ic_res, err) });
         fk_ok = ic_res != 0;
     }
     let fk_int = if fk_ok {
@@ -460,7 +466,7 @@ pub unsafe fn sift_r3_conn_resolve_parent_rel_try(
         crate::try_status!(unsafe {
             sift_cpg_table_open(poid, ACCESS_SHARE_LOCK, &mut parent, err)
         });
-        unsafe { *parent_out = parent };
+        unsafe { *parent_out = parent.cast() };
         let plain = unsafe { cm_rel_info(parent) }.plain_heap;
         let mut key_ok = false;
         if plain {
@@ -475,7 +481,7 @@ pub unsafe fn sift_r3_conn_resolve_parent_rel_try(
 }
 
 pub unsafe fn sift_r3_conn_table_close_nolock_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_cpg_table_close(rel, NO_LOCK) };
@@ -513,7 +519,7 @@ pub unsafe fn sift_r3_conn_rel_name_try(
 }
 
 pub unsafe fn sift_r3_conn_format_major_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     out_major: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -528,8 +534,8 @@ pub unsafe fn sift_r3_conn_format_major_try(
 }
 
 pub unsafe fn sift_r3_conn_route_format1_precheck_try(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     out_f1: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -547,7 +553,14 @@ pub unsafe fn sift_r3_conn_route_format1_precheck_try(
         let mut cc_p2: *mut c_void = ptr::null_mut();
         let mut cc_u0: u64 = 0;
         crate::try_status!(unsafe {
-            access::sift_cm_children(heap, index, &mut cc_p2, &mut cc_i1, &mut cc_u0, err)
+            access::sift_cm_children(
+                heap.cast(),
+                index.cast(),
+                &mut cc_p2,
+                &mut cc_i1,
+                &mut cc_u0,
+                err,
+            )
         });
         let n = cc_i1 as usize;
         let arr = cc_p2.cast::<u32>();
@@ -566,7 +579,7 @@ pub unsafe fn sift_r3_conn_route_format1_precheck_try(
                 return st;
             }
             if !oc_res.is_null() {
-                let rinfo = unsafe { cm_rel_info(oc_res) };
+                let rinfo = unsafe { cm_rel_info(oc_res.cast()) };
                 is_col = rinfo.am != rinfo.sift_am && rinfo.is_col;
                 oc_oc = oc_res;
                 let _ = unsafe { access::sift_cm_close_relation(oc_oc, err) };
@@ -602,43 +615,43 @@ pub unsafe fn sift_r3_conn_route_format1_precheck_try(
 
 unsafe extern "C" {
     pub fn sift_r3_conn_jrnl_on_try(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         out: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_conn_jrnl_inserted_rows_try(
-        heap: *mut c_void,
-        index: *mut c_void,
+        heap: *mut sift_abi::HostRel,
+        index: *mut sift_abi::HostRel,
         from: *const SiftConnStampC,
         out_rows: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_conn_journal_alter_try(
-        heap: *mut c_void,
-        index: *mut c_void,
+        heap: *mut sift_abi::HostRel,
+        index: *mut sift_abi::HostRel,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
 
 unsafe extern "C" {
     pub fn sift_r3_conn_jrnl_take_try(
-        heap: *mut c_void,
-        index: *mut c_void,
+        heap: *mut sift_abi::HostRel,
+        index: *mut sift_abi::HostRel,
         snap: *mut c_void,
         stamp: *mut SiftConnStampC,
         out_why: *mut c_int,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_conn_jrnl_vouches_try(
-        heap: *mut c_void,
-        index: *mut c_void,
+        heap: *mut sift_abi::HostRel,
+        index: *mut sift_abi::HostRel,
         stamp: *const SiftConnStampC,
         snap: *mut c_void,
         out_why: *mut c_int,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_conn_specs_try(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         out_specs: *mut *mut CSiftConnSpecs,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;

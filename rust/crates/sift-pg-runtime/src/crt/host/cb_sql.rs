@@ -113,17 +113,17 @@ macro_rules! sql_entry {
     };
 }
 sql_entry!(sift_resource_usage_entry, |fc, _d, _n, err| unsafe {
-    prog_sql_emit::sift_crt_resource_usage(fc, err)
+    prog_sql_emit::sift_crt_resource_usage(fc.cast(), err)
 });
 sql_entry!(sift_resource_bounds_entry, |fc, _d, _n, err| unsafe {
-    prog_sql::sift_crt_resource_bounds(fc, err)
+    prog_sql::sift_crt_resource_bounds(fc.cast(), err)
 });
 sql_entry!(sift_progress_rows_entry, |fc, _d, _n, err| unsafe {
-    prog_sql_emit::sift_crt_progress_rows(fc, err)
+    prog_sql_emit::sift_crt_progress_rows(fc.cast(), err)
 });
 sql_entry!(
     sift_scope_refresh_as_owner_entry,
-    |fc, _d, _n, err| unsafe { misc_host::sift_crt_scope_refresh_as_owner(fc, err) }
+    |fc, _d, _n, err| unsafe { misc_host::sift_crt_scope_refresh_as_owner(fc.cast(), err) }
 );
 sql_entry!(sift_in_follow_refresh_entry, |_fc, d, _n, _err| {
     *d = usize::from(misc_host::sift_crt_in_follow_refresh());
@@ -139,7 +139,7 @@ sql_entry!(sift_check_one_entry, |fc, _d, _n, err| unsafe {
     let relid = pg::sift_crt_pg_arg(fc, 0) as u32;
     let heapall = pg::sift_crt_pg_arg(fc, 1) != 0;
     let max_p = pg::sift_crt_pg_arg(fc, 2) as c_int;
-    memory_transactions::sift_crt_check_one(fc, relid, heapall, max_p, err)
+    memory_transactions::sift_crt_check_one(fc.cast(), relid, heapall, max_p, err)
 });
 #[cfg(feature = "testing")]
 sql_entry!(sift_test_progress_frames_entry, |fc, d, _n, err| unsafe {
@@ -152,7 +152,7 @@ sql_entry!(sift_test_progress_frames_entry, |fc, d, _n, err| unsafe {
 });
 #[cfg(feature = "testing")]
 sql_entry!(sift_test_limits_entry, |fc, _d, _n, err| unsafe {
-    misc_host::sift_crt_test_limits(fc, err)
+    misc_host::sift_crt_test_limits(fc.cast(), err)
 });
 #[cfg(feature = "testing")]
 sql_entry!(sift_test_xact_dispatches_entry, |_fc, d, _n, _err| {
@@ -201,51 +201,51 @@ sql_entry!(sift_require_select_entry, |fc, _d, _n, err| unsafe {
     sql_misc::sift_crt_require_select(isnull, relid, err)
 });
 sql_entry!(sift_json_build_object_entry, |fc, d, n, err| unsafe {
-    sql_misc::sift_crt_json_build_object(fc, d, n, err)
+    sql_misc::sift_crt_json_build_object(fc.cast(), d, n, err)
 });
 sql_entry!(sift_argmax_trans_entry, |fc, d, n, err| unsafe {
-    sql_misc::sift_crt_argext_trans(fc, 1, d, n, err)
+    sql_misc::sift_crt_argext_trans(fc.cast(), 1, d, n, err)
 });
 sql_entry!(sift_argmin_trans_entry, |fc, d, n, err| unsafe {
-    sql_misc::sift_crt_argext_trans(fc, -1, d, n, err)
+    sql_misc::sift_crt_argext_trans(fc.cast(), -1, d, n, err)
 });
 sql_entry!(sift_argmax_combine_entry, |fc, d, n, err| unsafe {
-    sql_misc::sift_crt_argext_combine(fc, 1, d, n, err)
+    sql_misc::sift_crt_argext_combine(fc.cast(), 1, d, n, err)
 });
 sql_entry!(sift_argmin_combine_entry, |fc, d, n, err| unsafe {
-    sql_misc::sift_crt_argext_combine(fc, -1, d, n, err)
+    sql_misc::sift_crt_argext_combine(fc.cast(), -1, d, n, err)
 });
 sql_entry!(sift_argext_serial_entry, |fc, d, _n, err| unsafe {
-    sql_misc::sift_crt_argext_serial(fc, d, err)
+    sql_misc::sift_crt_argext_serial(fc.cast(), d, err)
 });
 sql_entry!(sift_argext_deserial_entry, |fc, d, _n, err| unsafe {
-    sql_misc::sift_crt_argext_deserial(fc, d, err)
+    sql_misc::sift_crt_argext_deserial(fc.cast(), d, err)
 });
 sql_entry!(sift_argext_final_entry, |fc, d, n, err| unsafe {
-    sql_misc::sift_crt_argext_final(fc, d, n, err)
+    sql_misc::sift_crt_argext_final(fc.cast(), d, n, err)
 });
 sql_entry!(sift_tokenize_entry, |fc, _d, _n, err| unsafe {
-    sql_misc::sift_crt_tokenize(fc, err)
+    sql_misc::sift_crt_tokenize(fc.cast(), err)
 });
 sql_entry!(sift_index_format_entry, |fc, d, _n, err| unsafe {
-    sql_host::sift_crt_index_format(fc, fc_relid(fc), d, err)
+    sql_host::sift_crt_index_format(fc.cast(), fc_relid(fc), d, err)
 });
 sql_entry!(sift_parts_entry, |fc, _d, _n, err| unsafe {
-    sql_host::sift_crt_parts(fc, fc_relid(fc), err)
+    sql_host::sift_crt_parts(fc.cast(), fc_relid(fc), err)
 });
 sql_entry!(sift_space_entry, |fc, _d, _n, err| unsafe {
-    sql_host::sift_crt_space(fc, fc_relid(fc), err)
+    sql_host::sift_crt_space(fc.cast(), fc_relid(fc), err)
 });
 sql_entry!(sift_maintain_entry, |fc, _d, _n, err| unsafe {
-    sql_host::sift_crt_maintain(fc, fc_relid(fc), err)
+    sql_host::sift_crt_maintain(fc.cast(), fc_relid(fc), err)
 });
 sql_entry!(sift_status_entry, |fc, _d, _n, err| unsafe {
     let (isnull, relid) = fc_opt_relid(fc);
-    sql_host::sift_crt_status(fc, !isnull, relid, false, err)
+    sql_host::sift_crt_status(fc.cast(), !isnull, relid, false, err)
 });
 sql_entry!(sift_status_health_entry, |fc, _d, _n, err| unsafe {
     let (isnull, relid) = fc_opt_relid(fc);
-    sql_host::sift_crt_status(fc, !isnull, relid, true, err)
+    sql_host::sift_crt_status(fc.cast(), !isnull, relid, true, err)
 });
 sql_entry!(sift_derived_lag_entry, |fc, d, n, err| unsafe {
     sql_host::sift_crt_derived_lag(fc_relid(fc), d, n, err)
@@ -273,7 +273,7 @@ sql_entry!(sift_test_f2_epoch_leave_entry, |fc, _d, _n, err| unsafe {
 });
 #[cfg(feature = "testing")]
 sql_entry!(sift_test_f2_epoch_stats_entry, |fc, d, _n, err| unsafe {
-    shm_host::sift_crt_test_f2_epoch_stats(fc, d, err)
+    shm_host::sift_crt_test_f2_epoch_stats(fc.cast(), d, err)
 });
 #[cfg(feature = "testing")]
 sql_entry!(sift_test_par_pool_idle_entry, |_fc, d, _n, _err| {

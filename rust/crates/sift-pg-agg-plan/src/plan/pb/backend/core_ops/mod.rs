@@ -327,6 +327,6 @@ pub fn cat_str(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         6 => pg_leaf::quote_name(a.p[0])?,
         _ => ptr::null_mut(),
     };
-    *a = SiftPbLeafArgs::default().with_p(&[p]);
+    *a = SiftPbLeafArgs::default().ptrs((p,));
     Ok(())
 }

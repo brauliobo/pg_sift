@@ -6,7 +6,7 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 use std::ffi::CString;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::col_delta::srv_validate::{move_slot_hash, tid_bit_pos};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
@@ -262,8 +262,7 @@ fn tid_bit(
 
 unsafe extern "C" fn count_part_moves_cb(arg: *mut c_void, page: *const c_char, _depth: c_int) {
     // SAFETY: `SiftColDeltaPageData.nentries` sits at byte 6 after 24-byte PG page header.
-    let nentries =
-        unsafe { ptr::read_unaligned(page.cast::<u8>().add(PAGE_HDR_SZ + 6).cast::<u16>()) };
+    let nentries = unsafe { ptr::read_unaligned(page.byte_add(PAGE_HDR_SZ + 6).cast::<u16>()) };
     // SAFETY: `arg` points to `u64` counter.
     unsafe { *arg.cast::<u64>() += nentries as u64 };
 }
@@ -275,7 +274,7 @@ unsafe extern "C" fn part_moves_page_cb(arg: *mut c_void, page: *const c_char, d
         return;
     }
     // SAFETY: reads `pd_lower` at byte 12 of PG `PageHeaderData` to compute page end.
-    let pd_lower = unsafe { ptr::read_unaligned(page.cast::<u8>().add(12).cast::<u16>()) } as usize;
+    let pd_lower = unsafe { ptr::read_unaligned(page.byte_add(12).cast::<u16>()) } as usize;
     let first = unsafe { page.cast::<u8>().add(PAGE_HDR_SZ + CD_PAGE_DATA_SZ) };
     let end = unsafe { page.cast::<u8>().add(pd_lower) };
     // SAFETY: initializes record iterator.
@@ -358,7 +357,7 @@ impl SiftCdiValidation {
 
 struct SlabReader {
     validation: *mut SiftCdiValidation,
-    index: *mut c_void,
+    index: *mut HostRel,
     spec: *const CSiftPartSpec,
     image: [u8; BLCKSZ],
     data: bool,
@@ -489,7 +488,7 @@ unsafe fn collect_slab(
 }
 
 unsafe fn collect_part(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: &CSiftPartitionEntry,
     anchor: &CCdAnchor,
     moves: &mut PartMoves,
@@ -601,7 +600,7 @@ unsafe fn collect_part(
 
 unsafe fn build_membership(
     c: &mut SiftCdiValidation,
-    index: *mut c_void,
+    index: *mut HostRel,
     view: &CPlanSnapshotPrefix,
 ) -> Result<(), SiftError> {
     // SAFETY: records phase visit.
@@ -709,11 +708,11 @@ unsafe extern "C" fn locate_member_cb(
     let view = unsafe { &*view_raw.cast::<CPlanSnapshotPrefix>() };
     // SAFETY: test gate hook.
     unsafe { sift_cd_pg_misc_hook(1, 2, ptr::null()) };
-    run_pg_out(rel, false, || {
+    run_pg_out(rel.cast(), false, || {
         // SAFETY: builds membership if needed and probes slab/remap bitmaps.
         unsafe {
             if !c.built || c.version != view.manifest_version {
-                build_membership(c, rel, view)?;
+                build_membership(c, rel.cast(), view)?;
             }
             let _g = McxtRestoreGuard::switch_to(c.cx);
             c.probes += 1;
@@ -836,7 +835,7 @@ pub unsafe extern "C" fn sift_cdi_validation_end(c: *mut SiftCdiValidation) {
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_validation_holds`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_validation_holds(
-    index: *mut c_void,
+    index: *mut HostRel,
     c: *mut SiftCdiValidation,
     tid: u64,
 ) -> bool {

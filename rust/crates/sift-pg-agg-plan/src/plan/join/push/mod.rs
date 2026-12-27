@@ -750,8 +750,8 @@ fn fact_rinfos_may_raise(root: u64, rinfos: u64) -> Result<bool, SiftError> {
 }
 
 pub extern "C" fn sift_agg_join_push_paths(
-    root: *mut c_void,
-    input_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
     out: *mut c_void,
     extra: *mut c_void,
 ) {

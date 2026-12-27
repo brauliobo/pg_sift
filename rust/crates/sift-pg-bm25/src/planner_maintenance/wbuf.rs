@@ -155,7 +155,7 @@ fn term_pos_len(t: &SiftTermFreq) -> u16 {
     }
 }
 
-fn new_format(index: *mut c_void) -> Result<u16, SiftError> {
+fn new_format(index: *mut sift_abi::HostRel) -> Result<u16, SiftError> {
     let r = hook_dispatch::buffer_options(index)?;
     if r.narrow {
         return Ok(0);
@@ -170,7 +170,7 @@ fn new_format(index: *mut c_void) -> Result<u16, SiftError> {
     })
 }
 
-pub(super) fn limit_pages(index: *mut c_void) -> Result<u32, SiftError> {
+pub(super) fn limit_pages(index: *mut sift_abi::HostRel) -> Result<u32, SiftError> {
     let r = host::wbuf_limit(index);
     if r.unique {
         return Ok((2 * SIFT_LANES) as u32);
@@ -180,7 +180,7 @@ pub(super) fn limit_pages(index: *mut c_void) -> Result<u32, SiftError> {
 }
 
 fn stamp_sealed_summary(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     seg_gen: u64,
     entry: &SiftSegEntry,
 ) -> Result<(), SiftError> {
@@ -192,7 +192,7 @@ fn stamp_sealed_summary(
     res
 }
 
-pub(crate) fn wbuf_seal(index: *mut c_void, force: bool) -> Result<u64, SiftError> {
+pub(crate) fn wbuf_seal(index: *mut sift_abi::HostRel, force: bool) -> Result<u64, SiftError> {
     let fmt = new_format(index)?;
     let lim = limit_pages(index)?;
     let mut sealed = SiftSegEntry::default();
@@ -210,7 +210,7 @@ pub(crate) fn wbuf_seal(index: *mut c_void, force: bool) -> Result<u64, SiftErro
 }
 
 #[cfg(feature = "testing")]
-pub(crate) fn wbuf_rotate(index: *mut c_void) -> Result<u64, SiftError> {
+pub(crate) fn wbuf_rotate(index: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
     let fmt = new_format(index)?;
     let mut sealed = SiftSegEntry::default();
     let r = write_buffer_ops::rotate_lane(
@@ -224,7 +224,7 @@ pub(crate) fn wbuf_rotate(index: *mut c_void) -> Result<u64, SiftError> {
     Ok(seg_gen)
 }
 
-pub(crate) fn wbuf_seal_vacuum(index: *mut c_void) -> Result<u64, SiftError> {
+pub(crate) fn wbuf_seal_vacuum(index: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
     let fmt = new_format(index)?;
     let mut sealed = SiftSegEntry::default();
     let r = write_buffer_ops::seal_lane(
@@ -240,13 +240,13 @@ pub(crate) fn wbuf_seal_vacuum(index: *mut c_void) -> Result<u64, SiftError> {
     Ok(seg_gen)
 }
 
-pub(super) fn get_hint(index: *mut c_void) -> Result<*mut WbufHint, SiftError> {
+pub(super) fn get_hint(index: *mut sift_abi::HostRel) -> Result<*mut WbufHint, SiftError> {
     let r = host::wbuf_cache(index, size_of::<WbufHint>() as u64)?;
     Ok(r.cast())
 }
 
 pub(super) fn lock_open_tail(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     h: &mut WbufHint,
 ) -> Result<(i32, i32), SiftError> {
     loop {
@@ -470,7 +470,7 @@ pub(super) fn term_sizes(terms: &[SiftTermFreq]) -> Vec<WbufTermSize> {
 
 #[allow(clippy::too_many_arguments)]
 fn write_doc(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     h: &WbufHint,
     lane: i32,
     mut cur: i32,
@@ -600,7 +600,7 @@ fn write_doc(
 }
 
 pub(super) fn wbuf_append(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     tid: [u16; 3],
     terms: &[SiftTermFreq],
     dl: u32,

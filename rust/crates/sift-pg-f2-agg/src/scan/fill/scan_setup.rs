@@ -754,7 +754,7 @@ pub(crate) unsafe fn scan_setup_impl(
     unsafe {
         let mut meta = CF2ScanRelMeta::default();
         if (*s).is_table && !(*s).host.is_null() {
-            let _ = sift_pg_scan_rel_meta((*s).host, true, &mut meta, err);
+            let _ = sift_pg_scan_rel_meta((*s).host.cast(), true, &mut meta, err);
             return_on_error!(err);
         }
         let headerless = meta.headerless;

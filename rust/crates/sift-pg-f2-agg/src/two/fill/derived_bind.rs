@@ -299,7 +299,7 @@ pub(super) unsafe fn bind_cubes(
         if !stored.is_null() {
             let _ = sift_r3_rs_preagg_stored_implied_preds(
                 stored.cast::<c_void>(),
-                offer.rel,
+                offer.rel.cast(),
                 offer.schema.cast::<c_void>(),
                 (*ctx.u).ps.pred.cast::<c_void>(),
                 (*ctx.u).ps.npred,
@@ -395,7 +395,7 @@ pub(super) unsafe fn bind_cubes(
             let uncov = if !stored.is_null() || !derived.is_null() {
                 0.0
             } else {
-                let sk = sift_f2pg_two_cube_skipped_grans(offer.rel, pp, k as c_int, err);
+                let sk = sift_f2pg_two_cube_skipped_grans(offer.rel.cast(), pp, k as c_int, err);
                 return_on_error!(err, false);
                 (f64::from(sk) / ng) * gran_rows
             };

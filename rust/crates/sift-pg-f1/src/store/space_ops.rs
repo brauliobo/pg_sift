@@ -6,7 +6,7 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::space::{TRUNCATE_FRACTION, TRUNCATE_MIN_BLOCKS};
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 use sift_host::SiftError;
@@ -37,7 +37,7 @@ pub extern "C" fn sift_maint_standby_streams() -> bool {
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_file_is_new(rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_maint_file_is_new(rel: *mut HostRel) -> bool {
     sift_f1s_rel_file_is_new(rel)
 }
 
@@ -64,7 +64,7 @@ pub fn sift_maint_space_worth(blocks: i64, nblocks: u32) -> bool {
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_maint_orphan_sweep`.
 pub(crate) unsafe fn sift_rs_f1_orphan_sweep(
-    index: *mut c_void,
+    index: *mut HostRel,
     freed_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -75,7 +75,7 @@ pub(crate) unsafe fn sift_rs_f1_orphan_sweep(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_maint_report_fallback`.
 pub(crate) unsafe fn sift_rs_f1_report_fallback(
-    index: *mut c_void,
+    index: *mut HostRel,
     elevel: i32,
     moved: u64,
     freed: u32,
@@ -95,7 +95,7 @@ pub(crate) unsafe fn sift_rs_f1_report_fallback(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_maint_truncate`.
 pub unsafe fn sift_rs_f1_maint_truncate(
-    index: *mut c_void,
+    index: *mut HostRel,
     elevel: i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -134,7 +134,7 @@ pub unsafe fn sift_rs_f1_maint_truncate(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_maint_shrink_target`.
 pub(crate) unsafe fn sift_rs_f1_shrink_target(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     movable_out: *mut i64,
     keep_out: *mut u32,
 ) -> Result<(), SiftError> {
@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_rs_f1_shrink_target(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_maint_buffer_above_shrink`.
 pub(crate) unsafe fn sift_rs_f1_buffer_above_shrink(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     above_out: *mut bool,
 ) -> Result<(), SiftError> {
     let dir = crate::store::space::dir_read_snap(rel)?;
@@ -199,7 +199,7 @@ pub(crate) unsafe fn sift_rs_f1_buffer_above_shrink(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_maint_shrink`.
 pub(crate) unsafe fn sift_rs_f1_maint_shrink(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     elevel: i32,
     total_out: *mut u64,
 ) -> Result<(), SiftError> {
@@ -278,7 +278,7 @@ pub(crate) unsafe fn sift_rs_f1_maint_shrink(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_maint_space_budget`.
 pub unsafe fn sift_rs_f1_space_budget(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     relocate_page: *const c_void,
     elevel: i32,
     budget: u64,
@@ -296,7 +296,7 @@ pub unsafe fn sift_rs_f1_space_budget(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_maint_cut_released`.
 pub(crate) unsafe fn sift_rs_f1_cut_released(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     elevel: i32,
     freed_out: *mut u32,
 ) -> Result<(), SiftError> {
@@ -315,7 +315,7 @@ pub(crate) unsafe fn sift_rs_f1_cut_released(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_maint_space_rounds`.
 pub(crate) unsafe fn sift_rs_f1_space_rounds(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     relocate_page: *const c_void,
     elevel: i32,
     mut budget: u64,

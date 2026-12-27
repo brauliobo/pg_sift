@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::cd::bridge::{
     sift_rs_mc_gens_find, sift_rs_mc_gens_free, sift_rs_mc_gens_insert, sift_rs_mc_gens_len,
@@ -129,7 +129,7 @@ unsafe fn collector_free_release(c: *mut c_void) {
 /// All pointers must match `cd_mapcache_ops.rs` contract.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn mc_build_slot_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const c_void,
     vt: *const c_void,
     ver: u64,

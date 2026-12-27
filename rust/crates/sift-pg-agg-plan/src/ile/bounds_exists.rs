@@ -590,7 +590,7 @@ impl ExistsRaiseHost for IleExistsBridge {
 }
 
 pub unsafe extern "C" fn sift_agg_keyed_dim_may_raise(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     sh: *mut c_void,
     at: c_int,
     rels: *const c_void,

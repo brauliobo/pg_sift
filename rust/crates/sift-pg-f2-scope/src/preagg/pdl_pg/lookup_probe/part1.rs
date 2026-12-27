@@ -4,10 +4,10 @@ use super::*;
 
 pub(super) fn lookup_btree_key(
     r: &CPdlListLookupResolved,
-    idx: *mut c_void,
+    idx: *mut sift_abi::HostRel,
     col: usize,
 ) -> Result<i8, SiftError> {
-    let att = unsafe { *(sift_pdl_indkey(idx)).add(col) };
+    let att = unsafe { *(sift_pdl_indkey(idx.cast())).add(col) };
     let key = if att <= 0 {
         -1i8
     } else if att == r.lk_attr {
@@ -22,9 +22,9 @@ pub(super) fn lookup_btree_key(
     if key < 0 {
         return Ok(-1);
     }
-    let opfamily = unsafe { *(sift_pdl_opfamily(idx)).add(col) };
-    let coll = unsafe { *(sift_pdl_indcollation(idx)).add(col) };
-    let opcintype = unsafe { *(sift_pdl_opcintype(idx)).add(col) };
+    let opfamily = unsafe { *(sift_pdl_opfamily(idx.cast())).add(col) };
+    let coll = unsafe { *(sift_pdl_indcollation(idx.cast())).add(col) };
+    let opcintype = unsafe { *(sift_pdl_opcintype(idx.cast())).add(col) };
     let om = sift_pdl_pg_get_opfamily_member(
         PDL_BTEQUAL_STRAT,
         u64::from(opfamily),
@@ -58,10 +58,10 @@ pub(super) fn lookup_btree_key(
 
 pub(super) fn eval_lookup_btree(
     r: &CPdlListLookupResolved,
-    idx: *mut c_void,
+    idx: *mut sift_abi::HostRel,
     cand: &mut BtreeCand,
 ) -> Result<bool, SiftError> {
-    let nind = sift_pdl_index_nkeys(idx) as c_int;
+    let nind = sift_pdl_index_nkeys(idx.cast()) as c_int;
     let nprefix = (nind as usize).min(DERIVED_LOOKUP_MAX_KEYS);
     let mut keys = [-1i8; DERIVED_LOOKUP_MAX_KEYS];
     for (i, slot) in keys.iter_mut().take(nprefix).enumerate() {
@@ -69,7 +69,7 @@ pub(super) fn eval_lookup_btree(
     }
     let last_key =
         unsafe { crate::host::sift_rs_lookup_btree_last_key(keys.as_ptr(), nprefix as c_int) };
-    let partial = sift_pdl_has_predicate(idx) != 0;
+    let partial = sift_pdl_has_predicate(idx.cast()) != 0;
     if last_key < 0 || (partial && r.qual.is_null()) {
         return Ok(false);
     }
@@ -82,7 +82,7 @@ pub(super) fn eval_lookup_btree(
     let mut expr_idx = 0i32;
     let mut nconst = 0i32;
     for i in 0..nprefix {
-        let a = unsafe { *(sift_pdl_indkey(idx)).add(i) };
+        let a = unsafe { *(sift_pdl_indkey(idx.cast())).add(i) };
         let mut expr = ptr::null_mut();
         let k = keys[i];
         if a == 0 {
@@ -90,7 +90,7 @@ pub(super) fn eval_lookup_btree(
                 break;
             }
             if indexprs.is_null() {
-                let re = sift_pdl_pg_sys_cache_get_attr(PDL_ANUM_INDPRS, idx)?;
+                let re = sift_pdl_pg_sys_cache_get_attr(PDL_ANUM_INDPRS, idx.cast())?;
                 indexprs = re;
             }
             expr = list_nth_ptr(indexprs, expr_idx);
@@ -103,7 +103,7 @@ pub(super) fn eval_lookup_btree(
             let np = cand.nprobe as usize;
             cand.mask |= 1u32 << (k as u32);
             cand.dyn_k[np] = k;
-            let coll = unsafe { *(sift_pdl_indcollation(idx)).add(i) };
+            let coll = unsafe { *(sift_pdl_indcollation(idx.cast())).add(i) };
             sift_pdl_pg_scan_key_entry_initialize(
                 0,
                 (i + 1) as i64,
@@ -140,7 +140,7 @@ pub(super) fn eval_lookup_btree(
         break;
     }
     let mut scored = unsafe { core::mem::zeroed::<sift_f2_part::lookup_dict::BtreePrefixScore>() };
-    let is_unique = (rel_indflags(idx) & 4) != 0;
+    let is_unique = (rel_indflags(idx.cast()) & 4) != 0;
     if !crate::host::sift_rs_lookup_btree_score(
         cand.mask,
         want,
@@ -153,7 +153,7 @@ pub(super) fn eval_lookup_btree(
         return Ok(false);
     }
     if partial {
-        let pr = sift_pdl_pg_relation_get_index_predicate(idx)?;
+        let pr = sift_pdl_pg_relation_get_index_predicate(idx.cast())?;
         let imp = sift_pdl_pg_predicate_implied_by(pr, r.qual)?;
         if imp == 0 {
             return Ok(false);
@@ -168,7 +168,7 @@ pub(crate) struct BtreeEvalSub {
     kind: i32,
     matched: bool,
     r: *const CPdlListLookupResolved,
-    idx: *mut c_void,
+    idx: *mut sift_abi::HostRel,
     cand: *mut BtreeCand,
 }
 
@@ -183,13 +183,13 @@ pub(crate) fn subxact_eval_btree(arg: *mut BtreeEvalSub) {
 pub(super) fn lookup_btree_candidate(
     r: &CPdlListLookupResolved,
     snap: *mut c_void,
-    idx: *mut c_void,
+    idx: *mut sift_abi::HostRel,
     cand: &mut BtreeCand,
 ) -> Result<bool, SiftError> {
-    if sift_pdl_btree_usable(idx, snap) == 0 {
+    if sift_pdl_btree_usable(idx.cast(), snap) == 0 {
         return Ok(false);
     }
-    if sift_pdl_has_predicate(idx) == 0 && sift_pdl_no_expr(idx) != 0 {
+    if sift_pdl_has_predicate(idx.cast()) == 0 && sift_pdl_no_expr(idx.cast()) != 0 {
         return eval_lookup_btree(r, idx, cand);
     }
     let mut ev = BtreeEvalSub {
@@ -243,7 +243,7 @@ pub(super) fn pack_lookup_probe(
     *size_out = bytes;
     unsafe {
         (*probe).index = if !cand.idx.is_null() {
-            rel_oid(cand.idx)
+            rel_oid(cand.idx.cast())
         } else {
             0
         };
@@ -300,11 +300,11 @@ pub(crate) fn derived_lookup_plan_rs(
         }
         let mut cand = BtreeCand::default();
         if !idx.is_null()
-            && lookup_btree_candidate(r, snap, idx, &mut cand)?
+            && lookup_btree_candidate(r, snap, idx.cast(), &mut cand)?
             && (best.idx.is_null() || cand.score > best.score)
         {
             if !best.idx.is_null() {
-                sift_pdl_pg_index_close(best.idx, PDL_ACCESS_SHARE_LOCK)?;
+                sift_pdl_pg_index_close(best.idx.cast(), PDL_ACCESS_SHARE_LOCK)?;
             }
             best = cand;
         } else if !idx.is_null() {
@@ -322,7 +322,7 @@ pub(crate) fn derived_lookup_plan_rs(
     }
     let probe = pack_lookup_probe(&best, cx, size)?;
     if !best.idx.is_null() {
-        sift_pdl_pg_index_close(best.idx, PDL_NO_LOCK)?;
+        sift_pdl_pg_index_close(best.idx.cast(), PDL_NO_LOCK)?;
     }
     Ok(probe)
 }

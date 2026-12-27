@@ -56,15 +56,15 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut c_void, toc: *mu
         } else if base_oid == sift_pg_rel_oid(w.heap) {
             w.heap
         } else {
-            let mut b: *mut c_void = ptr::null_mut();
+            let mut b: *mut sift_abi::HostRel = ptr::null_mut();
             pg_rs_call(w.index, |eb| {
                 sift_pg_w6b_index_open_share(base_oid, &mut b, eb)
             });
-            b
+            b.cast()
         };
         let storage = CScopeStorageFull {
-            base,
-            summaries: w.index,
+            base: base.cast(),
+            summaries: w.index.cast(),
             summary_gen: 0,
             build: ptr::null_mut(),
             publication_cost: 0,
@@ -151,7 +151,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut c_void, toc: *mu
                 let _ = sift_pg_mcxt_switch(mcx);
                 let mut pm = sift_f2s_pair_attach(
                     (*sh).pairs.as_ptr().cast(),
-                    sh.cast::<u8>().add((*sh).pairs_off).cast(),
+                    sh.byte_add((*sh).pairs_off).cast(),
                 );
                 open_merge_readers(sh, w.parts.cast(), (*sh).nparticipants, &mut mr);
                 RANGE_DONE_PGSTAT.with(|c| c.set((*sh).merge_plan.report_ranges));
@@ -200,7 +200,7 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
     let old = unsafe { sift_pg_mcxt_switch(sift_pg_w6b_top_xact_mcxt()) };
     let mut ldr_raw: *mut c_void = ptr::null_mut();
     unsafe {
-        pg_rs_call(par.storage.summaries, |eb| {
+        pg_rs_call(par.storage.summaries.cast(), |eb| {
             sift_pg_w6b_par_enter(&mut ldr_raw, eb)
         })
     };
@@ -213,7 +213,7 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
     let mut setup_ok = false;
     let parts_sz = size_of::<CHandoffLen>() * (par.nworkers + 1) as usize;
     unsafe {
-        pg_rs_call(par.storage.summaries, |eb| {
+        pg_rs_call(par.storage.summaries.cast(), |eb| {
             sift_pg_w6b_par_setup(
                 ldr.cast(),
                 par.nworkers,
@@ -239,7 +239,7 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
         (*sh).nparticipants = 0;
         (*sh).merge_active = false;
         sift_pg_w6b_par_barrier_init((*sh).phase.as_mut_ptr().cast());
-        let pair_ref = sift_f2s_pair_share(par.pm, sh.cast::<u8>().add((*sh).pairs_off).cast());
+        let pair_ref = sift_f2s_pair_share(par.pm, sh.byte_add((*sh).pairs_off).cast());
         ptr::copy_nonoverlapping(
             (&raw const pair_ref).cast::<u8>(),
             (*sh).pairs.as_mut_ptr(),
@@ -276,11 +276,11 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
     };
     let (mut launched, mut launch_ok) = (0i32, false);
     unsafe {
-        pg_rs_call(par.storage.summaries, |e| {
+        pg_rs_call(par.storage.summaries.cast(), |e| {
             sift_pg_w6b_par_launch(
                 ldr.cast(),
                 label,
-                par.storage.summaries,
+                par.storage.summaries.cast(),
                 par.nworkers,
                 (*pool).phase.as_mut_ptr().cast(),
                 &mut launched,
@@ -336,11 +336,11 @@ pub(super) unsafe fn make_header(par: &CF2ScopePar, cfg: &CScopeCfgFull, mode: i
     };
     let mut hdr: ParShared = unsafe { core::mem::zeroed() };
     hdr.common.heaprelid = unsafe { sift_pg_rel_oid(par.heap) };
-    hdr.common.indexrelid = unsafe { sift_pg_rel_oid(par.storage.summaries) };
+    hdr.common.indexrelid = unsafe { sift_pg_rel_oid(par.storage.summaries.cast()) };
     hdr.common.isconcurrent = run.concurrent;
     hdr.common.heaplock = maint_lock;
     hdr.common.indexlock = maint_lock;
-    hdr.base_oid = unsafe { sift_pg_rel_oid(par.storage.base) };
+    hdr.base_oid = unsafe { sift_pg_rel_oid(par.storage.base.cast()) };
     hdr.mode = mode;
     hdr.ord = cfg.ord;
     hdr.excl_leaf = -1;
@@ -485,14 +485,8 @@ pub(crate) unsafe fn sift_f2s_par_build(
             unsafe {
                 sift_f2s_dim_plan_pack(
                     dim_plan.cast(),
-                    (sh as *mut ParShared)
-                        .cast::<u8>()
-                        .add(sh.dict_lens_off)
-                        .cast(),
-                    (sh as *mut ParShared)
-                        .cast::<u8>()
-                        .add(sh.dict_data_off)
-                        .cast(),
+                    (sh as *mut ParShared).byte_add(sh.dict_lens_off).cast(),
+                    (sh as *mut ParShared).byte_add(sh.dict_data_off).cast(),
                 );
             }
         } else {
@@ -545,7 +539,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
             };
             let cur = sift_host_current_mcxt();
             let mut mcx: *mut c_void = ptr::null_mut();
-            pg_rs_call(par.storage.summaries, |eb| {
+            pg_rs_call(par.storage.summaries.cast(), |eb| {
                 sift_pg_w6b_mcxt_exact_create(
                     cur.cast(),
                     c"sift scope parallel merge".as_ptr(),

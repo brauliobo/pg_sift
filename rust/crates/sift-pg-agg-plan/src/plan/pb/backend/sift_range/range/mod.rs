@@ -67,7 +67,7 @@ pub fn op_range(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                                 p2u((&mut ls as *mut *mut c_void).cast())
                             )? != 0
                             {
-                                *a = SiftPbLeafArgs::default().with_p(&[ls]).with_u(&[1]);
+                                *a = SiftPbLeafArgs::default().ptrs((ls,)).with_u(&[1]);
                                 return Ok(());
                             }
                         }
@@ -119,7 +119,7 @@ pub fn op_range(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                                 } else {
                                     pg_leaf::list1(c)?
                                 };
-                                *a = SiftPbLeafArgs::default().with_p(&[ls]).with_u(&[1]);
+                                *a = SiftPbLeafArgs::default().ptrs((ls,)).with_u(&[1]);
                                 return Ok(());
                             }
                         }
@@ -162,7 +162,7 @@ pub fn op_range(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                                         pg_leaf::make_const(et, -1, 0, ti.len, val, 0, ti.byval)?;
                                     ls = pg_leaf::append(ls, c)?;
                                 }
-                                *a = SiftPbLeafArgs::default().with_p(&[ls]).with_u(&[1]);
+                                *a = SiftPbLeafArgs::default().ptrs((ls,)).with_u(&[1]);
                                 return Ok(());
                             }
                         }
@@ -212,7 +212,7 @@ pub fn op_range(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     } else {
                         pg_leaf::list1(c)?
                     };
-                    *a = SiftPbLeafArgs::default().with_p(&[ls]).with_u(&[1]);
+                    *a = SiftPbLeafArgs::default().ptrs((ls,)).with_u(&[1]);
                     return Ok(());
                 }
             }

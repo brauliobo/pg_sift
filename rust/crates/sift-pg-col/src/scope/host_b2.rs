@@ -53,7 +53,7 @@ pub(super) unsafe fn specs_info(
     let sc_i = arg_scope;
     let mut count = 0;
     let mut spec_ptr = ptr::null_mut();
-    crate::try_status!(unsafe { ffi::sift_sc_spec(idx, -1, &mut count, &mut spec_ptr, eb) });
+    crate::try_status!(unsafe { ffi::sift_sc_spec(idx.cast(), -1, &mut count, &mut spec_ptr, eb) });
     let n = i64::from(count);
     *out_count = n;
     *out_paths = 0;
@@ -61,7 +61,7 @@ pub(super) unsafe fn specs_info(
     *out_joined = false;
     for i in 0..n {
         crate::try_status!(unsafe {
-            ffi::sift_sc_spec(idx, i as i32, &mut count, &mut spec_ptr, eb)
+            ffi::sift_sc_spec(idx.cast(), i as i32, &mut count, &mut spec_ptr, eb)
         });
         let sv = unsafe { read_spec(spec_ptr, 0) };
         if sv.has_joined {
@@ -91,20 +91,28 @@ pub(super) unsafe fn resolve_hop(
     let mut count = 0;
     let mut spec_ptr = ptr::null_mut();
     crate::try_status!(unsafe {
-        ffi::sift_sc_spec(idx, arg_scope as i32, &mut count, &mut spec_ptr, eb)
+        ffi::sift_sc_spec(idx.cast(), arg_scope as i32, &mut count, &mut spec_ptr, eb)
     });
     let j = arg_hop as c_int;
     let (mut rel, mut a, mut b, mut bt) = (ptr::null_mut(), 0i16, 0i16, 0u32);
     crate::try_status!(unsafe {
         sift_rs_scope_path_index(
-            heap, idx, spec_ptr, j, &mut rel, &mut a, &mut b, &mut bt, eb,
+            heap.cast(),
+            idx.cast(),
+            spec_ptr,
+            j,
+            &mut rel,
+            &mut a,
+            &mut b,
+            &mut bt,
+            eb,
         )
     });
     let mut jrnl = 0u32;
     if bt != 0 {
         crate::try_status!(unsafe { sift_rs_scope_hop_journal(rel, j, a, b, bt, &mut jrnl, eb) });
     }
-    *out_relation = rel;
+    *out_relation = rel.cast();
     *out_btree = bt as u64;
     *out_journal = jrnl as u64;
     *out_member = a as i64;
@@ -171,15 +179,15 @@ pub(super) unsafe fn stale_open(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let idx = arg_index;
-    if !unsafe { sift_col_is_index(idx) } {
+    if !unsafe { sift_col_is_index(idx.cast()) } {
         *out_count = 0;
         return SiftStatus::Ok;
     }
-    let info = unsafe { cm_rel_info(idx) };
+    let info = unsafe { cm_rel_info(idx.cast()) };
     let mut rel_p = info.cache;
     if rel_p.is_null() {
         crate::try_status!(unsafe {
-            sift_rs_col_build_rel(idx, info.index_context, &mut rel_p, eb)
+            sift_rs_col_build_rel(idx.cast(), info.index_context, &mut rel_p, eb)
         });
 
         unsafe { access::sift_cm_set_cache(idx, rel_p) };
@@ -199,7 +207,7 @@ pub(super) unsafe fn stale_open(
         unsafe { sift_cpg_table_close(heap, NO_LOCK) };
         return st;
     }
-    *out_heap = heap;
+    *out_heap = heap.cast();
 
     SiftStatus::Ok
 }
@@ -209,7 +217,7 @@ pub(super) unsafe fn stale_close(
     arg_snap: *mut c_void,
     _eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_cpg_table_close(arg_heap, NO_LOCK) };
+    unsafe { sift_cpg_table_close(arg_heap.cast(), NO_LOCK) };
     unsafe { ffi::sift_sc_release_snapshot(arg_snap) };
     SiftStatus::Ok
 }
@@ -232,7 +240,13 @@ pub(super) unsafe fn dir_summary(
         (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut());
     crate::try_status!(unsafe {
         sift_cpg_dir_read(
-            idx, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta, eb,
+            idx.cast(),
+            &mut snap,
+            &mut segs,
+            &mut nsegs,
+            &mut ver,
+            &mut meta,
+            eb,
         )
     });
     let seg_arr = segs.cast::<crate::host::types::agg::SiftSegEntry>();
@@ -248,14 +262,14 @@ pub(super) unsafe fn dir_summary(
     for i in 0..nsc {
         if ((mask >> i) & 1) != 0 {
             let mut part_paid = 0;
-            run_st = unsafe { ffi::sift_sc_paid(idx, meta, i, &mut part_paid, eb) };
+            run_st = unsafe { ffi::sift_sc_paid(idx.cast(), meta, i, &mut part_paid, eb) };
             if run_st != SiftStatus::Ok {
                 break;
             }
             paid += part_paid;
         }
         let mut kept = 0;
-        run_st = unsafe { ffi::sift_sc_kept(idx, i, &mut kept, eb) };
+        run_st = unsafe { ffi::sift_sc_kept(idx.cast(), i, &mut kept, eb) };
         if run_st != SiftStatus::Ok {
             break;
         }
@@ -289,7 +303,13 @@ pub(super) unsafe fn scope_floor_get(
         (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut());
     crate::try_status!(unsafe {
         sift_cpg_dir_read(
-            arg_index, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta, eb,
+            arg_index.cast(),
+            &mut snap,
+            &mut segs,
+            &mut nsegs,
+            &mut ver,
+            &mut meta,
+            eb,
         )
     });
     unsafe {
@@ -306,7 +326,7 @@ pub(super) unsafe fn tagatt(
     out_att: &mut i64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe { resolve_tagatt_rs(arg_owner as u32, arg_heap, arg_index, eb) } {
+    match unsafe { resolve_tagatt_rs(arg_owner as u32, arg_heap.cast(), arg_index.cast(), eb) } {
         Ok(a) => {
             *out_att = a as i64;
             SiftStatus::Ok
@@ -373,7 +393,7 @@ pub(super) unsafe fn journal_make_lock_check(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let rel = arg_rel;
-    let relid = unsafe { sift_cpg_rel_oid(rel) };
+    let relid = unsafe { sift_cpg_rel_oid(rel.cast()) };
     let (m, k) = match unsafe { sc_attnames2(relid, arg_member as i16, arg_key as i16, eb) } {
         Ok(v) => v,
         Err(st) => return st,
@@ -382,12 +402,12 @@ pub(super) unsafe fn journal_make_lock_check(
     crate::try_status!(unsafe { ffi::sift_sc_owner(relid, &mut owner, eb) });
     if !owner {
         let sv = unsafe { read_spec(arg_spec, 0) };
-        let js = match unsafe { jstmt_str(rel, m, k, false, eb) } {
+        let js = match unsafe { jstmt_str(rel.cast(), m, k, false, eb) } {
             Ok(v) => v,
             Err(s) => return s,
         };
         let kn = unsafe { cstr_lossy(sv.key_name) };
-        let rname = unsafe { cstr_lossy(sift_cpg_rel_name(rel)) };
+        let rname = unsafe { cstr_lossy(sift_cpg_rel_name(rel.cast())) };
         let msg = CString::new(format!(
                     "scope \"{kn}\": \"{rname}\" has no sift_col index that journals its changes, and this role cannot make one: it does not own the table"
                 ))
@@ -416,25 +436,29 @@ pub(super) unsafe fn journal_make_build_and_finish(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let rel = arg_rel;
-    let relid = unsafe { sift_cpg_rel_oid(rel) };
+    let relid = unsafe { sift_cpg_rel_oid(rel.cast()) };
     let (m, k) = match unsafe { sc_attnames2(relid, arg_member as i16, arg_key as i16, eb) } {
         Ok(v) => v,
         Err(st) => return st,
     };
     let (js_plain, js_conc) = match (|| -> Result<_, SiftStatus> {
-        Ok((unsafe { jstmt_str(rel, m, k, false, eb) }?, unsafe {
-            jstmt_str(rel, m, k, true, eb)
-        }?))
+        Ok(
+            (unsafe { jstmt_str(rel.cast(), m, k, false, eb) }?, unsafe {
+                jstmt_str(rel.cast(), m, k, true, eb)
+            }?),
+        )
     })() {
         Ok(v) => v,
         Err(s) => return s,
     };
     let js_plain_c = CString::new(js_plain).unwrap();
     let mut journal_name = ptr::null_mut();
-    crate::try_status!(unsafe { ffi::sift_sc_journal_name(rel, m, k, &mut journal_name, eb) });
+    crate::try_status!(unsafe {
+        ffi::sift_sc_journal_name(rel.cast(), m, k, &mut journal_name, eb)
+    });
     let sv = unsafe { read_spec(arg_spec, 0) };
     let kn = unsafe { cstr_lossy(sv.key_name) };
-    let rname = unsafe { cstr_lossy(sift_cpg_rel_name(rel)) };
+    let rname = unsafe { cstr_lossy(sift_cpg_rel_name(rel.cast())) };
     let name = unsafe { cstr_lossy(journal_name) };
     let ms = unsafe { cstr_lossy(m) };
     let ks = unsafe { cstr_lossy(k) };
@@ -471,7 +495,7 @@ pub(super) unsafe fn journal_make_build_and_finish(
     });
     unsafe {
         ffi::sift_sc_create_journal(
-            rel,
+            rel.cast(),
             m,
             k,
             js_plain_c.as_ptr(),
@@ -557,7 +581,7 @@ pub(super) unsafe fn journal_cand_check(
         && unsafe { *(info.keys) } == arg_member as i16;
     if ok {
         let mut ic_res: i64 = arg_key;
-        let st = unsafe { access::sift_cm_index_column(idx, &mut ic_res, eb) };
+        let st = unsafe { access::sift_cm_index_column(idx.cast(), &mut ic_res, eb) };
         if st != SiftStatus::Ok {
             unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
             return st;
@@ -603,14 +627,14 @@ pub(super) unsafe fn journal_cand_check(
     if !ok {
         unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
     }
-    *out_index = if ok { idx } else { ptr::null_mut() };
+    *out_index = if ok { idx.cast() } else { ptr::null_mut() };
     *out_valid = ok;
     SiftStatus::Ok
 }
 
 pub(super) unsafe fn journal_cand_rank(
     arg_oid: u64,
-    arg_open_index: *mut c_void,
+    arg_open_index: *mut sift_abi::HostRel,
     out_att: &mut i64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -623,9 +647,9 @@ pub(super) unsafe fn journal_cand_rank(
         }
     }
     let mut att = 0;
-    let st = unsafe { ffi::sift_sc_tagatt(idx, &mut att, eb) };
+    let st = unsafe { ffi::sift_sc_tagatt(idx.cast(), &mut att, eb) };
     if open_here {
-        unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
+        unsafe { sift_cpg_index_close(idx.cast(), ACCESS_SHARE_LOCK) };
     }
     if st == SiftStatus::Ok {
         *out_att = i64::from(att);
@@ -634,7 +658,7 @@ pub(super) unsafe fn journal_cand_rank(
 }
 
 pub(super) unsafe fn journal_close(arg_index: *mut c_void, _eb: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_cpg_index_close(arg_index, ACCESS_SHARE_LOCK) };
+    unsafe { sift_cpg_index_close(arg_index.cast(), ACCESS_SHARE_LOCK) };
     SiftStatus::Ok
 }
 
@@ -642,14 +666,15 @@ pub(super) unsafe fn journal_alter_check(
     arg_index: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if unsafe { crate::am::tramps::sift_col_track_ctid(arg_index) } {
+    if unsafe { crate::am::tramps::sift_col_track_ctid(arg_index.cast()) } {
         return SiftStatus::Ok;
     }
-    let users =
-        match unsafe { crate::scope::tramps::scope_users_vec(sift_cpg_rel_oid(arg_index), eb) } {
-            Ok(v) => v,
-            Err(s) => return s,
-        };
+    let users = match unsafe {
+        crate::scope::tramps::scope_users_vec(sift_cpg_rel_oid(arg_index.cast()), eb)
+    } {
+        Ok(v) => v,
+        Err(s) => return s,
+    };
     let Some(&user) = users.first() else {
         return SiftStatus::Ok;
     };
@@ -668,7 +693,7 @@ pub(super) unsafe fn journal_alter_check(
         Ok(v) => v,
         Err(st) => return st,
     };
-    let iname = unsafe { cstr_lossy(sift_cpg_rel_name(arg_index)) };
+    let iname = unsafe { cstr_lossy(sift_cpg_rel_name(arg_index.cast())) };
     let uns = unsafe { cstr_lossy(un) };
     let quns = unsafe { cstr_lossy(qun) };
     let msg = CString::new(format!(

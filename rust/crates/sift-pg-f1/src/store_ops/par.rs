@@ -4,7 +4,7 @@ use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::ws::{
@@ -23,8 +23,8 @@ use sift_pg_agg_exec::abi::par::CSiftParPartHdr;
 #[derive(Debug)]
 pub struct F1ParScanC {
     pub spec: *const c_void,
-    pub heap: *mut c_void,
-    pub index: *mut c_void,
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
     pub keys: *mut c_void,
     pub nkeys: c_int,
     pub quals: *const c_void,
@@ -46,8 +46,8 @@ pub struct F1ParScanC {
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_par_begin(
     spec: *const c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
     quals: *const c_void,
@@ -105,8 +105,8 @@ pub(crate) unsafe fn sift_rs_f1_par_begin(
 }
 
 pub(crate) unsafe fn f1_par_plan_impl(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     snap: *mut c_void,
     cx: *mut HostMemCtx,
     out: &mut SiftParPlanC,
@@ -160,8 +160,8 @@ pub(crate) unsafe fn f1_par_plan_impl(
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_par_plan(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     snap: *mut c_void,
     cx: *mut HostMemCtx,
     out: *mut SiftParPlanC,

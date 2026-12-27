@@ -28,7 +28,7 @@ thread_local! {
 }
 
 fn scope_layout_storage(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     summary: *mut c_void,
     ord: c_int,
     out: *mut c_void,
@@ -39,7 +39,7 @@ fn scope_layout_storage(
 }
 
 fn scope_time_span(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     quals: *const c_void,
     nquals: c_int,
 ) -> Result<CSiftScopeSpan, SiftError> {
@@ -104,7 +104,7 @@ where
             Ok(index) => index,
             Err(e) => {
                 if !base.is_null() {
-                    pg_close_rel(base, false);
+                    pg_close_rel(base.cast(), false);
                 }
                 return Err(e);
             }
@@ -112,7 +112,11 @@ where
     } else {
         ptr::null_mut()
     };
-    let owner = if !summary.is_null() { summary } else { base };
+    let owner = if !summary.is_null() {
+        summary
+    } else {
+        base.cast()
+    };
     let mut ok = false;
     let mut err_out = None;
     if !base.is_null() && (summary_oid == 0 || !summary.is_null()) {
@@ -132,10 +136,10 @@ where
         }
     }
     if !summary.is_null() {
-        super::pg_ops::pg_close_index(summary);
+        super::pg_ops::pg_close_index(summary.cast());
     }
     if !base.is_null() {
-        pg_close_rel(base, false);
+        pg_close_rel(base.cast(), false);
     }
     if let Some(e) = err_out {
         return Err(e);
@@ -180,7 +184,7 @@ fn load_fresh_scope_synopsis(
         let unch_unchanged = r?;
         Ok(unch_unchanged)
     })();
-    super::pg_ops::pg_close_index(summary);
+    super::pg_ops::pg_close_index(summary.cast());
     res
 }
 
@@ -215,7 +219,7 @@ fn memo_key(base_oid: u32, summary_oid: u32, ord: c_int, ks: &[i64]) -> ScopeMem
 /// # Safety
 /// `SiftScopeOps.readable`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_readable(rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_rs_scope_readable(rel: *mut sift_abi::HostRel) -> bool {
     run_store(rel, false, || {
         let op_scoped = super::op_dispatch_meta::scoped(rel)?;
         Ok(op_scoped)
@@ -226,11 +230,13 @@ pub unsafe extern "C" fn sift_rs_scope_readable(rel: *mut c_void) -> bool {
 /// `SiftScopeOps.layout`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_layout(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     ord: c_int,
     out: *mut c_void,
 ) -> bool {
-    run_store(rel, false, || scope_layout_storage(rel, rel, ord, out))
+    run_store(rel, false, || {
+        scope_layout_storage(rel, rel.cast(), ord, out)
+    })
 }
 
 /// # Safety
@@ -241,7 +247,9 @@ pub unsafe extern "C" fn sift_rs_scope_derived_layout(
     summary: *mut c_void,
     out: *mut c_void,
 ) -> bool {
-    run_store(base, false, || scope_layout_storage(base, summary, 0, out))
+    run_store(base.cast(), false, || {
+        scope_layout_storage(base.cast(), summary, 0, out)
+    })
 }
 
 /// # Safety
@@ -256,8 +264,8 @@ pub unsafe extern "C" fn sift_rs_scope_key_codes(key_type: u32, typid: u32) -> b
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_key_members(
-    heap: *mut c_void,
-    rel: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    rel: *mut sift_abi::HostRel,
     ord: c_int,
     snap: *mut c_void,
     key_type: u32,
@@ -276,7 +284,7 @@ pub unsafe extern "C" fn sift_rs_scope_key_members(
         pg_errctx_push(&mut errctx, rel)?;
         let res = (|| -> Result<(), SiftError> {
             let (kc_distinct, kc_map, kc_values) = super::op_dispatch_meta::scope_codes(
-                rel,
+                rel.cast(),
                 keys.cast_mut().cast(),
                 ord,
                 nkeys,
@@ -370,7 +378,7 @@ pub unsafe extern "C" fn sift_rs_scope_route_key(
             root,
             fact,
             pairs,
-            ix,
+            ix.cast(),
             ord.cast(),
             keys.cast(),
             fact_att.into(),
@@ -398,7 +406,7 @@ pub unsafe extern "C" fn sift_rs_scope_route_member(
             root,
             fact,
             dim,
-            ix,
+            ix.cast(),
             ord.cast(),
             summary.cast(),
             fact_att.into(),
@@ -602,7 +610,8 @@ pub unsafe extern "C" fn sift_rs_scope_key_summary_state(
                             let (th_joined, th_pages, th_rows, th_via) =
                                 super::op_dispatch_meta::join_stats(owner, ord)?;
                             if th_joined {
-                                let ri_pages = unsafe { super::types::sift_store_pages(owner) };
+                                let ri_pages =
+                                    unsafe { super::types::sift_store_pages(owner.cast()) };
                                 pages_v = twohop_dirty_lookup_pages_cost(
                                     ri_pages as f64,
                                     th_pages,
@@ -684,7 +693,7 @@ pub unsafe extern "C" fn sift_rs_scope_route_share_est(
 }
 
 fn build_router_common(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     summary: *mut c_void,
     ord: c_int,
     snap: *mut c_void,
@@ -714,7 +723,7 @@ fn build_router_common(
 /// `SiftScopeOps.build_router`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_build_router(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     summary: *mut c_void,
     ord: c_int,
     snap: *mut c_void,
@@ -731,7 +740,7 @@ pub unsafe extern "C" fn sift_rs_scope_build_router(
 /// `SiftScopeOps.build_member_router`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_build_member_router(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     summary: *mut c_void,
     ord: c_int,
     snap: *mut c_void,
@@ -749,7 +758,7 @@ pub unsafe extern "C" fn sift_rs_scope_build_member_router(
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_probe_members(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     summary: *mut c_void,
     ord: c_int,
     snap: *mut c_void,

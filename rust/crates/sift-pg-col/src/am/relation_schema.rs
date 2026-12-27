@@ -30,7 +30,7 @@ use crate::host::types::SiftColSchema;
 
 use crate::scope::decl::sift_rs_scope_leaves;
 use sift_abi::pg::{JSONBOID, NAMEOID};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_core::abi::{SiftColDef, SiftColDef as ApiColDef};
 
 unsafe fn raise_jsonb_needs_paths(att_name: *const c_char, err: *mut SiftErrBuf) -> SiftStatus {
@@ -47,7 +47,7 @@ unsafe fn raise_jsonb_needs_paths(att_name: *const c_char, err: *mut SiftErrBuf)
 }
 
 pub(super) unsafe fn build_rel_with_inner(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut c_void,
     present: u32,
     err: *mut SiftErrBuf,
@@ -89,7 +89,13 @@ pub(super) unsafe fn build_rel_with_inner(
     let paths_unresolved = unsafe { sift_rs_col_paths_unresolved(paths_raw) };
     let mut shred_out = ptr::null_mut();
     let st = unsafe {
-        crate::shred::host::col_shred_create_try(mcxt.cast(), index, present, &mut shred_out, err)
+        crate::shred::host::col_shred_create_try(
+            mcxt.cast(),
+            index.cast(),
+            present,
+            &mut shred_out,
+            err,
+        )
     };
     if st != SiftStatus::Ok {
         return Err(st);
@@ -196,7 +202,7 @@ pub(super) unsafe fn build_rel_with_inner(
     let st = unsafe {
         access::sift_cm_derived_leaves(
             ops as *mut c_void,
-            index,
+            index.cast(),
             r_ptr.cast(),
             defs.cast(),
             n as i64,
@@ -280,7 +286,7 @@ pub(super) unsafe fn build_rel_with_inner(
     let st = unsafe {
         access::sift_cm_init_relation(
             ops as *mut c_void,
-            index,
+            index.cast(),
             r_ptr.cast(),
             defs.cast(),
             names.cast(),
@@ -358,7 +364,7 @@ pub(super) unsafe fn build_rel_with_inner(
 }
 
 pub unsafe fn sift_r3_rel_build_with_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     present: u32,
     out_rel: *mut *mut c_void,
@@ -378,8 +384,8 @@ pub unsafe fn sift_r3_rel_build_with_try(
 }
 
 pub unsafe fn sift_r3_rel_stored_layout_try(
-    index: *mut c_void,
-    rel: *mut c_void,
+    index: *mut HostRel,
+    rel: *mut sift_abi::HostRel,
     out_stored: *mut bool,
     out_hash: *mut u32,
     out_flags: *mut u32,
@@ -393,7 +399,7 @@ pub unsafe fn sift_r3_rel_stored_layout_try(
     unsafe {
         access::sift_cm_stored_layout(
             ops as *mut c_void,
-            index,
+            index.cast(),
             out_stored,
             out_hash,
             out_flags,
@@ -402,14 +408,18 @@ pub unsafe fn sift_r3_rel_stored_layout_try(
     }
 }
 
-pub unsafe fn sift_r3_rel_set_status_flags(rel: *mut c_void, stale: bool, out_flag: bool) {
+pub unsafe fn sift_r3_rel_set_status_flags(
+    rel: *mut sift_abi::HostRel,
+    stale: bool,
+    out_flag: bool,
+) {
     let r = unsafe { &mut *(rel.cast::<CSiftColRel>()) };
     r.stale = stale;
     r.out = out_flag;
 }
 
 pub unsafe fn sift_r3_rel_rekey_run_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     attno: c_int,
     from: *const c_char,
     to: *const c_char,
@@ -445,7 +455,7 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
     let st = unsafe {
         access::sift_cm_stored_layout(
             ops as *mut c_void,
-            index,
+            index.cast(),
             &mut slc_b0,
             &mut slc_u0,
             &mut slc_u1,
@@ -464,9 +474,9 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
     if slc_b0 {
         let hash = slc_u0;
         let layouts = [
-            unsafe { sift_col_present_attrs(index, SIFT_COL_PRESENT_NULLABLE) },
+            unsafe { sift_col_present_attrs(index.cast(), SIFT_COL_PRESENT_NULLABLE) },
             0u32,
-            unsafe { sift_col_present_attrs(index, SIFT_COL_PRESENT_ALL) },
+            unsafe { sift_col_present_attrs(index.cast(), SIFT_COL_PRESENT_ALL) },
         ];
         let mut sc = [ptr::null_mut::<SiftColSchema>(); 3];
         for i in 0..3 {
@@ -493,7 +503,7 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
                 let st = unsafe {
                     access::sift_cm_rekey_layout(
                         ops as *mut c_void,
-                        index,
+                        index.cast(),
                         s_ptr.cast(),
                         hash as u64,
                         attno as i64,
@@ -522,7 +532,7 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
     if run_st != SiftStatus::Ok {
         return run_st;
     }
-    let st = unsafe { access::sift_cm_invalidate(index, err) };
+    let st = unsafe { access::sift_cm_invalidate(index.cast(), err) };
     if st == SiftStatus::Ok {
         unsafe { *out_rekeyed = rekeyed };
     }
@@ -551,25 +561,25 @@ pub unsafe fn sift_r3_rel_oid_format_try(
         });
         if !oc_res.is_null() {
             let idx = oc_res;
-            let info = unsafe { cm_rel_info(idx) };
+            let info = unsafe { cm_rel_info(idx.cast()) };
             let skip = serving
                 && (info.partitioned
                     || !info.valid
-                    || unsafe { crate::host::agg::sift_index_quarantined(idx) });
+                    || unsafe { crate::host::agg::sift_index_quarantined(idx.cast()) });
             if !skip {
-                match unsafe { cm_col_ops(idx, err) } {
+                match unsafe { cm_col_ops(idx.cast(), err) } {
                     Ok(ops) => {
                         let format_flags =
                             unsafe { access::sift_cm_format_flags(ops as *mut c_void) };
                         maj = format_flags.major as u16;
                     }
                     Err(s) => {
-                        unsafe { sift_cpg_rel_close(idx, ACCESS_SHARE_LOCK) };
+                        unsafe { sift_cpg_rel_close(idx.cast(), ACCESS_SHARE_LOCK) };
                         return s;
                     }
                 }
             }
-            unsafe { sift_cpg_rel_close(idx, ACCESS_SHARE_LOCK) };
+            unsafe { sift_cpg_rel_close(idx.cast(), ACCESS_SHARE_LOCK) };
         }
     }
     unsafe { *out_major = maj };
@@ -620,7 +630,7 @@ pub unsafe fn sift_r3_rel_cache_snap_state(
 }
 
 pub unsafe fn sift_r3_rel_private_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     out_rel: *mut *mut c_void,
     err: *mut SiftErrBuf,

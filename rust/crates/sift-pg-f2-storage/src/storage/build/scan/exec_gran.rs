@@ -42,7 +42,7 @@ use crate::host::{sift_f2_scan_bridge_granule_miss, sift_f2_scan_tid_granule_mis
 use sift_abi::format::SIFT_GRANULE_ROWS;
 
 pub(crate) unsafe fn scan_sparse_rows_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *const c_void,
     schema: *const CSiftColSchema,
     part: *const CSiftPart,
@@ -89,7 +89,7 @@ pub(crate) unsafe fn scan_sparse_rows_impl(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn probe_skips(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     info: &CScanPgInfo,
     part: *const CSiftPart,
@@ -126,7 +126,7 @@ unsafe fn probe_skips(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn granule_ruled_out(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     info: &CScanPgInfo,
     schema: *const CSiftColSchema,
@@ -272,7 +272,7 @@ unsafe fn granule_ruled_out(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn scan_granules(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     schema: *const CSiftColSchema,
     pin: *mut CSiftF2PartPin,
@@ -610,7 +610,7 @@ unsafe fn scan_granules(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_span_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     schema: *const CSiftColSchema,
     pin: *mut CSiftF2PartPin,
@@ -638,7 +638,7 @@ pub(crate) unsafe fn scan_span_impl(
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scan_span(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     schema: *const CSiftColSchema,
     pin: *mut CSiftF2PartPin,
@@ -655,7 +655,7 @@ pub unsafe extern "C" fn scan_span(
 }
 
 unsafe fn price_filter(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     info: &CScanPgInfo,
     pin: *mut CSiftF2PartPin,
@@ -731,7 +731,7 @@ unsafe fn price_filter(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn part_open_slot_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     slot: *mut CSiftCdiMapSlot,
     schema: *const CSiftColSchema,
@@ -819,7 +819,7 @@ pub(crate) unsafe fn part_open_slot_impl(
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn part_open_slot(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     slot: *mut CSiftCdiMapSlot,
     schema: *const CSiftColSchema,
@@ -842,7 +842,7 @@ pub unsafe extern "C" fn part_open_slot(
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn part_open(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     schema: *const CSiftColSchema,
     e: *const CSiftPartitionEntry,

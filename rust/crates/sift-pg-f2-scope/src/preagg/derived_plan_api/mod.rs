@@ -13,8 +13,8 @@ pub(crate) use crate::f2::preagg::derived_maint_api::refresh::{
 };
 #[inline]
 pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     spec: *const c_void,
     previous: *const SiftDerivedLedger,
@@ -221,7 +221,7 @@ pub(crate) unsafe fn derived_records_unsettled_carry_ok(
 /// # Safety
 /// `index`, `ops`, and `ledger` must be valid.
 pub(crate) unsafe fn derived_epochs_sufficient(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ops: *const c_void,
     meta: *const c_void,
     ledger: *const SiftDerivedLedger,
@@ -247,7 +247,7 @@ pub(crate) unsafe fn derived_epochs_sufficient(
 /// All pointers must be valid per C contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_derived_source_current(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     ops: *const c_void,
     ledger: *const SiftDerivedLedger,
@@ -345,7 +345,7 @@ pub(crate) unsafe fn sift_derived_source_current(
 /// All pointers must be valid per C contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn derived_source_checked(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     ops: *const c_void,
     ledger: *const SiftDerivedLedger,
@@ -434,8 +434,8 @@ pub(crate) unsafe fn derived_part_needs_repack(
 /// All pointers must be valid per C contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_derived_dirty_plan_build(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     ops: *const c_void,
     spec: *const c_void,

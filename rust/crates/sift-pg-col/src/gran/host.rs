@@ -83,8 +83,11 @@ pub unsafe fn sift_f2d_gran_xid_to_fxid(xid: u32) -> u64 {
     c_res
 }
 #[inline]
-pub unsafe fn sift_f2d_gran_range_zone_types(rel: *mut c_void, rows: *const c_void) -> *mut u32 {
-    if unsafe { granules::sift_cm_range_attribute(rel, 0) }.is_index {
+pub unsafe fn sift_f2d_gran_range_zone_types(
+    rel: *mut sift_abi::HostRel,
+    rows: *const c_void,
+) -> *mut u32 {
+    if unsafe { granules::sift_cm_range_attribute(rel.cast(), 0) }.is_index {
         return ptr::null_mut();
     }
     let col_ids = crate::host::f2_part::rows_col_ids(rows);
@@ -112,8 +115,8 @@ pub unsafe fn sift_f2d_gran_range_zone_types(rel: *mut c_void, rows: *const c_vo
         if id.attnum == 0 || id.path_hash16 != 0 {
             continue;
         }
-        let ty =
-            unsafe { granules::sift_cm_range_attribute(rel, i64::from(id.attnum)) }.type_oid as u32;
+        let ty = unsafe { granules::sift_cm_range_attribute(rel.cast(), i64::from(id.attnum)) }
+            .type_oid as u32;
         // DATERANGEOID (3912), TSRANGEOID (3908), TSTZRANGEOID (3910)
         if matches!(ty, 3912 | 3908 | 3910) {
             unsafe { *types.add(col) = ty };

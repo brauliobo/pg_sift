@@ -277,7 +277,7 @@ unsafe fn part_sink_abort(es: &mut StagePartSink) {
         }
         if es.unrecorded {
             part_stream_release_parts_impl(
-                sift_r3_f2_build_index(es.bs),
+                sift_r3_f2_build_index(es.bs).cast(),
                 sift_r3_f2_build_part_id(es.bs, es.part_idx),
                 &es.desc,
                 1,

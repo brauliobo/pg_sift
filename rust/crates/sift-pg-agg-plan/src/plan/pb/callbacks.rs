@@ -63,21 +63,21 @@ pub unsafe extern "C" fn sift_rs_ap_scope_rw(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_agg_explain_why(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, { refuse_why::explain_why_rs(fcinfo) })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_agg_refusal_slugs(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, { refuse_why::refusal_slugs_rs(fcinfo) })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_agg_price(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     ix: *const c_void,
     spec: *const c_void,

@@ -8,7 +8,7 @@ use core::ptr;
 
 use sift_abi::ffi::CSiftCardZone;
 use sift_abi::format::{SIFT_ZONE_KEY_ALL_ABSENT, SIFT_ZONE_KEY_ALL_PRESENT};
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_f2_agg::card_fold::scale_card_leaf_counts;
 
 use super::F2ColCardStats;
@@ -57,7 +57,7 @@ unsafe fn col_leaf(p: &CardPart, ncols: usize, col: u16) -> c_int {
 }
 
 pub(super) unsafe fn sample_unheld(
-    index: *mut c_void,
+    index: *mut HostRel,
     parts: &[CardPart],
     at: &[CardSample],
     ncols: usize,
@@ -278,7 +278,7 @@ impl LeafFold {
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn fold_leaf(
-    index: *mut c_void,
+    index: *mut HostRel,
     locator: CRelFileLocator,
     parts: &[CF2CardPart],
     leaf: usize,
@@ -432,7 +432,7 @@ pub(super) unsafe fn copy_chosen_parts(
 }
 
 pub(super) unsafe fn count_and_choose_parts(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     locator: CRelFileLocator,
     store: *const c_void,
     plan: &CSiftPlanSnapshot,
@@ -463,7 +463,7 @@ pub(super) unsafe fn count_and_choose_parts(
 }
 
 unsafe fn hydrate_chosen(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     fv: *mut CF2CardView,
     work: *mut HostMemCtx,
     err: *mut SiftErrBuf,
@@ -557,12 +557,12 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
             let _ =
                 sift_host_pg_mcxt_create_small(cur_cx, c"sift card leaf".as_ptr(), &mut work, eb);
             if err_failed(eb) {
-                ScanRelation::Relation.close(rel, true, eb);
+                ScanRelation::Relation.close(rel.cast(), true, eb);
                 return err_status(eb);
             }
             let old = mcxt_switch(work);
             if (*fv).needs_chosen {
-                hydrate_chosen(rel, fv, work, eb);
+                hydrate_chosen(rel.cast(), fv, work, eb);
             }
             if !err_failed(eb) {
                 let mut lf = LeafFold::empty();
@@ -571,11 +571,11 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                     fill_leaf(cs, &lf, &zf, (*fv).all_parts, (*fv).live);
                 } else {
                     let mut meta = CF2ScanRelMeta::default();
-                    let _ = sift_pg_scan_rel_meta(rel, (*fv).is_table, &mut meta, eb);
+                    let _ = sift_pg_scan_rel_meta(rel.cast(), (*fv).is_table, &mut meta, eb);
                     if !err_failed(eb) {
                         let nch = (*fv).nchosen as usize;
                         fold_leaf(
-                            rel,
+                            rel.cast(),
                             meta.locator,
                             core::slice::from_raw_parts((*fv).chosen.as_ptr(), nch),
                             col as usize,
@@ -615,13 +615,13 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                 if !err_failed(eb) {
                     *(*fv).col_loaded.add(col as usize) = 1;
                     if (*fv).has_shm_key && (*fv).nchosen > 0 {
-                        card_shm_update_col_impl(rel, fv.cast(), col);
+                        card_shm_update_col_impl(rel.cast(), fv.cast(), col);
                     }
                 }
             }
             mcxt_switch(old);
             let _ = sift_host_pg_mcxt_delete(work, eb);
-            ScanRelation::Relation.close(rel, true, eb);
+            ScanRelation::Relation.close(rel.cast(), true, eb);
             err_status(eb)
         });
     }

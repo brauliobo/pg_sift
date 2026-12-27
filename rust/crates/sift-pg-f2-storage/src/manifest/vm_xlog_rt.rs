@@ -9,12 +9,12 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::AtomicU64;
 
-use sift_abi::SIFT_RS_BLCKSZ;
 #[cfg(feature = "testing")]
 use sift_abi::SiftErrBuf;
 #[cfg(feature = "testing")]
 use sift_abi::SiftStatus;
 use sift_abi::pg::INVALID_BUFFER;
+use sift_abi::{HostRel, SIFT_RS_BLCKSZ};
 #[cfg(feature = "testing")]
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_f2_wire::page::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SIFT_PAGE_SPECIAL_OFFSET};
@@ -82,7 +82,7 @@ unsafe fn page_is_new(page: *const u8) -> bool {
 }
 
 pub(crate) unsafe fn part_tail_write_xlog_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     buf: i32,
     rec: *const CSiftXlPartTailSet,
 ) -> Result<(), SiftError> {
@@ -132,7 +132,7 @@ pub(crate) unsafe fn part_tail_write_xlog_inner(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mf_xlog_init_page(rel: *mut c_void, blk: u32, image: *const u8) {
+pub unsafe extern "C" fn sift_mf_xlog_init_page(rel: *mut HostRel, blk: u32, image: *const u8) {
     pg_call_res(rel, || unsafe {
         let buf = super::rt_io_meta::blk_new_inner(rel, blk)?;
         let page = buf_page(buf);
@@ -178,7 +178,7 @@ pub unsafe extern "C" fn sift_mf_xlog_init_page(rel: *mut c_void, blk: u32, imag
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vm_apply_set(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     vmbuf: i32,
     flags: u8,
     horizon: u32,
@@ -257,7 +257,7 @@ pub unsafe extern "C" fn sift_vm_apply_set(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_vm_apply_clear(rel: *mut c_void, vmbuf: i32, vblock: u32) -> bool {
+pub unsafe extern "C" fn sift_vm_apply_clear(rel: *mut HostRel, vmbuf: i32, vblock: u32) -> bool {
     unsafe {
         LockBuffer(vmbuf, BUFFER_LOCK_EXCLUSIVE);
         let page = buf_page(vmbuf);
@@ -296,7 +296,7 @@ pub unsafe extern "C" fn sift_vm_apply_clear(rel: *mut c_void, vmbuf: i32, vbloc
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vm_apply_clear_words(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     vmbuf: i32,
     words: *const u64,
 ) {
@@ -673,12 +673,12 @@ pub unsafe extern "C" fn sift_rs_cf2_test_sql(
         let res = match which {
             0 => {
                 let mut meta = SiftColMetaPageData::default();
-                let mut ma = SiftCoreF2PgArgs::default().with_ptrs([rel, (&raw mut meta).cast()]);
+                let mut ma = SiftCoreF2PgArgs::default().ptrs((rel, &raw mut meta));
                 let st_m = cf2_op(17, &mut ma, err);
                 if st_m != SiftStatus::Ok {
                     st_m
                 } else {
-                    let rname = cf2_rel_flags(rel).p[2].cast::<c_char>();
+                    let rname = cf2_rel_flags(rel.cast()).p[2].cast::<c_char>();
                     super::core_walk_meta::sift_rs_f2_check_meta_compat(
                         rname,
                         meta.common.compat_flags,
@@ -690,15 +690,15 @@ pub unsafe extern "C" fn sift_rs_cf2_test_sql(
                 }
             }
             1 => {
-                *out_val = i64::from(super::mf_rt_read::sift_rs_test_f2_middle_leaf(rel));
+                *out_val = i64::from(super::mf_rt_read::sift_rs_test_f2_middle_leaf(rel.cast()));
                 SiftStatus::Ok
             }
             2 => {
-                let loc = cf2_rel_flags(rel).p[1].cast::<CRelFileLocator>();
+                let loc = cf2_rel_flags(rel.cast()).p[1].cast::<CRelFileLocator>();
                 super::fsm_rt_sweep::sift_fsm_note_orphans(loc);
                 SiftStatus::Ok
             }
-            3 | 4 => match super::rt_io_meta::blk_read_inner(rel, 1, BUFFER_LOCK_SHARE) {
+            3 | 4 => match super::rt_io_meta::blk_read_inner(rel.cast(), 1, BUFFER_LOCK_SHARE) {
                 Ok(b) => {
                     let page = buf_page(b);
                     let swept_start = u32::from_ne_bytes(
@@ -717,9 +717,9 @@ pub unsafe extern "C" fn sift_rs_cf2_test_sql(
             _ => SiftStatus::Ok,
         };
         if is_idx {
-            index_close(rel, 1);
+            index_close(rel.cast(), 1);
         } else {
-            relation_close(rel, 1);
+            relation_close(rel.cast(), 1);
         }
         res
     }

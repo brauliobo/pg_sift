@@ -6,7 +6,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::sift_tier_phase_visit;
 use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
@@ -71,7 +71,7 @@ pub(crate) unsafe fn sift_tier_pf_read(
 /// Caller upholds C-ABI invariants for `sift_tier_pf_table_step`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_tier_pf_table_step(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     g: u32,
     owner_cx: *mut c_void,

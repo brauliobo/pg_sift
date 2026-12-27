@@ -58,10 +58,10 @@ unsafe fn un_heap_load(u: &mut UnRun, tag: u64) -> Result<bool, SiftError> {
         .i(2, 5)
         .p(0, u.src)
         .u64v(0, tag)
-        .p(1, u.heap_atts.as_ptr().cast_mut().cast())
+        .p(1, u.heap_atts.as_ptr().cast_mut())
         .i(3, n as i32)
-        .p(2, u.hval.as_mut_ptr().cast())
-        .p(3, u.hnull.as_mut_ptr().cast());
+        .p(2, u.hval.as_mut_ptr())
+        .p(3, u.hnull.as_mut_ptr());
     unsafe { f1a2_try(3, &mut rft)? };
     if !rft.b[3] {
         return Err(SiftError::Invariant {
@@ -107,9 +107,7 @@ unsafe fn un_heap_load(u: &mut UnRun, tag: u64) -> Result<bool, SiftError> {
     let mut rq = SiftF1APgReq::sub(0)
         .i(1, 2)
         .i(2, 1)
-        .p(0, u.hqual)
-        .p(1, u.econtext)
-        .p(2, u.heap_slot);
+        .ptrs((u.hqual, u.econtext, u.heap_slot));
     unsafe { f1a2_try(2, &mut rq)? };
     Ok(rq.b[0])
 }
@@ -125,9 +123,7 @@ unsafe fn un_heap_elems(
         let mut rev = SiftF1APgReq::sub(0)
             .i(1, 2)
             .i(2, 4)
-            .p(0, st.arr)
-            .p(1, u.econtext)
-            .p(2, u.heap_slot);
+            .ptrs((st.arr, u.econtext, u.heap_slot));
         unsafe { f1a2_try(2, &mut rev)? };
         (rev.u64s[0], rev.b[0])
     } else {
@@ -146,9 +142,9 @@ unsafe fn un_heap_elems(
             .i(2, 2)
             .p(0, st.rec)
             .u64v(0, d)
-            .p(1, u.bcx.cast())
-            .p(2, ev.cast())
-            .p(3, err.cast());
+            .p(1, u.bcx)
+            .p(2, ev)
+            .p(3, err);
         unsafe { f1a2_try(3, &mut rrc)? };
         return Ok(rrc.u32s[0]);
     }
@@ -218,9 +214,7 @@ unsafe fn un_emit_loaded_row(u: &mut UnRun, row: u32) -> Result<(), SiftError> {
             let mut rl = SiftF1APgReq::sub(1)
                 .i(1, 2)
                 .i(2, 5)
-                .p(0, ptr::addr_of_mut!(u.em).cast())
-                .p(1, u.fv.as_mut_ptr().cast())
-                .p(2, ev.as_mut_ptr().cast())
+                .ptrs((ptr::addr_of_mut!(u.em), u.fv.as_mut_ptr(), ev.as_mut_ptr()))
                 .u(0, row)
                 .p(3, err_p)
                 .i(3, at as i32)
@@ -231,14 +225,16 @@ unsafe fn un_emit_loaded_row(u: &mut UnRun, row: u32) -> Result<(), SiftError> {
             let mut rlk = SiftF1APgReq::sub(1)
                 .i(1, 2)
                 .i(2, 4)
-                .p(0, u.probe)
-                .p(1, u.eev)
-                .p(2, u.st[0].rec)
-                .p(3, u.econtext)
-                .p(4, u.bcx.cast())
-                .p(5, ev.as_mut_ptr().cast())
+                .ptrs((
+                    u.probe,
+                    u.eev,
+                    u.st[0].rec,
+                    u.econtext,
+                    u.bcx,
+                    ev.as_mut_ptr(),
+                ))
                 .u(0, nel)
-                .p(6, ptr::from_mut(&mut late).cast());
+                .p(6, ptr::from_mut(&mut late));
             unsafe { f1a2_try(3, &mut rlk)? };
             let keep = rlk.p[5].cast::<u64>();
             if unsafe { (*u.x).elem.left } && unsafe { sift_unnest_count_bits(keep, 0, nel) } == 0 {
@@ -247,13 +243,15 @@ unsafe fn un_emit_loaded_row(u: &mut UnRun, row: u32) -> Result<(), SiftError> {
                 let mut rc = SiftF1APgReq::sub(1)
                     .i(1, 2)
                     .i(2, 5)
-                    .p(0, ptr::addr_of_mut!(u.em).cast())
-                    .p(1, u.fv.as_mut_ptr().cast())
-                    .p(2, ev.as_mut_ptr().cast())
-                    .p(3, keep.cast())
+                    .ptrs((
+                        ptr::addr_of_mut!(u.em),
+                        u.fv.as_mut_ptr(),
+                        ev.as_mut_ptr(),
+                        keep,
+                    ))
                     .u(0, nel)
                     .u(1, row)
-                    .p(4, late.cast())
+                    .p(4, late)
                     .b(2, true);
                 unsafe { f1a2_try(3, &mut rc)? };
             }
@@ -389,13 +387,15 @@ pub(super) unsafe fn evaluate_tests(
         let mut rrt = SiftF1APgReq::sub(1)
             .i(1, 2)
             .i(2, 7)
-            .p(0, u.tests)
-            .p(1, sin.as_ptr().cast_mut().cast())
-            .p(2, b.col.cast_mut().cast())
-            .p(3, u.outer_slot.as_ptr().cast_mut().cast())
-            .p(4, u.held.as_ptr().cast_mut().cast())
-            .p(5, u.yes.as_mut_ptr().cast())
-            .p(6, u.known.as_mut_ptr().cast())
+            .ptrs((
+                u.tests,
+                sin.as_ptr().cast_mut(),
+                b.col.cast_mut(),
+                u.outer_slot.as_ptr().cast_mut(),
+                u.held.as_ptr().cast_mut(),
+                u.yes.as_mut_ptr(),
+                u.known.as_mut_ptr(),
+            ))
             .b(0, true);
         unsafe { f1a2_try(3, &mut rrt)? };
     }
@@ -450,10 +450,9 @@ pub(super) unsafe fn filter_batch(
         let mut rce = SiftF1APgReq::sub(1)
             .i(1, 2)
             .i(2, 6)
-            .p(0, u.where_clause.as_mut_ptr().cast())
-            .p(1, u.wvecs.as_mut_ptr().cast())
+            .ptrs((u.where_clause.as_mut_ptr(), u.wvecs.as_mut_ptr()))
             .i(3, i32::from(b.n))
-            .p(2, keep.as_mut_ptr().cast());
+            .p(2, keep.as_mut_ptr());
         unsafe { f1a2_try(3, &mut rce)? };
         for w in 0..words {
             u.bs.mask[w] &= keep[w] | if u.where_flags { !u.held[w] } else { 0 };
@@ -498,8 +497,7 @@ pub(super) unsafe fn filter_batch(
         let mut rbq = SiftF1APgReq::sub(1)
             .i(1, 2)
             .i(2, 6)
-            .p(0, u.bq)
-            .p(1, ptr::addr_of_mut!(u.bs).cast())
+            .ptrs((u.bq, ptr::addr_of_mut!(u.bs)))
             .b(2, true);
         unsafe { f1a2_try(3, &mut rbq)? };
         for w in 0..words {
@@ -553,11 +551,10 @@ pub(super) unsafe fn emit_elements(
         let mut ree = SiftF1APgReq::sub(1)
             .i(1, 2)
             .i(2, 6)
-            .p(0, u.eev)
-            .p(1, ev.as_mut_ptr().cast())
+            .ptrs((u.eev, ev.as_mut_ptr()))
             .u(0, eb0.layout.n_elems)
-            .p(2, ptr::from_ref(&uin).cast_mut().cast())
-            .p(3, keep.cast())
+            .p(2, ptr::from_ref(&uin).cast_mut())
+            .p(3, keep)
             .b(1, true);
         unsafe { f1a2_try(3, &mut ree)? };
         uin.elem_mask = keep;
@@ -571,9 +568,7 @@ pub(super) unsafe fn emit_elements(
             let mut rp = SiftF1APgReq::sub(1)
                 .i(1, 2)
                 .i(2, 5)
-                .p(0, ptr::addr_of_mut!(u.em).cast())
-                .p(1, u.fv.as_mut_ptr().cast())
-                .p(2, ev.as_mut_ptr().cast())
+                .ptrs((ptr::addr_of_mut!(u.em), u.fv.as_mut_ptr(), ev.as_mut_ptr()))
                 .u(0, m)
                 .b(1, true);
             unsafe { f1a2_try(3, &mut rp)? };
@@ -613,12 +608,11 @@ pub(super) unsafe fn load_heap(
 }
 
 pub(super) unsafe fn test_expr(u: &mut UnRun, k: usize) -> Result<(bool, bool), SiftError> {
-    let mut rev = SiftF1APgReq::sub(0)
-        .i(1, 2)
-        .i(2, 4)
-        .p(0, u.heap_test[k])
-        .p(1, u.econtext)
-        .p(2, u.heap_slot);
+    let mut rev =
+        SiftF1APgReq::sub(0)
+            .i(1, 2)
+            .i(2, 4)
+            .ptrs((u.heap_test[k], u.econtext, u.heap_slot));
     unsafe { f1a2_try(2, &mut rev)? };
 
     Ok((!rev.b[0], !rev.b[0] && rev.u64s[0] != 0))
@@ -656,11 +650,9 @@ pub(super) unsafe fn evaluate_stream(
             let mut rv = SiftF1APgReq::sub(1)
                 .i(1, 2)
                 .i(2, 3)
-                .p(0, rec)
-                .p(1, u.bcx.cast())
-                .p(2, ev.as_mut_ptr().cast())
+                .ptrs((rec, u.bcx, ev.as_mut_ptr()))
                 .u(0, nel)
-                .p(3, late.cast());
+                .p(3, late);
             unsafe { f1a2_try(3, &mut rv)? };
         }
         let x = unsafe { &*u.x };
@@ -714,13 +706,13 @@ pub(super) unsafe fn evaluate_stream(
                 .i(2, 7)
                 .p(0, u.tests)
                 .i(3, k as i32)
-                .p(1, ev.as_mut_ptr().cast())
+                .p(1, ev.as_mut_ptr())
                 .u(0, nel)
-                .p(2, outer.as_mut_ptr().cast())
-                .p(3, u.fv.as_mut_ptr().cast())
+                .p(2, outer.as_mut_ptr())
+                .p(3, u.fv.as_mut_ptr())
                 .u(1, row)
-                .p(4, late.cast())
-                .p(5, if held { err_p.cast() } else { ptr::null_mut() });
+                .p(4, late)
+                .p(5, if held { err_p } else { ptr::null_mut() });
             if nel > 0 {
                 unsafe { f1a2_try(3, &mut rto)? };
             }
@@ -741,7 +733,7 @@ pub(super) unsafe fn emit_late(
         none[k].r#type = u.st[0].etype[k] as c_int;
     }
     let mut rl = element_request(u, row)
-        .p(2, none.as_mut_ptr().cast())
+        .p(2, none.as_mut_ptr())
         .p(3, error)
         .i(
             3,
@@ -786,10 +778,8 @@ pub(super) unsafe fn open_shared(
     let mut rso = SiftF1APgReq::sub(0)
         .i(1, 1)
         .i(2, 4)
-        .p(0, unsafe { cur_mcxt() }.cast())
-        .p(1, snap)
-        .p(2, input.cast())
-        .p(4, ptr::from_mut(&mut scan).cast());
+        .ptrs((unsafe { cur_mcxt() }, snap, input))
+        .p(4, ptr::from_mut(&mut scan));
     unsafe { f1a2_try(3, &mut rso)? };
     let src = rso.p[2];
     for i in 0..n {
@@ -848,10 +838,8 @@ pub(super) unsafe fn open_alone(
     let mut rso = SiftF1APgReq::sub(0)
         .i(1, 1)
         .i(2, 4)
-        .p(0, unsafe { cur_mcxt() }.cast())
-        .p(1, snap)
-        .p(2, ptr::addr_of_mut!(u.r#in).cast())
-        .p(4, ptr::from_ref(&sc).cast_mut().cast());
+        .ptrs((unsafe { cur_mcxt() }, snap, ptr::addr_of_mut!(u.r#in)))
+        .p(4, ptr::from_ref(&sc).cast_mut());
     unsafe { f1a2_try(3, &mut rso)? };
     u.src = rso.p[2];
 
@@ -862,8 +850,7 @@ fn element_request(u: &mut UnRun, row: u32) -> SiftF1APgReq {
     SiftF1APgReq::sub(1)
         .i(1, 2)
         .i(2, 5)
-        .p(0, ptr::addr_of_mut!(u.em).cast())
-        .p(1, u.fv.as_mut_ptr().cast())
+        .ptrs((ptr::addr_of_mut!(u.em), u.fv.as_mut_ptr()))
         .u(0, row)
 }
 

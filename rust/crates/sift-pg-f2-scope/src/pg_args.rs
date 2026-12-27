@@ -13,9 +13,15 @@ pub struct PgArgs {
 #[cfg(feature = "testing")]
 impl PgArgs {
     #[inline]
-    pub(crate) fn new(pointers: &[*mut c_void], unsigned: &[u64], signed: &[i64]) -> Self {
+    pub(crate) fn new(
+        pointers: impl sift_pg_base::frame::FramePointers,
+        unsigned: &[u64],
+        signed: &[i64],
+    ) -> Self {
+        let mut p = [core::ptr::null_mut(); 10];
+        pointers.write(&mut p);
         Self {
-            p: slots(pointers),
+            p,
             u: slots(unsigned),
             i: slots(signed),
         }

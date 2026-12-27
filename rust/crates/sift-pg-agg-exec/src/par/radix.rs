@@ -42,8 +42,7 @@ const fn typealign(align: usize, v: usize) -> usize {
 pub unsafe fn chunk_at(c: *mut CSiftParCoord, idx: u32) -> *mut CSiftRadixChunk {
     // SAFETY: `chunk_pool_off` and `idx` point into the shared chunk pool.
     unsafe {
-        c.cast::<u8>()
-            .add((*c).chunk_pool_off + (idx as usize) * SIFT_RADIX_CHUNK_SIZE)
+        c.byte_add((*c).chunk_pool_off + (idx as usize) * SIFT_RADIX_CHUNK_SIZE)
             .cast()
     }
 }
@@ -51,17 +50,13 @@ pub unsafe fn chunk_at(c: *mut CSiftParCoord, idx: u32) -> *mut CSiftRadixChunk 
 #[inline]
 unsafe fn morsel_of(c: *mut CSiftParCoord) -> *mut CSiftMorselQueue {
     // SAFETY: `morsel_off` points to the embedded `SiftMorselQueue`.
-    unsafe { c.cast::<u8>().add((*c).morsel_off).cast() }
+    unsafe { c.byte_add((*c).morsel_off).cast() }
 }
 
 #[inline]
 pub unsafe fn queue_at(c: *mut CSiftParCoord, w: i32) -> *mut c_void {
     // SAFETY: `mq_off` and `mq_size` point to worker `w`'s `shm_mq`.
-    unsafe {
-        c.cast::<u8>()
-            .add((*c).mq_off + (w as usize) * (*c).mq_size)
-            .cast()
-    }
+    unsafe { c.byte_add((*c).mq_off + (w as usize) * (*c).mq_size).cast() }
 }
 
 pub fn cached_wait_event(slot: &AtomicU32, name: &CStr) -> Result<u32, SiftError> {

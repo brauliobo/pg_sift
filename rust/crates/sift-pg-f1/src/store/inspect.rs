@@ -4,7 +4,7 @@ use crate::store::shims::sift_f1i_verify_run_try;
 use core::ffi::c_void;
 use core::slice;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 
 use crate::consts::SIFT_BLCKSZ;
@@ -121,7 +121,7 @@ pub unsafe extern "C" fn sift_rs_f1_inspect_status_bytes(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_verify_run(
     ck: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     heapallindexed: bool,
     ops: *const c_void,
     ctx: *mut c_void,

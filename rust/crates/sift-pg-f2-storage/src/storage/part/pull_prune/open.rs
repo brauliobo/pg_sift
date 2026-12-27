@@ -2,7 +2,7 @@ use super::*;
 
 pub unsafe fn sift_rs_f2_pull_prune_open(
     pr: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     pin: *mut c_void,
     cd: *const c_void,
     st_ptr: *mut c_void,

@@ -1,12 +1,12 @@
 //! SQL test harnesses for `check` (`sift_test_check_flip`, `sift_test_check_legacy_delvec`,
 //! `sift_test_check_rewrite`).
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::{size_of, zeroed};
 use core::{ptr, slice};
 
-use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::f2::manifest::fsm_release_guard::{
@@ -187,7 +187,7 @@ where
             );
             first_vecs[k][g] = (cells[k].len as usize / csize) as u32;
             if p0 < p1 {
-                let mut uc = F2tCall::default().with_ptrs([(&raw const cds[k]).cast_mut().cast()]);
+                let mut uc = F2tCall::default().p(0, (&raw const cds[k]).cast_mut());
                 uc.p[1] = sec[cds[k].cells_off as usize + p0 as usize..]
                     .as_ptr()
                     .cast_mut()
@@ -416,7 +416,7 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
             );
             cdir[k][g] = (cells[k].len as usize / csize) as u32;
             if p0 < p1 {
-                let mut uc = F2tCall::default().with_ptrs([(&raw const *cd).cast_mut().cast()]);
+                let mut uc = F2tCall::default().p(0, (&raw const *cd).cast_mut());
                 uc.p[1] = sec[cd.cells_off as usize + p0 as usize..]
                     .as_ptr()
                     .cast_mut()
@@ -573,7 +573,7 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
 }
 
 pub(super) fn preagg_wire_op(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     inspect_only: bool,
 ) -> Result<Option<String>, SiftError> {
     let meta = col_meta_read(rel)?;
@@ -584,8 +584,7 @@ pub(super) fn preagg_wire_op(
             for i in 0..ledger.n {
                 // SAFETY: `SiftDerivedRecord` is POD.
                 let mut rec: SiftDerivedRecord = unsafe { zeroed() };
-                let mut gc = F2tCall::default();
-                gc.p[0] = (&raw const ledger).cast_mut().cast();
+                let mut gc = F2tCall::default().p(0, (&raw const ledger).cast_mut());
                 gc.i[0] = i64::from(i);
                 gc.p[1] = (&raw mut rec).cast();
                 host_call(151, &mut gc)?;
@@ -626,8 +625,7 @@ pub(super) fn preagg_wire_op(
         for i in 0..ledger.n {
             // SAFETY: `SiftDerivedRecord` is POD.
             let mut rec: SiftDerivedRecord = unsafe { zeroed() };
-            let mut gc = F2tCall::default();
-            gc.p[0] = (&raw const ledger).cast_mut().cast();
+            let mut gc = F2tCall::default().p(0, (&raw const ledger).cast_mut());
             gc.i[0] = i64::from(i);
             gc.p[1] = (&raw mut rec).cast();
             host_call(151, &mut gc)?;
@@ -705,12 +703,12 @@ pub(super) fn preagg_wire_op(
         if rewritten == 0 {
             return Err(err_msg("derived preagg index has no SEC_PREAGG part"));
         }
-        let mut wc = F2tCall::default().with_ptrs([
+        let mut wc = F2tCall::default().ptrs((
             rel,
-            (&raw const next).cast_mut().cast(),
-            (&raw const ledger).cast_mut().cast(),
-            (&raw mut guard).cast(),
-        ]);
+            (&raw const next).cast_mut(),
+            (&raw const ledger).cast_mut(),
+            &raw mut guard,
+        ));
         host_call(154, &mut wc)?;
         return Ok(Some(format!("v{old_ver}->v{new_ver}")));
     }

@@ -11,7 +11,7 @@ use crate::f2::storage::l0::ops::{
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_xlog_append(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     buf: c_int,
     part_gen: u64,
     part_id: u32,
@@ -25,9 +25,9 @@ pub unsafe fn sift_r3_l0_xlog_append(
 ) -> Result<(), sift_host::SiftError> {
     // Verified SiftL0BatchHeader: nrows@0 (u32), bytes@4 (u32), xmin@8 (u32)
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let bytes = unsafe { *batch.cast::<u8>().add(4).cast::<u32>() };
+    let bytes = unsafe { *batch.byte_add(4).cast::<u32>() };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let xmin = unsafe { *batch.cast::<u8>().add(8).cast::<u32>() };
+    let xmin = unsafe { *batch.byte_add(8).cast::<u32>() };
     let rec = CXlL0Append {
         part_gen,
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

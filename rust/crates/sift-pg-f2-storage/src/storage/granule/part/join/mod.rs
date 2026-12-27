@@ -6,7 +6,7 @@ pub use self::exports::sift_r3_part_write_joined;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{CGranuleDesc, CPartBuf, CPartDesc};
@@ -26,7 +26,7 @@ use crate::f2::storage::part::base::read::sift_part_section;
 
 #[repr(C)]
 struct JoinFill {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     src: *const *mut c_void,
     first: *const u32,
     dir: *const CGranuleDesc,
@@ -49,7 +49,7 @@ pub(crate) fn inline_sec_bytes(secs: &[CSecInput], nsec: usize) -> u64 {
 }
 
 fn read_sec(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     p: *const c_void,
     tag: u16,
     len: &mut u64,
@@ -65,7 +65,7 @@ fn read_sec(
 }
 
 fn join_section(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     p: *const c_void,
     tag: u16,
     need: u64,
@@ -80,7 +80,7 @@ fn join_section(
     Ok(sec)
 }
 
-fn join_tstride(rel: *mut c_void, p: *const c_void) -> Result<*const c_char, SiftError> {
+fn join_tstride(rel: *mut HostRel, p: *const c_void) -> Result<*const c_char, SiftError> {
     let mut len = 0u64;
     let pts = read_sec(rel, p, SEC_GRANULE_TSTRIDE, &mut len)?.cast::<c_char>();
     if pts.is_null() {
@@ -160,7 +160,7 @@ fn any_tid_hash(src: *const *mut c_void, n: c_int) -> bool {
 }
 
 fn join_tid_hash(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     src: *const *mut c_void,
     n: c_int,
     first: *const u32,
@@ -220,7 +220,7 @@ fn join_tid_hash(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_r3_parts_joinable(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     src: *const *mut c_void,
     n: c_int,
     freeze: bool,

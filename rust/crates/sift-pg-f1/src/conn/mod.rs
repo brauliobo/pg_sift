@@ -17,7 +17,7 @@ use core::ptr;
 use sift_col_api::ConnWhy;
 use std::collections::HashMap;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SiftConnStampC, sift_r3_mcxt_current};
@@ -101,8 +101,8 @@ struct ConnJournalInfo {
 }
 
 unsafe fn read_conn_journal_info(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     snap: *mut c_void,
 ) -> Result<ConnJournalInfo, SiftError> {
     let mut info = ConnJournalInfo {
@@ -133,8 +133,8 @@ unsafe fn read_conn_journal_info(
 }
 
 pub(crate) unsafe fn conn_vouch_impl(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stamp: &SiftConnStampC,
     snap: *mut c_void,
 ) -> Result<(c_int, *mut c_void, i16), SiftError> {
@@ -168,8 +168,8 @@ pub(crate) unsafe fn conn_vouch_impl(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn conn_changed_impl(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stamp: &SiftConnStampC,
     snap: *mut c_void,
     cap: u32,
@@ -223,7 +223,7 @@ pub(crate) unsafe fn conn_changed_impl(
                     if tr.fill.is_some() {
                         crate::guard::host_try(|eb| {
                             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_tags_fill_cb`.
-                            unsafe { sift_r3_conn_tags_fill_cb(tags, index, eb) }
+                            unsafe { sift_r3_conn_tags_fill_cb(tags, index.cast(), eb) }
                         })?;
                     }
                     tr.all || ((tr.map[(tag / 8) as usize] >> (tag % 8)) & 1) != 0
@@ -450,8 +450,8 @@ pub unsafe fn sift_rs_conn_tags(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_conn_take(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     resolve: *mut c_void,
     stamp: *mut SiftConnStampC,
     gen_out: *mut SiftConnGenC,
@@ -503,7 +503,7 @@ pub unsafe extern "C" fn sift_rs_conn_take(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_conn_gen(
-    index: *mut c_void,
+    index: *mut HostRel,
     gen_out: *mut SiftConnGenC,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -517,8 +517,8 @@ pub unsafe extern "C" fn sift_rs_conn_gen(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_conn_vouches(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stamp: *const SiftConnStampC,
     snap: *mut c_void,
     out: *mut c_int,
@@ -536,8 +536,8 @@ pub unsafe fn sift_rs_conn_vouches(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_conn_changed(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stamp: *const SiftConnStampC,
     snap: *mut c_void,
     cap: u32,

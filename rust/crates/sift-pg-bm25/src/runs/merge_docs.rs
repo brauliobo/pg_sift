@@ -143,10 +143,7 @@ pub(super) unsafe fn batch_put_rs(
 
 /// # Safety
 /// `bt` must be valid.
-pub unsafe fn sift_rs_r3_batch_flush(
-    bt: *mut CBatch,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_r3_batch_flush(bt: *mut CBatch, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: caller provides valid `bt`.
     unsafe {
         match batch_flush_rs(&mut *bt, err) {

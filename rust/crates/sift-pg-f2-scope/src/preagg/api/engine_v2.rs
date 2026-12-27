@@ -10,7 +10,7 @@ use sift_pg_base::pg::frame::pg_result;
 pub(crate) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 #[inline]
 pub(crate) unsafe fn sift_part_section_length(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     sec: *const crate::shared::CSecDirEntry,
 ) -> u64 {
@@ -156,7 +156,7 @@ pub(super) fn compute_plan_flags(plan: &SiftPreaggPlan) -> u32 {
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_gran_exceeds_budget(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
     cube: c_int,
     g: u32,
@@ -183,7 +183,7 @@ pub unsafe extern "C" fn sift_preagg_gran_exceeds_budget(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_part_open_embedded(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     tag: u16,
     off: u64,
@@ -206,7 +206,7 @@ pub unsafe extern "C" fn sift_preagg_part_open_embedded(
 /// `rel` and `part` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_part_open_section(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     tag: u16,
 ) -> *mut CPreaggPart {
@@ -227,7 +227,7 @@ pub unsafe extern "C" fn sift_preagg_part_open_section(
 /// `rel` and `part` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_part_open(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
 ) -> *mut CPreaggPart {
     // SAFETY: delegates to `sift_preagg_part_open_section` with `(sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16)` (12).
@@ -246,7 +246,7 @@ pub unsafe extern "C" fn sift_preagg_part_open(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_gran_nulls_read(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
     cube: c_int,
     g: u32,
@@ -268,7 +268,7 @@ pub unsafe extern "C" fn sift_preagg_gran_nulls_read(
 }
 
 unsafe fn gran_read_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
     cube: c_int,
     g: u32,
@@ -295,7 +295,7 @@ unsafe fn gran_read_impl(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_gran_read(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
     cube: c_int,
     g: u32,
@@ -311,7 +311,7 @@ pub unsafe extern "C" fn sift_preagg_gran_read(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_gran_read_view(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
     cube: c_int,
     g: u32,
@@ -327,7 +327,7 @@ pub unsafe extern "C" fn sift_preagg_gran_read_view(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_gran_read_projected(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
     cube: c_int,
     g: u32,
@@ -344,7 +344,7 @@ pub unsafe extern "C" fn sift_preagg_gran_read_projected(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_gran_read_projected_owned(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
     cube: c_int,
     g: u32,
@@ -361,7 +361,7 @@ pub unsafe extern "C" fn sift_preagg_gran_read_projected_owned(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_gran_wire_len(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
     cube: c_int,
     g: u32,
@@ -387,7 +387,7 @@ pub unsafe extern "C" fn sift_preagg_gran_wire_len(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cube_skipped_grans(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
     cube: c_int,
 ) -> u32 {
@@ -412,7 +412,7 @@ pub unsafe extern "C" fn sift_preagg_cube_skipped_grans(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_dist_span_read(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
     off: u64,
     len: u64,
@@ -438,7 +438,7 @@ pub unsafe extern "C" fn sift_preagg_dist_span_read(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_dist_read(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
     dref: *const crate::shared::SiftPreaggDistRef,
 ) -> *mut u8 {
@@ -452,7 +452,7 @@ pub unsafe extern "C" fn sift_preagg_dist_read(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_gran_dist_read(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     gran: *const CPreaggGran,
     dref: *const crate::shared::SiftPreaggDistRef,
 ) -> *mut u8 {
@@ -474,7 +474,7 @@ pub unsafe extern "C" fn sift_preagg_gran_dist_read(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_gran_dist_batch_read(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     gran: *const CPreaggGran,
     refs: *const *const crate::shared::SiftPreaggDistRef,
     n: c_int,
@@ -602,7 +602,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_v2_remap_images(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_v2_copy_granule(
     b: *mut CPreaggBuild,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     src: *const CPreaggPart,
     sec: *const c_char,
     from: u32,
@@ -617,7 +617,7 @@ pub(crate) unsafe fn sift_preagg_v2_copy_granule(
         pg_result(rel, || {
             sift_rs_preagg_v2_copy_granule(
                 b,
-                rel,
+                rel.cast(),
                 src,
                 sec.cast(),
                 from,
@@ -638,7 +638,7 @@ pub(crate) unsafe fn sift_preagg_v2_copy_granule(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_v2_join(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     src: *const *mut c_void,
     n: c_int,
     dir: *mut sift_abi::ffi::CSiftGranuleDesc,

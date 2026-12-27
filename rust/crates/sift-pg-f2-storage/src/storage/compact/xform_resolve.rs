@@ -25,7 +25,7 @@ pub unsafe fn sift_transform_resolve_preagg(
     unsafe {
         sift_f2_pg_xform_visit(1);
         let p = &*part;
-        pg_result_out(base_rel, false, |ok| {
+        pg_result_out(base_rel.cast(), false, |ok| {
             sift_rs_xform_resolve_preagg(
                 base_rel,
                 p.hdr.part_gen,
@@ -52,7 +52,7 @@ pub unsafe fn sift_transform_resolve_preagg_desc(
     // SAFETY: `desc` is valid; zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         let d = &*desc;
-        pg_result_out(base_rel, false, |ok| {
+        pg_result_out(base_rel.cast(), false, |ok| {
             sift_rs_xform_resolve_preagg(
                 base_rel,
                 d.part_gen,
@@ -79,7 +79,7 @@ pub unsafe fn sift_transform_source_gens(
     unsafe {
         sift_f2_pg_xform_visit(2);
         let pgen = (*part).hdr.part_gen;
-        pg_result_out(base_rel, false, |ok| {
+        pg_result_out(base_rel.cast(), false, |ok| {
             sift_rs_xform_source_gens(base_rel, part.cast(), pgen, gens, ok)
         })
     }
@@ -87,7 +87,10 @@ pub unsafe fn sift_transform_source_gens(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_to_scope_log`.
-pub unsafe fn sift_transform_to_scope_log(rel: *mut c_void, log: *mut CSiftLineageLog) -> bool {
+pub unsafe fn sift_transform_to_scope_log(
+    rel: *mut sift_abi::HostRel,
+    log: *mut CSiftLineageLog,
+) -> bool {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         sift_f2_pg_xform_visit(3);
@@ -98,7 +101,7 @@ pub unsafe fn sift_transform_to_scope_log(rel: *mut c_void, log: *mut CSiftLinea
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_has_folded`.
 pub unsafe fn sift_transform_has_folded(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     retired: *const u64,
     nretired: u32,
     deltas_only: bool,
@@ -146,7 +149,7 @@ pub unsafe fn sift_transform_read_preagg_corrs(
             return false;
         }
         let pgen = (*part).hdr.part_gen;
-        pg_result_out(base_rel, false, |ok| {
+        pg_result_out(base_rel.cast(), false, |ok| {
             sift_rs_xform_read_preagg_corrs(base_rel, pgen, previous, out, ok)
         })
     }

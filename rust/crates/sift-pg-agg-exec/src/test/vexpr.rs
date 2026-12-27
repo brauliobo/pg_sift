@@ -395,7 +395,10 @@ fn compile_vx_text(
     Ok((ok, ts_kind))
 }
 
-pub fn run_vexpr_compiles(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
+pub fn run_vexpr_compiles(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> TestResult<(u64, bool)> {
     let text = fc_string(fcinfo, 0, err)?;
     // SAFETY: zero-initialized `CSiftVexprProg` is valid.
     let mut prog: CSiftVexprProg = unsafe { MaybeUninit::zeroed().assume_init() };
@@ -422,7 +425,10 @@ fn parse_vx_i128(s: &str) -> (u64, i64) {
     (acc as u64, (acc >> 64) as i64)
 }
 
-pub fn run_vexpr(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
+pub fn run_vexpr(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> TestResult<(u64, bool)> {
     let rsi = init_srf(fcinfo, err)?;
     let text = fc_string(fcinfo, 0, err)?;
     // SAFETY: zero-initialized `CSiftVexprProg` is valid.
@@ -446,17 +452,20 @@ pub fn run_vexpr(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, 
     let (c4, n4) = read_f64_arr(fcinfo, 5, err)?;
     let (md, mn) = read_bool_arr(fcinfo, 6, err)?;
     let (dd, dn) = pg_read_jsonb_arr(fcinfo, 7, err)?;
-    let opt_read =
-        |idx: i32,
-         f: fn(*mut c_void, i32, *mut SiftErrBuf) -> TestResult<(Vec<u64>, Vec<bool>)>|
-         -> TestResult<Option<(Vec<u64>, Vec<bool>)>> {
-            let (_, isnull, _) = fc_arg(fcinfo, idx, err)?;
-            if isnull {
-                Ok(None)
-            } else {
-                Ok(Some(f(fcinfo, idx, err)?))
-            }
-        };
+    let opt_read = |idx: i32,
+                    f: fn(
+        *mut sift_abi::HostCallInfo,
+        i32,
+        *mut SiftErrBuf,
+    ) -> TestResult<(Vec<u64>, Vec<bool>)>|
+     -> TestResult<Option<(Vec<u64>, Vec<bool>)>> {
+        let (_, isnull, _) = fc_arg(fcinfo, idx, err)?;
+        if isnull {
+            Ok(None)
+        } else {
+            Ok(Some(f(fcinfo, idx, err)?))
+        }
+    };
     let (_, act_null, _) = fc_arg(fcinfo, 8, err)?;
     let act_arr = if act_null {
         None

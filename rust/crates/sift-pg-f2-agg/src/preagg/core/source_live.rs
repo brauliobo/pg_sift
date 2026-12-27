@@ -4,8 +4,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::preagg::source_rank::{dv_masks_equal, live_part_eligible};
 
 use super::abi::{
@@ -398,7 +398,7 @@ pub unsafe extern "C" fn sift_preagg_record_section(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_record_open(
     stored: *const CSiftPreaggStored,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     record: *const SiftDerivedRecord,
     o: *const CSiftF2GranOffer,
@@ -410,7 +410,7 @@ pub unsafe extern "C" fn sift_preagg_record_open(
             let mut out: *mut c_void = ptr::null_mut();
             sift_pg_pp_call_c(
                 8,
-                rel,
+                rel.cast(),
                 part.cast_mut(),
                 ptr::addr_of_mut!(out).cast(),
                 ptr::null_mut(),
@@ -534,7 +534,7 @@ pub(crate) fn copy_cstr_to_buf(dst: &mut [c_char; 40], src: &[u8]) {
 
 pub(crate) unsafe fn live_parts_inner(
     stored: *mut CSiftPreaggStored,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     store: *mut c_void,
     plan: *mut *const CSiftPlanSnapshot,
@@ -554,8 +554,12 @@ pub(crate) unsafe fn live_parts_inner(
         let sr = &*stored;
         let snap = (*filter).snap;
         let host_s = super::abi::CSiftAggProjHost::for_base(
-            if heap == base { ptr::null_mut() } else { heap },
-            base,
+            if heap == base.cast() {
+                ptr::null_mut()
+            } else {
+                heap
+            },
+            base.cast(),
             snap,
             store,
             sr.att_bloom,
@@ -587,11 +591,11 @@ pub(crate) unsafe fn live_parts_inner(
             let px = *parts.seg_pdel.add(seg);
             let vis = *parts.vis.add(i);
             let del_heard = vis == SPV_LIVE_DV
-                && sift_pg_pp_call_c(16, base, heap, snap, ptr::null_mut(), 0, 0, err);
+                && sift_pg_pp_call_c(16, base, heap.cast(), snap, ptr::null_mut(), 0, 0, err);
             return_on_error!(err, ptr::null_mut());
             let meets_pend = !sr.live && sift_proj_part_meets_pend(d.cast(), px.cast());
             let has_pdel_and_cd =
-                heap != base && !px.is_null() && (*(*pl).tails.add(seg)).has_col_delta;
+                heap != base.cast() && !px.is_null() && (*(*pl).tails.add(seg)).has_col_delta;
             if !live_part_eligible(
                 dr.level,
                 dr.nrows as u32,

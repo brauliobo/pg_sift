@@ -60,7 +60,7 @@ thread_local! {
 pub(super) fn with_temp_segment<T>(
     parent: *mut c_void,
     name: &core::ffi::CStr,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     entry: &SiftSegEntry,
     f: impl FnOnce(*mut CSiftSegment) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
@@ -77,7 +77,7 @@ pub(super) fn with_temp_segment<T>(
 
 fn with_seg_cx(
     name: &core::ffi::CStr,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     entry: &SiftSegEntry,
     f: impl FnOnce(*mut CSiftSegment) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
@@ -99,7 +99,7 @@ fn with_seg_cx(
 }
 
 pub(crate) fn bulkdelete_immutable(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     entry: &SiftSegEntry,
     cb: *mut c_void,
     cb_state: *mut c_void,
@@ -124,7 +124,7 @@ pub(crate) fn bulkdelete_immutable(
 }
 
 fn dir_read_entries(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
 ) -> Result<(*mut c_void, Vec<SiftSegEntry>, f32, f32), SiftError> {
     let r = maintenance_ops::read_dir(index)?;
     let snap = r.snap;
@@ -139,7 +139,7 @@ fn dir_free(snap: *mut c_void) -> Result<(), SiftError> {
     Ok(())
 }
 
-fn dirty_segment(index: *mut c_void, seg_gen: u64) -> Result<bool, SiftError> {
+fn dirty_segment(index: *mut sift_abi::HostRel, seg_gen: u64) -> Result<bool, SiftError> {
     let (snap, segs, _, _) = dir_read_entries(index)?;
     let dirty = segs.iter().any(|s| {
         s.seg_gen == seg_gen && s.kind == SIFT_SEG_IMMUTABLE && (s.flags & SIFT_SEG_DIRTY) != 0
@@ -148,7 +148,7 @@ fn dirty_segment(index: *mut c_void, seg_gen: u64) -> Result<bool, SiftError> {
     Ok(dirty)
 }
 
-pub(crate) fn refresh_dead_tables(index: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn refresh_dead_tables(index: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     let (snap, segs, k1, b) = dir_read_entries(index)?;
     let rf = CSiftScoreRef {
         k1,
@@ -178,7 +178,10 @@ pub(crate) fn refresh_dead_tables(index: *mut c_void) -> Result<(), SiftError> {
     res
 }
 
-pub(crate) fn open_buffer_due(index: *mut c_void, reads_paid: bool) -> Result<bool, SiftError> {
+pub(crate) fn open_buffer_due(
+    index: *mut sift_abi::HostRel,
+    reads_paid: bool,
+) -> Result<bool, SiftError> {
     let (snap, segs, _, _) = dir_read_entries(index)?;
     let res = (|| -> Result<bool, SiftError> {
         for s in &segs {
@@ -206,7 +209,7 @@ pub(crate) fn open_buffer_due(index: *mut c_void, reads_paid: bool) -> Result<bo
 }
 
 pub(crate) fn maint_wbuf_walked(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     seg_gen: u64,
     docs: u64,
     ndocs: u64,
@@ -317,7 +320,7 @@ pub(crate) fn worker_main(main_arg: u64, promote: bool) -> Result<(), SiftError>
 }
 
 pub(crate) fn record_meta_failure(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     err_data: *mut c_void,
 ) -> Result<(), SiftError> {
     super::pg_syms::pg_try(|| host::record_failure(index, err_data))?;
@@ -344,7 +347,7 @@ pub(crate) fn maint_worker_failed_after_abort(
 }
 
 pub(crate) fn run_step(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     propagate: bool,
     step_fn: *mut c_void,
     arg: *mut c_void,
@@ -380,7 +383,7 @@ pub(crate) fn merge_range_workers() -> Result<i32, SiftError> {
 }
 
 fn open_live(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ins: &[SiftSegEntry],
     mcxt: *mut c_void,
     bas: *mut c_void,
@@ -413,7 +416,7 @@ fn close_live(segs: &[*mut CSiftSegment]) {
 }
 
 fn merge_stream_runs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     wt: *mut c_void,
     ins: &[SiftSegEntry],
     rf: *const CSiftScoreRef,
@@ -453,7 +456,7 @@ fn merge_stream_runs(
 }
 
 fn merge_alone(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     wt: *mut c_void,
     ins: &[SiftSegEntry],
     rf: *const CSiftScoreRef,
@@ -507,7 +510,7 @@ pub(super) fn merge_admission(ins: &[SiftSegEntry]) -> Result<(i32, i32, bool), 
 }
 
 pub(crate) fn merge_ranges(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     wt: *mut c_void,
     ins: &[SiftSegEntry],
     rf: *const CSiftScoreRef,
@@ -541,7 +544,7 @@ pub(crate) fn merge_ranges(
     let rbytes = merge_range_bytes(budget, rknob);
     let max_ranges = (MAX_RANGES as i32).min(RANGES_PER_PARTICIPANT * (nworkers + 1));
     let cut_res = maintenance_ops::segment_cuts(
-        cxt,
+        cxt.cast(),
         segs.as_ptr().cast_mut().cast(),
         rbytes,
         segs.len() as i64,

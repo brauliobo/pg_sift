@@ -2,8 +2,8 @@
 
 use crate::types::{CSiftCompactCut, CSiftPartitionEntry};
 use core::ffi::{c_int, c_void};
-use sift_abi::HostMemCtx;
 use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef};
+use sift_abi::{HostMemCtx, HostRel};
 
 /// C-ABI mirror of `SiftCompactResult` (`compact.h`, 120 bytes).
 #[repr(C)]
@@ -35,7 +35,7 @@ const _: () = assert!(core::mem::size_of::<crate::types::CSiftCompactResult>() =
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftCompactBatch {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub entry: *const CSiftPartitionEntry,
     pub spec: *const sift_pg_base::abi::sift_types::CSiftPartSpec,
     pub cut: CSiftCompactCut,

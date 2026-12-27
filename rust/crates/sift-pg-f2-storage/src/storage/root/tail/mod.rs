@@ -11,7 +11,7 @@ use core::mem::zeroed;
 use core::ptr;
 
 use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::tail_pass::rehome::Stats;
 use sift_f2_wire::tail_pass::relocate::{
     self, Cursor, Holders, Host, Item, PiecesMove, Policy, Rewrite,
@@ -43,7 +43,7 @@ use self::rehome::run_rehome_impl;
 use crate::f2::storage::root::pg_prims::sift_f2_pg_horizon_vac_begin_try;
 
 struct RelocateHost {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     horizon: u64,
     outer: *mut c_void,
@@ -54,7 +54,7 @@ struct RelocateHost {
 }
 
 impl RelocateHost {
-    unsafe fn new(rel: *mut c_void, store: *const c_void, horizon: u64) -> Self {
+    unsafe fn new(rel: *mut HostRel, store: *const c_void, horizon: u64) -> Self {
         Self {
             rel,
             store,
@@ -343,7 +343,7 @@ impl<'t> Host<'t> for RelocateHost {
 /// # Safety
 /// `rel` and `store` must be valid; `lock_skipped` may be null.
 pub unsafe extern "C" fn sift_f2_tail_relocate_ex(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     horizon: u64,
     _hot_cut: i64,
@@ -396,7 +396,7 @@ pub unsafe extern "C" fn sift_f2_tail_relocate_ex(
 /// `rel` and `store` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_tail_relocate(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     horizon: u64,
     hot_cut: i64,
@@ -419,7 +419,7 @@ pub unsafe extern "C" fn sift_f2_tail_relocate(
 /// # Safety
 /// `rel` must be valid; `guard` may be null; `write_fn` is a valid C callback.
 pub unsafe fn sift_tail_write_below_cut(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     want_blocks: u64,
     cut: u32,
     guard: *mut c_void,
@@ -470,7 +470,7 @@ pub unsafe fn sift_tail_write_below_cut(
 /// # Safety
 /// `rel` must be a valid open PostgreSQL `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tail_slab_run_start(rel: *mut c_void, high_water: u32) -> u32 {
+pub unsafe extern "C" fn sift_tail_slab_run_start(rel: *mut HostRel, high_water: u32) -> u32 {
     // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(rel, high_water, |out, eb| {
@@ -486,7 +486,7 @@ pub unsafe extern "C" fn sift_tail_slab_run_start(rel: *mut c_void, high_water: 
 /// `rel`, `meta`, and `key` must be valid; `resume` may be null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tail_collect(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     meta: *const c_void,
     slab_lo: u32,
     key: *mut u8,

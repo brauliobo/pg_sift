@@ -38,7 +38,7 @@ use core::mem::offset_of;
 use sift_abi::ffi::CRelFileLocator;
 pub use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_DV_SETTLED};
 pub use sift_abi::pg::FIRST_NORMAL_XID;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::types::CSiftF2Store;
@@ -166,7 +166,7 @@ pub(super) fn check_interrupts() -> Result<(), SiftError> {
 }
 
 fn read_col_meta(
-    rel: *mut c_void,
+    rel: *mut HostRel,
 ) -> Result<sift_f2_manifest::wire::SiftColMetaPageData, SiftError> {
     let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
     host_try(|eb| unsafe { crate::host::sift_f2_pg_col_meta_read_try(rel, &mut meta, eb) })?;
@@ -184,7 +184,7 @@ pub fn alloc_mcxt(parent: *mut c_void, name: &core::ffi::CStr) -> Result<*mut c_
     Ok(io.p3)
 }
 
-pub fn def_att_info(rel: *mut c_void, att: c_int) -> Result<(u64, *const c_char), SiftError> {
+pub fn def_att_info(rel: *mut HostRel, att: c_int) -> Result<(u64, *const c_char), SiftError> {
     let mut flags = 0u64;
     let mut nm: *const c_char = core::ptr::null();
     host_try(|eb| unsafe {
@@ -207,7 +207,7 @@ pub fn def_att_info(rel: *mut c_void, att: c_int) -> Result<(u64, *const c_char)
 
 #[allow(clippy::too_many_arguments)]
 pub fn vm_call_u64_b(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     op: c_int,
     a: u64,
     b: u64,
@@ -241,7 +241,7 @@ pub fn vm_call_u64_b(
 }
 
 pub fn stage_add_packed(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ts: *mut c_void,
     key: *const u8,
     tid: u64,
@@ -375,7 +375,7 @@ pub struct CSiftF2HostOps {
     pub load_options: *const c_void,
     pub build_col_remap: unsafe extern "C" fn(
         *const c_void,
-        *mut c_void,
+        *mut HostRel,
         *const c_void,
         *mut c_void,
     ) -> *const c_void,
@@ -507,7 +507,7 @@ pub unsafe fn sift_f2_pg_module_version() -> *const c_char {
 }
 
 pub unsafe fn sift_f2_pg_ser_op_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     arg: u64,
     op: c_int,
@@ -515,7 +515,7 @@ pub unsafe fn sift_f2_pg_ser_op_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut io = CSiftF2PgIo {
-        p0: rel,
+        p0: rel.cast(),
         p1: s,
         u0: arg,
         a: op as u32,
@@ -547,7 +547,7 @@ pub unsafe fn sift_f2_pg_sys_rel_gone_try(
 }
 
 pub unsafe fn sift_f2_pg_col_meta_shm_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     tot: *mut u64,
     vis: *mut u32,
     frz: *mut u32,
@@ -556,7 +556,7 @@ pub unsafe fn sift_f2_pg_col_meta_shm_try(
     let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
     crate::try_status!(unsafe { crate::host::sift_f2_pg_col_meta_read_try(rel, &mut meta, err) });
     let mut io = CSiftF2PgIo {
-        p0: rel,
+        p0: rel.cast(),
         cp0: core::ptr::from_ref(&meta).cast(),
         ..Default::default()
     };
@@ -572,14 +572,14 @@ pub unsafe fn sift_f2_pg_col_meta_shm_try(
 }
 
 pub unsafe fn sift_f2_pg_pd_lock_page_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     pid: u32,
     buf_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut io = CSiftF2PgIo {
-        p0: rel,
+        p0: rel.cast(),
         a: blk,
         b: pid,
         ..Default::default()
@@ -593,7 +593,7 @@ pub unsafe fn sift_f2_pg_pd_lock_page_try(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_pg_vm_op_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     op: c_int,
     a: u64,
     b: u64,
@@ -608,7 +608,7 @@ pub unsafe fn sift_f2_pg_vm_op_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut io = CSiftF2PgIo {
-        p0: rel,
+        p0: rel.cast(),
         p1: p0,
         p2: p1,
         cp0,
@@ -635,7 +635,7 @@ pub unsafe fn sift_f2_pg_vm_op_try(
 pub unsafe fn sift_f2_pg_upg_op_try(
     op: c_int,
     relid: u32,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     msg: *const c_char,
     out0: *mut c_void,
     out_u64: *mut u64,
@@ -647,7 +647,7 @@ pub unsafe fn sift_f2_pg_upg_op_try(
         0
     };
     let mut io = CSiftF2PgIo {
-        p0: rel,
+        p0: rel.cast(),
         a: op as u32,
         b: relid,
         cp0: msg.cast(),
@@ -669,7 +669,7 @@ pub unsafe fn sift_f2_pg_upg_op_try(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_pg_def_pth_op_try(
     op: c_int,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     p0: *mut c_void,
     p1: *mut c_void,
     a: c_int,
@@ -681,7 +681,7 @@ pub unsafe fn sift_f2_pg_def_pth_op_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut io = CSiftF2PgIo {
-        p0: rel,
+        p0: rel.cast(),
         p1: p0,
         p2: p1,
         p3: out0,
@@ -706,7 +706,7 @@ pub unsafe fn sift_f2_pg_def_pth_op_try(
 unsafe extern "C" {
     pub fn sift_f2_pg_misc_op(io: *mut CSiftF2PgIo);
     pub fn sift_f2_pg_rel_info(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         loc: *mut CRelFileLocator,
         relid: *mut u32,
         relhash: *mut u32,

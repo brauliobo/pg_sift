@@ -26,7 +26,7 @@ pub use xform_pg::*;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::guard::host_try;
@@ -46,7 +46,6 @@ pub(crate) struct SiftF2StorReq {
 crate::frame_fields!(
     SiftF2StorReq,
     with_u64s => u64s: u64,
-    with_ptrs => p: *mut c_void,
     with_u32s => u32s: u32,
     with_i32s => i32s: i32,
 );
@@ -76,9 +75,7 @@ unsafe extern "C" {
 
 #[inline]
 pub(crate) fn st_req(k: i32, s: i32, p0: *mut c_void, p1: *mut c_void) -> SiftF2StorReq {
-    SiftF2StorReq::default()
-        .with_i32s([k, s])
-        .with_ptrs([p0, p1])
+    SiftF2StorReq::default().with_i32s([k, s]).ptrs((p0, p1))
 }
 
 #[inline(always)]
@@ -148,19 +145,15 @@ pub(crate) fn sql_err(
 }
 
 #[inline]
-pub(crate) unsafe fn stor_rel_info(rel: *mut c_void, loc_out: *mut c_void) -> SiftF2StorReq {
-    let mut r = SiftF2StorReq::default()
-        .with_i32s([3])
-        .with_ptrs([rel, loc_out]);
+pub(crate) unsafe fn stor_rel_info(rel: *mut HostRel, loc_out: *mut c_void) -> SiftF2StorReq {
+    let mut r = SiftF2StorReq::default().with_i32s([3]).ptrs((rel, loc_out));
     unsafe { st_fast(1, &mut r) };
     r
 }
 
 #[inline]
-pub(crate) unsafe fn stor_rel_att(rel: *mut c_void, idx: i32) -> SiftF2StorReq {
-    let mut r = SiftF2StorReq::default()
-        .with_i32s([8, idx])
-        .with_ptrs([rel]);
+pub(crate) unsafe fn stor_rel_att(rel: *mut HostRel, idx: i32) -> SiftF2StorReq {
+    let mut r = SiftF2StorReq::default().with_i32s([8, idx]).p(0, rel);
     unsafe { st_fast(1, &mut r) };
     r
 }
@@ -169,7 +162,7 @@ pub(crate) unsafe fn stor_rel_att(rel: *mut c_void, idx: i32) -> SiftF2StorReq {
 pub(crate) unsafe fn stor_store_info(store: *const c_void, part: i32) -> SiftF2StorReq {
     let mut r = SiftF2StorReq::default()
         .with_i32s([9, part])
-        .with_ptrs([store.cast_mut()]);
+        .p(0, store.cast_mut());
     unsafe { st_fast(2, &mut r) };
     r
 }

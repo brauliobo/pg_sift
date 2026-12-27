@@ -1,7 +1,7 @@
 use super::*;
 
 fn dml_store_locked_row(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     loc: &mut CSiftF2Loc,
     slot: *mut c_void,
@@ -14,7 +14,7 @@ fn dml_store_locked_row(
 }
 
 pub unsafe fn dml_insert_spec_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     sl: *mut c_void,
     cid: u32,
     tok: u32,
@@ -37,7 +37,7 @@ pub unsafe fn dml_insert_spec_try(
     d_op(
         4,
         &mut CSiftF2PgIo {
-            p0: rel,
+            p0: rel.cast(),
             a: 0,
             u0: 1,
             ..Default::default()
@@ -47,7 +47,7 @@ pub unsafe fn dml_insert_spec_try(
 }
 
 pub unsafe fn dml_complete_spec_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     sl: *mut c_void,
     ok: bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -74,7 +74,7 @@ pub unsafe fn dml_complete_spec_try(
         d_op(
             4,
             &mut CSiftF2PgIo {
-                p0: rel,
+                p0: rel.cast(),
                 a: 1,
                 ..Default::default()
             },
@@ -88,7 +88,7 @@ pub unsafe fn dml_complete_spec_try(
             d_op(
                 6,
                 &mut CSiftF2PgIo {
-                    p0: rel,
+                    p0: rel.cast(),
                     p1: sl,
                     a: SIFT_TBL_OP_INSERT,
                     ..Default::default()
@@ -100,7 +100,7 @@ pub unsafe fn dml_complete_spec_try(
 }
 
 pub unsafe fn dml_fetch_row_scoped_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     t: *mut c_void,
     sn: *mut c_void,
     sl: *mut c_void,
@@ -114,7 +114,7 @@ pub unsafe fn dml_fetch_row_scoped_try(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn dml_tuple_delete_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     tid: *mut c_void,
     cid: u32,
     sn: *mut c_void,
@@ -163,7 +163,7 @@ pub unsafe fn dml_tuple_delete_try(
             let mut ok = true;
             if pub_on || unsafe { (*s).spec.nsort } > 0 {
                 let mut sio = CSiftF2PgIo {
-                    p0: rel,
+                    p0: rel.cast(),
                     b0: true,
                     ..Default::default()
                 };
@@ -229,7 +229,7 @@ pub unsafe fn dml_tuple_delete_try(
                     d_op(
                         6,
                         &mut CSiftF2PgIo {
-                            p0: rel,
+                            p0: rel.cast(),
                             p2: old,
                             a: SIFT_TBL_OP_DELETE,
                             ..Default::default()
@@ -248,7 +248,7 @@ pub unsafe fn dml_tuple_delete_try(
                 d_op(
                     4,
                     &mut CSiftF2PgIo {
-                        p0: rel,
+                        p0: rel.cast(),
                         a: 1,
                         ..Default::default()
                     },
@@ -261,7 +261,7 @@ pub unsafe fn dml_tuple_delete_try(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn dml_tuple_update_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     ot: *mut c_void,
     sl: *mut c_void,
     cid: u32,
@@ -279,7 +279,7 @@ pub unsafe fn dml_tuple_update_try(
     let op = (u64::from(blk) << 16) | u64::from(ip.ip_posid);
     let mut loc: CSiftF2Loc = unsafe { zeroed() };
     let mut sio = CSiftF2PgIo {
-        p0: rel,
+        p0: rel.cast(),
         b0: true,
         ..Default::default()
     };
@@ -337,7 +337,7 @@ pub unsafe fn dml_tuple_update_try(
                             )
                         }?;
                         let mut eq = CSiftF2PgIo {
-                            p0: rel,
+                            p0: rel.cast(),
                             a: an as u32,
                             u0: ov as u64,
                             u1: nv as u64,
@@ -514,7 +514,7 @@ pub unsafe fn dml_tuple_update_try(
                     let bulk_rows = if peek.is_null() {
                         0
                     } else {
-                        unsafe { *peek.cast::<u8>().add(576).cast::<u32>() }
+                        unsafe { *peek.byte_add(576).cast::<u32>() }
                     };
                     if unsafe { sift_tbl_rowlock_is_escalated(rel) } && bulk_rows == 0 {
                         let mut _ts2 = ptr::null_mut();
@@ -528,7 +528,7 @@ pub unsafe fn dml_tuple_update_try(
                     d_op(
                         6,
                         &mut CSiftF2PgIo {
-                            p0: rel,
+                            p0: rel.cast(),
                             p1: sl,
                             p2: old,
                             a: SIFT_TBL_OP_UPDATE,
@@ -539,7 +539,7 @@ pub unsafe fn dml_tuple_update_try(
                 d_op(
                     4,
                     &mut CSiftF2PgIo {
-                        p0: rel,
+                        p0: rel.cast(),
                         a: 2,
                         b0: patch.reason == SIFT_CD_OK,
                         ..Default::default()

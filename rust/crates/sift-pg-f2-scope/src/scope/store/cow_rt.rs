@@ -9,7 +9,7 @@ use core::{ptr, slice};
 use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef, CSiftSecDirEntry};
 use sift_abi::format::SIFT_PART_FLAG_SCOPE;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::SiftScopeWriteC;
 use crate::f2::preagg::derived_abi::SiftDerivedRecord;
@@ -66,7 +66,7 @@ const fn payload_pages(len: u64) -> u64 {
 }
 
 unsafe fn cow_payload_sec(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     span: &CScopeCowSpan,
     err: *mut SiftErrBuf,
@@ -129,7 +129,7 @@ unsafe fn cow_span_part(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cow_open_raw(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     root: *const c_void,
     data_sec: *const CSiftSecDirEntry,
     root_gen_out: &mut u64,
@@ -344,7 +344,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_same_payload(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn sift_f2b_hook_cow_batch_cost(rel: *mut c_void, len: u64) -> u64 {
+pub(crate) unsafe fn sift_f2b_hook_cow_batch_cost(rel: *mut HostRel, len: u64) -> u64 {
     let room = (SIFT_PAGE_PAYLOAD as u64)
         - maxalign((SIFT_PART_HDR_SIZE + size_of::<CSiftSecDirEntry>()) as u64);
     let npages = if maxalign(len) <= room {
@@ -359,7 +359,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_batch_cost(rel: *mut c_void, len: u64) ->
 
 struct CowBatchIn {
     packed: *const c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     src_dir: *const CScopeCowDir,
     parts: *mut *mut c_void,
     idxs: *const u32,
@@ -446,7 +446,7 @@ unsafe extern "C" fn cow_read_batch_cb(arg: *mut c_void, off: u64, len: u64, dst
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     build: *mut c_void,
     packed: *const c_void,
     src_dir: *const CScopeCowDir,
@@ -532,7 +532,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
 }
 
 struct OldHdrSrc {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: *const CSiftSecDirEntry,
 }
@@ -548,7 +548,7 @@ unsafe extern "C" fn fill_old_hdr_cb(arg: *mut c_void, off: u64, len: u64, dst: 
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     build: *mut c_void,
     root: *mut c_void,
     publication_cost: u64,
@@ -682,7 +682,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     root: *const c_void,
     staging: *const c_void,
     build: *mut c_void,
@@ -773,7 +773,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cow_root_open_dir(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     root: *const c_void,
     dir_out: *mut *const CScopeCowDir,
     cx_out: *mut *mut c_void,

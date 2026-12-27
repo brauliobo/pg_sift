@@ -69,7 +69,7 @@ pub mod validate;
 
 use core::ffi::{c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{
     CColIn, CExtent, CGranuleDesc, CPartBuf, CPartDesc, CPendDelRec,
@@ -311,7 +311,7 @@ impl CStreamPtr {
     }
     cstream_fields!(
         bs: *mut *mut u8 => 0,
-        rel: *mut *mut c_void => 8,
+        rel: *mut *mut HostRel => 8,
         rel_info: *mut *const CF2Rel => 16,
         part_id: *mut u32 => 24,
         part_gen: *mut u64 => 32,
@@ -411,7 +411,7 @@ impl CStreamPtr {
 #[inline]
 pub unsafe fn f2rel_spec(f: *const CF2Rel) -> *const CPartSpec {
     // SAFETY: `spec` is at offset 136 in `SiftF2Rel`.
-    unsafe { f.cast::<u8>().add(136).cast::<CPartSpec>() }
+    unsafe { f.byte_add(136).cast::<CPartSpec>() }
 }
 
 /// # Safety
@@ -419,7 +419,7 @@ pub unsafe fn f2rel_spec(f: *const CF2Rel) -> *const CPartSpec {
 #[inline]
 pub unsafe fn f2rel_time_unit0(f: *const CF2Rel) -> i32 {
     // SAFETY: `time_unit` is an `int[4]` at offset 104 in `SiftF2Rel`.
-    unsafe { *f.cast::<u8>().add(104).cast::<i32>() }
+    unsafe { *f.byte_add(104).cast::<i32>() }
 }
 
 /// # Safety
@@ -427,7 +427,7 @@ pub unsafe fn f2rel_time_unit0(f: *const CF2Rel) -> i32 {
 #[inline]
 pub unsafe fn col_in_set_promo(col: *mut CColIn, promo: *const CColPromo) {
     // SAFETY: `promo` is a pointer at offset 112 in `SiftColIn`.
-    unsafe { *col.cast::<u8>().add(112).cast::<*const CColPromo>() = promo };
+    unsafe { *col.byte_add(112).cast::<*const CColPromo>() = promo };
 }
 
 /// # Safety
@@ -436,7 +436,7 @@ pub unsafe fn col_in_set_promo(col: *mut CColIn, promo: *const CColPromo) {
 pub unsafe fn shared_dict_count(shared: *const CBuildSharedCodecs, c: usize) -> u32 {
     // SAFETY: `dicts` is at offset 16 in `SiftBuildSharedCodecs`; `SiftDictEnc.n` is at offset 0.
     unsafe {
-        let dicts = *shared.cast::<u8>().add(16).cast::<*const *const c_void>();
+        let dicts = *shared.byte_add(16).cast::<*const *const c_void>();
         let d = *dicts.add(c);
         *d.cast::<u32>()
     }
@@ -447,7 +447,7 @@ pub unsafe fn shared_dict_count(shared: *const CBuildSharedCodecs, c: usize) -> 
 #[inline]
 pub unsafe fn shared_dicts(shared: *const CBuildSharedCodecs) -> *const *const c_void {
     // SAFETY: `dicts` is at offset 16 in `SiftBuildSharedCodecs`.
-    unsafe { *shared.cast::<u8>().add(16).cast::<*const *const c_void>() }
+    unsafe { *shared.byte_add(16).cast::<*const *const c_void>() }
 }
 
 /// # Safety
@@ -455,7 +455,7 @@ pub unsafe fn shared_dicts(shared: *const CBuildSharedCodecs) -> *const *const c
 #[inline]
 pub unsafe fn shared_promos(shared: *const CBuildSharedCodecs) -> *const CColPromo {
     // SAFETY: `promos` is at offset 32 in `SiftBuildSharedCodecs`.
-    unsafe { *shared.cast::<u8>().add(32).cast::<*const CColPromo>() }
+    unsafe { *shared.byte_add(32).cast::<*const CColPromo>() }
 }
 
 /// # Safety
@@ -463,7 +463,7 @@ pub unsafe fn shared_promos(shared: *const CBuildSharedCodecs) -> *const CColPro
 #[inline]
 pub unsafe fn shared_npromo(shared: *const CBuildSharedCodecs) -> c_int {
     // SAFETY: `npromo` is at offset 40 in `SiftBuildSharedCodecs`.
-    unsafe { *shared.cast::<u8>().add(40).cast::<c_int>() }
+    unsafe { *shared.byte_add(40).cast::<c_int>() }
 }
 
 /// # Safety
@@ -472,7 +472,7 @@ pub unsafe fn shared_npromo(shared: *const CBuildSharedCodecs) -> c_int {
 pub unsafe fn shared_codecs_fsst(shared: *const CBuildSharedCodecs) -> *const *const c_void {
     // SAFETY: `codecs` is at offset 48, `SiftPartCodecs.fsst` is at offset 16.
     unsafe {
-        let codecs = *shared.cast::<u8>().add(48).cast::<*const u8>();
+        let codecs = *shared.byte_add(48).cast::<*const u8>();
         *codecs.add(16).cast::<*const *const c_void>()
     }
 }
@@ -483,7 +483,7 @@ pub unsafe fn shared_codecs_fsst(shared: *const CBuildSharedCodecs) -> *const *c
 pub unsafe fn shared_codecs_cdict(shared: *const CBuildSharedCodecs) -> *const *const c_void {
     // SAFETY: `codecs` is at offset 48, `SiftPartCodecs.cdict` is at offset 24.
     unsafe {
-        let codecs = *shared.cast::<u8>().add(48).cast::<*const u8>();
+        let codecs = *shared.byte_add(48).cast::<*const u8>();
         *codecs.add(24).cast::<*const *const c_void>()
     }
 }
@@ -493,7 +493,7 @@ pub unsafe fn shared_codecs_cdict(shared: *const CBuildSharedCodecs) -> *const *
 #[inline]
 pub unsafe fn shared_int_card(shared: *const CBuildSharedCodecs) -> *const c_void {
     // SAFETY: `int_card` is at offset 56 in `SiftBuildSharedCodecs`.
-    unsafe { *shared.cast::<u8>().add(56).cast::<*const c_void>() }
+    unsafe { *shared.byte_add(56).cast::<*const c_void>() }
 }
 
 /// # Safety
@@ -501,7 +501,7 @@ pub unsafe fn shared_int_card(shared: *const CBuildSharedCodecs) -> *const c_voi
 #[inline]
 pub unsafe fn shared_has_preagg_plan(shared: *const CBuildSharedCodecs) -> bool {
     // SAFETY: `has_preagg_plan` is at offset 64 in `SiftBuildSharedCodecs`.
-    unsafe { *shared.cast::<u8>().add(64).cast::<bool>() }
+    unsafe { *shared.byte_add(64).cast::<bool>() }
 }
 
 /// # Safety
@@ -509,7 +509,7 @@ pub unsafe fn shared_has_preagg_plan(shared: *const CBuildSharedCodecs) -> bool 
 #[inline]
 pub unsafe fn shared_preagg_plan(shared: *const CBuildSharedCodecs) -> *const c_void {
     // SAFETY: `preagg_plan` is at offset 72 in `SiftBuildSharedCodecs`.
-    unsafe { shared.cast::<u8>().add(72).cast::<c_void>() }
+    unsafe { shared.byte_add(72).cast::<c_void>() }
 }
 
 /// # Safety
@@ -518,8 +518,8 @@ pub unsafe fn shared_preagg_plan(shared: *const CBuildSharedCodecs) -> *const c_
 pub unsafe fn shared_dictsec(shared: *const CBuildSharedCodecs) -> (bool, CPartBuf) {
     // SAFETY: `dictsec` is at offset 13560, `has_dictsec` at 13584.
     unsafe {
-        let has = *shared.cast::<u8>().add(13584).cast::<bool>();
-        let buf = *shared.cast::<u8>().add(13560).cast::<CPartBuf>();
+        let has = *shared.byte_add(13584).cast::<bool>();
+        let buf = *shared.byte_add(13560).cast::<CPartBuf>();
         (has, buf)
     }
 }

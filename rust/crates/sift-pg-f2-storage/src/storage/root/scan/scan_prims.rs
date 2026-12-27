@@ -1,6 +1,6 @@
 use core::ffi::{c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid_locate::{TidHashHitC, TidIndexEntryC};
 
 pub(super) use super::pin_prims::*;
@@ -13,7 +13,7 @@ use crate::f2::storage::root::cache::CSiftPlanSnapshot;
 
 use crate::f2::storage::root::scan::locate::CSiftF2Loc;
 
-pub(super) unsafe fn sift_f2s3_slab_rel_loc(rel: *mut c_void, loc_out: *mut CRelFileLocator) {
+pub(super) unsafe fn sift_f2s3_slab_rel_loc(rel: *mut HostRel, loc_out: *mut CRelFileLocator) {
     unsafe {
         let loc = crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(rel);
         core::ptr::copy_nonoverlapping(loc.cast::<CRelFileLocator>(), loc_out, 1);
@@ -21,7 +21,7 @@ pub(super) unsafe fn sift_f2s3_slab_rel_loc(rel: *mut c_void, loc_out: *mut CRel
 }
 
 pub(super) unsafe fn sift_f2s3_slab_read_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     part_id: u64,
     head: u32,
@@ -39,7 +39,7 @@ pub(super) unsafe fn sift_f2s3_slab_read_try(
 }
 
 pub(super) unsafe fn sift_f2s3_slab_build_part_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     part_id: u64,
     rb: *mut c_void,
@@ -60,7 +60,7 @@ pub(super) unsafe fn sift_f2s3_slab_free_rb(rb: *mut c_void) {
 }
 
 pub(super) unsafe fn sift_f2s3_slab_locate_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     e: *const CSiftPartitionEntry,
     l0_head: u32,
@@ -75,7 +75,7 @@ pub(super) unsafe fn sift_f2s3_slab_locate_try(
 }
 
 pub(super) unsafe fn sift_f2s3_slab_hydrated_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     mcxt: *mut c_void,
     match_fn: *const c_void,
     arg: *mut c_void,
@@ -103,7 +103,7 @@ pub(super) unsafe fn sift_f2s3_slab_tail_head(snap: *const CSiftPlanSnapshot, id
 }
 
 pub(super) unsafe fn sift_f2s3_slab_flush_part_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     e: *const CSiftPartitionEntry,
     ok_out: *mut bool,
@@ -125,7 +125,7 @@ pub(super) unsafe fn sift_f2s3_par_stream_ref_try(
 }
 
 pub(super) unsafe fn sift_f2s3_par_stream_parts_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *mut c_void,
     bytes: usize,
     min_bytes: usize,
@@ -233,7 +233,7 @@ pub(super) unsafe fn sift_f2s3_loc_pin_meta(
 }
 
 pub(super) unsafe fn sift_f2s3_loc_tid_dir_grans_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut CSiftF2PartPin,
     tid: u64,
     build: bool,
@@ -257,7 +257,7 @@ pub(super) unsafe fn sift_f2s3_loc_tid_dir_grans_try(
 }
 
 pub(super) unsafe fn sift_f2s3_loc_filter_key_marks_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut CSiftF2PartPin,
     range: *const c_void,
     gids: *mut u32,
@@ -325,7 +325,7 @@ pub(super) unsafe fn sift_f2s3_loc_filter_key_marks_try(
 }
 
 pub(super) unsafe fn sift_f2s3_loc_pin_open_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     desc: *const CSiftPartDesc,
     part_id: u32,
@@ -353,7 +353,7 @@ pub(super) unsafe fn sift_f2s3_loc_pin_release(pin: *mut CSiftF2PartPin) {
 }
 
 pub(super) unsafe fn sift_f2s3_loc_hash_find_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut CSiftF2PartPin,
     tid: u64,
     hits_out: *mut *mut TidHashHitC,
@@ -375,7 +375,7 @@ pub(super) unsafe fn sift_f2s3_loc_hash_find_try(
 }
 
 pub(super) unsafe fn sift_f2s3_loc_tidx_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut CSiftF2PartPin,
     tidx_out: *mut *const TidIndexEntryC,
     err: *mut SiftErrBuf,
@@ -389,7 +389,7 @@ pub(super) unsafe fn sift_f2s3_loc_tidx_try(
 }
 
 pub(super) unsafe fn sift_f2s3_loc_gcache_has_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     pin: *mut CSiftF2PartPin,
     g: u32,
@@ -405,7 +405,7 @@ pub(super) unsafe fn sift_f2s3_loc_gcache_has_try(
 }
 
 pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     pin: *mut CSiftF2PartPin,
     entry: *const CSiftPartitionEntry,
@@ -485,7 +485,7 @@ pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
 }
 
 pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     entry: *const CSiftPartitionEntry,
     desc: *const CSiftPartDesc,
@@ -557,7 +557,7 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
 }
 
 pub(super) unsafe fn sift_f2s3_loc_slab_env_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     snap_ver: u64,
     entry: *const CSiftPartitionEntry,
@@ -599,7 +599,7 @@ pub(super) unsafe fn sift_f2s3_loc_slab_env_try(
 
 pub(super) unsafe fn sift_f2s3_loc_point_try(
     pins: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     tid: u64,
     live_only: bool,
@@ -625,7 +625,7 @@ pub(super) unsafe fn sift_f2s3_loc_point_try(
 }
 
 pub(super) unsafe fn sift_f2s3_loc_stage_flush_if_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     tid: u64,
     staged_out: &mut bool,
     err: *mut SiftErrBuf,
@@ -664,7 +664,7 @@ unsafe extern "C" {
     pub(super) fn sift_f2s3_par_visit_window();
     pub(super) fn sift_f2s3_loc_register_cache();
     pub(super) fn sift_f2s3_loc_rel_meta(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         relid: *mut u32,
         relhash: *mut u32,
         is_index: *mut bool,
@@ -694,7 +694,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn f2e_loc_load(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         store: *mut c_void,
         pin: *mut c_void,
         granule: u32,
@@ -703,7 +703,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn f2e_loc_rel(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         metadata: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;

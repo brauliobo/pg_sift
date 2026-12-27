@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLT_NUMERIC};
 use sift_abi::pg::NUMERICOID;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{CColDef, CRelFileLocator};
@@ -36,7 +36,7 @@ use crate::f2::storage::abi::consts::SIFT_L0_GC_SHARD_MASK;
 pub unsafe fn sift_r3_uniq_tranche_new(name: *const c_char) -> c_int {
     let mut r = SiftF2StorReq::default()
         .with_i32s([5, 0])
-        .with_ptrs([name.cast_mut().cast()]);
+        .p(0, name.cast_mut());
     unsafe { st_fast(2, &mut r) };
     r.i32s[2]
 }
@@ -44,26 +44,24 @@ pub unsafe fn sift_r3_uniq_tranche_new(name: *const c_char) -> c_int {
 pub unsafe fn sift_r3_uniq_tranche_reg(tranche: c_int, name: *const c_char) {
     let mut r = SiftF2StorReq::default()
         .with_i32s([5, 1, tranche])
-        .with_ptrs([name.cast_mut().cast()]);
+        .p(0, name.cast_mut());
     unsafe { st_fast(2, &mut r) };
 }
 
 pub unsafe fn sift_r3_uniq_lwlock_init(lock: *mut c_void, tranche: c_int) {
-    let mut r = SiftF2StorReq::default()
-        .with_i32s([0, tranche])
-        .with_ptrs([lock]);
+    let mut r = SiftF2StorReq::default().with_i32s([0, tranche]).p(0, lock);
     unsafe { st_fast(2, &mut r) };
 }
 
 pub unsafe fn sift_r3_uniq_lwlock_acq(lock: *mut c_void, exclusive: bool) {
     let mut r = SiftF2StorReq::default()
         .with_i32s([1, i32::from(exclusive)])
-        .with_ptrs([lock]);
+        .p(0, lock);
     unsafe { st_fast(2, &mut r) };
 }
 
 pub unsafe fn sift_r3_uniq_lwlock_rel(lock: *mut c_void) {
-    let mut r = SiftF2StorReq::default().with_i32s([2]).with_ptrs([lock]);
+    let mut r = SiftF2StorReq::default().with_i32s([2]).p(0, lock);
     unsafe { st_fast(2, &mut r) };
 }
 
@@ -74,7 +72,7 @@ pub unsafe fn sift_r3_uniq_dsm_try(
 ) -> *mut c_void {
     let mut r = SiftF2StorReq::default()
         .with_i32s([3])
-        .with_ptrs([name.cast_mut().cast(), init_cb as *mut c_void])
+        .ptrs((name.cast_mut(), init_cb as *mut c_void))
         .with_u64s([sz as u64]);
     unsafe { st_fast(2, &mut r) };
     r.p[2]
@@ -141,21 +139,21 @@ pub unsafe fn sift_r3_uniq_key_exact(typid: u32, collation: u32) -> bool {
 }
 
 pub unsafe fn sift_r3_uniq_lock_page_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     blk: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
         .with_i32s([5])
-        .with_ptrs([index])
+        .p(0, index)
         .with_u32s([blk]);
     unsafe { st_op(2, &mut r, err) }
 }
 
-pub unsafe fn sift_r3_uniq_unlock_page(index: *mut c_void, blk: u32) {
+pub unsafe fn sift_r3_uniq_unlock_page(index: *mut HostRel, blk: u32) {
     let mut r = SiftF2StorReq::default()
         .with_i32s([6, 0])
-        .with_ptrs([index])
+        .p(0, index)
         .with_u32s([blk]);
     unsafe { st_fast(2, &mut r) };
 }
@@ -206,7 +204,7 @@ pub unsafe fn sift_f2d_make_strinfo_bytes_try(
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
         .with_i32s([8, len])
-        .with_ptrs([data.cast_mut().cast()]);
+        .p(0, data.cast_mut());
     let st = unsafe { st_op(2, &mut r, err) };
     if st == SiftStatus::Ok {
         unsafe { *out_si = r.p[2] };
@@ -305,12 +303,10 @@ pub unsafe fn sift_f2d_l0_gc_submit_try(
             u32::from(req.shard_id) & SIFT_L0_GC_SHARD_MASK as u32,
         )
     };
-    let mut r = SiftF2StorReq::default().with_i32s([9]).with_ptrs([
-        gc,
-        buf.as_mut_ptr().cast(),
-        apply.cast_mut(),
-        ctx,
-    ]);
+    let mut r =
+        SiftF2StorReq::default()
+            .with_i32s([9])
+            .ptrs((gc, buf.as_mut_ptr(), apply.cast_mut(), ctx));
     r.u32s[0] = stripe;
     r.u64s[0] = total as u64;
     unsafe { crate::storage::root::stor_pg::st_op_res(2, &mut r) }?;
@@ -342,7 +338,7 @@ pub unsafe fn sift_f2d_l0_io_release_one_try(
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
         .with_i32s([10, 0])
-        .with_ptrs([io.cast_mut()])
+        .p(0, io.cast_mut())
         .with_u32s([blk]);
     unsafe { st_op(2, &mut r, err) }
 }
@@ -354,7 +350,7 @@ pub unsafe fn sift_f2d_l0_pd_prev_try(
 ) -> Result<(), SiftError> {
     let mut r = SiftF2StorReq::default()
         .with_i32s([10, 1])
-        .with_ptrs([io.cast_mut()])
+        .p(0, io.cast_mut())
         .with_u32s([blk]);
     unsafe { crate::storage::root::stor_pg::st_op_res(2, &mut r) }?;
 
@@ -370,7 +366,7 @@ pub unsafe fn sift_f2d_l0_slab_chain_rows_try(
 ) -> Result<(), SiftError> {
     let mut r = SiftF2StorReq::default()
         .with_i32s([10, 2])
-        .with_ptrs([io.cast_mut()])
+        .p(0, io.cast_mut())
         .with_u32s([blk]);
     unsafe { crate::storage::root::stor_pg::st_op_res(2, &mut r) }?;
 
@@ -419,7 +415,7 @@ fn find_key_leaf(schema: &CSiftColSchema, attno: i16) -> c_int {
 }
 
 pub unsafe fn sift_f2d_uniq_filter_pg_init_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cx: *mut c_void,
     out_info: *mut c_void,
     ok_out: &mut bool,
@@ -525,12 +521,12 @@ pub unsafe fn sift_f2d_uniq_filter_pg_hash_try(
             k,
         ])
         .with_u32s([pgc.typid[idx], pgc.collation[idx]])
-        .with_ptrs([
+        .ptrs((
             pgc.fmgr_buf,
-            pgc.def[idx].cast_mut().cast(),
+            pgc.def[idx].cast_mut(),
             vals.cast_mut(),
             scratch,
-        ]);
+        ));
     let st = unsafe { st_op(7, &mut r, err) };
     if st == SiftStatus::Ok {
         *hash_out = r.u64s[0];

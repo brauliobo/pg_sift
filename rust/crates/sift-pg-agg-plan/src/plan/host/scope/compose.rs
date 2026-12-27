@@ -391,7 +391,7 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             tys.len() as u64
         )?;
         let g0 = crate::plan::host::snapshot::planner_settings();
-        *a = SiftApArgs::default().with_p(&[raw, sql, stmt, u2p(sr), u2p(sd), g0.current_context]);
+        *a = SiftApArgs::default().ptrs((raw, sql, stmt, u2p(sr), u2p(sd), g0.current_context));
         return Ok(true);
     }
     if sub == 3 && k == 5 {
@@ -467,7 +467,7 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     0
                 };
                 *a = SiftApArgs::default()
-                    .with_p(&[fd_addr_p(p, FD_AGGPLAN_SPEC), bc, sc])
+                    .ptrs((fd_addr_p(p, FD_AGGPLAN_SPEC), bc, sc))
                     .with_u(&[1, h1 | (h2 << 1)]);
             } else {
                 *a = SiftApArgs::default();

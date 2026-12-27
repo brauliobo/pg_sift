@@ -126,7 +126,7 @@ fn resolve_jsonb_leaf(
 }
 
 fn path_granule_exact_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     dir: *const CGranuleDesc,
     exc: &SiftVariantExcSummary,
@@ -165,7 +165,7 @@ fn path_granule_exact_impl(
 }
 
 fn part_paths_exact(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *const CSiftF2Store,
     d: *const CSiftPartDesc,
     part_id: u32,
@@ -227,7 +227,7 @@ fn part_paths_exact(
 }
 
 fn part_float8_paths_bounded(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut CSiftF2Store,
     d: *const CSiftPartDesc,
     part_id: u32,
@@ -285,7 +285,7 @@ fn part_float8_paths_bounded(
 }
 
 fn l0_paths_covered(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *const CSiftF2Store,
     e: &CSiftPartitionEntry,
     l0_head: u32,
@@ -381,7 +381,7 @@ fn l0_paths_covered(
 }
 
 struct SealedHost<'a> {
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     is_table: bool,
     leaves: &'a [i32],
     limit: Option<f64>,
@@ -562,7 +562,7 @@ impl PathCoverage for SealedHost<'_> {
 }
 
 fn sealed_paths(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     is_table: bool,
     paths: *const c_void,
     limit: Option<f64>,
@@ -666,7 +666,7 @@ pub unsafe extern "C" fn sift_f2_jsonb_path_declared(
 /// # Safety
 /// `rel`, `part`, `dir`, `exc` must be valid.
 pub unsafe fn sift_f2_path_granule_exact(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     dir: *const CGranuleDesc,
     exc: *const SiftVariantExcSummary,
@@ -680,7 +680,10 @@ pub unsafe fn sift_f2_path_granule_exact(
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_jsonb_paths_plan_cheap(rel: *mut c_void, _is_table: bool) -> bool {
+pub unsafe extern "C" fn sift_f2_jsonb_paths_plan_cheap(
+    rel: *mut sift_abi::HostRel,
+    _is_table: bool,
+) -> bool {
     run_store(rel, false, || {
         let pend_pending = super::op_dispatch::stage_pending(rel)?;
         if pend_pending {
@@ -707,7 +710,7 @@ pub unsafe extern "C" fn sift_f2_jsonb_paths_plan_cheap(rel: *mut c_void, _is_ta
 /// `rel` and `paths` must be valid PG pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_jsonb_paths_exact(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     is_table: bool,
     paths: *const c_void,
 ) -> bool {
@@ -718,7 +721,7 @@ pub unsafe extern "C" fn sift_f2_jsonb_paths_exact(
 /// `rel` and `paths` must be valid PG pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_jsonb_recordset_exact(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     is_table: bool,
     group_leaf: c_int,
     paths: *const c_void,
@@ -732,7 +735,7 @@ pub unsafe extern "C" fn sift_f2_jsonb_recordset_exact(
 /// `rel` and `paths` must be valid PG pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_jsonb_float8_paths_bounded(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     is_table: bool,
     paths: *const c_void,
     limit: f64,

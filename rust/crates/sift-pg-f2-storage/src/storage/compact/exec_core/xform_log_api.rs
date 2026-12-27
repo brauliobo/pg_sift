@@ -40,21 +40,21 @@ thread_local! {
 use crate::f2::storage::compact::exec_core::batch_api::sift_f2s_bridge_needed;
 
 #[inline]
-unsafe fn sift_f2s_lineage_has_consumers(rel: *mut c_void) -> bool {
-    unsafe { crate::host::sift_f2s_lineage_has_consumers(rel) }
+unsafe fn sift_f2s_lineage_has_consumers(rel: *mut sift_abi::HostRel) -> bool {
+    unsafe { crate::host::sift_f2s_lineage_has_consumers(rel.cast()) }
 }
 use crate::f2::storage::compact::exec_core::f2cv_op::{
     sift_transform_has_preagg, sift_xform_pg_has_scope_dep, sift_xform_pg_rel_id,
 };
 
-unsafe fn has_derived_dependents(rel: *mut c_void) -> bool {
+unsafe fn has_derived_dependents(rel: *mut sift_abi::HostRel) -> bool {
     // SAFETY: checks preagg and scope dependents on `rel`.
     unsafe { sift_transform_has_preagg(rel) || sift_xform_pg_has_scope_dep(rel) }
 }
 
 /// # Safety
 /// `rel` must be a valid open PostgreSQL `Relation`.
-pub unsafe fn sift_transform_dep_hint_begin(rel: *mut c_void) {
+pub unsafe fn sift_transform_dep_hint_begin(rel: *mut sift_abi::HostRel) {
     // SAFETY: queries derived dependents and relation OID.
     let (val, oid) = unsafe { (has_derived_dependents(rel), sift_xform_pg_rel_id(rel)) };
     DEP_HINT_VAL.with(|c| c.set(val));
@@ -68,7 +68,7 @@ pub fn sift_transform_dep_hint_end() {
 
 /// # Safety
 /// `rel` must be a valid open PostgreSQL `Relation`.
-pub unsafe fn sift_transform_needed(rel: *mut c_void) -> bool {
+pub unsafe fn sift_transform_needed(rel: *mut sift_abi::HostRel) -> bool {
     // SAFETY: queries preagg and scope bridge state on `rel`.
     unsafe { sift_transform_has_preagg(rel) || sift_f2s_bridge_needed(rel) }
 }
@@ -76,7 +76,7 @@ pub unsafe fn sift_transform_needed(rel: *mut c_void) -> bool {
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_read_part_event`.
 pub unsafe fn sift_transform_read_part_event(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     out: *mut CSiftTransformEventView,
 ) -> bool {
@@ -106,7 +106,7 @@ pub unsafe fn sift_transform_encode_inline(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_prepare_batch`.
 pub unsafe fn sift_transform_prepare_batch(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     drafts: *const CSiftTransformDraft,
     ndrafts: c_int,
 ) -> CSiftTransformPrepared {
@@ -132,14 +132,17 @@ pub unsafe fn sift_transform_prepare_batch(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_commit`.
-pub unsafe fn sift_transform_commit(rel: *mut c_void, prep: *mut CSiftTransformPrepared) {
+pub unsafe fn sift_transform_commit(
+    rel: *mut sift_abi::HostRel,
+    prep: *mut CSiftTransformPrepared,
+) {
     // SAFETY: zero live `Drop` locals across `pg_rs_call`.
     unsafe { pg_result(rel, || sift_rs_xform_finish_prepared(rel, prep, true)) };
 }
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_abort`.
-pub unsafe fn sift_transform_abort(rel: *mut c_void, prep: *mut CSiftTransformPrepared) {
+pub unsafe fn sift_transform_abort(rel: *mut sift_abi::HostRel, prep: *mut CSiftTransformPrepared) {
     // SAFETY: zero live `Drop` locals across `pg_rs_call`.
     unsafe { pg_result(rel, || sift_rs_xform_finish_prepared(rel, prep, false)) };
 }
@@ -147,7 +150,7 @@ pub unsafe fn sift_transform_abort(rel: *mut c_void, prep: *mut CSiftTransformPr
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_part_blocks`.
 pub unsafe fn sift_transform_part_blocks(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     keep: *const CSiftPart,
     out_ext: *mut *mut CExtent,
@@ -165,7 +168,7 @@ pub unsafe fn sift_transform_part_blocks(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_max_seq_at_version`.
 pub unsafe fn sift_transform_max_seq_at_version(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     max_manifest_version: u64,
 ) -> u64 {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
@@ -186,7 +189,7 @@ pub unsafe fn sift_transform_max_seq_at_version(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_prune`.
 pub unsafe fn sift_transform_prune(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     named: *mut CSiftU64SetPrefix,
     min_preagg_version: u64,
     min_corr_ack_seq: u64,
@@ -204,7 +207,7 @@ pub unsafe fn sift_transform_prune(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_move_event`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_move_event(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     slot: u32,
     part_gen: u64,
     header: u32,

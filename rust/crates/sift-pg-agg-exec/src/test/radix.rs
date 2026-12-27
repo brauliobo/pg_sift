@@ -512,7 +512,10 @@ unsafe extern "C" fn collect_out_rec_cb(arg: *mut c_void, rec: *const c_void, le
     out.push(unsafe { ptr::read_unaligned(rec.cast::<CRadixOutRec>()) });
 }
 
-pub fn run_radix_par(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
+pub fn run_radix_par(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> TestResult<(u64, bool)> {
     let seed = fc_i64(fcinfo, 0, err)? as u64;
     let workers = fc_i32(fcinfo, 1, err)?;
     let granules = fc_i32(fcinfo, 2, err)? as u32;

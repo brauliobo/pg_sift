@@ -6,7 +6,7 @@ pub(crate) use crate::crt::host::runtime::{
 };
 use core::cell::RefCell;
 use core::ffi::c_void;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::sift_r3_host_rel_oid;
 use crate::pg::externs::sift_r3_host_recovery_in_progress;
@@ -99,7 +99,7 @@ fn reads_paid_oid(oid: u32, meta: *const c_void, kind: i32, gen_id: u64) -> u64 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scans_note(index: *mut c_void, meta: *const c_void) {
+pub unsafe extern "C" fn sift_scans_note(index: *mut HostRel, meta: *const c_void) {
     // SAFETY: `index` and `meta` are valid PostgreSQL pointers.
     let (oid, m) = unsafe {
         (
@@ -120,7 +120,7 @@ pub unsafe extern "C" fn sift_scans_note(index: *mut c_void, meta: *const c_void
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cwbuf_decoded_note(index: *mut c_void, gen_id: u64, rows: u64) {
+pub unsafe extern "C" fn sift_cwbuf_decoded_note(index: *mut HostRel, gen_id: u64, rows: u64) {
     // SAFETY: `index` is a valid `Relation`.
     let oid = unsafe { sift_r3_host_rel_oid(index) };
     READS.with(|cell| {
@@ -135,7 +135,7 @@ pub unsafe extern "C" fn sift_cwbuf_decoded_note(index: *mut c_void, gen_id: u64
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_col_marks_note(index: *mut c_void, loggen: u64, instr: u64) {
+pub unsafe fn sift_col_marks_note(index: *mut sift_abi::HostRel, loggen: u64, instr: u64) {
     // SAFETY: `index` is a valid `Relation`.
     let oid = unsafe { sift_r3_host_rel_oid(index) };
     if instr > 0 {
@@ -162,7 +162,7 @@ pub fn sift_col_marks_take() -> bool {
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_decoded(
-    index: *mut c_void,
+    index: *mut HostRel,
     meta: *const c_void,
     gen_id: u64,
 ) -> u64 {
@@ -177,7 +177,7 @@ pub unsafe extern "C" fn sift_cwbuf_decoded(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_marks_paid(
-    index: *mut c_void,
+    index: *mut HostRel,
     meta: *const c_void,
     loggen: u64,
 ) -> u64 {
@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_col_marks_paid(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scans_paid(index: *mut c_void, meta: *const c_void) -> u64 {
+pub unsafe extern "C" fn sift_scans_paid(index: *mut HostRel, meta: *const c_void) -> u64 {
     // SAFETY: `index` and `meta` are valid pointers.
     let oid = unsafe { sift_r3_host_rel_oid(index) };
     reads_paid_oid(oid, meta, SIFT_READ_SCANS, 1)
@@ -249,7 +249,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_reads_apply_meta(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_reads_flush(
-    index: *mut c_void,
+    index: *mut HostRel,
     wbuf_met: CReadsMetFn,
     marks_met: CReadsMetFn,
     scans: *mut CMetaReads,

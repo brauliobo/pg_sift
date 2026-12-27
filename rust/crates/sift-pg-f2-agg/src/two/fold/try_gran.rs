@@ -694,7 +694,12 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                         f.dist_bytes
                             .add((u64::from(dref.off) - f.dist_off) as usize)
                     } else {
-                        read = sift_f2pg_two_gran_dist_read(f.gran.rel, &f.gran, dref, self.err);
+                        read = sift_f2pg_two_gran_dist_read(
+                            f.gran.rel.cast(),
+                            &f.gran,
+                            dref,
+                            self.err,
+                        );
                         if err_failed(self.err) {
                             return 0;
                         }

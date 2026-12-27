@@ -546,9 +546,9 @@ pub unsafe extern "C" fn sift_agg_topk_items(
 }
 
 pub unsafe fn sift_agg_topk_paths(
-    root: *mut c_void,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
 ) {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
@@ -558,7 +558,11 @@ pub unsafe fn sift_agg_topk_paths(
     };
 }
 
-pub unsafe extern "C" fn sift_agg_subquery_ordered(root: *mut c_void, rel: *mut c_void, rti: u32) {
+pub unsafe extern "C" fn sift_agg_subquery_ordered(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+    rti: u32,
+) {
     let qpks = node_get(47, p2u(root), 3)[0];
     let subroot = node_get(48, p2u(rel), 4)[3];
     if qpks == 0 || subroot == 0 {

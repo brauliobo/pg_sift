@@ -56,9 +56,9 @@ unsafe extern "C" {
 pub(super) use crate::shared::CSiftCompactGroup as CCompactGroup;
 pub(super) use crate::shared::CSiftCompactResult as CCompactResult;
 
-pub(super) fn fc_args(fcinfo: *mut c_void) -> (usize, [u64; 8], [bool; 8]) {
+pub(super) fn fc_args(fcinfo: *mut sift_abi::HostCallInfo) -> (usize, [u64; 8], [bool; 8]) {
     let mut o = [0u64; 17];
-    sift_pdl_arguments(fcinfo, o.as_mut_ptr().cast());
+    sift_pdl_arguments(fcinfo.cast(), o.as_mut_ptr().cast());
     let mut vals = [0u64; 8];
     let mut nulls = [false; 8];
     for k in 0..8 {
@@ -75,7 +75,7 @@ pub(super) fn cstr_text_datum(s: &str) -> Result<u64, SiftError> {
 }
 
 pub(super) fn result_row_op(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     op: i64,
     vals: &[u64],
     nulls: &[bool],
@@ -86,23 +86,26 @@ pub(super) fn result_row_op(
         nulls.as_ptr().cast_mut().cast(),
     ];
     if op == 1 {
-        let a = sift_pdl_pg_result_row(ps[0], ps[1], ps[2])?;
+        let a = sift_pdl_pg_result_row(ps[0].cast(), ps[1].cast(), ps[2].cast())?;
         Ok(a)
     } else {
-        let a = sift_pdl_pg_tuple_result(ps[0], ps[1], ps[2])?;
+        let a = sift_pdl_pg_tuple_result(ps[0].cast(), ps[1].cast(), ps[2].cast())?;
         Ok(a)
     }
 }
 
 pub(super) fn result_row(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     vals: &[u64],
     nulls: &[bool],
 ) -> Result<u64, SiftError> {
     result_row_op(fcinfo, 1, vals, nulls)
 }
 
-pub(super) fn return_i64_row_rs(fcinfo: *mut c_void, vals: &[i64]) -> Result<u64, SiftError> {
+pub(super) fn return_i64_row_rs(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    vals: &[i64],
+) -> Result<u64, SiftError> {
     let mut dvals = [0u64; 16];
     let nulls = [false; 16];
     for (i, &v) in vals.iter().enumerate() {
@@ -112,7 +115,7 @@ pub(super) fn return_i64_row_rs(fcinfo: *mut c_void, vals: &[i64]) -> Result<u64
 }
 
 pub(super) fn return_stats_ptrs(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     ptrs: &[*mut i64],
     reset: bool,
 ) -> Result<u64, SiftError> {
@@ -126,13 +129,18 @@ pub(super) fn return_stats_ptrs(
     return_i64_row_rs(fcinfo, &vals[..ptrs.len()])
 }
 
-pub(super) fn f2t_open_index_rs(fcinfo: *mut c_void, lock: u64) -> Result<*mut c_void, SiftError> {
-    let a = sift_pdl_pg_f2t_open_index(fcinfo, lock)?;
+pub(super) fn f2t_open_index_rs(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    lock: u64,
+) -> Result<*mut c_void, SiftError> {
+    let a = sift_pdl_pg_f2t_open_index(fcinfo.cast(), lock)?;
     Ok(a as *mut c_void)
 }
 
-pub(super) fn f2t_srf_begin_rs(fcinfo: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let a = sift_pdl_pg_f2t_srf_begin(fcinfo)?;
+pub(super) fn f2t_srf_begin_rs(
+    fcinfo: *mut sift_abi::HostCallInfo,
+) -> Result<*mut c_void, SiftError> {
+    let a = sift_pdl_pg_f2t_srf_begin(fcinfo.cast())?;
     Ok(a as *mut c_void)
 }
 
@@ -149,11 +157,11 @@ pub(super) fn f2t_srf_put_rs(
 }
 
 pub(super) fn f2t_find_parts_rs(
-    rel: *mut c_void,
-    fcinfo: *mut c_void,
+    rel: *mut sift_abi::HostRel,
+    fcinfo: *mut sift_abi::HostCallInfo,
     entry: &mut [u8; 192],
 ) -> Result<(*mut crate::shared::SiftPartDesc, i32), SiftError> {
-    let a = sift_pdl_pg_f2t_find_parts(1, 2, fcinfo, rel, entry.as_mut_ptr().cast())?;
+    let a = sift_pdl_pg_f2t_find_parts(1, 2, fcinfo.cast(), rel.cast(), entry.as_mut_ptr().cast())?;
     Ok((a.1.cast(), a.0 as i32))
 }
 
@@ -177,12 +185,13 @@ pub(super) fn read_derived_state(
     let st = unsafe {
         crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
             if sift_derived_meta_has_dir_rs(meta.compat_flags) {
-                let cursor = sift_derived_cursor_open(index, (&raw const meta).cast(), ledger_p);
+                let cursor =
+                    sift_derived_cursor_open(index.cast(), (&raw const meta).cast(), ledger_p);
                 *lv_p = (*cursor).shape.levels;
                 *nl_p = (*cursor).shape.count[0];
                 crate::c_host::sift_host_free(cursor.cast());
             } else {
-                sift_derived_ledger_read(index, (&raw const meta).cast(), ledger_p, true);
+                sift_derived_ledger_read(index.cast(), (&raw const meta).cast(), ledger_p, true);
             }
         })
     };
@@ -203,7 +212,7 @@ pub(super) struct ListVisitCtx {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_test_list_visit_desc(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     desc: *const crate::shared::SiftPartDesc,
     arg: *mut c_void,

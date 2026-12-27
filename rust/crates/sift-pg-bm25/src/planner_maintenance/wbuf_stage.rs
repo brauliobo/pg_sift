@@ -32,7 +32,10 @@ fn stage_clear(page: &mut StagePageBuf) -> Result<(), SiftError> {
     Ok(())
 }
 
-fn flush_stage_slot(index: *mut c_void, s: &mut WbufStageSlot) -> Result<bool, SiftError> {
+fn flush_stage_slot(
+    index: *mut sift_abi::HostRel,
+    s: &mut WbufStageSlot,
+) -> Result<bool, SiftError> {
     let (used, pdata) = stage_info(&mut s.page)?;
     let total = used.saturating_sub(STAGE_HDR);
     if total == 0 {
@@ -207,7 +210,7 @@ pub(crate) fn stage_subxact(is_abort: bool, is_commit: bool, mine: u32, parent: 
 
 #[allow(clippy::too_many_arguments)]
 fn stage_append(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     relid: u32,
     loc: CRelFileLocator,
     subid: u32,
@@ -348,11 +351,11 @@ fn stage_append(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn aminsert(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     values: *mut c_void,
     isnull: *mut c_void,
     heap_tid: *mut c_void,
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     index_info: *mut c_void,
     check_unique: i64,
 ) -> Result<bool, SiftError> {
@@ -388,10 +391,10 @@ pub(crate) fn aminsert(
     let unique_ret = prep.unique != 0;
     let loc = unsafe { *crate::host_ops::io_ops::pg_rel_locator(index) };
     let crossed = if keyed || !stage_ok {
-        wbuf_append(index, tid, terms, dl, fdl)?
+        wbuf_append(index.cast(), tid, terms, dl, fdl)?
     } else {
         stage_append(
-            index,
+            index.cast(),
             relid,
             loc,
             subid,

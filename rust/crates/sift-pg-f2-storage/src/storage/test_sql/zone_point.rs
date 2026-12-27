@@ -4,8 +4,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of, zeroed};
 use core::{ptr, slice};
 
-use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_GRANULE_ROWS;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_part::point_dir::{PointCol, PointHdr};
 use sift_host::SiftError;
 
@@ -92,8 +92,8 @@ fn verdict_name(v: ZoneVerdict) -> &'static str {
     }
 }
 
-fn col_rel_schema(rel: *mut c_void) -> Result<&'static CF2tColSchema, SiftError> {
-    let mut c = F2tCall::default().with_ptrs([rel]).with_i([0]);
+fn col_rel_schema(rel: *mut HostRel) -> Result<&'static CF2tColSchema, SiftError> {
+    let mut c = F2tCall::default().p(0, rel).with_i([0]);
     host_call(110, &mut c)?;
     let schema = c.p[2].cast::<CF2tColSchema>();
     if schema.is_null() {
@@ -117,7 +117,7 @@ fn leaf_of(schema: &CF2tColSchema, label: &str) -> Result<usize, SiftError> {
     Err(err_msg(format!("the index has no leaf \"{label}\"")))
 }
 
-fn each_zone<F>(rel: *mut c_void, label: &str, mut f: F) -> Result<(), SiftError>
+fn each_zone<F>(rel: *mut HostRel, label: &str, mut f: F) -> Result<(), SiftError>
 where
     F: FnMut(&CColDef, &CZone, u32),
 {
@@ -144,7 +144,10 @@ where
     })
 }
 
-fn eval_zone_verdict(fcinfo: *mut c_void, is_float: bool) -> Result<SqlRet, SiftError> {
+fn eval_zone_verdict(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    is_float: bool,
+) -> Result<SqlRet, SiftError> {
     // SAFETY: `CColValue`, `CColPred`, `CZone`, `CColDef` are C POD structs.
     let mut vals: [CColValue; 16] = unsafe { zeroed() };
     let nvals = if is_float {
@@ -201,11 +204,11 @@ fn eval_zone_verdict(fcinfo: *mut c_void, is_float: bool) -> Result<SqlRet, Sift
     SqlRet::text(verdict_name(v))
 }
 
-pub fn sql_zone_verdict_f8(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_zone_verdict_f8(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     eval_zone_verdict(fcinfo, true)
 }
 
-pub fn sql_zone_verdict_i8(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_zone_verdict_i8(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     eval_zone_verdict(fcinfo, false)
 }
 
@@ -228,7 +231,7 @@ fn fmt_g(v: f64) -> String {
     format!("{v}")
 }
 
-pub fn sql_zone_dump(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_zone_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let label = arg_string(fcinfo, 1)?;
     let mut out = String::new();
@@ -258,7 +261,7 @@ pub fn sql_zone_dump(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     SqlRet::text(&out)
 }
 
-pub fn sql_zone_census(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_zone_census(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let label = arg_string(fcinfo, 1)?;
     let op = arg_i32(fcinfo, 2)?;
@@ -298,7 +301,7 @@ pub fn sql_zone_census(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 
 /* ---- tid_offsets ---- */
 
-pub fn sql_tid_offsets(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_tid_offsets(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let mut nparts = 0u64;
     let mut granules = 0u64;
@@ -337,7 +340,7 @@ pub fn sql_tid_offsets(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     SqlRet::text(&format!("parts={nparts} granules={granules} exact={exact}"))
 }
 
-pub fn sql_tid_hash_stats(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_tid_hash_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let reset = arg_bool(fcinfo, 0)?;
     let mut lookups = 0u64;
     let mut granules = 0u64;
@@ -483,7 +486,7 @@ fn call_point_dir_build(
     Ok(built)
 }
 
-pub fn sql_s55_point_dir(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let n = arg_i32(fcinfo, 0)?;
     if n < F2T_POINT_MIN_ROWS {
         return Err(err_param(format!(
@@ -692,7 +695,7 @@ pub fn sql_s55_point_dir(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::i32(failures))
 }
 
-pub fn sql_point_keys(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_point_keys(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let schema = col_rel_schema(rel.raw())?;
     let cx = pg_xact_ctx(0)?.cur_cx;

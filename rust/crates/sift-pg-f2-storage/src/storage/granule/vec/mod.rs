@@ -249,8 +249,7 @@ fn cursor_exc(cur: &mut CGranVecCursor) -> Result<*const CVariantExcStream, Sift
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let entries = unsafe {
         c.exc
-            .cast::<u8>()
-            .add(core::mem::size_of::<CExcHeader>() + exc_mask_bytes(h.flags))
+            .byte_add(core::mem::size_of::<CExcHeader>() + exc_mask_bytes(h.flags))
             .cast::<CVariantExcEntry>()
     };
     // SAFETY: `x` is valid.
@@ -515,7 +514,7 @@ fn cursor_fill_strs(
     )?;
     for r in 0..nrows {
         // SAFETY: `dst.data` has `nrows` 16-byte slots.
-        let o = unsafe { dst.data.cast::<u8>().add(r * 16).cast::<u64>() };
+        let o = unsafe { dst.data.byte_add(r * 16).cast::<u64>() };
         if !(dst.all_valid || word_bit(valid, r)) {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {

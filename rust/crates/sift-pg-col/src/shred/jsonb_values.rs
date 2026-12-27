@@ -114,7 +114,7 @@ pub unsafe fn sift_flip7_jsonb_index_desc(
     index: *const c_void,
     natts_out: *mut c_int,
 ) -> *const c_void {
-    let info = unsafe { cm_rel_info(index as *mut c_void) };
+    let info = unsafe { cm_rel_info(index.cast_mut().cast()) };
     unsafe { *natts_out = info.natts as c_int };
     info.desc
 }
@@ -127,7 +127,7 @@ pub unsafe fn sift_flip7_jsonb_present_mask(
     if which == SIFT_COL_PRESENT_NONE || (which == SIFT_COL_PRESENT_NULLABLE && no_present) {
         return 0;
     }
-    let info = unsafe { cm_rel_info(index as *mut c_void) };
+    let info = unsafe { cm_rel_info(index.cast_mut().cast()) };
     let natts = (info.natts as usize).min(31);
     let indkeys = info.keys;
     let mut mask = 0u32;

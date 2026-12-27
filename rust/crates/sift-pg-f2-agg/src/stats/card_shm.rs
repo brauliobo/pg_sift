@@ -57,8 +57,8 @@ pub struct CSiftSampleGranule {
     pub tid_max: u64,
 }
 
-use sift_abi::SiftErrBuf;
 use sift_abi::ffi::CSiftCardZone;
+use sift_abi::{HostRel, SiftErrBuf};
 
 /// C-ABI mirror of `SiftPlanCardPart` (`src/col/f2/cache.h`, 16 bytes).
 #[repr(C)]
@@ -193,7 +193,7 @@ impl Default for CCardShmViewImport {
 static CARD_SHM_PTR: AtomicPtr<CardShm> = AtomicPtr::new(ptr::null_mut());
 static CARD_SHM_FAILED: AtomicBool = AtomicBool::new(false);
 
-unsafe fn card_shm_get(rel: *mut c_void) -> *mut CardShm {
+unsafe fn card_shm_get(rel: *mut HostRel) -> *mut CardShm {
     let p = CARD_SHM_PTR.load(Ordering::Relaxed);
     if !p.is_null() {
         return p;
@@ -267,7 +267,7 @@ fn card_shm_find_slot(shm: &CardShm, key: &CCardShmKey, for_store: bool) -> c_in
 /// # Safety
 /// `rel`, `cr`, `plan`, and `out` must be valid pointers.
 pub(crate) unsafe fn card_shm_make_key_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cr: *const c_void,
     is_table: bool,
     plan: *const c_void,
@@ -344,7 +344,7 @@ pub(crate) unsafe fn card_shm_make_key_impl(
 /// # Safety
 /// `rel`, `key`, `card_cx`, `sampled`, and `nsampled` must be valid pointers.
 pub(crate) unsafe fn card_shm_load_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     key_ref: &CCardShmKey,
     card_cx: *mut c_void,
     sampled: *mut CSiftPlanCardPart,
@@ -463,7 +463,7 @@ pub(crate) unsafe fn card_shm_load_impl(
 /// # Safety
 /// `rel`, `key`, `fv`, and `sampled` (when `nsampled > 0`) must be valid pointers.
 pub(crate) unsafe fn card_shm_store_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     key_ref: &CCardShmKey,
     fv: *const c_void,
     sampled: *const CSiftPlanCardPart,
@@ -560,7 +560,7 @@ pub(crate) unsafe fn card_shm_store_impl(
 ///
 /// # Safety
 /// `rel` and `fv` must be valid pointers.
-pub(crate) unsafe fn card_shm_update_col_impl(rel: *mut c_void, fv: *const c_void, col: u32) {
+pub(crate) unsafe fn card_shm_update_col_impl(rel: *mut HostRel, fv: *const c_void, col: u32) {
     // SAFETY: attaches DSM.
     let shm_ptr = unsafe { card_shm_get(rel) };
     if shm_ptr.is_null() || (col as usize) >= CARD_SHM_MAX_COLS {

@@ -10,7 +10,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::bm25::SiftSegEntry;
@@ -239,7 +239,7 @@ pub(crate) unsafe fn sift_rs_maint_keycut_spans(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_scope_chained(
-    index: *mut c_void,
+    index: *mut HostRel,
     scx: *mut HostMemCtx,
     sel: *const SiftSegEntry,
     n: c_int,
@@ -290,12 +290,12 @@ pub(crate) unsafe fn sift_rs_maint_scope_chained(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_wbuf_read_due(
-    index: *mut c_void,
+    index: *mut HostRel,
     meta: *const c_void,
     segs: *const SiftSegEntry,
     nsegs: c_int,
     least: f64,
-    decoded_cb: unsafe extern "C" fn(index: *mut c_void, meta: *const c_void, seg_gen: u64) -> u64,
+    decoded_cb: unsafe extern "C" fn(index: *mut HostRel, meta: *const c_void, seg_gen: u64) -> u64,
     due_out: *mut bool,
 ) -> Result<(), SiftError> {
     let mut due = false;
@@ -326,7 +326,7 @@ pub(crate) unsafe fn sift_rs_maint_wbuf_read_due(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_clean_apart(
-    index: *mut c_void,
+    index: *mut HostRel,
     scx: *mut HostMemCtx,
     sel: *const SiftSegEntry,
     n: c_int,
@@ -379,7 +379,7 @@ pub(crate) unsafe fn sift_rs_maint_clean_apart(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_adopt_scan(
-    index: *mut c_void,
+    index: *mut HostRel,
     scx: *mut HostMemCtx,
     segs: *const SiftSegEntry,
     nsegs: c_int,

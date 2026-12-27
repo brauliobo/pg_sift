@@ -490,7 +490,7 @@ pub fn keyed_query(
 }
 
 pub fn dimension_rel(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     lateral: *const c_void,
     relid: u32,
     sub: *mut c_void,
@@ -654,7 +654,7 @@ pub unsafe extern "C" fn keyed_sup_cb(attrs: *const c_void, arg: *mut c_void) ->
 pub use super::lat_plan_host::*;
 
 pub unsafe extern "C" fn sift_agg_lateral_join_dim(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     home: *mut c_void,
     map: *const u32,
     lateral: *mut c_void,
@@ -682,7 +682,7 @@ pub unsafe extern "C" fn sift_agg_lateral_join_dim(
 }
 
 pub unsafe fn sift_agg_lateral_join_exists_dim(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     home: *mut c_void,
     map: *const u32,
     lateral: *mut c_void,
@@ -711,7 +711,7 @@ pub unsafe fn sift_agg_lateral_join_exists_dim(
 }
 
 pub unsafe extern "C" fn sift_agg_lateral_adopt(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     dim_paths: *const c_void,
     dim_plans: *const c_void,
 ) {

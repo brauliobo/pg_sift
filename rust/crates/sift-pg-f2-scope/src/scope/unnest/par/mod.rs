@@ -772,7 +772,7 @@ pub(crate) unsafe fn agg_unnest_par_inner(
         return out_st;
     }
     if rethrow {
-        let rst = unsafe { u_pg_err_rethrow(u.host, (&raw const werr).cast(), err) };
+        let rst = unsafe { u_pg_err_rethrow(u.host.cast(), (&raw const werr).cast(), err) };
         log_par_done(state.nbatch, nthreads, false);
         unsafe { MemoryContextDelete(pg_cx) };
         return rst;

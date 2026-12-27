@@ -5,7 +5,7 @@
 use core::ffi::c_void;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::{sift_host_buffile_read_exact, sift_host_buffile_seek};
 use crate::ffi_guard;
@@ -85,7 +85,7 @@ pub(crate) unsafe fn sift_rs_f2b_scope_file_read(
 /// # Safety
 /// `rel`, `part`, `m`, `ok_out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_scope_open_part(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     m: *mut c_void,
     flags: u32,
@@ -111,7 +111,7 @@ pub(crate) use super::cow_rt::sift_f2b_hook_scope_open_ref_run as sift_rs_f2b_sc
 /// # Safety
 /// `rel`, `part`, `m`, `ok_out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_ctree_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     m: *mut c_void,
     flags: u32,

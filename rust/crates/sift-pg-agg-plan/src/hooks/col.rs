@@ -14,7 +14,9 @@ pub unsafe extern "C" fn sift_jrnl_changed(
     a6: *mut core::ffi::c_void,
 ) -> core::ffi::c_int {
     // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    unsafe { sift_pg_col::am::tramps_b::sift_jrnl_changed(a0, a1, a2.cast(), a3, a4, a5, a6) }
+    unsafe {
+        sift_pg_col::am::tramps_b::sift_jrnl_changed(a0, a1.cast(), a2.cast(), a3, a4, a5, a6)
+    }
 }
 /// # Safety
 /// The caller must satisfy the underlying function’s pointer and lifetime requirements.
@@ -25,7 +27,7 @@ pub unsafe extern "C" fn sift_jrnl_inserted_rows(
     a3: *mut core::ffi::c_void,
 ) -> u64 {
     // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    unsafe { sift_pg_col::am::tramps_b::sift_jrnl_inserted_rows(a0, a1, a2.cast(), a3) }
+    unsafe { sift_pg_col::am::tramps_b::sift_jrnl_inserted_rows(a0, a1.cast(), a2.cast(), a3) }
 }
 /// # Safety
 /// The caller must satisfy the underlying function’s pointer and lifetime requirements.
@@ -36,7 +38,7 @@ pub unsafe extern "C" fn sift_jrnl_vouches(
     a3: *mut core::ffi::c_void,
 ) -> core::ffi::c_int {
     // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    unsafe { sift_pg_col::am::tramps_b::sift_jrnl_vouches(a0, a1, a2.cast(), a3) }
+    unsafe { sift_pg_col::am::tramps_b::sift_jrnl_vouches(a0, a1.cast(), a2.cast(), a3) }
 }
 pub use sift_pg_col::am::tramps_c::xtime_bound;
 /// # Safety
@@ -55,7 +57,7 @@ pub unsafe extern "C" fn sift_scope_changed(
     // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
     unsafe {
         sift_pg_col::scope::tramps::sift_scope_changed(
-            a0,
+            a0.cast(),
             a1,
             a2.cast(),
             a3,
@@ -77,7 +79,7 @@ pub unsafe extern "C" fn sift_scope_legs_find(
     a2: *mut core::ffi::c_void,
 ) -> core::ffi::c_int {
     // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    unsafe { sift_pg_col::scope::tramps::sift_scope_legs_find(a0, a1, a2.cast()) }
+    unsafe { sift_pg_col::scope::tramps::sift_scope_legs_find(a0.cast(), a1, a2.cast()) }
 }
 pub use sift_pg_col::scope::tramps::sift_scope_pairs_multiset;
 /// # Safety
@@ -89,5 +91,5 @@ pub unsafe extern "C" fn sift_scope_take(
     a3: *mut core::ffi::c_void,
 ) -> core::ffi::c_int {
     // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    unsafe { sift_pg_col::scope::tramps::sift_scope_take(a0, a1, a2, a3.cast()) }
+    unsafe { sift_pg_col::scope::tramps::sift_scope_take(a0.cast(), a1, a2, a3.cast()) }
 }

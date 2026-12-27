@@ -10,7 +10,7 @@ use sift_abi::agg::{
 };
 use sift_abi::col::SIFT_COLT_DATE;
 use sift_abi::pg::DATEOID;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_scope::{
     COLOP_ISNULL as SIFT_COLOP_ISNULL, DaySpan, intersect_day_spans, parse_date_pred_spans,
 };
@@ -517,7 +517,7 @@ pub(super) unsafe fn bind_list_and_aggs(
 
 pub(super) unsafe fn bind_quals_and_dims(
     tp: &mut TwoScopePlan,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     keys: *mut c_void,
     nkeys: i32,
     err: *mut SiftErrBuf,
@@ -533,8 +533,8 @@ pub(super) unsafe fn bind_quals_and_dims(
     crate::check_status(unsafe {
         f2s_pg_two_op(
             12,
-            tp.index,
-            heap,
+            tp.index.cast(),
+            heap.cast(),
             tp.store.cast_mut().cast(),
             tp.inner_spec.cast_mut().cast(),
             nkeys,
@@ -570,7 +570,7 @@ pub(super) unsafe fn bind_quals_and_dims(
             crate::check_status(unsafe {
                 f2s_pg_two_op(
                     5,
-                    tp.index,
+                    tp.index.cast(),
                     ptr::null_mut(),
                     ptr::null_mut(),
                     ptr::null_mut(),

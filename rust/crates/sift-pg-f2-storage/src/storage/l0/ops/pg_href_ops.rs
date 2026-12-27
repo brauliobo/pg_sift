@@ -4,7 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_check_interrupts;
@@ -33,7 +33,7 @@ use crate::f2::storage::abi::consts::{
 /* ---- `l0_ffi/href_fetch.rs` hooks ---- */
 
 struct RsCurState {
-    index: *mut c_void,
+    index: *mut HostRel,
     cur: *mut c_void,
     values: *mut c_void,
     isnull: *mut bool,
@@ -52,7 +52,7 @@ unsafe fn rs_cur_project(
     sub: u32,
     staged_key: *const u8,
 ) -> Result<(), SiftError> {
-    let mut fr = SiftF2BlReq::default().with_i32s([0, 3]).with_ptrs([st.cur]);
+    let mut fr = SiftF2BlReq::default().with_i32s([0, 3]).p(0, st.cur);
     unsafe { bl_op_res(5, &mut fr)? };
     for c in &mut st.cells {
         *c = unsafe { core::mem::zeroed() };
@@ -61,17 +61,17 @@ unsafe fn rs_cur_project(
     let mut key = [0u8; 40];
     let mut rr = SiftF2BlReq::default()
         .with_i32s([1, if staged_key.is_null() { 0 } else { 2 }])
-        .with_ptrs([
+        .ptrs((
             st.index,
-            st.f.cast_mut().cast(),
+            st.f.cast_mut(),
             st.rowcxt,
-            (tid as *const CItemPointerData).cast_mut().cast(),
+            (tid as *const CItemPointerData).cast_mut(),
             st.values,
-            st.isnull.cast(),
-            st.cells.as_mut_ptr().cast(),
-            st.elem.as_mut_ptr().cast(),
-            key.as_mut_ptr().cast(),
-        ]);
+            st.isnull,
+            st.cells.as_mut_ptr(),
+            st.elem.as_mut_ptr(),
+            key.as_mut_ptr(),
+        ));
     unsafe { bl_op_res(1, &mut rr)? };
     let tid64 =
         ((u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo)) << 16 | u64::from(tid.ip_posid);
@@ -98,13 +98,13 @@ unsafe fn rs_cur_project(
         sift_r3_mcxt_switch(old);
         crate::f2::storage::build::du_pg::reset_mcxt(st.rowcxt);
     }
-    let mut er = SiftF2BlReq::default().with_i32s([0, 4]).with_ptrs([st.cur]);
+    let mut er = SiftF2BlReq::default().with_i32s([0, 4]).p(0, st.cur);
     unsafe { bl_op_res(5, &mut er)? };
     ar
 }
 
 unsafe fn open_cur_state(
-    index: *mut c_void,
+    index: *mut HostRel,
     snap: *mut c_void,
     snap_any: bool,
     rb: *mut c_void,
@@ -113,7 +113,7 @@ unsafe fn open_cur_state(
     nblks: u32,
 ) -> Result<RsCurState, SiftError> {
     let f = unsafe { sift_f2_rel(index) };
-    let mut rc = SiftF2StorReq::default().with_i32s([11]).with_ptrs([index]);
+    let mut rc = SiftF2StorReq::default().with_i32s([11]).p(0, index);
     unsafe { st_op_res(2, &mut rc)? };
     let rowcxt = rc.p[2];
     let ncols = unsafe { (*f).ncols } as usize;
@@ -143,7 +143,7 @@ unsafe fn open_cur_state(
     let mut or = SiftF2BlReq::default()
         .with_i32s([0, 0, i32::from(snap_any), i32::from(pruned)])
         .with_u32s([nblks])
-        .with_ptrs([index, snap]);
+        .ptrs((index, snap));
     or.p[2] = if pruned {
         want_att.as_mut_ptr().cast()
     } else {
@@ -165,12 +165,12 @@ unsafe fn open_cur_state(
 }
 
 unsafe fn close_cur_state(st: &RsCurState) {
-    let mut cr = SiftF2BlReq::default().with_i32s([0, 1]).with_ptrs([st.cur]);
+    let mut cr = SiftF2BlReq::default().with_i32s([0, 1]).p(0, st.cur);
     let _ = unsafe { bl_op_res(5, &mut cr) };
 }
 
 pub unsafe fn sift_r3_l0h_href_stage_values_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     rb: *mut c_void,
     staged: *const c_void,
     next: *mut c_int,
@@ -213,7 +213,7 @@ pub unsafe fn sift_r3_l0h_href_stage_values_try(
                 };
                 let mut fr = SiftF2BlReq::default()
                     .with_i32s([0, 2, 1])
-                    .with_ptrs([st.cur, (&raw const tid).cast_mut().cast()]);
+                    .ptrs((st.cur, (&raw const tid).cast_mut()));
                 unsafe { bl_op_res(5, &mut fr)? };
                 if fr.i32s[3] != 0 {
                     unsafe {
@@ -275,9 +275,7 @@ unsafe extern "C" fn rs_cur_fetch_cb(
     out: *mut CHrefTuple,
 ) -> bool {
     let st = unsafe { &*ctx.cast::<RsCurState>() };
-    let mut fr = SiftF2BlReq::default()
-        .with_i32s([0, 2, 0])
-        .with_ptrs([st.cur]);
+    let mut fr = SiftF2BlReq::default().with_i32s([0, 2, 0]).p(0, st.cur);
     let tid = unsafe { (*href).ctid };
     fr.p[1] = (&raw const tid).cast_mut().cast();
     let res = unsafe { bl_op_res(5, &mut fr) };
@@ -324,7 +322,7 @@ unsafe extern "C" fn rs_cur_hit_cb(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0h_href_rows_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     snap: *mut c_void,
     px: *const c_void,
     refs: *mut CL0HeapRef,
@@ -337,7 +335,7 @@ pub unsafe fn sift_r3_l0h_href_rows_try(
         let mvcc = if snap.is_null() {
             false
         } else {
-            let mut sr = SiftF2StorReq::default().with_i32s([4]).with_ptrs([snap]);
+            let mut sr = SiftF2StorReq::default().with_i32s([4]).p(0, snap);
             unsafe { crate::f2::storage::root::stor_pg::st_fast(1, &mut sr) };
             sr.i32s[1] == SNAPSHOT_MVCC
         };

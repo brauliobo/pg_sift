@@ -47,7 +47,7 @@ pub unsafe fn sift_cseg_ver_range(seg: *const c_void, lo: *mut u32, hi: *mut u32
 }
 
 #[inline]
-pub(crate) unsafe fn sift_horizon_removable(rel: *mut c_void, xid: u64) -> bool {
+pub(crate) unsafe fn sift_horizon_removable(rel: *mut sift_abi::HostRel, xid: u64) -> bool {
     // SAFETY: forwarded to `sys::crt::host::runtime::sift_horizon_removable`.
     unsafe {
         crate::host::sift_horizon_removable(

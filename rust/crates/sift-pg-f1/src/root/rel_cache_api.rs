@@ -5,7 +5,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use super::rel_cache::*;
@@ -21,7 +21,7 @@ use crate::seg::seg_core::{cseg_close_impl, cseg_open_impl};
 use crate::abi::ws::SiftColLeafMemoC;
 
 pub(crate) unsafe fn col_gorder_chunks_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     leaf: c_int,
     flags: u32,
     complete_only: bool,
@@ -69,7 +69,7 @@ pub(crate) unsafe fn col_gorder_chunks_impl(
 }
 
 pub unsafe fn col_pre_stats_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     scope: bool,
 ) -> Result<*const c_void, SiftError> {
     let _ = leaf_cache_entry(index, ptr::null())?;
@@ -122,7 +122,7 @@ pub unsafe fn col_pre_stats_impl(
 }
 
 unsafe fn col_index_meta_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     memo: *mut SiftColLeafMemoC,
 ) -> Result<*mut c_void, SiftError> {
     let mut plan = 0u64;
@@ -211,7 +211,7 @@ unsafe fn col_index_meta_impl(
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe fn sift_col_gorder_chunks(
-    index: *mut c_void,
+    index: *mut HostRel,
     leaf: c_int,
     flags: u32,
     complete_only: bool,
@@ -228,7 +228,7 @@ pub unsafe fn sift_col_gorder_chunks(
 
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-pub unsafe fn sift_col_pre_stats(index: *mut c_void, scope: bool) -> *const c_void {
+pub unsafe fn sift_col_pre_stats(index: *mut HostRel, scope: bool) -> *const c_void {
     unsafe { cache_value(|| col_pre_stats_impl(index, scope)) }
 }
 
@@ -238,7 +238,7 @@ pub unsafe fn sift_col_pre_stats(index: *mut c_void, scope: bool) -> *const c_vo
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_leaf_stats(
-    index: *mut c_void,
+    index: *mut HostRel,
     scope: bool,
 ) -> *const SiftColLeafStatsC {
     unsafe {
@@ -254,7 +254,7 @@ pub unsafe extern "C" fn sift_col_leaf_stats(
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_zones(index: *mut c_void, scope: bool) -> *const c_void {
+pub unsafe extern "C" fn sift_col_zones(index: *mut HostRel, scope: bool) -> *const c_void {
     unsafe {
         cache_value(|| {
             let (_, z0, _, z1) = leaf_cache_entry(index, ptr::null())?;
@@ -266,7 +266,7 @@ pub unsafe extern "C" fn sift_col_zones(index: *mut c_void, scope: bool) -> *con
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe fn sift_col_leaf_stats_zones(
-    index: *mut c_void,
+    index: *mut HostRel,
     scope: bool,
     ls: *mut *const SiftColLeafStatsC,
     z: *mut *const c_void,
@@ -292,7 +292,7 @@ pub unsafe fn sift_col_leaf_stats_zones(
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_index_meta(
-    index: *mut c_void,
+    index: *mut HostRel,
     memo: *mut SiftColLeafMemoC,
 ) -> *mut c_void {
     unsafe { cache_value(|| col_index_meta_impl(index, memo)) }
@@ -300,7 +300,7 @@ pub unsafe extern "C" fn sift_col_index_meta(
 
 #[cfg(feature = "testing")]
 pub unsafe fn col_leaf_fold_check_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
 ) -> Result<(c_int, c_int, bool), SiftError> {
     unsafe {
         let (snap, segs, nsegs, _, _, _, _, _, _) = dir_read_snap(index, 1, false, false)?;
@@ -321,7 +321,7 @@ pub unsafe fn col_leaf_fold_check_impl(
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[cfg(feature = "testing")]
 pub unsafe fn sift_col_leaf_fold_check(
-    index: *mut c_void,
+    index: *mut HostRel,
     inc_out: *mut c_int,
     full_out: *mut c_int,
 ) -> bool {

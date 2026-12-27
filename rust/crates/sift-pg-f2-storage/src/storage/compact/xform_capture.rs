@@ -6,7 +6,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_f2_compact::visit::CompactVisit;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_compact::dict::is_code_map_identity;
 use sift_f2_compact::lineage_codec::HybridRunGran;
 use sift_f2_compact::skip_splice::{
@@ -75,7 +75,7 @@ use crate::f2::storage::compact::digest::sift_f2d_granule_state_serialize_cols_t
 use crate::f2::storage::compact::exec_core::pg_leaves::sift_f2c_fold_vtable;
 
 fn fold_query(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     fold: *mut c_void,
     op: c_int,
     part_gen: u64,
@@ -203,7 +203,7 @@ unsafe fn collect_src_dicts<'a>(
 /// Pointers match `lineage.c` caller invariants; `out_ptr` and `len_out` writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec: *const CSiftPartSpec,
     at: *const *const CSiftPartDesc,
     src_ngranules: *const u32,
@@ -328,7 +328,7 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
 /// Input arrays match `ngens`; `out_ptr` and `len_out` writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_granule_state_build_full(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     at: *const *const CSiftPartDesc,
     src_ngranules: *const u32,
     hx_in: *const CSiftHybridIn,
@@ -435,7 +435,7 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
     d: *mut CSiftTransformDraft,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     spec: *const CSiftPartSpec,
     at: *const *const CSiftPartDesc,
@@ -621,7 +621,7 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
 /// `inputs` holds `nold` strided `CSiftPartDesc` entries; `out_drafts` and `nout_out` writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     inputs: *const c_char,
     stride: usize,
     nold: c_int,

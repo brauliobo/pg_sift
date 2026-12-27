@@ -13,7 +13,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_input_add_var(inp: *mut crate::shared::plan_expr_lower::CSiftAggInput, v: *const core::ffi::c_void) -> core::ffi::c_int;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_input_attno(input: *const crate::shared::plan_expr_lower::CSiftAggInput, col: core::ffi::c_int) -> core::ffi::c_int;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_input_bind(input: *mut crate::shared::plan_expr_lower::CSiftAggInput, estate: *mut core::ffi::c_void);
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_input_init_rel(inp: *mut crate::shared::plan_expr_lower::CSiftAggInput, index: *mut core::ffi::c_void);
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_input_init_rel(inp: *mut crate::shared::plan_expr_lower::CSiftAggInput, index: *mut sift_abi::HostRel);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_input_init_table(inp: *mut crate::shared::plan_expr_lower::CSiftAggInput, tbl: *mut core::ffi::c_void);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_vec_type(typid: u32, typmod: i32, out: *mut crate::shared::plan_abi_unnest::CSiftAggInCol) -> bool;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_vexpr_filter(ctx: *mut core::ffi::c_void, quals: *const core::ffi::c_void, b: *const core::ffi::c_void, out: *mut u64) -> u16;

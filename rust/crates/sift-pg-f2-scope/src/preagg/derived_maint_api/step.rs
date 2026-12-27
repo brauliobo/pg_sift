@@ -126,8 +126,8 @@ pub(crate) struct CRefreshMetaSnap {
 pub struct CStepOpen {
     pub heapoid: u32,
     pub blocks_before: u32,
-    pub heap: *mut c_void,
-    pub index: *mut c_void,
+    pub heap: *mut sift_abi::HostRel,
+    pub index: *mut sift_abi::HostRel,
     pub locks: *mut c_void,
     pub status: c_int,
     pub _pad: i32,
@@ -137,8 +137,8 @@ pub(super) use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
 
 #[repr(C)]
 struct RefreshTryCtx {
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     base_rel: *mut c_void,
     ops: *const c_void,
@@ -456,7 +456,7 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
         if c.changed {
             let is_more = !c.step.is_null() && *c.step == SIFT_MSTEP_MORE;
             sift_host_derived_publish_hooks(
-                c.index,
+                c.index.cast(),
                 c.info,
                 kind == SIFT_AM_PROJ,
                 prev.n > 0 || prev.header.derived_state == SIFT_DERIVED_BUILDING,
@@ -484,7 +484,7 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
             if has_superseded {
                 sift_host_derived_scope_post_publish(c.index, &superseded, c.build.cast());
             }
-            sift_host_derived_publish_hooks(c.index, c.info, false, false, is_more, true);
+            sift_host_derived_publish_hooks(c.index.cast(), c.info, false, false, is_more, true);
             if !c.step.is_null()
                 && *c.step == SIFT_MSTEP_DONE
                 && kind == SIFT_AM_SCOPE
@@ -514,7 +514,7 @@ unsafe extern "C" fn refresh_try_catch(arg: *mut c_void) {
         sift_f2s_bridge_build_end(c.bridge_pin, false);
         sift_f2s_lineage_consumer_end(c.lineage_consumer);
         c.lineage_consumer = -1;
-        sift_horizon_read_unguard(c.base_rel, c.guarded);
+        sift_horizon_read_unguard(c.base_rel.cast(), c.guarded);
         if c.scope_snapshot {
             sift_host_derived_scope_snapshot_end(c.build.cast());
         }
@@ -533,8 +533,8 @@ unsafe extern "C" fn refresh_try_catch(arg: *mut c_void) {
 /// # Safety
 /// All pointers must be valid per C contract.
 pub(crate) unsafe fn sift_derived_refresh(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     populate: bool,
     info: *const c_void,
@@ -561,9 +561,9 @@ pub(crate) unsafe fn sift_derived_refresh(
         let base_rel = sift_host_derived_base_rel(base.cast());
         let kind = sift_host_derived_ops_kind(ops.cast());
         let has_build_op = sift_host_derived_ops_has_build(ops.cast());
-        let guarded = !base_rel.is_null() && populate && sift_horizon_read_guard(base_rel);
+        let guarded = !base_rel.is_null() && populate && sift_horizon_read_guard(base_rel.cast());
         let bridge_pin = if !base_rel.is_null() && populate && kind == SIFT_AM_SCOPE {
-            sift_f2s_bridge_build_begin(base_rel)
+            sift_f2s_bridge_build_begin(base_rel.cast())
         } else {
             -1
         };
@@ -639,7 +639,7 @@ pub(crate) unsafe fn sift_derived_refresh(
             sift_host_derived_scope_snapshot_end(build.cast());
         }
         sift_f2s_lineage_consumer_end(ctx.lineage_consumer);
-        sift_horizon_read_unguard(base_rel, guarded);
+        sift_horizon_read_unguard(base_rel.cast(), guarded);
         let step_done = step.is_null() || *step == SIFT_MSTEP_DONE;
         let step_active_run = info.is_null()
             && !step.is_null()

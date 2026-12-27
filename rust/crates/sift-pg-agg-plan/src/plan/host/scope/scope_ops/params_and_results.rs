@@ -624,7 +624,7 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             }
             let g0 = crate::plan::host::snapshot::planner_settings();
             *a = SiftApArgs::default()
-                .with_p(&[rd])
+                .ptrs((rd,))
                 .with_d(&[qc.per_tuple + f64::from(hdr.nin) * g0.operator_cost]);
             Ok(true)
         }

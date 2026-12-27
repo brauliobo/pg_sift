@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::parallel_streams::{ArmGranSet, intersect_skip_gens, sorted_u64_contains};
 
 use crate::f2::scope::common::check_interrupts;
@@ -356,8 +356,8 @@ unsafe extern "C" fn arms_try_granule_cb(arg: *mut c_void, offer: *const c_void)
 pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
     cohort: *mut c_void,
     arms: *const c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     snap: *mut c_void,
     alone: *mut bool,
     err: *mut SiftErrBuf,
@@ -396,7 +396,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
             first: ptr::null(),
             key_leaf: ptr::null(),
         };
-        crate::try_status!(unsafe { u_pg_host_leaves(index, false, &mut lv, err) });
+        crate::try_status!(unsafe { u_pg_host_leaves(index.cast(), false, &mut lv, err) });
         sch = lv.schema;
     }
     let mut first_shared: c_int = -1;

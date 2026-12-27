@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
@@ -75,7 +75,7 @@ pub unsafe fn sift_r3_dv_ops_fxid(
 ) -> Result<(), SiftError> {
     let mut r = SiftF2DuReq::default()
         .with_i32s([0])
-        .with_ptrs([ops.cast_mut().cast()])
+        .p(0, ops.cast_mut())
         .with_u32s([xmax]);
     unsafe { crate::storage::build::du_pg::du_op_res(1, &mut r) }?;
 
@@ -91,7 +91,7 @@ pub unsafe fn sift_r3_dv_ops_committed(
 ) -> Result<(), SiftError> {
     let mut r = SiftF2DuReq::default()
         .with_i32s([1])
-        .with_ptrs([ops.cast_mut().cast()])
+        .p(0, ops.cast_mut())
         .with_u32s([xmax]);
     unsafe { crate::storage::build::du_pg::du_op_res(1, &mut r) }?;
 
@@ -100,8 +100,8 @@ pub unsafe fn sift_r3_dv_ops_committed(
     Ok(())
 }
 
-pub unsafe fn sift_r3_dv_meta_upgrade_v2(rel: *mut c_void) -> Result<(), SiftError> {
-    let mut r = SiftF2DuReq::default().with_i32s([2]).with_ptrs([rel]);
+pub unsafe fn sift_r3_dv_meta_upgrade_v2(rel: *mut HostRel) -> Result<(), SiftError> {
+    let mut r = SiftF2DuReq::default().with_i32s([2]).p(0, rel);
     unsafe { crate::storage::build::du_pg::du_op_res(1, &mut r) }
 }
 
@@ -112,7 +112,7 @@ pub unsafe fn sift_r3_dv_test_fail_replace(dv_blk: u32) -> bool {
 }
 
 pub unsafe fn sift_r3_dv_fsm_alloc_meta(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -124,7 +124,7 @@ pub unsafe fn sift_r3_dv_fsm_alloc_meta(
 }
 
 pub unsafe fn sift_r3_dv_fsm_alloc(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     npages: u32,
     out: &mut CExtent,
     err: *mut SiftErrBuf,
@@ -140,7 +140,7 @@ pub unsafe fn sift_r3_dv_fsm_alloc(
 }
 
 pub unsafe fn sift_r3_dv_fsm_alloc_stream(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     npages: u32,
     exts: *mut CExtent,
     cap: c_int,
@@ -185,22 +185,22 @@ pub unsafe fn sift_r3_dv_guard_track_extents(
 
 pub unsafe fn sift_r3_dv_write_fn_try(
     write_fn: CDvWriteFn,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     q: *const CDvQPage,
     nq: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2DuReq::default().with_i32s([3, nq]).with_ptrs([
+    let mut r = SiftF2DuReq::default().with_i32s([3, nq]).ptrs((
         rel,
         write_fn as *mut c_void,
-        q.cast_mut().cast(),
-    ]);
+        q.cast_mut(),
+    ));
     unsafe { du_op(1, &mut r, err) }
 }
 
 pub unsafe fn sift_r3_dv_settle_aux_try(
     op: c_int,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     xid: u64,
     out_ptr: *mut *mut c_void,
@@ -216,7 +216,7 @@ pub unsafe fn sift_r3_dv_settle_aux_try(
     }
     let mut r = SiftF2DuReq::default()
         .with_i32s([if op == 1 { 7 } else { 8 }])
-        .with_ptrs([rel])
+        .p(0, rel)
         .with_u32s([blk])
         .with_u64s([xid]);
     let st = unsafe { du_op(1, &mut r, err) };
@@ -227,16 +227,14 @@ pub unsafe fn sift_r3_dv_settle_aux_try(
 }
 
 pub unsafe fn sift_r3_dv_write_delta_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const CPartDesc,
     append: *const CDvAppend,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2DuReq::default().with_i32s([9]).with_ptrs([
-        rel,
-        d.cast_mut().cast(),
-        append.cast_mut().cast(),
-    ]);
+    let mut r = SiftF2DuReq::default()
+        .with_i32s([9])
+        .ptrs((rel, d.cast_mut(), append.cast_mut()));
     unsafe { du_op(1, &mut r, err) }
 }
 
@@ -253,25 +251,25 @@ pub unsafe fn sift_r3_dv_count_image_walk() {
 }
 
 pub unsafe fn sift_r3_dv_conflict_out_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     xmax: u32,
     snap: *mut c_void,
 ) -> Result<(), SiftError> {
     let mut r = SiftF2DuReq::default()
         .with_i32s([6])
-        .with_ptrs([rel, snap])
+        .ptrs((rel, snap))
         .with_u32s([xmax]);
     unsafe { crate::storage::build::du_pg::du_op_res(1, &mut r) }
 }
 
 pub unsafe fn sift_r3_dv_horizon_open_try(hz: *mut CDvHorizon, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut r = SiftF2DuReq::default().with_i32s([5]).with_ptrs([hz.cast()]);
+    let mut r = SiftF2DuReq::default().with_i32s([5]).p(0, hz);
     unsafe { du_op(1, &mut r, err) }
 }
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_dv_write_streams_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     streams: *const CDvStream,
     descs: *mut *mut CPartDesc,
@@ -282,7 +280,7 @@ pub unsafe fn sift_r3_dv_write_streams_try(
     let mut r = SiftF2DuReq::default()
         .with_i32s([4, n])
         .with_u32s([part_id])
-        .with_ptrs([rel, streams.cast_mut().cast(), descs.cast(), guard]);
+        .ptrs((rel, streams.cast_mut(), descs, guard));
     unsafe { du_op(1, &mut r, err) }
 }
 
@@ -297,12 +295,12 @@ struct DvFold {
 struct DvVacReadGuard(*mut c_void);
 impl Drop for DvVacReadGuard {
     fn drop(&mut self) {
-        unsafe { sift_horizon_vacuum_read_end(self.0) };
+        unsafe { sift_horizon_vacuum_read_end(self.0.cast()) };
     }
 }
 
 struct DvPartLockGuard {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
 }
 impl Drop for DvPartLockGuard {
@@ -322,7 +320,7 @@ struct GenIdxGuard(*mut c_void);
 impl Drop for GenIdxGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            let mut r = SiftF2DuReq::default().with_i32s([3]).with_ptrs([self.0]);
+            let mut r = SiftF2DuReq::default().with_i32s([3]).p(0, self.0);
             unsafe { du_fast(4, &mut r) };
         }
     }
@@ -342,11 +340,11 @@ impl Drop for DvUncommittedGuard {
 }
 
 unsafe fn dv_tail_stamp(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: &CPartDesc,
     stamp: &mut CChainStamp,
 ) -> Result<bool, SiftError> {
-    let sf = unsafe { *(d as *const CPartDesc).cast::<u8>().add(228).cast::<u16>() };
+    let sf = unsafe { *(d as *const CPartDesc).byte_add(228).cast::<u16>() };
     if d.dv_blk == INVALID_BLOCK_NUMBER
         || (d.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0
         || (sf & (SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_HAS_DELTA_TAIL))
@@ -357,7 +355,7 @@ unsafe fn dv_tail_stamp(
     let mut h = CDvHeaderData::default();
     let mut r = SiftF2DuReq::default()
         .with_i32s([14])
-        .with_ptrs([rel, (&raw mut h).cast()])
+        .ptrs((rel, &raw mut h))
         .with_u32s([d.dv_blk])
         .with_u64s([d.dv_gen]);
     unsafe { du_op_res(1, &mut r)? };
@@ -390,7 +388,7 @@ unsafe fn dv_tail_stamp(
 }
 
 unsafe fn dv_fold_current(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     fold: &DvFold,
     now: *const CPartDesc,
 ) -> Result<bool, SiftError> {
@@ -411,7 +409,7 @@ unsafe fn dv_fold_current(
 }
 
 unsafe fn dv_folds_flush(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     folds: &mut Vec<DvFold>,
@@ -441,7 +439,7 @@ unsafe fn dv_folds_flush(
         for f in folds.iter() {
             let mut fr = SiftF2DuReq::default()
                 .with_i32s([11])
-                .with_ptrs([gen_idx.0])
+                .p(0, gen_idx.0)
                 .with_u64s([f.part.part_gen]);
             unsafe { du_op_res(1, &mut fr)? };
             let now = fr.p[1].cast::<CPartDesc>();
@@ -508,7 +506,7 @@ unsafe fn dv_folds_flush(
 }
 
 unsafe fn dv_fold_prepare(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     d: &CPartDesc,
     held: *mut c_void,
@@ -520,9 +518,7 @@ unsafe fn dv_fold_prepare(
     let res = (|| -> Result<DvFold, SiftError> {
         let mut part: *mut c_void = ptr::null_mut();
         host_try(|eb| unsafe { sift_r3_part_open_desc(rel, d, part_id as u32, &mut part, eb) })?;
-        let mut gr = SiftF2DuReq::default()
-            .with_i32s([12])
-            .with_ptrs([rel, part]);
+        let mut gr = SiftF2DuReq::default().with_i32s([12]).ptrs((rel, part));
         unsafe { du_op_res(1, &mut gr)? };
         let dir = gr.p[1].cast::<CGranuleDesc>();
         let ngranules = part_ngranules(part);
@@ -583,7 +579,7 @@ unsafe fn dv_fold_prepare(
 }
 
 pub unsafe fn sift_r3_dv_consolidate_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     out_total: *mut c_int,
@@ -598,7 +594,7 @@ pub unsafe fn sift_r3_dv_consolidate_try(
             u64::MAX
         };
         host_try(|eb| unsafe { sift_rs_r3_horizon_vac_acquire(rel, false, eb) })?;
-        let _vac = DvVacReadGuard(rel);
+        let _vac = DvVacReadGuard(rel.cast());
         let (found, _ver, entry) = unsafe { mf_find_entry_inner(rel, part_id, key_lo)? };
         if !found {
             return Ok(0);

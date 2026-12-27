@@ -6,7 +6,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use super::pg_io::CSiftXlog;
 pub(crate) use crate::host::sift_r3_host_maint_ring;
@@ -25,7 +25,6 @@ pub struct SiftCoreF2PgArgs {
 
 crate::frame_fields!(
     SiftCoreF2PgArgs,
-    with_ptrs => p: *mut c_void,
     with_u => u: u64,
     with_i => i: i64,
     with_n => n: u32,
@@ -60,7 +59,7 @@ unsafe extern "C" {
     pub fn sift_cf2_rt_tranche_op(reg: bool, id: c_int, name: *const c_char) -> c_int;
     pub fn sift_cf2_rt_xlog_crit(
         op: u32,
-        rel: *mut c_void,
+        rel: *mut HostRel,
         buf: i32,
         d0: *const c_void,
         l0: u32,
@@ -82,7 +81,7 @@ unsafe extern "C" {
     pub fn sift_cf2_rt_xlog_desc_append(buf: *mut c_void, s: *const c_char);
 
     pub fn sift_blk_share_now(buf: i32) -> bool;
-    pub fn sift_f2_maintenance_busy(rel: *mut c_void) -> bool;
+    pub fn sift_f2_maintenance_busy(rel: *mut HostRel) -> bool;
     pub fn sift_vm_rmgr_active() -> bool;
 
     /* Direct non-throwing PostgreSQL server symbols & globals */
@@ -91,7 +90,7 @@ unsafe extern "C" {
     pub static NBuffers: i32;
     pub static max_standby_streaming_delay: c_int;
     pub static mut InterruptHoldoffCount: u32;
-    pub fn CheckRelationLockedByMe(rel: *mut c_void, lockmode: c_int, orstronger: bool) -> bool;
+    pub fn CheckRelationLockedByMe(rel: *mut HostRel, lockmode: c_int, orstronger: bool) -> bool;
     pub fn GenericXLogAbort(state: *mut c_void);
     pub fn FreeAccessStrategy(bas: *mut c_void);
     pub fn pgstat_progress_start_command(cmdtype: c_int, relid: u32);
@@ -134,7 +133,7 @@ pub unsafe fn sift_cache_commit() -> bool {
 }
 
 #[inline]
-pub unsafe fn sift_struct_epoch_floor(rel: *mut c_void) -> u64 {
+pub unsafe fn sift_struct_epoch_floor(rel: *mut HostRel) -> u64 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_struct_epoch_floor(rel) }
 }
@@ -152,13 +151,13 @@ pub unsafe fn sift_struct_epoch_attach() -> bool {
 }
 
 #[inline]
-pub unsafe fn sift_struct_epoch_enter(rel: *mut c_void) -> bool {
+pub unsafe fn sift_struct_epoch_enter(rel: *mut HostRel) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_struct_epoch_enter(rel) }
 }
 
 #[inline]
-pub unsafe fn sift_struct_epoch_leave(rel: *mut c_void) {
+pub unsafe fn sift_struct_epoch_leave(rel: *mut HostRel) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_struct_epoch_leave(rel) }
 }
@@ -182,7 +181,7 @@ pub unsafe fn sift_col_meta_set_inline(
 }
 
 #[inline]
-pub unsafe fn sift_index_ident(rel: *mut c_void) -> *const c_char {
+pub unsafe fn sift_index_ident(rel: *mut HostRel) -> *const c_char {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_index_ident(rel) }
 }
@@ -281,13 +280,13 @@ pub(crate) unsafe fn sift_xlog_abort_release(x: *mut CSiftXlog) {
 
 #[inline]
 pub(crate) unsafe fn sift_lru_hold(owner: *mut c_void) {
-    let mut a = SiftCoreF2PgArgs::default().with_n([6]).with_ptrs([owner]);
+    let mut a = SiftCoreF2PgArgs::default().with_n([6]).p(0, owner);
     unsafe { cf2_q(5, &mut a) };
 }
 
 #[inline]
 pub(crate) unsafe fn sift_lru_release(owner: *mut c_void) {
-    let mut a = SiftCoreF2PgArgs::default().with_n([7]).with_ptrs([owner]);
+    let mut a = SiftCoreF2PgArgs::default().with_n([7]).p(0, owner);
     unsafe { cf2_q(5, &mut a) };
 }
 
@@ -302,12 +301,12 @@ pub(crate) unsafe fn is_parallel_worker() -> bool {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2_maint_lock_release(rel: *mut c_void) {
+pub(crate) unsafe fn sift_f2_maint_lock_release(rel: *mut HostRel) {
     unsafe { UnlockPage(rel, 0xFFFF_F800, 7) };
 }
 
 #[inline]
-pub(crate) unsafe fn sift_build_heap_total(heap: *mut c_void) -> bool {
+pub(crate) unsafe fn sift_build_heap_total(heap: *mut HostRel) -> bool {
     let tuples = unsafe { cf2_rel_flags(heap).i[0] };
     if tuples <= 0 {
         return false;
@@ -348,8 +347,8 @@ pub(crate) unsafe fn cf2_q(op: u32, a: &mut SiftCoreF2PgArgs) {
 }
 
 #[inline]
-pub(crate) unsafe fn cf2_rel_flags(rel: *mut c_void) -> SiftCoreF2PgArgs {
-    let mut a = SiftCoreF2PgArgs::default().with_ptrs([rel]);
+pub(crate) unsafe fn cf2_rel_flags(rel: *mut HostRel) -> SiftCoreF2PgArgs {
+    let mut a = SiftCoreF2PgArgs::default().p(0, rel);
     unsafe { cf2_q(3, &mut a) };
     a
 }

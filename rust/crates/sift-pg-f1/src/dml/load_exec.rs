@@ -122,8 +122,8 @@ fn drop_load_rs(ld: *mut c_void) -> Result<(), SiftError> {
     mcxt_delete(cxt)
 }
 
-fn load_groups_rs(rel: *mut c_void, st: *mut c_void) -> c_int {
-    let info = tbl_q(Q_F1_LOAD_FIELDS, rel, ptr::null(), 3);
+fn load_groups_rs(rel: *mut sift_abi::HostRel, st: *mut c_void) -> c_int {
+    let info = tbl_q(Q_F1_LOAD_FIELDS, rel.cast(), ptr::null(), 3);
     let can = (info & 1) != 0;
     let max_workers = ((info >> 1) & 0x7FFF) as c_int;
     let maint_mem = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) as u64;
@@ -132,7 +132,7 @@ fn load_groups_rs(rel: *mut c_void, st: *mut c_void) -> c_int {
 }
 
 fn load_publish_all_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     segs: &[CSiftSegEntry],
 ) -> Result<(), SiftError> {
@@ -167,7 +167,7 @@ fn load_publish_all_rs(
             let dir2: *const c_void = unsafe { rd_at(st, rel_off::DIR) };
             let nsegs2 = tbl_q(Q_F1_DIR_FIELDS, dir2, ptr::null(), 0) as c_int;
             let _ = active_unlock(rel);
-            let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
+            let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
             return Err(raise_pg_err(
                 TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
                 &format!("sift_table \"{rname}\" has {nsegs2} segments"),
@@ -199,7 +199,7 @@ fn load_publish_all_rs(
 
 fn load_ring_hand_over_rs(
     ld: &mut LoadState,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     last: bool,
 ) -> Result<Option<(Vec<CSiftSegEntry>, bool)>, SiftError> {
@@ -254,7 +254,7 @@ fn load_ring_hand_over_rs(
 
 fn load_ring_stop_rs(
     ld: &mut LoadState,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
 ) -> Result<(Vec<CSiftSegEntry>, bool), SiftError> {
     if ld.open && (ld.n > 0 || ld.run.units > 0) {
@@ -277,7 +277,7 @@ fn load_ring_stop_rs(
 
 fn load_end_run_rs(
     ld: &mut LoadState,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     par: bool,
     more: bool,
@@ -319,7 +319,7 @@ fn load_end_run_rs(
 
 fn load_reserve_run_rs(
     ld: &mut LoadState,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     lg: c_int,
 ) -> Result<(), SiftError> {
@@ -354,13 +354,7 @@ fn load_reserve_run_rs(
     } as u64;
     if end > max_vb {
         let _ = active_unlock(rel);
-        let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
-        return Err(raise_pg_err(
-            TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
-            &format!("sift_table \"{rname}\" exhausted its TIDs"),
-            None,
-            Some("Run VACUUM FULL on the table."),
-        ));
+        return Err(super::core_ops::tid_exhausted(rel));
     }
     let ch = CDirChange::new(reserve_vb_cb, (&raw mut end).cast(), 0);
     let upd = crate::table::f2::pg::dir_update(rel, (&raw const ch).cast_mut().cast());
@@ -470,7 +464,7 @@ fn finish_stream_writer(ld: &mut LoadState) -> Result<(), SiftError> {
 }
 
 fn finish_pub_batch(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     pub_batch: Option<(Vec<CSiftSegEntry>, bool)>,
 ) -> Result<(), SiftError> {
@@ -488,7 +482,11 @@ fn finish_pub_batch(
     Ok(())
 }
 
-fn flush_load_rs(ld_p: *mut c_void, rel: *mut c_void, parallel: bool) -> Result<(), SiftError> {
+fn flush_load_rs(
+    ld_p: *mut c_void,
+    rel: *mut sift_abi::HostRel,
+    parallel: bool,
+) -> Result<(), SiftError> {
     let st = tbl_rel_impl(rel)?;
     let ld = unsafe { &mut *ld_p.cast::<LoadState>() };
     let pub_out: Option<(Vec<CSiftSegEntry>, bool)> = if ld.stream {
@@ -534,7 +532,7 @@ fn flush_and_drop_rs(ld: *mut c_void) -> Result<(), SiftError> {
     let rel = crate::table::f2::pg::try_open_table(relid, ROW_EXCL_LOCK as i32)?;
     let res = if !rel.is_null() {
         let r = if !load_refused_c_rs(ld) {
-            flush_load_rs(ld, rel, false)
+            flush_load_rs(ld, rel.cast(), false)
         } else {
             Ok(())
         };
@@ -604,11 +602,11 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_load_subxact_event(
 }
 
 pub(crate) fn load_wanted_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     frozen: bool,
 ) -> Result<bool, SiftError> {
-    let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
+    let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
     let existing = sift_rs_f1_load_reg_find(relid);
     if !existing.is_null() {
         return Ok(!load_refused_c_rs(existing));
@@ -641,7 +639,7 @@ pub(crate) fn load_wanted_rs(
     let top_cx = tbl_q(Q_F1_LOAD_FIELDS, ptr::null(), ptr::null(), 7) as usize as *mut c_void;
     let cxt = crate::table::f2::pg::alloc_context(top_cx, true)?;
     let subid = crate::table::f2::leaf_fast::subtransaction()? as u32;
-    let desc = crate::table::f2::leaf_fast::relation_desc(rel);
+    let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
     let natts = crate::table::f2::leaf_fast::natts(desc)? as usize;
     let (mut stream, mut rowcx, mut sw) = (false, ptr::null_mut(), None);
     let old = unsafe { MemoryContextSwitchTo(cxt) };
@@ -651,7 +649,7 @@ pub(crate) fn load_wanted_rs(
             && crate::table::f2::pg::try_lock_page(rel, SIFT_LOAD_LOCK_BLKNO as u32, SHARE_LOCK)?
         {
             let cx = crate::table::f2::pg::alloc_context(cxt, true)?;
-            let schema: *const c_void = unsafe { rd_at(l.cast(), 0) };
+            let schema: *const c_void = unsafe { rd_at(l, 0) };
             let pol = layout_policy_rs(rel, l.cast())?;
             let batch = unsafe { sift_cbatch_create(cx.cast(), schema.cast()) };
             let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
@@ -710,14 +708,14 @@ pub(crate) fn load_wanted_rs(
 }
 
 pub(crate) fn load_row_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     values: *mut c_void,
     isnull: *mut c_void,
     cid: u32,
     tid_out: &mut CItemPointerData,
 ) -> Result<(), SiftError> {
-    let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
+    let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
     let ld = unsafe { &mut *sift_rs_f1_load_reg_find(relid).cast::<LoadState>() };
     let lg = load_groups_rs(rel, st);
     let datasize = crate::table::f2::pg::data_size(ld.desc, values, isnull)?;
@@ -826,8 +824,8 @@ pub(crate) fn load_row_rs(
     Ok(())
 }
 
-pub(crate) fn load_finish_rs(rel: *mut c_void) -> Result<(), SiftError> {
-    let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
+pub(crate) fn load_finish_rs(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
+    let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
     let ld = sift_rs_f1_load_reg_find(relid);
     if ld.is_null() {
         return Ok(());

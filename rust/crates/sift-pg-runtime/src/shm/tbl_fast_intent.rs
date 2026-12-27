@@ -537,8 +537,7 @@ pub unsafe fn sift_esc_entries(s: *mut c_void, si: u32) -> *mut CPartEscEntry {
     // SAFETY: computes pointer past `SiftRowLockShmLayout` and fast-intent region.
     unsafe {
         let base = s
-            .cast::<u8>()
-            .add(sift_fi_host_layout_size() + sift_fast_intent_bytes())
+            .byte_add(sift_fi_host_layout_size() + sift_fast_intent_bytes())
             .cast::<CPartEscEntry>();
         let buckets = sift_fi_host_layout_buckets(s) as usize;
         base.add((si as usize) * buckets)

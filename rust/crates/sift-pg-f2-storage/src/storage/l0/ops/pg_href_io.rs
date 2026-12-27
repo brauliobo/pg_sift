@@ -7,7 +7,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::manifest::fsm_rt_release::release_inner;
 use crate::f2::storage::abi::base::CRelFileLocator;
@@ -31,7 +31,7 @@ pub use sift_pg_table::types::CSiftXlog;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CHrefIo {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub part_id: u32,
     pub _pad0: u32,
     pub x: CSiftXlog,
@@ -125,7 +125,7 @@ unsafe extern "C" fn rs_href_alloc_pooled(ctx: *mut c_void, blks: *mut u32, n: c
     if (h.nbare + n) as usize > SIFT_L0_FRESH_MAX {
         return false;
     }
-    let mut r1 = crate::f2::storage::build::bl_pg::bl_req(0, 9, h.rel, blks.cast());
+    let mut r1 = crate::f2::storage::build::bl_pg::bl_req(0, 9, h.rel.cast(), blks.cast());
     r1.i32s[2] = n;
     unsafe { crate::f2::storage::common::pg_rs_call(h.rel, |eb| bl_op(5, &mut r1, eb)) };
     if r1.i32s[3] == 0 {
@@ -135,7 +135,7 @@ unsafe extern "C" fn rs_href_alloc_pooled(ctx: *mut c_void, blks: *mut u32, n: c
         ptr::copy_nonoverlapping(blks, h.bare.as_mut_ptr().add(h.nbare as usize), n as usize);
     }
     h.nbare += n;
-    let mut r2 = crate::f2::storage::build::bl_pg::bl_req(0, 10, h.rel, blks.cast());
+    let mut r2 = crate::f2::storage::build::bl_pg::bl_req(0, 10, h.rel.cast(), blks.cast());
     r2.i32s[2] = n;
     unsafe { crate::f2::storage::common::pg_rs_call(h.rel, |eb| bl_op(5, &mut r2, eb)) };
     if r2.i32s[3] == 0 {
@@ -177,15 +177,13 @@ unsafe extern "C" fn rs_href_begin(ctx: *mut c_void) {
     let h = unsafe { &mut *ctx.cast::<CHrefIo>() };
     let mut r = SiftF2BlReq::default()
         .with_i32s([1, 3, 0])
-        .with_ptrs([h.rel, (&raw mut h.x).cast()]);
+        .ptrs((h.rel, &raw mut h.x));
     unsafe { crate::f2::storage::common::pg_rs_call(h.rel, |eb| bl_op(5, &mut r, eb)) };
 }
 
 unsafe extern "C" fn rs_href_abort(ctx: *mut c_void) {
     let h = unsafe { &mut *ctx.cast::<CHrefIo>() };
-    let mut r = SiftF2BlReq::default()
-        .with_i32s([2, 8])
-        .with_ptrs([(&raw mut h.x).cast()]);
+    let mut r = SiftF2BlReq::default().with_i32s([2, 8]).p(0, &raw mut h.x);
     unsafe { bl_fast(2, &mut r) };
 }
 
@@ -205,11 +203,11 @@ unsafe extern "C" fn rs_href_page(
     let mut br = SiftF2BlReq::default()
         .with_i32s([1, 2, if full { 0 } else { 2 }, i32::from(!full)])
         .with_u32s([blk, h.part_id, u32::from(ptype)])
-        .with_ptrs([h.rel]);
+        .p(0, h.rel);
     unsafe { crate::f2::storage::common::pg_rs_call(h.rel, |eb| bl_op(5, &mut br, eb)) };
     let mut xr = SiftF2BlReq::default()
         .with_i32s([1, 3, 1, br.i32s[4], i32::from(full)])
-        .with_ptrs([h.rel, (&raw mut h.x).cast()]);
+        .ptrs((h.rel, &raw mut h.x));
     unsafe { crate::f2::storage::common::pg_rs_call(h.rel, |eb| bl_op(5, &mut xr, eb)) };
     let pg = xr.p[2].cast::<c_char>();
     if full {
@@ -223,7 +221,7 @@ unsafe extern "C" fn rs_href_done(ctx: *mut c_void) {
     let h = unsafe { &mut *ctx.cast::<CHrefIo>() };
     let mut r = SiftF2BlReq::default()
         .with_i32s([1, 3, 3])
-        .with_ptrs([h.rel, (&raw mut h.x).cast()]);
+        .ptrs((h.rel, &raw mut h.x));
     unsafe { crate::f2::storage::common::pg_rs_call(h.rel, |eb| bl_op(5, &mut r, eb)) };
     let xn = h.x.n.max(0) as usize;
     for i in 0..xn {
@@ -236,7 +234,7 @@ unsafe extern "C" fn rs_href_done(ctx: *mut c_void) {
     }
     let mut r2 = SiftF2BlReq::default()
         .with_i32s([1, 3, 4])
-        .with_ptrs([h.rel, (&raw mut h.x).cast()]);
+        .ptrs((h.rel, &raw mut h.x));
     unsafe { crate::f2::storage::common::pg_rs_call(h.rel, |eb| bl_op(5, &mut r2, eb)) };
 }
 
@@ -245,7 +243,7 @@ unsafe extern "C" fn rs_href_rdlock(ctx: *mut c_void, blk: u32, ptype: u16) -> *
     let mut br = SiftF2BlReq::default()
         .with_i32s([1, 2, 1, 0])
         .with_u32s([blk, h.part_id, u32::from(ptype)])
-        .with_ptrs([h.rel]);
+        .p(0, h.rel);
     let ho = unsafe { stor_globals().u32s[2] };
     unsafe { crate::f2::storage::common::pg_rs_call(h.rel, |eb| bl_op(5, &mut br, eb)) };
     let buf = br.i32s[4];
@@ -280,7 +278,7 @@ unsafe extern "C" fn rs_href_rdunlock(ctx: *mut c_void, _blk: u32) {
     h.rd = 0;
 }
 
-pub unsafe fn sift_r3_l0h_href_io_init(h_raw: *mut c_void, rel: *mut c_void, part_id: u32) {
+pub unsafe fn sift_r3_l0h_href_io_init(h_raw: *mut c_void, rel: *mut HostRel, part_id: u32) {
     let h = unsafe { &mut *h_raw.cast::<CHrefIo>() };
     *h = CHrefIo::zeroed();
     h.rel = rel;
@@ -300,14 +298,14 @@ pub unsafe fn sift_r3_l0h_href_io_init(h_raw: *mut c_void, rel: *mut c_void, par
     };
 }
 
-pub unsafe fn sift_r3_l0h_rel_has_index(rel: *mut c_void) -> bool {
-    let mut r = SiftF2BlReq::default().with_i32s([1, 15]).with_ptrs([rel]);
+pub unsafe fn sift_r3_l0h_rel_has_index(rel: *mut HostRel) -> bool {
+    let mut r = SiftF2BlReq::default().with_i32s([1, 15]).p(0, rel);
     unsafe { bl_fast(2, &mut r) };
     r.i32s[2] != 0
 }
 
 pub unsafe fn sift_r3_l0h_request_flush_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     wake_backoff: bool,
@@ -317,7 +315,7 @@ pub unsafe fn sift_r3_l0h_request_flush_try(
     r.i32s[0] = 0;
     r.i32s[1] = 5;
     r.i32s[2] = i32::from(wake_backoff);
-    r.p[0] = rel;
+    r.p[0] = rel.cast();
     r.u64s[0] = part_id;
     r.p[1] = key_lo.cast_mut().cast();
     unsafe { bl_op(5, &mut r, err) }
@@ -331,7 +329,7 @@ pub unsafe fn sift_r3_l0h_vis_xid_status_try(
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([4, 1])
-        .with_ptrs([vis.cast_mut().cast()])
+        .p(0, vis.cast_mut())
         .with_u32s([xid]);
     let st = unsafe { bl_op(4, &mut r, err) };
     if st == SiftStatus::Ok {
@@ -348,7 +346,7 @@ pub unsafe fn sift_r3_l0h_vis_pend_del_try(
 ) -> SiftStatus {
     let r = SiftF2BlReq::default()
         .with_i32s([4, 2])
-        .with_ptrs([vis.cast_mut().cast(), href.cast_mut().cast()]);
+        .ptrs((vis.cast_mut(), href.cast_mut()));
     unsafe { bl_flag(r, out, err) }
 }
 
@@ -378,7 +376,7 @@ pub unsafe fn sift_r3_l0h_heap_hit_try(
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([4, 4])
-        .with_ptrs([heap.cast_mut().cast(), href.cast_mut().cast()])
+        .ptrs((heap.cast_mut(), href.cast_mut()))
         .with_u32s([xmin, cmin]);
     unsafe { bl_op(4, &mut r, err) }
 }
@@ -411,9 +409,7 @@ pub unsafe fn sift_r3_l0h_io_alloc_try(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2BlReq::default()
-        .with_i32s([4, 6])
-        .with_ptrs([io.cast_mut().cast()]);
+    let mut r = SiftF2BlReq::default().with_i32s([4, 6]).p(0, io.cast_mut());
     let st = unsafe { bl_op(4, &mut r, err) };
     if st == SiftStatus::Ok {
         unsafe { *out = r.u32s[0] };
@@ -425,9 +421,7 @@ pub unsafe fn sift_r3_l0h_io_rec_begin_try(
     io: *const CL0PageIO,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2BlReq::default()
-        .with_i32s([4, 8])
-        .with_ptrs([io.cast_mut().cast()]);
+    let mut r = SiftF2BlReq::default().with_i32s([4, 8]).p(0, io.cast_mut());
     unsafe { bl_op(4, &mut r, err) }
 }
 
@@ -457,7 +451,7 @@ pub unsafe fn sift_r3_l0h_io_rec_done_try(
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([4, 10])
-        .with_ptrs([io.cast_mut().cast()]);
+        .p(0, io.cast_mut());
     unsafe { bl_op(4, &mut r, err) }
 }
 
@@ -471,7 +465,7 @@ pub unsafe fn sift_r3_l0h_io_rdlock_try(
     let mut r = SiftF2BlReq::default()
         .with_i32s([4, 12])
         .with_u32s([blk, u32::from(ptype)])
-        .with_ptrs([io.cast_mut().cast()]);
+        .p(0, io.cast_mut());
     let st = unsafe { bl_op(4, &mut r, err) };
     if st == SiftStatus::Ok {
         unsafe { *out = r.p[1].cast() };
@@ -482,7 +476,7 @@ pub unsafe fn sift_r3_l0h_io_rdlock_try(
 pub unsafe fn sift_r3_l0h_io_rdunlock(io: *const CL0PageIO, blk: u32) {
     let mut r = SiftF2BlReq::default()
         .with_i32s([2, 4])
-        .with_ptrs([io.cast_mut().cast()])
+        .p(0, io.cast_mut())
         .with_u32s([blk]);
     unsafe { bl_fast(2, &mut r) };
 }

@@ -33,7 +33,7 @@ pub fn scope_compile_member_rollup_rs(
     }
     let root = info.p[0];
     let member_col = info.i[0] as i32;
-    let pi = query::planner_info(root);
+    let pi = query::planner_info(root.cast());
     let ql = query::query_lists(pi.parse);
     let gsets = ql.grouping_sets;
     if list_len(gsets) != 2 {
@@ -85,7 +85,7 @@ pub fn scope_compile_member_rollup_rs(
     Ok(true)
 }
 
-fn read_through_view(root: *mut c_void, relid: u32) -> bool {
+fn read_through_view(root: *mut sift_abi::HostPlannerInfo, relid: u32) -> bool {
     let pi = query::planner_info(root);
     let qi = query::query_info(pi.parse);
     for i in 0..list_len(qi.rtable) {
@@ -104,7 +104,7 @@ fn read_through_view(root: *mut c_void, relid: u32) -> bool {
 }
 
 pub fn scope_shape_why_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rels: *mut c_void,
 ) -> Result<*const c_char, SiftError> {
     let cat = query::catalog_oids();
@@ -234,7 +234,7 @@ pub fn scope_shape_why_rs(
         }
         let mut ke = SiftPbLeafArgs::default();
         ke.u[0] = 27; // key_expression(root, leg.2, s, k) -> deparsed "(a = b)" or NULL
-        ke.p[0] = root;
+        ke.p[0] = root.cast();
         ke.i[0] = leg.2 as i64;
         ke.i[1] = s as i64;
         ke.i[2] = k as i64;
@@ -262,7 +262,7 @@ pub fn scope_shape_why_rs(
         Ok(ptr::null())
     };
 
-    let sj_a = pb_op1(backend::win_scope::op_scope, 28, root)?;
+    let sj_a = pb_op1(backend::win_scope::op_scope, 28, root.cast())?;
     let jlist = sj_a.p[0];
     let all_base = sj_a.p[1];
     for i in 0..list_len(jlist) {
@@ -324,7 +324,7 @@ pub fn scope_shape_why_rs(
     if rti.relid as u32 == leg.0 {
         let mut kj = SiftPbLeafArgs::default();
         kj.u[0] = 30; // key_joined(root, leg.2, s)
-        kj.p[0] = root;
+        kj.p[0] = root.cast();
         kj.i[0] = leg.2 as i64;
         kj.i[1] = s as i64;
         backend::win_scope::op_scope(&mut kj)?;

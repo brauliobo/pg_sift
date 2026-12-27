@@ -4,7 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 pub use sift_pg_f2_storage::host::SiftF2AsPgReq;
 
@@ -269,18 +269,18 @@ pub(crate) unsafe fn f2_op_err(op: u32, r: &mut SiftF2AsPgReq, err: *mut SiftErr
 pub(crate) use crate::leaf::pg_leaf::rd_off;
 
 #[inline]
-pub(crate) unsafe fn wr_off<T>(base: *mut c_void, off: usize, val: T) {
-    unsafe { ptr::write(base.cast::<u8>().add(off).cast::<T>(), val) };
+pub(crate) unsafe fn wr_off<T>(base: *mut impl Sized, off: usize, val: T) {
+    unsafe { ptr::write(base.byte_add(off).cast::<T>(), val) };
 }
 
 #[inline]
 pub(crate) unsafe fn ptr_off(base: *const c_void, off: usize) -> *const c_void {
-    unsafe { base.cast::<u8>().add(off).cast::<c_void>() }
+    unsafe { base.byte_add(off).cast::<c_void>() }
 }
 
 #[inline]
 pub(crate) unsafe fn ptr_off_mut(base: *mut c_void, off: usize) -> *mut c_void {
-    unsafe { base.cast::<u8>().add(off).cast::<c_void>() }
+    unsafe { base.byte_add(off).cast::<c_void>() }
 }
 
 pub(crate) unsafe fn cbs_main() -> [*mut c_void; 12] {
@@ -405,14 +405,14 @@ pub(crate) unsafe fn f2_rel_open(
     oid: u32,
     lock: i32,
     err: *mut SiftErrBuf,
-) -> *mut c_void {
+) -> *mut HostRel {
     let mut r = SiftF2AsPgReq::default();
     r.i32s[0] = 0;
     r.i32s[1] = lock;
     r.i32s[2] = kind;
     r.u32s[0] = oid;
     if unsafe { f2_op_err(2, &mut r, err) } == SiftStatus::Ok {
-        r.p[0]
+        r.p[0].cast()
     } else {
         ptr::null_mut()
     }
@@ -421,7 +421,7 @@ pub(crate) unsafe fn f2_rel_open(
 #[inline]
 pub(crate) unsafe fn f2_rel_close(
     kind: i32,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     lock: i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -429,20 +429,20 @@ pub(crate) unsafe fn f2_rel_close(
     r.i32s[0] = 1;
     r.i32s[1] = lock;
     r.i32s[2] = kind;
-    r.p[0] = rel;
+    r.p[0] = rel.cast();
     unsafe { f2_op_err(2, &mut r, err) }
 }
 
 #[inline]
 pub unsafe fn f2_rel_fields(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     with_blks: bool,
     err: *mut SiftErrBuf,
 ) -> (SiftStatus, SiftF2AsPgReq) {
     let mut r = SiftF2AsPgReq::default();
     r.i32s[0] = 3;
     r.b[0] = with_blks;
-    r.p[0] = rel;
+    r.p[0] = rel.cast();
     let st = unsafe { f2_op_err(2, &mut r, err) };
     (st, r)
 }
@@ -519,11 +519,11 @@ pub(crate) unsafe fn f2_open_and_op3(
     if rel.is_null() {
         return None;
     }
-    let (st, r) = unsafe { f2_op1(3, sub, rel, err) };
+    let (st, r) = unsafe { f2_op1(3, sub, rel.cast(), err) };
     if st != SiftStatus::Ok {
         return None;
     }
-    Some((rel, r.p[1]))
+    Some((rel.cast(), r.p[1]))
 }
 
 #[inline]
@@ -534,7 +534,7 @@ pub(crate) unsafe fn f2_err_msg(
 ) -> SiftStatus {
     let mut er = SiftF2AsPgReq::default()
         .i(1, code)
-        .p(0, msg.as_ptr().cast_mut().cast());
+        .p(0, msg.as_ptr().cast_mut());
     unsafe { sift_f2as_raise_error(&mut er, err) }
 }
 

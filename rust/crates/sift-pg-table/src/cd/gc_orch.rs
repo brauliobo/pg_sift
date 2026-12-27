@@ -4,7 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::cd::api::{
     sift_col_delta_compact_carry, sift_col_delta_compact_stream, sift_col_delta_freeze_plan,
@@ -47,7 +47,7 @@ use sift_pg_core::sys::common::CFullTransactionId;
 /* ---- GC, min_xid, fold_gens_collect, test_delta_maintenance ---- */
 
 struct GcHostCtx {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pid: u64,
     ofx: u64,
     klo: *const u8,
@@ -95,7 +95,7 @@ unsafe extern "C" fn gc_op_cb(
                 sift_pg_cd_part_unlock(g.rel, g.pid, 0, true);
                 sift_pg_cd_part_unlock(g.rel, g.pid, 1, true);
             } else if op == 4 {
-                sift_tbl_cd_fresh_entry_into(g.rel, g.pid, g.klo, g.e.as_mut_ptr().cast());
+                sift_tbl_cd_fresh_entry_into(g.rel.cast(), g.pid, g.klo, g.e.as_mut_ptr().cast());
                 arg.flag = trail_open(&mut g.t, g.rel, g.e.as_ptr().cast(), None);
             } else if op == 5 {
                 trail_free(&mut g.t);
@@ -252,7 +252,7 @@ unsafe extern "C" fn gc_op_cb(
 }
 
 pub unsafe fn cdfo_gc_run_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pid: u64,
     klo: *const u8,
     ofx: u64,
@@ -296,7 +296,7 @@ pub unsafe fn cdfo_gc_run_rs(
 }
 
 pub unsafe fn cdfo_min_xid_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const c_void,
     out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -323,7 +323,7 @@ pub unsafe fn cdfo_min_xid_rs(
 }
 
 pub unsafe fn cdfo_fold_gens_collect_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const c_void,
     parts: *const c_void,
     np: c_int,
@@ -387,7 +387,7 @@ pub unsafe fn cdfo_fold_gens_collect_rs(
 /// `rel` and `e` must be valid.
 #[cfg(feature = "testing")]
 pub unsafe fn sift_tbl_cd_test_classify_entry(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const c_void,
     hz: CFullTransactionId,
 ) -> i64 {
@@ -423,7 +423,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_prepare(
         let f = &mut *fold.cast::<FoldState>();
         sift_col_delta_fold_idx_reset(f.idx);
         trail_free(&mut f.trail);
-        sift_tbl_cd_fresh_entry_into(f.rel, pid, klo, f.pre_entry);
+        sift_tbl_cd_fresh_entry_into(f.rel.cast(), pid, klo, f.pre_entry);
         if !trail_open(&mut f.pre, f.rel, f.pre_entry, None) {
             return;
         }
@@ -455,7 +455,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_prepare(
             trail_free(&mut f.pre);
             return;
         }
-        f.out = sift_col_delta_chain_out_begin(f.rel, f.pre_entry, &mut f.new_anchor);
+        f.out = sift_col_delta_chain_out_begin(f.rel.cast(), f.pre_entry, &mut f.new_anchor);
         f.stripped = plan.stripped;
         if !fo_carry_plan(f, pid, out, nout, &plan, &src, sift_pg_cd_read_next_fxid()) {
             sift_tbl_cd_fo_finish(fold, false, sift_pg_cd_holdoff());
@@ -546,7 +546,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
             rw = false;
         } else {
             if f.out.is_null() {
-                f.out = sift_col_delta_chain_out_begin(f.rel, e, &mut f.new_anchor);
+                f.out = sift_col_delta_chain_out_begin(f.rel.cast(), e, &mut f.new_anchor);
             }
             f.stripped = f.stripped.max(plan.stripped);
             pl = fo_carry_plan(f, sift_pg_cd_entry_part_id(e), out, nout, &plan, &src, next);

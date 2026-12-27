@@ -17,7 +17,7 @@ use sift_abi::pg::{
     BOOLOID, BPCHAROID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID,
     TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
 };
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{SiftColValue, SiftColWTest};
 
@@ -309,14 +309,14 @@ pub unsafe fn sift_r3_rel_desc_attname(desc: *mut c_void, attno: c_int) -> *cons
 }
 
 pub unsafe fn sift_r3_rel_present_layouts_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     layouts_out: *mut u32,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        *layouts_out = sift_col_present_attrs(index, SIFT_COL_PRESENT_NULLABLE);
+        *layouts_out = sift_col_present_attrs(index.cast(), SIFT_COL_PRESENT_NULLABLE);
         *layouts_out.add(1) = 0;
-        *layouts_out.add(2) = sift_col_present_attrs(index, SIFT_COL_PRESENT_ALL);
+        *layouts_out.add(2) = sift_col_present_attrs(index.cast(), SIFT_COL_PRESENT_ALL);
     }
     SiftStatus::Ok
 }
@@ -337,7 +337,7 @@ pub(super) unsafe fn alloc_arr<T>(
 }
 
 pub unsafe fn build_rel_with_rs(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut c_void,
     present: u32,
     err: *mut SiftErrBuf,

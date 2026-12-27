@@ -6,7 +6,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 
 use crate::abi::bm::SiftColFillC;
 use crate::bm25::SiftSegEntry;
@@ -129,7 +129,7 @@ pub unsafe fn sift_colw_finish(w: *mut c_void, entry: *mut SiftSegEntry) {
 // ---- scope ----
 
 pub unsafe fn sift_scope_fill_begin(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     rows: u64,
 ) -> *mut SiftScopeFillHeadC {
@@ -189,7 +189,7 @@ pub unsafe fn sift_scope_fill_expand(
     }
 }
 
-pub unsafe fn sift_scope_floor_after_build(index: *mut c_void) {
+pub unsafe fn sift_scope_floor_after_build(index: *mut HostRel) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_result(index, || {
@@ -198,7 +198,7 @@ pub unsafe fn sift_scope_floor_after_build(index: *mut c_void) {
     }
 }
 
-pub unsafe fn sift_scope_precheck(heap: *mut c_void, index: *mut c_void) {
+pub unsafe fn sift_scope_precheck(heap: *mut HostRel, index: *mut HostRel) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_result(index, || {
@@ -312,7 +312,7 @@ pub unsafe extern "C" fn sift_cseg_unit_room(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_open(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntry,
     mcxt: *mut HostMemCtx,
 ) -> *mut SiftColSegmentC {
@@ -350,7 +350,7 @@ pub unsafe fn sift_cseg_unit_view(
     }
 }
 
-unsafe fn col_dir_read_mode(index: *mut c_void, mode: c_int, scope: bool) -> *mut c_void {
+unsafe fn col_dir_read_mode(index: *mut HostRel, mode: c_int, scope: bool) -> *mut c_void {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
@@ -367,18 +367,18 @@ unsafe fn col_dir_read_mode(index: *mut c_void, mode: c_int, scope: bool) -> *mu
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_dir_read(index: *mut c_void, scope: bool) -> *mut c_void {
+pub unsafe extern "C" fn sift_col_dir_read(index: *mut HostRel, scope: bool) -> *mut c_void {
     unsafe { col_dir_read_mode(index, 0, scope) }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_dir_read_segs(index: *mut c_void, scope: bool) -> *mut c_void {
+pub unsafe extern "C" fn sift_col_dir_read_segs(index: *mut HostRel, scope: bool) -> *mut c_void {
     unsafe { col_dir_read_mode(index, 1, scope) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_dir_read_families(
-    index: *mut c_void,
+    index: *mut HostRel,
     entity: *mut *mut c_void,
     scope: *mut *mut c_void,
 ) {
@@ -459,7 +459,7 @@ pub unsafe extern "C" fn sift_col_dict_full(gctx: *const c_void, self_p: *mut c_
 }
 
 pub unsafe fn sift_col_dir_read_range(
-    index: *mut c_void,
+    index: *mut HostRel,
     scope: bool,
     keys: *const c_void,
 ) -> *mut c_void {

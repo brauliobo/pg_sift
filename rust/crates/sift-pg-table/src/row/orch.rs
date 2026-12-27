@@ -106,14 +106,14 @@ pub unsafe fn sift_row_pack_row(b: *const SiftRowPackBlkC, row: u32) -> *mut Sif
 }
 
 fn read_sec_bytes(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     se: *const c_void,
     off: u64,
     dst: &mut [u8],
 ) -> Result<(), SiftError> {
     let mut io = CRowOp {
-        p0: rel,
+        p0: rel.cast(),
         p1: part.cast_mut(),
         p2: se.cast_mut(),
         p3: dst.as_mut_ptr().cast(),
@@ -125,7 +125,7 @@ fn read_sec_bytes(
 }
 
 pub fn row_pack_read_block_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     blk: u32,
 ) -> Result<*mut SiftRowPackBlkC, SiftError> {
@@ -240,7 +240,7 @@ pub fn row_pack_read_block_rs(
 /// `rel` and `part` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_row_pack_read_block(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     blk: u32,
 ) -> *mut SiftRowPackBlkC {
@@ -249,7 +249,7 @@ pub unsafe extern "C" fn sift_row_pack_read_block(
 }
 
 pub unsafe fn row_pack_check_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     nrows: u64,
 ) -> Result<(), SiftError> {
@@ -311,7 +311,7 @@ pub unsafe fn row_pack_check_rs(
 /// # Safety
 /// `rel` and `loc` must be valid pointers.
 pub unsafe extern "C" fn sift_row_state_at(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     tid: u64,
     loc: *const c_void,
 ) -> SiftRowStateC {
@@ -320,7 +320,7 @@ pub unsafe extern "C" fn sift_row_state_at(
 }
 
 pub unsafe fn row_state_at_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     tid: u64,
     loc: *const c_void,
 ) -> Result<SiftRowStateC, SiftError> {
@@ -329,7 +329,7 @@ pub unsafe fn row_state_at_inner(
     }
     let mut rs = crate::row::state::SiftRowStateC::default();
     let mut io = CRowOp {
-        p0: rel,
+        p0: rel.cast(),
         p1: loc.cast_mut(),
         p2: (&raw mut rs).cast(),
         u64_0: tid,
@@ -339,10 +339,13 @@ pub unsafe fn row_state_at_inner(
     Ok(rs)
 }
 
-pub unsafe fn read_row_state_inner(rel: *mut c_void, tid: u64) -> Result<SiftRowStateC, SiftError> {
+pub unsafe fn read_row_state_inner(
+    rel: *mut sift_abi::HostRel,
+    tid: u64,
+) -> Result<SiftRowStateC, SiftError> {
     let mut rs = crate::row::state::SiftRowStateC::default();
     let mut io = CRowOp {
-        p0: rel,
+        p0: rel.cast(),
         p1: (&raw mut rs).cast(),
         u64_0: tid,
         ..Default::default()
@@ -355,7 +358,7 @@ pub unsafe fn read_row_state_inner(rel: *mut c_void, tid: u64) -> Result<SiftRow
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-pub unsafe fn sift_row_state_read(rel: *mut c_void, tid: u64) -> SiftRowStateC {
+pub unsafe fn sift_row_state_read(rel: *mut sift_abi::HostRel, tid: u64) -> SiftRowStateC {
     // SAFETY: invokes state lookup inside `SiftFfiFrame`.
     unsafe { tbl_pg_val(rel, || read_row_state_inner(rel, tid)) }
 }
@@ -365,7 +368,7 @@ pub unsafe fn sift_row_state_read(rel: *mut c_void, tid: u64) -> SiftRowStateC {
 /// # Safety
 /// `rel` and `snap` must be valid pointers.
 pub unsafe extern "C" fn sift_row_sysattr_read(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     tid: u64,
     snap: *mut c_void,
 ) -> SiftRowStateC {
@@ -374,7 +377,7 @@ pub unsafe extern "C" fn sift_row_sysattr_read(
         tbl_pg_val(rel, || {
             let mut rs = crate::row::state::SiftRowStateC::default();
             let mut io = CRowOp {
-                p0: rel,
+                p0: rel.cast(),
                 p1: snap,
                 p2: (&raw mut rs).cast(),
                 u64_0: tid,
@@ -401,7 +404,7 @@ pub unsafe extern "C" fn sift_row_sysattr_read(
 /// # Safety
 /// `rel`, `snap`, and `loc` must be valid pointers.
 pub unsafe extern "C" fn sift_row_version_at(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     tid: u64,
     snap: *mut c_void,
     loc: *const c_void,
@@ -411,7 +414,7 @@ pub unsafe extern "C" fn sift_row_version_at(
     unsafe {
         tbl_pg_val(rel, || {
             let mut io = CRowOp {
-                p0: rel,
+                p0: rel.cast(),
                 p1: snap,
                 p2: loc.cast_mut(),
                 u64_0: tid,
@@ -437,7 +440,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_get_latest_tid(
     unsafe {
         let rel = tbl_q_ptr(Q_ROW_SCAN_REL, scan, ptr::null(), 0);
         let snap = tbl_q_ptr(Q_ROW_SCAN_SNAP, scan, ptr::null(), 0);
-        tbl_pg_void(rel, || {
+        tbl_pg_void(rel.cast(), || {
             let mut fio = CRowOp {
                 p0: rel,
                 ..Default::default()
@@ -533,7 +536,7 @@ pub unsafe extern "C" fn sift_row_state_result(
 }
 
 pub unsafe fn row_locked_result_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     tid: u64,
     cid: u32,
     raised: bool,
@@ -542,7 +545,7 @@ pub unsafe fn row_locked_result_inner(
     locked: *mut c_void,
 ) -> Result<c_int, SiftError> {
     let mut io = CRowOp {
-        p0: rel,
+        p0: rel.cast(),
         p1: delta_snapshot,
         p2: tmfd,
         p3: locked,
@@ -555,9 +558,13 @@ pub unsafe fn row_locked_result_inner(
     Ok(io.i0)
 }
 
-pub unsafe fn row_delta_ack_inner(rel: *mut c_void, tid: u64, cid: u32) -> Result<bool, SiftError> {
+pub unsafe fn row_delta_ack_inner(
+    rel: *mut sift_abi::HostRel,
+    tid: u64,
+    cid: u32,
+) -> Result<bool, SiftError> {
     let mut io = CRowOp {
-        p0: rel,
+        p0: rel.cast(),
         u64_0: tid,
         u32_0: cid,
         ..Default::default()
@@ -566,9 +573,9 @@ pub unsafe fn row_delta_ack_inner(rel: *mut c_void, tid: u64, cid: u32) -> Resul
     Ok(io.b0)
 }
 
-pub unsafe fn row_part_count_inner(rel: *mut c_void) -> Result<u32, SiftError> {
+pub unsafe fn row_part_count_inner(rel: *mut sift_abi::HostRel) -> Result<u32, SiftError> {
     let mut io = CRowOp {
-        p0: rel,
+        p0: rel.cast(),
         ..Default::default()
     };
     row_op(11, &mut io)?;
@@ -580,7 +587,7 @@ pub unsafe fn row_part_count_inner(rel: *mut c_void) -> Result<u32, SiftError> {
 /// # Safety
 /// Required pointers must be valid.
 pub unsafe fn sift_row_locked_result(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     tid: u64,
     cid: u32,
     raised: bool,
@@ -600,7 +607,7 @@ pub unsafe fn sift_row_locked_result(
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-pub unsafe fn sift_row_delta_ack(rel: *mut c_void, tid: u64, cid: u32) -> bool {
+pub unsafe fn sift_row_delta_ack(rel: *mut sift_abi::HostRel, tid: u64, cid: u32) -> bool {
     // SAFETY: invokes latest-delta lookup + EPQ ack inside `SiftFfiFrame`.
     unsafe { tbl_pg_val(rel, || row_delta_ack_inner(rel, tid, cid)) }
 }
@@ -609,7 +616,7 @@ pub unsafe fn sift_row_delta_ack(rel: *mut c_void, tid: u64, cid: u32) -> bool {
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-pub unsafe fn sift_row_part_count(rel: *mut c_void) -> u32 {
+pub unsafe fn sift_row_part_count(rel: *mut sift_abi::HostRel) -> u32 {
     // SAFETY: reads `npartitions` from metapage inside `SiftFfiFrame`.
     unsafe { tbl_pg_val(rel, || row_part_count_inner(rel)) }
 }
@@ -619,7 +626,7 @@ pub unsafe fn sift_row_part_count(rel: *mut c_void) -> u32 {
 /// # Safety
 /// `rel`, `vistest`, and `xmax` must be valid pointers.
 pub unsafe extern "C" fn sift_row_dead_to_all(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     vistest: *mut c_void,
     tid: u64,
     xmax: *mut u32,
@@ -649,14 +656,14 @@ pub unsafe extern "C" fn sift_row_dead_to_all(
 /// `rel` and `delstate` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_index_delete_tuples(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     delstate: *mut c_void,
 ) -> u32 {
     // SAFETY: evaluates index-delete candidates in Rust using thin PG leaf ops.
     unsafe {
         tbl_pg_val(rel, || {
             let mut init_io = CRowOp {
-                p0: rel,
+                p0: rel.cast(),
                 p1: delstate,
                 ..Default::default()
             };
@@ -667,7 +674,7 @@ pub unsafe extern "C" fn sift_tbl_f2_index_delete_tuples(
             let mut final_n = 0i32;
             for i in 0..ndeltids {
                 let mut step_io = CRowOp {
-                    p0: rel,
+                    p0: rel.cast(),
                     p1: delstate,
                     p2: vistest,
                     u32_0: horizon,

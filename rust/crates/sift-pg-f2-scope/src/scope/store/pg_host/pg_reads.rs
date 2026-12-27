@@ -85,7 +85,7 @@ unsafe extern "C" {
     pub(super) fn sift_f2s_pg_rel_indkey_find(p0: *mut c_void, out_p1: *mut *mut c_void) -> u64;
     pub(super) fn sift_f2s_pg_build_pairs_leads(p0: *mut c_void, out_u2: *mut u64) -> u64;
     pub(super) fn sift_f2s_pg_attribute_metadata(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         number: i16,
         typid: *mut u32,
         collation: *mut u32,
@@ -113,7 +113,7 @@ unsafe extern "C" {
     pub(super) fn sift_f2s_pg_meta_is_f2(p0: *mut c_void) -> u64;
     pub(super) fn sift_f2s_pg_tuple_desc(p0: *mut c_void, out_p1: *mut *mut c_void) -> u64;
     pub(super) fn sift_f2s_pg_meta_resolve_minor(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         scope: *mut bool,
         minor: *mut u16,
         ext: *mut bool,

@@ -4,7 +4,6 @@
 
 use crate::store::shims::{sift_f1c_dirchain_cache_register, sift_f1c_rel_locator};
 use core::cell::RefCell;
-use core::ffi::c_void;
 use core::mem::size_of;
 use std::collections::{HashMap, VecDeque};
 
@@ -43,7 +42,7 @@ thread_local! {
     static CHAIN_MEMO: RefCell<DirChainMemoCache> = RefCell::new(DirChainMemoCache::default());
 }
 
-pub fn rel_locator(index: *mut c_void) -> CRelFileLocator {
+pub fn rel_locator(index: *mut sift_abi::HostRel) -> CRelFileLocator {
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads `index->rd_locator`.
     unsafe { sift_f1c_rel_locator(index, &mut loc) };
@@ -87,7 +86,7 @@ pub extern "C" fn sift_rs_f1_dirchain_memo_evict() -> bool {
 ///
 /// # Safety
 /// `index` must be a valid PG `Relation`.
-pub unsafe fn sift_dirchain_memo_drop(index: *mut c_void) {
+pub unsafe fn sift_dirchain_memo_drop(index: *mut sift_abi::HostRel) {
     let loc = rel_locator(index);
     CHAIN_MEMO.with(|cell| {
         let mut c = cell.borrow_mut();
@@ -101,7 +100,7 @@ pub unsafe fn sift_dirchain_memo_drop(index: *mut c_void) {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn memo_keep(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     root: u32,
     version: u64,
     segs: Vec<CSiftSegEntry>,
@@ -147,7 +146,7 @@ pub(crate) fn memo_keep(
 }
 
 fn memo_lookup<T>(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     root: u32,
     version: u64,
     project: impl FnOnce(&DirMemoEntry) -> T,
@@ -173,7 +172,7 @@ fn memo_lookup<T>(
 }
 
 pub(crate) fn memo_find_ptrs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     root: u32,
     version: u64,
 ) -> Option<(*const CSiftSegEntry, i32, *const u32, i32)> {
@@ -189,7 +188,7 @@ pub(crate) fn memo_find_ptrs(
 
 #[allow(clippy::type_complexity)]
 pub(crate) fn memo_find_clone(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     root: u32,
     version: u64,
 ) -> Option<(

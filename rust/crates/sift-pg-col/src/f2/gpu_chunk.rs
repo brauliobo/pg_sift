@@ -326,8 +326,7 @@ pub unsafe fn sift_gpu_chunk_fill(
     // SAFETY: `chunks` is flexible array member immediately following `CGranuleHeader`.
     let ref_ptr = unsafe {
         view.hdr
-            .cast::<u8>()
-            .add(core::mem::size_of::<CGranuleHeader>())
+            .byte_add(core::mem::size_of::<CGranuleHeader>())
             .cast::<CChunkRef>()
             .add(idx)
     };

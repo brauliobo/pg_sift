@@ -7,7 +7,7 @@ use core::{ptr, slice};
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_ZONE_PROMO};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::f2_root::check_chunks::{
     check_f8_zone_values, check_fsst_integrity, check_int_zone_values, check_key_present_rows,
     check_list_len_body, check_zone_header_meta, chunk_val_class,
@@ -42,7 +42,7 @@ use super::prims::{
 
 /// Rust-owned state for checking all chunks of a part's granules.
 pub(super) struct ChunkCheckState {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub part_gen: u64,
     pub kinds: *const i32,
     pub ngranules: u32,

@@ -7,7 +7,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
 use std::collections::HashSet;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 #[cfg(feature = "testing")]
 use super::core_f2_leaf::IsInParallelMode;
@@ -239,7 +239,7 @@ pub(crate) fn combine_available() -> bool {
 }
 
 pub(crate) unsafe fn combine_submit_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const CSiftManifestEntryDelta,
     publish: SiftMcPublishFn,
     ctx: *mut c_void,
@@ -293,13 +293,13 @@ pub(crate) unsafe fn combine_submit_try(
             let q_ptr = align_cl(q_val).cast::<c_void>();
             let mut a = SiftCoreF2PgArgs::default()
                 .with_b([true])
-                .with_ptrs([
-                    (&raw const arena).cast_mut().cast(),
+                .ptrs((
+                    (&raw const arena).cast_mut(),
                     q_ptr,
-                    (&raw const ops).cast_mut().cast(),
-                    (&raw mut cctx).cast(),
-                    (&raw mut req).cast(),
-                ])
+                    (&raw const ops).cast_mut(),
+                    &raw mut cctx,
+                    &raw mut req,
+                ))
                 .with_u([SIFT_MC_SLOT_SIZE as u64]);
             let st = cf2_op(48, &mut a, err);
             MC_QDIR_LOC.with(|cell| {
@@ -311,13 +311,13 @@ pub(crate) unsafe fn combine_submit_try(
             }
             return st;
         }
-        let mut a = SiftCoreF2PgArgs::default().with_b([false]).with_ptrs([
-            base.add(MC_MC_OFF).cast(),
-            (&raw const loc).cast_mut().cast(),
-            d.cast_mut().cast(),
+        let mut a = SiftCoreF2PgArgs::default().with_b([false]).ptrs((
+            base.add(MC_MC_OFF),
+            (&raw const loc).cast_mut(),
+            d.cast_mut(),
             (publish as usize) as *mut c_void,
             ctx,
-        ]);
+        ));
         let st = cf2_op(48, &mut a, err);
         if st == SiftStatus::Ok {
             *out_ver = a.u[0];
@@ -371,7 +371,7 @@ pub unsafe extern "C" fn sift_standby_recycled_attach() {
     RECYCLED_SHM.store(p, Ordering::Relaxed);
 }
 
-pub(crate) unsafe fn recycled_failed_before(rel: *mut c_void, blk: u32, stamp: u64) -> bool {
+pub(crate) unsafe fn recycled_failed_before(rel: *mut HostRel, blk: u32, stamp: u64) -> bool {
     let r = RECYCLED_SHM.load(Ordering::Relaxed);
     if r.is_null() {
         return false;

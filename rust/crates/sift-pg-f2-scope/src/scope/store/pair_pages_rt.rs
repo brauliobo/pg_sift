@@ -10,7 +10,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_alloc;
 use crate::f2::cube::abi::{SiftScopeMemberSpanC, SiftScopePairMapC};
@@ -775,7 +775,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_pages_run(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_build_pairs_run(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     ix: *mut c_void,
     sc: *const c_void,
     snap: *mut c_void,
@@ -789,7 +789,7 @@ pub(crate) unsafe fn sift_f2b_hook_build_pairs_run(
     });
     let mut pm: *mut SiftScopePairMapC = ptr::null_mut();
     crate::try_status!(unsafe {
-        sift_pg_v3_load_pairs(heap, ix, sc, snap, km, true, &mut pm, err)
+        sift_pg_v3_load_pairs(heap, ix.cast(), sc, snap, km, true, &mut pm, err)
     });
     unsafe {
         (*pm).from_btree = leads;

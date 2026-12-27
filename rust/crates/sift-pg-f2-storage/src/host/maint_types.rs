@@ -18,8 +18,8 @@ pub struct CIndexBulkDeleteResult {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CIndexVacuumInfo {
-    pub index: *mut c_void,
-    pub heaprel: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
+    pub heaprel: *mut sift_abi::HostRel,
     pub analyze_only: bool,
     pub report_progress: bool,
     pub estimated_count: bool,

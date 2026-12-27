@@ -5,7 +5,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{
     CDv, CDvGran, CGranuleDesc, CPartBuf, CPartDesc, CRowVer, CSecDirEntry,
@@ -28,7 +28,7 @@ pub unsafe fn sift_f2d_read_next_fxid() -> u64 {
 
 #[inline]
 pub unsafe fn sift_f2d_part_read_sec_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     tag: u16,
     len_out: *mut u64,
@@ -44,7 +44,7 @@ pub unsafe fn sift_f2d_part_read_sec_try(
 
 #[inline]
 pub unsafe fn sift_f2d_part_read_sec_bytes_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
     off: u64,
@@ -68,7 +68,7 @@ pub unsafe fn sift_f2d_part_read_sec_bytes_try(
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub unsafe fn sift_f2d_part_read_sec_kept_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
     off: u64,
@@ -95,7 +95,7 @@ pub use crate::f2::storage::part::base::read::sift_r3_part_read_bytes as sift_f2
 
 #[inline]
 pub unsafe fn sift_f2d_part_open_desc_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     desc: *const CPartDesc,
     part_id: u32,
     out_part: *mut *mut c_void,
@@ -249,7 +249,7 @@ pub use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids as 
 
 #[inline]
 pub unsafe fn sift_f2d_part_granule_dir_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     out_ptr: *mut *mut CGranuleDesc,
     err: *mut SiftErrBuf,
@@ -266,7 +266,7 @@ pub unsafe fn sift_f2d_part_granule_dir_try(
 
 #[inline]
 pub unsafe fn sift_f2d_part_read_vers_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     dir: *const CGranuleDesc,
     g: u32,
@@ -290,7 +290,7 @@ pub unsafe fn sift_f2d_part_read_vers_try(
 
 #[inline]
 pub unsafe fn sift_f2d_pin_granule_tids_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     g: u32,
     tids: *mut u64,
@@ -306,7 +306,7 @@ pub unsafe fn sift_f2d_cache_room(bytes: u64) -> bool {
 
 #[inline]
 pub unsafe fn sift_f2d_point_dir_open_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     cx: *mut HostMemCtx,
     out_ptr: *mut *mut c_void,
@@ -339,7 +339,7 @@ pub unsafe fn sift_f2d_pdel_idx_build(tids: *const u64, n: c_int) -> *mut c_void
 
 #[inline]
 pub unsafe fn sift_f2d_dv_read_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     desc: *const CPartDesc,
     _part_id: u32,
     grows: *const u16,
@@ -609,7 +609,7 @@ pub unsafe fn sift_f2d_hash_bytes_u32(data: *const u8, len: c_int) -> u32 {
 }
 #[inline]
 pub unsafe fn sift_f2d_pend_del_read_live_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     pd_head: u32,
     nrecs_out: *mut c_int,
@@ -655,7 +655,7 @@ pub unsafe fn sift_f2d_part_secdir_of(part: *const c_void) -> *const CSecDirEntr
 }
 #[inline]
 pub unsafe fn sift_f2d_part_sec_len_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
     err: *mut SiftErrBuf,
@@ -673,7 +673,7 @@ pub unsafe fn sift_f2d_part_sec_len_try(
 }
 #[inline]
 pub unsafe fn sift_f2d_main_nblocks_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out_n: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { *out_n = crate::f2::storage::abi::base::sift_f2d_rel_nblocks(rel) };
@@ -725,7 +725,7 @@ pub unsafe fn sift_f2d_manifest_overlaps(
 }
 #[inline]
 pub unsafe fn sift_f2d_part_key_marks_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     f: *const c_void,
     km_out: *mut *const c_void,
@@ -811,7 +811,7 @@ pub unsafe fn sift_f2d_tier_refs_find(refs: *const u8, nrefs: c_int, part_gen: u
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_part_lock_release(rel: *mut c_void, part_id: u64, kind: c_int) {
+pub unsafe fn sift_f2d_part_lock_release(rel: *mut HostRel, part_id: u64, kind: c_int) {
     let lock_kind = if kind == 0 { 0x51FC } else { 0x51FA };
     unsafe {
         crate::host::sift_part_lock_release(rel, part_id as u32, lock_kind, 7);
@@ -819,7 +819,7 @@ pub unsafe fn sift_f2d_part_lock_release(rel: *mut c_void, part_id: u64, kind: c
 }
 #[inline]
 pub unsafe fn sift_f2d_mf_read_parts_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const c_void,
     np_out: *mut c_int,
     parts_out: *mut *mut c_void,

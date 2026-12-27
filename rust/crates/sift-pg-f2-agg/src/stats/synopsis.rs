@@ -22,8 +22,8 @@ pub use crate::consts::SIFT_CSYN_ALL_PARTS;
 pub const SIFT_CSYN_HAS_PREAGG: u16 = 1 << 1;
 
 const SIFT_F25_COL_SYNOPSIS: u64 = 1u64 << 60;
-use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
+use sift_abi::{HostRel, SiftErrBuf};
 
 use crate::consts::{SIFT_CSTAT_HAS_HIST, SIFT_CSTAT_HAS_MCV, SIFT_CSTAT_HIST_REST};
 
@@ -237,7 +237,7 @@ unsafe fn decode_with_meta(
     // SAFETY: `tail` has `tail_len >= crc_from` bytes.
     let crc = unsafe {
         sift_crc32c(
-            tail.cast::<u8>().add(crc_from).cast::<c_void>(),
+            tail.byte_add(crc_from).cast::<c_void>(),
             tail_len - crc_from,
         )
     };
@@ -261,7 +261,7 @@ unsafe fn decode_with_meta(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn materialize_synopsis_view(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     syn: &CSiftColPlanSynopsis,
     parts: *const c_void,
     npartitions: c_int,
@@ -349,7 +349,7 @@ unsafe fn materialize_synopsis_view(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn load_inline_col_synopsis(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     schema_hash: u32,
     ncols: u32,
     require_zero_dead: bool,
@@ -452,7 +452,7 @@ unsafe fn load_inline_col_synopsis(
 /// # Safety
 /// `rel` and `card_cx` must be valid pointers.
 pub(crate) unsafe fn synopsis_load_meta_view_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     schema_hash: u32,
     ncols: u32,
     timed: bool,
@@ -500,7 +500,7 @@ pub(crate) unsafe fn synopsis_load_meta_view_impl(
 }
 
 unsafe fn load_synopsis_tail(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     plan: *const c_void,
     schema_hash: u32,
     ncols: u32,
@@ -543,7 +543,7 @@ unsafe fn load_synopsis_tail(
 /// # Safety
 /// `rel`, `plan`, and `card_cx` must be valid pointers.
 pub(crate) unsafe fn synopsis_load_view_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     plan: *const c_void,
     schema_hash: u32,
     ncols: u32,
@@ -590,7 +590,7 @@ pub(crate) unsafe fn synopsis_load_view_impl(
 /// `rel` and `live_rows_out` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_plan_synopsis_stats(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     live_rows_out: *mut u64,
 ) -> bool {
     let mut syn = Box::new(CSiftColPlanSynopsis::default());
@@ -623,7 +623,7 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_stats(
 /// # Safety
 /// `rel` and `known_out` must be valid pointers.
 pub unsafe extern "C" fn sift_col_plan_synopsis_has_preagg_meta(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     known_out: *mut bool,
 ) -> bool {
     // SAFETY: `known_out` is valid.
@@ -647,7 +647,7 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_has_preagg_meta(
 /// # Safety
 /// `rel`, `plan`, and `known_out` must be valid pointers.
 pub unsafe extern "C" fn sift_col_plan_synopsis_has_preagg(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     plan: *const c_void,
     known_out: *mut bool,
 ) -> bool {
@@ -669,7 +669,7 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_has_preagg(
 }
 
 unsafe fn build_col_synopsis(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     is_table: bool,
     single_part: bool,
     out: &mut CSiftColPlanSynopsis,
@@ -754,7 +754,7 @@ unsafe fn build_col_synopsis(
 /// `rel` may be null or point to a valid PG `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_plan_synopsis_refresh(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     is_table: bool,
     local_only: bool,
 ) {

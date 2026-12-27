@@ -1,11 +1,11 @@
 //! SQL test harnesses for `format`, `vis`, `zone`, `tid_offsets`, and `point_dir`.
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::{size_of, zeroed};
 use core::{ptr, slice};
 
-use sift_abi::SiftErrBuf;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_wire::caps::{SIFT_F24_PLANNER_COST_SYNOPSIS, SIFT_KNOWN_COMPAT_MASK};
 use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
@@ -80,15 +80,15 @@ struct CF2tMetaCommonHead {
 
 /* ---- format ---- */
 
-pub fn sql_source_pages(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_source_pages(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
-    let mut sr = F2tCall::default().with_ptrs([rel.raw()]);
+    let mut sr = F2tCall::default().p(0, rel.raw());
     host_call(61, &mut sr)?;
     let sr_ptr = sr.p[1];
 
     let res = (|| -> Result<(i32, i32, i32), SiftError> {
         let (entry, expected) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
-        let mut sc = F2tCall::default().with_ptrs([(&raw const entry).cast_mut().cast()]);
+        let mut sc = F2tCall::default().p(0, (&raw const entry).cast_mut());
         host_call(64, &mut sc)?;
         let cur = sc.p[1];
 
@@ -98,12 +98,12 @@ pub fn sql_source_pages(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         // SAFETY: `CF2tSourcePage` is a C POD struct.
         let mut page: CF2tSourcePage = unsafe { zeroed() };
         loop {
-            let mut nc = F2tCall::default().with_ptrs([
+            let mut nc = F2tCall::default().ptrs((
                 rel.raw(),
-                (&raw const entry).cast_mut().cast(),
+                (&raw const entry).cast_mut(),
                 cur,
-                (&raw mut page).cast(),
-            ]);
+                &raw mut page,
+            ));
             host_call(65, &mut nc)?;
             depth = nc.i[0] as i32;
             if !nc.b[0] {
@@ -141,7 +141,7 @@ pub fn sql_source_pages(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         Ok((count as i32, pages, depth))
     })();
 
-    let mut end_c = F2tCall::default().with_ptrs([sr_ptr]);
+    let mut end_c = F2tCall::default().p(0, sr_ptr);
     let _ = host_call(62, &mut end_c);
     let (count, pages, depth) = res?;
     let v = [d_i32(count), d_i32(pages), d_i32(depth)];
@@ -149,7 +149,7 @@ pub fn sql_source_pages(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &n)?))
 }
 
-pub fn sql_upgrade_format(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_upgrade_format(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(
         fcinfo,
         TEST_SHARE_UPDATE_EXCLUSIVE_LOCK,
@@ -163,7 +163,7 @@ pub fn sql_upgrade_format(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         )));
     }
     let mut c = F2tCall::default()
-        .with_ptrs([rel.raw()])
+        .p(0, rel.raw())
         .with_i([i64::from(target_minor)])
         .with_u([add_flags]);
     host_call(42, &mut c)?;
@@ -174,7 +174,7 @@ pub fn sql_upgrade_format(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     ))
 }
 
-pub fn sql_meta_caps(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_meta_caps(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let m = col_meta_read(rel.raw())?;
     drop(rel);
@@ -188,12 +188,14 @@ pub fn sql_meta_caps(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &n)?))
 }
 
-pub fn sql_unallocated_compat_bit(_fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_unallocated_compat_bit(
+    _fcinfo: *mut sift_abi::HostCallInfo,
+) -> Result<SqlRet, SiftError> {
     let free_bits = !SIFT_KNOWN_COMPAT_MASK;
     Ok(SqlRet::i64((free_bits & free_bits.wrapping_neg()) as i64))
 }
 
-pub fn sql_part_versions(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_part_versions(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let rsi = srf_begin(fcinfo)?;
     for_each_part_rs(rel.raw(), |e, d| {
@@ -211,7 +213,7 @@ pub fn sql_part_versions(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Void)
 }
 
-pub fn sql_f23_section_known(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f23_section_known(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let tag = arg_i32(fcinfo, 0)?;
     if !(0..=i32::from(u16::MAX)).contains(&tag) {
         return Ok(SqlRet::bool(false));
@@ -219,7 +221,7 @@ pub fn sql_f23_section_known(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::bool(SiftSectionTag::from_u16(tag as u16).is_some()))
 }
 
-pub fn sql_f23_part_meta(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f23_part_meta(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let rsi = srf_begin(fcinfo)?;
     for_each_part_rs(rel.raw(), |e, d| {
@@ -260,16 +262,14 @@ pub fn sql_f23_part_meta(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 }
 
 fn meta_flags_edit(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     compat_or: u64,
     compat_clear: u64,
     ro_or: u64,
     ro_clear: u64,
 ) -> Result<(), SiftError> {
     let pin = BufPin::read(rel, 2, 0, BUF_LOCK_EXCL)?;
-    let mut xc = F2tCall::default()
-        .with_ptrs([rel])
-        .with_i([0, pin.into_buf()]);
+    let mut xc = F2tCall::default().p(0, rel).with_i([0, pin.into_buf()]);
     host_call(24, &mut xc)?;
     // SAFETY: `xc.p[3]` points to the WAL-registered `SiftMetaCommon` on block 0.
     let struct_size = unsafe {
@@ -287,7 +287,7 @@ fn meta_flags_edit(
     Ok(())
 }
 
-pub fn sql_set_meta_flags(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_set_meta_flags(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(
         fcinfo,
         TEST_SHARE_UPDATE_EXCLUSIVE_LOCK,
@@ -303,7 +303,7 @@ pub fn sql_set_meta_flags(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Void)
 }
 
-pub fn sql_clear_meta_flags(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_clear_meta_flags(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(
         fcinfo,
         TEST_SHARE_UPDATE_EXCLUSIVE_LOCK,
@@ -319,7 +319,7 @@ pub fn sql_clear_meta_flags(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Void)
 }
 
-pub fn sql_corrupt_cost_synopsis(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_corrupt_cost_synopsis(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(
         fcinfo,
         TEST_SHARE_UPDATE_EXCLUSIVE_LOCK,
@@ -328,7 +328,7 @@ pub fn sql_corrupt_cost_synopsis(fcinfo: *mut c_void) -> Result<SqlRet, SiftErro
     let off = arg_i32(fcinfo, 1)?;
     let pin = BufPin::read(rel.raw(), 2, 0, BUF_LOCK_EXCL)?;
     let mut xc = F2tCall::default()
-        .with_ptrs([rel.raw()])
+        .p(0, rel.raw())
         .with_i([0, pin.into_buf()]);
     host_call(24, &mut xc)?;
     let base_end = xc.u[0] as usize;
@@ -358,12 +358,11 @@ pub fn sql_corrupt_cost_synopsis(fcinfo: *mut c_void) -> Result<SqlRet, SiftErro
 
 /* ---- vis ---- */
 
-pub fn sql_f2_seal(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_seal(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
     let mut d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
-    let mut sc = F2tCall::default();
-    sc.p[0] = rel.raw();
+    let mut sc = F2tCall::default().p(0, rel.raw());
     sc.u[0] = entry.part_id;
     sc.p[1] = (&raw mut d).cast();
     host_call(99, &mut sc)?;
@@ -390,7 +389,7 @@ pub fn sql_f2_seal(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 2])?))
 }
 
-pub fn sql_f2_part_xids(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_part_xids(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let (_, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
     let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
@@ -398,7 +397,7 @@ pub fn sql_f2_part_xids(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 2])?))
 }
 
-pub fn sql_f2_vers(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_vers(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
     let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
@@ -425,7 +424,7 @@ pub fn sql_f2_vers(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 3])?))
 }
 
-pub fn sql_f2_vis_count(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let heap = RelGuard::open(
         arg_oid(fcinfo, 1)?,
@@ -438,7 +437,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let snap = pg_xact_ctx(8)?.snap;
     let (mr_ver, entries) = crate::f2::storage::test_sql::common::read_all_partitions(rel.raw())?;
 
-    let mut vc = F2tCall::default().with_ptrs([rel.raw()]);
+    let mut vc = F2tCall::default().p(0, rel.raw());
     vc.u[0] = if stale {
         mr_ver.wrapping_sub(1)
     } else {
@@ -563,7 +562,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     })();
 
     // SAFETY: `heap_pages` is a `u64` at `heap_pages_off` inside `SiftVis`.
-    let heap_pages = unsafe { *vis_ptr.cast::<u8>().add(heap_pages_off).cast::<u64>() };
+    let heap_pages = unsafe { *vis_ptr.byte_add(heap_pages_off).cast::<u64>() };
     // SAFETY: `sift_vis_end` cleans up `SiftVis`.
     unsafe { sift_vis_end(vis_ptr.cast()) };
     let visible = res?;

@@ -4,7 +4,7 @@
 use crate::leaves::pg_leaf;
 use crate::leaves::testing;
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 
 use sift_host::SiftError;
@@ -28,7 +28,7 @@ use crate::test::store_sql::{ACCESS_SHARE, ROW_EXCL, f1t_dir_read, f1t_open_col}
 
 pub(super) fn dispatch_scope(
     id: i32,
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     isnull: &mut bool,
 ) -> Result<usize, SiftError> {
     match id {
@@ -55,7 +55,7 @@ pub(super) fn dispatch_scope(
             let index = f1t_open_col(oid, lock, 0)?;
             let cbs = unsafe { super::misc_pg::sift_cm_wbuf_callbacks() };
             let schema = super::misc_pg::wbuf_test_schema_ptr()?;
-            let key_leaf = unsafe { crate::host::f1::sift_cwbuf_key_leaf(index) };
+            let key_leaf = unsafe { crate::host::f1::sift_cwbuf_key_leaf(index.cast()) };
             let mut out = 0usize;
             let work = (|| -> Result<(), SiftError> {
                 match id {
@@ -67,7 +67,7 @@ pub(super) fn dispatch_scope(
                         let mut crossed = 0i64;
                         host_try(|eb| unsafe {
                             sift_rs_test_wbuf_append(
-                                index,
+                                index.cast(),
                                 schema.cast(),
                                 seed,
                                 first,
@@ -100,7 +100,7 @@ pub(super) fn dispatch_scope(
                         };
                         host_try(|eb| unsafe {
                             sift_rs_test_wbuf_special(
-                                index,
+                                index.cast(),
                                 schema.cast(),
                                 is_long,
                                 seed,
@@ -116,13 +116,13 @@ pub(super) fn dispatch_scope(
                         if id == 127 && unsafe { sift_cpg_arg_bool(fcinfo, 4) } {
                             sift_cwbuf_key_reads_reset();
                         }
-                        let (_snap, segs, nsegs, ver) = f1t_dir_read(index)?;
+                        let (_snap, segs, nsegs, ver) = f1t_dir_read(index.cast())?;
                         let mcxt = unsafe { sift_cpg_mcxt_current() };
                         match id {
                             125 => host_try(|eb| unsafe {
                                 sift_rs_test_wbuf_rows(
                                     rsi,
-                                    index,
+                                    index.cast(),
                                     schema.cast(),
                                     mcxt,
                                     segs.cast(),
@@ -135,7 +135,7 @@ pub(super) fn dispatch_scope(
                             126 => host_try(|eb| unsafe {
                                 sift_rs_test_wbuf_batches(
                                     rsi,
-                                    index,
+                                    index.cast(),
                                     schema.cast(),
                                     mcxt,
                                     segs.cast(),
@@ -164,7 +164,7 @@ pub(super) fn dispatch_scope(
                                 host_try(|eb| unsafe {
                                     sift_rs_test_wbuf_keyed(
                                         rsi,
-                                        index,
+                                        index.cast(),
                                         schema.cast(),
                                         mcxt,
                                         segs.cast(),
@@ -183,7 +183,7 @@ pub(super) fn dispatch_scope(
                             _ => host_try(|eb| unsafe {
                                 sift_rs_test_wbuf_inspect(
                                     rsi,
-                                    index,
+                                    index.cast(),
                                     schema.cast(),
                                     segs.cast(),
                                     nsegs,
@@ -195,16 +195,16 @@ pub(super) fn dispatch_scope(
                         }
                     }
                     _ => {
-                        lock_maint_for_wbuf_del(index)?;
+                        lock_maint_for_wbuf_del(index.cast())?;
                         let mut stats = ptr::null_mut();
                         unsafe {
                             pg_leaf!(sift_cpg_palloc, ptr::null_mut(), 128, true, &mut stats)
                         }?;
-                        let (_snap, segs, nsegs, _) = f1t_dir_read(index)?;
+                        let (_snap, segs, nsegs, _) = f1t_dir_read(index.cast())?;
                         let mut removed = 0i64;
                         let dr = host_try(|eb| unsafe {
                             sift_rs_test_wbuf_delete(
-                                index,
+                                index.cast(),
                                 segs.cast(),
                                 nsegs,
                                 sift_cpg_arg_i32(fcinfo, 1),
@@ -213,7 +213,7 @@ pub(super) fn dispatch_scope(
                                 eb,
                             )
                         });
-                        let ur = unlock_maint_after_wbuf_del(index, removed);
+                        let ur = unlock_maint_after_wbuf_del(index.cast(), removed);
                         dr.and(ur)?;
                         out = removed as usize;
                         Ok(())
@@ -233,7 +233,7 @@ pub(super) fn dispatch_scope(
                 }
                 other => other,
             };
-            unsafe { crate::pg_prim::sift_cpg_index_close(index, lock as c_int) };
+            unsafe { crate::pg_prim::sift_cpg_index_close(index.cast(), lock as c_int) };
             work?;
             Ok(out)
         }

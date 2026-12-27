@@ -15,7 +15,7 @@ use core::sync::atomic::Ordering;
 
 use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_SEG_IMMUTABLE};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_CPOINT_BUILD_ROWS, SIFT_SCOPE_JOURNALS, SIFT_SCOPE_MAX, SiftConnStampC};
@@ -203,7 +203,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_pick_ov_runs(
 /// # Safety
 /// `sel[..n]` must be readable.
 pub(crate) unsafe extern "C" fn sift_rs_maint_force_min_ok(
-    index: *mut c_void,
+    index: *mut HostRel,
     sel: *const SiftSegEntry,
     n: c_int,
     cut: u64,
@@ -219,7 +219,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_force_min_ok(
         if e.bytes < cut / 2
             || e.bytes > (cut / 2) * 3
             || (e.flags & (SIFT_SEG_DIRTY | SIFT_SEG_VERS)) != 0
-            || unsafe { mostly_dead_cb(index, e) }
+            || unsafe { mostly_dead_cb(index.cast(), e) }
         {
             return false;
         }
@@ -237,7 +237,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_force_min_ok(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_switch_bounds(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     out: *const SiftSegEntry,
     pf: c_int,
@@ -298,7 +298,7 @@ pub(crate) unsafe fn sift_rs_maint_switch_bounds(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_roll_merge(
-    index: *mut c_void,
+    index: *mut HostRel,
     sel: *const SiftSegEntry,
     n: c_int,
     rs: *const RollStepC,
@@ -334,7 +334,7 @@ pub(crate) unsafe fn sift_rs_maint_roll_merge(
      -> Result<(), SiftError> {
         let w = host_out(0i32, |output, err| unsafe {
             write_cb(
-                index,
+                index.cast(),
                 over.as_ptr(),
                 over.len() as c_int,
                 (r as *const crate::maint::pick_orch::SiftColWindowFullC).cast(),
@@ -358,7 +358,7 @@ pub(crate) unsafe fn sift_rs_maint_roll_merge(
     let nlow = nout;
     let nwin = host_out(0i32, |output, err| unsafe {
         write_cb(
-            index,
+            index.cast(),
             sel,
             n,
             (&raw const rr.win).cast(),
@@ -398,7 +398,7 @@ pub(crate) unsafe fn sift_rs_maint_roll_merge(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_view_open_segs(
-    index: *mut c_void,
+    index: *mut HostRel,
     cx: *mut HostMemCtx,
     segs: *const SiftSegEntry,
     nsegs: c_int,
@@ -501,7 +501,7 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_merge_open_inputs(
-    index: *mut c_void,
+    index: *mut HostRel,
     from: *mut c_void,
     nfrom: c_int,
     icx: *mut HostMemCtx,
@@ -533,12 +533,12 @@ pub(crate) unsafe fn sift_rs_maint_merge_open_inputs(
         let src_rel = if !from.is_null() && (i as c_int) < nfrom {
             from
         } else {
-            index
+            index.cast()
         };
         let ent = unsafe { &*in_ents.add(i) };
-        let sp = unsafe { cseg_open_impl(src_rel, ent, in_cx) }?;
+        let sp = unsafe { cseg_open_impl(src_rel.cast(), ent, in_cx) }?;
         unsafe { *seg_out.add(i) = sp };
-        if !unsafe { same_leaves_cb((*sp).schema, schema, index) } {
+        if !unsafe { same_leaves_cb((*sp).schema, schema, index.cast()) } {
             return Err(SiftError::CorruptIndex {
                 msg: format!(
                     "Segment {} was written for another column layout.",
@@ -606,7 +606,7 @@ pub(crate) fn begin_colw_gen(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn begin_colw_with_fill(
-    index: *mut c_void,
+    index: *mut HostRel,
     wt: *mut c_void,
     schema: *const SiftColSchema,
     policy: *const c_void,
@@ -627,7 +627,7 @@ pub(crate) fn begin_colw_with_fill(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_scope_run_write(
-    index: *mut c_void,
+    index: *mut HostRel,
     r: *const c_void,
     schema: *const SiftColSchema,
     policy: *const c_void,
@@ -713,7 +713,7 @@ pub(crate) unsafe fn sift_rs_maint_scope_run_write(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
-    index: *mut c_void,
+    index: *mut HostRel,
     cx: *mut HostMemCtx,
     ucx: *mut HostMemCtx,
     slice_cx: *mut HostMemCtx,

@@ -78,7 +78,7 @@ use crate::host::sift_col_meta_upgrade_minor;
 use crate::f2::preagg::derived_host_ops::shims::sift_part_open_desc;
 #[inline]
 unsafe fn sift_part_read_section_bytes(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     sec: *const crate::shared::CSecDirEntry,
     off: u64,
@@ -195,7 +195,7 @@ unsafe extern "C" {
 }
 
 #[inline]
-unsafe fn sift_col_options_preagg(index: *mut c_void) -> *const c_void {
+unsafe fn sift_col_options_preagg(index: *mut sift_abi::HostRel) -> *const c_void {
     unsafe { crate::host::sift_col_options_preagg(index).cast() }
 }
 
@@ -208,7 +208,7 @@ use crate::f2::preagg::common::{
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 
 #[inline]
-pub(crate) unsafe fn sift_meta_is_f2(rel: *mut c_void) -> bool {
+pub(crate) unsafe fn sift_meta_is_f2(rel: *mut sift_abi::HostRel) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_meta_is_f2(rel) }
 }
@@ -352,7 +352,7 @@ pub(crate) unsafe fn sift_deps_base_part_pruned(
         }
         let zones = host_alloc_bytes((ng as usize) * 24, false);
         sift_part_read_section_bytes(
-            base_rel,
+            base_rel.cast(),
             base_part.cast(),
             zs,
             (fk_phys_leaf as u64) * u64::from(ng) * 24,
@@ -360,7 +360,7 @@ pub(crate) unsafe fn sift_deps_base_part_pruned(
             zones.cast(),
         );
         let mut pruned = false;
-        pg_result(base_rel, || {
+        pg_result(base_rel.cast(), || {
             sift_rs_deps_base_zones_pruned(
                 zones.cast(),
                 ng,
@@ -389,7 +389,7 @@ pub unsafe extern "C" fn sift_host_lookup_base_part_pruned(
         let remap = match (*(*(*cb).store).host).build_col_remap {
             Some(f) => f(
                 (*cb).store,
-                (*cb).rel,
+                (*cb).rel.cast(),
                 bpart,
                 sift_f2c_current_mem_ctx().cast(),
             ),
@@ -400,7 +400,7 @@ pub unsafe extern "C" fn sift_host_lookup_base_part_pruned(
         } else {
             fk
         };
-        sift_deps_base_part_pruned((*cb).rel, bpart, fk_phys, dirty.cast())
+        sift_deps_base_part_pruned((*cb).rel.cast(), bpart, fk_phys, dirty.cast())
     }
 }
 
@@ -424,7 +424,7 @@ pub unsafe extern "C" fn sift_host_lookup_schema_date_col(
 }
 
 /// Upgrades index compat flags when lookup deps are written (`sift_lookup_deps_note_written`).
-pub unsafe fn sift_lookup_deps_note_written(index: *mut c_void, has_rdep: bool) {
+pub unsafe fn sift_lookup_deps_note_written(index: *mut sift_abi::HostRel, has_rdep: bool) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if index.is_null() || !sift_meta_is_f2(index) {
@@ -647,7 +647,7 @@ pub unsafe extern "C" fn sift_derived_list_view_end(view: *mut CDerivedListBuild
 }
 
 unsafe fn prepare_view(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     binding: *const CListLookupSource,
 ) -> CDerivedListBuildView {
     // SAFETY: zero live `Drop` locals across PG calls.
@@ -696,7 +696,9 @@ unsafe fn prepare_view(
 }
 
 /// Prepares a list-lookup build view for `index` (`sift_derived_list_prepare`).
-pub unsafe extern "C" fn sift_derived_list_prepare(index: *mut c_void) -> CDerivedListBuildView {
+pub unsafe extern "C" fn sift_derived_list_prepare(
+    index: *mut sift_abi::HostRel,
+) -> CDerivedListBuildView {
     // SAFETY: delegates to `prepare_view`.
     unsafe { prepare_view(index, ptr::null()) }
 }
@@ -804,7 +806,7 @@ pub unsafe extern "C" fn sift_host_lookup_begin_open(
 
 /// Opens a read-only `SiftLookupPlanner` (`sift_lookup_planner_open`).
 pub(crate) unsafe fn sift_lookup_planner_open(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     source: *const c_void,
     read_only: bool,
     planner: *mut CLookupPlannerFull,

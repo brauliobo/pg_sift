@@ -211,7 +211,7 @@ pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
 /// # Safety
 /// `index`, `segs` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_colb_publish(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     segs: *mut SiftSegEntry,
     nsegs: c_int,
     stamped: bool,
@@ -233,7 +233,7 @@ pub unsafe fn sift_rs_colb_publish(
 /// # Safety
 /// `index` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_colb_init_meta(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     is_empty: bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: initializes metapage on `index`.

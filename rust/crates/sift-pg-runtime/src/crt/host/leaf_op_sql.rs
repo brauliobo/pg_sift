@@ -76,11 +76,11 @@ pub(super) unsafe fn sql_tbl_opts_unapp(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        if !super::pg_syms::sift_tbl_is_table(a_p0) {
+        if !super::pg_syms::sift_tbl_is_table(a_p0.cast()) {
             *out_ret = 0;
             return SiftStatus::Ok;
         }
-        let peek = super::io_meta::sift_meta_peek_format(a_p0);
+        let peek = super::io_meta::sift_meta_peek_format(a_p0.cast());
         if peek.status != crate::abi::consts::SIFT_FMT_KNOWN {
             *out_ret = 0;
             return SiftStatus::Ok;
@@ -98,11 +98,11 @@ pub(super) unsafe fn sql_l0_backlog_due(
 ) -> SiftStatus {
     unsafe {
         let rel = a_p0;
-        let peek = super::io_meta::sift_meta_peek_format(rel);
-        let is_tbl = super::pg_syms::sift_tbl_is_table(rel);
+        let peek = super::io_meta::sift_meta_peek_format(rel.cast());
+        let is_tbl = super::pg_syms::sift_tbl_is_table(rel.cast());
         let inspect = crate::crt::meta_peek::sift_meta_inspect_ops(peek, is_tbl);
         let mut tmp = CApiRel::default();
-        tmp.rel = rel;
+        tmp.rel = rel.cast();
         tmp.inspect = inspect;
         a_p0 = (&raw mut tmp).cast();
         pg::sift_crt_pg_backlog(a_p0, out_ret, err)
@@ -162,23 +162,23 @@ pub(super) unsafe fn sql_api_open(
         } else if am_oid == cat.scope_am {
             5
         } else {
-            let name = super::super::cstr_or_empty(super::sift_r3_host_rel_name(rel));
+            let name = super::super::cstr_or_empty(super::sift_r3_host_rel_name(rel.cast()));
             let msg = std::format!("\"{name}\" is not a sift index or sift_table");
-            relation_close(rel, lock);
+            relation_close(rel.cast(), lock);
             return set_pg_err(err, ERRCODE_WRONG_OBJECT_TYPE, &msg, None, None);
         };
         let mut o = [0u32; 5];
         pg::sift_crt_pg_locator(rel, o.as_mut_ptr().cast());
         if (o[4] & 0xFF) as u8 == b'i' {
-            let st = super::sql_misc::inspect_require_ready_inner(rel, err);
+            let st = super::sql_misc::inspect_require_ready_inner(rel.cast(), err);
             if st != SiftStatus::Ok {
-                relation_close(rel, lock);
+                relation_close(rel.cast(), lock);
                 return st;
             }
         }
-        let peek = super::io_meta::sift_meta_peek_format(rel);
+        let peek = super::io_meta::sift_meta_peek_format(rel.cast());
         let inspect = crate::crt::meta_peek::sift_meta_inspect_ops(peek, api_am == 2);
-        out.rel = rel;
+        out.rel = rel.cast();
         out.am = api_am;
         out.peek = crate::csys::sql_api::CMetaPeek {
             status: peek.status,
@@ -213,8 +213,8 @@ pub(super) unsafe fn sql_maint_f2_probe(
             *out_ret = 0;
             return SiftStatus::Ok;
         }
-        let is_f2 = super::io_meta::sift_meta_is_f2(rel);
-        relation_close(rel, ACCESS_SHARE_LOCK);
+        let is_f2 = super::io_meta::sift_meta_is_f2(rel.cast());
+        relation_close(rel.cast(), ACCESS_SHARE_LOCK);
         *out_ret = u64::from(is_f2);
         SiftStatus::Ok
     }
@@ -244,7 +244,7 @@ pub(super) unsafe fn sql_status_peek_ops(
     unsafe {
         let r = &mut *a_p0.cast::<CApiRel>();
         let mut o = [0u32; 5];
-        pg::sift_crt_pg_locator(r.rel, o.as_mut_ptr().cast());
+        pg::sift_crt_pg_locator(r.rel.cast(), o.as_mut_ptr().cast());
         let is_idx = (o[4] & 0xFF) as u8 == b'i';
         let peek = super::io_meta::sift_meta_peek_format(r.rel);
         r.peek = crate::csys::sql_api::CMetaPeek {
@@ -510,7 +510,7 @@ pub(super) unsafe fn sql_status_emit(
 pub(super) unsafe fn sql_maint_tbl_acl(a_p0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let rel = a_p0;
-        let relid = super::sift_r3_host_rel_oid(rel);
+        let relid = super::sift_r3_host_rel_oid(rel.cast());
         let mut ca_ret: u64 = 0;
 
         st_try!(pg::sift_crt_pg_acl_check(

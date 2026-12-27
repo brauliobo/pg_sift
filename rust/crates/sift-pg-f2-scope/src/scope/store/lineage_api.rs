@@ -186,7 +186,7 @@ pub(crate) unsafe fn sift_f2s_dims_hold(
     // SAFETY: invokes `sift_rs_f2b_dims_hold` under `pg_rs_call`.
     unsafe {
         let rel = super::parts_rel(p.cast());
-        crate::pg_status(rel, |eb| {
+        crate::pg_status(rel.cast(), |eb| {
             sift_rs_f2b_dims_hold(p, cfg.cast(), spec.cast(), &mut ret_val, eb)
         });
     }
@@ -277,11 +277,13 @@ pub(crate) unsafe fn sift_f2s_handoff_build_object(
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_scope_prebuildable(rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_f2_scope_prebuildable(rel: *mut sift_abi::HostRel) -> bool {
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_prebuildable` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel, |eb| sift_rs_f2b_prebuildable(rel, &mut ret_val, eb));
+        crate::pg_status(rel.cast(), |eb| {
+            sift_rs_f2b_prebuildable(rel, &mut ret_val, eb)
+        });
     }
     ret_val
 }
@@ -291,8 +293,8 @@ pub unsafe extern "C" fn sift_f2_scope_prebuildable(rel: *mut c_void) -> bool {
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_validate_one(
-    heap: *mut c_void,
-    rel: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    rel: *mut sift_abi::HostRel,
     store: *mut c_void,
     base: *const c_void,
     mr: *const c_void,
@@ -301,7 +303,7 @@ pub(crate) unsafe fn sift_f2s_validate_one(
     let mut ret_val = MaybeUninit::<CSiftManifestScopeRef>::zeroed();
     // SAFETY: initializes `ret_val` via `sift_rs_f2b_validate_one` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel, |eb| {
+        crate::pg_status(rel.cast(), |eb| {
             sift_rs_f2b_validate_one(heap, rel, store, base, mr, snap, ret_val.as_mut_ptr(), eb)
         });
         ret_val.assume_init()
@@ -352,7 +354,10 @@ pub unsafe extern "C" fn sift_f2s_lineage_parse_bytes(
 ///
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
-pub(crate) unsafe fn sift_f2s_lineage_read(rel: *mut c_void, log: *mut CSiftLineageLog) -> bool {
+pub(crate) unsafe fn sift_f2s_lineage_read(
+    rel: *mut sift_abi::HostRel,
+    log: *mut CSiftLineageLog,
+) -> bool {
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_lineage_read` under `pg_rs_call`.
     unsafe {
@@ -369,7 +374,7 @@ pub(crate) unsafe fn sift_f2s_lineage_read(rel: *mut c_void, log: *mut CSiftLine
 /// All pointer arguments must satisfy the C signature contract.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2s_lineage_attach_run(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     draft: *mut c_void,
     inputs: *const u8,
@@ -389,7 +394,7 @@ pub unsafe fn sift_f2s_lineage_attach_run(
 ) {
     // SAFETY: invokes `sift_rs_f2b_lineage_attach_run` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel, |eb| {
+        crate::pg_status(rel.cast(), |eb| {
             sift_rs_f2b_lineage_attach_run(
                 rel,
                 part_id,
@@ -418,10 +423,10 @@ pub unsafe fn sift_f2s_lineage_attach_run(
 ///
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
-pub unsafe extern "C" fn sift_f2s_lineage_abort(rel: *mut c_void, prep: *mut c_void) {
+pub unsafe extern "C" fn sift_f2s_lineage_abort(rel: *mut sift_abi::HostRel, prep: *mut c_void) {
     // SAFETY: invokes `sift_rs_f2b_lineage_abort` under `pg_rs_call`.
     unsafe {
-        crate::pg_result(rel, || sift_rs_f2b_lineage_abort(rel, prep));
+        crate::pg_result(rel.cast(), || sift_rs_f2b_lineage_abort(rel, prep));
     }
 }
 
@@ -430,7 +435,7 @@ pub unsafe extern "C" fn sift_f2s_lineage_abort(rel: *mut c_void, prep: *mut c_v
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_lineage_has_folded(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     retired: *const u64,
     nretired: u32,
     deltas_only: bool,
@@ -439,7 +444,7 @@ pub(crate) unsafe fn sift_f2s_lineage_has_folded(
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_lineage_has_folded` under `pg_rs_call`.
     unsafe {
-        crate::pg_result(rel, || {
+        crate::pg_result(rel.cast(), || {
             sift_rs_f2b_lineage_has_folded(rel, retired, nretired, deltas_only, rows, &mut ret_val)
         });
     }
@@ -451,14 +456,14 @@ pub(crate) unsafe fn sift_f2s_lineage_has_folded(
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_lineage_retired_lossless(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     diff: *const CSiftF2PartDiff,
     parts: *const c_void,
 ) -> bool {
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_lineage_retired_lossless` under `pg_rs_call`.
     unsafe {
-        crate::pg_result(rel, || {
+        crate::pg_result(rel.cast(), || {
             sift_rs_f2b_lineage_retired_lossless(rel, diff, parts, &mut ret_val)
         });
     }
@@ -469,11 +474,11 @@ pub(crate) unsafe fn sift_f2s_lineage_retired_lossless(
 ///
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
-pub unsafe fn sift_f2s_scope_dependents(rel: *mut c_void) -> *mut c_void {
+pub unsafe fn sift_f2s_scope_dependents(rel: *mut sift_abi::HostRel) -> *mut c_void {
     let mut ret_val = ptr::null_mut();
     // SAFETY: invokes `sift_rs_f2b_scope_dependents` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel, |eb| {
+        crate::pg_status(rel.cast(), |eb| {
             sift_rs_f2b_scope_dependents(rel, &mut ret_val, eb)
         });
     }
@@ -485,14 +490,14 @@ pub unsafe fn sift_f2s_scope_dependents(rel: *mut c_void) -> *mut c_void {
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_foreach_summary(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     func: Option<unsafe extern "C" fn(*const c_void, *mut c_void)>,
     arg: *mut c_void,
 ) -> bool {
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_foreach_summary` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel, |eb| {
+        crate::pg_status(rel.cast(), |eb| {
             sift_rs_f2b_foreach_summary(rel, func, arg, &mut ret_val, eb)
         });
     }
@@ -504,7 +509,7 @@ pub(crate) unsafe fn sift_f2s_foreach_summary(
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 pub unsafe extern "C" fn sift_f2s_commit_lineage_cas(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     new_ref: *mut CSiftManifestScopeRef,
     old_ref: *const CSiftManifestScopeRef,
     rel_ext: *mut c_void,
@@ -512,7 +517,7 @@ pub unsafe extern "C" fn sift_f2s_commit_lineage_cas(
 ) {
     // SAFETY: invokes `sift_rs_f2b_commit_lineage_cas` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel, |eb| {
+        crate::pg_status(rel.cast(), |eb| {
             sift_rs_f2b_commit_lineage_cas(rel, new_ref, old_ref, rel_ext, nrel, eb)
         });
     }
@@ -522,10 +527,10 @@ pub unsafe extern "C" fn sift_f2s_commit_lineage_cas(
 ///
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
-pub(crate) unsafe fn sift_f2s_lineage_prune(rel: *mut c_void) {
+pub(crate) unsafe fn sift_f2s_lineage_prune(rel: *mut sift_abi::HostRel) {
     // SAFETY: invokes `sift_rs_f2b_lineage_prune` under `pg_rs_call`.
     unsafe {
-        crate::pg_result(rel, || sift_rs_f2b_lineage_prune(rel));
+        crate::pg_result(rel.cast(), || sift_rs_f2b_lineage_prune(rel));
     }
 }
 
@@ -542,7 +547,7 @@ pub(crate) unsafe fn sift_f2s_lazy_slot_load(
     // SAFETY: invokes `sift_rs_f2b_lazy_slot_load` under `pg_rs_call`.
     unsafe {
         let rel = super::parts_rel(p.cast());
-        crate::pg_status(rel, |eb| {
+        crate::pg_status(rel.cast(), |eb| {
             sift_rs_f2b_lazy_slot_load(p, gidx, g, &mut ret_val, eb)
         });
     }
@@ -555,7 +560,7 @@ pub(crate) unsafe fn sift_f2s_lazy_slot_load(
 /// All pointer arguments must satisfy the C signature contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_checkpoint_diff(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     owner: *mut c_void,
     cfg: *const c_void,
     snap: *mut c_void,
@@ -567,9 +572,9 @@ pub(crate) unsafe fn sift_f2s_checkpoint_diff(
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_checkpoint_diff` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(owner, |eb| {
+        crate::pg_status(owner.cast(), |eb| {
             sift_rs_f2b_checkpoint_diff(
-                heap,
+                heap.cast(),
                 owner,
                 cfg,
                 snap,
@@ -592,7 +597,7 @@ pub(crate) unsafe fn sift_f2s_checkpoint_diff(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_checkpoint_diff_pairs(
     storage: *const c_void,
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     store: *mut c_void,
     cfg: *mut c_void,
     snap: *mut c_void,
@@ -609,10 +614,10 @@ pub(crate) unsafe fn sift_f2s_checkpoint_diff_pairs(
     // SAFETY: invokes `sift_rs_f2b_checkpoint_diff_pairs` under `pg_rs_call`.
     unsafe {
         let rel = super::storage_summaries(storage.cast());
-        crate::pg_status(rel, |eb| {
+        crate::pg_status(rel.cast(), |eb| {
             sift_rs_f2b_checkpoint_diff_pairs(
                 storage.cast(),
-                heap,
+                heap.cast(),
                 store,
                 cfg,
                 snap,
@@ -638,8 +643,8 @@ pub(crate) unsafe fn sift_f2s_checkpoint_diff_pairs(
 /// All pointer arguments must satisfy the C signature contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_refresh_parts(
-    heap: *mut c_void,
-    rel: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    rel: *mut sift_abi::HostRel,
     store: *mut c_void,
     cfg: *const c_void,
     snap: *mut c_void,
@@ -651,9 +656,9 @@ pub(crate) unsafe fn sift_f2s_refresh_parts(
     let mut ret_val = ptr::null_mut();
     // SAFETY: invokes `sift_rs_f2b_refresh_parts` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel, |eb| {
+        crate::pg_status(rel.cast(), |eb| {
             sift_rs_f2b_refresh_parts(
-                heap,
+                heap.cast(),
                 rel,
                 store,
                 cfg,

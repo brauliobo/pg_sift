@@ -32,7 +32,7 @@ const SIFT_TERM_POS2: u8 = 0x10;
 /* ---- Segment test SQL functions (`bm25_seg_test.c`) ---- */
 
 struct PostEmitArg {
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     seg_gen: u64,
     err: Option<SiftError>,
 }
@@ -81,14 +81,14 @@ unsafe extern "C" fn test_emit_post_cb(
     }
 }
 
-pub(crate) fn sql_test_postings(fcinfo: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn sql_test_postings(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     with_srf_segs(fcinfo, None, |index, snap, cxt, _fm, segs| {
         let score_ref = meta_ref_from_snap(snap);
         for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
-            let seg = open_seg_rs(index, e, cxt, false)?;
+            let seg = open_seg_rs(index.cast(), e, cxt, false)?;
             let mut st = unsafe { MaybeUninit::<CSiftSegStats>::zeroed().assume_init() };
             let mut po = PostEmitArg {
                 fcinfo,
@@ -114,7 +114,7 @@ pub(crate) fn sql_test_postings(fcinfo: *mut c_void) -> Result<(), SiftError> {
     })
 }
 
-pub(crate) fn sql_test_segment_parts(fcinfo: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn sql_test_segment_parts(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     const SQL_TEST_SEGMENT_PARTS_KINDS: [u8; 4] = [COL_I64, COL_CSTR, COL_I64, COL_I64];
     with_srf_segs(fcinfo, None, |index, snap, cxt, _fm, segs| {
         let score_ref = meta_ref_from_snap(snap);
@@ -125,7 +125,7 @@ pub(crate) fn sql_test_segment_parts(fcinfo: *mut c_void) -> Result<(), SiftErro
             let old = unsafe { pg_mcxt_switch(cxt) };
             let mut st = unsafe { MaybeUninit::<CSiftSegStats>::zeroed().assume_init() };
             let mut live_npages = 0u32;
-            let wr = open_seg_rs(index, e, cxt, false).and_then(|seg| {
+            let wr = open_seg_rs(index.cast(), e, cxt, false).and_then(|seg| {
                 live_npages = unsafe { (*(*seg).hdr).live_npages };
                 let r = seg_walk_op(seg, &score_ref, false, &mut st, None, ptr::null_mut());
                 unsafe { sift_seg_close(seg) };
@@ -195,7 +195,7 @@ pub(crate) fn sql_test_segment_parts(fcinfo: *mut c_void) -> Result<(), SiftErro
     })
 }
 
-pub(crate) fn sql_test_attr_dump(fcinfo: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn sql_test_attr_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     const SQL_TEST_ATTR_DUMP_KINDS: [u8; 6] =
         [COL_I64, COL_I64, COL_I32, COL_I32, COL_CSTR, COL_I64];
     const SEGMENT_COLUMN_NAMES: [&CStr; 3] = [c"value", c"null", c"unknown"];
@@ -205,7 +205,7 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut c_void) -> Result<(), SiftError> {
                 continue;
             }
             let old = unsafe { pg_mcxt_switch(cxt) };
-            let sr = open_seg_rs(index, e, cxt, false).and_then(|seg| {
+            let sr = open_seg_rs(index.cast(), e, cxt, false).and_then(|seg| {
                 let mut nc = 0i32;
                 let r = (|| -> Result<(), SiftError> {
                     host_status!(sift_rs_r3_seg_attr_ncols, seg, &raw mut nc)?;
@@ -293,7 +293,9 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut c_void) -> Result<(), SiftError> {
     })
 }
 
-pub(crate) fn sql_test_segment_formats(fcinfo: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn sql_test_segment_formats(
+    fcinfo: *mut sift_abi::HostCallInfo,
+) -> Result<(), SiftError> {
     const SQL_TEST_SEGMENT_FORMATS_KINDS: [u8; 3] = [COL_I64, COL_CSTR, COL_I32];
     let nulls = [false; 3];
     with_srf_segs(fcinfo, None, |_index, _snap, _cxt, format_minor, segs| {
@@ -312,7 +314,7 @@ pub(crate) fn sql_test_segment_formats(fcinfo: *mut c_void) -> Result<(), SiftEr
 }
 
 pub(crate) fn sql_test_bm25_upgrade_format(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut u64,
 ) -> Result<(), SiftError> {
     let r = sql_workers::test_upgrade(fcinfo)?;
@@ -331,7 +333,7 @@ pub(crate) fn sql_test_bm25_upgrade_format(
 
 pub(crate) fn sql_test_blob_op(
     id: i32,
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut u64,
     isnull: *mut bool,
 ) -> Result<(), SiftError> {

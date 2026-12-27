@@ -2,7 +2,7 @@ use core::ffi::{CStr, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::manifest::col_delta_idx::CColView;
@@ -174,7 +174,7 @@ impl CScanPgInfo {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScanOp {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub s: *mut c_void,
     pub schema: *const CSiftColSchema,
     pub f: *const c_void,
@@ -468,7 +468,7 @@ pub(crate) unsafe fn ensure_part_cx_guard(
     ))
 }
 
-pub(crate) unsafe fn rel_key_sig(rel: *mut c_void) -> u32 {
+pub(crate) unsafe fn rel_key_sig(rel: *mut HostRel) -> u32 {
     let mut f_ptr: *const crate::f2::storage::abi::structs::CSiftF2Rel = ptr::null();
     unsafe {
         crate::f2::storage::col_delta::sift_cd_pg_col_info(
@@ -487,7 +487,7 @@ pub(crate) unsafe fn rel_key_sig(rel: *mut c_void) -> u32 {
 }
 
 pub(crate) unsafe fn load_chunks_and_stat(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *const c_void,
     lg: *mut CSiftLazyGranule,
     chunks: &[c_int],
@@ -508,7 +508,7 @@ pub(crate) unsafe fn load_chunks_and_stat(
 }
 
 pub(crate) unsafe fn skip_probe_one(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     part: *const CSiftPart,
     skip: *mut c_void,
@@ -550,7 +550,7 @@ pub(crate) unsafe fn skip_probe_one(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn exc_blocks_pred_op(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut CSiftF2PartPin,
     part: *const CSiftPart,
     schema: *const CSiftColSchema,

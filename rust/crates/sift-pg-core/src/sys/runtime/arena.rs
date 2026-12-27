@@ -9,7 +9,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::fmt::Write as _;
 use core::ptr;
 
-use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostRel, SiftErrBuf, SiftStatus};
 
 pub use crate::abi::consts::SIFT_ERR_ARENA_FULL;
 use crate::c_host::{sift_host_alloc, sift_host_free};
@@ -62,7 +62,7 @@ unsafe extern "C" {
         out: *mut *mut HostBufFile,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_util_raise(rel: *mut c_void, st: SiftStatus, err: *const SiftErrBuf) -> !;
+    pub fn sift_util_raise(rel: *mut HostRel, st: SiftStatus, err: *const SiftErrBuf) -> !;
 }
 
 /// Fixed-capacity stack byte writer so error formatting never allocates on the heap
@@ -315,7 +315,7 @@ pub unsafe extern "C" fn sift_free(p: *mut c_void) {
 /// # Safety
 /// `rel` must be null or a valid `Relation`; `err` must point to a valid `SiftErr`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_err_rethrow(rel: *mut c_void, err: *const CShmErr) -> ! {
+pub unsafe extern "C" fn sift_err_rethrow(rel: *mut HostRel, err: *const CShmErr) -> ! {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: caller guarantees `err` is valid.
     let e = unsafe { &*err };

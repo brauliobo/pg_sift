@@ -10,7 +10,7 @@ use core::ptr;
 
 use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 use sift_abi::pg::FROZEN_XID;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_col_am::range::SiftComp;
 use sift_host::SiftError;
 
@@ -53,7 +53,7 @@ fn put_row<const N: usize>(
 }
 
 fn with_open_seg<F>(
-    index: *mut c_void,
+    index: *mut HostRel,
     e: *const SiftSegEntry,
     mcxt: *mut HostMemCtx,
     f: F,
@@ -78,7 +78,7 @@ where
 pub unsafe fn sift_rs_test_seg_inspect(
     which: c_int,
     rsi: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     segs: *const SiftSegEntry,
     nsegs: c_int,
@@ -368,7 +368,7 @@ pub unsafe fn sift_rs_test_seg_inspect(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_test_part_bounds(
     rsi: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     segs: *const SiftSegEntry,
     parts: *const SiftDirPartC,

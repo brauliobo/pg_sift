@@ -3,7 +3,7 @@
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_agg_vexpr::dim_cache_keyed::{RelLoc, ScopeAttrDesc, build_scope_key, is_custom_type_oid};
 use sift_host::SiftError;
 
@@ -63,12 +63,12 @@ fn custom_type_walk(node: *const c_void) -> Result<bool, SiftError> {
     Ok(false)
 }
 
-fn heap_btree_meta(heap: *mut c_void, btree: *mut c_void) -> Result<CoreAArgs, SiftError> {
+fn heap_btree_meta(heap: *mut HostRel, btree: *mut c_void) -> Result<CoreAArgs, SiftError> {
     let mut loc_h = CRelFileLocator::default();
     let mut loc_b = CRelFileLocator::default();
     let mut ha = CoreAArgs::default();
     ha.w[0] = 2;
-    ha.p[0] = heap;
+    ha.p[0] = heap.cast();
     ha.p[1] = btree;
     ha.p[4] = (&raw mut loc_h).cast();
     ha.p[5] = (&raw mut loc_b).cast();
@@ -78,7 +78,7 @@ fn heap_btree_meta(heap: *mut c_void, btree: *mut c_void) -> Result<CoreAArgs, S
 
 fn keyed_is_type_sensitive(
     inner: *mut c_void,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     btree: *mut c_void,
 ) -> Result<bool, SiftError> {
     let ia = crate::plan::node::ca_call(23, 0, 0, inner, ptr::null_mut())?;
@@ -210,7 +210,7 @@ fn keyed_shape(
     }
     let heap = sb.p[2];
     let btree = sb.p[1];
-    let ha = heap_btree_meta(heap, btree)?;
+    let ha = heap_btree_meta(heap.cast(), btree)?;
     if !ha.b[0] || dimcache_unstable(ha.p[2])? {
         return Ok(None);
     }
@@ -223,7 +223,7 @@ fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftErr
     let Some((heap, btree)) = keyed_shape(ps, k)? else {
         return Ok(false);
     };
-    if !dimcache_journal_try(&mut k.t, heap, snap)? {
+    if !dimcache_journal_try(&mut k.t, heap.cast(), snap)? {
         return Ok(false);
     }
     let params = nestloop_params(k.loop_ps)?;
@@ -251,7 +251,7 @@ fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftErr
     ha.p[5] = (&raw mut loc_b).cast();
     ca_op(23, &mut ha)?;
     if shm_attach(true)? {
-        k.t.type_sensitive = keyed_is_type_sensitive(k.inner, heap, btree)?;
+        k.t.type_sensitive = keyed_is_type_sensitive(k.inner, heap.cast(), btree)?;
         let natts = ha.s[0].max(0) as usize;
         let desc = ha.p[3];
         let mut attrs = Vec::with_capacity(natts);

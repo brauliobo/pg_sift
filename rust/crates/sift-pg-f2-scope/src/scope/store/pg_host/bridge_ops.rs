@@ -6,7 +6,7 @@ use core::ffi::c_void;
 use core::ptr;
 
 use sift_abi::ffi::CSiftGranuleDesc;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC, SiftScopeReadMaskC};
 
@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_pg_storage_cfg_build(
 }
 
 pub(crate) unsafe fn sift_pg_scope_object_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ord: i32,
     m: *mut c_void,
     flags: u32,

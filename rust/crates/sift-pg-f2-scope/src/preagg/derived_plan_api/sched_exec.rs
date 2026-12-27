@@ -36,7 +36,7 @@ pub(crate) unsafe fn sift_bsort_next_raw(
 }
 use crate::f2::preagg::derived_host_ops::shims::sift_part_open_desc;
 #[inline]
-unsafe fn sift_dv_refresh_desc(rel: *mut c_void, desc: *mut SiftPartDesc) -> u32 {
+unsafe fn sift_dv_refresh_desc(rel: *mut sift_abi::HostRel, desc: *mut SiftPartDesc) -> u32 {
     unsafe { crate::host::sift_dv_refresh_desc(rel, desc.cast()) }
 }
 #[inline]
@@ -45,7 +45,7 @@ unsafe fn sift_source_begin(cur: *mut CSourceCursor, entry: *const c_void) {
 }
 #[inline]
 unsafe fn sift_source_next(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     cur: *mut CSourceCursor,
     page: *mut CSourcePage,
@@ -59,7 +59,13 @@ unsafe fn sift_source_close(cur: *mut CSourceCursor) {
 #[inline]
 unsafe fn sift_manifest_walk_partitions(
     walk: *const CManifestWalk,
-    cb: unsafe extern "C" fn(*mut c_void, *const c_void, *const c_void, u64, *mut c_void) -> bool,
+    cb: unsafe extern "C" fn(
+        *mut sift_abi::HostRel,
+        *const c_void,
+        *const c_void,
+        u64,
+        *mut c_void,
+    ) -> bool,
     arg: *mut c_void,
 ) -> bool {
     unsafe { crate::host::sift_manifest_walk_partitions(walk.cast(), cb as *const c_void, arg) }
@@ -155,8 +161,8 @@ const _: () = assert!(offset_of!(CClaimWindow, claims) == 176);
 #[repr(C)]
 #[derive(Debug)]
 pub struct CParticipant {
-    pub heap: *mut c_void,
-    pub index: *mut c_void,
+    pub heap: *mut sift_abi::HostRel,
+    pub index: *mut sift_abi::HostRel,
     pub base: *const CDerivedBase,
     pub spec: *const CPreaggIndexSpec,
     pub window: *mut CClaimWindow,
@@ -194,7 +200,7 @@ pub struct CSchedule {
 
 #[repr(C)]
 pub(crate) struct CManifestWalk {
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     _mid: [u8; 24],
     version: u64,
     _tail: [u8; 8],
@@ -307,7 +313,7 @@ pub unsafe fn sift_rs_derived_sched_execute_claims(p: *mut CParticipant) {
             (*b).budget = (*w).budget as u64;
             (*b).mem = (*p).mem.as_mut_ptr().cast();
             // SiftDerivedBuild.guard.cx is at offset 520 + 8
-            *b.cast::<u8>().add(528).cast::<*mut c_void>() = (*p).cx;
+            *b.byte_add(528).cast::<*mut c_void>() = (*p).cx;
             (*b).no_yield = true;
             (*b).ledger.header.link_mode = (*w).link_mode;
             (*b).ledger.output = (&raw mut out).cast();
@@ -539,7 +545,7 @@ unsafe fn assign_split(s: *mut CSchedule, src: *const SiftDerivedSourcePart) {
 
 /// Partition-visit callback for `sift_manifest_walk_partitions` (`visit_parts`).
 pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     _tail: *const c_void,
     _version: u64,

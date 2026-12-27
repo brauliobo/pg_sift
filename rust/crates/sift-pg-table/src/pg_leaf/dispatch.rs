@@ -29,7 +29,7 @@ use std::ffi::CString;
 
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::meta::meta_seal_buf;
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
@@ -186,7 +186,7 @@ unsafe fn page_lsn(pg: *const u8) -> u64 {
     (u64::from(hi) << 32) | u64::from(lo)
 }
 
-pub fn col_meta_update_raw<F>(rel: *mut c_void, mut f: F) -> Result<(), SiftError>
+pub fn col_meta_update_raw<F>(rel: *mut HostRel, mut f: F) -> Result<(), SiftError>
 where
     F: FnMut(&mut SiftColMetaPageData) -> bool,
 {
@@ -233,7 +233,7 @@ where
 }
 
 pub fn vm_store_meta_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     en: bool,
     cnt: bool,
     av: u32,
@@ -275,7 +275,7 @@ pub fn vm_store_meta_inner(
 }
 
 struct VbChunkCtx {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     exhausted: bool,
     err: Option<SiftError>,
 }
@@ -329,7 +329,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             pg_call(op, io)
         }
         5 => {
-            let flags = crate::pg_leaf::rel_flags(io.p0);
+            let flags = crate::pg_leaf::rel_flags(io.p0.cast());
             let mut sub = CSiftF2PgIo {
                 p0: io.p0,
                 cp0: io.cp0,
@@ -465,7 +465,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             Ok(())
         }
         33 => {
-            let oids = rel_index_oids(io.p0)?;
+            let oids = rel_index_oids(io.p0.cast())?;
             let st = unsafe { &mut *io.p1.cast::<CSiftF2Store>() };
             let x = unsafe { &mut *crate::pg_leaf::tbl_extra(io.p1) };
             let old = unsafe { sift_r3_mcxt_switch(st.cx.cast()) };
@@ -494,7 +494,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                     },
                 )?;
                 x.protected_attrs = unsafe {
-                    crate::pg_leaf::cd_exec::sift_col_delta_protected_attrs(io.p0, io.p1)
+                    crate::pg_leaf::cd_exec::sift_col_delta_protected_attrs(io.p0.cast(), io.p1)
                 };
                 Ok(())
             })();
@@ -513,7 +513,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             let res = host_try(|eb| unsafe {
                 sift_f2_pg_def_pth_op_try(
                     3,
-                    io.p0,
+                    io.p0.cast(),
                     io.cp0.cast_mut(),
                     io.p1,
                     io.a as c_int,
@@ -533,7 +533,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
         }
         40 => {
             let mut any = false;
-            for oid in rel_index_oids(io.p0)? {
+            for oid in rel_index_oids(io.p0.cast())? {
                 let mut dio = CSiftF2PgIo {
                     p0: io.p0,
                     a: 3,
@@ -555,10 +555,10 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             Ok(())
         }
         42 if io.a == 0 => {
-            host_try(|eb| unsafe { sift_r3_rs_store_scopes_inner(io.p0, io.p1, eb) })
+            host_try(|eb| unsafe { sift_r3_rs_store_scopes_inner(io.p0.cast(), io.p1, eb) })
         }
         42 if io.a != 1 => {
-            host_try(|eb| unsafe { sift_r3_rs_store_hydrate_inner(io.p0, io.p1, eb) })
+            host_try(|eb| unsafe { sift_r3_rs_store_hydrate_inner(io.p0.cast(), io.p1, eb) })
         }
         43 if io.a != 0 => {
             unsafe {
@@ -610,7 +610,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
 #[inline]
 unsafe fn slot_unpack_tid(slot: *mut c_void, pk: u64) {
     let blk = (pk >> 16) as u32;
-    let dst = unsafe { slot.cast::<u8>().add(pg_layout().slot_tid).cast::<u16>() };
+    let dst = unsafe { slot.byte_add(pg_layout().slot_tid).cast::<u16>() };
     unsafe {
         *dst = (blk >> 16) as u16;
         *dst.add(1) = blk as u16;
@@ -618,11 +618,11 @@ unsafe fn slot_unpack_tid(slot: *mut c_void, pk: u64) {
     }
 }
 
-fn rel_index_oids(rel: *mut c_void) -> Result<Vec<u32>, SiftError> {
+fn rel_index_oids(rel: *mut HostRel) -> Result<Vec<u32>, SiftError> {
     let mut oids = vec![0u32; 64];
     loop {
         let mut lio = CSiftF2PgIo {
-            p0: rel,
+            p0: rel.cast(),
             p1: oids.as_mut_ptr().cast(),
             a: 0,
             b: oids.len() as u32,
@@ -691,7 +691,7 @@ pub unsafe fn snap_set_dirty_raw(s: *mut c_void, xmin: u32, xmax: u32, tok: u32)
 
 #[inline]
 pub unsafe fn slot_pack_tid(slot: *const c_void) -> u64 {
-    let src = unsafe { slot.cast::<u8>().add(pg_layout().slot_tid).cast::<u16>() };
+    let src = unsafe { slot.byte_add(pg_layout().slot_tid).cast::<u16>() };
     let (hi, lo, pos) = unsafe { (*src, *src.add(1), *src.add(2)) };
     let blk = (u32::from(hi) << 16) | u32::from(lo);
     (u64::from(blk) << 16) | u64::from(pos)

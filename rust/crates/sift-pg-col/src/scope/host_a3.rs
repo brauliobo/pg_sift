@@ -28,7 +28,7 @@ use std::format;
 
 pub(super) unsafe fn resolve_precheck(
     arg_heap: *mut c_void,
-    arg_index: *mut c_void,
+    arg_index: *mut sift_abi::HostRel,
     arg_sticky: bool,
     out_count: &mut i64,
     out_owner: &mut u64,
@@ -38,16 +38,18 @@ pub(super) unsafe fn resolve_precheck(
     let (heap, idx) = (arg_heap, arg_index);
     let mut count = 0;
     let mut spec_ptr = ptr::null_mut();
-    crate::try_status!(unsafe { ffi::sift_sc_spec(idx, -1, &mut count, &mut spec_ptr, eb) });
+    crate::try_status!(unsafe { ffi::sift_sc_spec(idx.cast(), -1, &mut count, &mut spec_ptr, eb) });
     let sp_n = i64::from(count);
     let mut origin = 0u32;
     if sp_n > 0 {
-        crate::try_status!(unsafe { sift_rs_col_swap_origin(heap, idx, false, &mut origin, eb) });
+        crate::try_status!(unsafe {
+            sift_rs_col_swap_origin(heap.cast(), idx.cast(), false, &mut origin, eb)
+        });
         let mut scope_am = 0;
         crate::try_status!(unsafe { ffi::sift_sc_am(&mut scope_am, eb) });
-        let iinfo = unsafe { cm_rel_info(idx) };
-        let hinfo = unsafe { cm_rel_info(heap) };
-        let is_col = unsafe { sift_col_is_index(idx) };
+        let iinfo = unsafe { cm_rel_info(idx.cast()) };
+        let hinfo = unsafe { cm_rel_info(heap.cast()) };
+        let is_col = unsafe { sift_col_is_index(idx.cast()) };
         if iinfo.am != scope_am && (!is_col || !hinfo.plain_heap) {
             return unsafe {
                 raise(
@@ -60,9 +62,9 @@ pub(super) unsafe fn resolve_precheck(
             };
         }
         let mut column = ffi::ScopeColumn::default();
-        crate::try_status!(unsafe { ffi::sift_sc_column(heap, 0, &mut column, eb) });
+        crate::try_status!(unsafe { ffi::sift_sc_column(heap.cast(), 0, &mut column, eb) });
         if !arg_sticky && column.partition {
-            let hname = unsafe { cstr_lossy(sift_cpg_rel_name(heap)) };
+            let hname = unsafe { cstr_lossy(sift_cpg_rel_name(heap.cast())) };
             crate::try_status!(unsafe {
                 notice(
                     &format!(
@@ -81,13 +83,13 @@ pub(super) unsafe fn resolve_precheck(
     *out_owner = if origin != 0 {
         origin
     } else {
-        unsafe { sift_cpg_rel_oid(idx) }
+        unsafe { sift_cpg_rel_oid(idx.cast()) }
     } as u64;
-    *out_columnar = unsafe { sift_col_is_index(idx) };
+    *out_columnar = unsafe { sift_col_is_index(idx.cast()) };
     SiftStatus::Ok
 }
 pub(super) unsafe fn sync_edges(
-    arg_index: *mut c_void,
+    arg_index: *mut sift_abi::HostRel,
     arg_keep: *mut c_void,
     arg_count: u64,
     eb: *mut SiftErrBuf,
@@ -125,7 +127,7 @@ pub(super) unsafe fn sync_edges(
             && (!unsafe { sift_scope_is_journal(edge) }
                 || (rinfo.am == scope_am && edge_heap == rinfo.heap_oid))
         {
-            if unsafe { sift_col_is_index(rel) } {
+            if unsafe { sift_col_is_index(rel.cast()) } {
                 let mut ei = ptr::null_mut();
                 let st = unsafe { sift_cpg_index_open(edge, ACCESS_SHARE_LOCK, &mut ei, eb) };
                 if st != SiftStatus::Ok {
@@ -177,17 +179,20 @@ pub(super) unsafe fn sync_edges(
     }
     unsafe { crate::ks_host::sift_ks_advance_command(eb) }
 }
-pub(super) unsafe fn record_limits(arg_index: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
+pub(super) unsafe fn record_limits(
+    arg_index: *mut sift_abi::HostRel,
+    eb: *mut SiftErrBuf,
+) -> SiftStatus {
     let idx = arg_index;
     let mut count = 0;
     let mut spec_ptr = ptr::null_mut();
-    crate::try_status!(unsafe { ffi::sift_sc_spec(idx, -1, &mut count, &mut spec_ptr, eb) });
+    crate::try_status!(unsafe { ffi::sift_sc_spec(idx.cast(), -1, &mut count, &mut spec_ptr, eb) });
     let n = i64::from(count);
     let mut txt = std::string::String::new();
     let mut missing = false;
     for i in 0..n {
         crate::try_status!(unsafe {
-            ffi::sift_sc_spec(idx, i as i32, &mut count, &mut spec_ptr, eb)
+            ffi::sift_sc_spec(idx.cast(), i as i32, &mut count, &mut spec_ptr, eb)
         });
         let sv = unsafe { read_spec(spec_ptr, 0) };
         if i > 0 {
@@ -202,13 +207,16 @@ pub(super) unsafe fn record_limits(arg_index: *mut c_void, eb: *mut SiftErrBuf) 
     }
     if missing {
         let cs = CString::new(txt).unwrap();
-        return unsafe { ffi::sift_sc_set_option(idx, cs.as_ptr(), eb) };
+        return unsafe { ffi::sift_sc_set_option(idx.cast(), cs.as_ptr(), eb) };
     }
     SiftStatus::Ok
 }
-pub(super) unsafe fn alter_check_major(arg_index: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
+pub(super) unsafe fn alter_check_major(
+    arg_index: *mut sift_abi::HostRel,
+    eb: *mut SiftErrBuf,
+) -> SiftStatus {
     let mut mc_res: u64 = 0;
-    crate::try_status!(unsafe { access::sift_cm_major(arg_index, &mut mc_res, eb) });
+    crate::try_status!(unsafe { access::sift_cm_major(arg_index.cast(), &mut mc_res, eb) });
     if mc_res as u16 != COL_FORMAT2_MAJOR {
         return unsafe {
             raise(
@@ -223,7 +231,7 @@ pub(super) unsafe fn alter_check_major(arg_index: *mut c_void, eb: *mut SiftErrB
     SiftStatus::Ok
 }
 unsafe fn scope_spec(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ordinal: i64,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
@@ -236,41 +244,41 @@ unsafe fn scope_spec(
     }
 }
 pub(super) unsafe fn scope_text_columns(
-    arg_index: *mut c_void,
+    arg_index: *mut sift_abi::HostRel,
     arg_ordinal: i64,
     out_key_text: &mut bool,
     out_member_text: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let idx = arg_index;
-    let s_ptr = match unsafe { scope_spec(idx, arg_ordinal, eb) } {
+    let s_ptr = match unsafe { scope_spec(idx.cast(), arg_ordinal, eb) } {
         Ok(spec) => spec,
         Err(st) => return st,
     };
 
-    *out_key_text = match unsafe { col_is_text(idx, s_ptr, true, eb) } {
+    *out_key_text = match unsafe { col_is_text(idx.cast(), s_ptr, true, eb) } {
         Ok(v) => v,
         Err(s) => return s,
     };
-    *out_member_text = match unsafe { col_is_text(idx, s_ptr, false, eb) } {
+    *out_member_text = match unsafe { col_is_text(idx.cast(), s_ptr, false, eb) } {
         Ok(v) => v,
         Err(s) => return s,
     };
     SiftStatus::Ok
 }
 pub(super) unsafe fn stamp_key_of(
-    arg_index: *mut c_void,
+    arg_index: *mut sift_abi::HostRel,
     arg_ordinal: i64,
     out_stamp: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let idx = arg_index;
-    let s_ptr = match unsafe { scope_spec(idx, arg_ordinal, eb) } {
+    let s_ptr = match unsafe { scope_spec(idx.cast(), arg_ordinal, eb) } {
         Ok(spec) => spec,
         Err(st) => return st,
     };
     let sv = unsafe { read_spec(s_ptr, 0) };
-    let hoid = unsafe { cm_rel_info(idx) }.heap_oid;
+    let hoid = unsafe { cm_rel_info(idx.cast()) }.heap_oid;
     let roid = match unsafe {
         crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, NO_LOCK, true, eb)
     } {
@@ -296,7 +304,7 @@ pub(super) unsafe fn stamp_key_of(
     SiftStatus::Ok
 }
 pub(super) unsafe fn init_scope_leaf(
-    arg_index: *mut c_void,
+    arg_index: *mut sift_abi::HostRel,
     arg_defs: *mut c_void,
     arg_ordinal: i64,
     arg_column: i64,
@@ -304,15 +312,15 @@ pub(super) unsafe fn init_scope_leaf(
 ) -> SiftStatus {
     let idx = arg_index;
     let defs = arg_defs.cast::<SiftColDef>();
-    let s_ptr = match unsafe { scope_spec(idx, arg_ordinal, eb) } {
+    let s_ptr = match unsafe { scope_spec(idx.cast(), arg_ordinal, eb) } {
         Ok(spec) => spec,
         Err(st) => return st,
     };
     let sv = unsafe { read_spec(s_ptr, 0) };
-    let hoid = unsafe { cm_rel_info(idx) }.heap_oid;
+    let hoid = unsafe { cm_rel_info(idx.cast()) }.heap_oid;
     let hat = unsafe { sift_cpg_get_attnum(hoid, sv.fk) };
     let mut ic_res: i64 = hat as i64;
-    crate::try_status!(unsafe { access::sift_cm_index_column(idx, &mut ic_res, eb) });
+    crate::try_status!(unsafe { access::sift_cm_index_column(idx.cast(), &mut ic_res, eb) });
     let fk = ic_res as i16;
     if fk == 0 {
         let kn = unsafe { cstr_lossy(sv.key_name) };
@@ -327,9 +335,10 @@ pub(super) unsafe fn init_scope_leaf(
             )
         };
     }
-    let coded = match (unsafe { col_is_text(idx, s_ptr, true, eb) }, unsafe {
-        col_is_text(idx, s_ptr, false, eb)
-    }) {
+    let coded = match (
+        unsafe { col_is_text(idx.cast(), s_ptr, true, eb) },
+        unsafe { col_is_text(idx.cast(), s_ptr, false, eb) },
+    ) {
         (Ok(a), Ok(b)) => a || b,
         (Err(s), _) | (_, Err(s)) => return s,
     };
@@ -363,7 +372,7 @@ pub(super) unsafe fn init_scope_leaf(
     SiftStatus::Ok
 }
 pub(super) unsafe fn scope_kept_data(
-    arg_index: *mut c_void,
+    arg_index: *mut sift_abi::HostRel,
     arg_ordinal: i64,
     out_has_cols: &mut bool,
     out_attrs: &mut *mut c_void,
@@ -371,7 +380,7 @@ pub(super) unsafe fn scope_kept_data(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let idx = arg_index;
-    let s_ptr = match unsafe { scope_spec(idx, arg_ordinal, eb) } {
+    let s_ptr = match unsafe { scope_spec(idx.cast(), arg_ordinal, eb) } {
         Ok(spec) => spec,
         Err(st) => return st,
     };
@@ -393,10 +402,10 @@ pub(super) unsafe fn scope_kept_data(
             return st;
         }
         let atts = arr_p.cast::<i16>();
-        let iinfo = unsafe { cm_rel_info(idx) };
+        let iinfo = unsafe { cm_rel_info(idx.cast()) };
         let hat = unsafe { sift_cpg_get_attnum(iinfo.heap_oid, sv.fk) };
         let mut ic_res: i64 = hat as i64;
-        crate::try_status!(unsafe { access::sift_cm_index_column(idx, &mut ic_res, eb) });
+        crate::try_status!(unsafe { access::sift_cm_index_column(idx.cast(), &mut ic_res, eb) });
         let mut natt = 0usize;
         unsafe { *atts.add(natt) = ic_res as i16 };
         natt += 1;
@@ -424,7 +433,7 @@ pub(super) unsafe fn scope_kept_data(
     SiftStatus::Ok
 }
 pub(super) unsafe fn pairs_multiset_index(
-    arg_index: *mut c_void,
+    arg_index: *mut sift_abi::HostRel,
     arg_spec: *mut c_void,
     out_relation: &mut *mut c_void,
     out_member: &mut i64,
@@ -432,7 +441,7 @@ pub(super) unsafe fn pairs_multiset_index(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let sv = unsafe { read_spec(arg_spec, 0) };
-    let hoid = unsafe { cm_rel_info(arg_index) }.heap_oid;
+    let hoid = unsafe { cm_rel_info(arg_index.cast()) }.heap_oid;
     let roid = match unsafe {
         crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, ACCESS_SHARE_LOCK, false, eb)
     } {
@@ -442,7 +451,7 @@ pub(super) unsafe fn pairs_multiset_index(
     let mut rel = ptr::null_mut();
     let st = unsafe { sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, &mut rel, eb) };
     if st == SiftStatus::Ok {
-        *out_relation = rel;
+        *out_relation = rel.cast();
         *out_member = unsafe { sift_cpg_get_attnum(roid, sv.a) } as i64;
         *out_key = unsafe { sift_cpg_get_attnum(roid, sv.b) } as i64;
     }

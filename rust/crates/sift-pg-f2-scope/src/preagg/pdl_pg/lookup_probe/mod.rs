@@ -47,7 +47,7 @@ const _: () = assert!(size_of::<LookupProbeHdr>() == 140);
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct BtreeCand {
-    idx: *mut c_void,
+    idx: *mut sift_abi::HostRel,
     mask: u32,
     nprobe: c_int,
     score: c_int,
@@ -349,7 +349,7 @@ pub(super) fn index_col_matches(
 }
 
 pub(super) fn match_const_scankey(
-    idx: *mut c_void,
+    idx: *mut sift_abi::HostRel,
     col: usize,
     att: i16,
     expr: *mut c_void,
@@ -358,9 +358,9 @@ pub(super) fn match_const_scankey(
     clen: &mut i16,
     cbyval: &mut bool,
 ) -> Result<bool, SiftError> {
-    let opfamily = unsafe { *(sift_pdl_opfamily(idx)).add(col) };
-    let opcintype = unsafe { *(sift_pdl_opcintype(idx)).add(col) };
-    let coll = unsafe { *(sift_pdl_indcollation(idx)).add(col) };
+    let opfamily = unsafe { *(sift_pdl_opfamily(idx.cast())).add(col) };
+    let opcintype = unsafe { *(sift_pdl_opcintype(idx.cast())).add(col) };
+    let coll = unsafe { *(sift_pdl_indcollation(idx.cast())).add(col) };
     for ci in 0..list_len(qual) {
         let clause = list_nth_ptr(qual, ci);
         let tag = sift_pdl_node_tag(clause);

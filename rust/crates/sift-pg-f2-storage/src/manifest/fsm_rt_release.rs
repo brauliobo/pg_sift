@@ -1,10 +1,9 @@
 //! Rust runtime orchestration for Format 2 FSM ffi_bridge & unpublished release
 //! (`core/f2/fsm/ffi_bridge.c` + `core/f2/fsm/release.c`).
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 
-use sift_abi::HostRel;
 use sift_f2_fsm::wire::SiftFsmExtent;
 use sift_host::SiftError;
 
@@ -76,13 +75,15 @@ use crate::f2::manifest::fm_leaf::{sift_r3_hold_interrupts, sift_r3_resume_inter
 ///
 /// # Safety
 /// `rel` must be valid.
-pub unsafe extern "C" fn sift_fsm_rehome_cut(rel: *mut c_void, top: u32, end: u32) -> u32 {
+pub unsafe extern "C" fn sift_fsm_rehome_cut(
+    rel: *mut sift_abi::HostRel,
+    top: u32,
+    end: u32,
+) -> u32 {
     pg_call_res(rel, || {
         unsafe { sift_f2_pg_phase_visit(11) };
         let mut out = top;
-        host_try(|eb| unsafe {
-            sift_rs_fsm_rehome_cut(rel.cast::<HostRel>(), top, end, &mut out, eb)
-        })?;
+        host_try(|eb| unsafe { sift_rs_fsm_rehome_cut(rel, top, end, &mut out, eb) })?;
         Ok(out)
     })
 }
@@ -92,11 +93,11 @@ pub unsafe extern "C" fn sift_fsm_rehome_cut(rel: *mut c_void, top: u32, end: u3
 /// # Safety
 /// `rel` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_check(rel: *mut c_void) -> CSiftFsmStats {
+pub unsafe extern "C" fn sift_fsm_check(rel: *mut sift_abi::HostRel) -> CSiftFsmStats {
     pg_call_res(rel, || {
         let mut st = CSiftFsmStats::default();
         let is_index = unsafe { sift_f2_pg_rel_is_index(rel) };
-        unsafe { sift_rs_fsm_check(rel.cast::<HostRel>(), is_index, &mut st) }?;
+        unsafe { sift_rs_fsm_check(rel, is_index, &mut st) }?;
         Ok(st)
     })
 }
@@ -105,7 +106,7 @@ pub unsafe extern "C" fn sift_fsm_check(rel: *mut c_void) -> CSiftFsmStats {
 ///
 /// # Safety
 /// `rel` must be valid.
-pub unsafe fn sift_fsm_cache_discard_rel(rel: *mut c_void) {
+pub unsafe fn sift_fsm_cache_discard_rel(rel: *mut sift_abi::HostRel) {
     // SAFETY: clears per-relation backend FSM caches.
     unsafe {
         let loc = sift_f2_pg_rel_locator(rel);
@@ -117,7 +118,7 @@ pub unsafe fn sift_fsm_cache_discard_rel(rel: *mut c_void) {
 }
 
 fn quarantine_backpressure_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     min_blocks: u64,
     extra_blocks: u64,
 ) -> Result<bool, SiftError> {
@@ -137,7 +138,7 @@ fn quarantine_backpressure_inner(
     let mut out = false;
     host_try(|eb| unsafe {
         sift_rs_fsm_quarantine_backpressure_eval(
-            rel.cast::<HostRel>(),
+            rel,
             nblocks,
             min_blocks,
             extra_blocks,
@@ -153,7 +154,10 @@ fn quarantine_backpressure_inner(
 ///
 /// # Safety
 /// `rel` must be valid.
-pub unsafe fn sift_fsm_quarantine_backpressure_min(rel: *mut c_void, min_blocks: u64) -> bool {
+pub unsafe fn sift_fsm_quarantine_backpressure_min(
+    rel: *mut sift_abi::HostRel,
+    min_blocks: u64,
+) -> bool {
     pg_call_res(rel, || quarantine_backpressure_inner(rel, min_blocks, 0))
 }
 
@@ -162,7 +166,7 @@ pub unsafe fn sift_fsm_quarantine_backpressure_min(rel: *mut c_void, min_blocks:
 /// # Safety
 /// `rel` must be valid.
 pub(crate) unsafe extern "C" fn sift_fsm_quarantine_backpressure_for(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     extra_blocks: u64,
 ) -> bool {
     pg_call_res(rel, || {
@@ -174,14 +178,16 @@ pub(crate) unsafe extern "C" fn sift_fsm_quarantine_backpressure_for(
 ///
 /// # Safety
 /// `rel` must be valid.
-pub(crate) unsafe extern "C" fn sift_fsm_quarantine_backpressure(rel: *mut c_void) -> bool {
+pub(crate) unsafe extern "C" fn sift_fsm_quarantine_backpressure(
+    rel: *mut sift_abi::HostRel,
+) -> bool {
     pg_call_res(rel, || {
         quarantine_backpressure_inner(rel, SIFT_FSM_PIN_MIN_BLOCKS, 0)
     })
 }
 
 pub(crate) fn release_unpublished_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     single_blocks: bool,
     blocks: *const u32,
     extents: *mut CSiftExtent,
@@ -196,15 +202,7 @@ pub(crate) fn release_unpublished_inner(
         ..CFsmCtx::default()
     });
     unsafe { ctx_lock_inner(&mut cg.0)? };
-    unsafe {
-        sift_rs_fsm_check_release_owner(
-            rel.cast::<HostRel>(),
-            single_blocks,
-            blocks,
-            extents,
-            *count,
-        )
-    }?;
+    unsafe { sift_rs_fsm_check_release_owner(rel, single_blocks, blocks, extents, *count) }?;
     while unsafe { *count } > 0 {
         pg_check_interrupts()?;
         let ok = release_unpublished_batch(&mut cg.0, single_blocks, blocks, extents, count)?;
@@ -297,7 +295,7 @@ fn release_unpublished_batch(
 /// `rel`, `ext`, and `n` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_release_unpublished(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     ext: *mut CSiftExtent,
     n: *mut c_int,
 ) {
@@ -312,7 +310,7 @@ pub unsafe extern "C" fn sift_fsm_release_unpublished(
 /// `rel`, `blocks`, and `n` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_release_unpublished_blocks(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     blocks: *const u32,
     n: *mut c_int,
 ) {
@@ -326,7 +324,7 @@ pub unsafe extern "C" fn sift_fsm_release_unpublished_blocks(
 /// # Safety
 /// `rel` may be null; `ext` and `n` must be valid.
 pub unsafe fn sift_fsm_release_unpublished_quiet(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     ext: *mut CSiftExtent,
     n: *mut c_int,
 ) {
@@ -347,7 +345,7 @@ pub unsafe fn sift_fsm_release_unpublished_quiet(
 /// `rel` may be null; `blocks` and `n` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_release_unpublished_blocks_quiet(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     blocks: *const u32,
     n: *mut c_int,
 ) {
@@ -374,7 +372,7 @@ pub(crate) unsafe fn sift_fsm_meta_pool_forget(loc: *const CRelFileLocator) {
 }
 
 fn meta_pool_reclaim_retired(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pages: &mut [u32; SIFT_FSM_POOL_SPAN as usize],
 ) -> Result<bool, SiftError> {
     let loc = unsafe { sift_f2_pg_rel_locator(rel).cast::<RelFileLocator>() };
@@ -393,7 +391,7 @@ fn meta_pool_reclaim_retired(
     Ok(recovered)
 }
 
-fn meta_pool_refill(rel: *mut c_void) -> Result<bool, SiftError> {
+fn meta_pool_refill(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     let mut pages = [0u32; SIFT_FSM_POOL_SPAN as usize];
     let loc_rs = unsafe { sift_f2_pg_rel_locator(rel).cast::<CRsRelLocator>() };
     let loc_l = loc_rs.cast::<RelFileLocator>();
@@ -435,7 +433,7 @@ fn meta_pool_refill(rel: *mut c_void) -> Result<bool, SiftError> {
     Ok(kept > 0)
 }
 
-pub(crate) fn meta_pool_drain_inner(rel: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn meta_pool_drain_inner(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     let mut pages = [0u32; SIFT_FSM_POOL_SPAN as usize];
     let loc = unsafe { sift_f2_pg_rel_locator(rel).cast::<RelFileLocator>() };
     let n = unsafe { sift_lease_page_drain(loc, pages.as_mut_ptr()) };
@@ -452,11 +450,11 @@ pub(crate) fn meta_pool_drain_inner(rel: *mut c_void) -> Result<(), SiftError> {
 /// # Safety
 /// `rel` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_meta_pool_drain(rel: *mut c_void) {
+pub unsafe extern "C" fn sift_fsm_meta_pool_drain(rel: *mut sift_abi::HostRel) {
     pg_call_res(rel, || meta_pool_drain_inner(rel));
 }
 
-pub(crate) fn alloc_meta_page_top_inner(rel: *mut c_void) -> Result<u32, SiftError> {
+pub(crate) fn alloc_meta_page_top_inner(rel: *mut sift_abi::HostRel) -> Result<u32, SiftError> {
     unsafe { sift_fsm_track_alloc(rel) };
     let loc_rs = unsafe { sift_f2_pg_rel_locator(rel).cast::<CRsRelLocator>() };
     let loc_l = loc_rs.cast::<RelFileLocator>();
@@ -482,11 +480,14 @@ pub(crate) fn alloc_meta_page_top_inner(rel: *mut c_void) -> Result<u32, SiftErr
 /// # Safety
 /// `rel` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_alloc_meta_page(rel: *mut c_void) -> u32 {
+pub unsafe extern "C" fn sift_fsm_alloc_meta_page(rel: *mut sift_abi::HostRel) -> u32 {
     pg_call_res(rel, || alloc_meta_page_top_inner(rel))
 }
 
-pub(crate) fn prepare_struct_release_inner(rel: *mut c_void, n: c_int) -> Result<(), SiftError> {
+pub(crate) fn prepare_struct_release_inner(
+    rel: *mut sift_abi::HostRel,
+    n: c_int,
+) -> Result<(), SiftError> {
     if struct_release_room_inner(rel, n, true)? {
         return Ok(());
     }
@@ -504,7 +505,10 @@ pub(crate) fn prepare_struct_release_inner(rel: *mut c_void, n: c_int) -> Result
     Ok(())
 }
 
-pub(crate) fn prepare_release_inner(rel: *mut c_void, n: c_int) -> Result<(), SiftError> {
+pub(crate) fn prepare_release_inner(
+    rel: *mut sift_abi::HostRel,
+    n: c_int,
+) -> Result<(), SiftError> {
     if release_room_inner(rel, n)? {
         return Ok(());
     }
@@ -513,7 +517,7 @@ pub(crate) fn prepare_release_inner(rel: *mut c_void, n: c_int) -> Result<(), Si
 }
 
 pub(crate) fn reserve_release_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     n: c_int,
     nstruct: c_int,
 ) -> Result<i32, SiftError> {
@@ -534,7 +538,7 @@ pub(crate) fn reserve_release_inner(
 }
 
 pub(crate) fn release_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     ext: &[CSiftExtent],
     safexid: u64,
 ) -> Result<(), SiftError> {
@@ -571,7 +575,7 @@ pub(crate) fn release_inner(
 /// `rel` and `ext[0..n]` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_release(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     ext: *const CSiftExtent,
     n: c_int,
     safexid: u64,
@@ -587,7 +591,7 @@ pub unsafe extern "C" fn sift_fsm_release(
 }
 
 pub(crate) fn reclaim_rel_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     exclusive: bool,
     keep_empty: bool,
 ) -> Result<u64, SiftError> {
@@ -617,7 +621,7 @@ pub(crate) fn reclaim_rel_inner(
 /// # Safety
 /// `rel` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_reclaim(rel: *mut c_void) -> u64 {
+pub unsafe extern "C" fn sift_fsm_reclaim(rel: *mut sift_abi::HostRel) -> u64 {
     pg_call_res(rel, || reclaim_rel_inner(rel, false, false))
 }
 
@@ -625,6 +629,6 @@ pub unsafe extern "C" fn sift_fsm_reclaim(rel: *mut c_void) -> u64 {
 ///
 /// # Safety
 /// `rel` must be valid.
-pub unsafe fn sift_fsm_reclaim_exclusive(rel: *mut c_void, keep_empty: bool) -> u64 {
+pub unsafe fn sift_fsm_reclaim_exclusive(rel: *mut sift_abi::HostRel, keep_empty: bool) -> u64 {
     pg_call_res(rel, || reclaim_rel_inner(rel, true, keep_empty))
 }

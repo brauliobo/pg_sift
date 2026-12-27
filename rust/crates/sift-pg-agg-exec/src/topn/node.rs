@@ -4,7 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::consts::INT8OID;
@@ -549,7 +549,7 @@ pub unsafe fn topn_sorted_next(
 unsafe fn topn_device(
     st: &mut TopNState,
     snap: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     inp: *mut CSiftAggInput,
 ) -> Result<(), SiftError> {
     // SAFETY: checks optional GPU acceleration for 1-key Top-N.
@@ -690,7 +690,7 @@ pub unsafe fn topn_run(st: &mut TopNState, estate: *mut c_void) -> Result<(), Si
             topn_sort_rows(st, estate, &raw const inp, qptr)?;
             return topn_rewind(st);
         }
-        topn_device(st, snap, source, &raw mut inp)?;
+        topn_device(st, snap, source.cast(), &raw mut inp)?;
         let report = st.src.unsorted_f2 && st.gpu.run.is_null();
         if report {
             let _ = pg_op(12, &[p_u64(source), (*spec).rows])?;

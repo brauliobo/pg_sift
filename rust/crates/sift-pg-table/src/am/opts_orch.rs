@@ -5,7 +5,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::am::opts_leaf::opts_op_impl;
@@ -162,7 +162,7 @@ fn f2_option_check_rs(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_option_check_set(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     name: *const c_char,
     value: *const c_char,
     why: *mut *const c_char,
@@ -177,7 +177,7 @@ pub unsafe extern "C" fn sift_tbl_f2_option_check_set(
             let k = sift_rs_tbl_f2_option_kind(name);
             if nstr == "key_order" || nstr == "scope" || nstr == "sketches" || nstr == "preagg" {
                 let mut cio = COptsOp {
-                    p0: rel,
+                    p0: rel.cast(),
                     cp0: value,
                     i0: k,
                     ..Default::default()
@@ -190,7 +190,7 @@ pub unsafe extern "C" fn sift_tbl_f2_option_check_set(
             }
             if nstr == "paths" {
                 let mut pio = COptsOp {
-                    p0: rel,
+                    p0: rel.cast(),
                     cp0: value,
                     ..Default::default()
                 };
@@ -198,7 +198,7 @@ pub unsafe extern "C" fn sift_tbl_f2_option_check_set(
             }
             if k >= 100 {
                 let mut nio = COptsOp {
-                    p0: rel,
+                    p0: rel.cast(),
                     cp0: name,
                     ..Default::default()
                 };
@@ -391,7 +391,7 @@ pub unsafe extern "C" fn sift_tbl_set_option_rs(
                 };
                 opts_op(12, &mut cio)?;
                 if !cio.b0 {
-                    let rname = cstr_str(sift_r3_host_rel_name(rel));
+                    let rname = cstr_str(sift_r3_host_rel_name(rel.cast()));
                     let w = cstr_str(why);
                     return Err(raise_pg_err(
                         TABLE_ERR_INVALID_PARAM,

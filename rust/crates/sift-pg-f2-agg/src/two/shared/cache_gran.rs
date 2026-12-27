@@ -64,7 +64,7 @@ pub(crate) unsafe fn two_preagg_shared_sel_get(
         };
         let sk = SharedSelKey {
             gran: SharedGranKey {
-                relid: sift_f2pg_two_rel_id(read_rel),
+                relid: sift_f2pg_two_rel_id(read_rel.cast()),
                 part_gen: read_gen,
                 sec_tag: (*ctx.pb.pp).sec_tag,
                 cube: ctx.pb.cube,
@@ -128,7 +128,7 @@ pub(crate) unsafe fn two_preagg_shared_comp_get(
         let mut dm = [0i32; 16];
         dm[..nd].copy_from_slice(&ctx.pb.comp_dim_map[..nd]);
         let ck = SharedCompKey {
-            relid: sift_f2pg_two_rel_id(read_rel),
+            relid: sift_f2pg_two_rel_id(read_rel.cast()),
             part_gen: read_gen,
             comp_cube: ctx.pb.comp_cube,
             slot: read_slot,
@@ -143,7 +143,7 @@ pub(crate) unsafe fn two_preagg_shared_comp_get(
         let mut comp_gran: CPreaggGran = core::mem::zeroed();
         two_preagg_shared_read_gran(
             ctx.shared,
-            read_rel,
+            read_rel.cast(),
             read_gen,
             ctx.pb.pp,
             ctx.pb.comp_cube,
@@ -223,7 +223,7 @@ unsafe fn two_preagg_shared_dim_get(
         };
         let dk = SharedDimKey {
             gran: SharedGranKey {
-                relid: sift_f2pg_two_rel_id(read_rel),
+                relid: sift_f2pg_two_rel_id(read_rel.cast()),
                 part_gen: read_gen,
                 sec_tag: (*pb.pp).sec_tag,
                 cube: pb.cube,
@@ -334,7 +334,7 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
         }
         let sh = &mut *ctx.shared.cast::<TwoSharedScanState>();
         let dk = SharedDistKey {
-            relid: sift_f2pg_two_rel_id(read_rel),
+            relid: sift_f2pg_two_rel_id(read_rel.cast()),
             part_gen: read_gen,
             cube: ctx.pb.cube,
             slot: read_slot,
@@ -378,7 +378,7 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
         }
         let mut bytes: *mut u8 = ptr::null_mut();
         if used > 0 {
-            bytes = sift_f2pg_two_dist_span_read(gran.rel, gran.pp, lo, span, err);
+            bytes = sift_f2pg_two_dist_span_read(gran.rel.cast(), gran.pp, lo, span, err);
             return_on_error!(err, ptr::null_mut());
         }
         let mut sets = vec![TwoDistSet::default(); gran.ncells as usize];
@@ -534,7 +534,7 @@ pub(crate) unsafe fn two_preagg_prune_stored_static(
     }
     // SAFETY: `ctx.stored` is a PG `List *` of `CSiftPreaggStored *`.
     unsafe {
-        let no_emb = !host.is_null() && !sift_f2pg_two_rel_has_emb_preagg(host);
+        let no_emb = !host.is_null() && !sift_f2pg_two_rel_has_emb_preagg(host.cast());
         let list = pg_list_ptrs(ctx.stored);
         for (idx, &sp) in list.iter().enumerate() {
             if idx < 64

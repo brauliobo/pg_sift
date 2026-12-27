@@ -204,7 +204,7 @@ unsafe extern "C" fn reap_check_trampoline(
 }
 
 struct PgVmHost {
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     ctx: *mut c_void,
     indexes: *mut *mut c_void,
     nindexes: c_int,
@@ -220,7 +220,7 @@ impl PgVmHost {
     }
 
     fn new(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         indexes: *mut *mut c_void,
         nindexes: c_int,
         stats: *mut *mut c_void,
@@ -572,7 +572,7 @@ pub extern "C" fn sift_vm_horizon_xid(fx: CFullTransactionId, next: CFullTransac
 /// # Safety
 /// `rel` and `seen` must be valid pointers.
 pub unsafe fn sift_tbl_vm_orphan_prep(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     oldest: CFullTransactionId,
     seen: *mut c_void,
 ) -> *mut c_void {
@@ -649,7 +649,7 @@ pub unsafe fn sift_tbl_vm_orphan_prep_free(prep: *mut c_void) {
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_tbl_vm_vacuum_opts(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     oldest: CFullTransactionId,
     freeze: CFullTransactionId,
     indexes: *mut *mut c_void,

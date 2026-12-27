@@ -137,8 +137,7 @@ pub(crate) unsafe fn sift_host_par_collect_links(
             let mut eb = sift_abi::SiftErrBuf::zeroed();
             let guard_ptr = unsafe {
                 build
-                    .cast::<u8>()
-                    .add(size_of::<SiftDerivedBuildPrefix>())
+                    .byte_add(size_of::<SiftDerivedBuildPrefix>())
                     .cast::<c_void>()
             };
             let st = unsafe {
@@ -169,8 +168,8 @@ pub(crate) unsafe fn sift_host_par_collect_links(
     });
 }
 
-pub(super) fn derived_par_abort(index: *mut c_void, ldr: *mut c_void, entered: bool) {
-    let _ = sift_pdl_pg_fsm_note_orphans(index);
+pub(super) fn derived_par_abort(index: *mut sift_abi::HostRel, ldr: *mut c_void, entered: bool) {
+    let _ = sift_pdl_pg_fsm_note_orphans(index.cast());
     if entered && !ldr.is_null() {
         let _ = sift_pdl_pg_par_end(ldr);
     }
@@ -180,16 +179,15 @@ pub(super) fn guard_cx_of(build: *mut SiftDerivedBuildPrefix) -> *mut c_void {
     // offsetof(SiftUncommittedGuard, cx) == 8 (`Relation rel` is at 0).
     unsafe {
         *(build
-            .cast::<u8>()
-            .add(size_of::<SiftDerivedBuildPrefix>() + 8)
+            .byte_add(size_of::<SiftDerivedBuildPrefix>() + 8)
             .cast::<*mut c_void>())
     }
 }
 
 pub(super) fn worker_open_base(
     w_buf: *mut c_void,
-    mut heap: *mut c_void,
-    index: *mut c_void,
+    mut heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     refresh_heap: u32,
     base_oid: u32,
 ) -> Result<(*mut c_void, *mut c_void, CDerivedBase), SiftError> {
@@ -198,21 +196,22 @@ pub(super) fn worker_open_base(
             u64::from(refresh_heap),
             PDL_ACCESS_SHARE_LOCK,
             u64::from(false),
-        )?;
-        sift_pdl_worker_heap(w_buf, heap);
+        )?
+        .cast();
+        sift_pdl_worker_heap(w_buf, heap.cast());
     }
-    let rel = if base_oid == rel_oid(heap) {
+    let rel = if base_oid == rel_oid(heap.cast()) {
         heap
     } else {
-        sift_pdl_pg_index_open(u64::from(base_oid), PDL_ACCESS_SHARE_LOCK, u64::from(false))?
+        sift_pdl_pg_index_open(u64::from(base_oid), PDL_ACCESS_SHARE_LOCK, u64::from(false))?.cast()
     };
-    let so = sift_pdl_pg_f2_store_open(rel)?;
+    let so = sift_pdl_pg_f2_store_open(rel.cast())?;
     let base = derived_base_of_rs(heap, index, rel, so)?;
-    Ok((heap, rel, base))
+    Ok((heap.cast(), rel.cast(), base))
 }
 
 pub(super) fn par_finish_leader(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ldr: *mut c_void,
     entered: bool,
     run_res: Result<(), SiftError>,
@@ -246,8 +245,8 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
         unsafe { (*build).ledger.header.link_mode = (*sh).link_mode };
         let (w_heap, rel, base) = worker_open_base(
             w_buf,
-            wf[2] as *mut c_void,
-            w_index,
+            wf[2] as *mut sift_abi::HostRel,
+            w_index.cast(),
             unsafe { (*sh).refresh_heap },
             unsafe { (*sh).base },
         )?;
@@ -256,8 +255,7 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
         }
         let guard_ptr = unsafe {
             build
-                .cast::<u8>()
-                .add(size_of::<SiftDerivedBuildPrefix>())
+                .byte_add(size_of::<SiftDerivedBuildPrefix>())
                 .cast::<c_void>()
         };
         sift_pdl_pg_uncommitted_guard_init(guard_ptr, w_index)?;
@@ -267,7 +265,7 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
             let lv = unsafe {
                 crate::f2::preagg::host_try::host_try(&mut eb, || {
                     sift_derived_list_view_unpack(
-                        sh.cast::<u8>().add(sh_sz).cast(),
+                        sh.byte_add(sh_sz).cast(),
                         lv_bytes,
                         w_snap,
                         guard_cx_of(build),
@@ -309,8 +307,8 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
                         sift_rs_derived_par_worker_exec(
                             sh,
                             w_parts.cast(),
-                            w_heap,
-                            w_index,
+                            w_heap.cast(),
+                            w_index.cast(),
                             &base,
                             build,
                         );
@@ -353,8 +351,8 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
 }
 
 pub(crate) unsafe fn sift_derived_refresh_max_workers(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
 ) -> c_int {
     let fl = sift_pdl_maintenance_flags();
     let max_pw = sift_pdl_max_workers();
@@ -362,15 +360,15 @@ pub(crate) unsafe fn sift_derived_refresh_max_workers(
     if (fl & (1 | 2 | 4 | 8)) != 0
         || sift_pdl_parallel_mode() != 0
         || sift_pdl_parallel_worker() != 0
-        || sift_pdl_local(heap) != 0
-        || sift_pdl_local(index) != 0
+        || sift_pdl_local(heap.cast()) != 0
+        || sift_pdl_local(index.cast()) != 0
         || max_pw <= 0
         || max_pmw <= 0
         || ((fl & 16) != 0 && (fl & 32) == 0)
     {
         return 0;
     }
-    let rel_pw = sift_pdl_parallel_workers(heap);
+    let rel_pw = sift_pdl_parallel_workers(heap.cast());
     let cap = max_pmw.min(max_pw);
     if rel_pw >= 0 { rel_pw.min(cap) } else { cap }
 }
@@ -401,17 +399,23 @@ pub(super) fn par_setup_build_ctx(
 
 pub(super) fn par_launch_workers(
     ldr: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     nworkers: c_int,
 ) -> Result<bool, SiftError> {
-    let amn = sift_pdl_pg_get_am_name(u64::from(rel_am(index)))?;
-    let pl = sift_pdl_pg_par_launch(i64::from(nworkers), ldr, amn, index, core::ptr::null_mut())?;
+    let amn = sift_pdl_pg_get_am_name(u64::from(rel_am(index.cast())))?;
+    let pl = sift_pdl_pg_par_launch(
+        i64::from(nworkers),
+        ldr,
+        amn,
+        index.cast(),
+        core::ptr::null_mut(),
+    )?;
     Ok(pl != 0)
 }
 
 pub(crate) unsafe fn sift_derived_parallel_build(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     info: *const c_void,
     parts: *const SiftDerivedSourcePart,
@@ -421,11 +425,11 @@ pub(crate) unsafe fn sift_derived_parallel_build(
 ) -> bool {
     pg_call_val(|| {
         f2c_phase_visit(148);
-        let heapoid = rel_oid(heap);
-        let indexoid = rel_oid(index);
+        let heapoid = rel_oid(heap.cast());
+        let indexoid = rel_oid(index.cast());
         let refresh = info.is_null();
         let concurrent = !refresh && sift_pdl_concurrent(info) != 0;
-        let ops = derived_ops_rs(index)?;
+        let ops = derived_ops_rs(index.cast())?;
         let mut nworkers = if refresh {
             unsafe { sift_derived_refresh_max_workers(heap, index) }
         } else {
@@ -508,7 +512,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                     (*sh).has_files = shape.record_cap == 0;
                     sift_rs_derived_par_init_shared(
                         sh,
-                        rel_oid((*base).rel),
+                        rel_oid((*base).rel.cast()),
                         n,
                         shape.nranges,
                         0,
@@ -565,7 +569,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                     let _ = sift_pdl_pg_par_wait(ldr)?;
                     sift_pdl_leader(ldr, lf.as_mut_ptr().cast());
                     let launched = lf[4] as i32;
-                    let pid = derived_part_id_rs(index);
+                    let pid = derived_part_id_rs(index.cast());
                     let st2 = unsafe {
                         crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
                             if shape.nranges > 0 {

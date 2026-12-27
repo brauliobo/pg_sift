@@ -78,7 +78,7 @@ fn validity_label(r: &CChunkRef) -> &'static str {
     }
 }
 
-pub fn sql_f2_sparse(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_sparse(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let n = arg_i32(fcinfo, 0)?;
     let nvalid = arg_i32(fcinfo, 1)?;
     if n < 1 || n as usize > SIFT_GRANULE_ROWS || nvalid < 0 || nvalid > n {
@@ -105,8 +105,7 @@ pub fn sql_f2_sparse(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let cref = unsafe {
         ptr::read_unaligned(
             v.hdr
-                .cast::<u8>()
-                .add(
+                .byte_add(
                     core::mem::size_of::<crate::f2::storage::abi::granule::CGranuleHeader>()
                         + core::mem::size_of::<CChunkRef>(),
                 )
@@ -214,7 +213,7 @@ fn key_label(r: &CChunkRef, keyp: *const c_void) -> &'static str {
     }
 }
 
-pub fn sql_f2_key(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_key(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let n = arg_i32(fcinfo, 0)?;
     let nvalid = arg_i32(fcinfo, 1)?;
     let njnull = arg_i32(fcinfo, 2)?;
@@ -345,7 +344,7 @@ pub fn sql_f2_key(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     ))
 }
 
-pub fn sql_f2_fsst(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_fsst(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let pat = arg_string(fcinfo, 0)?;
     let n = arg_i32(fcinfo, 1)?;
     let detail = arg_opt_bool(fcinfo, 2)?.unwrap_or(false);
@@ -521,7 +520,7 @@ pub fn sql_f2_fsst(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     ))
 }
 
-pub fn sql_f2_fsst_len_decoded(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_fsst_len_decoded(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let reset = arg_bool(fcinfo, 0)?;
     // SAFETY: backend-local test counter.
     let val = unsafe {
@@ -534,7 +533,7 @@ pub fn sql_f2_fsst_len_decoded(fcinfo: *mut c_void) -> Result<SqlRet, SiftError>
     Ok(SqlRet::i64(val))
 }
 
-pub fn sql_f2_zstd_dict_count(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_zstd_dict_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     // SAFETY: `plan_cache_get_rs` returns a valid `SiftPlanSnapshot`.
     let plan = unsafe { &*plan_cache_get_rs(rel.raw())?.cast::<CPlanSnap>() };
@@ -561,7 +560,7 @@ pub fn sql_f2_zstd_dict_count(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> 
     Ok(SqlRet::i32(cnt))
 }
 
-pub fn sql_f2_col_codec_stats(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_col_codec_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let rsi = srf_begin(fcinfo)?;
     // SAFETY: `plan_cache_get_rs` returns a valid `SiftPlanSnapshot`.

@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 
 use crate::common::{err_failed, host_alloc_in, sift_host_pg_mcxt_reset};
 use crate::leaf::pg_leaf::{
@@ -168,7 +168,7 @@ unsafe fn rescan_replay_impl(
     }
     let ok = unsafe {
         sift_f2as_pg_am_replay_check(
-            rd_off::<*mut c_void>(scan, OFF_SCAN_REL),
+            rd_off::<*mut c_void>(scan, OFF_SCAN_REL).cast(),
             snap,
             rd_off::<u32>(s, OFF_S_LAST_CURCID),
             rd_off::<u32>(s, OFF_S_LAST_CMDID),
@@ -190,7 +190,7 @@ unsafe fn rescan_replay_impl(
 
 /// Rust-migrated `sift_f2_ambeginscan`.
 pub(crate) unsafe fn scan_ambeginscan_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     nkeys: c_int,
     norderbys: c_int,
     err: *mut SiftErrBuf,
@@ -386,7 +386,7 @@ pub(crate) unsafe fn scan_amendscan_impl(scan: *mut c_void, err: *mut SiftErrBuf
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pa_call_gran_sink_impl(
     s: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     pp: *const c_void,
     schema: *const SiftColSchema,
@@ -467,7 +467,7 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
 /// Rust-migrated `pa_batch_leaf_zone` (uses `f2_agg_pg_prim.c:sift_f2e_pg_part_read_sec`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pa_batch_leaf_zone_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     pp: *const c_void,
     g: u32,
@@ -554,7 +554,7 @@ pub(crate) unsafe fn pa_deferred_load_elems_impl(
     let rel = unsafe { rd_off::<*mut c_void>(ctx, OFF_DEF_REL) };
     if unsafe { !*(*lg).loaded.add((leaf + 1) as usize) } {
         let ch = leaf + 1;
-        unsafe { sift_f2as_pg_lazy_gran_load(rel, lg, &ch, 1, err) };
+        unsafe { sift_f2as_pg_lazy_gran_load(rel.cast(), lg, &ch, 1, err) };
         if err_failed(err) {
             unsafe { sift_r3_pg_mcxt_switch(old) };
             return;
@@ -588,7 +588,7 @@ pub(crate) unsafe fn pa_deferred_load_elems_impl(
 /// Rust-migrated `pa_prefetch_window`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pa_prefetch_window_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     pin: *mut c_void,
     pp: *const c_void,
@@ -608,7 +608,7 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
     let w_base = unsafe { rd_off::<u32>(w, OFF_W_BASE) };
     let w_end = unsafe { rd_off::<u32>(w, OFF_W_END) };
     let wn = w_end - w_base;
-    let skipped = unsafe { w.cast::<u8>().add(OFF_W_SKIPPED).cast::<bool>() };
+    let skipped = unsafe { w.byte_add(OFF_W_SKIPPED).cast::<bool>() };
     let decided = unsafe { rd_off::<*mut bool>(w, OFF_W_DECIDED) };
     let npreds = unsafe { rd_off::<c_int>(s, OFF_S_NPRED) };
     let np = npreds.max(1) as usize;
@@ -704,7 +704,7 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
     }
     let pinwin = unsafe { rd_off::<*const c_void>(s, OFF_S_PINWIN) };
     let router = unsafe { rd_off::<*const c_void>(s, OFF_S_ROUTER) };
-    let af = unsafe { s.cast::<u8>().add(OFF_S_LF_AF).cast() };
+    let af = unsafe { s.byte_add(OFF_S_LF_AF).cast() };
     let dense = !router.is_null() || unsafe { sift_afilt_dense(af) };
     let mut spans = [[0u32; 2]; SIFT_PF_WINDOW_SPANS];
     if !survey && pinwin.is_null() && !dir.is_null() && sift_pf_window_wanted(w_base - g0, dense) {
@@ -779,7 +779,7 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
 
 /// Rust-migrated `pa_part_dicts_answer`.
 pub(crate) unsafe fn pa_part_dicts_answer_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     has_col_delta: bool,
     pin: *mut c_void,
@@ -795,7 +795,7 @@ pub(crate) unsafe fn pa_part_dicts_answer_impl(
         || !px.is_null()
         || has_col_delta
         || pin_ref.desc.dv_blk != u32::MAX
-        || unsafe { rd_off::<u64>(ptr::from_ref(&pin_ref.desc).cast(), 64) } != 0
+        || unsafe { rd_off::<u64>(ptr::from_ref(&pin_ref.desc), 64) } != 0
     {
         return false;
     }
@@ -823,7 +823,7 @@ pub(crate) unsafe fn pa_part_dicts_answer_impl(
 
 /// Rust-migrated `pa_zones_check`.
 pub(crate) unsafe fn pa_zones_check_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     pin: *mut c_void,
     has_col_delta: bool,

@@ -2,7 +2,7 @@
 
 use crate::types::{CColView, CSiftPredSet, SiftColPred, SiftPreaggDecl};
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 host_table! {
 f2 F2Host;
@@ -10,7 +10,7 @@ f2 F2Host;
 rs_unsafe fn MemoryContextGetParent(cx: *mut c_void) -> *mut c_void;
 c_unsafe fn sift_am_oid_is_derived(am: u32) -> bool;
 c_unsafe fn sift_derived_restore_bases(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     changed: *mut c_void,
 );
@@ -63,12 +63,12 @@ rs_unsafe fn sift_r3_rs_num64_exc_datum_inner(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus;
 rs_unsafe fn sift_r3_rs_store_hydrate_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus;
 rs_unsafe fn sift_r3_rs_store_scopes_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus;

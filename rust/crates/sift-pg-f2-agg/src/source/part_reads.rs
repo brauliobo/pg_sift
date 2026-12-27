@@ -68,7 +68,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_slab(
     let mut rb: *mut CSiftRowBuf = ptr::null_mut();
     let _ = unsafe {
         sift_f2as_pg_l0_slab_read(
-            index,
+            index.cast(),
             (*e).part_id,
             e,
             l0_head,
@@ -148,7 +148,8 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_zones(
 ) -> SiftStatus {
     let index = unsafe { rd_off::<*mut c_void>(c, OFF_CTX_INDEX) };
     let pin = unsafe { rd_off::<*mut CSiftF2PartPin>(p, OFF_PART_PIN) };
-    let pz = unsafe { sift_f2as_pg_pin_aux(index, pin, 3, leaf as u32, err) }.cast::<CZone>();
+    let pz =
+        unsafe { sift_f2as_pg_pin_aux(index.cast(), pin, 3, leaf as u32, err) }.cast::<CZone>();
     if err_failed(err) || pz.is_null() {
         return unsafe { finish_out(out, err, ptr::null_mut()) };
     }
@@ -182,7 +183,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_vet(
     out: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let vet = unsafe { c.cast::<u8>().add(OFF_CTX_VET).cast::<c_void>() };
+    let vet = unsafe { c.byte_add(OFF_CTX_VET).cast::<c_void>() };
     let r = unsafe { sift_f2as_pg_vet_mask(vet, tid, n, why, mask, err) };
     unsafe { finish_out(out, err, r) }
 }
@@ -196,7 +197,7 @@ pub(crate) unsafe extern "C" fn f2agg_part_why(c: *mut c_void, p: *const c_void)
         return SIFT_VET_L0_SLAB;
     }
     let d = unsafe { rd_off::<*const c_void>(p, OFF_PART_D) };
-    let vet = unsafe { c.cast::<u8>().add(OFF_CTX_VET).cast::<c_void>() };
+    let vet = unsafe { c.byte_add(OFF_CTX_VET).cast::<c_void>() };
     if unsafe { sift_agg_vis_part_settled(vet, d) } {
         return SIFT_VET_NONE;
     }
@@ -220,7 +221,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_fetch(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let vet = unsafe { c.cast::<u8>().add(OFF_CTX_VET).cast::<c_void>() };
+    let vet = unsafe { c.byte_add(OFF_CTX_VET).cast::<c_void>() };
     let ok = unsafe { sift_f2as_pg_vet_fetch(vet, addr, attnos, n, values, isnull, err) };
     unsafe { finish_out(out, err, ok) }
 }

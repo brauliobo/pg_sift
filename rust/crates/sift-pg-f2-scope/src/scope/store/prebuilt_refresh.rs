@@ -10,7 +10,7 @@ use core::ptr;
 
 use sift_abi::ffi::CSiftSecDirEntry;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_PART_FLAG_INLINE_STREAM};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
 
 use crate::c_host::sift_host_free;
@@ -113,7 +113,7 @@ unsafe fn sift_pg_lz4_decompress(
 }
 
 unsafe fn sift_pg_v3_validate_compat(
-    _heap: *mut c_void,
+    _heap: *mut sift_abi::HostRel,
     _rel: *mut c_void,
     store_ptr: *mut c_void,
     cfg_ptr: *mut c_void,
@@ -152,7 +152,7 @@ unsafe fn sift_pg_v3_validate_compat(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_prebuildable_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_f2b_hook_prebuildable_run(
     let ns = unsafe { sift_f2b_hook_cfg_nscopes(st_ptr) };
     unsafe { *ok_out = false };
     for s in 0..ns {
-        if !unsafe { sift_f2b_hook_cfg_supported(rel, st_ptr, s) } {
+        if !unsafe { sift_f2b_hook_cfg_supported(rel.cast(), st_ptr, s) } {
             continue;
         }
         let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
@@ -171,7 +171,7 @@ pub(crate) unsafe fn sift_f2b_hook_prebuildable_run(
         });
         let col = unsafe { (*st.schema).cols.add(cfg.member_leaf as usize) };
         if !unsafe { sift_f2b_hook_mem_leaf(col.cast()) }
-            && !unsafe { sift_pg_pairs_multiset(rel, cfg.spec.cast()) }
+            && !unsafe { sift_pg_pairs_multiset(rel.cast(), cfg.spec.cast()) }
         {
             unsafe { *ok_out = true };
             break;
@@ -241,7 +241,7 @@ unsafe extern "C" fn fill_patch_cb(arg: *mut c_void, off: u64, len: u64, out: *m
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn fast_flip_inplace(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ord: i32,
     r: &CScopeChunkReader,
     cth: &CScopeChunkTreeHdr,
@@ -319,7 +319,7 @@ unsafe fn fast_flip_inplace(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn fast_flip_write(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ord: i32,
     old: &SiftScopeMetaC,
     spec_ptr: *const CBuildSpecStampsPrefix,
@@ -582,8 +582,8 @@ unsafe fn fast_flip_write(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
-    heap: *mut c_void,
-    rel: *mut c_void,
+    heap: *mut HostRel,
+    rel: *mut HostRel,
     store: *mut c_void,
     base_ptr: *const c_void,
     mr: *const c_void,
@@ -606,8 +606,8 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
     let mut then_pm: *mut SiftScopePairMapC = ptr::null_mut();
     let rs = unsafe {
         sift_pg_v3_validate_compat(
-            heap,
-            rel,
+            heap.cast(),
+            rel.cast(),
             store,
             (&raw mut cfg).cast(),
             (&raw const old).cast(),
@@ -649,7 +649,8 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
     cfg.mem = mem_p.cast();
     let mut km: *mut c_void = ptr::null_mut();
     let mut pm: *mut SiftScopePairMapC = ptr::null_mut();
-    let mut rs = unsafe { sift_rs_f2b_key_map(heap, rel, cfg.spec.cast(), true, &mut km, err) };
+    let mut rs =
+        unsafe { sift_rs_f2b_key_map(heap, rel.cast(), cfg.spec.cast(), true, &mut km, err) };
     if rs == SiftStatus::Ok {
         rs = unsafe {
             sift_pg_v3_load_pairs(

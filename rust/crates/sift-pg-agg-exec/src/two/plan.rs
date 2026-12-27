@@ -53,14 +53,14 @@ unsafe fn spine_private(t: &CTwoPlan, eb: *mut SiftErrBuf) -> Result<*mut c_void
         }
         let mut io = CTgvIo::default()
             .integers(&[29, i64::from(dm.kind)])
-            .pointers(&[
+            .ptrs((
                 il,
                 dm.cell_keys,
                 dm.spine_keys,
                 dm.ops,
                 dm.colls,
                 dm.null_safe,
-            ])
+            ))
             .unsigned(&[dm.match_quals as usize as u64]);
         unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
         dims = unsafe {
@@ -75,14 +75,14 @@ unsafe fn spine_private(t: &CTwoPlan, eb: *mut SiftErrBuf) -> Result<*mut c_void
 
 unsafe fn build_two_path(
     t: &mut CTwoPlan,
-    output_rel: *mut c_void,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     having: *mut c_void,
     groups: f64,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe { super::labels::sift_two_plan_sort(t).map_err(|e| crate::guard::write_error(eb, &e)) }?;
     let sorted = t.sorted && !t.sort.is_null();
-    let mut parallel_safe = unsafe { two_outer_parallel_safe(t, output_rel, having, eb) }?;
+    let mut parallel_safe = unsafe { two_outer_parallel_safe(t, output_rel.cast(), having, eb) }?;
     let mut memo = CTwoSummaryMemo {
         oid: [0; 32],
         share: [0.0; 32],
@@ -134,10 +134,9 @@ unsafe fn build_two_path(
             }?;
             stored_arms = unsafe { pg_lappend_int(stored_arms, i, eb) }?;
         }
-        let mut pio =
-            CTgvIo::default()
-                .integers(&[30])
-                .pointers(&[arm.path, arm.rel, group.cast_mut()]);
+        let mut pio = CTgvIo::default()
+            .integers(&[30])
+            .ptrs((arm.path, arm.rel, group.cast_mut()));
         unsafe { two_call(TWO_OP_PLAN, &mut pio, eb) }?;
         arm_entries.push(TwoArmCostEntry {
             path_rows: pio.f[0],
@@ -177,7 +176,7 @@ unsafe fn build_two_path(
     for d in 0..t.ndims {
         // SAFETY: `t.dim` covers `t.ndims`.
         let dm = unsafe { &*t.dim.add(d as usize) };
-        let mut dio = CTgvIo::default().integers(&[31]).pointers(&[dm.path]);
+        let mut dio = CTgvIo::default().integers(&[31]).ptrs((dm.path,));
         unsafe { two_call(TWO_OP_PLAN, &mut dio, eb) }?;
         dim_entries.push(TwoDimCostEntry {
             total_cost: dio.f[0],
@@ -189,7 +188,8 @@ unsafe fn build_two_path(
         parallel_safe &= dimension_parallel_safe;
     }
     let (savings, dimension_cost, input_rows) = unsafe {
-        super::ops::dimension_cost(arms, t.input).map_err(|e| crate::guard::write_error(eb, &e))
+        super::ops::dimension_cost(arms, t.input.cast())
+            .map_err(|e| crate::guard::write_error(eb, &e))
     }?;
     let mut startup = 0.0f64;
     let mut cells = 0.0f64;
@@ -282,7 +282,7 @@ unsafe fn build_two_path(
     let custom_path = unsafe {
         super::ops::build_path(
             t,
-            output_rel,
+            output_rel.cast(),
             having,
             arms,
             sp_priv,
@@ -303,7 +303,7 @@ unsafe fn build_two_path(
 
 unsafe fn compile_two_path(
     t: &mut CTwoPlan,
-    output_rel: *mut c_void,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     having: *mut c_void,
     groups: f64,
     eb: *mut SiftErrBuf,
@@ -311,7 +311,7 @@ unsafe fn compile_two_path(
     let mut spec: CSiftAggSpec = unsafe { core::mem::zeroed() };
     t.spec = &raw mut spec;
     let (group_exprs, aggregate_exprs) = unsafe {
-        super::ops::group_expressions(t.root, output_rel, having)
+        super::ops::group_expressions(t.root.cast(), output_rel.cast(), having)
             .map_err(|e| crate::guard::write_error(eb, &e))
     }?;
     t.group_exprs = group_exprs;
@@ -330,10 +330,10 @@ unsafe fn compile_two_path(
 /// All PostgreSQL planner pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_two_upper_paths(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     stage: c_int,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut c_void,
 ) {
     if stage != pg_layout().upperrel_group_agg
@@ -346,7 +346,7 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
         pg_rs_call(ptr::null_mut(), |eb| {
             let mut io = CTgvIo::default()
                 .integers(&[32])
-                .pointers(&[root, input_rel, output_rel, extra]);
+                .ptrs((root, input_rel, output_rel, extra));
             if let Err(st) = two_call(TWO_OP_PLAN, &mut io, eb) {
                 return st;
             }
@@ -354,19 +354,20 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
             if !eligible {
                 return SiftStatus::Ok;
             }
-            let cands = match two_candidates(root, input_rel, eb) {
+            let cands = match two_candidates(root.cast(), input_rel.cast(), eb) {
                 Ok(c) => c,
                 Err(st) => return st,
             };
             if cands.is_null() {
                 return SiftStatus::Ok;
             }
-            let (normal_cost, group_count) = match super::ops::cheapest_cost(root, output_rel)
-                .map_err(|e| crate::guard::write_error(eb, &e))
-            {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let (normal_cost, group_count) =
+                match super::ops::cheapest_cost(root.cast(), output_rel.cast())
+                    .map_err(|e| crate::guard::write_error(eb, &e))
+                {
+                    Ok(v) => v,
+                    Err(st) => return st,
+                };
             let [_, _, _, _, having_clause, ..] = io.p;
             let having = having_clause;
             let normal = normal_cost;
@@ -410,7 +411,7 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
                     }
                     continue;
                 }
-                let mut cio = CTgvIo::default().integers(&[9]).pointers(&[cp]);
+                let mut cio = CTgvIo::default().integers(&[9]).ptrs((cp,));
                 if let Err(st) = two_call(TWO_OP_PLAN, &mut cio, eb) {
                     return st;
                 }
@@ -419,8 +420,14 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
                     best_cost = cio.f[0];
                 }
             }
-            match super::ops::submit_path(output_rel, best, why.cast(), normal, u64::from(why_code))
-                .map_err(|e| crate::guard::write_error(eb, &e))
+            match super::ops::submit_path(
+                output_rel.cast(),
+                best,
+                why.cast(),
+                normal,
+                u64::from(why_code),
+            )
+            .map_err(|e| crate::guard::write_error(eb, &e))
             {
                 Ok(()) => SiftStatus::Ok,
                 Err(st) => st,
@@ -430,13 +437,13 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
 }
 
 unsafe fn two_plan_path_inner(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     best: *mut c_void,
     tlist: *mut c_void,
     custom_plans: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let mut io = CTgvIo::default().integers(&[34]).pointers(&[root, best]);
+    let mut io = CTgvIo::default().integers(&[34]).ptrs((root, best));
     unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
     let [_, _, private_data, ..] = io.p;
     let priv_l = private_data;
@@ -463,7 +470,7 @@ unsafe fn two_plan_path_inner(
 /// All PostgreSQL planner pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_plan_path(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     _rel: *mut c_void,
     best: *mut c_void,
     tlist: *mut c_void,

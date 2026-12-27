@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_f24_append_sections(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     spec: *const c_void,
     input: *const c_void,
     dicts: *const *const SiftDictEnc,
@@ -261,7 +261,7 @@ pub(crate) unsafe fn sift_preagg_f24_append_sections(
 /// `rel` and `part` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cond_open(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
 ) -> *mut SiftPreaggCondPart {
     // SAFETY: zero live `Drop` locals across PG calls.

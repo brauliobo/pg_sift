@@ -53,7 +53,7 @@ const fn maxalign(n: usize) -> usize {
 #[inline]
 pub unsafe fn par_ref(refs: *const c_void, ref_bytes: usize, i: u32) -> *const CSiftParPartHdr {
     // SAFETY: `refs` holds `nrefs` elements of stride `ref_bytes`.
-    unsafe { refs.cast::<u8>().add((i as usize) * ref_bytes).cast() }
+    unsafe { refs.byte_add((i as usize) * ref_bytes).cast() }
 }
 
 pub unsafe fn sift_agg_par_ops(
@@ -119,7 +119,7 @@ pub unsafe extern "C" fn sift_agg_par_node_begin(
                         (*s).heap
                     };
                     if !is_parallel_worker() && !rel.is_null() {
-                        let _ = c_try(|| sift_struct_epoch_hold(rel, mcx.cast()))?;
+                        let _ = c_try(|| sift_struct_epoch_hold(rel.cast(), mcx.cast()))?;
                     }
                     if let Some(pw) = (*ops).plan_window {
                         let w = c_try(|| pw())?;
@@ -181,7 +181,7 @@ pub unsafe fn lookup_keys(pn: *mut CSiftAggParNode) -> Result<(), SiftError> {
                     (*s).keys = c_try(|| {
                         sift_agg_star_scan_keys(
                             st,
-                            (*b).index,
+                            (*b).index.cast(),
                             (*b).keys,
                             (*b).nkeys,
                             max_in,
@@ -361,8 +361,8 @@ pub unsafe fn par_src_begin(
         c_try(|| {
             begin_fn(
                 (*src).spec,
-                (*src).heap,
-                (*src).index,
+                (*src).heap.cast(),
+                (*src).index.cast(),
                 (*src).keys,
                 (*src).nkeys,
                 (*src).quals,
@@ -472,8 +472,7 @@ pub unsafe fn list_units(pn: *mut CSiftAggParNode) -> Result<u64, SiftError> {
                 let dst = (*pn)
                     .plan
                     .refs
-                    .cast::<u8>()
-                    .add(((*pn).plan.nrefs as usize) * rb)
+                    .byte_add(((*pn).plan.nrefs as usize) * rb)
                     .cast::<CSiftParPartHdr>();
                 (*pn).plan.nrefs += 1;
                 ptr::copy_nonoverlapping(

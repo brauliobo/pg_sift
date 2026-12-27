@@ -658,9 +658,7 @@ pub unsafe fn sift_rs_pb_decision_drop(d: *mut c_void) {
 ///
 /// # Safety
 /// `d` must be null or a valid readable `PlannerDecisionWithRefusals`.
-pub unsafe fn sift_rs_decision_action_count(
-    d: *const PlannerDecisionWithRefusals,
-) -> u32 {
+pub unsafe fn sift_rs_decision_action_count(d: *const PlannerDecisionWithRefusals) -> u32 {
     // SAFETY: caller passes valid handle.
     unsafe { d.as_ref() }.map_or(0, |dec| dec.inner.actions.len() as u32)
 }
@@ -689,9 +687,7 @@ pub unsafe fn sift_rs_decision_action_at(
 ///
 /// # Safety
 /// `d` must be null or a valid readable `PlannerDecisionWithRefusals`.
-pub unsafe fn sift_rs_decision_refusal_count(
-    d: *const PlannerDecisionWithRefusals,
-) -> u32 {
+pub unsafe fn sift_rs_decision_refusal_count(d: *const PlannerDecisionWithRefusals) -> u32 {
     // SAFETY: caller passes valid handle.
     unsafe { d.as_ref() }.map_or(0, |dec| dec.inner.refusals.len() as u32)
 }

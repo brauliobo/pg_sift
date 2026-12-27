@@ -40,7 +40,7 @@ impl ScopeMatchHost for DirectMatchHost {
                 pl.summary
             };
             let nlegs = crate::plan::pb::core_bridge::scope_legs_rs(
-                owner,
+                owner.cast(),
                 ord,
                 self.legs.as_mut_ptr().cast(),
             )
@@ -185,7 +185,7 @@ pub unsafe fn sift_agg_scope_matches(p: *mut CScopePlan, ord: c_int) -> bool {
     ok
 }
 
-pub unsafe fn sift_agg_scope_rel_is_semi(root: *mut c_void, rti: u32) -> bool {
+pub unsafe fn sift_agg_scope_rel_is_semi(root: *mut sift_abi::HostPlannerInfo, rti: u32) -> bool {
     let mut ok = false;
     let _ = ffi_guard!(ptr::null_mut(), {
         ok = match_is_semi_or_written(p2u(root), rti)?;
@@ -194,7 +194,10 @@ pub unsafe fn sift_agg_scope_rel_is_semi(root: *mut c_void, rti: u32) -> bool {
     ok
 }
 
-pub unsafe fn sift_agg_scope_folded_semi(root: *mut c_void, rels: *mut c_void) -> u32 {
+pub unsafe fn sift_agg_scope_folded_semi(
+    root: *mut sift_abi::HostPlannerInfo,
+    rels: *mut c_void,
+) -> u32 {
     let mut found = 0u32;
     let _ = ffi_guard!(ptr::null_mut(), {
         let (semi, m) = match_folded_semi_target(p2u(root), p2u(rels))?;

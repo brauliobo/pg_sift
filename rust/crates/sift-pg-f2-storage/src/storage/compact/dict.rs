@@ -7,7 +7,7 @@ use core::{ptr, slice};
 use sift_pg_base::pg::frame::pg_result_out;
 use std::collections::BinaryHeap;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{
@@ -211,7 +211,7 @@ unsafe fn merge_column(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_dict_merge_plan_from`.
 pub unsafe fn sift_dict_merge_plan_from(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: u32,
     p_2: *const *const c_void,
     p_3: *const *mut c_void,
@@ -230,7 +230,7 @@ pub unsafe fn sift_dict_merge_plan_from(
 }
 
 pub unsafe fn sift_rs_dict_merge_plan_from(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     at: *const *const c_void,
     opened: *const *mut c_void,

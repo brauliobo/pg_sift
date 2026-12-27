@@ -7,7 +7,7 @@ use core::mem::size_of;
 use core::mem::zeroed;
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 
 use crate::f2::manifest::mf_io::CSiftManifestEdit;
@@ -50,8 +50,8 @@ use crate::f2::storage::compact::exec_core::f2cv_vac_op::sift_f2st_phase_visit;
 use crate::f2::storage::compact::exec_core::f2cv_vac_op::sift_col_meta_read;
 
 #[inline]
-unsafe fn sift_derived_request_for_base(rel: *mut c_void) {
-    unsafe { crate::host::sift_derived_request_for_base(rel) };
+unsafe fn sift_derived_request_for_base(rel: *mut HostRel) {
+    unsafe { crate::host::sift_derived_request_for_base(rel.cast()) };
 }
 use crate::f2::storage::compact::exec_core::f2cv_op::{
     sift_vac_drop_clock_horizon, sift_vac_rel_close_nolock,
@@ -77,7 +77,7 @@ pub(crate) unsafe fn sift_f2v_drop_store_has_reclaim(store: *const CSiftF2Store)
 }
 
 pub(crate) unsafe fn sift_f2v_drop_reclaim_granule<T>(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut CSiftF2Store,
     gb: *mut c_void,
     v: *mut T,
@@ -92,7 +92,7 @@ pub(crate) unsafe fn sift_f2v_drop_reclaim_granule<T>(
             ptr::write_bytes(p, 0xFF, nwords * size_of::<u64>());
             if let Some(f) = (*(*store).host.cast::<CHostOpsReclaim>()).reclaim_dead_blobs {
                 f(
-                    rel,
+                    rel.cast(),
                     store.cast(),
                     (&raw const gbr.view).cast(),
                     p.cast(),
@@ -105,7 +105,7 @@ pub(crate) unsafe fn sift_f2v_drop_reclaim_granule<T>(
 }
 
 pub(crate) unsafe fn sift_f2v_drop_read_anchor(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     out: *mut u8,
 ) {
@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_f2v_drop_read_anchor(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2v_drop_commit_manifest(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     drop_gens: *const u64,
@@ -143,11 +143,11 @@ pub(crate) unsafe fn sift_f2v_drop_commit_manifest(
     }
 }
 
-pub(crate) unsafe fn sift_f2v_meta_version(rel: *mut c_void) -> u64 {
+pub(crate) unsafe fn sift_f2v_meta_version(rel: *mut HostRel) -> u64 {
     unsafe { sift_col_meta_read(rel).manifest_version }
 }
 
-pub(crate) unsafe fn sift_f2v_meta_read<T>(rel: *mut c_void, out: *mut T) {
+pub(crate) unsafe fn sift_f2v_meta_read<T>(rel: *mut HostRel, out: *mut T) {
     unsafe {
         let m = sift_col_meta_read(rel);
         ptr::copy_nonoverlapping(
@@ -158,12 +158,12 @@ pub(crate) unsafe fn sift_f2v_meta_read<T>(rel: *mut c_void, out: *mut T) {
     }
 }
 
-pub(crate) unsafe fn sift_f2v_meta_compat_flags(rel: *mut c_void) -> u64 {
+pub(crate) unsafe fn sift_f2v_meta_compat_flags(rel: *mut HostRel) -> u64 {
     unsafe { sift_col_meta_read(rel).common.compat_flags }
 }
 
 pub(crate) unsafe fn sift_f2v_read_col_delta_anchor(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     npages_out: &mut u32,
     flags_out: &mut u16,
@@ -177,7 +177,7 @@ pub(crate) unsafe fn sift_f2v_read_col_delta_anchor(
     }
 }
 
-pub(crate) unsafe fn sift_f2v_has_tier_or_ttl(rel: *mut c_void) -> bool {
+pub(crate) unsafe fn sift_f2v_has_tier_or_ttl(rel: *mut HostRel) -> bool {
     unsafe {
         let mut tier = CSiftTierPolicy::default();
         let mut ttl = CSiftTtlPolicy::default();
@@ -187,7 +187,7 @@ pub(crate) unsafe fn sift_f2v_has_tier_or_ttl(rel: *mut c_void) -> bool {
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_f2v_plan_cache_dir(rel: *mut c_void) -> CSiftManifestRead {
+pub(crate) unsafe fn sift_f2v_plan_cache_dir(rel: *mut HostRel) -> CSiftManifestRead {
     unsafe { crate::f2::storage::root::cache::sift_plan_cache_directory(rel) }
 }
 
@@ -419,18 +419,18 @@ pub unsafe extern "C" fn sift_rs_test_transform_log_stats(
                 unsafe { zeroed() };
             let rvp = &raw mut rv;
             let ok = unsafe {
-                pg_try(move || super::xform_rcache_api::sift_transform_read_root(rel, rvp))
+                pg_try(move || super::xform_rcache_api::sift_transform_read_root(rel.cast(), rvp))
             };
             let got = match ok {
                 Ok(v) => v,
                 Err(e) => {
-                    crate::f2::storage::store::pg_ops::pg_close_rel(rel, true);
+                    crate::f2::storage::store::pg_ops::pg_close_rel(rel.cast(), true);
                     return Err(e);
                 }
             };
             ndir = if got { i64::from(rv.dir_hdr.ndir) } else { 0 };
             unsafe { super::xform_rcache_api::sift_transform_root_free(rvp) };
-            crate::f2::storage::store::pg_ops::pg_close_rel(rel, true);
+            crate::f2::storage::store::pg_ops::pg_close_rel(rel.cast(), true);
             super::xform_rcache_api::sift_xform_test_stats_restore(r, h);
         }
         if reset {
@@ -452,7 +452,7 @@ pub unsafe extern "C" fn sift_rs_test_transform_log_stats(
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_f2_policy(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     relid: u32,
     kind: c_int,
     rescan: bool,
@@ -475,7 +475,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_policy(
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_f2_claim_route(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     db: u32,
     relid: u32,
     kind: c_int,
@@ -512,7 +512,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_claim_route(
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_f2_compact_step(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     db: u32,
     relid: u32,
     part_id: u64,
@@ -545,7 +545,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_compact_step(
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     db: u32,
     relid: u32,
     kind: c_int,

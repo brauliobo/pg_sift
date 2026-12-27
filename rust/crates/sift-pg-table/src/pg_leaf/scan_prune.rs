@@ -9,7 +9,7 @@ use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::format::SIFT_PART_EXT_SLAB;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
 
@@ -170,7 +170,7 @@ pub unsafe fn pr_slab(p_raw: *const c_void, tv: *const c_void) -> bool {
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn pr_spans_try(
     p_raw: *const c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     e_raw: *const c_void,
     hc: bool,
@@ -203,7 +203,7 @@ pub unsafe fn pr_spans_try(
             let cur = unsafe { sift_r3_mcxt_current() };
             ns = unsafe {
                 sift_f2_granule_spans(
-                    rel,
+                    rel.cast(),
                     pin.part.cast(),
                     ptr::from_ref(&p.f).cast(),
                     ptr::from_ref(&p.keys).cast(),
@@ -230,7 +230,7 @@ pub unsafe fn pr_spans_try(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn pr_granule_try(
     p_raw: *const c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st_raw: *const c_void,
     pin_raw: *mut c_void,
     g: u32,
@@ -289,7 +289,7 @@ pub unsafe fn pr_granule_try(
                 continue;
             }
             let mut dio = CSiftF2PgIo {
-                p0: rel,
+                p0: rel.cast(),
                 cp0: pin.part.cast(),
                 a: 2,
                 b: ph as u32,
@@ -387,7 +387,7 @@ pub unsafe fn pr_rows_try(
     ffi_guard!(err, {
         let p = unsafe { &*p_raw.cast::<PruneStateRs>() };
         let gb = unsafe { &mut *gb_raw.cast::<CSiftF2GranuleBuf>() };
-        let st = unsafe { &*(*gb_raw.cast::<u8>().add(24).cast::<*const CSiftF2Store>()) };
+        let st = unsafe { &*(*gb_raw.byte_add(24).cast::<*const CSiftF2Store>()) };
         let map = unsafe { (*gb.pin).col_map.cast::<CSiftF2ColMapPrefix>() };
         let nrows = usize::from(gb.nrows);
         for k in 0..p.npreds.max(0) as usize {
@@ -570,7 +570,7 @@ unsafe extern "C" fn sp_flush_slab_cb(
         let st = unsafe { &*a.cast::<CSiftF2Store>() };
         unsafe {
             sift_l0_slab_flush(
-                r,
+                r.cast(),
                 ent.part_id,
                 ent.key_lo.as_ptr(),
                 ptr::from_ref(&st.spec).cast(),
@@ -581,7 +581,7 @@ unsafe extern "C" fn sp_flush_slab_cb(
 }
 
 pub unsafe fn sp_freeze_required_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     o: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -637,7 +637,7 @@ pub unsafe fn sp_freeze_parts(par_raw: *mut c_void, view_raw: *const c_void, mut
 }
 
 pub unsafe fn sp_read_root_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     o: &mut CScanRoot,
 ) -> Result<(), sift_host::SiftError> {
     let m = crate::pg_leaf::read_col_meta(rel)?;
@@ -662,7 +662,7 @@ pub unsafe fn sp_reinit(p_raw: *mut c_void) {
 }
 
 fn sp_rd_dir(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     c: &mut CUnitCursor,
     blk: u32,
     lv: usize,
@@ -691,7 +691,7 @@ fn sp_rd_dir(
 }
 
 pub unsafe fn sp_next_partition_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     rt: CScanRoot,
     c_raw: *mut c_void,
     w_raw: *mut c_void,

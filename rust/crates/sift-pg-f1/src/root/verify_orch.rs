@@ -12,7 +12,7 @@ use core::ptr;
 
 use sift_abi::col::{SIFT_COLS_STR, SIFT_COLT_INTERVAL};
 use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_SEG_IMMUTABLE};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::SIFT_SCOPE_MAX;
@@ -68,7 +68,7 @@ pub struct VfyHostCbs {
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
     pub check_shape_wide: unsafe extern "C" fn(
-        index: *mut c_void,
+        index: *mut HostRel,
         def: *const SiftColDef,
         row: *const SiftColRowC,
         col: c_int,
@@ -133,7 +133,7 @@ fn entity_hash(
 }
 
 fn check_wide(
-    index: *mut c_void,
+    index: *mut HostRel,
     sc: *const SiftColSchema,
     row: *const SiftColRowC,
     cbs: &VfyHostCbs,
@@ -201,7 +201,7 @@ fn check_wide(
 #[allow(clippy::too_many_arguments)]
 fn collect_batch(
     cv: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     sc: *const SiftColSchema,
     nscope: usize,
     scope_leaf: *const c_int,
@@ -314,7 +314,7 @@ pub(crate) unsafe fn vfy_step_part_bounds_impl(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn vfy_step_segment_impl(
     cv: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     sc: *const SiftColSchema,
     nscope: c_int,
     scope_leaf: *const c_int,
@@ -514,7 +514,7 @@ pub(crate) unsafe fn vfy_step_scope_impl(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn vfy_collect_all_keys_impl(
     cv: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     sc: *const SiftColSchema,
     segcx: *mut HostMemCtx,
     batch: *mut SiftColBatchC,

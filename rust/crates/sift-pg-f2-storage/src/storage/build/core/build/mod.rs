@@ -436,7 +436,7 @@ unsafe fn write_ended(b: CBuildPtr) -> Result<(), SiftError> {
             let mut eb = SiftErrBuf::zeroed();
             check_host(
                 sift_r3_bs_del_route_try(
-                    b.index(),
+                    b.index().cast(),
                     sp.id,
                     sp.lo.as_ptr(),
                     *b_ended(b),
@@ -465,7 +465,10 @@ unsafe fn commit_parts(b: CBuildPtr, parts: *const CPartDesc, n: c_int) -> Resul
         e.add_parts = parts;
         e.nadd = n;
         let mut eb = SiftErrBuf::zeroed();
-        check_host(sift_r3_bld_manifest_commit_try(b.index(), &e, &mut eb), &eb)
+        check_host(
+            sift_r3_bld_manifest_commit_try(b.index().cast(), &e, &mut eb),
+            &eb,
+        )
     }
 }
 
@@ -519,7 +522,7 @@ unsafe fn next_gen(b: CBuildPtr) -> Result<u64, SiftError> {
         let mut eb = SiftErrBuf::zeroed();
         let mut g = 0u64;
         check_host(
-            sift_r3_bld_manifest_new_gen_try(b.index(), 1, &mut g, &mut eb),
+            sift_r3_bld_manifest_new_gen_try(b.index().cast(), 1, &mut g, &mut eb),
             &eb,
         )?;
         Ok(g)
@@ -532,7 +535,10 @@ unsafe fn reset_rowbuf(b: CBuildPtr) -> Result<(), SiftError> {
         let freed = (**b_rb(b)).mem_bytes as usize;
         sift_r3_bs_rowbuf_free(*b_rb(b));
         let mut eb = SiftErrBuf::zeroed();
-        check_host(sift_r3_bs_shred_reset_keys_try(b.index(), &mut eb), &eb)?;
+        check_host(
+            sift_r3_bs_shred_reset_keys_try(b.index().cast(), &mut eb),
+            &eb,
+        )?;
         sift_r3_p1_mem_release_os(freed);
         let old = sift_r3_mcxt_current();
         sift_r3_mcxt_switch(b.cx());

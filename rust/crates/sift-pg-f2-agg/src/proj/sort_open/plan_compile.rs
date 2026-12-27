@@ -5,8 +5,8 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
 use sift_abi::pg::BOOLOID;
+use sift_abi::{HostRel, SiftErrBuf};
 
 use super::plan::{
     CSortSpec, SAGG_P_MAX, SCAN_KEY_SIZE, SIFT_PROJ_NAME_LEN, SORT_RESIDUAL_MAX_ROWS,
@@ -32,13 +32,13 @@ use sift_pg_agg_plan::plan::abi::unnest::PARAM_EXTERN;
 use sift_pg_agg_plan::plan::consts::FIRST_LOW_INVALID_HEAP_ATT;
 
 #[inline]
-pub(super) unsafe fn rel_descr(rel: *mut c_void, err: *mut SiftErrBuf) -> *const c_void {
+pub(super) unsafe fn rel_descr(rel: *mut HostRel, err: *mut SiftErrBuf) -> *const c_void {
     let mut td: *const c_void = ptr::null();
     // SAFETY: guarded `RelationGetDescr`.
     unsafe {
         sift_pg_pp_call_c(
             55,
-            rel,
+            rel.cast(),
             ptr::addr_of_mut!(td).cast(),
             ptr::null_mut(),
             ptr::null_mut(),
@@ -354,7 +354,7 @@ impl SortPlanCtx {
         // SAFETY: guarded PG qual extraction.
         unsafe {
             let (_, att_first, _, _) = store_fields(self.store);
-            let owner_td = rel_descr(self.owner, err);
+            let owner_td = rel_descr(self.owner.cast(), err);
             return_on_error!(err, false);
             let mut residual: *mut c_void = ptr::null_mut();
             let nri = pg_list_len(self.sh.baserestrictinfo);

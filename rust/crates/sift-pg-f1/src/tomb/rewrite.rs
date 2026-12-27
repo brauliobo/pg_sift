@@ -11,7 +11,7 @@ use crate::tomb::ops::{
 };
 
 fn read_jdir_locked(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     blk: u32,
     generation: u64,
     err: *mut SiftErrBuf,
@@ -32,7 +32,7 @@ fn read_jdir_locked(
     Ok((b, p))
 }
 
-fn prepare_pjdir_v2(rel: *mut c_void, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+fn prepare_pjdir_v2(rel: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
     let mut qa = SiftF1PgArgs::default();
     pg_query(3, &mut qa);
     if qa.n[0] >= u32::from(SIFT_F2_FMT_2_4) {
@@ -50,7 +50,7 @@ fn prepare_pjdir_v2(rel: *mut c_void, err: *mut SiftErrBuf) -> Result<bool, Sift
 }
 
 pub(crate) fn tomb_jdir_append_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     log: *mut CSiftTombLog,
     generation: u64,
     header_blk: u32,
@@ -172,7 +172,7 @@ pub(crate) fn tomb_jdir_append_rs(
 }
 
 pub(crate) fn tomb_lock_seg_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     t: *mut CSiftTombLog,
     seg_out: &mut CSiftSegEntry,
     err: *mut SiftErrBuf,
@@ -197,7 +197,7 @@ pub(crate) fn tomb_lock_seg_rs(
 }
 
 pub(crate) unsafe fn tomb_prep_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     log: *mut CSiftTombLog,
     e: &CSiftSegEntry,
     mut tail: u32,
@@ -316,7 +316,7 @@ pub(crate) unsafe fn tomb_prep_rs(
 }
 
 pub(crate) unsafe fn tomb_append_seg_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     log: *mut CSiftTombLog,
     e: &CSiftSegEntry,
     mut tail: u32,
@@ -333,9 +333,7 @@ pub(crate) unsafe fn tomb_append_seg_rs(
         };
         crate::try_status!(unsafe { tomb_prep_rs(rel, log, e, tail, ents, n, &mut ap, err) });
         let mut a = SiftF1PgArgs::default()
-            .p(0, rel)
-            .p(1, ptr::from_mut(&mut ap).cast())
-            .p(2, ents.cast_mut().cast())
+            .ptrs((rel, ptr::from_mut(&mut ap), ents.cast_mut()))
             .n(0, 10);
         let st = pg_op(4, &mut a, err);
         tail = buf_page_info(ap.tail).blk;
@@ -357,7 +355,7 @@ pub(crate) unsafe fn tomb_append_seg_rs(
 /* ---- Rewrite helpers called by `core_tomb_write.rs` ---- */
 
 pub(crate) unsafe fn f1tw_prepare_dv2_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     has_lineage: bool,
     out_dv2: *mut bool,
     err: *mut SiftErrBuf,
@@ -378,7 +376,7 @@ pub(crate) unsafe fn f1tw_prepare_dv2_rs(
 }
 
 pub(crate) unsafe fn f1tw_rewrite_alloc_hdr_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     generation: u64,
     s: *mut CRewriteState,
     err: *mut SiftErrBuf,
@@ -396,12 +394,12 @@ pub(crate) unsafe fn f1tw_rewrite_keep_rs(
     out_keep: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF1PgArgs::sub(8)
-        .n(1, nrec)
-        .p(0, keep as *mut c_void)
-        .p(1, keep_dv.map_or(ptr::null_mut(), |f| f as *mut c_void))
-        .p(2, ent.cast())
-        .p(3, arg);
+    let mut a = SiftF1PgArgs::sub(8).n(1, nrec).ptrs((
+        keep as *mut c_void,
+        keep_dv.map_or(ptr::null_mut(), |f| f as *mut c_void),
+        ent,
+        arg,
+    ));
     let st = pg_op(12, &mut a, err);
     if st.is_ok() {
         unsafe { *out_keep = a.b[0] };
@@ -411,7 +409,7 @@ pub(crate) unsafe fn f1tw_rewrite_keep_rs(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1tw_rewrite_flush_page_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     generation: u64,
     has_lineage: bool,
     dv2: bool,
@@ -540,7 +538,7 @@ pub(crate) unsafe fn f1tw_rewrite_flush_page_rs(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1tw_rewrite_finish_hdr_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     t: *const CSiftTombLog,
     old: *const CSiftSegEntry,
     generation: u64,
@@ -633,8 +631,8 @@ pub(crate) unsafe extern "C" fn swap_tomb_cb(
 ) {
     unsafe {
         let s = &*(a.cast::<TombSwap>());
-        let nsegs = ptr::read_unaligned(d.cast::<u8>().add(4).cast::<u16>()) as usize;
-        let segs = d.cast::<u8>().add(8).cast::<CSiftSegEntry>();
+        let nsegs = ptr::read_unaligned(d.byte_add(4).cast::<u16>()) as usize;
+        let segs = d.byte_add(8).cast::<CSiftSegEntry>();
         for i in 0..nsegs {
             if (*segs.add(i)).generation == s.old_gen {
                 *segs.add(i) = s.fresh;
@@ -645,7 +643,7 @@ pub(crate) unsafe extern "C" fn swap_tomb_cb(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     t: *mut CSiftTombLog,
     old: *const CSiftSegEntry,
     fresh: *const CSiftSegEntry,

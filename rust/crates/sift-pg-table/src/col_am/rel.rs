@@ -7,7 +7,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::collections::HashMap;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::col::api::SiftColSchema;
 use crate::common::{SIFT_META_QUARANTINED, cstr_bytes};
@@ -171,7 +171,7 @@ pub unsafe extern "C" fn sift_cschema_same_leaves(
 /// # Safety
 /// `index`, `mcxt`, `out_rel`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_col_build_rel(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     out_rel: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -191,7 +191,7 @@ pub unsafe fn sift_rs_col_build_rel(
         let mut flags = 0u32;
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         host_try(|eb| unsafe {
-            sift_r3_rel_stored_layout_try(index, r, &mut stored, &mut hash, &mut flags, eb)
+            sift_r3_rel_stored_layout_try(index, r.cast(), &mut stored, &mut hash, &mut flags, eb)
         })?;
         if stored && r_hash != hash && (layouts[0] != layouts[1] || layouts[0] != layouts[2]) {
             for i in 1..3 {
@@ -214,7 +214,7 @@ pub unsafe fn sift_rs_col_build_rel(
         let stale = stored && r_hash != hash;
         let out_flag = stored && (flags & SIFT_META_QUARANTINED) != 0;
         // SAFETY: sets boolean fields on freshly built `SiftColRel`.
-        unsafe { sift_r3_rel_set_status_flags(r, stale, out_flag) };
+        unsafe { sift_r3_rel_set_status_flags(r.cast(), stale, out_flag) };
         // SAFETY: caller provides writable `out_rel`.
         unsafe { *out_rel = r };
         Ok(())
@@ -226,7 +226,7 @@ pub unsafe fn sift_rs_col_build_rel(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_rekey(
-    index: *mut c_void,
+    index: *mut HostRel,
     attno: c_int,
     from: *const c_char,
     to: *const c_char,
@@ -442,7 +442,7 @@ pub unsafe fn sift_rs_col_plan_cache_memo(
 /// # Safety
 /// `index`, `out_rel`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_col_plan_rel(
-    index: *mut c_void,
+    index: *mut HostRel,
     out_rel: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

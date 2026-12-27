@@ -16,7 +16,7 @@ use crate::runtime::shm_morsel::{CMorselQueue, sift_rs_morsel_init_weighted};
 use crate::runtime::shm_par::CShmErr;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 
 // =========================================================================
@@ -343,7 +343,7 @@ pub unsafe extern "C" fn sift_par_run(
     ops: *const CParOps,
     ctx: *mut c_void,
     arenas: *mut CParArenas,
-    rel: *mut c_void,
+    rel: *mut HostRel,
 ) -> bool {
     let mut ok = true;
     let mut rethrow_worker = false;
@@ -369,7 +369,7 @@ pub unsafe extern "C" fn sift_par_run(
         });
         if rethrow_worker {
             pg_rs_call(rel, |eb| {
-                pg::sift_crt_pg_par_rethrow(rel, (&raw const werr).cast_mut().cast(), eb)
+                pg::sift_crt_pg_par_rethrow(rel.cast(), (&raw const werr).cast_mut().cast(), eb)
             });
         }
     }

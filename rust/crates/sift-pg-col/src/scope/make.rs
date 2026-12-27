@@ -5,7 +5,7 @@ use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::pg_prim::sift_cpg_pfree;
@@ -98,13 +98,13 @@ fn journal_cand_rank(ioid: u32, open_idx: *mut c_void, scope_key: i16) -> Result
     }
     let mut c_att: i64 = Default::default();
     crate::guard::host_try(|eb| unsafe {
-        super::host_b2::journal_cand_rank(u64::from(ioid), open_idx, &mut c_att, eb)
+        super::host_b2::journal_cand_rank(u64::from(ioid), open_idx.cast(), &mut c_att, eb)
     })?;
     Ok(sift_rs_scope_journal_rank(c_att as i16, scope_key))
 }
 
 fn journal_index_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     member: i16,
     scope_key: i16,
     pair_btree: u32,
@@ -112,7 +112,7 @@ fn journal_index_inner(
     let mut lc_oids: *mut c_void = Default::default();
     let mut lc_count: u64 = Default::default();
     crate::guard::host_try(|eb| unsafe {
-        super::host_b2::journal_rel_index_list(rel, &mut lc_oids, &mut lc_count, eb)
+        super::host_b2::journal_rel_index_list(rel.cast(), &mut lc_oids, &mut lc_count, eb)
     })?;
     let oids_ptr = lc_oids.cast::<u32>();
     let n = lc_count as usize;
@@ -191,7 +191,7 @@ fn journal_index_inner(
 /// # Safety
 /// `rel`, `out`, and `eb` must be valid.
 pub unsafe fn sift_rs_scope_journal_index(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     member: i16,
     scope_key: i16,
     pair_btree: u32,
@@ -209,7 +209,7 @@ pub unsafe fn sift_rs_scope_journal_index(
 /// # Safety
 /// `rel`, `out`, and `eb` must be valid.
 pub unsafe fn sift_rs_scope_hop_journal(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     hop: c_int,
     a: i16,
     b: i16,
@@ -233,7 +233,7 @@ pub unsafe fn sift_rs_scope_hop_journal(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_journal_make(
     spec: *const c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     hop: c_int,
     member: i16,
     key: i16,
@@ -244,7 +244,7 @@ pub unsafe fn sift_rs_scope_journal_make(
     crate::guard::host_try(|eb| unsafe {
         super::host_b2::journal_make_lock_check(
             spec.cast_mut(),
-            rel,
+            rel.cast(),
             i64::from(member),
             i64::from(key),
             eb,
@@ -269,7 +269,7 @@ pub unsafe fn sift_rs_scope_journal_make(
     crate::guard::host_try(|eb| unsafe {
         super::host_b2::journal_make_build_and_finish(
             spec.cast_mut(),
-            rel,
+            rel.cast(),
             i64::from(member),
             i64::from(key),
             make == SIFT_JOURNAL_EMPTY,
@@ -371,8 +371,10 @@ pub unsafe fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
 ///
 /// # Safety
 /// `index` and `eb` must be valid.
-pub unsafe fn sift_rs_scope_journal_alter(index: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_scope_journal_alter(index: *mut HostRel, eb: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        crate::guard::host_try(|eb| unsafe { super::host_b2::journal_alter_check(index, eb) })
+        crate::guard::host_try(|eb| unsafe {
+            super::host_b2::journal_alter_check(index.cast(), eb)
+        })
     })
 }

@@ -4,8 +4,8 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::HostMemCtx;
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_UNKEYED};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{
@@ -44,8 +44,8 @@ use crate::f2::storage::compact::exec_core::hybrid_api::CHybEpochItem;
 const _: () = assert!(size_of::<CHybEpochItem>() == 24);
 
 #[inline]
-unsafe fn sift_part_dicts(rel: *mut c_void, part: *const CSiftPart) -> *const CSiftPartDicts {
-    (unsafe { crate::host::sift_part_dicts(rel, part.cast()) }).cast()
+unsafe fn sift_part_dicts(rel: *mut HostRel, part: *const CSiftPart) -> *const CSiftPartDicts {
+    (unsafe { crate::host::sift_part_dicts(rel.cast(), part.cast()) }).cast()
 }
 
 use crate::f2::storage::compact::exec_core::adopt_api::sift_part_granule_dir;
@@ -56,22 +56,22 @@ pub(crate) use crate::f2::storage::compact::sink::sift_granule_open_part;
 
 #[inline]
 pub(crate) unsafe fn sift_part_read_vers(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     dir: *const CGranuleDesc,
     g: u32,
 ) -> *mut c_void {
-    unsafe { crate::host::sift_part_read_vers(rel, part.cast(), dir.cast(), g) }
+    unsafe { crate::host::sift_part_read_vers(rel.cast(), part.cast(), dir.cast(), g) }
 }
 
 #[inline]
-unsafe fn sift_preagg_part_open(rel: *mut c_void, part: *const CSiftPart) -> *mut c_void {
+unsafe fn sift_preagg_part_open(rel: *mut HostRel, part: *const CSiftPart) -> *mut c_void {
     (unsafe { crate::host::sift_preagg_part_open(rel, part.cast()) }).cast()
 }
 
 #[inline]
 unsafe fn sift_range_zone_read(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     n_out: *mut c_int,
 ) -> *mut c_void {
@@ -114,7 +114,7 @@ unsafe fn find_dict_entry(
 }
 
 unsafe fn part_codec_entry_matches(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     a: *const CSiftPart,
     b: *const CSiftPart,
     col: c_int,
@@ -176,7 +176,7 @@ unsafe fn granule_epoch_of(hx: *const CSiftHybridCtx, p: c_int, g: u32, ok: *mut
         let z_idx = (tc as usize) * (inp.ngranules as usize) + (g as usize);
         sift_epoch_of_granule(
             h.cut.cast(),
-            inp.zones.cast::<u8>().add(z_idx * 24).cast(),
+            inp.zones.byte_add(z_idx * 24).cast(),
             (*inp.dir.add(g as usize)).nrows,
             ok,
         )
@@ -295,7 +295,7 @@ fn check_tstride_bytes(sec: *const u8, len: u64, ngranules: u32) -> Option<&'sta
 }
 
 unsafe fn same_optional_section(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     a: *const CSiftPart,
     b: *const CSiftPart,
     tag: u16,
@@ -321,7 +321,7 @@ unsafe fn same_optional_section(
 }
 
 unsafe fn input_section_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     p: *const CSiftPart,
     tag: u16,
     need: u64,
@@ -400,7 +400,7 @@ pub(crate) unsafe fn init_inputs(
             } else {
                 let (p_out, cx_out) = pg_try(move || {
                     let mut cx_raw: *mut c_void = ptr::null_mut();
-                    let p = sift_compact_open_input(rel, ati.cast(), pid, &mut cx_raw)
+                    let p = sift_compact_open_input(rel.cast(), ati.cast(), pid, &mut cx_raw)
                         .cast::<CSiftPart>();
                     (p, cx_raw.cast::<HostMemCtx>())
                 })?;
@@ -409,7 +409,8 @@ pub(crate) unsafe fn init_inputs(
             };
             (*inp).part = part.cast();
             sift_f2c_hyb_set_io_seq(part);
-            let ksig_ok = pg_try(move || sift_f2_part_key_sig(rel, part.cast()) == spec_ksig)?;
+            let ksig_ok =
+                pg_try(move || sift_f2_part_key_sig(rel.cast(), part.cast()) == spec_ksig)?;
             if ((*part).hdr.flags & SIFT_PART_FLAG_UNKEYED) != 0
                 || c_int::from((*part).hdr.ncols) != nc
                 || !ksig_ok

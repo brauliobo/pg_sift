@@ -53,7 +53,7 @@ unsafe fn ctx_info(c: *mut c_void) -> (*mut c_void, *const CRsRelLocator, u32, b
     // SAFETY: reads relation locator and high-water mark from locked block 0.
     let loc = unsafe { sift_f2_pg_rel_locator(ctx.rel).cast::<CRsRelLocator>() };
     let hw = unsafe { sift_fsm_high_water(c.cast::<CFsmCtx>()) };
-    (ctx.rel, loc, hw, ctx.keep_empty)
+    (ctx.rel.cast(), loc, hw, ctx.keep_empty)
 }
 
 unsafe fn relocate_empty_chain_host(c: *mut c_void) -> bool {
@@ -66,14 +66,14 @@ unsafe fn relocate_empty_chain_host(c: *mut c_void) -> bool {
     };
     // SAFETY: plans host move via `pg_rs_call`.
     unsafe {
-        pg_result(rel, || {
-            sift_rs_fsm_plan_host_move(rel.cast::<HostRel>(), hw, &mut plan)
+        pg_result(rel.cast(), || {
+            sift_rs_fsm_plan_host_move(rel.cast(), hw, &mut plan)
         });
     }
     if plan.owner_blk == u32::MAX {
         return false;
     }
-    pg_call_res(rel, || unsafe { exec_host_move_rs(c, &plan) })
+    pg_call_res(rel.cast(), || unsafe { exec_host_move_rs(c, &plan) })
 }
 
 #[inline]
@@ -101,8 +101,8 @@ where
     let (rel, _, hw, _) = unsafe { ctx_info(c) };
     // SAFETY: runs planner via `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            f(rel.cast::<HostRel>(), hw, &mut nplan, &mut scanned, eb)
+        pg_rs_call(rel.cast(), |eb| {
+            f(rel.cast(), hw, &mut nplan, &mut scanned, eb)
         });
     }
     note_dir_scan(scanned);
@@ -145,7 +145,7 @@ pub unsafe fn sift_fsm_recycle_slabs_batch(c: *mut c_void, limit: u32, truncatin
         }
         for i in 0..nplan {
             let (rel, _, _, _) = unsafe { ctx_info(c) };
-            let got = pg_call_res(rel, || unsafe {
+            let got = pg_call_res(rel.cast(), || unsafe {
                 exec_empty_victim_rs(c, &plan[i as usize], truncating)
             });
             if got == u32::MAX {
@@ -192,7 +192,7 @@ pub(crate) unsafe fn sift_fsm_trim_slab_suffixes(c: *mut c_void, limit: u32) -> 
     };
     for i in 0..nplan {
         let (rel, _, _, _) = unsafe { ctx_info(c) };
-        let got = pg_call_res(rel, || unsafe {
+        let got = pg_call_res(rel.cast(), || unsafe {
             exec_suffix_victim_rs(c, &plan[i as usize])
         });
         if got > 0 {
@@ -223,10 +223,10 @@ pub(crate) unsafe fn sift_fsm_rehome_sparse_lists(c: *mut c_void, max_pages: u32
     let (rel, loc, hw, _) = unsafe { ctx_info(c) };
     // SAFETY: delegates to `sift_rs_fsm_rehome_sparse_lists` via `pg_rs_call`.
     unsafe {
-        pg_result(rel, || {
+        pg_result(rel.cast(), || {
             sift_rs_fsm_rehome_sparse_lists(
                 c,
-                rel,
+                rel.cast(),
                 loc,
                 hw,
                 max_pages,
@@ -255,7 +255,7 @@ pub unsafe fn sift_fsm_recycle_and_trim_slabs(c: *mut c_void, limit: u32) -> u32
     // SAFETY: `c` is a valid `FsmCtx`.
     let (rel, _, _, keep_empty) = unsafe { ctx_info(c) };
     // SAFETY: pure shared-state query.
-    if keep_empty || unsafe { sift_fsm_meta_move_active(rel) } {
+    if keep_empty || unsafe { sift_fsm_meta_move_active(rel.cast()) } {
         return 0;
     }
     // SAFETY: acquires exclusive FSM context lock.
@@ -279,7 +279,7 @@ pub unsafe fn sift_fsm_reclaim_online_slabs(c: *mut c_void, limit: u32) -> u32 {
         let (rel, _, _, keep_empty) = unsafe { ctx_info(c) };
         if !keep_empty {
             // SAFETY: `rel` is a valid host relation pointer.
-            let move_active = unsafe { sift_fsm_meta_move_active(rel) };
+            let move_active = unsafe { sift_fsm_meta_move_active(rel.cast()) };
             // SAFETY: `c` is a valid `FsmCtx`; rehomes up to 8 sparse pages.
             if !move_active && unsafe { sift_fsm_rehome_sparse_lists(c, 8) } > 0 {
                 // SAFETY: retries reclaim after rehoming sparse lists.

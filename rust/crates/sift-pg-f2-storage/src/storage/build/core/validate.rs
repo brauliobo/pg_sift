@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_check_interrupts, sift_host_limit_get, sift_host_mem_budget_bytes};
@@ -110,14 +110,13 @@ fn window_size(plan: &CValidationPlan, start: u32) -> u32 {
 unsafe fn plan_words(plan: *mut CValidationPlan) -> *mut u64 {
     // SAFETY: `words[]` follows `CValidationPlan` immediately.
     unsafe {
-        plan.cast::<u8>()
-            .add(core::mem::size_of::<CValidationPlan>())
+        plan.byte_add(core::mem::size_of::<CValidationPlan>())
             .cast::<u64>()
     }
 }
 
 #[inline]
-unsafe fn sift_r3_val_rel_nblocks(heap: *mut c_void) -> u32 {
+unsafe fn sift_r3_val_rel_nblocks(heap: *mut HostRel) -> u32 {
     unsafe { crate::f2::storage::abi::base::sift_f2d_rel_nblocks(heap) }
 }
 
@@ -137,7 +136,7 @@ pub use crate::f2::storage::build::core::pg_par_val::{
 };
 
 unsafe fn plan_validation(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     spill: &mut c_int,
 ) -> Result<*mut CValidationPlan, SiftError> {
     // SAFETY: `heap` is a valid Relation.
@@ -265,8 +264,8 @@ unsafe fn claim_word(
 
 /* mode: 0 = insert_missing, 1 = send_candidate, 2 = keep_candidate */
 unsafe fn scan_candidates(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     snapshot: *mut c_void,
     plan_ptr: *mut CValidationPlan,
     build_snap: *mut c_void,
@@ -380,8 +379,8 @@ fn validation_bytes(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn validate_parallel(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     ins: *mut c_void,
     state: *mut CValidateIndexState,
     snapshot: *mut c_void,
@@ -454,7 +453,7 @@ unsafe fn validate_parallel(
             desc: ptr::null_mut(),
         };
         let par_res = (|| -> Result<(), SiftError> {
-            let claims = sh_ptr.cast::<u8>().add(offset).cast::<CValidationPlan>();
+            let claims = sh_ptr.byte_add(offset).cast::<CValidationPlan>();
             let cur_cx = sift_r3_mcxt_current();
             check_host(
                 sift_r3_bld_small_allocset_try(
@@ -519,7 +518,7 @@ unsafe fn validate_parallel(
 /// Caller upholds C-ABI invariants for `sift_f2_concurrent_build_scan`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_concurrent_build_scan(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: *mut c_void,
     p_2: *mut c_void,
 ) -> *mut c_void {
@@ -528,14 +527,14 @@ pub unsafe extern "C" fn sift_f2_concurrent_build_scan(
         crate::f2::storage::common::pg_rs_call_out(
             core::ptr::null_mut(),
             core::ptr::null_mut(),
-            |out, eb| sift_r3_f2_concurrent_build_scan(p_0, p_1, p_2, out, eb),
+            |out, eb| sift_r3_f2_concurrent_build_scan(p_0, p_1.cast(), p_2, out, eb),
         )
     }
 }
 
 pub unsafe fn sift_r3_f2_concurrent_build_scan(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     scan: *mut c_void,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -569,11 +568,11 @@ pub unsafe extern "C" fn sift_r3_f2_validation_capture(
 ///
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_validation_heap_blocks`.
-pub unsafe extern "C" fn sift_f2_validation_heap_blocks(heap: *mut c_void) -> u64 {
+pub unsafe extern "C" fn sift_f2_validation_heap_blocks(heap: *mut HostRel) -> u64 {
     unsafe { sift_r3_f2_validation_heap_blocks(heap) }
 }
 
-pub(crate) unsafe fn sift_r3_f2_validation_heap_blocks(heap: *mut c_void) -> u64 {
+pub(crate) unsafe fn sift_r3_f2_validation_heap_blocks(heap: *mut HostRel) -> u64 {
     // SAFETY: `heap` is a valid Relation.
     unsafe { sift_r3_val_heap_blocks(heap) }
 }
@@ -614,8 +613,7 @@ pub unsafe fn sift_r3_f2_validate_worker(
         )?;
         let blocks = sift_r3_val_heap_blocks(w.heap);
         let plan = sh_ptr
-            .cast::<u8>()
-            .add((*sh_ptr).plan_offset)
+            .byte_add((*sh_ptr).plan_offset)
             .cast::<CValidationPlan>();
         let build_raw = sh_ptr
             .cast::<u8>()
@@ -647,8 +645,8 @@ pub unsafe fn sift_r3_f2_validate_worker(
 }
 
 pub unsafe extern "C" fn sift_r3_f2_validate_concurrent(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     info: *mut c_void,
     snapshot: *mut c_void,
     state: *mut CValidateIndexState,

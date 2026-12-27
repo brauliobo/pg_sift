@@ -8,7 +8,7 @@ use core::ptr;
 
 use sift_abi::format::SIFT_PART_EXT_SLAB;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{CGranuleDesc, CPartDesc, CRelFileLocator};
@@ -176,7 +176,7 @@ pub(crate) unsafe fn pin_slot_detach(s: *mut CGbufPinSlot) {
 unsafe fn resowner_op(obj: *mut c_void, is_gbuf: bool, kind: i32) {
     let mut r = SiftF2StorReq::default()
         .with_i32s([10, i32::from(is_gbuf), kind])
-        .with_ptrs([obj]);
+        .p(0, obj);
     unsafe { st_fast(1, &mut r) };
 }
 
@@ -185,7 +185,7 @@ unsafe fn resowner_op(obj: *mut c_void, is_gbuf: bool, kind: i32) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_pin_hold_gone_cb(pin: *mut c_void) {
     unsafe {
-        *pin.cast::<u8>().add(PIN_EXT_HOLDS).cast::<i32>() -= 1;
+        *pin.byte_add(PIN_EXT_HOLDS).cast::<i32>() -= 1;
         sift_f2_pin_release(pin);
     }
 }
@@ -193,7 +193,7 @@ pub unsafe extern "C" fn sift_r3_pin_hold_gone_cb(pin: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_gbuf_hold_gone_cb(gb: *mut c_void) {
     unsafe {
-        *gb.cast::<u8>().add(GB_EXT_HOLDS).cast::<i32>() -= 1;
+        *gb.byte_add(GB_EXT_HOLDS).cast::<i32>() -= 1;
         sift_f2_gbuf_unref(gb);
     }
 }
@@ -202,7 +202,7 @@ pub unsafe extern "C" fn sift_r3_gbuf_hold_gone_cb(gb: *mut c_void) {
 pub unsafe extern "C" fn sift_f2_pin_hold(pin: *mut c_void) -> *mut c_void {
     unsafe {
         resowner_op(pin, false, 2);
-        *pin.cast::<u8>().add(PIN_EXT_HOLDS).cast::<i32>() += 1;
+        *pin.byte_add(PIN_EXT_HOLDS).cast::<i32>() += 1;
         resowner_op(pin, false, 0);
     }
     pin
@@ -211,14 +211,14 @@ pub unsafe extern "C" fn sift_f2_pin_hold(pin: *mut c_void) -> *mut c_void {
 pub unsafe extern "C" fn sift_f2_pin_hold_ref(pin: *mut c_void) -> *mut c_void {
     unsafe {
         resowner_op(pin, false, 2);
-        *pin.cast::<u8>().add(PIN_REF).cast::<u32>() += 1;
+        *pin.byte_add(PIN_REF).cast::<u32>() += 1;
         sift_f2_pin_hold(pin)
     }
 }
 
 pub unsafe fn sift_f2_pin_disown(pin: *mut c_void) {
     unsafe {
-        *pin.cast::<u8>().add(PIN_EXT_HOLDS).cast::<i32>() -= 1;
+        *pin.byte_add(PIN_EXT_HOLDS).cast::<i32>() -= 1;
         resowner_op(pin, false, 1);
     }
 }
@@ -235,7 +235,7 @@ pub unsafe extern "C" fn sift_f2_pin_unhold(pin: *mut c_void) {
 pub unsafe extern "C" fn sift_f2_gbuf_hold(gb: *mut c_void) -> *mut c_void {
     unsafe {
         resowner_op(gb, true, 2);
-        *gb.cast::<u8>().add(GB_EXT_HOLDS).cast::<i32>() += 1;
+        *gb.byte_add(GB_EXT_HOLDS).cast::<i32>() += 1;
         resowner_op(gb, true, 0);
     }
     gb
@@ -253,7 +253,7 @@ pub unsafe extern "C" fn sift_f2_gbuf_hold_ref(gb: *mut c_void) -> *mut c_void {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_unhold(gb: *mut c_void) {
     unsafe {
-        *gb.cast::<u8>().add(GB_EXT_HOLDS).cast::<i32>() -= 1;
+        *gb.byte_add(GB_EXT_HOLDS).cast::<i32>() -= 1;
         resowner_op(gb, true, 1);
         sift_f2_gbuf_unref(gb);
     }
@@ -423,7 +423,7 @@ pub(crate) unsafe fn sift_r3_pin_gone_cb(arg: *mut c_void) {
         let mut cur = (*head).next;
         while !cur.is_null() && cur != head {
             let next = (*cur).next;
-            let slot = cur.cast::<u8>().sub(16).cast::<CGbufPinSlot>();
+            let slot = cur.byte_sub(16).cast::<CGbufPinSlot>();
             pin_slot_detach(slot);
             cur = next;
         }
@@ -459,7 +459,7 @@ pub unsafe fn sift_r3_gb_pin_cache_cx_try(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_gb_pin_build_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     d: *const CPartDesc,
     part_id: u32,
@@ -490,18 +490,16 @@ pub unsafe fn sift_r3_gb_pin_build_try(
             }
             let mut vr = SiftF2StorReq::default()
                 .with_i32s([9])
-                .with_ptrs([rel, store, d.cast_mut().cast()])
+                .ptrs((rel, store, d.cast_mut()))
                 .with_u32s([part_id]);
             unsafe { st_op_res(6, &mut vr)? };
             let part = vr.p[2];
             unsafe {
                 *pin.add(PIN_PART).cast::<*mut c_void>() = part;
                 // SiftPart.pin is at offset 104
-                *part.cast::<u8>().add(104).cast::<*mut u8>() = pin;
+                *part.byte_add(104).cast::<*mut u8>() = pin;
             }
-            let mut gr = SiftF2DuReq::default()
-                .with_i32s([12])
-                .with_ptrs([rel, part]);
+            let mut gr = SiftF2DuReq::default().with_i32s([12]).ptrs((rel, part));
             unsafe { du_op_res(1, &mut gr)? };
             let gdir = gr.p[1].cast::<CGranuleDesc>();
             unsafe { *pin.add(PIN_GDIR).cast::<*mut CGranuleDesc>() = gdir };
@@ -509,7 +507,7 @@ pub unsafe fn sift_r3_gb_pin_build_try(
             if s0.i32s[5] != 0 {
                 let mut cmr = SiftF2StorReq::default()
                     .with_i32s([3])
-                    .with_ptrs([rel, store, part]);
+                    .ptrs((rel, store, part));
                 cmr.p[4] = cx;
                 unsafe { st_op_res(3, &mut cmr)? };
                 unsafe {
@@ -549,7 +547,7 @@ pub unsafe fn sift_r3_gb_pin_build_try(
 }
 
 pub unsafe fn sift_r3_gb_rel_key_info(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     spc_out: &mut u32,
     db_out: &mut u32,
@@ -582,7 +580,7 @@ pub unsafe fn sift_r3_gb_stats_pin(hit: bool) {
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_gb_single_row_init_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const c_void,
     l0_head: u32,
     tid: u64,
@@ -666,14 +664,12 @@ pub unsafe fn sift_r3_gb_patch_try(
 ) -> Result<(), SiftError> {
     let mut r = SiftF2StorReq::default()
         .with_i32s([1, phys])
-        .with_ptrs([patch as *mut c_void, gb]);
+        .ptrs((patch as *mut c_void, gb));
     unsafe { crate::storage::root::stor_pg::st_op_res(6, &mut r) }
 }
 
 pub unsafe fn sift_r3_gb_lru_hold(hold: *mut c_void) {
-    let mut r = SiftF2StorReq::default()
-        .with_i32s([8, 13])
-        .with_ptrs([hold]);
+    let mut r = SiftF2StorReq::default().with_i32s([8, 13]).p(0, hold);
     unsafe { st_fast(2, &mut r) };
 }
 
@@ -681,7 +677,7 @@ pub unsafe fn sift_r3_gb_lru_hold(hold: *mut c_void) {
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn gbuf_make_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     pin_ptr: *mut c_void,
     g: u32,
@@ -745,7 +741,7 @@ unsafe fn gbuf_make_inner(
         } else {
             unsafe {
                 *gb.add(GB_GDESC).cast::<CGranuleDesc>() = *gdir.add(g as usize);
-                sift_f2_gbuf_init_sliced(rel, gb.cast(), want, load_chunks);
+                sift_f2_gbuf_init_sliced(rel.cast(), gb.cast(), want, load_chunks);
             }
         }
         let gdesc = unsafe { *gb.add(GB_GDESC).cast::<CGranuleDesc>() };
@@ -796,7 +792,7 @@ unsafe fn gbuf_make_inner(
 }
 
 pub unsafe fn sift_f2_gbuf_load_cols(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     pin: *mut c_void,
     g: u32,
@@ -820,7 +816,7 @@ pub unsafe fn sift_f2_gbuf_load_cols(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_load(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     pin: *mut c_void,
     g: u32,
@@ -830,7 +826,7 @@ pub unsafe extern "C" fn sift_f2_gbuf_load(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_open_sliced(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     pin: *mut c_void,
     g: u32,
@@ -858,7 +854,7 @@ pub unsafe extern "C" fn sift_f2_gbuf_open_sliced(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_load_lazy(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     pin: *mut c_void,
     g: u32,
@@ -875,7 +871,7 @@ pub unsafe extern "C" fn sift_f2_gbuf_load_lazy(
             }
             st
         });
-        let lg = *gb.cast::<u8>().add(GB_LAZY).cast::<*mut CLazyGranule>();
+        let lg = *gb.byte_add(GB_LAZY).cast::<*mut CLazyGranule>();
         let tid_chunk = SIFT_COL_TID_IDX;
         let mut bytes: u64 = 0;
         crate::f2::storage::common::pg_rs_call(rel, |eb| {

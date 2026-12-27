@@ -479,8 +479,7 @@ pub(crate) unsafe fn shard_apply_impl(
                 // SAFETY: `dp` is a registered shard directory page.
                 unsafe {
                     let dir = &mut *sift_r3_pf_page_data(dp)
-                        .cast::<u8>()
-                        .add(SIZEOF_L0_SLAB_HDR as usize)
+                        .byte_add(SIZEOF_L0_SLAB_HDR as usize)
                         .cast::<ShardDirFull>();
                     update(dir);
                     note_flush_dir_impl(
@@ -546,16 +545,14 @@ pub(crate) unsafe fn shard_apply_impl(
                 let op = rec_pg(old_blk, SIFT_PT_PEND_DEL, false)?;
                 // SAFETY: sets `SIFT_PEND_DEL_SEALED` in `SiftPendDelPageData.flags` (offset 4).
                 unsafe {
-                    *sift_r3_pf_page_data(op).cast::<u8>().add(4).cast::<u16>() |=
-                        SIFT_PEND_DEL_SEALED
+                    *sift_r3_pf_page_data(op).byte_add(4).cast::<u16>() |= SIFT_PEND_DEL_SEALED
                 };
             }
             let dp = rec_pg(shm.dir_blk.load(Ordering::Relaxed), SIFT_PT_L0_SLAB, false)?;
             // SAFETY: updates directory, formats pending-delete page, and commits WAL record.
             unsafe {
                 let dir = &mut *sift_r3_pf_page_data(dp)
-                    .cast::<u8>()
-                    .add(SIZEOF_L0_SLAB_HDR as usize)
+                    .byte_add(SIZEOF_L0_SLAB_HDR as usize)
                     .cast::<ShardDirFull>();
                 dir.pd_pages[s] = dir.pd_pages[s].saturating_add(1);
                 shard_pd_format_raw(

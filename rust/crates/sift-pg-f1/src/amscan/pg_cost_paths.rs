@@ -7,7 +7,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
@@ -95,7 +95,7 @@ pub(super) unsafe fn cost_env() -> CostEnv {
     }
 }
 
-pub(super) unsafe fn is_scope_journal_rel(rel: *mut c_void) -> Result<bool, SiftError> {
+pub(super) unsafe fn is_scope_journal_rel(rel: *mut HostRel) -> Result<bool, SiftError> {
     let rk = unsafe { opt_str(rel, 0) };
     let mut rc = SiftF1APgReq::sub(1).i(1, 0).i(2, 6).p(0, rel);
     // SAFETY: reads `sift_col_options_connect(rel)` via `f1_pg_parallel_build.c`.
@@ -406,7 +406,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
     let indexoid = rii.7;
     let irel = unsafe { index_open(indexoid, ACCESS_SHARE_LOCK)? };
     let close_on_err = |irel: *mut c_void| {
-        let _ = unsafe { index_close(irel, ACCESS_SHARE_LOCK) };
+        let _ = unsafe { index_close(irel.cast(), ACCESS_SHARE_LOCK) };
     };
 
     let mut rcr = SiftF1APgReq::sub(2).p(0, irel);
@@ -419,7 +419,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
     })();
     match cr_check {
         Err(e) => {
-            close_on_err(irel);
+            close_on_err(irel.cast());
             return Err(e);
         }
         Ok(true) => {
@@ -633,7 +633,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
     })();
     if let Err(e) = inner {
         if irel_open {
-            close_on_err(irel);
+            close_on_err(irel.cast());
         }
         return Err(e);
     }

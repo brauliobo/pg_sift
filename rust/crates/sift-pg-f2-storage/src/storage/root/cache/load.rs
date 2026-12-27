@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::pg_free;
@@ -22,7 +22,7 @@ use super::*;
 unsafe fn load_snap(
     s: *mut CSiftPlanSnapshot,
     prev: *const CSiftPlanSnapshot,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     registry: &CShmIndexMeta,
     is_unique: bool,
 ) -> Result<bool, SiftError> {
@@ -187,7 +187,7 @@ unsafe fn load_snap(
                 let mut old_ords = vec![0u16; nsm];
                 let mut old_gens = vec![0u64; nsm];
                 for k in 0..nsm {
-                    let m = unsafe { sr.scope_maps.cast::<u8>().add(k * elem_sz).cast() };
+                    let m = unsafe { sr.scope_maps.byte_add(k * elem_sz).cast() };
                     unsafe {
                         sift_f2s3_cache_scope_map_key(
                             m,
@@ -446,7 +446,7 @@ unsafe fn load_snap(
 pub(super) unsafe fn build_snap(
     mut s: *mut CSiftPlanSnapshot,
     prev: *const CSiftPlanSnapshot,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     meta: &CShmIndexMeta,
     mcxt: *mut c_void,
     env: &F2CacheEnv,

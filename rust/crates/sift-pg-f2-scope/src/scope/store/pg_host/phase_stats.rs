@@ -2,7 +2,7 @@ use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 
 use sift_abi::ffi::{CRelFileLocator, CSiftColDef};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 
 use crate::host::p_bms_add;
@@ -473,64 +473,75 @@ pub(crate) unsafe fn sift_pg_dsa_get_addr(dsa: *mut c_void, dp: u64) -> *mut c_v
 
 /* ---- Relation / Meta / Store / Part Non-Throwing Queries ---- */
 
-pub(crate) unsafe fn sift_pg_rel_is_index(rel: *mut c_void) -> bool {
-    unsafe { super::pg_reads::sift_f2s_pg_rel_is_index(rel) != 0 }
+pub(crate) unsafe fn sift_pg_rel_is_index(rel: *mut sift_abi::HostRel) -> bool {
+    unsafe { super::pg_reads::sift_f2s_pg_rel_is_index(rel.cast()) != 0 }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub(crate) unsafe fn sift_pg_rel_name(rel: *mut c_void) -> *const c_char {
-    unsafe { super::pg_reads::sift_f2s_pg_rel_name(rel) as usize as *const c_char }
+pub(crate) unsafe fn sift_pg_rel_name(rel: *mut sift_abi::HostRel) -> *const c_char {
+    unsafe { super::pg_reads::sift_f2s_pg_rel_name(rel.cast()) as usize as *const c_char }
 }
-pub(crate) unsafe fn sift_pg_rel_nblocks(rel: *mut c_void) -> u32 {
-    unsafe { super::pg_reads::sift_f2s_pg_relation_get_number_of_blocks(rel) as u32 }
+pub(crate) unsafe fn sift_pg_rel_nblocks(rel: *mut sift_abi::HostRel) -> u32 {
+    unsafe { super::pg_reads::sift_f2s_pg_relation_get_number_of_blocks(rel.cast()) as u32 }
 }
-pub(crate) unsafe fn sift_pg_rel_oid(rel: *mut c_void) -> u32 {
+pub(crate) unsafe fn sift_pg_rel_oid(rel: *mut HostRel) -> u32 {
     unsafe { sift_pg_sys::pg_relation_id(rel.cast()) }
 }
-pub(crate) unsafe fn sift_pg_w6b_rel_uses_local_bufs(rel: *mut c_void) -> bool {
-    unsafe { super::pg_reads::sift_f2s_pg_relation_uses_local_buffers(rel) != 0 }
+pub(crate) unsafe fn sift_pg_w6b_rel_uses_local_bufs(rel: *mut sift_abi::HostRel) -> bool {
+    unsafe { super::pg_reads::sift_f2s_pg_relation_uses_local_buffers(rel.cast()) != 0 }
 }
-pub(crate) unsafe fn sift_pg_w5b_rel_is_scope_am(rel: *mut c_void) -> bool {
-    unsafe { super::pg_reads::sift_f2s_pg_w5b_rel_is_scope_am(rel) != 0 }
+pub(crate) unsafe fn sift_pg_w5b_rel_is_scope_am(rel: *mut sift_abi::HostRel) -> bool {
+    unsafe { super::pg_reads::sift_f2s_pg_w5b_rel_is_scope_am(rel.cast()) != 0 }
 }
-pub(crate) unsafe fn sift_pg_w6a_rel_is_tbl_am(rel: *mut c_void) -> bool {
-    unsafe { super::pg_reads::sift_f2s_pg_w6a_rel_is_tbl_am(rel) != 0 }
+pub(crate) unsafe fn sift_pg_w6a_rel_is_tbl_am(rel: *mut sift_abi::HostRel) -> bool {
+    unsafe { super::pg_reads::sift_f2s_pg_w6a_rel_is_tbl_am(rel.cast()) != 0 }
 }
-pub(crate) unsafe fn sift_pg_rel_locator_copy(rel: *mut c_void, loc_out: *mut CRelFileLocator) {
-    let _ = unsafe { super::pg_reads::sift_f2s_pg_rel_locator_copy(rel, loc_out.cast()) };
+pub(crate) unsafe fn sift_pg_rel_locator_copy(
+    rel: *mut sift_abi::HostRel,
+    loc_out: *mut CRelFileLocator,
+) {
+    let _ = unsafe { super::pg_reads::sift_f2s_pg_rel_locator_copy(rel.cast(), loc_out.cast()) };
 }
-pub(crate) unsafe fn sift_pg_rel_locator(rel: *mut c_void) -> CRelFileLocator {
+pub(crate) unsafe fn sift_pg_rel_locator(rel: *mut HostRel) -> CRelFileLocator {
     let mut loc: CRelFileLocator = unsafe { core::mem::zeroed() };
     unsafe { sift_pg_rel_locator_copy(rel, &mut loc) };
     loc
 }
-pub(crate) unsafe fn sift_pg_index_ready_ok(rel: *mut c_void) -> bool {
-    unsafe { super::pg_reads::sift_f2s_pg_index_ready_index_ready_ok(rel) != 0 }
+pub(crate) unsafe fn sift_pg_index_ready_ok(rel: *mut sift_abi::HostRel) -> bool {
+    unsafe { super::pg_reads::sift_f2s_pg_index_ready_index_ready_ok(rel.cast()) != 0 }
 }
-pub(crate) unsafe fn sift_pg_bulk_run_eligible(rel: *mut c_void) -> bool {
-    unsafe { super::pg_reads::sift_f2s_pg_bulk_run_eligible(rel) != 0 }
+pub(crate) unsafe fn sift_pg_bulk_run_eligible(rel: *mut sift_abi::HostRel) -> bool {
+    unsafe { super::pg_reads::sift_f2s_pg_bulk_run_eligible(rel.cast()) != 0 }
 }
-pub(crate) unsafe fn sift_pg_w5b_scope_ops_readable(rel: *mut c_void) -> bool {
-    unsafe { super::pg_reads::sift_f2s_pg_readable(rel) != 0 }
+pub(crate) unsafe fn sift_pg_w5b_scope_ops_readable(rel: *mut sift_abi::HostRel) -> bool {
+    unsafe { super::pg_reads::sift_f2s_pg_readable(rel.cast()) != 0 }
 }
-pub(crate) unsafe fn sift_pg_w5b_scope_stamp_key_of(rel: *mut c_void, ord: i32) -> bool {
-    unsafe { super::pg_reads::sift_f2s_pg_scope_stamp_key_of(i64::from(ord), rel) != 0 }
+pub(crate) unsafe fn sift_pg_w5b_scope_stamp_key_of(rel: *mut sift_abi::HostRel, ord: i32) -> bool {
+    unsafe { super::pg_reads::sift_f2s_pg_scope_stamp_key_of(i64::from(ord), rel.cast()) != 0 }
 }
-pub(crate) unsafe fn sift_pg_scope_spec_at(rel: *mut c_void, ord: i32) -> *const CScopeKeyDecl {
+pub(crate) unsafe fn sift_pg_scope_spec_at(
+    rel: *mut sift_abi::HostRel,
+    ord: i32,
+) -> *const CScopeKeyDecl {
     let mut a_p1: *mut c_void = core::ptr::null_mut();
     unsafe {
-        super::pg_reads::sift_f2s_pg_scope_specs_scope_spec_at(i64::from(ord), rel, &raw mut a_p1);
+        super::pg_reads::sift_f2s_pg_scope_specs_scope_spec_at(
+            i64::from(ord),
+            rel.cast(),
+            &raw mut a_p1,
+        );
         a_p1.cast()
     }
 }
 pub(crate) unsafe fn sift_pg_w5b_f2_rel_time_info(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     slot_out: &mut i32,
     unit_out: &mut i64,
 ) -> bool {
     let mut a_i0: i64 = 0;
     let mut a_i1: i64 = 0;
     let ok = unsafe {
-        super::pg_reads::sift_f2s_pg_w5b_f2_rel_time_info(rel, &raw mut a_i0, &raw mut a_i1) != 0
+        super::pg_reads::sift_f2s_pg_w5b_f2_rel_time_info(rel.cast(), &raw mut a_i0, &raw mut a_i1)
+            != 0
     };
     if ok {
         *slot_out = a_i0 as i32;
@@ -539,7 +550,7 @@ pub(crate) unsafe fn sift_pg_w5b_f2_rel_time_info(
     ok
 }
 pub(crate) unsafe fn sift_pg_col_meta_caps(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     is_scope_am: *mut bool,
     minor_out: *mut u16,
     ext_write_ok: *mut bool,
@@ -568,17 +579,17 @@ pub(crate) unsafe fn sift_pg_page_col_meta(page: *const c_void) -> *const SiftCo
         }) as usize as *const SiftColMetaPageData
     }
 }
-pub(crate) unsafe fn sift_pg_col_meta_manifest_version(rel: *mut c_void) -> u64 {
-    unsafe { super::pg_reads::sift_f2s_pg_col_meta_read_col_meta_manifest_version(rel) }
+pub(crate) unsafe fn sift_pg_col_meta_manifest_version(rel: *mut sift_abi::HostRel) -> u64 {
+    unsafe { super::pg_reads::sift_f2s_pg_col_meta_read_col_meta_manifest_version(rel.cast()) }
 }
-pub(crate) unsafe fn sift_pg_col_meta_compat_flags(rel: *mut c_void) -> u64 {
-    unsafe { super::pg_reads::sift_f2s_pg_col_meta_read_col_meta_compat_flags(rel) }
+pub(crate) unsafe fn sift_pg_col_meta_compat_flags(rel: *mut sift_abi::HostRel) -> u64 {
+    unsafe { super::pg_reads::sift_f2s_pg_col_meta_read_col_meta_compat_flags(rel.cast()) }
 }
-pub(crate) unsafe fn sift_pg_col_meta_high_water(rel: *mut c_void) -> u32 {
-    unsafe { super::pg_reads::sift_f2s_pg_col_meta_read_col_meta_high_water(rel) as u32 }
+pub(crate) unsafe fn sift_pg_col_meta_high_water(rel: *mut sift_abi::HostRel) -> u32 {
+    unsafe { super::pg_reads::sift_f2s_pg_col_meta_read_col_meta_high_water(rel.cast()) as u32 }
 }
 pub(crate) unsafe fn sift_pg_rel_and_store_meta(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     loc_out: *mut CRelFileLocator,
     schema_hash_out: &mut u64,
@@ -594,7 +605,7 @@ pub(crate) unsafe fn sift_pg_rel_and_store_meta(
     let mut a_u3: u64 = 0;
     unsafe {
         super::pg_reads::sift_f2s_pg_rel_and_store_meta(
-            rel,
+            rel.cast(),
             store.cast_mut(),
             loc_out.cast(),
             &raw mut a_i0,

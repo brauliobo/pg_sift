@@ -166,30 +166,29 @@ unsafe fn dsa_free(area: *mut c_void, dp: u64) {
 #[inline]
 unsafe fn par_slot_ptr(sh: *mut c_void, lay: &Bm25ParLayout, idx: c_int) -> *mut ParSlot {
     unsafe {
-        sh.cast::<u8>()
-            .add(lay.slot_off + (idx as usize) * lay.slot_size)
+        sh.byte_add(lay.slot_off + (idx as usize) * lay.slot_size)
             .cast::<ParSlot>()
     }
 }
 
 #[inline]
 unsafe fn par_tail_ptr(sh: *mut c_void, lay: &Bm25ParLayout) -> *mut ParMutexTail {
-    unsafe { sh.cast::<u8>().add(lay.nattached_off).cast() }
+    unsafe { sh.byte_add(lay.nattached_off).cast() }
 }
 
 #[inline]
 unsafe fn par_units_ptr(sh: *mut c_void, lay: &Bm25ParLayout) -> *mut ParUnitsPair {
-    unsafe { sh.cast::<u8>().add(lay.units_off).cast() }
+    unsafe { sh.byte_add(lay.units_off).cast() }
 }
 
 #[inline]
 unsafe fn par_bind_ptr(sh: *mut c_void, lay: &Bm25ParLayout) -> *mut ParBindPair {
-    unsafe { sh.cast::<u8>().add(lay.bind_off).cast() }
+    unsafe { sh.byte_add(lay.bind_off).cast() }
 }
 
 #[inline]
 unsafe fn par_filter_bm_ptr(sh: *mut c_void, lay: &Bm25ParLayout) -> *mut u64 {
-    unsafe { sh.cast::<u8>().add(lay.filter_bm_off).cast() }
+    unsafe { sh.byte_add(lay.filter_bm_off).cast() }
 }
 
 pub(crate) unsafe fn par_slot_layout(offset_out: &mut usize, size_out: &mut usize) {

@@ -4,7 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::agg_totals::{
     AggTotalsCol, AggTotalsHdr, GranSum, SIFT_AGG_TOTALS_MAGIC, SIFT_AGG_TOTALS_VERSION,
     SIFT_AGGTOT_F_HAS_EXC, SIFT_AGGTOT_F_HAS_MINMAX, SIFT_AGGTOT_F_OVERFLOW, i128_add_checked,
@@ -397,7 +397,7 @@ pub unsafe fn sift_agg_totals_validate(
     }
     let col_bytes = u64::from(ngranules) * (core::mem::size_of::<GranSum>() as u64);
     // SAFETY: `hdr_bytes <= len`, so `hdr.ncols` entries are in bounds.
-    let cols_ptr = unsafe { sec.cast::<u8>().add(hdr_sz as usize).cast::<AggTotalsCol>() };
+    let cols_ptr = unsafe { sec.byte_add(hdr_sz as usize).cast::<AggTotalsCol>() };
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     let cols = unsafe { slice::from_raw_parts(cols_ptr, usize::from(hdr.ncols)) };
     for (k, c) in cols.iter().enumerate() {
@@ -530,7 +530,7 @@ pub unsafe fn sift_agg_totals_find(
 /// `src` holds `n` valid `SiftPart*` pointers; `len_out`, `out_ptr`, `err` are writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_agg_totals_join(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     src: *const *mut c_void,
     n: c_int,
     total_ng: u32,

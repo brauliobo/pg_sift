@@ -12,7 +12,7 @@ pub use self::stamp::{
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::CPendDelRec;
@@ -208,7 +208,7 @@ pub(crate) fn pdel_idx_build_impl(
 }
 
 pub(crate) fn read_chain_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     head: u32,
     settled: *mut u32,
@@ -332,7 +332,7 @@ pub(crate) fn read_chain_impl(
 }
 
 pub(crate) fn read_pd_chain_page(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     part_id: u32,
     steps: &mut u32,
@@ -352,7 +352,7 @@ pub(crate) fn read_pd_chain_page(
 }
 
 pub(crate) fn trim_settled_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     head: u32,
     released: *mut *mut u32,

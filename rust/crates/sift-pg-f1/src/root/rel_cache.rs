@@ -8,7 +8,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use std::collections::HashMap;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
@@ -114,7 +114,7 @@ pub(super) unsafe fn sift_col_plan_memo(out_plan: *mut u64) -> *mut HostMemCtx {
 }
 
 pub(super) unsafe fn rc_index_info(
-    index: *mut c_void,
+    index: *mut HostRel,
 ) -> Result<(u32, u32, c_int, u32), SiftError> {
     let meta = unsafe { rel_meta_info(index)? };
     let mut r_df = SiftF1APgReq::sub(3).p(0, index);
@@ -222,11 +222,11 @@ pub(super) struct RcFoldCtx {
 }
 
 pub(super) unsafe fn rc_fold_begin_ctx(
-    index: *mut c_void,
+    index: *mut HostRel,
     init_limit: c_int,
 ) -> Result<RcFoldCtx, SiftError> {
     let cx = unsafe { mcxt_create(ptr::null_mut(), c"sift_col leaf statistics", true)? };
-    let mut r_rel = SiftF1APgReq::sub(2).p(0, index).p(1, cx.cast()).b(0, true);
+    let mut r_rel = SiftF1APgReq::sub(2).ptrs((index, cx)).b(0, true);
     if let Err(e) = unsafe { call3(5, &mut r_rel) } {
         unsafe { mcxt_delete(cx) };
         return Err(e);
@@ -247,7 +247,7 @@ pub(super) unsafe fn rc_fold_begin_ctx(
 }
 
 pub(super) fn fold_segments(
-    index: *mut c_void,
+    index: *mut HostRel,
     segs_ptr: *const SiftSegEntry,
     nsegs: c_int,
     is_pre: bool,
@@ -351,7 +351,7 @@ fn entry_ptrs(e: &LeafEntry) -> LeafPtrs {
 }
 
 pub(crate) fn leaf_cache_entry(
-    index: *mut c_void,
+    index: *mut HostRel,
     snap: *const c_void,
 ) -> Result<LeafPtrs, SiftError> {
     let (key, relnum, ncols, pagg_hash) = unsafe { rc_index_info(index)? };

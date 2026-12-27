@@ -2,11 +2,11 @@
 //! (replaces `src/host_pg/f2_root_pg_pack.c`).
 
 use core::cmp::Ordering;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::f2_root::pack_plan::{
     PackSlotGroup, PackSwapMatch, SIFT_PACKED_MAX_SLOTS, filter_pack_candidates, group_pack_slots,
     match_swap_candidates, plan_next_pack_batch, summarize_pack_bins,
@@ -119,7 +119,7 @@ pub(crate) unsafe fn sift_f2s3_pack_match_swap_rs(
 }
 
 unsafe fn survey_part(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: &CSiftPartitionEntry,
     d: &CSiftPartDesc,
     cands: &mut Vec<PackCand>,
@@ -149,7 +149,7 @@ unsafe fn survey_part(
     Ok(())
 }
 
-unsafe fn survey(rel: *mut c_void) -> Result<Vec<PackCand>, SiftError> {
+unsafe fn survey(rel: *mut HostRel) -> Result<Vec<PackCand>, SiftError> {
     let mut ents = ptr::null_mut();
     let mut nents: c_int = 0;
     let mut eb = SiftErrBuf::zeroed();
@@ -207,7 +207,7 @@ fn assign_bins(cands: &mut [PackCand]) -> Vec<PackBin> {
         .collect()
 }
 
-unsafe fn pack_bins(rel: *mut c_void, c: &[PackCand]) -> Result<c_int, SiftError> {
+unsafe fn pack_bins(rel: *mut HostRel, c: &[PackCand]) -> Result<c_int, SiftError> {
     unsafe { sift_f2s3_pack_visit(1) };
     let n = c.len().min(SIFT_PACKED_MAX_SLOTS);
     let mut pids = [0u64; SIFT_PACKED_MAX_SLOTS];
@@ -246,7 +246,7 @@ unsafe fn pack_bins(rel: *mut c_void, c: &[PackCand]) -> Result<c_int, SiftError
 }
 
 unsafe fn pack_batch(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cands: &[PackCand],
     bins: &[PackBin],
 ) -> Result<c_int, SiftError> {
@@ -316,7 +316,7 @@ unsafe fn pack_batch(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_compact_pack_tails(rel: *mut c_void) -> c_int {
+pub unsafe extern "C" fn sift_compact_pack_tails(rel: *mut HostRel) -> c_int {
     unsafe {
         pg_rs_call_out(rel, 0, |out, eb| {
             run_ffi(eb, || {
@@ -361,7 +361,7 @@ pub(crate) unsafe fn sample_tail_peak(t: &CTail) {
 }
 
 pub(crate) unsafe fn rehome_packed_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     from: u32,
     t: *const CTail,
     eb: *mut SiftErrBuf,

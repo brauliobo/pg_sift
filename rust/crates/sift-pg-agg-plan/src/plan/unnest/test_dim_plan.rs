@@ -46,9 +46,12 @@ struct TestResCtx {
     ok: bool,
 }
 
-fn semi_chained_key_rel(root: *mut c_void, relids: *const c_void) -> Result<u32, SiftError> {
+fn semi_chained_key_rel(
+    root: *mut sift_abi::HostPlannerInfo,
+    relids: *const c_void,
+) -> Result<u32, SiftError> {
     let mut pr = SiftUnPgReq::default();
-    pr.p[0] = root;
+    pr.p[0] = root.cast();
     let pinfo = plan_op(3, pr)?;
     if bms_overlap(relids, pinfo.p[4])? {
         return Ok(0);
@@ -97,9 +100,12 @@ fn cte_semi_key_rtr(n: *const c_void) -> Result<u32, SiftError> {
     Ok(0)
 }
 
-fn test_dim_cte_source(root: *mut c_void, rte: *mut c_void) -> Result<*mut c_void, SiftError> {
+fn test_dim_cte_source(
+    root: *mut sift_abi::HostPlannerInfo,
+    rte: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
     let mut cr = SiftUnPgReq::default();
-    cr.p[0] = root;
+    cr.p[0] = root.cast();
     cr.p[1] = rte;
     let source = plan_op(32, cr)?.p[0];
     if source.is_null() {
@@ -160,7 +166,7 @@ unsafe fn test_dim_outer_ok(p: *mut c_void, md: c_int) -> Result<bool, SiftError
                 fr.i32s[0] = 1;
                 fr.u32s[0] = drel_relid;
                 let rte = plan_op(4, fr)?.p[0];
-                source = test_dim_cte_source(*pv.root, rte)?;
+                source = test_dim_cte_source((*pv.root).cast(), rte)?;
                 if source.is_null() {
                     return Ok(false);
                 }
@@ -178,7 +184,7 @@ unsafe fn test_dim_outer_ok(p: *mut c_void, md: c_int) -> Result<bool, SiftError
                 (drel, drel_relid)
             }
         } else if di.i32s[1] == RELOPT_JOINREL {
-            let kr = semi_chained_key_rel(*pv.root, di.p[0])?;
+            let kr = semi_chained_key_rel((*pv.root).cast(), di.p[0])?;
             let br = if kr != 0 {
                 let mut r = SiftUnPgReq::default();
                 r.p[0] = *pv.root;
@@ -561,7 +567,7 @@ unsafe fn compile_test_clauses(
     };
     // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
-        let ordered = quals_in_order_inner(*pv.root, rinfos)?;
+        let ordered = quals_in_order_inner((*pv.root).cast(), rinfos)?;
         let mut clauses = ptr::null_mut();
         for i in 0..list_len(ordered)? {
             let ri = node_inspect(list_nth(ordered, i)?)?;

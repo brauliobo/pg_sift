@@ -6,7 +6,7 @@ use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_FIELDS;
 use sift_bm25::wbuf_asm::{WbufPageHost, WbufReaderDriver};
 use sift_bm25::wbuf_read::{SIFT_WBUF_WIDE_WORDS, wbuf_collect_page_docs, wbuf_verify_page};
@@ -62,7 +62,7 @@ struct WbufFieldHeader {
 }
 
 pub(crate) struct WbufPageState {
-    pub index: *mut c_void,
+    pub index: *mut HostRel,
     pub entry: SiftSegEntry,
     pub hs: usize,
     pub force: bool,
@@ -188,7 +188,7 @@ impl WbufPageHost for WbufPageState {
 }
 
 pub(crate) fn wbuf_open(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: &SiftSegEntry,
     mcxt: *mut c_void,
     filter: Option<SiftWbufPageFilter>,
@@ -358,7 +358,7 @@ pub(crate) unsafe fn wbuf_skipped_fields(r: &RsPgWbufReader, ndocs_io: *mut u64,
     }
 }
 
-pub(crate) fn wbuf_has_docs(index: *mut c_void, entry: &SiftSegEntry) -> Result<bool, SiftError> {
+pub(crate) fn wbuf_has_docs(index: *mut HostRel, entry: &SiftSegEntry) -> Result<bool, SiftError> {
     let mcxt = unsafe { pg_mcxt_current() };
     let r = wbuf_open(index, entry, mcxt, None, ptr::null_mut())?;
     let mut doc = CSiftWbufDoc::zeroed();
@@ -393,7 +393,7 @@ pub(crate) fn collect_docs_cb(
 }
 
 pub(crate) fn wbuf_bulkdelete(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: &SiftSegEntry,
     cb: *mut c_void,
     cbstate: *mut c_void,
@@ -440,7 +440,7 @@ pub(crate) fn verify_page_cb(
     Ok(live)
 }
 
-pub(crate) fn wbuf_verify(index: *mut c_void, entry: &SiftSegEntry) -> Result<u64, SiftError> {
+pub(crate) fn wbuf_verify(index: *mut HostRel, entry: &SiftSegEntry) -> Result<u64, SiftError> {
     let mcxt = unsafe { pg_mcxt_current() };
     let r = wbuf_open(index, entry, mcxt, None, ptr::null_mut())?;
     let res = write_buffer_ops::verify_lane(
@@ -458,7 +458,7 @@ unsafe extern "C" fn no_page_filter(_arg: *mut c_void, _bloom: *const u64, _nwor
 }
 
 pub(crate) fn wbuf_walk_totals(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: &SiftSegEntry,
 ) -> Result<(u64, u64), SiftError> {
     #[cfg(feature = "testing")]
@@ -476,7 +476,7 @@ pub(crate) fn wbuf_walk_totals(
 }
 
 pub(crate) fn sql_test_wbuf_walk_calls(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut u64,
 ) -> Result<(), SiftError> {
     let c = host::bool_arg(fcinfo);
@@ -495,7 +495,7 @@ pub(crate) fn sql_test_wbuf_walk_calls(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn wbuf_open_st(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntry,
     mcxt: *mut c_void,
     filter: Option<SiftWbufPageFilter>,

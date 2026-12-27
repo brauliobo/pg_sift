@@ -8,7 +8,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use std::ffi::CString;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::col::pg_prim::{
     sift_cpg_cur_cid, sift_cpg_cur_xid, sift_cpg_now_ts, sift_cpg_rel_close, sift_cpg_rel_indrelid,
@@ -159,13 +159,13 @@ pub(crate) unsafe fn sift_r3_trk_recovery_in_progress() -> bool {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_trk_is_heap_am(rel: *mut c_void) -> bool {
+pub(crate) unsafe fn sift_r3_trk_is_heap_am(rel: *mut sift_abi::HostRel) -> bool {
     unsafe { pg::relam(rel) != 0 }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_trk_rel_nblocks(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out: *mut u32,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -174,13 +174,13 @@ pub(crate) unsafe fn sift_r3_trk_rel_nblocks(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_trk_index_is_valid(index: *mut c_void) -> bool {
-    unsafe { pg::indisvalid(index) != 0 }
+pub(crate) unsafe fn sift_r3_trk_index_is_valid(index: *mut sift_abi::HostRel) -> bool {
+    unsafe { pg::indisvalid(index.cast()) != 0 }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_trk_index_ready(index: *mut c_void) -> bool {
-    unsafe { pg::index_ready(index) != 0 }
+pub(crate) unsafe fn sift_r3_trk_index_ready(index: *mut sift_abi::HostRel) -> bool {
+    unsafe { pg::index_ready(index.cast()) != 0 }
 }
 
 pub(crate) unsafe fn sift_r3_trk_index_get_relation(
@@ -201,13 +201,13 @@ pub(crate) unsafe fn sift_r3_trk_naptime_ms() -> i32 {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_trk_async_maint_ok(index: *mut c_void) -> bool {
-    unsafe { pg::is_parallel_worker(index) != 0 }
+pub(crate) unsafe fn sift_r3_trk_async_maint_ok(index: *mut sift_abi::HostRel) -> bool {
+    unsafe { pg::is_parallel_worker(index.cast()) != 0 }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_trk_track_deaf(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     out_why: *mut *const c_char,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -216,24 +216,24 @@ pub(crate) unsafe fn sift_r3_trk_track_deaf(
 }
 
 pub(crate) unsafe fn sift_r3_trk_check_rowkey_valid(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     out_ok: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let call = unsafe { pg::raw::track_info(index, heap, eb) };
+    let call = unsafe { pg::raw::track_info(index.cast(), heap, eb) };
     // SAFETY: valid out pointer.
     unsafe { cpg_out(call, out_ok, |c| c != 0) }
 }
 
 pub(crate) unsafe fn sift_r3_trk_log_get(
-    index: *mut c_void,
+    index: *mut HostRel,
     header_only: bool,
     out_log: *mut *mut c_void,
     out_chan: *mut SiftTombChanC,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let c = crate::pg_value!(unsafe { pg::raw::col_log_header(header_only, index, eb) });
+    let c = crate::pg_value!(unsafe { pg::raw::col_log_header(header_only, index.cast(), eb) });
     let log = c;
     unsafe {
         *out_log = log;
@@ -247,14 +247,14 @@ pub(crate) unsafe fn sift_r3_trk_log_get(
 }
 
 pub(crate) unsafe fn sift_r3_trk_log_create(
-    index: *mut c_void,
+    index: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::col_log_create(index) }
+    unsafe { pg::col_log_create(index.cast()) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_trk_log_set_chan(
-    index: *mut c_void,
+    index: *mut HostRel,
     log: *mut c_void,
     chan: *const SiftTombChanC,
     eb: *mut SiftErrBuf,
@@ -267,8 +267,8 @@ pub(crate) unsafe fn sift_r3_trk_log_read_chan(log: *const c_void, out_chan: *mu
 }
 
 pub(crate) unsafe fn sift_r3_trk_hear_channel(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     out_h: *mut HearC,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -280,8 +280,8 @@ pub(crate) unsafe fn sift_r3_trk_hear_channel(
 }
 
 pub(crate) unsafe fn sift_r3_trk_baseline(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     log: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -300,7 +300,13 @@ pub(crate) unsafe fn sift_r3_trk_baseline(
     let mut out_st = SiftStatus::Ok;
     for blk in 0..nblocks {
         let (st, c) = unsafe {
-            pg::raw::check_for_interrupts(heap, vmbuf, u64::from(blk), offs.as_mut_ptr().cast(), eb)
+            pg::raw::check_for_interrupts(
+                heap.cast(),
+                vmbuf,
+                u64::from(blk),
+                offs.as_mut_ptr().cast(),
+                eb,
+            )
         };
         vmbuf = c.1;
         if st != SiftStatus::Ok {
@@ -330,8 +336,8 @@ pub(crate) unsafe fn sift_r3_trk_baseline(
 }
 
 pub(crate) unsafe fn sift_r3_trk_repack_witness(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     witness: *mut u32,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -351,17 +357,18 @@ pub(crate) unsafe fn sift_r3_trk_repack_witness(
         return SiftStatus::Ok;
     }
     let mut out_st = SiftStatus::Ok;
-    let rk = unsafe { sift_cpg_rel_kind(orig) } as u8;
-    if rk == b'i' && unsafe { sift_cpg_rel_indrelid(orig) } == oheap {
-        let ctid = unsafe { crate::track::sift_col_track_ctid(orig) };
+    let rk = unsafe { sift_cpg_rel_kind(orig.cast()) } as u8;
+    if rk == b'i' && unsafe { sift_cpg_rel_indrelid(orig.cast()) } == oheap {
+        let ctid = unsafe { crate::track::sift_col_track_ctid(orig.cast()) };
         let mut trigs = ptr::null_mut();
-        let st = unsafe { sift_rs_col_hear_find(orig, ctid, &mut trigs, eb) };
+        let st = unsafe { sift_rs_col_hear_find(orig.cast(), ctid, &mut trigs, eb) };
         if st != SiftStatus::Ok {
             out_st = st;
         } else {
             let mut h = [HearC::default(); 2];
-            let st =
-                unsafe { sift_rs_col_hear_read(oheap, orig, trigs, h.as_mut_ptr().cast(), eb) };
+            let st = unsafe {
+                sift_rs_col_hear_read(oheap, orig.cast(), trigs, h.as_mut_ptr().cast(), eb)
+            };
             if st != SiftStatus::Ok {
                 out_st = st;
             } else if h[0].ok && h[1].ok {
@@ -372,13 +379,13 @@ pub(crate) unsafe fn sift_r3_trk_repack_witness(
             }
         }
     }
-    unsafe { sift_cpg_rel_close(orig, ACCESS_SHARE_LOCK) };
+    unsafe { sift_cpg_rel_close(orig.cast(), ACCESS_SHARE_LOCK) };
     out_st
 }
 
 pub(crate) unsafe fn sift_r3_trk_can_reuse_origin(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     out_ok: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -400,8 +407,8 @@ pub(crate) unsafe fn sift_r3_trk_can_reuse_origin(
 }
 
 pub(crate) unsafe fn sift_r3_trk_install_triggers(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     concurrent: bool,
     out_made: *mut bool,
     eb: *mut SiftErrBuf,
@@ -410,11 +417,11 @@ pub(crate) unsafe fn sift_r3_trk_install_triggers(
     crate::try_status!(unsafe { sift_rs_col_hear_may_make(heap, index, concurrent, &mut may, eb) });
     crate::pg_value!(unsafe { pg::raw::track_gate(1, eb) });
     if !may {
-        let (_, fc) = unsafe { pg::raw::col_final_name(index, eb) };
+        let (_, fc) = unsafe { pg::raw::col_final_name(index.cast(), eb) };
         let fname = unsafe { CStr::from_ptr(fc as *const c_char) }.to_string_lossy();
-        let (_, rc) = unsafe { pg::raw::col_index_ref(index, eb) };
+        let (_, rc) = unsafe { pg::raw::col_index_ref(index.cast(), eb) };
         let iref = unsafe { CStr::from_ptr(rc as *const c_char) }.to_string_lossy();
-        let (_, qc) = unsafe { pg::raw::quote_literal_cstr(index, eb) };
+        let (_, qc) = unsafe { pg::raw::quote_literal_cstr(index.cast(), eb) };
         let rk = unsafe { CStr::from_ptr(qc as *const c_char) }.to_string_lossy();
         let msg = format!(
             "sift_col index \"{fname}\": its track_changes triggers were not made, so its log is not complete"
@@ -447,12 +454,12 @@ pub(crate) unsafe fn sift_r3_trk_install_triggers(
         let n = if tbls.is_null() {
             0
         } else {
-            unsafe { *(tbls.cast::<u8>().add(4).cast::<c_int>()) }
+            unsafe { *(tbls.byte_add(4).cast::<c_int>()) }
         };
         let cells = if tbls.is_null() {
             ptr::null()
         } else {
-            unsafe { *(tbls.cast::<u8>().add(16).cast::<*const u64>()) }
+            unsafe { *(tbls.byte_add(16).cast::<*const u64>()) }
         };
         for i in 0..(n.max(0) as usize) {
             let tbl = unsafe { *cells.add(i) } as u32;
@@ -465,10 +472,10 @@ pub(crate) unsafe fn sift_r3_trk_install_triggers(
     crate::try_status!(unsafe { sift_rs_col_hear_create(heap, index, eb) });
     crate::pg_value!(unsafe { pg::raw::command_counter_increment(eb) });
     if concurrent {
-        let rc = crate::pg_value!(unsafe { pg::raw::col_ric_origin(index, eb) });
+        let rc = crate::pg_value!(unsafe { pg::raw::col_ric_origin(index.cast(), eb) });
         let ric = rc as u32;
         if oid_is_valid(ric) {
-            crate::try_status!(unsafe { sift_rs_col_hear_defer_swap(ric, index, eb) });
+            crate::try_status!(unsafe { sift_rs_col_hear_defer_swap(ric, index.cast(), eb) });
         }
     }
     unsafe { *out_made = true };
@@ -476,13 +483,13 @@ pub(crate) unsafe fn sift_r3_trk_install_triggers(
 }
 
 unsafe fn trk_index_notice(
-    index: *mut c_void,
+    index: *mut HostRel,
     msg_tail: &str,
     hint_tail: impl FnOnce(&str) -> String,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let fc = crate::pg_value!(unsafe { pg::raw::col_final_name(index, eb) });
-    let rc = crate::pg_value!(unsafe { pg::raw::col_index_ref(index, eb) });
+    let fc = crate::pg_value!(unsafe { pg::raw::col_final_name(index.cast(), eb) });
+    let rc = crate::pg_value!(unsafe { pg::raw::col_index_ref(index.cast(), eb) });
     let fname = unsafe { CStr::from_ptr(fc as *const c_char) }.to_string_lossy();
     let iref = unsafe { CStr::from_ptr(rc as *const c_char) }.to_string_lossy();
     let msg = format!("sift_col index \"{fname}\": {msg_tail}");
@@ -491,7 +498,7 @@ unsafe fn trk_index_notice(
 }
 
 pub(crate) unsafe fn sift_r3_trk_notice_concurrent_incomplete(
-    index: *mut c_void,
+    index: *mut HostRel,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -509,7 +516,7 @@ pub(crate) unsafe fn sift_r3_trk_notice_concurrent_incomplete(
 }
 
 pub(crate) unsafe fn sift_r3_trk_notice_ctid_queue(
-    index: *mut c_void,
+    index: *mut HostRel,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -527,18 +534,18 @@ pub(crate) unsafe fn sift_r3_trk_notice_ctid_queue(
 }
 
 pub(crate) unsafe fn sift_r3_trk_request_rearm(
-    index: *mut c_void,
+    index: *mut HostRel,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     if !unsafe { sift_r3_trk_async_maint_ok(index) } {
         return SiftStatus::Ok;
     }
-    unsafe { pg::raw::maint_enqueue_here(index, eb) }.0
+    unsafe { pg::raw::maint_enqueue_here(index.cast(), eb) }.0
 }
 
 pub(crate) unsafe fn sift_r3_trk_rearm_if_missing(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     out_needed: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -561,8 +568,8 @@ pub(crate) unsafe fn sift_r3_trk_rearm_if_missing(
 }
 
 pub(crate) unsafe fn sift_r3_trk_rearmable(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     out_ok: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -595,8 +602,8 @@ pub(crate) unsafe fn sift_r3_trk_rearmable(
 }
 
 pub(crate) unsafe fn sift_r3_trk_rearm_apply(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     out_ok: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {

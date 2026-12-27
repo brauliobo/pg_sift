@@ -5,7 +5,7 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 
 use crate::f2::manifest::batch::sift_rs_mf_batch_put;
@@ -61,7 +61,7 @@ impl Drop for SourceGuard {
 }
 
 struct RelistGuard {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     batch: *mut c_void,
     epoch: bool,
     active: bool,
@@ -80,7 +80,7 @@ impl Drop for RelistGuard {
 }
 
 pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     offset: c_int,
     max_parts: c_int,
@@ -150,7 +150,7 @@ pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
 }
 
 pub unsafe fn sift_f2s3_tail_mf_relist_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     version: u64,
     committed_out: &mut bool,
@@ -191,7 +191,7 @@ pub unsafe fn sift_f2s3_tail_mf_relist_try(
 }
 
 pub unsafe fn tail_dv_copy_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     from: *const crate::f2::storage::abi::base::CExtent,
     to: *const crate::f2::storage::abi::base::CExtent,
     n: c_int,
@@ -248,10 +248,10 @@ pub unsafe fn tail_dv_copy_rs(
 
 unsafe extern "C" {
     fn sift_tail_relist_begin(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         epoch: *mut bool,
         key_sig: *mut u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    fn sift_tail_relist_end(rel: *mut c_void, epoch: bool);
+    fn sift_tail_relist_end(rel: *mut sift_abi::HostRel, epoch: bool);
 }

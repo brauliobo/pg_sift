@@ -207,7 +207,7 @@ pub(super) fn find_open_wbuf(dir: *const c_void) -> Option<(usize, u64, u32, u32
     None
 }
 
-pub(crate) fn ensure_init_rs(rel: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn ensure_init_rs(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     let st = tbl_rel_impl(rel)?;
     let init: bool = unsafe { rd_at(st, rel_off::INITIALIZED) };
     let dir: *const c_void = unsafe { rd_at(st, rel_off::DIR) };
@@ -215,7 +215,7 @@ pub(crate) fn ensure_init_rs(rel: *mut c_void) -> Result<(), SiftError> {
         return Ok(());
     }
     if (crate::table::f2::pg::blocks(rel)? as u64) <= u64::from(SIFT_DIRECTORY_BLKNO) {
-        crate::dml::stor_direct::extension_lock(rel)?;
+        crate::dml::stor_direct::extension_lock(rel.cast())?;
         let init_res = (|| -> Result<(), SiftError> {
             if (crate::table::f2::pg::blocks(rel)? as u64) == 0 {
                 let wt = crate::table::f2::pg::write_begin(rel, 3)?;
@@ -265,7 +265,10 @@ pub(crate) fn ensure_init_rs(rel: *mut c_void) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub(crate) fn refresh_full_rs(rel: *mut c_void, st: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn refresh_full_rs(
+    rel: *mut sift_abi::HostRel,
+    st: *mut c_void,
+) -> Result<(), SiftError> {
     if (crate::table::f2::pg::blocks(rel)? as u64) <= u64::from(SIFT_DIRECTORY_BLKNO) {
         unsafe {
             wr_at::<bool>(st, rel_off::INITIALIZED, false);
@@ -292,7 +295,7 @@ pub(crate) fn refresh_full_rs(rel: *mut c_void, st: *mut c_void) -> Result<(), S
         ));
     }
     unsafe {
-        sift_cdict_retire(rel, dir.cast());
+        sift_cdict_retire(rel.cast(), dir.cast());
         wr_at::<bool>(st, rel_off::INITIALIZED, true);
     }
     let segs_p: *const CSiftSegEntry = unsafe { ptr_at(dir.cast_mut(), dir_off::SEGS).cast() };
@@ -353,7 +356,7 @@ pub(crate) fn refresh_full_rs(rel: *mut c_void, st: *mut c_void) -> Result<(), S
     Ok(())
 }
 
-pub(crate) fn refresh_rs(rel: *mut c_void, st: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn refresh_rs(rel: *mut sift_abi::HostRel, st: *mut c_void) -> Result<(), SiftError> {
     let init: bool = unsafe { rd_at(st, rel_off::INITIALIZED) };
     let wbuf: *const c_void = unsafe { rd_at(st, rel_off::WBUF) };
     let wver: u32 = unsafe { rd_at(st, rel_off::WBUF_VER) };
@@ -364,7 +367,7 @@ pub(crate) fn refresh_rs(rel: *mut c_void, st: *mut c_void) -> Result<(), SiftEr
 }
 
 pub(crate) fn maint_lock_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     wait: bool,
     oldest: u32,
@@ -378,7 +381,7 @@ pub(crate) fn maint_lock_rs(
     Ok(true)
 }
 
-pub(crate) fn nvblocks_rs(rel: *mut c_void) -> Result<u64, SiftError> {
+pub(crate) fn nvblocks_rs(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
     let st = tbl_rel_impl(rel)?;
     refresh_rs(rel, st)?;
     if !unsafe { rd_at::<bool>(st, rel_off::INITIALIZED) } {
@@ -389,7 +392,7 @@ pub(crate) fn nvblocks_rs(rel: *mut c_void) -> Result<u64, SiftError> {
 }
 
 pub(crate) fn wbuf_page_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     seg: *mut CSiftTblSeg,
     idx: u32,
 ) -> Result<u32, SiftError> {
@@ -436,7 +439,7 @@ pub(crate) fn wbuf_page_rs(
 }
 
 pub(crate) fn rec_flag_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     tid: CItemPointerData,
     set: u16,
@@ -485,7 +488,7 @@ pub(crate) fn rec_flag_rs(
 }
 
 fn create_wbuf_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     seen: u64,
     flags: u16,
@@ -519,7 +522,7 @@ fn create_wbuf_rs(
                     SIFT_ACTIVE_LOCK_BLKNO as u32,
                     EXCLUSIVE_LOCK,
                 )?;
-                let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
+                let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
                 let lkb = f1_opt_int_rs(st_opts(st), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
                 let mb = ((max_segs - 2) as u64 * (lkb as u64) / 1024) as c_int;
                 return Err(raise_pg_err(
@@ -555,13 +558,7 @@ fn create_wbuf_rs(
                     )
                 } as u64;
                 if vbase + u64::from(vcap) > max_vb {
-                    let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
-                    return Err(raise_pg_err(
-                        TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
-                        &format!("sift_table \"{rname}\" exhausted its TIDs"),
-                        None,
-                        Some("Run VACUUM FULL on the table."),
-                    ));
+                    return Err(tid_exhausted(rel));
                 }
                 let gen_id = unsafe { sift_store_new_gen(rel) };
                 let hb = unsafe { sift_alloc_page(rel, u32::from(SIFT_PT_WBUFHEADER), gen_id) };
@@ -644,7 +641,7 @@ fn create_wbuf_rs(
 }
 
 pub(crate) fn close_wbuf_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     minpages: u32,
 ) -> Result<(), SiftError> {
@@ -673,7 +670,7 @@ pub(crate) fn close_wbuf_rs(
 }
 
 fn lock_buf_page_meta(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     blk: u32,
     lock_mode: c_int,
 ) -> Result<
@@ -693,7 +690,7 @@ fn lock_buf_page_meta(
 }
 
 fn open_wbuf_tail(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     act_gen: u64,
     hdr_blk: u32,
     want_vblock: bool,
@@ -718,7 +715,7 @@ fn open_wbuf_tail(
 }
 
 pub(super) fn extend_wbuf_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     act_gen: u64,
     hdr_blk: u32,
     flags: u16,
@@ -762,7 +759,7 @@ pub(super) fn extend_wbuf_rs(
 }
 
 pub(crate) fn append_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     mtup: *mut c_void,
     xmin: u32,
@@ -941,3 +938,13 @@ pub(crate) use crate::dml::core_fetch::{
     read_wbuf_page_copy_rs, rec_tuple_rs, rowver_init, rowver_tuple_rs, slot_locate_rs,
     store_tuple_free_rs, write_overflow_rs,
 };
+
+pub(super) fn tid_exhausted(rel: *mut sift_abi::HostRel) -> SiftError {
+    let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
+    raise_pg_err(
+        TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
+        &format!("sift_table \"{rname}\" exhausted its TIDs"),
+        None,
+        Some("Run VACUUM FULL on the table."),
+    )
+}

@@ -14,7 +14,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::col::{SIFT_COLS_INT, SIFT_COLS_STR};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::pg::INVALID_XID;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_codec::f8_key;
 use sift_host::SiftError;
 
@@ -387,7 +387,7 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_spill_finish_drain(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_colb_scope_rollup_bytes(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     segs: *const SiftSegEntry,
     nsegs: c_int,
@@ -450,7 +450,7 @@ pub unsafe fn sift_rs_colb_old_check_segs(
         } else if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
             let (mut r, mut p) = (0u64, 0u64);
             host_try(|eb| unsafe {
-                sift_rs_cwbuf_summary(view, e as *const _ as *const _, &mut r, &mut p, eb)
+                sift_rs_cwbuf_summary(view.cast(), e as *const _ as *const _, &mut r, &mut p, eb)
             })?;
             if r > 0 {
                 unsafe { *bufs_out.add(nbufs) = *e };
@@ -477,7 +477,7 @@ pub unsafe fn sift_rs_colb_old_check_segs(
             why = c"the index has scope segments".as_ptr();
             break;
         }
-        let seg = unsafe { cseg_open_impl(view, e, seg_cx) }?;
+        let seg = unsafe { cseg_open_impl(view.cast(), e, seg_cx) }?;
         let mut exact = false;
         let r = (|| -> Result<(), SiftError> {
             if !unsafe { same_leaves_cb((*seg).schema, sc, view) } {
@@ -499,7 +499,7 @@ pub unsafe fn sift_rs_colb_old_check_segs(
         for i in 0..nbufs {
             let e = unsafe { bufs_out.add(i) };
             let mut ins = 0u64;
-            unsafe { sift_rs_cwbuf_inserted_since(view, e.cast(), sc, next_xid, &mut ins) }?;
+            unsafe { sift_rs_cwbuf_inserted_since(view.cast(), e.cast(), sc, next_xid, &mut ins) }?;
             if ins > 0 {
                 why = c"a write buffer record does not say who inserted it".as_ptr();
                 break;
@@ -514,7 +514,7 @@ pub unsafe fn sift_rs_colb_old_check_segs(
             break;
         }
         let e = unsafe { &*in_out.add(i) };
-        let seg = unsafe { cseg_open_impl(view, e, seg_cx) }?;
+        let seg = unsafe { cseg_open_impl(view.cast(), e, seg_cx) }?;
         let mut st = false;
         let mut loose = false;
         let r = unsafe { sift_rs_colk_streams(&mut st, &seg, 1, cut, ncut, seg_cx, &mut loose) };

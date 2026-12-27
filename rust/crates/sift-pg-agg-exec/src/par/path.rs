@@ -177,7 +177,7 @@ pub unsafe fn read_rows(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_granule_rows(
     r: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     sp: *const CSiftAggSpec,
     sc: *const CSiftAggAggPrice,
 ) -> f64 {
@@ -185,22 +185,22 @@ pub unsafe extern "C" fn sift_agg_granule_rows(
     unsafe {
         pwt_pg_entry(|| {
             let mut pg = 0.0;
-            read_rows(r, rel, sp, sc, &mut pg, false)
+            read_rows(r, rel.cast(), sp, sc, &mut pg, false)
         })
     }
 }
 
 pub unsafe fn gran_wb(
     r: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     sp: *const CSiftAggSpec,
     sc: *const CSiftAggAggPrice,
 ) -> Result<f64, SiftError> {
     let mut pg = 0.0;
     // SAFETY: reads `rel` fields and computes worker budget.
     unsafe {
-        let rows = read_rows(r, rel, sp, sc, &mut pg, true)?;
-        let rf = node_fields(17, rel)?;
+        let rows = read_rows(r, rel.cast(), sp, sc, &mut pg, true)?;
+        let rf = node_fields(17, rel.cast())?;
         let rel_pw = rf[4] as i64 as i32;
         let rel_tups = f64::from_bits(rf[6]);
         Ok(sift_rs_par_granule_worker_budget(
@@ -217,7 +217,7 @@ pub unsafe fn gran_wb(
 
 pub unsafe fn key_dist(
     r: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     sp: *const CSiftAggSpec,
     c: *const CSiftAggCol,
 ) -> Result<f64, SiftError> {
@@ -227,7 +227,7 @@ pub unsafe fn key_dist(
         if a <= 0 {
             return Ok(0.0);
         }
-        let rf = node_fields(17, rel)?;
+        let rf = node_fields(17, rel.cast())?;
         let rte = plan_op(2, &[p_u64(r), 0, rf[0], 0])?;
         let st = pg_op(8, &[0, rte[0], i64::from(a) as u64])?;
         if st[0] == 0 {
@@ -241,7 +241,7 @@ pub unsafe fn key_dist(
 
 pub unsafe fn cold_ns(
     r: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     sp: *const CSiftAggSpec,
 ) -> Result<f64, SiftError> {
     // SAFETY: inspects key columns for non-dictionary text cost.
@@ -573,7 +573,7 @@ pub unsafe extern "C" fn sift_agg_threads_price(
             let sm = scan_ms_of(sp, gr, er, groups, 1.0 - ans)?;
             let ser = sm
                 + if groups >= COLD_GROUPS {
-                    unnest_rows(sp, er) * cold_ns(root, rel, sp)? / 1e6
+                    unnest_rows(sp, er) * cold_ns(root, rel.cast(), sp)? / 1e6
                 } else {
                     0.0
                 };

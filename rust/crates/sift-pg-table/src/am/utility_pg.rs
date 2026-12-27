@@ -73,14 +73,14 @@ pub struct CUtilityPreInfo {
     pub drop_ptr: *const c_void,
 }
 
-pub fn rewrite_source_impl(rel: *mut c_void) -> Result<u32, SiftError> {
+pub fn rewrite_source_impl(rel: *mut sift_abi::HostRel) -> Result<u32, SiftError> {
     let rewriting = UTIL_STATE.with(|c| c.borrow().rewriting);
     if !rewriting {
         return Ok(INVALID_OID);
     }
     // SAFETY: reads relation name and namespace OID via non-throwing queries.
-    let name = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
-    let rel_ns = tbl_q(Q_REL_NS, rel, ptr::null(), 0) as u32;
+    let name = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
+    let rel_ns = tbl_q(Q_REL_NS, rel.cast(), ptr::null(), 0) as u32;
     let Some(HostRelId(cand)) = resolve_rewrite_source(true, name, rel_ns, |HostRelId(id)| {
         let nsp = crate::f2::pg::rel_namespace(id)
             .map(|value| value as u64)
@@ -100,7 +100,7 @@ pub fn rewrite_source_impl(rel: *mut c_void) -> Result<u32, SiftError> {
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-pub unsafe fn sift_tbl_rewrite_source(rel: *mut c_void) -> u32 {
+pub unsafe fn sift_tbl_rewrite_source(rel: *mut sift_abi::HostRel) -> u32 {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { tbl_pg_val(rel, || rewrite_source_impl(rel)) }
 }
@@ -127,7 +127,7 @@ pub unsafe extern "C" fn sift_check_alter_table_deps(parse: *mut c_void, named: 
 /// # Safety
 /// `fcinfo` must be a valid `FunctionCallInfo`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_derived_ddl_entry(fcinfo: *mut c_void) {
+pub unsafe extern "C" fn sift_tbl_derived_ddl_entry(fcinfo: *mut sift_abi::HostCallInfo) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
@@ -285,8 +285,8 @@ fn run_before_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), Sift
         let s = if id == pre.named { parse } else { inh };
         if !s.is_null() && tbl_q(Q_UTIL_NODE_TAG, s, ptr::null(), 0) == 1 {
             let r = crate::f2::pg::open_relation(id, 0)?;
-            let res = crate::f2::pg::ddl_before(ops, r, s);
-            let _ = crate::f2::pg::close_relation(r, 0);
+            let res = crate::f2::pg::ddl_before(ops, r.cast(), s);
+            let _ = crate::f2::pg::close_relation(r.cast(), 0);
             res?;
         }
     }
@@ -303,9 +303,9 @@ fn check_part_pub_leaf(child_rv: *mut c_void) -> Result<(), SiftError> {
     }
     let r = crate::f2::pg::open_relation(cid, 0)?;
     let res = (|| -> Result<(), SiftError> {
-        if unsafe { sift_tbl_is_table(r) } {
-            if has_brin_idx(r)? {
-                let n = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, r, ptr::null(), 0)) };
+        if unsafe { sift_tbl_is_table(r.cast()) } {
+            if has_brin_idx(r.cast())? {
+                let n = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, r.cast(), ptr::null(), 0)) };
                 return Err(raise_pg_err(
                     TABLE_ERR_FEATURE_NOT_SUPPORTED,
                     &format!("BRIN indexes are not supported on sift_table \"{n}\""),
@@ -313,11 +313,11 @@ fn check_part_pub_leaf(child_rv: *mut c_void) -> Result<(), SiftError> {
                     Some("Drop the BRIN index from the partitioned table or use a B-tree index."),
                 ));
             }
-            crate::f2::pg::check_publication(r)?;
+            crate::f2::pg::check_publication(r.cast())?;
         }
         Ok(())
     })();
-    let _ = crate::f2::pg::close_relation(r, 0);
+    let _ = crate::f2::pg::close_relation(r.cast(), 0);
     res
 }
 
@@ -355,13 +355,13 @@ fn run_after_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), SiftE
             tbl_q(Q_UTIL_LIST_NTH_PTR, pre.formats, ptr::null(), i) as usize as *mut c_void;
         let s = if id == pre.named { parse } else { inh };
         let r = crate::f2::pg::open_relation(id, 0)?;
-        let ops = if unsafe { sift_tbl_is_table(r) } {
-            crate::f2::pg::format_ops(r)?
+        let ops = if unsafe { sift_tbl_is_table(r.cast()) } {
+            crate::f2::pg::format_ops(r.cast())?
         } else {
             fallback_ops
         };
-        let res = crate::f2::pg::ddl_after(ops, r, s);
-        let _ = crate::f2::pg::close_relation(r, 0);
+        let res = crate::f2::pg::ddl_after(ops, r.cast(), s);
+        let _ = crate::f2::pg::close_relation(r.cast(), 0);
         res?;
     }
     Ok(())

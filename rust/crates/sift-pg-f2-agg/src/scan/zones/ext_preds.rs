@@ -5,7 +5,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
 use sift_abi::col::{
     SIFT_COLOP_EQ, SIFT_COLOP_IIN, SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_NOTNULL,
     SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL,
@@ -13,6 +12,7 @@ use sift_abi::col::{
 use sift_abi::pg::{
     BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, VARCHAROID,
 };
+use sift_abi::{HostRel, SiftErrBuf};
 
 use super::agg_zones::{col_def_is_wide, index_col};
 use crate::common::{err_failed, err_status, host_alloc_in};
@@ -845,7 +845,7 @@ unsafe fn agg_ext_preds(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_ext_preds(
     spec: *const CSiftAggSpec,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     schema: *const SiftColSchema,
     first: *const c_int,
     out: *mut *mut SiftColPred,
@@ -877,7 +877,7 @@ pub unsafe extern "C" fn sift_f2_agg_ext_preds(
 pub(crate) unsafe fn scan_set_ext_impl(
     scan: *mut c_void,
     spec: *const CSiftAggSpec,
-    index: *mut c_void,
+    index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) {
     // SAFETY: `scan`, `spec`, `index` are valid.
@@ -885,7 +885,7 @@ pub(crate) unsafe fn scan_set_ext_impl(
         let mut in_b: Box<CSiftAggInput> = Box::new(core::mem::zeroed());
         let _ = sift_pg_zones_eval_op(
             6,
-            index,
+            index.cast(),
             ptr::null(),
             ptr::null(),
             0,

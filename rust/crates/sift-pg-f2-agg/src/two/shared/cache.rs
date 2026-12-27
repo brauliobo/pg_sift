@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_f2_agg::two_preagg::cohort::{WholeGenSet, dist_ref_capacity};
 use sift_f2_agg::two_preagg::comp_exec::{two_dist_span_ok, two_init_dist_slots};
 use sift_f2_agg::two_preagg::shared_coord::{
@@ -357,7 +357,7 @@ pub(crate) unsafe fn two_preagg_read_dist(
         if span == 0 {
             return 0;
         }
-        let bytes = sift_f2pg_two_dist_span_read(f.gran.rel, f.gran.pp, lo, span, err);
+        let bytes = sift_f2pg_two_dist_span_read(f.gran.rel.cast(), f.gran.pp, lo, span, err);
         return_on_error!(err, 0);
         f.dist_off = lo;
         f.dist_bytes = bytes;
@@ -405,7 +405,7 @@ pub(crate) unsafe fn two_preagg_bind_part(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_preagg_shared_open_part(
     shared_p: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     o: *const CSiftF2GranOffer,
     stored: *const CSiftPreaggStored,
     record: *const SiftDerivedRecord,
@@ -450,7 +450,7 @@ pub(crate) unsafe fn two_preagg_shared_open_part(
             let pr = &mut *part.cast::<CSiftPart>();
             pr.read_page = rp;
             pr.read_page_mask = 0;
-            dlp = sift_f2pg_two_derived_open_query(rel, part.cast::<c_void>(), err);
+            dlp = sift_f2pg_two_derived_open_query(rel.cast(), part.cast::<c_void>(), err);
             if !err_failed(err)
                 && !dlp.is_null()
                 && !check_derived_mvcc(
@@ -503,7 +503,7 @@ pub(crate) unsafe fn two_preagg_shared_open_part(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_preagg_shared_read_gran(
     shared_p: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_gen: u64,
     pp: *const CPreaggPart,
     cube: c_int,
@@ -533,7 +533,7 @@ pub(crate) unsafe fn two_preagg_shared_read_gran(
         }
         if sh.caches.payload_has_room() {
             let old = sift_f2pg_two_mcxt_switch(sh.span_cx);
-            sift_f2pg_two_gran_read(rel, pp, cube, slot, shared_part, spec, out, err);
+            sift_f2pg_two_gran_read(rel.cast(), pp, cube, slot, shared_part, spec, out, err);
             out.read_key = spec_key;
             let mut wrapped = false;
             if !err_failed(err) && out.span.is_null() && !out.cells.is_null() {
@@ -570,11 +570,11 @@ pub(crate) unsafe fn two_preagg_shared_read_gran(
             }
             sh.caches.payload_put(key, stored_g as usize);
         } else if shared_part {
-            sift_f2pg_two_gran_read(rel, pp, cube, slot, true, spec, out, err);
+            sift_f2pg_two_gran_read(rel.cast(), pp, cube, slot, true, spec, out, err);
             out.read_key = spec_key;
         } else {
             let old = sift_f2pg_two_mcxt_switch(sh.span_cx);
-            sift_f2pg_two_gran_read(rel, pp, cube, slot, false, spec, out, err);
+            sift_f2pg_two_gran_read(rel.cast(), pp, cube, slot, false, spec, out, err);
             out.read_key = spec_key;
             sift_f2pg_two_mcxt_switch(old);
         }

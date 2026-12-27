@@ -8,7 +8,7 @@ use sift_abi::col::{
 };
 use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_PART_EXT_COL_STATS, SIFT_PART_EXT_KEY_MARKS};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{
     CColDef, CColIn, CColPred, CCrcSecInput, CPartHeaderData, SIFT_CELL_F8, SIFT_CELL_INT,
@@ -609,7 +609,7 @@ pub unsafe extern "C" fn sift_f2_key_marks_finish(
 /// Caller upholds C-ABI invariants for `sift_part_key_marks`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_key_marks(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: *const c_void,
     p_2: *const c_void,
 ) -> *const c_void {
@@ -622,7 +622,7 @@ pub unsafe extern "C" fn sift_part_key_marks(
 }
 
 pub unsafe fn sift_rs_part_key_marks(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cpart: *const c_void,
     f: *const c_void,
     km_out: *mut *const c_void,

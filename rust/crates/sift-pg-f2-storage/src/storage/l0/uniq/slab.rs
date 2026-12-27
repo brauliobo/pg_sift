@@ -3,7 +3,7 @@
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::common::{err_from_buf, scope_free, status_from_eb};
@@ -266,7 +266,7 @@ fn filter_restart(f: &mut SlabFilter) -> Result<(), SiftError> {
     Ok(())
 }
 
-fn filter_get(index: *mut c_void, part_id: u64) -> Result<*mut SlabFilter, SiftError> {
+fn filter_get(index: *mut HostRel, part_id: u64) -> Result<*mut SlabFilter, SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let loc = unsafe { sift_r3_uniq_rel_locator(index) };
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -312,7 +312,7 @@ unsafe extern "C" fn tab_put_fn(arg: *mut c_void, fp: u64) -> bool {
 
 fn filter_fold(
     f: *mut SlabFilter,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     tids: *const CItemPointerData,
     n: u32,
     key_fp: CUniqSlabKeyFn,
@@ -348,8 +348,8 @@ fn filter_fold(
 fn refresh_refs(
     f: &mut SlabFilter,
     s_idx: (bool, usize),
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     tail: u32,
     stamp: CChainStamp,
     reset_on_miss: bool,
@@ -458,7 +458,7 @@ fn shard_tail_mut(f: &mut SlabFilter, s_idx: (bool, usize)) -> &mut SlabTail {
 }
 
 fn read_dir_chain_stamp(
-    index: *mut c_void,
+    index: *mut HostRel,
     part_id: u64,
     blk: u32,
     href: &mut bool,
@@ -486,8 +486,8 @@ fn read_dir_chain_stamp(
 fn refresh_shard(
     f: &mut SlabFilter,
     s_idx: (bool, usize),
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     tail: u32,
     reset_on_miss: bool,
     key_fp: CUniqSlabKeyFn,
@@ -547,7 +547,7 @@ fn refresh_shard(
         unsafe {
             sift_r3_uniq_refresh_batches_try(
                 index,
-                heap,
+                heap.cast(),
                 f.part_id,
                 tail,
                 rev,
@@ -593,8 +593,8 @@ fn refresh_shard(
 
 fn refresh_draining(
     f: &mut SlabFilter,
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     draining_blk: u32,
     key_fp: CUniqSlabKeyFn,
     arg: *mut c_void,
@@ -647,8 +647,8 @@ fn refresh_draining(
 
 fn filter_refresh(
     f: &mut SlabFilter,
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     tail: u32,
     key_fp: CUniqSlabKeyFn,
     arg: *mut c_void,
@@ -747,8 +747,8 @@ pub(crate) unsafe fn sift_uniq_slab_forget(locator: *const CRelFileLocator) {
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_uniq_slab_prune(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     mut plan: *const c_void,
     lo: *const u8,
     hi: *const u8,

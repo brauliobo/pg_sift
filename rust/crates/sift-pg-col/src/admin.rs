@@ -10,7 +10,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BUFFER;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::ffi_guard;
@@ -50,7 +50,7 @@ pub struct CR3ShmNote {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftIxScan {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub ix: *mut c_void,
     pub snap: *mut c_void,
     pub nkeys: c_int,
@@ -90,7 +90,7 @@ use crate::{
 /// # Safety
 /// `fcinfo` is PG's `FunctionCallInfo`; `scope` is a valid NUL-terminated C string.
 pub unsafe fn sift_rs_cache_stats(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     scope: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -184,7 +184,10 @@ fn cbytes_of(buf: &[u8]) -> &[u8] {
 
 /// # Safety
 /// `fcinfo` is PG's `FunctionCallInfo`.
-pub unsafe fn sift_rs_shared_memory(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_shared_memory(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: checks stats-reader privilege and initializes materialized SRF.
         host_try(|eb| unsafe {
@@ -405,7 +408,7 @@ pub unsafe fn sift_rs_ix_att_pos(
 /// `s`, `rel`, `ix`, `snap` are valid; `atts` holds `natts` elements when `natts > 0`.
 pub unsafe fn sift_rs_ixscan_init(
     s: *mut CSiftIxScan,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ix: *mut c_void,
     snap: *mut c_void,
     nkeys: c_int,

@@ -23,7 +23,7 @@ use crate::shm::shm_tid::{CTidDynShardView, CTidIdxView, CTidTableView};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::AtomicU64;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 use sift_shm::RelFileLocator;
 
@@ -201,20 +201,20 @@ pub unsafe fn sift_struct_epoch_attach() -> bool {
 }
 
 #[inline]
-unsafe fn rel_locator(rel: *mut c_void) -> RelFileLocator {
+unsafe fn rel_locator(rel: *mut HostRel) -> RelFileLocator {
     let mut loc = RelFileLocator {
         spc_oid: 0,
         db_oid: 0,
         rel_number: 0,
     };
     unsafe {
-        super::leaf_queries::shm_epoch_rel_loc(rel, (&raw mut loc).cast());
+        super::leaf_queries::shm_epoch_rel_loc(rel.cast(), (&raw mut loc).cast());
     }
     loc
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_struct_epoch_enter(rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_struct_epoch_enter(rel: *mut HostRel) -> bool {
     unsafe {
         if sift_r3_host_recovery_in_progress() || !sift_struct_epoch_attach() {
             return false;
@@ -259,17 +259,17 @@ pub(crate) unsafe extern "C" fn sift_crt_struct_epoch_release_hold(loc: *const R
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_struct_epoch_leave(rel: *mut c_void) {
+pub unsafe extern "C" fn sift_struct_epoch_leave(rel: *mut HostRel) {
     let loc = unsafe { rel_locator(rel) };
     unsafe { sift_crt_struct_epoch_leave_loc(&loc) };
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_struct_epoch_hold(rel: *mut c_void, owner: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_struct_epoch_hold(rel: *mut HostRel, owner: *mut c_void) -> bool {
     unsafe {
         pg_rs_call_out(rel, false, |out, eb| {
             super::return_value(out, |result| {
-                pg::sift_crt_pg_epoch_hold(rel, owner, result, eb)
+                pg::sift_crt_pg_epoch_hold(rel.cast(), owner, result, eb)
             })
         })
     }
@@ -281,29 +281,26 @@ pub unsafe fn sift_struct_epoch_advance(persisted: u64) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_struct_epoch_floor(rel: *mut c_void) -> u64 {
+pub unsafe extern "C" fn sift_struct_epoch_floor(rel: *mut HostRel) -> u64 {
     let info = unsafe { epoch_info() };
     let loc = unsafe { rel_locator(rel) };
     unsafe { sift_rs_struct_epoch_floor(info.tbl, info.max_backends, &loc, info.stats) }
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_crt_test_f2_epoch_leave(
-    relid: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_crt_test_f2_epoch_leave(relid: u32, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { super::leaf_actions::shm_test_epoch_leave(u64::from(relid), err) }
 }
 
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_crt_test_f2_epoch_stats(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     out_datum: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe {
         super::outputs(|(result_ret,)| {
-            super::leaf_actions::shm_test_epoch_stats(fcinfo, result_ret, err)
+            super::leaf_actions::shm_test_epoch_stats(fcinfo.cast(), result_ret, err)
         })
     } {
         Ok((result_ret,)) => {

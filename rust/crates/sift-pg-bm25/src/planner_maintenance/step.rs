@@ -59,12 +59,16 @@ thread_local! {
     }) };
 }
 
-pub(crate) fn claim(index: *mut c_void, seg_gen: u64, wait: bool) -> Result<bool, SiftError> {
+pub(crate) fn claim(
+    index: *mut sift_abi::HostRel,
+    seg_gen: u64,
+    wait: bool,
+) -> Result<bool, SiftError> {
     let r = host::claim_segment(index, seg_gen, wait)?;
     Ok(r)
 }
 
-pub(crate) fn unclaim(index: *mut c_void, seg_gen: u64) -> Result<(), SiftError> {
+pub(crate) fn unclaim(index: *mut sift_abi::HostRel, seg_gen: u64) -> Result<(), SiftError> {
     host::release_segment(index, seg_gen)?;
     Ok(())
 }
@@ -76,7 +80,7 @@ fn has_segment(snap: *const c_void, seg_gen: u64, kind: u8) -> bool {
     segs.iter().any(|s| s.seg_gen == seg_gen && s.kind == kind)
 }
 
-fn still_there(index: *mut c_void, seg_gen: u64, kind: u8) -> Result<bool, SiftError> {
+fn still_there(index: *mut sift_abi::HostRel, seg_gen: u64, kind: u8) -> Result<bool, SiftError> {
     let r = maintenance_ops::read_dir(index)?;
     let found = has_segment(r.snap, seg_gen, kind);
     maintenance_ops::free_dir(r.snap)?;
@@ -103,7 +107,7 @@ fn pack_doc_into(d: &CSiftWbufDoc, seq: u32, with_terms: bool, out: &mut Vec<u8>
 }
 
 fn sort_docs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     seg: &SiftSegEntry,
     with_terms: bool,
 ) -> Result<(*mut c_void, bool), SiftError> {
@@ -137,7 +141,7 @@ fn sort_docs(
 }
 
 pub(crate) fn promote_one_cb(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     wt: *mut c_void,
     sealed: &SiftSegEntry,
 ) -> Result<(), SiftError> {
@@ -185,7 +189,7 @@ pub(crate) fn promote_one_cb(
 }
 
 pub(crate) fn promote_next(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     propagate: bool,
     busy: &mut u64,
 ) -> Result<i32, SiftError> {
@@ -264,7 +268,7 @@ fn forget_selection(sel: &mut MergeSel) -> Result<(), SiftError> {
     Ok(())
 }
 
-fn calc_merge_hard_cap(index: *mut c_void) -> Result<u64, SiftError> {
+fn calc_merge_hard_cap(index: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
     let r = host::merge_limits(index)?;
     let f21 = r.wide;
     let bmax = unsafe { pg_blob_max(f21) };
@@ -280,7 +284,7 @@ fn calc_merge_hard_cap(index: *mut c_void) -> Result<u64, SiftError> {
     ))
 }
 
-pub(crate) fn report_exhaustion(index: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn report_exhaustion(index: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     let dr = maintenance_ops::read_dir(index)?;
     let snap = dr.snap;
     let hard = calc_merge_hard_cap(index)?;
@@ -295,7 +299,7 @@ pub(crate) fn report_exhaustion(index: *mut c_void) -> Result<(), SiftError> {
 }
 
 fn pick_merge(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     snap: *const c_void,
     force: bool,
     goal: i32,
@@ -352,7 +356,7 @@ fn pick_merge(
             .resize(segs_slice.len().max(1), SiftSegEntry::default());
         let dead_only = counted && (vacuum || excess <= 0);
         let picked = maintenance_ops::pick_merge(
-            index,
+            index.cast(),
             snap.cast_mut(),
             sel.queue,
             sel.seg.as_mut_ptr().cast(),
@@ -391,7 +395,7 @@ fn pick_merge(
 }
 
 pub(crate) fn merge_segments_cb(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     wt: *mut c_void,
     sel_ptr: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -472,7 +476,7 @@ pub(crate) fn merge_segments_cb(
     inner
 }
 
-fn claim_all(index: *mut c_void, sel: &mut MergeSel) -> Result<bool, SiftError> {
+fn claim_all(index: *mut sift_abi::HostRel, sel: &mut MergeSel) -> Result<bool, SiftError> {
     host::visit_merge_phase(true);
     for i in 0..sel.n {
         let g = sel.seg[i].seg_gen;
@@ -490,7 +494,7 @@ fn claim_all(index: *mut c_void, sel: &mut MergeSel) -> Result<bool, SiftError> 
     Ok(true)
 }
 
-fn all_there(index: *mut c_void, sel: &MergeSel) -> Result<bool, SiftError> {
+fn all_there(index: *mut sift_abi::HostRel, sel: &MergeSel) -> Result<bool, SiftError> {
     let r = maintenance_ops::read_dir(index)?;
     let snap = r.snap;
     let mut all = sel.selection.is_null()
@@ -506,7 +510,7 @@ fn all_there(index: *mut c_void, sel: &MergeSel) -> Result<bool, SiftError> {
 }
 
 fn merge_once(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     force: bool,
     goal: i32,
     propagate: bool,
@@ -598,7 +602,10 @@ fn merge_once(
     }
 }
 
-pub(crate) fn merge_locked(index: *mut c_void, mut force: bool) -> Result<i32, SiftError> {
+pub(crate) fn merge_locked(
+    index: *mut sift_abi::HostRel,
+    mut force: bool,
+) -> Result<i32, SiftError> {
     host::visit_merge_phase(false);
     let init = maintenance_ops::selection(true)?;
     let cx = init.context;
@@ -633,7 +640,7 @@ pub(crate) fn merge_locked(index: *mut c_void, mut force: bool) -> Result<i32, S
 }
 
 pub(crate) fn merge_next(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     force: bool,
     goal: i32,
     propagate: bool,
@@ -682,7 +689,10 @@ pub(crate) fn merge_next(
     res
 }
 
-pub(crate) fn sql_test_merge_work(fcinfo: *mut c_void, out: *mut u64) -> Result<(), SiftError> {
+pub(crate) fn sql_test_merge_work(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    out: *mut u64,
+) -> Result<(), SiftError> {
     #[cfg(feature = "testing")]
     {
         let arg = host::bool_arg(fcinfo);
@@ -729,7 +739,10 @@ pub(crate) fn sql_test_merge_work(fcinfo: *mut c_void, out: *mut u64) -> Result<
     }
 }
 
-pub(crate) fn sql_test_merge_claim(fcinfo: *mut c_void, out: *mut u64) -> Result<(), SiftError> {
+pub(crate) fn sql_test_merge_claim(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    out: *mut u64,
+) -> Result<(), SiftError> {
     let r = host::open_claim(fcinfo)?;
     let claimed = claim(r.index, r.generation, false)?;
     write_buffer_ops::close_index(r.index, true)?;

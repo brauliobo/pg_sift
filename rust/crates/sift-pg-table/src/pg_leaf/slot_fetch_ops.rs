@@ -118,7 +118,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_getsys(s: *mut c_void, a: c_int, isn: *mu
             ..Default::default()
         };
         if d2_op(7, &mut rio).is_ok() {
-            let rs = unsafe { sift_row_sysattr_read(rio.p1, si.u0, act.p1) };
+            let rs = unsafe { sift_row_sysattr_read(rio.p1.cast(), si.u0, act.p1) };
             ss.sys_found = rs.found;
             ss.sys_xmin = rs.xmin;
             ss.sys_cmin = rs.cmin;
@@ -322,7 +322,7 @@ pub unsafe fn sl_gbuf_tid_pin_gran(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sl_store_source_try(
     s: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut c_void,
     pin: *mut c_void,
     gid: u32,
@@ -458,7 +458,7 @@ pub unsafe fn ft_materialize_slot_try(sl: *mut c_void) -> Result<(), sift_host::
 
 fn try_store_delta_point(
     f: &mut FetchStateRs,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut c_void,
     loc: &CSiftF2Loc,
     sl: *mut c_void,
@@ -498,7 +498,7 @@ fn try_store_delta_point(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn ft_store_locked_step_try(
     f_sh: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut c_void,
     loc_p: *mut c_void,
     sl: *mut c_void,
@@ -541,7 +541,7 @@ pub unsafe fn ft_store_locked_step_try(
         }
     } else {
         let mut lio = CSiftF2PgIo {
-            p0: rel,
+            p0: rel.cast(),
             a: 0,
             ..Default::default()
         };
@@ -564,7 +564,7 @@ pub unsafe fn ft_store_locked_step_try(
         let _ = d2_op(
             19,
             &mut CSiftF2PgIo {
-                p0: rel,
+                p0: rel.cast(),
                 p1: lio.p1,
                 a: 1,
                 ..Default::default()

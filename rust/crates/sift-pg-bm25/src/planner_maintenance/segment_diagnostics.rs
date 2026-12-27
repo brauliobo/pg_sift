@@ -67,7 +67,10 @@ fn put_varint(out: &mut Vec<u8>, mut v: u64) {
     out.push(v as u8);
 }
 
-pub(crate) fn sql_test_posblk(fcinfo: *mut c_void, out: *mut u64) -> Result<(), SiftError> {
+pub(crate) fn sql_test_posblk(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    out: *mut u64,
+) -> Result<(), SiftError> {
     let args = host::position_args(fcinfo);
     let mut rng = Xoshiro::new(args.value);
     let n = args.count as i32;
@@ -216,7 +219,10 @@ pub(crate) fn sql_test_posblk(fcinfo: *mut c_void, out: *mut u64) -> Result<(), 
 
 /* ---- Read stats, wbuf test hooks, bridge test, build mem_sample (`bm25_test.c`) ---- */
 
-pub(crate) fn sql_test_bm25_wbuf_seal(fcinfo: *mut c_void, out: *mut u64) -> Result<(), SiftError> {
+pub(crate) fn sql_test_bm25_wbuf_seal(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    out: *mut u64,
+) -> Result<(), SiftError> {
     let r = host::test_index(fcinfo, true)?;
     let index = r;
     let sealed = wbuf_seal(index, true);
@@ -225,7 +231,10 @@ pub(crate) fn sql_test_bm25_wbuf_seal(fcinfo: *mut c_void, out: *mut u64) -> Res
     Ok(())
 }
 
-pub(crate) fn sql_test_wbuf_reads(fcinfo: *mut c_void, out: *mut u64) -> Result<(), SiftError> {
+pub(crate) fn sql_test_wbuf_reads(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    out: *mut u64,
+) -> Result<(), SiftError> {
     let r = host::test_index(fcinfo, false)?;
     let index = r;
     let snap = maintenance_ops::read_dir(index)?.snap;
@@ -257,7 +266,7 @@ pub(crate) fn sql_test_wbuf_reads(fcinfo: *mut c_void, out: *mut u64) -> Result<
     Ok(())
 }
 
-pub(crate) fn sql_test_read_stats(fcinfo: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn sql_test_read_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     #[cfg(feature = "testing")]
     {
         let reset = host::bool_arg(fcinfo);
@@ -404,7 +413,7 @@ unsafe extern "C" fn bridge_vis_cb(
     keys.binary_search(&key).is_ok()
 }
 
-pub(crate) fn sql_test_bridge_search(fcinfo: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn sql_test_bridge_search(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     let r = hook_dispatch::bridge(fcinfo)?;
     let index = r.index;
     let q_ptr = r.query.cast::<c_char>();

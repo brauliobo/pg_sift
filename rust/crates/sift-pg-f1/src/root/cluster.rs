@@ -6,7 +6,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_COLK_SCALAR, SIFT_SEG_IMMUTABLE};
@@ -74,7 +74,7 @@ fn leaf_clustering_impl(
     Ok(out)
 }
 
-fn leaf_rows_per_value_impl(index: *mut c_void, attno: i16, rows: f64) -> Result<f64, SiftError> {
+fn leaf_rows_per_value_impl(index: *mut HostRel, attno: i16, rows: f64) -> Result<f64, SiftError> {
     let meta = unsafe { rel_meta_info(index)? };
     // SAFETY: `attno` is 1-based index attno.
     let att = unsafe { *meta.indkey.add((attno - 1) as usize) };
@@ -155,7 +155,7 @@ pub unsafe fn sift_col_zone_point(
 }
 
 unsafe fn col_f1_clustering_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     rsi: *mut c_void,
     cur_mcxt: *mut HostMemCtx,
     width_pct: f64,
@@ -197,10 +197,12 @@ unsafe fn col_f1_clustering_impl(
                 SiftLeafClustC::default()
             };
             let mut r_em = SiftF1APgReq::sub(2)
-                .p(0, rsi)
-                .p(1, index)
-                .p(2, (def as *const SiftColDef).cast_mut().cast())
-                .p(3, (&raw const lc).cast_mut().cast())
+                .ptrs((
+                    rsi,
+                    index,
+                    (def as *const SiftColDef).cast_mut(),
+                    (&raw const lc).cast_mut(),
+                ))
                 .i(2, c as c_int)
                 .i64v(0, units)
                 .b(0, scored);
@@ -223,7 +225,7 @@ unsafe fn col_f1_clustering_impl(
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_f1_clustering(fcinfo: *mut c_void) -> u64 {
+pub unsafe extern "C" fn sift_col_f1_clustering(fcinfo: *mut sift_abi::HostCallInfo) -> u64 {
     unsafe {
         pg_result(ptr::null_mut(), || {
             let mut r_arg = SiftF1APgReq::sub(0).p(0, fcinfo).b(0, true).b(2, true);
@@ -239,7 +241,7 @@ pub unsafe extern "C" fn sift_col_f1_clustering(fcinfo: *mut c_void) -> u64 {
                 }
                 let mut r_srf = SiftF1APgReq::sub(0).p(0, fcinfo).b(5, true);
                 call3(11, &mut r_srf)?;
-                col_f1_clustering_impl(index, r_srf.p[1], cur_mcxt(), width_pct)
+                col_f1_clustering_impl(index.cast(), r_srf.p[1], cur_mcxt(), width_pct)
             })();
             let mut r_cl = SiftF1APgReq::sub(6).p(0, index).i(2, ACCESS_SHARE_LOCK);
             call3_infallible(8, &mut r_cl);
@@ -249,7 +251,7 @@ pub unsafe extern "C" fn sift_col_f1_clustering(fcinfo: *mut c_void) -> u64 {
     0
 }
 
-pub(crate) unsafe fn col_key_cut_note_impl(index: *mut c_void) -> Result<*mut c_char, SiftError> {
+pub(crate) unsafe fn col_key_cut_note_impl(index: *mut HostRel) -> Result<*mut c_char, SiftError> {
     if !sift_cluster_advice.load(Ordering::Relaxed) {
         return Ok(ptr::null_mut());
     }
@@ -267,7 +269,7 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut c_void) -> Result<*mut c_
     let mut key_attno: i16 = 0;
 
     let body_res: Result<(), SiftError> = (|| {
-        let mut r_rel = SiftF1APgReq::sub(2).p(0, index).p(1, cx.cast()).b(0, true);
+        let mut r_rel = SiftF1APgReq::sub(2).ptrs((index, cx)).b(0, true);
         unsafe { call3(5, &mut r_rel)? };
         let sc_ptr: *const SiftColSchema = r_rel.p[3].cast();
         let pagg = unsafe { &*(r_rel.p[4].cast::<SiftCPaggSpecC>()) };
@@ -363,7 +365,7 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut c_void) -> Result<*mut c_
 
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-pub unsafe fn sift_col_key_cut_note(index: *mut c_void) -> *mut c_char {
+pub unsafe fn sift_col_key_cut_note(index: *mut HostRel) -> *mut c_char {
     let mut out = ptr::null_mut();
     unsafe {
         pg_result(ptr::null_mut(), || {

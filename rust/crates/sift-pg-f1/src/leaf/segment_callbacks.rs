@@ -6,7 +6,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::bm::{
     SiftColFillC, SiftColFirstUnitFn, SiftConnStampC, SiftMemTrackerC, SiftSegHeaderDataC,
@@ -28,7 +28,7 @@ pub(crate) use sift_pg_base::pg::externs::sift_pg_raise_status;
 
 unsafe extern "C" {
     pub(crate) fn sift_f1b1_seg_corrupt_raise(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         seg_gen: u64,
         msg: *const c_char,
     ) -> !;
@@ -52,7 +52,7 @@ pub(crate) unsafe fn pg_prng_uint64_range(state: *mut u64, lo: u64, hi: u64) -> 
 /// # Safety
 /// Must be called from a PG thread with zero live Rust `Drop` values on the stack.
 pub(crate) unsafe fn seg_gen_rs_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     seg_gen: u64,
     f: F,
 ) {
@@ -597,10 +597,10 @@ pub(crate) unsafe fn sift_r3_ord_slice_bounds(
 }
 
 pub(crate) unsafe fn sift_r3_ord_index_cut(
-    index: *mut c_void,
+    index: *mut HostRel,
     cut_out: *mut c_int,
 ) -> Result<c_int, sift_host::SiftError> {
-    let c = unsafe { pg::col_rel(index, cut_out.cast()) }?;
+    let c = unsafe { pg::col_rel(index.cast(), cut_out.cast()) }?;
     Ok(c as c_int)
 }
 

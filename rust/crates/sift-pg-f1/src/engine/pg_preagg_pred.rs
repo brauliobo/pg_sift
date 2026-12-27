@@ -59,7 +59,7 @@ unsafe fn pred_cmp_op(opno: u32) -> Result<c_int, SiftError> {
 }
 
 pub(crate) unsafe fn heap_att_leaf_impl(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     lay: *const SiftSrcLayoutC,
     att: c_int,
 ) -> Result<*const SiftSrcLeafC, SiftError> {
@@ -77,7 +77,7 @@ unsafe fn pred_qual_leaf(
     lay: *const SiftSrcLayoutC,
     att: c_int,
 ) -> Result<*const SiftSrcLeafC, SiftError> {
-    let hm = unsafe { rel_meta_info(host)? };
+    let hm = unsafe { rel_meta_info(host.cast())? };
     if hm.indrelid == 0 {
         if att <= hm.natts {
             Ok(unsafe { sift_f1_att_leaf(lay, att) })
@@ -85,7 +85,7 @@ unsafe fn pred_qual_leaf(
             Ok(ptr::null())
         }
     } else {
-        unsafe { heap_att_leaf_impl(host, lay, att) }
+        unsafe { heap_att_leaf_impl(host.cast(), lay, att) }
     }
 }
 
@@ -269,7 +269,7 @@ unsafe fn cal_pred_of(
     if ret != BOOLOID || rvol || rpw.b[0] {
         return Ok(false);
     }
-    let mut rrn = SiftF1APgReq::sub(1).i(1, 1).i(2, 4).p(0, clause).p(1, vars);
+    let mut rrn = SiftF1APgReq::sub(1).i(1, 1).i(2, 4).ptrs((clause, vars));
     unsafe { f1a2_try(3, &mut rrn)? };
     let e = rrn.p[2];
     let mut rcg = SiftF1APgReq::sub(1).i(1, 1).i(2, 1).p(0, e);
@@ -282,8 +282,7 @@ unsafe fn cal_pred_of(
     let mut rop = SiftF1APgReq::sub(1)
         .i(1, 1)
         .i(2, 3)
-        .p(0, unsafe { crate::root::pg_callbacks::cur_mcxt() }.cast())
-        .p(1, e)
+        .ptrs((unsafe { crate::root::pg_callbacks::cur_mcxt() }, e))
         .u(0, typid);
     unsafe { f1a2_try(3, &mut rop)? };
     let ct = unsafe { palloc_cur(size_of::<SiftF1CalTestC>(), false)? }.cast::<SiftF1CalTestC>();

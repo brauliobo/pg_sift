@@ -708,9 +708,7 @@ pub(crate) unsafe fn sift_epoch_sink_preagg(
         // SAFETY: `budget.slack` sits at compiler-verified byte offset 13,528.
         unsafe {
             ptr::write(
-                p.cast::<u8>()
-                    .add(SIFT_PREAGG_SHARE_SLACK_OFF)
-                    .cast::<u64>(),
+                p.byte_add(SIFT_PREAGG_SHARE_SLACK_OFF).cast::<u64>(),
                 esr.slack,
             );
         }

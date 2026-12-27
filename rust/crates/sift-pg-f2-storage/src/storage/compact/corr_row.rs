@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 use core::{ptr, slice};
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 
 use crate::c_host::sift_host_realloc;
 use crate::f2::storage::abi::base::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc};
@@ -484,12 +484,12 @@ fn emit_row_from_snap(
 /// Caller upholds C-ABI invariants for `sift_corr_row_init`.
 pub unsafe fn sift_corr_row_init(p_0: *mut CCorrRowBuf, p_1: *mut c_void, p_2: *mut HostMemCtx) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { pg_result(p_1, || sift_rs_corr_row_init(p_0, p_1, p_2)) };
+    unsafe { pg_result(p_1.cast(), || sift_rs_corr_row_init(p_0, p_1.cast(), p_2)) };
 }
 
 pub unsafe fn sift_rs_corr_row_init(
     buf: *mut CCorrRowBuf,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cx: *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: zeroes `buf`.

@@ -3,7 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_colz_available;
@@ -60,7 +60,7 @@ pub(super) fn alloc_in(
 }
 
 fn str_chunks(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     e: &CDictsEntry,
     d: *mut CPartDict,
@@ -170,7 +170,7 @@ fn str_chunks(
 }
 
 pub(super) fn read_str_dict(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     dst: *mut c_void,
     e: &CDictsEntry,
@@ -275,7 +275,7 @@ pub(super) fn read_zstd_dict(
 }
 
 pub(crate) fn part_dicts_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
 ) -> Result<*const CPartDicts, SiftError> {
     let slot = part_dicts_slot(part);
@@ -356,7 +356,7 @@ pub(crate) fn part_dicts_impl(
 }
 
 pub(super) fn part_dict_load_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     col: c_int,
     kind: u16,
@@ -437,7 +437,7 @@ fn granule_prefix_len(base: u64, hdrlen: u32, len: u32) -> u32 {
 }
 
 pub(super) fn read_granule_ranges(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     ranges: &mut [CByteRange],
     rec: *mut c_char,
@@ -502,7 +502,7 @@ pub(crate) fn part_aux(part: *const c_void) -> Result<*mut CPartAux, SiftError> 
 }
 
 pub(crate) fn part_tid_ends_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
 ) -> Result<*const u32, SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -530,7 +530,7 @@ pub(crate) fn part_tid_ends_impl(
 }
 
 pub(super) fn part_read_gdesc_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     g: u32,
 ) -> Result<CGranuleDesc, SiftError> {
@@ -623,7 +623,7 @@ pub(super) fn lazy_chunk_ref(
 }
 
 pub(super) fn lazy_load_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     lg: &mut CLazyGranule,
     chunks: *const c_int,
     n: c_int,
@@ -654,7 +654,7 @@ pub(super) fn lazy_load_impl(
 }
 
 pub(super) fn read_granule_into_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     g: u32,
     want: *const bool,

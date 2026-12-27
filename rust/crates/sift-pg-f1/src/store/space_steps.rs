@@ -8,7 +8,7 @@ use crate::store::space_relocation::{
 
 pub unsafe fn space_step_cb_dispatch(
     which: u32,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     wt: *mut c_void,
     arg: *mut c_void,
 ) {
@@ -46,14 +46,12 @@ pub(crate) fn wt_publish_switch(
         extra: INVALID_BUFFER,
         ..CSiftDirChange::default()
     };
-    let mut pa = SiftF1PgArgs::sub(10)
-        .p(0, wt)
-        .p(1, ptr::from_ref(&chg).cast_mut().cast());
+    let mut pa = SiftF1PgArgs::sub(10).ptrs((wt, ptr::from_ref(&chg).cast_mut()));
     pg_op(5, &mut pa, err)
 }
 
 pub(crate) unsafe fn space_move_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     wt: *mut c_void,
     move_p: *mut CSpaceMove,
     err: *mut SiftErrBuf,
@@ -83,7 +81,7 @@ pub(crate) unsafe fn space_move_rs(
     }
     mv.header = fresh.header_blk;
     if !ops.is_null() {
-        let mut ra = SiftF1PgArgs::sub(18).n(1, 0).p(0, ops.cast_mut()).p(1, rel);
+        let mut ra = SiftF1PgArgs::sub(18).n(1, 0).ptrs((ops.cast_mut(), rel));
         ra.u[0] = unsafe { (*mv.entry).generation };
         ra.u[1] = fresh.generation;
         ra.u[2] = mv.recut;
@@ -102,7 +100,7 @@ pub(crate) unsafe fn space_move_rs(
         err
     ));
     if !ops.is_null() {
-        let mut sa = SiftF1PgArgs::sub(18).n(1, 1).p(0, ops.cast_mut()).p(1, rel);
+        let mut sa = SiftF1PgArgs::sub(18).n(1, 1).ptrs((ops.cast_mut(), rel));
         crate::try_status!(pg_op(19, &mut sa, err));
     }
     let ndocs = unsafe { (*mv.entry).ndocs };
@@ -130,7 +128,7 @@ fn begin_space_step(written: &mut u64) -> (i64, CSiftSegEntry) {
 /// # Safety
 /// `rel` and `entry` must be live.
 unsafe fn log_space_step(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     what: &CStr,
     start: i64,
     entry: *const CSiftSegEntry,
@@ -150,7 +148,7 @@ unsafe fn log_space_step(
 }
 
 pub(crate) unsafe fn space_shift_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     wt: *mut c_void,
     shift_p: *mut CSpaceShift,
     err: *mut SiftErrBuf,
@@ -189,7 +187,7 @@ pub(crate) unsafe fn space_shift_rs(
 }
 
 pub(crate) unsafe fn space_shrink_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     wt: *mut c_void,
     sh_p: *mut SpaceShrinkArg,
     err: *mut SiftErrBuf,
@@ -246,15 +244,13 @@ pub(crate) unsafe fn space_chain_rs(
         extra: INVALID_BUFFER,
         ..CSiftDirChange::default()
     };
-    let mut pa = SiftF1PgArgs::sub(10)
-        .p(0, wt)
-        .p(1, ptr::from_ref(&chg).cast_mut().cast());
+    let mut pa = SiftF1PgArgs::sub(10).ptrs((wt, ptr::from_ref(&chg).cast_mut()));
     pg_op(5, &mut pa, err)
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_step_pg_op(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     step_id: u32,
     arg: *mut c_void,
     done_out: *mut bool,
@@ -263,7 +259,7 @@ pub(crate) fn run_step_pg_op(
     let mut a = SiftF1PgArgs {
         n: [13, step_id, 0, 0],
         p: [
-            rel,
+            rel.cast(),
             arg,
             ptr::null_mut(),
             ptr::null_mut(),
@@ -280,7 +276,7 @@ pub(crate) fn run_step_pg_op(
 }
 
 pub unsafe fn f1s_run_move_step_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const CSiftSegEntry,
     release: *mut CSiftExtent,
     nrelease: i32,
@@ -315,7 +311,7 @@ pub unsafe fn f1s_run_move_step_rs(
 }
 
 fn run_step_with_written(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     step_id: u32,
     arg: *mut c_void,
     written: *const u64,
@@ -329,7 +325,7 @@ fn run_step_with_written(
 }
 
 pub unsafe fn f1s_run_shift_step_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const CSiftSegEntry,
     budget: u64,
     done_out: *mut bool,
@@ -351,7 +347,7 @@ pub unsafe fn f1s_run_shift_step_rs(
 }
 
 pub unsafe fn f1s_run_shrink_step_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const CSiftSegEntry,
     keep: u32,
     budget: u64,
@@ -380,7 +376,7 @@ pub unsafe fn f1s_run_shrink_step_rs(
 }
 
 pub unsafe fn f1s_run_chain_step_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     keep: u32,
     done_out: *mut bool,
     deferred_out: *mut bool,

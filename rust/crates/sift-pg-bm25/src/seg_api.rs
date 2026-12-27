@@ -5,7 +5,7 @@ use crate::query_api::checked_call;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostRel, SiftErrBuf};
 
 use crate::query_api::check_r3;
 use crate::seg_abi::{
@@ -259,7 +259,7 @@ pub unsafe extern "C" fn sift_segw_finish(w: *mut CSiftSegmentWriter, entry: *mu
 /// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_open(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntry,
     mcxt: *mut c_void,
 ) -> *mut CSiftSegment {
@@ -272,7 +272,7 @@ pub unsafe extern "C" fn sift_seg_open(
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_seg_open_once(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntry,
     mcxt: *mut c_void,
 ) -> *mut CSiftSegment {

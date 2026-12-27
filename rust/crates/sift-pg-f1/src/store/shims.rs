@@ -117,12 +117,15 @@ pub(crate) use crate::store::relation_hooks::{
 
 pub(crate) use crate::store::shims::prelude::rel_name_into as sift_f1c_rel_name;
 
-pub(crate) unsafe fn sift_f1c_rel_locator(index: *mut c_void, out: &mut CRelFileLocator) {
+pub(crate) unsafe fn sift_f1c_rel_locator(
+    index: *mut sift_abi::HostRel,
+    out: &mut CRelFileLocator,
+) {
     *out = rel_locator(index);
 }
 
 pub(crate) unsafe fn sift_f1c_rel_oid_file(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     oid_out: &mut u32,
     file_out: &mut u32,
 ) {
@@ -172,7 +175,7 @@ pub(crate) unsafe fn sift_f1c_dir_snap_info(
 pub(crate) use crate::store::shims::prelude::f1c_lock_meta_rs as sift_f1c_lock_meta_try;
 
 pub(crate) unsafe fn sift_f1c_rel_nblocks_try(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -185,7 +188,7 @@ pub(crate) unsafe fn sift_f1c_rel_nblocks_try(
 }
 
 pub(crate) unsafe fn sift_f1c_horizon_try(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     horizon_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -198,7 +201,7 @@ pub(crate) unsafe fn sift_f1c_horizon_try(
 }
 
 pub(crate) fn sift_f1c_wal_conflict_try(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     blk: u32,
     safexid: u64,
     err: *mut SiftErrBuf,
@@ -216,7 +219,7 @@ pub(crate) use crate::store::shims::prelude::f1c_init_new_pages_rs as sift_f1c_i
 pub(crate) use crate::store::shims::prelude::f1c_write_fl_chain_rs as sift_f1c_write_fl_chain_try;
 
 pub(crate) unsafe fn sift_f1c_read_locked_try(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     blk: u32,
     mode: i32,
     buf_out: &mut i32,
@@ -247,7 +250,7 @@ pub(crate) use crate::store::shims::prelude::f1c_fl_walk_rs as sift_f1c_fl_walk_
 pub(crate) use crate::store::shims::prelude::f1c_meta_set_fl_hwm_rs as sift_f1c_meta_set_fl_hwm_try;
 
 pub(crate) fn sift_f1c_rel_truncate_inval_try(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     newhwm: u32,
     test_point: bool,
     err: *mut SiftErrBuf,
@@ -262,7 +265,7 @@ pub(crate) fn sift_f1c_rel_truncate_inval_try(
 }
 
 pub(crate) unsafe fn sift_f1c_read_page_raw_try(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     blk: u32,
     page_out: *mut u8,
     err: *mut SiftErrBuf,
@@ -288,7 +291,7 @@ pub(crate) use crate::store::shims::prelude::f1c_write_new_pages_rs as sift_f1c_
 pub(crate) use crate::store::shims::prelude::f1c_err_no_free_below_rs as sift_f1c_err_no_free_below_try;
 
 pub(crate) unsafe fn sift_f1c_err_live_corrupt_try(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     detail: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -303,7 +306,7 @@ pub(crate) unsafe fn sift_f1c_err_live_corrupt_try(
 pub(crate) use crate::store::shims::prelude::f1c_err_format_newer_rs as sift_f1c_err_format_newer_try;
 
 pub(crate) unsafe fn sift_f1c_index_known_out_try(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     out: *mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -312,7 +315,7 @@ pub(crate) unsafe fn sift_f1c_index_known_out_try(
 }
 
 pub(crate) unsafe fn sift_f1c_dir_version_pin_peek_try(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ver_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -341,7 +344,7 @@ pub(crate) unsafe fn sift_f1c_dir_version_pin_peek_try(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f1c_dir_read_raw_try(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     with_meta: bool,
     keys: *const c_void,
     snap_out: *mut *mut c_void,
@@ -387,7 +390,7 @@ pub(crate) unsafe fn sift_f1c_dir_snap_copy_bytes_try(
 pub(crate) use crate::store::shims::prelude::f1c_dir_has_page_rs as sift_f1c_dir_has_page_try;
 
 pub(crate) unsafe fn sift_f1c_dir_reload_try(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     slot: *mut *mut c_void,
     cxt: *mut HostMemCtx,
     err: *mut SiftErrBuf,
@@ -478,7 +481,7 @@ pub(crate) fn sift_f1s_wt_put_page_try(
     let mut a = SiftF1PgArgs::sub(8)
         .p(0, wt)
         .n(1, blk)
-        .p(1, page.cast_mut().cast());
+        .p(1, page.cast_mut());
     pg_op(5, &mut a, err)
 }
 
@@ -497,7 +500,7 @@ pub(crate) fn sift_f1s_test_shrink_gate_try(err: *mut SiftErrBuf) -> SiftStatus 
 }
 
 pub unsafe fn sift_f1s_imm_extents_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: *const CSiftSegEntry,
     ext_out: *mut *mut CSiftExtent,
     n_out: *mut i32,
@@ -512,7 +515,7 @@ pub unsafe fn sift_f1s_imm_extents_try(
 }
 
 pub(crate) unsafe fn sift_f1s_lane_extents_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: *const CSiftSegEntry,
     ext_out: *mut *mut CSiftExtent,
     n_out: *mut i32,
@@ -543,7 +546,7 @@ pub(crate) unsafe fn sift_f1s_dir_snap_chain_segs(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f1s_dir_read_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     snap_out: *mut *mut c_void,
     hwm_out: &mut u32,
     in_backoff_out: &mut bool,

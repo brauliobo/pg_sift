@@ -1,7 +1,7 @@
 //! Direct C-ABI entrypoints & `vac_run_op_try` dispatcher replacing `src/col/f2/vacuum/run.c` (989 C LOC).
 
 #[inline]
-pub unsafe fn sift_list_lookup_option(rel: *mut c_void) -> *const c_void {
+pub unsafe fn sift_list_lookup_option(rel: *mut HostRel) -> *const c_void {
     unsafe { (crate::host::sift_list_lookup_option(rel)).cast() }
 }
 pub use crate::host::{
@@ -27,7 +27,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 
 use crate::f2::storage::abi::base::{
     CRelFileLocator, pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete,
@@ -156,7 +156,7 @@ const _: () = assert!(size_of::<CIndexVacuumInfo>() == 40);
 const _: () = assert!(size_of::<CIndexBulkDeleteResult>() == 40);
 
 pub(crate) struct RunHostCtx {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub spec: *const CSiftPartSpec,
     pub e: *const CSiftPartitionEntry,
     pub horizon: u64,
@@ -188,7 +188,7 @@ pub(crate) struct RunHostCtx {
 
 impl RunHostCtx {
     pub fn base(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         spec: *const CSiftPartSpec,
         horizon: u64,
         cut: CSiftCompactCut,
@@ -240,7 +240,7 @@ pub use crate::f2::storage::compact::exec_core::vac_maint_api::sift_f2_scoped;
 pub use crate::f2::storage::compact::exec_core::drop_api::sift_f2_scope_refresh;
 
 #[inline]
-pub unsafe fn sift_f2_scope_refresh_merged(rel: *mut c_void) -> c_int {
+pub unsafe fn sift_f2_scope_refresh_merged(rel: *mut HostRel) -> c_int {
     unsafe { crate::host::sift_f2_scope_refresh_merged(rel) }
 }
 
@@ -253,7 +253,7 @@ pub use crate::f2::storage::compact::exec_core::vac_maint_api::sift_f2s_bridge_p
 pub(crate) use crate::f2::storage::col_delta::pg_op::sift_col_track_on;
 
 #[inline]
-pub(crate) unsafe fn sift_col_open_meta(rel: *mut c_void, out: *mut CSiftColMeta) -> *mut c_void {
+pub(crate) unsafe fn sift_col_open_meta(rel: *mut HostRel, out: *mut CSiftColMeta) -> *mut c_void {
     (unsafe { crate::f2::storage::root::rel::meta_ops::sift_col_open_meta(rel, out.cast()) })
         .cast_mut()
         .cast()
@@ -264,7 +264,7 @@ pub use crate::f2::storage::compact::exec_core::vac_maint_api::sift_col_meta_not
 #[inline]
 pub(crate) unsafe fn sift_f2_trace_begin(
     tr: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     job: c_int,
     verbose: bool,
 ) {
@@ -385,7 +385,7 @@ pub unsafe extern "C" fn sift_f2_vac_can_rewrite(output: u64, nparts: c_int) -> 
 /// # Safety
 /// `rel` must be a valid open `Relation`.
 pub(crate) unsafe fn sift_f2_fold_due_raw(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     npages: u32,
     flags: u16,
     bytes: u64,
@@ -418,7 +418,7 @@ pub(crate) unsafe fn sift_f2_fold_due_raw(
 /// `rel` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_fold_due(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     anchor: CSiftColDeltaAnchor,
     bytes: u64,
 ) -> bool {
@@ -445,7 +445,7 @@ pub unsafe fn sift_f2_vac_stage_chunk(
 /// Caller upholds PostgreSQL C-ABI invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_vac_compact_group(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec: *const CSiftPartSpec,
     e: *const CSiftPartitionEntry,
     gens: *const u64,
@@ -512,7 +512,7 @@ pub(crate) use super::vac_run_clean::{
 /// Caller upholds PostgreSQL C-ABI invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_vac_compact_partition(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec: *const CSiftPartSpec,
     e: *const CSiftPartitionEntry,
     horizon: u64,
@@ -732,7 +732,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
             let mut errctx = [0u64; 25];
             let mut tr = [0u64; 32];
             struct RunFinallyGuard {
-                rel: *mut c_void,
+                rel: *mut HostRel,
                 vac_read: *mut bool,
                 vac_hold: bool,
                 vac_done: bool,

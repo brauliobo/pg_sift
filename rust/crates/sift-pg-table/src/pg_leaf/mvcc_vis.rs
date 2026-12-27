@@ -92,7 +92,7 @@ pub unsafe fn vis_deletes_try(
 }
 
 struct HorizonGuard {
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     guarded: bool,
 }
 
@@ -162,7 +162,7 @@ pub unsafe fn gbuf_tid_at(gb: *mut c_void, row: u16) -> u64 {
 }
 
 pub unsafe fn predicate_scan_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     snap: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -170,7 +170,7 @@ pub unsafe fn predicate_scan_try(
 }
 
 pub unsafe fn predicate_point_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     tid: u64,
     snap: *mut c_void,
     err: *mut SiftErrBuf,
@@ -178,7 +178,11 @@ pub unsafe fn predicate_point_try(
     unsafe { sift_f2_pg_ser_op_try(rel, snap, tid, 3, ptr::null_mut(), err) }
 }
 
-pub unsafe fn conflict_in_try(rel: *mut c_void, tid: u64, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn conflict_in_try(
+    rel: *mut sift_abi::HostRel,
+    tid: u64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     unsafe { sift_f2_pg_ser_op_try(rel, ptr::null_mut(), tid, 4, ptr::null_mut(), err) }
 }
 
@@ -370,7 +374,7 @@ unsafe extern "C" fn chk_vis_cb(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn locate_visible_res(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store_slot: *mut *mut c_void,
     tid: u64,
     vis: *mut c_void,
@@ -450,7 +454,7 @@ pub unsafe fn locate_visible_res(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn locate_visible_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut *mut c_void,
     tid: u64,
     vis: *mut c_void,
@@ -468,7 +472,7 @@ pub unsafe fn locate_visible_try(
 }
 
 pub unsafe fn tuple_satisfies_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     slot: *mut c_void,
     snap: *mut c_void,
     ok_out: *mut bool,

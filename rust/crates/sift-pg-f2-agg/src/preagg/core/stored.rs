@@ -4,8 +4,8 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
 use sift_abi::col::{SIFT_COLOP_GE, SIFT_COLOP_LE};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::preagg::source_rank::{collect_global_member_skips, stored_try_precheck_reason};
 
 use super::abi::{
@@ -76,7 +76,7 @@ pub(super) unsafe fn note_preagg_fallback(pa: *mut CSiftAggPreagg, why: u32) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_attach(
     pa: *mut CSiftAggPreagg,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
 ) {
     // SAFETY: runs inside PG FFI frame.
@@ -201,11 +201,17 @@ unsafe fn tracked_part_visible(
         return_on_error!(err, false);
         let old = pg_mcxt_switch(par.gcx);
         let mut part: *mut c_void = ptr::null_mut();
-        sift_r3_part_open_desc(par.base, desc.cast(), SIFT_PART_ID_ANY, &mut part, err);
+        sift_r3_part_open_desc(
+            par.base.cast(),
+            desc.cast(),
+            SIFT_PART_ID_ANY,
+            &mut part,
+            err,
+        );
         let mut vis = false;
         if !has_err(err) && !part.is_null() {
             sift_rs_part_inserts_visible(
-                par.base,
+                par.base.cast(),
                 part.cast_const(),
                 (*par.vet).snap,
                 &mut vis,
@@ -242,7 +248,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_part(
             }
             return_on_error!(err, false);
             let mut offer: CSiftF2GranOffer = core::mem::zeroed();
-            offer.rel = (*pa).base;
+            offer.rel = (*pa).base.cast();
             offer.schema = schema.cast();
             offer.desc = part.cast();
             let ng = u64::from((*part).ngranules);
@@ -274,7 +280,7 @@ unsafe fn stored_plan_preds_ok(
         if pg_rel_info(par.stored.index, false, err).has_pred && !has_err(err) {
             sift_r3_rs_preagg_stored_implied_preds(
                 ptr::addr_of!(par.stored).cast(),
-                or.rel,
+                or.rel.cast(),
                 or.schema.cast(),
                 or.preds.cast(),
                 or.npreds,
@@ -340,6 +346,7 @@ unsafe fn row_open_month_partner(
                 ptr::null(),
                 err,
             )
+            .cast()
         } else {
             return false;
         };
@@ -706,7 +713,7 @@ unsafe fn fold_global(
 
 pub(crate) unsafe fn preagg_cover_inner(
     pa: *mut CSiftAggPreagg,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     snap: *mut c_void,
     router: *const c_void,
@@ -729,7 +736,7 @@ pub(crate) unsafe fn preagg_cover_inner(
             return ptr::null();
         }
         let par = &mut *pa;
-        if !pg_env().in_recovery && sift_stage_has_pending(base) {
+        if !pg_env().in_recovery && sift_stage_has_pending(base.cast()) {
             sift_pg_pp_call_c(
                 17,
                 base,
@@ -742,9 +749,9 @@ pub(crate) unsafe fn preagg_cover_inner(
             );
             return_on_error!(err, ptr::null());
         }
-        let store = store_open_inner(base, err);
+        let store = store_open_inner(base.cast(), err);
         let mut plan = if !has_err(err) {
-            pg_plan_cache_get(base, store, false, heap == base, err)
+            pg_plan_cache_get(base.cast(), store, false, heap == base.cast(), err)
         } else {
             ptr::null()
         };
@@ -753,7 +760,7 @@ pub(crate) unsafe fn preagg_cover_inner(
         }
         let schema = (*store.cast::<super::abi::CSiftF2StoreView>()).schema;
         let mut filter: CSiftF2GranOffer = core::mem::zeroed();
-        filter.rel = base;
+        filter.rel = base.cast();
         filter.schema = schema;
         filter.preds = preds;
         filter.npreds = npreds;
@@ -828,7 +835,7 @@ pub(crate) unsafe fn preagg_cover_inner(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_cover(
     pa: *mut CSiftAggPreagg,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     snap: *mut c_void,
     router: *const c_void,
@@ -848,8 +855,8 @@ pub unsafe extern "C" fn sift_agg_preagg_cover(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_index_cover(
     pa: *mut CSiftAggPreagg,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     snap: *mut c_void,
     router: *const c_void,
     keys: *const c_void,
@@ -869,7 +876,7 @@ pub unsafe extern "C" fn sift_agg_preagg_index_cover(
             let mut quals: CSiftStoreQuals = core::mem::zeroed();
             quals.possible = true;
             if nkeys > 0 && !(*(*pa).spec).derived_quals_implied {
-                quals = scan_preds_inner(index, keys, nkeys, err);
+                quals = scan_preds_inner(index.cast(), keys, nkeys, err);
                 return_on_error!(err, ptr::null());
             }
             if !quals.possible || quals.recheck {
@@ -878,7 +885,7 @@ pub unsafe extern "C" fn sift_agg_preagg_index_cover(
             preagg_cover_inner(
                 pa,
                 heap,
-                index,
+                index.cast(),
                 snap,
                 router,
                 quals.preds,

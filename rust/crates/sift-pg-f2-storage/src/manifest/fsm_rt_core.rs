@@ -120,7 +120,7 @@ pub(crate) unsafe fn sift_fsm_list_seal(page: *mut u8) {
 }
 
 pub(crate) fn check_root_page(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     page: *const u8,
     blk: u32,
 ) -> Result<(), SiftError> {
@@ -132,7 +132,10 @@ pub(crate) fn check_root_page(
     unsafe { sift_rs_fsm_check_root(page) }
 }
 
-pub(crate) fn read_root_inner(rel: *mut c_void, mode: c_int) -> Result<PgBuf, SiftError> {
+pub(crate) fn read_root_inner(
+    rel: *mut sift_abi::HostRel,
+    mode: c_int,
+) -> Result<PgBuf, SiftError> {
     let buf = PgBuf::read(rel, SIFT_FSM_BLKNO, mode)?;
     check_root_page(rel, buf.page.cast_const(), SIFT_FSM_BLKNO)?;
     Ok(buf)
@@ -143,14 +146,14 @@ pub(crate) fn read_root_inner(rel: *mut c_void, mode: c_int) -> Result<PgBuf, Si
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_share_root(rel: *mut c_void) -> i32 {
+pub unsafe extern "C" fn sift_fsm_share_root(rel: *mut sift_abi::HostRel) -> i32 {
     pg_call_res(rel, || {
         Ok(read_root_inner(rel, BUFFER_LOCK_SHARE)?.into_raw())
     })
 }
 
 pub(crate) fn read_list_page_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     blk: u32,
     size_class: u16,
     mode: c_int,
@@ -329,7 +332,9 @@ pub(crate) unsafe fn ctx_lock_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub(crate) unsafe fn ctx_open_shared_inner(rel: *mut c_void) -> Result<CFsmCtx, SiftError> {
+pub(crate) unsafe fn ctx_open_shared_inner(
+    rel: *mut sift_abi::HostRel,
+) -> Result<CFsmCtx, SiftError> {
     // SAFETY: tracks allocator touch.
     unsafe { sift_fsm_track_alloc(rel) };
     let buf0 = PgBuf::lock_meta(rel, BUFFER_LOCK_SHARE)?;
@@ -357,7 +362,7 @@ pub(crate) unsafe fn ctx_exclusive_inner(c: &mut CFsmCtx) -> Result<(), SiftErro
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_ctx_open(rel: *mut c_void) -> CFsmCtx {
+pub unsafe extern "C" fn sift_fsm_ctx_open(rel: *mut sift_abi::HostRel) -> CFsmCtx {
     pg_call_res(rel, || {
         let mut c = CFsmCtx {
             rel,
@@ -405,7 +410,7 @@ pub(crate) unsafe fn fsm_h_ctx_info_rs(ctx: *const c_void) -> (*mut HostRel, u32
         | (u32::from(unsafe { sift_fsm_meta_move_active(c.rel) }) << 4)
         | (u32::from(c.reclaimed_batch) << 5)
         | (u32::from(shrink_blocked != 0) << 6);
-    (c.rel.cast::<HostRel>(), mask)
+    (c.rel, mask)
 }
 
 pub(crate) unsafe fn fsm_h_set_flag_rs(ctx: *mut c_void, which: i32, val: bool) {
@@ -479,7 +484,10 @@ impl Drop for CtxGuard {
     }
 }
 
-pub(crate) fn alloc_inner(rel: *mut c_void, nblocks: u32) -> Result<CSiftExtent, SiftError> {
+pub(crate) fn alloc_inner(
+    rel: *mut sift_abi::HostRel,
+    nblocks: u32,
+) -> Result<CSiftExtent, SiftError> {
     let mut cg = CtxGuard(unsafe { ctx_open_shared_inner(rel)? });
     let mut out = CSiftExtent {
         start: 0,
@@ -494,7 +502,7 @@ pub(crate) fn alloc_inner(rel: *mut c_void, nblocks: u32) -> Result<CSiftExtent,
 /// # Safety
 /// `rel` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_alloc(rel: *mut c_void, nblocks: u32) -> CSiftExtent {
+pub unsafe extern "C" fn sift_fsm_alloc(rel: *mut sift_abi::HostRel, nblocks: u32) -> CSiftExtent {
     pg_call_res(rel, || alloc_inner(rel, nblocks))
 }
 
@@ -509,7 +517,7 @@ pub(crate) unsafe fn alloc_reused_locked_inner(
 }
 
 pub(crate) fn alloc_below_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     npages: u64,
     max_blk: u32,
     one_run: bool,
@@ -543,7 +551,7 @@ pub(crate) fn alloc_below_inner(
 /// `rel` and `out[0..max]` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_alloc_below(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     npages: u64,
     max_blk: u32,
     one_run: bool,
@@ -560,7 +568,7 @@ pub unsafe extern "C" fn sift_fsm_alloc_below(
 /// # Safety
 /// `rel`, `out[0..max]`, and `next` must be valid.
 pub(crate) unsafe fn alloc_stream_into_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     nblocks: u64,
     chunk: u32,
     out: *mut CSiftExtent,
@@ -584,7 +592,7 @@ pub(crate) unsafe fn alloc_stream_into_inner(
 }
 
 pub(crate) unsafe fn sift_fsm_alloc_stream_into(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     nblocks: u64,
     chunk: u32,
     out: *mut CSiftExtent,
@@ -602,7 +610,7 @@ pub(crate) unsafe fn sift_fsm_alloc_stream_into(
 /// `rel` and `out[0..max]` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_alloc_stream(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     nblocks: u64,
     out: *mut CSiftExtent,
     max: c_int,

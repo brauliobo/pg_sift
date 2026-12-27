@@ -10,7 +10,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::bm::{SIFT_COL_CUT_MAX, SIFT_SCOPE_MAX};
 use crate::bm25::SiftSegEntry;
@@ -47,7 +47,7 @@ pub(super) use crate::abi::bm::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_BYTID, SIFT_SEG_
 pub(super) use crate::abi::consts::SIFT_SEG_SCOPE;
 
 pub(crate) unsafe fn maint_scope_fill_begin_rs(
-    index: *mut c_void,
+    index: *mut HostRel,
     cx: *mut HostMemCtx,
     rows: u64,
     sf_out: *mut *mut c_void,
@@ -60,7 +60,9 @@ pub(crate) unsafe fn maint_scope_fill_begin_rs(
     crate::try_status!(unsafe { sift_rs_scope_fill_begin(index, cx, rows, &mut sf, eb) });
     unsafe { *sf_out = sf.cast() };
     if !sf.is_null() {
-        let rc = crate::pg_value!(unsafe { pg::raw::private_relation(index, true, cx.cast(), eb) });
+        let rc = crate::pg_value!(unsafe {
+            pg::raw::private_relation(index.cast(), true, cx.cast(), eb)
+        });
         let nconn = rc.9 as c_int;
         let hook = unsafe { sift_scope_fill_hook(sf, conn.cast(), nconn) };
         unsafe { *fill_out = hook.cast() };
@@ -131,7 +133,7 @@ unsafe extern "C" fn vo_scope_cb(
 }
 
 pub(super) unsafe fn view_open_rs(
-    index: *mut c_void,
+    index: *mut HostRel,
     snap: *const c_void,
     cx: *mut HostMemCtx,
     out: *mut *mut RewriteViewC,
@@ -152,7 +154,7 @@ pub(super) unsafe fn view_open_rs(
     if st != SiftStatus::Ok {
         return st;
     }
-    let sc_c = crate::pg_value!(unsafe { pg::raw::scope_stale_begin(index, cx.cast(), eb) });
+    let sc_c = crate::pg_value!(unsafe { pg::raw::scope_stale_begin(index.cast(), cx.cast(), eb) });
     let scope = sc_c;
     macro_rules! alloc_z {
         ($ty:ty, $n:expr) => {{
@@ -180,7 +182,7 @@ pub(super) unsafe fn view_open_rs(
     let (mut entries, mut part, mut nrec) = (ptr::null_mut(), ptr::null_mut(), 0);
     if maint_part_kb.load(Ordering::Relaxed) > 0 && kc {
         let old = unsafe { sift_cpg_mcxt_switch(cx) };
-        let (st, pc) = unsafe { pg::raw::dir_parts_read(index, snap.cast_mut(), eb) };
+        let (st, pc) = unsafe { pg::raw::dir_parts_read(index.cast(), snap.cast_mut(), eb) };
         if st == SiftStatus::Ok {
             nrec = pc.0 as c_int;
             entries = pc.1;
@@ -194,7 +196,8 @@ pub(super) unsafe fn view_open_rs(
     }
     let mut cut_leaf = 0;
     if kc {
-        let (_, rc) = unsafe { pg::raw::private_relation(index, false, core::ptr::null_mut(), eb) };
+        let (_, rc) =
+            unsafe { pg::raw::private_relation(index.cast(), false, core::ptr::null_mut(), eb) };
         cut_leaf = unsafe { *rc.5.cast::<c_int>() };
     }
     let st = unsafe {
@@ -235,7 +238,7 @@ pub(super) unsafe fn view_open_rs(
 // ---- `sift_cpg_mrg_*` drop-in replacements ----
 
 pub(crate) unsafe fn mrg_mostly_dead_rs(
-    index: *mut c_void,
+    index: *mut HostRel,
     e: *const SiftSegEntry,
     out: *mut bool,
     eb: *mut SiftErrBuf,
@@ -244,7 +247,7 @@ pub(crate) unsafe fn mrg_mostly_dead_rs(
 }
 
 pub(crate) unsafe fn maint_wbuf_read_due_rs(
-    index: *mut c_void,
+    index: *mut HostRel,
     out: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -252,12 +255,13 @@ pub(crate) unsafe fn maint_wbuf_read_due_rs(
 }
 
 pub(crate) unsafe fn maint_buffer_request_rs(
-    index: *mut c_void,
+    index: *mut HostRel,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let env = unsafe { pg::worker_env() };
 
-    if !env.5 || unsafe { pg::recovery_in_progress() != 0 || pg::relpersistence(index) != 0 } {
+    if !env.5 || unsafe { pg::recovery_in_progress() != 0 || pg::relpersistence(index.cast()) != 0 }
+    {
         return SiftStatus::Ok;
     }
     let mut due = false;
@@ -266,7 +270,7 @@ pub(crate) unsafe fn maint_buffer_request_rs(
         return st;
     }
 
-    unsafe { pg::raw::maint_register_worker(index, 3, eb).0 }
+    unsafe { pg::raw::maint_register_worker(index.cast(), 3, eb).0 }
 }
 
 pub(crate) unsafe extern "C" fn sift_cpg_mrg_same_leaves_cb(
@@ -292,7 +296,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_same_leaves_cb(
 }
 
 pub(crate) unsafe extern "C" fn sift_cpg_mrg_wbuf_decoded_cb(
-    idx: *mut c_void,
+    idx: *mut HostRel,
     meta: *const c_void,
     seg_gen: u64,
 ) -> u64 {
@@ -300,7 +304,8 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_wbuf_decoded_cb(
     let mut eb = SiftErrBuf::zeroed();
     if unsafe {
         ({
-            let (status, value) = pg::raw::cwbuf_decoded(idx, meta.cast_mut(), seg_gen, &mut eb);
+            let (status, value) =
+                pg::raw::cwbuf_decoded(idx.cast(), meta.cast_mut(), seg_gen, &mut eb);
             c = value;
             status
         }) == SiftStatus::Ok
@@ -333,12 +338,12 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_mostly_dead_cb(
 ) -> bool {
     let mut o = false;
     let mut eb = SiftErrBuf::zeroed();
-    let _ = unsafe { mrg_mostly_dead_rs(idx, e, &mut o, &mut eb) };
+    let _ = unsafe { mrg_mostly_dead_rs(idx.cast(), e, &mut o, &mut eb) };
     o
 }
 
 pub(crate) unsafe fn sift_cpg_mrg_rel_info(
-    idx: *mut c_void,
+    idx: *mut HostRel,
     cx: *mut HostMemCtx,
     out: *mut MergeRelInfoC,
     eb: *mut SiftErrBuf,
@@ -348,9 +353,10 @@ pub(crate) unsafe fn sift_cpg_mrg_rel_info(
     if !q.8 {
         return SiftStatus::Ok;
     }
-    let rc = crate::pg_value!(unsafe { pg::raw::private_relation(idx, true, cx.cast(), eb) });
-    let (_, ac) = unsafe { pg::raw::colk_aim_rows(idx, eb) };
-    let (_, sc) = unsafe { pg::raw::colk_heap_sbs(idx, eb) };
+    let rc =
+        crate::pg_value!(unsafe { pg::raw::private_relation(idx.cast(), true, cx.cast(), eb) });
+    let (_, ac) = unsafe { pg::raw::colk_aim_rows(idx.cast(), eb) };
+    let (_, sc) = unsafe { pg::raw::colk_heap_sbs(idx.cast(), eb) };
     let o = unsafe { &mut *out };
     o.is_index = true;
     o.r = rc.1;
@@ -383,7 +389,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_exec_op(
     match op {
         1 => unsafe {
             maint_scope_fill_begin_rs(
-                cr.p[0],
+                cr.p[0].cast(),
                 cr.p[1].cast(),
                 cr.u[0],
                 &mut cr.p[3],
@@ -444,12 +450,18 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_exec_op(
         6 => {
             let mut fill = ptr::null_mut();
             crate::try_status!(unsafe {
-                conn_fill_begin_rs(cr.p[0], cr.p[1].cast(), cr.u[0], &mut fill, eb)
+                conn_fill_begin_rs(cr.p[0].cast(), cr.p[1].cast(), cr.u[0], &mut fill, eb)
             });
             if cr.b[0] {
                 let mut sf = ptr::null_mut();
                 crate::try_status!(unsafe {
-                    sift_rs_scope_fill_carry(cr.p[0], cr.p[1].cast(), cr.p[2].cast(), &mut sf, eb)
+                    sift_rs_scope_fill_carry(
+                        cr.p[0].cast(),
+                        cr.p[1].cast(),
+                        cr.p[2].cast(),
+                        &mut sf,
+                        eb,
+                    )
                 });
                 fill = unsafe { sift_scope_fill_hook(sf, fill.cast(), cr.i[0] as c_int) }.cast();
             }

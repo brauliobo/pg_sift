@@ -2,7 +2,7 @@ use crate::leaves::access;
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use std::format;
 
 use crate::am::relation_access::{
@@ -43,7 +43,7 @@ pub(super) unsafe fn cstr_lossy(p: *const c_char) -> std::borrow::Cow<'static, s
 }
 
 pub(super) unsafe fn jstmt_str(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     m: *const c_char,
     k: *const c_char,
     conc: bool,
@@ -80,8 +80,8 @@ pub(super) unsafe fn jstmt_str(
 
 pub(super) unsafe fn resolve_tagatt_rs(
     owner: u32,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     eb: *mut SiftErrBuf,
 ) -> Result<i16, SiftStatus> {
     if !unsafe { crate::am::tramps::sift_col_track_ctid(index) } {
@@ -107,8 +107,8 @@ pub(super) unsafe fn resolve_tagatt_rs(
 
 unsafe fn journal_tagatt(
     owner: u32,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     eb: *mut SiftErrBuf,
 ) -> Result<i16, SiftStatus> {
     let mut specs = ptr::null_mut();
@@ -161,7 +161,8 @@ unsafe fn journal_tagatt(
             }
             let mut ic_res: i64;
             ic_res = want1 as i64;
-            if unsafe { access::sift_cm_index_column(index, &mut ic_res, eb) } == SiftStatus::Ok
+            if unsafe { access::sift_cm_index_column(index.cast(), &mut ic_res, eb) }
+                == SiftStatus::Ok
                 && ic_res != 0
             {
                 att = want1;

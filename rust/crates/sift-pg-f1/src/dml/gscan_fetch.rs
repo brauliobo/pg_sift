@@ -30,7 +30,7 @@ use crate::host::sift_cache_scan_bytes;
 use crate::scan::source::ops::sift_col_unit_bytes;
 use crate::store::types::CSiftSegEntry;
 
-pub(crate) unsafe extern "C" fn fetch_live_dir_ver(rel: *mut c_void) -> u32 {
+pub(crate) unsafe extern "C" fn fetch_live_dir_ver(rel: *mut sift_abi::HostRel) -> u32 {
     unsafe { sift_dir_version(rel) }
 }
 
@@ -44,7 +44,7 @@ pub(crate) unsafe extern "C" fn fetch_free_ctx(p: *mut c_void) {
 }
 
 pub(crate) fn schema_of_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     seg_entry: *const CSiftSegEntry,
 ) -> Result<*const c_void, SiftError> {
@@ -56,7 +56,7 @@ pub(crate) fn schema_of_rs(
     }
     let cx = mcxt_create_small(ptr::null_mut(), c"sift_table segment layout")?;
     let res = (|| -> Result<*const c_void, SiftError> {
-        let seg = crate::dml::stor_direct::cseg_open(rel, seg_entry.cast_mut().cast(), cx)?;
+        let seg = crate::dml::stor_direct::cseg_open(rel.cast(), seg_entry.cast_mut().cast(), cx)?;
         let step = (|| -> Result<*const c_void, SiftError> {
             // SAFETY: reads `seg->schema` and its hash/cols/ncols at verified offsets.
             let seg_sc: *const c_void = unsafe { rd_at(seg, col_off::SEG_SCHEMA) };
@@ -82,9 +82,9 @@ unsafe extern "C" {
     static TransactionXmin: u32;
 }
 
-fn fetch_drop_scan_rs(st: *mut c_void, g: *mut c_void) -> Result<(), SiftError> {
-    if unsafe { (*g.cast::<GscanState>()).refs } > 0 {
-        sift_rs_f1_fcache_push_dropped(st, g);
+fn fetch_drop_scan_rs(st: *mut c_void, g: *mut GscanState) -> Result<(), SiftError> {
+    if unsafe { (*g).refs } > 0 {
+        sift_rs_f1_fcache_push_dropped(st, g.cast());
     }
     gscan_end_rs(g)
 }
@@ -111,12 +111,16 @@ fn fetch_fit_rs(st: *mut c_void, begin: bool) -> Result<c_int, SiftError> {
         }
         let g = sift_rs_f1_fcache_take(st, -res - 1);
         if !g.is_null() {
-            fetch_drop_scan_rs(st, g)?;
+            fetch_drop_scan_rs(st, g.cast())?;
         }
     }
 }
 
-fn fetch_scan_rs(rel: *mut c_void, st: *mut c_void, sb: u32) -> Result<*mut c_void, SiftError> {
+fn fetch_scan_rs(
+    rel: *mut sift_abi::HostRel,
+    st: *mut c_void,
+    sb: u32,
+) -> Result<*mut GscanState, SiftError> {
     unsafe {
         sift_rs_f1_fcache_sweep_dropped(st, false, Some(fetch_can_free), Some(fetch_free_ctx))
     };
@@ -131,26 +135,26 @@ fn fetch_scan_rs(rel: *mut c_void, st: *mut c_void, sb: u32) -> Result<*mut c_vo
             sift_rs_f1_fcache_drain_all(st, old.as_mut_ptr(), SIFT_TBL_FETCH_SCANS as c_int)
         } as usize;
         for &g in &old[..n] {
-            fetch_drop_scan_rs(st, g)?;
+            fetch_drop_scan_rs(st, g.cast())?;
         }
     }
     let existing = sift_rs_f1_fcache_find(st, sb);
     if !existing.is_null() {
-        return Ok(existing);
+        return Ok(existing.cast());
     }
     let pick = fetch_fit_rs(st, true)?;
     let prev = sift_rs_f1_fcache_take(st, pick);
     if !prev.is_null() {
-        fetch_drop_scan_rs(st, prev)?;
+        fetch_drop_scan_rs(st, prev.cast())?;
     }
     let st_cxt: *mut c_void = unsafe { rd_at(st, rel_off::CXT) };
     let old_cx = unsafe { MemoryContextSwitchTo(st_cxt) };
-    let desc = crate::table::f2::leaf_fast::relation_desc(rel);
+    let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
     let res = gscan_begin_rs(rel, desc, st, dir, ptr::null_mut(), sb);
     unsafe { MemoryContextSwitchTo(old_cx) };
     let g = res?;
-    unsafe { (*g.cast::<GscanState>()).cached = true };
-    sift_rs_f1_fcache_install(st, pick, g, sb, dir_ver, tx_xmin);
+    unsafe { (*g).cached = true };
+    sift_rs_f1_fcache_install(st, pick, g.cast(), sb, dir_ver, tx_xmin);
     Ok(g)
 }
 
@@ -163,10 +167,10 @@ pub(crate) fn fetch_trim_rs(st: *mut c_void) -> Result<(), SiftError> {
 }
 
 pub(crate) fn group_locate_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     tid: CItemPointerData,
-) -> Result<Option<(*mut c_void, u32, u32)>, SiftError> {
+) -> Result<Option<(*mut GscanState, u32, u32)>, SiftError> {
     let init: bool = unsafe { rd_at(st, rel_off::INITIALIZED) };
     let dir: *const c_void = unsafe { rd_at(st, rel_off::DIR) };
     let next_vb: u64 = unsafe { rd_at(dir, dir_off::META_NEXT_VB) };
@@ -175,7 +179,7 @@ pub(crate) fn group_locate_rs(
     }
     let sb = tid.block() / SIFT_SB_PAGES;
     let scan = fetch_scan_rs(rel, st, sb)?;
-    let gs = unsafe { &mut *scan.cast::<GscanState>() };
+    let gs = unsafe { &mut *scan };
     let res = (|| -> Result<Option<(u32, u32)>, SiftError> {
         let Some((k, pos)) = find_tid_rs(gs, tid)? else {
             return Ok(None);
@@ -183,12 +187,12 @@ pub(crate) fn group_locate_rs(
         unit_load_rs(gs, k, sb)?;
         Ok(Some((gs.token, pos)))
     })();
-    let _ = gscan_park_rs(scan);
+    let _ = gscan_park_rs(gs);
     Ok(res?.map(|(tok, pos)| (scan, tok, pos)))
 }
 
 pub(crate) fn group_fetch_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     tid: CItemPointerData,
     rv: &mut CSiftTblRowVer,
@@ -214,7 +218,7 @@ pub(crate) fn group_fetch_rs(
         _pad2: 0,
         tuple: ptr::null_mut(),
     };
-    let gs = unsafe { &mut *g.cast::<GscanState>() };
+    let gs = unsafe { &mut *g };
     let res = (|| -> Result<bool, SiftError> {
         let Some((k, pos)) = find_tid_rs(gs, tid)? else {
             return Ok(false);
@@ -231,6 +235,6 @@ pub(crate) fn group_fetch_rs(
         }
         Ok(true)
     })();
-    let _ = gscan_park_rs(g);
+    let _ = gscan_park_rs(gs);
     res
 }

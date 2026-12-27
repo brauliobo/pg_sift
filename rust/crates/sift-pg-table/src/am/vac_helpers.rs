@@ -120,7 +120,7 @@ pub unsafe fn sift_tbl_vacuum_orphan_batch_free(batch: &mut CSiftVacOrphanBatch)
 }
 
 pub unsafe fn fold_col_deltas_res(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     operation: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -158,7 +158,10 @@ pub unsafe fn fold_col_deltas_res(
 /// # Safety
 /// `rel` and `operation` must be valid pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_fold_col_deltas(rel: *mut c_void, operation: *const c_char) {
+pub unsafe extern "C" fn sift_tbl_f2_fold_col_deltas(
+    rel: *mut sift_abi::HostRel,
+    operation: *const c_char,
+) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(rel, || fold_col_deltas_res(rel, operation));

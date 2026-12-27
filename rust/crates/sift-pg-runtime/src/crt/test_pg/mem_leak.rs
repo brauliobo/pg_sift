@@ -57,7 +57,7 @@ fn mcxt_info(
 ) -> CtResult<(*mut c_void, *mut c_void, String, bool, u64, *mut c_void)> {
     let mut a = SiftCoreTestArgs::default()
         .counts(&[1])
-        .pointers(&[cx])
+        .pointers((cx,))
         .flags(&[false, recursive]);
     ct_op(5, &mut a, err)?;
     let name = if a.p[3].is_null() {
@@ -361,7 +361,7 @@ unsafe extern "C" fn emit_trace_cb(
     let Ok(kd) = text_datum(&k, err) else {
         return SiftStatus::ErrHostPropagate;
     };
-    srf_put(fc, &[sd, seq, kd, bytes], &[false; 4], err)
+    srf_put(fc.cast(), &[sd, seq, kd, bytes], &[false; 4], err)
         .err()
         .unwrap_or(SiftStatus::Ok)
 }
@@ -382,7 +382,7 @@ unsafe extern "C" fn emit_kind_cb(
     let Ok(kd) = text_datum(&k, err) else {
         return SiftStatus::ErrHostPropagate;
     };
-    srf_put(fc, &[sd, kd, cnt as u64, bytes], &[false; 4], err)
+    srf_put(fc.cast(), &[sd, kd, cnt as u64, bytes], &[false; 4], err)
         .err()
         .unwrap_or(SiftStatus::Ok)
 }
@@ -390,8 +390,8 @@ unsafe extern "C" fn emit_kind_cb(
 pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<Option<u64>> {
     match id {
         49 => {
-            let kind = fc_text(fc, 0, err)?;
-            let relid = fc_oid(fc, 1, err)?;
+            let kind = fc_text(fc.cast(), 0, err)?;
+            let relid = fc_oid(fc.cast(), 1, err)?;
             let cls = classify_leak_kind(&kind);
             if cls <= 0 {
                 return Err(ct_err(&format!("unknown leak kind \"{kind}\""), err));
@@ -403,7 +403,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             ct_op(2, &mut oa, err)?;
             let mut ca = SiftCoreTestArgs::default()
                 .counts(&[1])
-                .pointers(&[oa.p[0]])
+                .pointers((oa.p[0],))
                 .signed(&[1]);
             ct_op(2, &mut ca, err)?;
             let mut a = SiftCoreTestArgs::default().counts(&[2, cls as u32, relid]);
@@ -411,9 +411,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             Ok(Some(0))
         }
         50 => {
-            let mut a = SiftCoreTestArgs::default()
-                .counts(&[3])
-                .flags(&[fc_bool(fc, 0, err)?]);
+            let mut a =
+                SiftCoreTestArgs::default()
+                    .counts(&[3])
+                    .flags(&[fc_bool(fc.cast(), 0, err)?]);
             ct_op(5, &mut a, err)?;
             if !a.b[1] {
                 return Ok(None);
@@ -438,13 +439,13 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             Ok(Some(a.i[0] as u64))
         }
         54 => {
-            let relid = fc_oid(fc, 0, err)?;
-            let n = fc_i32(fc, 1, err)?;
+            let relid = fc_oid(fc.cast(), 0, err)?;
+            let n = fc_i32(fc.cast(), 1, err)?;
             for _ in 0..n {
                 let mut ctx = [0u8; 256];
                 let mut a = SiftCoreTestArgs::default()
                     .counts(&[7, 1, relid])
-                    .pointers(&[ctx.as_mut_ptr().cast()]);
+                    .pointers((ctx.as_mut_ptr(),));
                 ct_op(6, &mut a, err)?;
                 a.n[1] = 3;
                 ct_op(6, &mut a, err)?;
@@ -454,8 +455,8 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             Ok(Some(0))
         }
         55 => {
-            srf_init(fc, err)?;
-            let old = switch_mcxt(srf_per_query_mcxt(fc, err)?);
+            srf_init(fc.cast(), err)?;
+            let old = switch_mcxt(srf_per_query_mcxt(fc.cast(), err)?);
             let nm = sift_rs_memt_mark_count();
             let r: CtResult<()> = (|| {
                 for i in 0..nm {
@@ -486,7 +487,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                         0
                     };
                     srf_put(
-                        fc,
+                        fc.cast(),
                         &[text_datum(&ns, err)?, v[0], v[1], v[2], v[3], ps],
                         &[false, false, false, false, false, !hp],
                         err,
@@ -496,14 +497,14 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             })();
             switch_mcxt(old);
             r?;
-            if fc_bool(fc, 0, err)? {
+            if fc_bool(fc.cast(), 0, err)? {
                 sift_rs_memt_reset();
             }
             Ok(Some(0))
         }
         56 | 57 => {
-            srf_init(fc, err)?;
-            let old = switch_mcxt(srf_per_query_mcxt(fc, err)?);
+            srf_init(fc.cast(), err)?;
+            let old = switch_mcxt(srf_per_query_mcxt(fc.cast(), err)?);
             let st = if id == 56 {
                 unsafe { sift_rs_memt_dump_kinds(fc, emit_kind_cb, err) }
             } else {
@@ -515,7 +516,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         58 => Ok(Some(sift_shm_mem_admitted() as u64)),
         59 => run_mem_admission(fc, err).map(|()| Some(0)),
         60 => {
-            let alloc_kb = fc_i32(fc, 0, err)?;
+            let alloc_kb = fc_i32(fc.cast(), 0, err)?;
             if alloc_kb > 0 {
                 let nchunks = (alloc_kb / 32).max(1) as usize;
                 let mut chunks: Vec<Vec<u8>> = Vec::with_capacity(nchunks);
@@ -529,7 +530,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             a.p[0] = ptr::from_mut(&mut rep).cast();
             ct_op(5, &mut a, err)?;
             res_row(
-                fc,
+                fc.cast(),
                 &[
                     rep.rss_before,
                     rep.rss_after,
@@ -549,9 +550,14 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
 fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
     const CLASS_NAMES: [&CStr; 3] = [c"work", c"hash", c"maint"];
     const BUDGETS: [u64; 3] = [131_072, 262_144, 1_048_576];
-    srf_init(fc, err)?;
+    srf_init(fc.cast(), err)?;
     let meas = |name: &str, bytes: u64, cap: u64, eb: *mut SiftErrBuf| -> CtResult<()> {
-        srf_put(fc, &[text_datum(name, eb)?, bytes, cap], &[false; 3], eb)
+        srf_put(
+            fc.cast(),
+            &[text_datum(name, eb)?, bytes, cap],
+            &[false; 3],
+            eb,
+        )
     };
     let mut slots = [[[0u8; 112]; 2]; 3];
     for c in 0..3 {

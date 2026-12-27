@@ -22,13 +22,13 @@ use crate::win::plan_node::*;
 /* ---- Planner ---- */
 
 pub unsafe fn clause_var(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     sgc: *mut c_void,
     relid: u32,
 ) -> Result<*mut c_void, SiftError> {
     // SAFETY: reads `root->parse->targetList` and fetches SortGroupClause expr.
     unsafe {
-        let rtf = node_fields(19, root)?;
+        let rtf = node_fields(19, root.cast())?;
         let qf = node_fields(20, u64_p(rtf[0]))?;
         let e = c_try(|| get_sortgroupclause_expr(sgc, u64_p(qf[2])))?;
         if node_tag(e) != PWT_TAG_VAR {
@@ -81,7 +81,7 @@ pub unsafe fn vars_of(
 }
 
 pub unsafe fn streamed_pathkeys(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     wc: *const c_void,
     mode: i32,
 ) -> Result<*mut c_void, SiftError> {
@@ -99,11 +99,11 @@ pub unsafe fn streamed_pathkeys(
                 return Ok(ptr::null_mut());
             }
         }
-        let rtf = node_fields(19, root)?;
+        let rtf = node_fields(19, root.cast())?;
         let qf = node_fields(20, u64_p(rtf[0]))?;
         if list_len(u64_p(qf[5])) > 1 {
             let cat = c_try(|| list_concat_copy(pclause, oclause))?;
-            return c_try(|| make_pathkeys_for_sortclauses(root, cat, u64_p(qf[2])));
+            return c_try(|| make_pathkeys_for_sortclauses(root.cast(), cat, u64_p(qf[2])));
         }
         Ok(u64_p(rtf[6]))
     }

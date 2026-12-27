@@ -736,7 +736,7 @@ pub unsafe fn sift_r3_part_stream_abort(w_raw: *mut c_void) {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_part_stream_release_parts(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     descs: *const CPartDesc,
     nparts: c_int,

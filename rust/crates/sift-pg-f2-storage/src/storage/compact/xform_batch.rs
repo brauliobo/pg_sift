@@ -7,7 +7,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_f2_compact::visit::CompactVisit;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_compact::digest::{
     CompactLineageGran, CompactLineageSrc, SIFT_CLNG_GRANULE_CONCAT, SIFT_CLNG_GRANULE_MAP,
     SIFT_CLNG_WHOLE_PARTS,
@@ -51,14 +51,14 @@ thread_local! {
 }
 
 fn read_sec_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     tag: u16,
 ) -> Result<(*mut c_void, u64), SiftError> {
     read_sec_raw_try(rel, part, tag)
 }
 
-fn rel_loc_key(rel: *mut c_void) -> [u32; 3] {
+fn rel_loc_key(rel: *mut HostRel) -> [u32; 3] {
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads `rel->rd_locator`.
     unsafe { sift_f2d_rel_locator(rel, &mut loc) };
@@ -178,7 +178,7 @@ fn parse_corr_into_view(
 }
 
 fn read_event_section_kept(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     tag: u16,
     name: &str,
@@ -219,7 +219,7 @@ unsafe fn init_ev_outputs(
 /// # Safety
 /// `e` may be null; `out` and `ok_out` must be writable.
 pub(crate) unsafe extern "C" fn sift_rs_xform_read_event_full(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftTransformDirEntry,
     load_corrs: bool,
     out: *mut CSiftTransformEventView,
@@ -285,7 +285,7 @@ pub(crate) unsafe extern "C" fn sift_rs_xform_read_event_full(
 /// # Safety
 /// `out` and `ok_out` writable.
 pub(crate) unsafe fn sift_rs_xform_read_cached_part_ev(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_gen: u64,
     header_blk: u32,
     out: *mut CSiftTransformEventView,
@@ -320,7 +320,7 @@ pub(crate) unsafe fn sift_rs_xform_read_cached_part_ev(
 /// # Safety
 /// `part` may be null; `out` and `ok_out` writable.
 pub(crate) unsafe extern "C" fn sift_rs_xform_read_part_ev(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     out: *mut CSiftTransformEventView,
     ok_out: *mut bool,
@@ -414,7 +414,7 @@ pub unsafe fn sift_transform_event_free(v: *mut CSiftTransformEventView) {
 /// # Safety
 /// `part`, `out`, `ok_out` must be valid.
 pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     out: *mut CSiftCompactLineageView,
     ok_out: *mut bool,

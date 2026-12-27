@@ -7,7 +7,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::ws::{
     SiftAggBatchC, SiftColWTestC, SiftF1RangeC, SiftF1RelC, SiftF1ScanC, SiftF1TypeTestC,
@@ -101,7 +101,7 @@ pub(crate) unsafe fn lane_entry_rs(
 }
 
 pub(crate) unsafe fn shape_ways_rs(
-    index: *mut c_void,
+    index: *mut HostRel,
     lay: *const SiftSrcLayoutC,
     q: *const c_void,
     ways: &mut Vec<SiftSrcPruneC>,
@@ -174,7 +174,7 @@ pub(crate) unsafe fn shape_ways_rs(
         pg::raw::col_shape_op(
             def.cast_mut().cast(),
             u64::from(opno),
-            index,
+            index.cast(),
             i64::from(col),
             err,
         )
@@ -245,7 +245,7 @@ pub(crate) unsafe fn shape_ways_rs(
 }
 
 pub(crate) unsafe fn shape_qual_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     lay: *const SiftSrcLayoutC,
     q: *const c_void,
     out: *mut SiftSrcPruneC,
@@ -386,14 +386,14 @@ pub(crate) unsafe fn f1_rel_close_try(r: *const SiftF1RelC, err: *mut SiftErrBuf
 }
 
 pub(crate) unsafe fn table_relation_size_try(
-    heap: *mut c_void,
+    heap: *mut HostRel,
 ) -> Result<u64, sift_host::SiftError> {
     let c = unsafe { pg::table_relation_size(heap) }?;
     Ok(c)
 }
 
 pub(crate) unsafe fn f1_found_leaf_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     lay: *const SiftSrcLayoutC,
     attno: c_int,
 ) -> Result<*const SiftSrcLeafC, sift_host::SiftError> {
@@ -623,7 +623,7 @@ pub(crate) unsafe fn src_open_post_try(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn open_reader_key_range_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     bounds: *const SiftSrcBoundC,
     nbound: c_int,
     s: *const c_void,
@@ -637,7 +637,7 @@ pub(crate) unsafe fn open_reader_key_range_try(
         nbound,
     };
     let call = unsafe {
-        pg::raw::reader_col_key_range_by(index, (&raw mut k).cast(), keys_out.cast(), err)
+        pg::raw::reader_col_key_range_by(index.cast(), (&raw mut k).cast(), keys_out.cast(), err)
     };
     // SAFETY: valid out pointer.
     unsafe { cpg_out(call, has_out, |c| c != 0) }

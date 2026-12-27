@@ -213,13 +213,13 @@ pub use crate::f2::storage::l0::ops::pg_l0::{
 fn page_init_payload(pg: *mut c_char) {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
-        let special = *pg.cast::<u8>().add(16).cast::<u16>() as usize;
+        let special = *pg.byte_add(16).cast::<u16>() as usize;
         ptr::write_bytes(
             pg.cast::<u8>().add(SIFT_L0_PAGE_DATA_OFFSET),
             0,
             special - SIFT_L0_PAGE_DATA_OFFSET,
         );
-        *pg.cast::<u8>().add(12).cast::<u16>() = SIFT_L0_PAGE_DATA_OFFSET as u16;
+        *pg.byte_add(12).cast::<u16>() = SIFT_L0_PAGE_DATA_OFFSET as u16;
     }
 }
 
@@ -229,7 +229,7 @@ fn slab_format(pg: *mut c_char, prev: u32, chain_pages: u16, chain_rows: u32) {
     let sl = unsafe { sift_r3_pf_page_data(pg).cast::<u8>() };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
-        *pg.cast::<u8>().add(12).cast::<u16>() =
+        *pg.byte_add(12).cast::<u16>() =
             (SIFT_L0_PAGE_DATA_OFFSET + SIZEOF_L0_SLAB_HDR as usize) as u16;
         *sl.cast::<u32>() = SIFT_L0_SLAB_MAGIC;
         *sl.add(4).cast::<u16>() = SIFT_L0_SLAB_REV | SIFT_L0_SLAB_NOCRC_OPEN;
@@ -260,7 +260,7 @@ fn dir_format(pg: *mut c_char, d: &CL0ShardDirData, floor: u64) {
     unsafe {
         *sl.add(4).cast::<u16>() = SIFT_L0_SLAB_SHARD_DIR;
         *sl.add(24).cast::<u64>() = floor;
-        *pg.cast::<u8>().add(12).cast::<u16>() += core::mem::size_of::<CL0ShardDirData>() as u16;
+        *pg.byte_add(12).cast::<u16>() += core::mem::size_of::<CL0ShardDirData>() as u16;
         ptr::copy_nonoverlapping(
             (d as *const CL0ShardDirData).cast::<u8>(),
             sl.add(SIZEOF_L0_SLAB_HDR as usize),
@@ -497,7 +497,7 @@ fn visit_stop(v: &CL0ScanVisitor) -> Result<bool, SiftError> {
 
 fn scan_batches(pg: *const c_char, v: &CL0ScanVisitor) -> Result<bool, SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let lower = unsafe { *pg.cast::<u8>().add(12).cast::<u16>() } as usize;
+    let lower = unsafe { *pg.byte_add(12).cast::<u16>() } as usize;
     let first = SIFT_L0_PAGE_DATA_OFFSET + SIZEOF_L0_SLAB_HDR as usize;
     if lower < first || lower > 8192 {
         return Err(corrupt_err("sift: L0 slab page pd_lower out of range"));

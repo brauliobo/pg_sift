@@ -9,7 +9,7 @@ use super::pg_host::{
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::{
     SiftScopeBaseBinsC, SiftScopeCubeAccC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeNeedMaskC,
@@ -72,9 +72,9 @@ pub(super) struct F2bScopeOpen {
     span: CSiftScopeSpan,
     complete_maps: bool,
     live: bool,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     owner: *mut c_void,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     store: *mut CF2Store,
     cx: *mut c_void,
     old: *mut c_void,
@@ -89,7 +89,7 @@ pub(super) struct F2bScopeOpen {
 
 #[inline]
 pub(super) unsafe fn sift_pg_w5b_plan_hydrated_get(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cx: *mut c_void,
     out: *mut *const c_void,
     err: *mut SiftErrBuf,
@@ -228,7 +228,7 @@ pub(crate) unsafe fn sift_f2b_open_summary(
     let o = unsafe { &mut *o_ptr };
     unsafe {
         sift_f2_scope_open_ref(
-            o.owner,
+            o.owner.cast(),
             o.sref,
             (&raw mut (*o.sc).meta).cast(),
             SIFT_SMETA_OPEN_LAZY_TOPK,
@@ -449,7 +449,8 @@ pub(crate) unsafe fn sift_f2b_open_parts(
         if !nd.dim_bins {
             cfg.shape.dim_bins = false;
         }
-        cfg.mem = sift_f2s_mem_open(o.heap, o.owner, o.store.cast(), o.cfg.cast(), false).cast();
+        cfg.mem =
+            sift_f2s_mem_open(o.heap, o.owner.cast(), o.store.cast(), o.cfg.cast(), false).cast();
         let p_ptr = sift_f2s_parts_new(
             o.rel,
             o.store.cast(),
@@ -527,7 +528,15 @@ pub(crate) unsafe fn sift_f2b_open_request_refresh(
 ) -> SiftStatus {
     let o = unsafe { &*o_ptr };
     unsafe {
-        sift_pg_w5b_refresh_for_edits(if o.owner != o.rel { o.owner } else { o.rel }, true, e)
+        sift_pg_w5b_refresh_for_edits(
+            if o.owner != o.rel.cast() {
+                o.owner.cast()
+            } else {
+                o.rel
+            },
+            true,
+            e,
+        )
     }
 }
 
@@ -550,7 +559,7 @@ pub(crate) unsafe fn sift_f2b_open_pair_edits(
     let o = unsafe { &mut *o_ptr };
     unsafe {
         *told = sift_f2s_pair_edits(
-            o.owner,
+            o.owner.cast(),
             o.ord,
             &(*o.sc).meta,
             o.snap,
@@ -574,7 +583,7 @@ pub(crate) unsafe fn sift_f2b_open_stamp(o_ptr: *mut F2bScopeOpen) {
     } else {
         0
     };
-    p.membership_epoch = if o.owner != o.rel && m.hdr.meta_epoch != 0 {
+    p.membership_epoch = if o.owner != o.rel.cast() && m.hdr.meta_epoch != 0 {
         m.hdr.meta_epoch
     } else {
         p.pair_gen

@@ -5,8 +5,8 @@ use super::*;
 /// Rebuilds a compacted lookup-derived part (`sift_merge_lookup_part_build` implementation).
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn merge_lookup_part_build_exec(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     spec: *const CPreaggIndexSpec,
     src: *const SiftDerivedSourcePart,
@@ -27,7 +27,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         let dir = sift_part_granule_dir(base_rel, base_part.cast());
         let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
         let remap = match (*(*(*base).store).host).build_col_remap {
-            Some(f) => f((*base).store, base_rel, base_part, outer),
+            Some(f) => f((*base).store, base_rel.cast(), base_part, outer),
             None => ptr::null_mut(),
         };
         if !(*spec).image_leaves.is_null() || !remap.is_null() {
@@ -56,7 +56,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
                 }
                 let ul = leaf as usize;
                 if !load_lineage_dict_for_leaf(
-                    base_rel,
+                    base_rel.cast(),
                     base_part,
                     lin,
                     leaf,
@@ -287,7 +287,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
             && (!sec[1].data.is_null() || sec[1].fill.is_some());
         let has_rdep = has_deps
             && if !sec[1].data.is_null() {
-                (sec[1].data.cast::<u8>().add(6).cast::<u16>().read() & SIFT_LDEP_HDR_HAS_RDEP) != 0
+                (sec[1].data.byte_add(6).cast::<u16>().read() & SIFT_LDEP_HDR_HAS_RDEP) != 0
             } else {
                 sift_deps_writer_has_rdep(sec[1].fill_arg.cast())
             };

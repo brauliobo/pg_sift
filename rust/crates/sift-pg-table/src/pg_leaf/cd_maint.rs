@@ -13,7 +13,7 @@ use core::ptr;
 
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_BOUND_COMPS};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
 
@@ -203,7 +203,7 @@ pub unsafe fn mc_map_ref(pm: *mut c_void) -> *mut c_void {
 }
 
 pub unsafe fn mc_req_info_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e_p: *const c_void,
     v_p: *mut c_void,
     o_p: *mut CMapCacheReqInfo,
@@ -267,7 +267,7 @@ pub unsafe fn mc_req_info_try(
 }
 
 pub unsafe fn mc_tail_info_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e_p: *const c_void,
     vt_p: *const c_void,
     o_p: *mut CMapTailInfo,
@@ -381,7 +381,7 @@ pub unsafe fn cd_mc_vis_init(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cd_mc_watch_read_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const c_void,
     vt: *const c_void,
     ver: u64,
@@ -408,7 +408,7 @@ pub unsafe fn cd_mc_watch_read_try(
 }
 
 pub unsafe fn cd_page_chain_pages(pg: *const c_char) -> c_int {
-    c_int::from(unsafe { *pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + 18).cast::<u16>() })
+    c_int::from(unsafe { *pg.byte_add(SIFT_PAGE_HDR_SIZE + 18).cast::<u16>() })
 }
 
 pub unsafe fn cd_pm_info(pm: *const c_void, ng: &mut u32, bytes: &mut usize) {
@@ -547,7 +547,7 @@ pub unsafe fn cdf_finish_rs(txn: *mut c_void) -> Result<(), SiftError> {
 }
 
 pub unsafe fn cdf_flush_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     txn: *mut c_void,
     pr: bool,
     at_end: bool,
@@ -612,7 +612,7 @@ pub unsafe fn cdf_flush_rs(
 }
 
 pub unsafe fn cdf_stage_event_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     ev: c_int,
     sub: u32,
@@ -640,7 +640,7 @@ pub unsafe extern "C" fn sift_rs_cdf_stage_cb(
 }
 
 pub unsafe extern "C" fn sift_rs_cdf_flush_cb(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     txn: *mut c_void,
     pr: bool,
     at_end: bool,

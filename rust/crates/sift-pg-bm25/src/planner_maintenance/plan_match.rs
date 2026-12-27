@@ -94,7 +94,10 @@ pub(crate) fn key_is_whole(
     Ok(true)
 }
 
-pub(crate) fn index_matches_key(index: *mut c_void, expr: *mut c_void) -> Result<bool, SiftError> {
+pub(crate) fn index_matches_key(
+    index: *mut sift_abi::HostIndexOptInfo,
+    expr: *mut c_void,
+) -> Result<bool, SiftError> {
     let cat = catalog_oids()?;
     let idx = super::plan_ast::idx_info(index);
     if idx.am as u32 != cat.am {
@@ -107,7 +110,7 @@ pub(crate) fn index_matches_key(index: *mut c_void, expr: *mut c_void) -> Result
 
 fn unwrap_promotable_clause(
     mut clause: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostIndexOptInfo,
 ) -> Result<Option<(host::IdxInfo, host::NodeInfo)>, SiftError> {
     let idx = idx_info(index);
     let mut ci = node_inspect(clause);
@@ -124,7 +127,7 @@ fn unwrap_promotable_clause(
 
 pub(crate) fn match_clause(
     clause: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostIndexOptInfo,
 ) -> Result<Option<*mut c_void>, SiftError> {
     let cat = catalog_oids()?;
     let Some((idx, ci)) = unwrap_promotable_clause(clause, index)? else {
@@ -162,7 +165,7 @@ pub(crate) fn match_clause(
 
 fn match_any_clause(
     clause: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostIndexOptInfo,
 ) -> Result<Option<*mut c_void>, SiftError> {
     let cat = catalog_oids()?;
     let Some((_, ci)) = unwrap_promotable_clause(clause, index)? else {
@@ -181,7 +184,7 @@ fn match_any_clause(
 
 fn match_or_clause(
     mut clause: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostIndexOptInfo,
 ) -> Result<Option<*mut c_void>, SiftError> {
     let idx = super::plan_ast::idx_info(index);
     let ci = node_inspect(clause);
@@ -216,7 +219,10 @@ fn match_or_clause(
     Ok(Some(arr))
 }
 
-pub(crate) fn rel_secured(root: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
+pub(crate) fn rel_secured(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+) -> Result<bool, SiftError> {
     let qsec = root_info(root).security;
     let br = host::rel_info(rel).restricts;
     let n = list_len(br);
@@ -238,9 +244,9 @@ pub(crate) fn rinfo_pushable(ri: *mut c_void) -> Result<bool, SiftError> {
 }
 
 pub(crate) fn scan_match_clause(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     mut clause: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostIndexOptInfo,
     ranked: bool,
 ) -> Result<Option<*mut c_void>, SiftError> {
     let g = planner_globals();
@@ -351,15 +357,21 @@ pub(crate) fn cuts_from_above(cuts: *mut c_void, relid: u32) -> Result<bool, Sif
     Ok(false)
 }
 
-pub(crate) fn is_partition(rel: *mut c_void) -> Result<bool, SiftError> {
+pub(crate) fn is_partition(rel: *mut sift_abi::HostRelOptInfo) -> Result<bool, SiftError> {
     Ok(host::rel_info(rel).kind == i64::from(pg_layout().relopt_other_member_rel))
 }
 
-fn pathkey_members(pk: *mut c_void, rel: *mut c_void) -> Result<*mut c_void, SiftError> {
+fn pathkey_members(
+    pk: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
+) -> Result<*mut c_void, SiftError> {
     Ok(host::path_members(pk, rel)?)
 }
 
-fn pathkey_exprs(pk: *mut c_void, rel: *mut c_void) -> Result<*mut c_void, SiftError> {
+fn pathkey_exprs(
+    pk: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
+) -> Result<*mut c_void, SiftError> {
     let members = pathkey_members(pk, rel)?;
     let mut exprs = ptr::null_mut();
     let n = list_len(members);
@@ -370,7 +382,10 @@ fn pathkey_exprs(pk: *mut c_void, rel: *mut c_void) -> Result<*mut c_void, SiftE
     Ok(exprs)
 }
 
-pub(crate) fn score_exprs(root: *mut c_void, rel: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(crate) fn score_exprs(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+) -> Result<*mut c_void, SiftError> {
     let part = is_partition(rel)?;
     let ri = host::rel_info(rel);
     let relid = ri.relid as u32;
@@ -401,7 +416,7 @@ pub(crate) fn score_exprs(root: *mut c_void, rel: *mut c_void) -> Result<*mut c_
     Ok(own)
 }
 
-fn is_score_key(pk: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
+fn is_score_key(pk: *mut c_void, rel: *mut sift_abi::HostRelOptInfo) -> Result<bool, SiftError> {
     if !host::descending(pk) {
         return Ok(false);
     }
@@ -417,8 +432,8 @@ fn is_score_key(pk: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
 }
 
 pub(crate) fn sorted_by_score(
-    root: *mut c_void,
-    rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<Option<*mut c_void>, SiftError> {
     let qpk = super::plan_ast::root_info(root).pathkeys;
     if qpk.is_null() {
@@ -428,7 +443,7 @@ pub(crate) fn sorted_by_score(
     Ok(is_score_key(pk, rel)?.then_some(pk))
 }
 
-pub(crate) fn query_limit(root: *mut c_void) -> Result<i64, SiftError> {
+pub(crate) fn query_limit(root: *mut sift_abi::HostPlannerInfo) -> Result<i64, SiftError> {
     let lt = super::plan_ast::root_info(root).limit;
     if !(lt > 0.0) {
         return Ok(0);
@@ -439,7 +454,10 @@ pub(crate) fn query_limit(root: *mut c_void) -> Result<i64, SiftError> {
     Ok(lt.ceil() as i64)
 }
 
-pub(crate) fn scan_limit(root: *mut c_void, ranked: bool) -> Result<i64, SiftError> {
+pub(crate) fn scan_limit(
+    root: *mut sift_abi::HostPlannerInfo,
+    ranked: bool,
+) -> Result<i64, SiftError> {
     let k = query_limit(root)?;
     let qpk = super::plan_ast::root_info(root).pathkeys;
     if !ranked {
@@ -453,8 +471,8 @@ pub(crate) fn scan_limit(root: *mut c_void, ranked: bool) -> Result<i64, SiftErr
 }
 
 pub(crate) fn joined_limit(
-    root: *mut c_void,
-    rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
     k: i64,
     kept: f64,
     skip: *mut c_void,
@@ -498,7 +516,7 @@ pub(crate) fn joined_limit(
     Ok(k.max(est))
 }
 
-pub(crate) fn param_limits(root: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(crate) fn param_limits(root: *mut sift_abi::HostPlannerInfo) -> Result<*mut c_void, SiftError> {
     let q = host::query_limit(root);
     if !q.simple || q.count.is_null() {
         return Ok(ptr::null_mut());
@@ -538,8 +556,8 @@ impl Default for KeyedOrder {
 }
 
 pub(crate) fn keyed_order(
-    root: *mut c_void,
-    rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<Option<KeyedOrder>, SiftError> {
     let mut ko = KeyedOrder::default();
     let qpk = super::plan_ast::root_info(root).pathkeys;

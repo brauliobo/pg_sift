@@ -6,7 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 
 use crate::common::{host_alloc_in, host_free_ptr};
 use crate::preagg::elem_month::CSiftF2GranOffer;
@@ -141,7 +141,7 @@ unsafe fn sift_f2agg_mcxt_create(
 
 #[inline]
 pub(crate) unsafe fn sift_f2e_pg_read_sec_in_cx(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     tag: u16,
     cx: *mut HostMemCtx,

@@ -32,7 +32,11 @@ const F_INT2MOD: u64 = 155;
 const F_INT4MOD: u64 = 156;
 const F_INT8MOD: u64 = 945;
 
-fn own_quals_sel(root: *mut c_void, rel: *mut c_void, v_attno: i16) -> Result<f64, SiftError> {
+fn own_quals_sel(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut c_void,
+    v_attno: i16,
+) -> Result<f64, SiftError> {
     let rli = query::rel_lists(rel);
     let baserestrict = rli.restrictions;
     let mut own: *mut c_void = ptr::null_mut();
@@ -51,7 +55,7 @@ fn own_quals_sel(root: *mut c_void, rel: *mut c_void, v_attno: i16) -> Result<f6
     }
     let mut sa = SiftPbLeafArgs::default();
     sa.u[0] = 1; // clauselist_selectivity(root, own, 0, JOIN_INNER, NULL)
-    sa.p[0] = root;
+    sa.p[0] = root.cast();
     sa.p[1] = own;
     sa.i[0] = 0;
     let res = backend::core_ops::tail::selectivity(&mut sa);
@@ -88,7 +92,7 @@ fn leaf_values(cq: &CardQueryBuf, cs: &SiftColCardStats, leaf: i32) -> f64 {
 }
 
 fn span_groups(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     v_type: u32,
     v_attno: i16,
@@ -150,7 +154,7 @@ fn strip_other_vars(
 }
 
 fn calendar_groups(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     ix: *const c_void,
     view: *const SiftCardStatsView,
@@ -317,7 +321,7 @@ fn modulo_groups(
 
 #[allow(clippy::too_many_arguments)]
 fn key_groups(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     ix: *const c_void,
     view: *const SiftCardStatsView,
@@ -361,7 +365,7 @@ fn key_groups(
 }
 
 fn mstats_pg_fresh(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *const c_void,
     ix: *const c_void,
     view: *const SiftCardStatsView,
@@ -390,7 +394,7 @@ fn mstats_pg_fresh(
         let one = pg_list_make1(expr)?;
         let mut eg = SiftPbLeafArgs::default();
         eg.u[0] = 5; // estimate_num_groups(root, one, rows, NULL, NULL)
-        eg.p[0] = root;
+        eg.p[0] = root.cast();
         eg.p[1] = one;
         eg.d[0] = rows;
         let res = backend::core_ops::tail::selectivity(&mut eg);
@@ -407,7 +411,7 @@ fn mstats_pg_fresh(
 }
 
 pub fn card_groups_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     ix: *const c_void,
     view: *const SiftCardStatsView,
@@ -480,7 +484,7 @@ pub fn card_groups_rs(
     if nge > 1 && card_ndistinct_stats_rs(rel) {
         let mut eg = SiftPbLeafArgs::default();
         eg.u[0] = 5;
-        eg.p[0] = root;
+        eg.p[0] = root.cast();
         eg.p[1] = group_exprs.cast_mut();
         eg.d[0] = rows;
         backend::core_ops::tail::selectivity(&mut eg)?;

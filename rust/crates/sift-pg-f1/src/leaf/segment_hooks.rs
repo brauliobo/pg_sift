@@ -23,7 +23,7 @@ use crate::table::col::dict::SiftCDictC;
 use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 // =========================================================================
 // Seg drop-in wrappers (replacing `f1_pg_seg.c`)
@@ -276,7 +276,7 @@ pub(crate) unsafe fn sift_r3_cunit_row_keys(
 }
 
 pub(crate) unsafe fn sift_r3_probe_check_heap(
-    index: *mut c_void,
+    index: *mut HostRel,
     attno: i16,
     col_type: u8,
     hatt_out: &mut i16,
@@ -320,14 +320,14 @@ pub(crate) unsafe fn sift_r3_probe_check_heap(
         unsafe { *ok_out = ok };
 
         // SAFETY: close opened heap relation.
-        return unsafe { pg::raw::relation_close(c.1, err).0 };
+        return unsafe { pg::raw::relation_close(c.1.cast(), err).0 };
     }
     SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_r3_probe_open_rel(
     hrel: u32,
-    rel_out: *mut *mut c_void,
+    rel_out: *mut *mut HostRel,
     nblocks_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -335,20 +335,22 @@ pub(crate) unsafe fn sift_r3_probe_open_rel(
     if st == SiftStatus::Ok {
         // SAFETY: valid out pointers.
         unsafe {
-            *rel_out = c.1;
+            *rel_out = c.1.cast();
             *nblocks_out = c.0 as u32;
         }
     }
     st
 }
 
-pub(crate) unsafe fn sift_r3_probe_close_rel(rel: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_r3_probe_close_rel(
+    rel: *mut sift_abi::HostRel,
+) -> Result<(), sift_host::SiftError> {
     unsafe { pg::relation_close(rel) }
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_probe_read_key(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     off: u16,
     att: i16,
@@ -360,7 +362,7 @@ pub(crate) unsafe fn sift_r3_probe_read_key(
 ) -> SiftStatus {
     let (st, c) = unsafe {
         pg::raw::read_buffer(
-            rel,
+            rel.cast(),
             u64::from(off),
             u64::from(blk),
             i64::from(att),
@@ -451,15 +453,15 @@ pub(crate) unsafe fn sift_r3_sr_read_ranges(
 }
 
 pub(crate) unsafe fn sift_r3_format_error(
-    index: *mut c_void,
+    index: *mut HostRel,
     fmt: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::segment_error(index, i64::from(fmt)) }
+    unsafe { pg::segment_error(index.cast(), i64::from(fmt)) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_seg_read_header_used(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntry,
     used: &mut u32,
     out: *mut *mut SiftSegHeaderDataC,
@@ -603,7 +605,7 @@ pub(crate) unsafe fn sift_r3_live_bits(
 }
 
 pub(crate) unsafe fn sift_r3_dir_read(
-    index: *mut c_void,
+    index: *mut HostRel,
     kind: c_int,
     keys: *const c_void,
     out: *mut *mut c_void,
@@ -641,8 +643,7 @@ pub(crate) unsafe fn sift_r3_dir_segs(
     unsafe {
         *nsegs_out = (*snap.cast::<CSiftDirSnapshot>()).nsegs;
         snap.cast_mut()
-            .cast::<u8>()
-            .add(core::mem::size_of::<CSiftDirSnapshot>())
+            .byte_add(core::mem::size_of::<CSiftDirSnapshot>())
             .cast()
     }
 }

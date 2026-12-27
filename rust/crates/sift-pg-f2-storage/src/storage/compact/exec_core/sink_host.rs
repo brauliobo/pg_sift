@@ -238,7 +238,7 @@ impl SinkHost for PgCompact<'_> {
                 let (ad, acx) = pg_try(move || {
                     let mut acx_raw: *mut c_void = ptr::null_mut();
                     let ad = sift_compact_adopt_part_dicts(
-                        rel,
+                        rel.cast(),
                         (&raw const pending).cast(),
                         part_id,
                         cx.cast(),
@@ -438,7 +438,7 @@ impl GranuleHost for PgCompact<'_> {
                 );
                 if !(*ins).remap.is_null() {
                     sift_compact_drop_cols_wide(
-                        rel,
+                        rel.cast(),
                         view_ptr.cast(),
                         (*ins).remap,
                         r0,

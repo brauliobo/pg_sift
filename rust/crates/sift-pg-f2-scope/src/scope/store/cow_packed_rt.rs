@@ -9,7 +9,7 @@ use sift_abi::ffi::CSiftSecDirEntry;
 use sift_abi::format::{SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5};
 #[cfg(feature = "testing")]
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::{sift_host_alloc, sift_host_free};
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -312,7 +312,7 @@ pub(crate) fn fits_inl(l: u64) -> bool {
 }
 
 #[inline]
-pub(crate) unsafe fn part_cost(rel: *mut c_void, l: u64, inl: bool) -> u64 {
+pub(crate) unsafe fn part_cost(rel: *mut HostRel, l: u64, inl: bool) -> u64 {
     let np = if inl { 0 } else { payload_pages(l) };
     let ninline =
         ((SIFT_PAGE_PAYLOAD - size_of::<CPartHeaderData>() - size_of::<CSiftSecDirEntry>())
@@ -321,7 +321,7 @@ pub(crate) unsafe fn part_cost(rel: *mut c_void, l: u64, inl: bool) -> u64 {
 }
 
 #[inline]
-unsafe fn ne_cost(rel: *mut c_void, off: u64, len: u64) -> u64 {
+unsafe fn ne_cost(rel: *mut HostRel, off: u64, len: u64) -> u64 {
     if len == 0 || (off & SIFT_SCOPE_EXTENT_BIT) != 0 {
         0
     } else {
@@ -330,7 +330,7 @@ unsafe fn ne_cost(rel: *mut c_void, off: u64, len: u64) -> u64 {
 }
 
 pub(crate) unsafe fn enable_meas_only(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     fl: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -375,7 +375,7 @@ pub(crate) unsafe fn enable_meas_only(
 }
 
 pub(crate) unsafe fn read_root_hdr(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_ptr: *const c_void,
     sec: *const CSiftSecDirEntry,
     out: *mut *mut CScopeChunkExtent,
@@ -494,7 +494,7 @@ unsafe fn note_part_blocks(p_ptr: *const CSiftPart) {
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn store_extent(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ord: i32,
     gen_base: u64,
     sl: u32,
@@ -667,7 +667,7 @@ unsafe extern "C" fn fill_root_cb(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn write_root_object(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ord: i32,
     pk: *const CScopeWrite,
     old: *const CScopeChunkReader,

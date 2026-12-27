@@ -498,7 +498,7 @@ impl LateralMemoHost for IleMemoBridge {
 }
 
 pub fn lateral_memo_find_dim_impl(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     dq: *const c_void,
     ix_oid: u32,
     attrs: *const c_void,
@@ -545,7 +545,7 @@ pub fn lateral_memo_find_dim_impl(
 }
 
 pub unsafe fn sift_agg_lateral_memo_find_dim(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     dq: *const c_void,
     ix_oid: u32,
     attrs: *const c_void,
@@ -564,7 +564,7 @@ pub unsafe fn sift_agg_lateral_memo_find_dim(
 }
 
 pub fn lateral_memo_put_dim_impl(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     dq: *const c_void,
     ix_oid: u32,
     attrs: *const c_void,
@@ -601,7 +601,7 @@ pub fn lateral_memo_put_dim_impl(
 }
 
 pub unsafe fn sift_agg_lateral_memo_put_dim(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     dq: *const c_void,
     ix_oid: u32,
     attrs: *const c_void,
@@ -616,7 +616,7 @@ pub unsafe fn sift_agg_lateral_memo_put_dim(
 }
 
 pub fn lateral_memo_plan_keyed_impl(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     kq: *mut c_void,
     keys: *const c_void,
     attrs: *const c_void,
@@ -658,7 +658,7 @@ pub fn lateral_memo_plan_keyed_impl(
 }
 
 pub unsafe fn sift_agg_lateral_memo_plan_keyed(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     kq: *mut c_void,
     keys: *const c_void,
     attrs: *const c_void,

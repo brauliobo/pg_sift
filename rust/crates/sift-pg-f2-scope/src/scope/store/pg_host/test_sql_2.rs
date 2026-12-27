@@ -6,7 +6,7 @@
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
-use sift_abi::SiftStatus;
+use sift_abi::{HostRel, SiftStatus};
 
 use crate::f2::cube::abi::{
     SiftScopeCubeAccC, SiftScopeL2RootC, SiftScopeMemberKeyC, SiftScopeMetaC, SiftScopeNewestC,
@@ -31,51 +31,47 @@ use super::{TestArgs, pg_t};
 use super::test_sql::*;
 
 unsafe fn emit_cube_row<const N: usize>(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     rsi: *mut c_void,
     values: &[usize; N],
     nulls: &[bool; N],
 ) {
     let mut row = TestArgs::new(
-        &[
-            rsi,
-            values.as_ptr().cast_mut().cast(),
-            nulls.as_ptr().cast_mut().cast(),
-        ],
+        (rsi, values.as_ptr().cast_mut(), nulls.as_ptr().cast_mut()),
         &[1],
         &[],
     );
     unsafe { pg_rs_call(rel, |eb| pg_t(2, &mut row, eb)) };
 }
 
-pub(super) unsafe fn test_scope_totals(fcinfo: *mut c_void) -> usize {
-    let mut ba = TestArgs::new(&[fcinfo], &[8], &[]);
+pub(super) unsafe fn test_scope_totals(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
+    let mut ba = TestArgs::new((fcinfo,), &[8], &[]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut ba, eb)) };
     let base = ba.p[1];
     let soid = unsafe { rel_must_exist(arg_u64(fcinfo, 5, 1) as u32) };
-    let mut summary: *mut c_void = ptr::null_mut();
+    let mut summary: *mut HostRel = ptr::null_mut();
     unsafe {
-        pg_rs_call(base, |eb| {
+        pg_rs_call(base.cast(), |eb| {
             super::part_manifest::sift_pg_w6b_index_open_share(soid, &mut summary, eb)
         })
     };
-    let mut sa = TestArgs::new(&[fcinfo], &[], &[]);
-    unsafe { pg_rs_call(base, |eb| pg_t(2, &mut sa, eb)) };
+    let mut sa = TestArgs::new((fcinfo,), &[], &[]);
+    unsafe { pg_rs_call(base.cast(), |eb| pg_t(2, &mut sa, eb)) };
     let rsi = sa.p[1];
     let mut ia = TestArgs::new(
-        &[c"sift_scope".as_ptr().cast_mut().cast()],
+        (c"sift_scope".as_ptr().cast_mut(),),
         &[10, u64::from(unsafe { sift_pg_rel_oid(summary) })],
         &[],
     );
-    unsafe { pg_rs_call(base, |eb| pg_t(2, &mut ia, eb)) };
+    unsafe { pg_rs_call(base.cast(), |eb| pg_t(2, &mut ia, eb)) };
     unsafe {
-        pg_rs_call(base, |eb| {
-            super::phase_stats::sift_pg_horizon_vac_begin(base, eb)
+        pg_rs_call(base.cast(), |eb| {
+            super::phase_stats::sift_pg_horizon_vac_begin(base.cast(), eb)
         })
     };
     let stg = CScopeStorageFull {
         base,
-        summaries: summary,
+        summaries: summary.cast(),
         summary_gen: 0,
         build: ptr::null_mut(),
         publication_cost: 0,
@@ -114,7 +110,7 @@ pub(super) unsafe fn test_scope_totals(fcinfo: *mut c_void) -> usize {
         ];
         let n = [false; 3];
         unsafe {
-            emit_cube_row(base, rsi, &v, &n);
+            emit_cube_row(base.cast(), rsi, &v, &n);
             sift_scube_free(&mut cube);
         }
     }
@@ -122,14 +118,14 @@ pub(super) unsafe fn test_scope_totals(fcinfo: *mut c_void) -> usize {
         sift_scope_meta_close(&mut meta);
         let _ = super::pg_reads::sift_f2s_pg_horizon_vacuum_read_end(base);
         sift_pg_w4_index_close_nolock(summary);
-        sift_pg_w4_index_close_nolock(base);
+        sift_pg_w4_index_close_nolock(base.cast());
     }
     0
 }
 
-pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut c_void) -> usize {
+pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     let oid = unsafe { rel_must_exist(arg_u64(fcinfo, 5, 0) as u32) };
-    let mut index: *mut c_void = ptr::null_mut();
+    let mut index: *mut HostRel = ptr::null_mut();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             super::part_manifest::sift_pg_w6b_index_open_share(oid, &mut index, eb)
@@ -196,7 +192,7 @@ pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut c_void) -> usize {
     usize::from(!moved && released)
 }
 
-pub(super) unsafe fn test_scope_storage(fcinfo: *mut c_void) -> usize {
+pub(super) unsafe fn test_scope_storage(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     let base_oid = unsafe { rel_must_exist(arg_u64(fcinfo, 5, 0) as u32) };
     let mut boa_p0: *mut c_void = core::ptr::null_mut();
     unsafe {
@@ -205,31 +201,35 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut c_void) -> usize {
         })
     };
     let base = boa_p0;
-    let fact = if unsafe { super::phase_stats::sift_pg_rel_is_index(base) } {
-        let mut ha = TestArgs::new(&[], &[4, u64::from(base_oid)], &[]);
-        unsafe { pg_rs_call(base, |eb| pg_t(2, &mut ha, eb)) };
-        let mut fo = TestArgs::new(&[], &[5, ha.u[2]], &[]);
-        unsafe { pg_rs_call(base, |eb| pg_t(2, &mut fo, eb)) };
+    let fact = if unsafe { super::phase_stats::sift_pg_rel_is_index(base.cast()) } {
+        let mut ha = TestArgs::new((), &[4, u64::from(base_oid)], &[]);
+        unsafe { pg_rs_call(base.cast(), |eb| pg_t(2, &mut ha, eb)) };
+        let mut fo = TestArgs::new((), &[5, ha.u[2]], &[]);
+        unsafe { pg_rs_call(base.cast(), |eb| pg_t(2, &mut fo, eb)) };
         fo.p[0]
     } else {
         base
     };
-    let mut dest: *mut c_void = ptr::null_mut();
-    let mut filter: *mut c_void = ptr::null_mut();
+    let mut dest: *mut HostRel = ptr::null_mut();
+    let mut filter: *mut HostRel = ptr::null_mut();
     let doid = unsafe { rel_must_exist(arg_u64(fcinfo, 5, 1) as u32) };
     let foid = unsafe { rel_must_exist(arg_u64(fcinfo, 5, 2) as u32) };
     unsafe {
-        pg_rs_call(base, |eb| {
+        pg_rs_call(base.cast(), |eb| {
             super::part_manifest::sift_pg_w6b_index_open_share(doid, &mut dest, eb)
         });
-        pg_rs_call(base, |eb| {
+        pg_rs_call(base.cast(), |eb| {
             super::part_manifest::sift_pg_w6b_index_open_share(foid, &mut filter, eb)
         });
     }
     let mut pa_p1: *mut c_void = core::ptr::null_mut();
     unsafe {
-        pg_rs_call(base, |eb| {
-            super::pg_storage::sift_f2s_pg_relation_get_index_predicate(filter, &raw mut pa_p1, eb)
+        pg_rs_call(base.cast(), |eb| {
+            super::pg_storage::sift_f2s_pg_relation_get_index_predicate(
+                filter.cast(),
+                &raw mut pa_p1,
+                eb,
+            )
         })
     };
     let options = CScopeOptions {
@@ -246,7 +246,7 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut c_void) -> usize {
     };
     let storage = CScopeStorageFull {
         base,
-        summaries: dest,
+        summaries: dest.cast(),
         summary_gen: 0,
         build: ptr::null_mut(),
         publication_cost: 0,
@@ -256,11 +256,11 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut c_void) -> usize {
     let mut out: StringInfoDataC = unsafe { core::mem::zeroed() };
     let mut err_msg: *const c_char = ptr::null();
     unsafe {
-        pg_rs_call(base, |eb| {
+        pg_rs_call(base.cast(), |eb| {
             sift_pg_stringinfo_init((&raw mut out).cast(), eb)
         });
-        pg_rs_call(base, |eb| {
-            super::phase_stats::sift_pg_horizon_vac_begin(base, eb)
+        pg_rs_call(base.cast(), |eb| {
+            super::phase_stats::sift_pg_horizon_vac_begin(base.cast(), eb)
         });
     }
     let ok = unsafe {
@@ -279,11 +279,11 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut c_void) -> usize {
         crate::f2::cube::api_io::sift_spm_free(pairs);
         let _ = super::pg_reads::sift_f2s_pg_horizon_vacuum_read_end(base);
         if fact != base {
-            sift_pg_w4_table_close_nolock(fact);
+            sift_pg_w4_table_close_nolock(fact.cast());
         }
-        sift_pg_w4_index_close_nolock(filter);
-        sift_pg_w4_index_close_nolock(dest);
-        sift_pg_w4_rel_close_nolock(base);
+        sift_pg_w4_index_close_nolock(filter.cast());
+        sift_pg_w4_index_close_nolock(dest.cast());
+        sift_pg_w4_rel_close_nolock(base.cast());
     }
     if !ok {
         let msg = if err_msg.is_null() {
@@ -296,13 +296,15 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut c_void) -> usize {
     unsafe { datum_op(fcinfo, 2, out.data.cast(), ptr::null(), 0, 0) }
 }
 
-pub(super) unsafe fn test_scope_keys(fcinfo: *mut c_void) -> usize {
+pub(super) unsafe fn test_scope_keys(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     let rel = unsafe { test_open_scoped_rel(fcinfo) };
-    let mut sa = TestArgs::new(&[fcinfo], &[], &[]);
-    unsafe { pg_rs_call(rel, |eb| pg_t(2, &mut sa, eb)) };
+    let mut sa = TestArgs::new((fcinfo,), &[], &[]);
+    unsafe { pg_rs_call(rel.cast(), |eb| pg_t(2, &mut sa, eb)) };
     let rsi = sa.p[1];
     let ord = unsafe { arg_i64(fcinfo, 3, 1) as i32 };
-    let sc = unsafe { super::super::scope_open_rt::sift_f2_scope_open(rel, ord, active_snap(), 0) };
+    let sc = unsafe {
+        super::super::scope_open_rt::sift_f2_scope_open(rel.cast(), ord, active_snap(), 0)
+    };
     let month = if unsafe { arg_u64(fcinfo, 1, 2) != 0 } {
         SIFT_SCOPE_NO_MONTH
     } else {
@@ -311,7 +313,7 @@ pub(super) unsafe fn test_scope_keys(fcinfo: *mut c_void) -> usize {
     let mut q: SiftScopeQueryNeedsC = unsafe { core::mem::zeroed() };
     q.month = month;
     if sc.is_null() {
-        unsafe { err_no_summary(rel, ord) };
+        unsafe { err_no_summary(rel.cast(), ord) };
     }
     let sc_ref = unsafe { &*sc };
     for i in 0..sc_ref.meta.hdr.nkeys {
@@ -372,23 +374,25 @@ pub(super) unsafe fn test_scope_keys(fcinfo: *mut c_void) -> usize {
         ];
         let n = [false, false, !cube.has_time, !cube.has_time, false];
         unsafe {
-            emit_cube_row(rel, rsi, &v, &n);
+            emit_cube_row(rel.cast(), rsi, &v, &n);
             sift_scube_free(&mut cube);
         }
     }
     unsafe {
         super::super::scope_open_rt::sift_f2_scope_close(sc);
-        sift_pg_w4_index_close_nolock(rel);
+        sift_pg_w4_index_close_nolock(rel.cast());
     }
     0
 }
 
-pub(super) unsafe fn test_scope_latest(fcinfo: *mut c_void) -> usize {
+pub(super) unsafe fn test_scope_latest(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     let rel = unsafe { test_open_scoped_rel(fcinfo) };
     let ord = unsafe { arg_i64(fcinfo, 3, 1) as i32 };
-    let sc = unsafe { super::super::scope_open_rt::sift_f2_scope_open(rel, ord, active_snap(), 0) };
+    let sc = unsafe {
+        super::super::scope_open_rt::sift_f2_scope_open(rel.cast(), ord, active_snap(), 0)
+    };
     if sc.is_null() {
-        unsafe { err_no_summary(rel, ord) };
+        unsafe { err_no_summary(rel.cast(), ord) };
     }
     let key = unsafe { arg_i64(fcinfo, 4, 2) };
     let n = unsafe { arg_i64(fcinfo, 3, 3) as u32 };
@@ -398,7 +402,7 @@ pub(super) unsafe fn test_scope_latest(fcinfo: *mut c_void) -> usize {
     let alloc_buf = |count: usize| -> *mut c_void {
         let mut out_p: *mut c_void = ptr::null_mut();
         unsafe {
-            pg_rs_call(rel, |eb| {
+            pg_rs_call(rel.cast(), |eb| {
                 out_p = crate::f2::scope::store::common::host_alloc_cur(count, false, eb);
                 if out_p.is_null() {
                     SiftStatus::ErrOom
@@ -443,21 +447,25 @@ pub(super) unsafe fn test_scope_latest(fcinfo: *mut c_void) -> usize {
             i64::from(got),
         );
         super::super::scope_open_rt::sift_f2_scope_close(sc);
-        sift_pg_w4_index_close_nolock(rel);
+        sift_pg_w4_index_close_nolock(rel.cast());
         arr
     }
 }
 
-pub(super) unsafe fn test_scope_info(fcinfo: *mut c_void) -> usize {
+pub(super) unsafe fn test_scope_info(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     let rel = unsafe { test_open_scoped_rel(fcinfo) };
     let ord = unsafe { arg_i64(fcinfo, 3, 1) as i32 };
-    let sc = unsafe { super::super::scope_open_rt::sift_f2_scope_open(rel, ord, active_snap(), 0) };
+    let sc = unsafe {
+        super::super::scope_open_rt::sift_f2_scope_open(rel.cast(), ord, active_snap(), 0)
+    };
     if sc.is_null() {
-        unsafe { err_no_summary(rel, ord) };
+        unsafe { err_no_summary(rel.cast(), ord) };
     }
     let mut buf: StringInfoDataC = unsafe { core::mem::zeroed() };
     unsafe {
-        pg_rs_call(rel, |eb| sift_pg_stringinfo_init((&raw mut buf).cast(), eb));
+        pg_rs_call(rel.cast(), |eb| {
+            sift_pg_stringinfo_init((&raw mut buf).cast(), eb)
+        });
         sift_rs_f2b_test_info_fmt(sc, &mut buf);
         let t = datum_op(
             fcinfo,
@@ -468,19 +476,21 @@ pub(super) unsafe fn test_scope_info(fcinfo: *mut c_void) -> usize {
             i64::from(buf.len),
         );
         super::super::scope_open_rt::sift_f2_scope_close(sc);
-        sift_pg_w4_index_close_nolock(rel);
+        sift_pg_w4_index_close_nolock(rel.cast());
         t
     }
 }
 
-pub(super) unsafe fn test_scope_map_keys(fcinfo: *mut c_void) -> usize {
+pub(super) unsafe fn test_scope_map_keys(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     let rel = unsafe { test_open_scoped_rel(fcinfo) };
     let ord = unsafe { arg_i64(fcinfo, 3, 1) as i32 };
-    let sc = unsafe { super::super::scope_open_rt::sift_f2_scope_open(rel, ord, active_snap(), 0) };
+    let sc = unsafe {
+        super::super::scope_open_rt::sift_f2_scope_open(rel.cast(), ord, active_snap(), 0)
+    };
     if sc.is_null() {
         unsafe {
-            sift_pg_w4_index_close_nolock(rel);
-            err_no_summary(rel, ord);
+            sift_pg_w4_index_close_nolock(rel.cast());
+            err_no_summary(rel.cast(), ord);
         }
     }
     let sc_ref = unsafe { &*sc };
@@ -503,7 +513,7 @@ pub(super) unsafe fn test_scope_map_keys(fcinfo: *mut c_void) -> usize {
     }
     unsafe {
         super::super::scope_open_rt::sift_f2_scope_close(sc);
-        sift_pg_w4_index_close_nolock(rel);
+        sift_pg_w4_index_close_nolock(rel.cast());
         datum_op(
             fcinfo,
             5,

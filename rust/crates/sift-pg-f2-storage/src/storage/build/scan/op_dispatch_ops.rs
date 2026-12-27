@@ -82,7 +82,7 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                     let info = CScanPgInfo::load(a.s);
                     let col_def = (*a.schema).cols.cast::<CColDef>().add(a.k as usize);
                     let cf = &*a.p3.cast::<super::types::CSiftCfiltPred>();
-                    let pset = info.psets.cast::<u8>().add(a.n as usize * 88).cast();
+                    let pset = info.psets.byte_add(a.n as usize * 88).cast();
                     a.p0 = crate::f2::storage::root::trampolines::sift_skip_query(
                         a.p1.cast(),
                         col_def.cast(),
@@ -135,11 +135,14 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                         )
                         .cast_mut()
                     } else if a.k == -1 {
-                        crate::f2::storage::l0::gbuf::gbuf::sift_f2_pin_tidx(a.rel, a.pin.cast())
-                            .cast_mut()
+                        crate::f2::storage::l0::gbuf::gbuf::sift_f2_pin_tidx(
+                            a.rel.cast(),
+                            a.pin.cast(),
+                        )
+                        .cast_mut()
                     } else {
                         crate::f2::storage::l0::gbuf::dv::sift_f2_pin_dv_granule(
-                            a.rel,
+                            a.rel.cast(),
                             a.pin.cast(),
                             a.g,
                         )
@@ -227,7 +230,7 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                     let info = CScanPgInfo::load(a.s);
                     if !info.flag(super::types::FLG_AF_SEEN_ANY) {
                         crate::f2::storage::part::marks::sift_f2_seed_filter(
-                            a.rel,
+                            a.rel.cast(),
                             (*a.pin).part.cast(),
                             (&raw const (*a.pin).desc).cast(),
                             info.preds,
@@ -266,7 +269,7 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                     let cur_cx =
                         crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
                     a.n = crate::f2::storage::part::prune::sift_f2_granule_spans(
-                        a.rel,
+                        a.rel.cast(),
                         (*a.pin).part.cast(),
                         a.f,
                         info.keys_ptr.cast(),
@@ -317,7 +320,7 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                         part_l0_head(a.rel, a.e)
                     };
                     crate::f2::storage::l0::ops::slab::sift_l0_slab_read_cols(
-                        a.rel,
+                        a.rel.cast(),
                         (*a.e).part_id,
                         head,
                         rb.cast(),
@@ -368,7 +371,7 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                 }
                 33 => {
                     a.p0 = crate::f2::storage::root::entry::sift_f2_pending_index_head(
-                        a.rel,
+                        a.rel.cast(),
                         (*a.e).part_id,
                         a.g,
                         a.snap,
@@ -382,7 +385,7 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                         *const c_void,
                         *mut c_void,
                     ) = *(&raw const a.p0).cast();
-                    cb(a.s, a.rel, a.p1, a.p2);
+                    cb(a.s, a.rel.cast(), a.p1, a.p2);
                 }
                 35 => {
                     let info = CScanPgInfo::load(a.s);
@@ -677,7 +680,7 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                 58 => {
                     let info = CScanPgInfo::load(a.s);
                     crate::f2::storage::part::marks::sift_f2_seed_filter(
-                        a.rel,
+                        a.rel.cast(),
                         a.part.cast(),
                         a.desc.cast(),
                         info.preds,

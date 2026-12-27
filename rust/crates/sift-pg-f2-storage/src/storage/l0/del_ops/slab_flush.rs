@@ -74,7 +74,7 @@ impl Drop for PdelIdxGuard {
 }
 
 struct FlushLockGuard {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     held: bool,
 }
@@ -98,7 +98,7 @@ impl Drop for ScopePtrGuard {
 }
 
 fn collect_slab_tids(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     head: u32,
     spec: *const c_void,
@@ -193,7 +193,7 @@ fn build_settled_deletes(
 /// Full Rust implementation of `sift_r3_del_slab_flush`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn del_slab_flush_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     spec: *const c_void,
@@ -228,7 +228,7 @@ pub(crate) unsafe fn del_slab_flush_impl(
     // SAFETY: initializes `SiftHrefIo` buffer via Rust `l0_ffi`; `io` sits at offset 552.
     let io_ptr = unsafe {
         sift_r3_l0h_href_io_init(hbuf.as_mut_ptr().cast(), rel, part_id as u32);
-        hbuf.as_ptr().cast::<u8>().add(552).cast::<CL0PageIO>()
+        hbuf.as_ptr().byte_add(552).cast::<CL0PageIO>()
     };
     let (mut nrefs, mut npages, mut bad) = (0u32, 0u32, INVALID_BLOCK_NO);
     let (mut pages_ptr, mut why) = (ptr::null_mut(), ptr::null());
@@ -366,7 +366,7 @@ pub(crate) unsafe fn del_slab_flush_impl(
 }
 
 struct SlabGraceCtx {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     horizon: u64,
     wait_xid: u64,
     rows: u32,
@@ -385,15 +385,7 @@ unsafe extern "C" fn slab_grace_cb(arg: *mut c_void, tail: u32) {
     let mut buf = HostBuf::INVALID;
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: reads `tail` page under share lock.
-    let st = unsafe {
-        sift_host_buf_read(
-            g.rel.cast::<HostRel>(),
-            tail,
-            SIFT_BUF_LOCK_SHARE,
-            &mut buf,
-            &mut eb,
-        )
-    };
+    let st = unsafe { sift_host_buf_read(g.rel, tail, SIFT_BUF_LOCK_SHARE, &mut buf, &mut eb) };
     if st != SiftStatus::Ok {
         g.err = Some(err_from_buf(st, &eb));
         return;
@@ -416,7 +408,7 @@ unsafe extern "C" fn slab_grace_cb(arg: *mut c_void, tail: u32) {
 
 /// Full Rust implementation of `sift_r3_l0_slab_due`.
 pub(crate) unsafe fn l0_slab_due_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const CPartitionEntryBuf,
     horizon: u64,
 ) -> Result<CSlabDue, SiftError> {
@@ -463,7 +455,7 @@ pub(crate) unsafe fn l0_slab_due_impl(
 
 /// Pure-Rust implementation of `sift_r3_del_next_forced_blocker_try`.
 pub(crate) unsafe fn next_forced_blocker_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: *mut u64,
     key_lo: *mut u8,
     blocked_slab: *mut u32,

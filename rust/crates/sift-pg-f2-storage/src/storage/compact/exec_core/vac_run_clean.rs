@@ -10,8 +10,8 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::HostMemCtx;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostMemCtx, HostRel};
 
 use crate::f2::storage::abi::base::{
     CRelFileLocator, pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete,
@@ -42,7 +42,7 @@ use super::pg_try::part_pd_head;
 use super::vac_run_api::*;
 
 pub(crate) unsafe fn settle_due(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec: *const CSiftPartSpec,
     horizon: u64,
     backpressure: bool,
@@ -72,7 +72,7 @@ pub(crate) unsafe fn settle_due(
                 && part_pd_head(rel, e) != INVALID_BLOCK_NUMBER
                 && (!sift_f2v_is_autovac()
                     || sift_pend_del_foldable(
-                        rel,
+                        rel.cast(),
                         (*e).part_id,
                         (*e).key_lo.as_ptr(),
                         0,
@@ -100,7 +100,7 @@ pub(crate) unsafe fn settle_due(
 }
 
 pub(crate) unsafe fn delta_work_remains(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec: *const CSiftPartSpec,
     partition: *const CSiftPartitionEntry,
 ) -> bool {
@@ -135,7 +135,7 @@ pub(crate) struct OwedCompactHdr {
 }
 
 pub(crate) unsafe extern "C" fn owed_lookup_compact(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     arg: *const c_void,
     _level: c_int,
 ) {
@@ -143,11 +143,10 @@ pub(crate) unsafe extern "C" fn owed_lookup_compact(
     unsafe {
         let hdr = &*arg.cast::<OwedCompactHdr>();
         let entries = arg
-            .cast::<u8>()
-            .add(size_of::<OwedCompactHdr>())
+            .byte_add(size_of::<OwedCompactHdr>())
             .cast::<CSiftPartitionEntry>();
-        let f = sift_f2_rel(rel);
-        let horizon = sift_standby_safe_horizon(rel, false);
+        let f = sift_f2_rel(rel.cast());
+        let horizon = sift_standby_safe_horizon(rel.cast(), false);
         let cut_raw = sift_f2_rel_cut(f.cast());
         let cut: CSiftCompactCut = ptr::read((&raw const cut_raw).cast());
         let cx =
@@ -155,7 +154,7 @@ pub(crate) unsafe extern "C" fn owed_lookup_compact(
         let (mut written, mut folded) = (0u64, 0u64);
         for i in 0..hdr.n.max(0) as usize {
             if sift_compact_foreground(
-                rel,
+                rel.cast(),
                 &(*f).spec,
                 entries.add(i),
                 horizon,
@@ -175,7 +174,7 @@ pub(crate) unsafe extern "C" fn owed_lookup_compact(
     }
 }
 
-pub(crate) unsafe fn defer_scopes(rel: *mut c_void, scoped: bool) {
+pub(crate) unsafe fn defer_scopes(rel: *mut HostRel, scoped: bool) {
     // SAFETY: defers scope refresh and prunes bridge.
     unsafe {
         if scoped {
@@ -185,29 +184,33 @@ pub(crate) unsafe fn defer_scopes(rel: *mut c_void, scoped: bool) {
     }
 }
 
-pub(crate) unsafe extern "C" fn owed_tail(rel: *mut c_void, _arg: *const c_void, _level: c_int) {
+pub(crate) unsafe extern "C" fn owed_tail(
+    rel: *mut sift_abi::HostRel,
+    _arg: *const c_void,
+    _level: c_int,
+) {
     // SAFETY: executes deferred scope refresh + tail shrink/relocate.
     unsafe {
         let mut skip_scope = false;
-        let scoped = sift_f2_scoped(rel);
-        let backpressure = sift_fsm_quarantine_backpressure(rel);
+        let scoped = sift_f2_scoped(rel.cast());
+        let backpressure = sift_fsm_quarantine_backpressure(rel.cast());
         if scoped && !backpressure {
-            skip_scope = sift_f2_scope_refresh(rel) > 0;
+            skip_scope = sift_f2_scope_refresh(rel.cast()) > 0;
         } else {
-            defer_scopes(rel, scoped);
+            defer_scopes(rel.cast(), scoped);
         }
-        let _ = sift_fsm_tail_shrink(rel, false);
+        let _ = sift_fsm_tail_shrink(rel.cast(), false);
         let _ = sift_f2_tail_relocate_ex(
-            rel,
-            sift_f2_store_open(rel),
-            sift_standby_safe_horizon(rel, false),
-            sift_f2_hot_cut(sift_f2_rel(rel).cast()),
+            rel.cast(),
+            sift_f2_store_open(rel.cast()),
+            sift_standby_safe_horizon(rel.cast(), false),
+            sift_f2_hot_cut(sift_f2_rel(rel.cast()).cast()),
             skip_scope,
             false,
             0,
             ptr::null_mut(),
         );
-        let _ = sift_fsm_tail_shrink(rel, false);
+        let _ = sift_fsm_tail_shrink(rel.cast(), false);
     }
 }
 
@@ -221,7 +224,7 @@ unsafe fn fsm_reusable_from_stats(fs: &CSiftFsmStats) -> u64 {
 }
 
 pub(crate) unsafe fn clean_maint_fast_path(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     mode: c_int,
     changed: bool,
     cut: CSiftCompactCut,
@@ -309,7 +312,7 @@ pub(crate) unsafe fn clean_maint_fast_path(
 }
 
 pub(crate) unsafe fn clean_maint_record(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     meta: &CSiftColMeta,
     mr: &CSiftManifestRead,
     settled_version: u64,
@@ -394,7 +397,7 @@ pub(crate) unsafe fn end_run(v: *mut RunHostCtx, meta: *const CSiftColMeta, lock
 }
 
 pub(crate) unsafe fn hand_off_entries(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec: *const CSiftPartSpec,
     mr: &CSiftManifestRead,
     horizon: u64,
@@ -426,7 +429,7 @@ pub(crate) unsafe fn hand_off_entries(
 /// Caller upholds PostgreSQL C-ABI invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_vac_fold_high_cd(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec: *const CSiftPartSpec,
     e: *const CSiftPartitionEntry,
     horizon: u64,
@@ -477,7 +480,7 @@ pub unsafe fn sift_f2_vac_fold_high_cd(
 /// Caller upholds PostgreSQL C-ABI invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_compact_foreground(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     spec: *const CSiftPartSpec,
     initial: *const CSiftPartitionEntry,
     horizon: u64,
@@ -570,7 +573,7 @@ pub unsafe fn sift_compact_foreground(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants.
 pub(crate) unsafe fn sift_f2_vac_shrink_tail(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     horizon: u64,
     hot_cut: i64,
     cursor: *mut CSiftMaintCursor,

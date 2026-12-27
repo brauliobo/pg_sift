@@ -10,7 +10,7 @@ use sift_pg_base::pg::frame::pg_result_out;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::format::{SIFT_KEY_ORDER_MAX, SIFT_PART_FLAG_DV_SETTLED};
 use sift_abi::pg::{BOOLOID, INVALID_BLOCK_NUMBER, JSONBOID, NUMERICOID};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_free, sift_host_limit_get};
@@ -74,7 +74,7 @@ pub unsafe extern "C" fn sift_derived_proj_orderable(typid: u32, collid: u32) ->
 }
 
 unsafe fn derived_proj_spec_inner(
-    index: *mut c_void,
+    index: *mut HostRel,
     base_ptr: *const CDerivedBase,
     cols_ptr: *const CSiftProjColumns,
     spec_ptr: *mut CSiftProjSpec,
@@ -90,15 +90,11 @@ unsafe fn derived_proj_spec_inner(
     spec.nkeys = nkeys;
     spec.all_columns = ri.i32s[7] != 0;
 
-    let mut expr_r = SiftF2StorReq::default()
-        .with_i32s([6, 1])
-        .with_ptrs([index]);
+    let mut expr_r = SiftF2StorReq::default().with_i32s([6, 1]).p(0, index);
     unsafe { st_op_res(7, &mut expr_r)? };
     let has_exprs = expr_r.i32s[2] != 0;
 
-    let mut pred_r = SiftF2StorReq::default()
-        .with_i32s([6, 2])
-        .with_ptrs([index]);
+    let mut pred_r = SiftF2StorReq::default().with_i32s([6, 2]).p(0, index);
     unsafe { st_op_res(7, &mut pred_r)? };
     let pred_ok = pred_r.i32s[2] != 0;
 
@@ -182,7 +178,7 @@ unsafe fn derived_proj_spec_inner(
         loop {
             let mut br = SiftF2StorReq::default()
                 .with_i32s([5, 6, bit])
-                .with_ptrs([base.required]);
+                .p(0, base.required);
             unsafe { st_fast(1, &mut br) };
             bit = br.i32s[1];
             if bit < 0 {
@@ -217,7 +213,7 @@ unsafe fn derived_proj_spec_inner(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_proj_spec(
-    index: *mut c_void,
+    index: *mut HostRel,
     base: *const c_void,
     cols: *const c_void,
     spec: *mut c_void,
@@ -239,7 +235,7 @@ pub unsafe extern "C" fn sift_derived_proj_spec(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_proj_validate(
-    index: *mut c_void,
+    index: *mut HostRel,
     base_ptr: *const CDerivedBase,
     creating: bool,
 ) -> bool {
@@ -259,8 +255,8 @@ pub unsafe extern "C" fn sift_rs_proj_validate(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_proj_prepare(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     base_ptr: *const CDerivedBase,
     creating: bool,
 ) -> *mut c_void {
@@ -321,8 +317,8 @@ pub unsafe extern "C" fn sift_rs_proj_col_delta_bloom_cb(spec: *const c_void) ->
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_proj_build_part_cb(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     base: *const c_void,
     spec: *const c_void,
     source: *const SiftDerivedSourcePart,
@@ -348,8 +344,8 @@ pub unsafe extern "C" fn sift_rs_proj_build_part_cb(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_proj_merge_part_cb(
-    _heap: *mut c_void,
-    index: *mut c_void,
+    _heap: *mut sift_abi::HostRel,
+    index: *mut HostRel,
     base: *const c_void,
     opaque: *const c_void,
     src: *const c_void,
@@ -397,12 +393,12 @@ pub unsafe extern "C" fn sift_rs_proj_reuse_part_cb(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_proj_hash_options_cb(index: *mut c_void, spec_si: *mut c_void) {
+pub unsafe extern "C" fn sift_rs_proj_hash_options_cb(index: *mut HostRel, spec_si: *mut c_void) {
     let inc = unsafe { stor_rel_info(index, ptr::null_mut()).i32s[7] };
     let s = format!(" {inc}");
     let mut r = SiftF2StorReq::default()
         .with_i32s([8, s.len() as i32, 1])
-        .with_ptrs([s.as_ptr().cast_mut().cast(), spec_si]);
+        .ptrs((s.as_ptr().cast_mut(), spec_si));
     let _ = unsafe { st_op_res(2, &mut r) };
 }
 
@@ -411,7 +407,7 @@ pub unsafe fn sift_proj_host_store_ncols(store: *const c_void) -> c_int {
 }
 
 pub unsafe fn sift_proj_host_fill_col(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     l: c_int,
     out: *mut SiftProjColumnC,
@@ -483,7 +479,7 @@ pub unsafe fn sift_r3_pa_spool_write_try(
 ) -> Result<(), SiftError> {
     let mut r = SiftF2StorReq::default()
         .with_i32s([14, 1])
-        .with_ptrs([sp, data.cast_mut()])
+        .ptrs((sp, data.cast_mut()))
         .with_u64s([len as u64]);
     unsafe { crate::storage::root::stor_pg::st_op_res(4, &mut r) }
 }
@@ -495,18 +491,18 @@ pub unsafe fn sift_r3_pa_spool_read_try(
 ) -> Result<(), SiftError> {
     let mut r = SiftF2StorReq::default()
         .with_i32s([14, 2])
-        .with_ptrs([sp, dst])
+        .ptrs((sp, dst))
         .with_u64s([len as u64]);
     unsafe { crate::storage::root::stor_pg::st_op_res(4, &mut r) }
 }
 
 pub unsafe fn sift_r3_pa_spool_rewind_try(sp: *mut c_void) -> Result<(), SiftError> {
-    let mut r = SiftF2StorReq::default().with_i32s([14, 3]).with_ptrs([sp]);
+    let mut r = SiftF2StorReq::default().with_i32s([14, 3]).p(0, sp);
     unsafe { crate::storage::root::stor_pg::st_op_res(4, &mut r) }
 }
 
 pub unsafe fn sift_r3_pa_spool_close(sp: *mut c_void) {
-    let mut r = SiftF2StorReq::default().with_i32s([8, 7]).with_ptrs([sp]);
+    let mut r = SiftF2StorReq::default().with_i32s([8, 7]).p(0, sp);
     unsafe { st_fast(2, &mut r) };
 }
 

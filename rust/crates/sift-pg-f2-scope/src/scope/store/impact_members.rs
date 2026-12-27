@@ -7,7 +7,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::SIFT_SCOPE_CTREE_MAX_CHUNKS;
 
 use super::{MAX_ALLOC_SIZE, host_palloc};
@@ -275,9 +275,9 @@ pub(crate) unsafe extern "C" fn sift_f2s_mark_dirty_chunks(
 /// # Safety
 /// All non-optional pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_am_plan_impact(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     ledger: *const c_void,
     plan: *const c_void,
     out: *mut CSiftScopeImpactPlan,
@@ -286,7 +286,9 @@ pub(crate) unsafe fn sift_rs_f2b_am_plan_impact(
     let mut ok = false;
     crate::guard::host_try(|eb| {
         // SAFETY: `sift_f2b_hook_impact_plan_run` runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_impact_plan_run(heap, base, index, ledger, plan, out, &mut ok, eb) }
+        unsafe {
+            sift_f2b_hook_impact_plan_run(heap.cast(), base, index, ledger, plan, out, &mut ok, eb)
+        }
     })?;
     *ok_out = ok;
     Ok(())
@@ -485,8 +487,8 @@ pub(crate) unsafe fn sift_rs_f2b_member_finish(
 /// # Safety
 /// All non-optional pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_key_members(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     summary: *mut c_void,
     ord: i32,
     snap: *mut c_void,

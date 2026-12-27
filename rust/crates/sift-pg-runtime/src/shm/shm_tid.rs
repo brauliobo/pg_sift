@@ -362,11 +362,7 @@ pub(crate) fn sift_tid_dyn_slot(slot: i32) -> *mut CShmTidLease {
 
 /// # Safety
 /// `loc` and `floor` must be valid.
-pub unsafe fn sift_tid_dyn_scan_floor(
-    sh: u32,
-    loc: *const RelFileLocator,
-    floor: *mut u64,
-) {
+pub unsafe fn sift_tid_dyn_scan_floor(sh: u32, loc: *const RelFileLocator, floor: *mut u64) {
     // SAFETY: scans dynamic chunks of shard `sh`, failing closed (`*floor = 0`) if unavailable.
     unsafe {
         if !sift_shm_host_tid_dyn_ready() || (sh as usize) >= SIFT_TID_DYN_SHARDS {
@@ -857,8 +853,7 @@ pub unsafe fn sift_shm_tid_vm_changes(
             % SIFT_SHM_MANIFEST_SLOTS;
         let ptr = tv
             .vm_changes
-            .cast::<u8>()
-            .add(slot * tv.vm_changes_stride)
+            .byte_add(slot * tv.vm_changes_stride)
             .cast::<AtomicU64>();
         if record {
             (*ptr).fetch_add(1, Ordering::Relaxed).wrapping_add(1)

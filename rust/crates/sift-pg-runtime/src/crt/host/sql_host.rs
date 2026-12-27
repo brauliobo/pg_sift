@@ -5,7 +5,7 @@ use super::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::{
     ERRCODE_OBJECT_NOT_IN_PREREQ, ERRCODE_WRONG_OBJECT_TYPE, set_pg_err, sift_par_host_pfree,
@@ -118,8 +118,8 @@ pub(crate) unsafe fn sift_sql_host_get_am_name(amoid: u32) -> *const c_char {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_sql_host_rel_am(rel: *mut c_void) -> u32 {
-    unsafe { super::leaf_q_sql::sql_rel_am(rel) as u32 }
+pub(crate) unsafe fn sift_sql_host_rel_am(rel: *mut sift_abi::HostRel) -> u32 {
+    unsafe { super::leaf_q_sql::sql_rel_am(rel.cast()) as u32 }
 }
 
 #[inline]
@@ -134,13 +134,15 @@ pub(crate) unsafe fn sift_sql_host_recovery_in_progress() -> bool {
 }
 
 pub(crate) unsafe fn sift_sql_host_rel_nblocks(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out: &mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut n = 0u32;
     st_try!(unsafe {
-        super::return_value(&mut n, |result| pg::sift_crt_pg_nblocks(rel, result, err))
+        super::return_value(&mut n, |result| {
+            pg::sift_crt_pg_nblocks(rel.cast(), result, err)
+        })
     });
     *out = i64::from(n);
     SiftStatus::Ok
@@ -171,7 +173,7 @@ pub(crate) unsafe fn sift_sql_host_api_close(r: *mut CApiRel, lock: c_int) {
 }
 
 pub(crate) unsafe fn sift_sql_host_resolve_format(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     major_out: *mut u16,
     minor_out: *mut u16,
     err: *mut SiftErrBuf,
@@ -261,7 +263,7 @@ pub(crate) unsafe fn sift_sql_host_parts_run(
 }
 
 pub(crate) unsafe fn sift_sql_host_raise_bm25_no_parts(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let name = unsafe { cstr_or_empty(sift_r3_host_rel_name(rel)) };
@@ -407,7 +409,7 @@ pub(crate) unsafe fn sift_sql_host_may_inspect(
 
 pub(crate) unsafe fn sift_sql_host_try_open_listed(
     relid: u32,
-    out_rel: *mut *mut c_void,
+    out_rel: *mut *mut HostRel,
     out_busy: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -429,9 +431,9 @@ pub(crate) unsafe fn sift_sql_host_try_open_listed(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_sql_host_relation_close_share(rel: *mut c_void) {
+pub(crate) unsafe fn sift_sql_host_relation_close_share(rel: *mut HostRel) {
     unsafe {
-        super::leaf_q_sql::sql_rel_close_share(rel);
+        super::leaf_q_sql::sql_rel_close_share(rel.cast());
     }
 }
 
@@ -472,26 +474,26 @@ pub(crate) unsafe fn sift_sql_host_status_peek_and_ops(
 }
 
 pub(crate) unsafe fn sift_sql_host_derived_base_oid(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     relid: u32,
     out_oid: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::return_value(out_oid, |result| {
-            pg::sift_crt_pg_derived_base(heap, u64::from(relid), result, err)
+            pg::sift_crt_pg_derived_base(heap.cast(), u64::from(relid), result, err)
         })
     }
 }
 
 pub(crate) unsafe fn sift_sql_host_derived_status(
     row: *mut CStatusResult,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_derived_status(row.cast(), heap, base, rel, err) }
+    unsafe { pg::sift_crt_pg_derived_status(row.cast(), heap.cast(), base, rel.cast(), err) }
 }
 
 pub(crate) unsafe fn sift_sql_host_inspect_status(
@@ -647,25 +649,25 @@ pub(crate) unsafe fn sift_sql_host_check_interrupts(err: *mut SiftErrBuf) -> Sif
 }
 
 pub(crate) unsafe fn sift_sql_host_table_options_unapplied_rel(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::return_value(out, |result| {
-            super::leaf_op_sql::sql_tbl_opts_unapp(rel, result, err)
+            super::leaf_op_sql::sql_tbl_opts_unapp(rel.cast(), result, err)
         })
     }
 }
 
 pub(crate) unsafe fn sift_sql_host_l0_backlog_due_rel(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::return_value(out, |result| {
-            super::leaf_op_sql::sql_l0_backlog_due(rel, result, err)
+            super::leaf_op_sql::sql_l0_backlog_due(rel.cast(), result, err)
         })
     }
 }
@@ -761,8 +763,12 @@ pub unsafe extern "C" fn sift_inspect_lock_busy(tag: *const c_void, mode: c_int)
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_inspect_maintain_table_acl(rel: *mut c_void) {
-    unsafe { pg_rs_call(rel, |eb| super::leaf_op_sql::sql_maint_tbl_acl(rel, eb)) };
+pub unsafe extern "C" fn sift_inspect_maintain_table_acl(rel: *mut sift_abi::HostRel) {
+    unsafe {
+        pg_rs_call(rel, |eb| {
+            super::leaf_op_sql::sql_maint_tbl_acl(rel.cast(), eb)
+        })
+    };
 }
 
 #[unsafe(no_mangle)]

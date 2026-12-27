@@ -258,7 +258,7 @@ fn leaves_bytes(
 }
 
 fn image_ops(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *const c_void,
     ix: *const c_void,
     cols: *const c_void,
@@ -279,7 +279,7 @@ fn image_ops(
             break;
         }
         let ia = backend::sift_range::index_paths::column_estimate(
-            root,
+            root.cast(),
             rel.cast_mut(),
             ix.cast_mut(),
             (a + FIRST_LOW_INVALID_HEAP_ATT) as i64,
@@ -300,13 +300,16 @@ fn image_ops(
     Ok(ops)
 }
 
-fn pg_qual_cost(root: *mut c_void, pg_vquals: *const c_void) -> Result<f64, SiftError> {
+fn pg_qual_cost(
+    root: *mut sift_abi::HostPlannerInfo,
+    pg_vquals: *const c_void,
+) -> Result<f64, SiftError> {
     let gc = query::guc_costs();
     let cpu_op = gc.operator_cost;
     let mut per_row = 0.0;
     for i in 0..list_len(pg_vquals) {
         let clause = list_nth(pg_vquals, i);
-        let qc = pb_op2(backend::core_ops::tail::selectivity, 3, clause, root)?;
+        let qc = pb_op2(backend::core_ops::tail::selectivity, 3, clause, root.cast())?;
         let ex = backend::core_ops::array_column_count(clause)?;
         per_row += qc.d[1] + (ex as f64) * SIFT_ARRAY_IMAGE_ROW_OPS * cpu_op;
     }
@@ -411,7 +414,7 @@ fn match_walk(node: *mut c_void, ops: &mut f64) -> Result<bool, SiftError> {
 }
 
 fn pg_qual_rows_cost(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *const c_void,
     pg_vquals: *const c_void,
     sel: f64,
@@ -445,7 +448,7 @@ fn pg_qual_rows_cost(
     }
     let mut sa = SiftPbLeafArgs::default();
     sa.u[0] = 1; // clauselist_selectivity(root, pg, relid, JOIN_INNER, NULL)
-    sa.p[0] = root;
+    sa.p[0] = root.cast();
     sa.p[1] = pg;
     sa.i[0] = relid as i64;
     backend::core_ops::tail::selectivity(&mut sa)?;
@@ -464,7 +467,7 @@ struct ScanBytes {
 }
 
 fn scan_bytes_init(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     ix: *const c_void,
     lead: i16,
@@ -505,7 +508,7 @@ fn scan_bytes_init(
 
 #[allow(clippy::too_many_arguments)]
 fn fill_scan_price_inputs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     ix: *const c_void,
     b: &ScanBytes,
@@ -605,7 +608,7 @@ fn fill_scan_price_inputs(
 }
 
 pub fn agg_price_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     ix: *const c_void,
     spec: *const c_void,
@@ -654,7 +657,7 @@ pub fn agg_price_rs(
         } else {
             let mut sa = SiftPbLeafArgs::default();
             sa.u[0] = 1;
-            sa.p[0] = root;
+            sa.p[0] = root.cast();
             sa.p[1] = rli.restrictions;
             sa.i[0] = ri.relid as i64;
             backend::core_ops::tail::selectivity(&mut sa)?;
@@ -735,7 +738,7 @@ pub fn agg_price_rs(
 }
 
 pub fn agg_cost_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     ix: *const c_void,
     spec: *const c_void,
@@ -749,7 +752,7 @@ pub fn agg_cost_rs(
 }
 
 pub(super) fn scan_price_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     ix: *const c_void,
     key: i16,
@@ -813,7 +816,7 @@ pub(super) fn scan_price_rs(
 }
 
 pub(super) fn agg_cost(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let (st, tot) = agg_cost_rs(a.p[0], a.p[1], a.p[2], a.p[3], a.d[0])?;
+    let (st, tot) = agg_cost_rs(a.p[0].cast(), a.p[1], a.p[2], a.p[3], a.d[0])?;
     a.d[0] = st;
     a.d[1] = tot;
     Ok(())

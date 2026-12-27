@@ -4,7 +4,7 @@ use core::ffi::{CStr, c_void};
 use core::ptr;
 
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_shm::RelFileLocator;
 
@@ -30,7 +30,7 @@ pub struct CItemPtr {
     pub ip_posid: u16,
 }
 
-pub(crate) fn file_locator(rel: *mut c_void) -> CRelFileLocator {
+pub(crate) fn file_locator(rel: *mut HostRel) -> CRelFileLocator {
     let mut loc = CRelFileLocator::default();
     unsafe {
         sift_f2_pg_rel_info(
@@ -44,7 +44,7 @@ pub(crate) fn file_locator(rel: *mut c_void) -> CRelFileLocator {
     loc
 }
 
-pub fn rel_locator(rel: *mut c_void) -> RelFileLocator {
+pub fn rel_locator(rel: *mut HostRel) -> RelFileLocator {
     let loc = file_locator(rel);
     RelFileLocator {
         spc_oid: loc.spc_oid,
@@ -53,7 +53,7 @@ pub fn rel_locator(rel: *mut c_void) -> RelFileLocator {
     }
 }
 
-pub fn rel_id(rel: *mut c_void) -> u32 {
+pub fn rel_id(rel: *mut HostRel) -> u32 {
     let mut rid = 0u32;
     unsafe {
         sift_f2_pg_rel_info(
@@ -67,7 +67,7 @@ pub fn rel_id(rel: *mut c_void) -> u32 {
     rid
 }
 
-pub(crate) fn rel_flags(rel: *mut c_void) -> u8 {
+pub(crate) fn rel_flags(rel: *mut HostRel) -> u8 {
     let mut flags = 0u8;
     unsafe {
         sift_f2_pg_rel_info(
@@ -81,7 +81,7 @@ pub(crate) fn rel_flags(rel: *mut c_void) -> u8 {
     flags
 }
 
-pub fn rel_is_index(rel: *mut c_void) -> bool {
+pub fn rel_is_index(rel: *mut HostRel) -> bool {
     (rel_flags(rel) & (1 << 4)) != 0
 }
 
@@ -117,7 +117,7 @@ pub fn copy_bytes_in_cx(
     Ok(dst)
 }
 
-pub fn vm_oldest_xid(rel: *mut c_void) -> Result<u64, SiftError> {
+pub fn vm_oldest_xid(rel: *mut HostRel) -> Result<u64, SiftError> {
     let mut oldest = 0u64;
     host_try(|eb| unsafe {
         sift_f2_pg_vm_op_try(
@@ -140,7 +140,7 @@ pub fn vm_oldest_xid(rel: *mut c_void) -> Result<u64, SiftError> {
 }
 
 pub fn locate_cached_read_res(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     tid: u64,
     loc: *mut CSiftF2Loc,
@@ -153,7 +153,7 @@ pub fn locate_cached_read_res(
 }
 
 pub fn tid_next_packed(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     rid: u32,
     sub: u32,
     is_temp: bool,
@@ -176,7 +176,7 @@ pub fn tid_next_packed(
     Ok((pk, nip))
 }
 
-pub fn ser_insert_check(rel: *mut c_void) -> Result<(), SiftError> {
+pub fn ser_insert_check(rel: *mut HostRel) -> Result<(), SiftError> {
     host_try(|eb| unsafe {
         sift_f2_pg_ser_op_try(
             rel,
@@ -191,7 +191,7 @@ pub fn ser_insert_check(rel: *mut c_void) -> Result<(), SiftError> {
 
 pub fn set_slot_tid_for_rel(
     slot: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     tid: u64,
 ) -> Result<(), SiftError> {
     let rid = rel_id(rel);
@@ -268,7 +268,7 @@ pub fn dsm_attach_or_create(
 }
 
 pub fn find_manifest_entry_res(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pid: u64,
     key_lo: *const u8,
 ) -> Result<Option<CSiftPartitionEntry>, SiftError> {

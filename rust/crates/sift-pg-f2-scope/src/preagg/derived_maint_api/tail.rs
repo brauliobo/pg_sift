@@ -14,7 +14,7 @@ pub(crate) use crate::host::sift_maint_standby_blocks_tail;
 
 #[inline]
 pub(crate) unsafe fn sift_fsm_alloc_below(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     want: u64,
     cut: u32,
     meta: bool,
@@ -135,7 +135,7 @@ pub(super) use crate::pg::externs::sift_xid_unassignable;
 pub(super) use sift_pg_core::sys::runtime::spool::sift_spool_close;
 
 unsafe fn live_tail_part(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     previous: *const SiftDerivedLedger,
     hw: u32,
     skip_gen_from: u64,
@@ -300,7 +300,11 @@ pub(crate) unsafe fn sift_derived_part_hi_block(p: *const c_void) -> u32 {
     hi
 }
 
-pub(super) unsafe fn tail_rehome_start(index: *mut c_void, hw: u32, reusable: u64) -> u32 {
+pub(super) unsafe fn tail_rehome_start(
+    index: *mut sift_abi::HostRel,
+    hw: u32,
+    reusable: u64,
+) -> u32 {
     // SAFETY: `index` is valid.
     unsafe {
         let mut top = sift_fsm_slab_rehome_start(index, hw);
@@ -316,7 +320,7 @@ pub(super) unsafe fn tail_rehome_start(index: *mut c_void, hw: u32, reusable: u6
 /// # Safety
 /// `index` and `cut_out` must be valid.
 pub(crate) unsafe fn sift_derived_tail_cut(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     _previous: *const SiftDerivedLedger,
     hw: u32,
     cut_out: *mut u32,
@@ -407,7 +411,7 @@ unsafe fn alloc_u32_triples(np: usize) -> [*mut u32; 3] {
 }
 
 pub unsafe fn sift_rs_derived_move_tail_attempts(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     previous: *const SiftDerivedLedger,
     next: *mut SiftDerivedLedger,
     parts: *mut *const c_void,
@@ -546,7 +550,7 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_move_idle_tail(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     previous: *const SiftDerivedLedger,
     guard: *mut c_void,
     skip_gen_from: u64,
@@ -666,7 +670,7 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
     }
 }
 
-pub(super) unsafe fn derived_reclaim_at_pct(index: *mut c_void, pct: u64) -> bool {
+pub(super) unsafe fn derived_reclaim_at_pct(index: *mut sift_abi::HostRel, pct: u64) -> bool {
     // SAFETY: `index` is valid.
     unsafe {
         let mut hw = 0u32;

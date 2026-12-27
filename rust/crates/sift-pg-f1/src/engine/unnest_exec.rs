@@ -265,8 +265,8 @@ pub(super) unsafe fn unnest_open_impl(
     u: *mut UnRun,
     spec: *const c_void,
     g: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     stats: *mut c_void,
     star: *mut c_void,
     with_count: bool,
@@ -407,8 +407,8 @@ fn unnest_batch_impl(
 
 pub(super) unsafe fn unnest_read_impl(
     u: *mut UnRun,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     keys: *mut c_void,
     nkeys: c_int,
     snap: *mut c_void,
@@ -433,8 +433,8 @@ pub(super) unsafe fn unnest_read_impl(
 pub(crate) unsafe fn sift_rs_f1_unnest_run(
     spec: *const c_void,
     g: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     keys: *mut c_void,
     nkeys: c_int,
     snap: *mut c_void,
@@ -456,8 +456,8 @@ pub(crate) unsafe fn sift_rs_f1_unnest_run(
 pub(crate) unsafe fn sift_rs_f1_unnest_arms(
     cohort: *mut c_void,
     arms: *const c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     snap: *mut c_void,
     alone: *mut bool,
 ) -> Result<(), SiftError> {

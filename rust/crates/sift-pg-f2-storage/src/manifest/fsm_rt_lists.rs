@@ -28,7 +28,7 @@ use crate::f2::manifest::fsm_slab_sweep::{
 };
 use crate::f2::manifest::pg_io::{BUFFER_LOCK_SHARE, SIFT_FSM_BLKNO, sift_f2_pg_rel_locator};
 use crate::f2::manifest::slab_reclaim_api::sift_fsm_recycle_slabs_batch;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_fsm::wire::SiftFsmSlab;
 
 use crate::f2::manifest::fsm_release_guard::CFsmExtVec;
@@ -167,7 +167,7 @@ pub unsafe extern "C" fn sift_fsm_ctx_try(
 }
 
 pub(crate) fn note_shrink_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     buf_guard: PgBuf,
     blocked: u16,
     cut: bool,
@@ -187,7 +187,7 @@ pub(crate) fn note_shrink_inner(
 }
 
 pub(crate) fn walk_list_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     head: u32,
     size_class: u16,
     out: *mut CFsmExtVec,
@@ -211,7 +211,7 @@ pub(crate) fn walk_list_inner(
 }
 
 unsafe fn slab_owner_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     root: *mut u8,
     x: *mut CSiftXlog,
     blk: u32,
@@ -263,7 +263,7 @@ unsafe fn slab_owner_inner(
 }
 
 pub(crate) unsafe fn slab_contains_in_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     root: *mut u8,
     x: *mut CSiftXlog,
     blk: u32,
@@ -273,7 +273,7 @@ pub(crate) unsafe fn slab_contains_in_inner(
 
 #[repr(C)]
 struct SlabPickCtx {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     x: *mut CSiftXlog,
 }
 
@@ -301,7 +301,7 @@ unsafe extern "C" fn pick_read_chain_cb(
 }
 
 pub(crate) unsafe fn slab_pick_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     x: *mut CSiftXlog,
     root: *mut u8,
     page: *mut *mut u8,
@@ -355,7 +355,7 @@ pub(crate) unsafe fn slab_pick_inner(
 }
 
 unsafe fn lock_and_register_chain_page(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     x: *mut CSiftXlog,
     owner: u32,
 ) -> Result<*mut u8, SiftError> {
@@ -375,7 +375,7 @@ unsafe fn lock_and_register_chain_page(
 }
 
 pub(crate) unsafe fn slab_take_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     x: *mut CSiftXlog,
     root: *mut u8,
 ) -> Result<u32, SiftError> {
@@ -386,7 +386,7 @@ pub(crate) unsafe fn slab_take_inner(
 }
 
 unsafe fn slab_set_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     x: *mut CSiftXlog,
     root: *mut u8,
     owner: u32,
@@ -408,7 +408,7 @@ unsafe fn slab_set_inner(
 }
 
 pub(crate) unsafe fn slab_can_put_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     root: *mut u8,
     x: *mut CSiftXlog,
     blk: u32,
@@ -420,7 +420,7 @@ pub(crate) unsafe fn slab_can_put_inner(
 }
 
 pub(crate) unsafe fn slab_put_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     x: *mut CSiftXlog,
     root: *mut u8,
     blk: u32,
@@ -430,7 +430,7 @@ pub(crate) unsafe fn slab_put_inner(
 }
 
 pub(crate) unsafe fn slab_mark_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: *const u32,
     n: c_int,
     free: bool,

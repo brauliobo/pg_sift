@@ -6,7 +6,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 
 use super::MAX_ALLOC_SIZE;
 use super::spill_handoff::CSiftScopePoolBudget;
@@ -411,7 +411,7 @@ pub(crate) unsafe fn sift_f2s_refresh_hold_after(
 /// `rel`, `partial_out`, `out_ptr` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_input_slice_budget(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     full: *const c_void,
     mr: *const c_void,
     cap: u64,

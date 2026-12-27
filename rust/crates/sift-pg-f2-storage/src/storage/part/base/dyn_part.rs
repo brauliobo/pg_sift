@@ -3,7 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_check_interrupts;
@@ -29,7 +29,7 @@ fn find_sec(secs: *const CSecInput, nsec: c_int, tag: u16) -> Option<CSecInput> 
 }
 
 pub(crate) fn dyn_part_build_sec_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: &CPartIn,
     secs: *mut CSecInput,
     nsec: &mut c_int,

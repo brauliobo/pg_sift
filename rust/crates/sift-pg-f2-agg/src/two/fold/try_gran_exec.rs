@@ -297,7 +297,7 @@ unsafe fn two_preagg_try_cube(
         if !ctx.shared.is_null() {
             two_preagg_shared_read_gran(
                 ctx.shared,
-                read_rel,
+                read_rel.cast(),
                 read_gen,
                 ctx.pb.pp,
                 ctx.pb.cube,

@@ -56,7 +56,7 @@ pub use sift_pg_base::abi::consts::SIFT_AGG_MAX_COLS;
 #[repr(C)]
 struct TblTopSrc {
     src: *mut CSiftAggSource,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     ops: *const CSiftStoreOps,
     estate: *mut c_void,
     cx: *mut HostMemCtx,
@@ -305,11 +305,11 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
             let comp_fn = zone.compile_quals.unwrap_or_else(|| unreachable!());
             let bind_fn = zone.bind_quals.unwrap_or_else(|| unreachable!());
             let rel = (*s).rel;
-            let sq = c_try(|| comp_fn(rel, indexqual, ptr::null_mut(), scx.cast()))?;
+            let sq = c_try(|| comp_fn(rel.cast(), indexqual, ptr::null_mut(), scx.cast()))?;
             let est = (*s).estate;
             let ec = c_try(|| CreateExprContext(est))?;
             c_try(|| {
-                bind_fn(rel, sq, ec);
+                bind_fn(rel.cast(), sq, ec);
                 FreeExprContext(ec, false);
             })?;
             let rows = c_try(|| sift_agg_rows_new(scx.cast(), &raw const agg_spec))?;
@@ -323,7 +323,7 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
                     rows.cast(),
                     ptr::null_mut(),
                     ptr::null_mut(),
-                    rel,
+                    rel.cast(),
                     ptr::null_mut(),
                     ptr::null_mut(),
                     0,

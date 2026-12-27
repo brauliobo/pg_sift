@@ -19,8 +19,8 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::HostMemCtx;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostMemCtx, HostRel};
 
 use crate::f2::storage::abi::base::{
     pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_switch,
@@ -96,7 +96,7 @@ const _: () = assert!(size_of::<CSiftMaintClaim>() == 192);
 const _: () = assert!(size_of::<CSiftFsmQuarantinePeek>() == 56);
 
 pub(crate) struct MaintHostCtx {
-    pub(crate) rel: *mut c_void,
+    pub(crate) rel: *mut HostRel,
     pub(crate) store: *const CSiftF2Store,
     pub(crate) claim: *const CSiftMaintClaim,
     pub(crate) flush_entries: *const CSiftPartitionEntry,
@@ -125,26 +125,26 @@ pub use crate::f2::storage::compact::exec_core::drop_api::sift_manifest_read_par
 pub(crate) use crate::f2::storage::compact::exec_core::f2cv_vac_op::sift_manifest_read_range;
 
 #[inline]
-pub unsafe fn sift_f2_scoped(rel: *mut c_void) -> bool {
+pub unsafe fn sift_f2_scoped(rel: *mut HostRel) -> bool {
     unsafe { crate::host::sift_f2_scoped(rel) }
 }
 
 pub use crate::f2::storage::compact::exec_core::drop_api::sift_f2_scope_refresh;
 
 #[inline]
-pub unsafe fn sift_f2_scope_request_refresh(rel: *mut c_void) -> bool {
+pub unsafe fn sift_f2_scope_request_refresh(rel: *mut HostRel) -> bool {
     unsafe { crate::host::sift_f2_scope_request_refresh(rel) }
 }
 
 #[inline]
-pub unsafe fn sift_f2s_bridge_prune(rel: *mut c_void) {
+pub unsafe fn sift_f2s_bridge_prune(rel: *mut HostRel) {
     unsafe { crate::host::sift_f2s_bridge_prune(rel) };
 }
 
 pub(crate) use crate::f2::storage::col_delta::pg_op::sift_col_track_on;
 
 #[inline]
-pub unsafe fn sift_col_meta_note_ok(rel: *mut c_void, job: c_int, start: i64, is_flush: bool) {
+pub unsafe fn sift_col_meta_note_ok(rel: *mut HostRel, job: c_int, start: i64, is_flush: bool) {
     unsafe {
         crate::f2::storage::root::rel::meta_ops::sift_col_meta_note_ok(rel, job, start, is_flush)
     };
@@ -166,7 +166,7 @@ pub(crate) use super::vac_pg_leaves::{
 /// # Safety
 /// `rel` must be a valid open `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_compact_policy(rel: *mut c_void) -> CSiftCompactPolicy {
+pub unsafe extern "C" fn sift_f2_compact_policy(rel: *mut HostRel) -> CSiftCompactPolicy {
     // SAFETY: zero live `Drop` locals across `pg_rs_call`.
     unsafe {
         let mut p = CSiftCompactPolicy::default();
@@ -187,7 +187,7 @@ pub unsafe extern "C" fn sift_f2_compact_policy(rel: *mut c_void) -> CSiftCompac
     }
 }
 
-unsafe fn l0_threshold(rel: *mut c_void) -> u32 {
+unsafe fn l0_threshold(rel: *mut HostRel) -> u32 {
     // SAFETY: reads policy l0 threshold with default fallback.
     let t = unsafe { sift_f2_compact_policy(rel).l0_threshold };
     if t > 0 {
@@ -200,7 +200,7 @@ unsafe fn l0_threshold(rel: *mut c_void) -> u32 {
 /// # Safety
 /// `rel` must be a valid open `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_l0_crowded(rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_f2_l0_crowded(rel: *mut HostRel) -> bool {
     // SAFETY: queries plan cache L0 count and compares against crowding threshold.
     unsafe {
         let mut n = 0u32;
@@ -209,7 +209,7 @@ pub unsafe extern "C" fn sift_f2_l0_crowded(rel: *mut c_void) -> bool {
     }
 }
 
-pub(crate) unsafe fn single_dead_l0(rel: *mut c_void, e: *const CSiftPartitionEntry) -> bool {
+pub(crate) unsafe fn single_dead_l0(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> bool {
     // SAFETY: zero live `Drop` locals in C-ABI frame.
     unsafe {
         if (*e).l0_count != 1 || (*e).total_dead == 0 {
@@ -242,7 +242,7 @@ pub(crate) unsafe fn single_dead_l0(rel: *mut c_void, e: *const CSiftPartitionEn
 
 /// # Safety
 /// `rel` and `e` must be valid.
-pub(crate) unsafe fn sift_f2_fold_pages(rel: *mut c_void, e: *const CSiftPartitionEntry) -> u32 {
+pub(crate) unsafe fn sift_f2_fold_pages(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> u32 {
     // SAFETY: reads col_delta anchor and returns npages if fold is due.
     unsafe {
         if ((*e).flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 {
@@ -261,14 +261,14 @@ pub(crate) unsafe fn sift_f2_fold_pages(rel: *mut c_void, e: *const CSiftPartiti
 /// # Safety
 /// `rel` and `e` must be valid.
 pub(crate) unsafe fn sift_f2_vac_has_high_cd(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
 ) -> bool {
     // SAFETY: compares fold pages against high threshold.
     unsafe { sift_f2_fold_pages(rel, e) >= SIFT_COL_DELTA_HIGH_FOLD_PAGES }
 }
 
-pub(crate) unsafe fn partition_dead_due(rel: *mut c_void, e: *const CSiftPartitionEntry) -> bool {
+pub(crate) unsafe fn partition_dead_due(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> bool {
     // SAFETY: compares partition dead fraction against policy `dead_scale`.
     unsafe {
         let dead = (*e).total_dead;
@@ -280,7 +280,7 @@ pub(crate) unsafe fn partition_dead_due(rel: *mut c_void, e: *const CSiftPartiti
 /// # Safety
 /// `rel` and `e` must be valid.
 pub(crate) unsafe fn sift_f2_vac_request_compact(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     planned: bool,
 ) -> bool {
@@ -353,7 +353,7 @@ pub(crate) unsafe fn sift_f2_vac_request_compact(
 }
 
 pub(crate) unsafe fn partition_compact_due(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const CSiftF2Store,
     e: *const CSiftPartitionEntry,
     horizon: u64,
@@ -399,7 +399,7 @@ pub(crate) unsafe fn partition_compact_due(
 /// `rel` and `entries` (`n` items) must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_maint_note_parts(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entries: *const CSiftPartitionEntry,
     n: c_int,
     after_fold: bool,
@@ -424,7 +424,7 @@ pub unsafe extern "C" fn sift_f2_maint_note_parts(
 /// # Safety
 /// `rel` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_request_tail_if_due(rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_f2_request_tail_if_due(rel: *mut HostRel) -> bool {
     // SAFETY: checks `tail_tier` and enqueues tail shrink if due.
     unsafe {
         let tier = sift_f2v_tail_tier(rel);
@@ -446,7 +446,7 @@ pub unsafe extern "C" fn sift_f2_request_tail_if_due(rel: *mut c_void) -> bool {
 /// # Safety
 /// `rel` and `mr` must be valid.
 pub unsafe fn sift_f2_maint_queue_rewrites(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     mr: *const CSiftManifestRead,
     backpressure: bool,
 ) -> bool {
@@ -471,7 +471,7 @@ pub(crate) use super::vac_maint_ops::vac_maint_op_try;
 /// `rel` and `entries` (`n` items) must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_maint_note_flushes(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entries: *const CSiftPartitionEntry,
     n: c_int,
 ) {
@@ -499,7 +499,7 @@ pub unsafe extern "C" fn sift_f2_maint_note_flushes(
         };
         sift_f2_maint_note_parts(rel, entries, n, false);
         let l0_thr = l0_threshold(rel);
-        let settle_min = if sift_derived_base_has_derived(rel) {
+        let settle_min = if sift_derived_base_has_derived(rel.cast()) {
             1u32
         } else {
             2u32
@@ -524,7 +524,7 @@ pub unsafe extern "C" fn sift_f2_maint_note_flushes(
 /// # Safety
 /// `rel` must be a valid open `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_rescan_rel(rel: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_rescan_rel(rel: *mut HostRel) {
     // SAFETY: zero live `Drop` locals in C-ABI frame.
     unsafe {
         run_pg_call(rel, || {
@@ -584,7 +584,7 @@ pub unsafe extern "C" fn sift_f2_rescan_rel(rel: *mut c_void) {
 /// `rel` and `claim` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_maint_step(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     claim: *const CSiftMaintClaim,
 ) -> c_int {
     // SAFETY: zero live `Drop` locals in C-ABI frame.
@@ -643,7 +643,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(
                 _pad: [0; 3],
             };
             struct MaintStepGuard {
-                rel: *mut c_void,
+                rel: *mut HostRel,
                 vac_active: *mut bool,
                 prev_ring: *mut c_void,
                 caller: *mut HostMemCtx,
@@ -707,7 +707,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(
 /// # Safety
 /// `rel` and `claim` must be valid.
 pub(crate) unsafe fn sift_f2v_has_sub_l2_parts(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     claim: *mut CSiftMaintClaim,
 ) -> bool {
     // SAFETY: scans plan cache directory under `VacReadGuard` for sub-L2 parts.

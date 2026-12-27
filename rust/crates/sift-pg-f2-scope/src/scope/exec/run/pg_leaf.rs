@@ -54,9 +54,9 @@ pub unsafe fn scope_view(sc: *const c_void) -> ScopeView {
         meta: ptrs[0].cast(),
         entity: ptrs[1],
         parts: ptrs[2].cast_mut(),
-        rel: ptrs[3].cast_mut(),
+        rel: ptrs[3].cast_mut().cast(),
         summary: ptrs[4].cast_mut(),
-        heap: ptrs[5].cast_mut(),
+        heap: ptrs[5].cast_mut().cast(),
         snap: ptrs[6].cast_mut(),
         changed: ptrs[7].cast(),
         patched_leaves: ptrs[8].cast(),
@@ -171,7 +171,7 @@ pub unsafe fn list_const(l: *const c_void, idx: i32) -> (Datum, bool) {
 
 pub unsafe fn list_str(l: *const c_void, idx: i32) -> (*const c_char, u32) {
     let text =
-        unsafe { Args::default().ps([list_nth(l, idx)]).qa(A_STR_NODE).p[0].cast::<c_char>() };
+        unsafe { Args::default().ptrs((list_nth(l, idx),)).qa(A_STR_NODE).p[0].cast::<c_char>() };
     (
         text,
         unsafe { core::ffi::CStr::from_ptr(text) }.to_bytes().len() as u32,
@@ -183,7 +183,7 @@ pub unsafe fn list_int_pair(l: *const c_void, idx: i32) -> (i32, i32) {
     if unsafe { node_view(pair, false).kind } != 8 {
         return unsafe { (pg_list_nth_int(pair, 0), pg_list_nth_int(pair, 1)) };
     }
-    let integer = |i| Args::ws(1, 0).ps([unsafe { list_nth(pair, i) }]);
+    let integer = |i| Args::ws(1, 0).ptrs((unsafe { list_nth(pair, i) },));
     let first = unsafe { integer(0).qa(A_STR_NODE).s[0] };
     let (status, second) = unsafe { integer(1).run_a(A_STR_NODE, ptr::null_mut()) };
     (first, if status.is_ok() { second.s[0] } else { 0 })
@@ -232,12 +232,12 @@ unsafe fn child_run(
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let estate = unsafe { *child.cast::<*mut c_void>().add(2) };
-    let (status, query) = unsafe { Args::ws(2, 22).ps([estate]).run_b(108, err) };
+    let (status, query) = unsafe { Args::ws(2, 22).ptrs((estate,)).run_b(108, err) };
     crate::check_status(status)?;
     let old = unsafe { pg_mcxt_switch(query.p[0].cast()) };
     let (status, slot) = unsafe {
         Args::ws(2, if rescan { 2 } else { 1 })
-            .ps([child])
+            .ptrs((child,))
             .run_c(201, err)
     };
     unsafe { pg_mcxt_switch(old) };
@@ -266,14 +266,14 @@ pub(super) unsafe fn output_attrs(
     byval: &mut [bool],
     err: *mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
-    let (status, desc) = unsafe { Args::ws(2, 6).ps([plan]).run_c(201, err) };
+    let (status, desc) = unsafe { Args::ws(2, 6).ptrs((plan,)).run_c(201, err) };
     crate::check_status(status)?;
     let natts = desc.s[1];
     if !desc.p[0].is_null() && natts >= skip + lengths.len() as i32 {
         for (i, (len, byval)) in lengths.iter_mut().zip(byval).enumerate() {
             let (status, attr) = unsafe {
                 Args::ws(9, skip + i as i32 + 1)
-                    .ps([desc.p[0]])
+                    .ptrs((desc.p[0],))
                     .run_a(A_REL_META, err)
             };
             crate::check_status(status)?;
@@ -289,9 +289,18 @@ pub unsafe fn slot_col(
     attno: i32,
     err: *mut SiftErrBuf,
 ) -> Result<(Datum, bool, u32, i16, bool), SiftStatus> {
-    let (status, value) = unsafe { Args::ws(2, 7).ss_arr([7, attno]).ps([slot]).run_c(201, err) };
+    let (status, value) = unsafe {
+        Args::ws(2, 7)
+            .ss_arr([7, attno])
+            .ptrs((slot,))
+            .run_c(201, err)
+    };
     crate::check_status(status)?;
-    let (status, attr) = unsafe { Args::ws(9, attno).ps([value.p[1]]).run_a(A_REL_META, err) };
+    let (status, attr) = unsafe {
+        Args::ws(9, attno)
+            .ptrs((value.p[1],))
+            .run_a(A_REL_META, err)
+    };
     crate::check_status(status)?;
     Ok((
         value.u[0] as Datum,
@@ -308,7 +317,7 @@ unsafe fn eval_in_plan(
     ps: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<(Datum, bool), SiftStatus> {
-    let (status, value) = unsafe { Args::ws(2, 5).ps([es, ec, ps]).run_c(201, err) };
+    let (status, value) = unsafe { Args::ws(2, 5).ptrs((es, ec, ps)).run_c(201, err) };
     crate::check_status(status)?;
     Ok((value.u[0] as Datum, value.b[0]))
 }
@@ -326,9 +335,9 @@ pub unsafe fn init_expr(
     expr: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, u32), SiftStatus> {
-    let (status, typ) = unsafe { Args::ws(3, 0).ps([expr]).run_a(A_NODE_UNPACK, err) };
+    let (status, typ) = unsafe { Args::ws(3, 0).ptrs((expr,)).run_a(A_NODE_UNPACK, err) };
     crate::check_status(status)?;
-    let (status, state) = unsafe { Args::ws(2, 4).ps([expr, ps]).run_c(201, err) };
+    let (status, state) = unsafe { Args::ws(2, 4).ptrs((expr, ps)).run_c(201, err) };
     crate::check_status(status)?;
     Ok((state.p[0], typ.w[0]))
 }
@@ -362,7 +371,7 @@ pub unsafe fn hash1_coll(
 ) -> Result<u32, SiftStatus> {
     let args = Args::default()
         .ws_arr([0, coll])
-        .ps([fmgr])
+        .ptrs((fmgr,))
         .us_arr([val as u64]);
     let (status, hash) = unsafe { args.run_a(A_FUNC_TZ_OP, err) };
     crate::check_status(status)?;
@@ -378,7 +387,7 @@ pub unsafe fn eq2_coll(
 ) -> Result<bool, SiftStatus> {
     let args = Args::default()
         .ws_arr([1, coll])
-        .ps([fmgr])
+        .ptrs((fmgr,))
         .us_arr([a as u64, b as u64]);
     let (status, equal) = unsafe { args.run_a(A_FUNC_TZ_OP, err) };
     crate::check_status(status)?;
@@ -391,7 +400,7 @@ pub unsafe fn cmp2_c_coll(
     b: Datum,
     err: *mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
-    let args = Args::ws(2, 0).ps([fmgr]).us_arr([a as u64, b as u64]);
+    let args = Args::ws(2, 0).ptrs((fmgr,)).us_arr([a as u64, b as u64]);
     let (status, cmp) = unsafe { args.run_a(A_FUNC_TZ_OP, err) };
     crate::check_status(status)?;
     Ok(cmp.s[0])

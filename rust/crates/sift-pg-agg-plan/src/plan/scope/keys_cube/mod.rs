@@ -515,7 +515,7 @@ fn lc_ext(
         }
         101 => {
             let tc = tc.unwrap();
-            let mut p = init_aux_scope_plan(tc, in_i32[0], in_i32[1], outer_join(tc.root)?)?;
+            let mut p = init_aux_scope_plan(tc, in_i32[0], in_i32[1], outer_join(tc.root.cast())?)?;
             p.lc_rel = u2p(a);
             let lc_lat = pg(10, a, 0, 0)?[2];
             if !p.fact.is_null()

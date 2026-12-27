@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::{count_grans, sift_f2_unnest_close};
@@ -23,8 +23,8 @@ use crate::shared::CSiftF2ExtBatch;
 #[repr(C, align(64))]
 struct UMorselState {
     u: CUnRun,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     map: *mut c_void,
     map_tried: bool,
     cx: *mut c_void,
@@ -64,8 +64,8 @@ unsafe extern "C" fn um_try_granule(arg: *mut c_void, offer: *const c_void) -> b
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
     spec: *const CSiftAggSpec,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: i32,
     snap: *mut c_void,

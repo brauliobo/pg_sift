@@ -4,7 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::*;
 use crate::f2::storage::abi::base::{CColIn, CExtent, CPartDesc};
@@ -31,7 +31,7 @@ pub(crate) unsafe fn sift_r3_bs_build_budget(nparticipants: c_int, noperators: c
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_stage_begin_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     f: *const CF2Rel,
     splits: *const CBuildRange,
     nparts: c_int,
@@ -249,7 +249,7 @@ pub(crate) unsafe fn sift_r3_bs_granule_xid_bounds(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_range_zone_types_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     dummy: *const CRows,
     out: *mut *const u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -459,7 +459,7 @@ pub(crate) use crate::f2::storage::abi::base::sift_f2d_fsm_release_try as sift_r
 pub(crate) use crate::f2::storage::l0::delvec::sift_r3_dv_fsm_alloc_meta as sift_r3_bs_fsm_alloc_meta_page_try;
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_extlist_write_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_gen: u64,
     part_id: u32,
     exts: *const CExtent,

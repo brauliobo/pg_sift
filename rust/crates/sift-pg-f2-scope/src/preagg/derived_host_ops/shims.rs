@@ -6,16 +6,16 @@ pub(super) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 #[inline]
 pub(super) unsafe fn sift_derived_identity(
     base: *const c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
 ) -> SiftDerivedLinkHeader {
     unsafe { crate::f2::preagg::pdl_pg::derived_bind::sift_derived_identity(base.cast(), index) }
 }
 #[inline]
-pub(super) unsafe fn sift_derived_base_close(base: *mut c_void, heap: *mut c_void) {
+pub(super) unsafe fn sift_derived_base_close(base: *mut c_void, heap: *mut sift_abi::HostRel) {
     unsafe { crate::f2::preagg::pdl_pg::derived_bind::sift_derived_base_close(base.cast(), heap) }
 }
 #[inline]
-pub(crate) unsafe fn sift_preagg_verdict(index: *mut c_void) -> *mut c_void {
+pub(crate) unsafe fn sift_preagg_verdict(index: *mut sift_abi::HostRel) -> *mut c_void {
     unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_preagg_verdict(index)).cast() }
 }
 #[inline]
@@ -49,7 +49,7 @@ pub(super) unsafe fn sift_maint_skip(reason: c_int) {
 }
 #[inline]
 pub(super) unsafe fn sift_compact_lineage_source_gens(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     out: *mut c_void,
 ) {
@@ -57,7 +57,7 @@ pub(super) unsafe fn sift_compact_lineage_source_gens(
 }
 #[inline]
 pub(crate) unsafe fn sift_part_open_desc(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     desc: *const SiftPartDesc,
     pid: u32,
 ) -> *mut c_void {
@@ -70,26 +70,30 @@ pub(super) unsafe fn sift_part_blocks(part: *const c_void, n_out: *mut c_int) ->
 pub(super) use crate::f2::preagg::api::build_cube::sift_part_view_section;
 pub(super) use crate::f2::preagg::api::engine_v2::sift_part_section_length;
 #[inline]
-pub(super) unsafe fn sift_f2_inspect_free(rel: *mut c_void) -> CF2Free {
+pub(super) unsafe fn sift_f2_inspect_free(rel: *mut sift_abi::HostRel) -> CF2Free {
     unsafe { crate::f2::preagg::common::pod_cast(crate::host::sift_f2_inspect_free(rel)) }
 }
 #[inline]
 pub(super) unsafe fn sift_f2_reclaimable_blocks(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     meta: *const CColMetaPageData,
     top: u32,
 ) -> u64 {
     unsafe { crate::host::sift_f2_reclaimable_blocks(rel, meta.cast(), top) }
 }
 #[inline]
-pub(super) unsafe fn sift_fsm_tail_coarse(rel: *mut c_void, hw: u32, nblocks: u32) -> CTailCoarse {
+pub(super) unsafe fn sift_fsm_tail_coarse(
+    rel: *mut sift_abi::HostRel,
+    hw: u32,
+    nblocks: u32,
+) -> CTailCoarse {
     unsafe {
         crate::f2::preagg::common::pod_cast(crate::host::sift_fsm_tail_coarse(rel, hw, nblocks))
     }
 }
 #[inline]
 pub(super) unsafe fn sift_part_move_tail_guarded(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     p: *const c_void,
     cut: u32,
     to: *const SiftExtentC,
@@ -109,7 +113,7 @@ pub(super) unsafe fn sift_part_move_tail_guarded(
 }
 #[inline]
 pub(super) unsafe fn sift_fsm_release(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     freed: *const SiftExtentC,
     nfreed: c_int,
     hz: u64,
@@ -122,7 +126,7 @@ pub(super) unsafe fn sift_pacer_defer(tier: c_int, relid: u32) -> bool {
 }
 #[inline]
 pub(super) unsafe fn sift_fsm_tail_shrink(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     aggressive: bool,
 ) -> CTailShrinkResult {
     unsafe {
@@ -131,7 +135,7 @@ pub(super) unsafe fn sift_fsm_tail_shrink(
 }
 #[inline]
 pub(super) unsafe fn sift_f2_check_part(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     spec: *const c_void,
     entry: *const CPartEntry,
     desc: *const SiftPartDesc,
@@ -155,5 +159,5 @@ pub(super) unsafe fn sift_manifest_any_partition(
     cb: unsafe extern "C" fn(*mut c_void, *const CPartEntry, *mut c_void) -> bool,
     arg: *mut c_void,
 ) -> bool {
-    unsafe { crate::host::sift_manifest_any_partition(base, cb as *const c_void, arg) }
+    unsafe { crate::host::sift_manifest_any_partition(base.cast(), cb as *const c_void, arg) }
 }

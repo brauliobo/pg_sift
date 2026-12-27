@@ -211,7 +211,7 @@ pub unsafe fn sift_scope_plan_synopsis_may_have_key(
 /// # Safety
 /// `index`, `ledger`, `out`, `ok_out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_build(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ledger: *const c_void,
     out: *mut CScopePlanSynopsis,
     ok_out: &mut bool,
@@ -391,7 +391,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_apply(
 /// # Safety
 /// `index`, `meta_out` must be valid; `syn_out`/`has_syn_out` may be null.
 pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_read_meta(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     syn_out: *mut CScopePlanSynopsis,
     has_syn_out: *mut bool,
     meta_out: *mut c_void,
@@ -436,7 +436,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_read_meta(
 /// # Safety
 /// All non-optional pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_fill_layout(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     owner: *mut c_void,
     store: *const c_void,
     time_leaf: i32,
@@ -453,7 +453,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_fill_layout(
     let mut meta_buf = [0u64; 64];
     unsafe {
         sift_rs_f2b_plan_synopsis_read_meta(
-            owner,
+            owner.cast(),
             syn.as_mut_ptr(),
             &mut has_syn,
             meta_buf.as_mut_ptr().cast::<c_void>(),

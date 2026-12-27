@@ -20,8 +20,8 @@ use super::plan_match::{
 /* ---- CustomScan Plan builders (`bm25_plan_path.c` lines 660-805) ---- */
 
 pub(crate) fn score_outputs(
-    root: *mut c_void,
-    rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
     mut tlist: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     let scores = score_exprs(root, rel)?;
@@ -34,8 +34,8 @@ pub(crate) fn score_outputs(
 }
 
 pub(crate) fn plan_scan(
-    root: *mut c_void,
-    rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
     best: *mut c_void,
     tlist: *mut c_void,
     clauses: *mut c_void,
@@ -49,7 +49,7 @@ pub(crate) fn plan_scan(
     let mut ii = ptr::null_mut();
     for i in 0..list_len(ri.indexes) {
         let cand_ii = list_nth(ri.indexes, i);
-        if idx_info(cand_ii).oid as u32 == idx_oid {
+        if idx_info(cand_ii.cast()).oid as u32 == idx_oid {
             ii = cand_ii;
             break;
         }
@@ -68,7 +68,7 @@ pub(crate) fn plan_scan(
     let nc = list_len(clauses);
     for i in 0..nc {
         let rinfo = list_nth(clauses, i);
-        if scan_match_clause(root, rinfo, ii, ranked)?.is_some() {
+        if scan_match_clause(root, rinfo, ii.cast(), ranked)?.is_some() {
             continue;
         }
         let cl = node_inspect(rinfo).child;
@@ -83,7 +83,7 @@ pub(crate) fn plan_scan(
     let out_tlist = score_outputs(root, rel, tlist)?;
     let mut sscores = score_exprs(root, rel)?;
     sscores = score_walker_collect(cut_exprs, relid, sscores)?;
-    let scan_tl = planner_costs::build_scan_tlist(rel, res_exprs, keys, cut_exprs, sscores)?;
+    let scan_tl = planner_costs::build_scan_tlist(rel.cast(), res_exprs, keys, cut_exprs, sscores)?;
     let cpriv = list_copy_head(bpriv, SIFT_NPRIV as usize)?;
     let qpk = super::plan_ast::root_info(root).pathkeys;
     let use_lp = plan_use_limit_params(
@@ -133,7 +133,7 @@ pub(crate) fn plan_scan(
 }
 
 pub(crate) fn plan_count(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     best: *mut c_void,
     tlist: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {

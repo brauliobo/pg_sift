@@ -26,7 +26,7 @@ pub unsafe fn sift_r3_f2_build_part_gen(
         if *slot {
             let mut g = 0u64;
             check_host(
-                sift_r3_bld_manifest_new_gen_try(b.index(), 1, &mut g, &mut eb),
+                sift_r3_bld_manifest_new_gen_try(b.index().cast(), 1, &mut g, &mut eb),
                 &eb,
             )?;
             *out = g;
@@ -52,8 +52,8 @@ pub fn sift_r3_f2_build_budget(nparticipants: c_int, noperators: c_int) -> u64 {
 }
 
 pub unsafe fn sift_r3_f2_build_begin(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     nparticipants: c_int,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -66,8 +66,8 @@ pub unsafe fn sift_r3_f2_build_begin(
         (*initial).id = 1;
         *b.ranges() = 1;
         *b.splits() = initial;
-        *b.field::<*mut c_void>(0) = heap;
-        *b.field::<*mut c_void>(8) = index;
+        *b.field::<*mut c_void>(0) = heap.cast();
+        *b.field::<*mut c_void>(8) = index.cast();
         *b.field::<*mut c_void>(328) = sift_r3_mcxt_current();
         let mut eb = SiftErrBuf::zeroed();
         let mut f: *const CF2Rel = ptr::null();
@@ -134,7 +134,13 @@ pub unsafe fn sift_r3_f2_build_scan(
         sift_r3_bld_info_flags(info, &mut is_uniq, &mut is_conc, &mut workers);
         if progress && is_conc {
             check_host(
-                sift_r3_bld_concurrent_scan_try(b.heap(), b.index(), scan, &mut scan, &mut eb),
+                sift_r3_bld_concurrent_scan_try(
+                    b.heap().cast(),
+                    b.index().cast(),
+                    scan,
+                    &mut scan,
+                    &mut eb,
+                ),
                 &eb,
             )?;
         }
@@ -149,14 +155,20 @@ pub unsafe fn sift_r3_f2_build_scan(
         )?;
         if !sort.is_null() || needs_usort {
             let mut u = ptr::null_mut();
-            sift_r3_bld_unique_begin_try(b.heap(), b.index(), *b.nparticipants(), sort, &mut u)?;
+            sift_r3_bld_unique_begin_try(
+                b.heap().cast(),
+                b.index().cast(),
+                *b.nparticipants(),
+                sort,
+                &mut u,
+            )?;
             *b_unique(b) = u;
         }
         let mut reltuples = 0.0f64;
         check_host(
             sift_r3_bld_table_index_scan_try(
-                b.heap(),
-                b.index(),
+                b.heap().cast(),
+                b.index().cast(),
                 info,
                 progress,
                 bs,
@@ -176,7 +188,10 @@ pub unsafe fn sift_r3_f2_build_scan(
             let rb_freed = sift_r3_p1_ctx_mem_allocated((**b_rb(b)).cx);
             sift_r3_bs_rowbuf_free(*b_rb(b));
             *b_rb(b) = ptr::null_mut();
-            check_host(sift_r3_bs_shred_reset_keys_try(b.index(), &mut eb), &eb)?;
+            check_host(
+                sift_r3_bs_shred_reset_keys_try(b.index().cast(), &mut eb),
+                &eb,
+            )?;
             sift_r3_p1_mem_release_os(rb_freed);
             check_host(
                 sift_r3_f2_stage_scan_done((*b.stage()).cast(), &mut eb),
@@ -318,7 +333,7 @@ pub unsafe fn sift_r3_f2_build_end(bs: *mut c_void, err: *mut SiftErrBuf) -> Sif
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_forget_file`.
-pub unsafe extern "C" fn sift_f2_forget_file(p_0: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_forget_file(p_0: *mut sift_abi::HostRel) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
@@ -327,7 +342,10 @@ pub unsafe extern "C" fn sift_f2_forget_file(p_0: *mut c_void) {
     };
 }
 
-pub unsafe fn sift_r3_f2_forget_file(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_f2_forget_file(
+    rel: *mut sift_abi::HostRel,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let mut eb = SiftErrBuf::zeroed();
@@ -338,8 +356,8 @@ pub unsafe fn sift_r3_f2_forget_file(rel: *mut c_void, err: *mut SiftErrBuf) -> 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_ambuild(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     info: *mut c_void,
     out_res: *mut *mut CIndexBuildResult,
     err: *mut SiftErrBuf,
@@ -527,7 +545,7 @@ pub unsafe fn sift_r3_f2_ambuild(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_r3_f2_ambuildempty(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -542,8 +560,8 @@ pub unsafe fn sift_f2_build_note_tiny(bs: *mut c_void, tiny: bool) {
 }
 
 pub unsafe fn sift_f2_ambuild(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     info: *mut c_void,
 ) -> *mut CIndexBuildResult {
     unsafe {
@@ -553,7 +571,7 @@ pub unsafe fn sift_f2_ambuild(
     }
 }
 
-pub unsafe extern "C" fn sift_f2_ambuildempty(index: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_ambuildempty(index: *mut sift_abi::HostRel) {
     unsafe {
         crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
             sift_r3_f2_ambuildempty(index, eb)

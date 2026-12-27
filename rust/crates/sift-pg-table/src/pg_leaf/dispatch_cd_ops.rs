@@ -27,7 +27,8 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
         3 => {
             let st = unsafe { &*io.cp0.cast::<CSiftF2Store>() };
             let host = unsafe { &*st.host.cast::<CSiftF2HostOps>() };
-            io.p2 = unsafe { (host.build_col_remap)(io.cp0, io.p0, io.p1, io.p3) }.cast_mut();
+            io.p2 =
+                unsafe { (host.build_col_remap)(io.cp0, io.p0.cast(), io.p1, io.p3) }.cast_mut();
             Ok(())
         }
         4 if io.a == 1 && io.b > 0 => {
@@ -82,7 +83,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             pg_call(33, &mut bio)?;
             let mut s = bio.p1;
             if io.b0 {
-                for oid in rel_index_oids(io.p0)? {
+                for oid in rel_index_oids(io.p0.cast())? {
                     let mut sio = CSiftF2PgIo {
                         p0: io.p0,
                         p1: s,
@@ -194,8 +195,8 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             pg_call(236, &mut info)?;
             let idxs = info.p2.cast::<*mut c_void>();
             for &idx in unsafe { sift_pg_base::guard::opt_slice(idxs, info.b as usize) } {
-                if unsafe { sift_stage_has_pending(idx) } {
-                    host_try(|eb| unsafe { sift_r3_stage_flush_with_deletes(idx, eb) })?;
+                if unsafe { sift_stage_has_pending(idx.cast()) } {
+                    host_try(|eb| unsafe { sift_r3_stage_flush_with_deletes(idx.cast(), eb) })?;
                 }
             }
             Ok(())
@@ -222,9 +223,9 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
         7 => match io.a {
             0 => {
                 let x = io.p1.cast::<CSiftXlog>();
-                host_try(|eb| unsafe { sift_f2_pg_xlog_start_try(io.p0, x, eb) })?;
+                host_try(|eb| unsafe { sift_f2_pg_xlog_start_try(io.p0.cast(), x, eb) })?;
                 let buf = if io.b0 {
-                    blk_new_inner(io.p0, io.b)?
+                    blk_new_inner(io.p0.cast(), io.b)?
                 } else {
                     io.b as i32
                 };
@@ -242,7 +243,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             }
             3 => host_try(|eb| unsafe {
                 sift_mf_pg_page_expect_snap_try(
-                    io.p0,
+                    io.p0.cast(),
                     io.p1.cast(),
                     io.b,
                     (io.c >> 16) as u16,
@@ -281,14 +282,14 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 Ok(())
             }
             8 => {
-                io.i0 = i64::from(blk_new_inner(io.p0, io.b)?);
+                io.i0 = i64::from(blk_new_inner(io.p0.cast(), io.b)?);
                 Ok(())
             }
             9 => {
                 let mut loc = CRelFileLocator::default();
                 unsafe {
                     sift_f2_pg_rel_info(
-                        io.p0,
+                        io.p0.cast(),
                         &mut loc,
                         ptr::null_mut(),
                         ptr::null_mut(),
@@ -312,7 +313,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             12 => {
                 let nl = unsafe { &mut *io.p1.cast::<CSiftNewPageLog>() };
                 *nl = CSiftNewPageLog {
-                    index: io.p0,
+                    index: io.p0.cast(),
                     x: CSiftXlog::default(),
                 };
                 Ok(())
@@ -335,7 +336,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 Ok(())
             }
             15 => {
-                io.p2 = unsafe { *io.p1.cast::<u8>().add(544).cast::<*mut c_void>() };
+                io.p2 = unsafe { *io.p1.byte_add(544).cast::<*mut c_void>() };
                 Ok(())
             }
             16 => {
@@ -350,7 +351,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 Ok(())
             }
             17 => {
-                let p = unsafe { io.p1.cast::<u8>().add(584).cast::<c_int>() };
+                let p = unsafe { io.p1.byte_add(584).cast::<c_int>() };
                 unsafe {
                     *p = if io.b == 1 {
                         *p + 1

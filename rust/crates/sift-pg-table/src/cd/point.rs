@@ -10,7 +10,7 @@ use core::ptr;
 use sift_abi::hash::SIFT_FIB64;
 use std::collections::{HashMap, VecDeque};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_shm::RelFileLocator;
 
 use crate::cd::dir_cov_pg::{
@@ -157,7 +157,7 @@ fn answered(reverse: bool, collector: *mut c_void, target: &CSiftColDeltaTarget)
 }
 
 fn read_data(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     ver: u64,
     blk: u32,
@@ -189,7 +189,7 @@ fn read_data(
 }
 
 fn build_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     loc: RelFileLocator,
     part_id: u32,
     ver: u64,
@@ -308,7 +308,7 @@ fn build_run(
 
 #[allow(clippy::too_many_arguments)]
 fn match_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     ver: u64,
     run: &PointRun,
@@ -357,7 +357,7 @@ fn match_run(
 /// # Safety
 /// `rel` and `err` must be valid pointers.
 pub unsafe fn sift_rs_col_delta_index_pages(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     head: u32,
     added: c_int,
@@ -398,7 +398,7 @@ pub unsafe fn sift_rs_col_delta_index_pages(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_data_head(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     ver: u64,
     tv: *const c_void,
@@ -418,7 +418,7 @@ pub unsafe fn sift_rs_col_delta_data_head(
 /// All pointers must match `sift_col_delta_point` ABI.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_delta_point(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     tv: *const c_void,
     ver: u64,

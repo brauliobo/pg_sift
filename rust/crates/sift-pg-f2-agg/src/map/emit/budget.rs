@@ -21,7 +21,7 @@ use crate::map::abi::{CMapPreagg, CMapPreaggStored, CMapStoredPartCache};
 use crate::preagg::elem::dicts::sift_agg_preagg_fn_map;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::two::star_read::CSiftPreaggReadSpec;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
@@ -494,7 +494,7 @@ pub(crate) unsafe fn map_budget_rec_rejects_rs(
 /// All pointers match `sift_agg_map_budget_dir_rejects`.
 pub(crate) unsafe fn map_budget_dir_rejects_rs(
     ce: *const CMapStoredPartCache,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pp: *const c_void,
     cube: c_int,
     slot: u32,

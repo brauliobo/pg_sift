@@ -7,7 +7,7 @@ use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_V43};
@@ -65,28 +65,25 @@ pub(super) struct SiftDependScanC {
 
 #[inline]
 pub(super) unsafe fn quote_ident(s: *const c_char) -> Result<*const c_char, SiftError> {
-    let mut r = SiftF1APgReq::sub(1)
-        .i(1, 0)
-        .i(2, 1)
-        .p(0, s.cast_mut().cast());
+    let mut r = SiftF1APgReq::sub(1).i(1, 0).i(2, 1).p(0, s.cast_mut());
     unsafe { f1a2_try(0, &mut r)? };
     Ok(r.p[1].cast())
 }
 
 #[inline]
-pub(super) unsafe fn opt_connect(rel: *mut c_void) -> Result<*const c_char, SiftError> {
+pub(super) unsafe fn opt_connect(rel: *mut HostRel) -> Result<*const c_char, SiftError> {
     let mut r = SiftF1APgReq::sub(1).i(1, 0).i(2, 6).p(0, rel);
     unsafe { f1a2_try(0, &mut r)? };
     Ok(r.p[1].cast())
 }
 
-pub(crate) unsafe fn conn_rel_info(index: *mut c_void) -> Result<SiftF1APgReq, SiftError> {
+pub(crate) unsafe fn conn_rel_info(index: *mut HostRel) -> Result<SiftF1APgReq, SiftError> {
     let mut r = SiftF1APgReq::sub(0).i(1, 0).p(0, index);
     unsafe { f1a2_try(1, &mut r)? };
     Ok(r)
 }
 
-pub(super) unsafe fn journal_lineage(index: *mut c_void) -> Result<u64, SiftError> {
+pub(super) unsafe fn journal_lineage(index: *mut HostRel) -> Result<u64, SiftError> {
     let r = unsafe { conn_rel_info(index)? };
     if r.b[1] {
         return Ok(r.u64s[1]);
@@ -127,7 +124,7 @@ unsafe fn journal_word(typid: u32, d: usize, member: bool) -> Option<i64> {
 }
 
 unsafe fn journal_record(
-    index: *mut c_void,
+    index: *mut HostRel,
     keytype: u32,
     key: usize,
     member: bool,
@@ -160,8 +157,8 @@ unsafe fn journal_record(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn journal_row(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     kind: u16,
     key: usize,
     isnull: bool,
@@ -200,7 +197,7 @@ unsafe fn journal_row(
 }
 
 pub(super) unsafe fn journal_make(
-    index: *mut c_void,
+    index: *mut HostRel,
     trim: u32,
     tag_att: i16,
 ) -> Result<u64, SiftError> {
@@ -218,8 +215,7 @@ pub(super) unsafe fn journal_make(
             let mut rsk = SiftF1APgReq::sub(0)
                 .i(1, 1)
                 .i(2, 6)
-                .p(0, index)
-                .p(1, log_p)
+                .ptrs((index, log_p))
                 .u64v(0, k.lineage)
                 .u(0, k.trim)
                 .u(1, k.flags);
@@ -230,7 +226,7 @@ pub(super) unsafe fn journal_make(
         return Ok(log.keys.lineage);
     }
     if !log.keys_cover {
-        let mut rrw = SiftF1APgReq::sub(0).i(1, 1).i(2, 2).p(0, index).p(1, log_p);
+        let mut rrw = SiftF1APgReq::sub(0).i(1, 1).i(2, 2).ptrs((index, log_p));
         unsafe { f1a2_try(1, &mut rrw)? };
         log_p = col_log_impl(index, true)?;
     }
@@ -254,8 +250,7 @@ pub(super) unsafe fn journal_make(
     let mut rsk = SiftF1APgReq::sub(0)
         .i(1, 1)
         .i(2, 6)
-        .p(0, index)
-        .p(1, log_p)
+        .ptrs((index, log_p))
         .u64v(0, lineage)
         .u(0, eff_trim)
         .u(1, flags);
@@ -272,7 +267,7 @@ pub(super) unsafe fn journal_make(
     Ok(lineage)
 }
 
-pub(super) unsafe fn check_key(heap: *mut c_void, index: *mut c_void) -> Result<(), SiftError> {
+pub(super) unsafe fn check_key(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
     let im = unsafe { rel_meta_info(index)? };
     let inm = unsafe { CStr::from_ptr(im.name) }.to_str().unwrap_or("");
     let ctid = unsafe { sift_col_track_ctid(index) };
@@ -317,7 +312,7 @@ pub(super) unsafe fn check_key(heap: *mut c_void, index: *mut c_void) -> Result<
 pub(super) unsafe fn conn_specs_impl(
     child_index: *mut c_void,
 ) -> Result<*mut SiftConnSpecsC, SiftError> {
-    let text = unsafe { opt_connect(child_index)? };
+    let text = unsafe { opt_connect(child_index.cast())? };
     let tb = if text.is_null() {
         b""
     } else {
@@ -349,7 +344,7 @@ pub(super) unsafe fn conn_specs_impl(
 }
 
 pub(super) unsafe fn conn_index_column_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     heap_att: i16,
 ) -> Result<i16, SiftError> {
     let im = unsafe { rel_meta_info(index)? };
@@ -401,7 +396,7 @@ pub(super) unsafe fn conn_children_vec(parent_index: u32) -> Result<Vec<u32>, Si
     let mut rb = SiftF1APgReq::sub(0)
         .i(1, 2)
         .i(2, 0)
-        .p(0, ptr::from_mut(&mut scan).cast())
+        .p(0, ptr::from_mut(&mut scan))
         .u(0, parent_index)
         .b(0, true);
     unsafe { f1a2_try(1, &mut rb)? };
@@ -414,11 +409,7 @@ pub(super) unsafe fn conn_children_vec(parent_index: u32) -> Result<Vec<u32>, Si
         }
         Ok(())
     })();
-    let mut re = SiftF1APgReq::sub(0)
-        .i(1, 2)
-        .i(2, 2)
-        .p(0, ptr::from_mut(&mut scan).cast());
-    let _ = unsafe { f1a2_try(1, &mut re) };
+    scan.end();
     loop_res?;
     Ok(out)
 }
@@ -449,8 +440,8 @@ pub unsafe extern "C" fn sift_conn_children(parent_index: u32) -> *mut c_void {
 /// Public C entrypoint `sift_conn_build_children`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_build_children(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     origin_out: *mut u32,
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
@@ -531,7 +522,7 @@ pub(super) unsafe fn conn_relation_oid_impl(
                 home
             },
         )
-        .p(1, name.cast_mut().cast())
+        .p(1, name.cast_mut())
         .i(2, lock)
         .b(0, missing_ok || try_anc);
     let rv_res = unsafe { f1a2_try(1, &mut rrv) };
@@ -560,8 +551,7 @@ pub(super) unsafe fn conn_relation_oid_impl(
             let ns = unsafe { namespace_name(rns.u32s[1])? };
             let mut rrv2 = SiftF1APgReq::sub(1)
                 .i(1, 0)
-                .p(0, ns)
-                .p(1, name.cast_mut().cast())
+                .ptrs((ns, name.cast_mut()))
                 .i(2, lock)
                 .b(0, true);
             let res2 = unsafe { f1a2_try(1, &mut rrv2) };
@@ -578,8 +568,7 @@ pub(super) unsafe fn conn_relation_oid_impl(
         if relid == 0 && !missing_ok {
             let mut rrv3 = SiftF1APgReq::sub(1)
                 .i(1, 0)
-                .p(0, home)
-                .p(1, name.cast_mut().cast())
+                .ptrs((home, name.cast_mut()))
                 .i(2, lock)
                 .b(0, false);
             let res3 = unsafe { f1a2_try(1, &mut rrv3) };
@@ -637,7 +626,7 @@ pub(super) unsafe fn has_sift_index(table: *mut c_void) -> Result<bool, SiftErro
 /// Public C entrypoint `sift_conn_record`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_record(
-    index: *mut c_void,
+    index: *mut HostRel,
     keytype: u32,
     key: usize,
     flags: u16,
@@ -664,8 +653,8 @@ pub unsafe extern "C" fn sift_conn_record(
 /// Public C entrypoint `sift_conn_ended_row`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_ended_row(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     old: *mut c_void,
     hot: bool,
 ) {
@@ -676,8 +665,7 @@ pub unsafe extern "C" fn sift_conn_ended_row(
             let mut rk = SiftF1APgReq::sub(0)
                 .i(1, 1)
                 .i(2, 0)
-                .p(0, old)
-                .p(1, heap)
+                .ptrs((old, heap))
                 .i(3, att0);
             f1a2_try(1, &mut rk)?;
             let (key, isnull) = (rk.u64s[0] as usize, rk.b[0]);
@@ -688,8 +676,7 @@ pub unsafe extern "C" fn sift_conn_ended_row(
                 let mut rt = SiftF1APgReq::sub(0)
                     .i(1, 1)
                     .i(2, 0)
-                    .p(0, old)
-                    .p(1, heap)
+                    .ptrs((old, heap))
                     .i(3, cr.i32s[3]);
                 f1a2_try(1, &mut rt)?;
                 tag = rt.u64s[0] as usize;
@@ -712,8 +699,8 @@ pub unsafe extern "C" fn sift_conn_ended_row(
 /// Public C entrypoint `sift_conn_added_row`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_added_row(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     values: *const usize,
     isnull: *const bool,
 ) {
@@ -748,7 +735,7 @@ pub unsafe extern "C" fn sift_conn_added_row(
 
 /// Public C entrypoint `sift_conn_journal_on`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_conn_journal_on(index: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_conn_journal_on(index: *mut HostRel) -> bool {
     let mut out = false;
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -761,7 +748,7 @@ pub unsafe extern "C" fn sift_conn_journal_on(index: *mut c_void) -> bool {
 
 /// Public C entrypoint `sift_conn_journal_tagatt`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_conn_journal_tagatt(index: *mut c_void) -> i16 {
+pub unsafe extern "C" fn sift_conn_journal_tagatt(index: *mut HostRel) -> i16 {
     let mut out = 0i16;
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -794,7 +781,7 @@ pub unsafe extern "C" fn sift_conn_parent_key(child_index: *mut c_void, parent: 
         pg_result(ptr::null_mut(), || {
             let specs = conn_specs_impl(child_index)?;
             if !specs.is_null() {
-                let im = rel_meta_info(child_index)?;
+                let im = rel_meta_info(child_index.cast())?;
                 let n = (*specs).n as usize;
                 for i in 0..n {
                     let s = &*(*specs).c[i];
@@ -806,7 +793,7 @@ pub unsafe extern "C" fn sift_conn_parent_key(child_index: *mut c_void, parent: 
                         true,
                     )? == parent
                     {
-                        let mut r = SiftF1APgReq::sub(10).u(0, parent).p(0, s.parent_key.cast());
+                        let mut r = SiftF1APgReq::sub(10).u(0, parent).p(0, s.parent_key);
                         call3(2, &mut r)?;
                         out = r.i32s[2] as i16;
                         break;
@@ -822,7 +809,7 @@ pub unsafe extern "C" fn sift_conn_parent_key(child_index: *mut c_void, parent: 
 
 /// Public C entrypoint `sift_conn_index_column`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_conn_index_column(index: *mut c_void, heap_att: i16) -> i16 {
+pub unsafe extern "C" fn sift_conn_index_column(index: *mut HostRel, heap_att: i16) -> i16 {
     let mut out = 0i16;
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -847,15 +834,15 @@ pub unsafe extern "C" fn sift_conn_is_consumer_edge(
 pub unsafe extern "C" fn sift_conn_depend(child_index: *mut c_void, parent_index: *mut c_void) {
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let cm = rel_meta_info(child_index)?;
-            let pm = rel_meta_info(parent_index)?;
+            let cm = rel_meta_info(child_index.cast())?;
+            let pm = rel_meta_info(parent_index.cast())?;
             conn_depend_impl(cm.oid, pm.oid)
         });
     }
 }
 
 pub(super) unsafe fn peek_keys(
-    index: *mut c_void,
+    index: *mut HostRel,
 ) -> Result<(CSiftTombKeys, u64, bool), SiftError> {
     let (snap, _, _, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 0, false, false)? };
     let mut k = CSiftTombKeys::default();
@@ -871,13 +858,20 @@ pub(super) unsafe fn peek_keys(
 }
 
 impl SiftDependScanC {
+    pub(super) fn end(&mut self) {
+        let mut req = SiftF1APgReq::sub(0)
+            .i(1, 2)
+            .i(2, 2)
+            .p(0, ptr::from_mut(self));
+        let _ = unsafe { f1a2_try(1, &mut req) };
+    }
+
     pub(super) unsafe fn next_edge(&mut self) -> Result<Option<SiftDependEdgeC>, SiftError> {
         let mut e = SiftDependEdgeC::default();
         let mut rn = SiftF1APgReq::sub(0)
             .i(1, 2)
             .i(2, 1)
-            .p(0, ptr::from_mut(self).cast())
-            .p(1, ptr::from_mut(&mut e).cast());
+            .ptrs((ptr::from_mut(self), ptr::from_mut(&mut e)));
         unsafe { f1a2_try(1, &mut rn)? };
         Ok(rn.b[0].then_some(e))
     }

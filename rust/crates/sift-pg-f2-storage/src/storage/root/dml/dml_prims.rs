@@ -1,6 +1,6 @@
 use core::ffi::{c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::probe_write::{PendDelRecC, ProbeDeadHitC};
 
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
@@ -21,7 +21,7 @@ pub(super) unsafe fn sift_f2s3_wr_step_spent(budget: u64) -> bool {
 }
 
 pub(super) unsafe fn sift_f2s3_wr_part_heads_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     l0_out: &mut u32,
     pd_out: &mut u32,
@@ -55,7 +55,7 @@ pub(super) unsafe fn sift_f2s3_wr_part_heads_try(
 }
 
 pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec: *const c_void,
     e: *const CSiftPartitionEntry,
     action: c_int,
@@ -112,7 +112,7 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
 }
 
 pub(super) unsafe fn sift_f2s3_wr_apply_del_bulk_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec: *const c_void,
     stats: *mut c_void,
     e: *const CSiftPartitionEntry,
@@ -144,8 +144,8 @@ pub(super) unsafe fn sift_f2s3_wr_apply_del_bulk_try(
 }
 
 pub(super) unsafe fn sift_f2s3_wr_probe_index_parts_try(
-    rel: *mut c_void,
-    heap: *mut c_void,
+    rel: *mut HostRel,
+    heap: *mut HostRel,
     stats: *mut c_void,
     callback: *const c_void,
     callback_state: *mut c_void,
@@ -183,7 +183,7 @@ pub(super) unsafe fn sift_f2s3_wr_ambulkdelete_try(
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_test_stats_sql_rs(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     which: c_int,
     reset: bool,
 ) -> usize {
@@ -212,7 +212,7 @@ pub unsafe extern "C" fn sift_f2s3_test_stats_sql_rs(
 
 unsafe extern "C" {
     pub(super) fn sift_f2s3_hp_begin_try(
-        heap: *mut c_void,
+        heap: *mut sift_abi::HostRel,
         skip_visible: bool,
         sift_table_out: *mut bool,
         oldest_out: *mut u32,
@@ -255,7 +255,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s3_hp_vm_check_try(
-        heap: *mut c_void,
+        heap: *mut sift_abi::HostRel,
         blk: u32,
         vm_buf_inout: *mut c_int,
         visible_out: *mut bool,
@@ -263,7 +263,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(super) fn sift_f2s3_hp_release_buf(buf: c_int);
     pub(super) fn sift_f2s3_hp_ended_try(
-        heap: *mut c_void,
+        heap: *mut sift_abi::HostRel,
         tid: u64,
         xmin_out: *mut u32,
         cmin_out: *mut u32,
@@ -272,7 +272,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s3_hp_row_gone_try(
-        heap: *mut c_void,
+        heap: *mut sift_abi::HostRel,
         oldest: u32,
         tid: u64,
         rec_out: *mut PendDelRecC,
@@ -288,11 +288,11 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s3_wr_aminsert_try(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         values: *mut c_void,
         isnull: *mut bool,
         heap_tid: *mut c_void,
-        heap: *mut c_void,
+        heap: *mut sift_abi::HostRel,
         check_unique: c_int,
         index_unchanged: bool,
         index_info: *mut c_void,

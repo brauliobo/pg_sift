@@ -3,7 +3,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::bm::{SIFT_COL_FORMAT_ENDORD, SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SEEKORD};
 
@@ -26,8 +26,8 @@ pub unsafe extern "C" fn sift_rs_bld_minor_lib(minor: c_int) -> *const c_char {
 /// # Safety
 /// `heap`, `index` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_choices_say(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     kinds: c_int,
     build: bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -36,13 +36,15 @@ pub unsafe fn sift_rs_col_choices_say(
 
 /// # Safety
 /// `fcinfo` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_col_index_choices(fcinfo: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_col_index_choices(
+    fcinfo: *mut sift_abi::HostCallInfo,
+) -> Result<(), sift_host::SiftError> {
     crate::build::choices_driver::index_choices_impl(fcinfo)
 }
 
 /// # Safety
 /// `fcinfo`, `eb` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_help(fcinfo: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_help(fcinfo: *mut sift_abi::HostCallInfo, eb: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(eb, { crate::build::choices_driver::help_impl(fcinfo) })
 }
 
@@ -68,7 +70,7 @@ pub unsafe fn sift_rs_scope_refuse(
 /// # Safety
 /// `index`, `r` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_scope_report(
-    index: *mut c_void,
+    index: *mut HostRel,
     r: *const c_void,
     s: c_int,
     rows: u64,

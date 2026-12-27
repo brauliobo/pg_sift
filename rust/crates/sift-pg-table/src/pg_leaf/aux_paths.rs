@@ -18,7 +18,7 @@ unsafe extern "C" fn pth_row_cb(
 }
 
 pub unsafe fn pth_table_paths_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     prid: u32,
     attno: i16,
     spec_of: *const c_char,
@@ -98,7 +98,7 @@ pub unsafe fn pth_option_val_try(
 }
 
 pub unsafe fn pth_leaf_count_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store_p: *mut c_void,
     paths: *const c_char,
     on: *mut c_int,
@@ -133,7 +133,7 @@ pub unsafe fn pth_leaf_count_try(
 }
 
 pub unsafe fn pth_validate_spec_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     paths: *const c_char,
     tot: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
@@ -223,7 +223,7 @@ pub unsafe fn pth_leaf_meta(
     }
 }
 
-pub unsafe fn pth_changed_try(rel: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub unsafe fn pth_changed_try(rel: *mut sift_abi::HostRel) -> Result<(), sift_host::SiftError> {
     unsafe { crate::pg_leaf::ddl::ddl_flush_all_slabs_try(rel) }?;
     let rid = crate::pg_leaf::rel_id(rel);
     unsafe { sift_f2_rel_invalidate(rid) };
@@ -232,7 +232,7 @@ pub unsafe fn pth_changed_try(rel: *mut c_void) -> Result<(), sift_host::SiftErr
 }
 
 pub unsafe fn pth_add_leaves_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store_p: *mut c_void,
     a: c_int,
     n: c_int,
@@ -281,7 +281,7 @@ pub unsafe fn pth_add_leaves_try(
 }
 
 pub unsafe fn pth_ready_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store_p: *mut c_void,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -353,7 +353,7 @@ pub unsafe fn pth_ready_try(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn blob_read_extents_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     page_gen: u64,
     exts: *const CSiftExtent,
     ne: u16,
@@ -419,7 +419,7 @@ pub unsafe fn blob_read_extents_try(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn blob_decompress_datum_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     stored: *const u8,
     slen: u32,
     rlen: u32,

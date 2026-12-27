@@ -7,7 +7,7 @@ use sift_pg_base::pg::frame::pg_rs_call_out;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::keycols::cube::{
     ArrCandResC, CUBE_STRETCH_BLOCKS, CUBE_STRETCHES, CubeCandC, RowsPairC,
@@ -48,7 +48,7 @@ unsafe fn sample_row_mcxt(
 }
 
 unsafe fn open_heap_stretch(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     s: usize,
     nst: usize,
     nblocks: u32,
@@ -74,7 +74,7 @@ unsafe fn open_heap_stretch(
 }
 
 unsafe fn sample_hash_hatt(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     slot: *mut c_void,
     hatt: i16,
     err: *mut SiftErrBuf,
@@ -89,7 +89,7 @@ unsafe fn close_heap_stretch(scan: *mut c_void, slot: *mut c_void) {
 }
 
 pub(crate) unsafe fn sift_r3_kc_cube_sample(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     cands: *mut CubeCandC,
     n: c_int,
     nst_out: *mut c_int,
@@ -183,7 +183,7 @@ pub(crate) unsafe fn sift_r3_kc_cube_sample(
 }
 
 pub(crate) unsafe fn sift_r3_kc_rows_sample(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     cands: *const CubeCandC,
     m: c_int,
     nst: c_int,
@@ -358,8 +358,8 @@ unsafe fn sample_arr_row(
 }
 
 pub(crate) unsafe fn sift_r3_kc_arr_sample(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     sample: *const c_void,
     cands_out: *mut ArrCandResC,
     n_out: *mut c_int,
@@ -498,7 +498,7 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn keycols_col_stats(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     hatt: i16,
     ndistinct: *mut f64,
     corr: *mut f64,
@@ -513,8 +513,8 @@ pub unsafe extern "C" fn keycols_col_stats(
 }
 
 pub unsafe fn sift_col_scope_key(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     build: bool,
 ) -> *const c_char {
     // SAFETY: zero live Drops across `pg_rs_call`.
@@ -525,7 +525,7 @@ pub unsafe fn sift_col_scope_key(
     }
 }
 
-pub unsafe fn sift_col_auto_keys(heap: *mut c_void, index: *mut c_void) -> bool {
+pub unsafe fn sift_col_auto_keys(heap: *mut HostRel, index: *mut HostRel) -> bool {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_result_out(index, false, |out| {
@@ -534,7 +534,7 @@ pub unsafe fn sift_col_auto_keys(heap: *mut c_void, index: *mut c_void) -> bool 
     }
 }
 
-pub unsafe fn sift_col_auto_keys_report(index: *mut c_void) {
+pub unsafe fn sift_col_auto_keys_report(index: *mut HostRel) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(index, |eb| {
@@ -545,8 +545,8 @@ pub unsafe fn sift_col_auto_keys_report(index: *mut c_void) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_auto_paths(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     sample: *const c_void,
 ) {
     // SAFETY: zero live Drops across `pg_rs_call`.
@@ -557,7 +557,7 @@ pub unsafe extern "C" fn sift_col_auto_paths(
     };
 }
 
-pub unsafe fn sift_col_auto_cube(heap: *mut c_void, index: *mut c_void) {
+pub unsafe fn sift_col_auto_cube(heap: *mut HostRel, index: *mut HostRel) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_result(index, || {
@@ -566,7 +566,7 @@ pub unsafe fn sift_col_auto_cube(heap: *mut c_void, index: *mut c_void) {
     };
 }
 
-pub unsafe fn sift_col_auto_arrlen(index: *mut c_void) {
+pub unsafe fn sift_col_auto_arrlen(index: *mut HostRel) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_result(index, || {
@@ -575,7 +575,7 @@ pub unsafe fn sift_col_auto_arrlen(index: *mut c_void) {
     };
 }
 
-pub unsafe fn sift_col_auto_rows(heap: *mut c_void, index: *mut c_void) {
+pub unsafe fn sift_col_auto_rows(heap: *mut HostRel, index: *mut HostRel) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_result(index, || {
@@ -585,8 +585,8 @@ pub unsafe fn sift_col_auto_rows(heap: *mut c_void, index: *mut c_void) {
 }
 
 pub unsafe fn sift_col_group_reason(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     name: *const c_char,
 ) -> *const c_char {
     // SAFETY: zero live Drops across `pg_rs_call`.
@@ -597,7 +597,7 @@ pub unsafe fn sift_col_group_reason(
     }
 }
 
-pub unsafe fn sift_col_auto_gorder(heap: *mut c_void, index: *mut c_void, layout: bool) {
+pub unsafe fn sift_col_auto_gorder(heap: *mut HostRel, index: *mut HostRel, layout: bool) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(index, |eb| {
@@ -606,7 +606,7 @@ pub unsafe fn sift_col_auto_gorder(heap: *mut c_void, index: *mut c_void, layout
     };
 }
 
-pub unsafe fn sift_col_auto_point(heap: *mut c_void, index: *mut c_void) {
+pub unsafe fn sift_col_auto_point(heap: *mut HostRel, index: *mut HostRel) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(index, |eb| {
@@ -615,7 +615,7 @@ pub unsafe fn sift_col_auto_point(heap: *mut c_void, index: *mut c_void) {
     };
 }
 
-pub unsafe fn sift_col_build_gap(heap: *mut c_void, index: *mut c_void) -> u32 {
+pub unsafe fn sift_col_build_gap(heap: *mut HostRel, index: *mut HostRel) -> u32 {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_result_out(index, 0u32, |out| {

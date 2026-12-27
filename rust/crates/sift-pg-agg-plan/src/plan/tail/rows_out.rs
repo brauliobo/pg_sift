@@ -619,7 +619,10 @@ pub unsafe fn sift_agg_rows_outputs(p: *mut CAggPlan) -> bool {
     unsafe { run_pg(false, || rows_outputs_impl(p)) }
 }
 
-pub unsafe extern "C" fn sift_agg_nulled_placeholder(n: *mut c_void, root: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_agg_nulled_placeholder(
+    n: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+) -> bool {
     if n.is_null() || root.is_null() || node_get(47, p2u(root), 3)[1] == 0 {
         return false;
     }

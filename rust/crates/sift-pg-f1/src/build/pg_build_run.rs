@@ -8,8 +8,8 @@ use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
 
-use sift_abi::SiftErrBuf;
 use sift_abi::ffi::CItemPointerData;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::bm::SiftMemTrackerC;
@@ -261,7 +261,7 @@ pub(super) unsafe fn build_cb_impl(
     isnull: *const bool,
 ) -> Result<(), SiftError> {
     let b = unsafe { &mut *state.cast::<ColBuild>() };
-    let _ = unsafe { pg::invalidate(b.index) };
+    let _ = unsafe { pg::invalidate(b.index.cast()) };
     let t = unsafe { &*tid };
     let blk = ((u32::from(t.bi_hi)) << 16) | u32::from(t.bi_lo);
     if blk != b.page {
@@ -288,7 +288,7 @@ pub(super) unsafe fn build_cb_impl(
     Ok(())
 }
 
-unsafe fn heap_tuples_est(heap: *mut c_void, pages: u32) -> Result<f64, SiftError> {
+unsafe fn heap_tuples_est(heap: *mut HostRel, pages: u32) -> Result<f64, SiftError> {
     let take = pages.min(64);
     let mut rows = 0u64;
     for i in 0..take {
@@ -305,7 +305,7 @@ unsafe fn heap_tuples_est(heap: *mut c_void, pages: u32) -> Result<f64, SiftErro
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn colb_alloc(
-    index: *mut c_void,
+    index: *mut HostRel,
     wt: *mut c_void,
     budget_in: usize,
     segs_in: *mut SiftSegEntry,
@@ -474,7 +474,7 @@ unsafe fn colb_alloc(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn colb_begin(
-    index: *mut c_void,
+    index: *mut HostRel,
     wt: *mut c_void,
     budget: usize,
     segs: *mut SiftSegEntry,
@@ -498,7 +498,7 @@ pub(super) unsafe fn colb_begin(
             index, wt, eff_budget, segs, segcap, shared, nslots, -1, nscope,
         )?
     };
-    let rf = unsafe { pg::conn_fill_begin(index, b.cxt.cast(), b.share) }?;
+    let rf = unsafe { pg::conn_fill_begin(index.cast(), b.cxt.cast(), b.share) }?;
     b.fill = rf;
     if nscope > 0 {
         b.nscope = b.r.nscope;
@@ -533,7 +533,7 @@ pub(super) unsafe fn colb_begin(
 
 pub(super) unsafe fn colb_scan(
     b: &mut ColBuild,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     info: *mut c_void,
 ) -> Result<f64, SiftError> {
     let old = unsafe { mcxt_switch(b.cxt) };
@@ -552,7 +552,8 @@ pub(super) unsafe fn colb_scan(
             if b.r.key_cut || b.nscope > 0 {
                 unsafe { colb_spill_sample(b, heap, info)? };
             }
-            let rs = unsafe { pg::build_scan(heap, b.index, info, ptr::from_mut(b).cast()) }?;
+            let rs =
+                unsafe { pg::build_scan(heap, b.index.cast(), info, ptr::from_mut(b).cast()) }?;
             Ok(rs)
         }
     })();
@@ -564,7 +565,7 @@ pub(super) unsafe fn colb_scan(
 
 pub(super) unsafe fn colb_scan_sb(
     b: &mut ColBuild,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     info: *mut c_void,
     snapshot: *mut c_void,
     sb: u32,
@@ -578,7 +579,7 @@ pub(super) unsafe fn colb_scan_sb(
         let rs = unsafe {
             pg::build_range(
                 heap,
-                b.index,
+                b.index.cast(),
                 info,
                 ptr::from_mut(b).cast(),
                 rsc,
@@ -652,8 +653,8 @@ pub(super) unsafe fn colb_free(mut b: Box<ColBuild>) {
 }
 
 pub(super) unsafe fn serial_build(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     info: *mut c_void,
     plan: *const BtPlan,
 ) -> Result<*mut c_void, SiftError> {
@@ -694,7 +695,7 @@ pub(super) unsafe fn serial_build(
     let mut rsz = SiftF1APgReq::sub(0).i(1, 7);
     unsafe { f1a2_try(0, &mut rsz)? };
     let acc = unsafe { palloc_cur(rsz.u64s[4] as usize, true)? };
-    let mut rsl = SiftF1APgReq::sub(0).i(1, 6).i(2, 3).p(0, acc.cast());
+    let mut rsl = SiftF1APgReq::sub(0).i(1, 6).i(2, 3).p(0, acc);
     unsafe { f1a2_try(0, &mut rsl)? };
     let mut mt = SiftMemTrackerC::default();
     unsafe { pg_mem_init_sub(&mut mt, c"col_build", b.cxt, pg_mem_budget(1))? };

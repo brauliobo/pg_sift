@@ -488,7 +488,7 @@ pub(crate) unsafe fn sift_f2_diff_update(
 ) {
     // SAFETY: `SiftF2DiffEnv::index` is the first field (offset 0) of `env`.
     let index = unsafe { *env.cast::<*mut c_void>() };
-    super::pg_io::pg_call_res(index, || {
+    super::pg_io::pg_call_res(index.cast(), || {
         // SAFETY: The caller supplies both tuples and a writable diff result.
         unsafe { sift_r3_diff_update_try(env, oldt, newt, res) }
     });

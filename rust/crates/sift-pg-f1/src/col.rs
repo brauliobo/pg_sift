@@ -28,11 +28,7 @@ pub(crate) mod pg_prim {
     }
 
     impl CpgCall {
-        #[inline]
-        pub fn p(mut self, idx: usize, v: *mut c_void) -> Self {
-            self.p[idx] = v;
-            self
-        }
+        sift_pg_base::frame_pointers!();
         #[inline]
         pub fn i(mut self, idx: usize, v: i64) -> Self {
             self.i[idx] = v;

@@ -8,7 +8,7 @@ pub(crate) use crate::host::sift_part_read_section;
 pub(crate) use crate::f2::preagg::api::am_bridge::sift_part_open_desc;
 #[inline]
 pub(crate) unsafe fn sift_part_in_memory(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_in: *const CPartIn,
     desc_out: *mut SiftPartDesc,
 ) -> *mut c_void {
@@ -81,7 +81,7 @@ pub(super) struct MergeGuard {
 
 #[repr(C)]
 pub(super) struct MergeIoCtx {
-    pub(super) rel: *mut c_void,
+    pub(super) rel: *mut sift_abi::HostRel,
     pub(super) gran: *const CPreaggGran,
 }
 
@@ -111,15 +111,16 @@ pub(crate) unsafe fn MemoryContextRegisterResetCallback(cx: *mut c_void, cb: *mu
 pub(super) use crate::f2::preagg::api::build_read::sift_part_dict_load;
 #[inline]
 pub(super) unsafe fn sift_part_granule_dir(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
 ) -> *const CSiftGranuleDesc {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
-    unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel, part.cast_mut().cast()) }.cast()
+    unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel.cast(), part.cast_mut().cast()) }
+        .cast()
 }
 #[inline]
 pub(super) unsafe fn sift_part_read_granule_into(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     g: u32,
     want: *const bool,
@@ -128,7 +129,14 @@ pub(super) unsafe fn sift_part_read_granule_into(
 ) {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe {
-        crate::f2::preagg::common::sift_part_read_granule_into(rel, part, g, want, gd.cast(), dst)
+        crate::f2::preagg::common::sift_part_read_granule_into(
+            rel.cast(),
+            part,
+            g,
+            want,
+            gd.cast(),
+            dst,
+        )
     }
 }
 pub(super) use crate::f2::preagg::common::{
@@ -481,7 +489,7 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
                 rel: (*gran).rel,
                 gran,
             };
-            crate::pg_result((*gran).rel, || {
+            crate::pg_result((*gran).rel.cast(), || {
                 sift_rs_preagg_v2_subtract_exec(
                     cd,
                     work,
@@ -634,7 +642,7 @@ pub(crate) unsafe fn sift_preagg_plan_keeps_fact_lists(plan: *const SiftPreaggPl
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     base_rel: *mut c_void,
     spec: *const c_void,
     target: *const SiftDerivedRecord,
@@ -745,8 +753,8 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
             };
             for i in 0..(ndeltas.max(0) as usize) {
                 let dp = &*deltas.add(i);
-                let bpart = sift_part_open_desc(base_rel, &dp.desc, dp.part_id);
-                let bdir = sift_part_granule_dir(base_rel, bpart);
+                let bpart = sift_part_open_desc(base_rel.cast(), &dp.desc, dp.part_id);
+                let bdir = sift_part_granule_dir(base_rel.cast(), bpart);
                 let bcols = if !bpart.is_null() {
                     c_int::from((*bpart.cast::<super::abi::CPart>()).hdr.ncols)
                 } else {
@@ -796,7 +804,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
                 };
                 let mut nlive = 0u32;
                 let mut ok = false;
-                crate::pg_result(index, || {
+                crate::pg_result(index.cast(), || {
                     sift_rs_preagg_pack_subtracted_cells(
                         cd.add(k),
                         (*grans.add(k)).cells.cast(),

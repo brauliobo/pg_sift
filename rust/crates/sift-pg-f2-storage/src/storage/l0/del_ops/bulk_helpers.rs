@@ -5,7 +5,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::del_route::{
     count_unresolved, dv_delta_updated_section_flags, lf_view_raced, part_may_hold_dels,
 };
@@ -148,7 +148,7 @@ pub unsafe fn sift_rs_del_unresolved_waiting_alloc(
 /// Opens part + granule dir + existing DV image and locates delete marks (`locate_part_dels`).
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_del_locate_part(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const CPartDesc,
     part_id: u64,
     recs: *const CPendDelRec,
@@ -176,7 +176,7 @@ pub unsafe fn sift_rs_del_locate_part(
         return Err(err_from_buf(st2, &eb));
     }
     // SAFETY: `part->hdr.ngranules` is at offset 48 of `SiftPart`.
-    let ng = unsafe { *part.cast::<u8>().add(48).cast::<u32>() };
+    let ng = unsafe { *part.byte_add(48).cast::<u32>() };
     let grows = scope_alloc((ng.max(1) as usize) * 2, false)?.cast::<u16>();
     // SAFETY: `dir` holds `ng` 64-byte `CGranuleDesc` entries (`nrows` at offset 12).
     unsafe {
@@ -227,7 +227,7 @@ pub unsafe fn sift_rs_del_locate_part(
 /// # Safety
 /// Applies an in-place DV delta append and updates `updated[*nupdated]` if section flags changed.
 pub unsafe fn sift_rs_del_apply_dv_delta(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const CPartDesc,
     append: *const CDvAppend,
     updated: *mut CPartDesc,

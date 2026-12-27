@@ -4,15 +4,15 @@ use crate::pg_host::CTgvIo;
 use core::ffi::c_char;
 use core::ffi::c_int;
 use core::ffi::c_void;
-use sift_abi::SiftErrBuf;
 use sift_abi::SiftStatus;
+use sift_abi::{HostRel, SiftErrBuf};
 
 unsafe extern "C" {
     #[cfg_attr(not(feature = "testing"), allow(dead_code))]
     pub fn BufFileTell(file: *mut c_void, fileno: *mut core::ffi::c_int, offset: *mut i64);
     pub fn pnstrdup(in_str: *const c_char, len: usize) -> *mut c_char;
     pub fn index_endscan(scan: *mut c_void);
-    pub fn sift_scope_am_pairs(index: *mut c_void) -> *const core::ffi::c_char;
+    pub fn sift_scope_am_pairs(index: *mut HostRel) -> *const core::ffi::c_char;
     pub fn sift_tgv_store_min_tuple(slot: *mut c_void, row: *const u8);
     pub fn sift_tgv_clear_slot(slot: *mut c_void);
     pub fn sift_tgv_bsort_tuple_cmp(

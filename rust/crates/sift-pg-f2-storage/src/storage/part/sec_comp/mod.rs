@@ -10,7 +10,7 @@ use sift_abi::format::{
     SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5,
 };
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::sec_comp::{SIFT_SEC_BLK_CACHE_SLOTS, SIFT_SEC_DECOMP_MAX, SiftSecCompression};
 use sift_f2_wire::caps::{
     SIFT_F21_COPART_HYBRID, SIFT_F21_DYN_JSONB, SIFT_F21_GRANULE_SOURCES, SIFT_F21_SEC_COMP,
@@ -160,7 +160,7 @@ unsafe fn check_interrupts() -> Result<(), sift_host::SiftError> {
 }
 
 unsafe fn read_sec_raw(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: &CSecDirEntry,
     off: u64,
@@ -441,7 +441,7 @@ unsafe fn compress_sections_impl(
 }
 
 unsafe fn decode_one_block(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: &CSecDirEntry,
     dir: &CSecBlockDir,
@@ -520,7 +520,7 @@ fn cache_find(dir: &CSecBlockDir, blk: u32) -> Option<usize> {
 }
 
 unsafe fn cache_get(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: &CSecDirEntry,
     dir: &mut CSecBlockDir,

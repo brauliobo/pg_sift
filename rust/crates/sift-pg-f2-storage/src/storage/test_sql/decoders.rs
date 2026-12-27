@@ -1,12 +1,12 @@
 //! SQL test harnesses for `decoders` (`sift_test_dec_*`).
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::{offset_of, size_of, zeroed};
 use core::{ptr, slice};
 
-use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData};
 use sift_f2_part::point_dir::{PointCol, PointHdr};
 use sift_f2_part::tid::{TidHashHdr, TidHashSlotV2};
@@ -96,7 +96,7 @@ fn make_sec(tag: u16, data: &[u8]) -> CSecInput {
 }
 
 fn write_part_desc(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ncols: u16,
     ngranules: u32,
     nrows: u64,
@@ -118,7 +118,7 @@ fn write_part_desc(
     Ok((d, part))
 }
 
-fn commit_add_part(rel: *mut c_void, d: &CSiftPartDesc) -> Result<(), SiftError> {
+fn commit_add_part(rel: *mut HostRel, d: &CSiftPartDesc) -> Result<(), SiftError> {
     let lo = [0u8; SIFT_BOUND_BYTES];
     let _ = crate::f2::storage::test_sql::common::manifest_commit_rs(
         rel,
@@ -137,14 +137,14 @@ fn commit_add_part(rel: *mut c_void, d: &CSiftPartDesc) -> Result<(), SiftError>
     Ok(())
 }
 
-fn check_keys_call(rel: *mut c_void) -> Result<(), SiftError> {
-    let mut c = F2tCall::default().with_ptrs([rel]);
+fn check_keys_call(rel: *mut HostRel) -> Result<(), SiftError> {
+    let mut c = F2tCall::default().p(0, rel);
     host_call(117, &mut c)
 }
 
 /* ---- Subtransaction test cases ---- */
 
-fn row_pack_case(rel: *mut c_void, mode: i32, check: bool) -> Result<(), SiftError> {
+fn row_pack_case(rel: *mut HostRel, mode: i32, check: bool) -> Result<(), SiftError> {
     let kinds: [u8; 4] = [
         SIFT_CELL_INT as u8,
         7,
@@ -230,7 +230,7 @@ fn row_pack_case(rel: *mut c_void, mode: i32, check: bool) -> Result<(), SiftErr
         make_sec(SEC_ROW_PACK, &s),
     ];
     let (_, part) = write_part_desc(rel, 1, 1, 1, &secs)?;
-    let mut rc = F2tCall::default().with_ptrs([rel, part.cast()]).with_u([0]);
+    let mut rc = F2tCall::default().ptrs((rel, part)).with_u([0]);
     host_call(143, &mut rc)?;
     let blk = rc.p[2];
     let mut row_ptr = ptr::null_mut();
@@ -248,7 +248,7 @@ fn row_pack_case(rel: *mut c_void, mode: i32, check: bool) -> Result<(), SiftErr
     Ok(())
 }
 
-fn blob_case(rel: *mut c_void, mode: i32) -> Result<(), SiftError> {
+fn blob_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     let stored_len: u32 = 16;
     let raw_len: u32 = match mode {
         1 => 65536,
@@ -257,8 +257,7 @@ fn blob_case(rel: *mut c_void, mode: i32) -> Result<(), SiftError> {
         _ => 16,
     };
     let mut ext = [CExtent::default(); 4];
-    let mut ac = F2tCall::default();
-    ac.p[0] = rel;
+    let mut ac = F2tCall::default().p(0, rel);
     ac.u[0] = 1;
     ac.p[1] = ext.as_mut_ptr().cast();
     ac.i[0] = 4;
@@ -282,9 +281,7 @@ fn blob_case(rel: *mut c_void, mode: i32) -> Result<(), SiftError> {
     for ex in &ext[..next] {
         push_pod(&mut ref_bytes, ex);
     }
-    let mut bc = F2tCall::default();
-    bc.p[0] = rel;
-    bc.p[1] = ext.as_ptr().cast_mut().cast();
+    let mut bc = F2tCall::default().ptrs((rel, ext.as_ptr().cast_mut()));
     bc.i[0] = next as i64;
     bc.u[0] = hdr.generation;
     bc.p[2] = page_bytes.as_ptr().cast_mut().cast();
@@ -423,7 +420,7 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
     }
 }
 
-fn schema_nsort_case(rel: *mut c_void, mode: i32) -> Result<(), SiftError> {
+fn schema_nsort_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     let mut schema = [0u8; 512];
     let hdr = [2u16, mode as u16];
     schema[0..2].copy_from_slice(&hdr[0].to_ne_bytes());
@@ -444,7 +441,7 @@ fn tid_hash_mix(tid: u64) -> u64 {
     x ^ (x >> 33)
 }
 
-fn tid_hash_case(rel: *mut c_void, mode: i32) -> Result<(), SiftError> {
+fn tid_hash_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     let tid = 12345u64;
     let h = tid_hash_mix(tid);
     let fp16 = (h & 0xFFFF) as u16;
@@ -501,7 +498,7 @@ struct CPreaggCaseBytes {
     gran_dir: [u32; 2],
 }
 
-fn preagg_case(rel: *mut c_void, mode: i32) -> Result<(), SiftError> {
+fn preagg_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     let ngranules = if mode == 1 { u32::MAX } else { 1 };
     // SAFETY: `CPreaggCaseBytes` is POD.
     let mut bytes: CPreaggCaseBytes = unsafe { zeroed() };
@@ -519,14 +516,14 @@ fn preagg_case(rel: *mut c_void, mode: i32) -> Result<(), SiftError> {
         make_sec(SEC_PREAGG, &raw),
     ];
     let (_, part) = write_part_desc(rel, 1, ngranules, 1, &secs)?;
-    let mut pc = F2tCall::default().with_ptrs([rel, part.cast()]);
+    let mut pc = F2tCall::default().ptrs((rel, part));
     host_call(100, &mut pc)
 }
 
 /// Dispatched from `f2t_subxact_cb` inside `sift_run_in_subxact(..., SIFT_SUBXACT_ROLLBACK)`.
 pub fn dispatch_subxact(
     kind: i32,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     mode: i32,
     check: bool,
 ) -> Result<(), SiftError> {
@@ -541,7 +538,11 @@ pub fn dispatch_subxact(
     }
 }
 
-fn run_rel_subxact(fcinfo: *mut c_void, kind: i32, check: bool) -> Result<SqlRet, SiftError> {
+fn run_rel_subxact(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    kind: i32,
+    check: bool,
+) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let mode = arg_i32(fcinfo, 1)?;
     Ok(SqlRet::Datum(run_subxact(kind, rel.raw(), mode, check)?))
@@ -549,36 +550,36 @@ fn run_rel_subxact(fcinfo: *mut c_void, kind: i32, check: bool) -> Result<SqlRet
 
 /* ---- SQL handlers ---- */
 
-pub fn sql_dec_row_pack(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_dec_row_pack(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     run_rel_subxact(fcinfo, 0, false)
 }
 
-pub fn sql_dec_row_pack_check(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_dec_row_pack_check(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     run_rel_subxact(fcinfo, 0, true)
 }
 
-pub fn sql_dec_blob(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_dec_blob(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     run_rel_subxact(fcinfo, 1, false)
 }
 
-pub fn sql_dec_chunk(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_dec_chunk(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let mode = arg_i32(fcinfo, 0)?;
     Ok(SqlRet::Datum(run_subxact(2, ptr::null_mut(), mode, false)?))
 }
 
-pub fn sql_dec_schema_nsort(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_dec_schema_nsort(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     run_rel_subxact(fcinfo, 3, false)
 }
 
-pub fn sql_dec_tid_hash(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_dec_tid_hash(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     run_rel_subxact(fcinfo, 4, false)
 }
 
-pub fn sql_dec_preagg(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_dec_preagg(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     run_rel_subxact(fcinfo, 5, false)
 }
 
-pub fn sql_dec_meta_totals(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_dec_meta_totals(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let delta = arg_i64(fcinfo, 1)?;
     let pin = BufPin::read(rel.raw(), 2, 0, BUF_LOCK_EXCL)?;
@@ -593,7 +594,7 @@ pub fn sql_dec_meta_totals(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 }
 
 fn find_first_part(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     only_dv: bool,
 ) -> Result<(CSiftPartitionEntry, CSiftPartDesc), SiftError> {
     let (_, entries) = read_all_partitions(rel)?;
@@ -608,7 +609,7 @@ fn find_first_part(
     Err(err_msg("no such part"))
 }
 
-pub fn sql_dec_own(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_dec_own(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     if arg_i32(fcinfo, 1)? == 0 {
         let (entry, pd) = find_first_part(rel.raw(), false)?;
@@ -625,14 +626,13 @@ pub fn sql_dec_own(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
             blks[0]
         };
         let mut rc = F2tCall::default()
-            .with_ptrs([rel.raw(), (&raw const ext).cast_mut().cast()])
+            .ptrs((rel.raw(), (&raw const ext).cast_mut()))
             .with_i([1])
             .with_u([0]);
         host_call(74, &mut rc)?;
     } else {
         let mut ext = CExtent::default();
-        let mut ac = F2tCall::default();
-        ac.p[0] = rel.raw();
+        let mut ac = F2tCall::default().p(0, rel.raw());
         ac.i[0] = 1;
         ac.p[1] = (&raw mut ext).cast();
         host_call(70, &mut ac)?;
@@ -640,18 +640,18 @@ pub fn sql_dec_own(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Void)
 }
 
-pub fn sql_dec_damage(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_dec_damage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let mode = arg_i32(fcinfo, 1)?;
     if mode == 0 {
         let (_, entries) = read_all_partitions(rel.raw())?;
         // SAFETY: `SiftColDeltaAnchor` is POD.
         let mut anchor: SiftColDeltaAnchor = unsafe { zeroed() };
-        let mut cc = F2tCall::default().with_ptrs([
+        let mut cc = F2tCall::default().ptrs((
             rel.raw(),
-            (&raw const entries[0]).cast_mut().cast(),
-            (&raw mut anchor).cast(),
-        ]);
+            (&raw const entries[0]).cast_mut(),
+            &raw mut anchor,
+        ));
         host_call(54, &mut cc)?;
         let pin = BufPin::read(rel.raw(), 0, anchor.delta_head_blkno, BUF_LOCK_EXCL)?;
         // SAFETY: offset 64 is inside the page payload.
@@ -692,7 +692,7 @@ pub fn sql_dec_damage(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Void)
 }
 
-pub fn sql_dec_section(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_dec_section(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let mode = arg_i32(fcinfo, 1)?;
     let mut schema = [0u16; 8];

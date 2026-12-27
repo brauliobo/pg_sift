@@ -2,12 +2,12 @@
 
 use super::*;
 
-pub(crate) unsafe fn sift_derived_async_build(index: *mut c_void) -> bool {
-    derived_async_build_rs(index)
+pub(crate) unsafe fn sift_derived_async_build(index: *mut sift_abi::HostRel) -> bool {
+    derived_async_build_rs(index.cast())
 }
 
-pub(crate) unsafe fn sift_derived_refresh_mode(index: *mut c_void) -> c_int {
-    derived_refresh_mode_rs(index)
+pub(crate) unsafe fn sift_derived_refresh_mode(index: *mut sift_abi::HostRel) -> c_int {
+    derived_refresh_mode_rs(index.cast())
 }
 
 #[unsafe(no_mangle)]
@@ -52,13 +52,15 @@ pub unsafe extern "C" fn sift_derived_register_options() -> u32 {
     })
 }
 
-pub(crate) unsafe extern "C" fn sift_derived_ops(index: *mut c_void) -> *const CDerivedOps {
-    pg_call_val(|| derived_ops_rs(index))
+pub(crate) unsafe extern "C" fn sift_derived_ops(
+    index: *mut sift_abi::HostRel,
+) -> *const CDerivedOps {
+    pg_call_val(|| derived_ops_rs(index.cast()))
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_part_id(index: *mut c_void) -> u32 {
-    derived_part_id_rs(index)
+pub unsafe extern "C" fn sift_derived_part_id(index: *mut sift_abi::HostRel) -> u32 {
+    derived_part_id_rs(index.cast())
 }
 
 #[unsafe(no_mangle)]
@@ -77,8 +79,8 @@ pub unsafe extern "C" fn sift_maintenance_option(name: *const c_char) -> bool {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_alter_options(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     rebind: bool,
     tuning: bool,
 ) {
@@ -89,7 +91,7 @@ pub unsafe extern "C" fn sift_derived_alter_options(
             }
             return Ok(());
         }
-        let old = derived_base_oid_rs(heap, rel_oid(index))?;
+        let old = derived_base_oid_rs(heap, rel_oid(index.cast()))?;
         let mut base = if rebind {
             derived_choose_base_rs(heap, index, ptr::null_mut(), true, false)?
         } else {
@@ -97,10 +99,10 @@ pub unsafe extern "C" fn sift_derived_alter_options(
         };
         if !base.rel.is_null() {
             let _ = derived_validate_spec(heap, index, &base, true, false)?;
-            derived_depend_rs(index, old, base.rel)?;
+            derived_depend_rs(index, old, base.rel.cast())?;
             derived_base_close_rs(&mut base, heap)?;
         }
-        if derived_refresh_mode_rs(index) == PDL_DERIVED_ASYNC {
+        if derived_refresh_mode_rs(index.cast()) == PDL_DERIVED_ASYNC {
             derived_request_rs(index)?;
         }
         Ok(())
@@ -109,13 +111,13 @@ pub unsafe extern "C" fn sift_derived_alter_options(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_drop_bases(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     drop: *mut c_void,
     concurrent: bool,
 ) -> *mut c_void {
     pg_call_val(|| {
         let mut changed = ptr::null_mut();
-        let il = sift_pdl_pg_relation_get_index_list(heap)?;
+        let il = sift_pdl_pg_relation_get_index_list(heap.cast())?;
         let indexes = il;
         for i in 0..list_len(indexes) {
             let oid = list_nth_oid(indexes, i);
@@ -132,18 +134,20 @@ pub unsafe extern "C" fn sift_derived_drop_bases(
             let index =
                 sift_pdl_pg_index_open(u64::from(oid), PDL_ACCESS_SHARE_LOCK, u64::from(false))?;
             if derived_base_name_ptr(index).is_null() {
-                let mut base = derived_choose_base_rs(heap, index, drop, false, false)?;
-                if !base.rel.is_null() && derived_validate_spec(heap, index, &base, false, false)? {
-                    derived_depend_rs(index, old, base.rel)?;
+                let mut base = derived_choose_base_rs(heap, index.cast(), drop, false, false)?;
+                if !base.rel.is_null()
+                    && derived_validate_spec(heap, index.cast(), &base, false, false)?
+                {
+                    derived_depend_rs(index.cast(), old, base.rel.cast())?;
                     if concurrent {
                         let p2 = sift_pdl_pg_list_make2_oid(
                             u64::from(oid),
-                            u64::from(rel_oid(base.rel)),
+                            u64::from(rel_oid(base.rel.cast())),
                         )?;
                         let la = sift_pdl_pg_lappend(changed, p2)?;
                         changed = la;
                     } else {
-                        derived_request_rs(index)?;
+                        derived_request_rs(index.cast())?;
                     }
                 }
                 derived_base_close_rs(&mut base, heap)?;
@@ -155,7 +159,7 @@ pub unsafe extern "C" fn sift_derived_drop_bases(
 }
 
 pub unsafe extern "C" fn sift_derived_restore_bases(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     base: *mut c_void,
     changed: *mut c_void,
 ) {
@@ -170,7 +174,7 @@ pub unsafe extern "C" fn sift_derived_restore_bases(
                     PDL_ACCESS_SHARE_LOCK,
                     u64::from(false),
                 )?;
-                derived_depend_rs(index, repl, base)?;
+                derived_depend_rs(index.cast(), repl, base)?;
                 sift_pdl_pg_index_close(index, PDL_ACCESS_SHARE_LOCK)?;
             }
         }
@@ -179,12 +183,12 @@ pub unsafe extern "C" fn sift_derived_restore_bases(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_renamed_base(heap: *mut c_void, base: u32) {
+pub unsafe extern "C" fn sift_derived_renamed_base(heap: *mut sift_abi::HostRel, base: u32) {
     pg_call(|| {
         let na = sift_pdl_pg_rel_name(u64::from(base))?;
         let name_ptr = na as *const c_char;
         let name_str = unsafe { cstr_to_str(name_ptr) }.to_owned();
-        let il = sift_pdl_pg_relation_get_index_list(heap)?;
+        let il = sift_pdl_pg_relation_get_index_list(heap.cast())?;
         let indexes = il;
         for i in 0..list_len(indexes) {
             let oid = list_nth_oid(indexes, i);
@@ -221,10 +225,13 @@ pub unsafe extern "C" fn sift_derived_renamed_base(heap: *mut c_void, base: u32)
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_refresh_now(heap: *mut c_void, index: *mut c_void) {
+pub unsafe extern "C" fn sift_derived_refresh_now(
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+) {
     pg_call(|| {
         let mut base = derived_bind_rs(heap, index)?;
-        let sync = !derived_async_build_rs(index);
+        let sync = !derived_async_build_rs(index.cast());
         let mut eb = sift_abi::SiftErrBuf::zeroed();
         let st = unsafe {
             crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
@@ -265,7 +272,7 @@ pub unsafe extern "C" fn sift_rs_pdl_ambulkdelete(
                 sift_pdl_pg_prepare_concurrent_scan(ops.cast_mut().cast(), heap, index)?;
                 let def = sift_pdl_pg_tbl_defer_derived_build(u64::from(rel_oid(index)))?;
                 if !derived_async_build_rs(index) && def == 0 {
-                    let mut base = derived_bind_rs(heap, index)?;
+                    let mut base = derived_bind_rs(heap.cast(), index.cast())?;
                     let bi = sift_pdl_pg_build_index_info(index)?;
                     let ii = bi;
                     let pw = sift_pdl_pg_plan_create_index_workers(
@@ -273,8 +280,8 @@ pub unsafe extern "C" fn sift_rs_pdl_ambulkdelete(
                         u64::from(rel_oid(index)),
                     )?;
                     sift_pdl_set_workers(ii, pw as usize);
-                    let r = populate_index(heap, index, &base, true, ii);
-                    let _ = derived_base_close_rs(&mut base, heap);
+                    let r = populate_index(heap.cast(), index.cast(), &base, true, ii);
+                    let _ = derived_base_close_rs(&mut base, heap.cast());
                     r?;
                 }
             }
@@ -306,8 +313,8 @@ pub unsafe extern "C" fn sift_rs_pdl_amvacuumcleanup(
             let mut ctx = VacCheckCtx {
                 kind: 0,
                 needed: false,
-                heap,
-                index,
+                heap: heap.cast(),
+                index: index.cast(),
             };
             let err = run_subxact_warn(
                 (&raw mut ctx).cast(),
@@ -318,12 +325,12 @@ pub unsafe extern "C" fn sift_rs_pdl_amvacuumcleanup(
                 crate::host::sift_maint_here_available()
             };
             if err {
-                if !unsafe { crate::host::sift_index_quarantined(index) } && async_avail {
-                    derived_request_delayed_rs(index)?;
+                if !unsafe { crate::host::sift_index_quarantined(index.cast()) } && async_avail {
+                    derived_request_delayed_rs(index.cast())?;
                 }
             } else if ctx.needed {
                 if async_avail {
-                    derived_request_delayed_rs(index)?;
+                    derived_request_delayed_rs(index.cast())?;
                 } else {
                     let vd = sift_pdl_pg_vacuum_defer(info)?;
                     if vd == 0 {
@@ -346,10 +353,10 @@ pub unsafe extern "C" fn sift_rs_pdl_amvacuumcleanup(
         }
         let mut mctx = MetaRowsCtx {
             kind: 2,
-            index,
+            index: index.cast(),
             total_rows: 0,
         };
-        if !skipped && !unsafe { crate::host::sift_index_quarantined(index) } {
+        if !skipped && !unsafe { crate::host::sift_index_quarantined(index.cast()) } {
             let _ = run_subxact_warn(
                 (&raw mut mctx).cast(),
                 index,
@@ -364,14 +371,14 @@ pub unsafe extern "C" fn sift_rs_pdl_amvacuumcleanup(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_ambuild(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     info: *mut c_void,
 ) -> *mut c_void {
     pg_call_val(|| {
-        let ops = derived_ops_rs(index)?;
-        let idx_oid = rel_oid(index);
-        let heap_oid = rel_oid(heap);
+        let ops = derived_ops_rs(index.cast())?;
+        let idx_oid = rel_oid(index.cast());
+        let heap_oid = rel_oid(heap.cast());
         let old = derived_base_oid_rs(heap, idx_oid)?;
         let mut base = if old != 0 && old != heap_oid {
             derived_bind_rs(heap, index)?
@@ -384,27 +391,27 @@ pub unsafe extern "C" fn sift_rs_pdl_ambuild(
             }
         };
         let result = palloc_pg(64, true)?;
-        let sync = !derived_async_build_rs(index);
+        let sync = !derived_async_build_rs(index.cast());
         let conc = sift_pdl_concurrent(info) != 0;
         if conc {
-            sift_pdl_pg_concurrent_validation_remember(heap, index)?;
+            sift_pdl_pg_concurrent_validation_remember(heap.cast(), index.cast())?;
         }
         #[cfg(feature = "testing")]
         unsafe {
             crate::host::sift_f2_build_stats_reset();
         }
-        sift_pdl_pg_f2_progress_parts(index, 0, 0)?;
-        sift_pdl_pg_f2_progress_heap(heap)?;
+        sift_pdl_pg_f2_progress_parts(index.cast(), 0, 0)?;
+        sift_pdl_pg_f2_progress_heap(heap.cast())?;
         if base.rel.is_null() {
             base = derived_choose_base_rs(heap, index, ptr::null_mut(), true, true)?;
         }
         let _ = derived_validate_spec(heap, index, &base, true, !sync)?;
         if !(unsafe { (*ops).prepare_build }).is_null() {
-            sift_pdl_pg_prepare_build(ops.cast_mut().cast(), heap, index, info)?;
+            sift_pdl_pg_prepare_build(ops.cast_mut().cast(), heap.cast(), index.cast(), info)?;
         }
-        derived_depend_rs(index, old, base.rel)?;
+        derived_depend_rs(index, old, base.rel.cast())?;
         sift_pdl_pg_col_meta_init(
-            index,
+            index.cast(),
             unsafe { (*ops).kind as u64 },
             PDL_F21_DERIVED_INDEX,
             0,
@@ -421,7 +428,7 @@ pub unsafe extern "C" fn sift_rs_pdl_ambuild(
                 PDL_ERR_OBJ_NOT_IN_STATE,
                 &format!(
                     "asynchronous population of derived index \"{}\" has no maintenance workers",
-                    rel_name(index)
+                    rel_name(index.cast())
                 ),
                 None,
                 Some("Set sift.max_maint_workers above zero or run sift.maintain()."),
@@ -430,7 +437,7 @@ pub unsafe extern "C" fn sift_rs_pdl_ambuild(
         let mut total_rows = 0u64;
         if sync {
             let mut meta = unsafe { core::mem::zeroed::<CColMetaPageData>() };
-            sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?;
+            sift_pdl_pg_col_meta_read(index.cast(), (&raw mut meta).cast())?;
             total_rows = meta.total_rows;
         } else if !conc {
             derived_request_rs(index)?;
@@ -452,11 +459,11 @@ pub unsafe extern "C" fn sift_rs_pdl_ambuild(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_pdl_ambuildempty(index: *mut c_void) {
+pub unsafe extern "C" fn sift_rs_pdl_ambuildempty(index: *mut sift_abi::HostRel) {
     pg_call(|| {
         sift_pdl_pg_col_meta_init(
-            index,
-            derived_kind_rs(rel_am(index)) as u64,
+            index.cast(),
+            derived_kind_rs(rel_am(index.cast())) as u64,
             PDL_F21_DERIVED_INDEX,
             1,
         )
@@ -464,7 +471,7 @@ pub unsafe extern "C" fn sift_rs_pdl_ambuildempty(index: *mut c_void) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_request(index: *mut c_void) {
+pub unsafe extern "C" fn sift_derived_request(index: *mut sift_abi::HostRel) {
     pg_call(|| derived_request_rs(index));
 }
 
@@ -472,12 +479,12 @@ pub unsafe fn sift_derived_options_async_refresh(opts: *const c_void) -> bool {
     opts.is_null() || unsafe { (*opts.cast::<CPdlDerivedOptions>()).refresh == PDL_DERIVED_ASYNC }
 }
 
-pub unsafe fn sift_derived_allows_async_refresh(index: *mut c_void) -> bool {
+pub unsafe fn sift_derived_allows_async_refresh(index: *mut sift_abi::HostRel) -> bool {
     pg_call_val(|| derived_allows_async_refresh_rs(index))
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_request_delayed(index: *mut c_void) {
+pub unsafe extern "C" fn sift_derived_request_delayed(index: *mut sift_abi::HostRel) {
     pg_call(|| derived_request_delayed_rs(index));
 }
 

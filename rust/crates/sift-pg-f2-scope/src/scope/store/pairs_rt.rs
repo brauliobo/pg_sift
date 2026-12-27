@@ -168,8 +168,12 @@ unsafe fn obj_from_meta(
     err: *mut SiftErrBuf,
 ) -> Result<*mut SiftScopePairMapC, SiftStatus> {
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let ow = if sc.owner.is_null() { p.rel } else { sc.owner };
-    let ms = unsafe { sift_pg_pairs_multiset(ow, sc.spec.cast()) };
+    let ow = if sc.owner.is_null() {
+        p.rel
+    } else {
+        sc.owner.cast()
+    };
+    let ms = unsafe { sift_pg_pairs_multiset(ow.cast(), sc.spec.cast()) };
     *exact = false;
     if nch == 0 {
         *exact = true;
@@ -252,7 +256,11 @@ unsafe fn read_pairs(
     err: *mut SiftErrBuf,
 ) -> Result<*mut SiftScopePairMapC, SiftStatus> {
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let ow = if sc.owner.is_null() { p.rel } else { sc.owner };
+    let ow = if sc.owner.is_null() {
+        p.rel
+    } else {
+        sc.owner.cast()
+    };
     let mut pm: *mut SiftScopePairMapC = ptr::null_mut();
     crate::check_status(unsafe {
         sift_pg_v3_probe_pairs(
@@ -301,7 +309,11 @@ unsafe fn object_pairs_in_rdr(
 ) -> SiftStatus {
     let p = unsafe { &mut *p_ptr.cast::<CScopeParts>() };
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let ow = if sc.owner.is_null() { p.rel } else { sc.owner };
+    let ow = if sc.owner.is_null() {
+        p.rel
+    } else {
+        sc.owner.cast()
+    };
     let oid = unsafe { sift_pg_rel_oid(ow) };
     let hit = with_pairs_cache(|st| {
         let mut found: Option<usize> = None;
@@ -361,7 +373,7 @@ unsafe fn object_pairs_in_rdr(
         }
         if p.npair_changed == 0 {
             cpm
-        } else if p.nfkeys == 0 || unsafe { sift_pg_pairs_multiset(ow, sc.spec.cast()) } {
+        } else if p.nfkeys == 0 || unsafe { sift_pg_pairs_multiset(ow.cast(), sc.spec.cast()) } {
             match unsafe { read_pairs(p, &mut pr, err) } {
                 Ok(v) => v,
                 Err(st) => return st,
@@ -555,7 +567,7 @@ unsafe fn object_pairs_in_rdr(
                         unsafe { sift_host_free(fl_raw) };
                         keep_ok = false;
                     } else {
-                        let ms = unsafe { sift_pg_pairs_multiset(ow, sc.spec.cast()) };
+                        let ms = unsafe { sift_pg_pairs_multiset(ow.cast(), sc.spec.cast()) };
                         reb = unsafe { sift_spm_build(fl, nn, ms) };
                         unsafe { sift_host_free(fl_raw) };
                         spm = reb;
@@ -565,7 +577,7 @@ unsafe fn object_pairs_in_rdr(
                     }
                 }
             }
-            if keep_ok && nunk > 0 && unsafe { sift_pg_pairs_multiset(ow, sc.spec.cast()) } {
+            if keep_ok && nunk > 0 && unsafe { sift_pg_pairs_multiset(ow.cast(), sc.spec.cast()) } {
                 keep_ok = false;
             }
             let sr = unsafe { &*spm };

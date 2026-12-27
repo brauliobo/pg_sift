@@ -6,7 +6,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_f2_compact::visit::CompactVisit;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_compact::digest::{CompactLineageHdr, CompactLineageSrc};
 const CLNG_HDR_BYTES: usize = 56;
 const CLNG_SRC_BYTES: usize = 40;
@@ -93,7 +93,7 @@ const _: () = assert!(core::mem::size_of::<CSiftTransformPreaggCorrs>() == 48);
 
 unsafe extern "C" {
     pub(crate) fn sift_f2_pg_xform_read_root_try(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         rv_out: *mut CSiftTransformRootView,
         ok_out: *mut bool,
         err: *mut SiftErrBuf,
@@ -220,7 +220,7 @@ pub(crate) use crate::f2::storage::compact::lineage::to_src_rs as c_src_to_rust;
 
 /// Shared `sift_w14_xform_read_event_try` wrapper used by both `xform_ops_ffi` and `xform_gc_ffi`.
 pub(crate) fn read_xform_event_via_c(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: &SiftTransformDirEntry,
     load_corrs: bool,
 ) -> Result<Option<XformEventData>, SiftError> {
@@ -345,7 +345,7 @@ unsafe fn event_view_to_owned(ev: &CSiftTransformEventView) -> Result<XformEvent
 }
 
 struct PgResolveHost {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     prev: *const c_void,
 }
@@ -480,7 +480,7 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
     // SAFETY: `ok_out` is non-null.
     unsafe { *ok_out = false };
     let mut host = PgResolveHost {
-        rel: base_rel,
+        rel: base_rel.cast(),
         part,
         prev: previous,
     };
@@ -565,7 +565,7 @@ pub unsafe fn sift_rs_xform_source_gens(
     // SAFETY: `ok_out` is non-null.
     unsafe { *ok_out = false };
     let mut host = PgResolveHost {
-        rel: base_rel,
+        rel: base_rel.cast(),
         part,
         prev: ptr::null(),
     };
@@ -590,7 +590,7 @@ pub unsafe fn sift_rs_xform_source_gens(
 /// # Safety
 /// `log_out` and `ok_out` must be writable.
 pub unsafe fn sift_rs_xform_to_scope_log(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     log_out: *mut CSiftLineageLog,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
@@ -692,7 +692,7 @@ pub unsafe fn sift_rs_xform_to_scope_log(
 /// # Safety
 /// `retired` holds `nretired` entries; `folded_out` is writable.
 pub unsafe fn sift_rs_xform_has_folded(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     retired: *const u64,
     nretired: u32,
     deltas_only: bool,
@@ -741,7 +741,7 @@ pub unsafe fn sift_rs_xform_read_preagg_corrs(
         *ok_out = false;
     }
     let mut host = PgResolveHost {
-        rel: base_rel,
+        rel: base_rel.cast(),
         part: ptr::null(),
         prev: previous,
     };

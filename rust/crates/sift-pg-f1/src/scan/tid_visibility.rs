@@ -396,7 +396,7 @@ pub(crate) unsafe fn vet_pg_try(
             let hf_gen = unsafe { *hflog };
             unsafe {
                 sift_col_marks_note(
-                    index,
+                    index.cast(),
                     hf_gen,
                     (f64::from(sift_col_sel_count(sel)) * COL_MARK_ROW_PRICE) as u64,
                 );

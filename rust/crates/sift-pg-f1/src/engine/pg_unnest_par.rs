@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
@@ -20,8 +20,8 @@ use crate::root::pg_callbacks::{call3, cur_mcxt, mcxt_delete, mcxt_reset, mcxt_s
 
 struct F1UnPar {
     u: UnRun,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     snap: *mut c_void,
     view: *const c_void,
     cx: *mut HostMemCtx,
@@ -33,8 +33,8 @@ struct F1UnPar {
 pub unsafe extern "C" fn sift_f1_unnest_run(
     spec: *const c_void,
     g: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
     snap: *mut c_void,
@@ -53,8 +53,8 @@ pub unsafe extern "C" fn sift_f1_unnest_run(
 pub unsafe extern "C" fn sift_f1_unnest_run_arms(
     cohort: *mut c_void,
     arms: *const c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     snap: *mut c_void,
     alone: *mut bool,
 ) {
@@ -69,8 +69,8 @@ pub unsafe extern "C" fn sift_f1_unnest_run_arms(
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
     spec: *const c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     _keys: *mut c_void,
     _nkeys: c_int,
     _quals: *const c_void,
@@ -90,22 +90,16 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
                 });
             }
             let mut rcx = SiftF1APgReq::sub(0)
-                .p(0, cur_mcxt().cast())
-                .p(
-                    1,
-                    c"sift f1 unnest parallel scan".as_ptr().cast_mut().cast(),
-                )
+                .p(0, cur_mcxt())
+                .p(1, c"sift f1 unnest parallel scan".as_ptr().cast_mut())
                 .b(1, true);
             call3(10, &mut rcx)?;
             let cx: *mut HostMemCtx = rcx.p[2].cast();
             let old = mcxt_switch(cx);
             let res = (|| -> Result<*mut F1UnPar, SiftError> {
                 let mut rmc = SiftF1APgReq::sub(0)
-                    .p(0, cx.cast())
-                    .p(
-                        1,
-                        c"sift f1 unnest parallel morsel".as_ptr().cast_mut().cast(),
-                    )
+                    .p(0, cx)
+                    .p(1, c"sift f1 unnest parallel morsel".as_ptr().cast_mut())
                     .b(1, true);
                 call3(10, &mut rmc)?;
                 let mut p = Box::new(F1UnPar {
@@ -213,11 +207,7 @@ impl F1UnPar {
         let mut r = SiftF1APgReq::sub(1)
             .i(1, 2)
             .i(2, 9)
-            .p(0, self.heap)
-            .p(1, self.index)
-            .p(2, self.snap)
-            .p(3, self.cx.cast())
-            .p(4, out);
+            .ptrs((self.heap, self.index, self.snap, self.cx, out));
         unsafe { f1a2_try(3, &mut r) }
     }
 }

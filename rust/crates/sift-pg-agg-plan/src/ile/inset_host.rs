@@ -229,7 +229,7 @@ pub unsafe extern "C" fn sift_agg_inset_of(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_text_cost(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     text: *mut c_void,
     quals: *mut c_void,

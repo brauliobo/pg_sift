@@ -16,7 +16,7 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::{BLCKSZ, FROZEN_XID};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::am::vm_recycle::sift_tbl_vm_recycle_drop_rel;
@@ -89,10 +89,10 @@ pub fn dml_blcksz() -> c_int {
     BLCKSZ as c_int
 }
 
-unsafe fn forget_file(rel: *mut c_void) {
+unsafe fn forget_file(rel: *mut HostRel) {
     let sloc = crate::pg_leaf::rel_locator(rel);
     unsafe {
-        sift_f2_forget_file(rel);
+        sift_f2_forget_file(rel.cast());
         sift_f2_gcache_forget(&sloc);
         sift_col_delta_foreign_forget(&sloc);
         sift_tbl_vm_recycle_drop_rel(&sloc);
@@ -100,7 +100,7 @@ unsafe fn forget_file(rel: *mut c_void) {
 }
 
 pub unsafe fn am_set_new_filelocator_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     nl: *const c_void,
     pers: c_char,
     fx: *mut u32,
@@ -110,7 +110,7 @@ pub unsafe fn am_set_new_filelocator_try(
     let mut live = 0;
     for a in 1..=natts {
         let mut io = CSiftF2PgIo {
-            p0: rel,
+            p0: rel.cast(),
             a: a as u32,
             ..Default::default()
         };
@@ -149,21 +149,21 @@ pub unsafe fn am_set_new_filelocator_try(
     Ok(())
 }
 
-pub unsafe fn am_truncate_try(rel: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub unsafe fn am_truncate_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     unsafe { forget_file(rel) };
     let sloc = crate::pg_leaf::rel_locator(rel);
     unsafe { sift_tbl_rowlock_drop_rel(&sloc) };
     c_op(
         3,
         &mut CSiftF2PgIo {
-            p0: rel,
+            p0: rel.cast(),
             ..Default::default()
         },
     )?;
     c_op(
         2,
         &mut CSiftF2PgIo {
-            p0: rel,
+            p0: rel.cast(),
             ..Default::default()
         },
     )?;
@@ -175,7 +175,7 @@ pub unsafe fn am_truncate_try(rel: *mut c_void) -> Result<(), sift_host::SiftErr
     c_op(
         4,
         &mut CSiftF2PgIo {
-            p0: rel,
+            p0: rel.cast(),
             ..Default::default()
         },
     )?;
@@ -183,7 +183,7 @@ pub unsafe fn am_truncate_try(rel: *mut c_void) -> Result<(), sift_host::SiftErr
 }
 
 pub unsafe fn am_copy_data_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     nl: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     host_try(|eb| unsafe { sift_r3_stage_flush_with_deletes(rel, eb) })?;
@@ -191,7 +191,7 @@ pub unsafe fn am_copy_data_try(
     c_op(
         5,
         &mut CSiftF2PgIo {
-            p0: rel,
+            p0: rel.cast(),
             cp0: nl,
             ..Default::default()
         },
@@ -200,7 +200,7 @@ pub unsafe fn am_copy_data_try(
 }
 
 pub unsafe fn am_estimate_size_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     aw: *mut i32,
     pg: *mut u32,
     tp: *mut f64,
@@ -209,7 +209,7 @@ pub unsafe fn am_estimate_size_try(
     let (mut u1, mut u2) = (0u32, 0u32);
     unsafe { sift_tbl_vm_fractions(rel, 0, &mut u1, &mut u2, av) };
     let mut io = CSiftF2PgIo {
-        p0: rel,
+        p0: rel.cast(),
         p1: aw.cast(),
         ..Default::default()
     };
@@ -318,7 +318,7 @@ fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
         let spec = ptr::from_ref(unsafe { &(*r.bulk.store).spec }).cast();
         let bsl = unsafe {
             sift_del_route(
-                rel,
+                rel.cast(),
                 e.part_id,
                 e.key_lo.as_ptr(),
                 recs.as_ptr().cast(),
@@ -328,7 +328,7 @@ fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
         };
         unsafe {
             sift_part_lock_release(rel, e.part_id as u32, SIFT_PART_CHANGE, PG_EXCLUSIVE_LOCK);
-            sift_del_route_finish(rel, e.part_id, e.key_lo.as_ptr(), spec, bsl);
+            sift_del_route_finish(rel.cast(), e.part_id, e.key_lo.as_ptr(), spec, bsl);
         }
         i = j;
     }
@@ -414,10 +414,12 @@ fn rw_run(ot: *mut c_void, nt: *mut c_void, ox: u32, v2: bool) -> Result<Rewrite
         vacuumed: 0.0,
         recently_dead: 0.0,
     };
-    let s_nt = store_open_impl(nt)?;
-    let s_ot = store_open_impl(ot)?;
+    let s_nt = store_open_impl(nt.cast())?;
+    let s_ot = store_open_impl(ot.cast())?;
     unsafe { crate::pg_leaf::ddl::ddl_adopt_layout_try(nt, s_nt.cast(), s_ot.cast()) }?;
-    unsafe { crate::pg_leaf::dml::dml_bulk_begin_try(ptr::from_mut(&mut r.bulk).cast(), nt) }?;
+    unsafe {
+        crate::pg_leaf::dml::dml_bulk_begin_try(ptr::from_mut(&mut r.bulk).cast(), nt.cast())
+    }?;
     let mut sl_io = CSiftF2PgIo {
         p0: ot,
         ..Default::default()
@@ -446,7 +448,7 @@ fn rw_run(ot: *mut c_void, nt: *mut c_void, ox: u32, v2: bool) -> Result<Rewrite
             if v2 {
                 let loc = unsafe { sift_tbl_f2_scan_location(sc) };
                 let tid = unsafe { sift_f2_pg_slot_tid(sl) };
-                let rs = unsafe { sift_row_state_at(ot, tid, ptr::from_ref(&loc).cast()) };
+                let rs = unsafe { sift_row_state_at(ot.cast(), tid, ptr::from_ref(&loc).cast()) };
                 let xm_fl = if rs.xmax != 0 {
                     unsafe { sift_f2_pg_xid_flags(rs.xmax) }
                 } else {
@@ -470,7 +472,7 @@ fn rw_run(ot: *mut c_void, nt: *mut c_void, ox: u32, v2: bool) -> Result<Rewrite
                 };
                 crate::pg_leaf::d2_op(7, &mut sa_io)?;
                 let mut ins = unsafe {
-                    sift_row_version_at(ot, tid, sa_io.p1, ptr::from_ref(&loc).cast(), rs)
+                    sift_row_version_at(ot.cast(), tid, sa_io.p1, ptr::from_ref(&loc).cast(), rs)
                 };
                 rw_put_ver(&mut r, sl, ins.xmin, ins.cmin, xm, rs.cmax)?;
                 r.hide.clear();
@@ -507,8 +509,9 @@ fn rw_run(ot: *mut c_void, nt: *mut c_void, ox: u32, v2: bool) -> Result<Rewrite
                     };
                     c_op(15, &mut f_io)?;
                     let sn = f_io.p2;
-                    ins =
-                        unsafe { sift_row_version_at(ot, tid, sn, ptr::from_ref(&loc).cast(), rs) };
+                    ins = unsafe {
+                        sift_row_version_at(ot.cast(), tid, sn, ptr::from_ref(&loc).cast(), rs)
+                    };
                     rw_put_ver(&mut r, before, ins.xmin, ins.cmin, rep.xmin, rep.cmin)?;
                     if !sn.is_null() {
                         unsafe { sift_host_free(sn) };

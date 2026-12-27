@@ -293,7 +293,7 @@ pub use sift_pg_base::pg::frame::{pg_rs_call, pg_rs_call_out};
 /// Must be called from a PostgreSQL thread with zero live Rust `Drop` values on the stack.
 #[cfg(feature = "host-pg")]
 pub unsafe fn pg_rs_seg_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     f: F,
 ) {
@@ -383,7 +383,7 @@ pub unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn part_open_desc<P>(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     desc: *const crate::f2::storage::abi::SiftPartDesc,
     part_id: u32,
 ) -> *mut P {
@@ -397,7 +397,7 @@ pub(crate) unsafe fn part_open_desc<P>(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn part_read_section<T>(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     tag: u16,
     len_out: *mut u64,
@@ -412,7 +412,7 @@ pub(crate) unsafe fn part_read_section<T>(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn part_section_length(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     sec: *const crate::f2::storage::part::base::CSecDirEntry,
 ) -> u64 {
@@ -424,7 +424,7 @@ pub(crate) unsafe fn part_section_length(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn part_view_section(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     sec: *const crate::f2::storage::part::base::CSecDirEntry,
 ) -> *const c_void {
@@ -436,7 +436,7 @@ pub(crate) unsafe fn part_view_section(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn part_read_section_bytes(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     sec: *const crate::f2::storage::part::base::CSecDirEntry,
     off: u64,
@@ -455,7 +455,7 @@ pub(crate) unsafe fn part_read_section_bytes(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn part_write(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     input: *const c_void,
 ) -> crate::f2::storage::abi::SiftPartDesc {
     // SAFETY: `CPartDesc` and `SiftPartDesc` share the exact 312-byte C layout.
@@ -468,7 +468,7 @@ pub(crate) unsafe fn part_write(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn compact_lineage_read_for_ledger(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     previous: *const c_void,
     lin_out: *mut c_void,
@@ -487,7 +487,7 @@ pub(crate) unsafe fn compact_lineage_read_for_ledger(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn dv_read(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     desc: *const crate::f2::storage::abi::SiftPartDesc,
     pid: u32,
     grows: *const u16,

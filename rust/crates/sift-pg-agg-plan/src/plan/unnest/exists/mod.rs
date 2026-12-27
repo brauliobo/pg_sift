@@ -13,7 +13,7 @@ pub mod plan;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::hooks::{
@@ -79,7 +79,7 @@ pub struct TestBuilt {
     pub quals: *mut c_void,
     pub ors: *mut c_void,
     pub parts: *mut c_void,
-    pub heap: *mut c_void,
+    pub heap: *mut HostRel,
     pub map: [c_int; SIFT_AGG_XELEM_COLS],
     pub elem_rel: *mut c_void,
 }
@@ -568,7 +568,7 @@ fn filter_exists_ordered(
 
 #[allow(clippy::too_many_arguments)]
 pub fn collect_cands(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     out: *mut c_void,
     extra: *mut c_void,
@@ -590,21 +590,35 @@ pub fn collect_cands(
             ptr::null_mut()
         } else {
             let mut gr = SiftUnPgReq::default();
-            gr.p[0] = root;
+            gr.p[0] = root.cast();
             gr.p[1] = rel;
             gr.p[2] = ri_ptr;
             let gq = plan_op(44, gr)?.p[0];
-            cand_of(root, gq, table, ri_ptr, aggplan_for_pres, test_dims)?
+            cand_of(root.cast(), gq, table, ri_ptr, aggplan_for_pres, test_dims)?
         };
         if !c.is_null() {
             cands = lappend(cands, c.cast())?;
         } else if or_arms && ri.i32s[0] == 0 {
             let cln = node_inspect(ri.ptrs[0])?;
             if cln.tag == TAG_BOOLEXPR && cln.i32s[0] == OR_EXPR {
-                let wo = where_or_cands(root, ri.ptrs[0], table, cands, aggplan_for_pres)?;
-                cands = member_cands(root, ri.ptrs[0], table, wo, aggplan_for_pres, test_dims)?;
+                let wo = where_or_cands(root.cast(), ri.ptrs[0], table, cands, aggplan_for_pres)?;
+                cands = member_cands(
+                    root.cast(),
+                    ri.ptrs[0],
+                    table,
+                    wo,
+                    aggplan_for_pres,
+                    test_dims,
+                )?;
             } else {
-                cands = member_cands(root, ri.ptrs[0], table, cands, aggplan_for_pres, test_dims)?;
+                cands = member_cands(
+                    root.cast(),
+                    ri.ptrs[0],
+                    table,
+                    cands,
+                    aggplan_for_pres,
+                    test_dims,
+                )?;
             }
         }
     }
@@ -619,11 +633,11 @@ pub fn collect_cands(
                 && !list_member_ptr(br, td.ri)?
             {
                 let mut gr = SiftUnPgReq::default();
-                gr.p[0] = root;
+                gr.p[0] = root.cast();
                 gr.p[1] = rel;
                 gr.p[2] = td.ri.cast_mut();
                 let gq = plan_op(44, gr)?.p[0];
-                let c = cand_of(root, gq, table, td.ri, aggplan_for_pres, test_dims)?;
+                let c = cand_of(root.cast(), gq, table, td.ri, aggplan_for_pres, test_dims)?;
                 if !c.is_null() {
                     cands = lappend(cands, c.cast())?;
                 }
@@ -635,11 +649,11 @@ pub fn collect_cands(
     let out_exprs = plan_op(5, or)?.p[5];
     collect_filters_walk(out_exprs, &mut filters)?;
     let mut pr = SiftUnPgReq::default();
-    pr.p[0] = root;
+    pr.p[0] = root.cast();
     let parse = plan_op(3, pr)?.p[0];
     if (node_inspect(parse)?.u32s[0] & 64) != 0 {
         let mut gpr = SiftUnPgReq::default();
-        gpr.p[0] = root;
+        gpr.p[0] = root.cast();
         collect_filters_walk(plan_op(23, gpr)?.p[0], &mut filters)?;
     }
     let mut hr = SiftUnPgReq::default();
@@ -650,17 +664,21 @@ pub fn collect_cands(
     }
     for i in 0..list_len(filters)? {
         let f = list_nth(filters, i)?;
-        let fc = filter_cands(root, f, table, cands, aggplan_for_pres, test_dims)?;
-        cands = member_cands(root, f, table, fc, aggplan_for_pres, test_dims)?;
+        let fc = filter_cands(root.cast(), f, table, cands, aggplan_for_pres, test_dims)?;
+        cands = member_cands(root.cast(), f, table, fc, aggplan_for_pres, test_dims)?;
     }
     if !splits.is_null() {
-        cands = split_cands(root, splits, table, cands, aggplan_for_pres)?;
+        cands = split_cands(root.cast(), splits, table, cands, aggplan_for_pres)?;
         if cands.is_null() {
             return Ok(ptr::null_mut());
         }
     }
-    if filter_exists_ordered(root, filters, list_make2(out_exprs, having)?, test_dims)?
-        && (aggplan_for_pres.is_null() || list_len(cands)? as usize <= SIFT_AGG_XTESTS)
+    if filter_exists_ordered(
+        root.cast(),
+        filters,
+        list_make2(out_exprs, having)?,
+        test_dims,
+    )? && (aggplan_for_pres.is_null() || list_len(cands)? as usize <= SIFT_AGG_XTESTS)
     {
         Ok(cands)
     } else {

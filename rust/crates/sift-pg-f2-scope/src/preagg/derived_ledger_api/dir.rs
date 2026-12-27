@@ -35,7 +35,7 @@ pub(crate) unsafe fn sift_bsort_finish(sort: *mut c_void) {
 }
 #[inline]
 pub(crate) unsafe fn sift_fsm_release(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     ext: *const SiftExtentC,
     n: c_int,
     horizon: u64,
@@ -127,7 +127,7 @@ union CursorBranchUnion {
 /// C-ABI mirror of `struct SiftDerivedCursor` (`src/col/f2/derived/ledger_dir_int.h`, 27728 B prefix).
 #[repr(C)]
 pub struct CSiftDerivedCursor {
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     generation: u64,
     pub(crate) shape: DirShape,
     packed: bool,
@@ -191,7 +191,7 @@ unsafe extern "C" {
 
     pub(crate) fn sift_derived_io_host_make(
         ctx: *mut SiftDerivedPgIoCtxC,
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         guard: *mut c_void,
     ) -> SiftDerivedIoHostC;
 
@@ -359,7 +359,7 @@ unsafe fn cursor_leaf_bsearch(
 }
 
 unsafe fn read_cursor_node(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     blk: u32,
     pgen: u64,
     shape: *mut DirShape,
@@ -383,7 +383,7 @@ unsafe fn read_cursor_node(
         let v3_ptr = (*cursor).branch.v3[slot_lvl].as_mut_ptr();
         let v2_ptr = (*cursor).branch.v2[slot_lvl].as_mut_ptr();
         let leaf_ptr = cursor_leaf_ptr(cursor);
-        crate::pg_result(index, || {
+        crate::pg_result(index.cast(), || {
             sift_rs_derived_cursor_read_node_io(
                 &host,
                 blk,
@@ -451,7 +451,7 @@ unsafe fn read_cursor_node(
 /// `index`, `meta`, and `ledger` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_cursor_open(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     meta: *const c_void,
     ledger: *mut SiftDerivedLedger,
 ) -> *mut CSiftDerivedCursor {
@@ -631,7 +631,7 @@ pub unsafe extern "C" fn sift_derived_cursor_find(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_dir_read(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     meta: *const c_void,
     ledger: *mut SiftDerivedLedger,
     header_only: bool,
@@ -674,7 +674,7 @@ pub unsafe extern "C" fn sift_derived_dir_read(
         } else {
             Some(sift_host_derived_dir_spool_put_try)
         };
-        crate::pg_result(index, || {
+        crate::pg_result(index.cast(), || {
             sift_rs_derived_dir_read_io(
                 &host,
                 mi.derived_link_blk,
@@ -752,7 +752,7 @@ pub(crate) unsafe extern "C" fn sift_derived_output_end(build: *mut SiftDerivedB
     // SAFETY: zero live `Drop` locals across PG spool / FSM calls.
     unsafe {
         let out = &mut *(*build).ledger.output.cast::<CDerivedOutput>();
-        let mut guard_rel: *mut c_void = ptr::null_mut();
+        let mut guard_rel: *mut sift_abi::HostRel = ptr::null_mut();
         if !out.pending.is_null()
             && sift_host_derived_output_guard_armed(build.cast(), &mut guard_rel)
         {
@@ -770,7 +770,7 @@ pub(crate) unsafe extern "C" fn sift_derived_output_end(build: *mut SiftDerivedB
                     size_of::<PendingPart>(),
                 );
                 let p = part.assume_init();
-                sift_fsm_release_part_quiet(guard_rel, p.block, p.pgen, 1);
+                sift_fsm_release_part_quiet(guard_rel.cast(), p.block, p.pgen, 1);
                 MemoryContextReset(cleanup);
             }
             MemoryContextSwitchTo(old);

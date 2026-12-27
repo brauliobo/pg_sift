@@ -107,7 +107,7 @@ pub struct CSiftSipProbeState {
 unsafe fn sip_blocks_slice<'a>(sip: *const CSiftSipFilter, n_blocks: u32) -> &'a [u32] {
     // SAFETY: `SiftSipFilter` is 32-byte aligned and stores `n_blocks * 8` `u32` words at `SIP_HDR_BYTES`.
     unsafe {
-        let ptr = sip.cast::<u8>().add(SIP_HDR_BYTES).cast::<u32>();
+        let ptr = sip.byte_add(SIP_HDR_BYTES).cast::<u32>();
         opt_slice(ptr, (n_blocks as usize) * 8)
     }
 }
@@ -116,7 +116,7 @@ unsafe fn sip_blocks_slice<'a>(sip: *const CSiftSipFilter, n_blocks: u32) -> &'a
 unsafe fn sip_blocks_slice_mut<'a>(sip: *mut CSiftSipFilter, n_blocks: u32) -> &'a mut [u32] {
     // SAFETY: caller holds exclusive build-side access to `sip` and its `n_blocks * 8` `u32` words.
     unsafe {
-        let ptr = sip.cast::<u8>().add(SIP_HDR_BYTES).cast::<u32>();
+        let ptr = sip.byte_add(SIP_HDR_BYTES).cast::<u32>();
         opt_slice_mut(ptr, (n_blocks as usize) * 8)
     }
 }
@@ -277,7 +277,7 @@ pub unsafe extern "C" fn sift_sip_merge_atomic(
     let n_words = (n_blocks as usize) * 8;
     // SAFETY: `dst` and `src` hold aligned `n_words` SBBF words at `SIP_HDR_BYTES`.
     let (d_words, s_words) = unsafe {
-        let d_ptr = dst.cast::<u8>().add(SIP_HDR_BYTES).cast::<AtomicU32>();
+        let d_ptr = dst.byte_add(SIP_HDR_BYTES).cast::<AtomicU32>();
         (opt_slice(d_ptr, n_words), sip_blocks_slice(src, n_blocks))
     };
     for (dw, &sw) in d_words.iter().zip(s_words.iter()) {

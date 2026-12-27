@@ -4,7 +4,7 @@ use crate::types::{CCacheKind, CEscModes, CPartEscEntry, SiftDsmInitFn};
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::AtomicU64;
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 host_table! {
 sys SysHost;
@@ -73,10 +73,10 @@ c_unsafe fn sift_fast_intent_set(
     mode: i32,
     epoch: u32,
 ) -> i32;
-c_unsafe fn sift_horizon(index: *mut c_void) -> sift_pg_core::sys::common::CFullTransactionId;
-c_unsafe fn sift_horizon_read_guard(index: *mut c_void) -> bool;
-c_unsafe fn sift_horizon_read_unguard(index: *mut c_void, guarded: bool);
-c_unsafe fn sift_horizon_vacuum_read_end(index: *mut c_void);
+c_unsafe fn sift_horizon(index: *mut sift_abi::HostRel) -> sift_pg_core::sys::common::CFullTransactionId;
+c_unsafe fn sift_horizon_read_guard(index: *mut sift_abi::HostRel) -> bool;
+c_unsafe fn sift_horizon_read_unguard(index: *mut sift_abi::HostRel, guarded: bool);
+c_unsafe fn sift_horizon_vacuum_read_end(index: *mut sift_abi::HostRel);
 rs_unsafe fn sift_index_retirement_begin();
 rs_unsafe fn sift_lease_gen_cursor(loc: *const sift_shm::RelFileLocator) -> u64;
 rs_unsafe fn sift_lease_vblock_cursor(loc: *const sift_shm::RelFileLocator) -> u64;
@@ -116,24 +116,24 @@ c_unsafe fn sift_part_cd_append_counter(
     part_id: u32,
 ) -> *mut AtomicU64;
 c_unsafe fn sift_part_lock_acquire(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     kind: c_int,
     mode: c_int,
     nowait: bool,
 ) -> bool;
 c_unsafe fn sift_part_lock_mode_held(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     kind: i32,
     mode: i32,
 ) -> bool;
-c_unsafe fn sift_part_lock_release(rel: *mut c_void, part_id: u32, kind: i32, mode: i32);
+c_unsafe fn sift_part_lock_release(rel: *mut HostRel, part_id: u32, kind: i32, mode: i32);
 rs_unsafe fn sift_r3_host_current_subxid() -> u32;
 rs_unsafe fn sift_r3_host_guc_work_mem() -> i32;
 rs_unsafe fn sift_r3_host_has_own_xid() -> bool;
 rs_unsafe fn sift_r3_host_horizon_removable(
-    index: *mut c_void,
+    index: *mut HostRel,
     xid: u64,
     out_rem: *mut bool,
     err: *mut SiftErrBuf,
@@ -141,7 +141,7 @@ rs_unsafe fn sift_r3_host_horizon_removable(
 rs_unsafe fn sift_r3_host_in_parallel_mode() -> bool;
 rs_unsafe fn sift_r3_host_maint_is_autovacuum() -> bool;
 rs_unsafe fn sift_r3_host_pstrdup_in_cur(s: *const c_char, err: *mut SiftErrBuf) -> *mut c_char;
-rs_unsafe fn sift_r3_host_rel_lock_id(rel: *mut c_void) -> sift_pg_core::sys::common::CLockRelId;
+rs_unsafe fn sift_r3_host_rel_lock_id(rel: *mut HostRel) -> sift_pg_core::sys::common::CLockRelId;
 rs_unsafe fn sift_r3_host_snap_is_mvcc(snap: *mut c_void) -> bool;
 c_unsafe fn sift_rel_label(relid: u32) -> *const c_char;
 c_unsafe fn sift_rs_dsm_find_build(
@@ -166,7 +166,7 @@ c_unsafe fn sift_rs_r3_cache_create_context(
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 c_unsafe fn sift_rs_r3_horizon_read_guard(
-    index: *mut c_void,
+    index: *mut HostRel,
     out_guarded: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;

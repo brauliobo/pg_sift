@@ -6,7 +6,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{HostMemCtx, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftStatus};
 
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, SIFT_CONN_NO_JOURNAL, SIFT_FORMAT_MAJOR, cm_peek_format, cm_rel_info,
@@ -32,11 +32,11 @@ use crate::abi::consts::SIFT_SEG_SCOPE;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_fact_oid(owner: *mut c_void) -> u32 {
-    let info = unsafe { cm_rel_info(owner) };
+    let info = unsafe { cm_rel_info(owner.cast()) };
     if info.heap_oid != 0 {
         info.heap_oid
     } else {
-        unsafe { sift_cpg_rel_oid(owner) }
+        unsafe { sift_cpg_rel_oid(owner.cast()) }
     }
 }
 
@@ -52,18 +52,19 @@ pub unsafe extern "C" fn sift_scope_is_journal(oid: u32) -> bool {
             }
             let idx = oc_res;
             let mut ctid = false;
-            if sift_col_is_index(idx)
-                && core::ffi::CStr::from_ptr(sift_col_options_row_key(idx)).to_bytes() == b"ctid"
+            if sift_col_is_index(idx.cast())
+                && core::ffi::CStr::from_ptr(sift_col_options_row_key(idx.cast())).to_bytes()
+                    == b"ctid"
             {
-                match cm_peek_format(idx, eb) {
+                match cm_peek_format(idx.cast(), eb) {
                     Ok((_, maj, _)) => ctid = maj == SIFT_FORMAT_MAJOR as u16,
                     Err(s) => {
-                        sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
+                        sift_cpg_index_close(idx.cast(), ACCESS_SHARE_LOCK);
                         return s;
                     }
                 }
             }
-            sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
+            sift_cpg_index_close(idx.cast(), ACCESS_SHARE_LOCK);
             *out = ctid;
             SiftStatus::Ok
         })
@@ -72,10 +73,10 @@ pub unsafe extern "C" fn sift_scope_is_journal(oid: u32) -> bool {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_relation_index(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     s: *const c_void,
-    rel: *mut *mut c_void,
+    rel: *mut *mut HostRel,
     member: *mut i16,
     scope_key: *mut i16,
 ) -> u32 {
@@ -89,11 +90,11 @@ pub unsafe extern "C" fn sift_scope_relation_index(
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_hop_index(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     s: *const c_void,
     hop: c_int,
-    rel: *mut *mut c_void,
+    rel: *mut *mut HostRel,
     a: *mut i16,
     b: *mut i16,
 ) -> u32 {
@@ -106,8 +107,8 @@ pub unsafe extern "C" fn sift_scope_hop_index(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_resolve(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     sticky: bool,
     make: c_int,
 ) {
@@ -115,7 +116,7 @@ pub unsafe extern "C" fn sift_scope_resolve(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_stamp_key_of(index: *mut c_void, ord: c_int) -> bool {
+pub unsafe extern "C" fn sift_scope_stamp_key_of(index: *mut HostRel, ord: c_int) -> bool {
     unsafe {
         pg_result_out(index, false, |out| {
             sift_rs_scope_stamp_key_of(index, ord, out)
@@ -124,12 +125,12 @@ pub unsafe extern "C" fn sift_scope_stamp_key_of(index: *mut c_void, ord: c_int)
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_stamp_key(index: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_scope_stamp_key(index: *mut HostRel) -> bool {
     unsafe { pg_result_out(index, false, |out| sift_rs_scope_stamp_key(index, out)) }
 }
 
 pub unsafe extern "C" fn sift_scope_legs_find(
-    index: *mut c_void,
+    index: *mut HostRel,
     scope: c_int,
     legs: *mut SiftScopeLegC,
 ) -> c_int {
@@ -141,7 +142,7 @@ pub unsafe extern "C" fn sift_scope_legs_find(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_has_journal(index: *mut c_void, scope: c_int) -> bool {
+pub unsafe extern "C" fn sift_scope_has_journal(index: *mut HostRel, scope: c_int) -> bool {
     unsafe {
         pg_result_out(index, false, |out| {
             sift_rs_scope_has_journal(index, scope, out)
@@ -151,7 +152,7 @@ pub unsafe extern "C" fn sift_scope_has_journal(index: *mut c_void, scope: c_int
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_take(
-    index: *mut c_void,
+    index: *mut HostRel,
     scope: c_int,
     snap: *mut c_void,
     stamp: *mut SiftConnStampC,
@@ -165,7 +166,7 @@ pub unsafe extern "C" fn sift_scope_take(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_vouch(
-    index: *mut c_void,
+    index: *mut HostRel,
     scope: c_int,
     stamp: *const SiftConnStampC,
     snap: *mut c_void,
@@ -180,7 +181,7 @@ pub unsafe extern "C" fn sift_scope_vouch(
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_changed(
-    index: *mut c_void,
+    index: *mut HostRel,
     scope: c_int,
     stamp: *const SiftConnStampC,
     snap: *mut c_void,
@@ -210,8 +211,8 @@ pub unsafe extern "C" fn sift_scope_changed(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_start(
-    _heap: *mut c_void,
-    index: *mut c_void,
+    _heap: *mut sift_abi::HostRel,
+    index: *mut HostRel,
     read_after: bool,
 ) {
     unsafe { pg_result(index, || sift_rs_scope_start(index, read_after)) };
@@ -219,7 +220,7 @@ pub unsafe extern "C" fn sift_scope_start(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_stale_begin(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut HostMemCtx,
 ) -> *mut c_void {
     unsafe {
@@ -273,8 +274,8 @@ pub unsafe extern "C" fn sift_scope_time_leaf(d: *const c_void, n: c_int) -> c_i
 
 pub unsafe extern "C" fn sift_scope_pairs_multiset(i: *mut c_void, s: *const c_void) -> bool {
     unsafe {
-        pg_result_out(i, false, |o| {
-            crate::scope::decl::sift_rs_scope_pairs_multiset(i, s, o)
+        pg_result_out(i.cast(), false, |o| {
+            crate::scope::decl::sift_rs_scope_pairs_multiset(i.cast(), s, o)
         })
     }
 }
@@ -290,16 +291,16 @@ pub unsafe extern "C" fn sift_scope_journal_managed(i: u32) -> bool {
 
 pub unsafe fn sift_scope_journal_index(r: *mut c_void, m: i16, k: i16, bt: u32) -> u32 {
     unsafe {
-        pg_rs_call_out(r, 0, |o, eb| {
-            crate::scope::make::sift_rs_scope_journal_index(r, m, k, bt, o, eb)
+        pg_rs_call_out(r.cast(), 0, |o, eb| {
+            crate::scope::make::sift_rs_scope_journal_index(r.cast(), m, k, bt, o, eb)
         })
     }
 }
 
 pub unsafe fn sift_scope_hop_journal(r: *mut c_void, h: c_int, a: i16, b: i16, bt: u32) -> u32 {
     unsafe {
-        pg_rs_call_out(r, 0, |o, eb| {
-            crate::scope::make::sift_rs_scope_hop_journal(r, h, a, b, bt, o, eb)
+        pg_rs_call_out(r.cast(), 0, |o, eb| {
+            crate::scope::make::sift_rs_scope_hop_journal(r.cast(), h, a, b, bt, o, eb)
         })
     }
 }

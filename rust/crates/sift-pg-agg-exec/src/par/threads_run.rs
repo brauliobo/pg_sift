@@ -5,8 +5,8 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::HostMemCtx;
 use sift_abi::agg::SIFT_STR_NULL;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::agg::CSiftParArenas;
@@ -332,7 +332,7 @@ pub unsafe extern "C" fn sift_agg_par_begin(
     rows: *mut c_void,
     st: *mut CSiftAggScanStats,
     first: *const c_int,
-    idx: *mut c_void,
+    idx: *mut HostRel,
     snap: *mut c_void,
     ok: *const c_void,
     parg: *mut c_void,
@@ -392,7 +392,7 @@ pub unsafe extern "C" fn sift_agg_par_begin(
             (*p).index = idx;
             (*p).win = c_try(|| {
                 sift_pin_win_new(
-                    idx,
+                    idx.cast(),
                     snap,
                     (*p).sh.leaf,
                     (*p).sh.nleaves,
@@ -505,7 +505,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                             (&raw const ops).cast(),
                             p.cast(),
                             ar,
-                            idx,
+                            idx.cast(),
                         )
                     })
                 })();

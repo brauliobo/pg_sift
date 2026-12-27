@@ -219,7 +219,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 ptr::null_mut()
             };
             let rid = invoke::call!(IndexGetRelation, u32_u32_bool, a.u[1], 1)?;
-            *a = SiftApArgs::default().with_p(&[ops, af]).with_u(&[rid]);
+            *a = SiftApArgs::default().ptrs((ops, af)).with_u(&[rid]);
             Ok(true)
         }
         3 => {
@@ -240,12 +240,12 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 qcx,
                 p2u(c"sift hybrid scan".as_ptr().cast())
             )?);
-            *a = SiftApArgs::default().with_p(&[ec1, ec2, hs, mcx]);
+            *a = SiftApArgs::default().ptrs((ec1, ec2, hs, mcx));
             Ok(true)
         }
         4 => {
             let (sk, rt, nk, nrt) = build_scan_keys(p0, p1, p2, true)?;
-            *a = SiftApArgs::default().with_p(&[sk, rt]).with_u(&[
+            *a = SiftApArgs::default().ptrs((sk, rt)).with_u(&[
                 (nk as u32 as u64) | ((nrt as u32 as u64) << 32),
                 struct_size(SZ_SCANKEYDATA),
             ]);

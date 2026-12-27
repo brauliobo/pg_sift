@@ -3,18 +3,21 @@
 use super::*;
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_list_lookup_journal_alter(index: *mut c_void, before: u64) {
+pub unsafe extern "C" fn sift_list_lookup_journal_alter(
+    index: *mut sift_abi::HostRel,
+    before: u64,
+) {
     pg_call(|| {
         f2c_phase_visit(165);
         let ok_a = sift_pdl_pg_am_col_amoptions(before)?;
         let old_key = unsafe { cstr_to_str(ok_a.cast()) };
-        let rk = sift_pdl_pg_col_options_row_key(index)?;
+        let rk = sift_pdl_pg_col_options_row_key(index.cast())?;
         if old_key == unsafe { cstr_to_str(rk) } {
             return Ok(());
         }
         let preagg_am = sift_pdl_preagg_am();
-        let my_heap = rel_indrelid(index);
-        depend_scan_each(rel_oid(index), |edge| {
+        let my_heap = rel_indrelid(index.cast());
+        depend_scan_each(rel_oid(index.cast()), |edge| {
             if edge.deptype != PDL_DEPENDENCY_NORMAL || edge.subid != 0 || edge.rel_subid != 0 {
                 return Ok(());
             }
@@ -41,7 +44,7 @@ pub unsafe extern "C" fn sift_list_lookup_journal_alter(index: *mut c_void, befo
             }
             if !list_lookup_option_ptr(user).is_null() {
                 let uname = rel_name(user);
-                let iname = rel_name(index);
+                let iname = rel_name(index.cast());
                 sift_pdl_pg_index_close(user, PDL_ACCESS_SHARE_LOCK)?;
                 ereport_err(
                     PDL_ERR_DEP_OBJECTS,

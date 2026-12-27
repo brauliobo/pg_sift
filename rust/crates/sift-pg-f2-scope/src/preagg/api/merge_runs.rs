@@ -62,7 +62,7 @@ use crate::f2::preagg::common::{
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMergeLookupPlan {
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
     pub spec: *const c_void,
     pub previous: *const SiftDerivedLedger,
     pub build: *mut SiftDerivedBuildPrefix,
@@ -99,7 +99,7 @@ pub struct CMergeGranRun {
 
 #[repr(C)]
 pub(super) struct RunBuildCbCtx {
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
     pub spec: *const c_void,
     pub lin: *const CSiftCompactLineageView,
     pub folded_gs: *const c_void,
@@ -139,7 +139,7 @@ pub unsafe fn sift_merge_gran_dv_clean(
         let count = if !gs.is_null() { (*gs).count } else { 0 };
         let has_folded = !gs.is_null() && src_gran_idx < count;
         let folded_flags = if has_folded {
-            let ents = gs.cast::<u8>().add(16).cast::<super::abi::CGranuleState>();
+            let ents = gs.byte_add(16).cast::<super::abi::CGranuleState>();
             (*ents.add(src_gran_idx as usize)).flags
         } else {
             0
@@ -159,7 +159,7 @@ pub unsafe fn sift_merge_gran_dv_clean(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_merge_gran_clean(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     r: *const SiftDerivedRecord,
     src: *const SiftCompactLineageSrcC,
     gmap: *const CSiftCompactLineageGran,
@@ -220,7 +220,7 @@ pub unsafe fn sift_merge_sources_sliced(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_merge_build_gran_runs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     spec: *const c_void,
     lin: *const CSiftCompactLineageView,
     gmap: *const CSiftCompactLineageGran,
@@ -252,7 +252,7 @@ pub unsafe fn sift_merge_build_gran_runs(
         let nfolded = if !gs.is_null() { (*gs).count } else { 0 };
         let folded_flags = if nfolded > 0 {
             let arr = host_alloc_bytes((nfolded as usize) * size_of::<u16>(), false).cast::<u16>();
-            let ents = gs.cast::<u8>().add(16).cast::<super::abi::CGranuleState>();
+            let ents = gs.byte_add(16).cast::<super::abi::CGranuleState>();
             for i in 0..nfolded {
                 *arr.add(i as usize) = (*ents.add(i as usize)).flags;
             }
@@ -269,7 +269,7 @@ pub unsafe fn sift_merge_build_gran_runs(
         let mut any_rw = false;
         let corrs_complete =
             !corrs.is_null() && (*corrs.cast::<super::abi::CTransformPreaggCorrs>()).complete;
-        crate::pg_result(index, || {
+        crate::pg_result(index.cast(), || {
             sift_rs_preagg_build_gran_runs(
                 (*lin).sources.cast(),
                 ns,
@@ -345,7 +345,7 @@ pub unsafe fn sift_merge_emit_carried_run(
         let rlen = record_granule_span(&r);
         if (*run).src_gran != r.granule || (*run).span != rlen {
             if (*dir).is_null() {
-                *dir = sift_part_granule_dir(base_rel, base_part);
+                *dir = sift_part_granule_dir(base_rel.cast(), base_part);
             }
             let mut rows = 0u64;
             for k in 0..(*run).span {
@@ -514,7 +514,7 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
 /// All pointers must be valid.
 pub unsafe fn sift_merge_lookup_plan_begin(
     p: *mut CMergeLookupPlan,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     spec: *const c_void,
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,
@@ -638,7 +638,7 @@ pub unsafe fn sift_merge_lookup_check_slot(
         }
         let mut route_changed = false;
         let unchanged = sift_derived_list_refs_match((*p).dlp, pslot, cache, &mut route_changed);
-        let scratch = *cache.cast::<u8>().add(72).cast::<*mut c_void>();
+        let scratch = *cache.byte_add(72).cast::<*mut c_void>();
         MemoryContextReset(scratch);
         if unchanged && !route_changed {
             #[cfg(feature = "testing")]
@@ -720,7 +720,7 @@ pub unsafe fn sift_merge_lineage_gmap(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_read_run(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     runs: *mut c_void,
     ncols: c_int,
     rows: &mut u64,

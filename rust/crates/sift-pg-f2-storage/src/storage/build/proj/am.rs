@@ -4,7 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::proj_algo::{
     ProjRunMergeHeap, proj_carried_sort_unique, proj_cell_hdr, proj_cell_hdr_decode,
     proj_merge_lineage_ok, proj_part_reusable,
@@ -245,7 +245,7 @@ fn run_read_row(run: &mut SpilledRun, kinds: &[c_int]) -> Result<bool, SiftError
 }
 
 fn flush_rows_buf(
-    index: *mut c_void,
+    index: *mut HostRel,
     layout: *const c_void,
     source: *const c_void,
     rows: &mut *mut c_void,
@@ -334,8 +334,8 @@ fn spill_run_impl(
 /// Caller upholds C-ABI pointer and lifetime contracts for `proj_write_part`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_proj_write_part(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     base: *const c_void,
     spec: *const c_void,
     layout: *const c_void,

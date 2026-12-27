@@ -46,7 +46,10 @@ const RAISE_TOP_QUALS: u32 = 32;
 use super::safety::*;
 use crate::abi::consts::{AGGKIND_NORMAL, ARRAY_SUBLINK, PARAM_EXEC, PARAM_EXTERN};
 
-pub unsafe extern "C" fn initplan_of(root: *mut c_void, prm: *const c_void) -> *mut c_void {
+pub unsafe extern "C" fn initplan_of(
+    root: *mut sift_abi::HostPlannerInfo,
+    prm: *const c_void,
+) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), { initplan_of_impl(root, prm) })
 }
 
@@ -200,7 +203,7 @@ pub unsafe extern "C" fn agg_index_col(ii: *const c_void, a: i16) -> c_int {
 }
 
 fn outer_refs_impl(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     depth: c_int,
     node: *const c_void,
     is_query: bool,
@@ -228,7 +231,9 @@ pub unsafe extern "C" fn agg_query_has_outer_refs(q: *const c_void) -> bool {
     ile_pg_entry!(false, { outer_refs_impl(ptr::null_mut(), 0, q, true) })
 }
 
-pub unsafe extern "C" fn agg_planned_query_has_outer_refs(root: *mut c_void) -> bool {
+pub unsafe extern "C" fn agg_planned_query_has_outer_refs(
+    root: *mut sift_abi::HostPlannerInfo,
+) -> bool {
     ile_pg_entry!(false, {
         let parse = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(root), 18])?[1]);
         outer_refs_impl(root, 0, parse, true)
@@ -561,14 +566,14 @@ pub(crate) fn cte_body_expr_may_raise_stack_impl(
 }
 
 pub fn planned_expr_may_raise_after_impl(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     n: *mut c_void,
     q: *mut c_void,
 ) -> Result<bool, SiftError> {
     let rw = ile_op_raw(37, &[ptr_u64(root), 18])?;
     run_raises(
-        root,
-        root,
+        root.cast(),
+        root.cast(),
         u64_ptr(rw[2]),
         q,
         vec![rw[1]],
@@ -580,26 +585,32 @@ pub fn planned_expr_may_raise_after_impl(
 }
 
 pub unsafe extern "C" fn agg_planned_expr_may_raise_after(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     n: *mut c_void,
     q: *mut c_void,
 ) -> bool {
     ile_pg_entry!(true, { planned_expr_may_raise_after_impl(root, n, q) })
 }
 
-pub fn planned_expr_may_raise_impl(root: *mut c_void, n: *mut c_void) -> Result<bool, SiftError> {
+pub fn planned_expr_may_raise_impl(
+    root: *mut sift_abi::HostPlannerInfo,
+    n: *mut c_void,
+) -> Result<bool, SiftError> {
     let parse = ile_op_raw(37, &[ptr_u64(root), 18])?[1];
     let q = u64_ptr::<c_void>(pg_op(21, parse, 0, 3)?);
     planned_expr_may_raise_after_impl(root, n, q)
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_planned_expr_may_raise(root: *mut c_void, n: *mut c_void) -> bool {
+pub unsafe extern "C" fn agg_planned_expr_may_raise(
+    root: *mut sift_abi::HostPlannerInfo,
+    n: *mut c_void,
+) -> bool {
     ile_pg_entry!(true, { planned_expr_may_raise_impl(root, n) })
 }
 
 pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise_after(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     n: *mut c_void,
     q: *mut c_void,
 ) -> bool {
@@ -610,12 +621,22 @@ pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise_after(
             let rw = ile_op_raw(37, &[ptr_u64(root), 18])?;
             (vec![rw[1]], u64_ptr(rw[2]))
         };
-        run_raises(root, root, glob, q, qs, Vec::new(), 1, RAISE_VIRTUAL_TOP, n)
+        run_raises(
+            root.cast(),
+            root.cast(),
+            glob,
+            q,
+            qs,
+            Vec::new(),
+            1,
+            RAISE_VIRTUAL_TOP,
+            n,
+        )
     })
 }
 
 pub(crate) fn planned_virtual_opt_impl(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     n: *mut c_void,
     ib: bool,
 ) -> Result<bool, SiftError> {
@@ -626,12 +647,22 @@ pub(crate) fn planned_virtual_opt_impl(
         (vec![rw[1]], u64_ptr(rw[2]))
     };
     let fl = RAISE_VIRTUAL_TOP | if ib { RAISE_IGNORE_BC_TRUNC } else { 0 };
-    run_raises(root, root, glob, ptr::null_mut(), qs, Vec::new(), 0, fl, n)
+    run_raises(
+        root.cast(),
+        root.cast(),
+        glob,
+        ptr::null_mut(),
+        qs,
+        Vec::new(),
+        0,
+        fl,
+        n,
+    )
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise_opt(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     n: *mut c_void,
     ib: bool,
 ) -> bool {
@@ -639,7 +670,7 @@ pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise_opt(
 }
 
 pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     n: *mut c_void,
 ) -> bool {
     ile_pg_entry!(true, { planned_virtual_opt_impl(root, n, false) })
@@ -661,18 +692,21 @@ pub unsafe extern "C" fn agg_query_dropped_may_raise(q: *mut c_void, n: *mut c_v
     })
 }
 
-pub unsafe fn agg_planned_dim_may_raise(root: *mut c_void, n: *mut c_void) -> bool {
+pub unsafe fn agg_planned_dim_may_raise(
+    root: *mut sift_abi::HostPlannerInfo,
+    n: *mut c_void,
+) -> bool {
     ile_pg_entry!(true, { planned_dim_may_raise_impl(root, n) })
 }
 
 pub(crate) fn planned_dim_may_raise_impl(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     n: *mut c_void,
 ) -> Result<bool, SiftError> {
     let rw = ile_op_raw(37, &[ptr_u64(root), 18])?;
     run_raises(
-        root,
-        root,
+        root.cast(),
+        root.cast(),
         u64_ptr(rw[2]),
         ptr::null_mut(),
         vec![rw[1]],
@@ -683,11 +717,13 @@ pub(crate) fn planned_dim_may_raise_impl(
     )
 }
 
-pub fn planned_query_may_raise_impl(root: *mut c_void) -> Result<bool, SiftError> {
+pub fn planned_query_may_raise_impl(
+    root: *mut sift_abi::HostPlannerInfo,
+) -> Result<bool, SiftError> {
     let rw = ile_op_raw(37, &[ptr_u64(root), 18])?;
     run_raises(
-        root,
-        root,
+        root.cast(),
+        root.cast(),
         u64_ptr(rw[2]),
         ptr::null_mut(),
         Vec::new(),
@@ -699,7 +735,7 @@ pub fn planned_query_may_raise_impl(root: *mut c_void) -> Result<bool, SiftError
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_planned_query_may_raise(root: *mut c_void) -> bool {
+pub unsafe extern "C" fn agg_planned_query_may_raise(root: *mut sift_abi::HostPlannerInfo) -> bool {
     ile_pg_entry!(true, { planned_query_may_raise_impl(root) })
 }
 
@@ -804,7 +840,7 @@ pub unsafe extern "C" fn agg_cte_query_may_raise(n: *mut c_void) -> bool {
 }
 
 pub fn planned_support_call_may_raise_impl(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     fid: u32,
     args: *mut c_void,
     ty: u32,
@@ -828,7 +864,7 @@ pub fn planned_support_call_may_raise_impl(
 }
 
 pub unsafe extern "C" fn agg_planned_support_call_may_raise(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     fid: u32,
     args: *mut c_void,
     ty: u32,
@@ -839,7 +875,10 @@ pub unsafe extern "C" fn agg_planned_support_call_may_raise(
     })
 }
 
-fn sp_runs_at_start(root: *mut c_void, sp: *mut c_void) -> Result<bool, SiftError> {
+fn sp_runs_at_start(
+    root: *mut sift_abi::HostPlannerInfo,
+    sp: *mut c_void,
+) -> Result<bool, SiftError> {
     let glob = ile_op_raw(37, &[ptr_u64(root), 18])?[2];
     let subroots = u64_ptr::<c_void>(ile_op(37, &[glob, 19])?);
     let plan_id = ile_op_raw(37, &[ptr_u64(sp), 13])?[0] as i32;
@@ -855,7 +894,10 @@ fn sp_runs_at_start(root: *mut c_void, sp: *mut c_void) -> Result<bool, SiftErro
     RaiseWalk::runs_quietly_at_start(&IleSafetyHost, ptr_u64(root), ptr_u64(sub), glob)
 }
 
-pub unsafe extern "C" fn lut_subplan_ok(root: *mut c_void, sp: *mut c_void) -> bool {
+pub unsafe extern "C" fn lut_subplan_ok(
+    root: *mut sift_abi::HostPlannerInfo,
+    sp: *mut c_void,
+) -> bool {
     ile_pg_entry!(false, {
         let w = ile_op_raw(37, &[ptr_u64(sp), 13])?;
         Ok(w[1] as u32 == ANY_SUBLINK
@@ -869,7 +911,10 @@ pub unsafe extern "C" fn lut_subplan_ok(root: *mut c_void, sp: *mut c_void) -> b
     })
 }
 
-pub fn initplan_ok_impl(root: *mut c_void, prm: *mut c_void) -> Result<bool, SiftError> {
+pub fn initplan_ok_impl(
+    root: *mut sift_abi::HostPlannerInfo,
+    prm: *mut c_void,
+) -> Result<bool, SiftError> {
     let sp = initplan_of_impl(root, prm)?;
     if sp.is_null() {
         return Ok(false);
@@ -892,6 +937,9 @@ pub fn initplan_ok_impl(root: *mut c_void, prm: *mut c_void) -> Result<bool, Sif
     Ok(false)
 }
 
-pub unsafe extern "C" fn initplan_ok(root: *mut c_void, prm: *mut c_void) -> bool {
+pub unsafe extern "C" fn initplan_ok(
+    root: *mut sift_abi::HostPlannerInfo,
+    prm: *mut c_void,
+) -> bool {
     ile_pg_entry!(false, { initplan_ok_impl(root, prm) })
 }

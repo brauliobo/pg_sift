@@ -1,7 +1,7 @@
 use super::*;
 
 pub unsafe fn cd_manifest_read_parts(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: *const c_void,
     np: *mut c_int,
 ) -> *mut c_void {
@@ -9,7 +9,7 @@ pub unsafe fn cd_manifest_read_parts(
 }
 
 pub unsafe fn cd_part_lock(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pid: u64,
     kind: c_int,
     excl: bool,
@@ -24,7 +24,7 @@ pub unsafe fn cd_part_lock(
     unsafe { sift_part_lock_acquire(rel, pid as u32, lk, lm, cond) }
 }
 
-pub unsafe fn cd_part_unlock(rel: *mut c_void, pid: u64, kind: c_int, excl: bool) {
+pub unsafe fn cd_part_unlock(rel: *mut sift_abi::HostRel, pid: u64, kind: c_int, excl: bool) {
     let lk = if kind == 1 {
         SIFT_PART_COMPACT
     } else {
@@ -34,7 +34,7 @@ pub unsafe fn cd_part_unlock(rel: *mut c_void, pid: u64, kind: c_int, excl: bool
     unsafe { sift_part_lock_release(rel, pid as u32, lk, lm) };
 }
 
-pub unsafe fn cd_rel_is_index(rel: *mut c_void) -> bool {
+pub unsafe fn cd_rel_is_index(rel: *mut sift_abi::HostRel) -> bool {
     let rfl = crate::pg_leaf::rel_flags(rel);
     (rfl & (1 << 4)) != 0
 }
@@ -46,7 +46,7 @@ pub fn cd_xlog_pages_written() -> u64 {
 }
 
 pub unsafe fn cd_gc_commit_empty(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pid: u64,
     e: *const c_void,
     rl: *mut CSiftExtent,
@@ -67,7 +67,7 @@ pub unsafe fn cd_gc_commit_empty(
 }
 
 pub unsafe fn cd_gc_replace_segment(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e_p: *const c_void,
     t_rs: *mut c_void,
     src: *const CSiftColDeltaPageSource,
@@ -84,7 +84,7 @@ pub unsafe fn cd_gc_replace_segment(
     );
     let e = unsafe { &*e_p.cast::<CSiftPartitionEntry>() };
     let mut out_a = cd_anchor_none();
-    let co = unsafe { sift_col_delta_chain_out_begin(rel, e_p, &mut out_a) };
+    let co = unsafe { sift_col_delta_chain_out_begin(rel.cast(), e_p, &mut out_a) };
     let cd_p = unsafe { sift_col_delta_chain_out_disk(co) };
     let pfx_a = unsafe { *pfx };
     if cd_anchor_has_chain(&pfx_a) {
@@ -166,7 +166,7 @@ pub unsafe fn cd_gc_replace_segment(
 }
 
 pub unsafe fn cd_manifest_read_cd(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: *const c_void,
     out: *mut CSiftColDeltaAnchor,
 ) {
@@ -175,7 +175,7 @@ pub unsafe fn cd_manifest_read_cd(
 }
 
 pub unsafe fn cd_fold_due(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     a: *const CSiftColDeltaAnchor,
     e: *const c_void,
 ) -> bool {
@@ -234,7 +234,7 @@ pub unsafe fn cd_hc_new_on_stack(
 
 #[cfg(feature = "testing")]
 pub unsafe fn cd_test_classify_bytes(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: *const c_void,
     hz_u64: u64,
     _t_rs: *mut c_void,
@@ -281,7 +281,7 @@ pub unsafe fn cd_test_classify_bytes(
     for j in 0..npages {
         let (mut seq, mut left) = (0u32, 0u32);
         let pg = unsafe { page_fn(page_ctx, j, &mut seq, &mut left) };
-        let used = usize::from(unsafe { *pg.cast::<u8>().add(12).cast::<u16>() })
+        let used = usize::from(unsafe { *pg.byte_add(12).cast::<u16>() })
             .saturating_sub(SIFT_PAGE_HDR_SIZE);
         let first = unsafe { pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + 64) };
         let end = unsafe { pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + used) };
@@ -436,7 +436,7 @@ pub unsafe fn cd_par_cdview_read(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cd_cov_format_page_gen(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     blk: u32,
     gen_id: u64,
     pid: u32,
@@ -455,8 +455,8 @@ pub unsafe fn cd_cov_format_page_gen(
             let mut xlog = [0u8; 96];
             let p = crate::pg_leaf::cd_disk::xlog_start_new_dir_page(rel, blk, &mut xlog)?;
             sift_cddir_cov_page_init(p, gen_id, pid, next, pb);
-            *p.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>() |= 1;
-            *p.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>() = pfx;
+            *p.byte_add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>() |= 1;
+            *p.byte_add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>() = pfx;
             sift_cddir_cov_page_append(p, f, nf, c, nc, pb, lo, hi);
             cd_op(
                 7,
@@ -579,7 +579,7 @@ pub unsafe fn cd_snap_mvcc_cid(snap: *mut c_void, out_cid: &mut u32) -> bool {
     true
 }
 
-pub unsafe fn cd_rel_loc(rel: *mut c_void) -> RelFileLocator {
+pub unsafe fn cd_rel_loc(rel: *mut sift_abi::HostRel) -> RelFileLocator {
     crate::pg_leaf::rel_locator(rel)
 }
 
@@ -720,7 +720,7 @@ pub unsafe extern "C" fn cd_fold_collect_rec_try(
 }
 
 pub unsafe fn cd_foreign_env(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     loc: &mut RelFileLocator,
     prim: &mut bool,
     xmin: &mut u32,
@@ -761,14 +761,14 @@ pub unsafe fn cd_foreign_visit_hooks(_pg: *const c_char, _from: u32, _gen: u64, 
     let _ = unsafe { sift_f2_pg_check_interrupts_try(&mut eb) };
 }
 
-pub unsafe fn cd_corrupt_chain(rel: *mut c_void, part_id: u64) -> ! {
+pub unsafe fn cd_corrupt_chain(rel: *mut sift_abi::HostRel, part_id: u64) -> ! {
     cd_corrupt_raise(
         rel,
         &format!("the column delta chain of partition {part_id} cannot be read."),
     )
 }
 
-pub unsafe fn cd_corrupt_why(rel: *mut c_void, why: *const c_char, part_id: u64) -> ! {
+pub unsafe fn cd_corrupt_why(rel: *mut sift_abi::HostRel, why: *const c_char, part_id: u64) -> ! {
     let ws = unsafe { core::ffi::CStr::from_ptr(why).to_string_lossy() };
     cd_corrupt_raise(rel, &format!("{ws} (partition {part_id})."))
 }
@@ -791,7 +791,7 @@ pub unsafe fn cd_foreign_emit_one(
 }
 
 pub unsafe fn sift_col_delta_foreign_writers(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     anchor: *const CSiftColDeltaAnchor,
     t: *const CSiftColDeltaTarget,

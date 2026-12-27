@@ -6,7 +6,7 @@ use crate::scope::store::Phase;
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::{sift_host_check_interrupts, sift_host_free};
 use crate::f2::cube::abi::{SiftScopeMemberKeyC, SiftScopePairMapC};
@@ -37,7 +37,7 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
     Phase::ProbeVia.visit();
     let mut pr = match unsafe {
         ProberState::init(
-            via,
+            via.cast(),
             ix,
             member_att,
             group_att,
@@ -211,7 +211,7 @@ pub unsafe extern "C" fn sift_rs_f2b_journal_row_cb(arg: *mut c_void, slot: *mut
 }
 
 pub(crate) unsafe fn sift_pg_w5b_journal_probe(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     journal: u32,
     btree: u32,
     att_a: i16,
@@ -258,7 +258,7 @@ pub(crate) unsafe fn sift_pg_w5b_journal_probe(
     let st = unsafe {
         super::pg_storage::sift_f2s_pg_conn_probe_begin_on(
             i64::from(probe_att),
-            rel,
+            rel.cast(),
             snap,
             codec,
             (&raw mut ctx.pred).cast(),
@@ -285,14 +285,18 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
     unsafe { *out = ptr::null_mut() };
     let p = unsafe { &*p_ptr };
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let ow = if sc.owner.is_null() { p.rel } else { sc.owner };
+    let ow = if sc.owner.is_null() {
+        p.rel
+    } else {
+        sc.owner.cast()
+    };
     let (prel, ix, att_a, att_b) =
-        match unsafe { super::probe_ops::open_pair_rel_and_bt(p.heap, ow, sc.spec, err) } {
+        match unsafe { super::probe_ops::open_pair_rel_and_bt(p.heap, ow.cast(), sc.spec, err) } {
             Ok(v) => v,
             Err(st) => return st,
         };
-    let ma = unsafe { rel_attr_meta(prel, att_a) };
-    let ka = unsafe { rel_attr_meta(prel, att_b) };
+    let ma = unsafe { rel_attr_meta(prel.cast(), att_a) };
+    let ka = unsafe { rel_attr_meta(prel.cast(), att_b) };
     let mut inda_p1: *mut c_void = core::ptr::null_mut();
     let nkey = unsafe { super::pg_reads::sift_f2s_pg_rel_indkey_find(ix, &raw mut inda_p1) as i32 };
     let vals = inda_p1.cast::<i16>();
@@ -308,8 +312,8 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
     let kp = find_att(att_b);
     if mp == 0 || kp == 0 {
         unsafe {
-            sift_pg_w4_index_close_nolock(ix);
-            sift_pg_w4_table_close_nolock(prel);
+            sift_pg_w4_index_close_nolock(ix.cast());
+            sift_pg_w4_table_close_nolock(prel.cast());
         }
         return unsafe {
             super::phase_stats::sift_pg_invariant_fail(c"sift: btree missing col".as_ptr(), err)
@@ -320,8 +324,8 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
     let st_h1 = unsafe { keymap_hold_opt(mm, true, err) };
     if st_h1 != SiftStatus::Ok {
         unsafe {
-            sift_pg_w4_index_close_nolock(ix);
-            sift_pg_w4_table_close_nolock(prel);
+            sift_pg_w4_index_close_nolock(ix.cast());
+            sift_pg_w4_table_close_nolock(prel.cast());
         }
         return st_h1;
     }
@@ -329,8 +333,8 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
     if st_h2 != SiftStatus::Ok {
         let _ = unsafe { keymap_hold_opt(mm, false, err) };
         unsafe {
-            sift_pg_w4_index_close_nolock(ix);
-            sift_pg_w4_table_close_nolock(prel);
+            sift_pg_w4_index_close_nolock(ix.cast());
+            sift_pg_w4_table_close_nolock(prel.cast());
         }
         return st_h2;
     }
@@ -475,8 +479,8 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
     let _ = unsafe { keymap_hold_opt(p.km, false, err) };
     let _ = unsafe { keymap_hold_opt(mm, false, err) };
     unsafe {
-        sift_pg_w4_index_close_nolock(ix);
-        sift_pg_w4_table_close_nolock(prel);
+        sift_pg_w4_index_close_nolock(ix.cast());
+        sift_pg_w4_table_close_nolock(prel.cast());
     }
     if ret_st != SiftStatus::Ok {
         return ret_st;

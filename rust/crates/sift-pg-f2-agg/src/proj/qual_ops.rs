@@ -183,20 +183,16 @@ pub unsafe fn sift_r3_pg_agg_range_test(
             let mut etr = SiftF2AsPgReq::default().i(1, 1).p(0, farg0);
             let _ = unsafe { sift_f2as_type_oid(&mut etr, err) };
             unsafe {
-                wr_off(values.cast(), 0, lv);
-                wr_off(values.add(48).cast(), 0, hv);
-                wr_off(p.cast(), 0, lane);
-                wr_off(p.cast(), 4, if ls { SIFT_COLOP_GT } else { SIFT_COLOP_GE });
-                wr_off(p.cast(), 8, 1);
-                wr_off(p.cast(), 16, values);
-                wr_off(p.add(32).cast(), 0, lane);
-                wr_off(
-                    p.add(32).cast(),
-                    4,
-                    if hs { SIFT_COLOP_LT } else { SIFT_COLOP_LE },
-                );
-                wr_off(p.add(32).cast(), 8, 1);
-                wr_off(p.add(32).cast(), 16, values.add(48));
+                wr_off(values, 0, lv);
+                wr_off(values.add(48), 0, hv);
+                wr_off(p, 0, lane);
+                wr_off(p, 4, if ls { SIFT_COLOP_GT } else { SIFT_COLOP_GE });
+                wr_off(p, 8, 1);
+                wr_off(p, 16, values);
+                wr_off(p.add(32), 0, lane);
+                wr_off(p.add(32), 4, if hs { SIFT_COLOP_LT } else { SIFT_COLOP_LE });
+                wr_off(p.add(32), 8, 1);
+                wr_off(p.add(32), 16, values.add(48));
                 ptr::write_bytes(out.cast::<u8>(), 0, 104);
                 wr_off(out, 0, p);
                 wr_off(out, 8, 2);
@@ -222,7 +218,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
             let mut etr = SiftF2AsPgReq::default().i(1, 1).p(0, arg);
             let _ = unsafe { sift_f2as_type_oid(&mut etr, err) };
             let mut str_r = SiftF2AsPgReq::default()
-                .p(0, d.cast_mut().cast())
+                .p(0, d.cast_mut())
                 .u(0, etr.u32s[1])
                 .i(1, kind)
                 .u64v(0, cr.u64s[0]);
@@ -293,15 +289,15 @@ unsafe fn f2as_sample_admits(
     let preds: *const u8 = unsafe { rd_off(test, 0) };
     for k in 0..npreds.max(0) as usize {
         let p = unsafe { preds.add(k * 32) };
-        let col: c_int = unsafe { rd_off(p.cast(), 0) };
+        let col: c_int = unsafe { rd_off(p, 0) };
         let d = unsafe { (*schema).cols.add(col as usize) };
         let mut r = SiftF2AsPgReq::default()
             .i(1, col)
             .i(2, col - i32::from(unsafe { (*d).lane }))
             .u(0, g)
             .p(0, view.cast_mut())
-            .p(1, d.cast())
-            .p(2, p.cast_mut().cast());
+            .p(1, d)
+            .p(2, p.cast_mut());
         if unsafe { sift_f2as_zone_empty(&mut r, err) } != SiftStatus::Ok || r.b[0] {
             return false;
         }
@@ -380,7 +376,7 @@ pub unsafe extern "C" fn sift_f2_agg_range_prune(indexoid: u32, quals: *const c_
                 }
             }
             pfree(in_buf);
-            f2_rel_close(0, rel, 1, eb)
+            f2_rel_close(0, rel.cast(), 1, eb)
         });
     }
     share
@@ -415,7 +411,7 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
         let mut tr = SiftF2AsPgReq::default()
             .p(0, unsafe { sift_r3_pg_list_nth(vqual, i) })
             .p(1, params)
-            .p(2, tb.as_mut_ptr().cast());
+            .p(2, tb.as_mut_ptr());
         if unsafe { sift_f2as_time_bound(&mut tr, err) } != SiftStatus::Ok {
             return;
         }
@@ -514,22 +510,22 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
             if tb_has_lo {
                 let lo: i64 = unsafe { rd_off(tb_p, 16) };
                 unsafe {
-                    wr_off(vals.add(np * 48).cast(), 0, lo);
-                    wr_off(preds.add(np * 32).cast(), 0, leaf);
-                    wr_off(preds.add(np * 32).cast(), 4, SIFT_COLOP_GE);
-                    wr_off(preds.add(np * 32).cast(), 8, 1);
-                    wr_off(preds.add(np * 32).cast(), 16, vals.add(np * 48));
+                    wr_off(vals.add(np * 48), 0, lo);
+                    wr_off(preds.add(np * 32), 0, leaf);
+                    wr_off(preds.add(np * 32), 4, SIFT_COLOP_GE);
+                    wr_off(preds.add(np * 32), 8, 1);
+                    wr_off(preds.add(np * 32), 16, vals.add(np * 48));
                 }
                 np += 1;
             }
             if tb_has_hi {
                 let hi: i64 = unsafe { rd_off(tb_p, 24) };
                 unsafe {
-                    wr_off(vals.add(np * 48).cast(), 0, hi);
-                    wr_off(preds.add(np * 32).cast(), 0, leaf);
-                    wr_off(preds.add(np * 32).cast(), 4, SIFT_COLOP_LT);
-                    wr_off(preds.add(np * 32).cast(), 8, 1);
-                    wr_off(preds.add(np * 32).cast(), 16, vals.add(np * 48));
+                    wr_off(vals.add(np * 48), 0, hi);
+                    wr_off(preds.add(np * 32), 0, leaf);
+                    wr_off(preds.add(np * 32), 4, SIFT_COLOP_LT);
+                    wr_off(preds.add(np * 32), 8, 1);
+                    wr_off(preds.add(np * 32), 16, vals.add(np * 48));
                 }
                 np += 1;
             }

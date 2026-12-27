@@ -6,7 +6,7 @@ use core::mem::MaybeUninit;
 use core::ptr;
 
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::ws::SiftColUnitC;
@@ -42,7 +42,7 @@ use crate::engine::pg_pagg_rc::{sift_cpg_pagg_attname, sift_cpg_pagg_index_info}
 #[derive(Copy, Clone, Debug)]
 pub struct PaggSqlCbs {
     pub key_text: unsafe extern "C" fn(
-        index: *mut c_void,
+        index: *mut HostRel,
         def: *const SiftColDef,
         key: i64,
         out: *mut usize,
@@ -88,7 +88,7 @@ fn unit_stored_seg(unit: &SiftColUnitC) -> Option<(*mut SiftColSegmentC, u32)> {
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_unit_aggs_sql(
     rsi: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     src: *mut c_void,
     sc: *const SiftColSchema,
     leaf: c_int,
@@ -158,7 +158,7 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_unit_hists_sql(
     rsi: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     src: *mut c_void,
     mcxt: *mut HostMemCtx,
     sc: *const SiftColSchema,
@@ -251,7 +251,7 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
 }
 
 fn find_leaf_rs(
-    index: *mut c_void,
+    index: *mut HostRel,
     sc: *const SiftColSchema,
     desc: *mut c_void,
     name_p: *const c_char,
@@ -290,7 +290,7 @@ fn find_leaf_rs(
 /// # Safety
 /// `fcinfo`, `cbs` must be valid.
 pub unsafe fn sift_rs_col_unit_pagg_sql(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     is_hist: bool,
     cbs: *const PaggSqlCbs,
 ) -> Result<(), SiftError> {

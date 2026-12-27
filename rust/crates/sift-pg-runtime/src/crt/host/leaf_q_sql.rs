@@ -37,7 +37,7 @@ pub(super) unsafe fn sql_rel_am(p0: *const c_void) -> u64 {
 
 pub(super) unsafe fn sql_rel_close_share(p0: *const c_void) -> u64 {
     unsafe {
-        relation_close(p0.cast_mut(), ACCESS_SHARE_LOCK);
+        relation_close(p0.cast_mut().cast(), ACCESS_SHARE_LOCK);
         0
     }
 }

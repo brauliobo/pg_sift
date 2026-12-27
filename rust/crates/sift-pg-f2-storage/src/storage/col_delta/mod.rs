@@ -38,7 +38,7 @@ use core::ptr;
 
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::CColPred;
@@ -229,7 +229,7 @@ pub(crate) unsafe fn sift_r3_host_alloc_exact_cx(
 /// Runs a fallible closure under `pg_rs_call` + `guard::run_ffi`, dropping all Rust locals
 /// before any PostgreSQL error raise.
 #[inline]
-pub(crate) fn run_pg<F: FnOnce() -> Result<(), SiftError>>(rel: *mut c_void, f: F) {
+pub(crate) fn run_pg<F: FnOnce() -> Result<(), SiftError>>(rel: *mut HostRel, f: F) {
     // SAFETY: `pg_rs_call` drops all Rust locals before calling `sift_pg_raise_status`.
     unsafe { pg_rs_call(rel, |eb| crate::guard::run_ffi(eb, f)) };
 }
@@ -237,7 +237,7 @@ pub(crate) fn run_pg<F: FnOnce() -> Result<(), SiftError>>(rel: *mut c_void, f: 
 /// Runs a fallible closure returning `T` under `pg_rs_call_out` + `guard::run_ffi`.
 #[inline]
 pub(crate) fn run_pg_out<T, F: FnOnce() -> Result<T, SiftError>>(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     init: T,
     f: F,
 ) -> T {
@@ -296,7 +296,7 @@ pub fn cd_att_bit(attnum: i16) -> u64 {
 }
 
 pub(crate) fn cd_corrupt(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     msg: *const c_char,
     part_id: u64,
     has_part: bool,
@@ -307,7 +307,7 @@ pub(crate) fn cd_corrupt(
     err_from_buf(st, &eb)
 }
 
-pub(crate) fn cd_serial_err(rel: *mut c_void, recycled: bool, part_id: u64) -> SiftError {
+pub(crate) fn cd_serial_err(rel: *mut HostRel, recycled: bool, part_id: u64) -> SiftError {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_cd_pg_serial_err_try` captures PG serialization error under `SIFT_HOST_TRY`.
     let st = unsafe { sift_cd_pg_serial_err_try(rel, recycled, part_id, &mut eb) };

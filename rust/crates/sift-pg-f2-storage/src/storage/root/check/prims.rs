@@ -5,7 +5,7 @@ use core::ptr;
 
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::ffi::CSiftArrayLayout;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule::{CChunk, CFsstChunk, CGranuleView};
@@ -18,7 +18,7 @@ pub(crate) unsafe fn sift_f2s3_chk_mcxt_switch(cx: *mut c_void) -> *mut c_void {
 }
 
 pub(crate) unsafe fn sift_f2s3_chk_part_open_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const CSiftPartDesc,
     part_id: u32,
     out: *mut *mut CSiftPart,
@@ -39,7 +39,7 @@ pub(crate) unsafe fn sift_f2s3_chk_part_open_try(
 }
 
 pub(crate) unsafe fn read_open_granule_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     g: u32,
     want: *const bool,
@@ -74,7 +74,7 @@ pub(crate) unsafe fn read_open_granule_inner(
 }
 
 pub(crate) unsafe fn sift_f2s3_chk_read_gran_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     g: u32,
     want: *const bool,
@@ -276,7 +276,7 @@ pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
 }
 
 pub(crate) unsafe fn sift_f2s3_chk_part_aux_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     verify_dicts: bool,
     dir_out: *mut *const CGranuleDesc,
@@ -307,7 +307,7 @@ pub(crate) unsafe fn sift_f2s3_chk_part_aux_try(
 }
 
 pub(crate) unsafe fn sift_f2s3_chk_kll_load_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     sec: *mut CKllSec,
     ok_out: *mut bool,
@@ -317,7 +317,7 @@ pub(crate) unsafe fn sift_f2s3_chk_kll_load_try(
 }
 
 pub(crate) unsafe fn sift_f2s3_chk_row_pack_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     nrows: u64,
     err: *mut SiftErrBuf,
@@ -353,7 +353,7 @@ pub(crate) unsafe fn sift_f2s3_chk_dyn_stats_try(
 }
 
 pub(crate) unsafe fn sift_f2s3_chk_blocks_fsm_prep_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ro_out: &mut bool,
     leaks_out: &mut bool,
     complete_out: &mut bool,
@@ -379,7 +379,7 @@ pub(crate) unsafe fn sift_f2s3_chk_blocks_fsm_prep_try(
             let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
             *ro_out = ro;
             *leaks_out = leaks;
-            *complete_out = leaks && sift_fsm_names_all_extents(rel);
+            *complete_out = leaks && sift_fsm_names_all_extents(rel.cast());
             *hw_out = m.high_water;
             Ok(())
         })
@@ -397,13 +397,13 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(crate) fn sift_f2s3_chk_store_info_try(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         spec_out: *mut *const CSiftPartSpec,
         read_wide_out: *mut Option<ReadWideBlob>,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(crate) fn sift_f2s3_chk_visit_wide_try(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         read_wide_fn: ReadWideBlob,
         v: *const CGranuleView,
         col: c_int,
@@ -411,13 +411,13 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(crate) fn sift_f2s3_chk_par_env(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         max_workers: *mut c_int,
         can_par: *mut bool,
         limit_out: *mut u32,
     );
     pub(crate) fn sift_f2s3_chk_par_run_try(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         units: *const c_void,
         nunits: u32,
         unit_sz: usize,
@@ -427,7 +427,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(crate) fn sift_f2s3_chk_heap_open_try(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         heap_out: *mut *mut c_void,
         snap_out: *mut *mut c_void,
         cap_out: *mut i64,
@@ -435,34 +435,34 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(crate) fn sift_f2s3_chk_heap_close(
-        heap: *mut c_void,
+        heap: *mut sift_abi::HostRel,
         snap: *mut c_void,
         moves: *mut c_void,
     );
     pub(crate) fn sift_f2s3_chk_index_scan_try(
-        heap: *mut c_void,
-        index: *mut c_void,
+        heap: *mut sift_abi::HostRel,
+        index: *mut sift_abi::HostRel,
         snap: *mut c_void,
         tracker: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(crate) fn sift_f2s3_chk_heap_range_scan_try(
-        heap: *mut c_void,
-        index: *mut c_void,
+        heap: *mut sift_abi::HostRel,
+        index: *mut sift_abi::HostRel,
         snap: *mut c_void,
         tracker: *mut c_void,
         moves: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(crate) fn sift_f2s3_chk_blocks_lock_try(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         held_out: *mut bool,
         skip_out: *mut c_int,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(crate) fn sift_f2s3_chk_blocks_unlock(rel: *mut c_void, held: bool);
+    pub(crate) fn sift_f2s3_chk_blocks_unlock(rel: *mut sift_abi::HostRel, held: bool);
     pub(crate) fn sift_f2s3_chk_blocks_notice(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         what: *const c_char,
         why: *const c_char,
     );

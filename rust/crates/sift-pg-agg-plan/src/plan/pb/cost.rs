@@ -68,7 +68,7 @@ pub fn card_ndistinct_stats_rs(rel: *const c_void) -> bool {
 }
 
 pub fn card_mixed_groups_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     group_exprs: *const c_void,
     d: &mut [f64],
     rows: f64,
@@ -78,7 +78,7 @@ pub fn card_mixed_groups_rs(
             let one = pg_list_make1(list_nth(group_exprs, i as i32))?;
             let mut eg = SiftPbLeafArgs::default();
             eg.u[0] = 5;
-            eg.p[0] = root;
+            eg.p[0] = root.cast();
             eg.p[1] = one;
             eg.d[0] = rows;
             let res = backend::core_ops::tail::selectivity(&mut eg);
@@ -89,7 +89,7 @@ pub fn card_mixed_groups_rs(
     }
     let mut eg = SiftPbLeafArgs::default();
     eg.u[0] = 5;
-    eg.p[0] = root;
+    eg.p[0] = root.cast();
     eg.p[1] = group_exprs.cast_mut();
     eg.d[0] = rows;
     backend::core_ops::tail::selectivity(&mut eg)?;
@@ -97,7 +97,7 @@ pub fn card_mixed_groups_rs(
 }
 
 pub fn card_group_estimate_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     ix: *const c_void,
     group_exprs: *mut c_void,
@@ -120,7 +120,7 @@ pub fn card_group_estimate_rs(
     }
     let mut eg = SiftPbLeafArgs::default();
     eg.u[0] = 5;
-    eg.p[0] = root;
+    eg.p[0] = root.cast();
     eg.p[1] = group_exprs;
     eg.d[0] = rows;
     backend::core_ops::tail::selectivity(&mut eg)?;
@@ -240,13 +240,13 @@ fn probe_qual_mut(node: *mut c_void, relid: u32) -> Result<*mut c_void, SiftErro
 }
 
 pub fn preagg_answered_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *const c_void,
     ix: *const c_void,
     spec: *const c_void,
 ) -> Result<f64, SiftError> {
     let ca = backend::sift_range::index_paths::can_use_index(
-        root,
+        root.cast(),
         rel.cast_mut(),
         ix.cast_mut(),
         spec.cast_mut(),
@@ -271,7 +271,7 @@ pub fn preagg_answered_rs(
 // 3. Lookup Key-Count Guesses & CTE Root
 // ============================================================================
 
-pub fn cte_root_rs(root: *mut c_void, rte: *mut c_void) -> *mut c_void {
+pub fn cte_root_rs(root: *mut sift_abi::HostPlannerInfo, rte: *mut c_void) -> *mut c_void {
     let rti = query::rte_info(rte);
     let levelsup = rti.levelsup;
     let ctename_p = rti.cte_name.cast::<c_char>();
@@ -281,7 +281,7 @@ pub fn cte_root_rs(root: *mut c_void, rte: *mut c_void) -> *mut c_void {
             return ptr::null_mut();
         }
         let pi = query::planner_info(owner);
-        owner = pi.parent_root;
+        owner = pi.parent_root.cast();
     }
     if owner.is_null() || ctename_p.is_null() {
         return ptr::null_mut();
@@ -299,14 +299,17 @@ pub fn cte_root_rs(root: *mut c_void, rte: *mut c_void) -> *mut c_void {
             if ci.recursive != 0 {
                 return ptr::null_mut();
             }
-            let sr = query::node_fields::subroot(root, owner, ndx as i64);
+            let sr = query::node_fields::subroot(root.cast(), owner.cast(), ndx as i64);
             return sr;
         }
     }
     ptr::null_mut()
 }
 
-fn filter_counted(root: *mut c_void, ri: *const c_void) -> Result<bool, SiftError> {
+fn filter_counted(
+    root: *mut sift_abi::HostPlannerInfo,
+    ri: *const c_void,
+) -> Result<bool, SiftError> {
     let rii = query::restrict_info(ri.cast_mut());
     let cl = rii.clause;
     let tag = node_tag(cl);
@@ -318,7 +321,7 @@ fn filter_counted(root: *mut c_void, ri: *const c_void) -> Result<bool, SiftErro
     if list_len(args) != 2 {
         return Ok(true);
     }
-    let sa = pb_op2(backend::core_ops::tail::stats, 1, root, args)?;
+    let sa = pb_op2(backend::core_ops::tail::stats, 1, root.cast(), args)?;
     if sa.u[0] == 0 {
         return Ok((pg_leaf::ast_has_vars(list_nth(args, 0))? != 0)
             && (pg_leaf::ast_has_vars(list_nth(args, 1))? != 0));
@@ -326,7 +329,10 @@ fn filter_counted(root: *mut c_void, ri: *const c_void) -> Result<bool, SiftErro
     Ok(sa.u[1] != 0)
 }
 
-fn lookup_counted(root: *mut c_void, lookup: *const c_void) -> Result<bool, SiftError> {
+fn lookup_counted(
+    root: *mut sift_abi::HostPlannerInfo,
+    lookup: *const c_void,
+) -> Result<bool, SiftError> {
     let ri = query::rel_info(lookup.cast_mut());
     if ri.kind == RELOPT_JOINREL {
         let mut all = true;
@@ -373,7 +379,7 @@ fn lookup_counted(root: *mut c_void, lookup: *const c_void) -> Result<bool, Sift
 }
 
 fn scan_filtered_bases(p: *const c_void, relids: *const c_void) -> (bool, f64) {
-    let pi = query::planner_info(p.cast_mut());
+    let pi = query::planner_info(p.cast_mut().cast());
     let size = pi.array_size as i32;
     let (mut nrel, mut nfilt) = (0, 0);
     let mut min_rows = 0.0f64;
@@ -381,7 +387,7 @@ fn scan_filtered_bases(p: *const c_void, relids: *const c_void) -> (bool, f64) {
         if !relids.is_null() && !bms_is_member(r, relids) {
             continue;
         }
-        let pr = query::planner_rel(p.cast_mut(), r as i64);
+        let pr = query::planner_rel(p.cast_mut().cast(), r as i64);
         if pr.is_null() {
             continue;
         }
@@ -401,10 +407,10 @@ fn scan_filtered_bases(p: *const c_void, relids: *const c_void) -> (bool, f64) {
     (is_corr, if is_corr { min_rows } else { 0.0 })
 }
 
-fn correlated_join_cap(root: *mut c_void, lookup: *const c_void) -> (bool, f64) {
+fn correlated_join_cap(root: *mut sift_abi::HostPlannerInfo, lookup: *const c_void) -> (bool, f64) {
     let ri = query::rel_info(lookup.cast_mut());
     if ri.kind == RELOPT_JOINREL {
-        return scan_filtered_bases(root, ri.relids);
+        return scan_filtered_bases(root.cast(), ri.relids);
     }
     if ri.kind == RELOPT_BASEREL {
         let rta = query::planner_rt(root, ri.relid);
@@ -418,7 +424,7 @@ fn correlated_join_cap(root: *mut c_void, lookup: *const c_void) -> (bool, f64) 
             ptr::null_mut()
         };
         if !sub.is_null() {
-            let spi = query::planner_info(sub);
+            let spi = query::planner_info(sub.cast());
             let ql = query::query_lists(spi.parse);
             if ql.set_operations.is_null() {
                 return scan_filtered_bases(sub, ptr::null());
@@ -429,7 +435,7 @@ fn correlated_join_cap(root: *mut c_void, lookup: *const c_void) -> (bool, f64) 
 }
 
 pub fn lookup_keys_guess_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     att: i16,
     lookup: *const c_void,
@@ -444,7 +450,7 @@ pub fn lookup_keys_guess_rs(
         let ri = query::rel_info(rel);
         let mut sa = SiftPbLeafArgs::default();
         sa.u[0] = 2; // examine var(rel->relid, att) -> (nd, isdefault)
-        sa.p[0] = root;
+        sa.p[0] = root.cast();
         sa.u[1] = ri.relid;
         sa.i[0] = att as i64;
         backend::core_ops::tail::stats(&mut sa)?;
@@ -458,7 +464,7 @@ pub fn lookup_keys_guess_rs(
 }
 
 pub fn lookups_guess_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     atts: *const i16,
     lookups: *const *mut c_void,

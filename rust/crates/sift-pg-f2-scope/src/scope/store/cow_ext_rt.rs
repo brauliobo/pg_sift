@@ -5,7 +5,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::SiftScopeMetaC;
@@ -114,7 +114,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_reserve_pub(
     let res = !unsafe { sift_pg_maint_step_active() }
         || unsafe {
             sift_pg_maint_step_can_reserve_since(
-                part_cost(st.summaries, 1, true) + st.publication_cost,
+                part_cost(st.summaries.cast(), 1, true) + st.publication_cost,
                 true,
                 started,
             )
@@ -180,7 +180,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_publish_borrowed_run(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cow_root_read_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pt: *const c_void,
     sec: *const c_void,
     out: *mut *mut CScopeChunkExtent,
@@ -202,7 +202,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_root_read_run(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cow_extent_open_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ex_ptr: *const CScopeChunkExtent,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -297,7 +297,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_read_run(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_cow_write_root_hdr_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ord: i32,
     old_ptr: *mut CScopeChunkReader,
     tr: *const CScopeChunkTreeHdr,
@@ -377,7 +377,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_root_hdr_run(
 
 #[repr(C)]
 struct RhwArg {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ord: i32,
     r: *mut c_void,
     hdr: *const c_void,
@@ -390,7 +390,7 @@ struct RhwArg {
 unsafe extern "C" fn rhw_cb(a: *mut c_void) {
     let w = unsafe { &mut *a.cast::<RhwArg>() };
     unsafe {
-        crate::pg_status(w.rel, |eb| {
+        crate::pg_status(w.rel.cast(), |eb| {
             sift_rs_f2b_write_root_header(
                 w.rel,
                 w.ord,
@@ -408,7 +408,7 @@ unsafe extern "C" fn rhw_cb(a: *mut c_void) {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ord: i32,
     sl: u32,
     gen_id: u64,
@@ -616,7 +616,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_ptr: *const c_void,
     keep: *const c_void,
     oo: bool,

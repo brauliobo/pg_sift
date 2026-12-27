@@ -8,7 +8,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::engine::CErrCtx;
@@ -62,7 +62,7 @@ use super::pg_ops::{
 
 unsafe fn am_scan_source(
     so: *mut ColScanOpaqueC,
-    idx: *mut c_void,
+    idx: *mut HostRel,
     snap: *mut c_void,
     flags: u32,
     keys: *const SiftKeyRangeC,
@@ -118,8 +118,8 @@ pub(crate) unsafe fn scan_begin_pg_try(
         let old = unsafe { mcxt_switch((*so).cxt) };
         let body = (|| -> Result<(), SiftError> {
             let (cols, first_src, _, _, _, natts, ncols, rowkey) =
-                unsafe { col_rel_scan_info(idx)? };
-            let rm = unsafe { rel_meta_info(idx)? };
+                unsafe { col_rel_scan_info(idx.cast())? };
+            let rm = unsafe { rel_meta_info(idx.cast())? };
             // SAFETY: allocates arrays in `so->cxt` and initializes scan state.
             unsafe {
                 let first_dst =
@@ -170,7 +170,7 @@ pub(crate) unsafe fn scan_begin_pg_try(
                 if !pg::no_hide() && rowkey && is_mvcc {
                     let mut log_p = ptr::null_mut();
                     let mut eb = SiftErrBuf::zeroed();
-                    let st = sift_rs_col_log(idx, true, &mut log_p, &mut eb);
+                    let st = sift_rs_col_log(idx.cast(), true, &mut log_p, &mut eb);
                     crate::common::check_host_st(st, &eb)?;
                     if !log_p.is_null()
                         && !sift_tomb_empty(log_p.cast())
@@ -189,7 +189,7 @@ pub(crate) unsafe fn scan_begin_pg_try(
                     };
                 let has_kr = sat
                     && sift_col_key_range(
-                        idx,
+                        idx.cast(),
                         (*so).preds.cast(),
                         (*so).npreds,
                         ptr::addr_of_mut!((*so).keys).cast(),
@@ -199,7 +199,7 @@ pub(crate) unsafe fn scan_begin_pg_try(
                 } else {
                     ptr::null()
                 };
-                (*so).src = am_scan_source(so, idx, snap, flags, kr_ptr)?;
+                (*so).src = am_scan_source(so, idx.cast(), snap, flags, kr_ptr)?;
                 if sat {
                     let mut wt: *mut CItemPointerData = ptr::null_mut();
                     let mut nw: u32 = 0;
@@ -323,7 +323,7 @@ pub(crate) unsafe fn returns_str_pg(
 }
 
 pub(crate) unsafe fn amcanreturn_pg_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     attno: c_int,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -437,7 +437,7 @@ unsafe fn am_heap_str(
     tid: &CItemPointerData,
 ) -> Result<(usize, bool), SiftError> {
     let (_, idx, snap, desc, _, _, _, _) = unsafe { scan_fields(scan) };
-    let rm = unsafe { rel_meta_info(idx)? };
+    let rm = unsafe { rel_meta_info(idx.cast())? };
     let (_, attlen, attbyval, _) = unsafe { tdesc_attr(desc, attno - 1, 0) };
     let hattr = unsafe { *rm.indkey.add((attno - 1) as usize) } as i32;
     if !unsafe { fetch_heap_tuple(&mut *so, snap, tid)? } {
@@ -512,7 +512,7 @@ unsafe fn bms_member(bms: *mut c_void, x: i32) -> bool {
     r
 }
 
-unsafe fn am_can_return_bool(index: *mut c_void, attno: c_int) -> Result<bool, SiftError> {
+unsafe fn am_can_return_bool(index: *mut HostRel, attno: c_int) -> Result<bool, SiftError> {
     let mut ans = false;
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe { amcanreturn_pg_try(index, attno, &mut ans, &mut eb) };
@@ -532,7 +532,9 @@ unsafe fn am_fast_init(scan: *mut c_void) -> Result<(), SiftError> {
             (*so).nfast = 0;
             (*so).fast = -1;
             for a in 1..=(*so).natts {
-                if !am_can_return_bool(idx, a)? || ((*so).project && !bms_member((*so).want, a)) {
+                if !am_can_return_bool(idx.cast(), a)?
+                    || ((*so).project && !bms_member((*so).want, a))
+                {
                     continue;
                 }
                 let def = &*(*so).defs.add(*(*so).first.add(a as usize) as usize);
@@ -621,7 +623,8 @@ pub(crate) unsafe fn fill_batch_itup_pg_try(
                 ptr::write_bytes((*so).nulls, 1, total);
                 let mut eb = SiftErrBuf::zeroed();
                 for a in 1..=(*so).natts {
-                    if !am_can_return_bool(idx, a)? || ((*so).project && !bms_member((*so).want, a))
+                    if !am_can_return_bool(idx.cast(), a)?
+                        || ((*so).project && !bms_member((*so).want, a))
                     {
                         continue;
                     }
@@ -755,7 +758,7 @@ pub(crate) unsafe fn emit_tuple_pg_try(
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_ambeginscan(
-    index: *mut c_void,
+    index: *mut HostRel,
     nkeys: c_int,
     norderbys: c_int,
 ) -> *mut c_void {
@@ -804,7 +807,7 @@ pub unsafe extern "C" fn sift_col_amendscan(scan: *mut c_void) {
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_amcanreturn(index: *mut c_void, attno: c_int) -> bool {
+pub unsafe extern "C" fn sift_col_amcanreturn(index: *mut HostRel, attno: c_int) -> bool {
     // SAFETY: `pg_rs_call` drops locals before any PG error raise.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {

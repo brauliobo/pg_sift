@@ -4,7 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::tags::{SIFT_PARTHDR_MAGIC, SIFT_PARTHDR_VERSION_2_3};
 
 use crate::f2::storage::abi::base::{
@@ -38,7 +38,7 @@ const fn pglz_max_output(dlen: u32) -> usize {
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_pack_item`.
 pub unsafe fn sift_rs_pack_item(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const CPartDesc,
     part_id: u32,
     out_item: &mut CPackItem,
@@ -176,7 +176,7 @@ pub unsafe fn sift_rs_pack_read(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_pack_write`.
 pub unsafe fn sift_rs_pack_write(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     items: *const CPackItem,
     n: c_int,
     blk_out: &mut u32,

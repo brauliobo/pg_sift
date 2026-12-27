@@ -256,7 +256,7 @@ pub(super) unsafe fn subquery_path(
             let v = list_nth_ptr(vars, i);
             c_try(|| add_column_to_pathtarget(pt, v, 0))?;
         }
-        c_try(|| set_pathtarget_cost_width(root, pt))?;
+        c_try(|| set_pathtarget_cost_width(root.cast(), pt))?;
         let sp_h = &mut *sp.cast::<CPathCostHead>();
         sp_h._pathtarget = pt;
         sp_h.rows = (*path.cast::<CPathCostHead>()).rows;
@@ -289,7 +289,7 @@ pub(super) unsafe fn cheapest_cost(
     unsafe {
         use crate::abi::pg_leaves::{list_len, list_nth_ptr, node_fields, u64_p};
         c_try(|| {
-            crate::host::sift_agg_price_distinct_sorts(root, output_rel);
+            crate::host::sift_agg_price_distinct_sorts(root.cast(), output_rel);
         })?;
         let pl = u64_p::<c_void>(node_fields(18, output_rel)?[2]);
         let mut c = -1.0f64;
@@ -563,7 +563,7 @@ pub(super) unsafe fn fold_cost(
         let hsel = if having.is_null() {
             1.0
         } else {
-            c_try(|| crate::host::sift_agg_quals_sel(t.root, having, 0))?
+            c_try(|| crate::host::sift_agg_quals_sel(t.root.cast(), having, 0))?
         };
         let denom = if having.is_null() {
             1.0
@@ -580,8 +580,8 @@ pub(super) unsafe fn fold_cost(
             per_tuple: 0.0,
         };
         c_try(|| {
-            cost_qual_eval(&raw mut j, join_quals, t.root);
-            cost_qual_eval(&raw mut te, having, t.root);
+            cost_qual_eval(&raw mut j, join_quals, t.root.cast());
+            cost_qual_eval(&raw mut te, having, t.root.cast());
         })?;
         let mut need = 0.0f64;
         let sc = c_try(|| sift_agg_group_spill_cost(t.spec.cast(), adj, cells, &raw mut need))?;
@@ -629,8 +629,8 @@ pub(super) unsafe fn build_path(
         rest = c_try(|| lappend(rest, stored_arms))?;
 
         let pk = if sorted {
-            let ptl = u64_p::<c_void>(node_fields(21, t.root)?[1]);
-            c_try(|| make_pathkeys_for_sortclauses(t.root, t.sort_clauses, ptl))?
+            let ptl = u64_p::<c_void>(node_fields(21, t.root.cast())?[1]);
+            c_try(|| make_pathkeys_for_sortclauses(t.root.cast(), t.sort_clauses, ptl))?
         } else {
             ptr::null_mut()
         };
@@ -647,7 +647,7 @@ pub(super) unsafe fn build_path(
         })?;
         let cp = c_try(|| {
             crate::host::sift_agg_make_path(
-                output_rel,
+                output_rel.cast(),
                 &raw const sift_agg_two_path_methods,
                 startup,
                 total,

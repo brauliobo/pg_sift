@@ -205,7 +205,7 @@ pub fn sift_tbl_vm_recycle_exit_cb() {
 /// # Safety
 /// `rel` and `got` must be valid; `resv_token` may be null.
 pub unsafe fn sift_tbl_vm_recycle_pop(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     want: u64,
     min_want: u64,
     got: &mut u64,
@@ -270,7 +270,7 @@ pub unsafe fn sift_tbl_vm_recycle_confirm(loc: *const RelFileLocator, mut resv_t
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-pub unsafe fn sift_tbl_vm_recycle_gen(rel: *mut c_void) -> u64 {
+pub unsafe fn sift_tbl_vm_recycle_gen(rel: *mut sift_abi::HostRel) -> u64 {
     let mut loc = RelFileLocator::default();
     // SAFETY: reads locator and SHM snapshot.
     unsafe {
@@ -289,7 +289,7 @@ pub unsafe fn sift_tbl_vm_recycle_gen(rel: *mut c_void) -> u64 {
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-pub unsafe fn sift_tbl_vm_recycle_drain_runs(rel: *mut c_void) {
+pub unsafe fn sift_tbl_vm_recycle_drain_runs(rel: *mut sift_abi::HostRel) {
     let mut loc = RelFileLocator::default();
     // SAFETY: drains runs under SHM dhash shard lock.
     unsafe {
@@ -310,7 +310,7 @@ pub unsafe fn sift_tbl_vm_recycle_drain_runs(rel: *mut c_void) {
 ///
 /// # Safety
 /// `rel` and `floor` must be valid.
-pub unsafe fn sift_tbl_vm_recycle_resv_floor(rel: *mut c_void, floor: *mut u64) {
+pub unsafe fn sift_tbl_vm_recycle_resv_floor(rel: *mut sift_abi::HostRel, floor: *mut u64) {
     let mut loc = RelFileLocator::default();
     // SAFETY: reads snapshot and clamps floor.
     unsafe {
@@ -366,7 +366,7 @@ pub fn sift_tbl_vm_recycle_init() {
 /// # Safety
 /// `rel` must be valid; `occ` readable for `nocc` entries when `nocc > 0`.
 pub unsafe fn sift_tbl_vm_recycle_sweep(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     mut limit: u64,
     pop_gen_start: u64,
     occ: *mut CSiftVmClearRange,

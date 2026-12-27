@@ -9,7 +9,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
 use sift_abi::agg::SIFT_VEC_WORDS;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::guard::{host_try, run_ffi};
@@ -91,8 +91,8 @@ pub struct CSiftLookupReads {
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggFoundFact {
     pub ops: *const c_void,
-    pub heap: *mut c_void,
-    pub index: *mut c_void,
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
     pub snap: *mut c_void,
 }
 
@@ -569,7 +569,7 @@ where
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_join_cscan_plan(
     kind: u32,
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     best: *mut c_void,
     tlist: *mut c_void,

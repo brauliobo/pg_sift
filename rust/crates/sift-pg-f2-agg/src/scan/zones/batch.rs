@@ -8,14 +8,14 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred, Sif
 use sift_pg_table::col::api::SiftColSchema;
 
 use super::*;
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostRel, SiftErrBuf};
 
 /// Preloads per-leaf `SiftZone` arrays referenced by `zones[0..nzones]` (`sift_f2_prune_preload_zones`).
 ///
 /// # Safety
 /// All pointers must match `sift_f2_prune_preload_zones`.
 pub unsafe extern "C" fn sift_f2_prune_preload_zones(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     zones: *const CSiftColPrune,
     nzones: c_int,
     part: *const c_void,
@@ -91,7 +91,7 @@ pub unsafe extern "C" fn sift_f2_prune_preload_zones(
 /// All pointers must match `sift_f2_prune_exclude_part`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_prune_exclude_part(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     zones: *const CSiftColPrune,
     nzones: c_int,
     schema: *const SiftColSchema,
@@ -120,7 +120,7 @@ pub unsafe extern "C" fn sift_f2_prune_exclude_part(
 /// All pointers must match `sift_f2_zones_exclude_part`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_zones_exclude_part(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *const c_void,
     schema: *const SiftColSchema,
     part: *const c_void,
@@ -198,7 +198,7 @@ unsafe fn zone_pred_int_bounds(p: &SiftColPred) -> Option<(i64, i64, bool)> {
 /// All pointers must match `sift_f2_zones_filter_batch`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_zones_filter_batch(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *const c_void,
     schema: *const SiftColSchema,
     part: *const c_void,
@@ -384,7 +384,7 @@ pub unsafe extern "C" fn sift_f2_zones_filter_batch(
 /// `preds` holds `npreds`; `gids` holds `ng`; `pred_z` and `has_pred_z` hold `ng * npreds.max(1)`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_sparse_preload_zones(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     zs: *const c_void,
     schema: *const SiftColSchema,

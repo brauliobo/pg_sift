@@ -7,7 +7,7 @@ pub(crate) use crate::crt::host::runtime::{
 };
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicU64, Ordering, fence};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::{CRelFileLocator, sift_fmix64, sift_fold64};
 pub use crate::abi::consts::SIFT_PART_APPEND_SLOTS;
@@ -76,7 +76,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_part_lock_conditional(
     // SAFETY: stripe index is bounded and `out_ok` is writable.
     unsafe {
         let idx = sift_part_lock_stripe(locator, part_id) as usize;
-        let lock = base.cast::<u8>().add(idx * STRIPE_SIZE).cast::<c_void>();
+        let lock = base.byte_add(idx * STRIPE_SIZE).cast::<c_void>();
         *out_ok = sift_r3_host_lwlock_cond_acquire(lock, mode);
     }
     SiftStatus::Ok
@@ -97,7 +97,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_part_unlock(
     // SAFETY: stripe index is bounded and lock is at offset 0 of `SiftPartStripe`.
     unsafe {
         let idx = sift_part_lock_stripe(locator, part_id) as usize;
-        let lock = base.cast::<u8>().add(idx * STRIPE_SIZE).cast::<c_void>();
+        let lock = base.byte_add(idx * STRIPE_SIZE).cast::<c_void>();
         sift_r3_host_lwlock_release(lock);
     }
     SiftStatus::Ok
@@ -125,7 +125,7 @@ unsafe fn resolve_stripe_pair(
 #[inline]
 unsafe fn stripe_ptr(base: *mut c_void, idx: usize) -> *mut c_void {
     // SAFETY: `idx` is within stripe table bounds.
-    unsafe { base.cast::<u8>().add(idx * STRIPE_SIZE).cast::<c_void>() }
+    unsafe { base.byte_add(idx * STRIPE_SIZE).cast::<c_void>() }
 }
 
 /// Acquires two partition stripes in ascending order (deduplicating identical stripes).
@@ -192,7 +192,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_part_unlock_pair(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_part_lock_acquire(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     kind: i32,
     mode: i32,
@@ -210,7 +210,7 @@ pub unsafe extern "C" fn sift_rs_r3_part_lock_acquire(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_lock_release(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     kind: i32,
     mode: i32,
@@ -225,7 +225,7 @@ pub unsafe extern "C" fn sift_part_lock_release(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_lock_mode_held(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     kind: i32,
     mode: i32,

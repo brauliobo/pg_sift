@@ -2,13 +2,13 @@
 
 crate::agg_plan_hooks! {
     f2: F2Hooks;
-    [unsafe extern "C" ] unsafe fn sift_agg_price_preagg(root: *mut core::ffi::c_void, rel: *mut core::ffi::c_void, base: u32, spec: *mut core::ffi::c_void, scan: *const core::ffi::c_void, groups: f64, input_rows: f64, path: *mut core::ffi::c_void, scale_out: *mut f64) -> f64;
+    [unsafe extern "C" ] unsafe fn sift_agg_price_preagg(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, base: u32, spec: *mut core::ffi::c_void, scan: *const core::ffi::c_void, groups: f64, input_rows: f64, path: *mut core::ffi::c_void, scale_out: *mut f64) -> f64;
     [unsafe ] unsafe fn sift_agg_pgexpr_item(s: *const sift_pg_agg_abi::agg::CSiftAggSpec, d: *const sift_pg_agg_abi::core_expr_str::CSiftAggDerive, out: *mut sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem);
     [unsafe extern "C" ] unsafe fn sift_arr_query_add(q: *mut core::ffi::c_void, p: *const u8, len: u32, v: i64, remaining: *mut usize) -> bool;
     [unsafe ] unsafe fn sift_agg_proj_sort_offered(rel: *const core::ffi::c_void) -> bool;
     [unsafe extern "C" ] unsafe fn sift_agg_preagg_granule_cells(view: *const core::ffi::c_void, ix: *const core::ffi::c_void, spec: *const core::ffi::c_void, g_rows: f64) -> f64;
-    [unsafe extern "C" ] unsafe fn sift_agg_preagg_has_elem_distinct(rel: *mut core::ffi::c_void) -> bool;
-    [unsafe extern "C" ] unsafe fn sift_derived_plan_base_oid(heap: *mut core::ffi::c_void, indexoid: u32) -> u32;
+    [unsafe extern "C" ] unsafe fn sift_agg_preagg_has_elem_distinct(rel: *mut sift_abi::HostRel) -> bool;
+    [unsafe extern "C" ] unsafe fn sift_derived_plan_base_oid(heap: *mut sift_abi::HostRel, indexoid: u32) -> u32;
     [unsafe extern "C" ] unsafe fn sift_derived_predicate_ok(predicate: *mut core::ffi::c_void, require_leakproof: bool) -> bool;
     [unsafe extern "C" ] unsafe fn sift_rs_scope_spec_pack_extra(s: *const core::ffi::c_void, dst: *mut i32, cap: core::ffi::c_int) -> core::ffi::c_int;
     [unsafe extern "C" ] unsafe fn sift_rs_scope_spec_pack_prim(s: *const core::ffi::c_void, dst: *mut i32, cap: core::ffi::c_int) -> core::ffi::c_int;

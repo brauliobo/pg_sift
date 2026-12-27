@@ -9,7 +9,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::SIFT_FIELDS_BYTES;
 
 use crate::analyze_api::{
@@ -66,7 +66,7 @@ use crate::pg_cache_api::pg_cache_register_extra;
 
 #[inline]
 unsafe fn pg_eval_estimate_with_errctx(
-    index: *mut c_void,
+    index: *mut HostRel,
     srcs: *const CSiftQuerySrc,
     nqueries: c_int,
     est: *mut CSiftEstimate,
@@ -82,7 +82,7 @@ unsafe fn pg_eval_estimate_with_errctx(
 }
 #[inline]
 unsafe fn pg_index_key_info(
-    index: *mut c_void,
+    index: *mut HostRel,
     opts_out: *mut *const c_void,
     explicit_fields_out: *mut *const c_char,
     relname_out: *mut *const c_char,
@@ -93,7 +93,7 @@ unsafe fn pg_index_key_info(
     let mut eb = SiftErrBuf::zeroed();
     a.i[0] = 4;
     a.i[1] = i64::from(attnames_cap);
-    a.p[0] = index;
+    a.p[0] = index.cast();
     a.p[1] = attnames_out.cast();
     let st = unsafe { crate::index_access::host_system::bm25a_leaf_sys(70, &mut a, &mut eb) };
     unsafe { check_r3(st, &eb) };
@@ -112,7 +112,7 @@ unsafe fn pg_index_key_info(
 static EST_REG: AtomicBool = AtomicBool::new(false);
 
 fn build_estimate_key(
-    index: *mut c_void,
+    index: *mut HostRel,
     srcs: *const CSiftQuerySrc,
     nqueries: c_int,
 ) -> Option<Vec<u8>> {
@@ -173,7 +173,7 @@ fn build_estimate_key(
 /// # Safety
 /// `index`, `queries`, and `est` must be valid.
 pub unsafe fn sift_estimate_cached(
-    index: *mut c_void,
+    index: *mut HostRel,
     queries: *mut *mut c_void,
     nqueries: c_int,
     est: *mut CSiftEstimate,
@@ -227,7 +227,7 @@ pub unsafe fn sift_estimate_cached(
 /// # Safety
 /// `index`, `srcs`, and `est` must be valid.
 pub unsafe fn sift_estimate_cached_src(
-    index: *mut c_void,
+    index: *mut HostRel,
     srcs: *const CSiftQuerySrc,
     nqueries: c_int,
     est: *mut CSiftEstimate,
@@ -316,7 +316,7 @@ pub unsafe fn sift_estimate_drop_file(loc: *const CRelFileLocator) {
 /// `index` and `cfg` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_config_from_index(
-    index: *mut c_void,
+    index: *mut HostRel,
     cfg: *mut SiftAnalyzerConfig,
 ) {
     let mut opts: *const c_void = ptr::null();

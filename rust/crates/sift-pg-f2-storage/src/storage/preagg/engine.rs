@@ -5,7 +5,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::preagg::soa::sift_preagg_soa_try_skip;
@@ -56,7 +56,7 @@ pub type GroupInitFn = unsafe extern "C" fn(key: *const c_void, group: u64);
 /// # Safety
 /// `rel`, `pp`, `spec`, and `out_exceeded` must satisfy `sift_preagg_gran_exceeds_budget`.
 pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pp: *const CPreaggPart,
     cube: core::ffi::c_int,
     g: u32,
@@ -72,8 +72,7 @@ pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
         }
         // SAFETY: `spec` is a valid `SiftPreaggReadSpec`.
         let max_work = unsafe {
-            spec.cast::<u8>()
-                .add(OFF_RSPEC_MAX_STORED_WORK)
+            spec.byte_add(OFF_RSPEC_MAX_STORED_WORK)
                 .cast::<f64>()
                 .read()
         };
@@ -99,8 +98,7 @@ pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
         }
         // SAFETY: `spec` is a valid `SiftPreaggReadSpec`.
         let slice_wlen_ptr = unsafe {
-            spec.cast::<u8>()
-                .add(OFF_RSPEC_SLICE_WLEN)
+            spec.byte_add(OFF_RSPEC_SLICE_WLEN)
                 .cast::<*mut u64>()
                 .read()
         };
@@ -112,27 +110,20 @@ pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
             // SAFETY: `r.dir` holds `p.hdr.ngranules + 1` entries.
             let ncells = unsafe { *r.dir.add((g + 1) as usize) - *r.dir.add(g as usize) };
             // SAFETY: `spec` is valid.
-            let cell_work = unsafe {
-                spec.cast::<u8>()
-                    .add(OFF_RSPEC_CELL_WORK)
-                    .cast::<f64>()
-                    .read()
-            };
+            let cell_work = unsafe { spec.byte_add(OFF_RSPEC_CELL_WORK).cast::<f64>().read() };
             let work = (ncells as f64) * cell_work;
             if ncells >= 64 && work >= max_work {
                 // SAFETY: `spec` is valid.
                 unsafe {
                     let bw = spec
-                        .cast::<u8>()
-                        .add(OFF_RSPEC_BUDGET_WORK)
+                        .byte_add(OFF_RSPEC_BUDGET_WORK)
                         .cast::<*mut f64>()
                         .read();
                     if !bw.is_null() {
                         bw.write(work);
                     }
                     let bab = spec
-                        .cast::<u8>()
-                        .add(OFF_RSPEC_BUDGET_ALL_BLOCKS)
+                        .byte_add(OFF_RSPEC_BUDGET_ALL_BLOCKS)
                         .cast::<*mut bool>()
                         .read();
                     if !bab.is_null() {
@@ -146,10 +137,7 @@ pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
         if p.wire_layout == SIFT_PAG_WIRE_SOA {
             let _bound_mask = unsafe {
                 // SAFETY: `spec` is valid.
-                spec.cast::<u8>()
-                    .add(OFF_RSPEC_BOUND_MASK)
-                    .cast::<u16>()
-                    .read()
+                spec.byte_add(OFF_RSPEC_BOUND_MASK).cast::<u16>().read()
             };
             let mut peek = [0u8; 256];
             let (hdr_ptr, hdr_len) = if !r.span.is_null() && from >= r.from && to <= r.to {

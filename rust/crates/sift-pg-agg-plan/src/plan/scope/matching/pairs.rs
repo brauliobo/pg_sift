@@ -203,7 +203,10 @@ pub fn plain_table(rte: u64) -> Result<bool, SiftError> {
     Ok((r0[0] & 0xF) == 5 && (r1[1] as u8) == b'r' && (r2[0] & 3) == 0 && (r0[0] & 32) == 0)
 }
 
-pub fn plain_relation(root: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
+pub fn plain_relation(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut c_void,
+) -> Result<bool, SiftError> {
     if rel.is_null() {
         return Ok(false);
     }
@@ -254,7 +257,7 @@ pub fn single_table_query(q: u64) -> Result<bool, SiftError> {
     Ok(true)
 }
 
-pub fn cte_query(root: *mut c_void, rte: u64) -> Result<u64, SiftError> {
+pub fn cte_query(root: *mut sift_abi::HostPlannerInfo, rte: u64) -> Result<u64, SiftError> {
     let r0 = pg(9, rte, 0, 0)?;
     if (r0[0] & 0xF) != 3 || (r0[0] & 64) != 0 {
         return Ok(0);

@@ -4,7 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::cohort::{
     cohort_worth_stored_decision, eval_stored_arm_cubes, plan_kinds_month_only, whole_month_days,
 };
@@ -115,9 +115,9 @@ pub unsafe extern "C" fn sift_preagg_plan_is_month_only(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_agg_spec_range_days(
     root: *mut c_void,
-    rel: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    rel: *mut sift_abi::HostRel,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     spec: *const CSiftAggSpec,
     full_days: *mut f64,
     window_days: *mut f64,
@@ -236,7 +236,7 @@ unsafe fn arm_best_stored_candidate(
         let mut cubes: CPreaggCubeStatsCache = core::mem::zeroed();
         let mut hit = false;
         let _ = sift_rs_agg_preagg_cached_header(
-            drel,
+            drel.cast(),
             meta.as_ptr().cast::<c_void>(),
             if has_syn {
                 syn.as_ptr().cast::<c_void>()
@@ -253,7 +253,7 @@ unsafe fn arm_best_stored_candidate(
             let mut fm: CSiftPreaggFamilyMeta = core::mem::zeroed();
             let mut has_fm = false;
             let _ = sift_rs_agg_preagg_cached_family_meta(
-                drel,
+                drel.cast(),
                 meta.as_ptr().cast::<c_void>(),
                 false,
                 (&raw mut fm).cast::<c_void>(),
@@ -276,7 +276,7 @@ unsafe fn arm_best_stored_candidate(
                 month_only = saw_m && !has_d;
             }
         }
-        (crate::host().sift_horizon_read_unguard)(drel, guarded);
+        (crate::host().sift_horizon_read_unguard)(drel.cast(), guarded);
         if err_failed(err) || !cubes.valid || cubes.sample_part_bytes == 0 {
             return false;
         }
@@ -306,7 +306,7 @@ unsafe fn arm_best_stored_candidate(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn cohort_eval_arm(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     sp: &CSiftAggSpec,
     star_sel: f64,
@@ -336,7 +336,8 @@ unsafe fn cohort_eval_arm(
     };
     // SAFETY: PG leaf calls are `F2AGG_TRY`-guarded.
     unsafe {
-        let oids_list = sift_f2pg_two_stored_candidates(heap, pref, sp.derived_list_veto, err);
+        let oids_list =
+            sift_f2pg_two_stored_candidates(heap.cast(), pref, sp.derived_list_veto, err);
         if oids_list.is_null() || err_failed(err) {
             return false;
         }
@@ -362,11 +363,17 @@ unsafe fn cohort_eval_arm(
             let drel = sift_f2pg_two_rel_open(derived, err);
             return_on_error!(err, false);
             if !drel.is_null() {
-                if sift_f2pg_two_stored_can_open(heap, base, drel, sp.fact_quals, group_leaf, err)
-                    && !err_failed(err)
+                if sift_f2pg_two_stored_can_open(
+                    heap.cast(),
+                    base,
+                    drel.cast(),
+                    sp.fact_quals,
+                    group_leaf,
+                    err,
+                ) && !err_failed(err)
                 {
                     let _ = arm_best_stored_candidate(
-                        drel,
+                        drel.cast(),
                         star_sel,
                         month_share,
                         range_share,
@@ -459,7 +466,7 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                 let mut arm_month_only = false;
                 if cohort_eval_arm(
                     heap,
-                    target_base,
+                    target_base.cast(),
                     &**specs.add(i),
                     star_sel,
                     month_share,
@@ -488,7 +495,7 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                     let mut btotal = 0.0f64;
                     let mut slab_end = 0.0f64;
                     sift_f2pg_two_derived_meta(
-                        index,
+                        index.cast(),
                         meta.as_mut_ptr().cast::<c_void>(),
                         ptr::null_mut(),
                         ptr::null_mut(),

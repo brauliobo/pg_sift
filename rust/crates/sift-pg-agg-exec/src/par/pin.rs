@@ -6,7 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{align_of, size_of};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use crate::abi::agg::SIFT_PAR_MAX_THREADS;
@@ -111,10 +111,7 @@ pub unsafe extern "C" fn sift_par_star_new(
         pwt_pg_entry(|| {
             let st = mcxt_alloc0(cx, size_of::<CSiftParStar>())?.cast::<CSiftParStar>();
             (*st).nthreads = nthreads;
-            let nf = *pipe
-                .cast::<u8>()
-                .add(SIFT_AGG_PIPE_NFACT_OFF)
-                .cast::<c_int>();
+            let nf = *pipe.byte_add(SIFT_AGG_PIPE_NFACT_OFF).cast::<c_int>();
             let nf_alloc = nf.max(1) as usize;
             for t in 0..(nthreads as usize) {
                 let w = mcxt_alloc0(cx, size_of::<StarW>())?.cast::<StarW>();
@@ -229,7 +226,7 @@ pub unsafe fn sift_agg_star_pin_begin(
     spec: *const CSiftAggSpec,
     g: *mut CSiftAggGroup,
     stats: *mut CSiftAggScanStats,
-    idx: *mut c_void,
+    idx: *mut HostRel,
     snap: *mut c_void,
     ok: *const c_void,
     parg: *mut c_void,
@@ -418,7 +415,7 @@ pub unsafe fn sift_agg_tseries_begin(
     g: *mut CSiftAggGroup,
     st: *mut CSiftAggScanStats,
     first: *const c_int,
-    idx: *mut c_void,
+    idx: *mut HostRel,
     snap: *mut c_void,
     ok: *const c_void,
     parg: *mut c_void,

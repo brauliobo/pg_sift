@@ -9,7 +9,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
@@ -57,7 +57,7 @@ unsafe extern "C" fn sr_sample_next(at: u64, stride: u32) -> u64 {
 }
 
 struct ScopeRunRs {
-    index: *mut c_void,
+    index: *mut HostRel,
     sf: *mut c_void,
     info: MergeRelInfoC,
     cx: *mut HostMemCtx,
@@ -70,7 +70,7 @@ struct ScopeRunRs {
 }
 
 pub unsafe fn sift_rs_maint_scope_run_begin(
-    index: *mut c_void,
+    index: *mut HostRel,
     sf: *mut c_void,
     parent: *mut HostMemCtx,
     out: *mut *mut c_void,
@@ -243,7 +243,7 @@ pub unsafe fn sift_rs_maint_scope_run_write_wrap(
 }
 
 struct ScopeOutRs {
-    index: *mut c_void,
+    index: *mut HostRel,
     info: MergeRelInfoC,
     scope: c_int,
     format: c_int,
@@ -320,7 +320,7 @@ unsafe extern "C" fn sr_members_tramp(
     unsafe { sift_rs_scope_fill_members(sf.cast(), s, b, out, eb) }
 }
 
-pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, SiftError> {
+pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool, SiftError> {
     let caller = unsafe { sift_cpg_mcxt_current() };
     let cx = unsafe { create_context(caller, c"sift_col scope refill", false) }?;
     let old = unsafe { sift_cpg_mcxt_switch(cx) };
@@ -353,7 +353,7 @@ pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, 
             return Ok(false);
         }
         let start = unsafe { sift_cpg_now_ts() };
-        let mut fc = CpgCall::default().p(0, index).p(1, cx.cast()).u(0, rows);
+        let mut fc = CpgCall::default().ptrs((index, cx)).u(0, rows);
         cpg_call(sift_cpg_mrg_exec_op, 1, &mut fc)?;
         let (fill, sf) = (fc.p[2], fc.p[3]);
         let slice_cx = unsafe { create_context(cx, c"sift_col scope run slice", false) }?;
@@ -365,8 +365,7 @@ pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, 
         for s in 0..ns {
             let mut cut: [c_int; SIFT_COL_CUT_MAX] = [0; SIFT_COL_CUT_MAX];
             let mut cc = CpgCall::default()
-                .p(0, info.r.cast_mut())
-                .p(1, cut.as_mut_ptr().cast())
+                .ptrs((info.r.cast_mut(), cut.as_mut_ptr()))
                 .i(0, s as i64);
             cpg_call(sift_cpg_mrg_exec_op, 2, &mut cc)?;
             let ncut = cc.i[1] as c_int;
@@ -448,8 +447,7 @@ pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, 
             unsafe { sift_cpagg_spec_keep(&mut pagg, info.schema.cast(), info.scope_cols[s]) };
             let mut cut: [c_int; SIFT_COL_CUT_MAX] = [0; SIFT_COL_CUT_MAX];
             let mut cc = CpgCall::default()
-                .p(0, info.r.cast_mut())
-                .p(1, cut.as_mut_ptr().cast())
+                .ptrs((info.r.cast_mut(), cut.as_mut_ptr()))
                 .i(0, s as i64);
             cpg_call(sift_cpg_mrg_exec_op, 2, &mut cc)?;
             let ncut = cc.i[1] as c_int;
@@ -516,8 +514,7 @@ pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, 
                     .map(|e| e.bytes)
                     .sum();
                 let mut rc = CpgCall::default()
-                    .p(0, index)
-                    .p(1, info.r.cast_mut())
+                    .ptrs((index, info.r.cast_mut()))
                     .i(0, s as i64)
                     .u(0, rows)
                     .u(1, cnt)
@@ -528,7 +525,7 @@ pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, 
         }
         let mut uc = CpgCall::default();
         uc.p[..6].copy_from_slice(&[
-            index,
+            index.cast(),
             sf,
             fill,
             scopes.as_mut_ptr().cast(),
@@ -582,7 +579,7 @@ pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, 
 }
 
 pub unsafe fn sift_rs_maint_scope_refill(
-    index: *mut c_void,
+    index: *mut HostRel,
     report: bool,
     out_did: &mut bool,
     eb: *mut SiftErrBuf,

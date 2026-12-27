@@ -5,7 +5,7 @@ use sift_pg_base::pg::frame::pg_rs_call_out;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::bm::{SiftColFillC, SiftConnStampC};
 use crate::col::pg_prim::sift_cpg_palloc;
@@ -152,7 +152,7 @@ unsafe fn open_conn_ctx<T>(
     let ptr_t = match unsafe { crate::leaf::helpers::cpg_palloc_typed::<T>(mcxt, 1, true, err) } {
         Ok(p) => p,
         Err(st) => {
-            unsafe { crate::leaf::helpers::b1_close_heap(heap) };
+            unsafe { crate::leaf::helpers::b1_close_heap(heap.cast()) };
             return Err(st);
         }
     };
@@ -163,20 +163,20 @@ unsafe fn open_conn_ctx<T>(
         (st, (snap, false))
     };
     if st != SiftStatus::Ok {
-        unsafe { crate::leaf::helpers::b1_close_heap(heap) };
+        unsafe { crate::leaf::helpers::b1_close_heap(heap.cast()) };
         return Err(st);
     }
-    Ok((heap, ptr_t, sc))
+    Ok((heap.cast(), ptr_t, sc))
 }
 
 pub(crate) unsafe fn conn_fill_begin_rs(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     rows: u64,
     out: *mut *mut SiftColFillC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let c = crate::pg_value!(unsafe { pg::raw::col_is_index(index, mcxt.cast(), err) });
+    let c = crate::pg_value!(unsafe { pg::raw::col_is_index(index.cast(), mcxt.cast(), err) });
     let nconn = c.0 as c_int;
     if nconn == 0 {
         // SAFETY: valid out pointer.
@@ -201,7 +201,7 @@ pub(crate) unsafe fn conn_fill_begin_rs(
     let mut out_st = SiftStatus::Ok;
     for i in 0..(nconn as usize) {
         let rc = match pg::checked(unsafe {
-            pg::raw::conn_index_column(heap, index, rel_p, specs, i as i64, err)
+            pg::raw::conn_index_column(heap, index.cast(), rel_p, specs, i as i64, err)
         }) {
             Ok(c) => c,
             Err(st) => {
@@ -222,7 +222,7 @@ pub(crate) unsafe fn conn_fill_begin_rs(
                 Err(st) => out_st = st,
                 Ok(ic) => {
                     let pindex = ic as usize as *mut c_void;
-                    let (st, tc) = unsafe { pg::raw::col_test_inval(index, err) };
+                    let (st, tc) = unsafe { pg::raw::col_test_inval(index.cast(), err) };
                     if st != SiftStatus::Ok {
                         out_st = st;
                     } else {
@@ -230,7 +230,7 @@ pub(crate) unsafe fn conn_fill_begin_rs(
                         let mut want_probe = false;
                         let st = unsafe {
                             crate::conn::conn_driver::sift_rs_conn_fill_one(
-                                index,
+                                index.cast(),
                                 mcxt,
                                 rows,
                                 parent,
@@ -276,7 +276,7 @@ pub(crate) unsafe fn conn_fill_begin_rs(
                 }
             }
         }
-        unsafe { crate::leaf::helpers::b1_close_heap(parent) };
+        unsafe { crate::leaf::helpers::b1_close_heap(parent.cast()) };
         if out_st != SiftStatus::Ok {
             break;
         }
@@ -289,7 +289,7 @@ pub(crate) unsafe fn conn_fill_begin_rs(
         let mut eb2 = SiftErrBuf::zeroed();
         let _ = unsafe { sift_r3_scope_snap_end(snap, &mut eb2) };
     }
-    unsafe { crate::leaf::helpers::b1_close_heap(heap) };
+    unsafe { crate::leaf::helpers::b1_close_heap(heap.cast()) };
     if out_st == SiftStatus::Ok {
         // SAFETY: valid out pointer.
         unsafe { *out = f.cast() };
@@ -298,12 +298,12 @@ pub(crate) unsafe fn conn_fill_begin_rs(
 }
 
 pub(crate) unsafe fn conn_stale_begin_rs(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     out: *mut *mut SiftConnStaleC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let c = crate::pg_value!(unsafe { pg::raw::col_is_index(index, mcxt.cast(), err) });
+    let c = crate::pg_value!(unsafe { pg::raw::col_is_index(index.cast(), mcxt.cast(), err) });
     let n = c.0 as c_int;
     if n == 0 {
         // SAFETY: valid out pointer.
@@ -325,7 +325,7 @@ pub(crate) unsafe fn conn_stale_begin_rs(
     let mut out_st = SiftStatus::Ok;
     for i in 0..(n as usize) {
         let rc = match pg::checked(unsafe {
-            pg::raw::conn_route_serving(index, heap, specs, i as i64, snap, err)
+            pg::raw::conn_route_serving(index, heap.cast(), specs, i as i64, snap, err)
         }) {
             Ok(c) => c,
             Err(st) => {
@@ -340,7 +340,7 @@ pub(crate) unsafe fn conn_stale_begin_rs(
         sr.horizon[i] = rc.4 as u32;
         sr.rows[i] = rc.5;
     }
-    unsafe { crate::leaf::helpers::b1_close_heap(heap) };
+    unsafe { crate::leaf::helpers::b1_close_heap(heap.cast()) };
     if out_st == SiftStatus::Ok {
         // SAFETY: valid out pointer.
         unsafe { *out = s };
@@ -382,7 +382,7 @@ pub(crate) unsafe fn conn_stale_end_rs(s: *mut SiftConnStaleC, err: *mut SiftErr
         if !sr.index[i].is_null() {
             crate::pg_value!(unsafe { pg::raw::index_close(sr.index[i], err) });
         }
-        crate::pg_value!(unsafe { pg::raw::table_close(sr.heap[i], err) });
+        crate::pg_value!(unsafe { pg::raw::table_close(sr.heap[i].cast(), err) });
     }
     SiftStatus::Ok
 }
@@ -404,7 +404,7 @@ pub unsafe extern "C" fn sift_conn_slot_word(slot: *mut c_void, att: i16, w: *mu
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_conn_scan_pairs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pred_index: u32,
     key: i16,
     km1: *mut c_void,
@@ -431,7 +431,7 @@ pub unsafe fn sift_conn_probe_begin(
     let mut out = ptr::null_mut();
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(parent, |eb| {
+        pg_rs_call(parent.cast(), |eb| {
             let uc = crate::pg_value!(pg::raw::col_row_key_unique(parent, i64::from(key), eb));
             conn_probe_begin_on_rs(cx, parent, uc as u32, key, snap, &mut out, eb)
         });
@@ -449,7 +449,7 @@ pub unsafe extern "C" fn sift_conn_probe_begin_on(
 ) -> *mut SiftConnProbeC {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call_out(parent, ptr::null_mut(), |out, eb| {
+        pg_rs_call_out(parent.cast(), ptr::null_mut(), |out, eb| {
             conn_probe_begin_on_rs(cx, parent, btree, key, snap, out, eb)
         })
     }
@@ -530,7 +530,7 @@ pub unsafe fn sift_conn_probe_batch(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_conn_rows_of(rel: *mut c_void) -> f64 {
+pub unsafe extern "C" fn sift_conn_rows_of(rel: *mut HostRel) -> f64 {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call_out(rel, 0.0f64, |out, eb| {
@@ -541,7 +541,7 @@ pub unsafe extern "C" fn sift_conn_rows_of(rel: *mut c_void) -> f64 {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_fill_begin(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     rows: u64,
 ) -> *mut SiftColFillC {

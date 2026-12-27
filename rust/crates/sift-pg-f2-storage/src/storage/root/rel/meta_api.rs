@@ -5,9 +5,9 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::{
     SIFT_COL_MAINT_ERR_LEN, SIFT_FIRST_SLAB_BLKNO, SIFT_FIRST_SLAB_BLOCKS, SIFT_META_INLINE_MAGIC,
     SIFT_META_INLINE_MAX_PARTS, SIFT_META_INLINE_PARTDIR, SIFT_META_INLINE_VERSION,
@@ -81,7 +81,7 @@ unsafe fn inline_hdr(page: *const u8) -> *const SiftMetaInlineHeader {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_shm(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     m: *const SiftColMetaPageData,
 ) -> CShmIndexMeta {
     let mut c = leaf::RootRelLocator::default();
@@ -127,7 +127,7 @@ pub unsafe extern "C" fn sift_col_meta_shm(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_meta_recheck_version(rel: *mut c_void) -> u64 {
+pub unsafe extern "C" fn sift_col_meta_recheck_version(rel: *mut sift_abi::HostRel) -> u64 {
     let mut c = 0;
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe { leaf::f2r_manifest_version(rel, &mut c, &mut eb) };
@@ -183,7 +183,7 @@ unsafe extern "C" fn edit_heard_cb(
 }
 
 unsafe fn run_meta_edit(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cb: unsafe extern "C" fn(*mut SiftColMetaPageData, *const c_void, bool) -> bool,
     arg: *const c_void,
     skip_rec: bool,
@@ -195,7 +195,7 @@ unsafe fn run_meta_edit(
 }
 
 pub(crate) fn set_heard_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     heard: bool,
     witness: u32,
     xid: u32,
@@ -217,7 +217,11 @@ pub(crate) fn set_heard_inner(
     .map(|_| ())
 }
 
-pub(crate) fn try_heard_inner(rel: *mut c_void, witness: u32, xid: u32) -> Result<bool, SiftError> {
+pub(crate) fn try_heard_inner(
+    rel: *mut HostRel,
+    witness: u32,
+    xid: u32,
+) -> Result<bool, SiftError> {
     let a = HeardArg {
         heard: true,
         probed_only: false,
@@ -234,7 +238,7 @@ pub(crate) fn try_heard_inner(rel: *mut c_void, witness: u32, xid: u32) -> Resul
     )
 }
 
-pub(crate) fn set_copy_trigger_inner(rel: *mut c_void, trigger: u32) -> Result<(), SiftError> {
+pub(crate) fn set_copy_trigger_inner(rel: *mut HostRel, trigger: u32) -> Result<(), SiftError> {
     crate::f2::storage::root::rel::meta_ops::meta_edit_inner(
         rel,
         edit_copy_trig_cb,
@@ -245,7 +249,7 @@ pub(crate) fn set_copy_trigger_inner(rel: *mut c_void, trigger: u32) -> Result<(
     .map(|_| ())
 }
 
-pub(crate) fn set_probed_inner(rel: *mut c_void, witness: u32, xid: u32) -> Result<(), SiftError> {
+pub(crate) fn set_probed_inner(rel: *mut HostRel, witness: u32, xid: u32) -> Result<(), SiftError> {
     let a = HeardArg {
         heard: false,
         probed_only: true,
@@ -264,7 +268,7 @@ pub(crate) fn set_probed_inner(rel: *mut c_void, witness: u32, xid: u32) -> Resu
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_meta_set_probed(rel: *mut c_void, witness: u32, xid: u32) {
+pub unsafe extern "C" fn sift_col_meta_set_probed(rel: *mut HostRel, witness: u32, xid: u32) {
     crate::f2::manifest::pg_io::pg_call_res(rel, || set_probed_inner(rel, witness, xid));
 }
 
@@ -309,7 +313,7 @@ unsafe extern "C" fn edit_fail_cb(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_meta_note_failure(rel: *mut c_void, err: *const c_void) {
+pub unsafe extern "C" fn sift_col_meta_note_failure(rel: *mut HostRel, err: *const c_void) {
     let mut note = FailNote {
         errcode: 0,
         now_ts: 0,
@@ -325,7 +329,7 @@ pub unsafe extern "C" fn sift_col_meta_note_failure(rel: *mut c_void, err: *cons
 pub unsafe fn sift_col_meta_inline(page: *const u8) -> *const CSiftPartitionEntry {
     unsafe {
         let h = inline_hdr(page);
-        h.cast::<u8>().add((*h).parts_off as usize).cast()
+        h.byte_add((*h).parts_off as usize).cast()
     }
 }
 
@@ -559,7 +563,7 @@ unsafe fn prepare_build_arg(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_init(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     am: i32,
     compat_flags: u64,
     schema_hash: u32,
@@ -577,7 +581,7 @@ pub unsafe extern "C" fn sift_col_meta_init(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_init_fork(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     am: i32,
     compat_flags: u64,
     schema_hash: u32,

@@ -5,7 +5,7 @@ use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn wbuf_arena_put_impl(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     seg_gen: u64,
     tid: &CItemPointerData,
     xmin: u32,
@@ -16,7 +16,7 @@ pub(crate) unsafe fn wbuf_arena_put_impl(
     // SAFETY: gets shared arena pointer.
     let a = unsafe { arena_get()? };
     // SAFETY: checks local-buffer relation flag.
-    if a.is_null() || unsafe { rel_uses_local_bufs(index) } {
+    if a.is_null() || unsafe { rel_uses_local_bufs(index.cast()) } {
         return Ok(ARENA_NOT_STORED);
     }
     let payload_len = if len == ARENA_GONE { 0 } else { len };
@@ -29,7 +29,7 @@ pub(crate) unsafe fn wbuf_arena_put_impl(
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads `index` relid and locator.
     let indexoid = unsafe {
-        rel_locator(index, &mut loc);
+        rel_locator(index.cast(), &mut loc);
         crate::col::pg_prim::sift_cpg_rel_oid(index)
     };
     loop {
@@ -86,7 +86,7 @@ pub(crate) unsafe fn wbuf_arena_put_impl(
 /// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_wbuf_arena_put(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     seg_gen: u64,
     tid: *const CItemPointerData,
     xmin: u32,
@@ -110,7 +110,7 @@ pub unsafe fn sift_rs_wbuf_arena_put(
 /// # Safety
 /// Caller must pass valid pointers.
 pub unsafe fn sift_rs_wbuf_arena_full(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     seg_gen: u64,
     limit: usize,
     out: *mut bool,
@@ -127,7 +127,7 @@ pub unsafe fn sift_rs_wbuf_arena_full(
         let mut loc = CRelFileLocator::default();
         // SAFETY: reads locator and relid.
         let indexoid = unsafe {
-            rel_locator(index, &mut loc);
+            rel_locator(index.cast(), &mut loc);
             crate::col::pg_prim::sift_cpg_rel_oid(index)
         };
         // SAFETY: probes slot under spinlock.
@@ -150,7 +150,7 @@ pub unsafe fn sift_rs_wbuf_arena_full(
 /// # Safety
 /// Caller must pass valid pointers.
 pub unsafe fn sift_rs_cwbuf_arena_asked_back(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -164,7 +164,7 @@ pub unsafe fn sift_rs_cwbuf_arena_asked_back(
         }
         let mut loc = CRelFileLocator::default();
         // SAFETY: reads `index->rd_locator`.
-        unsafe { rel_locator(index, &mut loc) };
+        unsafe { rel_locator(index.cast(), &mut loc) };
         // SAFETY: scans slots under spinlock.
         let asked = unsafe {
             arena_spin_acquire(a.cast());
@@ -188,7 +188,7 @@ pub unsafe fn sift_rs_cwbuf_arena_asked_back(
 /// # Safety
 /// Caller must pass valid pointers.
 pub unsafe fn sift_rs_cwbuf_arena_drop(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     seg_gen: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -201,7 +201,7 @@ pub unsafe fn sift_rs_cwbuf_arena_drop(
         let mut loc = CRelFileLocator::default();
         // SAFETY: reads locator and relid.
         let indexoid = unsafe {
-            rel_locator(index, &mut loc);
+            rel_locator(index.cast(), &mut loc);
             crate::col::pg_prim::sift_cpg_rel_oid(index)
         };
         // SAFETY: releases slot under spinlock, then trims idle segments.
@@ -255,7 +255,7 @@ pub unsafe fn sift_rs_cwbuf_arena_forget(indexoid: u32, err: *mut SiftErrBuf) ->
 }
 
 pub(crate) unsafe fn wbuf_arena_read_impl(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     seg_gen: u64,
     rows: *mut RefRowC,
     n: c_int,
@@ -272,7 +272,7 @@ pub(crate) unsafe fn wbuf_arena_read_impl(
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads locator and relid.
     let indexoid = unsafe {
-        rel_locator(index, &mut loc);
+        rel_locator(index.cast(), &mut loc);
         crate::col::pg_prim::sift_cpg_rel_oid(index)
     };
     let cnt = n as usize;
@@ -367,7 +367,7 @@ pub extern "C" fn arena_rebuild_release_cb() {
 }
 
 pub(crate) unsafe fn wbuf_arena_rebuild_enter_impl(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     seg_gen: u64,
     slot_out: &mut c_int,
 ) -> Result<c_int, SiftError> {
@@ -375,7 +375,7 @@ pub(crate) unsafe fn wbuf_arena_rebuild_enter_impl(
     // SAFETY: gets arena pointer.
     let a = unsafe { arena_get()? };
     // SAFETY: checks local-buffer relation flag.
-    if a.is_null() || unsafe { rel_uses_local_bufs(index) } {
+    if a.is_null() || unsafe { rel_uses_local_bufs(index.cast()) } {
         return Ok(ARENA_REBUILD_NO_SLOT);
     }
     let reg = ALOCAL.with(|c| {
@@ -391,7 +391,7 @@ pub(crate) unsafe fn wbuf_arena_rebuild_enter_impl(
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads locator, relid, and MyProcNumber.
     let (indexoid, me) = unsafe {
-        rel_locator(index, &mut loc);
+        rel_locator(index.cast(), &mut loc);
         (
             crate::col::pg_prim::sift_cpg_rel_oid(index),
             my_proc_number(),

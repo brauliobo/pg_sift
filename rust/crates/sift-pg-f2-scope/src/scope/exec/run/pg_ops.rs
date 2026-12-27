@@ -4,7 +4,7 @@
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 
 use crate::f2::scope::common::Datum;
@@ -22,7 +22,7 @@ pub unsafe fn rel_open(
     is_table: bool,
     try_open: bool,
     err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut HostRel, SiftStatus> {
     let mut out = ptr::null_mut();
     let st = unsafe {
         f2s_pg_rel_op(
@@ -46,12 +46,12 @@ pub unsafe fn rel_open(
     if st != SiftStatus::Ok {
         Err(st)
     } else {
-        Ok(out)
+        Ok(out.cast())
     }
 }
 
 #[inline]
-pub unsafe fn rel_close(rel: *mut c_void, is_table: bool, unlock: bool) {
+pub unsafe fn rel_close(rel: *mut HostRel, is_table: bool, unlock: bool) {
     if !rel.is_null() {
         let mut eb = SiftErrBuf::uninit_header();
         let _ = unsafe {
@@ -77,7 +77,7 @@ pub unsafe fn rel_close(rel: *mut c_void, is_table: bool, unlock: bool) {
 }
 
 #[inline]
-pub unsafe fn rel_info(rel: *mut c_void) -> (bool, u32) {
+pub unsafe fn rel_info(rel: *mut HostRel) -> (bool, u32) {
     let (mut oid_d, mut is_tbl) = (0usize, 0i64);
     let mut eb = SiftErrBuf::uninit_header();
     let _ = unsafe {
@@ -127,7 +127,7 @@ pub unsafe fn plan_arm_att_typid(
     if arm_desc.is_null() || att < 1 {
         return Ok(0);
     }
-    let args = crate::shared::F2AggLeafArgs::ws(9, att).ps([arm_desc]);
+    let args = crate::shared::F2AggLeafArgs::ws(9, att).ptrs((arm_desc,));
     let (status, attr) = unsafe { args.run_a(crate::shared::A_REL_META, err) };
     crate::check_status(status)?;
     Ok(attr.w[0])
@@ -186,7 +186,7 @@ pub unsafe fn btree_open(
     oid: u32,
     is_table: bool,
     snap: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, u32, bool), SiftStatus> {
     let (mut bctx, mut ktype, mut ok) = (ptr::null_mut(), 0u32, false);
@@ -199,7 +199,7 @@ pub unsafe fn btree_open(
             snap,
             0,
             ptr::null_mut(),
-            rel,
+            rel.cast(),
             ptr::null_mut(),
             &mut ktype,
             &mut ok,
@@ -403,10 +403,10 @@ pub unsafe fn two_ecxt_op(
 
 #[inline]
 pub unsafe fn two_store_of(
-    index: *mut c_void,
+    index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    unsafe { two_op_ptr(0, index, 0, err) }
+    unsafe { two_op_ptr(0, index.cast(), 0, err) }
 }
 
 #[inline]
@@ -602,7 +602,7 @@ unsafe fn scope_open_entity_op(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn scope_open_plan(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     sp: *const c_void,
     km: *mut c_void,
     snap: *mut c_void,
@@ -615,7 +615,13 @@ pub unsafe fn scope_open_plan(
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let mut meas = measures;
-    let mut args = [rel, sp.cast_mut(), km, snap, (&raw mut meas).cast()];
+    let mut args = [
+        rel.cast(),
+        sp.cast_mut().cast(),
+        km,
+        snap,
+        (&raw mut meas).cast(),
+    ];
     let flags = i64::from(need_dist) | (i64::from(want_dim_bins) << 1);
     unsafe { scope_open_entity_op(17, flags, nkeys, span, &mut args, keys, err) }
 }
@@ -650,7 +656,7 @@ pub unsafe fn scope_open_storage(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn scope_open_summary(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     sp: *const c_void,
     km: *mut c_void,
     snap: *mut c_void,

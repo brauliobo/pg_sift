@@ -3,7 +3,7 @@
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::externs::sift_pg_raise_status;
 
@@ -14,11 +14,11 @@ pub struct CSiftFfiFrame {
     pub prev: *mut CSiftFfiFrame,
     pub caller_cx: *mut c_void,
     pub saved_err: *mut c_void,
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
 }
 
 unsafe extern "C" {
-    pub fn sift_ffi_frame_push(f: *mut CSiftFfiFrame, rel: *mut c_void);
+    pub fn sift_ffi_frame_push(f: *mut CSiftFfiFrame, rel: *mut HostRel);
     pub fn sift_ffi_frame_pop(f: *mut CSiftFfiFrame);
 }
 
@@ -26,7 +26,7 @@ unsafe extern "C" {
 ///
 /// # Safety
 /// Must be called from a PostgreSQL thread with zero live Rust `Drop` values on the stack.
-pub unsafe fn pg_rs_call_or<F, R>(rel: *mut c_void, f: F, before_raise: R)
+pub unsafe fn pg_rs_call_or<F, R>(rel: *mut HostRel, f: F, before_raise: R)
 where
     F: FnOnce(*mut SiftErrBuf) -> SiftStatus,
     R: FnOnce(SiftStatus, &SiftErrBuf),
@@ -57,7 +57,7 @@ where
 /// # Safety
 /// As [`pg_rs_call_or`].
 #[inline]
-pub unsafe fn pg_rs_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(rel: *mut c_void, f: F) {
+pub unsafe fn pg_rs_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(rel: *mut HostRel, f: F) {
     // SAFETY: the caller upholds `pg_rs_call_or`'s contract.
     unsafe { pg_rs_call_or(rel, f, |_, _| {}) };
 }
@@ -68,7 +68,7 @@ pub unsafe fn pg_rs_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(rel: *mut c_v
 /// As [`pg_rs_call_or`].
 #[inline]
 pub unsafe fn pg_rs_call_out<T, F: FnOnce(&mut T, *mut SiftErrBuf) -> SiftStatus>(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     mut out: T,
     f: F,
 ) -> T {
@@ -82,7 +82,7 @@ pub unsafe fn pg_rs_call_out<T, F: FnOnce(&mut T, *mut SiftErrBuf) -> SiftStatus
 /// # Safety
 /// As [`pg_rs_call_or`].
 #[inline]
-pub unsafe fn pg_result(rel: *mut c_void, f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
+pub unsafe fn pg_result(rel: *mut HostRel, f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
     // SAFETY: the frame owns the writable buffer and catches panics before popping.
     unsafe { pg_rs_call(rel, |eb| crate::guard::run_ffi(eb, f)) }
 }
@@ -91,7 +91,7 @@ pub unsafe fn pg_result(rel: *mut c_void, f: impl FnOnce() -> Result<(), sift_ho
 /// As [`pg_rs_call_or`].
 #[inline]
 pub unsafe fn pg_result_out<T>(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     mut out: T,
     f: impl FnOnce(&mut T) -> Result<(), sift_host::SiftError>,
 ) -> T {

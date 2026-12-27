@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::f2_check::HeapTidTracker;
 use sift_host::SiftError;
 
@@ -23,7 +23,7 @@ use crate::host::{sift_mem_budget_bytes, sift_mem_trim_os};
 use super::*;
 
 unsafe fn run_key_units_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     units: &[KeyCheckUnit],
     next: &AtomicU32,
 ) -> Result<KeyCheckCounts, SiftError> {
@@ -92,7 +92,7 @@ unsafe fn run_key_units_impl(
 /// `counts_out` is a writable `KeyCheckCounts`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_chk_run_units_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     units: *const c_void,
     nunits: u32,
     next_atomic: *mut c_void,
@@ -116,7 +116,7 @@ pub unsafe extern "C" fn sift_f2s3_chk_run_units_rs(
 }
 
 unsafe fn check_key_batch(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     units: &[KeyCheckUnit],
     parallel: bool,
     max_workers: c_int,
@@ -168,7 +168,7 @@ unsafe fn check_key_batch(
     res
 }
 
-unsafe fn check_keys_impl(rel: *mut c_void) -> Result<*mut c_char, SiftError> {
+unsafe fn check_keys_impl(rel: *mut HostRel) -> Result<*mut c_char, SiftError> {
     // SAFETY: `mf_read_range` uses `SIFT_HOST_TRY`.
     let mr = unsafe { mf_read_range(rel, ptr::null(), ptr::null())? };
     let mut max_workers: c_int = 0;
@@ -270,7 +270,7 @@ unsafe fn check_keys_impl(rel: *mut c_void) -> Result<*mut c_char, SiftError> {
 /// # Safety
 /// `rel` must be a valid open PostgreSQL `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_check_keys(rel: *mut c_void) -> *mut c_char {
+pub unsafe extern "C" fn sift_f2_check_keys(rel: *mut HostRel) -> *mut c_char {
     // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
@@ -353,7 +353,7 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_recheck_clear_rs(tracker: *mut c_voi
     });
 }
 
-unsafe fn check_heap_impl(index: *mut c_void) -> Result<(), SiftError> {
+unsafe fn check_heap_impl(index: *mut HostRel) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     let mut heap = ptr::null_mut();
     let mut snap = ptr::null_mut();
@@ -366,13 +366,17 @@ unsafe fn check_heap_impl(index: *mut c_void) -> Result<(), SiftError> {
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
-    let _close = HeapCloseGuard { heap, snap, moves };
+    let _close = HeapCloseGuard {
+        heap: heap.cast(),
+        snap,
+        moves,
+    };
     let recheck_cap = (cap / 8 + 1).min(HEAP_RECHECK_BATCH).max(1) as usize;
     let mut tracker = HeapTidTracker::new(cap.max(1) as usize, recheck_cap);
     let tr_ptr = (&raw mut tracker).cast::<c_void>();
 
     // SAFETY: `sift_f2s3_chk_index_scan_try` uses `SIFT_HOST_TRY`.
-    let st = unsafe { sift_f2s3_chk_index_scan_try(heap, index, snap, tr_ptr, &mut eb) };
+    let st = unsafe { sift_f2s3_chk_index_scan_try(heap.cast(), index, snap, tr_ptr, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
@@ -382,8 +386,9 @@ unsafe fn check_heap_impl(index: *mut c_void) -> Result<(), SiftError> {
     unsafe { sift_f2s3_chk_test_bump(1, 1) };
 
     // SAFETY: `sift_f2s3_chk_heap_range_scan_try` uses `SIFT_HOST_TRY`.
-    let st =
-        unsafe { sift_f2s3_chk_heap_range_scan_try(heap, index, snap, tr_ptr, moves, &mut eb) };
+    let st = unsafe {
+        sift_f2s3_chk_heap_range_scan_try(heap.cast(), index, snap, tr_ptr, moves, &mut eb)
+    };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
@@ -395,7 +400,7 @@ unsafe fn check_heap_impl(index: *mut c_void) -> Result<(), SiftError> {
 /// # Safety
 /// `index` must be a valid open PostgreSQL index `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_check_heap(index: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_check_heap(index: *mut HostRel) {
     // SAFETY: `pg_rs_call` drops all Rust locals (including `HeapCloseGuard` + `HeapTidTracker`)
     // before any PG error raise.
     unsafe {

@@ -5,7 +5,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::bm::{
@@ -56,9 +56,7 @@ fn emit_row(
     bytes: i64,
 ) -> Result<(), SiftError> {
     let mut r = SiftF1APgReq::sub(1)
-        .p(0, rsi)
-        .p(1, section.as_ptr().cast_mut().cast())
-        .p(2, leaf.cast_mut().cast())
+        .ptrs((rsi, section.as_ptr().cast_mut(), leaf.cast_mut()))
         .i64v(0, bytes);
     // SAFETY: `rsi` is a valid `ReturnSetInfo *`, `section` is NUL-terminated static bytes.
     unsafe { call3(11, &mut r)? };
@@ -114,7 +112,7 @@ fn add_segment(
         dict_total += stored as i64;
     }
 
-    let mut r_sp = SiftF1APgReq::sub(6).p(0, sr.hdr.cast());
+    let mut r_sp = SiftF1APgReq::sub(6).p(0, sr.hdr);
     // SAFETY: `sr.hdr` points to a valid `SiftSegHeaderData`.
     unsafe { call3(7, &mut r_sp)? };
     let stream_pages = r_sp.u64s[0];
@@ -169,7 +167,7 @@ fn add_segment(
 }
 
 unsafe fn col_f1_sections_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     rsi: *mut c_void,
     cur_mcxt: *mut HostMemCtx,
     only_gen: i64,
@@ -280,7 +278,10 @@ unsafe fn col_f1_sections_impl(
     res
 }
 
-unsafe fn run_sections_sql(fcinfo: *mut c_void, has_gen_arg: bool) -> Result<(), SiftError> {
+unsafe fn run_sections_sql(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    has_gen_arg: bool,
+) -> Result<(), SiftError> {
     let mut r_arg = SiftF1APgReq::sub(0)
         .p(0, fcinfo)
         .b(0, true)
@@ -295,7 +296,7 @@ unsafe fn run_sections_sql(fcinfo: *mut c_void, has_gen_arg: bool) -> Result<(),
     unsafe { call3(8, &mut r_op)? };
     let rel = r_op.p[0];
     let res = (|| -> Result<(), SiftError> {
-        let meta = unsafe { rel_meta_info(rel)? };
+        let meta = unsafe { rel_meta_info(rel.cast())? };
         let ok = if meta.relkind == b'i' as c_char {
             meta.is_col_index
         } else if meta.relkind == b'r' as c_char {
@@ -329,7 +330,7 @@ unsafe fn run_sections_sql(fcinfo: *mut c_void, has_gen_arg: bool) -> Result<(),
         unsafe { call3(2, &mut r_nb)? };
         if r_nb.u32s[1] != 0 {
             let cx = unsafe { cur_mcxt() };
-            unsafe { col_f1_sections_impl(rel, rsi, cx, only_gen)? };
+            unsafe { col_f1_sections_impl(rel.cast(), rsi, cx, only_gen)? };
         }
         Ok(())
     })();
@@ -343,7 +344,7 @@ unsafe fn run_sections_sql(fcinfo: *mut c_void, has_gen_arg: bool) -> Result<(),
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` values on the stack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_f1_sections(fcinfo: *mut c_void) -> u64 {
+pub unsafe extern "C" fn sift_col_f1_sections(fcinfo: *mut sift_abi::HostCallInfo) -> u64 {
     unsafe {
         pg_result(ptr::null_mut(), || run_sections_sql(fcinfo, false));
     }
@@ -356,7 +357,7 @@ pub unsafe extern "C" fn sift_col_f1_sections(fcinfo: *mut c_void) -> u64 {
 /// Must be called from PostgreSQL with zero live Rust `Drop` values on the stack.
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_test_col_sections(fcinfo: *mut c_void) -> u64 {
+pub unsafe extern "C" fn sift_rs_test_col_sections(fcinfo: *mut sift_abi::HostCallInfo) -> u64 {
     unsafe {
         pg_result(ptr::null_mut(), || run_sections_sql(fcinfo, true));
     }

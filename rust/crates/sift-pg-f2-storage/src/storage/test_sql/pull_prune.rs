@@ -1,6 +1,6 @@
 //! SQL test harness for `pull_prune` (`sift_test_f2_pull`).
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::zeroed;
 use core::{ptr, slice};
 
@@ -698,7 +698,7 @@ fn check_weights(uin: &CSiftUnnestIn, weight: &[u32; VEC_LEN], n: u32) -> Result
     Ok(())
 }
 
-pub fn sql_f2_pull(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_pull(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let index = RelGuard::open(
         arg_oid(fcinfo, 0)?,
         LOCK_ACCESS_SHARE,
@@ -713,7 +713,7 @@ pub fn sql_f2_pull(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let (children, _) = arg_array_copy::<i32>(fcinfo, 5)?;
     let epreds = arg_text_array(fcinfo, 6)?;
 
-    let mut rc = F2tCall::default().with_ptrs([index.raw()]).with_i([0]);
+    let mut rc = F2tCall::default().p(0, index.raw()).with_i([0]);
     host_call(110, &mut rc)?;
     // SAFETY: `op 110` returns valid `schema`, `first`, `nleaves` from `sift_col_rel`.
     let schema = unsafe { &*rc.p[2].cast::<CF2tColSchema>() };
@@ -737,14 +737,13 @@ pub fn sql_f2_pull(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     }
 
     let snap = pg_xact_ctx(8)?.snap;
-    let mut bc =
-        F2tCall::default().with_ptrs([index.raw(), snap, (&raw const t.spec).cast_mut().cast()]);
+    let mut bc = F2tCall::default().ptrs((index.raw(), snap, (&raw const t.spec).cast_mut()));
     host_call(119, &mut bc)?;
     let pull = bc.p[3];
 
     let run_res = (|| -> Result<CF2tPullStats, SiftError> {
         loop {
-            let mut nc = F2tCall::default().with_ptrs([pull]);
+            let mut nc = F2tCall::default().p(0, pull);
             host_call(120, &mut nc)?;
             if nc.p[1].is_null() {
                 break;
@@ -757,7 +756,7 @@ pub fn sql_f2_pull(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         Ok(unsafe { *sift_f2_pull_stats(pull).cast::<CF2tPullStats>() })
     })();
 
-    let mut ec = F2tCall::default().with_ptrs([pull]);
+    let mut ec = F2tCall::default().p(0, pull);
     let _ = host_call(121, &mut ec);
     let st = run_res?;
 

@@ -120,7 +120,7 @@ pub(super) fn filter_compressed(
 }
 
 pub(super) fn load_dict(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *mut c_void,
     col: c_int,
     kind: c_int,
@@ -148,7 +148,10 @@ pub(super) fn prepare_fsst(pred: *mut c_void, part: *mut c_void) -> Result<*mut 
     }
 }
 
-pub(super) fn open_skip(rel: *mut c_void, part: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(super) fn open_skip(
+    rel: *mut sift_abi::HostRel,
+    part: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
     unsafe {
         pg_try(move || crate::f2::storage::root::trampolines::sift_skip_open(rel, part).cast())
     }
@@ -176,7 +179,7 @@ pub(super) fn skip_query(
 }
 
 pub(super) fn probe_skip(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *mut c_void,
     skip: *mut c_void,
     query: *mut c_void,
@@ -201,7 +204,10 @@ pub(super) fn probe_skip(
     }
 }
 
-pub(super) fn point_dir(rel: *mut c_void, pin: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(super) fn point_dir(
+    rel: *mut sift_abi::HostRel,
+    pin: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
     unsafe {
         pg_try(move || {
             crate::f2::storage::root::trampolines::sift_f2_pin_point(rel, pin).cast_mut()
@@ -210,7 +216,7 @@ pub(super) fn point_dir(rel: *mut c_void, pin: *mut c_void) -> Result<*mut c_voi
 }
 
 pub(super) fn point_candidates(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *mut c_void,
     dir: *mut c_void,
     schema: *mut c_void,
@@ -285,7 +291,7 @@ pub(super) fn verify_rows(
 }
 
 pub(super) fn seed_filter(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *mut c_void,
     desc: *mut c_void,
     preds: *mut c_void,
@@ -306,7 +312,10 @@ pub(super) fn seed_filter(
     }
 }
 
-pub(super) fn pin_dynamic(rel: *mut c_void, pin: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(super) fn pin_dynamic(
+    rel: *mut sift_abi::HostRel,
+    pin: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
     unsafe {
         pg_try(move || crate::f2::storage::root::trampolines::sift_f2_pin_dyn(rel, pin).cast_mut())
     }
@@ -339,7 +348,7 @@ pub(super) fn subcol_zone(
 }
 
 pub(super) fn zone_admits(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     schema: *mut c_void,
     pin: *mut c_void,
     zone: *mut c_void,
@@ -367,7 +376,7 @@ pub(super) fn zone_admits(
 }
 
 pub(super) fn blocks_pred(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pin: *mut c_void,
     part: *mut c_void,
     def: *mut c_void,
@@ -596,7 +605,7 @@ pub(super) fn undecidable_qual() -> Result<(), SiftError> {
 
 pub(super) fn wide(
     store: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     reference: *mut c_void,
     cx: *mut c_void,
     attno: c_int,

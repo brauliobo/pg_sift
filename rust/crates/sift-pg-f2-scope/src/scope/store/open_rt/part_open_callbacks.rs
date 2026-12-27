@@ -65,10 +65,11 @@ pub(crate) unsafe fn sift_f2b_open_probe_pairs(
     _e: *mut SiftErrBuf,
 ) -> SiftStatus {
     let o = unsafe { &mut *o_ptr };
-    let mut pm =
-        unsafe { sift_f2s_probe_pairs(o.heap, o.owner, o.cfg, o.snap, o.km, o.keys, o.nkeys) };
+    let mut pm = unsafe {
+        sift_f2s_probe_pairs(o.heap, o.owner.cast(), o.cfg, o.snap, o.km, o.keys, o.nkeys)
+    };
     if pm.is_null() {
-        pm = unsafe { sift_f2s_load_pairs(o.heap, o.owner, o.cfg, o.snap, o.km, false) };
+        pm = unsafe { sift_f2s_load_pairs(o.heap, o.owner.cast(), o.cfg, o.snap, o.km, false) };
     }
     unsafe { (*o.p).pm = pm.cast() };
     SiftStatus::Ok
@@ -240,8 +241,8 @@ pub(crate) unsafe fn sift_f2s_scope_open(
     let storage = unsafe { &*storage_ptr };
     let mut store_raw = ptr::null_mut();
     unsafe {
-        pg_rs_call(storage.base, |eb| {
-            sift_pg_f2_store_open(storage.base, &mut store_raw, eb)
+        pg_rs_call(storage.base.cast(), |eb| {
+            sift_pg_f2_store_open(storage.base.cast(), &mut store_raw, eb)
         })
     };
     let mut req = COpenRequest {
@@ -267,7 +268,7 @@ pub(crate) unsafe fn sift_f2s_scope_open(
             span,
             complete_maps,
             live,
-            rel: storage.base,
+            rel: storage.base.cast(),
             owner: storage.summaries,
             heap: ptr::null_mut(),
             store: store_raw.cast(),
@@ -324,7 +325,11 @@ pub(crate) unsafe fn sift_f2s_scope_open(
             missing: 0,
             state: 0,
         };
-        unsafe { crate::pg_result(o.rel, || sift_rs_f2b_scope_open(&mut o, &req, &mut res)) };
+        unsafe {
+            crate::pg_result(o.rel.cast(), || {
+                sift_rs_f2b_scope_open(&mut o, &req, &mut res)
+            })
+        };
         if res.state == 0 {
             let _ = unsafe { sift_pg_mcxt_switch(o.old) };
             return o.sc;
@@ -392,7 +397,7 @@ pub(crate) unsafe fn sift_f2b_np_fill_inputs(
     for k in 0..plan.npartitions.max(0) as usize {
         let has_cd = !plan.tails.is_null() && unsafe { (*plan.tails.add(k)).has_col_delta };
         if !dirty && has_cd {
-            let cd_flags = unsafe { *(plan.tails.add(k).cast::<u8>().add(76).cast::<u16>()) };
+            let cd_flags = unsafe { *(plan.tails.add(k).byte_add(76).cast::<u16>()) };
             let bit = if time_slot == 0 {
                 SIFT_CDLA_DIRTY_TIME0
             } else {

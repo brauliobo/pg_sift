@@ -55,13 +55,13 @@ fn maint_op(op: c_int, io: &mut CF1MaintOp) -> Result<(), SiftError> {
 }
 
 fn promote_sealed_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     oldest: u32,
     vacuum: bool,
 ) -> Result<c_int, SiftError> {
     let mut prep = CF1MaintOp {
-        p0: rel,
+        p0: rel.cast(),
         p1: st,
         ..Default::default()
     };
@@ -75,7 +75,7 @@ fn promote_sealed_impl(
         sift_rs_f1_promote_sealed(pctx, metas, nsegs, oldest, vacuum, pressure, &mut promoted)
     };
     let mut fin = CF1MaintOp {
-        p0: rel,
+        p0: rel.cast(),
         p1: st,
         p2: pctx,
         u64_0: metas as usize as u64,
@@ -88,14 +88,14 @@ fn promote_sealed_impl(
 }
 
 fn with_f1_maint_lock(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     oldest: u32,
     wait: bool,
     f: impl FnOnce() -> Result<c_int, SiftError>,
 ) -> Result<c_int, SiftError> {
     let mut lio = CF1MaintOp {
-        p0: rel,
+        p0: rel.cast(),
         p1: st,
         u32_0: oldest,
         b0: wait,
@@ -107,7 +107,7 @@ fn with_f1_maint_lock(
     }
     let res = f();
     let mut uio = CF1MaintOp {
-        p0: rel,
+        p0: rel.cast(),
         ..Default::default()
     };
     let _ = maint_op(4, &mut uio);
@@ -115,7 +115,7 @@ fn with_f1_maint_lock(
 }
 
 pub(crate) fn promote_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     oldest: u32,
     vacuum: bool,
@@ -126,7 +126,7 @@ pub(crate) fn promote_rs(
 }
 
 pub(crate) fn settle_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     oldest: u32,
     wait: bool,
@@ -135,7 +135,7 @@ pub(crate) fn settle_rs(
     with_f1_maint_lock(rel, st, oldest, wait, || {
         let p = promote_sealed_impl(rel, st, oldest, false)?;
         let mut fio = CF1MaintOp {
-            p0: rel,
+            p0: rel.cast(),
             p1: st,
             u32_0: oldest,
             i0: steps,
@@ -151,7 +151,7 @@ pub(crate) fn settle_rs(
 /// # Safety
 /// `rel` and `st` must be valid pointers.
 pub unsafe fn sift_tbl_promote(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     oldest: u32,
     vacuum: bool,
@@ -165,7 +165,7 @@ pub unsafe fn sift_tbl_promote(
 /// # Safety
 /// `rel` and `st` must be valid pointers.
 pub unsafe fn sift_tbl_settle(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     oldest: u32,
     wait: bool,
@@ -219,7 +219,7 @@ pub fn sift_tbl_bulk_load_publish(relid: u32) {
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     tid: *mut CItemPointerData,
     _snap: *mut c_void,
     slot: *mut c_void,
@@ -273,7 +273,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
                     return Ok(res);
                 }
                 let mut fio = CF1CoreOp {
-                    p0: rel,
+                    p0: rel.cast(),
                     p1: st,
                     p2: tid.cast(),
                     p3: slot,
@@ -296,7 +296,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
 /// `rel` and `slot` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f1_complete_spec_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     slot: *mut c_void,
     _tok: u32,
     ok: bool,
@@ -306,7 +306,7 @@ pub unsafe extern "C" fn sift_tbl_f1_complete_spec_rs(
         tbl_pg_void(rel, || {
             let st = tbl_rel_impl(rel)?;
             let mut io = CF1CoreOp {
-                p0: rel,
+                p0: rel.cast(),
                 p1: st,
                 p2: slot,
                 u32_0: if ok { 0 } else { u32::from(SIFT_TBL_REC_DEAD) },

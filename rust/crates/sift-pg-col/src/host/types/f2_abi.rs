@@ -446,7 +446,7 @@ pub const SIFT_IOS_SELECTIVE: c_int = 2;
 #[cfg(feature = "host-pg")]
 pub type CLoadDictFn = Option<
     unsafe extern "C" fn(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         part: *const c_void,
         col: c_int,
         kind: c_int,

@@ -8,7 +8,7 @@ use core::ptr;
 
 use sift_abi::agg::{SVEC_I32, SVEC_STRVIEW};
 use sift_abi::pg::{NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::source_merge::cover_zone_update_minmax;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
@@ -80,8 +80,8 @@ pub(super) struct JoinSrc {
     pub base: CSiftAggSource,
     pub cx: *mut HostMemCtx,
     pub run_cx: *mut HostMemCtx,
-    pub rel: *mut c_void,
-    pub heap: *mut c_void,
+    pub rel: *mut HostRel,
+    pub heap: *mut HostRel,
     pub store: *mut CSiftF2Store,
     pub snap: *mut c_void,
     pub in_r: CSiftAggInput,
@@ -219,7 +219,7 @@ unsafe extern "C" fn src_fetch_cb(
         pg_rs_call(ptr::null_mut(), |eb| {
             ok = !sift_pg_src_store_op(
                 12,
-                (*s).heap,
+                (*s).heap.cast(),
                 false,
                 (*s).snap,
                 0,
@@ -319,7 +319,8 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
             } else {
                 ScanRelation::Index
             })
-            .open((*in_p).indexoid, eb);
+            .open((*in_p).indexoid, eb)
+            .cast();
             if err_failed(eb) {
                 mcxt_switch(old);
                 return err_status(eb);
@@ -338,7 +339,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
             (*s).heap = if (*in_p).is_table {
                 (*s).rel
             } else {
-                ScanRelation::Table.open(meta.indrelid, eb)
+                ScanRelation::Table.open(meta.indrelid, eb).cast()
             };
             (*s).store = meta.store.cast();
             if err_failed(eb) {
@@ -399,7 +400,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                 sift_pg_scan_exec_op(
                     1,
                     ptr::addr_of_mut!((*v).vet).cast(),
-                    (*s).heap,
+                    (*s).heap.cast(),
                     (*s).snap,
                     ptr::null_mut(),
                     ptr::null_mut(),
@@ -413,7 +414,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
             if !err_failed(eb) {
                 (*s).fslot = sift_pg_src_store_op(
                     6,
-                    (*s).heap,
+                    (*s).heap.cast(),
                     false,
                     ptr::null_mut(),
                     0,
@@ -512,10 +513,10 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
                 let rel = ScanRelation::Table.open((*in_p).indexoid, err);
                 return_on_error!(err, Ok(()));
                 let mut meta = CF2ScanRelMeta::default();
-                let _ = sift_pg_scan_rel_meta(rel, true, &mut meta, err);
+                let _ = sift_pg_scan_rel_meta(rel.cast(), true, &mut meta, err);
                 let (_qcx, snap) = pg_estate_info(estate, err);
                 let mut opts: CSiftStoreScanOpts = core::mem::zeroed();
-                opts.rel = rel;
+                opts.rel = rel.cast();
                 opts.store = meta.store.cast();
                 opts.snap = snap;
                 let scan = sift_pg_src_store_op(
@@ -543,19 +544,19 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
                         err,
                     );
                 }
-                ScanRelation::Table.close(rel, false, err);
+                ScanRelation::Table.close(rel.cast(), false, err);
             } else {
                 let irel = ScanRelation::Index.open((*in_p).indexoid, err);
                 return_on_error!(err, Ok(()));
                 let mut meta = CF2ScanRelMeta::default();
-                let _ = sift_pg_scan_rel_meta(irel, false, &mut meta, err);
+                let _ = sift_pg_scan_rel_meta(irel.cast(), false, &mut meta, err);
                 let heap = ScanRelation::Table.open(meta.indrelid, err);
                 if !err_failed(err) {
                     let _ =
                         sift_pg_src_store_op(9, irel, false, heap, 0, 0, out.cast(), estate, err);
                 }
-                ScanRelation::Table.close(heap, false, err);
-                ScanRelation::Index.close(irel, false, err);
+                ScanRelation::Table.close(heap.cast(), false, err);
+                ScanRelation::Index.close(irel.cast(), false, err);
             }
         }
         Ok(())

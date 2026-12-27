@@ -8,7 +8,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
@@ -69,8 +69,8 @@ pub struct CParWorker {
     pub _f0: u64,
     pub shared: *mut c_void,
     pub parts: *mut c_void,
-    pub heap: *mut c_void,
-    pub index: *mut c_void,
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
     pub info: *mut c_void,
     pub snapshot: *mut c_void,
     pub _f56: u64,
@@ -157,8 +157,7 @@ fn bufferalign(n: usize) -> usize {
 unsafe fn scan_of(sh: *mut CF2BuildShared) -> *mut c_void {
     // SAFETY: `sh` points to the shared DSM segment with space after `BUFFERALIGN(sizeof(CF2BuildShared))`.
     unsafe {
-        sh.cast::<u8>()
-            .add(bufferalign(core::mem::size_of::<CF2BuildShared>()))
+        sh.byte_add(bufferalign(core::mem::size_of::<CF2BuildShared>()))
             .cast()
     }
 }
@@ -166,7 +165,7 @@ unsafe fn scan_of(sh: *mut CF2BuildShared) -> *mut c_void {
 #[inline]
 unsafe fn range_out_of(sh: *mut CF2BuildShared) -> *mut CBuildRangeOut {
     // SAFETY: `sh.range_parts_offset` is a valid aligned offset in the DSM segment.
-    unsafe { sh.cast::<u8>().add((*sh).range_parts_offset).cast() }
+    unsafe { sh.byte_add((*sh).range_parts_offset).cast() }
 }
 
 #[inline]
@@ -419,7 +418,7 @@ unsafe fn compute_layout(
         };
         let mut pscan_est = 0usize;
         check_host(
-            sift_r3_par_scan_est_try(b.heap(), snapshot, &mut pscan_est, &mut eb),
+            sift_r3_par_scan_est_try(b.heap().cast(), snapshot, &mut pscan_est, &mut eb),
             &eb,
         )?;
         let scan_end = bufferalign(bufferalign(core::mem::size_of::<CF2BuildShared>()) + pscan_est);
@@ -451,8 +450,8 @@ unsafe fn compute_layout(
 unsafe fn init_shared(
     ldr: &CParLeader,
     lay: &ParLayout,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     concurrent: bool,
     leader: *mut c_void,
     nworkers: c_int,
@@ -537,7 +536,7 @@ unsafe fn init_shared(
                 sift_r3_par_stage_dsa_tranche_try(&mut sh.dsa_tranche, &mut eb),
                 &eb,
             )?;
-            let dsa_place = sh_ptr.cast::<u8>().add(lay.dsa_offset).cast();
+            let dsa_place = sh_ptr.byte_add(lay.dsa_offset).cast();
             check_host(
                 sift_r3_par_dsa_create_in_place_try(
                     dsa_place,
@@ -572,7 +571,7 @@ unsafe fn init_shared(
         )?;
         if lay.sort_bytes > 0 {
             sh.sort_offset = lay.scan_end;
-            sort.sharedsort = sh_ptr.cast::<u8>().add(lay.scan_end).cast();
+            sort.sharedsort = sh_ptr.byte_add(lay.scan_end).cast();
             check_host(
                 sift_r3_par_tuplesort_init_try(sort.sharedsort, sh.nparticipants, seg, &mut eb),
                 &eb,

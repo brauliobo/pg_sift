@@ -53,7 +53,7 @@ use crate::win::plan_node::*;
 /* ---- Planner ---- */
 
 pub struct WinPlan {
-    pub root: *mut c_void,
+    pub root: *mut sift_abi::HostPlannerInfo,
     pub rel: *mut c_void,
     pub out: *mut c_void,
     pub src: *const CSiftAggRelSource,
@@ -75,7 +75,7 @@ pub struct WinPlan {
 
 impl WinPlan {
     fn new(
-        root: *mut c_void,
+        root: *mut sift_abi::HostPlannerInfo,
         rel: *mut c_void,
         out: *mut c_void,
         src: *const CSiftAggRelSource,
@@ -344,7 +344,13 @@ unsafe fn window_finish(
         if p.part_mode == WIN_REGROUP {
             let tlist_vars = vars_of_tlist(p.scan_tlist)?;
             let est_g = c_try(|| {
-                estimate_num_groups(p.root, p.part, rel_rows, ptr::null_mut(), ptr::null_mut())
+                estimate_num_groups(
+                    p.root.cast(),
+                    p.part,
+                    rel_rows,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                )
             })?;
             let keep = planned_keep(p, &spec);
             if !sift_win_regroup_fits(
@@ -382,7 +388,14 @@ unsafe fn window_finish(
         let mut open = 0.0f64;
         let mut total = 0.0f64;
         c_try(|| {
-            sift_agg_source_scan_price(p.root, p.rel, p.src, 0, &raw mut open, &raw mut total)
+            sift_agg_source_scan_price(
+                p.root.cast(),
+                p.rel,
+                p.src,
+                0,
+                &raw mut open,
+                &raw mut total,
+            )
         })?;
         let whole_c = if whole {
             sift_agg_window_whole_cost((&raw const spec).cast(), rel_rows)
@@ -404,13 +417,24 @@ unsafe fn window_finish(
         let mth = methods_ptr(0);
         let fo = sift_agg_forced(open);
         let ft = sift_agg_forced(total);
-        c_try(|| sift_agg_add_path(p.out, mth, fo, ft, rows, pathkeys, priv_, ptr::null_mut()))?;
+        c_try(|| {
+            sift_agg_add_path(
+                p.out.cast(),
+                mth,
+                fo,
+                ft,
+                rows,
+                pathkeys,
+                priv_,
+                ptr::null_mut(),
+            )
+        })?;
         Ok(true)
     }
 }
 
-unsafe fn common_shape(root: *mut c_void) -> Result<bool, SiftError> {
-    let rtf = node_fields(19, root)?;
+unsafe fn common_shape(root: *mut sift_abi::HostPlannerInfo) -> Result<bool, SiftError> {
+    let rtf = node_fields(19, root.cast())?;
     let qf = node_fields(20, u64_p(rtf[0]))?;
     let fl = qf[1];
     let en = agg_enabled();
@@ -542,9 +566,9 @@ unsafe fn vars_any(
 }
 
 unsafe fn window_try(
-    root: *mut c_void,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     src: *const CSiftAggRelSource,
     wcs: *const c_void,
     wc: *const c_void,
@@ -552,8 +576,8 @@ unsafe fn window_try(
 ) -> Result<bool, SiftError> {
     let mut p = WinPlan::new(
         root,
-        input_rel,
-        output_rel,
+        input_rel.cast(),
+        output_rel.cast(),
         src,
         SWIN_MODE_WINDOW as i32,
         mode,
@@ -607,7 +631,7 @@ unsafe fn window_try(
             return Ok(false);
         }
         let pk = streamed_pathkeys(root, wc, mode)?;
-        let rows = f64::from_bits(node_fields(17, input_rel)?[5]);
+        let rows = f64::from_bits(node_fields(17, input_rel.cast())?[5]);
         window_finish(&mut p, pk, rows)
     }
 }
@@ -625,8 +649,8 @@ unsafe fn cut_asked(output_rel: *const c_void) -> Result<bool, SiftError> {
 }
 
 unsafe fn try_rel_sources<F>(
-    root: *mut c_void,
-    input_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
     mut try_mode: F,
 ) -> Result<(), SiftError>
 where
@@ -635,7 +659,8 @@ where
     // SAFETY: iterates usable relation sources and tries exact -> regroup modes.
     unsafe {
         let mut nsrc = 0i32;
-        let srcs = c_try(|| sift_agg_rel_sources_alloc(root, input_rel, &raw mut nsrc))?;
+        let srcs =
+            c_try(|| sift_agg_rel_sources_alloc(root.cast(), input_rel.cast(), &raw mut nsrc))?;
         for i in 0..(nsrc as usize) {
             let s = srcs.add(i);
             if !c_try(|| sift_agg_source_usable(s))? {
@@ -652,17 +677,17 @@ where
 }
 
 unsafe fn window_path(
-    root: *mut c_void,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<(), SiftError> {
-    let rtf = node_fields(19, root)?;
+    let rtf = node_fields(19, root.cast())?;
     let qf = node_fields(20, u64_p(rtf[0]))?;
     let wcs: *const c_void = u64_p(qf[5]);
     if (qf[1] & 2) == 0 || (qf[1] & 64) != 0 || wcs.is_null() {
         return Ok(());
     }
-    let out_exprs: *const c_void = u64_p(node_fields(18, output_rel)?[1]);
+    let out_exprs: *const c_void = u64_p(node_fields(18, output_rel.cast())?[1]);
     let mut best_wc: *const c_void = ptr::null();
     // SAFETY: checks window order compatibility and tries modes per source.
     unsafe {
@@ -673,7 +698,7 @@ unsafe fn window_path(
                 (&raw mut best_wc).cast(),
             )
         })? {
-            if cut_asked(output_rel)? {
+            if cut_asked(output_rel.cast())? {
                 c_try(|| {
                     sift_agg_arm_refused_by(
                         c"window".as_ptr(),
@@ -692,9 +717,9 @@ unsafe fn window_path(
 }
 
 unsafe fn distinct_try(
-    root: *mut c_void,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     src: *const CSiftAggRelSource,
     keys: *const c_void,
     rest: *const c_void,
@@ -703,8 +728,8 @@ unsafe fn distinct_try(
     let sorted = mode != WIN_REGROUP;
     let mut p = WinPlan::new(
         root,
-        input_rel,
-        output_rel,
+        input_rel.cast(),
+        output_rel.cast(),
         src,
         SWIN_MODE_DISTINCT_FIRST as i32,
         mode,
@@ -742,8 +767,8 @@ unsafe fn distinct_try(
             p.ord = ov;
             p.ord_flags = of;
         }
-        let of = node_fields(18, output_rel)?;
-        let rf = node_fields(17, input_rel)?;
+        let of = node_fields(18, output_rel.cast())?;
+        let rf = node_fields(17, input_rel.cast())?;
         let inv_tag = fast(10, 0, 1, 0) as i32;
         p.scan_tlist = c_try(|| sift_agg_scan_tlist(u64_p(of[1]), rf[0] as u32, inv_tag))?;
         let n = list_len(p.scan_tlist);
@@ -754,7 +779,7 @@ unsafe fn distinct_try(
                 return Ok(false);
             }
         }
-        let rtf = node_fields(19, root)?;
+        let rtf = node_fields(19, root.cast())?;
         let pk = if sorted {
             if rtf[5] != 0 {
                 u64_p(rtf[5])
@@ -766,7 +791,7 @@ unsafe fn distinct_try(
         };
         let rows = c_try(|| {
             estimate_num_groups(
-                root,
+                root.cast(),
                 p.part,
                 f64::from_bits(rf[5]),
                 ptr::null_mut(),
@@ -778,11 +803,11 @@ unsafe fn distinct_try(
 }
 
 unsafe fn distinct_path(
-    root: *mut c_void,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<(), SiftError> {
-    let rtf = node_fields(19, root)?;
+    let rtf = node_fields(19, root.cast())?;
     let qf = node_fields(20, u64_p(rtf[0]))?;
     let dc: *const c_void = u64_p(qf[4]);
     let sc: *const c_void = u64_p(qf[3]);
@@ -807,10 +832,10 @@ unsafe fn distinct_path(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_window_upper_paths(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     stage: c_int,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     _extra: *mut c_void,
 ) {
     // SAFETY: runs inside `pwt_pg_entry`.
@@ -818,7 +843,7 @@ pub unsafe extern "C" fn sift_agg_window_upper_paths(
         pwt_pg_entry(|| {
             if (stage != PG_UPPERREL_WINDOW && stage != PG_UPPERREL_DISTINCT)
                 || !common_shape(root)?
-                || !c_try(|| sift_agg_base_rel_ok(root, input_rel))?
+                || !c_try(|| sift_agg_base_rel_ok(root.cast(), input_rel.cast()))?
             {
                 return Ok(());
             }
@@ -834,7 +859,7 @@ pub unsafe extern "C" fn sift_agg_window_upper_paths(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_win_plan_path(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     _rel: *mut c_void,
     best: *mut c_void,
     tlist: *mut c_void,

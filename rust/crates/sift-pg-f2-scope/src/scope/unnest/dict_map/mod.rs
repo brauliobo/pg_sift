@@ -843,7 +843,7 @@ pub(crate) unsafe fn resolve_todo_all(
     for k in 0..nd {
         if dm.drv[k].active {
             let dr = dm.drv[k];
-            let pgout_k = unsafe { u.em.pgout.cast::<u8>().add(k * 584).cast::<c_void>() };
+            let pgout_k = unsafe { u.em.pgout.byte_add(k * 584).cast::<c_void>() };
             crate::try_status!(unsafe {
                 eval_expr_on_todo(
                     dm.gcx,

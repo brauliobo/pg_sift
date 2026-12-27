@@ -138,14 +138,20 @@ pub unsafe fn agg_hashed_test_raises(
     })
 }
 
-pub fn hashed_test_may_raise_impl(root: *mut c_void, sp: *mut c_void) -> Result<bool, SiftError> {
+pub fn hashed_test_may_raise_impl(
+    root: *mut sift_abi::HostPlannerInfo,
+    sp: *mut c_void,
+) -> Result<bool, SiftError> {
     let te = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(sp), 13])?[4]);
     hashed_test_raises_with(te, |fid, args, ty, ic| {
         planned_support_call_may_raise_impl(root, fid, args, ty, ic)
     })
 }
 
-pub unsafe fn agg_hashed_test_may_raise(root: *mut c_void, sp: *mut c_void) -> bool {
+pub unsafe fn agg_hashed_test_may_raise(
+    root: *mut sift_abi::HostPlannerInfo,
+    sp: *mut c_void,
+) -> bool {
     ile_pg_entry!(true, { hashed_test_may_raise_impl(root, sp) })
 }
 

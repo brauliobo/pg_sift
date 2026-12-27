@@ -19,13 +19,13 @@ use core::mem::size_of;
 use core::{ptr, slice};
 
 use crate::source::pred::set_meets_i64;
-use sift_abi::SiftErrBuf;
 use sift_abi::col::{
     SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_LE,
     SIFT_COLOP_LT, SIFT_COLOP_NOTNULL, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_INT8,
     SIFT_COLT_VARLENA,
 };
 use sift_abi::format::SIFT_ZONE_NONE;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_pg_agg_exec::sip::sift_sip_probe_granule;
 use sift_pg_f2_storage::manifest::core::sift_manifest_overlaps;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
@@ -48,7 +48,7 @@ pub use sift_pg_f2_storage::host::CSiftF2KeySetPrefix;
 
 #[derive(Copy, Clone, Debug)]
 struct ZoneSrc {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     part: *const c_void,
     zs: *const c_void,
@@ -58,7 +58,7 @@ struct ZoneSrc {
 #[allow(clippy::too_many_arguments)]
 #[inline]
 unsafe fn sift_f2_exc_blocks_pred(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     part: *const c_void,
     def: *const SiftColDef,
@@ -133,7 +133,7 @@ pub unsafe extern "C" fn sift_f2_scan_set_dyn_preds(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn table_range_admits(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     z: &CSiftColPrune,
     g: u32,
@@ -456,7 +456,7 @@ unsafe fn zone_admits(
 /// All pointers must match `sift_f2_zone_admits`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_zone_admits(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     schema: *const SiftColSchema,
     pin: *mut c_void,
     z: *const CSiftColPrune,
@@ -579,7 +579,7 @@ unsafe fn any_zone_excludes(
 /// All pointers must match `sift_f2_zones_exclude`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_zones_exclude(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *const c_void,
     schema: *const SiftColSchema,
     pin: *mut c_void,

@@ -5,7 +5,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::caps::SiftDerivedLinkHeader;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 
@@ -83,7 +83,7 @@ pub(crate) unsafe fn sift_f2b_hook_storage_ref_run(
         base
     } else {
         let mut p: *const c_void = ptr::null();
-        crate::try_status!(unsafe { sift_pg_plan_cache_get(st.summaries, &mut p, err) });
+        crate::try_status!(unsafe { sift_pg_plan_cache_get(st.summaries.cast(), &mut p, err) });
         p
     };
     unsafe { *out = sift_f2_scope_ref(pl, ord) };
@@ -94,7 +94,7 @@ pub(crate) use super::pack_open::sift_rs_f2b_scope_open_ref as sift_f2b_hook_sto
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_write_sections_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ord: i32,
     sec: *const CSecInput,
     nsec: i32,
@@ -131,7 +131,7 @@ pub(crate) unsafe fn sift_f2b_hook_write_sections_run(
 pub(crate) use super::store_structs::sift_pg_manifest_read_scopes as sift_f2b_hook_read_manifest_scopes;
 
 unsafe fn refs_extents(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     refs: &[CSiftManifestScopeRef],
     keep: Option<&[CSiftManifestScopeRef]>,
     err: *mut SiftErrBuf,
@@ -172,7 +172,7 @@ unsafe fn refs_extents(
 }
 
 unsafe fn release_made_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     refs: *mut CSiftManifestScopeRef,
     nr: i32,
     err: *mut SiftErrBuf,
@@ -196,7 +196,7 @@ unsafe fn release_made_inner(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_release_made_quiet(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     refs: *mut CSiftManifestScopeRef,
     nr: i32,
 ) {
@@ -219,7 +219,7 @@ fn to_ref_ids(refs: &[CSiftManifestScopeRef]) -> Vec<F2bScopeRefIdC> {
 }
 
 pub(crate) unsafe fn sift_f2b_hook_commit_scopes_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     refs: *mut CSiftManifestScopeRef,
     nrefs: i32,
     committed: *mut bool,
@@ -295,7 +295,7 @@ pub(crate) unsafe fn sift_f2b_hook_commit_scopes_run(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_commit_scopes_cas_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     refs: *mut CSiftManifestScopeRef,
     expect: *const CSiftManifestScopeRef,
     nrefs: i32,
@@ -326,7 +326,7 @@ pub(crate) unsafe fn sift_f2b_hook_commit_scopes_cas_run(
 }
 
 unsafe fn commit_scopes_cas_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     refs: *mut CSiftManifestScopeRef,
     expect: *const CSiftManifestScopeRef,
     nrefs: i32,
@@ -431,7 +431,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
     if sum.is_null() {
         return unsafe { sift_pg_base_readiness_eval(base, snap, st_out, err) };
     }
-    if !unsafe { sift_pg_index_ready_ok(sum) } {
+    if !unsafe { sift_pg_index_ready_ok(sum.cast()) } {
         unsafe { *st_out = SIFT_SCOPE_STALE };
         return SiftStatus::Ok;
     }
@@ -459,7 +459,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
         return SiftStatus::Ok;
     }
     let mut pl_ptr: *const c_void = ptr::null();
-    let st = unsafe { sift_pg_plan_cache_get_plan(base, &mut pl_ptr, err) };
+    let st = unsafe { sift_pg_plan_cache_get_plan(base.cast(), &mut pl_ptr, err) };
     if st != SiftStatus::Ok {
         return st;
     }
@@ -472,7 +472,11 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
     }
     let pl = unsafe { &*pl_ptr.cast::<CPlanSnapshot>() };
     let (sc, old) = match unsafe {
-        super::store_structs::enter_temp_mcxt_vac(sum, c"sift scope bridge check".as_ptr(), err)
+        super::store_structs::enter_temp_mcxt_vac(
+            sum.cast(),
+            c"sift scope bridge check".as_ptr(),
+            err,
+        )
     } {
         Ok(v) => v,
         Err(st) => return st,
@@ -481,7 +485,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
     let mut ok = true;
     let mut status = unsafe {
         sift_rs_f2b_scope_open_ref(
-            sum,
+            sum.cast(),
             &sref,
             (&raw mut m).cast(),
             SIFT_SMETA_OPEN_LAZY_TOPK,
@@ -563,7 +567,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
         }
         let _ = unsafe { sift_rs_f2a_scope_meta_close(&mut m, err) };
     }
-    unsafe { sift_pg_horizon_vac_end(sum) };
+    unsafe { sift_pg_horizon_vac_end(sum.cast()) };
     let _ = unsafe { sift_pg_mcxt_switch(old) };
     let _ = unsafe { sift_host_pg_mcxt_delete(sc.cast(), err) };
     if status == SiftStatus::Ok {

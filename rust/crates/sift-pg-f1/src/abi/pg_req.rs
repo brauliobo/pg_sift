@@ -66,11 +66,7 @@ impl SiftF1APgReq {
         r.i32s[0] = s;
         r
     }
-    #[inline]
-    pub fn p(mut self, idx: usize, v: *mut c_void) -> Self {
-        self.p[idx] = v;
-        self
-    }
+    sift_pg_base::frame_pointers!();
     #[inline]
     pub fn u64v(mut self, idx: usize, v: u64) -> Self {
         self.u64s[idx] = v;

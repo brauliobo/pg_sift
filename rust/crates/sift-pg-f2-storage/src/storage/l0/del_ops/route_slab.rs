@@ -5,7 +5,7 @@ use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_limit_get;
@@ -56,7 +56,7 @@ fn xid_resolved(page: *const u8) -> bool {
 }
 
 fn chain_ready_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
     tv_in: *const CPartTailViewBuf,
     head_page: *const u8,
@@ -153,7 +153,7 @@ fn chain_ready_impl(
 }
 
 fn find_entry(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     out: &mut CPartitionEntryBuf,
@@ -166,7 +166,7 @@ fn find_entry(
     Ok(found)
 }
 
-fn note_dead(rel: *mut c_void, part_id: u64, key_lo: *const u8) -> Result<(), SiftError> {
+fn note_dead(rel: *mut HostRel, part_id: u64, key_lo: *const u8) -> Result<(), SiftError> {
     let mut e = CPartitionEntryBuf([0; 192]);
     if find_entry(rel, part_id, key_lo, &mut e)? {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -176,7 +176,7 @@ fn note_dead(rel: *mut c_void, part_id: u64, key_lo: *const u8) -> Result<(), Si
 }
 
 fn forced_fold_at(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     e: &CPartitionEntryBuf,
     blocked_slab: &mut u32,
@@ -204,7 +204,7 @@ fn forced_fold_at(
 }
 
 fn blocked_forced_slab(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
 ) -> Result<u32, SiftError> {
@@ -217,7 +217,7 @@ fn blocked_forced_slab(
 }
 
 fn fills_last_page(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     n: c_int,
@@ -244,7 +244,7 @@ fn fills_last_page(
 }
 
 fn pend_del_foldable_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     growing: c_int,
@@ -269,7 +269,7 @@ fn pend_del_foldable_impl(
 }
 
 fn route_finish_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     mut part_id: u64,
     key_lo: *const u8,
     spec: *const c_void,
@@ -351,7 +351,7 @@ fn route_finish_impl(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pend_del_wait_reason(rel: *mut c_void, slab_busy: bool) -> u16 {
+pub unsafe extern "C" fn sift_pend_del_wait_reason(rel: *mut HostRel, slab_busy: bool) -> u16 {
     let mut flags = SIFT_PEND_DEL_WAITING;
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     if unsafe { sift_r3_del_rel_index_invalid(rel) } {
@@ -376,7 +376,7 @@ pub(crate) unsafe fn sift_l0_grace_due(rows: u32, pages: u32, inserters_settled:
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_pend_del_chain_ready_at(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
     tv: *const CPartTailViewBuf,
     head_page: *const u8,
@@ -408,7 +408,7 @@ pub unsafe fn sift_r3_pend_del_chain_ready_at(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_pend_del_foldable`.
 pub unsafe fn sift_pend_del_foldable(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: u64,
     p_2: *const u8,
     p_3: c_int,
@@ -424,7 +424,7 @@ pub unsafe fn sift_pend_del_foldable(
 }
 
 pub unsafe fn sift_r3_pend_del_foldable(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     growing: c_int,
@@ -447,13 +447,17 @@ pub unsafe fn sift_r3_pend_del_foldable(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_pend_del_request_ready`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pend_del_request_ready(p_0: *mut c_void, p_1: u64, p_2: *const u8) {
+pub unsafe extern "C" fn sift_pend_del_request_ready(
+    p_0: *mut sift_abi::HostRel,
+    p_1: u64,
+    p_2: *const u8,
+) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_result(p_0, || sift_r3_pend_del_request_ready(p_0, p_1, p_2)) };
 }
 
 pub unsafe fn sift_r3_pend_del_request_ready(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
 ) -> Result<(), SiftError> {
@@ -465,7 +469,7 @@ pub unsafe fn sift_r3_pend_del_request_ready(
 }
 
 fn request_fold_if_chain_ready(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
 ) -> Result<(), SiftError> {
@@ -496,7 +500,7 @@ fn request_fold_if_chain_ready(
 /// Caller upholds C-ABI invariants for `sift_pend_del_request_ready_at`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pend_del_request_ready_at(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: *const CPartitionEntryBuf,
     p_2: *const CPartTailViewBuf,
     p_3: bool,
@@ -510,7 +514,7 @@ pub unsafe extern "C" fn sift_pend_del_request_ready_at(
 }
 
 pub unsafe fn sift_r3_pend_del_request_ready_at(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
     tv: *const CPartTailViewBuf,
     head_ready: bool,
@@ -547,7 +551,7 @@ pub unsafe fn sift_r3_pend_del_request_ready_at(
 /// Caller upholds C-ABI invariants for `sift_del_route`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_del_route(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: u64,
     p_2: *const u8,
     p_3: *const CPendDelRec,
@@ -565,7 +569,7 @@ pub unsafe extern "C" fn sift_del_route(
 }
 
 pub unsafe fn sift_r3_del_route(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     recs: *const CPendDelRec,
@@ -688,7 +692,7 @@ pub unsafe fn sift_r3_del_route(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_del_route_range(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
@@ -736,7 +740,7 @@ pub unsafe fn sift_r3_del_route_range(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_del_route_finish`.
 pub unsafe extern "C" fn sift_del_route_finish(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: u64,
     p_2: *const u8,
     p_3: *const c_void,
@@ -747,7 +751,7 @@ pub unsafe extern "C" fn sift_del_route_finish(
 }
 
 pub unsafe fn sift_r3_del_route_finish(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     spec: *const c_void,
@@ -757,7 +761,7 @@ pub unsafe fn sift_r3_del_route_finish(
 }
 
 pub unsafe fn sift_r3_del_slab_flush(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     spec: *const c_void,
@@ -780,7 +784,7 @@ pub unsafe fn sift_r3_del_slab_flush(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_slab_due(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const CPartitionEntryBuf,
     horizon: u64,
     out: *mut CSlabDue,

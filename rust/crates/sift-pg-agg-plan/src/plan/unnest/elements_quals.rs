@@ -454,7 +454,7 @@ pub unsafe fn unnest_elem_quals_inner(p: *mut c_void) -> Result<bool, SiftError>
         let mut rr = SiftUnPgReq::default();
         rr.p[0] = *pv.elem_rel;
         let br = plan_op(5, rr)?.p[3];
-        let ordered = quals_in_order_inner(*pv.root, br)?;
+        let ordered = quals_in_order_inner((*pv.root).cast(), br)?;
         let mut steps = ptr::null_mut();
         let mut late = false;
         let mut pg = false;

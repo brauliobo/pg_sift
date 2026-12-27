@@ -4,7 +4,7 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_agg_vexpr::dim_cache_ops::{
     BitmapNodeSnap, DimCacheRefuse, DimPlanHost, DimShapeId, PlanNodeSnap, collect_plan,
     format_multi_identity_prefix, format_plain_identity,
@@ -41,7 +41,7 @@ struct RsDimPlanHost<'a> {
 }
 
 impl RsDimPlanHost<'_> {
-    fn add_stamp(&mut self, heap: *mut c_void) -> Result<DimCacheRefuse, SiftError> {
+    fn add_stamp(&mut self, heap: *mut HostRel) -> Result<DimCacheRefuse, SiftError> {
         let mut loc = CRelFileLocator::default();
         let (relid, rel_hash, _, _, has_rls) = rel_meta(heap, &mut loc, ptr::null_mut())?;
         if self.t.stamps.iter().any(|s| s.relid == relid) {
@@ -109,7 +109,7 @@ impl DimPlanHost for RsDimPlanHost<'_> {
             snap.kind = 1;
             snap.extra_unstable = dimcache_unstable(filters)?;
             snap.extra_type_sensitive = !snap.extra_unstable && dimcache_type_sensitive(filters)?;
-            let (relid, _, _, _, _) = rel_meta(heap, ptr::null_mut(), ptr::null_mut())?;
+            let (relid, _, _, _, _) = rel_meta(heap.cast(), ptr::null_mut(), ptr::null_mut())?;
             snap.relid = relid;
             snap.indexid = p1.w[1];
             snap.extra_str = if snap.extra_unstable {
@@ -137,7 +137,7 @@ impl DimPlanHost for RsDimPlanHost<'_> {
                 snap.kind = 4;
                 snap.extra_unstable = dimcache_unstable(bqual)?;
                 snap.extra_type_sensitive = !snap.extra_unstable && dimcache_type_sensitive(bqual)?;
-                let (relid, _, _, _, _) = rel_meta(heap, ptr::null_mut(), ptr::null_mut())?;
+                let (relid, _, _, _, _) = rel_meta(heap.cast(), ptr::null_mut(), ptr::null_mut())?;
                 snap.relid = relid;
                 snap.extra_str = if snap.extra_unstable {
                     String::new()
@@ -217,7 +217,7 @@ impl DimPlanHost for RsDimPlanHost<'_> {
     }
 
     fn add_stamp(&mut self, heap: usize) -> Result<DimCacheRefuse, SiftError> {
-        RsDimPlanHost::add_stamp(self, heap as *mut c_void)
+        RsDimPlanHost::add_stamp(self, heap as *mut HostRel)
     }
 }
 
@@ -344,7 +344,7 @@ fn multi_readable(t: &SiftDimTry, stamps: &[DimStamp]) -> Result<bool, SiftError
         let mut a = CoreAArgs::default();
         a.w[0] = 4;
         a.w[1] = s.index;
-        a.p[0] = t.stamps[i].heap;
+        a.p[0] = t.stamps[i].heap.cast();
         a.p[1] = (&raw const s.stamp).cast_mut().cast();
         a.p[2] = t.snap;
         ca_op(11, &mut a)?;
@@ -363,7 +363,7 @@ fn multi_stamp(t: &mut SiftDimTry) -> Result<bool, SiftError> {
         let mut a = CoreAArgs::default();
         a.w[0] = 5;
         a.w[1] = s.index;
-        a.p[0] = s.heap;
+        a.p[0] = s.heap.cast();
         a.p[1] = (&raw mut s.stamp).cast();
         a.p[2] = t.snap;
         ca_op(11, &mut a)?;

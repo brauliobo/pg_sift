@@ -4,7 +4,7 @@ use core::mem::zeroed;
 use core::ptr;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::cost_est::{
     AmCostOut, AmCostParams, CostPartCache, CostPartStats, NativeOrderCol, compute_am_cost,
     const_in_runs, estimate_parts_surv, is_integer_leaf, native_order_cols_match,
@@ -90,7 +90,7 @@ fn cost_clamp(v: f64, lo: f64, hi: f64) -> f64 {
 }
 
 unsafe fn cost_part_count(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     loc: CRelFileLocator,
     version: u64,
 ) -> Result<CostPartStats, sift_host::SiftError> {
@@ -101,7 +101,7 @@ unsafe fn cost_part_count(
         return Ok(s);
     }
     let mut ps = CPlanPartStats::default();
-    if unsafe { !sift_plan_cache_nparts(rel, version, &mut ps) } {
+    if unsafe { !sift_plan_cache_nparts(rel.cast(), version, &mut ps) } {
         let mut ents = ptr::null_mut();
         let mut nents: c_int = 0;
         let mut eb = SiftErrBuf::zeroed();
@@ -180,7 +180,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
                 }
                 let cres = (|| -> Result<(), sift_host::SiftError> {
                     let rows = ((inp.total_rows as f64) - (inp.total_dead as f64)).max(1.0);
-                    let ps = cost_part_count(rel, inp.locator, inp.manifest_version)?;
+                    let ps = cost_part_count(rel.cast(), inp.locator, inp.manifest_version)?;
                     let total_granules = (rows / SIFT_COST_GRANULE_ROWS).ceil().max(1.0);
                     let (parts_surv, total_units) = estimate_parts_surv(
                         rows,
@@ -297,7 +297,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
                     }
                     Ok(())
                 })();
-                sift_f2s3_cost_finish_close(rel);
+                sift_f2s3_cost_finish_close(rel.cast());
                 cres
             })
         });
@@ -329,7 +329,7 @@ pub unsafe fn sift_f2_integer_leaf(d: *const c_void) -> bool {
 /// # Safety
 /// `index` must be a valid open PostgreSQL index `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_native_order_matches(index: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_f2_native_order_matches(index: *mut HostRel) -> bool {
     // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(index, false, |out, eb| {

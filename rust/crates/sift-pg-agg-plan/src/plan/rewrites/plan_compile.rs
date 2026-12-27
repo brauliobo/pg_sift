@@ -83,7 +83,7 @@ pub fn plan_rel_impl(p: *const CAggPlan) -> Result<CSiftAggRel, SiftError> {
     Ok(CSiftAggRel {
         relid,
         reloid: ap.relid,
-        index: ap.index,
+        index: ap.index.cast(),
         colrel: ap.colrel,
         table: if ap.is_table {
             &raw const ap.sch

@@ -313,7 +313,10 @@ pub unsafe fn sift_rs_col_drain_writers(
 ///
 /// # Safety
 /// `fcinfo` must be a valid PG `FunctionCallInfo`; `err` must be writable.
-pub unsafe fn sift_rs_col_build_lock(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_col_build_lock(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     ffi_guard!(err, {
         let mut is_evtrig = false;
         // SAFETY: checks `CALLED_AS_EVENT_TRIGGER(fcinfo)` and extracts parsetree.

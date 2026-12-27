@@ -95,8 +95,8 @@ unsafe fn sift_rowbuf_add_granule_cols(
     }
 }
 #[inline]
-unsafe fn sift_corr_row_init(corr: *mut CCorrRowBuf, rel: *mut c_void, cx: *mut c_void) {
-    unsafe { crate::host::sift_corr_row_init(corr.cast(), rel, cx.cast()) }
+unsafe fn sift_corr_row_init(corr: *mut CCorrRowBuf, rel: *mut sift_abi::HostRel, cx: *mut c_void) {
+    unsafe { crate::host::sift_corr_row_init(corr.cast(), rel.cast(), cx.cast()) }
 }
 use crate::f2::preagg::api::delta_merge::sift_preagg_v2_subtract;
 use crate::f2::preagg::derived_v4_api::sift_derived_predicate_end;
@@ -191,7 +191,7 @@ struct RowBufGroupPatchCtx {
 
 #[inline]
 pub(super) unsafe fn sift_granule_open_part(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CPart,
     bytes: *const c_char,
     len: u32,
@@ -247,7 +247,7 @@ use crate::f2::preagg::common::{
 };
 #[inline]
 unsafe fn sift_part_read_granule_into(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CPart,
     g: u32,
     want: *const bool,
@@ -257,7 +257,7 @@ unsafe fn sift_part_read_granule_into(
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe {
         crate::f2::preagg::common::sift_part_read_granule_into(
-            rel,
+            rel.cast(),
             part.cast(),
             g,
             want,

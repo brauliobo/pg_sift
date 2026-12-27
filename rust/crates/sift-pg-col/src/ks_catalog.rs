@@ -2,7 +2,7 @@ use crate::leaves::access;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::host::f1::sift_rs_ks_intern;
 use crate::pg_prim::sift_cpg_get_attname;
@@ -171,7 +171,7 @@ pub unsafe fn sift_ks_drop_unused_for_heap_try(
             Err(s) => run_st = s,
         }
     }
-    unsafe { sift_cpg_table_close(heap, NO_LOCK) };
+    unsafe { sift_cpg_table_close(heap.cast(), NO_LOCK) };
     if run_st == SiftStatus::Ok {
         *cleaned_out = true;
     }
@@ -179,8 +179,8 @@ pub unsafe fn sift_ks_drop_unused_for_heap_try(
 }
 
 pub unsafe fn sift_ks_ensure_one_try(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     attno: i16,
     pending_store_out: *mut u32,
     err: *mut SiftErrBuf,
@@ -332,7 +332,7 @@ pub unsafe fn sift_ks_follow_names_try(heapoid: u32, err: *mut SiftErrBuf) -> Si
                     let mut existing = 0;
                     run_st = unsafe {
                         crate::ks_host::sift_ks_candidate(
-                            heap,
+                            heap.cast(),
                             col,
                             pass,
                             nsp,
@@ -373,7 +373,7 @@ pub unsafe fn sift_ks_follow_names_try(heapoid: u32, err: *mut SiftErrBuf) -> Si
                 if run_st != SiftStatus::Ok {
                     break;
                 }
-                let comm = ks_comment_cstr(col, unsafe { sift_cpg_rel_name(heap) });
+                let comm = ks_comment_cstr(col, unsafe { sift_cpg_rel_name(heap.cast()) });
                 run_st = unsafe { crate::ks_host::sift_ks_comment(store, comm.as_ptr(), err) };
                 if run_st != SiftStatus::Ok {
                     break;
@@ -382,7 +382,7 @@ pub unsafe fn sift_ks_follow_names_try(heapoid: u32, err: *mut SiftErrBuf) -> Si
         }
         Err(s) => run_st = s,
     }
-    unsafe { sift_cpg_table_close(heap, ACCESS_SHARE_LOCK) };
+    unsafe { sift_cpg_table_close(heap.cast(), ACCESS_SHARE_LOCK) };
     run_st
 }
 
@@ -572,7 +572,7 @@ pub unsafe extern "C" fn sift_keystore_intern(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_keystore_find(heap: *mut c_void, attno: i16) -> u32 {
+pub unsafe extern "C" fn sift_keystore_find(heap: *mut HostRel, attno: i16) -> u32 {
     unsafe {
         pg_rs_call_out(heap, 0, |out, eb| {
             sift_rs_ks_find(sift_cpg_rel_oid(heap), attno, out, eb)
@@ -583,7 +583,7 @@ pub unsafe extern "C" fn sift_keystore_find(heap: *mut c_void, attno: i16) -> u3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keystore_need(
     needs: *mut c_void,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     attno: i16,
 ) -> *mut c_void {
     unsafe {
@@ -608,7 +608,7 @@ pub unsafe extern "C" fn sift_keystore_need(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_keystore_ensure_all(needs: *mut c_void, index: *mut c_void) {
+pub unsafe extern "C" fn sift_keystore_ensure_all(needs: *mut c_void, index: *mut HostRel) {
     unsafe {
         pg_rs_call(index, |eb| {
             let mut arr = ptr::null_mut();

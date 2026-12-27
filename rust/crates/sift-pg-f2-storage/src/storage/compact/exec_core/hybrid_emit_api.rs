@@ -64,7 +64,7 @@ use crate::f2::consts::{
 };
 
 #[inline]
-pub unsafe fn sift_manifest_new_gen(rel: *mut c_void, n: u32) -> u64 {
+pub unsafe fn sift_manifest_new_gen(rel: *mut sift_abi::HostRel, n: u32) -> u64 {
     unsafe { crate::f2::storage::compact::exec_core::adopt_api::sift_manifest_new_gen(rel, n) }
 }
 
@@ -88,7 +88,7 @@ unsafe fn sift_part_add_tstride_section(
 }
 
 #[inline]
-unsafe fn sift_part_write(rel: *mut c_void, inp: *const CSiftPartIn) -> CSiftPartDesc {
+unsafe fn sift_part_write(rel: *mut sift_abi::HostRel, inp: *const CSiftPartIn) -> CSiftPartDesc {
     unsafe { super::rust_deps::sift_part_write(rel, inp.cast()) }
 }
 

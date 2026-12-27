@@ -12,7 +12,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use core::{ptr, slice};
 use sift_abi::pg::INVALID_OID;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_keystore::SIFT_KEYSTORE_META_FLAG;
 
 use crate::common::err_from_buf;
@@ -428,7 +428,7 @@ pub unsafe extern "C" fn sift_rs_ks_find(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_finish_layout`.
 pub unsafe extern "C" fn sift_rs_ks_finish_layout(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -442,7 +442,7 @@ pub unsafe extern "C" fn sift_rs_ks_finish_layout(
 pub unsafe extern "C" fn sift_rs_ks_ensure_all(
     needs: *const CKeystoreNeed,
     nneeds: usize,
-    index: *mut c_void,
+    index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {

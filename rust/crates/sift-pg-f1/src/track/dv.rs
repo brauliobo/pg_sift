@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicI64, Ordering};
 
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE, SiftMemTrackerC};
@@ -51,7 +51,7 @@ use super::transaction_hooks::{
 /// Rust-owned state backing opaque `SiftColDead *`.
 #[derive(Debug)]
 pub struct SiftColDeadRs {
-    index: *mut c_void,
+    index: *mut HostRel,
     log: *mut c_void,
     cxt: *mut HostMemCtx,
     xid: u32,
@@ -400,7 +400,7 @@ impl SiftColDeadRs {
 /// # Safety
 /// `index`, `log`, `old_rel`, `out` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_dead_begin(
-    index: *mut c_void,
+    index: *mut HostRel,
     log: *mut c_void,
     old_rel: *mut c_void,
     out: *mut *mut SiftColDeadRs,

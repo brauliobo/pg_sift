@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{RowLockEntry, RowLockKey};
 
@@ -278,7 +278,7 @@ use crate::common::{LW_EXCLUSIVE, LW_SHARED};
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-pub unsafe fn sift_tbl_rowlock_spec_done(rel: *mut c_void, tid: u64, succeeded: bool) -> bool {
+pub unsafe fn sift_tbl_rowlock_spec_done(rel: *mut HostRel, tid: u64, succeeded: bool) -> bool {
     let mut si: c_int = 0;
     let mut tag: *mut u8 = ptr::null_mut();
     // SAFETY: acquires stripe lock exclusively, updates entry, and unlocks.
@@ -304,7 +304,7 @@ pub unsafe fn sift_tbl_rowlock_spec_done(rel: *mut c_void, tid: u64, succeeded: 
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-pub unsafe fn sift_tbl_rowlock_staged_flushed(rel: *mut c_void, tid: u64) {
+pub unsafe fn sift_tbl_rowlock_staged_flushed(rel: *mut HostRel, tid: u64) {
     let mut si: c_int = 0;
     // SAFETY: acquires stripe lock exclusively, clears staged flag, and unlocks.
     unsafe {
@@ -321,7 +321,7 @@ pub unsafe fn sift_tbl_rowlock_staged_flushed(rel: *mut c_void, tid: u64) {
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-pub unsafe fn sift_tbl_rowlock_peek(rel: *mut c_void, tid: u64) -> CSiftRowLockPeek {
+pub unsafe fn sift_tbl_rowlock_peek(rel: *mut HostRel, tid: u64) -> CSiftRowLockPeek {
     let mut si: c_int = 0;
     // SAFETY: acquires stripe lock shared, peeks entry, and unlocks.
     unsafe {
@@ -339,7 +339,7 @@ pub unsafe fn sift_tbl_rowlock_peek(rel: *mut c_void, tid: u64) -> CSiftRowLockP
 /// # Safety
 /// `rel` and `snap` must be valid pointers; `entry` may be null.
 pub unsafe fn sift_tbl_rowlock_dirty_probe(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     tid: u64,
     entry: *const c_void,
     snap: *mut c_void,
@@ -369,7 +369,7 @@ pub unsafe fn sift_tbl_rowlock_dirty_probe(
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut c_void) {
+pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut HostRel) {
     let ntouched = sift_touched_count();
     if sift_touched_staged_count() == 0 || ntouched == 0 {
         return;
@@ -433,7 +433,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut c_void) {
 }
 
 fn probe_staged_key_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     key: u64,
     off: u16,
     xmin: *mut u32,
@@ -492,7 +492,7 @@ fn probe_staged_key_rs(
 /// # Safety
 /// `rel`, `xmin`, and `token` must be valid pointers.
 pub unsafe fn sift_tbl_rowlock_probe_staged(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     tid: u64,
     xmin: *mut u32,
     token: *mut u32,
@@ -536,7 +536,7 @@ unsafe extern "C" fn vac_collect_ovf_cb(e: *mut RowLockEntry, arg: *mut c_void) 
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-pub unsafe fn sift_tbl_rowlock_vacuum_mxid(rel: *mut c_void, oldest_mxact: u32) -> u32 {
+pub unsafe fn sift_tbl_rowlock_vacuum_mxid(rel: *mut HostRel, oldest_mxact: u32) -> u32 {
     // SAFETY: sweeps rowlock stripes for overflow MultiXactIds and clears dead ones.
     unsafe {
         tbl_pg_val(rel, || {

@@ -79,12 +79,7 @@ struct SiftAggSweep {
 #[inline]
 unsafe fn par_ref_at(plan: &CSiftParPlan, r: u32) -> *const CSiftParPartHdr {
     // SAFETY: `plan.refs` holds `plan.nrefs` elements of stride `plan.ref_bytes`.
-    unsafe {
-        plan.refs
-            .cast::<u8>()
-            .add(r as usize * plan.ref_bytes)
-            .cast()
-    }
+    unsafe { plan.refs.byte_add(r as usize * plan.ref_bytes).cast() }
 }
 
 unsafe fn rec_absorb_table(
@@ -359,8 +354,8 @@ pub unsafe extern "C" fn sift_agg_sweep_begin(
                 (*w).scan = c_try(|| {
                     begin_fn(
                         spec,
-                        (*src).heap,
-                        (*src).index,
+                        (*src).heap.cast(),
+                        (*src).index.cast(),
                         (*src).keys,
                         (*src).nkeys,
                         (*src).quals,

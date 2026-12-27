@@ -4,7 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::bm25::SiftSegEntry;
 use crate::build::{
@@ -27,8 +27,8 @@ pub unsafe fn sift_rs_col_ambuildphasename(phase: i64) -> *const c_char {
 /// # Safety
 /// `heap`, `index`, `info`, `out_res`, `eb` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_ambuild(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     info: *mut c_void,
     out_res: *mut *mut c_void,
     eb: *mut SiftErrBuf,
@@ -63,7 +63,7 @@ pub unsafe fn sift_rs_colb_budget(nslots: c_int) -> usize {
 
 /// # Safety
 /// `index` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_colb_segs_bound(index: *mut c_void, nsbs: u32) -> c_int {
+pub unsafe fn sift_rs_colb_segs_bound(index: *mut HostRel, nsbs: u32) -> c_int {
     // SAFETY: `index` is valid.
     unsafe { sift_r3_bld_segs_bound(index, nsbs) }
 }

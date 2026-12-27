@@ -3,7 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::common::{err_from_buf, scope_alloc};
@@ -31,8 +31,8 @@ const FOUND_RUNNING: c_int = 2;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CUniqueOrdered {
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     f: *const c_void,
     n: c_int,
     nulls_not_distinct: bool,
@@ -75,7 +75,7 @@ fn buf_push(
     Ok(())
 }
 
-fn spill(index: *mut c_void) -> Result<(), SiftError> {
+fn spill(index: *mut HostRel) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let rc = unsafe { sift_r3_uniq_stage_flush_try(index, &mut eb) };
@@ -101,7 +101,7 @@ pub unsafe fn sift_f2_unique_key_exact(typid: u32, collation: u32) -> bool {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_unique_order_matches(
-    index: *mut c_void,
+    index: *mut HostRel,
     f: *const c_void,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -120,8 +120,8 @@ pub unsafe fn sift_r3_f2_unique_order_matches(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_unique_order_begin(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     f: *const c_void,
     out: *mut *mut CUniqueOrdered,
 ) -> Result<(), SiftError> {
@@ -272,8 +272,8 @@ pub(crate) unsafe fn sift_r3_f2_unique_lookup(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_f2_unique_insert(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     values: *const usize,
     isnull: *const bool,
     heap_tid: *const CItemPointerData,
@@ -465,8 +465,8 @@ pub unsafe fn sift_r3_f2_unique_insert(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_unique_build_begin(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     npart: c_int,
     sort: *mut c_void,
     out: *mut *mut c_void,

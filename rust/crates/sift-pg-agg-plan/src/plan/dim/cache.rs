@@ -5,7 +5,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::hooks::sift_cache_register;
@@ -71,7 +71,7 @@ pub unsafe extern "C" fn dim_type_inval_cb(_arg: usize, _cacheid: i32, _hash: u3
 
 #[derive(Copy, Clone, Default, Debug)]
 pub struct DimStamp {
-    pub heap: *mut c_void,
+    pub heap: *mut HostRel,
     pub relid: u32,
     pub index: u32,
     pub rel_hash: u32,
@@ -117,7 +117,7 @@ pub struct SiftDimTry {
     pub mcx: *mut c_void,
     pub rcx: *mut c_void,
     pub snap: *mut c_void,
-    pub heap: *mut c_void,
+    pub heap: *mut HostRel,
     pub index: u32,
     pub index_loc: CRelFileLocator,
     pub stamp: CSiftConnStamp,
@@ -162,13 +162,13 @@ pub fn dimcache_expr_changed(e: &DimEnt, t: &SiftDimTry) -> bool {
 }
 
 pub fn rel_meta(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     loc_out: *mut CRelFileLocator,
     desc_copy_out: *mut *mut c_void,
 ) -> Result<(u32, u32, u32, *mut c_void, bool), SiftError> {
     let mut a = CoreAArgs::default();
     a.w[0] = 2;
-    a.p[0] = heap;
+    a.p[0] = heap.cast();
     a.p[1] = loc_out.cast();
     a.p[2] = desc_copy_out.cast();
     ca_op(11, &mut a)?;
@@ -385,8 +385,8 @@ pub fn dimcache_type_sensitive(node: *const c_void) -> Result<bool, SiftError> {
     Ok(false)
 }
 
-pub fn journal_index(heap: *mut c_void) -> Result<u32, SiftError> {
-    let a = crate::plan::node::ca_call(11, 0, 0, heap, ptr::null_mut())?;
+pub fn journal_index(heap: *mut HostRel) -> Result<u32, SiftError> {
+    let a = crate::plan::node::ca_call(11, 0, 0, heap.cast(), ptr::null_mut())?;
     let oids = a.p[1];
     let n = pg_list_len(oids)?;
     let mut found = 0u32;
@@ -395,7 +395,7 @@ pub fn journal_index(heap: *mut c_void) -> Result<u32, SiftError> {
         let mut c = CoreAArgs::default();
         c.w[0] = 1;
         c.w[1] = ioid;
-        c.p[0] = heap;
+        c.p[0] = heap.cast();
         ca_op(11, &mut c)?;
         if c.b[0] {
             found = ioid;
@@ -420,7 +420,7 @@ pub fn dimcache_readable(t: &SiftDimTry, stamp: &CSiftConnStamp) -> Result<bool,
     let mut a = CoreAArgs::default();
     a.w[0] = 4;
     a.w[1] = t.index;
-    a.p[0] = t.heap;
+    a.p[0] = t.heap.cast();
     a.p[1] = (stamp as *const CSiftConnStamp).cast_mut().cast();
     a.p[2] = t.snap;
     ca_op(11, &mut a)?;
@@ -429,7 +429,7 @@ pub fn dimcache_readable(t: &SiftDimTry, stamp: &CSiftConnStamp) -> Result<bool,
 
 pub fn dimcache_journal_try(
     t: &mut SiftDimTry,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     snap: *mut c_void,
 ) -> Result<bool, SiftError> {
     let (_, _, _, _, has_rls) = rel_meta(heap, ptr::null_mut(), ptr::null_mut())?;
@@ -459,7 +459,7 @@ pub fn dimcache_journal_stamp(t: &mut SiftDimTry) -> Result<bool, SiftError> {
     let mut a = CoreAArgs::default();
     a.w[0] = 5;
     a.w[1] = t.index;
-    a.p[0] = t.heap;
+    a.p[0] = t.heap.cast();
     a.p[1] = (&raw mut t.stamp).cast();
     a.p[2] = t.snap;
     ca_op(11, &mut a)?;
@@ -469,7 +469,7 @@ pub fn dimcache_journal_stamp(t: &mut SiftDimTry) -> Result<bool, SiftError> {
 
 #[derive(Debug)]
 pub struct PlainScan {
-    pub heap: *mut c_void,
+    pub heap: *mut HostRel,
     pub scan: *mut c_void,
     pub indexid: u32,
     pub filters: *mut c_void,
@@ -495,7 +495,7 @@ pub fn plain_scan(mut ps: *mut c_void) -> Result<Option<PlainScan>, SiftError> {
         }
         let p1 = crate::plan::node::ca_call(24, 1, 0, a.p[4], ptr::null_mut())?;
         return Ok(Some(PlainScan {
-            heap: a.p[7],
+            heap: a.p[7].cast(),
             scan: ps,
             indexid: p1.w[1],
             filters: a.p[6],
@@ -560,7 +560,7 @@ pub unsafe extern "C" fn sift_dimcache_whole_table(
     col: c_int,
     att: *mut i16,
 ) -> *mut c_void {
-    rs_out(|| {
+    (rs_out(|| {
         let Some(s) = plain_scan(ps)? else {
             return Ok(ptr::null_mut());
         };
@@ -580,7 +580,8 @@ pub unsafe extern "C" fn sift_dimcache_whole_table(
         // SAFETY: caller guarantees `att` is valid.
         unsafe { *att = attno };
         Ok(s.heap)
-    })
+    }))
+    .cast()
 }
 
 /// Returns whether `t` has taken a journal stamp (`sift_dimcache_stamped`).

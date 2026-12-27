@@ -5,7 +5,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::AtomicU64;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::vec::CSiftBatchSel;
@@ -23,8 +23,8 @@ use crate::abi::par::{CSiftParPartHdr, CSiftParPlan, SIFT_TOURN_MAX_KEYS, SIFT_W
 #[derive(Copy, Clone)]
 pub struct CSiftAggScanSrc {
     pub spec: *const CSiftAggSpec,
-    pub heap: *mut c_void,
-    pub index: *mut c_void,
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
     pub router: *const c_void,
     pub keys: *mut c_void,
     pub nkeys: c_int,
@@ -134,8 +134,8 @@ pub struct CSiftStoreParOps {
     pub begin: Option<
         unsafe extern "C" fn(
             *const CSiftAggSpec,
-            *mut c_void,
-            *mut c_void,
+            *mut sift_abi::HostRel,
+            *mut sift_abi::HostRel,
             *mut c_void,
             c_int,
             *const c_void,
@@ -542,7 +542,7 @@ pub struct CSiftWinShape {
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CTwoArm {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub sub: *mut c_void,
     pub cols: *mut c_void,
     pub id: *mut c_void,

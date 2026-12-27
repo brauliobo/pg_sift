@@ -11,7 +11,7 @@ use crate::tomb::rewrite::{tomb_append_seg_rs, tomb_lock_seg_rs, tomb_prep_rs};
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
 pub unsafe fn tomb_table_count(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: *const CSiftSegEntry,
     t: *const CSiftTombLog,
     n: *mut u64,
@@ -24,7 +24,7 @@ pub unsafe fn tomb_table_count(
 }
 
 pub unsafe fn tomb_read_page(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     generation: u64,
     blk: u32,
     from: u32,
@@ -65,14 +65,17 @@ pub unsafe extern "C" fn sift_tomb_init(
             size_of::<CHotLink>() as u32,
         );
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut a = SiftF1PgArgs::sub(3).p(0, t.cast());
+            let mut a = SiftF1PgArgs::sub(3).p(0, t);
             pg_op(10, &mut a, eb)
         });
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tomb_entries(rel: *mut c_void, dir: *const CSiftDirSnapshot) -> u64 {
+pub unsafe extern "C" fn sift_tomb_entries(
+    rel: *mut sift_abi::HostRel,
+    dir: *const CSiftDirSnapshot,
+) -> u64 {
     let ep = unsafe { sift_tomb_find_seg(dir.cast()) };
     if ep.is_null() {
         return 0;
@@ -94,7 +97,7 @@ pub unsafe extern "C" fn sift_tomb_entries(rel: *mut c_void, dir: *const CSiftDi
     n
 }
 
-unsafe fn with_locked_tomb_hdr<F>(rel: *mut c_void, t: *mut CSiftTombLog, f: F)
+unsafe fn with_locked_tomb_hdr<F>(rel: *mut sift_abi::HostRel, t: *mut CSiftTombLog, f: F)
 where
     F: FnOnce(i32, *mut u8, *mut SiftErrBuf) -> SiftStatus,
 {
@@ -126,7 +129,7 @@ where
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_set_chan(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     t: *mut CSiftTombLog,
     c: *const CSiftTombChan,
 ) {
@@ -171,7 +174,7 @@ pub unsafe extern "C" fn sift_tomb_set_chan(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_set_keys(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     t: *mut CSiftTombLog,
     k: *const CSiftTombKeys,
 ) {
@@ -210,8 +213,8 @@ pub(crate) unsafe extern "C" fn set_tomb_fmt_cb(
 ) {
     unsafe {
         let fmt = *(a.cast::<u8>());
-        let nsegs = ptr::read_unaligned(d.cast::<u8>().add(4).cast::<u16>()) as usize;
-        let segs = d.cast::<u8>().add(8).cast::<CSiftSegEntry>();
+        let nsegs = ptr::read_unaligned(d.byte_add(4).cast::<u16>()) as usize;
+        let segs = d.byte_add(8).cast::<CSiftSegEntry>();
         for i in 0..nsegs {
             let e = &mut *segs.add(i);
             if e.kind == sift_f1_store::dir_substrate::wire::SiftSegKind::Tomb as u8
@@ -224,7 +227,7 @@ pub(crate) unsafe extern "C" fn set_tomb_fmt_cb(
 }
 
 pub(crate) unsafe fn tomb_set_format_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     mut fmt: u8,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -238,12 +241,12 @@ pub(crate) unsafe fn tomb_set_format_rs(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tomb_set_format(rel: *mut c_void, fmt: u8) {
+pub unsafe extern "C" fn sift_tomb_set_format(rel: *mut sift_abi::HostRel, fmt: u8) {
     unsafe { pg_rs_call(rel, |eb| tomb_set_format_rs(rel, fmt, eb)) };
 }
 
 pub(crate) unsafe fn tomb_peek_keys_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     dir: *const CSiftDirSnapshot,
     k: *mut CSiftTombKeys,
     nentries: *mut u64,
@@ -288,7 +291,7 @@ pub(crate) unsafe fn tomb_peek_keys_rs(
 }
 
 pub unsafe fn sift_tomb_peek_keys(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     dir: *const CSiftDirSnapshot,
     k: *mut CSiftTombKeys,
     nentries: *mut u64,
@@ -302,7 +305,7 @@ pub unsafe fn sift_tomb_peek_keys(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_new_segment(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     kind: u32,
     format: u8,
 ) -> CSiftSegEntry {
@@ -409,7 +412,7 @@ pub(crate) fn size_of_page_edit() -> usize {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_prepare_update(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     t: *mut CSiftTombLog,
     ent: *const CSiftTomb,
 ) -> CSiftTombAppend {
@@ -442,7 +445,10 @@ pub unsafe extern "C" fn sift_tomb_prepare_update(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tomb_release_update(rel: *mut c_void, ap: *const CSiftTombAppend) {
+pub unsafe extern "C" fn sift_tomb_release_update(
+    rel: *mut sift_abi::HostRel,
+    ap: *const CSiftTombAppend,
+) {
     unsafe {
         let a = &*ap;
         UnlockReleaseBuffer(a.head);
@@ -453,7 +459,7 @@ pub unsafe extern "C" fn sift_tomb_release_update(rel: *mut c_void, ap: *const C
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_append_many(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     t: *mut CSiftTombLog,
     ents: *const CSiftTomb,
     n: c_int,
@@ -483,7 +489,7 @@ pub unsafe extern "C" fn sift_tomb_append_many(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_append(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     t: *mut CSiftTombLog,
     key: u64,
     xid: u32,

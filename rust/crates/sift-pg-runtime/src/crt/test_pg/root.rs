@@ -182,7 +182,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             Ok(Some(u64::from(a.n[1])))
         }
         78 => {
-            let n = fc_i32(fc, 0, err)?;
+            let n = fc_i32(fc.cast(), 0, err)?;
             for _ in 0..n {
                 let mut a = SiftCoreTestArgs::default().counts(&[1, 4]);
                 ct_op(6, &mut a, err)?;
@@ -190,7 +190,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             Ok(Some(n as u64))
         }
         79 => {
-            let on = fc_bool(fc, 0, err)?;
+            let on = fc_bool(fc.cast(), 0, err)?;
             unsafe { *sift_core_test_guc_var(50).cast::<bool>() = on };
             Ok(Some(u64::from(on)))
         }
@@ -237,13 +237,13 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             make_i64_array(&[a.u[0] as i64, a.u[1] as i64, a.u[2] as i64], err).map(Some)
         }
         82 => {
-            let (tids, ntid) = fc_array_raw(fc, 0, err)?;
-            let (lossy, nlossy) = fc_array_raw(fc, 1, err)?;
-            let maxbytes = fc_i64(fc, 2, err)?;
-            let (probes, nprobe) = fc_array_raw(fc, 3, err)?;
+            let (tids, ntid) = fc_array_raw(fc.cast(), 0, err)?;
+            let (lossy, nlossy) = fc_array_raw(fc.cast(), 1, err)?;
+            let maxbytes = fc_i64(fc.cast(), 2, err)?;
+            let (probes, nprobe) = fc_array_raw(fc.cast(), 3, err)?;
             let mut a = SiftCoreTestArgs::default()
                 .counts(&[2])
-                .pointers(&[tids.cast_mut().cast(), lossy.cast_mut().cast()])
+                .pointers((tids.cast_mut(), lossy.cast_mut()))
                 .signed(&[ntid as i64, nlossy as i64, maxbytes]);
             ct_op(6, &mut a, err)?;
             let f = a.p[2];
@@ -265,7 +265,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let tups = unsafe { ptr::read_unaligned(fp.add(48).cast::<u64>()) };
             let arr = make_bool_array(&has, err)?;
             res_row(
-                fc,
+                fc.cast(),
                 &[nsb, ep, lp, tups, arr, mismatches as u64],
                 &[false; 6],
                 err,
@@ -274,17 +274,17 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         }
         83 => {
             let mut oa = SiftCoreTestArgs::default()
-                .counts(&[0, fc_oid(fc, 0, err)?])
+                .counts(&[0, fc_oid(fc.cast(), 0, err)?])
                 .signed(&[PG_ACCESS_SHARE_LOCK]);
             ct_op(2, &mut oa, err)?;
             let rel = oa.p[0];
-            let mut ma = SiftCoreTestArgs::default().counts(&[3]).pointers(&[rel]);
+            let mut ma = SiftCoreTestArgs::default().counts(&[3]).pointers((rel,));
             ct_op(6, &mut ma, err)?;
-            close_rel(rel, PG_ACCESS_SHARE_LOCK, err)?;
+            close_rel(rel.cast(), PG_ACCESS_SHARE_LOCK, err)?;
             Ok(Some(ma.i[0] as u64))
         }
         84 => {
-            let name = fc_text(fc, 0, err)?;
+            let name = fc_text(fc.cast(), 0, err)?;
             for &(n, pid) in PHASE_TABLE {
                 if n == name {
                     return Ok(Some(pid as u64));
@@ -299,13 +299,13 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         }
         85..=89 => {
             let mut a = SiftCoreTestArgs::default()
-                .counts(&[4, id - 85, fc_oid(fc, 0, err)?])
-                .signed(&[i64::from(fc_i32(fc, 1, err)?)]);
+                .counts(&[4, id - 85, fc_oid(fc.cast(), 0, err)?])
+                .signed(&[i64::from(fc_i32(fc.cast(), 1, err)?)]);
             if id == 86 {
-                a.b[0] = fc_bool(fc, 2, err)?;
+                a.b[0] = fc_bool(fc.cast(), 2, err)?;
             }
             if id == 88 || id == 89 {
-                a.i[1] = i64::from(fc_i32(fc, 2, err)?);
+                a.i[1] = i64::from(fc_i32(fc.cast(), 2, err)?);
             }
             ct_op(6, &mut a, err)?;
             Ok(Some(if id == 85 {
@@ -317,14 +317,14 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             }))
         }
         90 => {
-            let jb = fc_jsonb(fc, 0, err)?;
-            let mut a = SiftCoreTestArgs::default().counts(&[5]).pointers(&[fc, jb]);
+            let jb = fc_jsonb(fc.cast(), 0, err)?;
+            let mut a = SiftCoreTestArgs::default().counts(&[5]).pointers((fc, jb));
             ct_op(6, &mut a, err)?;
             Ok(None)
         }
         91 => {
             for (idx, nm) in [(0u32, "kind"), (1, "as_vacuum"), (2, "a"), (3, "b")] {
-                let (_, is_null, nargs) = fc_arg(fc, idx, err)?;
+                let (_, is_null, nargs) = fc_arg(fc.cast(), idx, err)?;
                 if idx >= nargs || is_null {
                     return Err(ct_err_code(
                         ERRCODE_INVALID_PARAMETER_VALUE,
@@ -334,7 +334,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                     ));
                 }
             }
-            let kind = fc_text(fc, 0, err)?;
+            let kind = fc_text(fc.cast(), 0, err)?;
             let k = match kind.as_str() {
                 "update" => 0u32,
                 "insert" => 1,
@@ -353,20 +353,20 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 }
             };
             let mut a = SiftCoreTestArgs::default()
-                .flags(&[fc_bool(fc, 1, err)?])
-                .counts(&[6, k, fc_oid(fc, 2, err)?, fc_oid(fc, 3, err)?]);
+                .flags(&[fc_bool(fc.cast(), 1, err)?])
+                .counts(&[6, k, fc_oid(fc.cast(), 2, err)?, fc_oid(fc.cast(), 3, err)?]);
             ct_op(6, &mut a, err)?;
             Ok(Some(0))
         }
         92 => {
-            let v = fc_i64(fc, 0, err)? as u32;
+            let v = fc_i64(fc.cast(), 0, err)? as u32;
             unsafe { sift_ring_test_start = v };
             sift_rs_ring_test_clear();
             Ok(Some(0))
         }
         93 => {
-            srf_init(fc, err)?;
-            let old = switch_mcxt(srf_per_query_mcxt(fc, err)?);
+            srf_init(fc.cast(), err)?;
+            let old = switch_mcxt(srf_per_query_mcxt(fc.cast(), err)?);
             let n = sift_rs_ring_test_count();
             let r: CtResult<()> = (|| {
                 for i in 0..n {
@@ -383,7 +383,12 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                         )
                     } {
                         let ns = unsafe { CStr::from_ptr(name.as_ptr()) }.to_string_lossy();
-                        srf_put(fc, &[text_datum(&ns, err)?, takes, wraps], &[false; 3], err)?;
+                        srf_put(
+                            fc.cast(),
+                            &[text_datum(&ns, err)?, takes, wraps],
+                            &[false; 3],
+                            err,
+                        )?;
                     }
                 }
                 Ok(())
@@ -392,8 +397,8 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             r.map(|()| Some(0))
         }
         94 => {
-            let slots = fc_i32(fc, 0, err)? as u32;
-            let steps = fc_i32(fc, 1, err)? as u32;
+            let slots = fc_i32(fc.cast(), 0, err)? as u32;
+            let steps = fc_i32(fc.cast(), 1, err)? as u32;
             let mut ok = false;
             let st = unsafe { sift_rs_ring_test_walk(slots, steps, &mut ok, err) };
             if st.is_ok() {
@@ -404,16 +409,16 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         }
         95 => {
             let mut oa = SiftCoreTestArgs::default()
-                .counts(&[0, fc_oid(fc, 0, err)?])
+                .counts(&[0, fc_oid(fc.cast(), 0, err)?])
                 .signed(&[PG_ACCESS_SHARE_LOCK]);
             ct_op(2, &mut oa, err)?;
             let rel = oa.p[0];
             let mut wa = SiftCoreTestArgs::default()
                 .counts(&[7, 0])
-                .pointers(&[rel])
-                .unsigned(&[fc_fxid(fc, 1, err)?]);
+                .pointers((rel,))
+                .unsigned(&[fc_fxid(fc.cast(), 1, err)?]);
             ct_op(6, &mut wa, err)?;
-            close_rel(rel, PG_ACCESS_SHARE_LOCK, err)?;
+            close_rel(rel.cast(), PG_ACCESS_SHARE_LOCK, err)?;
             Ok(Some(u64::from(wa.b[0])))
         }
         _ => Err(ct_err("unknown root test id", err)),

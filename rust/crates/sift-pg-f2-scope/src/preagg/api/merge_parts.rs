@@ -84,7 +84,7 @@ pub unsafe extern "C" fn sift_preagg_merge_dictionary(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_union_part_dicts(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     leaf: c_int,
     parts: *const *const c_void,
     n: c_int,
@@ -490,7 +490,7 @@ pub unsafe extern "C" fn sift_preagg_merge_parts(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_global_subtract_ledger(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     previous: *const SiftDerivedLedger,
     current: *const SiftDerivedLedger,
     prior: *const SiftDerivedRecord,

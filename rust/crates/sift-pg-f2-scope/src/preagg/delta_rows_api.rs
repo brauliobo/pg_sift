@@ -29,7 +29,7 @@ const SIFT_CD_ATT_TID_REMAP_BIT: u64 = 1;
 
 #[repr(C)]
 struct CF2GranOffer {
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     _pad0: [u8; 16],
     g: u32,

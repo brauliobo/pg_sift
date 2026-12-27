@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicI8, Ordering};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_col_am::dispatch::{
     CompareType, SIFT_FORMAT1_MAJOR, translate_cmptype, translate_strategy,
 };
@@ -131,8 +131,8 @@ pub unsafe fn sift_rs_col_flush_held(err: *mut SiftErrBuf) -> SiftStatus {
 /// # Safety
 /// All relation/info pointers must be valid PG handles; `out_res` and `err` must be writable.
 pub unsafe fn sift_rs_col_route_ambuild(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     info: *mut c_void,
     out_res: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -169,7 +169,7 @@ pub unsafe fn sift_rs_col_route_ambuild(
 /// # Safety
 /// `index` must be a valid PG `Relation`; `err` must be writable.
 pub unsafe fn sift_rs_col_route_ambuildempty(
-    index: *mut c_void,
+    index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -200,11 +200,11 @@ pub unsafe fn sift_rs_col_route_ambuildempty(
 /// Pointers must match PG's `aminsert` ABI; `out_inserted` and `err` must be writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_route_aminsert(
-    index: *mut c_void,
+    index: *mut HostRel,
     values: *mut c_void,
     isnull: *mut bool,
     heap_tid: *mut c_void,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     check_unique: c_int,
     index_unchanged: bool,
     index_info: *mut c_void,
@@ -244,7 +244,7 @@ pub unsafe fn sift_rs_col_route_aminsert(
 }
 
 unsafe fn route_vacuum_common(
-    index: *mut c_void,
+    index: *mut HostRel,
     stats: *mut c_void,
     out: *mut *mut c_void,
     run_fn: impl FnOnce(*mut *mut c_void, *mut SiftErrBuf) -> SiftStatus,
@@ -273,7 +273,7 @@ unsafe fn route_vacuum_common(
 /// # Safety
 /// Pointers must match PG's `ambulkdelete` ABI; `out` and `err` must be writable.
 pub unsafe fn sift_rs_col_route_ambulkdelete(
-    index: *mut c_void,
+    index: *mut HostRel,
     info: *mut c_void,
     stats: *mut c_void,
     cb: *mut c_void,
@@ -296,7 +296,7 @@ pub unsafe fn sift_rs_col_route_ambulkdelete(
 /// # Safety
 /// Pointers must match PG's `amvacuumcleanup` ABI; `out` and `err` must be writable.
 pub unsafe fn sift_rs_col_route_amvacuumcleanup(
-    index: *mut c_void,
+    index: *mut HostRel,
     info: *mut c_void,
     stats: *mut c_void,
     out: *mut *mut c_void,
@@ -380,7 +380,7 @@ pub unsafe fn sift_rs_col_route_ambuildphasename(
 /// # Safety
 /// `index` must be a valid PG `Relation`; `out` and `err` must be writable.
 pub unsafe fn sift_rs_col_route_ambeginscan(
-    index: *mut c_void,
+    index: *mut HostRel,
     nkeys: c_int,
     norderbys: c_int,
     out: *mut *mut c_void,
@@ -412,7 +412,7 @@ pub unsafe fn sift_rs_col_route_ambeginscan(
 /// # Safety
 /// `index` must be a valid PG `Relation`; `out` and `err` must be writable.
 pub unsafe fn sift_rs_col_route_amcanreturn(
-    index: *mut c_void,
+    index: *mut HostRel,
     attno: c_int,
     out: *mut bool,
     err: *mut SiftErrBuf,

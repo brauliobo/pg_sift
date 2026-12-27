@@ -29,7 +29,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
 
 pub(crate) use sift_abi::ffi::CSiftExtent;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::SiftScopePoolC;
 use crate::shared::CSiftPartitionEntry;
@@ -118,8 +118,8 @@ pub struct CScopeCursor {
     pub input: *mut CScopeInput,
     pub file: *mut c_void,
     pub cx: *mut c_void,
-    pub rel: *mut c_void,
-    pub heap: *mut c_void,
+    pub rel: *mut HostRel,
+    pub heap: *mut HostRel,
     pub store: *mut c_void,
     pub cfg: *const c_void,
     pub snap: *mut c_void,
@@ -272,7 +272,7 @@ pub(crate) unsafe fn sift_pg_mem_budget_maint(div: i32, min_mb: i32) -> u64 {
 pub(crate) use crate::host::sift_fsm_meta_move_set as sift_pg_fsm_meta_move_set;
 
 #[inline]
-pub(crate) unsafe fn sift_pg_horizon_vac_end(rel: *mut c_void) {
+pub(crate) unsafe fn sift_pg_horizon_vac_end(rel: *mut HostRel) {
     unsafe { crate::host::sift_horizon_vacuum_read_end(rel) };
 }
 
@@ -385,7 +385,7 @@ pub(crate) fn payload_pages(bytes: u64) -> u64 {
 }
 
 pub(crate) unsafe fn enter_temp_mcxt_vac(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     name: *const c_char,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, *mut c_void), SiftStatus> {

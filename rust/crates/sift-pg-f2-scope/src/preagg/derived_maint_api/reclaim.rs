@@ -32,7 +32,7 @@ use super::tail::{
 ///
 /// # Safety
 /// `index` must be valid.
-pub(crate) unsafe fn derived_reclaim_due(index: *mut c_void) -> bool {
+pub(crate) unsafe fn derived_reclaim_due(index: *mut sift_abi::HostRel) -> bool {
     // SAFETY: delegates to `derived_reclaim_at_pct`.
     unsafe { derived_reclaim_at_pct(index, SIFT_TAIL_SHRINK_FREE_PCT) }
 }
@@ -42,7 +42,7 @@ pub(crate) unsafe fn derived_reclaim_due(index: *mut c_void) -> bool {
 /// # Safety
 /// `index` must be valid.
 pub(crate) unsafe fn derived_reclaim_pre(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     blocks: u32,
     is_preagg: bool,
 ) -> CDerivedPreReclaim {
@@ -92,7 +92,7 @@ pub(crate) unsafe fn derived_reclaim_pre(
 /// # Safety
 /// `index` and `meta_out` must be valid.
 pub(crate) unsafe fn derived_fresh_tail(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     blocks_before: u32,
     meta_out: *mut c_void,
 ) -> bool {
@@ -129,7 +129,11 @@ pub(crate) unsafe fn derived_fresh_tail(
     }
 }
 
-unsafe fn derived_tail_pinned(index: *mut c_void, meta: *const c_void, cut: u32) -> bool {
+unsafe fn derived_tail_pinned(
+    index: *mut sift_abi::HostRel,
+    meta: *const c_void,
+    cut: u32,
+) -> bool {
     // SAFETY: zero live `Drop` locals across PG/spool calls.
     unsafe {
         let mut previous = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
@@ -183,7 +187,7 @@ unsafe fn derived_tail_pinned(index: *mut c_void, meta: *const c_void, cut: u32)
     }
 }
 
-unsafe fn rehome_tail_meta_slabs(index: *mut c_void) -> bool {
+unsafe fn rehome_tail_meta_slabs(index: *mut sift_abi::HostRel) -> bool {
     // SAFETY: `index` is valid.
     unsafe {
         let mut meta_buf = [0u8; 512];
@@ -223,7 +227,7 @@ unsafe fn rehome_tail_meta_slabs(index: *mut c_void) -> bool {
 /// # Safety
 /// `index` must be valid.
 pub(crate) unsafe fn derived_reclaim_after(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     claim: *const c_void,
     skip_gen_from: u64,
 ) -> c_int {
@@ -275,7 +279,10 @@ pub(crate) unsafe fn derived_reclaim_after(
 /// # Safety
 /// `index` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_reclaim(index: *mut c_void, claim: *const c_void) -> c_int {
+pub unsafe extern "C" fn sift_derived_reclaim(
+    index: *mut sift_abi::HostRel,
+    claim: *const c_void,
+) -> c_int {
     // SAFETY: delegates with `skip_gen_from = 0`.
     unsafe { derived_reclaim_after(index, claim, 0) }
 }

@@ -80,7 +80,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
             sift_pg_w5a_part_open_desc(fz.index, d.cast(), part_id as u32, &mut part, eb)
         });
     }
-    let ngranules = unsafe { *(part.cast::<u8>().add(48).cast::<u32>()) };
+    let ngranules = unsafe { *(part.byte_add(48).cast::<u32>()) };
     if ngranules > 0 {
         if fz.wb.is_null() {
             unsafe { worker_builders_init(fz, store.cast()) };
@@ -636,8 +636,8 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
             r.merge_peak_bytes = r.merge_peak_bytes.max(peak as i64);
         });
         let st = CScopeStorageFull {
-            base: fz.index,
-            summaries: fz.index,
+            base: fz.index.cast(),
+            summaries: fz.index.cast(),
             summary_gen: 0,
             build: ptr::null_mut(),
             publication_cost: 0,

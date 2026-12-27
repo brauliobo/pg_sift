@@ -9,7 +9,7 @@ use core::slice;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::shared::externs::sift_f2e_pg_collate_is_c;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_agg::proj::{
     ProjKeyClass, proj_cell_kind_of, proj_key_class_of, proj_part_binary_search,
     proj_query_pred_classify,
@@ -54,7 +54,7 @@ struct CSiftProjServeIn {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggProjSource {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub name: [c_char; 64],
     pub spec: CSiftProjSpec,
     pub parts: CSiftProjParts,
@@ -613,7 +613,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_preds_of_keys(
         }
         for i in 0..n {
             // SAFETY: `i < n` within `keys` (`sk_stride` bytes per `ScanKeyData`).
-            let sk_i = unsafe { keys.cast::<u8>().add(i * sk_stride).cast::<c_void>() };
+            let sk_i = unsafe { keys.byte_add(i * sk_stride).cast::<c_void>() };
             // SAFETY: compiles key `i`.
             let mut ok = false;
             // SAFETY: caller guarantees valid C-ABI pointers and bounds.

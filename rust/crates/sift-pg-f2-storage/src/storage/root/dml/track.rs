@@ -7,7 +7,7 @@ use core::mem::zeroed;
 use core::ptr;
 use std::collections::HashMap;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::CRelFileLocator;
@@ -126,7 +126,7 @@ unsafe extern "C" fn unchanged_subxact_abort_cb(subid: u32) {
 
 /// Called from C trigger delta staging to consume an unchanged note.
 pub(crate) unsafe fn sift_f2s3_trk_unchanged_take_rs(
-    index: *mut c_void,
+    index: *mut HostRel,
     new_tid: *const c_void,
 ) -> bool {
     let mut loc: CRelFileLocator = unsafe { zeroed() };
@@ -148,7 +148,7 @@ pub(crate) unsafe fn sift_f2s3_trk_unchanged_take_rs(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_track_note_unchanged(index: *mut c_void, new_tid: *const c_void) {
+pub unsafe extern "C" fn sift_f2_track_note_unchanged(index: *mut HostRel, new_tid: *const c_void) {
     let mut on = false;
     let mut loc: CRelFileLocator = unsafe { zeroed() };
     let mut tid = 0u64;
@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_f2_track_note_unchanged(index: *mut c_void, new_ti
     });
 }
 
-pub unsafe extern "C" fn sift_f2_track_trigger(fcinfo: *mut c_void) -> usize {
+pub unsafe extern "C" fn sift_f2_track_trigger(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), 0usize, |out, eb| {
             sift_f2s3_trk_trigger_try(fcinfo, out, eb)
@@ -201,8 +201,8 @@ pub unsafe extern "C" fn sift_f2_track_trigger(fcinfo: *mut c_void) -> usize {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_track_install(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     concurrent: bool,
 ) {
     unsafe {
@@ -214,8 +214,8 @@ pub unsafe extern "C" fn sift_f2_track_install(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_track_swap_witness(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     witness: *mut u32,
 ) -> bool {
     unsafe {
@@ -240,12 +240,12 @@ pub unsafe extern "C" fn sift_f2_track_swap_witness(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_track_seal(heap: *mut c_void, index: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_track_seal(heap: *mut HostRel, index: *mut HostRel) {
     unsafe { pg_rs_call(index, |eb| sift_f2s3_trk_seal_try(heap, index, eb)) };
 }
 
 pub unsafe fn sift_f2_track_seal_step(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     allow_rearm: bool,
     allow_probe: bool,
     enqueued_at: i64,
@@ -264,8 +264,8 @@ pub unsafe fn sift_f2_track_seal_step(
 }
 
 unsafe fn trigger_state(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
 ) -> Result<(bool, CTrackWitness), SiftError> {
     let mut heap_oid = 0u32;
     let mut index_oid = 0u32;
@@ -306,7 +306,7 @@ unsafe fn trigger_state(
     Ok((whole, witness))
 }
 
-unsafe fn track_seal_ask(index: *mut c_void, heap: *mut c_void) -> Result<(), SiftError> {
+unsafe fn track_seal_ask(index: *mut HostRel, heap: *mut HostRel) -> Result<(), SiftError> {
     let mut idx_oid = 0u32;
     let mut now = 0i64;
     let mut nap_us = 0i64;
@@ -362,8 +362,8 @@ unsafe fn track_seal_ask(index: *mut c_void, heap: *mut c_void) -> Result<(), Si
 }
 
 pub(super) unsafe fn track_readiness_ver(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     snap: *mut c_void,
     manifest_ver: *mut u64,
     have_ver: *mut bool,
@@ -445,8 +445,8 @@ pub(super) unsafe fn track_readiness_ver(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_track_readiness(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     snap: *mut c_void,
 ) -> c_int {
     unsafe {
@@ -461,8 +461,8 @@ pub unsafe extern "C" fn sift_f2_track_readiness(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_deletes_heard_ver(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     snap: *mut c_void,
     manifest_ver: *mut u64,
     have_ver: *mut bool,
@@ -480,14 +480,16 @@ pub unsafe extern "C" fn sift_f2_deletes_heard_ver(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_deletes_heard(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     snap: *mut c_void,
 ) -> bool {
     unsafe { sift_f2_track_readiness(index, heap, snap) == SIFT_SCOPE_READY }
 }
 
-unsafe fn read_track_state(index: *mut c_void) -> Result<(*mut c_void, bool, u32, u32), SiftError> {
+unsafe fn read_track_state(
+    index: *mut HostRel,
+) -> Result<(*mut c_void, bool, u32, u32), SiftError> {
     let mut heap = ptr::null_mut();
     let mut valid = false;
     let mut state_flags = 0u32;
@@ -504,12 +506,12 @@ unsafe fn read_track_state(index: *mut c_void) -> Result<(*mut c_void, bool, u32
         )
     };
     check_eb(st, &ceb)?;
-    Ok((heap, valid, state_flags, track_witness))
+    Ok((heap.cast(), valid, state_flags, track_witness))
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_track_state(
-    index: *mut c_void,
+    index: *mut HostRel,
     triggers: *mut bool,
     heard: *mut bool,
 ) {
@@ -517,8 +519,8 @@ pub unsafe extern "C" fn sift_f2_track_state(
         pg_rs_call(index, |eb| {
             run_ffi(eb, || {
                 let (heap, valid, state_flags, track_witness) = read_track_state(index)?;
-                let res = trigger_state(heap, index);
-                sift_f2s3_trk_close_heap(heap);
+                let res = trigger_state(heap.cast(), index);
+                sift_f2s3_trk_close_heap(heap.cast());
                 let (whole, witness) = res?;
                 *triggers = whole;
                 *heard = valid
@@ -531,6 +533,6 @@ pub unsafe extern "C" fn sift_f2_track_state(
     }
 }
 
-pub unsafe extern "C" fn sift_f2_track_reconcile(index: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_track_reconcile(index: *mut HostRel) {
     unsafe { pg_rs_call(index, |eb| sift_f2s3_trk_reconcile_try(index, eb)) };
 }

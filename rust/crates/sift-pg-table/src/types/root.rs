@@ -3,7 +3,7 @@
 use crate::types::{CChainStamp, CSiftPartitionEntry};
 use core::ffi::{c_int, c_void};
 use sift_abi::ffi::{CRelFileLocator, CSiftManifestScopeRef};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -95,7 +95,7 @@ pub struct CSiftPlanSnapshot {
 }
 
 unsafe extern "C" {
-    pub fn sift_f2_pg_horizon_vac_begin_try(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_f2_pg_horizon_vac_begin_try(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus;
 }
 
 unsafe extern "C" {
@@ -224,7 +224,7 @@ impl crate::types::TidIndex {
 
 #[derive(Debug)]
 pub struct TidScan {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub store: *mut c_void,
     pub view: *const crate::types::CSiftPlanSnapshot,
     pub index: *mut crate::types::TidIndex,

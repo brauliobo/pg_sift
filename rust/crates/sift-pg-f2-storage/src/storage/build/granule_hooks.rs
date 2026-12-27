@@ -12,7 +12,7 @@ use sift_abi::col::{
 };
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::hash::SIFT_FIB64;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{
     CColIn, CColPred, CGranuleDesc, CRowVer, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_GRANULE_ROWS,
@@ -138,7 +138,7 @@ fn set_err_msg(err: *mut SiftErrBuf, status: SiftStatus, msg: &str) -> SiftStatu
 /* ---- Marks hooks ---- */
 
 pub unsafe fn sift_f2d_part_key_marks_load_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *mut c_void,
     spec: *const CKeySpec,
     km_out: *mut *const c_void,
@@ -255,7 +255,7 @@ fn pred_prior_shape(op: i32) -> c_int {
 }
 
 pub unsafe fn sift_f2d_seed_filter_apply_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     d: *const c_void,
     preds: *const CColPred,
@@ -460,7 +460,7 @@ unsafe fn open_l0_granule_batch(
 }
 
 pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     rb: *mut c_void,
     spec: *const c_void,
     b: *const u8,
@@ -469,7 +469,7 @@ pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut v: CGranuleView = unsafe { zeroed() };
-    let (nrows, xmin, cmin) = match unsafe { open_l0_granule_batch(rel, b, &mut v, err) } {
+    let (nrows, xmin, cmin) = match unsafe { open_l0_granule_batch(rel.cast(), b, &mut v, err) } {
         Ok(x) => x,
         Err(st) => return st,
     };
@@ -544,13 +544,13 @@ pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
 }
 
 pub unsafe fn sift_f2d_l0_granule_batch_tids_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     b: *const u8,
     tids: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut v: CGranuleView = unsafe { zeroed() };
-    let (nrows, _, _) = match unsafe { open_l0_granule_batch(rel, b, &mut v, err) } {
+    let (nrows, _, _) = match unsafe { open_l0_granule_batch(rel.cast(), b, &mut v, err) } {
         Ok(x) => x,
         Err(st) => return st,
     };
@@ -709,7 +709,7 @@ unsafe fn w5_extract_cell(
 }
 
 pub unsafe fn sift_f2d_uniq_filter_begin_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     est_rows: u64,
     cx: *mut HostMemCtx,
     out_ptr: *mut *mut c_void,

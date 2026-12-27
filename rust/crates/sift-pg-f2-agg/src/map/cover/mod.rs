@@ -654,7 +654,7 @@ pub unsafe extern "C" fn sift_rs_map_preagg_try_granule(
             {
                 crate::preagg::core::sift_preagg_note_miss(
                     mr.misses.as_mut_ptr().cast(),
-                    or.rel,
+                    or.rel.cast(),
                     SLUG_NO_MATCHING_CUBE.as_ptr().cast::<c_char>(),
                     true,
                 );
@@ -697,7 +697,7 @@ pub unsafe extern "C" fn sift_rs_map_preagg_try_granule(
                 };
                 crate::preagg::core::sift_preagg_note_miss(
                     mr.misses.as_mut_ptr().cast(),
-                    or.rel,
+                    or.rel.cast(),
                     slug.as_ptr().cast::<c_char>(),
                     true,
                 );
@@ -759,7 +759,7 @@ pub unsafe fn sift_rs_map_preagg_cover(
             }
             let u = &*mr.u;
             out = sift_pg_map_cover_parts(
-                u.vet_heap,
+                u.vet_heap.cast(),
                 u.host,
                 snap,
                 u.ps.router,

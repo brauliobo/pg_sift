@@ -46,8 +46,8 @@ const VISIT_RANGES_WRITE: c_int = 3;
 
 fn check_unique_loop(
     shared: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
 ) -> Result<(), SiftError> {
     let mut sinfo = Bm25aSharedInfo::default();
     unsafe { bm25a_build_shared_info(shared, ptr::null(), &mut sinfo) };
@@ -63,8 +63,8 @@ fn check_unique_loop(
 
 pub(crate) fn ranges_check_unique(
     shared: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     sources: c_int,
 ) -> Result<(), SiftError> {
     unsafe { bm25a_ranges_spin_op(shared, SPIN_SET_UNIQUE_SOURCES, sources) };
@@ -74,8 +74,8 @@ pub(crate) fn ranges_check_unique(
 
 pub(crate) fn ranges_worker_impl(
     shared: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     seg: *mut c_void,
 ) -> Result<(), SiftError> {
     let mut sinfo = Bm25aSharedInfo::default();
@@ -121,7 +121,7 @@ pub(crate) fn ranges_publish_impl(shared: *mut c_void, ncuts: c_int, writers: c_
 
 pub(crate) fn ranges_stitch_impl(
     shared: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     sw: *mut c_void,
     entry: *mut SiftSegEntry,
 ) -> Result<(), SiftError> {

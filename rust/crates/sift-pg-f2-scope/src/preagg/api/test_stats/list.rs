@@ -13,7 +13,7 @@ const DLH_OFF_PREAGG_LEN: usize = 160;
 
 /// Reports lookup list cells for a part (`sift_rs_test_derived_list_report_part`).
 pub unsafe fn sift_rs_test_derived_list_report_part(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CPart,
     rsi: *mut c_void,
     snap: *mut c_void,
@@ -32,10 +32,7 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
             sift_derived_list_close(dl);
             return;
         }
-        let pa = *dl
-            .cast::<u8>()
-            .add(DLP_OFF_PREAGG)
-            .cast::<*const CPreaggPart>();
+        let pa = *dl.byte_add(DLP_OFF_PREAGG).cast::<*const CPreaggPart>();
         let d0 = sift_derived_list_dict(dl.cast(), 0);
         let d1 = if paired {
             sift_derived_list_dict(dl.cast(), 1)
@@ -126,7 +123,7 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
 
 /// Reports lookup list cubes for a part (`sift_rs_test_derived_list_report_cubes`).
 pub unsafe fn sift_rs_test_derived_list_report_cubes(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CPart,
     rsi: *mut c_void,
 ) {
@@ -141,10 +138,7 @@ pub unsafe fn sift_rs_test_derived_list_report_cubes(
         let fk_leaf = *hdr_base.add(DLH_OFF_FK_LEAF).cast::<u16>();
         let preagg_off = *hdr_base.add(DLH_OFF_PREAGG_OFF).cast::<u32>();
         let preagg_len = *hdr_base.add(DLH_OFF_PREAGG_LEN).cast::<u64>();
-        let pa = *dl
-            .cast::<u8>()
-            .add(DLP_OFF_PREAGG)
-            .cast::<*const CPreaggPart>();
+        let pa = *dl.byte_add(DLP_OFF_PREAGG).cast::<*const CPreaggPart>();
         let ng = (*pa).hdr.ngranules;
         let bytes = ((ng as usize) + 1) * size_of::<u32>();
         for k in 0..usize::from((*pa).hdr.ncubes) {

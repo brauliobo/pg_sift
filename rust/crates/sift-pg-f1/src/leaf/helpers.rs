@@ -5,7 +5,7 @@ use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::sift_cpg_dir_read;
@@ -25,7 +25,7 @@ pub(crate) struct CpgDirRead {
 /// `index` and `err` must satisfy `sift_cpg_dir_read` preconditions.
 #[inline]
 pub(crate) unsafe fn cpg_dir_read(
-    index: *mut c_void,
+    index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> Result<CpgDirRead, SiftStatus> {
     let mut out = CpgDirRead {
@@ -74,7 +74,7 @@ pub(crate) unsafe fn cpg_out<T, U>(
 /// # Safety
 /// `heap` must be a valid open relation handle.
 #[inline]
-pub(crate) unsafe fn b1_close_heap(heap: *mut c_void) {
+pub(crate) unsafe fn b1_close_heap(heap: *mut sift_abi::HostRel) {
     unsafe { pg::raw::table_close(heap, &mut SiftErrBuf::zeroed()) };
 }
 
@@ -203,18 +203,20 @@ pub(crate) unsafe fn b2_start_xact_open_index(
 }
 
 pub(crate) unsafe fn index_attribute(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     position: i64,
 ) -> (u32, pg::AttributeInfo) {
     let (typid, call) = {
-        let value = unsafe { pg::index_attribute(index, position) };
+        let value = unsafe { pg::index_attribute(index.cast(), position) };
         (value.0, value)
     };
     (typid as u32, call)
 }
 
-pub(crate) unsafe fn maintenance_index_info(index: *mut c_void) -> pg::MaintenanceSettings {
-    unsafe { pg::maintenance_settings(index, 0, 0) }
+pub(crate) unsafe fn maintenance_index_info(
+    index: *mut sift_abi::HostRel,
+) -> pg::MaintenanceSettings {
+    unsafe { pg::maintenance_settings(index.cast(), 0, 0) }
 }
 
 pub(crate) unsafe fn create_context(

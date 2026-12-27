@@ -11,7 +11,7 @@ use core::ptr;
 use std::collections::HashSet;
 
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::{
@@ -79,7 +79,7 @@ fn part_at_watermark(pd: &CSiftPartDesc, meta_flags: u32) -> bool {
 
 unsafe fn plan_base_impact(
     base: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     ledger: &SiftDerivedLedger,
     mut plan_ptr: *const c_void,
     meta: &SiftScopeMetaC,
@@ -113,7 +113,7 @@ unsafe fn plan_base_impact(
     let mut diff: CSiftF2PartDiff = unsafe { core::mem::zeroed() };
     crate::try_status!(unsafe {
         sift_rs_f2b_diff_parts_with_mode(
-            base,
+            base.cast(),
             (meta as *const SiftScopeMetaC).cast(),
             (&raw const mr).cast(),
             true,
@@ -245,9 +245,9 @@ unsafe fn plan_base_impact(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
-    _heap: *mut c_void,
+    _heap: *mut sift_abi::HostRel,
     base: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     ledger_ptr: *const c_void,
     plan: *const c_void,
     out: *mut CSiftScopeImpactPlan,
@@ -276,7 +276,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
         Err(st) => return st,
     };
     let mut status = SiftStatus::Ok;
-    if unsafe { sift_pg_col_meta_manifest_version(base) }
+    if unsafe { sift_pg_col_meta_manifest_version(base.cast()) }
         > ledger.header.synced_base_manifest_version
     {
         status = unsafe { plan_base_impact(base, index, ledger, plan, &meta, out, err) };

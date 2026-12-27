@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use super::{UnnestColumn, UnnestLayout};
@@ -85,8 +85,8 @@ pub(super) unsafe fn open_core(
     u: &mut UnRun,
     spec_p: *mut CSiftAggSpec,
     g: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stats: *mut CSiftAggScanStats,
     star: *mut c_void,
 ) -> Result<(*mut c_void, *mut HostMemCtx, bool), SiftError> {
@@ -103,8 +103,10 @@ pub(super) unsafe fn open_core(
     u.ntests = x.ntests;
     u.nst = 1 + x.nstreams;
     let mut rbcx = SiftF1APgReq::sub(0)
-        .p(0, unsafe { cur_mcxt() }.cast())
-        .p(1, c"sift f1 unnest heap rows".as_ptr().cast_mut().cast())
+        .ptrs((
+            unsafe { cur_mcxt() },
+            c"sift f1 unnest heap rows".as_ptr().cast_mut(),
+        ))
         .b(1, true);
     unsafe { call3(10, &mut rbcx)? };
     u.bcx = rbcx.p[2].cast();
@@ -114,11 +116,7 @@ pub(super) unsafe fn open_core(
     let mut res_es = SiftF1APgReq::sub(0).i(1, 2).i(2, 5).p(0, u.estate);
     unsafe { f1a2_try(2, &mut res_es)? };
     let old = unsafe { mcxt_switch(res_es.p[1].cast()) };
-    let mut rex = SiftF1APgReq::sub(1)
-        .i(1, 2)
-        .i(2, 8)
-        .p(0, spec_p.cast())
-        .b(1, true);
+    let mut rex = SiftF1APgReq::sub(1).i(1, 2).i(2, 8).p(0, spec_p).b(1, true);
     let ec_res = unsafe { f1a2_try(3, &mut rex) };
     unsafe { mcxt_switch(old) };
     ec_res?;
@@ -148,9 +146,7 @@ pub(super) unsafe fn open_core(
             let mut rrf = SiftF1APgReq::sub(1)
                 .i(1, 2)
                 .i(2, 1)
-                .p(0, unsafe { cur_mcxt() }.cast())
-                .p(1, el.cast_mut().cast())
-                .p(2, names)
+                .ptrs((unsafe { cur_mcxt() }, el.cast_mut(), names))
                 .b(0, true)
                 .b(4, s == 0 && !x.late_where.is_null());
             unsafe { f1a2_try(3, &mut rrf)? };
@@ -168,10 +164,7 @@ pub(super) unsafe fn open_core(
         let mut rlp = SiftF1APgReq::sub(1)
             .i(1, 2)
             .i(2, 1)
-            .p(0, x.late_probe)
-            .p(1, x.late_where)
-            .p(2, u.estate)
-            .p(3, u.st[0].rec)
+            .ptrs((x.late_probe, x.late_where, u.estate, u.st[0].rec))
             .b(1, true);
         unsafe { f1a2_try(3, &mut rlp)? };
         u.probe = rlp.p[2];
@@ -223,12 +216,11 @@ pub(super) unsafe fn open_core(
         let d = &spec.derive[k];
         if d.kind == SVD_PG_EXPR {
             let mut it: SiftAggPgItemC = unsafe { MaybeUninit::zeroed().assume_init() };
-            let mut ri = SiftF1APgReq::sub(1)
-                .i(1, 1)
-                .i(2, 0)
-                .p(0, spec_p.cast())
-                .p(1, ptr::from_ref(d).cast_mut().cast())
-                .p(2, ptr::from_mut(&mut it).cast());
+            let mut ri = SiftF1APgReq::sub(1).i(1, 1).i(2, 0).ptrs((
+                spec_p,
+                ptr::from_ref(d).cast_mut(),
+                ptr::from_mut(&mut it),
+            ));
             unsafe { f1a2_try(3, &mut ri)? };
             for j in 0..it.nin as usize {
                 if un_reads_batch(&it.col[j]) {
@@ -265,10 +257,12 @@ pub(super) unsafe fn open_core(
         let mut rcb = SiftF1APgReq::sub(1)
             .i(1, 2)
             .i(2, 10)
-            .p(0, unsafe { cur_mcxt() }.cast())
-            .p(1, x.r#where)
-            .p(2, spec_p.cast())
-            .p(3, u.where_clause.as_mut_ptr().cast())
+            .ptrs((
+                unsafe { cur_mcxt() },
+                x.r#where,
+                spec_p,
+                u.where_clause.as_mut_ptr(),
+            ))
             .b(1, true);
         unsafe { f1a2_try(3, &mut rcb)? };
         u.has_where = true;
@@ -299,8 +293,7 @@ pub(super) unsafe fn open_core(
         let mut ree = SiftF1APgReq::sub(1)
             .i(1, 2)
             .i(2, 1)
-            .p(0, unsafe { cur_mcxt() }.cast())
-            .p(1, x.elem_where)
+            .ptrs((unsafe { cur_mcxt() }, x.elem_where))
             .b(2, true);
         unsafe { f1a2_try(3, &mut ree)? };
         u.eev = ree.p[2];
@@ -310,20 +303,21 @@ pub(super) unsafe fn open_core(
         let mut rini = SiftF1APgReq::sub(1)
             .i(1, 0)
             .i(2, 5)
-            .p(0, ptr::from_mut(&mut inp).cast())
-            .p(1, host)
+            .ptrs((ptr::from_mut(&mut inp), host))
             .b(0, spec.is_table)
             .b(1, !spec.is_table);
         unsafe { f1a2_try(3, &mut rini)? };
         let mut rbq = SiftF1APgReq::sub(1)
             .i(1, 2)
             .i(2, 1)
-            .p(0, unsafe { cur_mcxt() }.cast())
-            .p(1, spec.vqual)
-            .p(2, ptr::from_mut(&mut inp).cast())
-            .p(3, ptr::from_mut(u).cast())
-            .p(4, spec.exec)
-            .p(5, un_bq_col_tramp as *mut c_void)
+            .ptrs((
+                unsafe { cur_mcxt() },
+                spec.vqual,
+                ptr::from_mut(&mut inp),
+                ptr::from_mut(u),
+                spec.exec,
+                un_bq_col_tramp as *mut c_void,
+            ))
             .b(3, spec.vqual_ordered);
         unsafe { f1a2_try(3, &mut rbq)? };
         u.bq = rbq.p[2];
@@ -332,12 +326,11 @@ pub(super) unsafe fn open_core(
         let mut rrt = SiftF1APgReq::sub(1)
             .i(1, 2)
             .i(2, 8)
-            .p(0, unsafe { cur_mcxt() }.cast())
-            .p(1, spec_p.cast())
+            .ptrs((unsafe { cur_mcxt() }, spec_p))
             .b(0, true);
         unsafe { f1a2_try(3, &mut rrt)? };
         u.tests = rrt.p[1];
-        let mut rpb = SiftF1APgReq::sub(1).i(1, 2).i(2, 8).p(0, spec.ext.cast());
+        let mut rpb = SiftF1APgReq::sub(1).i(1, 2).i(2, 8).p(0, spec.ext);
         unsafe { f1a2_try(3, &mut rpb)? };
         u.path_bounds = rpb.p[1];
         let ntq = unsafe { list_len(x.test_quals) } as usize;
@@ -362,10 +355,12 @@ pub(super) unsafe fn open_core(
             let mut rbd = SiftF1APgReq::sub(1)
                 .i(1, 2)
                 .i(2, 7)
-                .p(0, u.tests)
-                .p(1, star)
-                .p(2, ptr::from_mut(u).cast())
-                .p(3, un_test_col_tramp as *mut c_void)
+                .ptrs((
+                    u.tests,
+                    star,
+                    ptr::from_mut(u),
+                    un_test_col_tramp as *mut c_void,
+                ))
                 .b(1, true);
             unsafe { f1a2_try(3, &mut rbd)? };
         }
@@ -397,10 +392,12 @@ pub(super) unsafe fn open_core(
     let mut rsu = SiftF1APgReq::sub(1)
         .i(1, 2)
         .i(2, 6)
-        .p(0, ptr::addr_of_mut!(u.em).cast())
-        .p(1, ptr::from_ref(&layout).cast_mut().cast())
-        .p(2, g)
-        .p(3, star)
+        .ptrs((
+            ptr::addr_of_mut!(u.em),
+            ptr::from_ref(&layout).cast_mut(),
+            g,
+            star,
+        ))
         .b(0, true);
     unsafe { f1a2_try(3, &mut rsu)? };
     u.pipe = u.em.pipe;
@@ -416,8 +413,7 @@ pub(super) unsafe fn open_core(
     let mut rini = SiftF1APgReq::sub(1)
         .i(1, 0)
         .i(2, 5)
-        .p(0, ptr::addr_of_mut!(u.r#in).cast())
-        .p(1, host)
+        .ptrs((ptr::addr_of_mut!(u.r#in), host))
         .b(0, spec.is_table)
         .b(1, !spec.is_table);
     unsafe { f1a2_try(3, &mut rini)? };
@@ -528,7 +524,7 @@ pub(super) unsafe fn open_core(
     }
 
     let joins_none = !star.is_null() && unsafe { sift_agg_star_joins_none(star.cast()) };
-    Ok((host, unsafe { cur_mcxt() }, joins_none))
+    Ok((host.cast(), unsafe { cur_mcxt() }, joins_none))
 }
 
 pub(super) unsafe fn extract_cube(
@@ -546,8 +542,7 @@ pub(super) unsafe fn extract_cube(
         let mut rco = SiftF1APgReq::sub(1)
             .i(1, 2)
             .i(2, 10)
-            .p(0, u.spec.cast_mut().cast())
-            .p(1, u.eev)
+            .ptrs((u.spec.cast_mut(), u.eev))
             .b(1, false);
         unsafe { f1a2_try(3, &mut rco)? };
         if rco.b[0] {
@@ -676,8 +671,8 @@ pub(super) unsafe fn extract_count(u: &mut UnRun) -> Result<Option<UnCountBindIn
 
 pub(super) unsafe fn open_source(
     u: &mut UnRun,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     snap: *mut c_void,
     range: *const c_void,
@@ -703,15 +698,14 @@ pub(super) unsafe fn open_source(
         let mut rb = SiftF1APgReq::sub(1)
             .i(1, 0)
             .i(2, 5)
-            .p(0, ptr::from_mut(&mut probe).cast())
-            .p(1, estate);
+            .ptrs((ptr::from_mut(&mut probe), estate));
         unsafe { f1a2_try(3, &mut rb)? };
     }
     let mut stored: *mut c_void = ptr::null_mut();
     let wl = unsafe { (*u.x).r#where };
     for i in 0..unsafe { list_len(wl) } {
         let q = unsafe { list_nth_ptr(wl, i) };
-        let mut rrv = SiftF1APgReq::sub(0).i(1, 0).i(2, 3).p(0, q).p(1, host);
+        let mut rrv = SiftF1APgReq::sub(0).i(1, 0).i(2, 3).ptrs((q, host));
         unsafe { f1a2_try(2, &mut rrv)? };
         if !rrv.b[0] {
             let ra = unsafe { pg::scan_lappend(stored, q) }?;
@@ -721,14 +715,12 @@ pub(super) unsafe fn open_source(
     let mut rhq = SiftF1APgReq::sub(0)
         .i(1, 3)
         .i(2, 3)
-        .p(0, host)
-        .p(1, stored)
+        .ptrs((host, stored))
         .b(1, true);
     let mut rsq = SiftF1APgReq::sub(0)
         .i(1, 3)
         .i(2, 3)
-        .p(0, host)
-        .p(1, keys)
+        .ptrs((host, keys))
         .i(3, nkeys)
         .b(0, true);
     unsafe {
@@ -740,10 +732,10 @@ pub(super) unsafe fn open_source(
         let mut rvq = SiftF1APgReq::sub(1)
             .i(1, 0)
             .i(2, 4)
-            .p(0, unsafe { cur_mcxt() }.cast())
+            .p(0, unsafe { cur_mcxt() })
             .p(1, rcat)
             .p(2, estate)
-            .p(3, ptr::from_mut(&mut probe).cast())
+            .p(3, ptr::from_mut(&mut probe))
             .p(4, cand);
         unsafe { f1a2_try(3, &mut rvq)? };
         if rvq.b[0] {
@@ -754,14 +746,13 @@ pub(super) unsafe fn open_source(
     scan.cube = u.cube;
     scan.elems = u.elems.cast();
     scan = unsafe { sift_f1_spec_scan(&scan, u.spec.cast()) };
-    let mut rso = SiftF1APgReq::sub(0)
-        .i(1, 1)
-        .i(2, 4)
-        .p(0, unsafe { cur_mcxt() }.cast())
-        .p(1, snap)
-        .p(2, ptr::addr_of_mut!(u.r#in).cast())
-        .p(3, vx)
-        .p(4, ptr::from_mut(&mut scan).cast());
+    let mut rso = SiftF1APgReq::sub(0).i(1, 1).i(2, 4).ptrs((
+        unsafe { cur_mcxt() },
+        snap,
+        ptr::addr_of_mut!(u.r#in),
+        vx,
+        ptr::from_mut(&mut scan),
+    ));
     unsafe { f1a2_try(3, &mut rso)? };
     u.src = rso.p[2];
 
@@ -776,8 +767,7 @@ pub(super) unsafe fn next_batch(
     let mut rnx = SiftF1APgReq::sub(0)
         .i(1, 1)
         .i(2, 5)
-        .p(0, src)
-        .p(1, batch)
+        .ptrs((src, batch))
         .b(0, true);
     unsafe { f1a2_try(3, &mut rnx)? };
     if !rnx.b[1] {
@@ -800,8 +790,7 @@ pub(super) unsafe fn close_source(u_p: *mut UnRun, src: *mut c_void) -> Result<(
         let mut rg = SiftF1APgReq::sub(0)
             .i(1, 1)
             .i(2, 5)
-            .p(0, src)
-            .p(1, grans.as_mut_ptr().cast())
+            .ptrs((src, grans.as_mut_ptr()))
             .b(2, true);
         unsafe { f1a2_try(3, &mut rg)? };
         let st = unsafe { &mut *(*u_p).stats };
@@ -822,8 +811,7 @@ pub(super) unsafe fn close_run(u: &mut UnRun) -> Result<(), SiftError> {
         let mut r = SiftF1APgReq::sub(1)
             .i(1, 2)
             .i(2, 9)
-            .p(0, u.star)
-            .p(1, u.pipe)
+            .ptrs((u.star, u.pipe))
             .b(0, true);
         unsafe { f1a2_try(3, &mut r)? };
     } else {
@@ -844,7 +832,7 @@ pub(super) unsafe fn close_run(u: &mut UnRun) -> Result<(), SiftError> {
     Ok(())
 }
 
-unsafe fn open_heap_slot(heap: *mut c_void) -> Result<(*mut c_void, *mut c_void), SiftError> {
+unsafe fn open_heap_slot(heap: *mut HostRel) -> Result<(*mut c_void, *mut c_void), SiftError> {
     let mut rhs = SiftF1APgReq::sub(0).i(1, 5).p(0, heap).b(1, true);
     unsafe { f1a2_try(2, &mut rhs)? };
     let slot = rhs.p[1];

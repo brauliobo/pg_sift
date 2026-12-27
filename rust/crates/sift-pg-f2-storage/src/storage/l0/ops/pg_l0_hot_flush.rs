@@ -6,7 +6,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans;
@@ -38,7 +38,7 @@ use super::pg_l0_hot::{
     requeue_draining_flush, rs_add_flush_stamp, rs_admit_hot_part, rs_flush_anchor,
     rs_flush_publish,
 };
-unsafe fn hot_flush_commit_clear(rel: *mut c_void, hf: &mut HotFlushCtx) -> Result<(), SiftError> {
+unsafe fn hot_flush_commit_clear(rel: *mut HostRel, hf: &mut HotFlushCtx) -> Result<(), SiftError> {
     let mut edit = unsafe { core::mem::zeroed::<CSiftManifestEdit>() };
     edit.part_id = hf.part_id;
     edit.key_lo = hf.key_lo;
@@ -52,7 +52,7 @@ unsafe fn hot_flush_commit_clear(rel: *mut c_void, hf: &mut HotFlushCtx) -> Resu
 }
 
 unsafe fn hot_flush_read_write_part(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     anchor: u32,
     spec: *const c_void,
@@ -104,7 +104,7 @@ unsafe fn hot_flush_read_write_part(
 pub unsafe fn sift_r3_l0_hot_flush_body_try(
     t: *mut c_void,
     shm: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     spec: *const c_void,
@@ -334,13 +334,13 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
 }
 
 pub unsafe fn sift_r3_l0_hot_flush_post_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     has_part: bool,
     part_level: u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut qr = crate::f2::storage::build::bl_pg::bl_req(1, 2, rel, ptr::null_mut());
+    let mut qr = crate::f2::storage::build::bl_pg::bl_req(1, 2, rel.cast(), ptr::null_mut());
     qr.u64s[0] = part_id;
     unsafe { bl_fast(2, &mut qr) };
     let mut cr = crate::f2::storage::build::bl_pg::bl_req(2, 12, qr.p[1], ptr::null_mut());
@@ -352,7 +352,7 @@ pub unsafe fn sift_r3_l0_hot_flush_post_try(
                 2,
                 4,
                 i32::from(part_level),
-                rel,
+                rel.cast(),
                 ptr::null_mut(),
                 err,
             )

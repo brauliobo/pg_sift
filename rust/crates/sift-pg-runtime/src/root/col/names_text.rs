@@ -181,7 +181,7 @@ pub unsafe fn sift_names_option_names_column(
 /// # Safety
 /// `index` must be a valid PostgreSQL `Relation` and `c` must be a valid `SiftNameChange`.
 pub unsafe fn sift_names_renamed_options(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     c: *const SiftNameChange,
 ) -> *mut c_void {
     // SAFETY: reads reloptions from PG syscache inside `PG_TRY` and calls back into Rust rewriter.

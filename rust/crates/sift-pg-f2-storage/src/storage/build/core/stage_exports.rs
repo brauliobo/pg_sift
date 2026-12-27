@@ -5,7 +5,7 @@ use super::*;
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_stage_begin(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     f: *const CF2Rel,
     splits: *const CBuildRange,
     nparts: c_int,
@@ -64,7 +64,7 @@ pub unsafe fn sift_r3_f2_stage_begin(
                     st.key_spec.sort_flags.as_mut_ptr(),
                     nkeys as usize,
                 );
-                let key_cols = f.cast::<u8>().add(32).cast::<u16>();
+                let key_cols = f.byte_add(32).cast::<u16>();
                 for k in 0..nkeys as usize {
                     st.key_order[k] = k as u16;
                     st.key_kinds[k] = *spec.kinds.add(*key_cols.add(k) as usize);

@@ -26,9 +26,9 @@ pub(crate) unsafe fn sift_r3_dir_segs_raw_ptr(
 ) -> *mut SiftSegEntry {
     // SAFETY: `SiftDirSnapshot` stores `uint16 nsegs` at byte offset 4, `SiftSegEntry segs[]` at 8.
     unsafe {
-        let n = *dir.cast::<u8>().add(4).cast::<u16>() as c_int;
+        let n = *dir.byte_add(4).cast::<u16>() as c_int;
         *nsegs_out = n;
-        dir.cast::<u8>().add(8).cast::<SiftSegEntry>()
+        dir.byte_add(8).cast::<SiftSegEntry>()
     }
 }
 

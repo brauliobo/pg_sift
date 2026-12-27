@@ -66,7 +66,7 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let sp_addr = fd_addr(p, FD_AGGPLAN_SPEC);
             let mk = u2p(fd_get(sp_addr, FD_SIFTAGGSPEC_MARKER));
             let err_msg = |msg: &'static core::ffi::CStr| {
-                SiftPbLeafArgs::default().with_p(&[msg.as_ptr().cast_mut().cast()])
+                SiftPbLeafArgs::default().ptrs((msg.as_ptr().cast_mut(),))
             };
             if !rs {
                 *a = err_msg(c"the scan reads no scope");
@@ -338,7 +338,7 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let has_ss = collect_legs_buf(io_a, buf.cast(), &mut cnt)?;
             pg_leaf::index_close(io_a, 1)?;
             *a = SiftPbLeafArgs::default()
-                .with_p(&[buf])
+                .ptrs((buf,))
                 .with_u(&[u64::from(has_ss)])
                 .with_i(&[cnt]);
         }
@@ -404,7 +404,7 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 a.p[0],
                 [FD_PLANNERINFO_JOIN_INFO_LIST, FD_PLANNERINFO_ALL_BASERELS],
             );
-            *a = SiftPbLeafArgs::default().with_p(&[u2p(ji), u2p(ab)]);
+            *a = SiftPbLeafArgs::default().ptrs((u2p(ji), u2p(ab)));
         }
         29 => {
             let [sr, jt] = fd_batch(
@@ -414,7 +414,7 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     FD_SPECIALJOININFO_JOINTYPE,
                 ],
             );
-            *a = SiftPbLeafArgs::default().with_p(&[u2p(sr)]).with_u(&[jt]);
+            *a = SiftPbLeafArgs::default().ptrs((u2p(sr),)).with_u(&[jt]);
         }
         30 => {
             let ecs = u2p(fd_get(a.p[0], FD_PLANNERINFO_EQ_CLASSES));

@@ -6,7 +6,7 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::scan_algo::{
     active_rows_sparse, collect_unloaded_leaf_chunks, compute_deferred_active_mask,
     extract_mask_rows, slab_batch_page_has_overlap, slab_href_any_wanted,
@@ -56,7 +56,7 @@ use crate::f2::storage::build::scan::sparse_gran::F2GroupLoadCtx;
 use crate::f2::storage::build::scan::sparse_gran::gran_remaps;
 
 unsafe fn slab_href_wanted(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     info: &CScanPgInfo,
     e: *const CSiftPartitionEntry,
     l0_head: u32,
@@ -99,7 +99,7 @@ unsafe fn slab_href_wanted(
 }
 
 unsafe fn slab_batch_chain_wanted(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     info: &CScanPgInfo,
     e: *const CSiftPartitionEntry,
     l0_head: u32,
@@ -152,7 +152,7 @@ unsafe fn slab_batch_chain_wanted(
 }
 
 pub(crate) unsafe fn slab_wanted_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *const c_void,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
@@ -203,7 +203,7 @@ pub(crate) unsafe fn slab_wanted_impl(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_slab_wanted`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_slab_wanted(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *const c_void,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
@@ -436,7 +436,7 @@ pub(crate) unsafe fn sift_rs_scan_group_load_leaves(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn load_decode_payload(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     info: &CScanPgInfo,
     schema: *const CSiftColSchema,
@@ -553,7 +553,7 @@ pub(crate) unsafe fn load_decode_payload(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn emit_deferred_batch(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     part: *const CSiftPart,
     pp: *const CPartPreds,

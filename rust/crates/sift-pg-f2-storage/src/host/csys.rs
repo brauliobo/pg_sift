@@ -20,9 +20,9 @@ c_safe fn sift_api_shrink_blocked_by(shrink_blocked: u16) -> *const c_char;
 rs_unsafe fn sift_inspect_set_busy(space: *mut CApiSpace, busy: bool);
 c_unsafe fn sift_rs_vis_begin(
     v: *mut sift_pg_base::abi::engine::CSiftVis,
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     snapshot: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     dir_version: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;

@@ -79,7 +79,7 @@ fn const_keys_clause(
 }
 
 fn cte_keys_clause(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     dim: *mut c_void,
     resno: i16,
     fvar: *const c_void,
@@ -97,7 +97,7 @@ fn cte_keys_clause(
     if body.is_null() {
         return Ok(None);
     }
-    let bpi = query::planner_info(body);
+    let bpi = query::planner_info(body.cast());
     let ql = query::query_lists(bpi.parse);
     if !ql.set_operations.is_null() {
         return Ok(None);
@@ -116,7 +116,7 @@ fn cte_keys_clause(
     if vi.varno as i64 >= bpi.array_size || vi.typid != fvi.typid {
         return Ok(None);
     }
-    let pr = query::planner_rel(body, vi.varno as i64);
+    let pr = query::planner_rel(body.cast(), vi.varno as i64);
     if pr.is_null() {
         return Ok(None);
     }
@@ -137,7 +137,7 @@ fn cte_keys_clause(
     Ok(None)
 }
 
-fn subquery_limit(root: *mut c_void, rel: *const c_void) -> f64 {
+fn subquery_limit(root: *mut sift_abi::HostPlannerInfo, rel: *const c_void) -> f64 {
     if rel.is_null() {
         return -1.0;
     }
@@ -174,7 +174,7 @@ fn subquery_limit(root: *mut c_void, rel: *const c_void) -> f64 {
     if sub.is_null() {
         return -1.0;
     }
-    let spi = query::planner_info(sub);
+    let spi = query::planner_info(sub.cast());
     let qi = query::query_info(spi.parse);
     if qi.limit_option != LIMIT_OPTION_COUNT
         || qi.limit_count.is_null()
@@ -194,7 +194,7 @@ fn subquery_limit(root: *mut c_void, rel: *const c_void) -> f64 {
 }
 
 fn join_key_share_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,
     lead: i16,
     fvar: *const c_void,
@@ -210,7 +210,7 @@ fn join_key_share_rs(
     if let Some((cl, keys)) = cte_keys_clause(root, dim, dvi.attno as i16, fvar)? {
         let mut sa = SiftPbLeafArgs::default();
         sa.u[0] = 4; // clause_selectivity(root, cl, fact->relid, JOIN_INNER, NULL)
-        sa.p[0] = root;
+        sa.p[0] = root.cast();
         sa.p[1] = cl;
         sa.i[0] = fri.relid as i64;
         backend::core_ops::tail::selectivity(&mut sa)?;
@@ -222,7 +222,12 @@ fn join_key_share_rs(
     if lim >= 0.0 {
         keys = keys.min(lim.max(1.0));
     }
-    let sa = pb_op2(backend::core_ops::tail::stats, 3, root, fvar.cast_mut())?;
+    let sa = pb_op2(
+        backend::core_ops::tail::stats,
+        3,
+        root.cast(),
+        fvar.cast_mut(),
+    )?;
     Ok(((keys / sa.d[0].max(1.0)).min(1.0), keys))
 }
 
@@ -243,7 +248,7 @@ fn off_key_quals(rel: *mut c_void, lead: i16) -> Result<*mut c_void, SiftError> 
 }
 
 pub(super) fn off_key_sel_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     lead: i16,
     cap: f64,
@@ -281,7 +286,7 @@ pub(super) fn off_key_sel_rs(
     }
     let mut sa = SiftPbLeafArgs::default();
     sa.u[0] = 1;
-    sa.p[0] = root;
+    sa.p[0] = root.cast();
     sa.p[1] = rest;
     sa.i[0] = ri.relid as i64;
     backend::core_ops::tail::selectivity(&mut sa)?;
@@ -289,7 +294,7 @@ pub(super) fn off_key_sel_rs(
 }
 
 pub fn off_key_prune_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     ix: *const c_void,
     cap: f64,
@@ -299,7 +304,7 @@ pub fn off_key_prune_rs(
     let ri = query::rel_info(rel);
     let mut sa = SiftPbLeafArgs::default();
     sa.u[0] = 1;
-    sa.p[0] = root;
+    sa.p[0] = root.cast();
     sa.p[1] = rest;
     sa.i[0] = ri.relid as i64;
     backend::core_ops::tail::selectivity(&mut sa)?;
@@ -309,13 +314,13 @@ pub fn off_key_prune_rs(
 }
 
 pub fn stat_int_span_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     v: *const c_void,
     require_unique: bool,
 ) -> Result<Option<(i64, i64, f64, bool)>, SiftError> {
     let mut sa = SiftPbLeafArgs::default();
     sa.u[0] = 4; // stat_int_span over MCV + HISTOGRAM
-    sa.p[0] = root;
+    sa.p[0] = root.cast();
     sa.p[1] = v.cast_mut();
     sa.u[1] = u64::from(require_unique);
     backend::core_ops::tail::stats(&mut sa)?;
@@ -336,7 +341,8 @@ pub(super) fn base_lead_att(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     Ok(())
 }
 pub(super) fn join_key_share(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let (sh, keys) = join_key_share_rs(a.p[0], a.p[1], a.i[0] as i16, a.p[2], a.p[3], a.p[4])?;
+    let (sh, keys) =
+        join_key_share_rs(a.p[0].cast(), a.p[1], a.i[0] as i16, a.p[2], a.p[3], a.p[4])?;
     a.d[0] = sh;
     if !a.p[5].is_null() {
         // SAFETY: caller provides writable `double *keys`.
@@ -345,7 +351,7 @@ pub(super) fn join_key_share(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     Ok(())
 }
 pub(super) fn stat_int_span(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let res = stat_int_span_rs(a.p[0], a.p[1], a.u[0] != 0)?;
+    let res = stat_int_span_rs(a.p[0].cast(), a.p[1], a.u[0] != 0)?;
     let mut sa = SiftPbLeafArgs::default();
     // Even when lo > hi, write ndv_out / isdefault_out / lo_out / hi_out
     if let Some((lo, hi, ndv, isdef)) = res {
@@ -378,7 +384,7 @@ pub(super) fn export_lookups_guess(
     ir: f64,
 ) -> Result<f64, SiftError> {
     Ok(lookups_guess_rs(
-        r,
+        r.cast(),
         l,
         at.cast(),
         lk.cast(),
@@ -388,7 +394,7 @@ pub(super) fn export_lookups_guess(
 }
 
 pub(super) fn export_cte_root(r: *mut c_void, t: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(cte_root_rs(r, t))
+    Ok(cte_root_rs(r.cast(), t))
 }
 
 pub(super) fn export_card_leaf(ix: *mut c_void, c: c_int) -> Result<i64, SiftError> {
@@ -402,7 +408,7 @@ pub(super) fn export_card_group_est(
     g: *mut c_void,
     rw: f64,
 ) -> Result<f64, SiftError> {
-    Ok(card_group_estimate_rs(r, l, ix, g, rw)?)
+    Ok(card_group_estimate_rs(r.cast(), l, ix, g, rw)?)
 }
 
 pub(super) fn export_group_spill_cost(
@@ -420,5 +426,5 @@ pub(super) fn export_lookup_keys_guess(
     lk: *mut c_void,
     a: i16,
 ) -> Result<f64, SiftError> {
-    Ok(lookup_keys_guess_rs(r, l, a, lk)?)
+    Ok(lookup_keys_guess_rs(r.cast(), l, a, lk)?)
 }

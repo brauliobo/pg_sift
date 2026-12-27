@@ -41,7 +41,7 @@ unsafe fn sift_derived_cache_probe(
 }
 #[inline]
 unsafe fn sift_part_section_length(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     sec: *const CSecDirEntry,
 ) -> u64 {
@@ -49,7 +49,7 @@ unsafe fn sift_part_section_length(
 }
 #[inline]
 unsafe fn sift_part_view_section(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     sec: *const CSecDirEntry,
 ) -> *const c_void {
@@ -57,7 +57,7 @@ unsafe fn sift_part_view_section(
 }
 #[inline]
 unsafe fn sift_part_read_section_bytes(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     sec: *const CSecDirEntry,
     off: u64,
@@ -164,7 +164,7 @@ unsafe fn seg_corrupt_ref_trunc(dlp: *const SiftDerivedListPart) -> ! {
     unsafe {
         let part = (*dlp).part.cast::<CSiftPart>();
         sift_host_lookup_seg_corrupt(
-            (*dlp).source,
+            (*dlp).source.cast(),
             (*part).hdr.part_gen,
             c"A derived list granule reference is truncated.".as_ptr(),
             ptr::null(),
@@ -173,7 +173,7 @@ unsafe fn seg_corrupt_ref_trunc(dlp: *const SiftDerivedListPart) -> ! {
 }
 
 unsafe fn read_dl_hdr_checked(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     sec: *const CSecDirEntry,
     check_len: bool,
@@ -215,7 +215,7 @@ unsafe fn read_dl_hdr_checked(
 }
 
 unsafe fn alloc_dlp_in_cx(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     cx_name: *const c_char,
 ) -> (*mut SiftDerivedListPart, *mut c_void) {
@@ -226,7 +226,7 @@ unsafe fn alloc_dlp_in_cx(
         let dlp =
             host_alloc_bytes(size_of::<SiftDerivedListPart>(), true).cast::<SiftDerivedListPart>();
         (*dlp).cx = cx;
-        (*dlp).source = rel;
+        (*dlp).source = rel.cast();
         (*dlp).part = part.cast();
         (*dlp).has_raw_cube = !sift_part_section(part.cast(), SEC_LOOKUP_RAW_CUBE).is_null();
         (dlp, old)
@@ -316,7 +316,7 @@ unsafe fn read_dependencies(
 }
 
 unsafe fn load_deps_v2(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     dlp: *mut SiftDerivedListPart,
     full_validate: bool,
@@ -349,8 +349,7 @@ unsafe fn load_deps_v2(
         (*dlp).deps_v2_hdr = v2_hdr;
         (*dlp).deps_v2_slots = if (*v2_hdr).directory_off != 0 {
             ddata
-                .cast::<u8>()
-                .add((*v2_hdr).directory_off as usize)
+                .byte_add((*v2_hdr).directory_off as usize)
                 .cast::<SiftLookupDepsSlot>()
         } else {
             ptr::null()
@@ -394,7 +393,7 @@ unsafe fn load_deps_v2(
 }
 
 unsafe fn derived_list_open_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     load_deps: bool,
 ) -> *mut SiftDerivedListPart {
@@ -488,7 +487,7 @@ unsafe fn derived_list_open_impl(
 /// # Safety
 /// `rel` and `part` must be valid.
 pub unsafe extern "C" fn sift_derived_list_open(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
 ) -> *mut SiftDerivedListPart {
     // SAFETY: delegates to `derived_list_open_impl`.
@@ -501,7 +500,7 @@ pub unsafe extern "C" fn sift_derived_list_open(
 /// `rel` and `part` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_open_query(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
 ) -> *mut SiftDerivedListPart {
     // SAFETY: delegates to `derived_list_open_impl`.
@@ -513,7 +512,7 @@ pub unsafe extern "C" fn sift_derived_list_open_query(
 /// # Safety
 /// `rel` and `part` must be valid.
 pub unsafe fn sift_derived_list_open_plan(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
 ) -> *mut SiftDerivedListPart {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LIST_OPEN_PLAN);
@@ -606,7 +605,7 @@ pub unsafe extern "C" fn sift_derived_list_load_deps(dlp: *mut SiftDerivedListPa
         let old = MemoryContextSwitchTo((*dlp).cx);
         let part = (*dlp).part.cast::<CSiftPart>();
         if !sift_part_section(part.cast(), SEC_LOOKUP_DEPS).is_null() {
-            load_deps_v2((*dlp).source, part, dlp, false);
+            load_deps_v2((*dlp).source.cast(), part, dlp, false);
         } else {
             let sec = sift_part_section(part.cast(), SEC_DERIVED_LIST);
             let dh = &*(&raw const (*dlp).hdr).cast::<CDerivedListHdr>();
@@ -615,7 +614,7 @@ pub unsafe extern "C" fn sift_derived_list_load_deps(dlp: *mut SiftDerivedListPa
             let data = host_alloc_bytes(dh.preagg_off as usize, false);
             if off > u64::from(dh.preagg_off) {
                 sift_host_lookup_seg_corrupt(
-                    (*dlp).source,
+                    (*dlp).source.cast(),
                     (*part).hdr.part_gen,
                     c"The derived list has invalid granule dependencies.".as_ptr(),
                     ptr::null(),
@@ -623,7 +622,7 @@ pub unsafe extern "C" fn sift_derived_list_load_deps(dlp: *mut SiftDerivedListPa
             }
             if off < u64::from(dh.preagg_off) {
                 sift_part_read_section_bytes(
-                    (*dlp).source,
+                    (*dlp).source.cast(),
                     part,
                     sec,
                     off,
@@ -633,7 +632,7 @@ pub unsafe extern "C" fn sift_derived_list_load_deps(dlp: *mut SiftDerivedListPa
             }
             if !read_dependencies(dlp, data, off, (*part).hdr.ngranules) {
                 sift_host_lookup_seg_corrupt(
-                    (*dlp).source,
+                    (*dlp).source.cast(),
                     (*part).hdr.part_gen,
                     c"The derived list has invalid granule dependencies.".as_ptr(),
                     ptr::null(),
@@ -662,7 +661,7 @@ pub unsafe fn sift_derived_list_raw_cube(
         }
         if !(*mdlp).raw_cube_loaded {
             (*mdlp).raw_cube =
-                sift_lookup_raw_open((*mdlp).source, (*mdlp).part.cast(), (*mdlp).cx).cast();
+                sift_lookup_raw_open((*mdlp).source.cast(), (*mdlp).part.cast(), (*mdlp).cx).cast();
             (*mdlp).raw_cube_loaded = true;
         }
         (*mdlp).raw_cube.cast()

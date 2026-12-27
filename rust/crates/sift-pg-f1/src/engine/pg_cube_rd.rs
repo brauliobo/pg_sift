@@ -3,7 +3,7 @@
 
 use core::ffi::{c_int, c_void};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::abi::src::SiftVecC;
@@ -35,9 +35,7 @@ pub(crate) unsafe fn sift_cpg_f1_agg_merge_cells(
     let mut r = SiftF1APgReq::sub(1)
         .i(1, 0)
         .i(2, 1)
-        .p(0, g)
-        .p(1, keys.cast_mut().cast())
-        .p(2, acc.cast_mut().cast())
+        .ptrs((g, keys.cast_mut(), acc.cast_mut()))
         .u(0, u32::from(n));
     status_from_res(unsafe { f1a2_try(3, &mut r) }, eb)
 }
@@ -52,8 +50,7 @@ pub(crate) unsafe fn sift_cpg_f1_agg_merge_dist(
     let mut r = SiftF1APgReq::sub(1)
         .i(1, 0)
         .i(2, 2)
-        .p(0, g)
-        .p(1, v.cast())
+        .ptrs((g, v))
         .i(3, agg)
         .u(0, u32::from(n));
     status_from_res(unsafe { f1a2_try(3, &mut r) }, eb)
@@ -68,9 +65,7 @@ pub(crate) unsafe fn sift_cpg_f1_agg_sketch_acc(
     let mut r = SiftF1APgReq::sub(1)
         .i(1, 0)
         .i(2, 3)
-        .p(0, blob.cast_mut().cast())
-        .p(1, ucx.cast())
-        .p(2, out.cast());
+        .ptrs((blob.cast_mut(), ucx, out));
     status_from_res(unsafe { f1a2_try(3, &mut r) }, eb)
 }
 
@@ -98,13 +93,11 @@ fn unit_req(
     src: *mut c_void,
     u: *const SiftSrcUnitC,
 ) -> SiftF1APgReq {
-    let unit = u.cast_mut().cast();
+    let unit = u.cast_mut();
     SiftF1APgReq::sub(1)
         .i(1, 1)
         .i(2, op)
-        .p(0, rd.cast_mut())
-        .p(1, src)
-        .p(2, unit)
+        .ptrs((rd.cast_mut(), src, unit))
 }
 
 /// Runs a shard-2 reader request and hands its results to `read` when it succeeded.
@@ -144,7 +137,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_agg(
     out: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let r = unit_req(1, rd, src, u).i(3, leaf).p(3, z.cast());
+    let r = unit_req(1, rd, src, u).i(3, leaf).p(3, z);
     unsafe { run_rd(r, eb, |r| *out = r.b[0]) }
 }
 
@@ -161,8 +154,8 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_hist(
 ) -> SiftStatus {
     let r = unit_req(2, rd, src, u)
         .i(3, dim)
-        .p(3, need.cast_mut().cast())
-        .p(4, h.cast());
+        .p(3, need.cast_mut())
+        .p(4, h);
     unsafe { run_rd(r, eb, |r| *out = r.b[0]) }
 }
 
@@ -179,8 +172,8 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_rollup(
 ) -> SiftStatus {
     let r = unit_req(3, rd, src, u)
         .i(3, list)
-        .p(3, need.cast_mut().cast())
-        .p(4, ru.cast());
+        .p(3, need.cast_mut())
+        .p(4, ru);
     unsafe { run_rd(r, eb, |r| *out = r.b[0]) }
 }
 
@@ -193,7 +186,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_presence(
     out: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let r = unit_req(4, rd, src, u).i(3, leaf).p(3, p.cast());
+    let r = unit_req(4, rd, src, u).i(3, leaf).p(3, p);
     unsafe { run_rd(r, eb, |r| *out = r.b[0]) }
 }
 
@@ -258,7 +251,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_seg_hist(
     out: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let r = unit_req(9, rd, src, u).i(3, leaf).p(3, h.cast());
+    let r = unit_req(9, rd, src, u).i(3, leaf).p(3, h);
     unsafe { run_rd(r, eb, |r| *out = r.b[0]) }
 }
 
@@ -278,7 +271,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_seg_count(
     let r = unit_req(10, rd, src, u)
         .i(3, leaf)
         .i(4, op)
-        .p(3, vp.cast_mut().cast())
+        .p(3, vp.cast_mut())
         .u(0, vl);
     unsafe {
         run_rd(r, eb, |r| {
@@ -298,15 +291,12 @@ pub(crate) unsafe fn sift_cpg_f1_sink_offer(
 ) -> SiftStatus {
     let r = SiftF1APgReq::sub(1)
         .i(1, 3)
-        .p(0, s.cast_mut().cast())
-        .p(1, rd.cast_mut())
-        .p(2, src)
-        .p(3, u.cast_mut().cast());
+        .ptrs((s.cast_mut(), rd.cast_mut(), src, u.cast_mut()));
     unsafe { run_rd(r, eb, |r| *out = r.b[0]) }
 }
 
 pub(crate) unsafe fn sift_cpg_f1_pre_stats_ratio(
-    index: *mut c_void,
+    index: *mut HostRel,
     ratio: *mut f64,
 ) -> Result<(), sift_host::SiftError> {
     let pre_p = unsafe { col_pre_stats_impl(index, false)? };

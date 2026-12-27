@@ -7,7 +7,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{align_of, size_of};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::cohort::WholeGenSet;
 use sift_f2_agg::two_preagg::shared_coord::{
     GranuleStepInput, SharedStepAction, TwoSharedCacheState, bail_paired_arms, decide_granule_step,
@@ -292,7 +292,7 @@ unsafe fn begin_and_pull_next(
     unsafe {
         if (*u).pull.is_null() {
             let mut pull_p: *mut c_void = ptr::null_mut();
-            let _ = sift_r3_rs_pull_begin((*u).host, snap, ps.cast(), &mut pull_p, err);
+            let _ = sift_r3_rs_pull_begin((*u).host.cast(), snap, ps.cast(), &mut pull_p, err);
             (*u).pull = pull_p;
             return_on_error!(err, None);
         }
@@ -315,8 +315,8 @@ unsafe fn begin_and_pull_next(
 pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
     arms: *mut CSiftTwoSharedArm,
     narms: c_int,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
     snap: *mut c_void,
@@ -423,8 +423,12 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                 };
                 sift_f2pg_two_mcxt_switch(sh_cx);
                 cohort_stored = sift_f2pg_two_stored_open_shared(
-                    heap,
-                    if !index.is_null() { index } else { heap },
+                    heap.cast(),
+                    if !index.is_null() {
+                        index.cast()
+                    } else {
+                        heap.cast()
+                    },
                     a0_ispec.fact_quals,
                     gleaf,
                     vetos.as_ptr(),
@@ -487,7 +491,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                     let a = &mut *arms.add(i);
                     let ci = &mut *ctxs.add(i);
                     ci.allow_partial_month = a.allow_partial;
-                    if !two_preagg_prune_stored_static(ci, index) && a.allow_bail {
+                    if !two_preagg_prune_stored_static(ci, index.cast()) && a.allow_bail {
                         a.bailed = true;
                     } else {
                         any_viable = true;
@@ -539,7 +543,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                         let lead0 = &*(*ctxs).u;
                         let mut pa = SharedProbeArg { sh: &mut *sh, arms };
                         let _ = sift_r3_rs_preagg_probe_first_granule(
-                            lead0.vet_heap,
+                            lead0.vet_heap.cast(),
                             lead0.host,
                             snap,
                             sift_f2pg_two_shared_probe_cb as *const c_void,
@@ -606,7 +610,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                     {
                         let mut plan: *const c_void = ptr::null();
                         let _ = sift_r3_rs_preagg_cover_parts(
-                            (*lead).vet_heap,
+                            (*lead).vet_heap.cast(),
                             (*lead).host,
                             snap,
                             (*lead).ps.router,

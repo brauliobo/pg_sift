@@ -42,14 +42,14 @@ pub(crate) struct PartDescGenPrefix {
 /// # Safety
 /// `index`, `ledger`, and `out` must be valid.
 pub(crate) unsafe fn sift_scope_plan_synopsis_build(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ledger: *const c_void,
     out: *mut CScopePlanSynopsis,
 ) -> bool {
     let mut ok = false;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        crate::pg_result(index, || {
+        crate::pg_result(index.cast(), || {
             sift_rs_f2b_plan_synopsis_build(index, ledger, out, &mut ok)
         });
     }
@@ -78,14 +78,14 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_apply(
 /// # Safety
 /// `index`, `syn_out`, and `has_syn_out` must be valid.
 pub unsafe fn sift_scope_plan_synopsis_read_meta(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     syn_out: *mut CScopePlanSynopsis,
     has_syn_out: *mut bool,
 ) -> SiftColMetaPageData {
     let mut meta = MaybeUninit::<SiftColMetaPageData>::zeroed();
     // SAFETY: initializes `meta` via `sift_rs_f2b_plan_synopsis_read_meta`.
     unsafe {
-        crate::pg_result(index, || {
+        crate::pg_result(index.cast(), || {
             sift_rs_f2b_plan_synopsis_read_meta(
                 index,
                 syn_out,
@@ -102,7 +102,7 @@ pub unsafe fn sift_scope_plan_synopsis_read_meta(
 /// # Safety
 /// All pointers must satisfy the C signature contract.
 pub(crate) unsafe fn sift_scope_plan_synopsis_fill_layout(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     owner: *mut c_void,
     store: *const c_void,
     time_leaf: i32,
@@ -116,7 +116,7 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_fill_layout(
     let mut ok = false;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        crate::pg_result(owner, || {
+        crate::pg_result(owner.cast(), || {
             sift_rs_f2b_plan_synopsis_fill_layout(
                 rel,
                 owner,
@@ -142,7 +142,7 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_fill_layout(
 /// # Safety
 /// `rel`, `part`, and `out` must be valid.
 pub(crate) unsafe fn sift_scope_dj_read_hdr(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     out: *mut CScopeDeltaJournalHdr,
 ) -> bool {
@@ -177,7 +177,7 @@ pub(crate) unsafe fn sift_scope_dj_write(
     // SAFETY: reads `storage->summaries` and invokes Rust implementation under `pg_rs_call`.
     unsafe {
         let rel = (*storage).summaries;
-        crate::pg_result(rel, || {
+        crate::pg_result(rel.cast(), || {
             sift_rs_f2b_dj_write(
                 storage.cast(),
                 ord,
@@ -201,9 +201,9 @@ pub(crate) unsafe fn sift_scope_dj_write(
 ///
 /// # Safety
 /// `rel` must be valid.
-pub(crate) unsafe fn sift_f2s_unnamed_written(rel: *mut c_void) {
+pub(crate) unsafe fn sift_f2s_unnamed_written(rel: *mut sift_abi::HostRel) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
-    unsafe { crate::pg_result(rel, || sift_rs_f2b_unnamed_written(rel)) };
+    unsafe { crate::pg_result(rel.cast(), || sift_rs_f2b_unnamed_written(rel)) };
 }
 
 /// Emits EXPLAIN stats for scope execution (`sift_scope_xs_explain`).
@@ -336,9 +336,9 @@ pub(crate) unsafe fn sift_f2s_bridge_mark_unnamed(
 /// # Safety
 /// All pointers must satisfy the C signature contract.
 pub(crate) unsafe fn sift_scope_am_plan_impact(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     base: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ledger: *const c_void,
     plan: *const c_void,
     out: *mut CSiftScopeImpactPlan,
@@ -346,7 +346,7 @@ pub(crate) unsafe fn sift_scope_am_plan_impact(
     let mut ok = false;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        crate::pg_result(index, || {
+        crate::pg_result(index.cast(), || {
             sift_rs_f2b_am_plan_impact(heap, base, index, ledger, plan, out, &mut ok)
         });
     }
@@ -378,8 +378,8 @@ pub(crate) unsafe fn sift_f2s_member_add(
 /// All pointers must satisfy the C signature contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_key_members(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     summary: *mut c_void,
     ord: i32,
     snap: *mut c_void,

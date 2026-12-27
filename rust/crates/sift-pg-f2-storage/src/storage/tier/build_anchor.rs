@@ -7,7 +7,7 @@ use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{CExtent, CRelFileLocator, pg_alloc};
 use crate::f2::storage::abi::structs::{
@@ -286,7 +286,7 @@ pub unsafe extern "C" fn sift_f2_stage_check_unique(
 ) -> bool {
     let idx = unsafe { *bs.cast::<*mut c_void>().add(1) };
     unsafe {
-        pg_result_out(idx, false, |r| {
+        pg_result_out(idx.cast(), false, |r| {
             sift_rs_f2_stage_check_unique(st_ptr, bs, next, r)
         })
     }
@@ -319,12 +319,12 @@ fn tier_is_damage(st: c_int) -> bool {
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_tier_check_remote`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tier_check_remote(p_0: *mut c_void) {
+pub unsafe extern "C" fn sift_tier_check_remote(p_0: *mut sift_abi::HostRel) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_result(p_0, || sift_rs_tier_check_remote(p_0)) };
 }
 
-pub unsafe fn sift_rs_tier_check_remote(rel: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_tier_check_remote(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     let mut nents: c_int = 0;
     let mut ents: *mut c_void = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
@@ -406,7 +406,7 @@ pub unsafe fn sift_rs_tier_check_remote(rel: *mut c_void) -> Result<(), sift_hos
 /// Caller upholds C-ABI invariants for `sift_tier_host_open`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_host_open(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: *const c_void,
     p_2: *mut *mut c_char,
     p_3: *mut u32,
@@ -417,7 +417,7 @@ pub unsafe extern "C" fn sift_tier_host_open(
 }
 
 pub unsafe fn sift_rs_tier_host_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const c_void,
     image: *mut *mut c_char,
     image_len: *mut u32,
@@ -436,7 +436,7 @@ pub unsafe fn sift_rs_tier_host_open(
 /// Caller upholds C-ABI invariants for `sift_tier_host_prime`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_host_prime(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: *const *const c_void,
     p_2: c_int,
 ) {
@@ -445,7 +445,7 @@ pub unsafe extern "C" fn sift_tier_host_prime(
 }
 
 pub unsafe fn sift_rs_tier_host_prime(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     parts: *const *const c_void,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
@@ -459,7 +459,10 @@ pub unsafe fn sift_rs_tier_host_prime(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_tier_host_pf_open`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tier_host_pf_open(p_0: *mut c_void, p_1: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_tier_host_pf_open(
+    p_0: *mut sift_abi::HostRel,
+    p_1: *mut c_void,
+) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(p_0, core::ptr::null_mut(), |out| {
@@ -469,7 +472,7 @@ pub unsafe extern "C" fn sift_tier_host_pf_open(p_0: *mut c_void, p_1: *mut c_vo
 }
 
 pub unsafe fn sift_rs_tier_host_pf_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     remote: *mut c_void,
     pf_out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
@@ -489,7 +492,7 @@ pub unsafe fn sift_rs_tier_host_pf_open(
 /// Caller upholds C-ABI invariants for `sift_tier_host_read`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_host_read(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: *mut c_void,
     p_2: u64,
     p_3: u64,
@@ -504,7 +507,7 @@ pub unsafe extern "C" fn sift_tier_host_read(
 }
 
 pub(crate) unsafe fn sift_rs_tier_host_read(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     remote: *mut c_void,
     off: u64,
     len: u64,
@@ -523,7 +526,7 @@ pub(crate) unsafe fn sift_rs_tier_host_read(
 }
 
 pub unsafe fn sift_rs_tier_host_read_ranges(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     remote: *mut c_void,
     ranges: *const c_void,
     n: c_int,
@@ -539,28 +542,28 @@ pub unsafe fn sift_rs_tier_host_read_ranges(
 
 /// # Safety
 /// `rel` is a valid PG `Relation`.
-pub unsafe fn sift_tier_lock_compaction(rel: *mut c_void, part_id: u64) -> bool {
+pub unsafe fn sift_tier_lock_compaction(rel: *mut HostRel, part_id: u64) -> bool {
     // SAFETY: acquires conditional partition compaction lock (`kind=0`).
     unsafe { sift_f2d_part_lock_acquire(rel, part_id, 0, true) }
 }
 
 /// # Safety
 /// `rel` is a valid PG `Relation`.
-pub unsafe fn sift_tier_unlock_compaction(rel: *mut c_void, part_id: u64) {
+pub unsafe fn sift_tier_unlock_compaction(rel: *mut HostRel, part_id: u64) {
     // SAFETY: releases partition compaction lock (`kind=0`).
     unsafe { sift_f2d_part_lock_release(rel, part_id, 0) };
 }
 
 /// # Safety
 /// `rel` is a valid PG `Relation`.
-pub unsafe fn sift_tier_lock_part(rel: *mut c_void, part_id: u64) {
+pub unsafe fn sift_tier_lock_part(rel: *mut HostRel, part_id: u64) {
     // SAFETY: acquires blocking partition change lock (`kind=1`).
     let _ = unsafe { sift_f2d_part_lock_acquire(rel, part_id, 1, false) };
 }
 
 /// # Safety
 /// `rel` is a valid PG `Relation`.
-pub unsafe fn sift_tier_unlock_part(rel: *mut c_void, part_id: u64) {
+pub unsafe fn sift_tier_unlock_part(rel: *mut HostRel, part_id: u64) {
     // SAFETY: releases partition change lock (`kind=1`).
     unsafe { sift_f2d_part_lock_release(rel, part_id, 1) };
 }
@@ -571,7 +574,7 @@ pub unsafe fn sift_tier_unlock_part(rel: *mut c_void, part_id: u64) {
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_tier_release_extents`.
 pub unsafe fn sift_tier_release_extents(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: u64,
     p_2: *const c_void,
     p_3: c_int,
@@ -589,7 +592,7 @@ pub unsafe fn sift_tier_release_extents(
 }
 
 pub unsafe fn sift_rs_tier_release_extents(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     parts: *const c_void,
     nparts: c_int,

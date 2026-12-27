@@ -7,7 +7,7 @@ use core::ptr::null_mut;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_col::fold_marks::{
     FoldHost, FoldKeys, LogMark, MarkSource, count_foldable, fold_pays, newest_record_xid,
 };
@@ -107,7 +107,7 @@ impl FoldHost for TombstoneFold {
 }
 
 /// Clears the marks no snapshot can miss from the segments; returns the entries removed.
-fn fold_marks(index: *mut c_void) -> Result<u64, SiftError> {
+fn fold_marks(index: *mut HostRel) -> Result<u64, SiftError> {
     let (mut st, mut horizon, mut cap, mut space) = (null_mut(), 0, 0, 0);
     // SAFETY: `index` is a live index relation; the out parameters are valid locals.
     host(|eb| unsafe {
@@ -138,7 +138,7 @@ fn fold_marks(index: *mut c_void) -> Result<u64, SiftError> {
 }
 
 /// Have the reads paid half of what a fold of the foldable marks costs?
-fn fold_due(index: *mut c_void) -> Result<bool, SiftError> {
+fn fold_due(index: *mut HostRel) -> Result<bool, SiftError> {
     let (mut state, mut foldable, mut foldable_dv, mut rows, mut paid) = (0, 0, 0, 0, 0);
     let mut log = null_mut();
     // SAFETY: `index` is a live index relation; the out parameters are valid locals.
@@ -175,7 +175,7 @@ fn fold_due(index: *mut c_void) -> Result<bool, SiftError> {
 }
 
 /// Clears the rows of the committed deletion records older than `horizon`; returns how many.
-fn dv_fold(index: *mut c_void, log: *mut c_void, horizon: u32) -> Result<u64, SiftError> {
+fn dv_fold(index: *mut HostRel, log: *mut c_void, horizon: u32) -> Result<u64, SiftError> {
     let mut marks = null_mut();
     // SAFETY: `log` is the index's tombstone log.
     host(|eb| unsafe { sift_r3_dv_fold_marks(log, &mut marks, eb) })?;
@@ -195,7 +195,7 @@ fn dv_fold(index: *mut c_void, log: *mut c_void, horizon: u32) -> Result<u64, Si
 /// # Safety
 /// `index`, `out_rem`, `eb` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_rs_col_fold_marks(
-    index: *mut c_void,
+    index: *mut HostRel,
     out_rem: *mut u64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -210,7 +210,7 @@ pub unsafe extern "C" fn sift_rs_col_fold_marks(
 /// # Safety
 /// `index`, `out_due`, `eb` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_rs_col_fold_due(
-    index: *mut c_void,
+    index: *mut HostRel,
     out_due: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -225,7 +225,7 @@ pub unsafe extern "C" fn sift_rs_col_fold_due(
 /// # Safety
 /// `index`, `log`, `out_cleared` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_dv_fold(
-    index: *mut c_void,
+    index: *mut HostRel,
     log: *mut c_void,
     horizon: u32,
     out_cleared: *mut u64,

@@ -72,7 +72,7 @@ fn sip_to_fact(n: *mut c_void, j: &SipJoin) -> Result<*mut c_void, SiftError> {
 }
 
 fn sip_path(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     srcs: *mut c_void,
     src_idx: i32,
@@ -133,7 +133,7 @@ fn sip_path(
     let actual_br = ile_op_ptr(27, &[ptr_u64(br)])?;
     let mut read_l = list_append(ptr::null_mut(), rt_exprs)?;
     read_l = list_append(read_l, actual_br)?;
-    let nc = sip_read_attrs_impl(heap, read_l, rel_relid, atts.as_mut_ptr())?;
+    let nc = sip_read_attrs_impl(heap.cast(), read_l, rel_relid, atts.as_mut_ptr())?;
     ile_op(411, &[1, ptr_u64(heap), (NO_LOCK as u64)])?;
     let mut cover = sip_covered_impl(
         &mut cin,
@@ -332,7 +332,7 @@ fn sip_path(
 }
 
 fn sip_try_join(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     l: *const c_void,
     r: *const c_void,
@@ -522,7 +522,7 @@ fn sip_std_merge(ri: *const c_void) -> Result<bool, SiftError> {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sip_rel_paths(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     _rti: u32,
     rte: *mut c_void,
@@ -670,7 +670,7 @@ pub unsafe extern "C" fn sift_agg_sip_plan_init(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sip_plan_path(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     best: *mut c_void,
     tlist: *mut c_void,
@@ -695,7 +695,7 @@ pub unsafe extern "C" fn sift_agg_sip_plan_path(
 }
 
 pub fn sip_read_attrs_impl(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     exprs: *const c_void,
     relid: u32,
     atts: *mut i16,
@@ -722,7 +722,7 @@ pub fn sip_read_attrs_impl(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sip_read_attrs(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     exprs: *const c_void,
     relid: u32,
     atts: *mut i16,
@@ -747,7 +747,7 @@ pub unsafe extern "C" fn sift_agg_sip_begin_attrs(
         let csw = ile_op_raw(412, &[ptr_u64(cs), 2])?;
         let mut exprs = list_append(ptr::null_mut(), u64_ptr(csw[0]))?;
         exprs = list_append(exprs, u64_ptr(csw[1]))?;
-        let na = sip_read_attrs_impl(rel, exprs, csw[2] as u32, a_ptr)?;
+        let na = sip_read_attrs_impl(rel.cast(), exprs, csw[2] as u32, a_ptr)?;
         let fv = pg_alloc_in(
             ptr::null_mut(),
             (na.max(1) as usize) * core::mem::size_of::<usize>(),

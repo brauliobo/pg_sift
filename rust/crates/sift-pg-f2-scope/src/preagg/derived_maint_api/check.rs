@@ -9,8 +9,8 @@ use crate::f2::preagg::pdl_pg::derived_ops::{
 use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 #[inline]
 unsafe fn sift_host_derived_check_bind_base(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base_buf: *mut c_void,
     info_out: *mut CCheckBaseInfo,
 ) {
@@ -68,8 +68,8 @@ use crate::f2::preagg::common::{
 
 #[repr(C)]
 struct DerivedCheckCtx {
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
 }
 
 #[repr(C)]
@@ -80,7 +80,7 @@ pub struct CCheckBaseInfo {
     pub relnumber: u32,
     pub spc_oid: u32,
     pub _pad1: u32,
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
 }
 
 #[repr(C)]
@@ -292,7 +292,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                                 bp_pids =
                                     host_alloc_bytes(cap * size_of::<u32>(), true).cast::<u32>();
                                 sift_host_derived_check_collect_base_parts(
-                                    dv_info.rel,
+                                    dv_info.rel.cast(),
                                     bp_gens,
                                     bp_ngens,
                                     bp_found,
@@ -315,8 +315,9 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                             }
                             match match_idx {
                                 None => {
-                                    let bver =
-                                        sift_host_derived_check_base_manifest_ver(dv_info.rel);
+                                    let bver = sift_host_derived_check_base_manifest_ver(
+                                        dv_info.rel.cast(),
+                                    );
                                     if sift_derived_missing_base_corrupt(
                                         bver,
                                         ledger.header.synced_base_manifest_version,
@@ -333,7 +334,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                                     let mut bng = 0u32;
                                     let mut bdir: *const c_void = ptr::null();
                                     sift_host_derived_check_open_base_dir(
-                                        dv_info.rel,
+                                        dv_info.rel.cast(),
                                         bp_descs.add(j),
                                         *bp_pids.add(j),
                                         &mut bng,

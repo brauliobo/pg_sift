@@ -4,7 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{CColPred, CExtent};
 use crate::f2::storage::abi::granule::CZone;
@@ -40,7 +40,7 @@ pub unsafe fn sift_f2d_key_plan_try(
 }
 #[inline]
 pub unsafe fn sift_f2d_part_tail_read_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     e: *const c_void,
     tv_out: *mut u8,
     err: *mut SiftErrBuf,
@@ -94,7 +94,7 @@ pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_daymask as sift_f2d_p
 pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc as sift_f2d_pin_exc_try;
 #[inline]
 pub unsafe fn sift_f2d_pin_zones_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     pin: *mut c_void,
     leaf: c_int,
     out_ptr: *mut *mut CZone,
@@ -111,7 +111,7 @@ pub unsafe fn sift_f2d_pin_zones_try(
 }
 #[inline]
 pub unsafe fn sift_f2d_skip_open_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     part: *const c_void,
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -151,7 +151,7 @@ pub unsafe fn sift_f2d_skip_query_try(
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub unsafe fn sift_f2d_skip_probe_kind_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     part: *const c_void,
     skip: *mut c_void,
     sq: *mut c_void,
@@ -181,7 +181,7 @@ pub unsafe fn sift_f2d_daymask_overlaps(dm: *const c_void, g: u32, lo: i64, hi: 
 }
 #[inline]
 pub unsafe fn sift_f2d_lazy_granule_load_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     lg: *mut c_void,
     chunks: *const c_int,
     nc: c_int,
@@ -270,7 +270,7 @@ pub unsafe fn sift_f2d_compact_release_part_try(
 }
 #[inline]
 pub unsafe fn sift_f2d_dv_release_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -278,7 +278,7 @@ pub unsafe fn sift_f2d_dv_release_try(
 }
 #[inline]
 pub unsafe fn sift_f2d_mf_find_key_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     key: *const u8,
     out_entry: *mut u8,
     err: *mut SiftErrBuf,
@@ -306,7 +306,7 @@ pub unsafe fn sift_f2d_limit_defaults_total_bytes() -> u64 {
 }
 
 pub(crate) unsafe fn read_col_meta_page(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     meta: &mut sift_f2_manifest::wire::SiftColMetaPageData,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -325,7 +325,7 @@ pub(crate) unsafe fn read_col_meta_page(
 }
 
 pub unsafe fn sift_f2d_key_trusted_gen_read(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     hash_out: *mut u32,
     change_gen_out: *mut u64,
     err: *mut SiftErrBuf,
@@ -342,7 +342,7 @@ pub unsafe fn sift_f2d_key_trusted_gen_read(
 }
 
 pub unsafe fn sift_f2d_part_pd_head_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const c_void,
     head_out: *mut u32,
     err: *mut SiftErrBuf,
@@ -397,7 +397,7 @@ impl Drop for TempCxGuard {
 }
 
 pub unsafe fn sift_f2d_check_l0_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec: *const c_void,
     entry: *const c_void,
     err: *mut SiftErrBuf,
@@ -482,7 +482,7 @@ pub unsafe fn sift_f2d_check_l0_try(
     SiftStatus::Ok
 }
 
-pub unsafe fn sift_f2d_check_objects_try(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
     let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
     let st = unsafe { read_col_meta_page(rel, &mut meta, err) };
     if st != SiftStatus::Ok {

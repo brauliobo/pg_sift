@@ -20,7 +20,7 @@ use core::cell::Cell;
 use core::ffi::{c_char, c_void};
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::space::{TRUNCATE_FRACTION, TRUNCATE_MIN_BLOCKS, space_worth};
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 use sift_host::SiftError;
@@ -91,7 +91,7 @@ pub(crate) fn worth(blocks: i64, nblocks: u32) -> bool {
 }
 
 #[inline]
-fn cut_what(rel: *mut c_void) -> *const c_char {
+fn cut_what(rel: *mut HostRel) -> *const c_char {
     if sift_f1s_rel_is_index(rel) {
         c"index".as_ptr()
     } else {
@@ -99,7 +99,7 @@ fn cut_what(rel: *mut c_void) -> *const c_char {
     }
 }
 
-pub(crate) fn online_cut_wanted(rel: *mut c_void) -> bool {
+pub(crate) fn online_cut_wanted(rel: *mut HostRel) -> bool {
     {
         sift_f1s_online_fallback_possible(rel)
             && (CUT_FALLBACK.with(Cell::get) || sift_f1s_standby_streams())
@@ -107,7 +107,7 @@ pub(crate) fn online_cut_wanted(rel: *mut c_void) -> bool {
 }
 
 pub(crate) fn cut_skipped(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     what: *const c_char,
     elevel: i32,
     why: i32,
@@ -120,27 +120,27 @@ pub(crate) fn cut_skipped(
     CUT_WHY.with(|c| c.set(res));
 }
 
-pub(crate) fn rel_nblocks(rel: *mut c_void) -> Result<u32, SiftError> {
+pub(crate) fn rel_nblocks(rel: *mut HostRel) -> Result<u32, SiftError> {
     // SAFETY: queries `RelationGetNumberOfBlocks`.
     host_out(0u32, |output, err| unsafe {
         sift_f1s_rel_nblocks_try(rel, output, err)
     })
 }
 
-pub(crate) fn free_stats(rel: *mut c_void) -> Result<CFreeStats, SiftError> {
+pub(crate) fn free_stats(rel: *mut HostRel) -> Result<CFreeStats, SiftError> {
     // SAFETY: queries `sift_store_free_stats`.
     host_out(CFreeStats::default(), |output, err| unsafe {
         sift_f1s_free_stats_try(rel, output, err)
     })
 }
 
-pub(crate) fn note_shrink(rel: *mut c_void, why: u16, shrunk: bool) -> Result<(), SiftError> {
+pub(crate) fn note_shrink(rel: *mut HostRel, why: u16, shrunk: bool) -> Result<(), SiftError> {
     crate::guard::host_try(|eb| sift_f1s_note_shrink_try(rel, why, shrunk, eb))?;
     Ok(())
 }
 
 pub(crate) fn lock_for_cut(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     what: *const c_char,
     elevel: i32,
 ) -> Result<i32, SiftError> {
@@ -175,7 +175,7 @@ pub(crate) fn lock_for_cut(
     Ok(mode)
 }
 
-pub(crate) fn online_cut(index: *mut c_void, elevel: i32) -> Result<u32, SiftError> {
+pub(crate) fn online_cut(index: *mut HostRel, elevel: i32) -> Result<u32, SiftError> {
     CUT_WHY.with(|c| c.set(SIFT_SHRINK_OPEN));
     sift_store_cut_online(true);
     let res = (|| -> Result<u32, SiftError> {
@@ -241,7 +241,7 @@ pub(crate) fn online_cut(index: *mut c_void, elevel: i32) -> Result<u32, SiftErr
 }
 
 pub(crate) fn seg_extents(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: &CSiftSegEntry,
 ) -> Result<(Vec<CSiftExtent>, *mut CSiftExtent, i32), SiftError> {
     let mut ext_p: *mut CSiftExtent = ptr::null_mut();
@@ -266,7 +266,7 @@ pub(crate) fn seg_extents(
     Ok((v, ext_p, n))
 }
 
-fn space_segments(rel: *mut c_void, segs: &[CSiftSegEntry]) -> Result<Vec<SpaceSeg>, SiftError> {
+fn space_segments(rel: *mut HostRel, segs: &[CSiftSegEntry]) -> Result<Vec<SpaceSeg>, SiftError> {
     let mut out = Vec::with_capacity(segs.len());
     for s in segs {
         let (ext, raw, _) = seg_extents(rel, s)?;
@@ -285,7 +285,7 @@ fn space_segments(rel: *mut c_void, segs: &[CSiftSegEntry]) -> Result<Vec<SpaceS
 }
 
 fn space_plan_pass(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     hwm: u32,
     budget: u64,
     segs: &[SpaceSeg],
@@ -362,7 +362,7 @@ pub(crate) fn shrink_fit(l: *const RsShrinkLayout, hwm: u32) -> u32 {
 }
 
 pub(crate) fn shrink_keep(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *const c_void,
     hwm: u32,
 ) -> Result<u32, SiftError> {
@@ -379,7 +379,7 @@ pub(crate) fn shrink_keep(
     })
 }
 
-pub(crate) fn shrink_chain(rel: *mut c_void, chain: &[u32], keep: u32) -> Result<u64, SiftError> {
+pub(crate) fn shrink_chain(rel: *mut HostRel, chain: &[u32], keep: u32) -> Result<u64, SiftError> {
     let above = chain.iter().filter(|&&b| b >= keep).count() as u64;
     if above == 0 {
         return Ok(0);
@@ -413,7 +413,7 @@ impl Drop for DirSnapGuard {
     }
 }
 
-pub(crate) fn dir_read_snap(rel: *mut c_void) -> Result<DirSnapGuard, SiftError> {
+pub(crate) fn dir_read_snap(rel: *mut HostRel) -> Result<DirSnapGuard, SiftError> {
     let mut snap: *mut c_void = ptr::null_mut();
     let mut hwm = 0u32;
     let mut backoff = false;
@@ -448,7 +448,7 @@ pub(crate) fn dir_read_snap(rel: *mut c_void) -> Result<DirSnapGuard, SiftError>
 }
 
 fn space_relocate(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     mut budget: u64,
     relocate_page: *const c_void,
 ) -> Result<(), SiftError> {
@@ -565,7 +565,7 @@ fn space_relocate(
     Ok(())
 }
 
-fn space_chain(rel: *mut c_void) -> Result<u64, SiftError> {
+fn space_chain(rel: *mut HostRel) -> Result<u64, SiftError> {
     let dir = dir_read_snap(rel)?;
     let (hwm, segs_vec, chain_vec) = (dir.hwm, dir.segs.clone(), dir.chain.clone());
     drop(dir);
@@ -601,7 +601,7 @@ fn space_chain(rel: *mut c_void) -> Result<u64, SiftError> {
 }
 
 pub(crate) fn cut_locked(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     relocate_page: *const c_void,
     elevel: i32,
     budget: u64,
@@ -643,7 +643,7 @@ pub(crate) fn cut_locked(
 }
 
 pub(crate) fn space_budget_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     relocate_page: *const c_void,
     elevel: i32,
     mut budget: u64,

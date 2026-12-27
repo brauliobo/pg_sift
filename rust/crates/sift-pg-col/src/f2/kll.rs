@@ -14,7 +14,7 @@ use sift_abi::pg::{
 };
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::gpu_chunk::SIFT_CELL_F8;
@@ -135,7 +135,7 @@ unsafe fn sift_r3_kll_part_has_section(part: *const c_void) -> bool {
 }
 
 unsafe fn sift_r3_kll_part_read_section(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     data_out: *mut *mut u8,
     len_out: *mut u64,
@@ -227,7 +227,7 @@ pub unsafe fn sift_rs_f2_kll_validate(value: *const c_char, err: *mut SiftErrBuf
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_kll_columns`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_kll_columns(
-    index: *mut c_void,
+    index: *mut HostRel,
     r: *const c_void,
     sketches: *const c_char,
     out: *mut CSiftF2KllCols,
@@ -243,7 +243,7 @@ pub unsafe extern "C" fn sift_f2_kll_columns(
 /// # Safety
 /// `index` valid; `r` null or valid; `sketches` valid C string; `out` null or writable; `err` writable.
 pub unsafe fn sift_rs_f2_kll_columns(
-    index: *mut c_void,
+    index: *mut HostRel,
     r: *const c_void,
     sketches: *const c_char,
     out: *mut CSiftF2KllCols,
@@ -571,7 +571,7 @@ pub unsafe fn sift_rs_f2_kll_add_section(
 }
 
 pub unsafe fn kll_load_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     out: *mut CSiftF2KllSec,
 ) -> Result<bool, SiftError> {
@@ -604,7 +604,7 @@ pub unsafe fn kll_load_impl(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_kll_load`.
 pub unsafe extern "C" fn sift_f2_kll_load(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     out: *mut CSiftF2KllSec,
 ) -> bool {
@@ -619,7 +619,7 @@ pub unsafe extern "C" fn sift_f2_kll_load(
 /// # Safety
 /// `rel`, `part`, `out`, `found_out`, `err` valid.
 pub unsafe fn sift_rs_f2_kll_load(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     out: *mut CSiftF2KllSec,
     found_out: *mut bool,
@@ -662,7 +662,7 @@ pub unsafe extern "C" fn sift_f2_kll_merge_col(
 /// `b`, `rel`, `part`, `desc`, `ok_out`, `err` valid.
 pub unsafe fn sift_rs_f2_kll_merge_part(
     b: *mut CSiftF2KllBuild,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     desc: *const CPartDesc,
     ok_out: &mut bool,

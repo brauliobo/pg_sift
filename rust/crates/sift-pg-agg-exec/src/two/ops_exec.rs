@@ -112,7 +112,7 @@ pub(super) unsafe fn state_op(io: &mut CTgvIo) -> Result<(), SiftError> {
 }
 
 unsafe fn two_custom_ps(st_ptr: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut io_q = CTgvIo::default().pointers(&[st_ptr]);
+    let mut io_q = CTgvIo::default().ptrs((st_ptr,));
     unsafe { state_op(&mut io_q)? };
     let [_, custom_plans, ..] = io_q.p;
     Ok(custom_plans)
@@ -226,7 +226,7 @@ pub(super) unsafe fn preaggregate(
                     keys = c_try(|| {
                         sift_agg_star_scan_keys(
                             ist.star,
-                            src.index,
+                            src.index.cast(),
                             src.keys,
                             0,
                             in_max,
@@ -258,8 +258,8 @@ pub(super) unsafe fn preaggregate(
                         pl,
                         src.spec,
                         ig,
-                        src.heap,
-                        src.index,
+                        src.heap.cast(),
+                        src.index.cast(),
                         keys,
                         nk,
                         snap,
@@ -452,8 +452,8 @@ pub(super) unsafe fn scope_level(
                 u64_p(plan_ptr),
                 src.spec,
                 ps,
-                src.heap,
-                src.index,
+                src.heap.cast(),
+                src.index.cast(),
                 src.keys,
                 src.nkeys,
                 u64_p(es_info[0]),
@@ -753,7 +753,7 @@ pub(super) unsafe fn compile_grouping(
         let mut ok = (nargs as usize) <= SIFT_AGG_MAX_KEYS && gfp.agglevelsup == 0;
         let mut keys = [0i32; SIFT_AGG_MAX_KEYS];
         if ok {
-            let pgc = u64_p::<c_void>(node_fields(21, t.root)?[0]);
+            let pgc = u64_p::<c_void>(node_fields(21, t.root.cast())?[0]);
 
             for ri in 0..nargs {
                 let r = list_nth_i32(gfp.refs, ri) as u32;

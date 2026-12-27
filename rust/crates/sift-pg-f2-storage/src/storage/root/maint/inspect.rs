@@ -7,7 +7,7 @@ use core::mem::zeroed;
 use core::ptr;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::BLCKSZ;
 use sift_f2_wire::size_census::{Category, NAMES, chunk_category, page_category, section_category};
 use sift_host::SiftError;
@@ -55,7 +55,7 @@ pub use crate::bm25::pg_b::exports_plan::CSiftIndexStats;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(super) struct CInspRelInfo {
-    pub(super) rel: *mut c_void,
+    pub(super) rel: *mut HostRel,
     pub(super) am: c_int,
     pub(super) is_derived: bool,
     pub(super) is_empty: bool,
@@ -193,7 +193,7 @@ unsafe extern "C" fn add_chunk_ref_cb(col: c_int, cref: *const c_void, arg: *mut
 }
 
 unsafe fn granule_bytes_fast(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     ncols: c_int,
     sec_len: u64,
@@ -234,7 +234,7 @@ unsafe fn granule_bytes_fast(
 }
 
 unsafe fn scope_bytes(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     mut stored: u64,
     c: &mut Census,
@@ -273,7 +273,7 @@ unsafe fn scope_bytes(
 }
 
 unsafe fn stream_bytes(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     c: &mut Census,
 ) -> Result<u64, SiftError> {
@@ -376,7 +376,7 @@ struct DerivedCensusCtx<'a> {
 }
 
 unsafe extern "C" fn census_derived_cb(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     d: *const CSiftPartDesc,
     arg: *mut c_void,
@@ -387,13 +387,14 @@ unsafe extern "C" fn census_derived_cb(
     }
     let mut part = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
-    let st =
-        unsafe { sift_f2s3_tail_part_open_desc_try(rel, d, part_id as u32, &mut part, &mut eb) };
+    let st = unsafe {
+        sift_f2s3_tail_part_open_desc_try(rel.cast(), d, part_id as u32, &mut part, &mut eb)
+    };
     if st != SiftStatus::Ok {
         ctx.err = Some(err_from_buf(st, &eb));
         return;
     }
-    match unsafe { stream_bytes(rel, part, ctx.c) } {
+    match unsafe { stream_bytes(rel.cast(), part, ctx.c) } {
         Ok(p) => ctx.pages += p,
         Err(e) => ctx.err = Some(e),
     }
@@ -603,7 +604,7 @@ unsafe fn with_insp_rel<T: Default>(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_inspect_breakdown_rs(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,
     exact: bool,
 ) -> usize {
@@ -622,7 +623,7 @@ pub unsafe extern "C" fn sift_f2s3_inspect_breakdown_rs(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_inspect_sections_rs(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,
     exact: bool,
 ) -> usize {
@@ -658,7 +659,7 @@ pub unsafe extern "C" fn sift_f2s3_inspect_sections_rs(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_inspect_shrink_detail_rs(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,
     isnull_out: *mut bool,
 ) -> usize {
@@ -682,7 +683,10 @@ pub unsafe extern "C" fn sift_f2s3_inspect_shrink_detail_rs(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2s3_inspect_granules_rs(fcinfo: *mut c_void, relid: u32) -> usize {
+pub unsafe extern "C" fn sift_f2s3_inspect_granules_rs(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    relid: u32,
+) -> usize {
     unsafe {
         with_insp_rel(relid, true, |info, ceb| {
             check_eb(
@@ -702,7 +706,7 @@ pub unsafe extern "C" fn sift_f2s3_inspect_granules_rs(fcinfo: *mut c_void, reli
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_index_stats(index: *mut c_void, st: *mut CSiftIndexStats) {
+pub unsafe extern "C" fn sift_f2_index_stats(index: *mut HostRel, st: *mut CSiftIndexStats) {
     let cx = unsafe { sift_f2s3_tail_mcxt_current() };
     let v: *const CSiftPlanSnapshot = unsafe { sift_plan_cache_get(index, cx) };
     let vr = unsafe { &*v };

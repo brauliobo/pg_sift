@@ -99,8 +99,10 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             a.i[0] = fd_get(s, FD_SCOPESPEC_NPERIODS) as i64;
         }
         8 => {
-            let allocated = bridge::allocate_groups(a.p[0], a.p[1])?;
-            a.p = SiftPbLeafArgs::default().with_p(&allocated).p;
+            let [keys, dims, intervals, joins, groups] = bridge::allocate_groups(a.p[0], a.p[1])?;
+            a.p = SiftPbLeafArgs::default()
+                .ptrs((keys, dims, intervals, joins, groups))
+                .p;
         }
         9 => {
             for k in 0..a.i[0] {
@@ -112,8 +114,10 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             }
         }
         10 => {
-            let allocated = bridge::allocate_columns(a.p[0], a.p[1])?;
-            a.p = SiftPbLeafArgs::default().with_p(&allocated).p;
+            let [columns, strategies, calls] = bridge::allocate_columns(a.p[0], a.p[1])?;
+            a.p = SiftPbLeafArgs::default()
+                .ptrs((columns, strategies, calls))
+                .p;
         }
         11 => {
             let il = pg_leaf::relation_indexes(a.p[0])?;
@@ -184,7 +188,7 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 }
             }
             pg_leaf::relation_close(hp, 1)?;
-            *a = SiftPbLeafArgs::default().with_p(&[buf]).with_i(&[cnt]);
+            *a = SiftPbLeafArgs::default().ptrs((buf,)).with_i(&[cnt]);
         }
         19 => {
             let [sa, te] = [a.p[0], a.p[1]];

@@ -8,7 +8,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::pg_req::{
@@ -76,7 +76,7 @@ pub(super) struct UnRun {
     pub spec: *const CSiftAggSpec,
     pub star: *mut c_void,
     pub x: *const CSiftAggExt,
-    pub index: *mut c_void,
+    pub index: *mut HostRel,
     pub stats: *mut CSiftAggScanStats,
     pub nel: c_int,
     pub ntests: c_int,
@@ -266,7 +266,7 @@ pub(super) unsafe fn un_heap_expr(u: &mut UnRun, e: *mut c_void) -> Result<*mut 
     let mut res_es = SiftF1APgReq::sub(0).i(1, 2).i(2, 5).p(0, u.estate);
     unsafe { f1a2_try(2, &mut res_es)? };
     let old = unsafe { mcxt_switch(res_es.p[1].cast()) };
-    let mut rpe = SiftF1APgReq::sub(0).i(1, 2).i(2, 3).p(0, e).p(1, u.estate);
+    let mut rpe = SiftF1APgReq::sub(0).i(1, 2).i(2, 3).ptrs((e, u.estate));
     let st = unsafe { f1a2_try(2, &mut rpe) };
     unsafe { mcxt_switch(old) };
     st?;
@@ -448,11 +448,10 @@ pub(crate) unsafe fn sift_cpg_un_cube_emit(
         let mut re = SiftF1APgReq::sub(1)
             .i(1, 2)
             .i(2, 6)
-            .p(0, u.eev)
-            .p(1, ev.cast())
+            .ptrs((u.eev, ev))
             .u(0, n)
-            .p(2, ptr::null_mut())
-            .p(3, keep.cast())
+            .p(2, ptr::null_mut::<c_void>())
+            .p(3, keep)
             .b(1, true);
         unsafe { f1a2_try(3, &mut re)? };
     } else {
@@ -466,10 +465,7 @@ pub(crate) unsafe fn sift_cpg_un_cube_emit(
     let mut rem = SiftF1APgReq::sub(1)
         .i(1, 2)
         .i(2, 5)
-        .p(0, ptr::addr_of_mut!(u.em).cast())
-        .p(1, ev.cast())
-        .p(2, keep.cast())
-        .p(3, acc.cast_mut().cast())
+        .ptrs((ptr::addr_of_mut!(u.em), ev, keep, acc.cast_mut()))
         .u(0, n);
     unsafe { f1a2_try(3, &mut rem) }
 }
@@ -483,13 +479,12 @@ pub(crate) unsafe fn sift_cpg_f1rd_seg_elem_count(
     ok: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(1)
-        .i(1, 1)
-        .i(2, 12)
-        .p(0, rd.cast_mut())
-        .p(1, src)
-        .p(2, unit.cast_mut().cast())
-        .p(3, pred.cast_mut());
+    let mut r = SiftF1APgReq::sub(1).i(1, 1).i(2, 12).ptrs((
+        rd.cast_mut(),
+        src,
+        unit.cast_mut(),
+        pred.cast_mut(),
+    ));
     let res = unsafe { f1a2_try(2, &mut r) };
     if res.is_ok() {
         unsafe {

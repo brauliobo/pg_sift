@@ -78,8 +78,7 @@ pub(crate) fn l0_scan_impl(
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 let has_rows = unsafe {
                     *sift_r3_pf_page_data(spg.cast_mut())
-                        .cast::<u8>()
-                        .add(20)
+                        .byte_add(20)
                         .cast::<u32>()
                 } != 0;
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -169,7 +168,7 @@ pub unsafe fn sift_l0_hot_find(
 ) -> *mut CL0ShardShm {
     let h = key_hash(l, part_id) as usize;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let shms = unsafe { t.cast::<u8>().add(128).cast::<CL0ShardShm>() };
+    let shms = unsafe { t.byte_add(128).cast::<CL0ShardShm>() };
     for i in 0..SIFT_L0_HOT_PROBES {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let e = unsafe { shms.add((h + i) % SIFT_L0_HOT_SLOTS) };
@@ -201,7 +200,7 @@ pub unsafe fn sift_l0_hot_claim(
 ) -> *mut CL0ShardShm {
     let h = key_hash(l, part_id) as usize;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let shms = unsafe { t.cast::<u8>().add(128).cast::<CL0ShardShm>() };
+    let shms = unsafe { t.byte_add(128).cast::<CL0ShardShm>() };
     let mut found: *mut CL0ShardShm = ptr::null_mut();
     let mut cold: *mut CL0ShardShm = ptr::null_mut();
     let mut idle: *mut CL0ShardShm = ptr::null_mut();
@@ -392,7 +391,7 @@ pub unsafe fn sift_r3_l0_dir_promote(
             );
             d.slab_tail[0] = cold_tail;
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *(&raw mut d).cast::<u8>().add(56).cast::<u16>() = cpages };
+            unsafe { *(&raw mut d).byte_add(56).cast::<u16>() = cpages };
             d.slab_rows[0] = crows as u64;
         }
         if smn != 0 && (min_xid == 0 || smn < min_xid) {
@@ -473,7 +472,7 @@ pub unsafe fn sift_r3_l0_flush_seal(
     fr.active_dir = INVALID_BLOCK_NUMBER;
     let old = dir_read_impl(fr.io, fr.old_dir)?;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let old_flags = unsafe { *(&raw const old).cast::<u8>().add(6).cast::<u16>() };
+    let old_flags = unsafe { *(&raw const old).byte_add(6).cast::<u16>() };
     let mut active = INVALID_BLOCK_NUMBER;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
@@ -554,13 +553,12 @@ pub unsafe fn sift_r3_l0_flush_seal(
             if is_pd {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe {
-                    *sift_r3_pf_page_data(pg).cast::<u8>().add(4).cast::<u16>() |=
-                        SIFT_PEND_DEL_SEALED
+                    *sift_r3_pf_page_data(pg).byte_add(4).cast::<u16>() |= SIFT_PEND_DEL_SEALED
                 };
             } else {
                 let sflags =
                         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                        unsafe { *sift_r3_pf_page_data(pg).cast::<u8>().add(4).cast::<u16>() };
+                        unsafe { *sift_r3_pf_page_data(pg).byte_add(4).cast::<u16>() };
                 if (sflags & SIFT_L0_SLAB_HEAPREF) != 0 {
                     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                     unsafe { sift_l0_href_seal(pg) };

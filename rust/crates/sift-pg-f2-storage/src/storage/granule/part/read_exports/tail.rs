@@ -5,7 +5,7 @@ use super::*;
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_nonnull_rows(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     gdesc: *const CGranuleDesc,
     col: c_int,
@@ -186,7 +186,7 @@ pub(super) fn vers_before(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_vers(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     dir: *const CGranuleDesc,
     g: u32,
@@ -375,7 +375,7 @@ pub unsafe fn sift_r3_part_read_vers(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_r3_part_tid_ends(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     out: *mut *const u32,
 ) -> Result<(), SiftError> {
@@ -387,7 +387,7 @@ pub(crate) unsafe fn sift_r3_part_tid_ends(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_tstride(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     g: u32,
     n_out: *mut c_int,

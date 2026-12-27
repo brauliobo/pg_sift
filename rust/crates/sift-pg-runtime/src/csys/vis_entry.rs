@@ -17,7 +17,7 @@ use crate::csys::vis::{
 /// `heap`, `visible`, and `clean` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_count(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     nblocks: u32,
     visible: *mut u32,
     clean: *mut u32,
@@ -37,9 +37,9 @@ pub unsafe extern "C" fn sift_vis_count(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_begin(
     v: *mut CSiftVis,
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     snapshot: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     dir_version: u32,
 ) {
     // SAFETY: pushes/pops `SiftFfiFrame` and initializes `SiftVis`.

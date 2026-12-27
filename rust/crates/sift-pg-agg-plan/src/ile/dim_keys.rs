@@ -93,7 +93,7 @@ fn serial_plan(p: *const c_void) -> Result<bool, SiftError> {
 }
 
 fn cheapest_index_path(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     best: *mut c_void,
     extra: f64,
@@ -137,7 +137,10 @@ fn cheapest_index_path(
     Ok(found)
 }
 
-fn indexed_tbl(root: *mut c_void, rel: *const c_void) -> Result<bool, SiftError> {
+fn indexed_tbl(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *const c_void,
+) -> Result<bool, SiftError> {
     let rw = ile_op_raw(204, &[ptr_u64(rel)])?;
     let ixs = ile_op_raw(205, &[ptr_u64(rel)])?[0];
     if (rw[3] & 1) == 0 || ixs == 0 {
@@ -149,7 +152,7 @@ fn indexed_tbl(root: *mut c_void, rel: *const c_void) -> Result<bool, SiftError>
 }
 
 pub unsafe extern "C" fn sift_agg_dim_path(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     fact: *const c_void,
     dim: *mut c_void,
     mode: u32,
@@ -361,7 +364,7 @@ fn keyed_dim(sh: &CSiftAggJoinShape, jd: &CSiftAggJoinDim) -> Result<bool, SiftE
 }
 
 fn nloops(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     jr: *mut c_void,
     o: *mut c_void,
     i: *mut c_void,
@@ -393,8 +396,8 @@ fn nloops(
 }
 
 pub unsafe extern "C" fn sift_agg_dim_join_paths(
-    root: *mut c_void,
-    jrel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    jrel: *mut sift_abi::HostRelOptInfo,
     a: *mut c_void,
     b: *mut c_void,
     inner: bool,
@@ -411,13 +414,16 @@ pub unsafe extern "C" fn sift_agg_dim_join_paths(
         if !inner || !ile_op_bool(224, &[11, ptr_u64(jrel)])? {
             return Ok(ps);
         }
-        let ab = nloops(root, jrel, a, b)?;
-        let ba = nloops(root, jrel, b, a)?;
+        let ab = nloops(root, jrel.cast(), a, b)?;
+        let ba = nloops(root, jrel.cast(), b, a)?;
         list_concat(ps, list_concat(ab, ba)?)
     })
 }
 
-pub unsafe extern "C" fn sift_agg_dim_keys_join(root: *mut c_void, sh: *mut CSiftAggJoinShape) {
+pub unsafe extern "C" fn sift_agg_dim_keys_join(
+    root: *mut sift_abi::HostPlannerInfo,
+    sh: *mut CSiftAggJoinShape,
+) {
     ile_pg_entry!((), {
         // SAFETY: caller passes valid `sh`.
         let s = unsafe { &mut *sh };
@@ -563,7 +569,10 @@ pub unsafe extern "C" fn sift_agg_dim_keys_join(root: *mut c_void, sh: *mut CSif
     })
 }
 
-pub unsafe extern "C" fn sift_agg_dim_keys_plan(root: *mut c_void, dim_paths: *const c_void) {
+pub unsafe extern "C" fn sift_agg_dim_keys_plan(
+    root: *mut sift_abi::HostPlannerInfo,
+    dim_paths: *const c_void,
+) {
     ile_pg_entry!((), {
         for i in 0..list_len(dim_paths)? {
             let path = list_nth(dim_paths, i)?;
@@ -740,7 +749,7 @@ fn push_key_to_leaves(
 }
 
 pub unsafe extern "C" fn sift_agg_dim_keys_filter(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     fact_oid: u32,
     x: *const CSiftAggExt,
     custom_plans: *mut c_void,

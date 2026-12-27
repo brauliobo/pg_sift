@@ -11,7 +11,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 
 use crate::common::{host_alloc_in, host_free_ptr};
 use sift_abi::format::SIFT_DV_MASK_WORDS;
@@ -206,7 +206,7 @@ pub unsafe extern "C" fn sift_f2_scan_tid_granule_miss(
 /// All pointers must match `sift_f2_scan_bridge_probe`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_scan_bridge_probe(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     cd_map: *const c_void,
     g: u32,

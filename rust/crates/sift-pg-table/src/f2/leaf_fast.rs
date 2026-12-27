@@ -75,9 +75,9 @@ unsafe extern "C" {
 
     pub fn ActiveSnapshotSet() -> bool;
     fn GetOldestMultiXactId() -> u32;
-    fn CheckForSerializableConflictOut(rel: *mut c_void, xid: u32, snap: *mut c_void);
+    fn CheckForSerializableConflictOut(rel: *mut sift_abi::HostRel, xid: u32, snap: *mut c_void);
     fn SetCurrentStatementStartTimestamp();
-    fn GlobalVisCheckRemovableXid(rel: *mut c_void, xid: u32) -> bool;
+    fn GlobalVisCheckRemovableXid(rel: *mut sift_abi::HostRel, xid: u32) -> bool;
     static CacheMemoryContext: *mut c_void;
     static sift_tbl_f1_ops: c_void;
 
@@ -193,7 +193,7 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
                     4 => u64::from(TransactionIdIsInProgress(arg)),
                     5 => u64::from(TransactionIdDidAbort(arg)),
                     6 => u64::from(TransactionIdIsCurrentTransactionId(arg)),
-                    7 => u64::from(GlobalVisCheckRemovableXid(p0.cast_mut(), arg)),
+                    7 => u64::from(GlobalVisCheckRemovableXid(p0.cast_mut().cast(), arg)),
                     8 => u64::from(TransactionIdDidCommit(arg)),
                     9 => u64::from(sift_pg_xid_precedes(p0 as usize as u32, arg)),
                     10 => u64::from(sift_pg_xid_follows(p0 as usize as u32, arg)),
@@ -271,7 +271,7 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
                     rd_at::<usize>(p0, pg_layout().f1_scan_rs) as u64
                 }
             }
-            210 => sift_key_from_tid(p0.cast::<u8>().add(pg_layout().heap_self).cast()),
+            210 => sift_key_from_tid(p0.byte_add(pg_layout().heap_self).cast()),
             211 => u64::from(TransactionXmin),
             213 => match i0 {
                 3 => {
@@ -308,7 +308,7 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
                 _ => u64::from(GetOldestMultiXactId()),
             },
             215 => {
-                CheckForSerializableConflictOut(p0.cast_mut(), i0 as u32, p1.cast_mut());
+                CheckForSerializableConflictOut(p0.cast_mut().cast(), i0 as u32, p1.cast_mut());
                 0
             }
             _ => return None,
@@ -359,7 +359,7 @@ pub fn free_bitmap(attrs: *mut c_void) -> Result<(), SiftError> {
 pub fn key_order_check(relation: *mut c_void, spec: *mut c_void) -> Result<u64, SiftError> {
     let mut output: u64 = Default::default();
     {
-        key_order_check_rs(relation, spec.cast()).map(|p| {
+        key_order_check_rs(relation.cast(), spec.cast()).map(|p| {
             output = p as usize as u64;
         })
     }?;
@@ -367,7 +367,7 @@ pub fn key_order_check(relation: *mut c_void, spec: *mut c_void) -> Result<u64, 
 }
 
 pub fn key_order_notice(relation: *mut c_void, spec: *mut c_void) -> Result<(), SiftError> {
-    key_order_notice_rs(relation, spec.cast()).map(|()| {})
+    key_order_notice_rs(relation.cast(), spec.cast()).map(|()| {})
 }
 
 pub fn ignored_option(relation: *mut c_void, input_option: *mut c_void) -> Result<(), SiftError> {
@@ -487,7 +487,7 @@ pub fn attribute(
         if att > 0 {
             let fa = sys::pg_tupdesc_full_attr(d.cast(), (att - 1) as usize);
             let dropped = sys::pg_att_isdropped(fa);
-            let gen_ch = rd_at::<u8>(fa.cast(), pg_layout().att_generated);
+            let gen_ch = rd_at::<u8>(fa, pg_layout().att_generated);
             let virt = gen_ch == b'v';
             let byval = sys::pg_att_byval(fa);
             let typid = sys::pg_att_type(fa);
@@ -530,9 +530,7 @@ pub fn delete_tid(index: i64, state: *mut c_void) -> Result<u64, SiftError> {
     unsafe {
         let deltids: *const u8 = rd_at(state, pg_layout().del_tids);
         let tid = rd_at::<CItemPointerData>(
-            deltids
-                .add((index as usize) * pg_layout().size_tm_indexdelete)
-                .cast(),
+            deltids.add((index as usize) * pg_layout().size_tm_indexdelete),
             pg_layout().del_tid,
         );
         Ok(((u64::from(tid.block())) << 16) | u64::from(tid.ip_posid))
@@ -556,9 +554,7 @@ pub fn mark_deleted(
         let ds = state;
         let deltids: *const u8 = rd_at(ds, pg_layout().del_tids);
         let id = rd_at::<u16>(
-            deltids
-                .add((index as usize) * pg_layout().size_tm_indexdelete)
-                .cast(),
+            deltids.add((index as usize) * pg_layout().size_tm_indexdelete),
             pg_layout().del_id,
         ) as usize;
         let status: *mut u8 = rd_at(ds, pg_layout().del_status);
@@ -769,7 +765,7 @@ pub struct DdlEvent {
 pub fn ddl_event(fc: *mut c_void) -> Result<DdlEvent, SiftError> {
     unsafe {
         let mut output: DdlEvent = Default::default();
-        let ev = match crate::f2::pg::event_trigger(fc) {
+        let ev = match crate::f2::pg::event_trigger(fc.cast()) {
             Ok(r) => r,
             Err(e) => return Err(e),
         };
@@ -857,10 +853,10 @@ pub fn table_cache(relation: *mut c_void) -> Result<TableCache, SiftError> {
     unsafe {
         let mut output: TableCache = Default::default();
         let r = relation;
-        if let Err(e) = crate::f2::pg::require_table(r) {
+        if let Err(e) = crate::f2::pg::require_table(r.cast()) {
             return Err(e);
         }
-        let ops = match crate::f2::pg::format_ops(r).map(|value| value as u64) {
+        let ops = match crate::f2::pg::format_ops(r.cast()).map(|value| value as u64) {
             Ok(v) => v as usize as *const c_void,
             Err(e) => return Err(e),
         };

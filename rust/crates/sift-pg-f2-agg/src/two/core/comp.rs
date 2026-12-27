@@ -529,7 +529,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
             let naggs = (*ctx.outer_spec).naggs as usize;
             if has_enum && pb.comp_cube < 0 {
                 let pd = sift_f2pg_two_part_dict_load(
-                    offer.rel,
+                    offer.rel.cast(),
                     offer.part,
                     f_phys,
                     TWO_DICT_KIND_STR,
@@ -574,7 +574,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
             }
             let pd = if is_str {
                 let p = sift_f2pg_two_part_dict_load(
-                    offer.rel,
+                    offer.rel.cast(),
                     offer.part,
                     f_phys,
                     TWO_DICT_KIND_STR,

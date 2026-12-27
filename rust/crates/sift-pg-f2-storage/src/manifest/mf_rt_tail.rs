@@ -5,7 +5,6 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::edit_ops::{
     build_in_place_tail_xlog_rec, eval_tail_chain_move, part_list_contains_gen_via,
@@ -62,7 +61,7 @@ fn serialization_err(msg: String, hint: &str) -> SiftError {
 }
 
 pub fn part_tail_page_check_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     page: &[u8; BLCKSZ],
     blk: u32,
     part_id: u32,
@@ -98,7 +97,7 @@ pub fn part_tail_page_check_inner(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_tail_page_check(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     page: *const c_char,
     blk: u32,
     part_id: u32,
@@ -111,7 +110,7 @@ pub unsafe extern "C" fn sift_part_tail_page_check(
 }
 
 fn read_tail_page_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     blk: u32,
     part_id: u32,
     snap_manifest_ver: u64,
@@ -135,7 +134,7 @@ fn read_tail_page_inner(
 }
 
 fn read_legacy_tail_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: &SiftPartitionEntry,
     out: &mut CSiftPartTailView,
 ) -> Result<(), SiftError> {
@@ -150,7 +149,7 @@ fn read_legacy_tail_inner(
 }
 
 pub fn part_tail_read_captured_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: &SiftPartitionEntry,
     ver: u64,
     out: &mut CSiftPartTailView,
@@ -167,7 +166,7 @@ pub fn part_tail_read_captured_inner(
 }
 
 pub(crate) unsafe fn sift_part_tail_read_captured(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const SiftPartitionEntry,
     ver: u64,
     out: *mut CSiftPartTailView,
@@ -220,7 +219,7 @@ pub fn part_tail_read_chain_at_inner(
             return Ok(false);
         }
         if mv == 2 {
-            let rel_h = sift_host::RelHandle::from_raw(read.rel.cast::<HostRel>().cast());
+            let rel_h = sift_host::RelHandle::from_raw(read.rel.cast());
             let found = part_list_contains_gen_via(&CAbiHost, rel_h, &now, part_gen)?;
             if !found {
                 return Ok(false);
@@ -252,7 +251,7 @@ pub unsafe fn sift_part_tail_read_chain_at(
 }
 
 pub fn part_tail_read_chain_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: &SiftPartitionEntry,
     snap_manifest_ver: u64,
     part_gen: u64,
@@ -264,7 +263,7 @@ pub fn part_tail_read_chain_inner(
 }
 
 pub unsafe fn sift_part_tail_read_chain(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const SiftPartitionEntry,
     snap_manifest_ver: u64,
     part_gen: u64,
@@ -283,7 +282,7 @@ pub unsafe fn sift_part_tail_read_chain(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_tail_read_ver(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const SiftPartitionEntry,
     snap_manifest_ver: u64,
     out: *mut CSiftPartTailView,
@@ -316,7 +315,7 @@ pub unsafe fn sift_part_tail_read_current(
 }
 
 pub fn part_tail_read_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: &SiftPartitionEntry,
     out: &mut CSiftPartTailView,
 ) -> Result<(), SiftError> {
@@ -350,7 +349,7 @@ pub fn part_tail_read_inner(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_tail_read(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const SiftPartitionEntry,
     out: *mut CSiftPartTailView,
 ) {
@@ -360,7 +359,7 @@ pub unsafe extern "C" fn sift_part_tail_read(
 }
 
 pub(crate) unsafe fn cddir_handle_error_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     cd: *const SiftColDeltaAnchor,
     part_id: u32,
     snap_ver: u64,
@@ -388,7 +387,7 @@ pub(crate) unsafe fn cddir_handle_error_inner(
 }
 
 pub unsafe fn sift_f2_cddir_handle_error(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     cd: *const SiftColDeltaAnchor,
     part_id: u32,
     snap_ver: u64,
@@ -508,7 +507,7 @@ fn snapshot_entries_match(
 }
 
 fn read_plan_tails(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pv: &PlanView,
     mcxt: *mut sift_abi::HostMemCtx,
     mode: TailLoad,
@@ -560,7 +559,7 @@ fn read_plan_tails(
 }
 
 fn plan_tails_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     plan_p: &mut *const c_void,
     mcxt: *mut sift_abi::HostMemCtx,
     mode: TailLoad,
@@ -616,7 +615,7 @@ fn plan_tails_inner(
 }
 
 pub(crate) unsafe fn sift_plan_hydrate_tails_matching(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     plan_p: *mut *const c_void,
     mcxt: *mut sift_abi::HostMemCtx,
     match_cb: *const c_void,
@@ -636,14 +635,14 @@ pub(crate) unsafe fn sift_plan_hydrate_tails_matching(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_hydrate_tails(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     plan_p: *mut *const c_void,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CSiftPartTailView {
     unsafe { sift_plan_hydrate_tails_matching(rel, plan_p, mcxt, ptr::null(), ptr::null_mut()) }
 }
 
-fn plan_tail_appends(rel: *mut c_void, pv: &PlanView) -> u64 {
+fn plan_tail_appends(rel: *mut sift_abi::HostRel, pv: &PlanView) -> u64 {
     let mut sum = 0u64;
     let n = pv.nparts.max(0) as usize;
     for e in unsafe { sift_pg_base::guard::opt_slice(pv.parts, n) } {
@@ -654,7 +653,7 @@ fn plan_tail_appends(rel: *mut c_void, pv: &PlanView) -> u64 {
     sum
 }
 
-fn plan_manifest_matches_shm(rel: *mut c_void, ver: u64) -> Result<bool, SiftError> {
+fn plan_manifest_matches_shm(rel: *mut sift_abi::HostRel, ver: u64) -> Result<bool, SiftError> {
     let mut m = SiftColMetaPageData::default();
     host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(rel, &mut m, eb) })?;
     Ok(m.manifest_version == ver)
@@ -662,7 +661,7 @@ fn plan_manifest_matches_shm(rel: *mut c_void, ver: u64) -> Result<bool, SiftErr
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_tail_stats(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     plan_p: *mut *const c_void,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> CSiftPlanTailStats {
@@ -733,7 +732,7 @@ pub unsafe extern "C" fn sift_plan_tail_stats(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_has_l0(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     plan_p: *mut *const c_void,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> bool {
@@ -742,7 +741,7 @@ pub unsafe extern "C" fn sift_plan_has_l0(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_hydrated_get_matching(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     mcxt: *mut sift_abi::HostMemCtx,
     match_cb: *const c_void,
     arg: *mut c_void,
@@ -758,14 +757,14 @@ pub unsafe extern "C" fn sift_plan_hydrated_get_matching(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_hydrated_get(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *const c_void {
     unsafe { sift_plan_hydrated_get_matching(rel, mcxt, ptr::null(), ptr::null_mut()) }
 }
 
 pub unsafe fn sift_plan_ensure_inputs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     plan_p: *mut *const c_void,
     mcxt: *mut sift_abi::HostMemCtx,
     inputs: u64,
@@ -807,7 +806,7 @@ pub unsafe fn sift_plan_ensure_inputs(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_ensure_hydrated(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     plan_p: *mut *const c_void,
     mcxt: *mut sift_abi::HostMemCtx,
 ) {
@@ -818,7 +817,7 @@ pub unsafe extern "C" fn sift_plan_ensure_hydrated(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn update_in_place_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     tail_blk: u32,
     set_l0: bool,
@@ -869,7 +868,7 @@ pub(crate) fn update_in_place_inner(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_tail_widen_l0_bounds(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const SiftPartitionEntry,
     tv: *mut CSiftPartTailView,
     add: *const SiftL0Bounds,

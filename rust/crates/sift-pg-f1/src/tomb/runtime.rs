@@ -10,7 +10,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_XID};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_maint::tomb_alg::{
     drop_spent_locks, find_tomb_run, merge_tombs_in_place, tomb_gallop, tomb_radix_sort,
@@ -34,7 +34,7 @@ use crate::tomb::write::CSiftTombChan;
 
 use crate::bm25::consts::SIFT_SEG_WBUF_OPEN;
 
-pub(crate) fn tomb_corrupt(rel: *mut c_void, detail: &str) -> SiftError {
+pub(crate) fn tomb_corrupt(rel: *mut HostRel, detail: &str) -> SiftError {
     let mut cbuf = Vec::with_capacity(detail.len() + 1);
     cbuf.extend_from_slice(detail.as_bytes());
     cbuf.push(0);
@@ -307,7 +307,7 @@ unsafe fn tomb_add_inner(
 }
 
 unsafe fn tomb_sync_hdr_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     t: &mut CSiftTombLog,
     dir: *const c_void,
 ) -> Result<Option<(*const CSiftSegEntry, u64, u32, bool)>, SiftError> {
@@ -496,7 +496,7 @@ unsafe fn tomb_find_inner(
 /// # Safety
 /// `rel`, `t`, `dir` must be valid.
 pub(crate) unsafe fn sift_rs_f1_tomb_sync_hdr(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     t: *mut CSiftTombLog,
     dir: *const c_void,
 ) -> Result<(), SiftError> {
@@ -510,7 +510,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync_hdr(
 /// # Safety
 /// `rel`, `t`, `dir` must be valid.
 pub(crate) unsafe fn sift_rs_f1_tomb_sync(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     t: *mut CSiftTombLog,
     dir: *const c_void,
     maint: bool,
@@ -776,7 +776,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_hot_pred(
 /// # Safety
 /// `rel`, `t`, `mask` must be valid; `pos` may be null or point to 2 `u32`s.
 pub(crate) unsafe fn sift_rs_f1_tomb_hot_offsets(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     t: *const CSiftTombLog,
     block: u32,
     pos: *mut u32,

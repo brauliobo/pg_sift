@@ -181,7 +181,7 @@ pub fn measure_of(p: *mut CScopePlan, arg: *const c_void) -> Result<i32, SiftErr
     measure_col(p, arg, ptr::null_mut())
 }
 
-pub fn fact_ok(root: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
+pub fn fact_ok(root: *mut sift_abi::HostPlannerInfo, rel: *mut c_void) -> Result<bool, SiftError> {
     if rel.is_null() {
         return Ok(false);
     }
@@ -425,7 +425,7 @@ pub fn plan_pairs_groups_ok(p: *mut CScopePlan) -> Result<bool, SiftError> {
 }
 
 pub fn plan_upper_precheck(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     in_rel: *mut c_void,
     out_rel: *mut c_void,
 ) -> Result<bool, SiftError> {
@@ -458,7 +458,10 @@ pub fn plan_refuse_derived(p: *const CScopePlan) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub fn plan_route_fact_ok(root: *mut c_void, fact: *mut c_void) -> Result<bool, SiftError> {
+pub fn plan_route_fact_ok(
+    root: *mut sift_abi::HostPlannerInfo,
+    fact: *mut c_void,
+) -> Result<bool, SiftError> {
     let guc = guc_snapshot()?.0;
     let fid = pg(10, p2u(fact), 0, 0)?[0] as u32;
     Ok((guc & 1) != 0
@@ -486,7 +489,7 @@ fn topk_limit_param(limit: u64) -> Result<bool, SiftError> {
 
 #[allow(clippy::too_many_arguments)]
 pub fn plan_topk_precheck(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     in_rel: *mut c_void,
 ) -> Result<Option<(Vec<i32>, u64, u64, i32, i32)>, SiftError> {
     let guc = guc_snapshot()?.0;
@@ -786,7 +789,7 @@ pub fn plan_topk_step(p: *mut CScopePlan, target: u64, step: u8) -> Result<bool,
 
 pub fn plan_topk_emit(
     p: *mut CScopePlan,
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     out_rel: *mut c_void,
     target: *mut c_void,
 ) -> Result<bool, SiftError> {

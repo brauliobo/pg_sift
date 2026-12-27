@@ -519,7 +519,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
                     ctx,
                     cd,
                     gran,
-                    read_rel,
+                    read_rel.cast(),
                     read_gen,
                     read_slot,
                     f.input[k].dim,
@@ -539,7 +539,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
             f.month_stride = (*(*(*ctx.u).pipe).dim[ctx.range_dim as usize]).nrng;
         }
         let nmonth = u64::from(gran.ncells) * u64::from(f.month_stride);
-        two_preagg_shared_attach_dims(ctx, &mut f, cd, read_rel, read_gen, read_slot, err);
+        two_preagg_shared_attach_dims(ctx, &mut f, cd, read_rel.cast(), read_gen, read_slot, err);
         return_on_error!(err, false);
         let nkeys = u64::from(gran.ncells) * (f.nkeys as u64);
         let nacc = u64::from(gran.ncells) * ((*ctx.outer_spec).naggs as u64);

@@ -95,7 +95,7 @@ unsafe fn input_avg_width(
     unsafe {
         let tm = c_try(|| exprTypmod(e))?;
         let fb = c_try(|| get_typavgwidth(typid, tm))?;
-        let mut w = var_rel_width((*t).root, e, fb)?;
+        let mut w = var_rel_width((*t).root.cast(), e, fb)?;
         let mut n = e;
         while !n.is_null() && node_tag(n) == PWT_TAG_RELABEL {
             n = u64_p(node_fields(22, n)?[0]);
@@ -153,7 +153,7 @@ pub(super) unsafe fn sift_two_gen_fits(
         if !has_gen_key {
             let est = c_try(|| {
                 estimate_num_groups(
-                    (*t).root,
+                    (*t).root.cast(),
                     (*t).group_exprs,
                     cells.max(1.0),
                     ptr::null_mut(),
@@ -353,7 +353,8 @@ pub(super) unsafe fn sift_two_cohort_worth_stored(
             return Ok(true);
         };
         let star_sel = two_arm_star_sel(first_group, stored_specs[0])?;
-        let probe_cost = dead_lookup_probe_cost((*t).root, first_group, &stored_specs[..nstored])?;
+        let probe_cost =
+            dead_lookup_probe_cost((*t).root.cast(), first_group, &stored_specs[..nstored])?;
         c_try(|| worth_fn(stored_specs.as_ptr(), nstored as i32, star_sel, probe_cost))
     }
 }

@@ -7,7 +7,7 @@ use crate::host::sift_part_read_section;
 use crate::f2::preagg::api::am_bridge::sift_part_open_desc;
 #[inline]
 pub(crate) unsafe fn sift_dv_read(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     desc: *const SiftPartDesc,
     part_id: u32,
     grows: *const u16,
@@ -63,11 +63,12 @@ use crate::f2::preagg::common::{
 use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
 #[inline]
 pub(crate) unsafe fn sift_part_granule_dir(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
 ) -> *const CSiftGranuleDesc {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
-    unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel, part.cast_mut().cast()) }.cast()
+    unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel.cast(), part.cast_mut().cast()) }
+        .cast()
 }
 use crate::f2::preagg::common::bms_next_member;
 
@@ -82,12 +83,12 @@ unsafe fn open_base_no_remap(
     // SAFETY: opens base part and rejects remapped schema.
     unsafe {
         let base_rel = (*base).rel;
-        *base_rel_out = base_rel;
+        *base_rel_out = base_rel.cast();
         let bpart = sift_part_open_desc(base_rel, part, part_id).cast::<super::abi::CPart>();
         let has_remap = match (*(*(*base).store).host).build_col_remap {
             Some(f) => !f(
                 (*base).store,
-                base_rel,
+                base_rel.cast(),
                 bpart,
                 sift_f2c_current_mem_ctx().cast(),
             )
@@ -114,7 +115,7 @@ unsafe fn read_part_dv(
         for g in 0..ng {
             *grows.add(g as usize) = (*dir.add(g as usize)).nrows;
         }
-        sift_dv_read(base_rel, part, part_id, grows)
+        sift_dv_read(base_rel.cast(), part, part_id, grows)
     }
 }
 
@@ -133,8 +134,8 @@ unsafe fn copy_u16_rows(src: *const u16, n: u16) -> *mut u16 {
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_preagg_try_fold_cd_delta(
-    _heap: *mut c_void,
-    index: *mut c_void,
+    _heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     spec: *const c_void,
     part: *const SiftPartDesc,
@@ -192,7 +193,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
         MemoryContextSwitchTo(work_cx);
         let mut ok = false;
         'cleanup: {
-            let dir = sift_part_granule_dir(base_rel, bpart.cast());
+            let dir = sift_part_granule_dir(base_rel.cast(), bpart.cast());
             let dv = if has_dv && ((*part).flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0 {
                 read_part_dv(base_rel, part, part_id, dir, ng)
             } else {
@@ -385,8 +386,8 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_preagg_try_fold_dv_delta(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     spec: *const c_void,
     part: *const SiftPartDesc,
@@ -439,7 +440,7 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
         if bpart.is_null() {
             return false;
         }
-        let dir = sift_part_granule_dir(base_rel, bpart.cast());
+        let dir = sift_part_granule_dir(base_rel.cast(), bpart.cast());
         let ng = (*bpart).hdr.ngranules;
         let prev_dv = if (*old).link.src_dv_gen != 0 {
             let p = sift_preagg_cd_part_dv(index, old, dir, ng);

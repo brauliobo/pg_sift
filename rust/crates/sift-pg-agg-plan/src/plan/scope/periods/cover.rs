@@ -445,7 +445,7 @@ pub fn key_state(
 
 pub fn resolve_semi(
     scope: *const c_void,
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     input_rel: *const c_void,
     out: *mut CSiftScopeSemi,
 ) -> Result<(), SiftError> {

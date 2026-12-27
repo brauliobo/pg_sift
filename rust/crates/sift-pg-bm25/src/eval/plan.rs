@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CLeafTerm, CSharedBind, CSiftIndexState, CSiftPlan, CSiftPlanStats,
@@ -368,7 +368,7 @@ pub unsafe fn sift_plan_set_attrs(plan: *mut CSiftPlan, tests: *const CSiftAttrT
 /// # Safety
 /// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_state_open_dir(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut c_void,
     dir: *const c_void,
     out: *mut *mut CSiftIndexState,

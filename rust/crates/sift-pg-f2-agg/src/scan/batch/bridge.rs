@@ -12,7 +12,7 @@ use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_I32, SVEC_STRVIEW};
 use sift_abi::col::SIFT_COLOP_IN;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{SIFT_KEY_ORDER_MAX, SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use super::bridge_run::{
@@ -98,8 +98,8 @@ pub struct F2ScanQuals {
 #[repr(C)]
 pub(crate) struct CF2AggCtx {
     pub cx: *mut HostMemCtx,
-    pub index: *mut c_void,
-    pub heap: *mut c_void,
+    pub index: *mut HostRel,
+    pub heap: *mut HostRel,
     pub f: *const CSiftF2Rel,
     pub schema: *const SiftColSchema,
     pub rel: *const CSiftColRelPrefix,
@@ -281,8 +281,7 @@ pub(crate) unsafe fn morsel_next_impl(
         while (*c).r#ref < nrefs {
             let pref = (*par)
                 .refs
-                .cast::<u8>()
-                .add(((*c).r#ref as usize) * stride)
+                .byte_add(((*c).r#ref as usize) * stride)
                 .cast::<CSiftParPartRef>();
             let ng = u64::from((*pref).hdr.ngranules);
             if u < (*c).base + ng {

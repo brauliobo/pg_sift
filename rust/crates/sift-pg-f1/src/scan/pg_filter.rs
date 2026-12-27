@@ -60,7 +60,7 @@ unsafe extern "C" {
 
 #[inline]
 pub(crate) unsafe fn cs_ptr<T>(src: *mut c_void, off: usize) -> *mut T {
-    unsafe { src.cast::<u8>().add(off).cast::<T>() }
+    unsafe { src.byte_add(off).cast::<T>() }
 }
 
 ///

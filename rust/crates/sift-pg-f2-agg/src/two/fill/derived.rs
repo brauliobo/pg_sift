@@ -5,7 +5,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::derived_bind::{derived_list_elem_leaf, derived_outputs_match};
 
 use crate::common::{err_failed, err_status, finish_out};
@@ -52,9 +52,9 @@ pub(crate) unsafe fn two_preagg_read_rel(pb: &CTwoPartBind, o: &CSiftF2GranOffer
         unsafe { dlp_source(pb.derived) }
     } else if !pb.stored.is_null() {
         // SAFETY: `pb.stored` checked non-null.
-        unsafe { (*pb.stored).index }
+        unsafe { (*pb.stored).index.cast() }
     } else {
-        o.rel
+        o.rel.cast()
     }
 }
 
@@ -98,7 +98,7 @@ unsafe fn outputs_match(
 
 unsafe fn quals_match(
     lctx: &mut CSiftDerivedListBindCtx,
-    index: *mut c_void,
+    index: *mut HostRel,
     dlp: &SiftDerivedListPart,
     actual: *mut c_void,
     err: *mut SiftErrBuf,
@@ -194,7 +194,13 @@ pub(crate) unsafe fn derived_list_matches_lctx(
             && two_preagg_derived_keys_match(u, ext, o, &dlp.hdr, err)
             && !err_failed(err)
             && outputs_match(u, ext, o, &dlp.hdr)
-            && quals_match(lctx, source, dlp, ext.dead_lookup.plan.static_quals, err)
+            && quals_match(
+                lctx,
+                source.cast(),
+                dlp,
+                ext.dead_lookup.plan.static_quals,
+                err,
+            )
     }
 }
 
@@ -587,7 +593,7 @@ pub(crate) unsafe fn derived_list_granule_current_rs(
         }
         sift_f2pg_two_validation_visit();
         let src_rel = dlp_source(lookup);
-        let oid = sift_f2pg_two_rel_id(src_rel);
+        let oid = sift_f2pg_two_rel_id(src_rel.cast());
         let mut cache: *mut c_void = ptr::null_mut();
         let mut found = false;
         for &ep in &pg_list_ptrs(lctx.validations) {
@@ -600,7 +606,8 @@ pub(crate) unsafe fn derived_list_granule_current_rs(
         }
         if !found {
             let cx = (*lctx.validation_mem).root_cx;
-            let opened = sift_f2pg_two_validation_open(src_rel, o, cx, lctx.validation_mem, err);
+            let opened =
+                sift_f2pg_two_validation_open(src_rel.cast(), o, cx, lctx.validation_mem, err);
             return_on_error!(err, false);
             if !opened.is_null() {
                 let v =

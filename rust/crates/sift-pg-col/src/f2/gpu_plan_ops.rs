@@ -3,7 +3,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_gpu::{SIFT_VK_MAXCOLS, SiftVkKey, SiftVkTabKey, wire_gran_meta};
 use sift_host::SiftError;
 
@@ -139,7 +139,7 @@ pub unsafe fn sift_r3_gpu_switch_cx(cx: *mut sift_abi::HostMemCtx) -> *mut sift_
 }
 
 pub unsafe fn sift_r3_gpu_stage_has_pending(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out: *mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -149,7 +149,7 @@ pub unsafe fn sift_r3_gpu_stage_has_pending(
 }
 
 pub unsafe fn sift_r3_gpu_dv_mask(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     gl: u32,
     snap: *mut c_void,
@@ -186,7 +186,7 @@ pub unsafe fn sift_gpu_f2_plan(
     let rel = unsafe { *q.cast::<*mut c_void>() };
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_result_out(rel, ptr::null_mut(), |out| {
+        pg_result_out(rel.cast(), ptr::null_mut(), |out| {
             crate::f2::gpu_plan::sift_rs_gpu_f2_plan(q, mcxt, out)
         })
     }

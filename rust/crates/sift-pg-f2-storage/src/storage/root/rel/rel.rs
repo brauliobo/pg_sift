@@ -9,7 +9,7 @@ use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_GRANULE_ROWS, SIFT_KEY_ORDER_MAX};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::rel_view::{
     TimeLeafMetaC, cell_tag, def_hint, def_kind, def_map_key, def_top_key, parse_skip_decl,
     select_time_leaves,
@@ -123,7 +123,7 @@ pub unsafe extern "C" fn sift_f2_def_hint(d: *const c_void) -> u8 {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_key_order(
-    index: *mut c_void,
+    index: *mut HostRel,
     r: *const c_void,
 ) -> *const c_char {
     unsafe {
@@ -194,7 +194,7 @@ pub(crate) unsafe fn alloc_in(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_rel(index: *mut c_void) -> *mut CSiftF2Rel {
+pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
             run_ffi(eb, || {
@@ -556,7 +556,7 @@ pub unsafe extern "C" fn sift_f2_overflow_large_groups(
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_row(
-    index: *mut c_void,
+    index: *mut HostRel,
     f: *mut CSiftF2Rel,
     rowcxt: *mut c_void,
     tid: *const c_void,
@@ -578,7 +578,7 @@ pub unsafe extern "C" fn sift_f2_row(
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_write_row(
-    index: *mut c_void,
+    index: *mut HostRel,
     f: *mut CSiftF2Rel,
     rowcxt: *mut c_void,
     tid: *const c_void,
@@ -599,7 +599,7 @@ pub unsafe extern "C" fn sift_f2_write_row(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_href_row_bounds(
-    index: *mut c_void,
+    index: *mut HostRel,
     values: *const c_void,
     isnull: *const bool,
     key: *const u8,
@@ -624,8 +624,8 @@ pub unsafe extern "C" fn sift_f2_href_row_bounds(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_href_tuple_bounds(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     tup: *mut c_void,
     key: *const u8,
     row_b: *mut c_void,
@@ -649,7 +649,7 @@ pub unsafe extern "C" fn sift_f2_href_tuple_bounds(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_row(
-    index: *mut c_void,
+    index: *mut HostRel,
     values: *const c_void,
     isnull: *const bool,
     heap_tid: *const c_void,
@@ -798,7 +798,7 @@ pub unsafe extern "C" fn sift_f2_stage_row(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_holds_rows(rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_f2_holds_rows(rel: *mut HostRel) -> bool {
     unsafe {
         pg_rs_call_out(rel, false, |out, eb| {
             run_ffi(eb, || {

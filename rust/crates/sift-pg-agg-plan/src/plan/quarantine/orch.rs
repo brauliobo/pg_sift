@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_quarantine::QuarSkip;
 use sift_quarantine::orch::{
     PersistWriteStep, SIFT_META_QUARANTINED, can_ask_persist, can_check_needs_mark,
@@ -49,7 +49,7 @@ pub use crate::plan::quarantine::pg_ops::{
     quar_host_warn_skip_try as sift_quar_host_warn_skip_try,
 };
 
-unsafe fn rel_info(index: *mut c_void) -> (CQuarKey, u32, bool, bool, bool) {
+unsafe fn rel_info(index: *mut HostRel) -> (CQuarKey, u32, bool, bool, bool) {
     let mut key = CQuarKey::default();
     let (mut oid, mut is_temp, mut is_ready, mut is_unique) = (0u32, false, false, false);
     // SAFETY: reads relation descriptor fields.
@@ -126,7 +126,7 @@ unsafe fn shared_flag(key: &CQuarKey, unflaggable: bool) -> bool {
     }
 }
 
-unsafe fn overlay_has_inner(index: *mut c_void) -> bool {
+unsafe fn overlay_has_inner(index: *mut HostRel) -> bool {
     // SAFETY: reads relation key.
     let (key, _, _, _, _) = unsafe { rel_info(index) };
     // SAFETY: checks backend-local confirmed quarantine slots.
@@ -161,7 +161,7 @@ unsafe fn overlay_has_inner(index: *mut c_void) -> bool {
     unsafe { sift_rs_quar_cache_has(&key) }
 }
 
-unsafe fn ask_persist_inner(index: *mut c_void) {
+unsafe fn ask_persist_inner(index: *mut HostRel) {
     // SAFETY: reads backend env and relation info.
     let (in_rec, under_pm, is_par, _) = unsafe { env_info() };
     // SAFETY: reads relation info.
@@ -182,7 +182,7 @@ unsafe fn ask_persist_inner(index: *mut c_void) {
 ///
 /// # Safety
 /// `index` must be a valid `Relation`.
-pub unsafe fn sift_quar_is_spilled(index: *mut c_void) -> bool {
+pub unsafe fn sift_quar_is_spilled(index: *mut HostRel) -> bool {
     // SAFETY: fetches shared quarantine table pointer.
     let q = unsafe { sift_quar_table() };
     if q.is_null() {
@@ -239,7 +239,7 @@ pub extern "C" fn sift_damage_prepare() {
 /// # Safety
 /// `index` must be a valid `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_index_known_out(index: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_index_known_out(index: *mut HostRel) -> bool {
     // SAFETY: checks overlay.
     unsafe { overlay_has_inner(index) }
 }
@@ -249,7 +249,7 @@ pub unsafe extern "C" fn sift_index_known_out(index: *mut c_void) -> bool {
 /// # Safety
 /// `index` must be a valid `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_index_out(index: *mut c_void, meta_flags: u32) -> bool {
+pub unsafe extern "C" fn sift_index_out(index: *mut HostRel, meta_flags: u32) -> bool {
     // SAFETY: checks overlay and guard decision.
     let known = unsafe { overlay_has_inner(index) };
     sift_rs_quar_guard_decision(
@@ -264,7 +264,7 @@ pub unsafe extern "C" fn sift_index_out(index: *mut c_void, meta_flags: u32) -> 
 /// # Safety
 /// `index` must be a valid `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_quarantine_planned(index: *mut c_void) {
+pub unsafe extern "C" fn sift_quarantine_planned(index: *mut HostRel) {
     // SAFETY: fetches shared table.
     let q = unsafe { sift_quar_table() };
     if q.is_null() {
@@ -327,11 +327,11 @@ pub unsafe fn sift_rs_quar_mark_unflaggable_locked(key: *const CQuarKey) {
 /// # Safety
 /// `index`, `out` must be valid.
 pub unsafe fn sift_rs_quar_orch_needs_mark(
-    index: *mut c_void,
+    index: *mut HostRel,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: inspects relation and recovery state.
-    let is_sift = unsafe { sift_quar_is_sift_index(index) };
+    let is_sift = unsafe { sift_quar_is_sift_index(index.cast()) };
     // SAFETY: reads env and relation info.
     let (in_rec, _, _, _) = unsafe { env_info() };
     // SAFETY: reads relation info.
@@ -367,13 +367,13 @@ pub unsafe fn sift_rs_quar_orch_needs_mark(
 /// # Safety
 /// `index`, `out`, `err` must be valid.
 pub unsafe extern "C" fn sift_rs_quar_orch_is_quarantined(
-    index: *mut c_void,
+    index: *mut HostRel,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: checks relation kind/AM and indisready.
-        let is_sift = unsafe { sift_quar_is_sift_index(index) };
+        let is_sift = unsafe { sift_quar_is_sift_index(index.cast()) };
         // SAFETY: reads relation flags.
         let (_, _, _, is_ready, _) = unsafe { rel_info(index) };
         let mut res = false;
@@ -402,7 +402,7 @@ pub unsafe extern "C" fn sift_rs_quar_orch_is_quarantined(
 /// Output pointers and `index` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_quar_orch_cost(
-    index: *mut c_void,
+    index: *mut HostRel,
     index_pages: f64,
     startup: *mut f64,
     total: *mut f64,
@@ -439,7 +439,7 @@ pub unsafe extern "C" fn sift_rs_quar_orch_cost(
 /// # Safety
 /// `index`, `out` must be valid.
 pub unsafe fn sift_rs_quar_orch_reason(
-    index: *mut c_void,
+    index: *mut HostRel,
     out: *mut *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: reads relation key.
@@ -509,7 +509,7 @@ pub unsafe fn sift_rs_quar_orch_reason(
     Ok(())
 }
 
-unsafe fn mark_persisted_inner(index: *mut c_void) -> Result<(), sift_host::SiftError> {
+unsafe fn mark_persisted_inner(index: *mut HostRel) -> Result<(), sift_host::SiftError> {
     // SAFETY: fetches shared table.
     let q = unsafe { sift_quar_table() };
     if q.is_null() {
@@ -557,7 +557,7 @@ unsafe fn mark_persisted_inner(index: *mut c_void) -> Result<(), sift_host::Sift
 /// # Safety
 /// `index` and `err` must be valid.
 pub unsafe fn sift_rs_quar_orch_mark_persisted(
-    index: *mut c_void,
+    index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -567,7 +567,7 @@ pub unsafe fn sift_rs_quar_orch_mark_persisted(
 }
 
 unsafe fn persist_before_write_inner(
-    index: *mut c_void,
+    index: *mut HostRel,
     key: &CQuarKey,
 ) -> Result<bool, sift_host::SiftError> {
     // SAFETY: checks shared persisted flag.
@@ -618,7 +618,7 @@ unsafe fn persist_before_write_inner(
 /// # Safety
 /// `index` must be valid.
 pub unsafe fn sift_rs_quar_orch_skip(
-    index: *mut c_void,
+    index: *mut HostRel,
     kind: u32,
     do_warn: bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -693,9 +693,9 @@ pub unsafe fn sift_rs_quar_orch_skip(
 
 /// # Safety
 /// `index` must be valid.
-pub unsafe fn sift_rs_quar_orch_mark(index: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_quar_orch_mark(index: *mut HostRel) -> Result<(), sift_host::SiftError> {
     // SAFETY: checks relation kind and quarantine presence.
-    let is_sift = unsafe { sift_quar_is_sift_index(index) };
+    let is_sift = unsafe { sift_quar_is_sift_index(index.cast()) };
     // SAFETY: checks overlay.
     let known = unsafe { overlay_has_inner(index) };
     // SAFETY: checks spill list.
@@ -718,11 +718,11 @@ pub unsafe fn sift_rs_quar_orch_mark(index: *mut c_void) -> Result<(), sift_host
 /// # Safety
 /// `index`, `reason` must be valid.
 pub unsafe fn sift_rs_quar_orch_for_crash(
-    index: *mut c_void,
+    index: *mut HostRel,
     reason: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: checks relation kind.
-    if !unsafe { sift_quar_is_sift_index(index) } {
+    if !unsafe { sift_quar_is_sift_index(index.cast()) } {
         return Ok(());
     }
     // SAFETY: reads relation info and timestamp.
@@ -761,12 +761,12 @@ pub unsafe fn sift_rs_quar_orch_for_crash(
 /// # Safety
 /// `index`, `should_skip_out` must be valid.
 pub unsafe fn sift_rs_quar_orch_should_skip_run(
-    index: *mut c_void,
+    index: *mut HostRel,
     kind: u32,
     should_skip_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: checks relation kind and readiness.
-    let is_sift = unsafe { sift_quar_is_sift_index(index) };
+    let is_sift = unsafe { sift_quar_is_sift_index(index.cast()) };
     // SAFETY: reads relation readiness.
     let (_, _, _, is_ready, _) = unsafe { rel_info(index) };
     let mut skip = false;

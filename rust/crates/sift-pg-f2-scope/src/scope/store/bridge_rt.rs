@@ -16,7 +16,7 @@ use core::ptr;
 
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
 use sift_abi::format::SIFT_PART_FLAG_PACKED_SLOT;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::SiftScopeMetaC;
@@ -239,7 +239,7 @@ pub(super) unsafe fn consumer_slot_update(slot: i32, set_ver: bool, snap_version
 }
 
 pub(super) unsafe fn bridge_input_extents(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     inputs: *const u8,
     stride: usize,
@@ -327,7 +327,7 @@ pub(super) fn part_dv_sig(d: &SiftPartDesc, stream_len: u32) -> u64 {
 
 /// Replaces `sift_f2s_bridge_begin` (`src/col/f2/scope/bridge.c`).
 pub unsafe fn sift_f2s_bridge_begin(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     inputs: *const u8,
     stride: usize,
@@ -455,7 +455,7 @@ pub unsafe extern "C" fn sift_f2s_bridge_finish(slot: i32, committed: bool) {
 /// Replaces `sift_f2s_bridge_fence` (`src/col/f2/scope/bridge.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_bridge_fence(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     start: u32,
     nblocks: u32,
     release: u64,
@@ -496,7 +496,7 @@ pub unsafe fn sift_f2s_bridge_attach() {
 
 /// Replaces `sift_f2s_bridge_needed` (`src/col/f2/scope/bridge.c`).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2s_bridge_needed(rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_f2s_bridge_needed(rel: *mut HostRel) -> bool {
     let (mut is_col_or_tbl, mut is_scoped, mut has_deps) = (false, false, false);
     unsafe {
         pg_rs_call(rel, |eb| {
@@ -506,7 +506,7 @@ pub unsafe extern "C" fn sift_f2s_bridge_needed(rel: *mut c_void) -> bool {
     if !is_col_or_tbl {
         return false;
     }
-    if is_scoped || has_deps || unsafe { sift_f2s_lineage_has_consumers(rel) } {
+    if is_scoped || has_deps || unsafe { sift_f2s_lineage_has_consumers(rel.cast()) } {
         return true;
     }
     let s = unsafe { bridge_get(false) };
@@ -529,7 +529,7 @@ pub(crate) unsafe fn sift_f2s_lineage_consumer_begin(base: *mut c_void, index_oi
     if s.is_null() {
         return -1;
     }
-    let loc = unsafe { sift_pg_rel_locator(base) };
+    let loc = unsafe { sift_pg_rel_locator(base.cast()) };
     let (mut pid, mut procno) = (0i32, 0i32);
     unsafe { sift_pg_w6a_proc_self(&mut pid, &mut procno) };
     let (si, st_ptr) = unsafe { bridge_lock_stripe(s, loc) };
@@ -569,7 +569,7 @@ pub unsafe extern "C" fn sift_f2s_lineage_has_consumers(base: *mut c_void) -> bo
     if s.is_null() {
         return false;
     }
-    let loc = unsafe { sift_pg_rel_locator(base) };
+    let loc = unsafe { sift_pg_rel_locator(base.cast()) };
     let si = unsafe { sift_pg_w6a_bridge_stripe(&loc) };
     let mut any = false;
     unsafe {
@@ -616,7 +616,7 @@ pub(super) unsafe extern "C" fn mark_summary_cb(summary_raw: *const c_void, arg:
 }
 
 /// Replaces `sift_f2s_bridge_prune` (`src/col/f2/scope/bridge.c`).
-pub unsafe fn sift_f2s_bridge_prune(rel: *mut c_void) {
+pub unsafe fn sift_f2s_bridge_prune(rel: *mut HostRel) {
     let prune_lineage = !BRIDGE_SKIP_LINEAGE.with(Cell::get);
     let s = unsafe { bridge_get(false) };
     if s.is_null() {
@@ -658,7 +658,7 @@ pub unsafe fn sift_f2s_bridge_prune(rel: *mut c_void) {
         }
         return;
     }
-    if unsafe { sift_f2s_lineage_has_consumers(rel) } {
+    if unsafe { sift_f2s_lineage_has_consumers(rel.cast()) } {
         return;
     }
     let (cx, old) = unsafe {

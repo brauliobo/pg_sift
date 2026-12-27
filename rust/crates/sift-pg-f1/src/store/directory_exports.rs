@@ -15,7 +15,7 @@ use crate::store::store_abi::store_update;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_publish(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     chg: *const CSiftDirChange,
     wt: *mut c_void,
 ) {
@@ -24,7 +24,7 @@ pub unsafe extern "C" fn sift_dir_publish(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_meta_update(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     fn_cb: unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool,
     arg: *mut c_void,
 ) {
@@ -40,12 +40,12 @@ pub unsafe fn sift_wal_flush_inserted() {
     }
 }
 
-pub unsafe fn invalidate_mapping(index: *mut c_void) {
+pub unsafe fn invalidate_mapping(index: *mut sift_abi::HostRel) {
     unsafe { pg_rs_call(index, |eb| inval_mapping_rs(index, eb)) };
 }
 
 pub(crate) unsafe fn dir_pin_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     out: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -72,7 +72,7 @@ pub(crate) unsafe fn dir_pin_rs(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dir_pin(index: *mut c_void) -> i32 {
+pub unsafe extern "C" fn sift_dir_pin(index: *mut sift_abi::HostRel) -> i32 {
     let mut b = INVALID_BUFFER;
     let mut _p = ptr::null_mut();
     let mut cond = false;
@@ -102,7 +102,7 @@ pub unsafe extern "C" fn sift_dir_version_peek(dirbuf: i32) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_store_meta_flags(index: *mut c_void) -> u32 {
+pub unsafe extern "C" fn sift_store_meta_flags(index: *mut sift_abi::HostRel) -> u32 {
     let mut f = 0u32;
     unsafe {
         pg_rs_call(index, |eb| {
@@ -128,7 +128,10 @@ pub unsafe extern "C" fn sift_store_meta_flags(index: *mut c_void) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_store_meta_has_flag(index: *mut c_void, flag: u32) -> bool {
+pub unsafe extern "C" fn sift_store_meta_has_flag(
+    index: *mut sift_abi::HostRel,
+    flag: u32,
+) -> bool {
     let mut on = false;
     unsafe {
         pg_rs_call(index, |eb| {
@@ -206,7 +209,7 @@ pub unsafe extern "C" fn sift_dir_free(snap: *mut CSiftDirSnapshot) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_freelist_walk(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     metabuf: i32,
     visit: *const c_void,
     arg: *mut c_void,
@@ -222,7 +225,7 @@ pub unsafe extern "C" fn sift_freelist_walk(
                     let fl_ptr = if exts.is_empty() {
                         buf_page_info(metabuf).page.cast() // safe fallback only when n==0; construct stack dummy
                     } else {
-                        exts.as_ptr().cast::<u8>().sub(8).cast_mut().cast()
+                        exts.as_ptr().byte_sub(8).cast_mut().cast()
                     };
                     let mut empty_fl = [0u32; 2];
                     a.p[1] = if exts.is_empty() {
@@ -241,7 +244,7 @@ pub unsafe extern "C" fn sift_freelist_walk(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_store_free_stats(index: *mut c_void) -> CFreeStats {
+pub unsafe extern "C" fn sift_store_free_stats(index: *mut sift_abi::HostRel) -> CFreeStats {
     unsafe {
         pg_rs_call_out(index, CFreeStats::default(), |out, eb| {
             store_free_stats_rs(index, out, eb)
@@ -249,7 +252,11 @@ pub unsafe extern "C" fn sift_store_free_stats(index: *mut c_void) -> CFreeStats
     }
 }
 
-pub unsafe fn sift_store_free_below(index: *mut c_void, limit: u32, min_run: u32) -> i64 {
+pub unsafe fn sift_store_free_below(
+    index: *mut sift_abi::HostRel,
+    limit: u32,
+    min_run: u32,
+) -> i64 {
     unsafe {
         pg_rs_call_out(index, 0i64, |out, eb| {
             store_free_below_rs(index, limit, min_run, out, eb)
@@ -257,7 +264,7 @@ pub unsafe fn sift_store_free_below(index: *mut c_void, limit: u32, min_run: u32
     }
 }
 
-pub unsafe fn sift_store_space_exclusive(index: *mut c_void, on: bool) {
+pub unsafe fn sift_store_space_exclusive(index: *mut sift_abi::HostRel, on: bool) {
     let _ = index;
     space_exclusive.store(on, Ordering::Relaxed);
     if !on {
@@ -266,11 +273,11 @@ pub unsafe fn sift_store_space_exclusive(index: *mut c_void, on: bool) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_store_removable(index: *mut c_void, xid: u64) -> bool {
+pub unsafe extern "C" fn sift_store_removable(index: *mut sift_abi::HostRel, xid: u64) -> bool {
     store_removable_rs(index, xid)
 }
 
-pub unsafe fn sift_store_free_profile(index: *mut c_void, min_run: u32) -> *mut c_void {
+pub unsafe fn sift_store_free_profile(index: *mut sift_abi::HostRel, min_run: u32) -> *mut c_void {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
             store_free_profile_rs(index, min_run, out, eb)

@@ -27,7 +27,7 @@ use core::{ptr, slice};
 use sift_host::SiftError;
 
 pub(super) fn gran_read_stored(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pp: &CPreaggPart,
     cube: c_int,
     g: u32,
@@ -256,7 +256,7 @@ pub(super) fn gran_read_stored(
 }
 
 pub(super) fn gran_read_filled(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pp: &CPreaggPart,
     cube: c_int,
     g: u32,
@@ -341,7 +341,7 @@ pub(super) fn gran_read_filled(
 }
 
 pub(super) fn dist_span_read_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pp: &CPreaggPart,
     off: u64,
     len: u64,

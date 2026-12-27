@@ -5,7 +5,7 @@ use core::ffi::{CStr, c_char, c_int, c_long, c_void};
 use core::ptr;
 use std::ffi::CString;
 
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 
 use super::entry_pg_ops::{
     CATALOG_CELL, CObjectAddress, CSiftCatalog, CSiftOptions, DEFAULT_OPTS,
@@ -191,10 +191,10 @@ pub unsafe extern "C" fn sift_rs_amoptions(reloptions: u64, validate: bool) -> *
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_index_options(index: *mut c_void) -> *const CSiftOptions {
+pub unsafe extern "C" fn sift_index_options(index: *mut HostRel) -> *const CSiftOptions {
     let mut r = SiftCorePgReq::default();
     r.i32s[0] = 4;
-    r.p[0] = index;
+    r.p[0] = index.cast();
     unsafe {
         core_op(20, &mut r);
         if !r.p[1].is_null() {
@@ -230,7 +230,7 @@ pub unsafe extern "C" fn sift_options_fields(opts: *const CSiftOptions) -> *cons
 }
 
 #[cfg(feature = "testing")]
-unsafe fn test_reloptions_run(fcinfo: *mut c_void) {
+unsafe fn test_reloptions_run(fcinfo: *mut sift_abi::HostCallInfo) {
     let ams: [&CStr; 5] = [
         c"sift",
         c"sift_col",
@@ -240,7 +240,7 @@ unsafe fn test_reloptions_run(fcinfo: *mut c_void) {
     ];
     let mut r0 = SiftCorePgReq::default();
     r0.i32s[0] = 0;
-    r0.p[0] = fcinfo;
+    r0.p[0] = fcinfo.cast();
     unsafe { core_op(17, &mut r0) };
     let mut tr = SiftCorePgReq::default();
     tr.i32s[0] = 3;
@@ -319,7 +319,7 @@ unsafe fn test_reloptions_run(fcinfo: *mut c_void) {
             let mut nulls = [false; 4];
             let mut pr = SiftCorePgReq::default();
             pr.i32s[0] = 1;
-            pr.p[0] = fcinfo;
+            pr.p[0] = fcinfo.cast();
             pr.p[1] = vals.as_mut_ptr().cast();
             pr.p[2] = nulls.as_mut_ptr().cast();
             unsafe { core_op(17, &mut pr) };
@@ -879,7 +879,7 @@ pub unsafe fn core_callback(
                 0
             }
             10 => {
-                sift_pg_agg_plan::plan::quarantine::pg_entry::quarantine_rows_srf(a);
+                sift_pg_agg_plan::plan::quarantine::pg_entry::quarantine_rows_srf(a.cast());
                 0
             }
             11 => u64::from(
@@ -891,11 +891,11 @@ pub unsafe fn core_callback(
             }
             #[cfg(feature = "testing")]
             13 => {
-                test_reloptions_run(a);
+                test_reloptions_run(a.cast());
                 0
             }
             #[cfg(feature = "testing")]
-            14 => sift_pg_agg_plan::plan::quarantine::pg_entry::test_quarantine_active_rs(a),
+            14 => sift_pg_agg_plan::plan::quarantine::pg_entry::test_quarantine_active_rs(a.cast()),
             _ => 0,
         }
     }

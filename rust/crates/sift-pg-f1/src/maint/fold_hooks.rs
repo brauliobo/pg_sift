@@ -12,7 +12,7 @@ use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_col::fold_marks::LogMark;
 
 use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SiftMemTrackerC};
@@ -60,8 +60,8 @@ struct FoldMarks {
 struct Fold {
     marks: FoldMarks,
     cxt: *mut HostMemCtx,
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     log: *mut c_void,
     keys: *mut u64,
     n: u32,
@@ -198,7 +198,7 @@ pub(crate) unsafe fn sift_r3_marks_end(marks: *mut c_void, eb: *mut SiftErrBuf) 
 }
 
 pub(crate) unsafe fn sift_r3_fold_begin(
-    index: *mut c_void,
+    index: *mut HostRel,
     out: *mut *mut c_void,
     hz: &mut u32,
     cap: &mut u32,
@@ -213,7 +213,7 @@ pub(crate) unsafe fn sift_r3_fold_begin(
     if unsafe { sift_cpg_maint_lock(index, false, eb) != SiftStatus::Ok } {
         return SiftStatus::Ok;
     }
-    let (st, lc) = unsafe { pg::raw::col_log_header(false, index, eb) };
+    let (st, lc) = unsafe { pg::raw::col_log_header(false, index.cast(), eb) };
     if st != SiftStatus::Ok {
         let mut eb2 = SiftErrBuf::zeroed();
         let _ = unsafe { sift_cpg_maint_unlock(index, &mut eb2) };
@@ -228,7 +228,7 @@ pub(crate) unsafe fn sift_r3_fold_begin(
     crate::try_status!(unsafe {
         sift_cpg_mcxt_create(cur, c"sift fold keys".as_ptr(), false, &mut cxt, eb)
     });
-    crate::pg_value!(unsafe { pg::raw::tomb_sync_all(index, log, eb) });
+    crate::pg_value!(unsafe { pg::raw::tomb_sync_all(index.cast(), log, eb) });
     let hzc = crate::pg_value!(unsafe { pg::raw::get_oldest_non_removable_transaction_id(eb) });
     let budget = unsafe { sift_cpg_mem_budget(2, 1, 1) };
     let c_val = ((budget as u64 / 2 / 8).min(i32::MAX as u64)) as u32;
@@ -314,7 +314,7 @@ pub(crate) unsafe fn sift_r3_fold_item_dead(
         return SiftStatus::Ok;
     }
     let (st, c) = unsafe {
-        pg::raw::buffer_get_block_number(f.buf, u64::from(blk), u64::from(off), f.heap, eb)
+        pg::raw::buffer_get_block_number(f.buf, u64::from(blk), u64::from(off), f.heap.cast(), eb)
     };
     f.buf = c.1;
     if st == SiftStatus::Ok {
@@ -366,7 +366,7 @@ pub(crate) unsafe fn sift_r3_fold_walked(
     }
     unsafe { sift_cpg_table_close(f.heap, ACCESS_SHARE_LOCK) };
     if newest != 0 {
-        return unsafe { pg::raw::wal_snapshot_conflict(f.index, u64::from(newest), eb).0 };
+        return unsafe { pg::raw::wal_snapshot_conflict(f.index.cast(), u64::from(newest), eb).0 };
     }
     SiftStatus::Ok
 }
@@ -448,7 +448,7 @@ pub(crate) unsafe fn sift_r3_fold_clear(
             if unsafe { (*e).kind } == B2_SEG_TOMB {
                 let (st, _) = unsafe {
                     pg::raw::maint_bulkdelete_tomb(
-                        f.index,
+                        f.index.cast(),
                         e.cast(),
                         (f as *mut Fold).cast(),
                         f.stats.as_mut_ptr().cast(),
@@ -492,7 +492,7 @@ pub(crate) unsafe fn sift_r3_fold_end(
                 if unsafe { (*e).kind } == B2_SEG_TOMB {
                     let (_, _) = unsafe {
                         pg::raw::maint_bulkdelete_tomb(
-                            index,
+                            index.cast(),
                             e.cast(),
                             core::ptr::null_mut(),
                             f.stats.as_mut_ptr().cast(),
@@ -510,7 +510,7 @@ pub(crate) unsafe fn sift_r3_fold_end(
     if total > 0 {
         let (_, _) = unsafe {
             pg::raw::directory_change(
-                index,
+                index.cast(),
                 core::ptr::null_mut(),
                 core::ptr::null_mut(),
                 0,
@@ -531,7 +531,7 @@ pub(crate) unsafe fn sift_r3_fold_end(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_fold_due_probe(
-    index: *mut c_void,
+    index: *mut HostRel,
     log_out: *mut *mut c_void,
     state: &mut c_int,
     foldable: &mut u64,
@@ -540,7 +540,7 @@ pub(crate) unsafe fn sift_r3_fold_due_probe(
     paid: &mut u64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let lc = crate::pg_value!(unsafe { pg::raw::col_log_header(false, index, eb) });
+    let lc = crate::pg_value!(unsafe { pg::raw::col_log_header(false, index.cast(), eb) });
     let log = lc;
     unsafe {
         *log_out = log;
@@ -572,7 +572,7 @@ pub(crate) unsafe fn sift_r3_fold_due_probe(
             rsum += e.ndocs;
         }
     }
-    let (st, pc) = unsafe { pg::raw::col_marks_paid(index, snap, q.2, eb) };
+    let (st, pc) = unsafe { pg::raw::col_marks_paid(index.cast(), snap, q.2, eb) };
     unsafe { sift_cpg_dir_free(snap) };
     if st == SiftStatus::Ok {
         *rows = rsum;
@@ -616,7 +616,7 @@ pub(crate) unsafe fn sift_r3_fold_due_set(
 // ---- `sift_col_dv_settle_*` & `sift_col_net_write` C-ABI exports ----
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_dv_settle_begin(index: *mut c_void) -> *mut DvSettleC {
+pub unsafe extern "C" fn sift_col_dv_settle_begin(index: *mut HostRel) -> *mut DvSettleC {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
             dv_settle_begin_rs(index, out, eb)

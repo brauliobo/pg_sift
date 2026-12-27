@@ -59,9 +59,13 @@ pub fn pg_op(op: u32, a: &mut SiftTestPgArgs, err: *mut SiftErrBuf) -> TestResul
     if st.is_ok() { Ok(()) } else { Err(st) }
 }
 
-pub fn fc_arg(fcinfo: *mut c_void, idx: i32, err: *mut SiftErrBuf) -> TestResult<(u64, bool, i32)> {
+pub fn fc_arg(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<(u64, bool, i32)> {
     let mut a = SiftTestPgArgs {
-        p0: fcinfo,
+        p0: fcinfo.cast(),
         n0: idx,
         ..Default::default()
     };
@@ -69,23 +73,43 @@ pub fn fc_arg(fcinfo: *mut c_void, idx: i32, err: *mut SiftErrBuf) -> TestResult
     Ok((a.u0, a.b0, a.n1))
 }
 
-pub fn fc_i64(fcinfo: *mut c_void, idx: i32, err: *mut SiftErrBuf) -> TestResult<i64> {
+pub fn fc_i64(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<i64> {
     Ok(fc_arg(fcinfo, idx, err)?.0 as i64)
 }
 
-pub fn fc_i32(fcinfo: *mut c_void, idx: i32, err: *mut SiftErrBuf) -> TestResult<i32> {
+pub fn fc_i32(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<i32> {
     Ok(fc_arg(fcinfo, idx, err)?.0 as i32)
 }
 
-pub fn fc_oid(fcinfo: *mut c_void, idx: i32, err: *mut SiftErrBuf) -> TestResult<u32> {
+pub fn fc_oid(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<u32> {
     Ok(fc_arg(fcinfo, idx, err)?.0 as u32)
 }
 
-pub fn fc_bool(fcinfo: *mut c_void, idx: i32, err: *mut SiftErrBuf) -> TestResult<bool> {
+pub fn fc_bool(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<bool> {
     Ok(fc_arg(fcinfo, idx, err)?.0 != 0)
 }
 
-pub fn fc_f64(fcinfo: *mut c_void, idx: i32, err: *mut SiftErrBuf) -> TestResult<f64> {
+pub fn fc_f64(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<f64> {
     Ok(f64::from_bits(fc_arg(fcinfo, idx, err)?.0))
 }
 
@@ -105,7 +129,11 @@ pub fn datum_to_string(datum: u64, err: *mut SiftErrBuf) -> TestResult<String> {
         .into_owned())
 }
 
-pub fn fc_string(fcinfo: *mut c_void, idx: i32, err: *mut SiftErrBuf) -> TestResult<String> {
+pub fn fc_string(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<String> {
     let (d, isnull, _) = fc_arg(fcinfo, idx, err)?;
     if isnull {
         return Ok(String::new());
@@ -139,7 +167,7 @@ pub fn deconstruct_arr(
 }
 
 fn read_arr<T: Default>(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     idx: i32,
     oid: u32,
     conv: impl Fn(u64) -> TestResult<T>,
@@ -161,7 +189,7 @@ fn read_arr<T: Default>(
 }
 
 pub fn read_i64_arr(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     idx: i32,
     err: *mut SiftErrBuf,
 ) -> TestResult<(Vec<i64>, Vec<bool>)> {
@@ -169,7 +197,7 @@ pub fn read_i64_arr(
 }
 
 pub fn read_i32_arr(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     idx: i32,
     err: *mut SiftErrBuf,
 ) -> TestResult<(Vec<i32>, Vec<bool>)> {
@@ -177,7 +205,7 @@ pub fn read_i32_arr(
 }
 
 pub fn read_f64_arr(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     idx: i32,
     err: *mut SiftErrBuf,
 ) -> TestResult<(Vec<f64>, Vec<bool>)> {
@@ -185,7 +213,7 @@ pub fn read_f64_arr(
 }
 
 pub fn read_bool_arr(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     idx: i32,
     err: *mut SiftErrBuf,
 ) -> TestResult<(Vec<bool>, Vec<bool>)> {
@@ -193,7 +221,7 @@ pub fn read_bool_arr(
 }
 
 pub fn read_text_arr(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     idx: i32,
     err: *mut SiftErrBuf,
 ) -> TestResult<(Vec<String>, Vec<bool>)> {
@@ -201,7 +229,7 @@ pub fn read_text_arr(
 }
 
 pub fn read_raw_arr(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     idx: i32,
     oid: u32,
     err: *mut SiftErrBuf,
@@ -219,9 +247,12 @@ pub fn read_raw_arr(
     }
 }
 
-pub fn init_srf(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<*mut c_void> {
+pub fn init_srf(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> TestResult<*mut c_void> {
     let mut a = SiftTestPgArgs {
-        p0: fcinfo,
+        p0: fcinfo.cast(),
         ..Default::default()
     };
     pg_op(4, &mut a, err)?;
@@ -244,13 +275,13 @@ pub fn srf_put(
 }
 
 pub fn form_tuple(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     vals: &[u64],
     nulls: &[bool],
     err: *mut SiftErrBuf,
 ) -> TestResult<u64> {
     let mut a = SiftTestPgArgs {
-        p0: fcinfo,
+        p0: fcinfo.cast(),
         p1: vals.as_ptr().cast_mut().cast(),
         p2: nulls.as_ptr().cast_mut().cast(),
         ..Default::default()
@@ -398,7 +429,7 @@ pub fn pg_numeric_is_nan(datum: u64, err: *mut SiftErrBuf) -> TestResult<bool> {
 }
 
 pub fn pg_read_jsonb_arr(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     idx: i32,
     err: *mut SiftErrBuf,
 ) -> TestResult<(Vec<u64>, Vec<bool>)> {
@@ -406,7 +437,7 @@ pub fn pg_read_jsonb_arr(
 }
 
 pub fn pg_read_numeric_arr(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     idx: i32,
     err: *mut SiftErrBuf,
 ) -> TestResult<(Vec<u64>, Vec<bool>)> {
@@ -420,7 +451,7 @@ pub fn pg_read_numeric_arr(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_sql_dispatch(
     id: u32,
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     res_out: *mut u64,
     is_null_out: *mut bool,
     err: *mut SiftErrBuf,

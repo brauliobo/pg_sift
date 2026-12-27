@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
@@ -93,7 +93,7 @@ unsafe fn copy_rowbuf_filtered(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn slab_read_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     part_id: u64,
     head: u32,
@@ -165,7 +165,7 @@ pub(super) unsafe fn slab_read_rs(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn slab_build_part_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     part_id: u64,
     rb_in: *mut c_void,
@@ -233,7 +233,7 @@ pub(super) unsafe fn slab_build_part_rs(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn slab_locate_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     e: *const CSiftPartitionEntry,
     l0_head: u32,
@@ -292,7 +292,7 @@ pub(super) unsafe fn slab_locate_rs(
 }
 
 pub(super) unsafe fn slab_hydrated_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     mcxt: *mut c_void,
     match_fn: *const c_void,
     arg: *mut c_void,
@@ -314,7 +314,7 @@ pub(super) unsafe fn slab_hydrated_rs(
 }
 
 pub(super) unsafe fn slab_flush_part_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     e: *const CSiftPartitionEntry,
     ok_out: *mut bool,
@@ -340,7 +340,7 @@ pub(super) unsafe fn slab_flush_part_rs(
 
 unsafe extern "C" {
     fn f2e_slab_plan(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         cx: *mut c_void,
         matches: *mut c_void,
         arg: *mut c_void,
@@ -348,7 +348,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn f2e_slab_part(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         spec: *mut c_void,
         buffer: *mut c_void,
         desc: *mut c_void,

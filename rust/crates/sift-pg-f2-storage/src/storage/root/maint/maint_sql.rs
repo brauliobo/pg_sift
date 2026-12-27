@@ -5,7 +5,7 @@ use core::ptr;
 use std::ffi::CString;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::rel_view::LeafCensusC;
 use sift_f2_wire::caps::SIFT_FORMAT2_MAJOR;
 use sift_host::SiftError;
@@ -156,7 +156,7 @@ impl F2eField {
 }
 
 pub(crate) unsafe fn emit_fields(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     rsi: *mut c_void,
     fs: &[F2eField],
 ) -> Result<usize, SiftError> {
@@ -165,14 +165,17 @@ pub(crate) unsafe fn emit_fields(
     Ok(result_out)
 }
 
-unsafe fn srf_init(fcinfo: *mut c_void, check_kind: i32) -> Result<*mut c_void, SiftError> {
+unsafe fn srf_init(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    check_kind: i32,
+) -> Result<*mut c_void, SiftError> {
     let mut result_out = ptr::null_mut();
     unsafe { host_try(|eb| f2e_srf(fcinfo, check_kind, &mut result_out, eb)) }?;
     Ok(result_out)
 }
 
 struct RelCloseGuard {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     is_index: bool,
     nblocks: u32,
 }
@@ -185,20 +188,23 @@ impl Drop for RelCloseGuard {
     }
 }
 
-unsafe fn open_f2(fcinfo: *mut c_void, mode: i32) -> Result<RelCloseGuard, SiftError> {
+unsafe fn open_f2(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    mode: i32,
+) -> Result<RelCloseGuard, SiftError> {
     let mut index_out = ptr::null_mut();
     let mut blocks = 0;
     unsafe { host_try(|eb| f2e_open(fcinfo, mode, &mut index_out, &mut blocks, eb)) }?;
     Ok(RelCloseGuard {
-        rel: index_out,
+        rel: index_out.cast(),
         is_index: mode == 0,
         nblocks: blocks,
     })
 }
 
 pub(super) unsafe fn maint_leaves_emit_close_rs(
-    fcinfo: *mut c_void,
-    index: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
+    index: *mut HostRel,
     lc: *const LeafCensusC,
     ncols: c_int,
     err: *mut SiftErrBuf,
@@ -250,7 +256,7 @@ pub(super) unsafe fn maint_leaves_emit_close_rs(
 }
 
 pub(super) unsafe fn insp_emit_breakdown_rs(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     bytes: *const u64,
     total: u64,
     rows: u64,
@@ -287,8 +293,8 @@ pub(super) unsafe fn insp_emit_breakdown_rs(
 }
 
 pub(super) unsafe fn insp_emit_sections_rs(
-    fcinfo: *mut c_void,
-    rel: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
+    rel: *mut HostRel,
     leaf: *const u64,
     nleaf: c_int,
     bytes: *const u64,
@@ -321,8 +327,8 @@ pub(super) unsafe fn insp_emit_sections_rs(
 }
 
 pub(super) unsafe fn insp_shrink_detail_rs(
-    fcinfo: *mut c_void,
-    rel: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
+    rel: *mut HostRel,
     is_empty: bool,
     datum_out: *mut usize,
     isnull_out: *mut bool,
@@ -391,7 +397,7 @@ pub(super) unsafe fn insp_shrink_detail_rs(
 }
 
 unsafe extern "C" fn emit_derived_granules(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     id: u64,
     desc: *const CSiftPartDesc,
     arg: *mut c_void,
@@ -399,8 +405,8 @@ unsafe extern "C" fn emit_derived_granules(
     unsafe { sift_f2_granules_emit_part(rel, id, desc.cast(), arg) };
 }
 pub(super) unsafe fn insp_granules_run_rs(
-    fcinfo: *mut c_void,
-    rel: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
+    rel: *mut HostRel,
     is_proj: bool,
     is_derived: bool,
     major: u16,
@@ -437,7 +443,9 @@ unsafe extern "C" fn extent_collect_cb(
     out.push((kind, g_val, start, nblocks));
 }
 
-unsafe fn open_worker_or_null(fcinfo: *mut c_void) -> Result<Option<RelCloseGuard>, SiftError> {
+unsafe fn open_worker_or_null(
+    fcinfo: *mut sift_abi::HostCallInfo,
+) -> Result<Option<RelCloseGuard>, SiftError> {
     let g = unsafe { open_f2(fcinfo, 2)? };
     if g.rel.is_null() {
         unsafe { f2e_set_null(fcinfo) };
@@ -447,7 +455,7 @@ unsafe fn open_worker_or_null(fcinfo: *mut c_void) -> Result<Option<RelCloseGuar
 }
 
 unsafe fn for_each_part_entry(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     mut f: impl FnMut(
         *const CSiftPartitionEntry,
         *mut sift_f2_manifest::wire::SiftPartDesc,
@@ -499,7 +507,7 @@ unsafe fn for_each_part_entry(
 
 pub(super) unsafe fn maint_sql_dispatch_rs(
     fn_id: c_int,
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     datum_out: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -915,7 +923,10 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
     }
 }
 
-pub(super) unsafe fn maint_verify_rs(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(super) unsafe fn maint_verify_rs(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
             let mut errctx = [0u64; 25];
@@ -931,8 +942,8 @@ pub(super) unsafe fn maint_verify_rs(fcinfo: *mut c_void, err: *mut SiftErrBuf) 
                     eb,
                 )
             })?;
-            let res = host_try(|eb| f2e_verify(idx, check_heap, eb));
-            f2e_close(idx, true, errctx.as_mut_ptr().cast());
+            let res = host_try(|eb| f2e_verify(idx.cast(), check_heap, eb));
+            f2e_close(idx.cast(), true, errctx.as_mut_ptr().cast());
             res
         })
     }

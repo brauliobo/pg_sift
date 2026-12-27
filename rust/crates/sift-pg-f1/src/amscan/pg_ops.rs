@@ -7,7 +7,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::pg_req::SiftF1APgReq;
@@ -116,7 +116,7 @@ unsafe fn ord_key_put(otype: u32, dst: *mut u8, key: i64) {
 
 #[inline]
 pub(super) unsafe fn col_rel_scan_info(
-    index: *mut c_void,
+    index: *mut HostRel,
 ) -> Result<
     (
         *const SiftColDef,
@@ -267,14 +267,14 @@ pub(crate) unsafe fn ord_open_heap_first_pg_try(
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let (_, idx, _, _, _, _, _, _) = unsafe { scan_fields(scan) };
-        let rm = unsafe { rel_meta_info(idx)? };
+        let rm = unsafe { rel_meta_info(idx.cast())? };
         // SAFETY: `so` is valid.
         unsafe {
             if (*so).heap.is_null() {
                 (*so).heap = table_open(rm.indrelid, ACCESS_SHARE_LOCK)?;
             }
             if (*so).first.is_null() {
-                let (_, first, _, _, _, natts, _, _) = col_rel_scan_info(idx)?;
+                let (_, first, _, _, _, natts, _, _) = col_rel_scan_info(idx.cast())?;
                 let n = (natts + 1) as usize;
                 let old = mcxt_switch((*so).cxt);
                 let mem_res = palloc_cur(n * size_of::<c_int>(), false);
@@ -339,7 +339,7 @@ pub(crate) unsafe fn ord_heap_key_pg_try(
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let (_, idx, snap, _, _, _, _, _) = unsafe { scan_fields(scan) };
-        let rm = unsafe { rel_meta_info(idx)? };
+        let rm = unsafe { rel_meta_info(idx.cast())? };
         if !unsafe { fetch_heap_tuple(&mut *so, snap, t)? } {
             *out = false;
             return Ok(());
@@ -597,7 +597,7 @@ pub(crate) unsafe fn scan_opaque(scan: *const c_void) -> *mut ColScanOpaqueC {
 }
 
 pub(crate) unsafe fn ambeginscan_pg_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     nkeys: c_int,
     norderbys: c_int,
     out: *mut *mut c_void,
@@ -605,7 +605,7 @@ pub(crate) unsafe fn ambeginscan_pg_try(
 ) -> SiftStatus {
     let mut r: *mut c_void = Default::default();
     let res = {
-        unsafe { pg::scan_begin(index, nkeys, norderbys) }.map(|value| {
+        unsafe { pg::scan_begin(index.cast(), nkeys, norderbys) }.map(|value| {
             r = value;
         })
     };
@@ -649,7 +649,7 @@ pub(crate) unsafe fn amendscan_finish_pg_try(
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let (_, idx, _, _, _, _, _, _) = unsafe { scan_fields(scan) };
-        let rm = unsafe { rel_meta_info(idx)? };
+        let rm = unsafe { rel_meta_info(idx.cast())? };
         // SAFETY: closes heap and deletes scan contexts before ticking maintenance.
         unsafe {
             let scx = (*so).scx;

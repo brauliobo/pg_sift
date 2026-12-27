@@ -12,7 +12,7 @@ use sift_abi::hash::SIFT_FIB64;
 use sift_abi::pg::FIRST_NORMAL_XID;
 use std::collections::HashMap;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_table_f1::mvcc::DelState;
 
 use crate::common::limit_err;
@@ -332,7 +332,7 @@ pub(crate) unsafe fn sift_rs_f1_offmask_andnot_count(
 /// # Safety
 /// `rel`, `st`, `first`, and `xid_out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f1_fetch_chain_dead(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *const c_void,
     first: *const CSiftTblDel,
     xid_out: &mut u32,
@@ -366,7 +366,7 @@ pub(crate) unsafe fn sift_rs_f1_fetch_chain_dead(
 /// # Safety
 /// `rel`, `st`, `rv`, `verdict_out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f1_build_verdict(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *const c_void,
     rv: *const CSiftTblRowVer,
     oldest: u32,

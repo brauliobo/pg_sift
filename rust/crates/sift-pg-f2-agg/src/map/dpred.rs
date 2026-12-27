@@ -160,9 +160,7 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
     let mshifted: bool = unsafe { rd_off(dc, 3480) };
     if mshifted {
         let mut mr = SiftF2AsPgReq::sub(13)
-            .p(0, m)
-            .p(1, cd.cast_mut().cast())
-            .p(2, grp.cast_mut().cast())
+            .ptrs((m, cd.cast_mut(), grp.cast_mut()))
             .b(1, true);
         if unsafe { f2_op_err(12, &mut mr, err) } != SiftStatus::Ok {
             return;
@@ -179,8 +177,10 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
                     let mut ir = SiftF2AsPgReq::sub(14)
                         .i(1, iv_pay)
                         .u(0, unsafe { rd_off(m, 596) })
-                        .p(0, unsafe { rd_off(upipe, 56 + rdim as usize * 8) })
-                        .p(1, iv.as_mut_ptr().cast());
+                        .ptrs((
+                            unsafe { rd_off::<*mut c_void>(upipe, 56 + rdim as usize * 8) },
+                            iv.as_mut_ptr(),
+                        ));
                     if unsafe { f2_op_err(12, &mut ir, err) } != SiftStatus::Ok {
                         return;
                     }
@@ -192,7 +192,7 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
                     false
                 };
                 if !ivn {
-                    let mut sr = SiftF2AsPgReq::sub(15).i(1, d0).p(0, iv.as_mut_ptr().cast());
+                    let mut sr = SiftF2AsPgReq::sub(15).i(1, d0).p(0, iv.as_mut_ptr());
                     if unsafe { f2_op_err(12, &mut sr, err) } != SiftStatus::Ok {
                         return;
                     }
@@ -285,10 +285,7 @@ pub unsafe fn sift_r3_pg_map_dim_open_pgexpr(
         let mut or = SiftF2AsPgReq::sub(17)
             .i(1, 0)
             .i(2, nin)
-            .p(0, unsafe { f2_cur_mcxt() })
-            .p(1, ptr::null_mut())
-            .p(2, e)
-            .p(3, vars)
+            .ptrs((unsafe { f2_cur_mcxt() }, ptr::null_mut::<c_void>(), e, vars))
             .p(5, pin.cast_mut());
         if unsafe { f2_op_err(12, &mut or, err) } != SiftStatus::Ok {
             return ptr::null_mut();
@@ -318,10 +315,7 @@ pub unsafe fn sift_r3_pg_map_dim_open_pgexpr(
             let mut or = SiftF2AsPgReq::sub(17)
                 .i(1, 0)
                 .i(2, nin)
-                .p(0, ex)
-                .p(1, ps)
-                .p(2, e)
-                .p(3, vars)
+                .ptrs((ex, ps, e, vars))
                 .p(5, pin.cast_mut());
             let st = unsafe { f2_op_err(12, &mut or, err) };
             let _ = unsafe { f2_mcxt_switch(old) };
@@ -370,10 +364,7 @@ pub unsafe fn sift_r3_pg_map_dim_init_resid(m: *mut c_void, err: *mut SiftErrBuf
                 return false;
             }
             let mut vars: *mut c_void = ptr::null_mut();
-            let mut vr = SiftF2AsPgReq::sub(17)
-                .i(1, 1)
-                .p(0, re)
-                .p(1, (&raw mut vars).cast());
+            let mut vr = SiftF2AsPgReq::sub(17).i(1, 1).ptrs((re, &raw mut vars));
             if unsafe { f2_op_err(12, &mut vr, err) } != SiftStatus::Ok || !vr.b[0] {
                 return false;
             }
@@ -381,11 +372,9 @@ pub unsafe fn sift_r3_pg_map_dim_init_resid(m: *mut c_void, err: *mut SiftErrBuf
             let mut or = SiftF2AsPgReq::sub(16)
                 .i(2, nr)
                 .i(3, ri)
-                .p(0, m)
-                .p(1, re)
-                .p(2, vars)
-                .p(3, unsafe { ptr_off_mut(mr, 20) })
-                .p(4, unsafe { ptr_off_mut(mr, 276) })
+                .ptrs((m, re, vars, unsafe { ptr_off_mut(mr, 20) }, unsafe {
+                    ptr_off_mut(mr, 276)
+                }))
                 .p(6, unsafe { ptr_off_mut(dc, 105_888) })
                 .p(7, cache_slot);
             if unsafe { f2_op_err(12, &mut or, err) } != SiftStatus::Ok || or.p[5].is_null() {
@@ -409,13 +398,13 @@ unsafe fn f2as_pred_val_datum(
     out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let isnull: bool = unsafe { rd_off(v.cast(), 24) };
-    let ovf: bool = unsafe { rd_off(v.cast(), 25) };
+    let isnull: bool = unsafe { rd_off(v, 24) };
+    let ovf: bool = unsafe { rd_off(v, 25) };
     if isnull || ovf {
         return false;
     }
     if d.store == SIFT_COLS_INT {
-        let iv: i64 = unsafe { rd_off(v.cast(), 0) };
+        let iv: i64 = unsafe { rd_off(v, 0) };
         let val = match typ {
             BOOLOID => u64::from(iv != 0),
             INT2OID => u64::from(iv as u16),
@@ -427,19 +416,19 @@ unsafe fn f2as_pred_val_datum(
         return true;
     }
     if d.store == SIFT_COLS_F4 && typ == FLOAT4OID {
-        let fv: f64 = unsafe { rd_off(v.cast(), 0) };
+        let fv: f64 = unsafe { rd_off(v, 0) };
         *out = u64::from((fv as f32).to_bits());
         return true;
     }
     if d.store == SIFT_COLS_F8 && typ == FLOAT8OID {
-        let fv: f64 = unsafe { rd_off(v.cast(), 0) };
+        let fv: f64 = unsafe { rd_off(v, 0) };
         *out = fv.to_bits();
         return true;
     }
     if d.store == SIFT_COLS_STR && (typ == TEXTOID || typ == VARCHAROID) {
         let mut r = SiftF2AsPgReq::default()
-            .p(0, unsafe { rd_off(v.cast(), 0) })
-            .i(1, unsafe { rd_off::<u32>(v.cast(), 8) } as c_int);
+            .p(0, unsafe { rd_off::<*mut c_void>(v, 0) })
+            .i(1, unsafe { rd_off::<u32>(v, 8) } as c_int);
         if unsafe { sift_f2as_text_datum(&mut r, err) } != SiftStatus::Ok {
             return false;
         }
@@ -473,10 +462,10 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
     const ST_TBL: [c_int; 6] = [3, 0, 1, 2, 5, 4];
     for k in 0..npred.max(0) as usize {
         let p = unsafe { pred.cast::<u8>().add(k * 32) };
-        let col: c_int = unsafe { rd_off(p.cast(), 0) };
-        let op: c_int = unsafe { rd_off(p.cast(), 4) };
-        let nvals: c_int = unsafe { rd_off(p.cast(), 8) };
-        let vals: *const CColValue = unsafe { rd_off(p.cast(), 16) };
+        let col: c_int = unsafe { rd_off(p, 0) };
+        let op: c_int = unsafe { rd_off(p, 4) };
+        let nvals: c_int = unsafe { rd_off(p, 8) };
+        let vals: *const CColValue = unsafe { rd_off(p, 16) };
         let d = unsafe { &*(*schema.cast::<CSiftColSchema>()).cols.add(col as usize) };
         if d.parent >= 0
             || d.lane != 0
@@ -563,7 +552,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                             && typ == BOOLOID
                             && (op as u32 == SIFT_COLOP_EQ || op as u32 == SIFT_COLOP_NE)
                         {
-                            let wt = (unsafe { rd_off::<i64>(vals.cast(), 0) } != 0)
+                            let wt = (unsafe { rd_off::<i64>(vals, 0) } != 0)
                                 == (op as u32 == SIFT_COLOP_EQ);
                             let clause = if wt {
                                 var
@@ -602,7 +591,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                     }
                     if aok {
                         let mut car = SiftF2AsPgReq::default()
-                            .p(0, elems.as_mut_ptr().cast())
+                            .p(0, elems.as_mut_ptr())
                             .i(1, nvals)
                             .u(0, opintype)
                             .i(2, el)
@@ -668,10 +657,10 @@ pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
             } else {
                 ptr::null_mut()
             };
-            wr_off(mask.cast(), 0, dict);
-            wr_off(mask.cast(), 8, n);
-            wr_off(mask.cast(), 12, false);
-            wr_off(mask.cast(), 16, bits);
+            wr_off(mask, 0, dict);
+            wr_off(mask, 8, n);
+            wr_off(mask, 12, false);
+            wr_off(mask, 16, bits);
             let _ = f2_mcxt_switch(old);
             if crate::common::err_failed(eb) {
                 return crate::common::err_status(eb);
@@ -682,11 +671,11 @@ pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
             }
             let old = f2_mcxt_switch(sc);
             let mut mr = SiftF2AsPgReq::default()
-                .p(0, rd_off(dp.cast(), 0))
-                .i(1, i32::from(rd_off::<i16>(dp.cast(), 8)))
-                .u(0, rd_off(dp.cast(), 12))
-                .i(2, rd_off(dp.cast(), 16))
-                .u(1, rd_off(dp.cast(), 20));
+                .p(0, rd_off::<*mut c_void>(dp, 0))
+                .i(1, i32::from(rd_off::<i16>(dp, 8)))
+                .u(0, rd_off(dp, 12))
+                .i(2, rd_off(dp, 16))
+                .u(1, rd_off(dp, 20));
             let _ = sift_f2as_mutate(&mut mr, eb);
             let mut ecr = SiftF2AsPgReq::default().u(0, mr.u32s[0]);
             let _ = sift_f2as_create_context(&mut ecr, eb);
@@ -696,7 +685,7 @@ pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
             let es = ir.p[1];
             let mut ev = SiftF2AsPgReq::default().b(1, false).p(0, es).p(1, ec);
             if sift_f2as_eval_expr(&mut ev, eb) == SiftStatus::Ok {
-                wr_off(mask.cast(), 12, !ev.b[0] && (ev.u64s[0] as u8) != 0);
+                wr_off(mask, 12, !ev.b[0] && (ev.u64s[0] as u8) != 0);
             }
             for code in 0..n {
                 if crate::common::err_failed(eb) {
@@ -705,7 +694,7 @@ pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
                 let o0 = *(*dict).off.add(code as usize);
                 let o1 = *(*dict).off.add(code as usize + 1);
                 let mut tr = SiftF2AsPgReq::default()
-                    .p(0, (*dict).bytes.add(o0 as usize).cast_mut().cast())
+                    .p(0, (*dict).bytes.add(o0 as usize).cast_mut())
                     .i(1, (o1 - o0) as c_int);
                 if sift_f2as_text_datum(&mut tr, eb) != SiftStatus::Ok {
                     break;

@@ -155,8 +155,7 @@ pub(crate) unsafe fn sift_agg_map_cell_notnull(
             return true;
         }
         let pm = grp
-            .cast::<u8>()
-            .add(144 + (pbr.nn_meas as usize) * 48)
+            .byte_add(144 + (pbr.nn_meas as usize) * 48)
             .cast::<CSiftPreaggMeasure>();
         (*pm).count_nonnull != 0
     }

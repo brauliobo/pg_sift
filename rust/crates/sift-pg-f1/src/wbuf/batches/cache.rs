@@ -8,7 +8,7 @@ use sift_abi::ffi::CRelFileLocator;
 /// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_cwbuf_batches(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
     mcxt: *mut HostMemCtx,
@@ -128,7 +128,7 @@ pub(crate) unsafe fn ensure_wbuf_cache_cxt(
 }
 
 unsafe fn set_new(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     entry: &SiftSegEntryC,
     schema: *const SiftColSchema,
     dirver: u32,
@@ -154,7 +154,7 @@ unsafe fn set_new(
     let s = unsafe { pg_alloc(cx, size_of::<BatchSetC>(), 8, true)? } as *mut BatchSetC;
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads `index->rd_locator`.
-    unsafe { rel_locator(index, &mut loc) };
+    unsafe { rel_locator(index.cast(), &mut loc) };
     let serial = BCACHE.with(|cell| {
         let mut c = cell.borrow_mut();
         c.serial += 1;
@@ -183,7 +183,7 @@ unsafe fn set_new(
 }
 
 unsafe fn stamp_new_dead(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     page: *mut u8,
     st: &mut PageStampC,
     sl: &StampListC,
@@ -251,7 +251,7 @@ unsafe fn stamp_new_dead(
     Ok(true)
 }
 
-unsafe fn set_settle(s: &mut BatchSetC, index: *mut c_void) -> Result<bool, SiftError> {
+unsafe fn set_settle(s: &mut BatchSetC, index: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     let mut dk = Vec::<u64>::new();
     let mut page = vec![0u8; BLCKSZ];
     for l in 0..SIFT_LANES {
@@ -325,10 +325,10 @@ unsafe fn set_settle(s: &mut BatchSetC, index: *mut c_void) -> Result<bool, Sift
     Ok(true)
 }
 
-unsafe fn set_kept_for(index: *mut c_void, entry: &SiftSegEntryC) -> *mut BatchSetC {
+unsafe fn set_kept_for(index: *mut sift_abi::HostRel, entry: &SiftSegEntryC) -> *mut BatchSetC {
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads `index->rd_locator`.
-    unsafe { rel_locator(index, &mut loc) };
+    unsafe { rel_locator(index.cast(), &mut loc) };
     BCACHE.with(|cell| {
         let c = cell.borrow();
         for &s in &c.sets {
@@ -348,10 +348,10 @@ unsafe fn set_kept_for(index: *mut c_void, entry: &SiftSegEntryC) -> *mut BatchS
 ///
 /// # Safety
 /// `index` must be a valid PostgreSQL `Relation`.
-pub unsafe fn sift_cwbuf_batches_forget(index: *mut c_void) {
+pub unsafe fn sift_cwbuf_batches_forget(index: *mut sift_abi::HostRel) {
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads `index->rd_locator`.
-    unsafe { rel_locator(index, &mut loc) };
+    unsafe { rel_locator(index.cast(), &mut loc) };
     let mut to_drop = Vec::<*mut BatchSetC>::new();
     BCACHE.with(|cell| {
         let c = cell.borrow();
@@ -374,7 +374,7 @@ pub unsafe fn sift_cwbuf_batches_forget(index: *mut c_void) {
 unsafe fn set_refresh(
     s: &mut BatchSetC,
     r: &mut SiftCWbufReaderC,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     entry: &SiftSegEntryC,
     schema: *const SiftColSchema,
     dirver: u32,
@@ -415,7 +415,7 @@ unsafe fn set_refresh(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn cwbuf_batches_shared_impl(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     entry: &SiftSegEntryC,
     schema: *const SiftColSchema,
     dirver: u32,
@@ -589,7 +589,7 @@ unsafe fn cwbuf_batches_shared_impl(
 #[allow(clippy::too_many_arguments)]
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_rs_cwbuf_batches_shared(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
     dirver: u32,
@@ -614,7 +614,7 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_shared(
 /// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
     dirver: u32,
@@ -631,7 +631,7 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
     let eref = unsafe { &*entry };
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads `index->rd_locator`.
-    unsafe { rel_locator(index, &mut loc) };
+    unsafe { rel_locator(index.cast(), &mut loc) };
 
     let mut read_whole = keys.is_null()
             || u16::from(eref.format) < SIFT_COL_FORMAT_WBUFKEY as u16

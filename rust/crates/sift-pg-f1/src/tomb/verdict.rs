@@ -7,7 +7,7 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::INVALID_XID;
 use sift_abi::xid::xid_is_normal;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_maint::tomb_alg::tomb_range_span;
 use sift_maint::tomb_ops::{
@@ -396,7 +396,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_deleted_in(
 /// # Safety
 /// `rel`, `t`, `snap`, `mask`, `out` must be valid; `memo` may be null.
 pub(crate) unsafe fn sift_rs_f1_tomb_deleted_offsets(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     t: *const CSiftTombLog,
     snap: *mut c_void,
     block: u32,

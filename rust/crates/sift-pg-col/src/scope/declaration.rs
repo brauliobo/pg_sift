@@ -6,7 +6,7 @@ use crate::leaves::access;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use std::ffi::CString;
 use std::format;
 
@@ -110,7 +110,7 @@ pub(super) unsafe fn read_spec(spec: *const c_void, hop: i64) -> SpecView {
     view
 }
 pub(super) unsafe fn relation_column(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     sv: &SpecView,
     col_name: *const c_char,
     via: bool,
@@ -206,11 +206,11 @@ pub(super) unsafe fn relation_column(
 }
 
 pub(super) unsafe fn open_table_and_cols(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     spec: *const c_void,
     hop: i64,
     eb: *mut SiftErrBuf,
-) -> Result<(*mut c_void, i16, i16), SiftStatus> {
+) -> Result<(*mut HostRel, i16, i16), SiftStatus> {
     let sv = unsafe { read_spec(spec, hop) };
     let hoid = unsafe { sift_cpg_rel_oid(heap) };
     let roid = unsafe {
@@ -283,12 +283,12 @@ pub(super) unsafe fn open_table_and_cols(
             )
         });
     }
-    Ok((rel, a, b))
+    Ok((rel.cast(), a, b))
 }
 
 pub(super) unsafe fn check_select(
     spec: *const c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     att: i16,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -343,22 +343,26 @@ pub(super) unsafe fn check_same_type(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut xc = ffi::ScopeColumn::default();
-    crate::try_status!(unsafe { ffi::sift_sc_column(x, xa, &mut xc, eb) });
+    crate::try_status!(unsafe { ffi::sift_sc_column(x.cast(), xa, &mut xc, eb) });
     let mut yc = ffi::ScopeColumn::default();
-    crate::try_status!(unsafe { ffi::sift_sc_column(y, ya, &mut yc, eb) });
+    crate::try_status!(unsafe { ffi::sift_sc_column(y.cast(), ya, &mut yc, eb) });
     if xc.typid == yc.typid {
         return SiftStatus::Ok;
     }
     let sv = unsafe { read_spec(spec, 0) };
     let (mut xan, mut yan) = (ptr::null_mut(), ptr::null_mut());
-    crate::try_status!(unsafe { sift_cpg_get_attname(sift_cpg_rel_oid(x), xa, &mut xan, eb) });
-    crate::try_status!(unsafe { sift_cpg_get_attname(sift_cpg_rel_oid(y), ya, &mut yan, eb) });
+    crate::try_status!(unsafe {
+        sift_cpg_get_attname(sift_cpg_rel_oid(x.cast()), xa, &mut xan, eb)
+    });
+    crate::try_status!(unsafe {
+        sift_cpg_get_attname(sift_cpg_rel_oid(y.cast()), ya, &mut yan, eb)
+    });
     let kn = unsafe { cstr_lossy(sv.key_name) };
     let xs = unsafe { cstr_lossy(xan) };
-    let xn = unsafe { cstr_lossy(sift_cpg_rel_name(x)) };
+    let xn = unsafe { cstr_lossy(sift_cpg_rel_name(x.cast())) };
     let xt = unsafe { cstr_lossy(xc.label) };
     let ys = unsafe { cstr_lossy(yan) };
-    let yn = unsafe { cstr_lossy(sift_cpg_rel_name(y)) };
+    let yn = unsafe { cstr_lossy(sift_cpg_rel_name(y.cast())) };
     let yt = unsafe { cstr_lossy(yc.label) };
     unsafe {
         raise(
@@ -374,10 +378,10 @@ pub(super) unsafe fn check_same_type(
 }
 
 pub unsafe fn scope_relation_rs(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     spec: *const c_void,
-    rel_out: *mut *mut c_void,
+    rel_out: *mut *mut HostRel,
     member_out: *mut i16,
     key_out: *mut i16,
     eb: *mut SiftErrBuf,
@@ -390,7 +394,7 @@ pub unsafe fn scope_relation_rs(
     let mut fk_ix = 0i16;
     if fk != 0 {
         let mut ic_res: i64 = fk as i64;
-        crate::try_status!(unsafe { access::sift_cm_index_column(index, &mut ic_res, eb) });
+        crate::try_status!(unsafe { access::sift_cm_index_column(index.cast(), &mut ic_res, eb) });
         fk_ix = ic_res as i16;
     }
     if fk == 0 || fk_ix == 0 {
@@ -421,7 +425,7 @@ pub unsafe fn scope_relation_rs(
     let named = unsafe { sift_cpg_get_attnum(hoid, sv.key_name) };
     if unsafe { sift_col_is_index(index) } && named != 0 {
         let mut ic_res: i64 = named as i64;
-        crate::try_status!(unsafe { access::sift_cm_index_column(index, &mut ic_res, eb) });
+        crate::try_status!(unsafe { access::sift_cm_index_column(index.cast(), &mut ic_res, eb) });
         if ic_res != 0 {
             return unsafe {
                 raise(
@@ -524,7 +528,7 @@ pub unsafe fn scope_relation_rs(
         }
     }
     let mut mc = ffi::ScopeColumn::default();
-    crate::try_status!(unsafe { ffi::sift_sc_column(rel, member, &mut mc, eb) });
+    crate::try_status!(unsafe { ffi::sift_sc_column(rel.cast(), member, &mut mc, eb) });
     if !sift_keymap_same_kind(hc.typid, mc.typid) {
         let ra = unsafe { cstr_lossy(sv.a) };
         let rn = unsafe { cstr_lossy(sv.name) };
@@ -549,10 +553,10 @@ pub unsafe fn scope_relation_rs(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_relation(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     s: *const c_void,
-    rel: *mut *mut c_void,
+    rel: *mut *mut HostRel,
     member: *mut i16,
     scope_key: *mut i16,
 ) {
@@ -564,7 +568,7 @@ pub unsafe extern "C" fn sift_scope_relation(
 }
 
 pub(super) unsafe fn col_is_text(
-    index: *mut c_void,
+    index: *mut HostRel,
     spec: *const c_void,
     key: bool,
     eb: *mut SiftErrBuf,

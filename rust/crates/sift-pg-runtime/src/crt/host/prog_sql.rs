@@ -299,7 +299,7 @@ pub(crate) unsafe fn resource_identity_inner(
 }
 
 pub(crate) unsafe fn sift_crt_resource_bounds(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: phase visit + SRF init.
@@ -307,7 +307,7 @@ pub(crate) unsafe fn sift_crt_resource_bounds(
     let mut rsi: *mut c_void = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut rsi, |result| {
-            pg::sift_crt_pg_init_srf(fcinfo, result, err)
+            pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
         })
     });
 

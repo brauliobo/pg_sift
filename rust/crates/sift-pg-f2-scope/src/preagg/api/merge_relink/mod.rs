@@ -19,7 +19,7 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
 use sift_abi::ffi::CSiftGranuleDesc;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::host::host_alloc_bytes;
 use crate::host::sift_deps_writer_begin;
@@ -362,7 +362,7 @@ pub(super) unsafe extern "C" fn run_dict_remap_try(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn open_list_merge_payload(
-    index: *mut c_void,
+    index: *mut HostRel,
     si: u32,
     r: *const SiftDerivedRecord,
     build: *mut SiftDerivedBuildPrefix,
@@ -398,7 +398,7 @@ unsafe fn open_list_merge_payload(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn open_list_merge_sources(
-    index: *mut c_void,
+    index: *mut HostRel,
     lin: *const CSiftCompactLineageView,
     lgmap: *const CSiftCompactLineageGran,
     ng: u32,
@@ -503,8 +503,8 @@ unsafe fn open_list_merge_sources(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn merge_lookup_parts(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     base: *const CDerivedBase,
     spec: *const CPreaggIndexSpec,
     src: *const SiftDerivedSourcePart,

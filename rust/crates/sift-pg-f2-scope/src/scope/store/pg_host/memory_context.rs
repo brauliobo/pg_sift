@@ -2,7 +2,7 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 
 use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef};
-use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::{sift_host_stringinfo_append, sift_host_zstd_decompress};
 use crate::f2::cube::abi::{SiftScopeSectionC, StringInfoDataC};
@@ -159,7 +159,7 @@ pub(crate) unsafe fn sift_pg_w5a_batch_alloc(
         });
         let used = ma_u1 as usize;
         // SiftMemTracker.hard_limit is at byte offset 40 (name:0, root_cx:8, cls:16, budget:24, soft_limit:32, hard_limit:40)
-        let hard = unsafe { *(bm.cast::<u8>().add(40).cast::<usize>()) };
+        let hard = unsafe { *(bm.byte_add(40).cast::<usize>()) };
         if size > hard || used > hard - size {
             return unsafe {
                 super::pg_access::sift_f2s_pg_error_w5a_batch_alloc(size as u64, err)
@@ -540,7 +540,7 @@ pub(crate) unsafe fn sift_pg_spool_read_row<R>(
 }
 
 pub(crate) unsafe fn sift_pg_part_write_one(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_gen: u64,
     tag: u16,
     flags: u16,
@@ -554,7 +554,7 @@ pub(crate) unsafe fn sift_pg_part_write_one(
     unsafe {
         super::pg_access::sift_f2s_pg_xid_to_fxid(
             -1,
-            rel,
+            rel.cast(),
             data.cast_mut(),
             fill.map_or(ptr::null_mut(), |g| g as usize as *mut c_void),
             fill_arg,
@@ -569,7 +569,7 @@ pub(crate) unsafe fn sift_pg_part_write_one(
     }
 }
 pub(crate) unsafe fn sift_pg_part_write_scope(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     gen_id: u64,
     secs: *const CSecInput,
     nsec: i32,
@@ -581,7 +581,7 @@ pub(crate) unsafe fn sift_pg_part_write_scope(
     unsafe {
         super::pg_access::sift_f2s_pg_xid_to_fxid(
             i64::from(nsec),
-            rel,
+            rel.cast(),
             secs.cast_mut().cast(),
             desc_out.cast(),
             core::ptr::null_mut(),
@@ -632,19 +632,20 @@ pub(crate) unsafe fn sift_pg_w5a_part_set_read_page(
     st
 }
 pub(crate) unsafe fn sift_pg_manifest_new_gen(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     count: u64,
     out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_u2: u64 = 0;
-    let st =
-        unsafe { super::pg_access::sift_f2s_pg_manifest_new_gen(rel, count, &raw mut a_u2, err) };
+    let st = unsafe {
+        super::pg_access::sift_f2s_pg_manifest_new_gen(rel.cast(), count, &raw mut a_u2, err)
+    };
     *out = a_u2;
     st
 }
 pub(crate) unsafe fn sift_pg_manifest_read_parts(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     parts_out: *mut *mut CSiftPartDesc,
     np_out: &mut i32,
@@ -656,7 +657,7 @@ pub(crate) unsafe fn sift_pg_manifest_read_parts(
         *parts_out = ptr::null_mut();
         *np_out = 0;
         let st = super::pg_access::sift_f2s_pg_manifest_read_parts(
-            rel,
+            rel.cast(),
             e.cast_mut().cast(),
             &raw mut a_i0,
             &raw mut a_p2,
@@ -668,14 +669,14 @@ pub(crate) unsafe fn sift_pg_manifest_read_parts(
     }
 }
 pub(crate) unsafe fn sift_pg_manifest_read_range(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     mr_out: *mut CManifestRead,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { super::pg_access::sift_f2s_pg_manifest_read_range(rel, mr_out.cast(), err) }
+    unsafe { super::pg_access::sift_f2s_pg_manifest_read_range(rel.cast(), mr_out.cast(), err) }
 }
 pub(crate) unsafe fn sift_pg_struct_walk_partitions(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cb: unsafe extern "C" fn(
         *mut c_void,
         *const CSiftPartitionEntry,
@@ -691,7 +692,7 @@ pub(crate) unsafe fn sift_pg_struct_walk_partitions(
     let mut a_u4: u64 = 0;
     let st = unsafe {
         super::pg_access::sift_f2s_pg_struct_read_begin(
-            rel,
+            rel.cast(),
             cb as usize as *mut c_void,
             arg,
             0,
@@ -705,7 +706,7 @@ pub(crate) unsafe fn sift_pg_struct_walk_partitions(
     st
 }
 pub(crate) unsafe fn sift_pg_tail_write_preferred(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     to: *const CSiftExtent,
     nto: i32,
     cb: unsafe extern "C" fn(*mut c_void),
@@ -715,7 +716,7 @@ pub(crate) unsafe fn sift_pg_tail_write_preferred(
     unsafe {
         super::pg_access::sift_f2s_pg_tail_write_preferred(
             i64::from(nto),
-            rel,
+            rel.cast(),
             to.cast_mut().cast(),
             cb as usize as *mut c_void,
             arg,
@@ -724,26 +725,26 @@ pub(crate) unsafe fn sift_pg_tail_write_preferred(
     }
 }
 pub(crate) unsafe fn sift_pg_horizon_u64(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     hz_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_u1: u64 = 0;
     unsafe {
         *hz_out = 0;
-        let st = super::pg_access::sift_f2s_pg_horizon_u64(rel, &raw mut a_u1, err);
+        let st = super::pg_access::sift_f2s_pg_horizon_u64(rel.cast(), &raw mut a_u1, err);
         *hz_out = a_u1;
         st
     }
 }
 pub(crate) unsafe fn sift_pg_horizon_vac_begin(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { super::pg_access::sift_f2s_pg_horizon_vacuum_read_begin(rel, err) }
+    unsafe { super::pg_access::sift_f2s_pg_horizon_vacuum_read_begin(rel.cast(), err) }
 }
 pub(crate) unsafe fn sift_pg_bridge_pin_rel(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     lock_rel_out: *mut u64,
     subxid_out: *mut u32,
     err: *mut SiftErrBuf,
@@ -752,7 +753,7 @@ pub(crate) unsafe fn sift_pg_bridge_pin_rel(
     let mut a_u2: u64 = 0;
     let st = unsafe {
         super::pg_access::sift_f2s_pg_xact_touch_bridge_pin_rel(
-            rel,
+            rel.cast(),
             &raw mut a_u1,
             &raw mut a_u2,
             err,
@@ -789,11 +790,11 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_shm(
     st
 }
 pub(crate) unsafe fn sift_pg_w4_scope_am_options<O>(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out: *mut O,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { super::pg_storage::sift_f2s_pg_scope_am_options(rel, out.cast(), err) }
+    unsafe { super::pg_storage::sift_f2s_pg_scope_am_options(rel.cast(), out.cast(), err) }
 }
 pub(crate) unsafe fn sift_pg_scope_am_ref(
     st: *const CSiftScopeStorage,

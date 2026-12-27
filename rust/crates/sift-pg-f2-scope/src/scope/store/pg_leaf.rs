@@ -23,7 +23,7 @@ use core::ptr;
 use std::ffi::CString;
 
 use sift_abi::ffi::{CRelFileLocator, CSiftSecDirEntry};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::{SiftScopePoolC, SiftScopeWriteC, StringInfoDataC};
 
@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_pg_maint_can_write_since(
 
 #[inline]
 pub(crate) unsafe fn sift_pg_rel_locator_hash(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     loc_out: *mut CRelFileLocator,
     hash_out: &mut u32,
 ) {
@@ -158,9 +158,9 @@ unsafe fn sift_maint_step_can_write_since(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_part_write_cost(rel: *mut c_void, npages: u64, ninline: u32) -> u64 {
+pub(crate) unsafe fn sift_part_write_cost(rel: *mut HostRel, npages: u64, ninline: u32) -> u64 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_part_write_cost(rel, npages, ninline) }
+    unsafe { crate::host::sift_part_write_cost(rel.cast(), npages, ninline) }
 }
 
 #[inline]

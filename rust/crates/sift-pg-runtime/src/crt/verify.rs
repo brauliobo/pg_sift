@@ -12,7 +12,7 @@ pub(crate) use crate::crt::host::io_meta::{
 };
 use core::ffi::{c_char, c_void};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use std::collections::HashSet;
 
 use super::{
@@ -100,7 +100,7 @@ impl BlockBitset {
 }
 
 struct BlockMap {
-    index: *mut c_void,
+    index: *mut HostRel,
     hwm: u32,
     set: BlockBitset,
     visit: CExtentVisitFn,
@@ -301,7 +301,7 @@ fn mark_wbuf(m: &mut BlockMap, s: &CSegEntry) -> SiftStatus {
 }
 
 fn referenced_blocks(
-    index: *mut c_void,
+    index: *mut HostRel,
     snap: *const c_void,
     visit: CExtentVisitFn,
     arg: *mut c_void,
@@ -384,7 +384,7 @@ fn referenced_blocks(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_store_immutable_extents(
-    index: *mut c_void,
+    index: *mut HostRel,
     s: *const CSegEntry,
     out_nextents: *mut i32,
     out_ext: *mut *mut CExtent,
@@ -437,7 +437,7 @@ pub unsafe extern "C" fn sift_rs_r3_store_immutable_extents(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_store_extent_map(
-    index: *mut c_void,
+    index: *mut HostRel,
     visit: CExtentVisitFn,
     arg: *mut c_void,
     err: *mut SiftErrBuf,
@@ -459,7 +459,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_store_extent_map(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_store_segment_blocks_since(
-    index: *mut c_void,
+    index: *mut HostRel,
     snap: *const c_void,
     before: *const c_void,
     out_bms: *mut *mut c_void,
@@ -533,7 +533,7 @@ pub unsafe extern "C" fn sift_rs_r3_store_segment_blocks_since(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_store_orphans(
-    index: *mut c_void,
+    index: *mut HostRel,
     seen: *mut *mut c_void,
     out_bms: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -703,7 +703,7 @@ pub unsafe extern "C" fn sift_rs_r3_store_block_extents(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_store_verify(
-    index: *mut c_void,
+    index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut snap: *mut c_void = core::ptr::null_mut();

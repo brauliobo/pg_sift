@@ -4,7 +4,6 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::HostRel;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_f2_fsm::wire::{
@@ -87,7 +86,7 @@ pub(crate) unsafe fn root_has_replay_fence(root: *const u8) -> bool {
 /* ---- Structural Queue (formerly core/f2/fsm/struct_queue.c) ---- */
 
 pub(crate) unsafe fn payload_replayed_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     meta: *const u8,
     qpage_lsn: u64,
 ) -> bool {
@@ -109,7 +108,7 @@ pub(crate) unsafe fn payload_replayed_inner(
 }
 
 pub(crate) unsafe fn xlog_root_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     x: *mut CSiftXlog,
 ) -> Result<*mut u8, SiftError> {
     // SAFETY: checks if `SIFT_FSM_BLKNO` is already registered in `x`.
@@ -131,7 +130,7 @@ pub(crate) unsafe fn xlog_root_inner(
 }
 
 pub(crate) unsafe fn walk_struct_queue_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     root: *mut u8,
     out: *mut CFsmExtVec,
     pages: *mut CFsmExtVec,
@@ -163,14 +162,12 @@ pub(crate) unsafe fn walk_struct_queue_inner(
 }
 
 pub(crate) fn struct_release_room_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     n: c_int,
     check_pressure: bool,
 ) -> Result<bool, SiftError> {
     let mut room = false;
-    unsafe {
-        sift_rs_fsm_struct_release_room(rel.cast::<HostRel>(), n, check_pressure, &mut room)
-    }?;
+    unsafe { sift_rs_fsm_struct_release_room(rel, n, check_pressure, &mut room) }?;
     Ok(room)
 }
 
@@ -248,7 +245,7 @@ fn append_entries_inner(
 }
 
 pub(crate) fn stage_batch_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     b: *mut CReleaseBatch,
     blk: u32,
 ) -> Result<(), SiftError> {
@@ -277,7 +274,7 @@ pub(crate) fn stage_batch_inner(
 }
 
 fn fence_batch_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     b: &CReleaseBatch,
     fence: u64,
     head: &mut u32,
@@ -327,7 +324,7 @@ fn fence_batch_inner(
 }
 
 fn xlog_register_list_page(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     x: *mut CSiftXlog,
     blk: u32,
     cls: u16,
@@ -344,7 +341,7 @@ fn xlog_register_list_page(
 }
 
 fn link_batch_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     x: *mut CSiftXlog,
     head: &mut u32,
     tail: &mut u32,
@@ -369,7 +366,7 @@ fn link_batch_inner(
 }
 
 pub(crate) fn attach_batches_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     x: *mut CSiftXlog,
     release: *const CSiftRetire,
     safexid: u64,
@@ -539,8 +536,7 @@ fn reclaim_struct_head(
     let old_head = p.pad;
     let live_ptr = unsafe {
         (p as *const CSiftFsmPageHdr)
-            .cast::<u8>()
-            .add(24)
+            .byte_add(24)
             .cast::<SiftFsmExtent>()
             .add(old_head as usize)
     };

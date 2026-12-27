@@ -10,7 +10,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use std::ffi::CString;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
@@ -78,7 +78,11 @@ fn str_datum(s: &str) -> Result<usize, SiftError> {
 }
 
 #[inline]
-fn form_row(fcinfo: *mut c_void, vals: &[usize], nulls: &[bool]) -> Result<usize, SiftError> {
+fn form_row(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    vals: &[usize],
+    nulls: &[bool],
+) -> Result<usize, SiftError> {
     host_out(0, |output, err| unsafe {
         sift_cpg_tuple_form_datum(fcinfo, vals.as_ptr(), nulls.as_ptr(), output, err)
     })
@@ -87,20 +91,29 @@ fn form_row(fcinfo: *mut c_void, vals: &[usize], nulls: &[bool]) -> Result<usize
 use super::worker_dispatch as worker;
 use crate::col::pg_prim::sift_cpg_dir_free;
 
-fn open_inspect(relid: u32, usage: *const c_char) -> Result<*mut c_void, SiftError> {
+fn init_srf(fcinfo: *mut sift_abi::HostCallInfo) -> Result<*mut c_void, SiftError> {
+    host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_cpg_srf_init(fcinfo, output, err)
+    })
+}
+
+fn open_inspect(relid: u32, usage: *const c_char) -> Result<*mut HostRel, SiftError> {
     host_out(ptr::null_mut(), |out, err| unsafe {
         worker::open_inspect(relid, usage, out, err)
     })
 }
 
-fn dir_read(index: *mut c_void, col_dir: bool) -> Result<worker::Directory, SiftError> {
+fn dir_read(index: *mut HostRel, col_dir: bool) -> Result<worker::Directory, SiftError> {
     host_out(worker::Directory::default(), |out, err| unsafe {
         worker::read_directory(index, col_dir, out, err)
     })
 }
 
 /// Rust driver for `sift_col_f1_*` and `sift_col_repair` SQL functions (`which = 0..=9`).
-pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize, SiftError> {
+pub(crate) fn maint_sql_impl(
+    which: c_int,
+    fcinfo: *mut sift_abi::HostCallInfo,
+) -> Result<usize, SiftError> {
     let relid = unsafe { sift_cpg_arg_oid(fcinfo, 0) };
     match which {
         0 => {
@@ -152,7 +165,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
                     bl.push(str_datum(&msg)?);
                 }
                 let mut ac = CpgCall::default()
-                    .p(0, bl.as_ptr().cast_mut().cast())
+                    .p(0, bl.as_ptr().cast_mut())
                     .i(0, bl.len() as i64)
                     .i(1, 2);
                 mnt_op(MNT_OP_SQL_MAINTAIN, &mut ac)?;
@@ -189,14 +202,14 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
             let mut rsi: *mut c_void = ptr::null_mut();
             let mut lc = CpgCall::default().u(0, u64::from(relid)).b(0, true);
             mnt_op(MNT_OP_SQL_REPAIR_LOCK, &mut lc)?;
-            let index = lc.p[0];
+            let index = lc.p[0].cast::<HostRel>();
             let res = (|| -> Result<(), SiftError> {
                 host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
                 let dc = dir_read(index, false)?;
                 let mcxt = unsafe { sift_cpg_mcxt_current() };
                 unsafe {
                     sift_rs_maint_repair_scan(
-                        index,
+                        index.cast(),
                         mcxt,
                         dc.segments,
                         dc.nsegs,
@@ -238,8 +251,18 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
                 let mcxt = unsafe { sift_cpg_mcxt_current() };
                 unsafe {
                     sift_rs_maint_index_info_scan(
-                        index, mcxt, segs, nsegs, plain_segs, nplain_ptr, &mut rows, &mut bytes,
-                        &mut units, &mut pb, &mut pu, &mut nwbuf,
+                        index.cast(),
+                        mcxt,
+                        segs,
+                        nsegs,
+                        plain_segs,
+                        nplain_ptr,
+                        &mut rows,
+                        &mut bytes,
+                        &mut units,
+                        &mut pb,
+                        &mut pu,
+                        &mut nwbuf,
                     )
                 }?;
                 let mut fc = CpgCall::default().p(0, plain).b(0, true);
@@ -273,9 +296,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
         5 => {
             let index = open_inspect(relid, ptr::null())?;
             let res = (|| -> Result<(), SiftError> {
-                let rsi: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
-                    sift_cpg_srf_init(fcinfo, output, err)
-                })?;
+                let rsi = init_srf(fcinfo)?;
                 let mut ec = CpgCall::default().p(0, index);
                 mnt_op(MNT_OP_SQL_EXTENTS, &mut ec)?;
                 unsafe {
@@ -338,15 +359,13 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
         8 => {
             let index = open_inspect(relid, c"segments".as_ptr())?;
             let res = (|| -> Result<(), SiftError> {
-                let rsi: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
-                    sift_cpg_srf_init(fcinfo, output, err)
-                })?;
+                let rsi = init_srf(fcinfo)?;
                 let dc = dir_read(index, false)?;
                 let mcxt = unsafe { sift_cpg_mcxt_current() };
                 unsafe {
                     sift_rs_maint_segments_sql(
                         rsi,
-                        index,
+                        index.cast(),
                         mcxt,
                         dc.segments,
                         dc.nsegs,
@@ -361,9 +380,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
         9 => {
             let index = open_inspect(relid, ptr::null())?;
             let res = (|| -> Result<(), SiftError> {
-                let rsi: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
-                    sift_cpg_srf_init(fcinfo, output, err)
-                })?;
+                let rsi = init_srf(fcinfo)?;
                 let dc = dir_read(index, false)?;
                 let sc = dc.schema;
                 let nsegs = dc.nsegs;
@@ -377,7 +394,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
                 let mcxt = unsafe { sift_cpg_mcxt_current() };
                 unsafe {
                     sift_rs_maint_leaves_scan(
-                        index,
+                        index.cast(),
                         mcxt,
                         sc,
                         dc.segments,
@@ -389,11 +406,8 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
                         db.as_mut_ptr(),
                     )
                 }?;
-                let mut nc = CpgCall::default()
-                    .p(0, index)
-                    .p(1, sc.cast())
-                    .p(2, paths.as_mut_ptr().cast())
-                    .p(3, types.as_mut_ptr().cast());
+                let mut nc =
+                    CpgCall::default().ptrs((index, sc, paths.as_mut_ptr(), types.as_mut_ptr()));
                 mnt_op(MNT_OP_SQL_LEAVES_NAMES, &mut nc)?;
                 unsafe {
                     sift_rs_maint_leaves_emit(
@@ -415,7 +429,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
     }
 }
 
-pub(crate) fn col_stats_impl(index: *mut c_void, st: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn col_stats_impl(index: *mut HostRel, st: *mut c_void) -> Result<(), SiftError> {
     let dc = dir_read(index, false)?;
     let mcxt = unsafe { sift_cpg_mcxt_current() };
     unsafe {
@@ -429,7 +443,7 @@ pub(crate) fn col_stats_impl(index: *mut c_void, st: *mut c_void) -> Result<(), 
     }
 }
 
-pub(crate) fn roots_verify_impl(index: *mut c_void, heap: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn roots_verify_impl(index: *mut HostRel, heap: *mut HostRel) -> Result<(), SiftError> {
     let dc = dir_read(index, false)?;
     if dc.recovery {
         unsafe { sift_cpg_dir_free(dc.snapshot) };
@@ -450,9 +464,7 @@ pub(crate) fn roots_verify_impl(index: *mut c_void, heap: *mut c_void) -> Result
         return Ok(());
     }
     let mut rc = CpgCall::default()
-        .p(0, index)
-        .p(1, heap)
-        .p(2, gens.as_mut_ptr().cast())
+        .ptrs((index, heap, gens.as_mut_ptr()))
         .i(0, gens.len() as i64)
         .u(0, nd);
     mnt_op(MNT_OP_ROOTS_CHECK_COMMIT, &mut rc)
@@ -483,7 +495,7 @@ pub(crate) struct PromotePrepC {
     pub ctx_state: *mut c_void,
 }
 
-pub(crate) fn promote_next_impl(index: *mut c_void) -> Result<c_int, SiftError> {
+pub(crate) fn promote_next_impl(index: *mut HostRel) -> Result<c_int, SiftError> {
     let dc = dir_read(index, true)?;
     let snap = dc.snapshot;
     let segs = dc.segments;
@@ -539,7 +551,7 @@ pub(crate) fn promote_next_impl(index: *mut c_void) -> Result<c_int, SiftError> 
 }
 
 fn promote_write_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     p: &PromotePrepC,
     imm: &[SiftSegEntry],
 ) -> Result<(u64, c_int, u64), SiftError> {
@@ -612,7 +624,7 @@ fn promote_write_impl(
 }
 
 pub(crate) fn build_merge_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     gap: u32,
     gapn: u32,
     workers: c_int,
@@ -623,7 +635,7 @@ pub(crate) fn build_merge_impl(
     res
 }
 
-pub(crate) fn track_step_impl(index: *mut c_void) -> Result<c_int, SiftError> {
+pub(crate) fn track_step_impl(index: *mut HostRel) -> Result<c_int, SiftError> {
     host_out(0, |out, err| unsafe { worker::track_step(index, out, err) })
 }
 

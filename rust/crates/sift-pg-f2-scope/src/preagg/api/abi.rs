@@ -423,35 +423,35 @@ const _: () = assert!(size_of::<CDerivedOps>() == 160);
 #[inline]
 pub(crate) unsafe fn derived_build_guard_ptr(build: *mut SiftDerivedBuildPrefix) -> *mut c_void {
     // SAFETY: verified by gcc probe (`OFF SiftDerivedBuild.guard = 520`).
-    unsafe { build.cast::<u8>().add(520).cast() }
+    unsafe { build.byte_add(520).cast() }
 }
 
 /// Returns `guard.armed` from `SiftDerivedBuild` (`offset 520 + 1392`).
 #[inline]
 pub(crate) unsafe fn derived_build_guard_armed(build: *const SiftDerivedBuildPrefix) -> bool {
     // SAFETY: verified by gcc probe (`OFF SiftUncommittedGuard.armed = 1392`).
-    unsafe { *build.cast::<u8>().add(520 + 1392).cast::<bool>() }
+    unsafe { *build.byte_add(520 + 1392).cast::<bool>() }
 }
 
 /// Returns `guard.cx` from `SiftDerivedBuild` (`offset 520 + 8`).
 #[inline]
 pub(crate) unsafe fn derived_build_guard_cx(build: *const SiftDerivedBuildPrefix) -> *mut c_void {
     // SAFETY: verified by gcc probe (`OFF SiftUncommittedGuard.cx = 8`).
-    unsafe { *build.cast::<u8>().add(520 + 8).cast::<*mut c_void>() }
+    unsafe { *build.byte_add(520 + 8).cast::<*mut c_void>() }
 }
 
 /// Returns `guard.rel` from `SiftDerivedBuild` (`offset 520 + 0`).
 #[inline]
 pub(crate) unsafe fn derived_build_guard_rel(build: *const SiftDerivedBuildPrefix) -> *mut c_void {
     // SAFETY: verified by gcc probe (`OFF SiftUncommittedGuard.rel = 0`).
-    unsafe { *build.cast::<u8>().add(520).cast::<*mut c_void>() }
+    unsafe { *build.byte_add(520).cast::<*mut c_void>() }
 }
 
 /// Helper to read `CChunkRef` at index `idx` from `CGranuleHeader`.
 #[inline]
 pub(crate) unsafe fn granule_hdr_chunk(hdr: *const CGranuleHeader, idx: usize) -> *const CChunkRef {
     // SAFETY: `chunks[]` is the flexible array member immediately following the 16-byte header.
-    unsafe { hdr.cast::<u8>().add(16).cast::<CChunkRef>().add(idx) }
+    unsafe { hdr.byte_add(16).cast::<CChunkRef>().add(idx) }
 }
 
 /// C-ABI mirror of `SiftColMetaPageData` (`src/col/f2/meta.h`, 432 bytes).

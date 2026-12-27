@@ -411,20 +411,23 @@ pub fn pull_var_clause(n: *const c_void, flags: i32) -> Result<*mut c_void, Sift
     Ok(ast_op(21, r)?.p[0])
 }
 
-pub fn pull_varnos(root: *mut c_void, n: *const c_void) -> Result<*mut c_void, SiftError> {
+pub fn pull_varnos(
+    root: *mut sift_abi::HostPlannerInfo,
+    n: *const c_void,
+) -> Result<*mut c_void, SiftError> {
     let mut r = SiftUnPgReq::default();
-    r.p[0] = root;
+    r.p[0] = root.cast();
     r.p[1] = n.cast_mut();
     Ok(ast_op(22, r)?.p[0])
 }
 
 pub fn pull_varnos_of_level(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     n: *const c_void,
     level: i32,
 ) -> Result<*mut c_void, SiftError> {
     let mut r = SiftUnPgReq::default();
-    r.p[0] = root;
+    r.p[0] = root.cast();
     r.p[1] = n.cast_mut();
     r.i32s[0] = level;
     Ok(ast_op(23, r)?.p[0])

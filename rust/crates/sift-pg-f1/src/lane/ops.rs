@@ -97,7 +97,7 @@ pub(crate) fn segs_have_layout(segs: &[CSiftSegEntry]) -> bool {
 }
 
 pub fn lane_read_locked_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     blk: u32,
     mode: i32,
     buf_out: &mut i32,
@@ -119,7 +119,7 @@ pub fn lane_read_locked_rs(
 }
 
 pub(crate) fn lane_read_header_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     e: &CSiftSegEntry,
     hdr_out: &mut CSiftWbufHeaderData,
     err: *mut SiftErrBuf,
@@ -148,7 +148,7 @@ pub(crate) fn lane_read_header_rs(
 }
 
 pub(crate) fn lane_copy_page_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     generation: u64,
     blk: u32,
     dst: *mut u8,
@@ -179,7 +179,7 @@ pub(crate) fn lane_copy_page_rs(
 }
 
 pub(crate) fn f1lt_read_next_blk_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     blk: u32,
     generation: u64,
     next_out: &mut u32,
@@ -203,7 +203,7 @@ pub(crate) fn f1lt_read_next_blk_rs(
     SiftStatus::Ok
 }
 pub(crate) unsafe fn f1lt_lane_iter_copy_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     e: *const CSiftSegEntry,
     blk: u32,
     hdrsize: usize,
@@ -228,10 +228,7 @@ pub(crate) unsafe fn f1lt_lane_iter_copy_rs(
             Ok(v) => v,
             Err(st) => return st,
         };
-        let mut a = SiftF1PgArgs::sub(0)
-            .p(0, skip_fn as *mut c_void)
-            .p(1, skip_arg)
-            .p(2, page.cast());
+        let mut a = SiftF1PgArgs::sub(0).ptrs((skip_fn as *mut c_void, skip_arg, page));
         let st = pg_op(12, &mut a, err);
         if !st.is_ok() {
             // SAFETY: `buf` is locked and pinned.
@@ -279,7 +276,7 @@ pub(crate) unsafe fn f1lt_lane_iter_copy_rs(
     SiftStatus::Ok
 }
 pub(crate) unsafe fn f1lt_lane_bulkdelete_page_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     blk: u32,
     scratch: *mut u8,
     collect: unsafe extern "C" fn(
@@ -298,12 +295,7 @@ pub(crate) unsafe fn f1lt_lane_bulkdelete_page_rs(
     removed_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF1PgArgs::sub(2)
-        .p(0, collect as *mut c_void)
-        .p(1, arg)
-        .p(2, scratch.cast())
-        .p(3, offs.cast())
-        .p(4, tids.cast());
+    let mut a = SiftF1PgArgs::sub(2).ptrs((collect as *mut c_void, arg, scratch, offs, tids));
     crate::try_status!(pg_op(12, &mut a, err));
     let n = a.i[0] as usize;
     let mut ndead = 0usize;
@@ -344,9 +336,7 @@ pub(crate) unsafe fn f1lt_lane_bulkdelete_page_rs(
             return st;
         }
         for k in 0..ndead {
-            let mut fa = SiftF1PgArgs::sub(4)
-                .p(0, flag as *mut c_void)
-                .p(1, wp.cast());
+            let mut fa = SiftF1PgArgs::sub(4).ptrs((flag as *mut c_void, wp));
             // SAFETY: `k < ndead`.
             fa.u[0] = unsafe { *offs.add(k) } as u64;
             let st = pg_op(12, &mut fa, err);
@@ -372,7 +362,7 @@ pub(crate) unsafe fn f1lt_lane_bulkdelete_page_rs(
 }
 
 pub(crate) fn lane_step_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     generation: u64,
     steps: &mut u32,
     err: *mut SiftErrBuf,
@@ -391,7 +381,7 @@ pub(crate) fn lane_step_rs(
 }
 
 pub(crate) fn links_to_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     generation: u64,
     mut blk: u32,
     stop: u32,
@@ -479,8 +469,8 @@ pub(crate) unsafe extern "C" fn open_first_cb(
 ) {
     // SAFETY: `m` is `SiftMetaPageData`, `d` is `SiftDirectoryData`, `a` is `LaneSwapArg`.
     unsafe {
-        let nsegs = ptr::read_unaligned(d.cast::<u8>().add(4).cast::<u16>()) as usize;
-        let segs_ptr = d.cast::<u8>().add(8).cast::<CSiftSegEntry>();
+        let nsegs = ptr::read_unaligned(d.byte_add(4).cast::<u16>()) as usize;
+        let segs_ptr = d.byte_add(8).cast::<CSiftSegEntry>();
         let segs = if nsegs == 0 {
             &[]
         } else {
@@ -489,9 +479,7 @@ pub(crate) unsafe extern "C" fn open_first_cb(
         if !segs_have_layout(segs) {
             let s = &*(a.cast::<LaneSwapArg>());
             ptr::write_unaligned(
-                m.cast::<u8>()
-                    .add(SIFT_META_OFF_ANALYZER_HASH)
-                    .cast::<u32>(),
+                m.byte_add(SIFT_META_OFF_ANALYZER_HASH).cast::<u32>(),
                 s.hash,
             );
         }
@@ -500,7 +488,7 @@ pub(crate) unsafe extern "C" fn open_first_cb(
 }
 
 pub(crate) fn new_wbuf_seg_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     hdrsize: usize,
     format: u16,
     flags: u16,
@@ -608,7 +596,7 @@ pub(crate) fn new_wbuf_seg_rs(
 }
 
 pub(crate) fn f1lt_flag_chains_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     entry: &CSiftSegEntry,
     whole: bool,
     err: *mut SiftErrBuf,

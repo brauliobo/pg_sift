@@ -7,7 +7,7 @@ use core::mem::size_of;
 use core::ptr;
 use std::ffi::CString;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::col::pg_prim::{
     sift_cpg_index_close, sift_cpg_index_open, sift_cpg_mcxt_current, sift_cpg_palloc,
@@ -37,7 +37,7 @@ struct SiftScopeSpecsC {
 }
 
 struct PairScanRs {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     btree: u32,
     member: i16,
     skey: i16,
@@ -143,7 +143,7 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: *mut SiftErrBuf) -> SiftSta
         crate::try_status!(unsafe {
             conn_probe_begin_on_rs(
                 cur_cx.cast(),
-                ps.rel,
+                ps.rel.cast(),
                 ps.btree,
                 ps.skey,
                 ps.snap,
@@ -219,8 +219,8 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: *mut SiftErrBuf) -> SiftSta
 }
 
 unsafe fn sc_hop(
-    heap: *mut c_void,
-    idx: *mut c_void,
+    heap: *mut HostRel,
+    idx: *mut HostRel,
     spec: *mut c_void,
     hop: c_int,
     ps: &mut PairScanRs,
@@ -229,10 +229,10 @@ unsafe fn sc_hop(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let c = crate::pg_value!(unsafe {
-        pg::raw::scope_relation_index(i64::from(hop), heap, idx, spec, err)
+        pg::raw::scope_relation_index(i64::from(hop), heap, idx.cast(), spec, err)
     });
     ps.btree = c.0 as u32;
-    ps.rel = c.1;
+    ps.rel = c.1.cast();
     if hop == 1 {
         ps.member = c.2 as i16;
         ps.skey = c.3 as i16;
@@ -275,8 +275,8 @@ unsafe fn sc_pair_vals_palloc(
 }
 
 unsafe fn sc_key_pairs(
-    heap: *mut c_void,
-    idx: *mut c_void,
+    heap: *mut HostRel,
+    idx: *mut HostRel,
     kn: *const c_char,
     km: *mut c_void,
     snap: *mut c_void,
@@ -284,14 +284,14 @@ unsafe fn sc_key_pairs(
     nkeys: c_int,
     err: *mut SiftErrBuf,
 ) -> Result<Vec<CSiftScopePair>, SiftStatus> {
-    let (st, sc) = unsafe { pg::raw::scope_specs(idx, err) };
+    let (st, sc) = unsafe { pg::raw::scope_specs(idx.cast(), err) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
     let sp = sc as *const SiftScopeSpecsC;
     let ord = unsafe { sc_ord(sp, kn) };
     if ord < 0 {
-        let rq = unsafe { pg::index_state(idx) };
+        let rq = unsafe { pg::index_state(idx.cast()) };
         let rname = unsafe { CStr::from_ptr(rq.3.cast()) }.to_string_lossy();
         let kname = unsafe { CStr::from_ptr(kn) }.to_string_lossy();
         let msg =
@@ -319,16 +319,16 @@ unsafe fn sc_key_pairs(
         sorted.dedup();
     }
     let mut ps = PairScanRs::new(snap, &sorted, has_keys);
-    let (st, rc) = unsafe { pg::raw::scope_relation_index(0, heap, idx, spec, err) };
+    let (st, rc) = unsafe { pg::raw::scope_relation_index(0, heap, idx.cast(), spec, err) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
     ps.btree = rc.0 as u32;
-    ps.rel = rc.1;
+    ps.rel = rc.1.cast();
     ps.member = rc.2 as i16;
     ps.skey = rc.3 as i16;
     ps.km = km;
-    let (st, tc) = unsafe { pg::raw::keymap_transient(ps.rel, i64::from(ps.member), err) };
+    let (st, tc) = unsafe { pg::raw::keymap_transient(ps.rel.cast(), i64::from(ps.member), err) };
     if st != SiftStatus::Ok {
         unsafe { sift_cpg_table_close(ps.rel, NO_LOCK) };
         return Err(st);
@@ -344,12 +344,7 @@ unsafe fn sc_key_pairs(
     // Better: check `sift_scope_has_joined`? Actually let's check exact `sizeof(SiftScopeRel)`!
 
     // We check `SiftScopeSpec.joined` via exact offset computed from `SiftScopeRel` (4 pointers = 32 bytes? Let's verify!).
-    let joined = unsafe {
-        *(spec
-            .cast::<u8>()
-            .add(SCOPE_SPEC_JOINED_OFF)
-            .cast::<*mut c_void>())
-    };
+    let joined = unsafe { *(spec.byte_add(SCOPE_SPEC_JOINED_OFF).cast::<*mut c_void>()) };
     if !joined.is_null() {
         let mut g = PairScanRs::new(snap, &sorted, has_keys);
         let st = unsafe { sc_hop(heap, idx, spec, 1, &mut g, km, ps.kma, err) };
@@ -399,19 +394,19 @@ unsafe fn sc_key_pairs(
 const SCOPE_SPEC_JOINED_OFF: usize = 56;
 
 pub(crate) unsafe fn scope_columns_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     key_name: *const c_char,
     kept: *mut c_int,
     all: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sc = crate::pg_value!(unsafe { pg::raw::scope_specs(index, err) });
+    let sc = crate::pg_value!(unsafe { pg::raw::scope_specs(index.cast(), err) });
     let sp = sc as *const SiftScopeSpecsC;
     let scope = unsafe { sc_ord(sp, key_name) };
     let (_, nq) = unsafe { crate::leaf::helpers::index_attribute(index, 0) };
     let natts = nq.6 as c_int;
     let rc = crate::pg_value!(unsafe {
-        pg::raw::private_relation(index, false, core::ptr::null_mut(), err)
+        pg::raw::private_relation(index.cast(), false, core::ptr::null_mut(), err)
     });
     let schema = rc.2.cast::<SiftColSchema>();
     let scope_cols = rc.0 as usize as *const [bool; SIFT_COL_MAX_COLS];
@@ -441,8 +436,8 @@ pub(crate) unsafe fn scope_columns_try(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scope_groups_try(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     ord: c_int,
     km: *mut c_void,
     snap: *mut c_void,
@@ -452,7 +447,7 @@ pub(crate) unsafe fn scope_groups_try(
     out: *mut *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sc = crate::pg_value!(unsafe { pg::raw::scope_specs(index, err) });
+    let sc = crate::pg_value!(unsafe { pg::raw::scope_specs(index.cast(), err) });
     let sp = sc as *const SiftScopeSpecsC;
     let spec = unsafe { (*sp).s[ord as usize] };
     let ks = if keys.is_null() {
@@ -478,8 +473,8 @@ pub(crate) unsafe fn scope_groups_try(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scope_members_try(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     key_name: *const c_char,
     km: *mut c_void,
     snap: *mut c_void,
@@ -504,8 +499,8 @@ pub(crate) unsafe fn scope_members_try(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scope_key_pairs_try(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     key_name: *const c_char,
     km: *mut c_void,
     snap: *mut c_void,

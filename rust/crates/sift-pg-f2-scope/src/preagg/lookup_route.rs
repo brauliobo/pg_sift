@@ -91,7 +91,7 @@ pub unsafe fn sift_lookup_route_validate_header(sec: *const c_void, len: u64) ->
         // SAFETY: `rdep_off + rdep_len <= len` within `sec`.
         return unsafe {
             sift_rdep_validate_header(
-                sec.cast::<u8>().add(h.rdep_off as usize).cast::<c_void>(),
+                sec.byte_add(h.rdep_off as usize).cast::<c_void>(),
                 u64::from(h.rdep_len),
             )
         };
@@ -118,7 +118,7 @@ pub unsafe extern "C" fn sift_lookup_route_validate(sec: *const c_void, len: u64
     // SAFETY: `h.payloads_off + h.npayloads * 8 <= len` validated above.
     let gens = unsafe {
         slice::from_raw_parts(
-            sec.cast::<u8>().add(h.payloads_off as usize).cast::<u64>(),
+            sec.byte_add(h.payloads_off as usize).cast::<u64>(),
             h.npayloads as usize,
         )
     };
@@ -131,7 +131,7 @@ pub unsafe extern "C" fn sift_lookup_route_validate(sec: *const c_void, len: u64
         // SAFETY: `h.rdep_off + h.rdep_len <= len` validated above.
         return unsafe {
             sift_rdep_validate(
-                sec.cast::<u8>().add(h.rdep_off as usize).cast::<c_void>(),
+                sec.byte_add(h.rdep_off as usize).cast::<c_void>(),
                 u64::from(h.rdep_len),
             )
         };

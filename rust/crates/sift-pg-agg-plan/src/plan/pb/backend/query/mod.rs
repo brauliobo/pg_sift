@@ -245,10 +245,10 @@ pub struct PlannerInfo {
     pub array_size: i64,
     pub query_level: i64,
 }
-pub fn planner_info(p0: *mut c_void) -> PlannerInfo {
-    let [parse, br, pgc, rm, ec, pr, glob, sras] = fd_batch(p0, PLANNER_ROOT_FIELDS);
+pub fn planner_info(root: *mut sift_abi::HostPlannerInfo) -> PlannerInfo {
+    let [parse, br, pgc, rm, ec, pr, glob, sras] = fd_batch(root.cast(), PLANNER_ROOT_FIELDS);
     let [ut, ql] = fd_batch(
-        p0,
+        root.cast(),
         [
             FD_PLANNERINFO_UPPER_TARGETS_UPPERREL_GROUP_AGG,
             FD_PLANNERINFO_QUERY_LEVEL,
@@ -269,16 +269,16 @@ pub fn planner_info(p0: *mut c_void) -> PlannerInfo {
         query_level: ql as i64,
     }
 }
-pub fn planner_rt(p0: *mut c_void, u0: u64) -> *mut c_void {
-    let rtes = fd_get(p0, FD_PLANNERINFO_SIMPLE_RTE_ARRAY);
+pub fn planner_rt(root: *mut sift_abi::HostPlannerInfo, u0: u64) -> *mut c_void {
+    let rtes = fd_get(root.cast(), FD_PLANNERINFO_SIMPLE_RTE_ARRAY);
     u2p(if rtes != 0 {
         arr_rw(u2p(rtes), 8, u0, false, 0)
     } else {
         0
     })
 }
-pub fn planner_rel(p0: *mut c_void, i0: i64) -> *mut c_void {
-    let rels = fd_get(p0, FD_PLANNERINFO_SIMPLE_REL_ARRAY);
+pub fn planner_rel(root: *mut sift_abi::HostPlannerInfo, i0: i64) -> *mut c_void {
+    let rels = fd_get(root.cast(), FD_PLANNERINFO_SIMPLE_REL_ARRAY);
     u2p(if rels != 0 {
         arr_rw(u2p(rels), 8, i0 as u64, false, 0)
     } else {

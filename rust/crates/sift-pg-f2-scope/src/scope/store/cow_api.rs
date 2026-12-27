@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 
-use sift_abi::HostBufFile;
+use sift_abi::{HostBufFile, HostRel};
 
 use sift_pg_base::pg::frame::pg_rs_call;
 
@@ -43,7 +43,7 @@ use super::spool::{
 /// # Safety
 /// `rel`, `root`, and `data` must be valid.
 pub(crate) unsafe extern "C" fn sift_scope_cow_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     root: *const c_void,
     data: *const c_void,
 ) -> *const CScopeCowDir {
@@ -58,7 +58,7 @@ pub(crate) unsafe extern "C" fn sift_scope_cow_open(
 /// # Safety
 /// `rel` and `root` must be valid.
 pub(crate) unsafe extern "C" fn sift_scope_cow_needs_repack(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     root: *const c_void,
 ) -> bool {
     let mut need = false;
@@ -77,14 +77,14 @@ pub(crate) unsafe extern "C" fn sift_scope_cow_needs_repack(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_cow_dead_bytes(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     root: *const c_void,
     dead_bytes: *mut u64,
     total_bytes: *mut u64,
 ) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        crate::pg_result(rel, || {
+        crate::pg_result(rel.cast(), || {
             sift_rs_f2b_cow_dead_bytes(rel, root, dead_bytes, total_bytes)
         });
     }
@@ -95,7 +95,7 @@ pub unsafe extern "C" fn sift_scope_cow_dead_bytes(
 /// # Safety
 /// `rel`, `build`, and `root` must be valid.
 pub(crate) unsafe fn sift_scope_cow_repack(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     build: *mut c_void,
     root: *mut c_void,
     publication_cost: u64,
@@ -104,7 +104,7 @@ pub(crate) unsafe fn sift_scope_cow_repack(
     let mut done = true;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        crate::pg_result(rel, || {
+        crate::pg_result(rel.cast(), || {
             sift_rs_f2b_cow_repack(rel, build, root, publication_cost, started, &mut done)
         });
     }
@@ -116,14 +116,14 @@ pub(crate) unsafe fn sift_scope_cow_repack(
 /// # Safety
 /// `rel`, `root`, and `build` must be valid; `staging` may be null.
 pub(crate) unsafe fn sift_scope_cow_link(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     root: *const c_void,
     staging: *const c_void,
     build: *mut c_void,
 ) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel, |eb| {
+        crate::pg_status(rel.cast(), |eb| {
             sift_rs_f2b_cow_link(rel, root, staging, build, eb)
         })
     };
@@ -135,7 +135,7 @@ pub(crate) unsafe fn sift_scope_cow_link(
 /// `rel`, `part`, and `m` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_open_part(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     m: *mut c_void,
     flags: u32,
@@ -155,14 +155,14 @@ pub unsafe extern "C" fn sift_f2_scope_open_part(
 /// # Safety
 /// `rel`, `sref`, and `m` must be valid.
 pub(crate) unsafe fn sift_f2_scope_open_ref(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     sref: *const CSiftManifestScopeRef,
     m: *mut c_void,
     flags: u32,
 ) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel, |eb| {
+        crate::pg_status(rel.cast(), |eb| {
             sift_rs_f2b_scope_open_ref(rel, sref, m, flags, eb)
         })
     };
@@ -488,7 +488,7 @@ pub(crate) unsafe fn sift_scope_live_cube_put(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_f2s_probe_cache_get(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ix: *mut c_void,
     a_att: i16,
     b_att: i16,
@@ -501,7 +501,7 @@ pub(crate) unsafe fn sift_f2s_probe_cache_get(
     let mut hit = false;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        crate::pg_result(rel, || {
+        crate::pg_result(rel.cast(), || {
             sift_rs_f2b_probe_cache_get(rel, ix, a_att, b_att, key, snap, vals, n, pin, &mut hit)
         });
     }

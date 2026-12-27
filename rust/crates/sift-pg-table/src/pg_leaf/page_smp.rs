@@ -10,7 +10,7 @@ use core::ptr;
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
 use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_GRANULE_ROWS, SIFT_PAGE_PAYLOAD};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::cd::dir_cov_pg::CSiftExtent;
@@ -205,7 +205,7 @@ fn visit_wide_raw(
 }
 
 pub unsafe fn blob_spill_rows_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     rb_p: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -297,7 +297,7 @@ pub unsafe fn blob_spill_rows_try(
                                     pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE),
                                     nn as usize,
                                 );
-                                *pg.cast::<u8>().add(12).cast::<u16>() =
+                                *pg.byte_add(12).cast::<u16>() =
                                     (SIFT_PAGE_HDR_SIZE + nn as usize) as u16;
                                 if fr {
                                     sift_bulk_run_write(run, blk, pg);
@@ -359,7 +359,7 @@ pub unsafe fn blob_spill_rows_try(
 }
 
 struct ReclaimCtx {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     mask: *const u64,
     relv: *mut c_void,
     err: Option<SiftError>,
@@ -398,7 +398,7 @@ struct GranuleHdrPrefix {
 }
 
 pub unsafe fn blob_reclaim_visit_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     v: *const c_void,
     dm: *const u64,
     relv: *mut c_void,
@@ -436,7 +436,7 @@ pub unsafe fn pg_open_state_try(
     st: *mut c_void,
     d: *mut c_void,
     par: *mut c_void,
-    ro: *mut *mut c_void,
+    ro: *mut *mut HostRel,
     oo: *mut *mut c_void,
     tso: *mut *mut c_void,
     pcx: *mut *mut c_void,
@@ -448,7 +448,7 @@ pub unsafe fn pg_open_state_try(
         host_try(|eb| unsafe {
             sift_f2s3_chk_mcxt_create_try(c"sift f2 tid scan".as_ptr(), &mut ow, eb)
         })?;
-        let ts = unsafe { tid_scan_open_res(rel, st, ow)? };
+        let ts = unsafe { tid_scan_open_res(rel.cast(), st, ow)? };
         let cx = crate::pg_leaf::alloc_mcxt(ow, c"sift f2 page patches")?;
         unsafe {
             sift_col_delta_scan_set_view(d.cast(), sift_f2_tid_scan_view(ts.cast()));
@@ -459,7 +459,7 @@ pub unsafe fn pg_open_state_try(
     unsafe { sift_r3_mcxt_switch(old) };
     let (ts, cx) = res?;
     unsafe {
-        *ro = rel;
+        *ro = rel.cast();
         *oo = ow;
         *tso = ts;
         *pcx = cx;
@@ -469,7 +469,7 @@ pub unsafe fn pg_open_state_try(
 
 struct PageLoadCtx {
     pg: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     vis: *mut CSiftTblVis,
     delta: *mut c_void,
     owner: *mut c_void,
@@ -523,7 +523,7 @@ unsafe extern "C" fn pg_visit_cb(
         if !gm.is_null() {
             unsafe { sift_col_delta_part_map_hold_in(pl.patch_cx.cast(), pm.cast()) };
         }
-        let tids_sorted = unsafe { *gb.cast::<u8>().add(344).cast::<bool>() };
+        let tids_sorted = unsafe { *gb.byte_add(344).cast::<bool>() };
         let mut rows = vec![0u16; SIFT_GRANULE_ROWS];
         let mut offs = vec![0u16; SIFT_GRANULE_ROWS];
         let nh = unsafe {
@@ -567,7 +567,7 @@ unsafe extern "C" fn pg_visit_cb(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn pg_load_visit_try(
     pg: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     vis: *mut c_void,
     delta: *mut c_void,
     ts: *mut c_void,
@@ -615,7 +615,7 @@ pub unsafe fn pg_load_visit_try(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn pg_emit_try(
     slot: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     gb: *mut c_void,
     row: u16,
@@ -638,13 +638,13 @@ pub unsafe fn pg_clear_slot(slot: *mut c_void) {
     );
 }
 
-pub(crate) fn virtual_blocks(rel: *mut c_void) -> Result<u64, SiftError> {
+pub(crate) fn virtual_blocks(rel: *mut HostRel) -> Result<u64, SiftError> {
     Ok(crate::pg_leaf::read_col_meta(rel)?.next_vblock)
 }
 
 pub unsafe fn smp_collect_parts_try(
     scan: *mut c_void,
-    ro: *mut *mut c_void,
+    ro: *mut *mut HostRel,
     so: *mut *mut c_void,
     po: *mut *mut CSamplePartInfo,
     np: &mut c_int,
@@ -701,7 +701,7 @@ pub unsafe fn smp_collect_parts_try(
     let mut st_ptr = ptr::null_mut();
     unsafe { sift_rs_tbl_f2_scan_page_store(scan, &mut st_ptr) }?;
     unsafe {
-        *ro = scan_rel(scan);
+        *ro = scan_rel(scan).cast();
         *so = st_ptr;
         *po = arr;
         *np = tot as c_int;
@@ -711,7 +711,7 @@ pub unsafe fn smp_collect_parts_try(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn smp_sparse_part_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     pid: u32,
     d: *const c_void,

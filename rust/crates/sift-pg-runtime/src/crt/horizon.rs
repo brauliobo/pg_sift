@@ -9,8 +9,7 @@ pub(crate) use crate::crt::host::runtime::{
     sift_r3_host_vac_lock_share, sift_r3_host_vac_unlock_share, sift_r3_host_vac_unlock_share_lr,
 };
 use core::cell::RefCell;
-use core::ffi::c_void;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::{CFullTransactionId, CLockRelId, fxid_is_valid, sift_r3_host_xact_touch};
 
@@ -148,7 +147,7 @@ pub(crate) extern "C" fn sift_rs_r3_horizon_subxact(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_horizon_removable(
-    index: *mut c_void,
+    index: *mut HostRel,
     xid: u64,
     out_rem: *mut bool,
     err: *mut SiftErrBuf,
@@ -162,7 +161,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_horizon_removable(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_horizon(
-    index: *mut c_void,
+    index: *mut HostRel,
     out_fxid: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -175,7 +174,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_horizon(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_horizon_vac_acquire(
-    index: *mut c_void,
+    index: *mut HostRel,
     pin_existing: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -286,7 +285,7 @@ fn vacuum_read_release(lr: CLockRelId, prefer_pin: bool) {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_horizon_vacuum_read_end(index: *mut c_void) {
+pub unsafe extern "C" fn sift_horizon_vacuum_read_end(index: *mut HostRel) {
     // SAFETY: `index` is valid; `UnlockPage` does not throw on a held lock.
     let lr = unsafe { sift_r3_host_rel_lock_id(index) };
     vacuum_read_release(lr, false);
@@ -307,7 +306,7 @@ pub extern "C" fn sift_horizon_vacuum_read_end_lockrel(lock_rel: CLockRelId) {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_horizon_read_guard(
-    index: *mut c_void,
+    index: *mut HostRel,
     out_guarded: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -327,7 +326,7 @@ pub unsafe extern "C" fn sift_rs_r3_horizon_read_guard(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_horizon_read_unguard(index: *mut c_void, guarded: bool) {
+pub unsafe extern "C" fn sift_horizon_read_unguard(index: *mut HostRel, guarded: bool) {
     if guarded {
         // SAFETY: releases the guard acquired by `sift_horizon_read_guard`.
         unsafe { sift_horizon_vacuum_read_end(index) };
@@ -338,7 +337,7 @@ pub unsafe extern "C" fn sift_horizon_read_unguard(index: *mut c_void, guarded: 
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_horizon_vacuum_reading(index: *mut c_void) -> bool {
+pub unsafe fn sift_horizon_vacuum_reading(index: *mut sift_abi::HostRel) -> bool {
     // SAFETY: `LockHeldByMe` and conditional lock+unlock are infallible.
     unsafe {
         let lr = sift_r3_host_rel_lock_id(index);
@@ -354,7 +353,7 @@ pub unsafe fn sift_horizon_vacuum_reading(index: *mut c_void) -> bool {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_horizon_vacuum_reading_other(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     self_fence: *mut CFullTransactionId,
 ) -> bool {
     if !self_fence.is_null() {

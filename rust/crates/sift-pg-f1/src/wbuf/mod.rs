@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_XID;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::SiftColValueC;
@@ -227,7 +227,7 @@ pub struct WbufKeyC {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct PageCursorC {
-    pub index: *mut c_void,
+    pub index: *mut HostRel,
     pub page: *mut u8,
     pub hs: usize,
     pub pos: usize,
@@ -252,7 +252,7 @@ pub use crate::table::col::live::SiftSegEntryC;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftLaneIterC {
-    pub index: *mut c_void,
+    pub index: *mut HostRel,
     pub entry: *const SiftSegEntryC,
     pub head: [u32; SIFT_LANES],
     pub lane: c_int,

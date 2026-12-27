@@ -26,18 +26,25 @@ use crate::track::hear::sift_rs_col_open_heap_briefly;
 use crate::track::swap::sift_rs_col_track_trigger_index;
 use crate::{pg_rs_call, pg_rs_call_out};
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_core::codec_policy::{SiftCcPolicy, sift_cc_policy_for_columns};
 use sift_pg_core::kll::SiftKllSpecCol as CSiftKllSpecCol;
 use sift_pg_core::kll_wire::sift_kll_spec_parse;
 use sift_pg_core::sys::shm::col_am_rest::{CColTrackEntry, sift_rs_col_track_get};
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_conn_route_check_parents(h: *mut c_void, idx: *mut c_void, m: u16) {
-    unsafe { pg_rs_call(idx, |eb| sift_rs_conn_route_check_parents(h, idx, m, eb)) };
+pub unsafe extern "C" fn sift_conn_route_check_parents(h: *mut c_void, idx: *mut HostRel, m: u16) {
+    unsafe {
+        pg_rs_call(idx, |eb| {
+            sift_rs_conn_route_check_parents(h.cast(), idx, m, eb)
+        })
+    };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_conn_fill_none(idx: *mut c_void, fcinfo: *mut c_void) -> usize {
+pub unsafe extern "C" fn sift_conn_fill_none(
+    idx: *mut HostRel,
+    fcinfo: *mut sift_abi::HostCallInfo,
+) -> usize {
     unsafe { pg_rs_call(idx, |eb| conn_fill_none_try(idx, fcinfo, eb)) };
     0
 }
@@ -45,16 +52,16 @@ pub unsafe extern "C" fn sift_conn_fill_none(idx: *mut c_void, fcinfo: *mut c_vo
 // ---- Misc col_am_pg.c functions ----
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_attr_is_fk(heap: *mut c_void, attno: i16) -> bool {
+pub unsafe extern "C" fn sift_attr_is_fk(heap: *mut HostRel, attno: i16) -> bool {
     unsafe {
         pg_rs_call_out(heap, false, |out, eb| {
-            access::sift_cm_foreign_key(heap, attno as i64, out, eb)
+            access::sift_cm_foreign_key(heap.cast(), attno as i64, out, eb)
         })
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_attr_is_unique(heap: *mut c_void, attno: i16) -> bool {
+pub unsafe extern "C" fn sift_attr_is_unique(heap: *mut HostRel, attno: i16) -> bool {
     unsafe {
         pg_rs_call_out(heap, false, |out, eb| {
             let (oids, n) = match crate::common::rel_index_oids(heap, eb) {
@@ -84,7 +91,7 @@ pub unsafe extern "C" fn sift_attr_is_unique(heap: *mut c_void, attno: i16) -> b
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_parse_compression(
-    index: *mut c_void,
+    index: *mut HostRel,
     names: *mut *mut c_char,
     n: c_int,
     policies: *mut SiftCcPolicy,
@@ -155,7 +162,7 @@ pub unsafe extern "C" fn sift_col_sketch_columns(
     }
 }
 
-pub unsafe fn sift_col_alter_check(index: *mut c_void, before: usize) {
+pub unsafe fn sift_col_alter_check(index: *mut HostRel, before: usize) {
     if !unsafe { sift_col_is_index(index) } {
         return;
     }
@@ -172,13 +179,13 @@ pub unsafe fn sift_col_alter_check(index: *mut c_void, before: usize) {
             } else {
                 c_before = before as u64;
             }
-            access::sift_cm_alter_check(ops as *mut c_void, index, c_before, eb)
+            access::sift_cm_alter_check(ops as *mut c_void, index.cast(), c_before, eb)
         });
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut c_void) {
+pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut HostRel) {
     unsafe { sift_col_row_key_check(index) };
     unsafe {
         pg_rs_call(index, |eb| {
@@ -187,7 +194,11 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut c_void) {
                 Err(s) => return s,
             };
             crate::try_status!(sift_rs_scope_journal_alter(index, eb));
-            crate::try_status!(access::sift_cm_reconcile(ops as *mut c_void, index, eb));
+            crate::try_status!(access::sift_cm_reconcile(
+                ops as *mut c_void,
+                index.cast(),
+                eb
+            ));
             let mut heap = ptr::null_mut();
             crate::try_status!(sift_rs_col_open_heap_briefly(
                 index,
@@ -198,7 +209,7 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut c_void) {
             ));
             let mut st = sift_rs_conn_route_alter(heap, index, eb);
             if st == SiftStatus::Ok {
-                st = access::sift_cm_alter_base(index, heap, eb);
+                st = access::sift_cm_alter_base(index.cast(), heap.cast(), eb);
             }
             if st == SiftStatus::Ok {
                 st = sift_rs_scope_alter(heap, index, eb);
@@ -217,19 +228,19 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut c_void) {
                     eb
                 ));
 
-                access::sift_cm_set_cache(index, rel);
+                access::sift_cm_set_cache(index.cast(), rel);
             }
             if (*(rel.cast::<CSiftColRel>())).stale {
                 let mut tc_res: bool = false;
                 crate::try_status!(access::sift_cm_take_leaves(
                     ops as *mut c_void,
-                    index,
+                    index.cast(),
                     &mut tc_res,
                     eb
                 ));
                 if !tc_res {
                     return access::sift_cm_refuse_alter(
-                        index,
+                        index.cast(),
                         c"column definitions".as_ptr() as *mut c_void,
                         eb,
                     );
@@ -262,14 +273,14 @@ pub unsafe extern "C" fn sift_col_check(ck: *mut c_void, indexoid: u32, heapalli
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_track_reconcile(index: *mut c_void) {
+pub unsafe extern "C" fn sift_col_track_reconcile(index: *mut HostRel) {
     unsafe {
         pg_rs_call(index, |eb| {
             let ops = match cm_col_ops(index, eb) {
                 Ok(o) => o,
                 Err(s) => return s,
             };
-            access::sift_cm_reconcile(ops as *mut c_void, index, eb)
+            access::sift_cm_reconcile(ops as *mut c_void, index.cast(), eb)
         });
     }
 }
@@ -345,20 +356,20 @@ pub unsafe fn col_track_entry_try(
                 }
                 if !oc_res.is_null() {
                     let idx = oc_res;
-                    if unsafe { sift_col_is_index(idx) } {
-                        if unsafe { crate::host::agg::sift_index_quarantined(idx) } {
+                    if unsafe { sift_col_is_index(idx.cast()) } {
+                        if unsafe { crate::host::agg::sift_index_quarantined(idx.cast()) } {
                             ops = ptr::null();
                         } else {
-                            match unsafe { cm_col_ops(idx, err) } {
+                            match unsafe { cm_col_ops(idx.cast(), err) } {
                                 Ok(o) => ops = o,
                                 Err(s) => {
-                                    unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
+                                    unsafe { sift_cpg_index_close(idx.cast(), ACCESS_SHARE_LOCK) };
                                     return Err(s);
                                 }
                             }
                         }
                     }
-                    unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
+                    unsafe { sift_cpg_index_close(idx.cast(), ACCESS_SHARE_LOCK) };
                 }
             }
         }
@@ -408,7 +419,7 @@ pub unsafe extern "C" fn sift_col_track_entry(trigger: u32) -> *mut CColTrackEnt
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chain_root(
     memo: *mut CChainRootsPrefix,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     tid: *const CItemPointerData,
 ) -> u16 {
     let t = unsafe { &*tid };
@@ -434,7 +445,12 @@ pub unsafe extern "C" fn sift_chain_root(
     ) {
         unsafe {
             pg_rs_call(heap, |eb| {
-                access::sift_cm_root_tuples(heap, blk as u64, m.roots.as_mut_ptr().cast(), eb)
+                access::sift_cm_root_tuples(
+                    heap.cast(),
+                    blk as u64,
+                    m.roots.as_mut_ptr().cast(),
+                    eb,
+                )
             });
         }
         m.rel = hoid;
@@ -448,20 +464,20 @@ pub unsafe extern "C" fn sift_chain_root(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_options_preagg(index: *mut c_void) -> *const c_char {
+pub unsafe extern "C" fn sift_col_options_preagg(index: *mut sift_abi::HostRel) -> *const c_char {
     let (p, _) = unsafe { cm_opt_str_raw(index, 2) };
     if p.is_null() { c"".as_ptr() } else { p }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_options_paths(index: *mut c_void) -> *const c_char {
+pub unsafe extern "C" fn sift_col_options_paths(index: *mut sift_abi::HostRel) -> *const c_char {
     let (p, _) = unsafe { cm_opt_str_raw(index, 0) };
     let s = if p.is_null() { c"".as_ptr() } else { p };
     unsafe { crate::host::table::sift_rs_col_paths_strip(s) }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_track_ctid(index: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_col_track_ctid(index: *mut HostRel) -> bool {
     let mut out = false;
     unsafe {
         pg_rs_call(index, |eb| {

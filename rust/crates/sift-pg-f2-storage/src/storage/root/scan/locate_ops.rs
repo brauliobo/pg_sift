@@ -6,7 +6,7 @@ use core::ptr;
 
 use sift_abi::format::SIFT_PART_EXT_ROW_PACK;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid_locate::{
     GranSlotC, GranuleDescC, build_gran_interval_from_gdir, pack_order_key, point_granule,
     query_gran_interval, validate_dedup_hash_hits_gdir,
@@ -61,7 +61,7 @@ unsafe fn read_pin_meta(pin: *const CSiftF2PartPin) -> PinMeta {
 }
 
 unsafe fn try_tid_dir_grans(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut CSiftF2PartPin,
     tid: u64,
     build: bool,
@@ -135,7 +135,7 @@ unsafe fn gran_index(pin: *mut CSiftF2PartPin) -> Result<*const CGranIntervalIdx
 }
 
 unsafe fn part_granules(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut CSiftF2PartPin,
     lo: u64,
     hi: u64,
@@ -175,7 +175,7 @@ unsafe fn part_granules(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn visit_desc(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     entry: &CSiftPartitionEntry,
     desc: &CSiftPartDesc,
@@ -366,7 +366,7 @@ unsafe extern "C" fn tid_scan_drop_cb(arg: *mut c_void) {
 }
 
 pub unsafe fn tid_scan_open_res(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     cx: *mut c_void,
 ) -> Result<*mut TidScan, SiftError> {
@@ -468,7 +468,7 @@ pub unsafe fn tid_scan_visit_res(
 }
 
 pub unsafe fn visit_granules_res(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     lo: u64,
     hi: u64,
@@ -495,7 +495,7 @@ pub unsafe fn visit_granules_res(
 }
 
 pub unsafe fn sift_f2_locate_ordinal(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     entry: *const CSiftPartitionEntry,
     desc: *const CSiftPartDesc,
@@ -511,7 +511,7 @@ pub unsafe fn sift_f2_locate_ordinal(
 }
 
 pub unsafe extern "C" fn sift_f2_locate_order(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     tid: u64,
 ) -> u64 {
@@ -609,7 +609,7 @@ pub unsafe extern "C" fn sift_f2_locate_order(
 /// All pointers match `sift_f2_locate_*` caller contracts.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s3_loc_indexed_probe_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     v: *const CSiftPlanSnapshot,
     pins: *mut c_void,
@@ -781,7 +781,7 @@ pub(crate) unsafe fn sift_f2s3_loc_indexed_probe_rs(
 }
 
 unsafe fn with_visit_pins(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     f: impl FnOnce(*mut c_void, &mut SiftErrBuf) -> Result<bool, SiftError>,
 ) -> bool {
     unsafe {
@@ -804,7 +804,7 @@ unsafe fn with_visit_pins(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_locate_published_if(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     tid: u64,
     live_only: bool,
@@ -845,7 +845,7 @@ pub unsafe fn sift_f2_locate_published_if(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_locate_read_in(
     pins: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     tid: u64,
     live: *mut c_void,

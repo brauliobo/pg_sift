@@ -4,7 +4,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::SIFT_SCOPE_PACK_LEVEL;
 use sift_host::SiftError;
 
@@ -182,7 +182,7 @@ struct CowOpenRaw {
 }
 
 unsafe fn cow_open_raw(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     root: *const c_void,
     data_sec: *const c_void,
 ) -> Result<CowOpenRaw, SiftError> {
@@ -212,7 +212,7 @@ unsafe fn cow_open_raw(
     })
 }
 
-fn cow_corrupt(rel: *mut c_void, root_gen: u64, msg: &core::ffi::CStr) -> Result<(), SiftError> {
+fn cow_corrupt(rel: *mut HostRel, root_gen: u64, msg: &core::ffi::CStr) -> Result<(), SiftError> {
     crate::guard::host_try(|eb| {
         // SAFETY: raises `SIFT_SEG_CORRUPT` inside `SIFT_HOST_TRY`.
         unsafe { sift_f2b_hook_cow_seg_corrupt(rel, root_gen, msg.as_ptr(), eb) }
@@ -224,7 +224,7 @@ fn cow_corrupt(rel: *mut c_void, root_gen: u64, msg: &core::ffi::CStr) -> Result
 /// # Safety
 /// All non-optional pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_cow_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     root: *const c_void,
     data_sec: *const c_void,
     dir_out: *mut *const CScopeCowDir,

@@ -7,8 +7,8 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use std::collections::HashMap;
 
-use sift_abi::SiftStatus;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{HostRel, SiftStatus};
 use sift_host::SiftError;
 
 use crate::SiftTermFreq;
@@ -196,8 +196,8 @@ impl F2FacetState {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn try_f2_facets(
     rsinfo: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     findex: *mut c_void,
     query: &[u8],
     lim: i64,
@@ -404,7 +404,7 @@ pub(crate) fn try_f2_facets(
 
     unsafe { bm25a_mcxt_delete(chunkcx) };
     if !col_idx.is_null() {
-        unsafe { bm25a_index_close(col_idx, false) };
+        unsafe { bm25a_index_close(col_idx.cast(), false) };
     }
     run_res?;
     unsafe { bm25a_facet_stat_inc(STAT_F2_HITS, 1) };

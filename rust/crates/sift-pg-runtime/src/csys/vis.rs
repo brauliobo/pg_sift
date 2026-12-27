@@ -15,7 +15,7 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::pg::INVALID_BUFFER;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_shm::vis::{
     VIS_RANGE_MAP_PAGES, VisPageCache, VmPass, mask_past_heap, set_bit_range, vm_bytes_to_pagemask,
     vm_slice_allvisible,
@@ -112,7 +112,7 @@ pub extern "C" fn sift_vis_scope(on: bool) {
 /// # Safety
 /// `heap`, `visible`, and `err` must be valid (`clean` may be null).
 pub unsafe extern "C" fn sift_rs_vis_count(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     nblocks: u32,
     visible: *mut u32,
     clean: *mut u32,
@@ -219,9 +219,9 @@ pub unsafe extern "C" fn sift_rs_vis_count(
 /// `v`, `heap`, `snapshot`, and `err` must be valid (`index` may be null).
 pub unsafe extern "C" fn sift_rs_vis_begin(
     v: *mut CSiftVis,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     snapshot: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     dir_version: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

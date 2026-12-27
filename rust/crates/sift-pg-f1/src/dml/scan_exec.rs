@@ -28,7 +28,7 @@ use crate::dml::core_orch::{
 };
 use crate::dml::fetch::sift_rs_f1_fetch_visible;
 use crate::dml::gscan_exec::{
-    gscan_begin_rs, gscan_cursor_rs, gscan_end_rs, gscan_tuple_rs, gscan_want_rs,
+    GscanState, gscan_begin_rs, gscan_cursor_rs, gscan_end_rs, gscan_tuple_rs, gscan_want_rs,
 };
 use crate::dml::leaf::{
     BLCKSZ, CSiftTblRec, CSiftTblScanSeg, CSiftTblSeg, SIFT_OFFMASK_WORDS, SIFT_SB_PAGES, key_tid,
@@ -72,7 +72,7 @@ thread_local! {
 
 #[repr(C)]
 pub(crate) struct F1FetchCtxRs {
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub st: *mut c_void,
     pub snap: *mut c_void,
     pub slot: *mut c_void,
@@ -81,7 +81,7 @@ pub(crate) struct F1FetchCtxRs {
 
 #[repr(C)]
 pub(crate) struct F1BuildCtxRs {
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub st: *mut c_void,
     pub rv: *const CSiftTblRowVer,
     pub oldest: u32,
@@ -92,7 +92,7 @@ pub(crate) struct F1BuildCtxRs {
 
 #[repr(C)]
 struct F1FetchRs {
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     header_room: [usize; 2], // the rest of C's `SiftTblFetchHeader`, filled by the table dispatch
     parent: *mut c_void,
     cxt: *mut c_void,
@@ -139,7 +139,7 @@ pub(crate) fn seg_map_rs<'a>(
 }
 
 fn snap_segs_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *const c_void,
     segs: *mut CSiftTblScanSeg,
     map: &mut CSiftTblSeg,
@@ -158,7 +158,7 @@ fn snap_segs_rs(
         };
         unsafe { *segs.add(i) = s };
         let m = seg_map_rs(map, &s);
-        crate::dml::stor_direct::reset_segment(rel, (m as *mut CSiftTblSeg).cast())?;
+        crate::dml::stor_direct::reset_segment(rel.cast(), (m as *mut CSiftTblSeg).cast())?;
         unsafe { (*segs.add(i)).npages = m.npages as u16 };
         pages += m.npages;
     }
@@ -188,7 +188,7 @@ unsafe extern "C" fn scan_rs_drop_cb(box_ptr: *mut c_void) {
 /* ---- Parallel scan ---- */
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_parallelscan_estimate(rel: *mut c_void) -> usize {
+pub unsafe extern "C" fn sift_tbl_parallelscan_estimate(rel: *mut sift_abi::HostRel) -> usize {
     unsafe {
         tbl_pg_val(rel, || {
             let st = tbl_rel_impl(rel)?;
@@ -205,12 +205,12 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_estimate(rel: *mut c_void) -> usi
             let total = par_segs_at(dir_len) + nwbuf * size_of::<CSiftTblScanSeg>();
             let mut img = vec![0u8; total];
             wr_at::<c_int>(
-                img.as_mut_ptr().cast(),
+                img.as_mut_ptr(),
                 scan_off::par(scan_off::PAR_NSEGS),
                 nwbuf as c_int,
             );
             wr_at::<usize>(
-                img.as_mut_ptr().cast(),
+                img.as_mut_ptr(),
                 scan_off::par(scan_off::PAR_DIR_LEN),
                 dir_len,
             );
@@ -228,16 +228,16 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_estimate(rel: *mut c_void) -> usi
             let next_vb: u64 = rd_at(dir, dir_off::META_NEXT_VB);
             let nunits = u64::from(pages) + next_vb / u64::from(SIFT_SB_PAGES) + 1;
             wr_at::<u64>(
-                img.as_mut_ptr().cast(),
+                img.as_mut_ptr(),
                 scan_off::par(scan_off::PAR_NWBUF),
                 u64::from(pages),
             );
             wr_at::<u64>(
-                img.as_mut_ptr().cast(),
+                img.as_mut_ptr(),
                 scan_off::par(scan_off::PAR_NUNITS),
                 nunits,
             );
-            let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
+            let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
             PAR_IMAGES.with(|q| q.borrow_mut().push((relid, img)));
             Ok(total)
         })
@@ -246,12 +246,12 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_estimate(rel: *mut c_void) -> usi
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_parallelscan_initialize(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pscan: *mut c_void,
 ) -> usize {
     unsafe {
         tbl_pg_val(rel, || {
-            let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
+            let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
             let img = PAR_IMAGES.with(|q| {
                 let mut v = q.borrow_mut();
                 v.iter()
@@ -288,7 +288,7 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_reinitialize(_rel: *mut c_void, p
 
 /* ---- Scan lifecycle ---- */
 
-fn scan_open_state_rs(rel: *mut c_void, s: *mut c_void) -> Result<(), SiftError> {
+fn scan_open_state_rs(rel: *mut sift_abi::HostRel, s: *mut c_void) -> Result<(), SiftError> {
     let st: *mut c_void = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_ST)) };
     refresh_rs(rel, st)?;
     let par: *mut c_void = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_PAR)) };
@@ -349,7 +349,7 @@ fn scan_close_state_rs(s: *mut c_void, rescan: bool) -> Result<(), SiftError> {
     let rs: *mut c_void = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_RS)) };
     let mut rev = 0u64;
     unsafe { sift_rs_f1_scan_close_state(rs, rescan, &mut rev) };
-    let g: *mut c_void = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_G)) };
+    let g: *mut GscanState = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_G)) };
     let cur = unsafe { ptr_at(s, scan_off::scan(scan_off::SCAN_CURSOR)) };
     let reqs: u64 = unsafe { rd_at(cur, 16) };
     let cmps: u64 = unsafe { rd_at(cur, 24) };
@@ -387,7 +387,7 @@ fn scan_close_state_rs(s: *mut c_void, rescan: bool) -> Result<(), SiftError> {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_begin(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     snapshot: *mut c_void,
     nkeys: c_int,
     key: *mut c_void,
@@ -401,7 +401,7 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
             let rs = sift_rs_f1_scan_new();
             let s = pg_alloc_in(ptr::null_mut(), scan_off::scan_size(), true)?;
             ptr::write_bytes(s.cast::<u8>(), 0, scan_off::scan_size());
-            let desc = crate::table::f2::leaf_fast::relation_desc(rel);
+            let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
             wr_at(s, scan_off::BASE_RS_RD, rel);
             wr_at(
                 s,
@@ -418,11 +418,11 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
             if !snapshot.is_null() {
                 let stype: c_int = rd_at(snapshot, 0);
                 if stype == SNAPSHOT_MVCC {
-                    let reg = crate::table::f2::pg::register_snapshot(snapshot)?;
+                    let reg = crate::table::f2::pg::register_snapshot(snapshot.cast())?;
                     wr_at(s, scan_off::BASE_RS_SNAPSHOT, reg);
                     wr_at::<bool>(s, scan_off::scan(scan_off::SCAN_SNAP_REG), true);
                 }
-                crate::table::f2::pg::predicate_lock(rel, snapshot)?;
+                crate::table::f2::pg::predicate_lock(rel, snapshot.cast())?;
             }
             wr_at(s, scan_off::scan(scan_off::SCAN_ST), st);
             crate::table::f2::pg::count_scan(rel)?;
@@ -452,10 +452,10 @@ pub unsafe extern "C" fn sift_tbl_scan_end(scan: *mut c_void) {
             let snap: *mut c_void = rd_at(scan, scan_off::BASE_RS_SNAPSHOT);
             let flags: u32 = rd_at(scan, scan_off::base_rs_flags());
             if rd_at::<bool>(scan, scan_off::scan(scan_off::SCAN_SNAP_REG)) {
-                crate::table::f2::pg::unregister_snapshot(snap)?;
+                crate::table::f2::pg::unregister_snapshot(snap.cast())?;
             }
             if (flags & SO_TEMP_SNAPSHOT) != 0 {
-                crate::table::f2::pg::unregister_snapshot(snap)?;
+                crate::table::f2::pg::unregister_snapshot(snap.cast())?;
             }
             scan_close_state_rs(scan, false)?;
             let rs_box: *mut c_void = rd_at(scan, scan_off::scan(scan_off::SCAN_RS_BOX));
@@ -482,7 +482,7 @@ pub unsafe extern "C" fn sift_tbl_scan_rescan(
 ) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            let rel: *mut c_void = rd_at(scan, scan_off::BASE_RS_RD);
+            let rel: *mut sift_abi::HostRel = rd_at(scan, scan_off::BASE_RS_RD);
             crate::table::f2::pg::end_bitmap(scan)?;
             scan_close_state_rs(scan, true)?;
             scan_open_state_rs(rel, scan)
@@ -493,12 +493,12 @@ pub unsafe extern "C" fn sift_tbl_scan_rescan(
 pub(crate) fn ensure_scan_gscan_rs(
     s: *mut c_void,
     snap: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
-    let cur_g: *mut c_void = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_G)) };
+) -> Result<*mut GscanState, SiftError> {
+    let cur_g: *mut GscanState = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_G)) };
     if !cur_g.is_null() {
         return Ok(cur_g);
     }
-    let rel: *mut c_void = unsafe { rd_at(s, scan_off::BASE_RS_RD) };
+    let rel: *mut sift_abi::HostRel = unsafe { rd_at(s, scan_off::BASE_RS_RD) };
     let desc: *mut c_void = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_DESC)) };
     let st: *mut c_void = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_ST)) };
     let dir: *mut c_void = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_DIR)) };
@@ -514,13 +514,13 @@ pub(crate) fn ensure_scan_gscan_rs(
 }
 
 fn scan_version_tuple_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     in_groups: bool,
     rv: &mut CSiftTblRowVer,
 ) -> Result<*mut c_void, SiftError> {
     if in_groups {
-        let g: *mut c_void = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_G)) };
+        let g: *mut GscanState = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_G)) };
         return gscan_tuple_rs(g);
     }
     let rec: *const CSiftTblRec = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_REC)) };
@@ -532,7 +532,7 @@ fn scan_version_tuple_rs(
 }
 
 pub(crate) fn scan_store_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     rv: &mut CSiftTblRowVer,
     slot: *mut c_void,
@@ -540,7 +540,7 @@ pub(crate) fn scan_store_rs(
     let rs: *mut c_void = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_RS)) };
     let in_groups = unsafe { sift_rs_f1_scan_in_groups(rs) };
     if in_groups && slot_is_lazy_rs(slot) {
-        let g: *mut c_void = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_G)) };
+        let g: *mut GscanState = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_G)) };
         let (tok, tid, pos) = gscan_cursor_rs(g);
         slot_store_group_rs(slot, rel, tid, g, tok, pos)
     } else {
@@ -553,10 +553,10 @@ pub(crate) fn scan_next_stored_rs(
     scan: *mut c_void,
     rv: &mut CSiftTblRowVer,
 ) -> Result<bool, SiftError> {
-    let rel: *mut c_void = unsafe { rd_at(scan, scan_off::BASE_RS_RD) };
+    let rel: *mut sift_abi::HostRel = unsafe { rd_at(scan, scan_off::BASE_RS_RD) };
     let rs: *mut c_void = unsafe { rd_at(scan, scan_off::scan(scan_off::SCAN_RS)) };
     let mut errctx = [0u64; 25];
-    let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
+    let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
     unsafe { sift_errctx_push(errctx.as_mut_ptr().cast(), relid) };
     let mut found = false;
     let res: Result<(), SiftError> = (|| {
@@ -577,7 +577,7 @@ pub(crate) fn scan_next_stored_rs(
 /* ---- Index fetch, visibility filter, chains, tuple ops ---- */
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_index_fetch_begin(rel: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_rs_f1_index_fetch_begin(rel: *mut sift_abi::HostRel) -> *mut c_void {
     unsafe {
         tbl_pg_ptr(rel, || {
             let st = tbl_rel_impl(rel)?;
@@ -631,7 +631,7 @@ pub unsafe extern "C" fn sift_tbl_index_fetch_end(data: *mut c_void) {
 }
 
 pub(crate) fn fetch_version_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     tid: CItemPointerData,
     snap: *mut c_void,
@@ -665,7 +665,7 @@ pub(crate) fn fetch_version_rs(
 }
 
 pub(crate) fn fetch_visible_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     tid: CItemPointerData,
     snap: *mut c_void,
@@ -681,7 +681,7 @@ pub(crate) fn fetch_visible_rs(
         slot,
         sync,
     };
-    crate::table::f2::pg::predicate_lock(rel, snap)?;
+    crate::table::f2::pg::predicate_lock(rel, snap.cast())?;
     let mut found = false;
     unsafe {
         sift_rs_f1_fetch_visible(
@@ -711,12 +711,12 @@ pub unsafe extern "C" fn sift_tbl_index_fetch_tuple(
         let st = f.st;
         tbl_pg_val(rel, || {
             let mut errctx = [0u64; 25];
-            let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
+            let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
             sift_errctx_push(errctx.as_mut_ptr().cast(), relid);
             let res: Result<bool, SiftError> = (|| {
                 let fresh = f.fresh;
                 if fresh && IsolationIsSerializable() {
-                    crate::table::f2::pg::predicate_lock(rel, snap)?;
+                    crate::table::f2::pg::predicate_lock(rel, snap.cast())?;
                     refresh_rs(rel, st)?;
                     let tomb_ptr = ptr_at(st, rel_off::TOMB);
                     sift_tomb_sync(rel, tomb_ptr.cast());
@@ -732,7 +732,7 @@ pub unsafe extern "C" fn sift_tbl_index_fetch_tuple(
 
 #[repr(C)]
 struct VblockTestRs {
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     snap: *mut c_void,
     copy: *mut u8,
@@ -788,7 +788,7 @@ unsafe extern "C" fn vblock_tid_visible_cb(arg: *mut c_void, tid: *mut CItemPoin
 }
 
 pub(crate) fn filter_page_vers_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     ss: *const CSiftTblScanState,
     vblock: u32,
     offmask: *mut u64,
@@ -917,7 +917,7 @@ pub unsafe extern "C" fn sift_tbl_filter_page(
 }
 
 pub unsafe fn sift_tbl_filter_page_vers(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     ss: *const CSiftTblScanState,
     vblock: u32,
     offmask: *mut u64,
@@ -927,7 +927,7 @@ pub unsafe fn sift_tbl_filter_page_vers(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_chains(rel: *mut c_void) -> *const c_void {
+pub unsafe extern "C" fn sift_tbl_chains(rel: *mut sift_abi::HostRel) -> *const c_void {
     unsafe {
         tbl_pg_cptr(rel, || {
             let st = tbl_rel_impl(rel)?;

@@ -5,7 +5,7 @@ use super::*;
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_extents(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     d: *const CPartDesc,
     out: *mut *mut CExtent,
     out_n: *mut c_int,
@@ -17,7 +17,7 @@ pub unsafe fn sift_r3_dv_extents(
 }
 
 pub unsafe fn sift_r3_dv_release(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     d: *const CPartDesc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -41,7 +41,7 @@ pub unsafe fn sift_r3_dv_release(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_extents_push(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     d: *const CPartDesc,
     v: *mut *mut CExtent,
     n: *mut c_int,
@@ -65,7 +65,7 @@ pub unsafe fn sift_r3_dv_extents_push(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_settle_part(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u32,
     d: *mut CPartDesc,
     horizon: u64,
@@ -83,7 +83,7 @@ pub unsafe fn sift_r3_dv_settle_part(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_read_stream(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     desc: *const CPartDesc,
     granule_rows: *const u16,
     stream_len: *mut u32,
@@ -124,7 +124,7 @@ pub unsafe fn sift_r3_dv_gran_bits(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_walk_begin(
     w: *mut CDvWalk,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     desc: *const CPartDesc,
     granule_rows: *const u16,
     err: *mut SiftErrBuf,
@@ -155,7 +155,7 @@ pub unsafe fn sift_r3_dv_walk_next(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_read_masks(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     desc: *const CPartDesc,
     dir: *const CGranuleDesc,
     ngranules: u32,
@@ -187,7 +187,7 @@ pub unsafe fn sift_r3_dv_read_masks(
             for i in 0..ngranules as usize {
                 // `nrows` is at offset 12 in `SiftGranuleDesc` (64 bytes).
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let nr = unsafe { *dir.cast::<u8>().add(i * 64 + 12).cast::<u16>() };
+                let nr = unsafe { *dir.byte_add(i * 64 + 12).cast::<u16>() };
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe { *rows.add(i) = nr };
             }
@@ -244,7 +244,7 @@ pub unsafe fn sift_r3_dv_read_masks(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_image_read(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     desc: *const CPartDesc,
     granule_rows: *const u16,
     unaborted: *mut bool,

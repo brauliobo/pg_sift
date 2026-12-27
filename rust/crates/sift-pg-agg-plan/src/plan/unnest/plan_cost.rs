@@ -438,9 +438,9 @@ pub unsafe extern "C" fn sift_agg_unnest_native_wins(p: *const c_void, startup_c
 }
 
 unsafe fn try_fact(
-    root: *mut c_void,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     fact: *mut c_void,
     elem_rel: *mut c_void,
     extra: *mut c_void,
@@ -459,12 +459,12 @@ unsafe fn try_fact(
         return Ok(());
     }
     let having = extra_having(extra)?;
-    let in_rows = rel_info(input_rel)?.f64s[0];
+    let in_rows = rel_info(input_rel.cast())?.f64s[0];
     for_each_source_plan(
         root,
         fact,
         input_rel,
-        output_rel,
+        output_rel.cast(),
         |_| Ok(true),
         |p, _s_i, _rel| {
             // SAFETY: `p` is valid `AggPlan`.
@@ -473,7 +473,7 @@ unsafe fn try_fact(
                 // SAFETY: `pv` is valid.
                 unsafe {
                     *pv.check_path_avg = pv.has_float8_paths_bounded();
-                    unnest_tests_beside_inner(p, &rte, output_rel, extra, ptr::null())?;
+                    unnest_tests_beside_inner(p, &rte, output_rel.cast(), extra, ptr::null())?;
                 }
                 let mut cr = SiftUnPgReq::default();
                 cr.p[0] = p;
@@ -484,7 +484,7 @@ unsafe fn try_fact(
                     && unsafe { unnest_ready_inner(p)? }
                 {
                     // SAFETY: `p` is valid.
-                    let pc = unsafe { unnest_pairs_cost_inner(p, input_rel)? };
+                    let pc = unsafe { unnest_pairs_cost_inner(p, input_rel.cast())? };
                     plan_add_path(p, group_exprs, having, 0.0, pc, in_rows)?;
                 }
             }
@@ -498,17 +498,17 @@ unsafe fn try_fact(
 /// # Safety
 /// Pointers must be valid per `agg/plan/ffi.h`.
 pub unsafe extern "C" fn sift_agg_unnest_apply_rel(
-    root: *mut c_void,
-    rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
     rte_ptr: *mut c_void,
 ) {
     pg_call(|| {
         let rte = node_inspect(rte_ptr)?;
         let mut rr = SiftUnPgReq::default();
-        rr.p[0] = rel;
+        rr.p[0] = rel.cast();
         let ri = plan_op(5, rr)?;
         let mut pr = SiftUnPgReq::default();
-        pr.p[0] = root;
+        pr.p[0] = root.cast();
         let pi = plan_op(3, pr)?;
         if rte.i32s[0] != RTE_FUNCTION
             || rte.i32s[5] == 0
@@ -524,7 +524,7 @@ pub unsafe extern "C" fn sift_agg_unnest_apply_rel(
             return Ok(());
         }
         let mut srr = SiftUnPgReq::default();
-        srr.p[0] = root;
+        srr.p[0] = root.cast();
         srr.i32s[0] = 0;
         srr.i32s[1] = fact_rti;
         let fact = plan_op(4, srr)?.p[0];
@@ -545,7 +545,7 @@ pub unsafe extern "C" fn sift_agg_unnest_apply_rel(
         let (cpu_op, _, _, _, _) = pg_globals()?;
         let mut nrr = SiftUnPgReq::default();
         nrr.i32s[0] = 7;
-        nrr.p[0] = root;
+        nrr.p[0] = root.cast();
         nrr.p[1] = fact;
         if plan_op(57, nrr)?.f64s[0] >= SIFT_OPEN_OPS * cpu_op {
             return Ok(());
@@ -554,7 +554,7 @@ pub unsafe extern "C" fn sift_agg_unnest_apply_rel(
             return Ok(());
         }
         let mut erte = CSiftAggElemRte::zeroed();
-        if !unnest_rte_joined_inner(root, fact, rel, &mut erte)?
+        if !unnest_rte_joined_inner(root, fact, rel.cast(), &mut erte)?
             || (erte.r#fn != SAGG_E_EACH && erte.r#fn != SAGG_E_EACH_TEXT)
         {
             return Ok(());
@@ -567,7 +567,7 @@ pub unsafe extern "C" fn sift_agg_unnest_apply_rel(
             |_| Ok(true),
             |p, _s_i, _srel| {
                 // SAFETY: `p` is valid.
-                let per_row = if unsafe { unnest_seed_inner(p, rel, &erte, false)? } {
+                let per_row = if unsafe { unnest_seed_inner(p, rel.cast(), &erte, false)? } {
                     // SAFETY: `p` is valid.
                     unsafe { elems_per_row(p)? }
                 } else {
@@ -578,7 +578,7 @@ pub unsafe extern "C" fn sift_agg_unnest_apply_rel(
                     cl.f64s[0] = per_row;
                     let clamped = cat_op(30, cl)?.f64s[0];
                     let mut wr = SiftUnPgReq::default();
-                    wr.p[0] = rel;
+                    wr.p[0] = rel.cast();
                     wr.f64s[0] = clamped;
                     plan_op(6, wr)?;
                     for pi_idx in 0..list_len(ri.p[7])? {
@@ -601,21 +601,21 @@ pub unsafe extern "C" fn sift_agg_unnest_apply_rel(
 /// # Safety
 /// Pointers must be valid per `agg/plan/ffi.h`.
 pub unsafe extern "C" fn sift_agg_unnest_upper_paths(
-    root: *mut c_void,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut c_void,
 ) {
     pg_call(|| {
         let mut qr = SiftUnPgReq::default();
-        qr.p[0] = root;
-        qr.p[1] = output_rel;
+        qr.p[0] = root.cast();
+        qr.p[1] = output_rel.cast();
         if plan_op(21, qr)?.u64s[0] == 0 {
             return Ok(());
         }
         let mut br = SiftUnPgReq::default();
-        br.p[0] = root;
-        br.p[1] = input_rel;
+        br.p[0] = root.cast();
+        br.p[1] = input_rel.cast();
         let base = plan_op(22, br)?.p[0];
         if bms_num_members(base)? != 2 {
             return Ok(());
@@ -623,7 +623,7 @@ pub unsafe extern "C" fn sift_agg_unnest_upper_paths(
         let a = bms_next_member(base, -1)?;
         let b = bms_next_member(base, a)?;
         let mut gr = SiftUnPgReq::default();
-        gr.p[0] = root;
+        gr.p[0] = root.cast();
         let group_exprs = plan_op(23, gr)?.p[0];
         let rel_a = simple_rel(root, a)?;
         let rel_b = simple_rel(root, b)?;

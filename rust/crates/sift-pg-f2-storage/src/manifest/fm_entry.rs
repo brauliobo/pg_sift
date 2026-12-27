@@ -5,8 +5,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::HostMemCtx;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry};
 
 use crate::f2::manifest::CSiftExtent;
@@ -558,7 +558,7 @@ pub unsafe extern "C" fn sift_cdi_patch_granule(
 /// # Safety
 /// `rel`, `ext`, and optional `guard` must be valid.
 pub(crate) unsafe fn sift_extlist_write_guarded(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_gen: u64,
     part_id: u32,
     ext: *const CSiftExtent,
@@ -581,7 +581,7 @@ pub(crate) unsafe fn sift_extlist_write_guarded(
 /// `rel` and `ext` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_extlist_write(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_gen: u64,
     part_id: u32,
     ext: *const CSiftExtent,
@@ -598,7 +598,7 @@ pub unsafe extern "C" fn sift_extlist_write(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_extlist_read(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     head: u32,
     part_gen: u64,
     part_id: u32,
@@ -637,7 +637,7 @@ pub unsafe extern "C" fn sift_vis_f2_part(
 /// # Safety
 /// `index` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_vis_f2_manifest_now(index: *mut c_void) -> u64 {
+pub unsafe extern "C" fn sift_vis_f2_manifest_now(index: *mut HostRel) -> u64 {
     let mut v = 0u64;
     // SAFETY: delegates through `pg_rs_call`.
     unsafe { pg_rs_call(index, |eb| sift_rs_vis_f2_manifest_now(index, &mut v, eb)) };

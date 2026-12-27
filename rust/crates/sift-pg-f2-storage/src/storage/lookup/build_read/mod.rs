@@ -23,7 +23,7 @@ pub unsafe fn sift_derived_cache_probe(
 }
 #[inline]
 unsafe fn sift_host_lookup_begin_for_index(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ncols: c_int,
     decl: *const c_void,
     view: *mut CDerivedListBuildView,
@@ -301,7 +301,7 @@ unsafe fn init_build_struct(
 /// All pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_begin(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ncols: c_int,
     decl: *const c_void,
     view: *mut CDerivedListBuildView,
@@ -481,7 +481,7 @@ unsafe extern "C" fn copy_key(arg: *mut c_void, leaf: c_int, key: *mut i64) -> b
             .hdr
             .part_gen;
             sift_host_lookup_seg_corrupt(
-                (*copy.src).source,
+                (*copy.src).source.cast(),
                 pgen,
                 c"The derived list cell uses a code outside its dictionary.".as_ptr(),
                 ptr::null(),

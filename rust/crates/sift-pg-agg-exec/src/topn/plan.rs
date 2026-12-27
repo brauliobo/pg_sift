@@ -40,18 +40,24 @@ use crate::shared::ile_keys_src::CSiftAggRelSource;
 use crate::shared::plan_expr_lower::CSiftAggInput;
 use crate::vexpr::host::sift_agg_col_order_ok;
 
-unsafe fn sort_key_text(root: *mut c_void, e: *mut c_void) -> Result<String, SiftError> {
+unsafe fn sort_key_text(
+    root: *mut sift_abi::HostPlannerInfo,
+    e: *mut c_void,
+) -> Result<String, SiftError> {
     let mut_e: *mut c_void = u64_p(plan_op(8, &[p_u64(e), p_u64(root)])?[0]);
     // SAFETY: `sift_agg_deparse_planning` runs under `c_try`.
     let p = unsafe { c_try(|| sift_agg_deparse_planning(root, mut_e, false))? };
     Ok(cstr_from_ptr(p).to_owned())
 }
 
-pub unsafe extern "C" fn sift_agg_topn_desc(root: *mut c_void, nkeys: c_int) -> *mut c_void {
+pub unsafe extern "C" fn sift_agg_topn_desc(
+    root: *mut sift_abi::HostPlannerInfo,
+    nkeys: c_int,
+) -> *mut c_void {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
-            let rtf = node_fields(19, root)?;
+            let rtf = node_fields(19, root.cast())?;
             let qf = node_fields(20, u64_p(rtf[0]))?;
             let head = c_try(|| list_copy_head(u64_p(qf[3]), nkeys))?;
             let tlist: *mut c_void = u64_p(qf[2]);
@@ -262,7 +268,10 @@ pub unsafe fn plan_rows(limit: *const c_void, offset: *const c_void) -> Result<f
     Ok(lv + ov)
 }
 
-unsafe fn outputs_may_raise(root: *mut c_void, q: *const c_void) -> Result<bool, SiftError> {
+unsafe fn outputs_may_raise(
+    root: *mut sift_abi::HostPlannerInfo,
+    q: *const c_void,
+) -> Result<bool, SiftError> {
     let qf = node_fields(20, q)?;
     let tl: *const c_void = u64_p(qf[2]);
     let sc: *mut c_void = u64_p(qf[3]);
@@ -274,7 +283,7 @@ unsafe fn outputs_may_raise(root: *mut c_void, q: *const c_void) -> Result<bool,
             let tef = node_fields(8, te)?;
             let sref = tef[2] as u32;
             if c_try(|| get_sortgroupref_clause_noerr(sref, sc))?.is_null()
-                && c_try(|| agg_planned_expr_may_raise(root, u64_p(tef[0])))?
+                && c_try(|| agg_planned_expr_may_raise(root.cast(), u64_p(tef[0])))?
             {
                 return Ok(true);
             }
@@ -283,8 +292,11 @@ unsafe fn outputs_may_raise(root: *mut c_void, q: *const c_void) -> Result<bool,
     Ok(false)
 }
 
-pub unsafe fn shape_ok(root: *mut c_void, spec: *mut CSiftAggTopNSpec) -> Result<bool, SiftError> {
-    let rtf = node_fields(19, root)?;
+pub unsafe fn shape_ok(
+    root: *mut sift_abi::HostPlannerInfo,
+    spec: *mut CSiftAggTopNSpec,
+) -> Result<bool, SiftError> {
+    let rtf = node_fields(19, root.cast())?;
     let q: *const c_void = u64_p(rtf[0]);
     let qf = node_fields(20, q)?;
     let fl = qf[1];
@@ -326,7 +338,7 @@ pub unsafe fn shape_ok(root: *mut c_void, spec: *mut CSiftAggTopNSpec) -> Result
 }
 
 pub struct TopNPlan {
-    pub root: *mut c_void,
+    pub root: *mut sift_abi::HostPlannerInfo,
     pub rel: *mut c_void,
     pub out: *mut c_void,
     pub src: *const CSiftAggRelSource,
@@ -459,7 +471,8 @@ unsafe fn json_key(p: &mut TopNPlan, sort: *mut c_void, k: usize) -> Result<bool
             && !json_member(unc, relid, PG_F_JSONB_OBJECT_FIELD)?)
             || typid >= PG_FIRST_NORMAL_OID
             || c_try(|| contain_volatile_functions(sort))?
-            || (c_try(|| agg_planned_expr_may_raise(p.root, sort))? && pg_reads_in_order(p.out)?)
+            || (c_try(|| agg_planned_expr_may_raise(p.root.cast(), sort))?
+                && pg_reads_in_order(p.out)?)
         {
             return Ok(false);
         }
@@ -471,7 +484,7 @@ unsafe fn json_key(p: &mut TopNPlan, sort: *mut c_void, k: usize) -> Result<bool
 }
 
 pub unsafe fn compile_keys(p: &mut TopNPlan) -> Result<bool, SiftError> {
-    let rtf = node_fields(19, p.root)?;
+    let rtf = node_fields(19, p.root.cast())?;
     let qf = node_fields(20, u64_p(rtf[0]))?;
     let sc: *const c_void = u64_p(qf[3]);
     let tl: *mut c_void = u64_p(qf[2]);
@@ -515,7 +528,7 @@ pub unsafe fn compile_keys(p: &mut TopNPlan) -> Result<bool, SiftError> {
                 } else {
                     ptr::null_mut()
                 };
-                if c_try(|| sift_agg_var_nonnull(p.root, p.rel, p.lead))? {
+                if c_try(|| sift_agg_var_nonnull(p.root.cast(), p.rel, p.lead))? {
                     p.spec.order[0].nulls_first = reverse;
                 }
             }
@@ -588,7 +601,7 @@ pub unsafe fn compile_quals(p: &mut TopNPlan) -> Result<bool, SiftError> {
             }
             p.quals = c_try(|| lappend(p.quals, u64_p(rif[1])))?;
         }
-        if c_try(|| agg_planned_rinfos_may_raise(p.root, bri))? {
+        if c_try(|| agg_planned_rinfos_may_raise(p.root.cast(), bri))? {
             return Ok(false);
         }
         let mut probe = vec![0u8; 41616];

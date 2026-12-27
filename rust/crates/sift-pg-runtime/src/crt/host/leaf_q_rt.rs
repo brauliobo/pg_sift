@@ -346,7 +346,7 @@ pub(super) unsafe fn vac_lock_held(p0: *const c_void) -> u64 {
 pub(super) unsafe fn vac_unlock_share(p0: *const c_void) -> u64 {
     unsafe {
         UnlockPage(
-            p0.cast_mut(),
+            p0.cast_mut().cast(),
             SIFT_F2_VACUUM_READ_LOCK_BLKNO,
             super::pg_syms::SHARE_LOCK,
         );
@@ -375,13 +375,13 @@ pub(super) unsafe fn vac_unlock_lr(p0: *const c_void) -> u64 {
 pub(super) unsafe fn vac_cond_excl(p0: *const c_void) -> u64 {
     unsafe {
         let ok = ConditionalLockPage(
-            p0.cast_mut(),
+            p0.cast_mut().cast(),
             SIFT_F2_VACUUM_READ_LOCK_BLKNO,
             EXCLUSIVE_LOCK,
         );
         if ok {
             UnlockPage(
-                p0.cast_mut(),
+                p0.cast_mut().cast(),
                 SIFT_F2_VACUUM_READ_LOCK_BLKNO,
                 EXCLUSIVE_LOCK,
             );
@@ -492,7 +492,7 @@ pub(crate) unsafe fn sift_r3_host_errctx_lookup_name(
 
 pub(super) unsafe fn unlock_rel_ext(p0: *const c_void) -> u64 {
     unsafe {
-        UnlockRelationForExtension(p0.cast_mut(), EXCLUSIVE_LOCK);
+        UnlockRelationForExtension(p0.cast_mut().cast(), EXCLUSIVE_LOCK);
         0
     }
 }
@@ -720,7 +720,7 @@ pub(super) unsafe fn rel_is_plain_slow(p0: *const c_void, i0: i64) -> u64 {
                 super::pg_syms::pfree(la_p0);
             }
         }
-        super::pg_syms::RelationClose(rel);
+        super::pg_syms::RelationClose(rel.cast());
         *p0.cast_mut().cast::<bool>() = true;
         u64::from(plain)
     }

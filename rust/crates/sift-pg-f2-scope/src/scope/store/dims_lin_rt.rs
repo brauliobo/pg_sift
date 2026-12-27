@@ -173,9 +173,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_aff_read_runs(
                 (&raw const old.part_dir).cast(),
                 aff.generation_runs_off,
                 u64::from(aff.rcnt) * (elem_sz as u64),
-                runs.cast::<u8>()
-                    .add((aff.local_off as usize) * elem_sz)
-                    .cast(),
+                runs.byte_add((aff.local_off as usize) * elem_sz).cast(),
                 err,
             )
         };

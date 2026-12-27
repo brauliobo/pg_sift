@@ -54,7 +54,7 @@ pub(crate) unsafe fn sift_r3_bs_stage_merge_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_del_route_try(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
     recs: *const CPendDelRec,
@@ -126,7 +126,7 @@ pub(crate) unsafe fn sift_r3_bs_preagg_finish_ng_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_part_write_version_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     fmt21_flags: u32,
     out: *mut u16,
     err: *mut SiftErrBuf,
@@ -223,7 +223,7 @@ pub(crate) unsafe fn sift_r3_bs_kll_add_section_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_uniq_filter_begin_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     est_rows: u64,
     cx: *mut c_void,
     out: *mut *mut c_void,
@@ -296,7 +296,7 @@ pub(crate) unsafe fn sift_r3_bs_part_add_tstride_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_part_write_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pin: *const CPartIn,
     out: *mut CPartDesc,
     err: *mut SiftErrBuf,
@@ -330,7 +330,7 @@ pub(crate) unsafe fn sift_r3_bs_part_prepare_sections_try(
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_part_write_header_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     hdr_blk: u32,
     hdr_ver: u16,
     pin: *const CPartIn,
@@ -365,7 +365,7 @@ pub(crate) unsafe fn sift_r3_bs_part_write_header_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_part_publish_caps_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     hdr_ver: u16,
     fmt21_flags: u32,
     req_compat: u64,
@@ -433,7 +433,7 @@ pub unsafe fn sift_r3_bs_part_zones_time_bounds(
 }
 pub unsafe fn sift_r3_bs_abort_release_quiet(
     cx: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_gen: u64,
     part_id: u32,
     extents: *const CExtent,
@@ -496,7 +496,7 @@ pub unsafe fn sift_r3_bs_abort_release_quiet(
     unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(old) };
 }
 pub unsafe fn sift_r3_bs_release_one_part_quiet(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     hdr_blk: u32,
     part_gen: u64,

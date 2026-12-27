@@ -9,7 +9,7 @@ use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::{
@@ -291,7 +291,7 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_free(plan: *mut CScopeHandoffPlan) {
 
 /// Replaces `sift_f2s_lineage_plan_handoff` (`src/col/f2/scope/lineage_handoff.c`).
 pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     old_ptr: *const SiftScopeMetaC,
     diff: *const CSiftF2PartDiff,
     read_bloom: u64,
@@ -499,7 +499,7 @@ unsafe fn rewrite_handoff_section(
 
 /// Replaces `sift_f2s_lineage_compose_handoff` (`src/col/f2/scope/lineage_handoff.c`).
 pub(crate) unsafe fn sift_f2s_lineage_compose_handoff(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     old: *const SiftScopeMetaC,
     diff_ptr: *mut CSiftF2PartDiff,
     read_bloom: u64,
@@ -535,7 +535,7 @@ pub(crate) unsafe fn sift_f2s_lineage_compose_handoff(
 /// Replaces `sift_f2s_lineage_try_handoff` (`src/col/f2/scope/lineage_handoff.c`).
 pub(crate) unsafe fn sift_f2s_lineage_try_handoff(
     storage: *const CSiftScopeStorage,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     old_ptr: *const SiftScopeMetaC,
     diff: *const CSiftF2PartDiff,
     read_bloom: u64,

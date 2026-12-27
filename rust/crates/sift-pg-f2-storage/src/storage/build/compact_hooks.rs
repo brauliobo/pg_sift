@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_abi::format::SIFT_PART_EXT_KEY_MARKS;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{
     pg_alloc, sift_f2d_fsm_release_try, sift_f2d_part_read_sec_try, sift_f2d_xid_fxid_at,
@@ -100,7 +100,7 @@ unsafe fn w4b_without_row(mut bits: *mut u64, all: *const u64, rows: u16, row: u
 }
 
 pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const c_void,
     _ngranules: u32,
     grows: *const u16,
@@ -194,7 +194,7 @@ struct PartRangeEntry {
 }
 
 struct CompactRanges {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     key_sig: u32,
     keys: CKeySpec,
@@ -204,7 +204,7 @@ struct CompactRanges {
 }
 
 pub unsafe fn sift_f2d_compact_ranges_begin_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     spec: *const c_void,
     parts: *const c_void,
@@ -416,7 +416,7 @@ pub unsafe fn sift_f2d_compact_output_row_cap(mem: *const c_void) -> c_int {
 }
 
 pub(crate) unsafe fn open_maint_part(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: &CSiftPartDesc,
     part_id: u32,
     part_out: &mut *mut c_void,
@@ -439,7 +439,7 @@ pub(crate) unsafe fn open_maint_part(
 }
 
 pub unsafe fn sift_f2d_compact_open_input_raw_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const c_void,
     part_id: u32,
     cx_out: *mut *mut c_void,
@@ -470,7 +470,7 @@ pub unsafe fn sift_f2d_compact_open_input_raw_try(
 
 #[inline]
 pub unsafe fn sift_f2d_compact_open_input_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const c_void,
     part_id: u32,
     cx_out: *mut *mut c_void,
@@ -481,7 +481,7 @@ pub unsafe fn sift_f2d_compact_open_input_try(
 }
 
 pub unsafe fn sift_f2d_compact_adopt_dicts_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const c_void,
     part_id: u32,
     parent: *mut c_void,
@@ -511,7 +511,7 @@ pub unsafe fn sift_f2d_compact_adopt_dicts_try(
 }
 
 pub unsafe fn sift_f2d_compact_release_outputs_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     out: *mut u8,
     nout: c_int,
@@ -557,7 +557,7 @@ pub unsafe fn sift_f2d_compact_release_outputs_try(
 }
 
 pub unsafe fn sift_f2d_compact_release_outputs_quiet(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     out: *mut u8,
     nout: c_int,

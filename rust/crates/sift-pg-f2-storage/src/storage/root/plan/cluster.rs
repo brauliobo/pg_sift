@@ -5,7 +5,7 @@ use core::mem::zeroed;
 use core::ptr;
 
 use sift_abi::format::SIFT_ZONE_NONE;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::CVariantExcSummary;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
@@ -41,7 +41,7 @@ struct CollectState {
 }
 
 unsafe extern "C" fn collect_part_cb(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     pd: *const CSiftPartDesc,
     np: c_int,
@@ -59,8 +59,9 @@ unsafe extern "C" fn collect_part_cb(
         let mut part_ptr = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: `sift_f2s3_chk_part_open_try` uses `SIFT_HOST_TRY`.
-        let rc =
-            unsafe { sift_f2s3_chk_part_open_try(rel, d, part_id as u32, &mut part_ptr, &mut eb) };
+        let rc = unsafe {
+            sift_f2s3_chk_part_open_try(rel.cast(), d, part_id as u32, &mut part_ptr, &mut eb)
+        };
         if rc != SiftStatus::Ok {
             st.err = Some(err_from_buf(rc, &eb));
             return false;
@@ -87,7 +88,7 @@ fn exc_has(exc: &[CVariantExcSummary], g: u32, col: i32) -> bool {
 /// Core implementation of `sift_f2_col_clustering`.
 ///
 unsafe fn col_clustering_inner(
-    index: *mut c_void,
+    index: *mut HostRel,
     rsi: *mut c_void,
     width: f64,
 ) -> Result<(), sift_host::SiftError> {
@@ -198,7 +199,7 @@ unsafe fn col_clustering_inner(
 /// `fcinfo` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_col_clustering_sql_rs(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,
     width: f64,
 ) -> usize {
@@ -216,7 +217,7 @@ pub unsafe extern "C" fn sift_f2s3_col_clustering_sql_rs(
                 struct CloseIdx(*mut c_void);
                 impl Drop for CloseIdx {
                     fn drop(&mut self) {
-                        unsafe { leaf::f2r_index_close(self.0, true) };
+                        unsafe { leaf::f2r_index_close(self.0.cast(), true) };
                     }
                 }
                 let _cg = CloseIdx(idx);
@@ -224,7 +225,7 @@ pub unsafe extern "C" fn sift_f2s3_col_clustering_sql_rs(
                 host_try(|e| {
                     crate::f2::storage::root::maint::maint_sql::f2e_srf(fcinfo, 0, &mut result, e)
                 })?;
-                col_clustering_inner(idx, result, width)?;
+                col_clustering_inner(idx.cast(), result, width)?;
                 *out = 0;
                 Ok(())
             })

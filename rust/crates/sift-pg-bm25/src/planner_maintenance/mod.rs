@@ -44,7 +44,6 @@ pub mod wbuf_stage;
 pub mod wread;
 pub mod write_buffer_ops;
 
-use core::ffi::c_void;
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -67,7 +66,7 @@ pub(crate) const COL_F32: u8 = 7;
 mod host;
 unsafe extern "C" {
     fn bm25_pg_row(
-        fcinfo: *mut c_void,
+        fcinfo: *mut sift_abi::HostCallInfo,
         kinds: *const u8,
         values: *const u64,
         nulls: *const bool,
@@ -77,7 +76,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 pub(crate) fn pg_emit_row(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     kinds: &[u8],
     vals: &[u64],
     nulls: &[bool],
@@ -94,7 +93,7 @@ pub(crate) fn pg_emit_row(
 }
 
 pub(crate) fn pg_result_row(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     kinds: &[u8],
     vals: &[u64],
     nulls: &[bool],
@@ -119,7 +118,7 @@ pub(crate) fn pg_result_row(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25_sql_entry(
     id: i32,
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut u64,
     isnull: *mut bool,
     err: *mut SiftErrBuf,

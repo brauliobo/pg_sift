@@ -277,7 +277,7 @@ pub fn op_cte(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 arr_rw(be, 4, i as u64, true, ex);
             }
             *a = SiftPbLeafArgs::default()
-                .with_p(&[bc, be, u2p(fd_get(cte, FD_COMMONTABLEEXPR_CTEQUERY))])
+                .ptrs((bc, be, u2p(fd_get(cte, FD_COMMONTABLEEXPR_CTEQUERY))))
                 .with_u(&[1])
                 .with_i(&[copies as i64, n as i64]);
         }

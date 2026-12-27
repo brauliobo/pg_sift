@@ -24,7 +24,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec::GRAIN_MONTH;
 use sift_f2_agg::scope::exec_ext::{ScopeSpanC, union_window_spans};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
@@ -57,13 +57,13 @@ use topk::topk_run;
 #[derive(Copy, Clone)]
 struct SavedSource {
     spec: *mut CScopeSpec,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     km: *mut c_void,
 }
 
 struct OpenSource {
     spec: *mut CScopeSpec,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     km: *mut c_void,
     sc: *mut c_void,
     keys: Vec<i64>,
@@ -224,7 +224,7 @@ unsafe fn open_nth_source(
                 verify_member_cover(
                     st_ptr,
                     spec,
-                    st.rel,
+                    st.rel.cast(),
                     sc,
                     st.km,
                     cm.snap,
@@ -508,7 +508,7 @@ unsafe fn close_sources(st_ptr: *mut c_void, saved: SavedSource, opened: &mut [O
                             0,
                             false,
                             false,
-                            sv.summary,
+                            sv.summary.cast(),
                             ptr::null_mut(),
                             0,
                             0,

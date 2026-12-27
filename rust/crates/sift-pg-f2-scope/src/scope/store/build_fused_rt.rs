@@ -8,7 +8,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::SiftScopePairMapC;
@@ -75,7 +75,7 @@ pub(crate) unsafe fn dim_plan_bytes(plan: *const CScopeDimPlan) -> usize {
     if ndict == 0 {
         return 0;
     }
-    let lens = unsafe { *(plan.cast::<u8>().add(16).cast::<*const u32>()) };
+    let lens = unsafe { *(plan.byte_add(16).cast::<*const u32>()) };
     let mut total = 0usize;
     for k in 0..ndict as usize {
         total += unsafe { *lens.add(k) } as usize;
@@ -86,8 +86,7 @@ pub(crate) unsafe fn dim_plan_bytes(plan: *const CScopeDimPlan) -> usize {
 #[inline]
 pub(super) unsafe fn fuse_scope_ptr(h: *mut CFuseHdr, s: i32) -> *mut CFuseScope {
     unsafe {
-        h.cast::<u8>()
-            .add(size_of::<CFuseHdr>())
+        h.byte_add(size_of::<CFuseHdr>())
             .cast::<CFuseScope>()
             .add(s as usize)
     }
@@ -95,13 +94,13 @@ pub(super) unsafe fn fuse_scope_ptr(h: *mut CFuseHdr, s: i32) -> *mut CFuseScope
 
 #[inline]
 pub(super) unsafe fn fuse_lens(h: *const CFuseHdr) -> *mut u64 {
-    unsafe { h.cast::<u8>().add((*h).lens_off).cast::<u64>() as *mut u64 }
+    unsafe { h.byte_add((*h).lens_off).cast::<u64>() as *mut u64 }
 }
 
 #[inline]
 pub(super) unsafe fn fuse_pm_view(h: *mut CFuseHdr, fs: &CFuseScope) -> SiftScopePairMapC {
     unsafe {
-        let p = h.cast::<u8>().add(fs.pairs_off).cast::<c_void>();
+        let p = h.byte_add(fs.pairs_off).cast::<c_void>();
         sift_f2s_pair_attach((&raw const fs.pairs).cast(), p)
     }
 }
@@ -128,8 +127,8 @@ pub(super) unsafe extern "C" fn codec_shape(arg: *mut c_void, leaf: i32, sh: *mu
 }
 
 pub(super) unsafe fn prepare_scope(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     store: *mut CF2Store,
     ord: i32,
     snap: *mut c_void,
@@ -169,8 +168,8 @@ pub(super) unsafe fn prepare_scope(
 /// Replaces `sift_f2_scope_fuse_begin` (`src/col/f2/scope/build_fused.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     nranges: i32,
     max_participants: i32,
 ) -> *mut CF2ScopeFuse {
@@ -192,7 +191,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
     let mut ords = vec![0i32; nscope.max(1) as usize];
     let mut n = 0usize;
     for s in 0..nscope {
-        if !unsafe { sift_f2s_supported(index, store, s) } {
+        if !unsafe { sift_f2s_supported(index.cast(), store, s) } {
             continue;
         }
         let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
@@ -265,7 +264,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
             fs.gen_val = specs[i].meta_epoch;
             fs.spec = specs[i];
             fs.pairs_off = poffs[i];
-            let pair_ref = sift_f2s_pair_share(pms[i], h.cast::<u8>().add(poffs[i]).cast());
+            let pair_ref = sift_f2s_pair_share(pms[i], h.byte_add(poffs[i]).cast());
             ptr::copy_nonoverlapping(
                 (&raw const pair_ref).cast::<u8>(),
                 fs.pairs.as_mut_ptr(),
@@ -364,7 +363,7 @@ pub(super) unsafe fn decide_one(
     let pm = unsafe { fuse_pm_view(fz.h, fs) };
     let mut cl_flags = 0u32;
     unsafe {
-        crate::pg_result(fz.index, || {
+        crate::pg_result(fz.index.cast(), || {
             sift_rs_f2b_fuse_clustering(
                 sift_spm_cluster_auto(&pm),
                 (*store).nkey > 0 && i32::from((*store).key_cols[0]) == cfg.member_leaf,
@@ -526,8 +525,8 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_decide(
                     unsafe {
                         sift_f2s_dim_plan_pack(
                             (&raw const plans[i]).cast(),
-                            fz.h.cast::<u8>().add(loffs[i]).cast(),
-                            fz.h.cast::<u8>().add(doffs[i]).cast(),
+                            fz.h.byte_add(loffs[i]).cast(),
+                            fz.h.byte_add(doffs[i]).cast(),
                         );
                     }
                 }
@@ -600,8 +599,8 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_share(
 /// Replaces `sift_f2_scope_fuse_attach` (`src/col/f2/scope/build_fused.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_fuse_attach(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     at: *mut c_void,
     fs: *mut c_void,
     who: i32,
@@ -627,7 +626,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_attach(
 
 /// Replaces `sift_f2s_fuse_cfg` (`src/col/f2/scope/build_fused.c`).
 pub(crate) unsafe fn sift_f2s_fuse_cfg(
-    index: *mut c_void,
+    index: *mut HostRel,
     store: *const CF2Store,
     fs_ptr: *const CFuseScope,
     maps: *const CScopeMapMeasures,
@@ -689,8 +688,8 @@ pub(super) unsafe fn worker_builders_init(fz: &mut CF2ScopeFuse, store: *mut CF2
             if fs.dict_n > 0 {
                 sift_f2s_dim_plan_unpack(
                     fs.dict_n,
-                    fz.h.cast::<u8>().add(fs.dict_lens_off).cast(),
-                    fz.h.cast::<u8>().add(fs.dict_data_off).cast(),
+                    fz.h.byte_add(fs.dict_lens_off).cast(),
+                    fz.h.byte_add(fs.dict_data_off).cast(),
                     (&raw mut wb.dim_plan).cast(),
                 );
             }

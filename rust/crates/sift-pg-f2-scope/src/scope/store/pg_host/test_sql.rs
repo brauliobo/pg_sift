@@ -6,7 +6,7 @@
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::SiftScopeMetaC;
 use crate::f2::cube::opt_stream::sift_f2_scope_opt_stats;
@@ -95,11 +95,7 @@ pub(crate) unsafe fn sift_pg_w6a_md5_hex(
     hex_out: *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = TestArgs::new(
-        &[data.cast_mut().cast(), hex_out.cast()],
-        &[2, len as u64],
-        &[],
-    );
+    let mut a = TestArgs::new((data.cast_mut(), hex_out), &[2, len as u64], &[]);
     unsafe { pg_t(2, &mut a, err) }
 }
 
@@ -128,40 +124,40 @@ pub unsafe extern "C" fn sift_rs_f2b_scope_note(mode: *const c_char, built: bool
 
 /* ---- Test SQL Arg / Datum Helpers (zero live Drop across pg_rs_call) ---- */
 
-pub(super) unsafe fn arg_u64(fcinfo: *mut c_void, sub: u64, idx: i32) -> u64 {
-    let mut a = TestArgs::new(&[fcinfo], &[sub], &[i64::from(idx)]);
+pub(super) unsafe fn arg_u64(fcinfo: *mut sift_abi::HostCallInfo, sub: u64, idx: i32) -> u64 {
+    let mut a = TestArgs::new((fcinfo,), &[sub], &[i64::from(idx)]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(0, &mut a, eb)) };
     a.u[1]
 }
-pub(super) unsafe fn arg_i64(fcinfo: *mut c_void, sub: u64, idx: i32) -> i64 {
-    let mut a = TestArgs::new(&[fcinfo], &[sub], &[i64::from(idx)]);
+pub(super) unsafe fn arg_i64(fcinfo: *mut sift_abi::HostCallInfo, sub: u64, idx: i32) -> i64 {
+    let mut a = TestArgs::new((fcinfo,), &[sub], &[i64::from(idx)]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(0, &mut a, eb)) };
     a.i[1]
 }
-pub(super) unsafe fn arg_cstr(fcinfo: *mut c_void, idx: i32) -> *mut c_char {
-    let mut a = TestArgs::new(&[fcinfo], &[6], &[i64::from(idx)]);
+pub(super) unsafe fn arg_cstr(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> *mut c_char {
+    let mut a = TestArgs::new((fcinfo,), &[6], &[i64::from(idx)]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(0, &mut a, eb)) };
     a.p[1].cast()
 }
 pub(super) unsafe fn datum_op(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     sub: u64,
     p1: *const c_void,
     p2: *const c_void,
     u1: u64,
     i0: i64,
 ) -> usize {
-    let mut a = TestArgs::new(&[fcinfo, p1.cast_mut(), p2.cast_mut()], &[sub, u1], &[i0]);
+    let mut a = TestArgs::new((fcinfo, p1.cast_mut(), p2.cast_mut()), &[sub, u1], &[i0]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(1, &mut a, eb)) };
     a.u[2] as usize
 }
 pub(super) unsafe fn raise_err(code: i32, msg: *const c_char) -> ! {
-    let mut a = TestArgs::new(&[msg.cast_mut().cast()], &[14], &[i64::from(code)]);
+    let mut a = TestArgs::new((msg.cast_mut(),), &[14], &[i64::from(code)]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut a, eb)) };
     unreachable!()
 }
 pub(super) unsafe fn return_reset_stats_row<T>(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     st: *mut T,
     vals: &[i64],
 ) -> usize {
@@ -171,17 +167,20 @@ pub(super) unsafe fn return_reset_stats_row<T>(
     unsafe { return_i64_row(fcinfo, vals) }
 }
 
-unsafe fn open_rel_and_heap(fcinfo: *mut c_void, lock: u64) -> (*mut c_void, *mut c_void) {
-    let mut oa = TestArgs::new(&[fcinfo], &[8, lock], &[]);
+unsafe fn open_rel_and_heap(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    lock: u64,
+) -> (*mut c_void, *mut c_void) {
+    let mut oa = TestArgs::new((fcinfo,), &[8, lock], &[]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut oa, eb)) };
     let rel = oa.p[1];
     let hoid = unsafe { super::pg_reads::sift_f2s_pg_index_heap_oid(rel) as u32 };
-    let mut ha = TestArgs::new(&[], &[5, u64::from(hoid)], &[]);
-    unsafe { pg_rs_call(rel, |eb| pg_t(2, &mut ha, eb)) };
+    let mut ha = TestArgs::new((), &[5, u64::from(hoid)], &[]);
+    unsafe { pg_rs_call(rel.cast(), |eb| pg_t(2, &mut ha, eb)) };
     (rel, ha.p[0])
 }
 
-pub(super) unsafe fn return_i64_row(fcinfo: *mut c_void, vals: &[i64]) -> usize {
+pub(super) unsafe fn return_i64_row(fcinfo: *mut sift_abi::HostCallInfo, vals: &[i64]) -> usize {
     let mut v = [0usize; 24];
     let n = [false; 24];
     for (dst, &val) in v.iter_mut().zip(vals.iter()) {
@@ -190,12 +189,12 @@ pub(super) unsafe fn return_i64_row(fcinfo: *mut c_void, vals: &[i64]) -> usize 
     unsafe { datum_op(fcinfo, 8, v.as_ptr().cast(), n.as_ptr().cast(), 0, 0) }
 }
 pub(super) unsafe fn rel_must_exist(oid: u32) -> u32 {
-    let mut a = TestArgs::new(&[], &[3, u64::from(oid)], &[]);
+    let mut a = TestArgs::new((), &[3, u64::from(oid)], &[]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut a, eb)) };
     a.u[2] as u32
 }
 pub(super) unsafe fn active_snap() -> *mut c_void {
-    let mut a = TestArgs::new(&[], &[11], &[]);
+    let mut a = TestArgs::new((), &[11], &[]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut a, eb)) };
     a.p[0]
 }
@@ -223,7 +222,7 @@ pub(super) unsafe fn test_scoped_relid(relid: u32) -> u32 {
     };
     let am = ra_u2 as u32;
     if am != ca_u3 as u32 && am != ca_u4 as u32 {
-        let mut na = TestArgs::new(&[], &[12, u64::from(relid)], &[]);
+        let mut na = TestArgs::new((), &[12, u64::from(relid)], &[]);
         unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut na, eb)) };
         let rname = if na.p[0].is_null() {
             "?"
@@ -241,14 +240,14 @@ pub(super) unsafe fn test_scoped_relid(relid: u32) -> u32 {
     }
     relid
 }
-pub(super) unsafe fn test_open_scoped_rel(fcinfo: *mut c_void) -> *mut c_void {
+pub(super) unsafe fn test_open_scoped_rel(fcinfo: *mut sift_abi::HostCallInfo) -> *mut c_void {
     let oid = unsafe { arg_u64(fcinfo, 5, 0) as u32 };
     let _ = unsafe { test_scoped_relid(rel_must_exist(oid)) };
-    let mut a = TestArgs::new(&[fcinfo], &[9], &[]);
+    let mut a = TestArgs::new((fcinfo,), &[9], &[]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut a, eb)) };
     a.p[1]
 }
-pub(super) unsafe fn err_no_summary(rel: *mut c_void, ord: i32) -> ! {
+pub(super) unsafe fn err_no_summary(rel: *mut HostRel, ord: i32) -> ! {
     let rname = unsafe { CStr::from_ptr(sift_pg_rel_name(rel)) }
         .to_str()
         .unwrap_or("?");
@@ -260,29 +259,32 @@ pub(super) unsafe fn err_no_summary(rel: *mut c_void, ord: i32) -> ! {
     unsafe { raise_err(ERRCODE_NO_DATA_FOUND, buf.as_ptr().cast()) };
 }
 pub(super) unsafe fn test_scope_refresh_do(relid: u32, force: bool) -> i32 {
-    let mut ha = TestArgs::new(&[], &[4, u64::from(relid), 1], &[]);
+    let mut ha = TestArgs::new((), &[4, u64::from(relid), 1], &[]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut ha, eb)) };
     let heapoid = ha.u[2] as u32;
     if heapoid != 0 {
-        let mut la = TestArgs::new(&[], &[6, u64::from(heapoid)], &[]);
+        let mut la = TestArgs::new((), &[6, u64::from(heapoid)], &[]);
         unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut la, eb)) };
     }
-    let mut oa = TestArgs::new(&[], &[7, u64::from(relid)], &[]);
+    let mut oa = TestArgs::new((), &[7, u64::from(relid)], &[]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut oa, eb)) };
     let rel = oa.p[0];
     let n = if force {
-        unsafe { super::super::refresh_main_rt::sift_f2_scope_refresh_stale(rel) }
+        unsafe { super::super::refresh_main_rt::sift_f2_scope_refresh_stale(rel.cast()) }
     } else {
-        unsafe { super::super::refresh_main_rt::sift_f2_scope_refresh(rel) }
+        unsafe { super::super::refresh_main_rt::sift_f2_scope_refresh(rel.cast()) }
     };
-    unsafe { sift_pg_w4_rel_close_nolock(rel) };
+    unsafe { sift_pg_w4_rel_close_nolock(rel.cast()) };
     n
 }
 
 /* ---- Master SQL Dispatcher (28 Functions) ---- */
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut c_void, which: i32) -> usize {
+pub unsafe extern "C" fn sift_rs_f2b_test_sql(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    which: i32,
+) -> usize {
     match which {
         0 => unsafe {
             super::super::impact_members::sift_rs_f2b_member_probes_get(arg_u64(fcinfo, 2, 0) != 0)
@@ -384,18 +386,18 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut c_void, which: i32) -
             };
             let rel = oa_p0;
             let dropped =
-                unsafe { super::super::bridge_rt::sift_f2s_bridge_drop_part(rel, part_id) };
+                unsafe { super::super::bridge_rt::sift_f2s_bridge_drop_part(rel.cast(), part_id) };
 
             unsafe { super::pg_reads::sift_f2s_pg_relation_close_w4_rel_close_nolock(rel, 1) };
             dropped as u32 as usize
         }
         6 => {
-            let mut oa = TestArgs::new(&[fcinfo], &[8, 1], &[]);
+            let mut oa = TestArgs::new((fcinfo,), &[8, 1], &[]);
             unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut oa, eb)) };
             let rel = oa.p[1];
             let part_id = unsafe { arg_i64(fcinfo, 4, 1) as u64 };
-            let mut ca = TestArgs::new(&[fcinfo, rel], &[13, part_id], &[]);
-            unsafe { pg_rs_call(rel, |eb| pg_t(2, &mut ca, eb)) };
+            let mut ca = TestArgs::new((fcinfo, rel), &[13, part_id], &[]);
+            unsafe { pg_rs_call(rel.cast(), |eb| pg_t(2, &mut ca, eb)) };
             usize::from(ca.u[2] != 0)
         }
         7 => unsafe { test_v3_info(fcinfo) },
@@ -450,8 +452,8 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut c_void, which: i32) -
         19 => {
             let rel = unsafe { test_open_scoped_rel(fcinfo) };
             let ord = unsafe { arg_i64(fcinfo, 3, 1) as i32 };
-            let cur = unsafe { super::super::cur_rt::sift_f2_scope_current(rel, ord) };
-            unsafe { sift_pg_w4_index_close_nolock(rel) };
+            let cur = unsafe { super::super::cur_rt::sift_f2_scope_current(rel.cast(), ord) };
+            unsafe { sift_pg_w4_index_close_nolock(rel.cast()) };
             usize::from(cur)
         }
         20 => {
@@ -499,9 +501,9 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut c_void, which: i32) -
             let (rel, heap) = unsafe { open_rel_and_heap(fcinfo, 2) };
             unsafe {
                 (*SIFT_F2_SCOPE_REFRESHES.as_ptr()).par_workers = 0;
-                super::super::build_rt::sift_f2_scope_build(heap, rel, 0);
-                sift_pg_w4_table_close_nolock(heap);
-                sift_pg_w4_index_close_nolock(rel);
+                super::super::build_rt::sift_f2_scope_build(heap.cast(), rel.cast(), 0);
+                sift_pg_w4_table_close_nolock(heap.cast());
+                sift_pg_w4_index_close_nolock(rel.cast());
                 (*SIFT_F2_SCOPE_REFRESHES.as_ptr()).par_workers as u32 as usize
             }
         }
@@ -509,16 +511,16 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut c_void, which: i32) -
             let rel = unsafe { test_open_scoped_rel(fcinfo) };
             let ord = unsafe { arg_i64(fcinfo, 3, 1) as i32 };
             let sc = unsafe {
-                super::super::scope_open_rt::sift_f2_scope_open(rel, ord, active_snap(), 0)
+                super::super::scope_open_rt::sift_f2_scope_open(rel.cast(), ord, active_snap(), 0)
             };
             if sc.is_null() || !unsafe { super::super::scope_open_rt::sift_f2_scope_rings(sc) } {
-                unsafe { err_no_summary(rel, ord) };
+                unsafe { err_no_summary(rel.cast(), ord) };
             }
             let mut hex = [0; 33];
             unsafe {
                 sift_rs_f2b_test_digest(&(*sc).meta, hex.as_mut_ptr());
                 super::super::scope_open_rt::sift_f2_scope_close(sc);
-                sift_pg_w4_index_close_nolock(rel);
+                sift_pg_w4_index_close_nolock(rel.cast());
                 datum_op(fcinfo, 1, hex.as_ptr().cast(), ptr::null(), 0, 0)
             }
         }
@@ -604,7 +606,7 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut c_void, which: i32) -
     }
 }
 
-pub(super) unsafe fn test_v3_info(fcinfo: *mut c_void) -> usize {
+pub(super) unsafe fn test_v3_info(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     let oid = unsafe { rel_must_exist(arg_u64(fcinfo, 5, 0) as u32) };
     let ord = unsafe { arg_i64(fcinfo, 3, 1) as i32 };
     let mut oa_p0: *mut c_void = core::ptr::null_mut();
@@ -615,21 +617,21 @@ pub(super) unsafe fn test_v3_info(fcinfo: *mut c_void) -> usize {
     };
     let rel = oa_p0;
     let mut meta: SiftScopeMetaC = unsafe { core::mem::zeroed() };
-    let opened = if unsafe { sift_pg_w5b_rel_is_scope_am(rel) } {
+    let opened = if unsafe { sift_pg_w5b_rel_is_scope_am(rel.cast()) } {
         let hoid = unsafe { super::pg_reads::sift_f2s_pg_index_heap_oid(rel) as u32 };
         let heap = unsafe {
             open_test_relation(
-                rel,
+                rel.cast(),
                 hoid,
                 super::pg_storage::sift_f2s_pg_table_open_collect_derived_vec,
             )
         };
         let mut ba_u2: u64 = 0;
         unsafe {
-            pg_rs_call(rel, |eb| {
+            pg_rs_call(rel.cast(), |eb| {
                 super::pg_storage::sift_f2s_pg_derived_base_oid(
                     heap,
-                    u64::from(sift_pg_rel_oid(rel)),
+                    u64::from(sift_pg_rel_oid(rel.cast())),
                     &raw mut ba_u2,
                     eb,
                 )
@@ -639,7 +641,11 @@ pub(super) unsafe fn test_v3_info(fcinfo: *mut c_void) -> usize {
         let mut op = false;
         if base_oid != 0 {
             let base = unsafe {
-                open_test_relation(rel, base_oid, super::pg_storage::sift_f2s_pg_relation_open)
+                open_test_relation(
+                    rel.cast(),
+                    base_oid,
+                    super::pg_storage::sift_f2s_pg_relation_open,
+                )
             };
             let stg = CScopeStorageFull {
                 base,
@@ -663,16 +669,16 @@ pub(super) unsafe fn test_v3_info(fcinfo: *mut c_void) -> usize {
         unsafe { super::pg_reads::sift_f2s_pg_table_close(heap, 1) };
         op
     } else {
-        unsafe { super::super::cur_rt::sift_f2s_object(rel, ord, &mut meta, 0) }
+        unsafe { super::super::cur_rt::sift_f2s_object(rel.cast(), ord, &mut meta, 0) }
     };
     if !opened {
         unsafe { super::pg_reads::sift_f2s_pg_relation_close_w4_rel_close_nolock(rel, 1) };
-        unsafe { err_no_summary(rel, ord) };
+        unsafe { err_no_summary(rel.cast(), ord) };
     }
     let compat_v3 = unsafe {
-        sift_pg_rel_nblocks(rel) > 0
+        sift_pg_rel_nblocks(rel.cast()) > 0
             && super::pg_reads::sift_f2s_pg_meta_is_f2(rel) != 0
-            && (super::phase_stats::sift_pg_col_meta_compat_flags(rel)
+            && (super::phase_stats::sift_pg_col_meta_compat_flags(rel.cast())
                 & sift_f2_wire::caps::SIFT_F23_SCOPE_NATIVE)
                 != 0
     };
@@ -699,7 +705,7 @@ pub(super) unsafe fn test_v3_info(fcinfo: *mut c_void) -> usize {
 use super::test_sql_2::*;
 
 unsafe fn open_test_relation(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     oid: u32,
     open: unsafe extern "C" fn(u64, *mut *mut c_void, *mut SiftErrBuf) -> SiftStatus,
 ) -> *mut c_void {

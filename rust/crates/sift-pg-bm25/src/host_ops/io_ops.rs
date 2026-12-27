@@ -4,7 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::{call_op_ok, host_try_out, host_try_void};
 use crate::runs::CSiftSpoolRef;
@@ -283,12 +283,12 @@ pub(crate) unsafe fn pg_walk_visit_try(
 #[inline]
 pub(crate) unsafe fn pg_call_mostly_dead_try(
     cb: unsafe extern "C" fn(*mut c_void, *const SiftSegEntry) -> bool,
-    index: *mut c_void,
+    index: *mut HostRel,
     e: *const SiftSegEntry,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { host_try_out(out, err, || cb(index, e)) }
+    unsafe { host_try_out(out, err, || cb(index.cast(), e)) }
 }
 
 #[inline]

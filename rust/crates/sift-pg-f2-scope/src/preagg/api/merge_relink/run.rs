@@ -4,7 +4,7 @@ use super::*;
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn rewrite_granule_run(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     spec: *const CPreaggIndexSpec,
     desc: *const SiftPartDesc,
@@ -169,7 +169,7 @@ unsafe fn rewrite_granule_run(
                 let mut corr_len = 0u64;
                 if !dlp.is_null()
                     || !sift_preagg_apply_corrections(
-                        index,
+                        index.cast(),
                         spec.cast(),
                         pa,
                         pa_len,
@@ -286,7 +286,7 @@ unsafe fn rewrite_granule_run(
                         (*run).route_changed,
                     );
                     if !cache.is_null() {
-                        let scratch = *cache.cast::<u8>().add(72).cast::<*mut c_void>();
+                        let scratch = *cache.byte_add(72).cast::<*mut c_void>();
                         MemoryContextReset(scratch);
                     }
                 }
@@ -378,8 +378,8 @@ unsafe fn rewrite_granule_run(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn fallback_corr_run(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     spec: *const CPreaggIndexSpec,
     src_part: *const SiftDerivedSourcePart,
@@ -496,7 +496,7 @@ unsafe fn fallback_corr_run(
 }
 
 struct RewriteStageCtx {
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     spec: *const CPreaggIndexSpec,
     desc: *const SiftPartDesc,
@@ -548,8 +548,8 @@ unsafe extern "C" fn rewrite_stage_cb(stage_guard: *mut c_void, arg: *mut c_void
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn relink_granules(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     spec: *const CPreaggIndexSpec,
     src_part: *const SiftDerivedSourcePart,
@@ -666,7 +666,7 @@ unsafe fn relink_granules(
                 sift_derived_progress_copied(build, r.out_rec.part.nrows);
             } else {
                 sift_merge_emit_carried_run(
-                    (*base).rel,
+                    (*base).rel.cast(),
                     base_part.cast(),
                     desc,
                     &mut dir,
@@ -682,8 +682,8 @@ unsafe fn relink_granules(
 /// Top-level relink-or-lookup-merge entry called from `merge_idx::sift_preagg_index_merge`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn relink_or_lookup_merge(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     spec: *const CPreaggIndexSpec,
     src: *const SiftDerivedSourcePart,

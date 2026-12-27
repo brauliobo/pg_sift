@@ -137,11 +137,7 @@ pub unsafe fn sift_un_emit_row_numbers(em: *const CSiftUnEmit, m: u32) {
 ///
 /// # Safety
 /// `em` and `fact[..em.ncols]` must be valid.
-pub unsafe fn sift_un_emit_gather_fact(
-    em: *const CSiftUnEmit,
-    fact: *const CSiftVec,
-    m: u32,
-) {
+pub unsafe fn sift_un_emit_gather_fact(em: *const CSiftUnEmit, fact: *const CSiftVec, m: u32) {
     if em.is_null() || fact.is_null() {
         return;
     }

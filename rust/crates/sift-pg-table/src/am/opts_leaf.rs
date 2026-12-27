@@ -10,7 +10,7 @@ use core::ptr;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
 use sift_abi::pg::{DATEOID, FLOAT4OID, FLOAT8OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_scope_plan::decl::parse_scope_option_strict;
 
@@ -53,7 +53,7 @@ const GUC_UNIT_MB: i64 = 2;
 
 fn validate_scope_opt(
     text: *const c_char,
-    rel: *mut c_void,
+    rel: *mut HostRel,
 ) -> Result<(bool, *const c_char), SiftError> {
     let s = if text.is_null() {
         return Ok((
@@ -81,11 +81,15 @@ fn validate_scope_opt(
         }
     };
     if !rel.is_null() {
-        let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
+        let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
         for d in &decls {
             let fk = std::ffi::CString::new(d.fk.as_str()).unwrap_or_default();
-            let info =
-                crate::f2::leaf_fast::attribute(0, rel, fk.as_ptr().cast_mut().cast(), true)?;
+            let info = crate::f2::leaf_fast::attribute(
+                0,
+                rel.cast(),
+                fk.as_ptr().cast_mut().cast(),
+                true,
+            )?;
             if info.number <= 0 || info.usable == 0 {
                 return Err(raise_pg_err(
                     TABLE_ERR_UNDEFINED_COLUMN,
@@ -163,7 +167,7 @@ pub fn opt_rel_open(
     relid: u32,
     write_fn: Option<*const c_char>,
     lock: i64,
-) -> Result<(*mut c_void, bool, bool), SiftError> {
+) -> Result<(*mut sift_abi::HostRel, bool, bool), SiftError> {
     if let Some(fn_name) = write_fn {
         crate::f2::pg::require_writable(fn_name.cast_mut().cast())?;
         let id = u64::from(crate::f2::pg::require_relation(relid)?);
@@ -177,7 +181,7 @@ pub fn opt_rel_open(
     crate::f2::pg::require_table(rel)?;
     if write_fn.is_some() && !crate::f2::pg::owner_check(relid, RELATION_RELATION_ID, 0)? {
         let rk = u64::from(crate::f2::pg::rel_kind(relid)?);
-        let rname = tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0);
+        let rname = tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0);
         crate::f2::pg::acl_error(rname.cast_mut().cast(), relid, rk as i8, 2)?;
     }
     let ops = crate::f2::pg::format_ops(rel)?;
@@ -185,15 +189,15 @@ pub fn opt_rel_open(
     Ok((rel, (fl & 1) != 0, (fl & 2) != 0))
 }
 
-pub fn opt_require_any_priv(rel: *mut c_void) -> Result<(), SiftError> {
-    let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0);
+pub fn opt_require_any_priv(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
+    let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0);
     if u64::from(crate::f2::pg::acl_mask(
         relid as u32,
         ACL_ANY_READ_WRITE as u32,
     )?) == 0
     {
         let rk = u64::from(crate::f2::pg::rel_kind(relid as u32)?);
-        let rname = tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0);
+        let rname = tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0);
         crate::f2::pg::acl_error(rname.cast_mut().cast(), relid as u32, rk as i8, 1)?;
     }
     Ok(())
@@ -211,7 +215,7 @@ fn config_delete_rs(
         crate::f2::leaf_fast::missing_options()?;
     }
     let cfg = crate::f2::pg::open_table(cid, ROW_EXCL_LOCK as i32)?;
-    let scan = crate::f2::pg::config_scan(cfg, relid, false)?;
+    let scan = crate::f2::pg::config_scan(cfg.cast(), relid, false)?;
     let target = if name.is_null() {
         None
     } else {
@@ -221,7 +225,7 @@ fn config_delete_rs(
     let mut found = false;
     let mut res = Ok(());
     loop {
-        match crate::f2::pg::config_next(cfg, scan) {
+        match crate::f2::pg::config_next(cfg.cast(), scan) {
             Ok(step) => {
                 if step.tuple.is_null() {
                     break;
@@ -232,7 +236,7 @@ fn config_delete_rs(
                         continue;
                     }
                 }
-                if let Err(e) = crate::f2::pg::delete_tuple(cfg, step.tuple) {
+                if let Err(e) = crate::f2::pg::delete_tuple(cfg.cast(), step.tuple) {
                     res = Err(e);
                     break;
                 }
@@ -246,10 +250,10 @@ fn config_delete_rs(
     }
     let _ = crate::f2::pg::end_scan(scan);
     if !(keep_open && res.is_ok()) {
-        let _ = crate::f2::pg::close_table(cfg, 0);
+        let _ = crate::f2::pg::close_table(cfg.cast(), 0);
     }
     res?;
-    Ok((cfg, found))
+    Ok((cfg.cast(), found))
 }
 
 /// Looks up one stored option value for `(relid, name)`.
@@ -356,22 +360,28 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                         io.cp1 = why;
                         io.b0 = false;
                     }
-                    Ok(n) => check_key_order_items(rel, ptr::null_mut(), &items[..n])?,
+                    Ok(n) => check_key_order_items(rel.cast(), ptr::null_mut(), &items[..n])?,
                 }
             } else if io.i0 == 5 && vstr != "off" {
-                let (ok, why) = validate_scope_opt(io.cp0, rel)?;
+                let (ok, why) = validate_scope_opt(io.cp0, rel.cast())?;
                 io.b0 = ok;
                 io.cp1 = why;
             } else if io.i0 == 8 {
                 let mut eb = SiftErrBuf::zeroed();
                 err_st(
                     unsafe {
-                        sift_rs_f2_kll_columns(rel, ptr::null(), io.cp0, ptr::null_mut(), &mut eb)
+                        sift_rs_f2_kll_columns(
+                            rel.cast(),
+                            ptr::null(),
+                            io.cp0,
+                            ptr::null_mut(),
+                            &mut eb,
+                        )
                     },
                     &eb,
                 )?;
             } else if io.i0 == 7 {
-                let st = store_open_impl(rel)?;
+                let st = store_open_impl(rel.cast())?;
                 let mut decl: SiftPreaggDecl = unsafe { zeroed() };
                 let mut off = false;
                 let why = unsafe {
@@ -384,8 +394,8 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
         4 => {
             // SAFETY: delegates to direct Rust F2 paths apply.
             unsafe {
-                sift_tbl_f2_paths_check_opt(io.p0, io.cp0);
-                sift_tbl_f2_paths_changed(io.p0);
+                sift_tbl_f2_paths_check_opt(io.p0.cast(), io.cp0);
+                sift_tbl_f2_paths_changed(io.p0.cast());
             }
         }
         5 => {
@@ -457,15 +467,15 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
         11 => {
             let lock: i64 = if io.b0 { 8 } else { 4 };
             let (rel, has_known, has_check) = opt_rel_open(io.u32_0, Some(io.cp0), lock)?;
-            io.p0 = rel;
+            io.p0 = rel.cast();
             io.b0 = has_known;
             io.b1 = has_check;
         }
         12 => {
-            let ops = crate::f2::pg::format_ops(io.p0)?;
+            let ops = crate::f2::pg::format_ops(io.p0.cast())?;
             let a = crate::f2::pg::option_check(
                 ops,
-                io.p0,
+                io.p0.cast(),
                 io.cp0.cast_mut().cast(),
                 io.cp1.cast_mut().cast(),
                 io.p1,
@@ -480,35 +490,35 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
             let rel = io.p0;
             let (cfg, _) = config_delete_rs(io.u32_0, io.cp0, true)?;
             crate::f2::pg::insert_option(
-                cfg,
+                cfg.cast(),
                 io.cp0.cast_mut().cast(),
                 io.cp1.cast_mut().cast(),
                 io.u32_0,
             )?;
-            crate::f2::pg::close_table(cfg, 0)?;
+            crate::f2::pg::close_table(cfg.cast(), 0)?;
             opt_invalidate_rs(io.u32_0)?;
             crate::f2::pg::command_increment()?;
             if io.b0 {
                 crate::f2::leaf_fast::key_order_notice(rel, io.cp1.cast_mut().cast())?;
             }
-            crate::f2::pg::close_relation(rel, 0)?;
+            crate::f2::pg::close_relation(rel.cast(), 0)?;
         }
         15 => {
-            let ops = crate::f2::pg::format_ops(io.p0)?;
+            let ops = crate::f2::pg::format_ops(io.p0.cast())?;
             io.b0 = crate::f2::pg::option_known(ops, io.cp0.cast_mut().cast())?;
         }
         16 => {
             let rel = io.p0;
             if io.b0 && !config_get_rs(io.u32_0, c"paths".as_ptr())?.is_null() {
-                let ops = crate::f2::pg::format_ops(rel)?;
-                crate::f2::pg::paths_changed(ops, rel)?;
+                let ops = crate::f2::pg::format_ops(rel.cast())?;
+                crate::f2::pg::paths_changed(ops, rel.cast())?;
             }
             let (_, found) = config_delete_rs(io.u32_0, io.cp0, false)?;
             if found {
                 opt_invalidate_rs(io.u32_0)?;
                 crate::f2::pg::command_increment()?;
             }
-            crate::f2::pg::close_relation(rel, 0)?;
+            crate::f2::pg::close_relation(rel.cast(), 0)?;
         }
         17 => {
             let (rel, has_known, _) = opt_rel_open(io.u32_0, None, ACCESS_SHARE_LOCK as i64)?;
@@ -522,7 +532,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                     io.i0 = 2;
                 }
                 if io.i0 == 0 {
-                    opt_require_any_priv(rel)?;
+                    opt_require_any_priv(rel.cast())?;
                     let mut t = config_get_rs(io.u32_0, io.cp0)?;
                     if t.is_null() && io.b0 {
                         let mut setting: *const c_char = ptr::null();
@@ -540,7 +550,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                 }
                 Ok(())
             })();
-            let _ = crate::f2::pg::close_relation(rel, ACCESS_SHARE_LOCK);
+            let _ = crate::f2::pg::close_relation(rel.cast(), ACCESS_SHARE_LOCK);
             res?;
         }
         _ => {}
@@ -596,14 +606,14 @@ pub extern "C" fn sift_tbl_f1_option_names() -> usize {
 /// # Safety
 /// `rel`, `store`, and `cx` must be valid pointers.
 pub unsafe extern "C" fn sift_tbl_f2_load_options(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     cx: *mut HostMemCtx,
 ) {
     // SAFETY: loads option catalog rows and populates `CSiftF2StoreOpts` directly in Rust.
     unsafe {
         tbl_pg_void(rel, || {
-            let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
+            let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
             let st = &mut *store.cast::<CSiftF2Store>();
             let empty = pg_strdup_in(cx, b"")?;
             st.opts.key_order = empty;
@@ -685,7 +695,7 @@ pub unsafe extern "C" fn sift_tbl_f2_load_options(
 /// # Safety
 /// `rel` and `store` must be valid pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_apply_key_order(rel: *mut c_void, store: *mut c_void) {
+pub unsafe extern "C" fn sift_tbl_f2_apply_key_order(rel: *mut HostRel, store: *mut c_void) {
     // SAFETY: parses and applies `store->opts.key_order` directly in Rust.
     unsafe {
         tbl_pg_void(rel, || {
@@ -703,8 +713,12 @@ pub unsafe extern "C" fn sift_tbl_f2_apply_key_order(rel: *mut c_void, store: *m
                 if st.nscopes > 0 {
                     let sc = &*st.scopes.cast::<CScopeDecl>();
                     let attno = i64::from(*st.leaf_attno.add(sc.member_leaf as usize));
-                    let ai =
-                        crate::f2::leaf_fast::attribute(attno, rel, core::ptr::null_mut(), false)?;
+                    let ai = crate::f2::leaf_fast::attribute(
+                        attno,
+                        rel.cast(),
+                        core::ptr::null_mut(),
+                        false,
+                    )?;
                     if sift_f2s_pair_types(ai.typid as u32, INT8OID)
                         && (*st.kinds.add(sc.member_leaf as usize) == SIFT_CELL_INT as i32
                             || sift_f2_attr_lossless_str(store, ai.attr))
@@ -725,7 +739,7 @@ pub unsafe extern "C" fn sift_tbl_f2_apply_key_order(rel: *mut c_void, store: *m
                 if first_pk > 0 {
                     let ai = crate::f2::leaf_fast::attribute(
                         first_pk,
-                        rel,
+                        rel.cast(),
                         core::ptr::null_mut(),
                         false,
                     )?;
@@ -739,7 +753,12 @@ pub unsafe extern "C" fn sift_tbl_f2_apply_key_order(rel: *mut c_void, store: *m
                 }
                 let natts = pk.natts as i64;
                 for c in 1..=natts {
-                    let ai = crate::f2::leaf_fast::attribute(c, rel, core::ptr::null_mut(), false)?;
+                    let ai = crate::f2::leaf_fast::attribute(
+                        c,
+                        rel.cast(),
+                        core::ptr::null_mut(),
+                        false,
+                    )?;
                     let t = ai.typid as u32;
                     if ai.usable != 0 && (t == DATEOID || t == TIMESTAMPOID || t == TIMESTAMPTZOID)
                     {
@@ -769,14 +788,14 @@ pub unsafe extern "C" fn sift_tbl_f2_apply_key_order(rel: *mut c_void, store: *m
 }
 
 fn check_key_order_items(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     items: &[CKeyOrderItem],
 ) -> Result<(), SiftError> {
     // SAFETY: reads relation name and validates each parsed `item.name`.
-    let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
+    let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
     for item in items {
-        let info = crate::f2::leaf_fast::attribute(0, rel, item.name.cast(), true)?;
+        let info = crate::f2::leaf_fast::attribute(0, rel.cast(), item.name.cast(), true)?;
         let att = info.number;
         let has_leaf = info.usable != 0;
         let is_virtual = info.property != 0;

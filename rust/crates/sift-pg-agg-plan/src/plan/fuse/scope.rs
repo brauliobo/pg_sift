@@ -362,7 +362,7 @@ pub fn fuse_arm_to_rs(a: &CSiftAggFuseArm, id: u32) -> SiftRsFuseArmDesc {
 pub unsafe fn cohort_arms_ptr(c: *mut CSiftAggFuseCohort) -> *mut *mut CSiftAggFuseArm {
     let off = leaf_q(1, ptr::null(), ptr::null(), 16) as usize;
     // SAFETY: `off == offsetof(SiftAggFuseCohort, arms)`.
-    unsafe { c.cast::<u8>().add(off).cast::<*mut CSiftAggFuseArm>() }
+    unsafe { c.byte_add(off).cast::<*mut CSiftAggFuseArm>() }
 }
 
 #[unsafe(no_mangle)]

@@ -4,7 +4,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::l0::ops::{
@@ -31,7 +31,6 @@ crate::frame_fields!(
     SiftF2BlReq,
     with_u64s => u64s: u64,
     with_i64s => i64s: i64,
-    with_ptrs => p: *mut c_void,
     with_u32s => u32s: u32,
     with_i32s => i32s: i32,
 );
@@ -76,7 +75,7 @@ pub unsafe fn bl_op_res(op: u32, r: &mut SiftF2BlReq) -> Result<(), SiftError> {
 pub unsafe fn bl_dsm_fail(tag: &CStr) -> bool {
     let mut r = SiftF2BlReq::default()
         .with_i32s([1, 14])
-        .with_ptrs([tag.as_ptr().cast_mut().cast()]);
+        .p(0, tag.as_ptr().cast_mut());
     unsafe { bl_fast(2, &mut r) };
     r.i32s[2] != 0
 }
@@ -89,7 +88,7 @@ pub unsafe fn bl_phase_visit(group: i32, which: c_int) {
 
 #[inline]
 pub fn bl_req(k: i32, s: i32, p0: *mut c_void, p1: *mut c_void) -> SiftF2BlReq {
-    SiftF2BlReq::default().with_i32s([k, s]).with_ptrs([p0, p1])
+    SiftF2BlReq::default().with_i32s([k, s]).ptrs((p0, p1))
 }
 
 #[inline]
@@ -148,8 +147,8 @@ pub unsafe fn bl_op_i32(
 }
 
 #[inline]
-pub unsafe fn bl_guard_cmd(guard: *mut u8, rel: *mut c_void, sub: i32, pub_flag: bool) {
-    let mut r = bl_req(2, 9, guard.cast(), rel);
+pub unsafe fn bl_guard_cmd(guard: *mut u8, rel: *mut HostRel, sub: i32, pub_flag: bool) {
+    let mut r = bl_req(2, 9, guard.cast(), rel.cast());
     r.i32s[2] = sub;
     r.i32s[3] = i32::from(pub_flag);
     unsafe { bl_fast(2, &mut r) };
@@ -157,13 +156,13 @@ pub unsafe fn bl_guard_cmd(guard: *mut u8, rel: *mut c_void, sub: i32, pub_flag:
 
 #[inline]
 pub unsafe fn bl_xlog_cmd(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     x: *mut u8,
     sub: i32,
     buf: c_int,
     full: bool,
 ) -> Result<*mut c_char, SiftError> {
-    let mut r = bl_req(1, 3, rel, x.cast());
+    let mut r = bl_req(1, 3, rel.cast(), x.cast());
     r.i32s[2] = sub;
     r.i32s[3] = buf;
     r.i32s[4] = i32::from(full);
@@ -173,14 +172,14 @@ pub unsafe fn bl_xlog_cmd(
 
 #[inline]
 pub unsafe fn bl_blk_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     mode: i32,
     expect: bool,
     pid: u32,
     ptype: u16,
 ) -> Result<(c_int, *mut c_char), SiftError> {
-    let mut r = bl_req(1, 2, rel, ptr::null_mut());
+    let mut r = bl_req(1, 2, rel.cast(), ptr::null_mut());
     r.i32s[2] = mode;
     r.i32s[3] = i32::from(expect);
     r.u32s[0] = blk;

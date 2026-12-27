@@ -269,14 +269,13 @@ pub unsafe extern "C" fn sift_maint_run(
             && !unsafe { *yielded }
             && unsafe { sift_rs_maint_claim_next(m, host, db, true, true, &mut c) }
         {
-            let mut sa =
-                super::maint_args(&[step.cast_mut(), (&raw mut c).cast(), arg], &[20], &[2]);
+            let mut sa = super::maint_args((step.cast_mut(), &raw mut c, arg), &[20], &[2]);
             leaf_op(4, &mut sa)?;
             // SAFETY: `m`, `host`, `c` are valid.
             let _ = unsafe { sift_maint_complete(m, host, &c, sa.u[1] as u32) };
             if let Some(pace_fn) = h.pace {
                 let mut pa = super::maint_args(
-                    &[(pace_fn as usize) as *mut c_void],
+                    ((pace_fn as usize) as *mut c_void,),
                     &[2],
                     &[3, i64::from(c.tier)],
                 );

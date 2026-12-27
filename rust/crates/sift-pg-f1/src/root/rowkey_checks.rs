@@ -26,17 +26,15 @@ use crate::consts::BT_EQUAL as BTEQUAL_STRAT;
 pub(super) const DEAD_KEYS_CHUNK: usize = 8192;
 
 pub(crate) unsafe fn rk_check_column_rs(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     name: *const c_char,
     build: bool,
     repack: bool,
 ) -> Result<(), SiftError> {
     let hmeta = unsafe { rel_meta_info(heap)? };
     let imeta = unsafe { rel_meta_info(index)? };
-    let mut r_an = SiftF1APgReq::sub(10)
-        .u(0, hmeta.oid)
-        .p(0, name.cast_mut().cast());
+    let mut r_an = SiftF1APgReq::sub(10).u(0, hmeta.oid).p(0, name.cast_mut());
     unsafe { call3(2, &mut r_an)? };
     let att = r_an.i32s[2] as i16;
     let nm_s = unsafe { CStr::from_ptr(name) }.to_str().unwrap_or("");
@@ -122,13 +120,11 @@ pub(crate) unsafe fn rk_check_column_rs(
 }
 
 pub(crate) unsafe fn rk_add_point_tid_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     rk: *const c_char,
 ) -> Result<(), SiftError> {
     let tid = unsafe { opt_str(index, 1) };
-    let mut r_has = SiftF1APgReq::sub(2)
-        .p(0, tid.cast_mut().cast())
-        .p(1, rk.cast_mut().cast());
+    let mut r_has = SiftF1APgReq::sub(2).ptrs((tid.cast_mut(), rk.cast_mut()));
     unsafe { call3(0, &mut r_has)? };
     if r_has.b[0] {
         return Ok(());
@@ -145,14 +141,14 @@ pub(crate) unsafe fn rk_add_point_tid_rs(
     let cnext = cstr_of(&next);
     let mut r_set = SiftF1APgReq::sub(16)
         .p(0, index)
-        .p(2, c"point_tid_columns".as_ptr().cast_mut().cast())
-        .p(3, cnext.as_ptr().cast_mut().cast());
+        .p(2, c"point_tid_columns".as_ptr().cast_mut())
+        .p(3, cnext.as_ptr().cast_mut());
     unsafe { call3(2, &mut r_set) }
 }
 
 pub(crate) struct DeadKeysReq {
-    pub index: *mut c_void,
-    pub heap: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
+    pub heap: *mut sift_abi::HostRel,
     pub old_rel: *mut c_void,
     pub old_rows: *mut c_void,
     pub cid: u32,
@@ -168,8 +164,8 @@ unsafe fn own_tomb_entry(log: *mut c_void, key: u64) -> bool {
 }
 
 unsafe fn other_tracker_rs(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut sift_abi::HostRel,
+    heap: *mut sift_abi::HostRel,
     hatt: i16,
 ) -> Result<bool, SiftError> {
     let imeta = unsafe { rel_meta_info(index)? };
@@ -190,13 +186,15 @@ unsafe fn other_tracker_rs(
             return Err(e);
         }
         let other = r_po.p[1];
-        let ometa = unsafe { rel_meta_info(other) };
+        let ometa = unsafe { rel_meta_info(other.cast()) };
         let same = match ometa {
-            Ok(om) if om.is_ready && om.is_col_index && super::rowkey::row_key_on_impl(other) => {
-                let rk = unsafe { opt_str(other, 0) };
-                let mut r_an = SiftF1APgReq::sub(10)
-                    .u(0, hmeta.oid)
-                    .p(0, rk.cast_mut().cast());
+            Ok(om)
+                if om.is_ready
+                    && om.is_col_index
+                    && super::rowkey::row_key_on_impl(other.cast()) =>
+            {
+                let rk = unsafe { opt_str(other.cast(), 0) };
+                let mut r_an = SiftF1APgReq::sub(10).u(0, hmeta.oid).p(0, rk.cast_mut());
                 unsafe { call3_infallible(2, &mut r_an) };
                 r_an.i32s[2] == i32::from(hatt)
             }
@@ -220,7 +218,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
     let rk_att = r_cr.i32s[2];
     let imeta = unsafe { rel_meta_info(dk.index)? };
     let hatt = unsafe { *imeta.indkey.add((rk_att - 1) as usize) };
-    let oatt = unsafe { row_key_attno_impl(dk.index, dk.old_rel)? };
+    let oatt = unsafe { row_key_attno_impl(dk.index, dk.old_rel.cast())? };
     let mut r_fl = SiftF1APgReq::sub(4).p(0, dk.index);
     unsafe { call3(15, &mut r_fl)? };
     let journal = r_fl.b[2];
@@ -237,7 +235,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
             let mut r_l = SiftF1APgReq::sub(2).p(0, log);
             unsafe { call3(17, &mut r_l)? };
             if r_l.u32s[4] != 0 {
-                let mut r_sc = SiftF1APgReq::sub(3).p(0, dk.index).p(1, log).b(1, true);
+                let mut r_sc = SiftF1APgReq::sub(3).ptrs((dk.index, log)).b(1, true);
                 unsafe { call3(17, &mut r_sc)? };
             }
         }
@@ -267,7 +265,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
                 let mut r_rs = SiftF1APgReq::sub(3).p(0, dk.old_rows).b(1, true);
                 unsafe { call3(11, &mut r_rs)? };
                 loop {
-                    let mut r_gt = SiftF1APgReq::sub(3).p(0, dk.old_rows).p(1, old_slot);
+                    let mut r_gt = SiftF1APgReq::sub(3).ptrs((dk.old_rows, old_slot));
                     unsafe { call3(11, &mut r_gt)? };
                     if !r_gt.b[0] {
                         break;
@@ -277,8 +275,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
                     if !r_ga.b[0] {
                         let mut rec = SiftTombC::default();
                         let mut r_cr2 = SiftF1APgReq::sub(1)
-                            .p(0, dk.index)
-                            .p(1, (&raw mut rec).cast())
+                            .ptrs((dk.index, &raw mut rec))
                             .u(0, typid)
                             .u(1, 0)
                             .u64v(0, r_ga.u64s[0]);
@@ -289,9 +286,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
                                 let mut r_am = SiftF1APgReq::sub(7)
                                     .i(2, 10)
                                     .i(3, recs.len() as i32)
-                                    .p(0, dk.index)
-                                    .p(1, log)
-                                    .p(2, recs.as_ptr().cast_mut().cast());
+                                    .ptrs((dk.index, log, recs.as_ptr().cast_mut()));
                                 unsafe { call3(17, &mut r_am)? };
                                 recs.clear();
                             }
@@ -299,12 +294,11 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
                     }
                 }
                 if !recs.is_empty() {
-                    let mut r_am = SiftF1APgReq::sub(7)
-                        .i(2, 10)
-                        .i(3, recs.len() as i32)
-                        .p(0, dk.index)
-                        .p(1, log)
-                        .p(2, recs.as_ptr().cast_mut().cast());
+                    let mut r_am = SiftF1APgReq::sub(7).i(2, 10).i(3, recs.len() as i32).ptrs((
+                        dk.index,
+                        log,
+                        recs.as_ptr().cast_mut(),
+                    ));
                     unsafe { call3(17, &mut r_am)? };
                 }
                 Ok(())
@@ -315,9 +309,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
         }
         let mut r_db = SiftF1APgReq::sub(8)
             .i(2, 4)
-            .p(0, dk.index)
-            .p(1, log)
-            .p(2, dk.old_rel);
+            .ptrs((dk.index, log, dk.old_rel));
         unsafe { call3(17, &mut r_db)? };
         dead = r_db.p[3];
     }
@@ -393,7 +385,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
             let mut arr_st = ptr::null_mut();
             let mut nkeys = 0usize;
             while nkeys < DEAD_KEYS_CHUNK {
-                let mut r_gt = SiftF1APgReq::sub(3).p(0, dk.old_rows).p(1, old_slot);
+                let mut r_gt = SiftF1APgReq::sub(3).ptrs((dk.old_rows, old_slot));
                 unsafe { call3(11, &mut r_gt)? };
                 more = r_gt.b[0];
                 if !more {
@@ -403,8 +395,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
                     let mut r_nr = SiftF1APgReq::sub(8)
                         .i(2, 5)
                         .i(3, i32::from(oatt))
-                        .p(0, dead)
-                        .p(1, old_slot)
+                        .ptrs((dead, old_slot))
                         .b(1, true);
                     unsafe { call3(17, &mut r_nr)? };
                 }
@@ -414,8 +405,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
                     continue;
                 }
                 let mut r_ac = SiftF1APgReq::sub(8)
-                    .p(0, arr_st)
-                    .p(1, chunk_cxt.cast())
+                    .ptrs((arr_st, chunk_cxt))
                     .u(0, intype)
                     .u64v(0, r_ga.u64s[0])
                     .b(2, true);
@@ -424,10 +414,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
                 nkeys += 1;
             }
             if nkeys > 0 {
-                let mut r_ma = SiftF1APgReq::sub(10)
-                    .p(0, arr_st)
-                    .p(1, chunk_cxt.cast())
-                    .b(1, true);
+                let mut r_ma = SiftF1APgReq::sub(10).ptrs((arr_st, chunk_cxt)).b(1, true);
                 unsafe { call3(20, &mut r_ma)? };
                 let mut r_sc = SiftF1APgReq::sub(5)
                     .p(0, scan)
@@ -440,7 +427,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
                 unsafe { call3(20, &mut r_sc)? };
                 if dead.is_null() {
                     loop {
-                        let mut r_ns = SiftF1APgReq::sub(1).p(0, scan).p(1, seen_slot).b(3, true);
+                        let mut r_ns = SiftF1APgReq::sub(1).ptrs((scan, seen_slot)).b(3, true);
                         unsafe { call3(20, &mut r_ns)? };
                         if !r_ns.b[0] {
                             break;
@@ -456,8 +443,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
                             unsafe { call3(20, &mut r_ga)? };
                             let mut rec = SiftTombC::default();
                             let mut r_cr2 = SiftF1APgReq::sub(1)
-                                .p(0, dk.index)
-                                .p(1, (&raw mut rec).cast())
+                                .ptrs((dk.index, &raw mut rec))
                                 .u(0, seen_typid)
                                 .u(1, u32::from(SIFT_TOMB_KEY_WITNESS))
                                 .u64v(0, r_ga.u64s[0]);
@@ -476,9 +462,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
                         }
                         let (tblk, toff) = (r_nt.u32s[0], r_nt.u32s[1] as u16);
                         let mut r_ft = SiftF1APgReq::sub(9)
-                            .p(0, fetch)
-                            .p(1, dirty_snap)
-                            .p(2, seen_slot)
+                            .ptrs((fetch, dirty_snap, seen_slot))
                             .u(0, tblk)
                             .u(1, u32::from(toff));
                         unsafe { call3(20, &mut r_ft)? };
@@ -544,7 +528,7 @@ pub(super) unsafe fn open_unique_index(
     let mut r_op = SiftF1APgReq::sub(3).u(0, uoid).i(2, ACCESS_SHARE_LOCK);
     unsafe { call3(8, &mut r_op)? };
     let uidx = r_op.p[0];
-    let umeta = unsafe { rel_meta_info(uidx)? };
+    let umeta = unsafe { rel_meta_info(uidx.cast())? };
     let intype = umeta.opcintype0;
     let (opf0, coll0) = unsafe { (*umeta.opfamily, *umeta.indcollation) };
     let mut r_opc = SiftF1APgReq::sub(13)
@@ -557,15 +541,11 @@ pub(super) unsafe fn open_unique_index(
 }
 
 pub(super) unsafe fn begin_unique_scan(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     uidx: *mut c_void,
     snap: *mut c_void,
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
-    let mut r_bs = SiftF1APgReq::sub(4)
-        .p(0, heap)
-        .p(1, uidx)
-        .p(2, snap)
-        .i(2, 1);
+    let mut r_bs = SiftF1APgReq::sub(4).ptrs((heap, uidx, snap)).i(2, 1);
     unsafe { call3(20, &mut r_bs)? };
     Ok((r_bs.p[3], r_bs.p[4]))
 }

@@ -387,7 +387,8 @@ fn periods_ext(
         }
         118 => {
             if let Some(tc) = tc {
-                let mut p = init_aux_scope_plan(tc, in_i32[0], in_i32[1], outer_join(tc.root)?)?;
+                let mut p =
+                    init_aux_scope_plan(tc, in_i32[0], in_i32[1], outer_join(tc.root.cast())?)?;
                 p.period_rel = u2p(a);
                 let pairs_ji = if p.pairs.is_null() {
                     0
@@ -468,7 +469,10 @@ pub fn periods_begin(p: *mut CScopePlan) -> Result<(), SiftError> {
     run_periods_begin(&h, p2u(p))
 }
 
-pub fn period_rel_rows(root: *mut c_void, rel: *const c_void) -> Result<u64, SiftError> {
+pub fn period_rel_rows(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *const c_void,
+) -> Result<u64, SiftError> {
     let h = PgScopeHost::new(|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
     run_period_rel_rows(&h, p2u(root), p2u(rel))
 }
@@ -553,8 +557,8 @@ fn key_side_out_walk(root: u64, rels: u64, grp_exprs: u64, n: u64) -> Result<boo
 
 pub fn try_key_rels(
     scope: *const c_void,
-    root: *mut c_void,
-    input_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
     out_rel: *mut c_void,
     extra: *mut c_void,
 ) -> Result<bool, SiftError> {

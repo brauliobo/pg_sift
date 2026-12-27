@@ -2,11 +2,11 @@
 //! `seg_read`, `sift_cseg_open/close`, unit directory/read/view/plan, directory helpers, liveness).
 
 use crate::common::host_out;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::bm::{
@@ -375,7 +375,7 @@ unsafe fn head_read(
 }
 
 pub(crate) unsafe fn cseg_open_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntry,
     mcxt: *mut HostMemCtx,
 ) -> Result<*mut SiftColSegmentC, SiftError> {
@@ -453,7 +453,8 @@ pub(crate) unsafe fn cseg_open_impl(
 
         let mut head: *const SegHeadC = if head_cached() {
             // SAFETY: checks backend head cache.
-            unsafe { sift_cseg_head_find(index, entry.cast(), hdr.cast(), mcxt.cast()) }.cast()
+            unsafe { sift_cseg_head_find(index.cast(), entry.cast(), hdr.cast(), mcxt.cast()) }
+                .cast()
         } else {
             ptr::null()
         };
@@ -469,7 +470,13 @@ pub(crate) unsafe fn cseg_open_impl(
             if head_cached() {
                 // SAFETY: stores parsed head into backend cache.
                 unsafe {
-                    sift_cseg_head_keep(index, entry.cast(), cx.cast(), hd.cast(), mcxt.cast())
+                    sift_cseg_head_keep(
+                        index.cast(),
+                        entry.cast(),
+                        cx.cast(),
+                        hd.cast(),
+                        mcxt.cast(),
+                    )
                 };
             }
             head = hd;

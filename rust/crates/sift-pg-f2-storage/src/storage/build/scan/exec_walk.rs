@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::scan_algo::{build_keyp_from_rowbuf, filter_slab_live_rows};
 use sift_host::SiftError;
 
@@ -47,7 +47,7 @@ use crate::f2::consts::INVALID_BLK;
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn scan_pinned(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     f: *const CSiftF2Rel,
     schema: *const CSiftColSchema,
@@ -183,7 +183,7 @@ unsafe fn scan_pinned(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn scan_part(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     f: *const CSiftF2Rel,
     schema: *const CSiftColSchema,
@@ -245,7 +245,7 @@ unsafe fn scan_part(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_slab_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     f: *const CSiftF2Rel,
     schema: *const CSiftColSchema,
@@ -387,7 +387,7 @@ pub(crate) unsafe fn scan_slab_impl(
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scan_slab(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     f: *const CSiftF2Rel,
     schema: *const CSiftColSchema,
@@ -404,7 +404,7 @@ pub unsafe extern "C" fn scan_slab(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn walk_units_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     mut plan: *const CPlanSnapshotPrefix,
     snap: *mut c_void,
@@ -436,8 +436,7 @@ pub(crate) unsafe fn walk_units_impl(
     };
     let tails_field = unsafe {
         *plan
-            .cast::<u8>()
-            .add(size_of::<CPlanSnapshotPrefix>())
+            .byte_add(size_of::<CPlanSnapshotPrefix>())
             .cast::<*const CSiftPartTailView>()
     };
     let tails = if !tails_field.is_null() {
@@ -568,7 +567,7 @@ pub(crate) unsafe fn walk_units_impl(
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn walk_units(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     plan: *const CPlanSnapshotPrefix,
     snap: *mut c_void,
@@ -593,7 +592,7 @@ struct CollectCtx {
 
 unsafe extern "C" fn collect_unit_cb(
     s: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     u: *const CF2Unit,
     arg: *mut c_void,
 ) {

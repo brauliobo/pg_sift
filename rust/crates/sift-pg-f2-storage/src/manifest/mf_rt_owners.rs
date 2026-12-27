@@ -59,24 +59,20 @@ use crate::guard::host_try;
 /* ---- PackOwners host adapters ---- */
 
 struct RsOwnerRewriteHost<'a> {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ch: core::cell::RefCell<&'a mut MfChange>,
     created: core::cell::RefCell<&'a mut MfCreated>,
 }
 
 fn read_checked_owner_page(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     pt: SiftPageType,
     generation: u64,
     magic: u32,
 ) -> Result<[u8; BLCKSZ], SiftError> {
     let mut buf = [0u8; BLCKSZ];
-    CAbiHost.read_page(
-        sift_host::RelHandle::from_raw(rel.cast::<HostRel>()),
-        blk,
-        &mut buf,
-    )?;
+    CAbiHost.read_page(sift_host::RelHandle::from_raw(rel), blk, &mut buf)?;
     let reader = sift_f2_wire::page::PageReader::open(&buf)?;
     reader.expect(pt, generation, 0)?;
     reader.verify_sum()?;
@@ -166,7 +162,7 @@ impl OwnerSpillHost for RsOwnerSpill {
     }
 }
 
-pub(crate) fn require_owners_inner(rel: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn require_owners_inner(rel: *mut HostRel) -> Result<(), SiftError> {
     let mut meta = SiftColMetaPageData::default();
     host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(rel, &mut meta, eb) })?;
     if (meta.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) == 0 {
@@ -188,12 +184,12 @@ pub(crate) fn require_owners_inner(rel: *mut c_void) -> Result<(), SiftError> {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_manifest_require_owners(rel: *mut c_void) {
+pub unsafe extern "C" fn sift_manifest_require_owners(rel: *mut HostRel) {
     pg_call_res(rel, || require_owners_inner(rel));
 }
 
 pub(crate) fn prepare_owners_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     t: &MfTree,
     ch: &mut MfChange,
     created: &mut MfCreated,
@@ -263,7 +259,7 @@ pub(crate) fn prepare_owners_inner(
 }
 
 fn walk_owners_root(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     seek: u64,
     cut: u32,
     visit_all: bool,
@@ -312,7 +308,7 @@ fn walk_owners_root(
 }
 
 pub(crate) fn walk_owners_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     visit_cb: *const c_void,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -322,7 +318,7 @@ pub(crate) fn walk_owners_inner(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mf_walk_owners(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     visit_cb: *const c_void,
     arg: *mut c_void,
 ) {
@@ -330,7 +326,7 @@ pub unsafe extern "C" fn sift_mf_walk_owners(
 }
 
 pub(crate) fn rehome_owners_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cut: u32,
     cursor: *mut u64,
     moved: *mut c_int,
@@ -361,7 +357,7 @@ pub(crate) fn rehome_owners_inner(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_rehome_owners(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cut: u32,
     cursor: *mut u64,
     moved: *mut c_int,
@@ -373,7 +369,7 @@ pub unsafe extern "C" fn sift_manifest_rehome_owners(
 
 struct CombineCtx<'a> {
     tries: usize,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     committed: *mut bool,
     caller_created: &'a mut MfCreated,
     combined_committed: &'a mut bool,
@@ -509,7 +505,7 @@ unsafe extern "C" fn publish_batch_cb(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn commit_combined_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ch: &MfChange,
     created: &mut MfCreated,
     combined_committed: &mut bool,
@@ -630,7 +626,7 @@ pub(crate) fn commit_combined_inner(
 /* ---- ManifestBatch public entrypoints ---- */
 
 pub(crate) fn batch_begin_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     before: *const SiftPartitionEntry,
     version: u64,
     key_sig: u32,
@@ -652,7 +648,7 @@ pub(crate) fn batch_begin_inner(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_batch_begin(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     before: *const SiftPartitionEntry,
     version: u64,
     key_sig: u32,
@@ -672,12 +668,14 @@ fn batch_rel(b: *mut c_void) -> *mut c_void {
             ptr::null_mut(),
         );
     }
-    rel
+    rel.cast()
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_batch_put(b: *mut c_void, part: *const SiftPartDesc) {
-    pg_call_res(batch_rel(b), || unsafe { sift_rs_mf_batch_put(b, part) });
+    pg_call_res(batch_rel(b).cast(), || unsafe {
+        sift_rs_mf_batch_put(b, part)
+    });
 }
 
 pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Result<bool, SiftError> {
@@ -703,14 +701,14 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
         return Ok(false);
     }
     unsafe { sift_mf_pg_phase_visit(10) };
-    let nb = rel_nblocks(rel)?;
+    let nb = rel_nblocks(rel.cast())?;
     let mut reader = |blk: sift_host::BlockNo,
                       pt: SiftPageType,
                       magic: u32,
                       g: u64,
                       pid: u32,
                       buf: &mut [u8; BLCKSZ]| {
-        super::mf_io::read_image_inner(rel, blk.as_u32(), pt as u16, magic, g, pid, buf)
+        super::mf_io::read_image_inner(rel.cast(), blk.as_u32(), pt as u16, magic, g, pid, buf)
     };
     let (blks, descs) = collect_partlist_blocks_with(&before, nb as usize, &mut reader)?;
     unsafe {
@@ -726,7 +724,7 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
     }
     unsafe { sift_mf_pg_gate_try(0) }?;
     let _ = run_change_inner(
-        rel,
+        rel.cast(),
         &[before.part_id],
         Some(&before.key_lo),
         false,
@@ -783,7 +781,7 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
                 let (mut vblk, mut vlen) = (0u32, 0u32);
                 if unsafe { sift_rs_mf_batch_vector_at(b, k, &mut vblk, &mut vlen) } {
                     let mut cur_len = 0u32;
-                    unsafe { sift_mf_pg_dv_stream_len_try(rel, vblk, &mut cur_len) }?;
+                    unsafe { sift_mf_pg_dv_stream_len_try(rel.cast(), vblk, &mut cur_len) }?;
                     if cur_len != vlen {
                         ch.conflict = true;
                         return Ok(());
@@ -801,7 +799,7 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
                     nupdate_scopes: 1,
                     ..CSiftManifestEdit::default()
                 };
-                build_scopes_inner(rel, t, ch, &se, cr)?;
+                build_scopes_inner(rel.cast(), t, ch, &se, cr)?;
             }
             ch.note_key_sig(key_sig);
             ch.note_list(least);
@@ -836,7 +834,7 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_batch_publish(b: *mut c_void, committed: *mut bool) -> bool {
     let rel = batch_rel(b);
-    pg_call_res(rel, || batch_publish_inner(b, committed))
+    pg_call_res(rel.cast(), || batch_publish_inner(b, committed))
 }
 
 #[unsafe(no_mangle)]

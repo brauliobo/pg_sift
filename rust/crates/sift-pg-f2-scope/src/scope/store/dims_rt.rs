@@ -757,7 +757,7 @@ pub(crate) unsafe fn sift_f2s_dims_append(
             sift_f2s_dim_dict_budget(p.sc.cast()),
         );
         Phase::SeedOldDict.visit();
-        crate::pg_result(p.rel, || {
+        crate::pg_result(p.rel.cast(), || {
             sift_rs_f2b_dims_append(
                 (&raw mut reader).cast(),
                 leaves.as_ptr(),

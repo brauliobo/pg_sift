@@ -7,7 +7,7 @@ use core::ptr;
 use std::collections::HashMap;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::CRelFileLocator;
@@ -69,7 +69,7 @@ unsafe extern "C" fn forget_slab_rows_cb(arg: *mut c_void) {
 }
 
 unsafe fn keep_rows(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     head: u32,
     nrows: u64,
@@ -102,7 +102,7 @@ unsafe fn keep_rows(
     Ok(())
 }
 
-unsafe fn kept_rows(rel: *mut c_void, d: &CSiftPartDesc, part_id: u64) -> *mut c_void {
+unsafe fn kept_rows(rel: *mut HostRel, d: &CSiftPartDesc, part_id: u64) -> *mut c_void {
     let mut loc: CRelFileLocator = unsafe { zeroed() };
     unsafe { sift_f2s3_slab_rel_loc(rel, &mut loc) };
     let key = SlabKey {
@@ -123,7 +123,7 @@ unsafe fn kept_rows(rel: *mut c_void, d: &CSiftPartDesc, part_id: u64) -> *mut c
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_slab_part(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     d: *const CSiftPartDesc,
     part_id: u32,
@@ -187,7 +187,7 @@ pub unsafe extern "C" fn sift_f2_slab_part(
 }
 
 unsafe fn slab_desc_read_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     e: &CSiftPartitionEntry,
     l0_head: u32,
@@ -242,7 +242,7 @@ unsafe fn slab_desc_read_impl(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_slab_desc_read(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     e: *const CSiftPartitionEntry,
     l0_head: u32,
@@ -260,7 +260,7 @@ pub unsafe extern "C" fn sift_f2_slab_desc_read(
 }
 
 pub unsafe fn sift_f2_slab_locate_tid(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     e: *const CSiftPartitionEntry,
     l0_head: u32,
@@ -278,7 +278,7 @@ pub unsafe fn sift_f2_slab_locate_tid(
 }
 
 unsafe fn slab_view_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     mut snap: *const CSiftPlanSnapshot,
     mcxt: *mut c_void,
@@ -379,7 +379,7 @@ unsafe fn slab_view_impl(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_slab_view(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     snap: *const CSiftPlanSnapshot,
     mcxt: *mut c_void,
@@ -395,7 +395,7 @@ pub unsafe extern "C" fn sift_f2_slab_view(
 }
 
 pub unsafe fn view_matching_res(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     match_fn: *const c_void,
     arg: *mut c_void,
@@ -415,7 +415,7 @@ pub unsafe fn view_matching_res(
 }
 
 pub unsafe fn sift_f2_view_matching(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     match_fn: *const c_void,
     arg: *mut c_void,
@@ -432,7 +432,7 @@ pub unsafe fn sift_f2_view_matching(
 }
 
 pub unsafe fn sift_f2_view(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     mcxt: *mut c_void,
 ) -> *const CSiftPlanSnapshot {
@@ -441,7 +441,7 @@ pub unsafe fn sift_f2_view(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_parallel_view(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     mcxt: *mut c_void,
 ) -> *const CSiftPlanSnapshot {

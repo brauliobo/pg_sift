@@ -4,9 +4,9 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
 use sift_abi::format::SIFT_PART_EXT_REMOTE;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_fsm::wire::SIFT_FSM_POOL_SPAN;
 use sift_f2_manifest::wire::{
     SiftColDeltaAnchor, SiftColMetaPageData, SiftManifestScopeRef, SiftPartDesc, SiftPartitionEntry,
@@ -70,7 +70,7 @@ use crate::f2::consts::SIFT_SCOPEREF_HELD;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftF2BlockWalk {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub meta: SiftColMetaPageData,
     pub emit: SiftF2BlockEmitFn,
     pub ctx: *mut c_void,
@@ -93,7 +93,7 @@ pub struct CSiftF2BlockWalk {
 
 impl CSiftF2BlockWalk {
     pub(crate) fn new(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         meta: SiftColMetaPageData,
         emit: SiftF2BlockEmitFn,
         ctx: *mut c_void,

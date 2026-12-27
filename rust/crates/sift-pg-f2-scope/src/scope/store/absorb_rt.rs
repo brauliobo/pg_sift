@@ -15,7 +15,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_DV_SETTLED};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_realloc};
 use crate::f2::cube::abi::{
@@ -75,7 +75,7 @@ pub(crate) unsafe fn sift_pg_dv_granule(dv: *const CScopeDv, g: u32) -> *const C
 /* ---- Direct C-ABI trampolines moved from f2_scope_pg_absorb.c ---- */
 
 pub(crate) unsafe extern "C" fn sift_f2s_diff_parts(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     o: *const c_void,
     mr: *const c_void,
     d: *mut CSiftF2PartDiff,
@@ -83,7 +83,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_diff_parts(
     unsafe {
         ptr::write_bytes(d, 0, 1);
         Phase::DiffParts.visit();
-        crate::pg_status(rel, |eb| {
+        crate::pg_status(rel.cast(), |eb| {
             sift_rs_f2b_diff_parts_with_mode(rel, o, mr, true, d, eb)
         });
     }
@@ -272,7 +272,7 @@ unsafe extern "C" fn vmask_cb(
 ) {
     let va = unsafe { &*a.cast::<ViewArgC>() };
     unsafe {
-        crate::pg_status((*va.p).rel, |eb| {
+        crate::pg_status((*va.p).rel.cast(), |eb| {
             sift_rs_f2b_member_mask(va.p.cast(), ms, n, f, ng, k, eb)
         });
     }
@@ -354,7 +354,7 @@ unsafe extern "C" fn kept_gen_cb(arg: *mut c_void, gen_id: u64) -> bool {
 
 pub(crate) unsafe fn sift_f2b_hook_absorb_run(
     p_ptr: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     diff: *const CSiftF2PartDiff,
     hits_ptr: *mut CSiftScopeRowHits,
     out_ptr: *mut *mut c_void,

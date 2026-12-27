@@ -10,7 +10,7 @@ use core::ptr;
 use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64, SVEC_I64};
 use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::pg::NUMERICOID;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::scan_plan::{AGG_DCAP_DIST, SC_DICT, copy_vet_slice_mask};
 
 use super::pg_scan_host::{
@@ -293,7 +293,7 @@ unsafe extern "C" fn part_offer_cb(
             countable &= part_whole(&*s);
             if countable {
                 let mut meta = CF2ScanRelMeta::default();
-                let _ = sift_pg_scan_rel_meta((*s).host, false, &mut meta, eb);
+                let _ = sift_pg_scan_rel_meta((*s).host.cast(), false, &mut meta, eb);
                 sift_pg_base::try_status!(err_status(eb));
                 let ok = !sift_pg_scan_setup_op(
                     13,
@@ -623,7 +623,7 @@ pub(super) unsafe extern "C" fn par_part_ok_cb(arg: *mut c_void, d: *const CSift
 
 pub(super) unsafe fn pin_begin_impl(
     s: *mut CAggScan,
-    index: *mut c_void,
+    index: *mut HostRel,
     first: *const c_int,
     snap: *mut c_void,
     err: *mut SiftErrBuf,
@@ -697,7 +697,7 @@ pub(super) unsafe fn attach_preagg_gran_sink(
 pub(crate) unsafe fn configure_scan_impl(
     s: *mut CAggScan,
     scan: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     zones: *const CSiftColPrune,
     nzones: c_int,
     dict_leaves: *mut bool,
@@ -741,7 +741,7 @@ pub(crate) unsafe fn configure_scan_impl(
 pub unsafe extern "C" fn sift_f2_agg_configure_scan(
     s: *mut CAggScan,
     scan: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     zones: *const CSiftColPrune,
     nzones: c_int,
     dict_leaves: *mut bool,

@@ -4,6 +4,8 @@
 use core::ffi::c_int;
 use core::ffi::c_void;
 
+#[cfg(feature = "host-pg")]
+use sift_abi::HostRel;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 
 use crate::c_host::sift_host_alloc;
@@ -23,7 +25,7 @@ unsafe extern "C" {
 /// returning the updated directory pointer.
 #[cfg(feature = "host-pg")]
 pub(crate) fn active_lock_reload_dir(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
 ) -> Result<*const c_void, sift_host::SiftError> {
     use crate::abi::consts::EXCLUSIVE_LOCK;
@@ -43,7 +45,7 @@ pub(crate) fn active_lock_reload_dir(
 
 /// Releases the active-segment exclusive lock on `rel`.
 #[cfg(feature = "host-pg")]
-pub(crate) fn active_unlock(rel: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub(crate) fn active_unlock(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     use crate::abi::consts::EXCLUSIVE_LOCK;
     use crate::dml::load_ring::SIFT_ACTIVE_LOCK_BLKNO;
 

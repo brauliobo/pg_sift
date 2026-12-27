@@ -37,7 +37,7 @@ pub unsafe extern "C" fn sift_l0_xlog_desc(buf: *mut c_void, r: *mut c_void) {
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_l0_slab_flush_at`.
 pub unsafe fn sift_l0_slab_flush_at(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
     spec: *const c_void,
@@ -55,7 +55,7 @@ pub unsafe fn sift_l0_slab_flush_at(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_l0_slab_flush`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_slab_flush(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
     spec: *const c_void,
@@ -66,7 +66,11 @@ pub unsafe extern "C" fn sift_l0_slab_flush(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_l0_slab_is_dir`.
-pub unsafe extern "C" fn sift_l0_slab_is_dir(rel: *mut c_void, part_id: u64, blk: u32) -> bool {
+pub unsafe extern "C" fn sift_l0_slab_is_dir(
+    rel: *mut sift_abi::HostRel,
+    part_id: u64,
+    blk: u32,
+) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(rel, false, |ok, eb| {
@@ -79,7 +83,7 @@ pub unsafe extern "C" fn sift_l0_slab_is_dir(rel: *mut c_void, part_id: u64, blk
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_l0_dir_pages`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_dir_pages(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     anchor: u32,
     visit: unsafe extern "C" fn(*mut c_void, u32, *const c_char),
@@ -96,7 +100,7 @@ pub unsafe extern "C" fn sift_l0_dir_pages(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_l0_lock_range`.
 pub unsafe extern "C" fn sift_l0_lock_range(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
@@ -113,7 +117,7 @@ pub unsafe extern "C" fn sift_l0_lock_range(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_href_rows`.
 pub unsafe fn sift_href_rows(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     snap: *mut c_void,
     px: *const c_void,
     refs: *mut CL0HeapRef,

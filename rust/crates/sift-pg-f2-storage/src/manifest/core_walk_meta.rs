@@ -5,7 +5,7 @@
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::block_walk_ops::{
     WalkChainSpec, check_page_expect, default_known_compat, validate_meta_compat,
     validate_store_open_meta, walk_allocator_blocks, walk_check_and_decode_tail,
@@ -57,10 +57,10 @@ fn cstr_of_walk_why(why: &'static str) -> *const c_char {
     }
 }
 
-fn read_raw_page(rel: *mut c_void, blk: u32) -> Result<[u8; BLCKSZ], SiftError> {
+fn read_raw_page(rel: *mut HostRel, blk: u32) -> Result<[u8; BLCKSZ], SiftError> {
     let mut buf = [0u8; BLCKSZ];
     CAbiHost.read_page(
-        sift_host::RelHandle::from_raw(rel.cast::<sift_abi::HostRel>()),
+        sift_host::RelHandle::from_raw(rel.cast::<HostRel>()),
         blk,
         &mut buf,
     )?;
@@ -97,7 +97,7 @@ fn finish_walk_blks(
 /// `rel`, `emit_ctx`, `out_ok`, `out_why`, `err` valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_bw_walk_chain(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     emit_ctx: *mut c_void,
     kind: u32,
     head: u32,
@@ -146,7 +146,7 @@ pub unsafe fn sift_rs_bw_walk_chain(
 /// `rel`, `emit_ctx`, `out_entries`, `out_n`, `out_ok`, `out_why`, `err` valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_bw_walk_partdir(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     emit_ctx: *mut c_void,
     dir_kind: u32,
     root_blk: u32,
@@ -216,7 +216,7 @@ pub unsafe fn sift_rs_bw_free_entries(ptr: *mut SiftPartitionEntry, n: i32) {
 /// `rel`, `emit_ctx`, `out_ok`, `out_why`, `err` valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_bw_walk_partlist(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     emit_ctx: *mut c_void,
     list_kind: u32,
     manifest_blk: u32,
@@ -253,7 +253,7 @@ pub unsafe fn sift_rs_bw_walk_partlist(
 /// `rel`, `out_tv`, `out_ok`, `out_why`, `err` valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_bw_read_tail(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     part_id: u32,
     nblocks: u32,
@@ -295,7 +295,7 @@ pub unsafe fn sift_rs_bw_read_tail(
 /// `rel`, `emit_ctx`, `out_ok`, `out_why`, `err` valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_bw_walk_journal(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     emit_ctx: *mut c_void,
     jrnl_kind: u32,
     jrnl_blk: u32,
@@ -530,7 +530,7 @@ pub(crate) unsafe fn sift_rs_vm_redo_set(
 /// `rel`, `emit_ctx`, `root_page` (BLCKSZ), `out_pool_lo`, `out_pool_mask`, `err` valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_bw_walk_allocator(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     emit_ctx: *mut c_void,
     root_page: *const u8,
     nblocks: u32,

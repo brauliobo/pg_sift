@@ -131,7 +131,7 @@ pub unsafe fn sift_part_build_desc(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_part_write_header_page(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     hdr_blk: u32,
     hdr_ver: u16,
     pin: *const CPartIn,
@@ -169,7 +169,7 @@ pub unsafe fn sift_r3_part_write_header_page(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_part_write_version`.
-pub unsafe fn sift_part_write_version(p_0: *mut c_void, p_1: u32) -> u16 {
+pub unsafe fn sift_part_write_version(p_0: *mut sift_abi::HostRel, p_1: u32) -> u16 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
@@ -179,7 +179,7 @@ pub unsafe fn sift_part_write_version(p_0: *mut c_void, p_1: u32) -> u16 {
 }
 
 pub unsafe fn sift_r3_part_write_version(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     fmt21_flags: u32,
     out: *mut u16,
     err: *mut SiftErrBuf,
@@ -195,13 +195,17 @@ pub unsafe fn sift_r3_part_write_version(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_part_write_cost`.
-pub unsafe extern "C" fn sift_part_write_cost(p_0: *mut c_void, p_1: u64, p_2: u32) -> u64 {
+pub unsafe extern "C" fn sift_part_write_cost(
+    p_0: *mut sift_abi::HostRel,
+    p_1: u64,
+    p_2: u32,
+) -> u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe { pg_result_out(p_0, 0, |out| sift_r3_part_write_cost(p_0, p_1, p_2, out)) }
 }
 
 pub unsafe fn sift_r3_part_write_cost(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pages: u64,
     ninline: u32,
     out: *mut u64,
@@ -218,7 +222,7 @@ pub unsafe fn sift_r3_part_write_cost(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_admission_accept(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     adm: *const CPartAdmission,
     bytes: u64,
     out: *mut bool,
@@ -235,7 +239,7 @@ pub unsafe fn sift_r3_part_admission_accept(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_write(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     input: *const CPartIn,
     out: *mut CPartDesc,
     err: *mut SiftErrBuf,
@@ -341,7 +345,7 @@ pub unsafe fn sift_r3_part_write(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         if unsafe {
             sift_wide_should_write(
-                rel,
+                rel.cast(),
                 &pin,
                 secs.as_ptr(),
                 nsec,

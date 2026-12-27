@@ -36,13 +36,13 @@ use crate::f2::preagg::common::{
 };
 #[inline]
 pub(crate) unsafe fn sift_part_dict_load(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     leaf: c_int,
     kind: c_int,
 ) -> *const SiftPartDictC {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
-    unsafe { crate::f2::preagg::common::sift_part_dict_load(rel, part, leaf, kind) }.cast()
+    unsafe { crate::f2::preagg::common::sift_part_dict_load(rel.cast(), part, leaf, kind) }.cast()
 }
 
 /// Marks leaves referenced by `input->predicate` (`sift_preagg_want_predicate`).
@@ -318,7 +318,7 @@ pub(crate) unsafe fn sift_preagg_read_granule(
 /// # Safety
 /// `rel` and `part` must be valid.
 pub(crate) unsafe fn sift_preagg_index_dictionary(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     leaf: c_int,
 ) -> *mut SiftDictEnc {
@@ -351,7 +351,7 @@ pub(crate) unsafe fn sift_preagg_index_dictionary(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_part_dicts(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     remap: *const c_void,
     spec: *const c_void,

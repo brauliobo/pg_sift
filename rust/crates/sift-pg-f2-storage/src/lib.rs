@@ -34,6 +34,8 @@ fn pack_frame_field<T: Copy, const CAP: usize, const LEN: usize>(
 macro_rules! frame_fields {
     ($frame:ty, $($method:ident => $field:ident: $ty:ty),+ $(,)?) => {
         impl $frame {
+            sift_pg_base::frame_pointers!();
+
             $(
                 #[inline]
                 pub(crate) fn $method<const N: usize>(mut self, values: [$ty; N]) -> Self {

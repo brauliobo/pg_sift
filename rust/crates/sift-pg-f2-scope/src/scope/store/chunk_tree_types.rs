@@ -145,7 +145,7 @@ pub struct CScopeOptCache {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CScopeChunkReader {
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub locator: CRelFileLocator,
     pub relhash: u32,
     pub part: *const c_void,

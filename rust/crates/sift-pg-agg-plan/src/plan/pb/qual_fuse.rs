@@ -491,7 +491,7 @@ pub(super) fn export_json_exc_raise(
         backend::jstar_fuse::fuse::op_qual_fuse,
         SiftPbLeafArgs::default()
             .with_u(&[9, u64::from(ty), u64::from(jc), u64::from(ln)])
-            .with_p(&[pl, cx]),
+            .ptrs((pl, cx)),
     )
     .map(|_| ())
 }

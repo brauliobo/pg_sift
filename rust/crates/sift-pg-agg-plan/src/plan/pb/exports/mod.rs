@@ -38,16 +38,16 @@ pub unsafe extern "C" fn sift_freg_create(cx: *mut c_void) -> *mut c_void {
 }
 
 pub unsafe extern "C" fn sift_agg_plan_query_ok(r: *mut c_void, o: *mut c_void) -> bool {
-    unsafe { planner_entry(|| crate::plan::pb::core_bridge::plan_query_ok_rs(r, o)) }
+    unsafe { planner_entry(|| crate::plan::pb::core_bridge::plan_query_ok_rs(r.cast(), o.cast())) }
 }
 
 pub unsafe extern "C" fn sift_agg_plan_fact_ok(r: *mut c_void, l: *mut c_void) -> bool {
-    unsafe { planner_entry(|| crate::plan::pb::core_bridge::plan_fact_ok_rs(r, l)) }
+    unsafe { planner_entry(|| crate::plan::pb::core_bridge::plan_fact_ok_rs(r.cast(), l)) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_plan_base_relids(r: *mut c_void, l: *mut c_void) -> *mut c_void {
-    unsafe { planner_entry(|| crate::plan::pb::core_bridge::plan_base_relids_rs(r, l)) }
+    unsafe { planner_entry(|| crate::plan::pb::core_bridge::plan_base_relids_rs(r.cast(), l)) }
 }
 
 #[unsafe(no_mangle)]
@@ -56,12 +56,14 @@ pub unsafe extern "C" fn sift_agg_plan_shape(
     i: *mut c_void,
     o: *mut c_void,
 ) -> bool {
-    unsafe { planner_entry(|| crate::plan::pb::core_bridge::plan_shape_rs(r, i, o)) }
+    unsafe {
+        planner_entry(|| crate::plan::pb::core_bridge::plan_shape_rs(r.cast(), i.cast(), o.cast()))
+    }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_exprs_of(r: *mut c_void) -> *mut c_void {
-    unsafe { planner_entry(|| crate::plan::pb::core_bridge::group_exprs_of_rs(r)) }
+    unsafe { planner_entry(|| crate::plan::pb::core_bridge::group_exprs_of_rs(r.cast())) }
 }
 
 #[unsafe(no_mangle)]
@@ -71,13 +73,15 @@ pub unsafe extern "C" fn sift_scope_parse(t: *mut c_void, e: *mut c_void) -> *mu
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_specs(ix: *mut c_void) -> *mut c_void {
-    unsafe { planner_entry(|| crate::plan::pb::core_bridge::scope_specs_rs(ix)) }
+    unsafe { planner_entry(|| crate::plan::pb::core_bridge::scope_specs_rs(ix.cast())) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_legs(ix: *mut c_void, sc: c_int, l: *mut c_void) -> c_int {
     (unsafe {
-        planner_entry(|| crate::plan::pb::core_bridge::scope_legs_rs(ix, sc, l).map(i64::from))
+        planner_entry(|| {
+            crate::plan::pb::core_bridge::scope_legs_rs(ix.cast(), sc, l).map(i64::from)
+        })
     }) as c_int
 }
 
@@ -409,7 +413,9 @@ pub unsafe extern "C" fn sift_agg_const_keys_output(
     s: *mut c_void,
     q: *mut c_void,
 ) -> *mut c_void {
-    unsafe { planner_entry(|| crate::plan::pb::rules_cte::const_keys_output_rs(r, t, s, q.cast())) }
+    unsafe {
+        planner_entry(|| crate::plan::pb::rules_cte::const_keys_output_rs(r.cast(), t, s, q.cast()))
+    }
 }
 
 pub unsafe fn sift_pt_list_dispatch(a: u64, b: u64, c: u64, d: c_int, o: *mut c_void) {
@@ -447,7 +453,7 @@ pub unsafe extern "C" fn sift_agg_card_rel(
     ix: *mut c_void,
     v: *mut c_void,
 ) -> bool {
-    unsafe { planner_entry(|| crate::plan::pb::card_prune::card_rel_rs(r, l, ix, v.cast())) }
+    unsafe { planner_entry(|| crate::plan::pb::card_prune::card_rel_rs(r.cast(), l, ix, v.cast())) }
 }
 
 #[unsafe(no_mangle)]
@@ -460,7 +466,9 @@ pub unsafe extern "C" fn sift_agg_card_groups(
     rw: f64,
 ) -> f64 {
     unsafe {
-        planner_entry(|| crate::plan::pb::card_groups::card_groups_rs(r, l, ix, v.cast(), g, rw))
+        planner_entry(|| {
+            crate::plan::pb::card_groups::card_groups_rs(r.cast(), l, ix, v.cast(), g, rw)
+        })
     }
 }
 
@@ -470,7 +478,7 @@ pub unsafe extern "C" fn sift_agg_rel_paths(
     ri: u32,
     t: *mut c_void,
 ) {
-    unsafe { planner_entry(|| crate::plan::pb::card_prune::rel_paths_rs(r, l, ri, t)) }
+    unsafe { planner_entry(|| crate::plan::pb::card_prune::rel_paths_rs(r.cast(), l, ri, t)) }
 }
 
 #[unsafe(no_mangle)]

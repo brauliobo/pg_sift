@@ -387,7 +387,7 @@ pub unsafe extern "C" fn sift_f2_col_stats_finish(
 }
 
 pub unsafe fn sift_rs_part_col_stats(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     cs: *mut c_void,
     ok_out: &mut bool,
@@ -422,7 +422,7 @@ pub unsafe fn sift_rs_part_col_stats(
 }
 
 pub unsafe fn sift_rs_f2_marks_join(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     src: *const *mut c_void,
     n: c_int,
     secs: *mut CCrcSecInput,
@@ -559,7 +559,7 @@ pub unsafe fn sift_rs_f2_marks_join(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_seed_filter`.
 pub unsafe fn sift_f2_seed_filter(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: *const c_void,
     p_2: *const c_void,
     p_3: *const CColPred,
@@ -571,7 +571,7 @@ pub unsafe fn sift_f2_seed_filter(
 }
 
 pub unsafe fn sift_rs_f2_seed_filter(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     d: *const c_void,
     preds: *const CColPred,

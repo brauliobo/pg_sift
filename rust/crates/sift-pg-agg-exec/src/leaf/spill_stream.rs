@@ -4,7 +4,7 @@ use crate::leaf::leaf_take;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::vec::CSiftBatchSel;
 use crate::host::{sift_rs_group_merge_acc, sift_rs_group_update_set};
@@ -828,18 +828,25 @@ pub unsafe fn sift_r3_vet_vm_trusted(
     unsafe { super::direct::pg_out(err, || u64::from(fn_ptr(arg)), |ok| *ok_out = ok != 0) }
 }
 
-pub unsafe fn sift_r3_vet_prefetch_dist(heap: *mut c_void, max_dist: i32) -> i32 {
-    unsafe { leaf_q(LQ_VET_PREFETCH_DIST, heap, ptr::null(), i64::from(max_dist)) as i32 }
+pub unsafe fn sift_r3_vet_prefetch_dist(heap: *mut HostRel, max_dist: i32) -> i32 {
+    unsafe {
+        leaf_q(
+            LQ_VET_PREFETCH_DIST,
+            heap.cast(),
+            ptr::null(),
+            i64::from(max_dist),
+        ) as i32
+    }
 }
 
 pub unsafe fn sift_r3_vet_prefetch_block(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     blk: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::direct::try_pg_err(err, || {
-            super::direct::PrefetchBuffer(heap, 0, blk);
+            super::direct::PrefetchBuffer(heap.cast(), 0, blk);
         })
     }
 }

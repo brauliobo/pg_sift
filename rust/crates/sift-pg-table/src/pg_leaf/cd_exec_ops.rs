@@ -3,7 +3,7 @@ use crate::common::CScopeDecl;
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cds_map_key_now_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     vis_p: *mut c_void,
     e_p: *const c_void,
     pin_p: *const c_void,
@@ -114,7 +114,7 @@ pub unsafe fn cds_map_key_now_try(
                 7,
                 &mut CSiftF2PgIo {
                     a: 3,
-                    p0: rel,
+                    p0: rel.cast(),
                     p1: pg.cast(),
                     b: a.delta_head_blkno,
                     c: (u32::from(tp) << 16) | (e.part_id as u32 & 0xFFFF),
@@ -144,7 +144,7 @@ pub unsafe fn cds_map_key_now_try(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cds_load_map_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     cx: *mut c_void,
     vis: *mut c_void,
     e: *const c_void,
@@ -165,7 +165,7 @@ pub unsafe fn cds_load_map_try(
     let mut settled = false;
     let hit = unsafe {
         sift_col_delta_mapcache_get(
-            rel,
+            rel.cast(),
             e,
             tv,
             ver,
@@ -191,8 +191,9 @@ pub unsafe fn cds_load_map_try(
         };
         let mcx = unsafe { sift_col_delta_part_map_context(cx.cast()) };
         let old = unsafe { sift_r3_mcxt_switch(mcx.cast()) };
-        loaded =
-            unsafe { sift_col_delta_load_map_pruned(rel, e, tv, &pr, ng, vis, ver, &mut settled) };
+        loaded = unsafe {
+            sift_col_delta_load_map_pruned(rel.cast(), e, tv, &pr, ng, vis, ver, &mut settled)
+        };
         unsafe { sift_r3_mcxt_switch(old) };
         loaded = unsafe { sift_col_delta_part_map_share(mcx, loaded.cast()) }.cast();
         *fc = false;
@@ -245,14 +246,14 @@ pub unsafe fn cds_gb_pin_gran(gb_p: *const c_void, pin: *mut *const c_void, g: &
 
 unsafe extern "C" fn patch_decoded_rs(gb_p: *mut c_void, phys: c_int) {
     let gb = unsafe { &mut *gb_p.cast::<CSiftF2GranuleBuf>() };
-    let store = unsafe { &*(*gb_p.cast::<u8>().add(24).cast::<*const CSiftF2Store>()) };
+    let store = unsafe { &*(*gb_p.byte_add(24).cast::<*const CSiftF2Store>()) };
     let map = unsafe { (*gb.pin).col_map };
     let leaf: c_int = if map.is_null() {
         phys
     } else {
-        let p_ncols = unsafe { *map.cast::<u8>().add(4).cast::<c_int>() };
+        let p_ncols = unsafe { *map.byte_add(4).cast::<c_int>() };
         if phys < p_ncols {
-            let lop = unsafe { *map.cast::<u8>().add(8).cast::<*const i16>() };
+            let lop = unsafe { *map.byte_add(8).cast::<*const i16>() };
             c_int::from(unsafe { *lop.add(phys as usize) })
         } else {
             -1
@@ -263,13 +264,13 @@ unsafe extern "C" fn patch_decoded_rs(gb_p: *mut c_void, phys: c_int) {
     }
     let lfu = leaf as usize;
     if !map.is_null() {
-        let pk = unsafe { *map.cast::<u8>().add(40).cast::<*const u8>() };
+        let pk = unsafe { *map.byte_add(40).cast::<*const u8>() };
         if c_int::from(unsafe { *pk.add(lfu) }) != unsafe { *store.kinds.add(lfu) } {
             return;
         }
     }
     let phu = phys as usize;
-    let gb_cx = unsafe { *gb_p.cast::<u8>().add(16).cast::<*mut c_void>() };
+    let gb_cx = unsafe { *gb_p.byte_add(16).cast::<*mut c_void>() };
     let mut cells = CSiftColDeltaCells {
         kind: unsafe { *store.kinds.add(lfu) },
         i: unsafe { *gb.col_i.add(phu) },
@@ -295,7 +296,7 @@ pub unsafe fn cds_attach_gb_try(
     gm: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     let gb = unsafe { &mut *gb_p.cast::<CSiftF2GranuleBuf>() };
-    let gb_cx = unsafe { *gb_p.cast::<u8>().add(16).cast::<*mut HostMemCtx>() };
+    let gb_cx = unsafe { *gb_p.byte_add(16).cast::<*mut HostMemCtx>() };
     unsafe { sift_col_delta_part_map_hold_in(gb_cx, pm.cast()) };
     gb.patch_arg = gm.cast_mut();
     gb.patch = patch_decoded_rs as *mut c_void;
@@ -304,7 +305,7 @@ pub unsafe fn cds_attach_gb_try(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cds_point_read_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     vis_p: *mut c_void,
     tail_p: *mut c_void,
     entry_p: *const c_void,
@@ -410,7 +411,7 @@ pub unsafe fn cds_point_read_try(
 }
 
 pub unsafe fn sift_col_delta_writers_of(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     loc_p: *const CSiftF2Loc,
     tid: u64,
     ops: *const CSiftColDeltaOps,
@@ -505,7 +506,7 @@ pub unsafe fn sift_col_delta_writers_of(
 use crate::host::sift_f2s_kept;
 
 pub unsafe fn sift_col_delta_protected_attrs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store_p: *const c_void,
 ) -> *mut c_void {
     let s = unsafe { &*store_p.cast::<CSiftF2Store>() };
@@ -539,7 +540,7 @@ pub unsafe fn sift_col_delta_protected_attrs(
         }
     }
     let mut io = CSiftF2PgIo {
-        p0: rel,
+        p0: rel.cast(),
         cp0: store_p,
         cp1: atts.as_ptr().cast(),
         a: atts.len() as u32,
@@ -566,7 +567,7 @@ pub unsafe fn cd_chain_out_alloc(
     cs: *mut *mut *mut c_void,
 ) -> *mut c_void {
     let boxed = Box::new(ChainOutRs {
-        d: DiskChainRs::new(r, e.cast(), a),
+        d: DiskChainRs::new(r.cast(), e.cast(), a),
         w: None,
         anchor: a,
         next: CFullTransactionId { value: 0 },
@@ -643,7 +644,7 @@ pub unsafe fn cd_latest_of_into(
     unsafe {
         sift_col_delta_ops_init(o_uninit.as_mut_ptr(), ptr::null_mut());
         let o = o_uninit.assume_init();
-        *out = sift_col_delta_writers_of(r, l.cast(), t, &o).newest;
+        *out = sift_col_delta_writers_of(r.cast(), l.cast(), t, &o).newest;
     }
 }
 
@@ -665,11 +666,11 @@ pub unsafe fn cd_modify_verdict_into(
     let mut o_uninit = core::mem::MaybeUninit::<CSiftColDeltaOps>::uninit();
     let mut rloc = CRelFileLocator::default();
     unsafe {
-        sift_rs_tbl_f2_vis_begin(ptr::from_mut(&mut v).cast(), r, s);
+        sift_rs_tbl_f2_vis_begin(ptr::from_mut(&mut v).cast(), r.cast(), s);
         sift_col_delta_ops_init(o_uninit.as_mut_ptr(), ptr::from_mut(&mut v).cast());
         let o = o_uninit.assume_init();
         sift_f2_pg_rel_info(
-            r,
+            r.cast(),
             &mut rloc,
             ptr::null_mut(),
             ptr::null_mut(),

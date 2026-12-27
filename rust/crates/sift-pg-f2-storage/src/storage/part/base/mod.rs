@@ -16,7 +16,7 @@ pub use wide_write::*;
 
 use core::ffi::{c_char, c_int, c_void};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::l0::gbuf::CByteRange;
@@ -177,94 +177,94 @@ const _: () = assert!(core::mem::size_of::<CWideChunkLoc>() == 24);
 #[inline]
 pub(crate) fn part_nsec(p: *const c_void) -> u16 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(6).cast::<u16>() }
+    unsafe { *p.byte_add(6).cast::<u16>() }
 }
 pub use crate::f2::storage::granule::part::part_flags;
 #[inline]
 pub(crate) fn part_part_gen(p: *const c_void) -> u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(16).cast::<u64>() }
+    unsafe { *p.byte_add(16).cast::<u64>() }
 }
 #[inline]
 pub(crate) fn part_part_id(p: *const c_void) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(24).cast::<u32>() }
+    unsafe { *p.byte_add(24).cast::<u32>() }
 }
 pub(crate) use crate::f2::storage::granule::part::part_ncols;
 #[inline]
 pub(crate) fn part_stream_bytes(p: *const c_void) -> u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(40).cast::<u64>() }
+    unsafe { *p.byte_add(40).cast::<u64>() }
 }
 #[inline]
 pub(crate) fn part_total_extents(p: *const c_void) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(72).cast::<u32>() }
+    unsafe { *p.byte_add(72).cast::<u32>() }
 }
 #[inline]
 pub(crate) fn part_secdir(p: *const c_void) -> *const CSecDirEntry {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(112).cast() }
+    unsafe { *p.byte_add(112).cast() }
 }
 #[inline]
 pub(crate) fn part_extents(p: *const c_void) -> *const CExtent {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(120).cast() }
+    unsafe { *p.byte_add(120).cast() }
 }
 #[inline]
 pub(crate) fn part_pagestart(p: *const c_void) -> *const u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(128).cast() }
+    unsafe { *p.byte_add(128).cast() }
 }
 #[inline]
 pub(crate) fn part_header_blk(p: *const c_void) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(136).cast::<u32>() }
+    unsafe { *p.byte_add(136).cast::<u32>() }
 }
 #[inline]
 pub(crate) fn part_extlist_pages(p: *const c_void) -> *const u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(144).cast() }
+    unsafe { *p.byte_add(144).cast() }
 }
 #[inline]
 pub(crate) fn part_nextlist_pages(p: *const c_void) -> c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(152).cast::<c_int>() }
+    unsafe { *p.byte_add(152).cast::<c_int>() }
 }
 #[inline]
 pub(crate) fn part_inline_payload(p: *const c_void) -> *const c_char {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(160).cast() }
+    unsafe { *p.byte_add(160).cast() }
 }
 #[inline]
 pub(crate) fn part_inline_len(p: *const c_void) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(168).cast::<u32>() }
+    unsafe { *p.byte_add(168).cast::<u32>() }
 }
 #[inline]
 pub(crate) fn part_is_packed(p: *const c_void) -> bool {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(172).cast::<bool>() }
+    unsafe { *p.byte_add(172).cast::<bool>() }
 }
 #[inline]
 pub fn part_remote(p: *const c_void) -> *mut c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(176).cast() }
+    unsafe { *p.byte_add(176).cast() }
 }
 #[inline]
 pub(crate) fn part_wide(p: *const c_void) -> *mut c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(184).cast() }
+    unsafe { *p.byte_add(184).cast() }
 }
 #[inline]
 pub(crate) fn part_decoded_slot(p: *const c_void) -> *mut *mut CSecDecoded {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.cast_mut().cast::<u8>().add(240).cast() }
+    unsafe { p.cast_mut().byte_add(240).cast() }
 }
 #[inline]
 pub(crate) fn part_io_mode(p: *const c_void) -> c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(256).cast::<c_int>() }
+    unsafe { *p.byte_add(256).cast::<c_int>() }
 }
 
 #[inline]
@@ -292,7 +292,7 @@ pub(crate) unsafe fn sift_r3_part_crc32c_pair(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_part_tier_read_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     remote: *mut c_void,
     off: u64,
     len: u64,
@@ -304,7 +304,7 @@ pub(crate) unsafe fn sift_r3_part_tier_read_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_part_tier_read_ranges_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     remote: *mut c_void,
     ranges: *const CByteRange,
     n: c_int,
@@ -314,7 +314,7 @@ pub(crate) unsafe fn sift_r3_part_tier_read_ranges_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_part_blocked_dir_open_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
     cx: *mut c_void,
@@ -340,7 +340,7 @@ pub(crate) unsafe fn sift_r3_part_blocked_dir_raw_len(dir: *const c_void) -> u64
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_part_blocked_decomp_all_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
     dir: *mut c_void,
@@ -365,7 +365,7 @@ pub(crate) unsafe fn sift_r3_part_blocked_decomp_all_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_part_blocked_read_slice_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
     dir: *mut c_void,

@@ -6,13 +6,13 @@ use sift_pg_base::pg::frame::pg_result;
 
 pub(crate) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 #[inline]
-pub(crate) unsafe fn sift_derived_ops(index: *mut c_void) -> *const c_void {
+pub(crate) unsafe fn sift_derived_ops(index: *mut sift_abi::HostRel) -> *const c_void {
     unsafe { (crate::f2::preagg::pdl_pg::derived_am::sift_derived_ops(index)).cast() }
 }
 #[inline]
 pub(crate) unsafe fn sift_derived_schedule(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     info: *const c_void,
     build: *mut c_void,
@@ -29,8 +29,8 @@ pub(crate) unsafe fn sift_derived_schedule(
 }
 #[inline]
 pub(crate) unsafe fn sift_derived_parallel_build(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     info: *const c_void,
     parts: *const SiftDerivedSourcePart,
@@ -183,8 +183,8 @@ unsafe fn source_record(
 }
 
 pub(super) unsafe extern "C" fn build_parts_cb(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     previous: *const SiftDerivedLedger,
     plan: *const c_void,
@@ -597,7 +597,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
         if info.is_null() {
             sift_maint_set_phase(SIFT_PHASE_FINISH);
         }
-        sift_host_derived_progress_phase_finish(index, info);
+        sift_host_derived_progress_phase_finish(index.cast(), info);
         if (*build).checked_missing_prev {
             derived_note_prev_tail(previous, pos, last_prev_gen, build);
         }
@@ -649,7 +649,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
 }
 
 pub(super) unsafe extern "C" fn checked_epochs_cb(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     base_rel: *mut c_void,
     ops: *const c_void,
     plan: *const c_void,
@@ -695,7 +695,7 @@ pub(super) unsafe extern "C" fn checked_epochs_cb(
 }
 
 pub(super) unsafe extern "C" fn unchanged_sources_cb(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ops: *const c_void,
     plan: *const c_void,
     previous: *const SiftDerivedLedger,
@@ -757,8 +757,8 @@ pub(super) unsafe extern "C" fn unchanged_sources_cb(
 }
 
 pub(super) unsafe extern "C" fn l1_parts_current_cb(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     ops: *const c_void,
     ledger: *const SiftDerivedLedger,

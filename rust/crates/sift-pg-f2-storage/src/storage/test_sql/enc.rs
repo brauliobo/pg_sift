@@ -1,7 +1,7 @@
 //! SQL test harnesses for `enc` (granule chunk encodings, sparse validity, key-present,
 //! FSST symbol table, zstd dict count, and column codec stats).
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::zeroed;
 use core::{ptr, slice};
 
@@ -315,7 +315,7 @@ pub(super) fn decode_vec_slice(
     Ok(!exc.is_null())
 }
 
-pub fn sql_f2_enc(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let kind = arg_string(fcinfo, 0)?;
     let pat = arg_string(fcinfo, 1)?;
     let n = arg_i32(fcinfo, 2)?;

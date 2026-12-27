@@ -8,7 +8,7 @@ use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::bm25::SiftSegEntry;
@@ -73,11 +73,11 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(
         1 => {
             // SAFETY: `net_write_cb` writes net pre-aggregates for one segment.
             unsafe {
-                pg_rs_call(a, |eb| {
+                pg_rs_call(a.cast(), |eb| {
                     let st = &mut *c.cast::<NetStepC>();
                     let cur = crate::col::pg_prim::sift_cpg_mcxt_current();
                     let mut seg = ptr::null_mut();
-                    crate::try_status!(sift_rs_cseg_open(a, st.entry, cur, &mut seg, eb));
+                    crate::try_status!(sift_rs_cseg_open(a.cast(), st.entry, cur, &mut seg, eb));
                     let mut ne: c_int = 0;
                     let mut written: u64 = 0;
                     let s = col_net_write_rs(b, seg, st.entry, st.net, &mut ne, &mut written, eb);
@@ -134,21 +134,25 @@ pub unsafe extern "C" fn sift_rs_b2_cb_u64(
         0 => {
             let mut o = false;
             // SAFETY: `mrg_mostly_dead`.
-            unsafe { pg_rs_call(a, |eb| mrg_mostly_dead_rs(a, b.cast(), &mut o, eb)) };
+            unsafe {
+                pg_rs_call(a.cast(), |eb| {
+                    mrg_mostly_dead_rs(a.cast(), b.cast(), &mut o, eb)
+                })
+            };
             u64::from(o)
         }
         1 => {
             let mut o = false;
             // SAFETY: `reads_wbuf_due`.
-            unsafe { pg_rs_call(a, |eb| maint_wbuf_read_due_rs(a, &mut o, eb)) };
+            unsafe { pg_rs_call(a.cast(), |eb| maint_wbuf_read_due_rs(a.cast(), &mut o, eb)) };
             u64::from(o)
         }
         2 => {
             let mut o = false;
             // SAFETY: `reads_fold_due`.
             unsafe {
-                pg_rs_call(a, |eb| {
-                    crate::maint::fold::sift_rs_col_fold_due(a, &mut o, eb)
+                pg_rs_call(a.cast(), |eb| {
+                    crate::maint::fold::sift_rs_col_fold_due(a.cast(), &mut o, eb)
                 });
             }
             u64::from(o)
@@ -246,7 +250,7 @@ pub unsafe extern "C" fn sift_rs_b2_fold_dead_cb(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_mops_bd_wbuf(
-    index: *mut c_void,
+    index: *mut HostRel,
     e: *const SiftSegEntry,
     cb: unsafe extern "C" fn(*mut sift_abi::ffi::CItemPointerData, *mut c_void) -> bool,
     st: *mut c_void,
@@ -274,7 +278,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_wbuf(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
-    index: *mut c_void,
+    index: *mut HostRel,
     e: *const SiftSegEntry,
     cb: unsafe extern "C" fn(*mut sift_abi::ffi::CItemPointerData, *mut c_void) -> bool,
     st: *mut c_void,
@@ -314,7 +318,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_mops_promote_next(
-    index: *mut c_void,
+    index: *mut HostRel,
     _prop: bool,
     _busy: *mut u64,
 ) -> c_int {
@@ -328,7 +332,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_promote_next(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_mops_merge_next(
-    index: *mut c_void,
+    index: *mut HostRel,
     force: bool,
     goal: c_int,
     _prop: bool,
@@ -343,7 +347,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_merge_next(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_b2_mops_net(index: *mut c_void) {
+pub unsafe extern "C" fn sift_rs_b2_mops_net(index: *mut HostRel) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_result(index, || {
@@ -353,7 +357,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_net(index: *mut c_void) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_b2_mops_roots(index: *mut c_void, heap: *mut c_void) {
+pub unsafe extern "C" fn sift_rs_b2_mops_roots(index: *mut HostRel, heap: *mut HostRel) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(index, |eb| {
@@ -363,7 +367,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_roots(index: *mut c_void, heap: *mut c_
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_b2_mops_reap(index: *mut c_void, heap: *mut c_void) {
+pub unsafe extern "C" fn sift_rs_b2_mops_reap(index: *mut HostRel, heap: *mut HostRel) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_result(index, || {
@@ -374,7 +378,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_reap(index: *mut c_void, heap: *mut c_v
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_mops_switching(
-    index: *mut c_void,
+    index: *mut HostRel,
     old: *const u64,
     nold: c_int,
 ) {
@@ -388,7 +392,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_switching(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_mops_relocated(
-    index: *mut c_void,
+    index: *mut HostRel,
     g1: u64,
     g2: u64,
     recut: u64,
@@ -402,7 +406,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_relocated(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_b2_mops_rewrite_due(index: *mut c_void) -> *const c_char {
+pub unsafe extern "C" fn sift_rs_b2_mops_rewrite_due(index: *mut HostRel) -> *const c_char {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call_out(index, ptr::null(), |o, eb| {
@@ -418,7 +422,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_rewrite_all(why: *const c_char) -> bool
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_b2_mops_vac_done(index: *mut c_void) {
+pub unsafe extern "C" fn sift_rs_b2_mops_vac_done(index: *mut HostRel) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe { pg_rs_call(index, |eb| maint_buffer_request_rs(index, eb)) };
 }
@@ -457,7 +461,7 @@ pub(crate) fn seg_set_xstamp_entry(e: &mut SiftSegEntry, st: SiftXStampC) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_stamps_sql(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut rsi = ptr::null_mut();
@@ -471,10 +475,10 @@ pub unsafe extern "C" fn sift_rs_col_stamps_sql(
     let index = oc as usize as *mut c_void;
     let CpgDirRead {
         snap, segs, nsegs, ..
-    } = match unsafe { cpg_dir_read(index, err) } {
+    } = match unsafe { cpg_dir_read(index.cast(), err) } {
         Ok(d) => d,
         Err(st) => {
-            unsafe { sift_cpg_index_close(index, 0) };
+            unsafe { sift_cpg_index_close(index.cast(), 0) };
             return st;
         }
     };
@@ -499,7 +503,7 @@ pub unsafe extern "C" fn sift_rs_col_stamps_sql(
     }
     unsafe {
         sift_cpg_dir_free(snap);
-        sift_cpg_index_close(index, 0);
+        sift_cpg_index_close(index.cast(), 0);
     }
     out_st
 }

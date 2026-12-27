@@ -105,14 +105,14 @@ pub(crate) unsafe fn csc_bind_queries_inner(
 ) -> *mut CSiftPlan {
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
-        let mut init = Bm25aCall::new([pg_handles, st.cast()]);
+        let mut init = Bm25aCall::new((pg_handles, st));
         init.i = [1, -1, 0, 0, 0, 0];
         check_st(bm25a_leaf_cscan(20, &mut init, &mut eb), &eb);
         let n = init.i[2].max(0) as usize;
         let qs =
             palloc(n.max(1) * core::mem::size_of::<*mut CSiftQuery>()).cast::<*mut CSiftQuery>();
         for i in 0..n {
-            let mut ev = Bm25aCall::new([pg_handles]);
+            let mut ev = Bm25aCall::new((pg_handles,));
             ev.i = [1, i as i64, 0, 0, 0, 0];
             check_st(bm25a_leaf_cscan(20, &mut ev, &mut eb), &eb);
             if ev.b[0] {
@@ -125,7 +125,7 @@ pub(crate) unsafe fn csc_bind_queries_inner(
                 pos_text_slice(t, &mut p, &mut l);
                 sift_state_query(st, p, l)
             } else {
-                let mut aa = Bm25aCall::new([]).uints([d]);
+                let mut aa = Bm25aCall::new(()).uints([d]);
                 check_st(bm25a_leaf_doc(6, &mut aa, &mut eb), &eb);
                 let (mut es, mut ns, mut an) = (ptr::null_mut(), ptr::null_mut(), 0i32);
                 deconstruct_array(
@@ -256,7 +256,7 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
                 }
                 h.kcx = sift_mem_allocset_create(h.cxt, c"sift keyed".as_ptr());
                 let old = pg_mcxt_switch(h.kcx);
-                let mut a = Bm25aCall::new([pg_handles]).ints([0]);
+                let mut a = Bm25aCall::new((pg_handles,)).ints([0]);
                 check_st(bm25a_leaf_fb(21, &mut a, &mut eb), &eb);
                 h.kfilter = ptr::null_mut();
                 h.ktie_in = ptr::null_mut();
@@ -298,7 +298,7 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
                             attr_to_datum_rs(*kc.keytype.add(i), v)
                         };
                     } else {
-                        let mut a = Bm25aCall::new([pg_handles]);
+                        let mut a = Bm25aCall::new((pg_handles,));
                         a.i = [1, i as i64, 0, 0, 0, 0];
                         check_st(bm25a_leaf_fb(21, &mut a, &mut eb), &eb);
                     }
@@ -329,20 +329,20 @@ pub(crate) unsafe fn fb_begin_rs(
         guarded_call(|| {
             let td = CreateTemplateTupleDesc(1);
             TupleDescInitEntry(td, 1, c"tid".as_ptr(), TIDOID, -1, 0);
-            let mut a = Bm25aCall::new([node, estate, td]).ints([0]);
+            let mut a = Bm25aCall::new((node, estate, td)).ints([0]);
             let mut eb = SiftErrBuf::zeroed();
             check_st(bm25a_leaf_fb(24, &mut a, &mut eb), &eb);
             let (h, heap, ttable, qcxt, snap, min_ops) =
                 (a.p[0], a.p[1], a.p[2], a.p[3], a.p[4], a.p[5]);
-            let heapslot = table_slot_create(heap, ttable.cast());
-            let loadslot = table_slot_create(heap, ttable.cast());
+            let heapslot = table_slot_create(heap.cast(), ttable.cast());
+            let loadslot = table_slot_create(heap.cast(), ttable.cast());
             let rowslot = MakeSingleTupleTableSlot(td, min_ops);
             let cxt = sift_mem_allocset_create(qcxt, c"sift score scan".as_ptr());
-            let mut b = Bm25aCall::new([h, heapslot, loadslot, rowslot, cxt]);
+            let mut b = Bm25aCall::new((h, heapslot, loadslot, rowslot, cxt));
             b.i[0] = 1;
             check_st(bm25a_leaf_fb(24, &mut b, &mut eb), &eb);
             if (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0 {
-                PredicateLockRelation(heap, snap);
+                PredicateLockRelation(heap.cast(), snap);
             }
             *nclause_out = a.i[1] as c_int;
             *need_max_out = a.b[0];

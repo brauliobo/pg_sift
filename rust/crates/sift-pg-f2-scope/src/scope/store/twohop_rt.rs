@@ -14,8 +14,8 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::SiftStatus;
 use sift_abi::pg::INVALID_OID;
+use sift_abi::{HostRel, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::SiftScopePairMapC;
@@ -159,8 +159,8 @@ pub(super) unsafe fn spool_map(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn scan_hops(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     spec: *const CScopeKeyDecl,
     mm: *mut c_void,
     km: *mut c_void,
@@ -180,7 +180,7 @@ pub(super) unsafe fn scan_hops(
             let mut dummy = groups;
             crate::try_status!(sift_pg_w5b_scan_pairs(
                 b1,
-                joined,
+                joined.cast(),
                 g1,
                 ptr::null_mut(),
                 k1,
@@ -194,7 +194,7 @@ pub(super) unsafe fn scan_hops(
             let mut dummy2 = hop;
             sift_pg_w5b_scan_pairs(
                 b2,
-                via,
+                via.cast(),
                 g2,
                 ptr::null_mut(),
                 m2,
@@ -209,15 +209,15 @@ pub(super) unsafe fn scan_hops(
         join_via(groups, hop, pairs);
         sift_scope_spool_free(groups);
         sift_scope_spool_free(hop);
-        sift_pg_w4_table_close_nolock(via);
-        sift_pg_w4_table_close_nolock(joined);
+        sift_pg_w4_table_close_nolock(via.cast());
+        sift_pg_w4_table_close_nolock(joined.cast());
     }
 }
 
 /// Replaces `sift_f2s_load_pairs` (`src/col/f2/scope/twohop.c`).
 pub(crate) unsafe fn sift_f2s_load_pairs(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     sc_ptr: *const CScopeCfgFull,
     snap: *mut c_void,
     km: *mut c_void,
@@ -229,7 +229,7 @@ pub(crate) unsafe fn sift_f2s_load_pairs(
     let (mut m0, mut k0, mut b0) = (0i16, 0i16, 0u32);
     let mut mem = [0u64; 14];
     let mm = unsafe { sift_f2s_mem_map(sc.mem.cast()) };
-    let multiset = unsafe { sift_pg_pairs_multiset(index, spec.cast()) };
+    let multiset = unsafe { sift_pg_pairs_multiset(index.cast(), spec.cast()) };
     let coded = intern && (!mm.is_null() || !km.is_null());
     let run_kind = if !intern {
         SIFT_RUN_READ_INDEXED
@@ -312,7 +312,7 @@ pub(crate) unsafe fn sift_f2s_load_pairs(
         }
         sift_pg_w4_table_close_nolock(rel);
         if coded {
-            crate::pg_result(index, || {
+            crate::pg_result(index.cast(), || {
                 sift_rs_f2b_spool_remap_codes(&mut pairs, mem.as_mut_ptr().cast(), mc, kc)
             });
         }
@@ -328,8 +328,8 @@ pub(crate) unsafe fn sift_f2s_load_pairs(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn probe_hops(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     spec: *const CScopeKeyDecl,
     mm: *mut c_void,
     km: *mut c_void,
@@ -349,8 +349,15 @@ pub(super) unsafe fn probe_hops(
         unsafe { open_two_hops(heap, index, spec, &mut joined, &mut via) };
     unsafe {
         pg_rs_call(index, |eb| {
-            crate::try_status!(sift_pg_w5b_key_index(joined, b1, k1, g1, &mut jix, eb));
-            sift_pg_w5b_key_index(via, b2, g2, m2, &mut vix, eb)
+            crate::try_status!(sift_pg_w5b_key_index(
+                joined.cast(),
+                b1,
+                k1,
+                g1,
+                &mut jix,
+                eb
+            ));
+            sift_pg_w5b_key_index(via.cast(), b2, g2, m2, &mut vix, eb)
         });
     }
     let probed = !jix.is_null() && !vix.is_null();
@@ -360,7 +367,7 @@ pub(super) unsafe fn probe_hops(
         unsafe {
             pg_rs_call(index, |eb| {
                 crate::try_status!(sift_pg_w5b_probe_keys(
-                    joined,
+                    joined.cast(),
                     jix,
                     g1,
                     k1,
@@ -379,7 +386,7 @@ pub(super) unsafe fn probe_hops(
                     eb,
                 ));
                 sift_pg_w5b_probe_via(
-                    via,
+                    via.cast(),
                     vix,
                     g2,
                     m2,
@@ -399,21 +406,21 @@ pub(super) unsafe fn probe_hops(
     }
     unsafe {
         if !jix.is_null() {
-            sift_pg_w4_index_close_nolock(jix);
+            sift_pg_w4_index_close_nolock(jix.cast());
         }
         if !vix.is_null() {
-            sift_pg_w4_index_close_nolock(vix);
+            sift_pg_w4_index_close_nolock(vix.cast());
         }
-        sift_pg_w4_table_close_nolock(via);
-        sift_pg_w4_table_close_nolock(joined);
+        sift_pg_w4_table_close_nolock(via.cast());
+        sift_pg_w4_table_close_nolock(joined.cast());
     }
     probed
 }
 
 /// Replaces `sift_f2s_probe_pairs` (`src/col/f2/scope/twohop.c`).
 pub(crate) unsafe fn sift_f2s_probe_pairs(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     sc_ptr: *const CScopeCfgFull,
     snap: *mut c_void,
     km: *mut c_void,
@@ -427,7 +434,7 @@ pub(crate) unsafe fn sift_f2s_probe_pairs(
     let spec = sc.spec;
     let (rel, member, key, _btree, ix) = unsafe { open_rel_and_key_ix(heap, index, spec, true) };
     if ix.is_null() {
-        unsafe { sift_pg_w4_table_close_nolock(rel) };
+        unsafe { sift_pg_w4_table_close_nolock(rel.cast()) };
         return ptr::null_mut();
     }
     let mut mem = [0u64; 14];
@@ -442,7 +449,7 @@ pub(crate) unsafe fn sift_f2s_probe_pairs(
     unsafe {
         pg_rs_call(index, |eb| {
             sift_pg_w5b_probe_keys(
-                rel,
+                rel.cast(),
                 ix,
                 member,
                 key,
@@ -461,8 +468,8 @@ pub(crate) unsafe fn sift_f2s_probe_pairs(
                 eb,
             )
         });
-        sift_pg_w4_index_close_nolock(ix);
-        sift_pg_w4_table_close_nolock(rel);
+        sift_pg_w4_index_close_nolock(ix.cast());
+        sift_pg_w4_table_close_nolock(rel.cast());
     }
     let spec_r = unsafe { &*spec.cast::<super::structs::CScopeKeyDecl>() };
     let probed = spec_r.joined.is_null()
@@ -492,7 +499,7 @@ pub(crate) unsafe fn sift_f2s_probe_pairs(
             c"scope pair map",
             pairs,
             mem.as_mut_ptr().cast(),
-            sift_pg_pairs_multiset(index, spec.cast()),
+            sift_pg_pairs_multiset(index.cast(), spec.cast()),
         )
     }
 }
@@ -503,7 +510,11 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
     let spec = sc.spec;
     let spec_r = unsafe { &*spec.cast::<super::structs::CScopeKeyDecl>() };
-    let owner = if !sc.owner.is_null() { sc.owner } else { p.rel };
+    let owner = if !sc.owner.is_null() {
+        sc.owner
+    } else {
+        p.rel.cast()
+    };
     let multiset = unsafe { sift_pg_pairs_multiset(owner, spec.cast()) };
     let mm = unsafe { sift_f2s_mem_map(sc.mem.cast()) };
     let kf = if p.nfkeys > 0 { p.fkeys } else { ptr::null() };
@@ -511,10 +522,10 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
     let (mut member, mut key, mut b0) = (0i16, 0i16, 0u32);
     let mut mem = [0u64; 14];
     unsafe {
-        pg_rs_call(owner, |eb| {
+        pg_rs_call(owner.cast(), |eb| {
             crate::try_status!(sift_pg_w5b_rel_index(
                 p.heap,
-                owner,
+                owner.cast(),
                 spec,
                 &mut direct,
                 &mut member,
@@ -529,7 +540,7 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
     let mut visits = 0u64;
     let mut ix = ptr::null_mut();
     unsafe {
-        pg_rs_call(owner, |eb| {
+        pg_rs_call(owner.cast(), |eb| {
             sift_pg_w5b_key_index(direct, b0, member, key, &mut ix, eb)
         })
     };
@@ -537,7 +548,7 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
     if !ix.is_null() {
         let mut v = 0u64;
         unsafe {
-            pg_rs_call(owner, |eb| {
+            pg_rs_call(owner.cast(), |eb| {
                 sift_pg_w5b_probe_keys(
                     direct,
                     ix,
@@ -558,7 +569,7 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
                     eb,
                 )
             });
-            sift_pg_w4_index_close_nolock(ix);
+            sift_pg_w4_index_close_nolock(ix.cast());
         }
         visits += v;
         ok = true;
@@ -589,14 +600,14 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
     }
     if !ok {
         let journal = if !spec_r.joined.is_null() {
-            unsafe { sift_pg_w5b_hop_journal(direct, 0, member, key, b0) }
+            unsafe { sift_pg_w5b_hop_journal(direct.cast(), 0, member, key, b0) }
         } else {
-            unsafe { sift_pg_w5b_journal_index(direct, member, key, b0) }
+            unsafe { sift_pg_w5b_journal_index(direct.cast(), member, key, b0) }
         };
         if journal != INVALID_OID {
             let mut v = 0u64;
             unsafe {
-                pg_rs_call(owner, |eb| {
+                pg_rs_call(owner.cast(), |eb| {
                     sift_pg_w5b_journal_probe(
                         direct,
                         journal,
@@ -650,10 +661,10 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
     let (mut g1, mut k1, mut g2, mut m2) = (0i16, 0i16, 0i16, 0i16);
     let (mut b1, mut b2) = (0u32, 0u32);
     unsafe {
-        pg_rs_call(owner, |eb| {
+        pg_rs_call(owner.cast(), |eb| {
             crate::try_status!(sift_pg_w5b_hop_index(
                 p.heap,
-                owner,
+                owner.cast(),
                 spec,
                 1,
                 &mut joined,
@@ -663,13 +674,21 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
                 eb,
             ));
             crate::try_status!(sift_pg_w5b_hop_index(
-                p.heap, owner, spec, 2, &mut via, &mut g2, &mut m2, &mut b2, eb,
+                p.heap,
+                owner.cast(),
+                spec,
+                2,
+                &mut via,
+                &mut g2,
+                &mut m2,
+                &mut b2,
+                eb,
             ));
             sift_pg_w5b_key_index(joined, b1, g1, k1, &mut jix, eb)
         });
     }
     let jjournal = if jix.is_null() {
-        unsafe { sift_pg_w5b_hop_journal(joined, 1, g1, k1, b1) }
+        unsafe { sift_pg_w5b_hop_journal(joined.cast(), 1, g1, k1, b1) }
     } else {
         INVALID_OID
     };
@@ -698,11 +717,11 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
         } {
             gok = true;
         } else {
-            let vj = unsafe { sift_pg_w5b_hop_journal(via, 2, g2, m2, b2) };
+            let vj = unsafe { sift_pg_w5b_hop_journal(via.cast(), 2, g2, m2, b2) };
             if vj != INVALID_OID {
                 let mut v = 0u64;
                 unsafe {
-                    pg_rs_call(owner, |eb| {
+                    pg_rs_call(owner.cast(), |eb| {
                         sift_pg_w5b_journal_probe(
                             via,
                             vj,
@@ -732,10 +751,21 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
         let mut v = 0u64;
         if !jix.is_null() {
             unsafe {
-                pg_rs_call(owner, |eb| {
+                pg_rs_call(owner.cast(), |eb| {
                     sift_pg_w5b_probe_via(
-                        joined, jix, g1, k1, p.km, p.snap, groups, pairs, kf, p.nfkeys, true,
-                        &mut v, eb,
+                        joined.cast(),
+                        jix,
+                        g1,
+                        k1,
+                        p.km,
+                        p.snap,
+                        groups,
+                        pairs,
+                        kf,
+                        p.nfkeys,
+                        true,
+                        &mut v,
+                        eb,
                     )
                 });
             }
@@ -751,7 +781,7 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
             }
             if !gids.is_empty() {
                 unsafe {
-                    pg_rs_call(owner, |eb| {
+                    pg_rs_call(owner.cast(), |eb| {
                         sift_pg_w5b_journal_probe(
                             joined,
                             jjournal,
@@ -798,7 +828,7 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
     };
     unsafe {
         if !jix.is_null() {
-            sift_pg_w4_index_close_nolock(jix);
+            sift_pg_w4_index_close_nolock(jix.cast());
         }
         sift_pg_w4_table_close_nolock(via);
         sift_pg_w4_table_close_nolock(joined);
@@ -807,11 +837,11 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
 }
 
 unsafe fn open_two_hops(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     spec: *const CScopeKeyDecl,
-    joined: &mut *mut c_void,
-    via: &mut *mut c_void,
+    joined: &mut *mut HostRel,
+    via: &mut *mut HostRel,
 ) -> (i16, i16, u32, i16, i16, u32) {
     let (mut g1, mut k1, mut g2, mut m2) = (0i16, 0i16, 0i16, 0i16);
     let (mut b1, mut b2) = (0u32, 0u32);
@@ -830,8 +860,8 @@ unsafe fn open_two_hops(
 }
 
 pub(super) unsafe fn open_rel_and_key_ix(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     spec: *const CScopeKeyDecl,
     check_types: bool,
 ) -> (*mut c_void, i16, i16, u32, *mut c_void) {
@@ -862,13 +892,13 @@ pub(super) unsafe fn open_rel_and_key_ix(
             sift_pg_w5b_key_index(rel, btree, key, member, &mut ix, eb)
         });
     }
-    (rel, member, key, btree, ix)
+    (rel.cast(), member, key, btree, ix)
 }
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn probe_key_index_once(
     owner: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     btree: u32,
     key_att: i16,
     mem_att: i16,
@@ -886,7 +916,7 @@ unsafe fn probe_key_index_once(
     let mut ix = ptr::null_mut();
     // SAFETY: opens key index, probes matching keys, and closes index without releasing lock.
     unsafe {
-        pg_rs_call(owner, |eb| {
+        pg_rs_call(owner.cast(), |eb| {
             sift_pg_w5b_key_index(rel, btree, key_att, mem_att, &mut ix, eb)
         });
     }
@@ -894,7 +924,7 @@ unsafe fn probe_key_index_once(
         return false;
     }
     unsafe {
-        pg_rs_call(owner, |eb| {
+        pg_rs_call(owner.cast(), |eb| {
             sift_pg_w5b_probe_keys(
                 rel,
                 ix,
@@ -915,7 +945,7 @@ unsafe fn probe_key_index_once(
                 eb,
             )
         });
-        sift_pg_w4_index_close_nolock(ix);
+        sift_pg_w4_index_close_nolock(ix.cast());
     }
     true
 }

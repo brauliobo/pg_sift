@@ -353,9 +353,9 @@ pub(crate) unsafe fn sift_f2s_added_rows(
     if !sc.mem.is_null() {
         unsafe { sift_f2s_mem_hold(sc.mem.cast()) };
     }
-    let rb_xmin = unsafe { *rb_ptr.cast::<u8>().add(32).cast::<*const u32>() };
-    let rb_cmin = unsafe { *rb_ptr.cast::<u8>().add(40).cast::<*const u32>() };
-    let rb_tid = unsafe { *rb_ptr.cast::<u8>().add(24).cast::<*const u64>() };
+    let rb_xmin = unsafe { *rb_ptr.byte_add(32).cast::<*const u32>() };
+    let rb_cmin = unsafe { *rb_ptr.byte_add(40).cast::<*const u32>() };
+    let rb_tid = unsafe { *rb_ptr.byte_add(24).cast::<*const u64>() };
     let xc = unsafe { parts_field::<c_void>(p_ptr, OFF_PARTS_XC) };
     let bm = unsafe { base_measures_of(sc) }.max(0) as usize;
     let float_mm = CSiftMeasMask {
@@ -499,7 +499,7 @@ pub(crate) unsafe fn sift_f2s_rowset_finish(p_ptr: *mut CScopeParts, a_ptr: *mut
         0
     };
     unsafe {
-        crate::pg_result((*p_ptr).rel, || {
+        crate::pg_result((*p_ptr).rel.cast(), || {
             sift_rs_f2b_rowset_finish_cols(
                 a_ptr.cast(),
                 sc.nrings.max(0) as u32,
@@ -559,7 +559,7 @@ pub unsafe extern "C" fn sift_f2s_key_runs(
     };
     let mut runs: *mut u32 = ptr::null_mut();
     unsafe {
-        crate::pg_result(p.rel, || {
+        crate::pg_result(p.rel.cast(), || {
             sift_rs_f2b_key_runs(
                 a.key_val,
                 a.key_off,
@@ -613,7 +613,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_added_months(
     let runs = unsafe { sift_f2s_key_runs(p_ptr, a_ptr, scope_key, &mut nruns) };
     let (mut all, mut n) = (ptr::null_mut::<i32>(), 0u32);
     unsafe {
-        crate::pg_result((*p_ptr).rel, || {
+        crate::pg_result((*p_ptr).rel.cast(), || {
             sift_rs_f2b_added_months(
                 runs,
                 nruns,

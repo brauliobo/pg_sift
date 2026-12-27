@@ -4,7 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_compact::hybrid_codecs::{
     HybColStatsBuilder, PassPartColStat, hyb_granule_codec_bad, splice_key_marks_bytes,
 };
@@ -277,7 +277,7 @@ pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
 
 /// Shared granule header codec-mismatch check (`hybrid_dict.c` & `hybrid.c`).
 pub(crate) fn check_granule_codec_bad_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     gd: &CGranuleDesc,
     cdiff: &[u8],

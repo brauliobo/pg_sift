@@ -110,7 +110,7 @@ pub unsafe extern "C" fn sift_plan_scope_map_get(
     }
     // SAFETY: `i < s.nscope_maps`.
     let elem_sz = unsafe { sift_f2s3_cache_scope_map_sizeof() };
-    let m = unsafe { s.scope_maps.cast::<u8>().add((i as usize) * elem_sz).cast() };
+    let m = unsafe { s.scope_maps.byte_add((i as usize) * elem_sz).cast() };
     // SAFETY: reads `SiftPlanScopeMap` fields via thin C leaf.
     unsafe {
         sift_f2s3_cache_scope_map_read(
@@ -183,12 +183,7 @@ pub unsafe fn sift_plan_scope_map_put(
     let i = unsafe { scope_position(sr, ord) };
     if i >= 0 {
         // SAFETY: `i < nscope_maps`.
-        let dst = unsafe {
-            sr.scope_maps
-                .cast::<u8>()
-                .add((i as usize) * elem_sz)
-                .cast()
-        };
+        let dst = unsafe { sr.scope_maps.byte_add((i as usize) * elem_sz).cast() };
         unsafe {
             sift_f2s3_cache_scope_map_write(
                 dst,

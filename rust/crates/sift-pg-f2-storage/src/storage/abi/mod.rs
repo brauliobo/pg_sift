@@ -323,7 +323,7 @@ pub unsafe fn sift_host_pg_mcxt_reset(cx: *mut HostMemCtx, err: *mut SiftErrBuf)
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn sift_granule_open_part(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     rec: *const c_char,
     len: u32,
@@ -337,6 +337,9 @@ pub(crate) unsafe fn sift_granule_open_part(
 
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn sift_part_granule_dir(rel: *mut c_void, part: *const c_void) -> *mut CGranuleDesc {
-    (unsafe { crate::host::sift_part_granule_dir(rel, part) }).cast()
+pub unsafe fn sift_part_granule_dir(
+    rel: *mut sift_abi::HostRel,
+    part: *const c_void,
+) -> *mut CGranuleDesc {
+    (unsafe { crate::host::sift_part_granule_dir(rel.cast(), part) }).cast()
 }

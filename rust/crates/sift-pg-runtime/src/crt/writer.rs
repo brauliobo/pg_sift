@@ -177,7 +177,8 @@ fn wt_take(
         unsafe { sift_r3_host_wt_bulk_take(wt, want, &mut start, &mut overflow) };
         if overflow {
             // SAFETY: reads relation name for error message.
-            let name = unsafe { cstr_or_empty(sift_r3_host_rel_name(sift_r3_host_wt_index(wt))) };
+            let name =
+                unsafe { cstr_or_empty(sift_r3_host_rel_name(sift_r3_host_wt_index(wt).cast())) };
             let msg = format!("sift index \"{name}\" cannot grow past {MAX_BLOCK_NUMBER} blocks");
             // SAFETY: populates limit error.
             return Err(unsafe {

@@ -85,9 +85,9 @@ pub const OFF_CREF_FLAGS: usize = 10;
 /// # Safety
 /// `base` must point to an object large enough to hold a valid aligned `T` at `off`.
 #[inline]
-pub unsafe fn rd_off<T: Copy>(base: *const c_void, off: usize) -> T {
+pub unsafe fn rd_off<T: Copy>(base: *const impl Sized, off: usize) -> T {
     // SAFETY: caller guarantees valid pointer and verified C offset.
-    unsafe { ptr::read(base.cast::<u8>().add(off).cast::<T>()) }
+    unsafe { ptr::read(base.byte_add(off).cast::<T>()) }
 }
 
 /// Writes a value at byte offset `off` from `base`.
@@ -95,9 +95,9 @@ pub unsafe fn rd_off<T: Copy>(base: *const c_void, off: usize) -> T {
 /// # Safety
 /// `base` must point to a writable object large enough to hold `T` at `off`.
 #[inline]
-pub unsafe fn wr_off<T>(base: *mut c_void, off: usize, val: T) {
+pub unsafe fn wr_off<T>(base: *mut impl Sized, off: usize, val: T) {
     // SAFETY: caller guarantees valid writable pointer and verified C offset.
-    unsafe { ptr::write(base.cast::<u8>().add(off).cast::<T>(), val) }
+    unsafe { ptr::write(base.byte_add(off).cast::<T>(), val) }
 }
 
 pub(crate) use sift_pg_f2_storage::manifest::col_delta_core::cd_att_bit;

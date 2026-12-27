@@ -417,11 +417,19 @@ pub(crate) unsafe fn where_preds_inner(
         let x_where = unsafe { (*u.x).r#where };
         let jsonqual = unsafe { (*u.spec).jsonqual };
         crate::try_status!(unsafe {
-            sift_r3_rs_f2_store_compile_quals(u.host, store, x_where, jsonqual, cur_cx, &mut q, err)
+            sift_r3_rs_f2_store_compile_quals(
+                u.host.cast(),
+                store,
+                x_where,
+                jsonqual,
+                cur_cx,
+                &mut q,
+                err,
+            )
         });
         if q.nrt > 0 && !u.econtext.is_null() {
             crate::try_status!(unsafe {
-                sift_r3_rs_f2_store_bind_quals(u.host, store, &mut q, u.econtext, err)
+                sift_r3_rs_f2_store_bind_quals(u.host.cast(), store, &mut q, u.econtext, err)
             });
         }
         ps.pred = q.preds.cast();

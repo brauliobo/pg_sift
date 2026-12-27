@@ -153,7 +153,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
         };
         let decl = list_lookup_parse_rs(list, unnest)?;
         let source = CListLookupSource {
-            index,
+            index: index.cast(),
             base,
             schema,
             decl,
@@ -200,7 +200,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
 }
 
 pub unsafe fn sift_host_lookup_begin_for_index(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ncols: c_int,
     _decl: *const c_void,
     view: *mut CDerivedListBuildView,
@@ -213,10 +213,10 @@ pub unsafe fn sift_host_lookup_begin_for_index(
 ) -> *mut CDerivedListCache {
     pg_call_val(|| {
         unsafe { *row_card_out = ptr::null_mut() };
-        if list_lookup_option_ptr(index).is_null() {
+        if list_lookup_option_ptr(index.cast()).is_null() {
             return Ok(ptr::null_mut());
         }
-        let pa = sift_pdl_pg_col_options_preagg(index)?;
+        let pa = sift_pdl_pg_col_options_preagg(index.cast())?;
         let dis = sift_pdl_pg_preagg_decl_disabled(pa);
         if dis != 0 {
             return Ok(ptr::null_mut());
@@ -240,7 +240,7 @@ pub unsafe fn sift_host_lookup_begin_for_index(
         };
         if !cache.is_null() {
             let card = palloc_pg(ncols.max(1) as usize, true)?.cast::<u8>();
-            let indkey = sift_pdl_indkey(index);
+            let indkey = sift_pdl_indkey(index.cast());
             let pk = unsafe { (*cache).fact_pk };
             let cols = unsafe { (*source.schema).cols.cast::<CPdlColDef>() };
             // SAFETY: `cols` covers the input range.
@@ -373,7 +373,7 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
         }
         let ptrs = cache_ptrs(c.cast());
         let last_fk = unsafe { *ptrs[4].cast::<i64>() };
-        let last_fk_valid = unsafe { *ptrs[4].cast::<u8>().add(16).cast::<bool>() };
+        let last_fk_valid = unsafe { *ptrs[4].byte_add(16).cast::<bool>() };
         let mut m = 0i32;
         unsafe {
             crate::host::sift_rs_entity_filter_missing_fks(
@@ -511,7 +511,7 @@ pub unsafe extern "C" fn sift_list_lookup_ddl(source: *const CListLookupSource) 
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_list_lookup_reset(index: *mut c_void, before: u64) {
+pub unsafe extern "C" fn sift_list_lookup_reset(index: *mut sift_abi::HostRel, before: u64) {
     pg_call(|| {
         f2c_phase_visit(164);
         let ur = sift_pdl_pg_find_options(before)?;
@@ -520,20 +520,20 @@ pub unsafe extern "C" fn sift_list_lookup_reset(index: *mut c_void, before: u64)
         if lookup.is_null() {
             return Ok(());
         }
-        let current = list_lookup_option_ptr(index);
+        let current = list_lookup_option_ptr(index.cast());
         if !current.is_null() && unsafe { cstr_to_str(lookup) == cstr_to_str(current) } {
             return Ok(());
         }
         let d = list_lookup_parse_rs(lookup, unnest)?.cast::<crate::shared::CListLookupDecl>();
-        let e1 = sift_pdl_pg_sys_cache_get_attr(PDL_ANUM_INDPRED, index)?;
-        let e2 = sift_pdl_pg_sys_cache_get_attr(PDL_ANUM_INDPRS, index)?;
-        let fact = rel_indrelid(index);
+        let e1 = sift_pdl_pg_sys_cache_get_attr(PDL_ANUM_INDPRED, index.cast())?;
+        let e2 = sift_pdl_pg_sys_cache_get_attr(PDL_ANUM_INDPRS, index.cast())?;
+        let fact = rel_indrelid(index.cast());
         let mut deps = OldLookupDeps {
             table: [0; 2],
             fact,
             predicate: e1,
             expressions: e2,
-            standalone: rel_am(index) == sift_pdl_preagg_am(),
+            standalone: rel_am(index.cast()) == sift_pdl_preagg_am(),
         };
         for i in 0..2 {
             let cr = sift_pdl_pg_conn_relation_oid(

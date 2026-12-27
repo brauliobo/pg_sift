@@ -8,7 +8,7 @@ use core::sync::atomic::{AtomicI64, Ordering};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::INVALID_XID;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::src::{SiftColSourceC, SiftDirSnapshotC};
@@ -87,7 +87,7 @@ const fn hash_u32(mut x: u32) -> u32 {
 
 pub(crate) unsafe fn scan_view_load_impl(
     src: *mut c_void,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     view: *const c_void,
     keys: *const SiftKeyRangeC,
 ) -> Result<bool, SiftError> {
@@ -142,7 +142,7 @@ pub(crate) unsafe fn scan_view_load_impl(
 /// Caller must pass valid pointers.
 pub unsafe fn sift_rs_scan_view_load(
     src: *mut c_void,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     view: *const c_void,
     keys: *const SiftKeyRangeC,
     out: *mut bool,

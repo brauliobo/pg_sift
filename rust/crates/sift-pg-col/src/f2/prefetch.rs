@@ -12,7 +12,7 @@ use core::ptr;
 use sift_abi::ffi::CByteRange;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::ffi_guard;
@@ -83,7 +83,7 @@ unsafe extern "C" fn dir_range_cb(ctx: *mut c_void, g: u32, off: *mut u64, len: 
 
 use crate::host::f2_store::sift_f2d_prefetch_blocks_try;
 
-fn issue_pages(rel: *mut c_void, part: *const c_void, pages: &[u64]) -> Result<u64, SiftError> {
+fn issue_pages(rel: *mut HostRel, part: *const c_void, pages: &[u64]) -> Result<u64, SiftError> {
     if pages.is_empty() {
         return Ok(0);
     }
@@ -124,7 +124,7 @@ fn load_pf_part_info(part: *const c_void) -> PrefetchPartInfo {
 
 #[allow(clippy::too_many_arguments)]
 fn prefetch_wide_if_applicable(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     info: &PrefetchPartInfo,
     spans: *const [u32; 2],
@@ -162,7 +162,7 @@ fn prefetch_wide_if_applicable(
 }
 
 unsafe fn prefetch_spans_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     dir: *const CGranuleDesc,
     spans: *const [u32; 2],
@@ -211,7 +211,7 @@ unsafe fn prefetch_spans_impl(
 }
 
 unsafe fn prefetch_cols_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     dir: *const CGranuleDesc,
     spans: *const [u32; 2],
@@ -392,7 +392,7 @@ unsafe fn prefetch_cols_impl(
 /// # Safety
 /// `rel`, `part`, `dir`, `spans`, `out`, `err` valid per `sift_f2_prefetch_spans`.
 pub unsafe fn sift_rs_f2_prefetch_spans(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     dir: *const CGranuleDesc,
     spans: *const [u32; 2],
@@ -413,7 +413,7 @@ pub unsafe fn sift_rs_f2_prefetch_spans(
 /// `rel`, `part`, `dir`, `spans`, `want`, `out`, `err` valid per `sift_f2_prefetch_cols`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_prefetch_cols(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     dir: *const CGranuleDesc,
     spans: *const [u32; 2],
@@ -437,7 +437,7 @@ pub unsafe fn sift_rs_f2_prefetch_cols(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_prefetch_spans`.
 pub unsafe extern "C" fn sift_f2_prefetch_spans(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     dir: *const CGranuleDesc,
     spans: *const [u32; 2],
@@ -457,7 +457,7 @@ pub unsafe extern "C" fn sift_f2_prefetch_spans(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_prefetch_cols`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_prefetch_cols(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     dir: *const CGranuleDesc,
     spans: *const [u32; 2],

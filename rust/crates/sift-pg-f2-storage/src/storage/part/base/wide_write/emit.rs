@@ -4,7 +4,7 @@ use super::*;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn wide_write_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pin: &mut CPartIn,
     secs: *mut CSecInput,
     dir: *mut CSecDirEntry,
@@ -504,7 +504,7 @@ pub(crate) fn wide_write_impl(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_r3_wide_write(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pin: *mut CPartIn,
     secs: *mut CSecInput,
     dir: *mut CSecDirEntry,

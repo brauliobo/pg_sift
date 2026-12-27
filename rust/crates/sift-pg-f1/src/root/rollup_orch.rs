@@ -33,8 +33,9 @@ use crate::table::col::setsum::{SIFT_CSET_BLOOM, SIFT_CSET_PLIST, SIFT_CSET_PRES
 
 pub type ChoiceFn = unsafe extern "C" fn(ctx: *mut c_void, id: *const c_char, val: *const c_char);
 pub type LeafLabelFn =
-    unsafe extern "C" fn(index: *mut c_void, d: *const SiftColDef) -> *const c_char;
-pub type IsDoneFn = unsafe extern "C" fn(index: *mut c_void, seg_gen: u64, hash: u32) -> bool;
+    unsafe extern "C" fn(index: *mut sift_abi::HostRel, d: *const SiftColDef) -> *const c_char;
+pub type IsDoneFn =
+    unsafe extern "C" fn(index: *mut sift_abi::HostRel, seg_gen: u64, hash: u32) -> bool;
 
 /// Collects stale immutable segment generations for `sift.col_refresh()`.
 ///
@@ -42,7 +43,7 @@ pub type IsDoneFn = unsafe extern "C" fn(index: *mut c_void, seg_gen: u64, hash:
 /// `index`, `spec`, `segs[..nsegs]`, `gens_out[..nsegs]`, `n_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     spec: *const SiftCPaggSpecC,
     segs: *const SiftSegEntry,
     nsegs: c_int,
@@ -109,7 +110,7 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
 /// All pointers must be valid per C-ABI contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_col_caps_run(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     sc: *const SiftColSchema,
     spec: *const SiftCPaggSpecC,
     segs: *const SiftSegEntry,

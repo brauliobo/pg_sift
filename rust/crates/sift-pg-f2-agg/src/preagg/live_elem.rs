@@ -309,12 +309,7 @@ unsafe fn find_or_add_group(
     let nd = usize::from(cd.ndims);
     for c in 0..gran.ncells as usize {
         // SAFETY: `c < gran.ncells`.
-        let grp = unsafe {
-            gran.cells
-                .cast::<u8>()
-                .add(c * csize)
-                .cast::<CSiftPreaggGroupHdr>()
-        };
+        let grp = unsafe { gran.cells.byte_add(c * csize).cast::<CSiftPreaggGroupHdr>() };
         // SAFETY: `grp` is valid.
         let gr = unsafe { &*grp };
         if gr.dim_null_mask == nullmask && gr.keys[..nd] == key[..nd] {
@@ -336,8 +331,7 @@ unsafe fn find_or_add_group(
     // SAFETY: `idx < *cap`.
     let grp = unsafe {
         gran.cells
-            .cast::<u8>()
-            .add((idx as usize) * csize)
+            .byte_add((idx as usize) * csize)
             .cast::<CSiftPreaggGroupHdr>()
     };
     // SAFETY: zeroes new group slot and initializes keys.
@@ -645,8 +639,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
                 // SAFETY: `*cell_idx < gran.ncells`.
                 let grp = unsafe {
                     gran.cells
-                        .cast::<u8>()
-                        .add((*cell_idx as usize) * csize)
+                        .byte_add((*cell_idx as usize) * csize)
                         .cast::<CSiftPreaggGroupHdr>()
                 };
                 // SAFETY: folds per-fact mean into group cell.

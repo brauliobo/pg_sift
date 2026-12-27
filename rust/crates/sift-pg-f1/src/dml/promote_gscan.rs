@@ -67,7 +67,7 @@ impl Default for CF1AuxIo {
 }
 
 use crate::dml::aux_bulk::aux_io_impl;
-use crate::dml::gscan_exec::gscan_nav_io_impl;
+use crate::dml::gscan_exec::{GscanState, gscan_nav_io_impl};
 use crate::dml::mvcc::sift_tbl_xid_aborted;
 
 const AOP_FLAG_LOAD: c_int = 1;
@@ -272,7 +272,7 @@ pub(crate) unsafe fn sift_rs_f1_plan_imm_segs(
 // ============================================================================
 
 struct PgGScanNavHost {
-    g: *mut c_void,
+    g: *mut GscanState,
     rv_out: *mut c_void,
 }
 
@@ -346,7 +346,7 @@ pub(crate) unsafe fn sift_rs_f1_gnav_last_idx(nav: *const c_void) -> u32 {
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f1_gnav_step(
     nav: *mut c_void,
-    g: *mut c_void,
+    g: *mut GscanState,
     mode: c_int, // 0=seek_end, 1=next, 2=prev
     rv_out: *mut c_void,
     found_out: *mut bool,

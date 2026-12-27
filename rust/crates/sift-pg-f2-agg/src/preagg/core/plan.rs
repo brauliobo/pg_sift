@@ -59,7 +59,7 @@ pub unsafe extern "C" fn sift_agg_preagg_base_scan_rows(
                 );
                 return_on_error!(err, 0.0);
             }
-            let ri = pg_plan_rel_info(root, rel, err);
+            let ri = pg_plan_rel_info(root, rel.cast(), err);
             return_on_error!(err, 0.0);
             let rows_in_units = if !scan.is_null() {
                 (*scan).rows_in_units
@@ -150,7 +150,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
             if !env.enable_scan || am == 0 {
                 return rows;
             }
-            let rinfo = pg_plan_rel_info(root, rel, err);
+            let rinfo = pg_plan_rel_info(root, rel.cast(), err);
             return_on_error!(err, rows);
             let mut indexes: *mut c_void = ptr::null_mut();
             let mut ix_vec: Vec<(*mut c_void, u32, bool, bool)> = Vec::new();
@@ -189,12 +189,12 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                             err,
                         );
                         return_on_error!(err, rows);
-                        let has_ll = pg_rel_info(idx, false, err).has_list_lookup;
+                        let has_ll = pg_rel_info(idx.cast(), false, err).has_list_lookup;
                         let mut ce = SiftErrBuf::zeroed();
                         sift_pg_pp_rel_op(
                             3,
                             0,
-                            idx,
+                            idx.cast(),
                             100 + ACCESS_SHARE_LOCK,
                             ptr::null(),
                             ptr::null(),
@@ -253,7 +253,15 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
             };
             if has_err(err) {
                 let mut ce = SiftErrBuf::zeroed();
-                sift_pg_pp_rel_op(3, 0, heap, NO_LOCK, ptr::null(), ptr::null(), &mut ce);
+                sift_pg_pp_rel_op(
+                    3,
+                    0,
+                    heap.cast(),
+                    NO_LOCK,
+                    ptr::null(),
+                    ptr::null(),
+                    &mut ce,
+                );
                 return rows;
             }
             let mut best = CSiftDerivedPreaggCost {
@@ -280,7 +288,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                     break;
                 }
                 let (mut pc, slot_opt, key, use_memo, plan_epoch) =
-                    plan_cand_get(root, heap, base, ix_oid, has_pred, elem_unnest, err);
+                    plan_cand_get(root, heap.cast(), base, ix_oid, has_pred, elem_unnest, err);
                 if has_err(err) || !pc.base_resolved {
                     continue;
                 }
@@ -384,7 +392,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                             pg_mcxt_switch(old_cx);
                             break;
                         }
-                        load_cand_lookup(&mut pc, heap, base, index, err);
+                        load_cand_lookup(&mut pc, heap.cast(), base, index.cast(), err);
                         save_cand(use_memo, plan_epoch, slot_opt, key, &pc);
                         let mut matched = false;
                         let mut cost = CSiftDerivedPreaggCost::default();
@@ -401,7 +409,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                             let mut sc: *const SiftColSchema = ptr::null();
                             if rels_ok && !has_err(err) {
                                 sift_pg_pp_rel_schema(
-                                    heap,
+                                    heap.cast(),
                                     base,
                                     &mut sc,
                                     ptr::null_mut(),
@@ -418,7 +426,16 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                             {
                                 let sel = (rinfo.rows / rinfo.tuples.max(1.0)).min(1.0);
                                 cost = derived_preagg_list_cost_inner(
-                                    root, rel, heap, index, base, spec, groups, rows, sel, err,
+                                    root,
+                                    rel.cast(),
+                                    heap.cast(),
+                                    index.cast(),
+                                    base,
+                                    spec,
+                                    groups,
+                                    rows,
+                                    sel,
+                                    err,
                                 );
                                 matched = !has_err(err) && cost.cube >= 0;
                             }
@@ -427,7 +444,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                         sift_pg_pp_rel_op(
                             3,
                             0,
-                            index,
+                            index.cast(),
                             100 + ACCESS_SHARE_LOCK,
                             ptr::null(),
                             ptr::null(),
@@ -516,14 +533,20 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                     break;
                 }
                 if !env.agg_force {
-                    let def = catalog_def_inner(heap, index, base, err);
+                    let def = catalog_def_inner(heap.cast(), index.cast(), base, err);
                     let is_mo = !has_err(err)
                         && !def.is_null()
                         && sift_preagg_plan_is_month_only(def.cast());
                     if is_mo {
                         let base_idx = if sr.is_table { ptr::null_mut() } else { base };
-                        let (ok_d, days) =
-                            spec_range_days_inner(root, rel, heap, base_idx, spec.cast(), err);
+                        let (ok_d, days) = spec_range_days_inner(
+                            root,
+                            rel.cast(),
+                            heap.cast(),
+                            base_idx,
+                            spec.cast(),
+                            err,
+                        );
                         if !has_err(err) && ok_d && days[1] > 0.0 && days[0] <= 0.0 {
                             pg_mcxt_switch(old_cx);
                             if elem_unnest {
@@ -545,7 +568,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                             sift_pg_pp_rel_op(
                                 3,
                                 0,
-                                index,
+                                index.cast(),
                                 100 + ACCESS_SHARE_LOCK,
                                 ptr::null(),
                                 ptr::null(),
@@ -577,12 +600,19 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                     CSiftDerivedPreaggCost::default()
                 } else if elem_unnest {
                     derived_map_preagg_cost_inner(
-                        heap, index, base, &probe, groups, rows, base_sel, err,
+                        heap.cast(),
+                        index.cast(),
+                        base,
+                        &probe,
+                        groups,
+                        rows,
+                        base_sel,
+                        err,
                     )
                 } else {
                     derived_preagg_cost_inner(
-                        heap,
-                        index,
+                        heap.cast(),
+                        index.cast(),
                         base,
                         &probe,
                         groups,
@@ -596,7 +626,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 sift_pg_pp_rel_op(
                     3,
                     0,
-                    index,
+                    index.cast(),
                     100 + ACCESS_SHARE_LOCK,
                     ptr::null(),
                     ptr::null(),
@@ -674,9 +704,25 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
             }
             let mut ce = SiftErrBuf::zeroed();
             if base != heap {
-                sift_pg_pp_rel_op(3, 0, base, 100 + NO_LOCK, ptr::null(), ptr::null(), &mut ce);
+                sift_pg_pp_rel_op(
+                    3,
+                    0,
+                    base.cast(),
+                    100 + NO_LOCK,
+                    ptr::null(),
+                    ptr::null(),
+                    &mut ce,
+                );
             }
-            sift_pg_pp_rel_op(3, 0, heap, NO_LOCK, ptr::null(), ptr::null(), &mut ce);
+            sift_pg_pp_rel_op(
+                3,
+                0,
+                heap.cast(),
+                NO_LOCK,
+                ptr::null(),
+                ptr::null(),
+                &mut ce,
+            );
             if !has_err(err) {
                 for &oid in &[sr.derived_preagg, sr.derived_list_preagg] {
                     if oid != 0 {

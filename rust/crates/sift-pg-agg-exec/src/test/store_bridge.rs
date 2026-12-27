@@ -110,7 +110,10 @@ const fn store_att_class(vec_type: u32) -> c_int {
     }) as c_int
 }
 
-pub fn run_store_ops(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
+pub fn run_store_ops(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> TestResult<(u64, bool)> {
     let relid = fc_oid(fcinfo, 0, err)?;
     let is_table = fc_bool(fcinfo, 1, err)?;
     let mut a = SiftTestPgArgs {
@@ -169,7 +172,10 @@ pub fn run_store_ops(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u
     Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
 }
 
-pub fn run_store_rows(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
+pub fn run_store_rows(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> TestResult<(u64, bool)> {
     let rsi = init_srf(fcinfo, err)?;
     let relid = fc_oid(fcinfo, 0, err)?;
     let is_table = fc_bool(fcinfo, 1, err)?;
@@ -247,7 +253,7 @@ pub fn run_store_rows(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(
         outfns.push(fa.u0 as u32);
     }
     // SAFETY: `SiftAggInput.ncols` is at offset 76.
-    unsafe { ptr::write(in_buf.cast::<u8>().add(76).cast::<i32>(), want.len() as i32) };
+    unsafe { ptr::write(in_buf.byte_add(76).cast::<i32>(), want.len() as i32) };
     let mut ba = SiftTestPgArgs {
         p0: in_buf,
         p1: estate,
@@ -266,8 +272,7 @@ pub fn run_store_rows(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(
             unsafe {
                 ptr::read(
                     in_buf
-                        .cast::<u8>()
-                        .add(12 + ((qatt - 1) as usize) * 2)
+                        .byte_add(12 + ((qatt - 1) as usize) * 2)
                         .cast::<i16>(),
                 ) as i32
             }
@@ -394,12 +399,7 @@ pub fn run_store_rows(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(
                     att as i16
                 } else {
                     unsafe {
-                        ptr::read(
-                            in_buf
-                                .cast::<u8>()
-                                .add(12 + ((att - 1) as usize) * 2)
-                                .cast::<i16>(),
-                        )
+                        ptr::read(in_buf.byte_add(12 + ((att - 1) as usize) * 2).cast::<i16>())
                     }
                 });
             }
@@ -539,7 +539,10 @@ pub unsafe extern "C" fn sift_rs_bridge_rel_hook(
     }
 }
 
-pub fn run_agg_guards(_fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
+pub fn run_agg_guards(
+    _fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> TestResult<(u64, bool)> {
     let mut a = SiftTestPgArgs {
         n0: 15,
         ..Default::default()
@@ -548,7 +551,10 @@ pub fn run_agg_guards(_fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<
     Ok((a.n1 as u64, false))
 }
 
-pub fn run_agg_query_rls(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
+pub fn run_agg_query_rls(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> TestResult<(u64, bool)> {
     let sql = fc_string(fcinfo, 0, err)?;
     let cs = CString::new(sql).unwrap_or_default();
     let mut a = SiftTestPgArgs {
@@ -611,7 +617,10 @@ fn spi_run_lines(sql: &str, bridges: i32, err: *mut SiftErrBuf) -> TestResult<Ve
     Ok(lines)
 }
 
-pub fn run_agg_check(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
+pub fn run_agg_check(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> TestResult<(u64, bool)> {
     let sql = fc_string(fcinfo, 0, err)?;
     let node = fc_string(fcinfo, 1, err)?;
     let (_, b_null, _) = fc_arg(fcinfo, 2, err)?;
@@ -685,7 +694,10 @@ pub fn run_agg_check(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u
     Ok((str_to_text_datum(&verdict, err)?, false))
 }
 
-pub fn run_agg_filter(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
+pub fn run_agg_filter(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> TestResult<(u64, bool)> {
     let indexoid = fc_oid(fcinfo, 0, err)?;
     let where_s = fc_string(fcinfo, 1, err)?;
     let (p_val, p_null, _) = fc_arg(fcinfo, 2, err)?;
@@ -769,7 +781,10 @@ pub fn run_agg_filter(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(
     Ok((make_i64_array(&ids, err)?, false))
 }
 
-pub fn run_agg_card(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
+pub fn run_agg_card(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> TestResult<(u64, bool)> {
     let sql = fc_string(fcinfo, 0, err)?;
     if let Ok(mut g) = CARD_RESULT.lock() {
         *g = CardResult::default();

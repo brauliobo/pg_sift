@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::pg_scan_host::{
     CF2ScanRelMeta, mcxt_cur, pg_exec_simple, sift_pg_scan_exec_op, sift_pg_scan_preagg_par_open,
@@ -49,8 +49,8 @@ use sift_pg_f2_storage::storage::common::pg_rs_call;
 pub unsafe extern "C" fn sift_rs_agg_scan_run_ext(
     spec: *const CSiftAggSpec,
     g: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
     snap: *mut c_void,
@@ -99,8 +99,8 @@ pub unsafe extern "C" fn sift_rs_agg_scan_run_ext(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_agg_scan_begin(
     spec: *const CSiftAggSpec,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
     quals: *const c_void,
@@ -148,7 +148,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
                 }
                 return Ok(());
             }
-            (*s).host = index;
+            (*s).host = index.cast();
             let mut meta = CF2ScanRelMeta::default();
             if !sift_pg_scan_rel_meta(index, false, &mut meta, err) || err_failed(err) {
                 return Ok(());
@@ -159,7 +159,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
             sift_pg_scan_exec_op(
                 1,
                 ptr::addr_of_mut!((*s).vet).cast(),
-                heap,
+                heap.cast(),
                 snap,
                 stats.cast(),
                 ptr::null_mut(),
@@ -167,7 +167,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
                 err,
             );
             return_on_error!(err, Ok(()));
-            (*s).rows_rel = heap;
+            (*s).rows_rel = heap.cast();
             (*s).rows_snap = snap;
             let cur_cx = mcxt_cur();
             sift_agg_vis_init(ptr::addr_of_mut!((*s).vis).cast(), cur_cx.cast());
@@ -180,8 +180,8 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
             );
             (*s).scan = sift_pg_scan_setup_op(
                 5,
-                heap,
-                index,
+                heap.cast(),
+                index.cast(),
                 snap,
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -206,7 +206,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
             let _ = sift_r3_rs_agg_scan_set_rows_bound(s.cast(), (*s).scan, err);
             return_on_error!(err, Ok(()));
             let mut nzones: c_int = 0;
-            let zones = zone_tests_impl(spec, index, star, &mut nzones, stats, err);
+            let zones = zone_tests_impl(spec, index.cast(), star, &mut nzones, stats, err);
             return_on_error!(err, Ok(()));
             scan_set_zones_impl((*s).scan, zones, nzones);
             scan_set_ext_impl((*s).scan, spec, index, err);
@@ -301,7 +301,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_morsel(
             if !(*s).plan_fenced {
                 sift_agg_vis_fence(
                     ptr::addr_of_mut!((*s).vis).cast(),
-                    (*s).host,
+                    (*s).host.cast(),
                     (*s).rows_snap,
                     pref.manifest_ver,
                 );
@@ -399,8 +399,8 @@ pub unsafe extern "C" fn sift_agg_scan_rows(
     rows: *mut c_void,
     totals: *mut c_void,
     star: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
     quals: *const c_void,

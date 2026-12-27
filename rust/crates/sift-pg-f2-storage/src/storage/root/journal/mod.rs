@@ -5,7 +5,7 @@ pub mod ops;
 pub mod prims;
 
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::{ptr, slice};
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -78,14 +78,14 @@ thread_local! {
 }
 
 pub(crate) struct PgJournal<'a> {
-    index: *mut c_void,
+    index: *mut HostRel,
     hdr: &'a SiftKeyJrnlHeader,
     buf: c_int,
     page: *const u8,
 }
 
 impl<'a> PgJournal<'a> {
-    pub(crate) fn new(index: *mut c_void, hdr: &'a SiftKeyJrnlHeader) -> Self {
+    pub(crate) fn new(index: *mut HostRel, hdr: &'a SiftKeyJrnlHeader) -> Self {
         Self {
             index,
             hdr,
@@ -228,7 +228,7 @@ pub(crate) fn is_trimmed(trim: u32, xmin: u32) -> bool {
 }
 
 pub(crate) unsafe fn read_header(
-    index: *mut c_void,
+    index: *mut HostRel,
 ) -> Result<Option<SiftKeyJrnlHeader>, SiftError> {
     let mut hdr = SiftKeyJrnlHeader {
         magic: 0,
@@ -244,13 +244,13 @@ pub(crate) unsafe fn read_header(
     };
     let mut present = false;
     // SAFETY: `sift_rs_journal_read_header` is non-throwing Rust using `SIFT_HOST_TRY`.
-    unsafe { sift_rs_journal_read_header(index.cast::<HostRel>(), &mut hdr, &mut present) }?;
+    unsafe { sift_rs_journal_read_header(index, &mut hdr, &mut present) }?;
     Ok(present.then_some(hdr))
 }
 
 pub(crate) unsafe fn track_state(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     key_att: i16,
 ) -> Result<(bool, [bool; 2], [u32; 2]), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
@@ -340,8 +340,8 @@ pub(crate) unsafe fn track_state(
 }
 
 pub(crate) unsafe fn triggers_match(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     h: &SiftKeyJrnlHeader,
 ) -> Result<bool, SiftError> {
     let (trackable, ok, witness) = unsafe { track_state(heap, index, kj_hdr_key_att(h.flags))? };
@@ -349,7 +349,7 @@ pub(crate) unsafe fn triggers_match(
 }
 
 pub(crate) unsafe fn journal_trim_xid(
-    index: *mut c_void,
+    index: *mut HostRel,
     h: &SiftKeyJrnlHeader,
 ) -> Result<u32, SiftError> {
     if (h.flags & SIFT_KJ_HDR_EMPTY) != 0 {
@@ -360,7 +360,7 @@ pub(crate) unsafe fn journal_trim_xid(
 }
 
 pub(crate) unsafe fn append_run(
-    index: *mut c_void,
+    index: *mut HostRel,
     h: &SiftKeyJrnlHeader,
     start_slot: usize,
     run: &[Held],
@@ -446,7 +446,13 @@ pub(crate) unsafe fn flush_held_impl() -> Result<(), SiftError> {
                 let mut meta = CJrnlRelMeta::default();
                 let ires = (|| -> Result<(), SiftError> {
                     let st = unsafe {
-                        sift_f2s3_jrnl_rel_meta_try(ptr::null_mut(), rel, false, &mut meta, &mut eb)
+                        sift_f2s3_jrnl_rel_meta_try(
+                            ptr::null_mut(),
+                            rel.cast(),
+                            false,
+                            &mut meta,
+                            &mut eb,
+                        )
                     };
                     if st != SiftStatus::Ok {
                         return Err(err_from_buf(st, &eb));
@@ -455,7 +461,7 @@ pub(crate) unsafe fn flush_held_impl() -> Result<(), SiftError> {
                         flushed += (j - i) as i32;
                         return Ok(());
                     }
-                    let Some(h) = (unsafe { read_header(rel)? }) else {
+                    let Some(h) = (unsafe { read_header(rel.cast())? }) else {
                         flushed += (j - i) as i32;
                         return Ok(());
                     };
@@ -466,13 +472,15 @@ pub(crate) unsafe fn flush_held_impl() -> Result<(), SiftError> {
                         while q < j && recs[q].slot == slot {
                             q += 1;
                         }
-                        unsafe { append_run(rel, &h, slot as usize, &recs[p..q], &mut flushed)? };
+                        unsafe {
+                            append_run(rel.cast(), &h, slot as usize, &recs[p..q], &mut flushed)?
+                        };
                         p = q;
                     }
                     Ok(())
                 })();
                 let ok_queue = ires.is_ok();
-                let cst = unsafe { sift_jrnl_index_close(rel, ok_queue, &mut eb) };
+                let cst = unsafe { sift_jrnl_index_close(rel.cast(), ok_queue, &mut eb) };
                 ires?;
                 if cst != SiftStatus::Ok {
                     return Err(err_from_buf(cst, &eb));

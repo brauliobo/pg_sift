@@ -7,7 +7,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::SiftMemTrackerC;
@@ -110,12 +110,11 @@ pub(super) struct ColRelInfo {
 }
 
 pub(super) unsafe fn col_rel_info(
-    index: *mut c_void,
+    index: *mut HostRel,
     private_cx: *mut HostMemCtx,
 ) -> Result<ColRelInfo, SiftError> {
     let mut r = SiftF1APgReq::sub(2)
-        .p(0, index)
-        .p(1, private_cx.cast())
+        .ptrs((index, private_cx))
         .b(0, !private_cx.is_null());
     // SAFETY: calls `sift_col_rel` / `sift_col_rel_private` under `SIFT_HOST_TRY`.
     unsafe { call3(5, &mut r)? };
@@ -147,11 +146,11 @@ pub(super) unsafe fn pg_make_row(
 ) -> Result<(), SiftError> {
     let mut r = SiftF1APgReq::sub(6)
         .p(1, col_rel)
-        .p(2, tid.cast_mut().cast())
-        .p(3, values.cast_mut().cast())
-        .p(4, isnull.cast_mut().cast())
-        .p(5, row.cast())
-        .p(6, mcxt.cast());
+        .p(2, tid.cast_mut())
+        .p(3, values.cast_mut())
+        .p(4, isnull.cast_mut())
+        .p(5, row)
+        .p(6, mcxt);
     // SAFETY: invokes `sift_col_make_row` under `SIFT_HOST_TRY` in `f1_pg_root_hooks.c`.
     unsafe { call3(19, &mut r) }
 }
@@ -192,13 +191,16 @@ pub(super) unsafe fn pg_progress_incr(param: i32, delta: i64) {
     };
 }
 
-pub(super) unsafe fn pg_build_heap_total(heap: *mut c_void) -> Result<(), SiftError> {
+pub(super) unsafe fn pg_build_heap_total(heap: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     // SAFETY: calls `sift_build_heap_total`.
     unsafe { pg::build_heap_total(heap) }
 }
 
-pub(super) unsafe fn pg_wt_begin(index: *mut c_void, mode: i32) -> Result<*mut c_void, SiftError> {
-    let r = unsafe { pg::wt_begin(index, mode) }?;
+pub(super) unsafe fn pg_wt_begin(
+    index: *mut sift_abi::HostRel,
+    mode: i32,
+) -> Result<*mut c_void, SiftError> {
+    let r = unsafe { pg::wt_begin(index.cast(), mode) }?;
     Ok(r)
 }
 
@@ -234,7 +236,7 @@ pub(crate) unsafe fn pg_mem_assert_within(mt: *mut SiftMemTrackerC) -> Result<()
     unsafe { pg::scan_mem_assert_within(mt.cast()) }
 }
 
-pub(super) unsafe fn pg_rel_nblocks(rel: *mut c_void) -> Result<u32, SiftError> {
+pub(super) unsafe fn pg_rel_nblocks(rel: *mut HostRel) -> Result<u32, SiftError> {
     let mut r = SiftF1APgReq::sub(14).p(0, rel);
     // SAFETY: calls `RelationGetNumberOfBlocks`.
     unsafe { call3(2, &mut r)? };
@@ -252,7 +254,7 @@ pub(super) struct ColSpill {
 }
 
 pub(super) struct ColBuild {
-    pub index: *mut c_void,
+    pub index: *mut HostRel,
     pub r: ColRelInfo,
     pub cxt: *mut HostMemCtx,
     pub pagecxt: *mut HostMemCtx,
@@ -392,7 +394,7 @@ impl ColBuild {
 }
 
 pub(crate) unsafe fn sift_r3_bld_publish_dir(
-    index: *mut c_void,
+    index: *mut HostRel,
     segs: *mut SiftSegEntry,
     nsegs: c_int,
     stamped: bool,
@@ -411,11 +413,11 @@ pub(crate) unsafe fn sift_r3_bld_publish_dir(
     }
 
     // SAFETY: publishes segments via `sift_dir_update`.
-    unsafe { pg::publish_segments(segs.cast(), nsegs, index) }
+    unsafe { pg::publish_segments(segs.cast(), nsegs, index.cast()) }
 }
 
 pub(crate) unsafe fn sift_r3_bld_init_meta(
-    index: *mut c_void,
+    index: *mut HostRel,
     is_empty: bool,
 ) -> Result<(), SiftError> {
     let wt = unsafe {
@@ -435,7 +437,7 @@ pub(crate) unsafe fn sift_r3_bld_init_meta(
     unsafe { pg_wt_finish(wt) }
 }
 
-pub(crate) unsafe fn sift_r3_bld_segs_bound(index: *mut c_void, nsbs: u32) -> c_int {
+pub(crate) unsafe fn sift_r3_bld_segs_bound(index: *mut HostRel, nsbs: u32) -> c_int {
     let Ok(cr) = (unsafe { col_rel_info(index, ptr::null_mut()) }) else {
         return SIFT_DIR_WIDE_MAX_I32;
     };
@@ -458,7 +460,7 @@ pub(super) unsafe fn colb_scan_watch(acc: *mut c_void) {
 }
 
 pub(super) unsafe fn colb_scan_report(
-    index: *mut c_void,
+    index: *mut HostRel,
     acc: *mut c_void,
 ) -> Result<(), SiftError> {
     let env = unsafe { build_env_info() };
@@ -503,7 +505,7 @@ pub(super) unsafe fn colb_scan_report(
             };
         }
     }
-    let sum_ptr = unsafe { acc.cast::<u8>().add(env.scan_sum_off).cast() };
+    let sum_ptr = unsafe { acc.byte_add(env.scan_sum_off).cast() };
     let mut nlz4 = 0;
     let mut nkept = 0;
     let mut detail: *mut c_char = ptr::null_mut();
@@ -516,7 +518,7 @@ pub(super) unsafe fn colb_scan_report(
             sum_ptr,
             rs_scan_leaf_name,
             rs_scan_terms,
-            index,
+            index.cast(),
             &mut nlz4,
             &mut nkept,
             &mut detail,
@@ -605,7 +607,7 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
         // SAFETY: dispatches by trampoline id registered in `f1_pg_index_scan.c`.
         unsafe {
             match id {
-                1 => adjust_indexes_impl(a, b).map(|_| 0),
+                1 => adjust_indexes_impl(a, b.cast()).map(|_| 0),
                 3 => build_cb_impl(a, b.cast(), c.cast(), d.cast()).map(|_| 0),
                 4 => price_cb_impl(a, b.cast(), c.cast(), d.cast()).map(|_| 0),
                 5 => sample_cb_impl(a, b.cast(), c.cast(), d.cast()).map(|_| 0),
@@ -628,7 +630,7 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
                     Ok(0)
                 }
                 13 => {
-                    set_rel_pathlist_impl(a, b)?;
+                    set_rel_pathlist_impl(a, b.cast())?;
                     Ok(0)
                 }
                 _ => Ok(0),
@@ -660,8 +662,8 @@ pub unsafe extern "C" fn sift_col_ambuildphasename(phase: i64) -> *mut c_char {
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_ambuild(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     info: *mut c_void,
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
@@ -688,16 +690,16 @@ pub unsafe extern "C" fn sift_col_ambuild(
 
 /// Public C entrypoint `sift_col_ambuildempty`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_ambuildempty(index: *mut c_void) {
+pub unsafe extern "C" fn sift_col_ambuildempty(index: *mut HostRel) {
     unsafe { pg_result(ptr::null_mut(), || sift_rs_colb_init_meta(index, true)) };
 }
 
-pub unsafe fn sift_colb_init_meta(index: *mut c_void) {
+pub unsafe fn sift_colb_init_meta(index: *mut HostRel) {
     unsafe { pg_result(ptr::null_mut(), || sift_rs_colb_init_meta(index, false)) };
 }
 
 pub unsafe fn sift_colb_publish(
-    index: *mut c_void,
+    index: *mut HostRel,
     segs: *mut SiftSegEntry,
     nsegs: c_int,
     stamped: bool,
@@ -713,7 +715,7 @@ pub unsafe fn sift_colb_budget(nslots: c_int) -> usize {
     unsafe { sift_rs_colb_budget(nslots) }
 }
 
-pub unsafe fn sift_colb_segs_bound(index: *mut c_void, nsbs: u32) -> c_int {
+pub unsafe fn sift_colb_segs_bound(index: *mut HostRel, nsbs: u32) -> c_int {
     unsafe { sift_rs_colb_segs_bound(index, nsbs) }
 }
 
@@ -738,7 +740,7 @@ pub unsafe extern "C" fn sift_scope_refuse(
 /// Public C entrypoint `sift_scope_report`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_report(
-    index: *mut c_void,
+    index: *mut HostRel,
     r: *const c_void,
     s: c_int,
     rows: u64,

@@ -10,7 +10,7 @@ use sift_abi::col::{
 };
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -55,7 +55,7 @@ fn keys_arm(r: &mut SiftCWbufReaderC) {
 }
 
 pub(crate) unsafe fn wbuf_open_lazy_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: &SiftSegEntryC,
     schema: *const SiftColSchema,
     mcxt: *mut HostMemCtx,
@@ -103,7 +103,7 @@ pub(crate) unsafe fn wbuf_load_heads_impl(r: &mut SiftCWbufReaderC) -> Result<()
 }
 
 pub(crate) unsafe fn wbuf_open_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: &SiftSegEntryC,
     schema: *const SiftColSchema,
     mcxt: *mut HostMemCtx,
@@ -121,7 +121,7 @@ pub(crate) unsafe fn wbuf_open_impl(
 /// Caller must pass valid pointers.
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_rs_cwbuf_open(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
     mcxt: *mut HostMemCtx,
@@ -216,7 +216,7 @@ unsafe fn advance_page(r: &mut SiftCWbufReaderC) -> Result<bool, SiftError> {
 }
 
 pub(crate) unsafe fn wbuf_page_dead_list_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     hs: usize,
     page: *mut u8,
     from: usize,

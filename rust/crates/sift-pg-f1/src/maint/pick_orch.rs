@@ -6,11 +6,11 @@ use crate::seg::seg_core::cseg_close_impl;
 use crate::seg::seg_core::cseg_live_impl;
 use crate::seg::seg_core::cseg_open_impl;
 use crate::seg::seg_core_exports::cseg_live_rows;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::MaybeUninit;
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::bm25::SiftSegEntry;
@@ -479,7 +479,7 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_maint_mostly_dead(
-    index: *mut c_void,
+    index: *mut HostRel,
     e: *const SiftSegEntry,
     mcxt: *mut HostMemCtx,
     dead_rewrite_pct: c_int,

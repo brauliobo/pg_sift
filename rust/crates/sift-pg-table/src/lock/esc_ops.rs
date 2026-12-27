@@ -219,7 +219,7 @@ fn take_intent(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn esc_before_row_lock_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     mode: c_int,
     wait_policy: c_int,
@@ -422,7 +422,7 @@ fn publish_lock(idx: usize) {
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn esc_promote_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     nparts: u32,
     mode: c_int,

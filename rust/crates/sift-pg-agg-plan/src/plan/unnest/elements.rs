@@ -191,10 +191,13 @@ pub fn array_test_parts_inner(e: *const c_void) -> Result<*mut c_void, SiftError
     Ok(parts)
 }
 
-pub fn array_test_ops_inner(root: *mut c_void, e: *const c_void) -> Result<f64, SiftError> {
+pub fn array_test_ops_inner(
+    root: *mut sift_abi::HostPlannerInfo,
+    e: *const c_void,
+) -> Result<f64, SiftError> {
     let (vals, arr) = call_values(e)?;
     let mut sr = SiftUnPgReq::default();
-    sr.p[0] = root;
+    sr.p[0] = root.cast();
     sr.p[1] = arr;
     sr.f64s[0] = ARRAY_DEFAULT_ELEMS;
     let n = cat_op(33, sr)?.f64s[0];
@@ -314,9 +317,12 @@ fn null_reads_walk(
     Ok(false)
 }
 
-fn reads_nulls_only(root: *mut c_void, e: *const c_void) -> Result<bool, SiftError> {
+fn reads_nulls_only(
+    root: *mut sift_abi::HostPlannerInfo,
+    e: *const c_void,
+) -> Result<bool, SiftError> {
     let mut pr = SiftUnPgReq::default();
-    pr.p[0] = root;
+    pr.p[0] = root.cast();
     let parse = plan_op(3, pr)?.p[0];
     let qn = node_inspect(parse)?;
     let mut nulls = 0;
@@ -382,7 +388,7 @@ pub unsafe fn members_column_inner(
                 && leaf >= 0
                 && !is_table
                 && typ == TEXTOID
-                && reads_nulls_only(*pv.root, e)?
+                && reads_nulls_only((*pv.root).cast(), e)?
             {
                 sift_agg_leaf_oid((*schema).cols.add(leaf as usize))
             } else {

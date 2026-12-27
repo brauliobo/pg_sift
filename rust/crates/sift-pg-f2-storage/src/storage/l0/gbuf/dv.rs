@@ -5,7 +5,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::gbuf_algo::{
     DvDescSnap, dv_cov_granule_clean, dv_cov_matches, dv_desc_is_older, dv_part_takes_delta,
 };
@@ -76,7 +76,7 @@ pub unsafe fn sift_f2_pin_take_desc(pin_p: *mut c_void, d: *const CPartDesc) {
     }
 }
 
-fn pin_load_dv(rel: *mut c_void, pin: CPinPtr, d: *const CPartDesc) -> Result<(), SiftError> {
+fn pin_load_dv(rel: *mut HostRel, pin: CPinPtr, d: *const CPartDesc) -> Result<(), SiftError> {
     // SAFETY: reads DV descriptor snapshot from valid `d`.
     let snap = unsafe { read_desc_snap(d) };
     let mut cx = ptr::null_mut();
@@ -97,7 +97,7 @@ fn pin_load_dv(rel: *mut c_void, pin: CPinPtr, d: *const CPartDesc) -> Result<()
         let (old, ng, gdir) = unsafe {
             (
                 sift_r3_mcxt_switch(cx),
-                *pin.part().cast::<u8>().add(48).cast::<u32>() as usize,
+                *pin.part().byte_add(48).cast::<u32>() as usize,
                 pin.gdir(),
             )
         };
@@ -167,7 +167,7 @@ fn pin_load_dv(rel: *mut c_void, pin: CPinPtr, d: *const CPartDesc) -> Result<()
 }
 
 fn pin_dv_ensure(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: CPinPtr,
     have_slen: bool,
     cur_slen: u32,
@@ -214,7 +214,7 @@ fn pin_dv_ensure(
 }
 
 fn pin_dv_cov_clean(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: CPinPtr,
     g: u32,
     have_slen: &mut bool,
@@ -359,13 +359,16 @@ fn pin_dv_cov_clean(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_pin_dv`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_pin_dv(p_0: *mut c_void, p_1: *mut c_void) -> *const CDv {
+pub unsafe extern "C" fn sift_f2_pin_dv(
+    p_0: *mut sift_abi::HostRel,
+    p_1: *mut c_void,
+) -> *const CDv {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe { pg_result_out(p_0, core::ptr::null(), |out| sift_r3_pin_dv(p_0, p_1, out)) }
 }
 
 pub unsafe fn sift_r3_pin_dv(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin_p: *mut c_void,
     out: *mut *const CDv,
 ) -> Result<(), SiftError> {
@@ -381,7 +384,7 @@ pub unsafe fn sift_r3_pin_dv(
 /// Caller upholds C-ABI invariants for `sift_f2_pin_dv_granule`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_dv_granule(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: *mut c_void,
     p_2: u32,
 ) -> *const CDvGran {
@@ -394,7 +397,7 @@ pub unsafe extern "C" fn sift_f2_pin_dv_granule(
 }
 
 pub unsafe extern "C" fn sift_r3_pin_dv_granule(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin_p: *mut c_void,
     g: u32,
     out: *mut *const CDvGran,

@@ -5,7 +5,7 @@ use core::mem::zeroed;
 use core::ptr;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::tail_plan::Extent;
 use sift_host::SiftError;
 
@@ -31,7 +31,7 @@ use super::collect::{
 };
 
 pub(super) unsafe fn add_scopes(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     t: &mut CTail,
     high_water: u32,
 ) -> Result<(), SiftError> {

@@ -240,7 +240,7 @@ pub unsafe fn sift_r3_part_stream_begin(
             let nc = (*f).ncols.max(1);
 
             *w.bs() = bs.cast();
-            *w.rel() = b.index();
+            *w.rel() = b.index().cast();
             *w.rel_info() = f;
             *w.part_id() = (*(*b.splits()).add(part_idx as usize)).id as u32;
             let mut pgen = 0u64;

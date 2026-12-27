@@ -47,7 +47,7 @@ fn dim_clauses(
 }
 
 pub fn join_rel_raises_impl(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *const c_void,
     rels: *mut c_void,
 ) -> Result<bool, SiftError> {
@@ -70,17 +70,20 @@ pub fn join_rel_raises_impl(
         backend::jstar_fuse::op_jstar,
         SiftPbLeafArgs::default()
             .with_u(&[8, u64::from(rti.kind == RTE_SUBQUERY)])
-            .with_p(&[root, rte, pair, rli.subroot, rti.subquery]),
+            .ptrs((root, rte, pair, rli.subroot, rti.subquery)),
     )?;
     Ok(a.u[0] != 0)
 }
 
-fn rinfos_memoize_may_raise(root: *mut c_void, rinfos: *const c_void) -> Result<bool, SiftError> {
+fn rinfos_memoize_may_raise(
+    root: *mut sift_abi::HostPlannerInfo,
+    rinfos: *const c_void,
+) -> Result<bool, SiftError> {
     let mut raises = false;
     for i in 0..list_len(rinfos) {
         let rii = query::restrict_info(list_nth(rinfos, i));
         if (rii.flags & 1) == 0 && node_tag(rii.clause) != TAG_SUBPLAN {
-            let a = pb_op2(backend::jstar_fuse::op_jstar, 24, root, rii.clause)?;
+            let a = pb_op2(backend::jstar_fuse::op_jstar, 24, root.cast(), rii.clause)?;
             raises |= a.u[0] != 0;
         }
     }
@@ -88,7 +91,7 @@ fn rinfos_memoize_may_raise(root: *mut c_void, rinfos: *const c_void) -> Result<
 }
 
 pub fn join_memoize_params_may_raise_impl(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     sh: *const c_void,
 ) -> Result<bool, SiftError> {
     let si = pb_op1(backend::jstar_fuse::op_jstar, 25, sh.cast_mut())?;
@@ -103,7 +106,7 @@ pub fn join_memoize_params_may_raise_impl(
         return Ok(true);
     }
     if !series_args.is_null() {
-        let a = pb_op2(backend::jstar_fuse::op_jstar, 26, root, series_args)?;
+        let a = pb_op2(backend::jstar_fuse::op_jstar, 26, root.cast(), series_args)?;
         if a.u[0] != 0 {
             return Ok(true);
         }
@@ -125,14 +128,19 @@ pub fn join_memoize_params_may_raise_impl(
                 } else {
                     fe
                 };
-                let a = pb_op2(backend::jstar_fuse::op_jstar, 26, root, expr)?;
+                let a = pb_op2(backend::jstar_fuse::op_jstar, 26, root.cast(), expr)?;
                 if a.u[0] != 0 {
                     return Ok(true);
                 }
             }
         }
     }
-    let pq_a = pb_op2(backend::jstar_fuse::op_jstar, 12, root, sh.cast_mut())?;
+    let pq_a = pb_op2(
+        backend::jstar_fuse::op_jstar,
+        12,
+        root.cast(),
+        sh.cast_mut(),
+    )?;
     let pquals = pq_a.p[0];
     for d in 0..nd {
         let mut di = SiftPbLeafArgs::default();
@@ -146,7 +154,7 @@ pub fn join_memoize_params_may_raise_impl(
         for k in 0..(di.i[0] as i32) {
             let mut pr = SiftPbLeafArgs::default();
             pr.u[0] = 28; // agg_planned_expr_may_raise_after(root, sh->dim[d].probe[k], pquals)
-            pr.p[0] = root;
+            pr.p[0] = root.cast();
             pr.p[1] = sh.cast_mut();
             pr.p[2] = pquals;
             pr.i[0] = d as i64;

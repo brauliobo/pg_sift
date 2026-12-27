@@ -18,7 +18,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_shm::RelFileLocator;
 use sift_table_am::vm_sweep::SIFT_VM_LOCK_SLOTS;
@@ -165,18 +165,18 @@ fn to_shm_loc(a: CRelFileLocator) -> RelFileLocator {
 
 /* ---- VM Lease host helpers ---- */
 
-pub unsafe fn vml_is_active(rel: *mut c_void) -> bool {
+pub unsafe fn vml_is_active(rel: *mut HostRel) -> bool {
     let flags = crate::pg_leaf::rel_flags(rel);
     (flags & (1 << 5)) != 0 && (flags & ((1 << 0) | (1 << 1))) == 0
 }
 
-pub unsafe fn vml_is_temp_or_recovery(rel: *mut c_void) -> bool {
+pub unsafe fn vml_is_temp_or_recovery(rel: *mut HostRel) -> bool {
     let flags = crate::pg_leaf::rel_flags(rel);
     (flags & ((1 << 0) | (1 << 1))) != 0
 }
 
 pub unsafe fn vml_rel_info(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     loc: *mut RelFileLocator,
     rid: *mut u32,
     hash: *mut u32,
@@ -290,7 +290,7 @@ pub unsafe fn vml_rel_gone_try(
 }
 
 pub unsafe fn vml_meta_counts_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     act: *mut bool,
     tot: *mut u64,
     vis: *mut u32,
@@ -310,7 +310,7 @@ pub unsafe fn vml_meta_counts_try(
 
 /* ---- VM Recycle SHM helpers ---- */
 
-pub unsafe fn vmr_rel_loc_temp(rel: *mut c_void, loc: &mut RelFileLocator) -> bool {
+pub unsafe fn vmr_rel_loc_temp(rel: *mut HostRel, loc: &mut RelFileLocator) -> bool {
     let mut cloc = CRelFileLocator::default();
     let mut flags = 0u8;
     unsafe { sift_f2_pg_rel_info(rel, &mut cloc, ptr::null_mut(), ptr::null_mut(), &mut flags) };
@@ -510,7 +510,7 @@ pub unsafe fn vmr_delete_db(mut db: u32) {
 /* ---- VM Clear / Orphan / Store / CD Newest helpers ---- */
 
 pub unsafe fn vmc_can_clear_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out_st: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let flags = crate::pg_leaf::rel_flags(rel);
@@ -531,7 +531,7 @@ pub unsafe fn vmc_can_clear_try(
 }
 
 pub unsafe fn vmc_lock_stripe_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     stripe: u32,
     out_loc: &mut RelFileLocator,
     out_new: *mut bool,
@@ -559,7 +559,7 @@ pub unsafe fn vmc_lock_stripe_try(
 }
 
 pub unsafe fn vmc_clear_one_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     vb: u32,
     out_xid: &mut u64,
     out_loc: &mut RelFileLocator,
@@ -597,12 +597,12 @@ pub unsafe fn vmc_clear_one_try(
 }
 
 struct VmClearRangesCtx {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     vmbuf: c_int,
 }
 
 pub unsafe fn vmc_clear_ranges_begin_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ctx_out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let _ = crate::pg_leaf::vm_call_u64_b(
@@ -714,7 +714,7 @@ pub unsafe fn vmo_my_db() -> u32 {
     unsafe { sift_f2_pg_my_db() }
 }
 
-pub unsafe fn vmo_relid(rel: *mut c_void) -> u32 {
+pub unsafe fn vmo_relid(rel: *mut HostRel) -> u32 {
     let rid = crate::pg_leaf::rel_id(rel);
     rid
 }
@@ -779,7 +779,7 @@ pub unsafe fn vmo_visit(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn vm_store_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     en: bool,
     cnt: bool,
     av: u32,

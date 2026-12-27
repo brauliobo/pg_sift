@@ -134,7 +134,7 @@ pub struct CSiftAttrBlock {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStreamReader {
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
     pub mcxt: *mut c_void,
     pub extents: *const CSiftExtent,
     pub nextents: c_int,
@@ -166,7 +166,7 @@ pub struct CSiftStreamReader {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftSegment {
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
     pub entry: SiftSegEntry,
     pub hdr: *mut CSiftSegHeaderData,
     pub sr: CSiftStreamReader,
@@ -287,7 +287,7 @@ pub struct CSiftLive2RegionRef {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftLive {
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
     pub seg_gen: u64,
     pub first: u32,
     pub npages: u32,

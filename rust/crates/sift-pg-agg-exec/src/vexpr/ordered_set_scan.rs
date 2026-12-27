@@ -12,7 +12,7 @@ use core::mem::MaybeUninit;
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::inline::{sift_agg_spec_part_is_table, sift_agg_spec_part_oid};
@@ -579,15 +579,15 @@ pub unsafe fn open_scan_run_inner(
     group: *mut c_void,
     ops: *const c_void,
     estate: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stats: *mut CSiftAggScanStats,
 ) -> Result<(), SiftError> {
     // Allocate PG-backed SiftAggInput + OpenScanRunCtx via `SCAN_OP_OPEN_SCAN_INIT`.
     let mut init_a = SiftCoreBArgs {
         p0: estate,
-        p1: heap,
-        p2: index,
+        p1: heap.cast(),
+        p2: index.cast(),
         ..SiftCoreBArgs::default()
     };
     cb_scan(SCAN_OP_OPEN_SCAN_INIT, &mut init_a)?;

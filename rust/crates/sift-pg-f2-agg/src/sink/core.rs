@@ -7,7 +7,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
 
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in, sift_host_pg_mcxt_reset};
@@ -75,7 +75,7 @@ unsafe fn alloc_pull_field<T>(
 }
 
 unsafe fn pull_new(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *mut c_void,
     spec_in: *const CSiftF2PullSpec,
     err: *mut SiftErrBuf,
@@ -103,9 +103,9 @@ unsafe fn pull_new(
 
     // SAFETY: initializes `index`, `snap`, `xc`, and copies `spec`.
     unsafe {
-        *pull_field_mut::<*mut c_void>(p, OFF_INDEX) = rel;
+        *pull_field_mut::<*mut c_void>(p, OFF_INDEX) = rel.cast();
         *pull_field_mut::<*mut c_void>(p, OFF_SNAP) = snap;
-        sift_f2as_pg_xid_cache_init(p.cast::<u8>().add(48).cast(), snap);
+        sift_f2as_pg_xid_cache_init(p.byte_add(48).cast(), snap);
         let sp = &mut *pull_spec_mut_ptr(p);
         *sp = sp_in;
         sp.col = dup_host_array(cx, sp_in.col, sp_in.ncols, 8);
@@ -232,7 +232,7 @@ unsafe fn pull_vectors(p: *mut c_void) {
 /// # Safety
 /// Pointers must be valid.
 pub unsafe extern "C" fn sift_r3_rs_pull_begin(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *mut c_void,
     spec: *const CSiftF2PullSpec,
     out: *mut *mut c_void,
@@ -274,7 +274,7 @@ pub unsafe extern "C" fn sift_r3_rs_pull_begin(
 /// # Safety
 /// Pointers must be valid.
 pub unsafe extern "C" fn sift_r3_rs_pull_begin_units(
-    index: *mut c_void,
+    index: *mut HostRel,
     snap: *mut c_void,
     spec: *const CSiftF2PullSpec,
     staged: *const c_void,
@@ -315,7 +315,7 @@ pub unsafe extern "C" fn sift_f2_pull_stats(p: *const c_void) -> *const c_void {
         return ptr::null();
     }
     // SAFETY: `OFF_STATS` points to `p->stats`.
-    unsafe { p.cast::<u8>().add(OFF_STATS).cast::<c_void>() }
+    unsafe { p.byte_add(OFF_STATS).cast::<c_void>() }
 }
 
 /// Rust worker behind `sift_f2_pull_end` (`ext.c`).

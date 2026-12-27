@@ -6,8 +6,8 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
-use sift_abi::HostMemCtx;
 use sift_abi::ffi::CItemPointerData;
+use sift_abi::{HostMemCtx, HostRel};
 
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
@@ -56,7 +56,7 @@ pub unsafe fn wbuf_encode_row(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_append(
-    index: *mut c_void,
+    index: *mut HostRel,
     h: *mut SiftCWbufHintC,
     schema: *const SiftColSchema,
     row: *const SiftColRowC,
@@ -87,7 +87,7 @@ pub unsafe fn sift_cwbuf_stream_next(s: *mut c_void, b: *mut SiftColBatchC) -> b
 }
 
 pub unsafe fn sift_cwbuf_stream_open(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
     stamp: *mut SiftXWaitC,
@@ -110,7 +110,7 @@ pub unsafe fn sift_cwbuf_stream_close(s: *mut c_void) {
 }
 
 pub unsafe fn sift_cwbuf_bulkdelete(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntryC,
     _schema: *const SiftColSchema,
     cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
@@ -125,7 +125,7 @@ pub unsafe fn sift_cwbuf_bulkdelete(
 }
 
 pub unsafe fn sift_cwbuf_pages(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntryC,
     n: *mut c_int,
 ) -> *mut c_void {
@@ -138,7 +138,7 @@ pub unsafe fn sift_cwbuf_pages(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_summary(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntryC,
     nrows: *mut u64,
     npages: *mut u64,
@@ -156,14 +156,14 @@ pub unsafe extern "C" fn sift_cwbuf_pending(index: *mut u32) -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cwbuf_flush(index: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_cwbuf_flush(index: *mut HostRel) -> bool {
     unsafe { pg_result_out(index, false, |o| sift_rs_cwbuf_flush(index, o)) }
 }
 
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_pend(
-    index: *mut c_void,
+    index: *mut HostRel,
     h: *mut SiftCWbufHintC,
     schema: *const SiftColSchema,
     row: *const SiftColRowC,
@@ -179,7 +179,7 @@ pub unsafe extern "C" fn sift_cwbuf_pend(
 }
 
 pub unsafe fn wbuf_count_rows(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntryC,
     first_only: bool,
 ) -> u64 {
@@ -191,26 +191,26 @@ pub unsafe fn wbuf_count_rows(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cwbuf_seal(index: *mut c_void, force: bool) -> u64 {
+pub unsafe extern "C" fn sift_cwbuf_seal(index: *mut HostRel, force: bool) -> u64 {
     unsafe { pg_rs_call_out(index, 0u64, |o, eb| sift_rs_cwbuf_seal(index, force, o, eb)) }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cwbuf_rotate(index: *mut c_void) -> u64 {
+pub unsafe extern "C" fn sift_cwbuf_rotate(index: *mut HostRel) -> u64 {
     unsafe { pg_result_out(index, 0u64, |o| sift_rs_cwbuf_rotate(index, o)) }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cwbuf_seal_vacuum(index: *mut c_void) -> u64 {
+pub unsafe extern "C" fn sift_cwbuf_seal_vacuum(index: *mut HostRel) -> u64 {
     unsafe { pg_result_out(index, 0u64, |o| sift_rs_cwbuf_seal_vacuum(index, o)) }
 }
 
-pub unsafe fn sift_cwbuf_flag_sealed(index: *mut c_void, entry: *const SiftSegEntryC) {
+pub unsafe fn sift_cwbuf_flag_sealed(index: *mut HostRel, entry: *const SiftSegEntryC) {
     unsafe { pg_rs_call(index, |eb| sift_rs_cwbuf_flag_sealed(index, entry, eb)) };
 }
 
 pub unsafe fn sift_cwbuf_inserted_since(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
     x: u32,
@@ -224,7 +224,7 @@ pub unsafe fn sift_cwbuf_inserted_since(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn wbuf_arena_put(
-    index: *mut c_void,
+    index: *mut HostRel,
     seg_gen: u64,
     tid: *const CItemPointerData,
     xmin: u32,
@@ -239,7 +239,7 @@ pub unsafe fn wbuf_arena_put(
     }
 }
 
-pub unsafe fn wbuf_arena_full(index: *mut c_void, seg_gen: u64, limit: usize) -> bool {
+pub unsafe fn wbuf_arena_full(index: *mut HostRel, seg_gen: u64, limit: usize) -> bool {
     unsafe {
         pg_rs_call_out(index, false, |o, eb| {
             sift_rs_wbuf_arena_full(index, seg_gen, limit, o, eb)
@@ -247,7 +247,7 @@ pub unsafe fn wbuf_arena_full(index: *mut c_void, seg_gen: u64, limit: usize) ->
     }
 }
 
-pub unsafe fn sift_cwbuf_arena_asked_back(index: *mut c_void) -> bool {
+pub unsafe fn sift_cwbuf_arena_asked_back(index: *mut HostRel) -> bool {
     unsafe {
         pg_rs_call_out(index, false, |o, eb| {
             sift_rs_cwbuf_arena_asked_back(index, o, eb)
@@ -255,7 +255,7 @@ pub unsafe fn sift_cwbuf_arena_asked_back(index: *mut c_void) -> bool {
     }
 }
 
-pub unsafe fn sift_cwbuf_arena_drop(index: *mut c_void, seg_gen: u64) {
+pub unsafe fn sift_cwbuf_arena_drop(index: *mut HostRel, seg_gen: u64) {
     unsafe { pg_rs_call(index, |eb| sift_rs_cwbuf_arena_drop(index, seg_gen, eb)) };
 }
 
@@ -287,8 +287,8 @@ use crate::store_ops::zone::{
 pub struct SiftStoreParOpsC {
     pub begin: unsafe extern "C" fn(
         *const c_void,
-        *mut c_void,
-        *mut c_void,
+        *mut sift_abi::HostRel,
+        *mut sift_abi::HostRel,
         *const c_void,
         c_int,
         *const c_void,
@@ -342,14 +342,18 @@ pub struct SiftZoneOpsC {
     pub batch_cols: c_int,
     pub in_keys_max: u32,
     pub _pad2: u32,
-    pub compile_quals:
-        unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut HostMemCtx) -> *mut c_void,
-    pub bind_quals: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void),
+    pub compile_quals: unsafe extern "C" fn(
+        *mut sift_abi::HostRel,
+        *mut c_void,
+        *mut c_void,
+        *mut HostMemCtx,
+    ) -> *mut c_void,
+    pub bind_quals: unsafe extern "C" fn(*mut sift_abi::HostRel, *mut c_void, *mut c_void),
     pub quals_keys: unsafe extern "C" fn(*const c_void, *mut *mut c_void, *mut c_int) -> bool,
     pub scan_table: unsafe extern "C" fn(
         *const c_void,
         *mut c_void,
-        *mut c_void,
+        *mut sift_abi::HostRel,
         *const c_void,
         *mut c_void,
         *const u64,
@@ -362,8 +366,8 @@ pub struct SiftZoneOpsC {
     pub scan_run: unsafe extern "C" fn(
         *const c_void,
         *mut c_void,
-        *mut c_void,
-        *mut c_void,
+        *mut sift_abi::HostRel,
+        *mut sift_abi::HostRel,
         *const c_void,
         c_int,
         *mut c_void,
@@ -378,8 +382,8 @@ pub struct SiftZoneOpsC {
     pub scan_arms: unsafe extern "C" fn(
         *mut c_void,
         *const c_void,
-        *mut c_void,
-        *mut c_void,
+        *mut sift_abi::HostRel,
+        *mut sift_abi::HostRel,
         *const c_void,
         c_int,
         *mut c_void,

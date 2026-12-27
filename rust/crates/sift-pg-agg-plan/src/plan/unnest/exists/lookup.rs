@@ -54,10 +54,13 @@ struct TablesampleWalk {
     found: bool,
 }
 
-pub fn initplan_of(root: *mut c_void, pr: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn initplan_of(
+    root: *mut sift_abi::HostPlannerInfo,
+    pr: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
     let mut r = SiftUnPgReq::default();
     r.i32s[0] = 15;
-    r.p[0] = root;
+    r.p[0] = root.cast();
     r.p[1] = pr;
     Ok(plan_op(56, r)?.p[0])
 }
@@ -120,7 +123,7 @@ unsafe extern "C" fn tablesample_walk_cb(
         }
         if ni.tag == TAG_PARAM {
             if !w.inits.is_null() && ni.i32s[0] == PARAM_EXEC {
-                let isp = initplan_of(w.inits, n)?;
+                let isp = initplan_of(w.inits.cast(), n)?;
                 if !isp.is_null() {
                     return walk_subroot(w, node_inspect(isp)?.i32s[2]);
                 }

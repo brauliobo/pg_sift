@@ -386,7 +386,7 @@ pub unsafe extern "C" fn sift_agg_explain_count(es: *mut c_void, label: *const c
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_add_path(
-    output_rel: *mut c_void,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     methods: *const c_void,
     startup: f64,
     total: f64,
@@ -417,7 +417,7 @@ pub unsafe extern "C" fn sift_agg_add_path(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_make_path(
-    output_rel: *mut c_void,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     methods: *const c_void,
     startup: f64,
     total: f64,
@@ -446,7 +446,7 @@ pub unsafe extern "C" fn sift_agg_make_path(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_make_parallel_path(
-    output_rel: *mut c_void,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     methods: *const c_void,
     startup: f64,
     total: f64,
@@ -477,9 +477,9 @@ pub unsafe extern "C" fn sift_agg_make_parallel_path(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_stage_target(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     stage: u32,
-    output_rel: *mut c_void,
+    output_rel: *mut sift_abi::HostRelOptInfo,
 ) {
     let t = node_get(47, p2u(root), 100 + u64::from(stage))[0];
     node_set(23, p2u(output_rel), 0, t, 0);
@@ -515,7 +515,7 @@ pub unsafe extern "C" fn sift_agg_spec_collect_params(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_plan_scan(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     best: *mut c_void,
     tlist: *mut c_void,
     methods: *const c_void,
@@ -593,8 +593,8 @@ pub unsafe extern "C" fn sift_agg_scan_tlist(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_postgres_path(
-    root: *mut c_void,
-    input_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
     out: *mut c_void,
     target: *mut c_void,
     having: *mut c_void,
@@ -617,8 +617,8 @@ pub unsafe extern "C" fn sift_agg_postgres_path(
 }
 
 pub unsafe extern "C" fn sift_agg_postgres_serial_path(
-    root: *mut c_void,
-    input_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
     out: *mut c_void,
     target: *mut c_void,
     having: *mut c_void,
@@ -645,7 +645,10 @@ pub unsafe fn sift_agg_postgres_join_path(p: *mut CAggPlan) -> *mut c_void {
     u2p(unsafe { run_pg(0u64, || postgres_join_path_impl(p)) })
 }
 
-pub unsafe extern "C" fn sift_agg_price_distinct_sorts(root: *mut c_void, out: *mut c_void) {
+pub unsafe extern "C" fn sift_agg_price_distinct_sorts(
+    root: *mut sift_abi::HostPlannerInfo,
+    out: *mut c_void,
+) {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg((), || price_distinct_sorts_impl(p2u(root), p2u(out))) };
 }

@@ -3,7 +3,7 @@
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostRel, SiftErrBuf};
 
 use crate::preagg::{elem_month, filter};
 use crate::source::totals;
@@ -298,7 +298,7 @@ pub(crate) unsafe fn star_dim_int_keys_ok(
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
     pub(crate) fn sift_f2e_pg_part_read_sec(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         part: *const c_void,
         zs: *const c_void,
         off: u64,
@@ -314,7 +314,7 @@ unsafe extern "C" {
 /// `rel`, `part`, `zs`, `out` must be valid pointers.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn read_zone_at(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     zs: *const c_void,
     leaf: core::ffi::c_int,

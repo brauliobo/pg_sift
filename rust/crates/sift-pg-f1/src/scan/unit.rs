@@ -8,7 +8,7 @@ use core::ptr;
 use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::format::{SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::ws::cseg_zone_try;
 use crate::abi::ws::{SiftColUnitC, SiftColZoneC};
@@ -270,7 +270,7 @@ pub(crate) unsafe fn segments_current_impl(
         let v = crate::store::directory_exports::sift_dir_version_peek(dirbuf);
         let checked: u32 = src_field(src, CS_OFF_DIR_CHECKED);
         if v != checked {
-            let index: *mut c_void = src_field(src, CS_OFF_INDEX);
+            let index: *mut HostRel = src_field(src, CS_OFF_INDEX);
             let mut now = ptr::null_mut();
             check_status(dir_read_segs_try(index, &mut now, err))?;
             let dir: *const u8 = src_field(src, CS_OFF_DIR);

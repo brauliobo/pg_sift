@@ -230,7 +230,7 @@ unsafe fn lazy_open_stored_rs(
         let u = &*(*m).u;
         let opened = sift_pg_map_stored_open(
             st,
-            u.vet_heap,
+            u.vet_heap.cast(),
             u.host,
             (*cand).oid,
             (*(*m).spec).fact_quals,

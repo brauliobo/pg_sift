@@ -231,7 +231,7 @@ pub(crate) fn opt_str_at(base: *const c_void, off: c_int) -> *const c_char {
         ptr::null()
     } else {
         // SAFETY: PG `GET_STRING_RELOPTION` stores a positive byte offset from struct base.
-        unsafe { base.cast::<u8>().add(off as usize).cast::<c_char>() }
+        unsafe { base.byte_add(off as usize).cast::<c_char>() }
     }
 }
 

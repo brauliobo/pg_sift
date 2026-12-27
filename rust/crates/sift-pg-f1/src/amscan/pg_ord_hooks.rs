@@ -104,7 +104,7 @@ unsafe fn group_equality(
 #[allow(clippy::too_many_arguments)]
 unsafe fn add_pair_paths(
     root: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     rel_r: &pg::RelationInfo,
     ii: *mut c_void,
     ii_r: &pg::IndexInfo,
@@ -210,14 +210,14 @@ unsafe fn add_pair_paths(
 
 pub(crate) unsafe fn add_ordered_paths_pg_try(
     root: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let env = unsafe { cost_env() };
-        let rrel = unsafe { pg::scan_relation_info(rel, false, core::ptr::null_mut()) };
+        let rrel = unsafe { pg::scan_relation_info(rel.cast(), false, core::ptr::null_mut()) };
         let inherited = unsafe { inherited_relation(root, rrel.6) };
-        if inherited || !unsafe { pg::has_useful_pathkeys(root, rel) }? {
+        if inherited || !unsafe { pg::has_useful_pathkeys(root, rel.cast()) }? {
             return Ok(());
         }
         let mut added = ptr::null_mut();
@@ -336,10 +336,13 @@ unsafe fn probe_loops(root_r: &pg::PlannerInfo, outer: *mut c_void) -> f64 {
     loops.max(1.0)
 }
 
-unsafe fn add_address_paths(root: *mut c_void, rel: *mut c_void) -> Result<(), SiftError> {
+unsafe fn add_address_paths(
+    root: *mut c_void,
+    rel: *mut sift_abi::HostRel,
+) -> Result<(), SiftError> {
     let env = unsafe { cost_env() };
     let rroot = unsafe { pg::query_info(root) };
-    let rrel = unsafe { pg::scan_relation_info(rel, false, core::ptr::null_mut()) };
+    let rrel = unsafe { pg::scan_relation_info(rel.cast(), false, core::ptr::null_mut()) };
     let mut added = ptr::null_mut();
     let np = unsafe { list_len(rrel.3) };
     for i in 0..np {
@@ -521,7 +524,7 @@ unsafe fn point_lookup_only(
                 ord_raw
             })?
         };
-        let _ = unsafe { pg::invalidate(idx) };
+        let _ = unsafe { pg::invalidate(idx.cast()) };
         let qn = root_r.5;
         let qni = unsafe { node_inspect(qn) };
         let quals = if qni.0 == TAG_BOOL_EXPR && qni.4 {
@@ -592,11 +595,11 @@ unsafe fn plain_index_for_rows_only(
 
 pub(crate) unsafe fn adjust_indexes_impl(
     root: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
 ) -> Result<(), SiftError> {
     let env = unsafe { cost_env() };
     let rroot = unsafe { pg::query_info(root) };
-    let rrel = unsafe { pg::scan_relation_info(rel, false, core::ptr::null_mut()) };
+    let rrel = unsafe { pg::scan_relation_info(rel.cast(), false, core::ptr::null_mut()) };
     let mut list = rrel.2;
     let mut i = 0i32;
     while i < unsafe { list_len(list) } {
@@ -609,7 +612,7 @@ pub(crate) unsafe fn adjust_indexes_impl(
                 let _ = unsafe { index_close(idx, NO_LOCK) };
                 if jres? {
                     list = unsafe { pg::list_delete_nth_cell(list, i) }?;
-                    let _ = unsafe { pg::scan_relation_info(rel, true, list) };
+                    let _ = unsafe { pg::scan_relation_info(rel.cast(), true, list) };
                     continue;
                 }
             }
@@ -625,7 +628,7 @@ pub(crate) unsafe fn adjust_indexes_impl(
 
 pub(crate) unsafe fn set_rel_pathlist_impl(
     root: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
 ) -> Result<(), SiftError> {
     unsafe { add_address_paths(root, rel)? };
     let mut eb = SiftErrBuf::zeroed();
@@ -673,7 +676,7 @@ pub unsafe extern "C" fn sift_col_amcostestimate(
 
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-pub unsafe fn sift_col_add_ordered_paths(root: *mut c_void, rel: *mut c_void) {
+pub unsafe fn sift_col_add_ordered_paths(root: *mut c_void, rel: *mut sift_abi::HostRel) {
     // SAFETY: `pg_rs_call` drops locals before any PG error raise.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

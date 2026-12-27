@@ -11,7 +11,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::varint::{put_varint, zigzag};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::src::SiftDirSnapshotC;
@@ -46,7 +46,7 @@ pub(crate) fn corrupt_index(msg: impl Into<String>) -> SiftError {
 ///
 /// # Safety
 /// `index` must be a valid PostgreSQL `Relation`.
-pub unsafe extern "C" fn wbuf_limit_pages(index: *mut c_void) -> u32 {
+pub unsafe extern "C" fn wbuf_limit_pages(index: *mut HostRel) -> u32 {
     // SAFETY: queries index options `write_buffer_limit`.
     let kb = unsafe { write_buffer_limit_kb(index) };
     let pages = (kb * 1024) / (BLCKSZ as u64);
@@ -57,7 +57,7 @@ pub unsafe extern "C" fn wbuf_limit_pages(index: *mut c_void) -> u32 {
 ///
 /// # Safety
 /// `c` must be a valid writable `PageCursor*`.
-pub unsafe extern "C" fn wbuf_cursor_init(c: *mut PageCursorC, index: *mut c_void, hs: usize) {
+pub unsafe extern "C" fn wbuf_cursor_init(c: *mut PageCursorC, index: *mut HostRel, hs: usize) {
     // SAFETY: `c` is valid writable memory.
     unsafe {
         *c = PageCursorC {
@@ -224,7 +224,7 @@ pub unsafe fn sift_rs_wbuf_encode_row(
 }
 
 pub(crate) unsafe fn wbuf_ref_to_arena_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     seg_gen: u64,
     tid: &CItemPointerData,
     payload: *const u8,
@@ -360,7 +360,7 @@ pub unsafe fn sift_rs_cwbuf_invalidate_plans(heapoid: u32, err: *mut SiftErrBuf)
 }
 
 pub(crate) unsafe fn wbuf_flag_overflow_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     h: &mut SiftCWbufHintC,
     mask: u32,
     jmask: u32,
@@ -391,7 +391,7 @@ pub(crate) unsafe fn wbuf_flag_overflow_impl(
 }
 
 pub(crate) unsafe fn wbuf_flag_ref_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     h: &mut SiftCWbufHintC,
 ) -> Result<(), SiftError> {
     if h.ref_gen == h.seg_gen {
@@ -409,7 +409,7 @@ pub(crate) unsafe fn wbuf_flag_ref_impl(
 ///
 /// # Safety
 /// `index` must be a valid PostgreSQL `Relation`.
-pub unsafe extern "C" fn sift_cwbuf_key_leaf(index: *mut c_void) -> c_int {
+pub unsafe extern "C" fn sift_cwbuf_key_leaf(index: *mut HostRel) -> c_int {
     // SAFETY: queries `sift_col_rel` and GUC `sift_col_wbuf_key_range`.
     unsafe { wbuf_key_leaf_pg(index) }
 }
@@ -418,7 +418,7 @@ pub unsafe extern "C" fn sift_cwbuf_key_leaf(index: *mut c_void) -> c_int {
 ///
 /// # Safety
 /// `index` must be a valid PostgreSQL `Relation`.
-pub unsafe extern "C" fn wbuf_new_format(index: *mut c_void) -> u16 {
+pub unsafe extern "C" fn wbuf_new_format(index: *mut HostRel) -> u16 {
     // SAFETY: `index` is valid.
     if unsafe { sift_cwbuf_key_leaf(index) } >= 0 {
         SIFT_COL_FORMAT_WBUFKEY as u16
@@ -428,7 +428,7 @@ pub unsafe extern "C" fn wbuf_new_format(index: *mut c_void) -> u16 {
 }
 
 pub(crate) unsafe fn wbuf_refresh_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     schema: &SiftColSchema,
     h: &mut SiftCWbufHintC,
 ) -> Result<(), SiftError> {
@@ -519,7 +519,7 @@ pub unsafe extern "C" fn wbuf_payload_key(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn wbuf_write_row_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     h: &SiftCWbufHintC,
     lane: c_int,
     cur_buf: c_int,
@@ -541,7 +541,7 @@ pub(crate) unsafe fn wbuf_write_row_impl(
 }
 
 pub(super) unsafe fn lock_lane_tail_ref(
-    index: *mut c_void,
+    index: *mut HostRel,
     href: &mut SiftCWbufHintC,
     has_ref: bool,
     lane: &mut c_int,
@@ -568,7 +568,7 @@ pub(super) unsafe fn lock_lane_tail_ref(
 /// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cwbuf_append(
-    index: *mut c_void,
+    index: *mut HostRel,
     h: *mut SiftCWbufHintC,
     schema: *const SiftColSchema,
     row: *const SiftColRowC,

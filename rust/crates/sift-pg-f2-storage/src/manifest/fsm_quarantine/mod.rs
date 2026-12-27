@@ -12,7 +12,7 @@ pub use self::ops::{
     sift_rs_fsm_tail_blocker,
 };
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 
@@ -251,7 +251,7 @@ unsafe fn queue_tree(blk: u32, p: *const u8) -> CFsmQueueTree {
     tree
 }
 
-unsafe fn read_tree(rel: *mut c_void, blk: u32) -> Result<CFsmQueueTree, SiftError> {
+unsafe fn read_tree(rel: *mut HostRel, blk: u32) -> Result<CFsmQueueTree, SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_f2_pg_phase_visit(PV_READ_TREE) };
     let mut img = [0u8; BLCKSZ];
@@ -324,7 +324,7 @@ pub unsafe fn sift_rs_fsm_queue_push(
     Ok(())
 }
 
-unsafe fn repair_path(rel: *mut c_void, mut head: CFsmQueueTree) -> Result<(), SiftError> {
+unsafe fn repair_path(rel: *mut HostRel, mut head: CFsmQueueTree) -> Result<(), SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_f2_pg_phase_visit(PV_REPAIR_PATH) };
     let mut path = head.dir.repair_path;
@@ -369,7 +369,7 @@ unsafe fn repair_path(rel: *mut c_void, mut head: CFsmQueueTree) -> Result<(), S
 }
 
 unsafe fn queue_load_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     head: u32,
     forest: &mut CFsmQueueForest,
 ) -> Result<(), SiftError> {
@@ -409,7 +409,7 @@ unsafe fn queue_load_inner(
 /// # Safety
 /// `rel` and `forest` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_fsm_queue_load(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     head: u32,
     forest: &mut CFsmQueueForest,
 ) -> Result<(), SiftError> {

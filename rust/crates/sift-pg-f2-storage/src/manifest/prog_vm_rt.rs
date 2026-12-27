@@ -3,10 +3,10 @@
 //! `core_f2_io_leaf_pg.c`, and `core_f2_prim_sweep_pg.c`.
 
 use core::cell::Cell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 
-use sift_abi::SIFT_RS_BLCKSZ;
+use sift_abi::{HostRel, SIFT_RS_BLCKSZ};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
 
@@ -67,7 +67,7 @@ pub struct CSiftF2RowTicker {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2Trace {
-    pub index: *mut c_void,
+    pub index: *mut HostRel,
     pub start: i64,
     pub pages_before: u64,
     pub before: SiftF2Census,
@@ -91,20 +91,20 @@ thread_local! {
 }
 
 fn pg_ereport(lvl: u32, msg: *const c_char, detail: *const c_char, hint: *const c_char) {
-    let mut a = SiftCoreF2PgArgs::default().with_n([lvl]).with_ptrs([
-        msg.cast_mut().cast(),
-        detail.cast_mut().cast(),
-        hint.cast_mut().cast(),
-    ]);
+    let mut a = SiftCoreF2PgArgs::default().with_n([lvl]).ptrs((
+        msg.cast_mut(),
+        detail.cast_mut(),
+        hint.cast_mut(),
+    ));
     unsafe { cf2_q(11, &mut a) };
 }
 
 /* ---- Progress, Census & UX exports ---- */
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_choices(index: *mut c_void) -> SiftF2Choices {
+pub unsafe extern "C" fn sift_f2_choices(index: *mut HostRel) -> SiftF2Choices {
     pg_call_res(index, || {
-        let mut a = SiftCoreF2PgArgs::default().with_ptrs([index]);
+        let mut a = SiftCoreF2PgArgs::default().p(0, index);
         host_try(|eb| unsafe { cf2_op(108, &mut a, eb) })?;
         Ok(SiftF2Choices {
             key_order: a.b[0],
@@ -132,7 +132,7 @@ pub extern "C" fn sift_f2_progress_phase(phase: c_int) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_progress_heap(heap: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_progress_heap(heap: *mut HostRel) {
     unsafe {
         if sift_build_heap_total(heap) {
             let rf = cf2_rel_flags(heap);
@@ -142,7 +142,7 @@ pub unsafe extern "C" fn sift_f2_progress_heap(heap: *mut c_void) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_progress_parts(index: *mut c_void, rows: u64, parts: c_int) {
+pub unsafe extern "C" fn sift_f2_progress_parts(index: *mut HostRel, rows: u64, parts: c_int) {
     unsafe {
         if rows != 0 {
             sift_progress_build_phase(c"scan".as_ptr(), rows);
@@ -166,7 +166,7 @@ pub unsafe extern "C" fn sift_f2_progress_parts(index: *mut c_void, rows: u64, p
     }
 }
 
-pub unsafe fn sift_f2_progress_part_done(index: *mut c_void, rows: u64) {
+pub unsafe fn sift_f2_progress_part_done(index: *mut HostRel, rows: u64) {
     unsafe {
         sift_progress_build_rows(rows as u32);
         pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, rows as i64);
@@ -187,11 +187,11 @@ pub unsafe extern "C" fn sift_f2_progress_rows_flush(t: *mut CSiftF2RowTicker) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_progress_scopes(heap: *mut c_void, index: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_progress_scopes(heap: *mut HostRel, index: *mut HostRel) {
     sift_f2_progress_phase(SIFT_F2_PHASE_SCOPE);
     if (unsafe { cf2_rel_flags(heap) }.n[0] & 256) == 0 {
         pg_call_res(index, || {
-            let mut a = SiftCoreF2PgArgs::default().with_ptrs([index]);
+            let mut a = SiftCoreF2PgArgs::default().p(0, index);
             host_try(|eb| unsafe { cf2_op(109, &mut a, eb) })?;
             let idx = [
                 PROGRESS_CREATEIDX_PARTITIONS_TOTAL,
@@ -205,10 +205,10 @@ pub unsafe extern "C" fn sift_f2_progress_scopes(heap: *mut c_void, index: *mut 
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_progress_scopes_done(heap: *mut c_void, index: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_progress_scopes_done(heap: *mut HostRel, index: *mut HostRel) {
     if (unsafe { cf2_rel_flags(heap) }.n[0] & 256) == 0 {
         pg_call_res(index, || {
-            let mut a = SiftCoreF2PgArgs::default().with_ptrs([index]);
+            let mut a = SiftCoreF2PgArgs::default().p(0, index);
             host_try(|eb| unsafe { cf2_op(109, &mut a, eb) })?;
             unsafe {
                 pgstat_progress_update_param(PROGRESS_CREATEIDX_PARTITIONS_DONE, i64::from(a.n[0]))
@@ -218,10 +218,9 @@ pub unsafe extern "C" fn sift_f2_progress_scopes_done(heap: *mut c_void, index: 
     }
 }
 
-unsafe fn f2_census(rel: *mut c_void, deep: bool) -> Result<SiftF2Census, SiftError> {
+unsafe fn f2_census(rel: *mut HostRel, deep: bool) -> Result<SiftF2Census, SiftError> {
     let mut c = SiftF2Census::default();
-    let mut ma =
-        SiftCoreF2PgArgs::default().with_ptrs([c"sift f2 census".as_ptr().cast_mut().cast()]);
+    let mut ma = SiftCoreF2PgArgs::default().p(0, c"sift f2 census".as_ptr().cast_mut());
     host_try(|eb| unsafe { cf2_op(38, &mut ma, eb) })?;
     let old = ma.p[1];
     let cx = ma.p[2];
@@ -241,7 +240,7 @@ unsafe fn f2_census(rel: *mut c_void, deep: bool) -> Result<SiftF2Census, SiftEr
             .unwrap_or_default();
             if deep {
                 for (p, pd) in parts.iter().enumerate() {
-                    let mut pa = SiftCoreF2PgArgs::default().with_ptrs([rel]);
+                    let mut pa = SiftCoreF2PgArgs::default().p(0, rel);
                     pa.p[1] = (pd as *const sift_f2_manifest::wire::SiftPartDesc)
                         .cast_mut()
                         .cast();
@@ -251,11 +250,8 @@ unsafe fn f2_census(rel: *mut c_void, deep: bool) -> Result<SiftF2Census, SiftEr
                     c.granules += u64::from(ng);
                     if c.parts + (p as u64) < CENSUS_SAMPLE_PARTS && ng > 0 {
                         let mut slots = [0u64; 5];
-                        let mut ta = SiftCoreF2PgArgs::default().with_ptrs([
-                            rel,
-                            pa.p[2],
-                            slots.as_mut_ptr().cast(),
-                        ]);
+                        let mut ta =
+                            SiftCoreF2PgArgs::default().ptrs((rel, pa.p[2], slots.as_mut_ptr()));
                         host_try(|eb| unsafe { cf2_op(105, &mut ta, eb) })?;
                         c.codecs.constant += slots[0];
                         c.codecs.delta += slots[1];
@@ -269,7 +265,7 @@ unsafe fn f2_census(rel: *mut c_void, deep: bool) -> Result<SiftF2Census, SiftEr
         }
         Ok(())
     })();
-    let mut sa = SiftCoreF2PgArgs::default().with_ptrs([old]);
+    let mut sa = SiftCoreF2PgArgs::default().p(0, old);
     unsafe {
         cf2_q(1, &mut sa);
         MemoryContextDelete(cx.cast());
@@ -280,8 +276,8 @@ unsafe fn f2_census(rel: *mut c_void, deep: bool) -> Result<SiftF2Census, SiftEr
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_say_build(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     start: i64,
     rows: u64,
     choices: SiftF2Choices,
@@ -329,7 +325,7 @@ pub unsafe extern "C" fn sift_f2_say_build(
         }
         if client {
             let _ = sift_f2_ux_choices(chosen.as_mut_ptr(), chosen.len(), &choices);
-            let mut qa = SiftCoreF2PgArgs::default().with_ptrs([index]);
+            let mut qa = SiftCoreF2PgArgs::default().p(0, index);
             host_try(|eb| cf2_op(107, &mut qa, eb))?;
             let qname = core::ffi::CStr::from_ptr(qa.p[1].cast()).to_string_lossy();
             let detail = if chose {
@@ -353,7 +349,7 @@ pub unsafe extern "C" fn sift_f2_say_build(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_trace_begin(
     t: *mut CSiftF2Trace,
-    index: *mut c_void,
+    index: *mut HostRel,
     job: c_int,
     census: bool,
 ) {
@@ -383,7 +379,7 @@ pub unsafe extern "C" fn sift_f2_trace_phase(t: *const CSiftF2Trace, phase: *con
 }
 
 pub unsafe fn sift_f2_trace_phase_total(t: *const CSiftF2Trace, phase: *const c_char, total: u64) {
-    unsafe { sift_progress_phase_total((*t).index, phase, total) };
+    unsafe { sift_progress_phase_total((*t).index.cast(), phase, total) };
 }
 
 #[unsafe(no_mangle)]
@@ -406,7 +402,7 @@ unsafe fn index_facts(
 ) -> Result<SiftF2IndexFacts, SiftError> {
     let pages = rel_nblocks(t.index)?;
     let mut meta = SiftColMetaPageData::default();
-    let mut ma = SiftCoreF2PgArgs::default().with_ptrs([t.index, (&raw mut meta).cast()]);
+    let mut ma = SiftCoreF2PgArgs::default().ptrs((t.index, &raw mut meta));
     host_try(|eb| unsafe { cf2_op(17, &mut ma, eb) })?;
     let high = meta.high_water;
     let irf = unsafe { cf2_rel_flags(t.index) };
@@ -470,7 +466,7 @@ pub unsafe extern "C" fn sift_f2_say_maintain(t: *const CSiftF2Trace) {
     });
 }
 
-pub unsafe extern "C" fn sift_f2_vacuum_progress_begin(rel: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_vacuum_progress_begin(rel: *mut HostRel) {
     unsafe {
         let relid = cf2_rel_flags(rel).n[1];
         pgstat_progress_start_command(PROGRESS_COMMAND_VACUUM, relid);
@@ -484,7 +480,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_progress_begin(rel: *mut c_void) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_vacuum_progress_total(rel: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_vacuum_progress_total(rel: *mut HostRel) {
     pg_call_res(rel, || {
         let n = rel_nblocks(rel)?;
         VACUUM_TOTAL_BLOCKS.with(|c| c.set(n));
@@ -533,7 +529,7 @@ pub extern "C" fn sift_f2_vacuum_progress_end() {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_table_trace_begin(t: *mut CSiftF2TableTrace, rel: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_table_trace_begin(t: *mut CSiftF2TableTrace, rel: *mut HostRel) {
     pg_call_res(rel, || unsafe {
         *t = CSiftF2TableTrace {
             start: GetCurrentTimestamp(),
@@ -547,7 +543,7 @@ pub unsafe extern "C" fn sift_f2_table_trace_begin(t: *mut CSiftF2TableTrace, re
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_say_table_vacuum(
     t: *const CSiftF2TableTrace,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     elevel: c_int,
     removed: u64,
     batches: u32,

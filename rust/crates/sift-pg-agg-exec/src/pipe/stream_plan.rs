@@ -50,7 +50,7 @@ pub const STR_OP_PLAN_PATH: u32 = 58;
 /// Rust-managed planning context passed through `sift_rs_stream_upper_paths` / `build_spec`.
 #[derive(Debug)]
 pub struct StreamPlanCxRs {
-    pub root: *mut c_void,
+    pub root: *mut sift_abi::HostPlannerInfo,
     pub stage: c_int,
     pub rel: *mut c_void,
     pub out: *mut c_void,
@@ -62,9 +62,12 @@ pub struct StreamPlanCxRs {
     pub spec: *mut CSiftAggStreamSpec,
 }
 
-fn sgc_expr(root: *mut c_void, sgc: *mut c_void) -> Result<(u64, u32, bool, bool), SiftError> {
+fn sgc_expr(
+    root: *mut sift_abi::HostPlannerInfo,
+    sgc: *mut c_void,
+) -> Result<(u64, u32, bool, bool), SiftError> {
     let mut a = SiftCoreBArgs {
-        p0: root,
+        p0: root.cast(),
         p1: sgc,
         u0: 1,
         ..SiftCoreBArgs::default()
@@ -117,7 +120,7 @@ unsafe fn stream_bin_of_rs(
 
 /// Checks base eligibility common to `sift_agg_stream_upper_paths` and `SOP_PLAN_ELIGIBLE`.
 unsafe fn stream_query_eligible(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     stage: c_int,
     rel: *mut c_void,
 ) -> Result<(bool, u64), SiftError> {
@@ -125,7 +128,7 @@ unsafe fn stream_query_eligible(
         return Ok((false, 0));
     }
     let mut a = SiftCoreBArgs {
-        p0: root,
+        p0: root.cast(),
         p1: rel,
         u0: 2,
         ..SiftCoreBArgs::default()
@@ -133,7 +136,7 @@ unsafe fn stream_query_eligible(
     cb_sql_stream(STR_OP_PLAN_LEAF, &mut a)?;
     // b0 = enable_agg && !hasTargetSRFs && groupingSets==NIL && processed_groupClause!=NIL && hasAggs
     // p0 = processed_groupClause
-    let ok = a.b0 && unsafe { sift_agg_base_rel_ok(root, rel) };
+    let ok = a.b0 && unsafe { sift_agg_base_rel_ok(root.cast(), rel) };
     Ok((ok, a.p0 as usize as u64))
 }
 
@@ -150,7 +153,7 @@ pub unsafe fn stream_host_rs(op: u32, a: &mut CStreamArgs) -> Result<(), SiftErr
             let (mut ok, _) = unsafe { stream_query_eligible(cx.root, cx.stage, cx.rel)? };
             if ok {
                 let mut chk = SiftCoreBArgs {
-                    p0: cx.root,
+                    p0: cx.root.cast(),
                     p1: cx.out,
                     i0: i64::from(cx.stage),
                     u0: 3,
@@ -164,7 +167,7 @@ pub unsafe fn stream_host_rs(op: u32, a: &mut CStreamArgs) -> Result<(), SiftErr
         }
         2 => {
             let mut args = SiftCoreBArgs {
-                p0: cx.root,
+                p0: cx.root.cast(),
                 p1: cx.rel,
                 u0: 4,
                 ..SiftCoreBArgs::default()
@@ -441,7 +444,7 @@ unsafe fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(),
     };
     let mut costs = [0.0f64; 8];
     let mut cc = SiftCoreBArgs {
-        p0: p.root,
+        p0: p.root.cast(),
         p1: p.rel,
         p2: (src as *const CSiftAggRelSource)
             .cast_mut()
@@ -475,7 +478,7 @@ unsafe fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(),
         .collect();
     let par_safe = stream_is_parallel_safe(cc.b1, cc.d0 != 0.0, &aggs, &vals);
     let mut add = SiftCoreBArgs {
-        p0: p.root,
+        p0: p.root.cast(),
         p1: p.out,
         p2: priv_list,
         d0: sift_agg_forced(startup),
@@ -489,14 +492,14 @@ unsafe fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(),
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_stream_upper_paths(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     stage: c_int,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut c_void,
 ) {
     pg_run_void(|| unsafe {
-        let (ok, group_clause) = stream_query_eligible(root, stage, input_rel)?;
+        let (ok, group_clause) = stream_query_eligible(root, stage, input_rel.cast())?;
         if !ok {
             return Ok(());
         }
@@ -509,7 +512,7 @@ pub unsafe extern "C" fn sift_agg_stream_upper_paths(
             if rte_info.kind == pg_layout().rte_relation && sift_agg_rel_owned(rte_info.relid, true)
             {
                 let mut chk = SiftCoreBArgs {
-                    p0: input_rel,
+                    p0: input_rel.cast(),
                     u0: 5,
                     ..SiftCoreBArgs::default()
                 };
@@ -555,8 +558,8 @@ pub unsafe extern "C" fn sift_agg_stream_upper_paths(
         let mut cx = StreamPlanCxRs {
             root,
             stage,
-            rel: input_rel,
-            out: output_rel,
+            rel: input_rel.cast(),
+            out: output_rel.cast(),
             extra,
             srcs: ptr::null_mut(),
             nsrc: 0,
@@ -570,7 +573,7 @@ pub unsafe extern "C" fn sift_agg_stream_upper_paths(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_stream_plan_path_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     _rel: *mut c_void,
     best: *mut c_void,
     tlist: *mut c_void,
@@ -580,7 +583,7 @@ pub unsafe extern "C" fn sift_agg_stream_plan_path_rs(
     let mut out = ptr::null_mut();
     pg_run_void(|| {
         let mut a = SiftCoreBArgs {
-            p0: root,
+            p0: root.cast(),
             p1: best,
             p2: tlist,
             ..SiftCoreBArgs::default()

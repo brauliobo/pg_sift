@@ -3,7 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::crt::pg_rs_call;
 use crate::crt::reader::{
@@ -181,7 +181,7 @@ pub(crate) unsafe fn sift_r3_host_sr_copy_stream(
 }
 
 pub(crate) unsafe fn sift_r3_host_sr_read_buf(
-    index: *mut c_void,
+    index: *mut HostRel,
     blk: u32,
     timed: bool,
     out_buf: *mut i32,
@@ -244,7 +244,7 @@ pub(crate) unsafe fn sift_r3_host_sr_multi_wave(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sr_init(
     sr: *mut CStreamReader,
-    index: *mut c_void,
+    index: *mut HostRel,
     extents: *const CExtent,
     nextents: c_int,
     gen_id: u64,

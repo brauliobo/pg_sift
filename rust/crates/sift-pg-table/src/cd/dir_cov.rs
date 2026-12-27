@@ -144,7 +144,7 @@ pub unsafe fn sift_cddir_cov_page_hdr(page: *const c_char) -> *const CSiftCdCovH
         return ptr::null();
     };
     // SAFETY: `ch_off` was bounds-checked against `buf.len()` by `cov_page_offsets`.
-    unsafe { page.cast::<u8>().add(ch_off).cast::<CSiftCdCovHdr>() }
+    unsafe { page.byte_add(ch_off).cast::<CSiftCdCovHdr>() }
 }
 
 /// Returns pointer to the `SiftCdCoverage` array on a CDDIR v2 page.
@@ -158,7 +158,7 @@ pub unsafe fn sift_cddir_cov_page_items(page: *const c_char) -> *const CSiftCdCo
         return ptr::null();
     };
     // SAFETY: `items_off` was bounds-checked against `buf.len()` by `cov_page_offsets`.
-    unsafe { page.cast::<u8>().add(items_off).cast::<CSiftCdCoverage>() }
+    unsafe { page.byte_add(items_off).cast::<CSiftCdCoverage>() }
 }
 
 /// Validates a CDDIR v2 page's coverage header, length, CRC32C, and ordinals.

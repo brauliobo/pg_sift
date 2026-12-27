@@ -143,7 +143,7 @@ fn tid_touch_rs(relid: u32, sub: u32, is_temp: bool, vm_rmgr: bool) -> u64 {
     epoch
 }
 
-fn vblocks_exhausted_err(rel: *mut c_void) -> sift_host::SiftError {
+fn vblocks_exhausted_err(rel: *mut sift_abi::HostRel) -> sift_host::SiftError {
     // SAFETY: returns relation name and `MaxBlockNumber`.
     let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
     let maxb = u32::MAX - 1;
@@ -162,7 +162,7 @@ fn vblocks_exhausted_err(rel: *mut c_void) -> sift_host::SiftError {
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_tid_next(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     relid: u32,
     sub: u32,
     is_temp: bool,
@@ -185,7 +185,7 @@ pub unsafe fn sift_rs_tbl_f2_tid_next(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_tid_ensure(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     relid: u32,
     sub: u32,
     is_temp: bool,

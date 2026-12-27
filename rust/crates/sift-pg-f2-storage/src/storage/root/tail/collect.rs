@@ -1,13 +1,13 @@
 //! Format 2 tail holder collection, relist, and manifest rehoming
 //! (replaces `src/host_pg/f2_tail_pg_collect.c`).
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
 use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_PAGE_PAYLOAD};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::SIFT_PARTLIST_CAP;
 use sift_f2_wire::tail_pass::admit::{self, List as AdmitList, Window as AdmitWindow};
 use sift_f2_wire::tail_pass::collect::{
@@ -41,7 +41,7 @@ use super::prims::{
 
 pub(super) use crate::f2::storage::root::maint::pack::sample_tail_peak as sample_tail;
 
-pub(super) unsafe fn slab_run_start(rel: *mut c_void, high_water: u32) -> Result<u32, SiftError> {
+pub(super) unsafe fn slab_run_start(rel: *mut HostRel, high_water: u32) -> Result<u32, SiftError> {
     // SAFETY: testing phase counter.
     unsafe { sift_f2s3_tail_visit(1) };
     let mut lo = high_water;
@@ -64,7 +64,7 @@ pub(super) unsafe fn slab_run_start(rel: *mut c_void, high_water: u32) -> Result
 use crate::f2::storage::root::rel::rel::alloc_in;
 
 pub(super) unsafe fn tail_add(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     t: &mut CTail,
     kind: u32,
     it: CTailItem,
@@ -186,7 +186,7 @@ pub(super) unsafe fn part_blocks_try(
 }
 
 unsafe fn dv_extents_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const CSiftPartDesc,
 ) -> Result<(*mut Extent, usize), SiftError> {
     let mut ext = ptr::null_mut();
@@ -197,7 +197,7 @@ unsafe fn dv_extents_try(
 }
 
 pub(super) unsafe fn part_open_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     header_blk: u32,
     part_gen: u64,
     part_id: u32,
@@ -219,7 +219,7 @@ pub(super) fn inline_extents_of(p: &CSiftPart) -> u32 {
 }
 
 unsafe fn add_part(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     t: &mut CTail,
     e: *const CSiftPartitionEntry,
     d: &CSiftPartDesc,
@@ -284,7 +284,7 @@ unsafe fn add_part(
 
 use super::collect_scopes::add_scopes;
 
-unsafe fn fsm_action_u64(rel: *mut c_void, action: c_int, a: u64) -> Result<u64, SiftError> {
+unsafe fn fsm_action_u64(rel: *mut HostRel, action: c_int, a: u64) -> Result<u64, SiftError> {
     let mut out = 0u64;
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
@@ -314,7 +314,7 @@ fn list_shape(list: &CTailList) -> AdmitList {
 
 /// Collects a bounded window of tail holders from the manifest directory and scopes.
 pub(super) unsafe fn tail_collect(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     high_water: u32,
     nscopes: c_int,
     slab_lo: u32,
@@ -591,7 +591,7 @@ pub(super) unsafe fn tail_collect(
 }
 
 pub(super) unsafe fn tail_relist(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: &CSiftPartitionEntry,
     version: u64,
 ) -> Result<bool, SiftError> {
@@ -608,7 +608,7 @@ pub(super) unsafe fn tail_relist(
 }
 
 pub(super) unsafe fn tail_rehome_manifest(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     lo: u32,
     t: &CTail,
 ) -> Result<bool, SiftError> {

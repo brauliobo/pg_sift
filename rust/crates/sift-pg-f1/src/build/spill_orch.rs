@@ -11,7 +11,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use std::ffi::CString;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::bm25::SiftSegEntry;
@@ -81,7 +81,7 @@ fn emit_notice(msg: &str) -> Result<(), SiftError> {
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_colb_scope_say_rollup(
-    index: *mut c_void,
+    index: *mut HostRel,
     fname: *const c_char,
     opt: *const c_char,
     mcxt: *mut HostMemCtx,
@@ -264,7 +264,7 @@ pub unsafe fn sift_rs_colb_scope_report_msg(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_colb_old_build_bufs(
-    index: *mut c_void,
+    index: *mut HostRel,
     view: *mut c_void,
     wt: *mut c_void,
     cx: *mut HostMemCtx,
@@ -287,7 +287,11 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
         *mut SiftErrBuf,
     ) -> SiftStatus,
     fill_end_cb: unsafe extern "C" fn(*mut c_void, *mut SiftErrBuf) -> SiftStatus,
-    run_rows_cb: unsafe extern "C" fn(*mut c_void, *const *mut SiftColBatchC, c_int) -> u32,
+    run_rows_cb: unsafe extern "C" fn(
+        *mut sift_abi::HostRel,
+        *const *mut SiftColBatchC,
+        c_int,
+    ) -> u32,
     set_xstamp_cb: unsafe extern "C" fn(*mut SiftSegEntry, *const c_void),
     rel_out: *mut *mut SiftExtent,
     nrel_out: *mut c_int,
@@ -303,7 +307,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
             let be = unsafe { buffers.add(i) };
             unsafe {
                 sift_rs_cwbuf_batches(
-                    view,
+                    view.cast(),
                     be.cast(),
                     sc,
                     run,
@@ -328,7 +332,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                 let mut w = ptr::null_mut();
                 unsafe { sift_rs_colw_begin(wt, seg_gen, sc, pol.cast(), fmt, run, b1, &mut w) }?;
                 let fl = host_out(ptr::null_mut(), |output, err| unsafe {
-                    fill_begin_cb(index, run, br, output, err)
+                    fill_begin_cb(index.cast(), run, br, output, err)
                 })?;
                 if !fl.is_null() {
                     unsafe { sift_rs_colw_set_fill(w, fl.cast()) }?;
@@ -336,7 +340,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                 unsafe { sift_colw_set_index_rows(w, br) };
                 unsafe { sift_rs_colw_set_preagg(w, pagg) }?;
                 if key_cut {
-                    let aim = unsafe { run_rows_cb(index, bs, nb) };
+                    let aim = unsafe { run_rows_cb(index.cast(), bs, nb) };
                     unsafe { sift_rs_colw_set_keyed(w, aim, cut, ncut) }?;
                     host_out(0i32, |output, err| unsafe {
                         sift_rs_colk_write(
@@ -407,7 +411,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_colb_spill_start_run(
-    index: *mut c_void,
+    index: *mut HostRel,
     final_name: *const c_char,
     cxt: *mut HostMemCtx,
     heldcxt: *mut HostMemCtx,
@@ -424,7 +428,11 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
     held_rows: u64,
     open_ok: bool,
     fits_cb: unsafe extern "C" fn(f64, *mut f64, *mut f64) -> bool,
-    run_rows_cb: unsafe extern "C" fn(*mut c_void, *const *mut SiftColBatchC, c_int) -> u32,
+    run_rows_cb: unsafe extern "C" fn(
+        *mut sift_abi::HostRel,
+        *const *mut SiftColBatchC,
+        c_int,
+    ) -> u32,
     g_out: *mut ColRangesC,
     open_out: *mut *mut ColOpenRs,
     scx_out: *mut *mut HostMemCtx,
@@ -477,7 +485,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
             !unsafe { fits_cb(need, &mut lim, &mut rm) }
         };
         if try_open {
-            let aim = unsafe { run_rows_cb(index, held, nheld) };
+            let aim = unsafe { run_rows_cb(index.cast(), held, nheld) };
             unsafe { *spill_aim_io = aim };
             let urows = sift_colk_unit_rows(aim);
             let ocx = unsafe { create_context(cxt, c"sift_col build open unit probe", true) }?;
@@ -651,7 +659,7 @@ hint: "Raise temp_file_limit, set temp_tablespaces to a disk with more room, or 
     }
     unsafe {
         *spill_run_rows_out = run_rows;
-        *spill_aim_io = run_rows_cb(index, held, nheld);
+        *spill_aim_io = run_rows_cb(index.cast(), held, nheld);
     }
     let scx = unsafe { create_context(cxt, c"sift_col build spool", true) }?;
     let rows_p = host_out(ptr::null_mut(), |output, err| unsafe {

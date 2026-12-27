@@ -55,7 +55,7 @@ pub struct CSiftAggParScan {
     pub acc: *mut CSiftAggAccIn,
     pub rows: *mut c_void,
     pub stats: *mut c_void,
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
     pub win: *mut c_void,
     pub sh: CParShape,
     pub op: *mut c_void,

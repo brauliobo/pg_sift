@@ -196,11 +196,7 @@ pub unsafe fn sift_rs_mf_leaf_search(
 ///
 /// # Safety
 /// `keys` holds `n` readable `SiftPartDirKey`s; `key` points to `BoundBytes`.
-pub unsafe fn sift_rs_mf_int_search(
-    keys: *const SiftPartDirKey,
-    n: i32,
-    key: *const u8,
-) -> i32 {
+pub unsafe fn sift_rs_mf_int_search(keys: *const SiftPartDirKey, n: i32, key: *const u8) -> i32 {
     if keys.is_null() || key.is_null() || n <= 1 {
         return 0;
     }

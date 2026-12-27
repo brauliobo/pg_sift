@@ -196,13 +196,13 @@ pub use sift_pg_agg_exec::abi::win_topn::CSiftStoreSchema;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggPlan {
-    pub root: *mut c_void,
+    pub root: *mut sift_abi::HostPlannerInfo,
     pub rel: *mut c_void,
     pub pg_input: *mut c_void,
     pub out: *mut c_void,
     pub numeric_fallback: *mut c_void,
     pub relid: u32,
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
     pub colrel: *const c_void,
     pub leaves: CSiftAggLeaves,
     pub ops: *const c_void,

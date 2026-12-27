@@ -238,7 +238,7 @@ pub(crate) unsafe fn sift_f1lt_vis_removable_try(
 }
 
 pub(crate) fn sift_f1lt_ring_slot(ring: *mut u32) -> u32 {
-    let mut a = SiftF1PgArgs::sub(14).p(0, ring.cast());
+    let mut a = SiftF1PgArgs::sub(14).p(0, ring);
     pg_query(7, &mut a);
     a.n[1]
 }
@@ -247,11 +247,15 @@ pub(crate) use crate::store::shims::prelude::f1lt_tomb_corrupt_cstr as sift_f1lt
 
 pub(crate) use crate::store::shims::prelude::f1lt_jdir_read_page_rs as sift_f1lt_jdir_read_page_try;
 
-pub(crate) fn sift_f1tw_lock_try(rel: *mut c_void, excl: bool, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn sift_f1tw_lock_try(
+    rel: *mut sift_abi::HostRel,
+    excl: bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     lock_page(rel, SIFT_TOMB_LOCK_BLKNO, excl, err)
 }
 
-pub(crate) fn sift_f1tw_unlock(rel: *mut c_void, excl: bool) {
+pub(crate) fn sift_f1tw_unlock(rel: *mut sift_abi::HostRel, excl: bool) {
     unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, excl);
 }
 
@@ -270,7 +274,7 @@ pub(crate) use crate::store::shims::prelude::f1tw_rewrite_finish_hdr_rs as sift_
 pub(crate) use crate::store::shims::prelude::f1tw_rewrite_drain_and_publish_rs as sift_f1tw_rewrite_drain_and_publish_try;
 
 pub(crate) fn sift_cut_say_truncated(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     what: *const c_char,
     elevel: i32,
     freed: u32,
@@ -279,10 +283,10 @@ pub(crate) fn sift_cut_say_truncated(
     cut_say_truncated_rs(rel, what, elevel, freed, online);
 }
 
-pub(crate) fn sift_cut_say_relocated(rel: *mut c_void, elevel: i32, bytes: u64) {
+pub(crate) fn sift_cut_say_relocated(rel: *mut sift_abi::HostRel, elevel: i32, bytes: u64) {
     cut_say_relocated_rs(rel, elevel, bytes);
 }
 
-pub(crate) fn sift_store_space_exclusive(rel: *mut c_void, on: bool) {
+pub(crate) fn sift_store_space_exclusive(rel: *mut sift_abi::HostRel, on: bool) {
     unsafe { crate::store::store_ops::sift_store_space_exclusive(rel, on) };
 }

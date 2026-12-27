@@ -45,7 +45,7 @@ unsafe extern "C" fn jpath_shm_init(ptr: *mut c_void, _arg: *mut c_void) {
     }
 }
 
-pub(super) fn jpath_shm(rel: *mut c_void, sz: usize) -> Result<*mut c_void, SiftError> {
+pub(super) fn jpath_shm(rel: *mut sift_abi::HostRel, sz: usize) -> Result<*mut c_void, SiftError> {
     if unsafe { super::types::sift_store_recovery() || super::types::sift_store_local(rel) } {
         return Ok(ptr::null_mut());
     }

@@ -122,13 +122,13 @@ fn entity_attr_null() -> *const c_void {
 #[inline]
 unsafe fn read_ptr(base: *const c_void, off: usize) -> *mut c_void {
     // SAFETY: caller guarantees valid `SiftDerivedListCache`.
-    unsafe { *base.cast::<u8>().add(off).cast::<*mut c_void>() }
+    unsafe { *base.byte_add(off).cast::<*mut c_void>() }
 }
 
 #[inline]
 unsafe fn write_ptr(base: *mut c_void, off: usize, val: *mut c_void) {
     // SAFETY: caller guarantees valid `SiftDerivedListCache`.
-    unsafe { *base.cast::<u8>().add(off).cast::<*mut c_void>() = val };
+    unsafe { *base.byte_add(off).cast::<*mut c_void>() = val };
 }
 
 use crate::host::sift_ixscan_end;
@@ -250,18 +250,15 @@ pub unsafe fn sift_derived_cache_prefetch_entities(
         let miss =
             host_alloc_bytes((nrows as usize) * core::mem::size_of::<i64>(), false).cast::<i64>();
         let mut nmiss: c_int = 0;
-        let fk_i = *fk.cast::<u8>().add(COLIN_OFF_I).cast::<*const i64>();
-        let fk_null = *fk.cast::<u8>().add(COLIN_OFF_ISNULL).cast::<*const bool>();
+        let fk_i = *fk.byte_add(COLIN_OFF_I).cast::<*const i64>();
+        let fk_null = *fk.byte_add(COLIN_OFF_ISNULL).cast::<*const bool>();
         let flag_null = if !flag.is_null() {
-            *flag
-                .cast::<u8>()
-                .add(COLIN_OFF_ISNULL)
-                .cast::<*const bool>()
+            *flag.byte_add(COLIN_OFF_ISNULL).cast::<*const bool>()
         } else {
             ptr::null()
         };
         let flag_tag = if !flag.is_null() {
-            *flag.cast::<u8>().add(COLIN_OFF_TAG).cast::<*const u8>()
+            *flag.byte_add(COLIN_OFF_TAG).cast::<*const u8>()
         } else {
             ptr::null()
         };
@@ -367,13 +364,13 @@ pub unsafe extern "C" fn sift_derived_cache_close(c: *mut c_void, lock: c_int) {
         }
         let btree = read_ptr(c, OFF_BTREE);
         if !btree.is_null() {
-            index_close(btree, lock);
+            index_close(btree.cast(), lock);
         }
         let entity_idx = read_ptr(c, OFF_ENTITY_IDX);
         if !entity_idx.is_null() {
-            index_close(entity_idx, lock);
+            index_close(entity_idx.cast(), lock);
         }
-        sift_list_lookup_resolved_close(c.cast::<u8>().add(OFF_RESOLVED).cast(), lock);
+        sift_list_lookup_resolved_close(c.byte_add(OFF_RESOLVED).cast(), lock);
         let snap = read_ptr(c, OFF_ENTRY_SNAP);
         if !snap.is_null() {
             UnregisterSnapshot(snap);

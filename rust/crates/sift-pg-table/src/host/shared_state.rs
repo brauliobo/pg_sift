@@ -85,14 +85,14 @@ rs_unsafe fn sift_shm_tid_vm_changes(
     stripe: u32,
     record: bool,
 ) -> u64;
-c_unsafe fn sift_standby_safe_horizon(index: *mut c_void, urgent_freeze: bool) -> u64;
-c_unsafe fn sift_struct_epoch_hold(rel: *mut c_void, owner: *mut c_void) -> bool;
+c_unsafe fn sift_standby_safe_horizon(index: *mut sift_abi::HostRel, urgent_freeze: bool) -> u64;
+c_unsafe fn sift_struct_epoch_hold(rel: *mut sift_abi::HostRel, owner: *mut c_void) -> bool;
 c_safe fn sift_subxact_callback(fn_ptr: CSubXactCb, arg: *mut c_void);
 c_safe fn sift_tbl_pop_new_format();
 c_safe fn sift_tbl_push_new_format(major: u16);
-rs_unsafe fn sift_tbl_vm_active(rel: *mut c_void) -> bool;
+rs_unsafe fn sift_tbl_vm_active(rel: *mut sift_abi::HostRel) -> bool;
 rs_unsafe fn sift_tbl_vm_fractions(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     nblocks: u32,
     allvisible: *mut u32,
     allfrozen: *mut u32,
@@ -101,10 +101,10 @@ rs_unsafe fn sift_tbl_vm_fractions(
 c_safe fn sift_tbl_vm_lease_evict_cb();
 c_safe fn sift_tbl_vm_lease_exit_cb();
 c_safe fn sift_tbl_vm_lease_inval_cb(hashvalue: u32);
-rs_unsafe fn sift_tbl_vm_lease_open(rel: *mut c_void);
-rs_unsafe fn sift_tbl_vm_lease_release(rel: *mut c_void);
-rs_unsafe fn sift_tbl_vm_lease_set(rel: *mut c_void, lo: u64);
-rs_unsafe fn sift_tbl_vm_lease_wake(rel: *mut c_void, store: *mut c_void);
+rs_unsafe fn sift_tbl_vm_lease_open(rel: *mut sift_abi::HostRel);
+rs_unsafe fn sift_tbl_vm_lease_release(rel: *mut sift_abi::HostRel);
+rs_unsafe fn sift_tbl_vm_lease_set(rel: *mut sift_abi::HostRel, lo: u64);
+rs_unsafe fn sift_tbl_vm_lease_wake(rel: *mut sift_abi::HostRel, store: *mut c_void);
 c_safe fn sift_tbl_vm_lease_xact_cb(ev: c_int);
 #[cfg(feature = "testing")]
 rs_safe fn sift_tid_dyn_test_disable(disable: bool);

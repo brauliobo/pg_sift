@@ -367,7 +367,7 @@ pub(crate) unsafe fn sift_f2s_project(
     let p = unsafe { &*p_ptr };
     let s = unsafe { &*s_ptr.cast::<CScopeSlotFull>() };
     let h_ptr = unsafe { (*v_ptr).hdr };
-    let nchunks = usize::from(unsafe { *h_ptr.cast::<u8>().add(6).cast::<u16>() });
+    let nchunks = usize::from(unsafe { *h_ptr.byte_add(6).cast::<u16>() });
     let chunks_hdr = unsafe { h_ptr.add(1).cast::<CChunkRef>() };
     let gs = unsafe { sift_pg_w5a_part_section(s.part, SEC_GRANULES) };
     let base = unsafe { (*gs).off + (*sift_f2s_slot_gdesc(p_ptr, s_ptr, g)).data_off };
@@ -376,7 +376,7 @@ pub(crate) unsafe fn sift_f2s_project(
     let mut cflags = vec![0u16; nchunks.max(1)];
     let mut have = vec![false; nchunks.max(1)];
     let mut ranges = vec![CByteRange::default(); nchunks.max(1)];
-    let old_chunks = unsafe { *v_ptr.cast::<u8>().add(24).cast::<*const *const c_char>() };
+    let old_chunks = unsafe { *v_ptr.byte_add(24).cast::<*const *const c_char>() };
     Phase::Project.visit();
     unsafe {
         pg_rs_call(p.rel, |eb| {
@@ -392,7 +392,7 @@ pub(crate) unsafe fn sift_f2s_project(
             for c in 1..nchunks {
                 let cr = *chunks_hdr.add(c);
                 coffs[c] = *(&raw const cr).cast::<u32>();
-                clens[c] = *(&raw const cr).cast::<u8>().add(4).cast::<u32>();
+                clens[c] = *(&raw const cr).byte_add(4).cast::<u32>();
                 cflags[c] = cr.flags;
                 if !old_chunks.is_null() && !(*old_chunks.add(c)).is_null() {
                     *chunks.add(c) = *old_chunks.add(c);
@@ -438,7 +438,7 @@ pub(crate) unsafe fn sift_f2s_project(
                     }
                 }
             }
-            *v_ptr.cast::<u8>().add(24).cast::<*const *const c_char>() = chunks;
+            *v_ptr.byte_add(24).cast::<*const *const c_char>() = chunks;
             SiftStatus::Ok
         });
     }
@@ -611,8 +611,7 @@ pub(crate) unsafe fn sift_f2s_view_project_member(gv: &mut CGranViewWrap, member
     }
     let chunks = unsafe {
         *(&raw const gv.v)
-            .cast::<u8>()
-            .add(24)
+            .byte_add(24)
             .cast::<*const *const c_char>()
     };
     if !chunks.is_null() && !unsafe { *chunks.add((member_phys + 1) as usize) }.is_null() {

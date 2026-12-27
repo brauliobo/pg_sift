@@ -17,7 +17,7 @@ pub use write_stream::*;
 
 use core::ffi::{c_char, c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::codec::blob::{sift_rs_cc_decode_strs_into, sift_rs_cc_strs_bytes};
@@ -116,47 +116,47 @@ const _: () = assert!(core::mem::size_of::<CVersV2Hdr>() == 16);
 #[inline]
 pub fn part_flags(p: *const c_void) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(12).cast::<u32>() }
+    unsafe { *p.byte_add(12).cast::<u32>() }
 }
 #[inline]
 pub(crate) fn part_ncols(p: *const c_void) -> u16 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(30).cast::<u16>() }
+    unsafe { *p.byte_add(30).cast::<u16>() }
 }
 #[inline]
 pub(crate) fn part_ngranules(p: *const c_void) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(48).cast::<u32>() }
+    unsafe { *p.byte_add(48).cast::<u32>() }
 }
 #[inline]
 pub(crate) fn part_fmt21_flags(p: *const c_void) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(100).cast::<u32>() }
+    unsafe { *p.byte_add(100).cast::<u32>() }
 }
 #[inline]
 pub(crate) fn part_pin(p: *const c_void) -> *mut c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(104).cast::<*mut c_void>() }
+    unsafe { *p.byte_add(104).cast::<*mut c_void>() }
 }
 #[inline]
 pub fn part_remote(p: *const c_void) -> *const c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(176).cast::<*const c_void>() }
+    unsafe { *p.byte_add(176).cast::<*const c_void>() }
 }
 #[inline]
 pub(crate) fn part_wide(p: *const c_void) -> *const c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(184).cast::<*const c_void>() }
+    unsafe { *p.byte_add(184).cast::<*const c_void>() }
 }
 #[inline]
 pub(crate) fn part_dicts_slot(p: *const c_void) -> *mut *mut CPartDicts {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.cast_mut().cast::<u8>().add(192).cast() }
+    unsafe { p.cast_mut().byte_add(192).cast() }
 }
 #[inline]
 pub(crate) fn part_aux_slot(p: *const c_void) -> *mut *mut CPartAux {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.cast_mut().cast::<u8>().add(216).cast() }
+    unsafe { p.cast_mut().byte_add(216).cast() }
 }
 #[inline]
 pub(crate) fn part_granule_hdrlen(p: *const c_void) -> u32 {
@@ -166,43 +166,43 @@ pub(crate) fn part_granule_hdrlen(p: *const c_void) -> u32 {
 #[inline]
 pub(crate) fn gd_data_off(gd: *const CGranuleDesc) -> u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *gd.cast::<u8>().cast::<u64>() }
+    unsafe { *gd.cast::<u64>() }
 }
 #[inline]
 pub(crate) fn gd_data_len(gd: *const CGranuleDesc) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *gd.cast::<u8>().add(8).cast::<u32>() }
+    unsafe { *gd.byte_add(8).cast::<u32>() }
 }
 #[inline]
 pub fn gd_nrows(gd: *const CGranuleDesc) -> u16 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *gd.cast::<u8>().add(12).cast::<u16>() }
+    unsafe { *gd.byte_add(12).cast::<u16>() }
 }
 #[inline]
 pub(crate) fn gd_flags(gd: *const CGranuleDesc) -> u16 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *gd.cast::<u8>().add(14).cast::<u16>() }
+    unsafe { *gd.byte_add(14).cast::<u16>() }
 }
 #[inline]
 pub(crate) fn gd_single_cmin(gd: *const CGranuleDesc) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *gd.cast::<u8>().add(20).cast::<u32>() }
+    unsafe { *gd.byte_add(20).cast::<u32>() }
 }
 #[inline]
 pub(crate) fn gd_min_xid(gd: *const CGranuleDesc) -> u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *gd.cast::<u8>().add(24).cast::<u64>() }
+    unsafe { *gd.byte_add(24).cast::<u64>() }
 }
 
 #[inline]
 pub(crate) fn sec_off(s: *const c_void) -> u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *s.cast::<u8>().add(8).cast::<u64>() }
+    unsafe { *s.byte_add(8).cast::<u64>() }
 }
 #[inline]
 pub fn sec_len(s: *const c_void) -> u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *s.cast::<u8>().add(16).cast::<u64>() }
+    unsafe { *s.byte_add(16).cast::<u64>() }
 }
 
 #[inline]
@@ -247,7 +247,7 @@ pub(crate) unsafe fn sift_r3_gp_cc_decode_strs_into_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gp_part_read_bytes_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     off: u64,
     len: u64,
@@ -259,7 +259,7 @@ pub(crate) unsafe fn sift_r3_gp_part_read_bytes_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gp_part_read_ranges_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     ranges: *const CByteRange,
     n: c_int,
@@ -272,7 +272,7 @@ pub(crate) unsafe fn sift_r3_gp_part_read_ranges_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gp_part_read_sec_kept_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: *const c_void,
     off: u64,

@@ -340,7 +340,7 @@ pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_v
                         if (riw[6] & 1) != 0
                             || pg_op(8, riw[0], 0, 0)? != 0
                             || planned_expr_may_raise_after_impl(
-                                root,
+                                root.cast(),
                                 u64_ptr(riw[0]),
                                 ptr::null_mut(),
                             )?
@@ -632,7 +632,7 @@ pub unsafe fn sift_agg_jsonb_rte_path_checked(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_jsonb_expr_typeof_checked(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     fact: *const c_void,
     fact_varno: u32,
     expr: *const c_void,

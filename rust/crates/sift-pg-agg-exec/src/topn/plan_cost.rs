@@ -56,7 +56,7 @@ unsafe fn leading_key_clustered(p: &TopNPlan) -> Result<f64, SiftError> {
         {
             return Ok(1.0);
         }
-        c_try(|| sift_agg_var_clustered(p.root, p.lead, 0))
+        c_try(|| sift_agg_var_clustered(p.root.cast(), p.lead, 0))
     }
 }
 
@@ -127,7 +127,7 @@ unsafe fn index_total(p: &TopNPlan, k: f64, page: f64) -> Result<f64, SiftError>
         let walked = index_walk_rows(p, k, false)?;
         let read = clustered * rel_tups.min(k / sel + 4.0 * (VEC_LEN as f64))
             + (1.0 - clustered) * rel_tups;
-        let rtf = node_fields(19, p.root)?;
+        let rtf = node_fields(19, p.root.cast())?;
         let qf = node_fields(20, u64_p(rtf[0]))?;
         let sort_exprs = c_try(|| get_sortgrouplist_exprs(u64_p(qf[3]), u64_p(qf[2])))?;
         let has_param = !p.quals.is_null() && c_try(|| agg_node_has_param(p.quals))?;
@@ -151,7 +151,7 @@ unsafe fn index_total(p: &TopNPlan, k: f64, page: f64) -> Result<f64, SiftError>
         let prune = if has_param {
             let lead =
                 c_try(|| sift_agg_base_lead_att(p.spec.indexoid, p.spec.is_table, (*p.src).ix))?;
-            c_try(|| sift_agg_clause_prune(p.root, bri, lead))?
+            c_try(|| sift_agg_clause_prune(p.root.cast(), bri, lead))?
         } else {
             1.0
         };
@@ -219,7 +219,7 @@ unsafe fn rows_total(p: &TopNPlan, k: f64, page: f64) -> Result<f64, SiftError> 
         let mut open = 0.0f64;
         let mut scan = 0.0f64;
         c_try(|| {
-            sift_agg_source_scan_price(p.root, p.rel, p.src, 0, &raw mut open, &raw mut scan)
+            sift_agg_source_scan_price(p.root.cast(), p.rel, p.src, 0, &raw mut open, &raw mut scan)
         })?;
         let in_cost = scan
             + (fetch + keys_pt) * rel_rows
@@ -368,13 +368,13 @@ unsafe fn topn_add_path(p: &mut TopNPlan) -> Result<(), SiftError> {
                 p.quals,
             )
         })?;
-        let sort_pk: *mut c_void = u64_p(node_fields(19, p.root)?[5]);
+        let sort_pk: *mut c_void = u64_p(node_fields(19, p.root.cast())?[5]);
         let mth = methods_ptr(2);
         let st = sift_agg_forced(total - cpu_tuple_cost * emit);
         let tot = sift_agg_forced(total);
         c_try(|| {
             sift_agg_add_path(
-                p.out,
+                p.out.cast(),
                 mth,
                 st,
                 tot,
@@ -486,27 +486,27 @@ unsafe fn push_offsets(final_rel: *mut c_void) -> Result<(), SiftError> {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_topn_upper_paths(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     stage: c_int,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     _extra: *mut c_void,
 ) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             if stage == PG_UPPERREL_FINAL {
-                push_offsets(output_rel)?;
+                push_offsets(output_rel.cast())?;
             }
             let mut shape: CSiftAggTopNSpec = core::mem::zeroed();
             if stage != PG_UPPERREL_ORDERED
-                || !c_try(|| sift_agg_base_rel_ok(root, input_rel))?
+                || !c_try(|| sift_agg_base_rel_ok(root.cast(), input_rel.cast()))?
                 || !shape_ok(root, &raw mut shape)?
             {
                 return Ok(());
             }
-            let rtf = node_fields(19, root)?;
-            let irf = node_fields(17, input_rel)?;
+            let rtf = node_fields(19, root.cast())?;
+            let irf = node_fields(17, input_rel.cast())?;
             let in_rows = f64::from_bits(irf[5]);
             if rtf[2] != 0
                 && node_tag(shape.limit) == PWT_TAG_CONST
@@ -517,7 +517,8 @@ pub unsafe extern "C" fn sift_agg_topn_upper_paths(
             }
             c_try(|| sift_agg_stage_target(root, stage as u32, output_rel))?;
             let mut nsrc = 0i32;
-            let srcs = c_try(|| sift_agg_rel_sources_alloc(root, input_rel, &raw mut nsrc))?;
+            let srcs =
+                c_try(|| sift_agg_rel_sources_alloc(root.cast(), input_rel.cast(), &raw mut nsrc))?;
             if nsrc == 0 {
                 c_try(|| {
                     sift_agg_refuse(
@@ -540,8 +541,8 @@ pub unsafe extern "C" fn sift_agg_topn_upper_paths(
                 }
                 let mut p = TopNPlan {
                     root,
-                    rel: input_rel,
-                    out: output_rel,
+                    rel: input_rel.cast(),
+                    out: output_rel.cast(),
                     src: s.cast(),
                     spec: shape,
                     inp: (&raw const (*s).input).cast::<CSiftAggInput>().read(),
@@ -561,8 +562,9 @@ pub unsafe extern "C" fn sift_agg_topn_upper_paths(
                             < 0.0)
                 {
                     p.spec.desc = c_try(|| sift_agg_topn_desc(root, nsort))?;
-                    p.spec.serial_because =
-                        c_try(|| sift_agg_par_rows_serial_why(root, input_rel, false))?;
+                    p.spec.serial_because = c_try(|| {
+                        sift_agg_par_rows_serial_why(root.cast(), input_rel.cast(), false)
+                    })?;
                     topn_add_path(&mut p)?;
                 }
             }
@@ -573,7 +575,7 @@ pub unsafe extern "C" fn sift_agg_topn_upper_paths(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_topn_plan_path(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     _rel: *mut c_void,
     best: *mut c_void,
     tlist: *mut c_void,
@@ -587,7 +589,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_plan_path(
         run_ffi(err, || {
             let priv_: *const c_void = u64_p(node_fields(16, best)?[5]);
             let spec = c_try(|| sift_agg_topn_spec_unpack(list_nth_ptr(priv_, 0)))?;
-            let qlevel = node_fields(19, root)?[4] as i32;
+            let qlevel = node_fields(19, root.cast())?[4] as i32;
             c_try(|| sift_agg_arm_used(qlevel, c"topn".as_ptr()))?;
             let exprs = c_try(|| {
                 lappend(

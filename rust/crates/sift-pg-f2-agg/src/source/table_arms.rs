@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::table_dict_leaves_mask;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
@@ -103,12 +103,8 @@ pub(crate) unsafe extern "C" fn sift_f2_agg_unit_weights(w: *const c_void) -> bo
     }
     let mask = unsafe { rd_off::<u32>(w, OFF_SW_MASK) };
     for i in 0..=mask {
-        let count = unsafe {
-            rd_off::<u32>(
-                entries.add((i as usize) * SW_ENT_SIZE).cast(),
-                OFF_SW_ENT_COUNT,
-            )
-        };
+        let count =
+            unsafe { rd_off::<u32>(entries.add((i as usize) * SW_ENT_SIZE), OFF_SW_ENT_COUNT) };
         if count > 1 {
             return false;
         }
@@ -177,7 +173,7 @@ unsafe fn alloc_table_dict_leaves(
     let mut leaves = Vec::with_capacity(ncols);
     let mut ok = Vec::with_capacity(ncols);
     for i in 0..ncols {
-        let leaf = unsafe { rd_off::<c_int>(cols_base.add(i * AGG_COL_SIZE).cast(), OFF_AC_LEAF) };
+        let leaf = unsafe { rd_off::<c_int>(cols_base.add(i * AGG_COL_SIZE), OFF_AC_LEAF) };
         leaves.push(leaf);
         ok.push(unsafe { *by_col.add(i) });
     }
@@ -190,7 +186,7 @@ unsafe fn alloc_table_dict_leaves(
 
 unsafe fn table_merge_ext(
     spec: *const c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const CSiftF2Store,
     o: &mut CSiftStoreScanOpts,
     err: *mut SiftErrBuf,
@@ -229,12 +225,8 @@ unsafe fn table_set_bound(s: *const c_void, o: &mut CSiftStoreScanOpts) {
         let rows = unsafe { rd_off::<*const c_void>(s, OFF_AS_ROWS) };
         let cols_base = unsafe { rd_off::<*const u8>(s, OFF_AS_COLS) };
         o.bound = unsafe { sift_agg_rows_bound(rows.cast()).cast() };
-        o.bound_leaf = unsafe {
-            rd_off::<c_int>(
-                cols_base.add((col as usize) * AGG_COL_SIZE).cast(),
-                OFF_AC_LEAF,
-            )
-        };
+        o.bound_leaf =
+            unsafe { rd_off::<c_int>(cols_base.add((col as usize) * AGG_COL_SIZE), OFF_AC_LEAF) };
     }
 }
 
@@ -269,12 +261,7 @@ unsafe fn scope_table_unit_quals(
     let mask = unsafe { rd_off::<u32>(w, OFF_SW_MASK) };
     let mut n = 0usize;
     for i in 0..=mask {
-        if unsafe {
-            rd_off::<u32>(
-                entries.add((i as usize) * SW_ENT_SIZE).cast(),
-                OFF_SW_ENT_COUNT,
-            )
-        } != 0
+        if unsafe { rd_off::<u32>(entries.add((i as usize) * SW_ENT_SIZE), OFF_SW_ENT_COUNT) } != 0
         {
             n += 1;
         }
@@ -283,7 +270,7 @@ unsafe fn scope_table_unit_quals(
     unsafe {
         ptr::copy_nonoverlapping(spec.cast::<u8>(), spec_buf.as_mut_ptr(), SIFT_AGG_SPEC_SIZE);
         wr_off(
-            spec_buf.as_mut_ptr().cast::<c_void>(),
+            spec_buf.as_mut_ptr(),
             OFF_SPEC_SCOPE_WEIGHTS,
             ptr::null::<c_void>(),
         );
@@ -333,16 +320,17 @@ unsafe fn scope_table_unit_quals(
 unsafe fn scan_prune_inputs(
     o: &mut CSiftStoreScanOpts,
     spec: *const c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     star: *mut c_void,
     stats: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let zones = unsafe { sift_f2as_pg_agg_zone_tests(spec, rel, star, &mut o.nzones, stats, err) };
+    let zones =
+        unsafe { sift_f2as_pg_agg_zone_tests(spec, rel.cast(), star, &mut o.nzones, stats, err) };
     o.zones = zones.cast();
     return_on_error!(err, false);
     let preds = (&raw mut o.dyn_preds).cast();
-    let _ = unsafe { sift_r3_rs_agg_dyn_preds(spec, rel, &mut o.ndyn_preds, preds, err) };
+    let _ = unsafe { sift_r3_rs_agg_dyn_preds(spec, rel.cast(), &mut o.ndyn_preds, preds, err) };
     !err_failed(err)
 }
 
@@ -350,7 +338,7 @@ unsafe fn scan_prune_inputs(
 /// `s`, `rel`, `quals`, `snap`, `star`, `err` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_morsels(
     s: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     quals: *const CSiftStoreQuals,
     snap: *mut c_void,
     star: *mut c_void,
@@ -406,7 +394,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_morsels(
         o.nan_leaves = nan_leaves;
         o.dict_leaves = dict_leaves;
         o.router = unsafe { rd_off::<*const c_void>(s, OFF_AS_ROUTER) };
-        o.grans = unsafe { s.cast::<u8>().add(OFF_AS_GRANS).cast() };
+        o.grans = unsafe { s.byte_add(OFF_AS_GRANS).cast() };
         o.tids_unneeded = unsafe {
             rd_off::<*mut c_void>(s, OFF_AS_ROWS).is_null()
                 && !rd_off::<bool>(s, OFF_AS_MEMBERS)
@@ -467,7 +455,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_morsels(
 /// All pointer arguments must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
     s: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     quals: *const CSiftStoreQuals,
     snap: *mut c_void,
     skip: *const u64,
@@ -516,7 +504,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
         o.nskip_gens = nskip;
         o.row_mask = unsafe { rd_off::<*const c_void>(spec, OFF_SPEC_CPU_ROWS) };
         o.router = unsafe { rd_off::<*const c_void>(s, OFF_AS_ROUTER) };
-        o.grans = unsafe { s.cast::<u8>().add(OFF_AS_GRANS).cast() };
+        o.grans = unsafe { s.byte_add(OFF_AS_GRANS).cast() };
         o.tid_range = tid_range;
         o.tid_lo = unsafe { rd_off::<u64>(spec, OFF_SPEC_TID_LO) };
         o.tid_hi = unsafe { rd_off::<u64>(spec, OFF_SPEC_TID_HI) };
@@ -602,8 +590,8 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
                 return_on_error!(err);
                 let ntids = unsafe { rd_off::<u64>(bridge, OFF_BRIDGE_NTIDS) };
                 unsafe {
-                    *stats.cast::<u8>().add(OFF_STATS_CHUNKS).cast::<u64>() += 1;
-                    *stats.cast::<u8>().add(OFF_STATS_BRIDGE_TIDS).cast::<u64>() += ntids;
+                    *stats.byte_add(OFF_STATS_CHUNKS).cast::<u64>() += 1;
+                    *stats.byte_add(OFF_STATS_BRIDGE_TIDS).cast::<u64>() += ntids;
                 }
                 o.bridge = bridge.cast();
                 unsafe { sift_f2as_pg_store_scan_sink(&o, sink_fn, s, err) };
@@ -625,7 +613,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
 pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table(
     spec: *const c_void,
     g: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     quals: *const CSiftStoreQuals,
     snap: *mut c_void,
     skip: *const u64,
@@ -657,8 +645,8 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table(
 pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_begin(
     spec: *const c_void,
     g: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     snap: *mut c_void,
     stats: *mut c_void,
     recheck: *const c_void,
@@ -709,7 +697,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_begin(
         return_on_error!(err, ptr::null_mut());
         unsafe {
             sift_f2as_pg_vet_begin(
-                s.cast::<u8>().add(OFF_AS_VET).cast(),
+                s.byte_add(OFF_AS_VET).cast(),
                 heap,
                 snap,
                 stats,
@@ -774,8 +762,8 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_batch_scored(
         let stats = unsafe { rd_off::<*mut u8>(s, OFF_AS_STATS) };
         let recheck = unsafe { rd_off::<*const c_void>(s, OFF_AS_RECHECK) };
         let recheck_arg = unsafe { rd_off::<*mut c_void>(s, OFF_AS_RECHECK_ARG) };
-        let bs = unsafe { s.cast::<u8>().add(OFF_AS_BS).cast::<c_void>() };
-        let bs_mask = unsafe { bs.cast::<u8>().add(OFF_BS_MASK).cast::<u64>() };
+        let bs = unsafe { s.byte_add(OFF_AS_BS).cast::<c_void>() };
+        let bs_mask = unsafe { bs.byte_add(OFF_BS_MASK).cast::<u64>() };
         let mut off = 0i32;
         while off < total {
             let n = (VEC_LEN as c_int).min(total - off);
@@ -827,7 +815,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_end(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_f2as_pg_vet_end(s.cast::<u8>().add(OFF_AS_VET).cast(), err);
+        sift_f2as_pg_vet_end(s.byte_add(OFF_AS_VET).cast(), err);
         if !err_failed(err) {
             sift_f2as_pg_agg_scan_end(s, ptr::null_mut(), err);
         }

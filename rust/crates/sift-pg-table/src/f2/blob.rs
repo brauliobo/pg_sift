@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 pub use crate::cd::dir_cov_pg::CSiftExtent;
 use crate::common::cstr_str;
@@ -53,7 +53,7 @@ fn ref_expected_size(h: &CSiftTblBlobRefHdr) -> usize {
 }
 
 fn decode_checked_ref(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ref_bytes: *const c_char,
     ref_len: u32,
 ) -> Result<(CSiftTblBlobRefHdr, Vec<CSiftExtent>, Vec<u8>), sift_host::SiftError> {
@@ -118,7 +118,7 @@ fn decode_checked_ref(
 /// # Safety
 /// `rel`, `rb`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_tbl_blob_spill_rows(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     rb: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: runs blob spill with PG_TRY cleanup inside `SIFT_HOST_TRY`.
@@ -131,7 +131,7 @@ pub unsafe fn sift_rs_tbl_blob_spill_rows(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_blob_read(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ref_bytes: *const c_char,
     ref_len: u32,
     dst_cx: *mut c_void,
@@ -193,7 +193,7 @@ pub unsafe fn sift_rs_tbl_blob_read(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_blob_release_ref(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ref_bytes: *const c_char,
     ref_len: u32,
     release: *mut c_void,
@@ -214,7 +214,7 @@ pub unsafe fn sift_rs_tbl_blob_release_ref(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_blob_reclaim(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     view: *const c_void,
     dropped_mask: *const u64,
     release: *mut c_void,

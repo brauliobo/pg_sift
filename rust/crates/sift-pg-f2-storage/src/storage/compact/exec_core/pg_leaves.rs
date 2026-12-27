@@ -6,7 +6,7 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 
 use crate::f2::manifest::mf_io::CSiftManifestEdit;
@@ -70,7 +70,7 @@ unsafe extern "C" fn root_pin_cb(arg: *mut c_void) {
 }
 
 pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     at: *const *const T,
     n: c_int,
@@ -94,14 +94,14 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
                 for i in 0..cnt {
                     let d = &**at_d.add(i);
                     *src.add(i) = crate::f2::storage::part::base::format_exports::sift_part_open(
-                        rel,
+                        rel.cast(),
                         d.header_blk,
                         d.part_gen,
                         part_id as u32,
                     );
                 }
                 *out_ok = super::part_io::sift_compact_parts_joinable(
-                    rel,
+                    rel.cast(),
                     src.cast_const(),
                     at_d.cast(),
                     n,
@@ -121,7 +121,7 @@ pub(crate) unsafe fn sift_f2c_fold_vtable() -> *const CCompactFoldCallbacks {
 }
 
 pub(crate) unsafe fn sift_f2c_fold_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     parts: *const CSiftPartDesc,
     nparts: c_int,
@@ -135,7 +135,7 @@ pub(crate) unsafe fn sift_f2c_fold_open(
             return ptr::null_mut();
         }
         match (*vt).open {
-            Some(f) => f(rel, e, parts, nparts, gens, ngens, horizon),
+            Some(f) => f(rel.cast(), e, parts, nparts, gens, ngens, horizon),
             None => ptr::null_mut(),
         }
     }
@@ -252,7 +252,7 @@ pub(crate) unsafe fn sift_f2c_hyb_set_io_seq(part: *mut CSiftPart) {
 }
 
 pub(crate) unsafe fn sift_f2c_col_delta_anchor_flags(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
 ) -> u16 {
     unsafe { crate::f2::manifest::mf_rt_aux::sift_manifest_read_col_delta(rel, e.cast()).flags }
@@ -297,7 +297,7 @@ pub(crate) unsafe fn sift_f2c_edit_set_publish(
 }
 
 pub(crate) unsafe fn sift_f2c_manifest_commit_scope(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     new_ref: *const CSiftManifestScopeRef,
     old_ref: *const CSiftManifestScopeRef,
     rel_ext: *const CExtent,
@@ -321,7 +321,7 @@ pub(crate) unsafe fn sift_f2c_manifest_commit_scope(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2c_derived_encode_gran<T>(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ncols: c_int,
     preagg_decl: *const c_void,
     derived: *const c_void,
@@ -391,7 +391,7 @@ pub(crate) unsafe fn sift_f2c_hyb_cdict_register(cx: *mut HostMemCtx, cdict: *mu
 /// `rel`, `meta`, and `out` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_find_lineage_ref(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     meta: *const SiftColMetaPageData,
     out: *mut CSiftManifestScopeRef,
 ) -> bool {
@@ -421,7 +421,7 @@ pub unsafe extern "C" fn sift_transform_find_lineage_ref(
 }
 
 pub(crate) unsafe fn sift_xform_pg_meta_compat_has_lineage(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     compat_out: &mut u64,
 ) -> bool {
     unsafe {

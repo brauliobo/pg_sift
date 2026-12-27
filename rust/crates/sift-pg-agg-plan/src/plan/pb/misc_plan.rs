@@ -385,13 +385,13 @@ pub(super) fn place_date_shift_key_rs(
     let host = PtRestHost::new(|op, a, b, c, d, u, i| {
         let mut out = [0; 4];
         let mut args = SiftPbLeafArgs::default()
-            .with_p(&[
-                context.as_ptr().cast_mut().cast(),
-                u.as_ptr().cast_mut().cast(),
-                i.as_ptr().cast_mut().cast(),
-                ptr::null_mut(),
-                out.as_mut_ptr().cast(),
-            ])
+            .ptrs((
+                context.as_ptr().cast_mut(),
+                u.as_ptr().cast_mut(),
+                i.as_ptr().cast_mut(),
+                ptr::null_mut::<core::ffi::c_void>(),
+                out.as_mut_ptr(),
+            ))
             .with_u(&[u64::from(op), a, b, c])
             .with_i(&[i64::from(d), u.len() as i64, i.len() as i64]);
         date_shift_ext_cb(&mut args)?;
@@ -462,7 +462,7 @@ pub(super) fn export_hybrid_par_shape_ok(
     t: *mut c_void,
     fa: bool,
 ) -> Result<u64, SiftError> {
-    hybrid_par_shape_ok_rs(r, l, t, fa).map(u64::from)
+    hybrid_par_shape_ok_rs(r.cast(), l, t, fa).map(u64::from)
 }
 
 pub(super) fn export_hybrid_par_can_par(
@@ -476,7 +476,7 @@ pub(super) fn export_hybrid_par_can_par(
     rk: bool,
     k: i64,
 ) -> Result<u64, SiftError> {
-    hybrid_par_can_parallel_rs(r, l, dj, rk, k, ks, qs, ql, cl).map(u64::from)
+    hybrid_par_can_parallel_rs(r.cast(), l, dj, rk, k, ks, qs, ql, cl).map(u64::from)
 }
 
 pub(super) fn export_hybrid_par_add_partial(
@@ -487,7 +487,7 @@ pub(super) fn export_hybrid_par_add_partial(
     c: f64,
     w: f64,
 ) -> Result<(), SiftError> {
-    hybrid_par_add_partial_rs(r, l, t, s, c, w)
+    hybrid_par_add_partial_rs(r.cast(), l, t, s, c, w)
 }
 
 pub(super) fn export_text_qual_of(

@@ -33,7 +33,7 @@ pub(crate) struct CScopeEntity {
 pub(crate) struct CScopeHandle {
     pub patched_leaves: *const bool,
     pub summary: *mut c_void,
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub cx: *mut c_void,
     pub ord: i32,
     pub _pad0: u32,
@@ -46,7 +46,7 @@ pub(crate) struct CScopeHandle {
     pub _source_rest: [u8; 56],
     pub snap: *mut c_void,
     pub max_part_gen: u64,
-    pub heap: *mut c_void,
+    pub heap: *mut sift_abi::HostRel,
     pub member_leaf: i32,
     pub dset_filter_meas: i32,
     pub nrings: i32,
@@ -142,7 +142,7 @@ pub(crate) struct CScopeSlot {
 #[repr(C)]
 pub(crate) struct CScopeParts {
     pub predicate: *mut c_void,
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub store: *mut c_void,
     pub sc: *const CScopeCfg,
     pub s: *mut CScopeSlot,
@@ -157,7 +157,7 @@ pub(crate) struct CScopeParts {
     pub gcx: *mut c_void,
     pub _pad2: [u8; 2472],
     pub snap: *mut c_void,
-    pub heap: *mut c_void,
+    pub heap: *mut sift_abi::HostRel,
     pub km: *mut c_void,
     pub pm: *mut c_void,
     pub pm_object: *mut c_void,

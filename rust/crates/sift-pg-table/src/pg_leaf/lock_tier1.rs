@@ -157,12 +157,15 @@ pub unsafe fn lrow_latest_snap_try(out: *mut *mut c_void) -> Result<(), sift_hos
     unsafe { *out = io.p1 };
     Ok(())
 }
-pub unsafe fn lrow_stage_flush_try(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn lrow_stage_flush_try(
+    rel: *mut sift_abi::HostRel,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     unsafe { sift_r3_stage_flush(rel, err) }
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn lrow_state_and_res_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     tid: u64,
     initial: *const c_void,
     cid: u32,
@@ -179,7 +182,7 @@ pub unsafe fn lrow_state_and_res_try(
     Ok(())
 }
 pub unsafe fn lrow_part_count_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let n = unsafe { row_part_count_inner(rel)? };
@@ -188,7 +191,7 @@ pub unsafe fn lrow_part_count_try(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn lrow_2pc_probe_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     dbid: u32,
     relid: u32,
     tid: u64,
@@ -206,7 +209,7 @@ pub unsafe fn lrow_2pc_probe_try(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn lrow_locked_result_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     tid: u64,
     cid: u32,
     raised: bool,
@@ -220,7 +223,7 @@ pub unsafe fn lrow_locked_result_try(
     Ok(())
 }
 pub unsafe fn lrow_drop_overflow_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     tid: u64,
     keep_mode: c_int,
 ) -> Result<(), sift_host::SiftError> {
@@ -269,14 +272,14 @@ pub unsafe fn lrow_drop_overflow_try(
 }
 pub unsafe fn lrow_xact_wait_try(
     xmax: u32,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     wf: CItemPointer,
 ) -> Result<(), sift_host::SiftError> {
     lock_op(
         11,
         &mut CSiftF2PgIo {
             a: xmax,
-            p0: rel,
+            p0: rel.cast(),
             u0: citem_to_tid(wf),
             b0: true,
             ..Default::default()
@@ -285,7 +288,7 @@ pub unsafe fn lrow_xact_wait_try(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn lrow_fetch_and_ack_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     cur: CItemPointer,
     snap: *mut c_void,
     slot: *mut c_void,
@@ -468,7 +471,7 @@ pub unsafe fn t1_grow_lock(t: *mut c_void, si: c_int) -> *mut c_void {
             .cast()
     }
 }
-pub unsafe fn t1_rel_loc(rel: *mut c_void) -> RelFileLocator {
+pub unsafe fn t1_rel_loc(rel: *mut sift_abi::HostRel) -> RelFileLocator {
     let loc = crate::pg_leaf::file_locator(rel);
     RelFileLocator {
         spc_oid: loc.spc_oid,
@@ -642,7 +645,12 @@ pub unsafe fn esc_prepared_epoch_inc(s: *mut c_void) {
             .fetch_add(1, Ordering::SeqCst)
     };
 }
-pub unsafe fn esc_rel_ids(rel: *mut c_void, loc: *mut RelFileLocator, db: *mut u32, rid: *mut u32) {
+pub unsafe fn esc_rel_ids(
+    rel: *mut sift_abi::HostRel,
+    loc: *mut RelFileLocator,
+    db: *mut u32,
+    rid: *mut u32,
+) {
     let cloc = crate::pg_leaf::file_locator(rel);
     let lr = unsafe { sift_r3_host_rel_lock_id(rel) };
     unsafe {

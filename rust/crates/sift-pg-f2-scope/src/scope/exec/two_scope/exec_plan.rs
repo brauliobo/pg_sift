@@ -8,7 +8,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_scope::{
     COLOP_EQ as SIFT_COLOP_EQ, COLOP_IN as SIFT_COLOP_IN, DaySpan, intersect_day_spans,
 };
@@ -102,8 +102,8 @@ unsafe fn eligible_impl(
             crate::check_status(unsafe {
                 f2s_pg_two_op(
                     2,
-                    index,
-                    summary,
+                    index.cast(),
+                    summary.cast(),
                     store_p,
                     (&raw mut cfg).cast(),
                     route.ord,
@@ -203,8 +203,8 @@ unsafe fn level_impl(
     ext_p: *const CSiftTwoExtPlan,
     inner_spec: *const CSiftAggSpec,
     inner_ps: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: i32,
     snap: *mut c_void,
@@ -234,7 +234,7 @@ unsafe fn level_impl(
     let st = unsafe {
         f2s_pg_two_op(
             1,
-            index,
+            index.cast(),
             snap,
             ptr::null_mut(),
             ptr::null_mut(),
@@ -265,7 +265,7 @@ unsafe fn level_impl(
     if summary.is_null()
         || (summary == index
             && !unsafe {
-                crate::f2::scope::store::cfg_maps::sift_f2s_supported(index, store_p, ord)
+                crate::f2::scope::store::cfg_maps::sift_f2s_supported(index.cast(), store_p, ord)
             })
     {
         if summary != index {
@@ -280,8 +280,8 @@ unsafe fn level_impl(
 
     let run_res = (|| -> Result<bool, SiftStatus> {
         let mut storage = CSiftScopeStorage {
-            base: index,
-            summaries: summary,
+            base: index.cast(),
+            summaries: summary.cast(),
             summary_gen: 0,
             build: ptr::null_mut(),
             publication_cost: 0,
@@ -293,7 +293,7 @@ unsafe fn level_impl(
         crate::check_status(unsafe {
             f2s_pg_two_op(
                 13,
-                summary,
+                summary.cast(),
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -332,8 +332,8 @@ unsafe fn level_impl(
                 crate::check_status(unsafe {
                     f2s_pg_two_op(
                         2,
-                        index,
-                        summary,
+                        index.cast(),
+                        summary.cast(),
                         store_p,
                         (&raw mut cfg).cast(),
                         ord,
@@ -634,8 +634,8 @@ pub unsafe extern "C" fn sift_agg_two_scope_level(
     ext: *const CSiftTwoExtPlan,
     inner_spec: *const CSiftAggSpec,
     inner_ps: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
     snap: *mut c_void,

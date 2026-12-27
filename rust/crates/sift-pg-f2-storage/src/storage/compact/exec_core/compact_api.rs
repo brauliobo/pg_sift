@@ -8,7 +8,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_compact::sink::SettledRows;
 use sift_f2_compact::write_outputs::{OnlinePlan, WriteMode, compact_online, write_outputs};
 
@@ -67,12 +67,12 @@ unsafe fn sift_f2s_bridge_finish(slot: c_int, committed: bool) {
 }
 
 #[inline]
-pub unsafe fn sift_f2s_lineage_abort(rel: *mut c_void, lineage: *mut c_void) {
+pub unsafe fn sift_f2s_lineage_abort(rel: *mut HostRel, lineage: *mut c_void) {
     unsafe { crate::host::sift_f2s_lineage_abort(rel, lineage) };
 }
 
 #[inline]
-unsafe fn sift_derived_list_prepare(rel: *mut c_void) -> super::pg_try::CDerivedBuildViewBuf {
+unsafe fn sift_derived_list_prepare(rel: *mut HostRel) -> super::pg_try::CDerivedBuildViewBuf {
     {
         let _r = unsafe { crate::host::sift_derived_list_prepare(rel) };
         unsafe { core::ptr::read((&raw const _r).cast()) }
@@ -108,7 +108,7 @@ impl Drop for MemTrackerGuard {
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_write_slice`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_compact_write_slice(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     spec: *const CSiftPartSpec,
     in_slices: *const CSiftCompactSlice,
@@ -219,7 +219,9 @@ pub unsafe fn sift_compact_write_slice(
             if *nout > out_cap {
                 let wr = written;
                 let no = *nout;
-                pg_try_void(move || sift_compact_release_outputs(rel, part_id, wr.cast(), no))?;
+                pg_try_void(move || {
+                    sift_compact_release_outputs(rel.cast(), part_id, wr.cast(), no)
+                })?;
                 *nout = 0;
                 result = SIFT_COMPACT_PAR_OFF;
             }
@@ -268,7 +270,7 @@ pub unsafe fn sift_compact_batch_write(
                 let nb = sift_f2s_bridge_needed(rel);
                 let nx = nb || sift_transform_has_preagg(rel);
                 let ins = sift_compact_read_inputs(
-                    rel,
+                    rel.cast(),
                     id,
                     ptr::null(),
                     0,
@@ -424,7 +426,7 @@ impl Drop for OnlineLocksGuard {
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_partition_compact_opts(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     gens: *const u64,
@@ -559,7 +561,7 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
                         }
                         let _ = sift_mem_used(mem_ptr);
                         sift_col_plan_synopsis_refresh(rel, sift_f2c_rel_is_table(rel), true);
-                        sift_derived_request_for_base(rel);
+                        sift_derived_request_for_base(rel.cast());
                     })?;
                 }
                 Ok(done)

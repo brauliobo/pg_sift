@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostRel, SiftErrBuf};
 
 use super::plan::{CSortSpec, build_sort_keys, build_sort_query};
 use super::plan_compile::{rel_descr, unpack_sort_spec};
@@ -32,7 +32,7 @@ use sift_pg_agg_exec::f2_proj::{CSiftCell, CSiftProjPred};
 #[derive(Debug)]
 pub struct CProjSortBody {
     pub spec: *mut CSortSpec,
-    pub index: *mut c_void,
+    pub index: *mut HostRel,
     pub derived: *mut c_void,
     pub guard: bool,
     pub _pad0: [u8; 7],
@@ -103,7 +103,7 @@ unsafe fn sort_begin_scan(node: *mut c_void, b: *mut CProjSortBody, err: *mut Si
         let owner = if !br.index.is_null() {
             br.index
         } else {
-            cur_rel
+            cur_rel.cast()
         };
         br.host = CSiftAggProjHost {
             derived: br.derived,
@@ -114,7 +114,7 @@ unsafe fn sort_begin_scan(node: *mut c_void, b: *mut CProjSortBody, err: *mut Si
             rel: owner,
             store: br.store,
             heap: if !br.index.is_null() {
-                cur_rel
+                cur_rel.cast()
             } else {
                 ptr::null_mut()
             },
@@ -128,7 +128,7 @@ unsafe fn sort_begin_scan(node: *mut c_void, b: *mut CProjSortBody, err: *mut Si
         };
         if !br.derived.is_null() {
             let mut g = false;
-            (crate::host().sift_rs_r3_horizon_read_guard)(br.derived, &mut g, err);
+            (crate::host().sift_rs_r3_horizon_read_guard)(br.derived.cast(), &mut g, err);
             br.guard = g;
             if has_err(err) {
                 pg_mcxt_switch(old);
@@ -192,7 +192,7 @@ unsafe fn sort_end_scan(node: *mut c_void, b: *mut CProjSortBody, err: *mut Sift
             br.cx = ptr::null_mut();
         }
         br.nfetch = 0;
-        (crate::host().sift_horizon_read_unguard)(br.derived, br.guard);
+        (crate::host().sift_horizon_read_unguard)(br.derived.cast(), br.guard);
         br.guard = false;
         br.began = false;
     }
@@ -219,7 +219,7 @@ pub(crate) unsafe extern "C" fn sift_rs_projsort_vet_row(
                 sift_r3_rs_sort_ios_answers(
                     guard,
                     snap,
-                    cur_rel,
+                    cur_rel.cast(),
                     tid,
                     &mut br.vmbuf,
                     &mut ans,
@@ -295,7 +295,7 @@ pub unsafe extern "C" fn sift_rs_projsort_next(ss: *mut c_void) -> *mut c_void {
                         sift_r3_rs_sort_ios_answers(
                             sift_agg_proj_sort_guard(br.scan),
                             snap,
-                            cur_rel,
+                            cur_rel.cast(),
                             tid,
                             &mut br.vmbuf,
                             &mut ans,
@@ -375,7 +375,8 @@ pub unsafe extern "C" fn sift_rs_projsort_begin(
                     ptr::null(),
                     ptr::null(),
                     err,
-                );
+                )
+                .cast();
             }
             if !has_err(err) && s.derivedoid != 0 {
                 br.derived = sift_pg_pp_rel_op(
@@ -394,11 +395,11 @@ pub unsafe extern "C" fn sift_rs_projsort_begin(
             let owner = if !br.index.is_null() {
                 br.index
             } else {
-                info[2]
+                info[2].cast()
             };
             sift_pg_pp_call_c(
                 15,
-                owner,
+                owner.cast(),
                 ptr::addr_of_mut!(br.store).cast(),
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -422,7 +423,7 @@ pub unsafe extern "C" fn sift_rs_projsort_end(node: *mut c_void) {
                 sift_pg_pp_rel_op(
                     3,
                     0,
-                    br.derived,
+                    br.derived.cast(),
                     100 + ACCESS_SHARE_LOCK,
                     ptr::null(),
                     ptr::null(),

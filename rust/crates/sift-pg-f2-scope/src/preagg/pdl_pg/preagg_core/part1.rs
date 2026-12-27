@@ -3,7 +3,7 @@
 use super::*;
 
 pub(crate) unsafe fn sift_host_with_stage_guard(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     target: *mut c_void,
     fn_cb: unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool,
     arg: *mut c_void,
@@ -11,7 +11,7 @@ pub(crate) unsafe fn sift_host_with_stage_guard(
     pg_call_val(|| {
         let mut stage_guard = [0u64; 175]; // sizeof(SiftUncommittedGuard) == 1400, 8-byte aligned
         let sg = stage_guard.as_mut_ptr().cast::<c_void>();
-        sift_pdl_pg_uncommitted_guard_init(sg, index)?;
+        sift_pdl_pg_uncommitted_guard_init(sg, index.cast())?;
         let mut eb = sift_abi::SiftErrBuf::zeroed();
         let res = unsafe { crate::f2::preagg::host_try::host_try(&mut eb, || fn_cb(sg, arg)) };
         match res {
@@ -246,7 +246,7 @@ pub(crate) unsafe fn sift_host_preagg_cd_prior_granule(
 
 pub(crate) unsafe fn sift_host_preagg_stamp_part(
     hdr: *const SiftDerivedListHdr,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     where_str: *const c_char,
     e_stamp: *const SiftConnStamp,
     l_stamp: *const SiftConnStamp,
@@ -254,7 +254,7 @@ pub(crate) unsafe fn sift_host_preagg_stamp_part(
 ) {
     unsafe {
         let mut dlp = core::mem::zeroed::<SiftDerivedListPart>();
-        dlp.source = index;
+        dlp.source = index.cast();
         dlp.hdr = *hdr;
         dlp.where_str = where_str.cast_mut();
         let hp = (&raw mut dlp.hdr).cast::<CPdlDerivedListHdr>();
@@ -293,7 +293,7 @@ const _: () = assert!(size_of::<CPdlDvHeaderData>() == 72);
 const _: () = assert!(core::mem::offset_of!(CPdlDvHeaderData, ndead_total) == 48);
 
 pub(crate) unsafe fn sift_host_preagg_packed_dv_deser(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     part: *const CPart,
     hdr: *const c_void,
     len: u64,
@@ -317,7 +317,7 @@ pub(crate) unsafe fn sift_host_preagg_packed_dv_deser(
                 unsafe { core::ffi::CStr::from_ptr(a.0.cast()) }.to_string_lossy()
             };
             let msg = format!("The packed pre-aggregate has an invalid deletion vector: {why}.\0");
-            sift_pdl_pg_seg_corrupt(index, msg.as_ptr().cast_mut().cast(), pgen)?;
+            sift_pdl_pg_seg_corrupt(index.cast(), msg.as_ptr().cast_mut().cast(), pgen)?;
         }
         let mut dead = 0u64;
         let ndirty = unsafe { (*dv).ndirty };
@@ -327,7 +327,7 @@ pub(crate) unsafe fn sift_host_preagg_packed_dv_deser(
         let ndead_total = unsafe { (*hdr.cast::<CPdlDvHeaderData>()).ndead_total };
         if dead != ndead_total {
             sift_pdl_pg_seg_corrupt(
-                index,
+                index.cast(),
                 c"The packed pre-aggregate deletion vector has an inconsistent row count."
                     .as_ptr()
                     .cast_mut()
@@ -397,19 +397,19 @@ pub(crate) unsafe fn sift_host_preagg_cd_part_dv_deser(
     })
 }
 
-pub(crate) unsafe fn sift_host_preagg_synopsis_allowed(index: *mut c_void) -> bool {
+pub(crate) unsafe fn sift_host_preagg_synopsis_allowed(index: *mut sift_abi::HostRel) -> bool {
     pg_call_val(|| {
         let a = sift_pdl_pg_f24_cost_synopsis_write_allowed();
-        Ok(a != 0 && rel_am(index) == sift_pdl_preagg_am())
+        Ok(a != 0 && rel_am(index.cast()) == sift_pdl_preagg_am())
     })
 }
 
 pub(crate) unsafe fn sift_host_preagg_kll_open(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     indexoid: u32,
     att: i16,
     base_out: *mut *mut c_void,
-    index_out: *mut *mut c_void,
+    index_out: *mut *mut sift_abi::HostRel,
     binding_buf: *mut CDerivedBase,
     leaf_out: *mut c_int,
 ) -> bool {
@@ -418,14 +418,14 @@ pub(crate) unsafe fn sift_host_preagg_kll_open(
         if baseoid == 0 {
             return Ok(false);
         }
-        let base = if baseoid == rel_oid(heap) {
+        let base = if baseoid == rel_oid(heap.cast()) {
             heap
         } else {
             let b = sift_pdl_pg_try_index_open(u64::from(baseoid), PDL_ACCESS_SHARE_LOCK)?;
             if b.is_null() {
                 return Ok(false);
             }
-            b
+            b.cast()
         };
         let index = sift_pdl_pg_try_index_open(u64::from(indexoid), PDL_ACCESS_SHARE_LOCK)?;
         let mut pred_nonnil = false;
@@ -434,7 +434,7 @@ pub(crate) unsafe fn sift_host_preagg_kll_open(
             pred_nonnil = !pr.is_null();
         }
         if index.is_null()
-            || rel_indrelid(index) != rel_oid(heap)
+            || rel_indrelid(index) != rel_oid(heap.cast())
             || (rel_indflags(index) & 1) == 0
             || derived_kind_rs(rel_am(index)) != PDL_AM_PREAGG
             || pred_nonnil
@@ -443,11 +443,11 @@ pub(crate) unsafe fn sift_host_preagg_kll_open(
                 sift_pdl_pg_index_close(index, PDL_ACCESS_SHARE_LOCK)?;
             }
             if base != heap {
-                sift_pdl_pg_index_close(base, PDL_ACCESS_SHARE_LOCK)?;
+                sift_pdl_pg_index_close(base.cast(), PDL_ACCESS_SHARE_LOCK)?;
             }
             return Ok(false);
         }
-        let bnd = derived_bound_rs(heap, index, base)?;
+        let bnd = derived_bound_rs(heap, index.cast(), base)?;
         unsafe { *binding_buf = bnd };
         let leaf = if bnd.rel.is_null() {
             -1
@@ -457,13 +457,13 @@ pub(crate) unsafe fn sift_host_preagg_kll_open(
         if bnd.rel.is_null() || leaf < 0 {
             sift_pdl_pg_index_close(index, PDL_ACCESS_SHARE_LOCK)?;
             if base != heap {
-                sift_pdl_pg_index_close(base, PDL_ACCESS_SHARE_LOCK)?;
+                sift_pdl_pg_index_close(base.cast(), PDL_ACCESS_SHARE_LOCK)?;
             }
             return Ok(false);
         }
         unsafe {
-            *base_out = base;
-            *index_out = index;
+            *base_out = base.cast();
+            *index_out = index.cast();
             *leaf_out = leaf;
         }
         Ok(true)
@@ -471,17 +471,17 @@ pub(crate) unsafe fn sift_host_preagg_kll_open(
 }
 
 pub(crate) unsafe fn sift_host_preagg_kll_close(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     base: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ok: bool,
 ) {
     pg_call(|| {
         if ok {
-            sift_pdl_pg_pgstat_count_index_scan(index)?;
+            sift_pdl_pg_pgstat_count_index_scan(index.cast())?;
         }
-        sift_pdl_pg_index_close(index, PDL_ACCESS_SHARE_LOCK)?;
-        if base != heap {
+        sift_pdl_pg_index_close(index.cast(), PDL_ACCESS_SHARE_LOCK)?;
+        if base != heap.cast() {
             sift_pdl_pg_index_close(base, PDL_ACCESS_SHARE_LOCK)?;
         }
         Ok(())

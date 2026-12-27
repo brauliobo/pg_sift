@@ -13,7 +13,7 @@ pub(super) unsafe fn note_scope_full_build(
 }
 
 pub(super) unsafe fn track_scope_record(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     build: &mut CDerivedBuild,
     rec: &mut CDerivedRecord,
 ) {
@@ -30,7 +30,7 @@ pub(super) unsafe fn track_scope_record(
 }
 
 pub(super) unsafe fn link_covered_rows(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     base: *mut c_void,
     root: &CDerivedRecord,
     build: &mut CDerivedBuild,
@@ -48,7 +48,9 @@ pub(super) unsafe fn link_covered_rows(
             (&raw mut meta).cast(),
             SIFT_SMETA_OPEN_LAZY_TOPK,
         );
-        pg_rs_call(base, |eb| sift_pg_w4_plan_cache_get(base, &mut plan, eb));
+        pg_rs_call(base.cast(), |eb| {
+            sift_pg_w4_plan_cache_get(base.cast(), &mut plan, eb)
+        });
         build.ledger.header.total_linked_rows = sift_f2s_named_rows(plan, &meta);
         build.ledger.links_base_rows = true;
         build.ledger.scope_absorbed = meta.absorbed.len > 0;
@@ -58,8 +60,8 @@ pub(super) unsafe fn link_covered_rows(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_am_build(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base_ptr: *const CDerivedBase,
     previous: *const CDerivedLedger,
     plan: *const CPlanSnapshot,
@@ -70,8 +72,8 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
     let base = unsafe { &*base_ptr };
     let build = unsafe { &mut *build_ptr };
     let storage = CScopeStorageFull {
-        base: base.rel,
-        summaries: index,
+        base: base.rel.cast(),
+        summaries: index.cast(),
         summary_gen: 0,
         build: build_ptr,
         publication_cost: build.publication_cost,
@@ -285,7 +287,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
         let built_ref = unsafe {
             sift_scope_storage_build(
                 &storage,
-                heap,
+                heap.cast(),
                 base.store.cast(),
                 &cfg,
                 &parts,
@@ -374,7 +376,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
             pg_rs_call(index, |eb| {
                 sift_pg_w6a_derived_append(build_ptr, &staging, eb)
             });
-            link_covered_rows(index, base.rel, &record, build);
+            link_covered_rows(index, base.rel.cast(), &record, build);
         }
         return SIFT_MSTEP_MORE;
     }
@@ -389,7 +391,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
             ptr::null(),
             build_ptr.cast(),
         );
-        link_covered_rows(index, base.rel, &record, build);
+        link_covered_rows(index, base.rel.cast(), &record, build);
     }
     if result == SIFT_SCOPE_REFRESH_MORE || result == SIFT_SCOPE_REFRESH_FRONTIER {
         SIFT_MSTEP_MORE
@@ -400,8 +402,8 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
 
 /// Replaces `sift_scope_am_replay_lineage` (`src/col/f2/scope/am.c`).
 pub(crate) unsafe fn sift_scope_am_replay_lineage(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base_ptr: *const CDerivedBase,
     build_ptr: *mut CDerivedBuild,
     superseded: *mut SiftPartDesc,
@@ -431,8 +433,8 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
     parts.n = unsafe { (*plan).npartitions };
     parts.version = unsafe { (*plan).manifest_version };
     let storage = CScopeStorageFull {
-        base: base.rel,
-        summaries: index,
+        base: base.rel.cast(),
+        summaries: index.cast(),
         summary_gen: 0,
         build: build_ptr,
         publication_cost: build.publication_cost,
@@ -475,7 +477,7 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
         let built_ref = unsafe {
             sift_scope_storage_build(
                 &storage,
-                heap,
+                heap.cast(),
                 base.store.cast(),
                 &cfg,
                 &parts,
@@ -517,13 +519,13 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
             ptr::null(),
             build_ptr.cast(),
         );
-        link_covered_rows(index, base.rel, &root, build);
+        link_covered_rows(index, base.rel.cast(), &root, build);
     }
     true
 }
 
 unsafe fn release_old_blocks(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     vec: &CExtVec,
     old_cx: *mut c_void,
     cx: *mut c_void,
@@ -543,7 +545,7 @@ unsafe fn release_old_blocks(
 
 /// Replaces `sift_scope_am_release_superseded` (`src/col/f2/scope/am.c`).
 pub(crate) unsafe fn sift_scope_am_release_superseded(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     old_root_ptr: *const SiftPartDesc,
     new_root_ptr: *const SiftPartDesc,
 ) {
@@ -586,7 +588,7 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
     };
     unsafe {
         pg_rs_call(index, |eb| {
-            sift_pg_w6a_part_blocks_init(index, old_p, &mut vec, eb)
+            sift_pg_w6a_part_blocks_init(index.cast(), old_p, &mut vec, eb)
         })
     };
     if old_is_dj {
@@ -699,7 +701,7 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
         let mut drop_refs: *mut CCowBlockRef = ptr::null_mut();
         let mut ndrop = 0u32;
         unsafe {
-            crate::pg_result(index, || {
+            crate::pg_result(index.cast(), || {
                 sift_rs_f2b_diff_cow_superseded(
                     old_refs,
                     old_n,

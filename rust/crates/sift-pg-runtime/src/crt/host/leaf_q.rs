@@ -310,7 +310,7 @@ pub(super) unsafe fn prog_test_gate() -> u64 {
 
 pub(super) unsafe fn prog_close_rel(p0: *const c_void) -> u64 {
     unsafe {
-        relation_close(p0.cast_mut(), ACCESS_SHARE_LOCK);
+        relation_close(p0.cast_mut().cast(), ACCESS_SHARE_LOCK);
         0
     }
 }
@@ -328,7 +328,7 @@ pub(super) unsafe fn verify_rel_view(p0: *const c_void, p1: *const c_void) -> u6
     unsafe {
         sift_dir_free(p1.cast_mut());
         UnlockPage(
-            p0.cast_mut(),
+            p0.cast_mut().cast(),
             SIFT_MAINT_LOCK_BLKNO,
             super::pg_syms::SHARE_LOCK,
         );
@@ -438,11 +438,11 @@ pub(super) unsafe fn meta_ops_ptrs(p0: *const c_void) -> u64 {
 }
 
 pub(super) unsafe fn tbl_is_table(p0: *const c_void) -> u64 {
-    unsafe { u64::from(sift_tbl_is_table(p0.cast_mut())) }
+    unsafe { u64::from(sift_tbl_is_table(p0.cast_mut().cast())) }
 }
 
 pub(super) unsafe fn col_is_index(p0: *const c_void) -> u64 {
-    unsafe { u64::from(sift_col_is_index(p0.cast_mut())) }
+    unsafe { u64::from(sift_col_is_index(p0.cast_mut().cast())) }
 }
 
 pub(super) unsafe fn plan_cache_peek(p0: *const c_void, p1: *const c_void) -> u64 {

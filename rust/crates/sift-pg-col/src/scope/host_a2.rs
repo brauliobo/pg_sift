@@ -25,14 +25,14 @@ pub(super) unsafe fn check_readable_notice(
     arg_b: i64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::try_status!(unsafe { check_select(arg_spec, arg_rel, arg_a as i16, eb) });
-    crate::try_status!(unsafe { check_select(arg_spec, arg_rel, arg_b as i16, eb) });
+    crate::try_status!(unsafe { check_select(arg_spec, arg_rel.cast(), arg_a as i16, eb) });
+    crate::try_status!(unsafe { check_select(arg_spec, arg_rel.cast(), arg_b as i16, eb) });
     let mut column = ffi::ScopeColumn::default();
-    crate::try_status!(unsafe { ffi::sift_sc_column(arg_rel, 0, &mut column, eb) });
+    crate::try_status!(unsafe { ffi::sift_sc_column(arg_rel.cast(), 0, &mut column, eb) });
     let sv = unsafe { read_spec(arg_spec, arg_hop) };
     if column.rls {
         let kn = unsafe { cstr_lossy(sv.key_name) };
-        let rname = unsafe { cstr_lossy(sift_cpg_rel_name(arg_rel)) };
+        let rname = unsafe { cstr_lossy(sift_cpg_rel_name(arg_rel.cast())) };
         return unsafe {
             raise(
                 17,
@@ -49,7 +49,7 @@ pub(super) unsafe fn check_readable_notice(
     }
     if column.row_security {
         let kn = unsafe { cstr_lossy(sv.key_name) };
-        let rname = unsafe { cstr_lossy(sift_cpg_rel_name(arg_rel)) };
+        let rname = unsafe { cstr_lossy(sift_cpg_rel_name(arg_rel.cast())) };
         let msg = CString::new(format!(
             "scope \"{kn}\": \"{rname}\" has row-level security enabled"
         ))
@@ -75,7 +75,7 @@ pub(super) unsafe fn pair_btree_cands(
 ) -> SiftStatus {
     let rel = arg_rel;
     let sv = unsafe { read_spec(arg_spec, arg_hop) };
-    let (oids, n) = match unsafe { crate::common::rel_index_oids(rel, eb) } {
+    let (oids, n) = match unsafe { crate::common::rel_index_oids(rel.cast(), eb) } {
         Ok(v) => v,
         Err(st) => return st,
     };
@@ -97,7 +97,7 @@ pub(super) unsafe fn pair_btree_cands(
             unsafe { sift_cpg_pfree(oids.cast()) };
             return Err(st);
         }
-        Ok(idx)
+        Ok(idx.cast())
     };
     let cands = arr.cast::<PairBtreeCand>();
     // SAFETY: `oids` covers the input range.
@@ -110,17 +110,23 @@ pub(super) unsafe fn pair_btree_cands(
             Err(st) => return st,
         };
         let mut is_unique = false;
-        let pair =
-            unsafe { ffi::sift_sc_pair(idx, arg_member as i16, arg_key as i16, &mut is_unique) };
+        let pair = unsafe {
+            ffi::sift_sc_pair(
+                idx.cast(),
+                arg_member as i16,
+                arg_key as i16,
+                &mut is_unique,
+            )
+        };
 
         let pq_b0 = unsafe { access::sift_cm_partial(idx) };
         let named = !sv.index_name.is_null()
             && unsafe {
-                core::ffi::CStr::from_ptr(sift_cpg_rel_name(idx)).to_bytes()
+                core::ffi::CStr::from_ptr(sift_cpg_rel_name(idx.cast())).to_bytes()
                     == core::ffi::CStr::from_ptr(sv.index_name).to_bytes()
             };
 
-        unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
+        unsafe { sift_cpg_index_close(idx.cast(), ACCESS_SHARE_LOCK) };
 
         unsafe {
             *cands.add(i) = PairBtreeCand {
@@ -203,7 +209,7 @@ pub(super) unsafe fn find_recorded_btree(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let rel = arg_rel;
-    let roid = unsafe { sift_cpg_rel_oid(rel) };
+    let roid = unsafe { sift_cpg_rel_oid(rel.cast()) };
     let (edges, n) = match unsafe { ks_dep_scan(arg_owner as u32, false, b'n', true, true, eb) } {
         Ok(v) => v,
         Err(s) => return s,
@@ -255,7 +261,7 @@ pub(super) unsafe fn table_pairs_btree(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let fact = arg_fact;
-    let foid = unsafe { sift_cpg_rel_oid(fact) };
+    let foid = unsafe { sift_cpg_rel_oid(fact.cast()) };
     let sv = unsafe { read_spec(arg_spec, 0) };
     let roid = match unsafe {
         crate::common::resolve_scope_rel(foid, sv.schema, sv.name, ACCESS_SHARE_LOCK, true, eb)
@@ -294,7 +300,7 @@ pub(super) unsafe fn table_pairs_btree(
                     let mut is_unique = false;
                     let pair = unsafe { ffi::sift_sc_pair(idx, a, b, &mut is_unique) };
 
-                    let pq_b0 = unsafe { access::sift_cm_partial(idx) };
+                    let pq_b0 = unsafe { access::sift_cm_partial(idx.cast()) };
                     let plain = pair
                         && is_unique
                         && !pq_b0
@@ -319,7 +325,7 @@ pub(super) unsafe fn table_pairs_btree(
             rel = ptr::null_mut();
         }
     }
-    *out_relation = rel;
+    *out_relation = rel.cast();
     *out_a = a as i64;
     *out_b = b as i64;
     *out_btree = bt as u64;
@@ -334,9 +340,9 @@ pub(super) unsafe fn no_recorded_err(
 ) -> SiftStatus {
     let sv = unsafe { read_spec(arg_spec, arg_hop) };
     let mut index_ref = ptr::null();
-    crate::try_status!(unsafe { ffi::sift_sc_index_ref(arg_index, &mut index_ref, eb) });
+    crate::try_status!(unsafe { ffi::sift_sc_index_ref(arg_index.cast(), &mut index_ref, eb) });
     let kn = unsafe { cstr_lossy(sv.key_name) };
-    let iname = unsafe { cstr_lossy(sift_cpg_rel_name(arg_index)) };
+    let iname = unsafe { cstr_lossy(sift_cpg_rel_name(arg_index.cast())) };
     let ra = unsafe { cstr_lossy(sv.a) };
     let rb = unsafe { cstr_lossy(sv.b) };
     let rn = unsafe { cstr_lossy(sv.name) };
@@ -401,7 +407,9 @@ pub(super) unsafe fn choose_err_or_notice(
         let what = ["direct pairs", "joined pairs", "via relation"][(arg_hop as usize).min(2)];
         let bt = arg_btree as u32;
         let mut text = ptr::null_mut();
-        crate::try_status!(unsafe { ffi::sift_sc_predicate_text(bt, arg_rel, &mut text, eb) });
+        crate::try_status!(unsafe {
+            ffi::sift_sc_predicate_text(bt, arg_rel.cast(), &mut text, eb)
+        });
         let mut bn = ptr::null_mut();
         crate::try_status!(unsafe { sift_r3_lock_rel_name_try(bt, &mut bn, eb) });
         let bns = unsafe { cstr_lossy(bn) };
@@ -494,7 +502,7 @@ pub(super) unsafe fn check_predicate(
         ffi::sift_sc_predicate_attrs(arg_btree, attrs.as_mut_ptr(), &mut n, eb)
     });
     for &att in &attrs[..n as usize] {
-        crate::try_status!(unsafe { check_select(arg_spec, arg_direct, att, eb) });
+        crate::try_status!(unsafe { check_select(arg_spec, arg_direct.cast(), att, eb) });
     }
 
     SiftStatus::Ok

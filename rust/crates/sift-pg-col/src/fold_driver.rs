@@ -9,7 +9,7 @@ use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::agg::SIFT_VEC_WORDS;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::ffi_guard;
@@ -373,15 +373,20 @@ pub unsafe extern "C" fn sift_srcfold_count_chunk(stats: *mut c_void, bridge: *c
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_srcfold_scankey_quals(
-    index: *mut c_void,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
 ) -> *mut c_void {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
             let mut c_res: *mut c_void = ptr::null_mut();
-            let st =
-                granules::sift_cm_fold_scan_quals(i64::from(nkeys), keys, index, &mut c_res, eb);
+            let st = granules::sift_cm_fold_scan_quals(
+                i64::from(nkeys),
+                keys,
+                index.cast(),
+                &mut c_res,
+                eb,
+            );
             if st == SiftStatus::Ok {
                 *out = c_res;
             }
@@ -396,7 +401,7 @@ pub unsafe extern "C" fn sift_srcfold_heap_quals(
     indexqual: *const c_void,
 ) -> *mut c_void {
     unsafe {
-        pg_rs_call_out(host, ptr::null_mut(), |out, eb| {
+        pg_rs_call_out(host.cast(), ptr::null_mut(), |out, eb| {
             let mut c_res: *mut c_void = ptr::null_mut();
             let st = granules::sift_cm_fold_heap_quals(indexqual.cast_mut(), host, &mut c_res, eb);
             if st == SiftStatus::Ok {

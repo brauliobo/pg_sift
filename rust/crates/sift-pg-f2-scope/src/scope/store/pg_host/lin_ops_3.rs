@@ -7,7 +7,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::ffi::CSiftExtent;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::SiftScopeMetaC;
@@ -128,7 +128,7 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
 }
 
 pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     oids_out: *mut *mut u32,
     n_out: &mut i32,
     err: *mut SiftErrBuf,
@@ -210,7 +210,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
 }
 
 pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
-    index: *mut c_void,
+    index: *mut HostRel,
     creating: bool,
     pred_attnos: *mut i16,
     max_attnos: i32,
@@ -224,23 +224,32 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
         ({
             let mut result_p1: *mut c_void = core::ptr::null_mut();
             super::pg_reads::sift_f2s_pg_scope_specs_w6a_validate_index_shape(
-                index,
+                index.cast(),
                 &raw mut result_p1,
             )
         }) as usize as *const ScopeSpecsPrefix
     };
     let mut ea_p1: *mut c_void = core::ptr::null_mut();
     crate::try_status!(unsafe {
-        super::pg_storage::sift_f2s_pg_relation_get_index_expressions(index, &raw mut ea_p1, err)
+        super::pg_storage::sift_f2s_pg_relation_get_index_expressions(
+            index.cast(),
+            &raw mut ea_p1,
+            err,
+        )
     });
     let exprs = ea_p1;
     let mut pa_p1: *mut c_void = core::ptr::null_mut();
     crate::try_status!(unsafe {
-        super::pg_storage::sift_f2s_pg_relation_get_index_predicate(index, &raw mut pa_p1, err)
+        super::pg_storage::sift_f2s_pg_relation_get_index_predicate(
+            index.cast(),
+            &raw mut pa_p1,
+            err,
+        )
     });
     let pred = pa_p1;
     let nkey = unsafe {
-        super::pg_reads::sift_f2s_pg_index_relation_get_number_of_key_attributes(index) as i32
+        super::pg_reads::sift_f2s_pg_index_relation_get_number_of_key_attributes(index.cast())
+            as i32
     };
     let pairs = unsafe { sift_scope_am_pairs(index) };
     let mut pred_ok = true;
@@ -293,7 +302,7 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
 }
 
 pub(crate) unsafe fn sift_pg_w6a_part_blocks_add(
-    index: *mut c_void,
+    index: *mut HostRel,
     hdr: u32,
     gen_val: u64,
     vec: *mut CExtVec,
@@ -332,20 +341,20 @@ pub(crate) unsafe fn sift_pg_w6a_part_blocks_init(
 }
 
 pub(crate) unsafe fn sift_pg_w6a_bridge_rel_flags(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     is_col_or_tbl_out: &mut bool,
     is_scoped_out: &mut bool,
     has_deps_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let ok = unsafe { super::pg_reads::sift_f2s_pg_w6a_bridge_rel_flags(rel) != 0 };
+    let ok = unsafe { super::pg_reads::sift_f2s_pg_w6a_bridge_rel_flags(rel.cast()) != 0 };
     *is_col_or_tbl_out = ok;
     *is_scoped_out = false;
     *has_deps_out = false;
     if !ok {
         return SiftStatus::Ok;
     }
-    let scoped = unsafe { super::pg_reads::sift_f2s_pg_f2_scoped(rel) != 0 };
+    let scoped = unsafe { super::pg_reads::sift_f2s_pg_f2_scoped(rel.cast()) != 0 };
     *is_scoped_out = scoped;
     if !scoped {
         let mut scopes: *mut c_void = ptr::null_mut();
@@ -361,7 +370,7 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_rel_flags(
 }
 
 pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents<D>(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     desc: *const D,
     dvext_out: *mut *mut CSiftExtent,

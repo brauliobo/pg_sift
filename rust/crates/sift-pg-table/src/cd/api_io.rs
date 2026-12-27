@@ -25,7 +25,7 @@ use sift_pg_core::sys::common::CFullTransactionId;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColDeltaDiskReader {
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub part_id: u32,
     pub snap_manifest_ver: u64,
     pub head_mask: *mut u32,
@@ -68,7 +68,9 @@ pub unsafe fn sift_col_delta_point(
     // SAFETY: records phase visit and delegates via `rs_void`.
     unsafe {
         sift_pg_cd_phase_visit(1);
-        crate::common::tbl_pg_void(r, || sift_rs_col_delta_point(r, p, tv, v, t, o, c));
+        crate::common::tbl_pg_void(r.cast(), || {
+            sift_rs_col_delta_point(r.cast(), p, tv, v, t, o, c)
+        });
     }
 }
 
@@ -82,8 +84,8 @@ pub unsafe fn sift_col_delta_scan_begin(
 ) -> *mut SiftColDeltaScanRs {
     // SAFETY: delegates via `rs_out`.
     unsafe {
-        crate::common::tbl_pg_out(r, ptr::null_mut(), |o| {
-            sift_rs_col_delta_scan_begin(r, v, cx, pl, o)
+        crate::common::tbl_pg_out(r.cast(), ptr::null_mut(), |o| {
+            sift_rs_col_delta_scan_begin(r.cast(), v, cx, pl, o)
         })
     }
 }
@@ -145,8 +147,8 @@ pub unsafe extern "C" fn sift_col_delta_read_captured_chain(
 ) -> bool {
     // SAFETY: delegates via `rs_out`.
     unsafe {
-        crate::common::tbl_pg_out(r, false, |o| {
-            sift_rs_col_delta_read_captured_chain(r, e, tv, smv, p, c, o)
+        crate::common::tbl_pg_out(r.cast(), false, |o| {
+            sift_rs_col_delta_read_captured_chain(r.cast(), e, tv, smv, p, c, o)
         })
     }
 }
@@ -161,7 +163,9 @@ pub unsafe fn sift_col_delta_load_chain(
 ) -> bool {
     // SAFETY: delegates via `rs_out`.
     unsafe {
-        crate::common::tbl_pg_out(r, false, |o| sift_rs_col_delta_load_chain(r, e, smv, c, o))
+        crate::common::tbl_pg_out(r.cast(), false, |o| {
+            sift_rs_col_delta_load_chain(r.cast(), e, smv, c, o)
+        })
     }
 }
 
@@ -181,8 +185,8 @@ pub unsafe extern "C" fn sift_col_delta_load_map_pruned(
 ) -> *mut c_void {
     // SAFETY: delegates via `rs_out`.
     unsafe {
-        crate::common::tbl_pg_out(r, ptr::null_mut(), |m| {
-            sift_rs_col_delta_load_map_pruned(r, e, tv, p, ng, v, smv, set, m)
+        crate::common::tbl_pg_out(r.cast(), ptr::null_mut(), |m| {
+            sift_rs_col_delta_load_map_pruned(r.cast(), e, tv, p, ng, v, smv, set, m)
         })
     }
 }
@@ -224,8 +228,8 @@ pub unsafe extern "C" fn sift_col_delta_part_att_bloom(
 ) -> u64 {
     // SAFETY: delegates via `rs_out`.
     unsafe {
-        crate::common::tbl_pg_out(r, 0, |b| {
-            sift_rs_col_delta_part_att_bloom(r, e, tv, p, v, ver, inp, b)
+        crate::common::tbl_pg_out(r.cast(), 0, |b| {
+            sift_rs_col_delta_part_att_bloom(r.cast(), e, tv, p, v, ver, inp, b)
         })
     }
 }
@@ -243,7 +247,9 @@ pub unsafe extern "C" fn sift_tbl_cd_fresh_entry_into(
     // SAFETY: zeroes `out` and populates via `rs_void`.
     unsafe {
         cd_entry_zero(out);
-        crate::common::tbl_pg_void(r, || sift_rs_col_delta_fresh_entry(r, pid, klo, out));
+        crate::common::tbl_pg_void(r.cast(), || {
+            sift_rs_col_delta_fresh_entry(r.cast(), pid, klo, out)
+        });
     }
 }
 
@@ -266,8 +272,8 @@ pub unsafe fn sift_col_delta_mapcache_get(
 ) -> bool {
     // SAFETY: delegates via `rs_out`.
     unsafe {
-        crate::common::tbl_pg_out(r, false, |hit| {
-            sift_rs_col_delta_mapcache_get(r, e, vt, ver, pg, ng, g, sc, v, ab, m, set, hit)
+        crate::common::tbl_pg_out(r.cast(), false, |hit| {
+            sift_rs_col_delta_mapcache_get(r.cast(), e, vt, ver, pg, ng, g, sc, v, ab, m, set, hit)
         })
     }
 }
@@ -283,8 +289,8 @@ pub unsafe extern "C" fn sift_col_delta_stage_event(
 ) {
     // SAFETY: delegates via `rs_void`.
     unsafe {
-        rs_void(r, |eb| {
-            sift_rs_col_delta_stage_event(r, st, ev, sub, par, eb)
+        rs_void(r.cast(), |eb| {
+            sift_rs_col_delta_stage_event(r.cast(), st, ev, sub, par, eb)
         })
     };
 }
@@ -299,8 +305,8 @@ pub unsafe fn sift_col_delta_gc(
 ) -> CSiftColDeltaGc {
     // SAFETY: delegates via `rs_out`.
     unsafe {
-        pg_result_out(r, crate::cd::fold::CSiftColDeltaGc::default(), |o| {
-            sift_rs_col_delta_gc(r, p, k, fx.value, o)
+        pg_result_out(r.cast(), crate::cd::fold::CSiftColDeltaGc::default(), |o| {
+            sift_rs_col_delta_gc(r.cast(), p, k, fx.value, o)
         })
     }
 }
@@ -321,8 +327,8 @@ pub unsafe fn sift_col_delta_fold_gens(
     // SAFETY: records phase visit and delegates via `rs_out`.
     unsafe {
         sift_pg_cd_phase_visit(2);
-        pg_result_out(r, ng, |o| {
-            sift_rs_col_delta_fold_gens(r, e, p, np, hz.value, fs, g, ng, o)
+        pg_result_out(r.cast(), ng, |o| {
+            sift_rs_col_delta_fold_gens(r.cast(), e, p, np, hz.value, fs, g, ng, o)
         })
     }
 }

@@ -8,8 +8,8 @@ use core::{ptr, slice};
 use std::sync::Mutex;
 use std::time::Instant;
 
-use sift_abi::SiftErrBuf;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
@@ -297,12 +297,12 @@ pub unsafe extern "C" fn sift_compact_note_pack(parts: c_int, pages: c_int) {
 
 /* ---- SQL handlers ---- */
 
-pub fn sql_build_unique_stats(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_build_unique_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let vals = lock_build().unique_stats;
     Ok(SqlRet::Datum(datum_record_i64s(fcinfo, &vals)?))
 }
 
-pub fn sql_build_stats(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_build_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let s = *lock_build();
     let v = [
         d_i64(s.ambuild_temp_bytes),
@@ -324,7 +324,7 @@ pub fn sql_build_stats(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &nulls)?))
 }
 
-pub fn sql_compact_stats(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_compact_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let reset = arg_bool(fcinfo, 0)?;
     let mut guard = lock_compact();
     let t = *guard;
@@ -352,7 +352,7 @@ pub fn sql_compact_stats(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Datum(datum_record_i64s(fcinfo, &vals)?))
 }
 
-pub fn sql_partition_lock(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_partition_lock(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_col_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_NO)?;
     let part_id = arg_i64(fcinfo, 1)? as u64;
     let second = arg_i64(fcinfo, 2)? as u64;
@@ -373,7 +373,7 @@ pub fn sql_partition_lock(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         check_st(st, &eb)?;
     } else {
         let mut c = F2tCall::default()
-            .with_ptrs([rel.raw()])
+            .p(0, rel.raw())
             .with_i([4])
             .with_u([part_id, second])
             .with_b([true]);
@@ -382,7 +382,7 @@ pub fn sql_partition_lock(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::bool(true))
 }
 
-pub fn sql_partition_lock_tag(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_partition_lock_tag(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let relid = arg_oid(fcinfo, 0)?;
     let part_id = arg_i64(fcinfo, 1)? as u64;
     let db_id = pg_xact_ctx(0)?.db_id;
@@ -393,7 +393,7 @@ pub fn sql_partition_lock_tag(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> 
     Ok(SqlRet::Void)
 }
 
-pub fn sql_l0_stats(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_l0_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let reset = arg_bool(fcinfo, 0)?;
     // SAFETY: single-threaded PG backend accesses test-only `sift_l0_events`.
     let vals = unsafe {
@@ -406,14 +406,14 @@ pub fn sql_l0_stats(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Datum(datum_record_i64s(fcinfo, &vals)?))
 }
 
-pub fn sql_l0_plan_probe(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_l0_plan_probe(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let cx = pg_xact_ctx(0)?.cur_cx;
-    let mut c = F2tCall::default().with_ptrs([rel.raw(), cx]);
+    let mut c = F2tCall::default().ptrs((rel.raw(), cx));
     host_call(113, &mut c)?;
     let mut plan = c.p[2];
 
-    let mut hc = F2tCall::default().with_ptrs([rel.raw(), plan, cx]);
+    let mut hc = F2tCall::default().ptrs((rel.raw(), plan, cx));
     host_call(114, &mut hc)?;
     let before = hc.b[0];
     plan = hc.p[1];
@@ -446,7 +446,7 @@ pub fn sql_l0_plan_probe(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     ))
 }
 
-pub fn sql_tail_snapshot(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_tail_snapshot(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let part = arg_i64(fcinfo, 1)? as u64;
     let (version, entries) = read_all_partitions(rel.raw())?;
@@ -468,7 +468,7 @@ pub fn sql_tail_snapshot(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Null)
 }
 
-pub fn sql_tail_read(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_tail_read(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let raw = arg_bytes(fcinfo, 1)?;
     let at_ver = arg_bool(fcinfo, 2)?;
@@ -487,7 +487,7 @@ pub fn sql_tail_read(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::bool(view.pd_head != INVALID_BLOCK_NUMBER))
 }
 
-pub fn sql_rehome_stats(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_rehome_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     // SAFETY: `sift_rehome_stats` is a process-local backend C stats struct.
     let (vals, reason) = unsafe {
         let s = &sift_rehome_stats;
@@ -510,7 +510,7 @@ pub fn sql_rehome_stats(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &nulls)?))
 }
 
-pub fn sql_hold_track_meta(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_hold_track_meta(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open(
         arg_oid(fcinfo, 0)?,
         LOCK_ACCESS_SHARE,
@@ -524,17 +524,17 @@ pub fn sql_hold_track_meta(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Void)
 }
 
-fn track_read_us(index: *mut c_void, heap: *mut c_void) -> Result<i64, SiftError> {
+fn track_read_us(index: *mut HostRel, heap: *mut HostRel) -> Result<i64, SiftError> {
     let snap = pg_xact_ctx(8)?.snap;
     let start = Instant::now();
-    let mut c = F2tCall::default().with_ptrs([index, heap, snap]);
+    let mut c = F2tCall::default().ptrs((index, heap, snap));
     host_call(105, &mut c)?;
     let us = start.elapsed().as_micros() as i64;
     Ok(if c.b[0] { 1 } else { -1 } * (1 + us))
 }
 
 fn open_index_and_heap(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     lock: i64,
     close_lock: i64,
 ) -> Result<(RelGuard, RelGuard), SiftError> {
@@ -556,7 +556,7 @@ fn open_index_and_heap(
     Ok((index, heap))
 }
 
-pub fn sql_track_read(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_track_read(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let (index, heap) = open_index_and_heap(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let sample = arg_bool(fcinfo, 1)?;
     let mut us = track_read_us(index.raw(), heap.raw())?;
@@ -565,7 +565,7 @@ pub fn sql_track_read(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         let mut timings = [0i64; 9];
         for slot in &mut timings {
             let mut pc = F2tCall::default()
-                .with_ptrs([index.raw()])
+                .p(0, index.raw())
                 .with_u([u64::from(meta.track_witness), u64::from(meta.track_xid)]);
             host_call(44, &mut pc)?;
             *slot = track_read_us(index.raw(), heap.raw())?;
@@ -580,7 +580,7 @@ pub fn sql_track_read(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::i64(us))
 }
 
-pub fn sql_pend_loop(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_pend_loop(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let (entry, _) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
     let pd_head = part_pd_head_rs(rel.raw(), &entry)?;
@@ -603,7 +603,7 @@ pub fn sql_pend_loop(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     }
     let pin = BufPin::read(rel.raw(), 0, last, BUF_LOCK_EXCL)?;
     let mut xc = F2tCall::default()
-        .with_ptrs([rel.raw()])
+        .p(0, rel.raw())
         .with_i([0, pin.into_buf()]);
     host_call(24, &mut xc)?;
     // SAFETY: `xc.p[3]` is the WAL-registered `SiftPendDelPageData` payload.
@@ -618,7 +618,7 @@ pub fn sql_pend_loop(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::i32(pages))
 }
 
-pub fn sql_poke_sealed(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_poke_sealed(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let blk = arg_i64(fcinfo, 1)? as u32;
     let off = arg_i32(fcinfo, 2)?;
@@ -646,10 +646,10 @@ pub fn sql_poke_sealed(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Void)
 }
 
-pub fn sql_unique_partial_insert(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_unique_partial_insert(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let (index, heap) = open_index_and_heap(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let mut c = F2tCall::default()
-        .with_ptrs([index.raw(), heap.raw()])
+        .ptrs((index.raw(), heap.raw()))
         .with_i([i64::from(arg_i32(fcinfo, 1)?)]);
     host_call(29, &mut c)?;
     let returned = c.b[0];
@@ -661,7 +661,9 @@ pub fn sql_unique_partial_insert(fcinfo: *mut c_void) -> Result<SqlRet, SiftErro
     ))
 }
 
-pub fn sql_part_stream_abort_holdoff(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_part_stream_abort_holdoff(
+    fcinfo: *mut sift_abi::HostCallInfo,
+) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open(
         arg_oid(fcinfo, 0)?,
         LOCK_ROW_EXCL,
@@ -672,7 +674,7 @@ pub fn sql_part_stream_abort_holdoff(fcinfo: *mut c_void) -> Result<SqlRet, Sift
     let caller = arg_i32(fcinfo, 1)? as u32;
     let info = rel_info(rel.raw(), false)?;
     let mut c = F2tCall::default()
-        .with_ptrs([rel.raw()])
+        .p(0, rel.raw())
         .with_u([u64::from(info.nblocks), u64::from(caller)]);
     host_call(27, &mut c)?;
     SqlRet::text(&format!(

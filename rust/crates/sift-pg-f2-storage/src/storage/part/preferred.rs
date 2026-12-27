@@ -1,10 +1,10 @@
 //! Live C-ABI cutover for `src/col/f2/part/preferred.c`.
 
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{
     CExtent, CRelFileLocator, pg_alloc, sift_f2d_fsm_release_try, sift_f2d_register_preferred_cbs,
@@ -39,7 +39,7 @@ extern "C" fn preferred_clear_cb() {
 }
 
 #[inline]
-fn rel_matches(rel: *mut c_void, st: &PreferredState) -> bool {
+fn rel_matches(rel: *mut HostRel, st: &PreferredState) -> bool {
     if st.n <= 0 || rel.is_null() {
         return false;
     }
@@ -51,14 +51,14 @@ fn rel_matches(rel: *mut c_void, st: &PreferredState) -> bool {
 
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-pub unsafe fn sift_part_preferred_of(rel: *mut c_void) -> bool {
+pub unsafe fn sift_part_preferred_of(rel: *mut HostRel) -> bool {
     PREFERRED.with(|cell| rel_matches(rel, &cell.borrow()))
 }
 
 /// # Safety
 /// Caller upholds the pointer contract of `sift_part_prefer_extents`.
 pub unsafe fn sift_rs_part_prefer_extents(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ext: *const CExtent,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
@@ -118,7 +118,9 @@ pub unsafe fn sift_part_discard_preferred(locator: *const CRelFileLocator) {
 
 /// # Safety
 /// Caller upholds the pointer contract of `sift_part_release_preferred`.
-pub unsafe fn sift_rs_part_release_preferred(rel: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_part_release_preferred(
+    rel: *mut HostRel,
+) -> Result<(), sift_host::SiftError> {
     let held = PREFERRED.with(|cell| {
         let mut st = cell.borrow_mut();
         if rel_matches(rel, &st) {
@@ -145,7 +147,7 @@ pub unsafe fn sift_rs_part_release_preferred(rel: *mut c_void) -> Result<(), sif
 /// # Safety
 /// `want` and `out` are valid writable pointers (`out` has space for all taken extents).
 pub unsafe fn sift_part_take_preferred(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     want: &mut u64,
     chunk: u64,
     out: *mut CExtent,
@@ -190,7 +192,7 @@ pub unsafe fn sift_part_take_preferred(
 /// # Safety
 /// `blk` is a valid writable `BlockNumber*`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_take_preferred_page(rel: *mut c_void, blk: *mut u32) -> bool {
+pub unsafe extern "C" fn sift_part_take_preferred_page(rel: *mut HostRel, blk: *mut u32) -> bool {
     if blk.is_null() {
         return false;
     }

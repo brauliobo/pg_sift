@@ -567,11 +567,7 @@ pub unsafe extern "C" fn sift_post_open_verified(
 #[inline]
 pub(super) unsafe fn cursor_from_cur(cur: *mut SiftCur) -> *mut CSiftPostingCursor {
     // SAFETY: `cur` is the `cur` field of `CSiftPostingCursor`.
-    unsafe {
-        cur.cast::<u8>()
-            .sub(offset_of!(CSiftPostingCursor, cur))
-            .cast()
-    }
+    unsafe { cur.byte_sub(offset_of!(CSiftPostingCursor, cur)).cast() }
 }
 
 /// Returns bounds for streamed group `i` (`sift_post_window_bound`).
@@ -608,10 +604,7 @@ pub(crate) unsafe fn sift_post_window_count(c: *const CSiftPostingCursor) -> u32
 ///
 /// # Safety
 /// `c` must be valid.
-pub(crate) unsafe fn sift_post_window_max_bound(
-    c: *const CSiftPostingCursor,
-    win: u32,
-) -> c_int {
+pub(crate) unsafe fn sift_post_window_max_bound(c: *const CSiftPostingCursor, win: u32) -> c_int {
     // SAFETY: `c` is valid.
     unsafe {
         if (*c).stream.is_null() {

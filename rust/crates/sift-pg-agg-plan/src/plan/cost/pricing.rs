@@ -128,11 +128,7 @@ pub unsafe fn sift_rs_f6_distinct_sort_cost(
 }
 
 /// Computes open cost ops (`src/agg/cost/cost.c`).
-pub fn sift_rs_f6_open_cost(
-    cached: bool,
-    is_map_each: bool,
-    cpu_operator_cost: f64,
-) -> f64 {
+pub fn sift_rs_f6_open_cost(cached: bool, is_map_each: bool, cpu_operator_cost: f64) -> f64 {
     open_cost_exact(cached, is_map_each, cpu_operator_cost)
 }
 
@@ -416,10 +412,7 @@ pub fn sift_rs_f6_pg_qual_rows_cost(
 ///
 /// # Safety
 /// `params` must be valid or null.
-pub unsafe fn sift_rs_f6_fetch_cost(
-    is_table: bool,
-    params: *const SiftRsPgCostParams,
-) -> f64 {
+pub unsafe fn sift_rs_f6_fetch_cost(is_table: bool, params: *const SiftRsPgCostParams) -> f64 {
     // SAFETY: `params` is checked inside `read_params`.
     let p = unsafe { read_params(params) };
     fetch_cost_exact(is_table, &p)

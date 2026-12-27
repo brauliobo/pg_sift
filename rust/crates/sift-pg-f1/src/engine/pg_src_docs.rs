@@ -89,9 +89,7 @@ unsafe fn src_fetch_row_impl(s: &mut SiftF1SrcC, tag: u64) -> Result<bool, SiftE
     let off = (tag & 0xFFFF) as u32;
     if !s.index_fetch.is_null() {
         let mut r = SiftF1APgReq::sub(9)
-            .p(0, s.index_fetch)
-            .p(1, s.snap)
-            .p(2, s.fslot)
+            .ptrs((s.index_fetch, s.snap, s.fslot))
             .u(0, blk)
             .u(1, off);
         unsafe { call3(20, &mut r)? };
@@ -100,9 +98,7 @@ unsafe fn src_fetch_row_impl(s: &mut SiftF1SrcC, tag: u64) -> Result<bool, SiftE
         let mut r = SiftF1APgReq::sub(0)
             .i(1, 1)
             .i(2, 7)
-            .p(0, s.rels.heap)
-            .p(1, s.snap)
-            .p(2, s.fslot)
+            .ptrs((s.rels.heap, s.snap, s.fslot))
             .u(0, blk)
             .u(1, off);
         unsafe { f1a2_try(3, &mut r)? };
@@ -133,12 +129,12 @@ unsafe fn src_fetch_via_base(
     let mut r = SiftF1APgReq::sub(0)
         .i(1, 1)
         .i(2, 5)
-        .p(0, ptr::addr_of_mut!(s.base).cast())
+        .p(0, ptr::addr_of_mut!(s.base))
         .u64v(0, tag)
-        .p(1, atts.cast_mut().cast())
+        .p(1, atts.cast_mut())
         .i(3, n)
-        .p(2, vals.cast())
-        .p(3, nulls.cast());
+        .p(2, vals)
+        .p(3, nulls);
     unsafe { f1a2_try(3, &mut r)? };
     Ok(r.b[3])
 }
@@ -178,8 +174,7 @@ pub(super) unsafe fn src_fetch_doc_impl(
         let mut rpe = SiftF1APgReq::sub(0)
             .i(1, 2)
             .i(2, 3)
-            .p(0, expr)
-            .p(1, s.doc_estate);
+            .ptrs((expr, s.doc_estate));
         let r = unsafe { f1a2_try(2, &mut rpe) };
         unsafe { mcxt_switch(old) };
         r?;
@@ -291,12 +286,10 @@ pub unsafe extern "C" fn sift_f1_src_filter_types(
             let mut rft = SiftF1APgReq::sub(1)
                 .i(1, 1)
                 .i(2, 16)
-                .p(0, s.rd.cast_mut())
-                .p(1, s.src)
-                .p(2, ptr::addr_of_mut!(s.unit).cast())
+                .ptrs((s.rd.cast_mut(), s.src, ptr::addr_of_mut!(s.unit)))
                 .i(3, l.id)
                 .u(0, types)
-                .p(3, bits.cast());
+                .p(3, bits);
             f1a2_try(2, &mut rft)?;
             if rft.b[1] {
                 out = rft.b[0];
@@ -338,12 +331,10 @@ pub unsafe extern "C" fn sift_f1_src_read_types(s_p: *mut SiftF1SrcC, i: c_int) 
                 let mut rft = SiftF1APgReq::sub(1)
                     .i(1, 1)
                     .i(2, 16)
-                    .p(0, s.rd.cast_mut())
-                    .p(1, s.src)
-                    .p(2, ptr::addr_of_mut!(s.unit).cast())
+                    .ptrs((s.rd.cast_mut(), s.src, ptr::addr_of_mut!(s.unit)))
                     .i(3, jl.id)
                     .u(0, mask)
-                    .p(3, bits.as_mut_ptr().cast());
+                    .p(3, bits.as_mut_ptr());
                 f1a2_try(2, &mut rft)?;
                 if !rft.b[0] && rft.b[1] {
                     continue;
@@ -442,8 +433,7 @@ unsafe fn exception_member(
         .i(1, 1)
         .i(2, 3)
         .u64v(0, doc as u64)
-        .p(0, l.path)
-        .p(1, s.batch_cx.cast());
+        .ptrs((l.path, s.batch_cx));
     unsafe { f1a2_try(3, &mut rp)? };
     Ok(if rp.b[0] { rp.p[2] } else { ptr::null() })
 }
@@ -495,8 +485,8 @@ unsafe fn put_exception(
         .u(0, typid)
         .u(1, mlen)
         .p(1, m.cast_mut())
-        .p(2, s.batch_cx.cast())
-        .p(3, ptr::from_mut(&mut v).cast())
+        .p(2, s.batch_cx)
+        .p(3, ptr::from_mut(&mut v))
         .b(0, false)
         .b(1, col.jsonb_cast);
     unsafe { f1a2_try(2, &mut rr)? };
@@ -602,7 +592,7 @@ pub unsafe extern "C" fn sift_f1_src_raise(base: *mut c_void, col: c_int, tag: u
                         .u(0, exception_type(s, c))
                         .u(1, mlen)
                         .p(1, m.cast_mut())
-                        .p(2, s.batch_cx.cast())
+                        .p(2, s.batch_cx)
                         .b(0, true)
                         .b(1, s.r#in.col[c].jsonb_cast);
                     f1a2_try(2, &mut rr)?;
@@ -772,12 +762,14 @@ pub(super) unsafe fn row_tids(
     let mut rt = SiftF1APgReq::sub(1)
         .i(1, 1)
         .i(2, 15)
-        .p(0, s.rd.cast_mut())
-        .p(1, s.src)
-        .p(2, ptr::addr_of_mut!(s.unit).cast())
-        .p(3, rows.cast_mut().cast())
+        .ptrs((
+            s.rd.cast_mut(),
+            s.src,
+            ptr::addr_of_mut!(s.unit),
+            rows.cast_mut(),
+        ))
         .i(3, n as i32)
-        .p(4, tids.as_mut_ptr().cast());
+        .p(4, tids.as_mut_ptr());
     unsafe { f1a2_try(2, &mut rt)? };
     Ok(tids)
 }

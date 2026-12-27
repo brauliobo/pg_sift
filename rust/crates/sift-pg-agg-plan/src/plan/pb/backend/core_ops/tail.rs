@@ -254,7 +254,7 @@ pub fn rel_open_close(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             (ok, il, u64::from(ok))
         };
         let _ = ok;
-        *a = SiftPbLeafArgs::default().with_p(&[rel, il]).with_u(&[am]);
+        *a = SiftPbLeafArgs::default().ptrs((rel, il)).with_u(&[am]);
     } else {
         if a.u[0] == 3 {
             let _ = pg_leaf::free_list(a.p[1])?;
@@ -368,7 +368,7 @@ pub fn datum_op(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 on += 1;
             }
             *a = SiftPbLeafArgs::default()
-                .with_p(&[buf])
+                .ptrs((buf,))
                 .with_u(&[1, on as u64]);
         }
     }

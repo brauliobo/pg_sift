@@ -542,7 +542,7 @@ pub struct CMapPreagg {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDerivedBase {
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub store: *mut c_void,
     pub leaf: *mut i16,
     pub required: *mut c_void,
@@ -563,8 +563,8 @@ impl Default for CSiftDerivedBase {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggStored {
-    pub index: *mut c_void,
-    pub heap: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
+    pub heap: *mut sift_abi::HostRel,
     pub ledger: crate::f2::preagg::derived_abi::SiftDerivedLedger,
     pub cursor: *mut c_void,
     pub att_bloom: u64,

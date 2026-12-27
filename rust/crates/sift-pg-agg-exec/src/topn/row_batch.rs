@@ -4,8 +4,8 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_agg_exec::unnest_plan::WinOrdItem;
 use sift_host::SiftError;
 
@@ -187,7 +187,7 @@ pub unsafe fn sift_topn_win_batch_next(
 
 #[derive(Copy, Clone)]
 struct DimFetchState {
-    heap: *mut c_void,
+    heap: *mut HostRel,
     slot: *mut c_void,
     key_idx: i32,
     is_heap: bool,

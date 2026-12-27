@@ -7,7 +7,7 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::ws::{sift_r3_mcxt_delete, sift_r3_mcxt_switch};
@@ -240,7 +240,7 @@ pub unsafe fn sift_rs_cwbuf_stream_next(
 /// # Safety
 /// Caller must pass valid pointers.
 pub unsafe fn sift_rs_cwbuf_stream_open(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
     stamp: *mut SiftXWaitC,

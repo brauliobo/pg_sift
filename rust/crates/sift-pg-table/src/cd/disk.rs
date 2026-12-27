@@ -5,7 +5,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_table_f2::col_delta::dir_cov::{
     self, DIR_ENTRY_SIZE, DIR_HDR_SIZE, DirHdr, PAGE_DATA_OFF,
@@ -120,7 +120,7 @@ fn to_c_xl(xl: &XlCddirAppendRec) -> CSiftXlCddirAppend {
 
 struct PgDiskDirHost {
     ctx: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     blks: *const u32,
     parts: *const CSiftColDeltaBatch,
@@ -503,7 +503,7 @@ impl DiskDirHost for PgDiskDirHost {
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_disk_dir_add(
     ctx: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     op_fn: DiskOpFn,
     part_id: u32,
     is_index: bool,

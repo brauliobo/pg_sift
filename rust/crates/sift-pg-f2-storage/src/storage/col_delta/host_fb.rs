@@ -5,7 +5,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
 
@@ -74,7 +74,7 @@ fn dup_cstr_in_cx(cx: *mut c_void, src: *const c_char) -> Result<*mut c_char, Si
 }
 
 unsafe fn host_load_options_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut CSiftF2Store,
     cx: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -224,7 +224,7 @@ unsafe fn host_load_options_impl(
 /// Caller upholds `SiftF2HostOps.load_options` invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cd_host_load_options(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut CSiftF2Store,
     cx: *mut c_void,
 ) {
@@ -238,7 +238,7 @@ pub unsafe extern "C" fn sift_rs_cd_host_load_options(
 /// Caller upholds `SiftF2HostOps.reset_shred_keys` invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cd_host_reset_shred(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     _store: *const CSiftF2Store,
 ) {
     let mut shred: *mut c_void = ptr::null_mut();
@@ -331,7 +331,7 @@ impl Drop for RestoreGuard {
 }
 
 unsafe fn restore_rows_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     st: *mut c_void,
     cd: *const CSiftColDeltaStage,
     ord: *const c_int,
@@ -403,7 +403,7 @@ unsafe fn restore_rows_impl(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_restore_updates`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cdi_restore_updates(index: *mut c_void, st: *mut c_void) {
+pub unsafe extern "C" fn sift_cdi_restore_updates(index: *mut HostRel, st: *mut c_void) {
     run_pg(index, || {
         // SAFETY: caller guarantees valid `index` and `st`.
         unsafe { restore_rows_impl(index, st, ptr::null(), ptr::null(), 0, 0) }
@@ -413,7 +413,7 @@ pub unsafe extern "C" fn sift_cdi_restore_updates(index: *mut c_void, st: *mut c
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_fallback`.
 pub unsafe fn sift_cdi_fallback(
-    index: *mut c_void,
+    index: *mut HostRel,
     cd: *const CSiftColDeltaStage,
     ord: *const c_int,
     lo: c_int,

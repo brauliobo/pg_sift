@@ -520,7 +520,7 @@ const _: () = assert!(core::mem::size_of::<crate::types::CStageDel>() == 72);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftXlog {
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
     pub state: *mut c_void,
     pub n: c_int,
     pub buf: [c_int; 4],

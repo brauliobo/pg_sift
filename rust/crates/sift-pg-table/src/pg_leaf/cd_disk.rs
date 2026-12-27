@@ -17,7 +17,7 @@ use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
 
@@ -110,7 +110,7 @@ pub struct CSiftColDeltaWriter {
 #[repr(C)]
 #[derive(Debug)]
 pub struct DiskChainRs {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub entry: *const CSiftPartitionEntry,
     pub capture: *mut CSiftColDeltaAnchor,
     pub tail_blk: u32,
@@ -126,7 +126,7 @@ pub struct DiskChainRs {
 
 impl DiskChainRs {
     pub fn new(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         entry: *const CSiftPartitionEntry,
         capture: *mut CSiftColDeltaAnchor,
     ) -> Self {
@@ -202,14 +202,14 @@ pub fn cd_anchor_stamp(a: &CSiftColDeltaAnchor) -> u64 {
 }
 
 #[inline]
-pub fn cd_corrupt_err(rel: *mut c_void, msg: &str) -> SiftError {
+pub fn cd_corrupt_err(rel: *mut HostRel, msg: &str) -> SiftError {
     let c = std::ffi::CString::new(msg).unwrap_or_default();
     let _ = cd_op(
         2,
         &mut CSiftF2PgIo {
             a: 6,
             b: 0,
-            p0: rel,
+            p0: rel.cast(),
             cp0: c.as_ptr().cast(),
             ..Default::default()
         },
@@ -218,7 +218,7 @@ pub fn cd_corrupt_err(rel: *mut c_void, msg: &str) -> SiftError {
 }
 
 #[inline]
-pub fn cd_corrupt_raise(rel: *mut c_void, msg: &str) -> ! {
+pub fn cd_corrupt_raise(rel: *mut HostRel, msg: &str) -> ! {
     let c = std::ffi::CString::new(msg).unwrap_or_default();
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
@@ -227,14 +227,14 @@ pub fn cd_corrupt_raise(rel: *mut c_void, msg: &str) -> ! {
             &mut CSiftF2PgIo {
                 a: 6,
                 b: 0,
-                p0: rel,
+                p0: rel.cast(),
                 cp0: c.as_ptr().cast(),
                 ..Default::default()
             },
             &mut eb,
         )
     };
-    unsafe { sift_pg_raise_status(rel, st, &eb) }
+    unsafe { sift_pg_raise_status(rel.cast(), st, &eb) }
 }
 
 /* ---- Compact helpers (`cd_compact.rs`) ---- */
@@ -515,7 +515,7 @@ pub unsafe fn cdxl_part_gen_at(parts: *const c_void, idx: c_int) -> u64 {
 }
 
 pub unsafe fn cdxl_check_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     let e = unsafe { &*entry.cast::<CSiftPartitionEntry>() };
@@ -537,7 +537,9 @@ pub unsafe fn cdxl_check_try(
                 ),
             ));
         }
-        if tv.has_col_delta && unsafe { sift_col_delta_load_chain(rel, entry, 0, &mut chain) } {
+        if tv.has_col_delta
+            && unsafe { sift_col_delta_load_chain(rel.cast(), entry, 0, &mut chain) }
+        {
             unsafe { sift_col_delta_chain_free(ptr::from_mut(&mut chain).cast()) };
         }
     } else {
@@ -552,7 +554,7 @@ pub unsafe fn cdxl_check_try(
                 ),
             ));
         }
-        if unsafe { sift_col_delta_load_chain(rel, entry, 0, &mut chain) } {
+        if unsafe { sift_col_delta_load_chain(rel.cast(), entry, 0, &mut chain) } {
             unsafe { sift_col_delta_chain_free(ptr::from_mut(&mut chain).cast()) };
         }
     }
@@ -620,7 +622,7 @@ pub unsafe fn sift_col_delta_view_tail(
     ptr::null()
 }
 
-fn part_change_held(rel: *mut c_void, pid: u64) -> bool {
+fn part_change_held(rel: *mut HostRel, pid: u64) -> bool {
     unsafe {
         sift_part_lock_mode_held(rel, pid as u32, SIFT_PART_CHANGE, EXCLUSIVE_LOCK)
             || sift_part_lock_mode_held(rel, pid as u32, SIFT_PART_CHANGE, SHARE_LOCK)
@@ -628,7 +630,7 @@ fn part_change_held(rel: *mut c_void, pid: u64) -> bool {
 }
 
 pub unsafe fn sift_col_delta_safe_cddir_entries(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pid: u64,
     smv: u64,
     a: *const CSiftColDeltaAnchor,
@@ -653,7 +655,7 @@ pub unsafe fn sift_col_delta_safe_cddir_entries(
 }
 
 pub unsafe fn sift_col_delta_safe_cddir_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e_raw: *const c_void,
     ao: *mut CSiftColDeltaAnchor,
     ent: *mut *mut CSiftColDeltaDirEntry,
@@ -690,7 +692,7 @@ pub unsafe fn sift_col_delta_safe_cddir_open(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_col_delta_watch_read_safe(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     a: *const CSiftColDeltaAnchor,
     w: *const CSiftColDeltaWatch,
@@ -728,7 +730,7 @@ pub unsafe fn sift_col_delta_watch_read_safe(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_col_delta_load_chain_view(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     tv_p: *const CSiftPartTailView,
     r: *const CSiftColDeltaPageReader,

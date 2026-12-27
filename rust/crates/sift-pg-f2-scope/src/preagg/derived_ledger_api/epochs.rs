@@ -50,32 +50,45 @@ use super::dir::{
 };
 use super::{CDerivedOutput, CU64SetPrefix, derived_retire_push};
 
-/// Reads legacy epoch chain (`sift_derived_read_epochs`).
-///
-/// # Safety
-/// All pointers must be valid.
-pub(crate) unsafe fn derived_read_epochs(
-    index: *mut c_void,
-    mark: *const SiftDerivedWatermark,
-    check: *const SiftDerivedEpoch,
-    ledger: *mut SiftDerivedLedger,
+unsafe fn read_epochs(
+    index: *mut sift_abi::HostRel,
+    read: impl FnOnce(
+        &super::super::derived_io::SiftDerivedIoHostC,
+        &mut bool,
+        &mut u64,
+    ) -> Result<(), sift_host::SiftError>,
 ) -> bool {
-    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_READ_EPOCHS);
     let mut io = MaybeUninit::<SiftDerivedPgIoCtxC>::zeroed();
     let mut same = true;
     let mut pages_read = 0u64;
     // SAFETY: zero live `Drop` locals across PG I/O.
     unsafe {
         let host = sift_derived_io_host_make(io.as_mut_ptr(), index, ptr::null_mut());
-        crate::pg_result(index, || {
-            sift_rs_derived_read_epochs_io(&host, mark, check, ledger, &mut same, &mut pages_read)
-        });
+        crate::pg_result(index.cast(), || read(&host, &mut same, &mut pages_read));
         #[cfg(feature = "testing")]
         {
             sift_test_epoch_pages_read += pages_read;
         }
     }
     same
+}
+
+/// Reads legacy epoch chain (`sift_derived_read_epochs`).
+///
+/// # Safety
+/// All pointers must be valid.
+pub(crate) unsafe fn derived_read_epochs(
+    index: *mut sift_abi::HostRel,
+    mark: *const SiftDerivedWatermark,
+    check: *const SiftDerivedEpoch,
+    ledger: *mut SiftDerivedLedger,
+) -> bool {
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_READ_EPOCHS);
+    unsafe {
+        read_epochs(index, |host, same, pages_read| {
+            sift_rs_derived_read_epochs_io(host, mark, check, ledger, same, pages_read)
+        })
+    }
 }
 
 /// Reads Format 2.5 epoch tree (`sift_derived_read_epoch_tree`).
@@ -83,37 +96,27 @@ pub(crate) unsafe fn derived_read_epochs(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn derived_read_epoch_tree(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     mark: *const SiftDerivedWatermark,
     levels: u16,
     expected_pages: u32,
     check: *const SiftDerivedEpoch,
     ledger: *mut SiftDerivedLedger,
 ) -> bool {
-    let mut io = MaybeUninit::<SiftDerivedPgIoCtxC>::zeroed();
-    let mut same = true;
-    let mut pages_read = 0u64;
-    // SAFETY: zero live `Drop` locals across PG I/O.
     unsafe {
-        let host = sift_derived_io_host_make(io.as_mut_ptr(), index, ptr::null_mut());
-        crate::pg_result(index, || {
+        read_epochs(index, |host, same, pages_read| {
             sift_rs_derived_read_epoch_tree_io(
-                &host,
+                host,
                 mark,
                 levels,
                 expected_pages,
                 check,
                 ledger,
-                &mut same,
-                &mut pages_read,
+                same,
+                pages_read,
             )
-        });
-        #[cfg(feature = "testing")]
-        {
-            sift_test_epoch_pages_read += pages_read;
-        }
+        })
     }
-    same
 }
 
 /// Checks whether `previous`'s stored epochs match `check` (`sift_derived_epochs_current`).
@@ -121,7 +124,7 @@ pub(crate) unsafe fn derived_read_epoch_tree(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn derived_epochs_current(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     previous: *const SiftDerivedLedger,
     check: *const SiftDerivedLedger,
 ) -> bool {
@@ -167,7 +170,7 @@ pub(crate) unsafe fn derived_epochs_current(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_derived_ledger_first(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     meta: *const c_void,
     header: *mut SiftDerivedLinkHeader,
     first: *mut SiftDerivedRecord,
@@ -195,7 +198,7 @@ pub(crate) unsafe fn sift_derived_ledger_first(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_derived_scope_root(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     meta: *const c_void,
     header: *mut SiftDerivedLinkHeader,
     root: *mut SiftDerivedRecord,
@@ -221,7 +224,7 @@ pub(crate) unsafe fn sift_derived_scope_root(
 }
 
 unsafe fn read_ledger(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     meta: *const c_void,
     ledger: *mut SiftDerivedLedger,
     header_only: bool,
@@ -270,7 +273,7 @@ unsafe fn read_ledger(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_ledger_read(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     meta: *const c_void,
     ledger: *mut SiftDerivedLedger,
     header_only: bool,
@@ -284,7 +287,7 @@ pub unsafe extern "C" fn sift_derived_ledger_read(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_derived_previous(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     meta: *const c_void,
     ledger: *mut SiftDerivedLedger,
 ) {
@@ -329,7 +332,7 @@ pub unsafe fn sift_rs_derived_retirement_diff_build(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_derived_retire_records(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     sort: *mut c_void,
     previous: *const SiftDerivedLedger,
     horizon: u64,
@@ -423,7 +426,7 @@ pub unsafe fn sift_rs_derived_retire_records(
 /// # Safety
 /// `index` and `previous` must be valid.
 pub(crate) unsafe fn derived_ledger_write_cost(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     previous: *const SiftDerivedLedger,
 ) -> u64 {
     use crate::f2::consts::LINK_CAP;
@@ -448,7 +451,7 @@ pub(crate) unsafe fn derived_ledger_write_cost(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_derived_ledger_write_below(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
     parts: *mut c_void,
@@ -479,7 +482,7 @@ pub(crate) unsafe extern "C" fn sift_derived_ledger_write_below(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_ledger_write(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
     parts: *mut c_void,
@@ -532,7 +535,7 @@ pub(crate) unsafe fn derived_dir_touched_pages(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_derived_dir_write(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
     pgen: u64,
@@ -627,7 +630,7 @@ pub(crate) unsafe extern "C" fn sift_derived_dir_write(
         } else {
             Some(sift_derived_rec_get_try)
         };
-        crate::pg_result(index, || {
+        crate::pg_result(index.cast(), || {
             sift_rs_derived_v2_v3_dir_write(
                 &host,
                 ledger,

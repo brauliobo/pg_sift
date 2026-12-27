@@ -272,20 +272,19 @@ impl CSiftAggParDsmHdr {
     #[inline]
     pub unsafe fn coord(&mut self) -> *mut CSiftParCoord {
         // SAFETY: `coord_off` points to `SiftParCoord` inside the DSM block.
-        unsafe { (self as *mut Self).cast::<u8>().add(self.coord_off).cast() }
+        unsafe { (self as *mut Self).byte_add(self.coord_off).cast() }
     }
     #[inline]
     pub unsafe fn morsels(&mut self) -> *mut CSiftMorselQueue {
         // SAFETY: `morsel_off` points to `SiftMorselQueue` inside the DSM block.
-        unsafe { (self as *mut Self).cast::<u8>().add(self.morsel_off).cast() }
+        unsafe { (self as *mut Self).byte_add(self.morsel_off).cast() }
     }
     #[inline]
     pub unsafe fn stats(&mut self, pid: i32) -> *mut CSiftAggParWorkerStats {
         // SAFETY: `stats_off` holds an array indexed by `pid`.
         unsafe {
             (self as *mut Self)
-                .cast::<u8>()
-                .add(self.stats_off)
+                .byte_add(self.stats_off)
                 .cast::<CSiftAggParWorkerStats>()
                 .offset(pid as isize)
         }
@@ -295,8 +294,7 @@ impl CSiftAggParDsmHdr {
         // SAFETY: `dist_off` holds 128-byte-aligned `AtomicU64` entries.
         unsafe {
             (self as *mut Self)
-                .cast::<u8>()
-                .add(self.dist_off + (s as usize) * 128)
+                .byte_add(self.dist_off + (s as usize) * 128)
                 .cast()
         }
     }
@@ -305,8 +303,7 @@ impl CSiftAggParDsmHdr {
         // SAFETY: `staged_dead_off` points to `uint64` array.
         unsafe {
             (self as *const Self as *mut Self)
-                .cast::<u8>()
-                .add(self.staged_dead_off)
+                .byte_add(self.staged_dead_off)
                 .cast()
         }
     }

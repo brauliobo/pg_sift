@@ -511,7 +511,7 @@ pub(crate) unsafe fn map_bind_save_layout(
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
     pub(crate) fn sift_f2e_pg_read_sec_in_cx(
-        rel: *mut core::ffi::c_void,
+        rel: *mut sift_abi::HostRel,
         part: *const core::ffi::c_void,
         tag: u16,
         cx: *mut sift_abi::HostMemCtx,
@@ -540,7 +540,7 @@ pub(crate) unsafe fn map_ensure_part_exc(
         }
         let mut len = 0u64;
         let exc = sift_f2e_pg_read_sec_in_cx(
-            (*o).rel,
+            (*o).rel.cast(),
             (*o).part,
             SEC_VARIANT_EXC,
             mr.pcx.cast(),

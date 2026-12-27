@@ -24,7 +24,7 @@ pub use crate::abi::consts::{
     SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_FAILED, SIFT_MSTEP_GONE,
     SIFT_MSTEP_MORE,
 };
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 pub use crate::abi::consts::SIFT_API_COL;
 pub use crate::abi::consts::SIFT_API_PROJ;
@@ -73,7 +73,7 @@ pub use sift_pg_f2_storage::manifest::rt_inspect::CMaintainResult;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CApiRel {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub am: u32,
     pub peek: CMetaPeek,
     pub inspect: *const c_void,
@@ -140,7 +140,7 @@ pub unsafe extern "C" fn sift_api_am_by_oid(amoid: u32, am_out: *mut u32) -> boo
 /// # Safety
 /// `rel` and `am_out` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_api_am_of(rel: *mut c_void, am_out: *mut u32) -> bool {
+pub unsafe extern "C" fn sift_api_am_of(rel: *mut HostRel, am_out: *mut u32) -> bool {
     if rel.is_null() {
         return false;
     }

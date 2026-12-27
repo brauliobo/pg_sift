@@ -22,7 +22,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 use std::collections::HashMap;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_preagg::wire::{SIFT_PCUBE_NULL_GROUPS, SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_DIMS};
 
 use crate::c_host::sift_host_free;
@@ -109,7 +109,7 @@ const _: () = assert!(size_of::<CDerivedLookupEntry>() == 80);
 
 #[inline]
 unsafe fn sift_r3_raw_gran_read_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pp: *const CPreaggPart,
     cube: c_int,
     g: u32,
@@ -417,7 +417,9 @@ unsafe fn lookup_raw_remap_inner(
             );
             crate::guard::host_try(|eb| {
                 // SAFETY: wraps `sift_preagg_gran_read` in `SIFT_HOST_TRY`.
-                unsafe { sift_r3_raw_gran_read_try(src_source, spa, k as c_int, g, &mut gran, eb) }
+                unsafe {
+                    sift_r3_raw_gran_read_try(src_source.cast(), spa, k as c_int, g, &mut gran, eb)
+                }
             })?;
             let nbytes = (gran.ncells as usize) * csize;
             if nbytes > 0 && !gran.cells.is_null() {
@@ -494,8 +496,7 @@ unsafe fn lookup_raw_remap_inner(
         // SAFETY: reads `cache->entity_idx`.
         let has_eidx = !unsafe {
             cache
-                .cast::<u8>()
-                .add(OFF_CACHE_ENTITY_IDX)
+                .byte_add(OFF_CACHE_ENTITY_IDX)
                 .cast::<*const c_void>()
                 .read()
         }

@@ -53,7 +53,7 @@ pub unsafe fn sift_rs_cdfo_sort_density(rank: *mut CFoldDensity, n: c_int) {
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_gc(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
     oldest_fx: u64,
@@ -69,7 +69,7 @@ pub unsafe fn sift_rs_col_delta_gc(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_min_xid(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -84,7 +84,7 @@ pub unsafe fn sift_rs_col_delta_min_xid(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_delta_fold_gens(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     parts: *const c_void,
     nparts: c_int,

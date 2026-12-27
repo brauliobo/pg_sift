@@ -9,7 +9,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::proj_algo::ProjCursorState;
 use sift_host::SiftError;
 
@@ -93,7 +93,7 @@ unsafe extern "C" fn drop_proj_cursor_cb(ptr: *mut c_void) {
 }
 
 fn create_cursor_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const c_void,
     part_id: u32,
     read_in: *mut c_void,
@@ -225,7 +225,7 @@ pub unsafe fn sift_rs_proj_cursor_on(
 }
 
 pub unsafe fn sift_rs_proj_cursor_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const c_void,
     part_id: u32,
     spec: *const c_void,

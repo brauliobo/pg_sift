@@ -7,7 +7,7 @@
 use core::ffi::c_void;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_vec::VEC_LEN;
 
 use crate::abi::vec::CSiftBatchSel;
@@ -22,7 +22,7 @@ const VET_PREFETCH_DIST: i32 = 16;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftAggVet {
-    pub heap: *mut c_void,
+    pub heap: *mut HostRel,
     pub snap: *mut c_void,
     pub fetch: *mut c_void,
     pub slot: *mut c_void,
@@ -127,7 +127,7 @@ unsafe fn collect_dirty(
 }
 
 unsafe fn prefetch_to(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     dirty: &[VetRow],
     mut pf: usize,
     mut nblocks: i32,

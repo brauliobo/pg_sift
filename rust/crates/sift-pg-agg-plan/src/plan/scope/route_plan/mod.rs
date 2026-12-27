@@ -162,7 +162,7 @@ fn route_build_one(
 /// All PG pointers must be valid.
 pub unsafe extern "C" fn sift_agg_scope_route_build(
     ops: *const c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     summary_oid: u32,
     ord: c_int,
     keys: *mut c_void,

@@ -11,7 +11,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{INVALID_OID, NAMEDATALEN};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::ffi_guard;
@@ -213,7 +213,7 @@ pub fn extract_wants(list: *const c_void) -> Result<Vec<*mut CHearWant>, SiftErr
 }
 
 pub fn drop_triggers_and_cci(
-    index: *mut c_void,
+    index: *mut HostRel,
     trigs: &[*mut CHearTrig],
 ) -> Result<(), SiftError> {
     for &tp in trigs {
@@ -263,7 +263,7 @@ fn compute_witness(trigs: &[*mut CHearTrig], event: c_int) -> u32 {
     w
 }
 
-pub fn tracks_addresses(index: *mut c_void) -> Result<bool, SiftError> {
+pub fn tracks_addresses(index: *mut HostRel) -> Result<bool, SiftError> {
     let mut out = false;
     crate::guard::host_try(|eb| {
         // SAFETY: queries `sift_col_ops(index)->tracks_addresses`.
@@ -272,7 +272,7 @@ pub fn tracks_addresses(index: *mut c_void) -> Result<bool, SiftError> {
     Ok(out)
 }
 
-pub fn track_ctid(index: *mut c_void) -> Result<bool, SiftError> {
+pub fn track_ctid(index: *mut HostRel) -> Result<bool, SiftError> {
     let mut out = false;
     crate::guard::host_try(|eb| {
         // SAFETY: queries `sift_col_track_ctid(index)`.
@@ -283,7 +283,7 @@ pub fn track_ctid(index: *mut c_void) -> Result<bool, SiftError> {
 
 pub fn hear_read_impl(
     heapoid: u32,
-    index: *mut c_void,
+    index: *mut HostRel,
     trigs: &[*mut CHearTrig],
 ) -> Result<[CHear; 2], SiftError> {
     let row = track_ctid(index)?;
@@ -356,7 +356,7 @@ pub fn lock_briefly_impl(relid: u32, mode: c_int) -> Result<bool, SiftError> {
     Ok(false)
 }
 
-pub fn find_trigs_list(index: *mut c_void, row: bool) -> Result<*mut c_void, SiftError> {
+pub fn find_trigs_list(index: *mut HostRel, row: bool) -> Result<*mut c_void, SiftError> {
     let mut list: *mut c_void = ptr::null_mut();
     crate::guard::host_try(|eb| {
         // SAFETY: scans `pg_depend` + `pg_trigger` under `SIFT_HOST_TRY`.
@@ -365,7 +365,7 @@ pub fn find_trigs_list(index: *mut c_void, row: bool) -> Result<*mut c_void, Sif
     Ok(list)
 }
 
-pub fn lock_all_other(heap: *mut c_void, index: *mut c_void) -> Result<bool, SiftError> {
+pub fn lock_all_other(heap: *mut HostRel, index: *mut HostRel) -> Result<bool, SiftError> {
     // SAFETY: reads OID of `heap`.
     let heap_oid = unsafe { sift_r3_th_rel_oid(heap) };
     let tlist = find_trigs_list(index, false)?;
@@ -386,7 +386,7 @@ pub fn lock_all_other(heap: *mut c_void, index: *mut c_void) -> Result<bool, Sif
     Ok(true)
 }
 
-pub fn lock_to_arm(heap: *mut c_void, relid: u32) -> Result<bool, SiftError> {
+pub fn lock_to_arm(heap: *mut HostRel, relid: u32) -> Result<bool, SiftError> {
     // SAFETY: reads OID of `heap`.
     let heap_oid = unsafe { sift_r3_th_rel_oid(heap) };
     if relid != heap_oid {
@@ -399,7 +399,7 @@ pub fn lock_to_arm(heap: *mut c_void, relid: u32) -> Result<bool, SiftError> {
     Ok(true)
 }
 
-pub fn ric_origin_oid(index: *mut c_void) -> u32 {
+pub fn ric_origin_oid(index: *mut HostRel) -> u32 {
     // SAFETY: reads OID of `index`.
     let copy_oid = unsafe { sift_r3_th_rel_oid(index) };
     REINDEX_PAIRS.with(|cell| {
@@ -410,7 +410,7 @@ pub fn ric_origin_oid(index: *mut c_void) -> u32 {
     })
 }
 
-pub fn out_of_service(rel: *mut c_void) -> Result<bool, SiftError> {
+pub fn out_of_service(rel: *mut HostRel) -> Result<bool, SiftError> {
     let mut out = false;
     crate::guard::host_try(|eb| {
         // SAFETY: checks quarantine and meta format peek under `SIFT_HOST_TRY`.
@@ -419,15 +419,15 @@ pub fn out_of_service(rel: *mut c_void) -> Result<bool, SiftError> {
     Ok(out)
 }
 
-pub fn heard_whole(heap: *mut c_void, orig: *mut c_void) -> Result<bool, SiftError> {
-    if out_of_service(orig)? {
+pub fn heard_whole(heap: *mut HostRel, orig: *mut c_void) -> Result<bool, SiftError> {
+    if out_of_service(orig.cast())? {
         return Ok(false);
     }
     // SAFETY: reads OID of `heap`.
     let heap_oid = unsafe { sift_r3_th_rel_oid(heap) };
-    let tlist = find_trigs_list(orig, track_ctid(orig)?)?;
+    let tlist = find_trigs_list(orig.cast(), track_ctid(orig.cast())?)?;
     let trigs = extract_trigs(tlist)?;
-    let res = hear_read_impl(heap_oid, orig, &trigs);
+    let res = hear_read_impl(heap_oid, orig.cast(), &trigs);
     // SAFETY: frees `tlist` and its `CHearTrig` items.
     unsafe { sift_r3_th_list_free_deep(tlist) };
     let h = res?;
@@ -457,7 +457,7 @@ pub unsafe fn sift_rs_col_hear_tables(
 /// # Safety
 /// `index` valid; `out` and `err` writable.
 pub unsafe fn sift_rs_col_hear_find(
-    index: *mut c_void,
+    index: *mut HostRel,
     row: bool,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -513,7 +513,7 @@ pub unsafe fn sift_rs_col_hear_all_ok(
 /// `index` valid; `trigs` valid PG `List *`; `h_out` holds 2 writable `CHear`s.
 pub unsafe extern "C" fn sift_rs_col_hear_read(
     heapoid: u32,
-    index: *mut c_void,
+    index: *mut HostRel,
     trigs: *const c_void,
     h_out: *mut CHear,
     err: *mut SiftErrBuf,
@@ -549,10 +549,10 @@ pub unsafe fn sift_rs_col_hear_lock_briefly(
 /// # Safety
 /// `index` valid; `what` NUL-terminated C string; `out_rel` and `err` writable.
 pub unsafe fn sift_rs_col_open_heap_briefly(
-    index: *mut c_void,
+    index: *mut HostRel,
     mode: c_int,
     what: *const c_char,
-    out_rel: *mut *mut c_void,
+    out_rel: *mut *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -587,8 +587,8 @@ pub unsafe fn sift_rs_col_open_heap_briefly(
 /// # Safety
 /// `heap` and `index` valid; `err` writable.
 pub unsafe fn sift_rs_col_hear_create(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -610,7 +610,7 @@ pub unsafe fn sift_rs_col_hear_create(
 
 /// # Safety
 /// `index` valid; `err` writable.
-pub unsafe fn sift_rs_col_hear_drop_all(index: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_col_hear_drop_all(index: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         let tlist = find_trigs_list(index, false)?;
         let trigs = extract_trigs(tlist)?;
@@ -621,8 +621,8 @@ pub unsafe fn sift_rs_col_hear_drop_all(index: *mut c_void, err: *mut SiftErrBuf
 /// # Safety
 /// `heap`, `index`, `trigs` valid; `out_plan` and `err` writable.
 pub unsafe extern "C" fn sift_rs_col_hear_plan(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     trigs: *const c_void,
     out_plan: *mut CHearPlan,
     err: *mut SiftErrBuf,

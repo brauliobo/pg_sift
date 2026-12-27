@@ -714,7 +714,7 @@ pub fn dim_rel_layout_dim(p: *const CScopePlan, k: i32) -> Result<i32, SiftError
 }
 
 pub fn pext_expr_single_rel(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     n: *mut c_void,
     require_bool: bool,
     require_hashable: bool,
@@ -734,7 +734,10 @@ pub fn pext_expr_single_rel(
     Ok(ok)
 }
 
-pub fn pext_topk_dim_rel_ok(root: *mut c_void, drel: *mut c_void) -> Result<bool, SiftError> {
+pub fn pext_topk_dim_rel_ok(
+    root: *mut sift_abi::HostPlannerInfo,
+    drel: *mut c_void,
+) -> Result<bool, SiftError> {
     if drel.is_null() {
         return Ok(false);
     }

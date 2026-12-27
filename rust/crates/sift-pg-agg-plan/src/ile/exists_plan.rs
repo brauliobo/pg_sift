@@ -114,7 +114,7 @@ pub fn subst_subplan(
 
 #[derive(Debug)]
 pub struct IleExHost {
-    pub root: *mut c_void,
+    pub root: *mut sift_abi::HostPlannerInfo,
     pub sub: *mut c_void,
     pub sh: *mut CSiftAggJoinShape,
     pub ri: *mut c_void,
@@ -676,7 +676,7 @@ impl ExistsPlanHost for IleExHost {
             return Ok(0);
         }
         let subroot = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(rel), 22])?[2]);
-        if !subroot.is_null() && planned_query_may_raise_impl(subroot)? {
+        if !subroot.is_null() && planned_query_may_raise_impl(subroot.cast())? {
             return Ok(3);
         }
         if !lateral_join_dim_impl(
@@ -697,7 +697,7 @@ impl ExistsPlanHost for IleExHost {
         // SAFETY: `self.sh` is valid and `at < 16`.
         let jd = unsafe { &(*self.sh).dim[at as usize] };
         let jd_sr = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(jd.rel), 22])?[2]);
-        if !jd.probed && !jd_sr.is_null() && planned_query_may_raise_impl(jd_sr)? {
+        if !jd.probed && !jd_sr.is_null() && planned_query_may_raise_impl(jd_sr.cast())? {
             return Ok(5);
         }
         if !ile_op_bool(

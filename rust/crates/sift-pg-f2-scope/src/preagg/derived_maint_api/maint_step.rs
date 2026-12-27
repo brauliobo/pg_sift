@@ -51,8 +51,8 @@ use super::tail::{
 };
 
 unsafe fn derived_needs_refresh_impl(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut sift_abi::HostRel,
+    heap: *mut sift_abi::HostRel,
     check_refresh_mode: bool,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
@@ -92,7 +92,11 @@ unsafe fn derived_needs_refresh_impl(
             sift_host_derived_identity(base_buf.as_ptr().cast(), index, &mut identity);
             let mut bmeta = [0u8; 512];
             let mut bsnap = CRefreshMetaSnap::default();
-            sift_host_derived_read_meta_snap(base_rel, bmeta.as_mut_ptr().cast(), &mut bsnap);
+            sift_host_derived_read_meta_snap(
+                base_rel.cast(),
+                bmeta.as_mut_ptr().cast(),
+                &mut bsnap,
+            );
             identity_ok = sift_derived_same_base(&ledger.header, &identity);
             same =
                 identity_ok && ledger.header.synced_base_manifest_version == bsnap.manifest_version;
@@ -100,7 +104,7 @@ unsafe fn derived_needs_refresh_impl(
         let has_build_op = sift_host_derived_ops_has_build(ops.cast());
         let kind = sift_host_derived_ops_kind(ops.cast());
         if identity_ok && !has_build_op {
-            let base_guarded = sift_horizon_read_guard(base_rel);
+            let base_guarded = sift_horizon_read_guard(base_rel.cast());
             let mut mver = 0u64;
             let mut trows = 0u64;
             let mut plan = sift_host_derived_plan_get(base_rel, false, true, &mut mver, &mut trows);
@@ -145,13 +149,13 @@ unsafe fn derived_needs_refresh_impl(
                 sift_spool_close(ledger.input);
             }
             sift_horizon_read_unguard(index, guarded);
-            sift_horizon_read_unguard(base_rel, base_guarded);
+            sift_horizon_read_unguard(base_rel.cast(), base_guarded);
             sift_host_derived_bind_cleanup(heap, base_buf.as_mut_ptr().cast());
             return !same;
         }
         if identity_ok && kind == SIFT_AM_SCOPE && ledger.header.derived_state == SIFT_DERIVED_READY
         {
-            let base_guarded = sift_horizon_read_guard(base_rel);
+            let base_guarded = sift_horizon_read_guard(base_rel.cast());
             guarded = sift_horizon_read_guard(index);
             sift_host_derived_read_meta_snap(index, meta_buf.as_mut_ptr().cast(), &mut meta_snap);
             sift_derived_ledger_read(index, meta_buf.as_ptr().cast(), &mut ledger, false);
@@ -167,7 +171,7 @@ unsafe fn derived_needs_refresh_impl(
                     false,
                 );
             sift_horizon_read_unguard(index, guarded);
-            sift_horizon_read_unguard(base_rel, base_guarded);
+            sift_horizon_read_unguard(base_rel.cast(), base_guarded);
         }
         sift_host_derived_bind_cleanup(heap, base_buf.as_mut_ptr().cast());
         !same && (bound || ledger.header.derived_state == SIFT_DERIVED_READY)
@@ -179,10 +183,10 @@ unsafe fn derived_needs_refresh_impl(
 /// # Safety
 /// `index` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_wants_restart(index: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_derived_wants_restart(index: *mut sift_abi::HostRel) -> bool {
     // SAFETY: acquires conditional heap+input locks via PG leaf and checks refresh need.
     unsafe {
-        let mut heap: *mut c_void = ptr::null_mut();
+        let mut heap: *mut sift_abi::HostRel = ptr::null_mut();
         let mut locks: *mut c_void = ptr::null_mut();
         let mut heapoid = 0u32;
         if !sift_host_derived_wants_restart_open(index, &mut heap, &mut locks, &mut heapoid) {
@@ -198,7 +202,10 @@ pub unsafe extern "C" fn sift_derived_wants_restart(index: *mut c_void) -> bool 
 ///
 /// # Safety
 /// `heap` and `index` must be valid.
-pub(crate) unsafe fn sift_derived_needs_refresh(heap: *mut c_void, index: *mut c_void) -> bool {
+pub(crate) unsafe fn sift_derived_needs_refresh(
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+) -> bool {
     // SAFETY: delegates to `derived_needs_refresh_impl`.
     unsafe { derived_needs_refresh_impl(index, heap, false) }
 }
@@ -223,7 +230,7 @@ unsafe fn derived_step_impl(indexoid: u32, res: *mut CManifestMaintainResult) ->
         let base_rel =
             sift_host_derived_bind_open(open.heap, open.index, base_buf.as_mut_ptr().cast());
         if !base_rel.is_null() {
-            sift_host_derived_step_watch_rel(sift_host_derived_rel_oid(base_rel));
+            sift_host_derived_step_watch_rel(sift_host_derived_rel_oid(base_rel.cast()));
         }
         let mut step = SIFT_MSTEP_DONE;
         let mut have_meta_after = false;
@@ -392,6 +399,6 @@ pub unsafe extern "C" fn sift_derived_maintain(indexoid: u32, res: *mut CManifes
         }
         (*res).blocks_before = blocks_before;
         (*res).busy = (*res).step == SIFT_MSTEP_BUSY as u32;
-        sift_host_derived_maintain_close(heap);
+        sift_host_derived_maintain_close(heap.cast());
     }
 }

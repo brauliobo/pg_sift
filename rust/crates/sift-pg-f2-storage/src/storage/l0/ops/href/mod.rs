@@ -66,22 +66,14 @@ pub use crate::f2::storage::l0::ops::pg_slab::{
 };
 
 pub(crate) unsafe fn sift_r3_l0h_slab_is_href_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut buf = HostBuf::INVALID;
     // SAFETY: reads `blk` under `SIFT_HOST_TRY` and releases before returning.
-    let st = unsafe {
-        sift_host_buf_read(
-            rel.cast::<HostRel>(),
-            blk,
-            SIFT_BUF_LOCK_SHARE,
-            &mut buf,
-            err,
-        )
-    };
+    let st = unsafe { sift_host_buf_read(rel, blk, SIFT_BUF_LOCK_SHARE, &mut buf, err) };
     if st != SiftStatus::Ok {
         return st;
     }
@@ -94,7 +86,7 @@ pub(crate) unsafe fn sift_r3_l0h_slab_is_href_try(
 }
 
 pub(crate) unsafe fn sift_r3_l0h_chain_takes_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     tail: u32,
     n: u32,
@@ -103,15 +95,7 @@ pub(crate) unsafe fn sift_r3_l0h_chain_takes_try(
 ) -> SiftStatus {
     let mut buf = HostBuf::INVALID;
     // SAFETY: reads `tail` under `SIFT_HOST_TRY` and releases before returning.
-    let st = unsafe {
-        sift_host_buf_read(
-            rel.cast::<HostRel>(),
-            tail,
-            SIFT_BUF_LOCK_SHARE,
-            &mut buf,
-            err,
-        )
-    };
+    let st = unsafe { sift_host_buf_read(rel, tail, SIFT_BUF_LOCK_SHARE, &mut buf, err) };
     if st != SiftStatus::Ok {
         return st;
     }
@@ -220,7 +204,7 @@ pub(crate) fn href_verify(pg: *const c_char) -> Option<&'static core::ffi::CStr>
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let r = unsafe { &*rptr.add(i) };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rflags = unsafe { *rptr.add(i).cast::<u8>().add(6).cast::<u16>() };
+        let rflags = unsafe { *rptr.add(i).byte_add(6).cast::<u16>() };
         if r.ctid.ip_posid == 0 || (rflags & !(SIFT_L0_HREF_MIDTXN | SIFT_L0_HREF_UPDATE_NEW)) != 0
         {
             return Some(c"a reference has no address or a reserved flag");
@@ -325,7 +309,7 @@ pub unsafe fn sift_l0_href_seal(pg: *mut c_char) {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_href_io_init(h: *mut c_void, rel: *mut c_void, part_id: u32) {
+pub unsafe extern "C" fn sift_href_io_init(h: *mut c_void, rel: *mut HostRel, part_id: u32) {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_l0h_href_io_init(h, rel, part_id) };
 }

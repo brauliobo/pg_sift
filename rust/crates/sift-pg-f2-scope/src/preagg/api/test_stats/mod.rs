@@ -10,7 +10,7 @@ use crate::host::sift_part_read_section_bytes;
 
 #[inline]
 unsafe fn sift_part_open_desc(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pd: *const SiftPartDesc,
     part_id: u32,
 ) -> *mut c_void {
@@ -18,16 +18,16 @@ unsafe fn sift_part_open_desc(
 }
 #[inline]
 unsafe fn sift_part_open(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     header_blk: u32,
     part_gen: u64,
     part_id: u32,
 ) -> *mut CPart {
-    unsafe { (crate::host::sift_part_open(rel, header_blk, part_gen, part_id)).cast() }
+    unsafe { (crate::host::sift_part_open(rel.cast(), header_blk, part_gen, part_id)).cast() }
 }
 #[inline]
 unsafe fn sift_dv_read(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pd: *const SiftPartDesc,
     part_id: u32,
     dir_rows: *const u16,
@@ -35,7 +35,7 @@ unsafe fn sift_dv_read(
     unsafe { crate::host::sift_dv_read(rel, pd.cast(), part_id, dir_rows).cast() }
 }
 #[inline]
-unsafe fn f2t_dir_rows(rel: *mut c_void, part: *const CPart) -> *const u16 {
+unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, part: *const CPart) -> *const u16 {
     unsafe { (crate::host::f2t_dir_rows(rel, part.cast())).cast() }
 }
 use crate::f2::preagg::lookup_host_rs::{sift_derived_list_dict, sift_derived_list_mvcc_ok};
@@ -136,12 +136,13 @@ pub struct CTestPreaggRunOut {
     pub live: c_int,
 }
 
-type SiftDerivedPartFn = unsafe extern "C" fn(*mut c_void, u64, *const SiftPartDesc, *mut c_void);
+type SiftDerivedPartFn =
+    unsafe extern "C" fn(*mut sift_abi::HostRel, u64, *const SiftPartDesc, *mut c_void);
 
 unsafe extern "C" {
 
     fn sift_manifest_read_range(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         lo: *const c_void,
         hi: *const c_void,
     ) -> CSiftManifestRead;
@@ -151,32 +152,35 @@ use super::exec_read::sift_granule_open_part;
 
 #[inline]
 unsafe fn sift_part_read_tstride(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CPart,
     g: u32,
     n_out: *mut c_int,
 ) -> *mut CTimeStride {
-    unsafe { crate::host::sift_part_read_tstride(rel, part.cast(), g, n_out).cast() }
+    unsafe { crate::host::sift_part_read_tstride(rel.cast(), part.cast(), g, n_out).cast() }
 }
 
 #[inline]
 unsafe fn sift_manifest_read_parts(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const CSiftPartitionEntry,
     nparts: *mut c_int,
 ) -> *mut SiftPartDesc {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
-    unsafe { crate::f2::preagg::common::sift_manifest_read_parts(rel, entry.cast(), nparts) }.cast()
+    unsafe { crate::f2::preagg::common::sift_manifest_read_parts(rel.cast(), entry.cast(), nparts) }
+        .cast()
 }
 #[inline]
 unsafe fn sift_part_read_granule(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CPart,
     g: u32,
     gd_out: *mut CSiftGranuleDesc,
 ) -> *mut c_char {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
-    unsafe { crate::f2::preagg::common::sift_part_read_granule(rel, part.cast(), g, gd_out.cast()) }
+    unsafe {
+        crate::f2::preagg::common::sift_part_read_granule(rel.cast(), part.cast(), g, gd_out.cast())
+    }
 }
 #[inline]
 unsafe fn sift_granule_ints(v: *const CGranuleView, leaf: c_int, out: *mut i64, isnull: *mut bool) {
@@ -220,7 +224,7 @@ fn record_granule_span(r: &SiftDerivedRecord) -> u32 {
 /// Visits every part of a derived or base index (`sift_test_for_each_part`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_test_for_each_part(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_fn: SiftDerivedPartFn,
     arg: *mut c_void,
 ) {
@@ -245,7 +249,7 @@ pub unsafe extern "C" fn sift_test_for_each_part(
 }
 
 unsafe fn read_preagg_section_raw(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CPart,
     tag: u16,
     raw_len_out: &mut u64,
@@ -272,7 +276,7 @@ unsafe fn read_preagg_section_raw(
 }
 
 unsafe fn accum_preagg_section(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CPart,
     tag: u16,
     agg: &mut CPreaggBreakdownAgg,
@@ -337,7 +341,7 @@ unsafe fn accum_preagg_section(
 }
 
 unsafe fn accum_soa_section(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CPart,
     tag: u16,
     agg: &mut CPreaggSoaInfoAgg,
@@ -435,7 +439,7 @@ unsafe fn accum_soa_section(
 }
 
 unsafe extern "C" fn visit_breakdown_cb(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     pd: *const SiftPartDesc,
     arg: *mut c_void,
@@ -450,7 +454,7 @@ unsafe extern "C" fn visit_breakdown_cb(
 }
 
 unsafe extern "C" fn visit_soa_cb(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     pd: *const SiftPartDesc,
     arg: *mut c_void,
@@ -466,7 +470,7 @@ unsafe extern "C" fn visit_soa_cb(
 
 /// Computes preagg storage breakdown across all parts (`sift_rs_test_preagg_storage_breakdown`).
 pub unsafe fn sift_rs_test_preagg_storage_breakdown(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     agg_out: *mut CPreaggBreakdownAgg,
 ) {
     // SAFETY: `agg_out` points to `[CPreaggBreakdownAgg; 2]`.
@@ -476,7 +480,10 @@ pub unsafe fn sift_rs_test_preagg_storage_breakdown(
 }
 
 /// Computes preagg SoA info across all parts (`sift_rs_test_preagg_soa_info`).
-pub unsafe fn sift_rs_test_preagg_soa_info(rel: *mut c_void, agg_out: *mut CPreaggSoaInfoAgg) {
+pub unsafe fn sift_rs_test_preagg_soa_info(
+    rel: *mut sift_abi::HostRel,
+    agg_out: *mut CPreaggSoaInfoAgg,
+) {
     // SAFETY: `agg_out` points to `[CPreaggSoaInfoAgg; 2]`.
     unsafe {
         sift_test_for_each_part(rel, visit_soa_cb, agg_out.cast());
@@ -485,7 +492,7 @@ pub unsafe fn sift_rs_test_preagg_soa_info(rel: *mut c_void, agg_out: *mut CPrea
 
 /// Computes contrib tree state metrics (`sift_rs_test_preagg_contrib_tree_state`).
 pub unsafe fn sift_rs_test_preagg_contrib_tree_state(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     fallbacks: i64,
     vals_out: *mut i64,
 ) {
@@ -522,7 +529,7 @@ pub unsafe fn sift_rs_test_preagg_contrib_tree_state(
 
 /// Computes granule coverage histogram for a target `src_gen` (`sift_rs_test_derived_granule_coverage`).
 pub unsafe fn sift_rs_test_derived_granule_coverage(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     target_gen: u64,
     vals_out: *mut i64,
 ) {
@@ -576,7 +583,7 @@ pub unsafe fn sift_rs_test_derived_granule_coverage(
 /// Core execution of `sift_test_f2_preagg` (`sift_rs_test_f2_preagg_run`).
 /// Returns `false` if the part has no 1-dim cube or no dead rows in granule `g`.
 pub unsafe fn sift_rs_test_f2_preagg_run(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     d: *const SiftPartDesc,
     part_id: u32,
     g: u32,
@@ -640,11 +647,7 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
         let mut cells: c_int = 0;
         let mut live: c_int = 0;
         for c in 0..(gran.ncells as usize) {
-            let gh = &*gran
-                .cells
-                .cast::<u8>()
-                .add(c * csz)
-                .cast::<SiftPreaggGroupHdr>();
+            let gh = &*gran.cells.byte_add(c * csz).cast::<SiftPreaggGroupHdr>();
             if gh.row_count > 0 && gh.dim_null_mask == 0 {
                 cells += 1;
             }
@@ -659,7 +662,7 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
 
 /// Verifies time strides on a freshly written part (`sift_rs_test_f2_tstride_verify`).
 pub unsafe fn sift_rs_test_f2_tstride_verify(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CPart,
     n: c_int,
     good_out: &mut c_int,
@@ -698,7 +701,7 @@ pub unsafe fn sift_rs_test_f2_tstride_verify(
 
 /// Computes `(ngranules, crc32c)` digest of dicts + granules for one part (`sift_rs_test_f2_part_digest_one`).
 pub unsafe fn sift_rs_test_f2_part_digest_one(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pd: *const SiftPartDesc,
     part_id: u32,
     ngranules_out: &mut u32,
@@ -744,7 +747,7 @@ pub unsafe fn sift_rs_test_f2_part_digest_one(
 
 /// Scans lead key column ordering across parts (`sift_rs_test_f2_order_scan`).
 pub unsafe fn sift_rs_test_f2_order_scan(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     parts: *const SiftPartDesc,
     nparts: c_int,
     part_id: u32,

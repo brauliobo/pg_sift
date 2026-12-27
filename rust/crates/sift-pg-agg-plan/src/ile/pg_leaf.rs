@@ -350,7 +350,7 @@ pub fn saop_or_binary(
 
 /// Sets `target` cost/width and creates a `RTE_SUBQUERY` dimension `RelOptInfo`.
 pub fn make_subquery_dim_rel(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     template: *const c_void,
     relid: u32,
     target: *mut c_void,

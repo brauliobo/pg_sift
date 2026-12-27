@@ -26,12 +26,12 @@ use sift_pg_base::pg::frame::pg_result;
 
 #[cfg(feature = "host-pg")]
 unsafe fn pg_status(
-    rel: *mut core::ffi::c_void,
+    rel: *mut sift_abi::HostRel,
     f: impl FnOnce(*mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
 ) {
     // SAFETY: the callback writes directly to the frame's error buffer. Only a panic needs translation.
     unsafe {
-        pg::frame::pg_rs_call(rel, |err| {
+        pg::frame::pg_rs_call(rel.cast(), |err| {
             let mut status = sift_abi::SiftStatus::Ok;
             let guard = guard::run_ffi(err, || {
                 status = f(err);

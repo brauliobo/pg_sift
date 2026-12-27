@@ -225,7 +225,7 @@ pub fn remap_columns_impl(
 }
 
 pub fn keys_query_impl(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rels: *mut c_void,
     quals: *mut c_void,
     cols: *mut c_void,
@@ -259,7 +259,7 @@ pub fn keys_order_impl(
 }
 
 pub fn keys_rows_impl(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rels: *mut c_void,
     cols: *mut c_void,
 ) -> Result<f64, SiftError> {
@@ -268,7 +268,7 @@ pub fn keys_rows_impl(
 }
 
 pub fn key_rels_impl(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     sh: *const c_void,
     at: c_int,
     cols: *mut c_void,
@@ -283,7 +283,10 @@ pub fn key_rels_impl(
     )?))
 }
 
-pub fn key_ties_impl(root: *mut c_void, rels: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn key_ties_impl(
+    root: *mut sift_abi::HostPlannerInfo,
+    rels: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
     let mut h = PgAstBridge;
     Ok(u64_ptr(key_ties(&mut h, ptr_u64(root), ptr_u64(rels))?))
 }
@@ -343,7 +346,7 @@ pub fn classify_expr_kind(n: *const c_void) -> Result<u64, SiftError> {
 }
 
 pub fn filter_dim_keys_unique(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     have: *mut c_void,
     semi_mode: bool,
@@ -476,7 +479,7 @@ pub fn filter_dim_keys_unique(
 }
 
 fn keys_rte(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     q: *mut c_void,
     rel: *const c_void,
     map: *const u32,
@@ -533,7 +536,7 @@ fn keys_rte(
 }
 
 pub fn keys_query_build(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rels: *mut c_void,
     quals_in: *mut c_void,
     cols: *mut c_void,

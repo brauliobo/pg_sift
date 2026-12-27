@@ -7,7 +7,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_COL_MAX_COLS, SIFT_SCOPE_MAX};
@@ -35,8 +35,8 @@ use sift_pg_core::sys::root::col::abi::SIFT_COL_MAX_LANES;
 
 struct ColVerifyRs {
     owner: *mut c_void,
-    index: *mut c_void,
-    rel: *mut c_void,
+    index: *mut HostRel,
+    rel: *mut HostRel,
     schema: *const SiftColSchema,
     nscope: c_int,
     ncut: c_int,
@@ -120,7 +120,7 @@ unsafe fn keys_begin(cv: &mut ColVerifyRs) -> Result<(), SiftError> {
 
 unsafe fn keys_end(cv: &mut ColVerifyRs) {
     if !cv.keys.is_null() {
-        let mut r = SiftF1APgReq::sub(2).p(0, cv.owner).p(1, cv.keys).b(1, true);
+        let mut r = SiftF1APgReq::sub(2).ptrs((cv.owner, cv.keys)).b(1, true);
         // SAFETY: frees tuplesort.
         unsafe { call3_infallible(18, &mut r) };
         cv.keys = ptr::null_mut();
@@ -143,7 +143,7 @@ unsafe fn rows_begin(cv: &mut ColVerifyRs) -> Result<(), SiftError> {
 
 unsafe fn sort_rows(cv: &mut ColVerifyRs) -> Result<(), SiftError> {
     if !cv.sorted {
-        let mut r = SiftF1APgReq::sub(2).p(0, cv.owner).p(1, cv.rows);
+        let mut r = SiftF1APgReq::sub(2).ptrs((cv.owner, cv.rows));
         // SAFETY: performs tuplesort on `cv.rows`.
         unsafe { call3(18, &mut r)? };
         cv.sorted = true;
@@ -153,10 +153,7 @@ unsafe fn sort_rows(cv: &mut ColVerifyRs) -> Result<(), SiftError> {
 
 unsafe fn next_row_raw(cv: &ColVerifyRs, rh: *mut RowHashC) -> Result<bool, SiftError> {
     let mut r = SiftF1APgReq::sub(6)
-        .p(0, cv.owner)
-        .p(1, cv.rows)
-        .p(2, cv.get)
-        .p(3, rh.cast())
+        .ptrs((cv.owner, cv.rows, cv.get, rh))
         .u64v(0, size_of::<RowHashC>() as u64);
     // SAFETY: reads next `RowHashC` tuple from sorted `cv.rows`.
     unsafe { call3(18, &mut r)? };
@@ -164,13 +161,13 @@ unsafe fn next_row_raw(cv: &ColVerifyRs, rh: *mut RowHashC) -> Result<bool, Sift
 }
 
 unsafe fn dup_key(cv: &ColVerifyRs) -> Result<Option<i64>, SiftError> {
-    let mut r = SiftF1APgReq::sub(2).p(0, cv.owner).p(1, cv.keys);
+    let mut r = SiftF1APgReq::sub(2).ptrs((cv.owner, cv.keys));
     // SAFETY: sorts `cv.keys`.
     unsafe { call3(18, &mut r)? };
     let mut prev = 0i64;
     let mut first = true;
     loop {
-        let mut g = SiftF1APgReq::sub(3).p(0, cv.owner).p(1, cv.keys);
+        let mut g = SiftF1APgReq::sub(3).ptrs((cv.owner, cv.keys));
         // SAFETY: fetches next sorted key.
         unsafe { call3(18, &mut g)? };
         if !g.b[0] {
@@ -189,8 +186,7 @@ unsafe extern "C" fn cb_put_key(cv_p: *mut c_void, key: u64, err: *mut SiftErrBu
         // SAFETY: `cv_p` is valid `*mut ColVerifyRs`.
         let cv = unsafe { &*(cv_p.cast::<ColVerifyRs>()) };
         let mut r = SiftF1APgReq::sub(1)
-            .p(0, cv.owner)
-            .p(1, cv.keys)
+            .ptrs((cv.owner, cv.keys))
             .i64v(0, key as i64);
         // SAFETY: pushes key into PG tuplesort.
         unsafe { call3(18, &mut r) }
@@ -206,11 +202,7 @@ unsafe extern "C" fn cb_put_row(
         // SAFETY: `cv_p` and `rh` are valid.
         let (cv, h) = unsafe { (&*(cv_p.cast::<ColVerifyRs>()), &*rh) };
         let mut r = SiftF1APgReq::sub(5)
-            .p(0, cv.owner)
-            .p(1, cv.rows)
-            .p(2, cv.put)
-            .p(3, cv.img)
-            .p(4, rh.cast_mut().cast())
+            .ptrs((cv.owner, cv.rows, cv.put, cv.img, rh.cast_mut()))
             .i64v(0, h.key as i64)
             .i64v(1, h.skey)
             .i(2, h.sleaf)
@@ -236,7 +228,7 @@ unsafe extern "C" fn cb_next_row(
 }
 
 unsafe extern "C" fn cb_check_shape_wide(
-    idx: *mut c_void,
+    idx: *mut HostRel,
     def: *const SiftColDef,
     row: *const SiftColRowC,
     col: c_int,
@@ -251,9 +243,7 @@ unsafe extern "C" fn cb_check_shape_wide(
         if !v.isnull {
             let mut lane = [MaybeUninit::<SiftColValueC>::zeroed(); SIFT_COL_MAX_LANES];
             let mut r = SiftF1APgReq::sub(4)
-                .p(0, def.cast_mut().cast())
-                .p(1, lane.as_mut_ptr().cast())
-                .p(2, v.v as *mut c_void)
+                .ptrs((def.cast_mut(), lane.as_mut_ptr(), v.v as *mut c_void))
                 .u64v(0, u64::from(v.len));
             // SAFETY: decodes shape lanes via PG leaf.
             unsafe { call3(19, &mut r)? };
@@ -343,13 +333,10 @@ pub(super) unsafe fn vfy_step_store(sh: *mut c_void) -> Result<(), SiftError> {
     // SAFETY: `info.cv` is valid.
     let cv = unsafe { &mut *info.cv };
     cv.owner = info.owner;
-    let mut r_rel = SiftF1APgReq::sub(2)
-        .p(0, cv.index)
-        .p(1, info.cxt.cast())
-        .b(0, true);
+    let mut r_rel = SiftF1APgReq::sub(2).ptrs((cv.index, info.cxt)).b(0, true);
     // SAFETY: opens private `SiftColRel` in `info.cxt`.
     unsafe { call3(5, &mut r_rel)? };
-    cv.rel = r_rel.p[2];
+    cv.rel = r_rel.p[2].cast();
     cv.schema = r_rel.p[3].cast();
     cv.nscope = r_rel.i32s[3];
     cv.ncut = r_rel.u32s[0] as c_int;
@@ -366,7 +353,7 @@ pub(super) unsafe fn vfy_step_store(sh: *mut c_void) -> Result<(), SiftError> {
     // Store `snap` back into `sh->snap`? Wait: `sift_f1_verify_run` expects `step_store` to set `*snap_p`!
     // Let's write `sh->snap` via a tiny field or note: in `f1_pg_root_hooks.c`, `sh->snap` is passed to `sift_f1_verify_run`!
     // SAFETY: `sh` has `snap` at `VfyShell.snap`; let's set it via `op 19 k 7` or write `r_set`!
-    let mut r_set = SiftF1APgReq::sub(7).p(0, sh).p(1, snap);
+    let mut r_set = SiftF1APgReq::sub(7).ptrs((sh, snap));
     // SAFETY: updates `sh->snap`.
     unsafe { call3(19, &mut r_set)? };
     // SAFETY: reads schema hash.
@@ -399,8 +386,7 @@ pub(super) unsafe fn vfy_after_store(sh: *mut c_void) -> Result<(), SiftError> {
     // SAFETY: `info.cv` is valid.
     let cv = unsafe { &mut *info.cv };
     let mut r_scx = SiftF1APgReq::sub(0)
-        .p(0, info.cxt.cast())
-        .p(1, c"sift_col verify segment".as_ptr().cast_mut().cast())
+        .ptrs((info.cxt, c"sift_col verify segment".as_ptr().cast_mut()))
         .b(1, true);
     unsafe { call3(10, &mut r_scx)? };
     cv.segcx = r_scx.p[2].cast();
@@ -561,18 +547,18 @@ pub(super) unsafe fn vfy_step_extra(ck: *mut c_void, sh: *mut c_void) -> Result<
     let info = unsafe { read_shell(sh)? };
     // SAFETY: `info.cv` is valid.
     let cv = unsafe { &*info.cv };
-    let mut r = SiftF1APgReq::sub(2).p(0, ck).p(1, sh).i(2, 0);
+    let mut r = SiftF1APgReq::sub(2).ptrs((ck, sh)).i(2, 0);
     // SAFETY: invokes `sift_check_step` for part_bounds.
     unsafe { call3(19, &mut r)? };
     let mut ok = r.b[0];
     if ok {
-        let mut r2 = SiftF1APgReq::sub(2).p(0, ck).p(1, sh).i(2, 1);
+        let mut r2 = SiftF1APgReq::sub(2).ptrs((ck, sh)).i(2, 1);
         // SAFETY: invokes `sift_check_step` for duplicates.
         unsafe { call3(19, &mut r2)? };
         ok = r2.b[0];
     }
     if ok && cv.nscope_rows > 0 {
-        let mut r3 = SiftF1APgReq::sub(2).p(0, ck).p(1, sh).i(2, 2);
+        let mut r3 = SiftF1APgReq::sub(2).ptrs((ck, sh)).i(2, 2);
         // SAFETY: invokes `sift_check_step` for scope.
         unsafe { call3(19, &mut r3)? };
         ok = r3.b[0];
@@ -646,14 +632,15 @@ pub(super) unsafe fn vfy_heap_cb(
         }
     };
     let mut row = MaybeUninit::<SiftColRowC>::zeroed();
-    let mut r_mr = SiftF1APgReq::sub(6)
-        .p(0, cv.index)
-        .p(1, cv.rel)
-        .p(2, tid_p)
-        .p(3, values)
-        .p(4, isnull)
-        .p(5, row.as_mut_ptr().cast())
-        .p(6, hc.tmp.cast());
+    let mut r_mr = SiftF1APgReq::sub(6).ptrs((
+        cv.index,
+        cv.rel,
+        tid_p,
+        values,
+        isnull,
+        row.as_mut_ptr(),
+        hc.tmp,
+    ));
     // SAFETY: materializes `SiftColRowC` via `sift_col_make_row`.
     unsafe { call3(19, &mut r_mr)? };
     let mut heap_rh = RowHashC::default();
@@ -707,7 +694,7 @@ pub(super) unsafe fn vfy_step_heap(sh: *mut c_void) -> Result<(), SiftError> {
         // SAFETY: ensures `cv.rows` is sorted.
         unsafe { sort_rows(cv)? };
         if cv.nscope_rows > 0 {
-            let mut r_rs = SiftF1APgReq::sub(2).p(0, cv.owner).p(1, cv.rows).b(0, true);
+            let mut r_rs = SiftF1APgReq::sub(2).ptrs((cv.owner, cv.rows)).b(0, true);
             // SAFETY: rescans tuplesort for heap scan.
             unsafe { call3(18, &mut r_rs)? };
         }
@@ -721,11 +708,7 @@ pub(super) unsafe fn vfy_step_heap(sh: *mut c_void) -> Result<(), SiftError> {
             eof: false,
             checked: 0,
         };
-        let mut r_sc = SiftF1APgReq::sub(3)
-            .p(0, heap)
-            .p(1, cv.index)
-            .p(2, info.snapshot)
-            .p(3, (&raw mut hc).cast());
+        let mut r_sc = SiftF1APgReq::sub(3).ptrs((heap, cv.index, info.snapshot, &raw mut hc));
         // SAFETY: scans heap calling `f1a3_vfy_heap_cb`.
         unsafe { call3(19, &mut r_sc) }
     })();
@@ -743,7 +726,7 @@ pub(super) unsafe fn vfy_cleanup(sh: *mut c_void) -> Result<(), SiftError> {
     // SAFETY: frees tuplesorts.
     unsafe { keys_end(cv) };
     if !cv.rows.is_null() {
-        let mut r = SiftF1APgReq::sub(2).p(0, cv.owner).p(1, cv.rows).b(1, true);
+        let mut r = SiftF1APgReq::sub(2).ptrs((cv.owner, cv.rows)).b(1, true);
         // SAFETY: ends `cv.rows` tuplesort.
         unsafe { call3_infallible(18, &mut r) };
         cv.rows = ptr::null_mut();
@@ -753,7 +736,7 @@ pub(super) unsafe fn vfy_cleanup(sh: *mut c_void) -> Result<(), SiftError> {
 
 pub(crate) unsafe fn run_col_f1_verify(
     ck: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     heapallindexed: bool,
 ) -> Result<(), SiftError> {
     let mut cv = ColVerifyRs {
@@ -782,9 +765,7 @@ pub(crate) unsafe fn run_col_f1_verify(
         sorted: false,
     };
     let mut r = SiftF1APgReq::sub(0)
-        .p(0, ck)
-        .p(1, index)
-        .p(2, (&raw mut cv).cast())
+        .ptrs((ck, index, &raw mut cv))
         .b(0, heapallindexed);
     // SAFETY: drives `sift_f1_verify_run` under `SIFT_HOST_TRY`.
     unsafe { call3(19, &mut r) }
@@ -804,7 +785,7 @@ unsafe fn verify_open_and_run(
         // SAFETY: calls `sift_check_maintain`.
         unsafe { call3(8, &mut r_m)? };
         // SAFETY: runs full F1 verification.
-        unsafe { run_col_f1_verify(ck, index, heapallindexed) }
+        unsafe { run_col_f1_verify(ck, index.cast(), heapallindexed) }
     })();
     let mut r_cl = SiftF1APgReq::sub(6).p(0, index).i(2, ACCESS_SHARE_LOCK);
     // SAFETY: closes index relation.
@@ -817,7 +798,7 @@ unsafe fn verify_open_and_run(
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` values on the stack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_f1_verify(fcinfo: *mut c_void) -> u64 {
+pub unsafe extern "C" fn sift_col_f1_verify(fcinfo: *mut sift_abi::HostCallInfo) -> u64 {
     // SAFETY: `pg_rs_call` runs inner closure and raises only after dropping all Rust locals.
     unsafe {
         pg_result(ptr::null_mut(), || {

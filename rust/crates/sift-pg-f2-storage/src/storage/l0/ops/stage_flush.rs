@@ -4,7 +4,7 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::del_route::SIFT_BULK_DEL_MIN;
 use sift_f2_l0::l0_stage_algo::{stage_del_run_extent, stage_dels_lower_bound};
 use sift_f2_l0::pend_del::{SIFT_PD_TID_SUCC, SIFT_PD_TID_UPDATED};
@@ -48,7 +48,7 @@ pub use crate::f2::storage::l0::ops::pg_stage::{
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_sf_layout_uncommitted(rel: *mut c_void) -> bool {
+pub unsafe fn sift_r3_sf_layout_uncommitted(rel: *mut HostRel) -> bool {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let loc = unsafe { sift_r3_uniq_rel_locator(rel) };
     UNCOMMITTED_LAYOUTS.with(|c| c.borrow().iter().any(|(l, _)| *l == loc))
@@ -86,7 +86,7 @@ pub unsafe extern "C" fn sift_r3_sf_layout_on_subxact(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_stage_note_uncommitted_layout(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
@@ -144,7 +144,7 @@ pub unsafe fn sift_r3_stage_del_pages(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_conflict_in(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pages: *mut u32,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
@@ -170,7 +170,7 @@ pub unsafe fn sift_r3_stage_conflict_in(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_flush_deletes(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     at_end: bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -406,7 +406,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_bulk_check(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     p: *mut CStagePart,
 ) -> Result<(), sift_host::SiftError> {
@@ -422,7 +422,7 @@ pub unsafe fn sift_r3_stage_bulk_check(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_flush_rows(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     at_end: bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -550,7 +550,7 @@ pub(super) unsafe fn sift_rs_stage_build_run_recs(
 }
 
 pub(crate) unsafe fn sift_r3_sf_bulk_check_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     p: *mut CStagePart,
     err: *mut SiftErrBuf,
@@ -632,7 +632,7 @@ pub(crate) unsafe fn sift_r3_sf_bulk_check_try(
 }
 
 pub(crate) unsafe fn sift_r3_sf_flush_rows_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     at_end: bool,
     err: *mut SiftErrBuf,

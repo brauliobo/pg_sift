@@ -150,7 +150,7 @@ unsafe fn verify_null_sub_with_bins(
         if !ctx.shared.is_null() && !subtract {
             two_preagg_shared_read_gran(
                 ctx.shared,
-                read_rel,
+                read_rel.cast(),
                 read_gen,
                 ctx.pb.pp,
                 rcube,

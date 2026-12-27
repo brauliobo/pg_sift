@@ -775,7 +775,10 @@ pub unsafe extern "C" fn sift_agg_distinct_tests(d: *const c_void) -> *mut c_voi
     })
 }
 
-pub unsafe fn sift_agg_implied_qual(root: *mut c_void, clause: *mut c_void) -> *mut c_void {
+pub unsafe fn sift_agg_implied_qual(
+    root: *mut sift_abi::HostPlannerInfo,
+    clause: *mut c_void,
+) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || implied_qual_impl(p2u(root), p2u(clause))) })
 }

@@ -65,7 +65,7 @@ const _: () = assert!(size_of::<CTierPartSrc>() == 72);
 
 #[derive(Copy, Clone)]
 pub(crate) struct Step {
-    pub(crate) rel: *mut c_void,
+    pub(crate) rel: *mut sift_abi::HostRel,
     pub(crate) store: *mut CSiftF2Store,
     pub(crate) horizon: u64,
     pub(crate) now: i64,
@@ -110,7 +110,7 @@ pub(crate) fn crash_or_gate(kind: c_int) {
     unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(4, &mut op) };
 }
 
-pub(crate) fn unlock_op(rel: *mut c_void, kind: c_int, part_id: u64) {
+pub(crate) fn unlock_op(rel: *mut sift_abi::HostRel, kind: c_int, part_id: u64) {
     if kind == 1 {
         unsafe { crate::f2::storage::tier::build_anchor::sift_tier_unlock_part(rel, part_id) };
         return;
@@ -137,7 +137,7 @@ pub(crate) struct TierManifestWalk {
 }
 
 impl TierManifestWalk {
-    pub(crate) fn begin(rel: *mut c_void) -> Result<Self, SiftError> {
+    pub(crate) fn begin(rel: *mut sift_abi::HostRel) -> Result<Self, SiftError> {
         let all = unsafe { mf_read_range(rel, ptr::null(), ptr::null())? };
         let old = unsafe { sift_cd_pg_mcxt_op(0, ptr::null_mut()) };
         let mut cx = ptr::null_mut();
@@ -183,7 +183,7 @@ impl Drop for TierManifestWalk {
 }
 
 fn entry_locked(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: &CSiftPartitionEntry,
 ) -> Result<Option<CSiftPartitionEntry>, SiftError> {
     let mr = unsafe { mf_read_range(rel, e.key_lo.as_ptr(), ptr::null())? };
@@ -199,7 +199,11 @@ fn entry_locked(
     Ok(found)
 }
 
-fn time_dirty(rel: *mut c_void, e: &CSiftPartitionEntry, slot: c_int) -> Result<bool, SiftError> {
+fn time_dirty(
+    rel: *mut sift_abi::HostRel,
+    e: &CSiftPartitionEntry,
+    slot: c_int,
+) -> Result<bool, SiftError> {
     let mut op = CTierPgOp {
         rel,
         e,
@@ -213,14 +217,14 @@ fn time_dirty(rel: *mut c_void, e: &CSiftPartitionEntry, slot: c_int) -> Result<
 pub(crate) struct TierPartLockGuard(pub(crate) *mut c_void, pub(crate) u64);
 impl Drop for TierPartLockGuard {
     fn drop(&mut self) {
-        unlock_op(self.0, 1, self.1);
+        unlock_op(self.0.cast(), 1, self.1);
     }
 }
 
 struct CompLockGuard(*mut c_void, u64);
 impl Drop for CompLockGuard {
     fn drop(&mut self) {
-        unlock_op(self.0, 2, self.1);
+        unlock_op(self.0.cast(), 2, self.1);
     }
 }
 
@@ -264,11 +268,11 @@ fn ttl_commit(
     impl Drop for RelExclGuard {
         fn drop(&mut self) {
             if self.1 {
-                unlock_op(self.0, 0, 0);
+                unlock_op(self.0.cast(), 0, 0);
             }
         }
     }
-    let _rg = RelExclGuard(s.rel, locked_rel);
+    let _rg = RelExclGuard(s.rel.cast(), locked_rel);
     let by_gen: HashMap<u64, &CSiftPartDesc> = parts.iter().map(|p| (p.part_gen, p)).collect();
     let mut upd = Vec::with_capacity((plan.nmark + plan.nunmark).max(0) as usize);
     for &g in unsafe { sift_pg_base::guard::opt_slice(plan.mark_gens, plan.nmark.max(0) as usize) }
@@ -359,7 +363,7 @@ pub(crate) fn ttl_cut(
             ..Default::default()
         };
         tier_op(11, &mut lop)?;
-        let _plg = TierPartLockGuard(s.rel, listed.part_id);
+        let _plg = TierPartLockGuard(s.rel.cast(), listed.part_id);
         let eopt = entry_locked(s.rel, listed)?;
         if let Some(ref e) = eopt
             && !time_dirty(s.rel, e, slot)?
@@ -435,7 +439,7 @@ impl TtlPartitions for TtlRunner {
             ..Default::default()
         };
         tier_op(11, &mut lop)?;
-        let _plg = TierPartLockGuard(self.s.rel, listed.part_id);
+        let _plg = TierPartLockGuard(self.s.rel.cast(), listed.part_id);
         if let Some(e) = entry_locked(self.s.rel, &listed)? {
             ttl_commit(&self.s, self.slot, self.cutoff, &e)?;
         }
@@ -451,7 +455,7 @@ impl TtlPartitions for TtlRunner {
     }
 }
 
-pub(crate) fn ttl_unmark_all_impl(rel: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn ttl_unmark_all_impl(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     let s = Step {
         rel,
         store: ptr::null_mut(),
@@ -487,7 +491,7 @@ fn commit_tiered(
     if !lop.b0 {
         return Ok(());
     }
-    let _clg = CompLockGuard(s.rel, listed.part_id);
+    let _clg = CompLockGuard(s.rel.cast(), listed.part_id);
     let mut plop = CTierPgOp {
         rel: s.rel,
         n0: 0,
@@ -495,7 +499,7 @@ fn commit_tiered(
         ..Default::default()
     };
     tier_op(11, &mut plop)?;
-    let _plg = TierPartLockGuard(s.rel, listed.part_id);
+    let _plg = TierPartLockGuard(s.rel.cast(), listed.part_id);
     let Some(e) = (unsafe { mf_find_entry(s.rel, listed.part_id, listed.key_lo.as_ptr())? }) else {
         return Ok(());
     };

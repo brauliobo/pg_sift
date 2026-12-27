@@ -290,8 +290,8 @@ pub unsafe fn sift_rs_f1_fcache_valid(
     st: *const c_void,
     dir_version: u32,
     tx_xmin: u32,
-    live_ver_cb: Option<unsafe extern "C" fn(*mut c_void) -> u32>,
-    rel: *mut c_void,
+    live_ver_cb: Option<unsafe extern "C" fn(*mut sift_abi::HostRel) -> u32>,
+    rel: *mut sift_abi::HostRel,
 ) -> bool {
     if st.is_null() {
         return false;

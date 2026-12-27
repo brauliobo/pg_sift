@@ -6,7 +6,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::map_cells::CSiftStrCell;
 use super::over_core::CSiftF2ScopeCell;
@@ -76,8 +76,8 @@ pub(crate) unsafe fn sift_f2s_mem_leaf(d: *const c_void) -> bool {
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_mem_open(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     store: *const c_void,
     sc: *const c_void,
     write: bool,

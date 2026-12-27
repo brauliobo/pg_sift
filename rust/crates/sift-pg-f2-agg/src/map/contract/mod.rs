@@ -656,8 +656,7 @@ pub(crate) unsafe fn map_enum_count_rs(
         if j < 0 {
             if pbr.enum_nn && pbr.nn_meas >= 0 {
                 let pm = grp
-                    .cast::<u8>()
-                    .add(144 + (pbr.nn_meas as usize) * 48)
+                    .byte_add(144 + (pbr.nn_meas as usize) * 48)
                     .cast::<CSiftPreaggMeasure>();
                 (*pm).count_nonnull
             } else {

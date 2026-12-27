@@ -10,7 +10,7 @@ use crate::host::sift_granule_state_read;
 use crate::f2::preagg::api::am_bridge::sift_part_open_desc;
 #[inline]
 unsafe fn sift_part_decoded_size(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     sec: *const crate::shared::CSecDirEntry,
 ) -> u64 {
@@ -18,7 +18,7 @@ unsafe fn sift_part_decoded_size(
 }
 #[inline]
 unsafe fn sift_compact_lineage_read_desc(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     desc: *const SiftPartDesc,
     part_id: u32,
     previous: *const SiftDerivedLedger,
@@ -36,13 +36,18 @@ unsafe fn sift_compact_lineage_read_desc(
 }
 #[inline]
 unsafe fn sift_transform_read_preagg_corrs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     previous: *const SiftDerivedLedger,
     out: *mut CTransformPreaggCorrs,
 ) -> bool {
     unsafe {
-        crate::host::sift_transform_read_preagg_corrs(rel, part.cast(), previous.cast(), out.cast())
+        crate::host::sift_transform_read_preagg_corrs(
+            rel.cast(),
+            part.cast(),
+            previous.cast(),
+            out.cast(),
+        )
     }
 }
 #[inline]
@@ -110,8 +115,8 @@ use sift_pg_core::sys::runtime::spool::sift_spool_rewind;
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_index_merge(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     opaque: *const c_void,
     src: *const SiftDerivedSourcePart,
@@ -349,7 +354,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_preagg_global_merge(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     spec: *const CPreaggIndexSpec,
     build: *mut SiftDerivedBuildPrefix,
     prior: *const SiftDerivedRecord,

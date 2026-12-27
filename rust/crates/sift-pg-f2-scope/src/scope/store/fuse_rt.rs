@@ -107,7 +107,7 @@ unsafe fn fuse_scopes_ptr(h: *mut CFuseHdr) -> *mut CFuseScope {
 
 #[inline]
 unsafe fn fuse_lens_ptr(h: *const CFuseHdr) -> *const u64 {
-    unsafe { h.cast::<u8>().add((*h).lens_off).cast::<u64>() }
+    unsafe { h.byte_add((*h).lens_off).cast::<u64>() }
 }
 
 unsafe extern "C" fn lz4r_read_cb(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
@@ -184,17 +184,12 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_open_run(
             unsafe { *out.files.add(i) = *local.add((s as usize) * st_p + w) };
         }
         out.nsrc = (i + 1) as i32;
-        let rdr_p = unsafe {
-            out.readers
-                .cast::<u8>()
-                .add(i * LZ4R_BYTES)
-                .cast::<c_void>()
-        };
+        let rdr_p = unsafe { out.readers.byte_add(i * LZ4R_BYTES).cast::<c_void>() };
         crate::try_status!(unsafe {
             sift_rs_f2b_lz4r_open(rdr_p, (*out.files.add(i)).cast(), dl, err)
         });
         unsafe { *out.reader_open.add(i) = true };
-        let raw_len = unsafe { *(rdr_p.cast::<u8>().add(32).cast::<u64>()) };
+        let raw_len = unsafe { *(rdr_p.byte_add(32).cast::<u64>()) };
         let sec = SiftScopeSectionC {
             p: ptr::null(),
             len: raw_len,
@@ -252,12 +247,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_close_run(
             unsafe { *srcs.meta_open.add(i) = false };
         }
         if !srcs.reader_open.is_null() && unsafe { *srcs.reader_open.add(i) } {
-            let rdr_p = unsafe {
-                srcs.readers
-                    .cast::<u8>()
-                    .add(i * LZ4R_BYTES)
-                    .cast::<c_void>()
-            };
+            let rdr_p = unsafe { srcs.readers.byte_add(i * LZ4R_BYTES).cast::<c_void>() };
             let _ = unsafe { sift_rs_f2b_lz4r_close(rdr_p, err) };
             unsafe { *srcs.reader_open.add(i) = false };
         }

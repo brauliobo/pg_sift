@@ -20,8 +20,8 @@ pub const DEFAULT_COLLATION: u32 = 100;
 #[repr(C)]
 #[derive(Debug)]
 pub struct HybridScan {
-    pub heap: *mut c_void,
-    pub index: *mut c_void,
+    pub heap: *mut sift_abi::HostRel,
+    pub index: *mut sift_abi::HostRel,
     pub snap: *mut c_void,
     pub keys: *mut c_void,
     pub nkeys: c_int,

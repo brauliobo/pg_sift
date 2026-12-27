@@ -54,7 +54,7 @@ pub unsafe extern "C" fn sift_agg_off_key_sel(
     ld: i16,
     cp: f64,
 ) -> f64 {
-    unsafe { planner_entry(|| crate::plan::pb::cost_share::off_key_sel_rs(r, l, ld, cp)) }
+    unsafe { planner_entry(|| crate::plan::pb::cost_share::off_key_sel_rs(r.cast(), l, ld, cp)) }
 }
 
 #[unsafe(no_mangle)]
@@ -79,15 +79,15 @@ pub unsafe extern "C" fn sift_agg_spec_ncols_read(s: *mut c_void) -> c_int {
 }
 
 pub unsafe extern "C" fn sift_agg_quals_sel(r: *mut c_void, q: *mut c_void, vr: c_int) -> f64 {
-    unsafe { planner_entry(|| crate::plan::pb::cost_scan::quals_sel_rs(r, q, vr)) }
+    unsafe { planner_entry(|| crate::plan::pb::cost_scan::quals_sel_rs(r.cast(), q, vr)) }
 }
 
 pub unsafe extern "C" fn sift_agg_aggs_row_cost(r: *mut c_void, s: *mut c_void) -> f64 {
-    unsafe { planner_entry(|| crate::plan::pb::cost_scan::aggs_row_cost_rs(r, s)) }
+    unsafe { planner_entry(|| crate::plan::pb::cost_scan::aggs_row_cost_rs(r.cast(), s)) }
 }
 
 pub unsafe extern "C" fn sift_agg_distinct_sort_cost(r: *mut c_void, g: f64) -> f64 {
-    unsafe { planner_entry(|| crate::plan::pb::cost_scan::distinct_sort_cost_rs(r, g)) }
+    unsafe { planner_entry(|| crate::plan::pb::cost_scan::distinct_sort_cost_rs(r.cast(), g)) }
 }
 
 #[unsafe(no_mangle)]
@@ -98,7 +98,7 @@ pub unsafe extern "C" fn sift_agg_open_cost(
     ri: u32,
     tb: bool,
 ) -> f64 {
-    unsafe { planner_entry(|| crate::plan::pb::cost_scan::open_cost_rs(r, l, s, ri, tb)) }
+    unsafe { planner_entry(|| crate::plan::pb::cost_scan::open_cost_rs(r.cast(), l, s, ri, tb)) }
 }
 
 pub unsafe extern "C" fn sift_agg_two_shared_savings(ap: *mut c_void) -> f64 {
@@ -114,7 +114,7 @@ pub unsafe extern "C" fn sift_agg_var_clustered(r: *mut c_void, v: *mut c_void, 
 }
 
 pub unsafe extern "C" fn sift_agg_key_skew(r: *mut c_void, l: *mut c_void, at: i16) -> f64 {
-    unsafe { planner_entry(|| crate::plan::pb::price::key_skew_or_excess(r, l, at, None)) }
+    unsafe { planner_entry(|| crate::plan::pb::price::key_skew_or_excess(r.cast(), l, at, None)) }
 }
 
 #[unsafe(no_mangle)]
@@ -125,7 +125,9 @@ pub unsafe extern "C" fn sift_agg_key_top_excess(
     k: f64,
     sh: f64,
 ) -> f64 {
-    unsafe { planner_entry(|| crate::plan::pb::price::key_skew_or_excess(r, l, at, Some((k, sh)))) }
+    unsafe {
+        planner_entry(|| crate::plan::pb::price::key_skew_or_excess(r.cast(), l, at, Some((k, sh))))
+    }
 }
 
 pub unsafe extern "C" fn sift_agg_sets_groups(
@@ -142,7 +144,7 @@ pub unsafe extern "C" fn sift_agg_reported_groups(p: *mut c_void, g: *mut c_void
 }
 
 pub unsafe extern "C" fn sift_agg_clause_prune(r: *mut c_void, cl: *mut c_void, ld: i16) -> f64 {
-    unsafe { planner_entry(|| crate::plan::pb::price::clause_prune_rs(r, cl, ld)) }
+    unsafe { planner_entry(|| crate::plan::pb::price::clause_prune_rs(r.cast(), cl, ld)) }
 }
 
 #[unsafe(no_mangle)]
@@ -152,7 +154,7 @@ pub unsafe extern "C" fn sift_agg_table_prune(
     cl: *mut c_void,
     ld: i16,
 ) -> f64 {
-    unsafe { planner_entry(|| crate::plan::pb::price::table_prune_rs(r, ri, cl, ld)) }
+    unsafe { planner_entry(|| crate::plan::pb::price::table_prune_rs(r.cast(), ri, cl, ld)) }
 }
 
 #[unsafe(no_mangle)]
@@ -168,7 +170,7 @@ pub unsafe extern "C" fn sift_agg_index_prune(
     ix: *mut c_void,
     cl: *mut c_void,
 ) -> f64 {
-    unsafe { planner_entry(|| crate::plan::pb::price::index_prune_rs(r, l, ix, cl)) }
+    unsafe { planner_entry(|| crate::plan::pb::price::index_prune_rs(r.cast(), l, ix, cl)) }
 }
 
 pub unsafe extern "C" fn sift_agg_parts_open_cost(
@@ -228,7 +230,8 @@ pub unsafe extern "C" fn sift_agg_scan_price(
     // SAFETY: the caller supplies writable open and total cost slots.
     unsafe {
         planner_entry(|| {
-            let (open, total) = crate::plan::pb::price_bytes::scan_price_rs(r, l, ix, k, vq)?;
+            let (open, total) =
+                crate::plan::pb::price_bytes::scan_price_rs(r.cast(), l, ix, k, vq)?;
             *op.cast::<f64>() = open;
             *tt.cast::<f64>() = total;
             Ok(())
@@ -327,7 +330,7 @@ pub unsafe extern "C" fn sift_agg_score_col(
 }
 
 pub unsafe extern "C" fn sift_agg_reads_other_score(r: *mut c_void, ri: u32) -> bool {
-    unsafe { planner_entry(|| crate::plan::pb::gsets::reads_other_score_rs(r, ri)) }
+    unsafe { planner_entry(|| crate::plan::pb::gsets::reads_other_score_rs(r.cast(), ri)) }
 }
 
 pub unsafe extern "C" fn sift_agg_source_group_path(
@@ -338,7 +341,11 @@ pub unsafe extern "C" fn sift_agg_source_group_path(
     ex: *mut c_void,
     ge: *mut c_void,
 ) {
-    unsafe { planner_entry(|| crate::plan::pb::gsets::source_group_path_rs(r, ir, or_, s, ex, ge)) }
+    unsafe {
+        planner_entry(|| {
+            crate::plan::pb::gsets::source_group_path_rs(r.cast(), ir.cast(), or_.cast(), s, ex, ge)
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -402,7 +409,9 @@ pub unsafe extern "C" fn sift_agg_series_rte(
     l: *mut c_void,
     fn_: *mut c_void,
 ) -> bool {
-    unsafe { planner_entry(|| crate::plan::pb::join_star::series_rte_rs(r, f, l, fn_.cast())) }
+    unsafe {
+        planner_entry(|| crate::plan::pb::join_star::series_rte_rs(r.cast(), f, l, fn_.cast()))
+    }
 }
 
 pub unsafe extern "C" fn sift_agg_series_seed(
@@ -444,7 +453,9 @@ pub unsafe extern "C" fn sift_agg_semi_paths(
     ex: *mut c_void,
 ) {
     unsafe {
-        planner_entry(|| crate::plan::pb::join_star::semi_paths_rs(r, j, o, i, u64::from(jt), ex))
+        planner_entry(|| {
+            crate::plan::pb::join_star::semi_paths_rs(r.cast(), j, o, i, u64::from(jt), ex)
+        })
     }
 }
 
@@ -453,18 +464,22 @@ pub unsafe extern "C" fn sift_agg_join_rel_raises(
     l: *mut c_void,
     rl: *mut c_void,
 ) -> bool {
-    unsafe { planner_entry(|| crate::plan::pb::join_star::join_rel_raises_rs(r, l, rl)) }
+    unsafe { planner_entry(|| crate::plan::pb::join_star::join_rel_raises_rs(r.cast(), l, rl)) }
 }
 
 pub unsafe extern "C" fn sift_agg_join_eclasses_raise(r: *mut c_void, rl: *mut c_void) -> bool {
     (unsafe {
-        planner_entry(|| crate::plan::pb::join_star::join_eclasses_raise_rs(r, rl).map(u64::from))
+        planner_entry(|| {
+            crate::plan::pb::join_star::join_eclasses_raise_rs(r.cast(), rl).map(u64::from)
+        })
     }) != 0
 }
 
 pub unsafe extern "C" fn sift_agg_join_dim_quals_raise(r: *mut c_void, rl: *mut c_void) -> bool {
     (unsafe {
-        planner_entry(|| crate::plan::pb::join_star::join_dim_quals_raise_rs(r, rl).map(u64::from))
+        planner_entry(|| {
+            crate::plan::pb::join_star::join_dim_quals_raise_rs(r.cast(), rl).map(u64::from)
+        })
     }) != 0
 }
 
@@ -475,7 +490,9 @@ pub unsafe extern "C" fn sift_agg_join_path_always_read_first(
     nb: bool,
 ) -> bool {
     unsafe {
-        planner_entry(|| crate::plan::pb::join_star::join_path_always_read_first_rs(r, p, dr, nb))
+        planner_entry(|| {
+            crate::plan::pb::join_star::join_path_always_read_first_rs(r.cast(), p, dr, nb)
+        })
     }
 }
 
@@ -486,7 +503,7 @@ pub unsafe extern "C" fn sift_agg_join_dim_always_read(
 ) -> bool {
     (unsafe {
         planner_entry(|| {
-            crate::plan::pb::join_star::join_dim_always_read_rs(r, o, dr).map(u64::from)
+            crate::plan::pb::join_star::join_dim_always_read_rs(r.cast(), o, dr).map(u64::from)
         })
     }) != 0
 }

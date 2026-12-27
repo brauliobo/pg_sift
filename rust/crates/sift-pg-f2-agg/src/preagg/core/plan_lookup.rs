@@ -6,7 +6,7 @@ use core::ptr;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::preagg::plan_live::{LookupPlanState, lookup_elem_leaf_covered};
 use sift_f2_agg::preagg::source_rank::{analyze_lookup_cubes, find_lookup_raw_leaf};
 
@@ -620,9 +620,9 @@ pub(super) unsafe fn lookup_dims_cover(
 
 pub(super) unsafe fn load_cand_lookup(
     entry: &mut PreaggPlanCand,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) {
     if entry.lookup_checked {
@@ -690,7 +690,7 @@ pub(super) unsafe fn load_cand_lookup(
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn plan_cand_get(
     root: *mut c_void,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     ix_oid: u32,
     ix_has_pred: bool,
@@ -701,7 +701,7 @@ pub(super) unsafe fn plan_cand_get(
     unsafe {
         let env = pg_env();
         let heap_oid = pg_rel_info(heap, false, err).oid;
-        let base_oid = pg_rel_info(base, false, err).oid;
+        let base_oid = pg_rel_info(base.cast(), false, err).oid;
         let key = (heap_oid, base_oid, ix_oid);
         let mut plan_epoch = 0u64;
         let mut memo_cx_h: *mut sift_abi::HostMemCtx = ptr::null_mut();
@@ -763,7 +763,7 @@ pub(super) unsafe fn plan_cand_get(
         if has_err(err) || index.is_null() {
             return (entry, slot_opt, key, use_memo, plan_epoch);
         }
-        let ri = pg_rel_info(index, false, err);
+        let ri = pg_rel_info(index.cast(), false, err);
         if !has_err(err) {
             entry.is_list_lookup = ri.has_list_lookup;
             entry.has_unnest = ri.has_unnest;
@@ -816,7 +816,7 @@ pub(super) unsafe fn plan_cand_get(
         sift_pg_pp_rel_op(
             3,
             0,
-            index,
+            index.cast(),
             100 + ACCESS_SHARE_LOCK,
             ptr::null(),
             ptr::null(),

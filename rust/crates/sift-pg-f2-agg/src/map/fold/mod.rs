@@ -263,8 +263,7 @@ unsafe fn cell_acc_impl(
         if meas == MAP_ROWS_ONLY {
             ar.n = if mr.pb.nn_meas >= 0 && mr.pb.nn_dim < 0 && !mr.pb.enum_direct {
                 let pm = grp
-                    .cast::<u8>()
-                    .add(144 + (mr.pb.nn_meas as usize) * 48)
+                    .byte_add(144 + (mr.pb.nn_meas as usize) * 48)
                     .cast::<CSiftPreaggMeasure>();
                 (*pm).count_nonnull as i64
             } else {
@@ -289,8 +288,7 @@ unsafe fn cell_acc_impl(
             };
         } else if whole {
             let pm = grp
-                .cast::<u8>()
-                .add(144 + (meas as usize) * 48)
+                .byte_add(144 + (meas as usize) * 48)
                 .cast::<CSiftPreaggMeasure>();
             let a = (*mr.spec).agg.add(j).cast::<c_void>();
             if !crate::preagg::cells::sift_agg_preagg_try_meas_acc(a, pm, out) {
@@ -351,8 +349,7 @@ unsafe fn push_bins_impl(
     // SAFETY: `m`, `cd`, `grp` are valid.
     unsafe {
         let bins = &*grp
-            .cast::<u8>()
-            .add(144 + ((*cd).nmeasures as usize) * 48)
+            .byte_add(144 + ((*cd).nmeasures as usize) * 48)
             .cast::<[u32; 5]>();
         let mut left = (*grp).row_count;
         let mut whole = true;
@@ -527,8 +524,7 @@ pub(crate) unsafe fn fold_cell_one_impl(
             }
             if (*m).pb.bcol >= 0 && (*m).pb.bin_direct {
                 let bins = &*grp
-                    .cast::<u8>()
-                    .add(144 + ((*cd).nmeasures as usize) * 48)
+                    .byte_add(144 + ((*cd).nmeasures as usize) * 48)
                     .cast::<[u32; 5]>();
                 let Some((bcnt, wcnt)) =
                     map_bin_direct_counts(bins, (*grp).row_count, (*m).pb.where_bin_mask)

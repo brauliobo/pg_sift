@@ -4,7 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::mem::needs_drop;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{
@@ -46,7 +46,7 @@ pub struct CSiftCompactChain {
     pub _pad0: [u8; 2],
     pub mode: c_int,
     pub ranges: *mut c_void,
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub part_id: u64,
 }
 
@@ -324,7 +324,7 @@ pub(crate) unsafe fn part_zones_time_bounds(
 ///
 /// # Safety
 /// `rel` and `e` must be valid.
-pub(crate) unsafe fn part_l0_head(rel: *mut c_void, e: *const CSiftPartitionEntry) -> u32 {
+pub(crate) unsafe fn part_l0_head(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> u32 {
     // SAFETY: reads legacy field or tail page via `sift_part_tail_read`.
     unsafe {
         if ((*e).flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
@@ -340,7 +340,7 @@ pub(crate) unsafe fn part_l0_head(rel: *mut c_void, e: *const CSiftPartitionEntr
 ///
 /// # Safety
 /// `rel` and `e` must be valid.
-pub(crate) unsafe fn part_pd_head(rel: *mut c_void, e: *const CSiftPartitionEntry) -> u32 {
+pub(crate) unsafe fn part_pd_head(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> u32 {
     // SAFETY: reads legacy field or tail page via `sift_part_tail_read`.
     unsafe {
         if ((*e).flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
@@ -356,7 +356,7 @@ pub(crate) unsafe fn part_pd_head(rel: *mut c_void, e: *const CSiftPartitionEntr
 ///
 /// # Safety
 /// `rel` and `e` must be valid.
-pub(crate) unsafe fn part_has_col_delta(rel: *mut c_void, e: *const CSiftPartitionEntry) -> bool {
+pub(crate) unsafe fn part_has_col_delta(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> bool {
     // SAFETY: checks flag and tail view when tail-backed.
     unsafe {
         if ((*e).flags & SIFT_PARTENTRY_HAS_COL_DELTA_U32) == 0 {
@@ -465,7 +465,7 @@ fn guard_unit<F: FnOnce() -> Result<(), SiftError>>(err: *mut SiftErrBuf, f: F) 
 /// # Safety
 /// Caller must hold ZERO live `Drop` locals in the calling C-ABI entrypoint.
 #[inline]
-pub(crate) unsafe fn run_pg_call<F: FnOnce() -> Result<(), SiftError>>(rel: *mut c_void, f: F) {
+pub(crate) unsafe fn run_pg_call<F: FnOnce() -> Result<(), SiftError>>(rel: *mut HostRel, f: F) {
     let mut f_opt = Some(f);
     // SAFETY: `pg_rs_call` pops frame and raises after `guard_unit` returns.
     unsafe {
@@ -482,7 +482,7 @@ pub(crate) unsafe fn run_pg_call<F: FnOnce() -> Result<(), SiftError>>(rel: *mut
 /// Caller must hold ZERO live `Drop` locals in the calling C-ABI entrypoint.
 #[inline]
 pub(crate) unsafe fn run_pg_call_out<R: Copy, F: FnOnce() -> Result<R, SiftError>>(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     default: R,
     f: F,
 ) -> R {
@@ -550,7 +550,7 @@ impl Drop for McxtOwnedGuard {
 }
 
 pub(crate) struct PageLockGuard {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blkno: u32,
 }
 
@@ -560,7 +560,7 @@ impl PageLockGuard {
     /// # Safety
     /// `rel` must be a valid open `Relation`.
     pub(crate) unsafe fn acquire(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         blkno: u32,
         nowait: bool,
     ) -> Result<Option<Self>, SiftError> {
@@ -578,14 +578,14 @@ impl Drop for PageLockGuard {
 }
 
 pub(crate) struct PartLockGuard {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     kind: c_int,
 }
 
 impl PartLockGuard {
     /// Wraps an already-acquired partition lock for automatic release on `Drop`.
-    pub(crate) fn adopt(rel: *mut c_void, part_id: u64, kind: c_int) -> Self {
+    pub(crate) fn adopt(rel: *mut HostRel, part_id: u64, kind: c_int) -> Self {
         Self { rel, part_id, kind }
     }
 }
@@ -638,7 +638,7 @@ impl Drop for DepHintGuard {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_col_delta_fold_gens(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     parts: *const crate::f2::storage::abi::structs::CSiftPartDesc,
     np: c_int,
@@ -650,7 +650,7 @@ pub(crate) unsafe fn sift_col_delta_fold_gens(
     // SAFETY: forwards directly to the Rust `sift_col_delta_fold_gens` entrypoint.
     unsafe {
         crate::host::sift_col_delta_fold_gens(
-            rel,
+            rel.cast(),
             e.cast(),
             parts.cast(),
             np,
@@ -663,7 +663,7 @@ pub(crate) unsafe fn sift_col_delta_fold_gens(
 }
 
 pub(crate) unsafe fn sift_col_delta_gc(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     horizon: u64,
@@ -671,7 +671,7 @@ pub(crate) unsafe fn sift_col_delta_gc(
     // SAFETY: forwards directly to the Rust `sift_col_delta_gc` entrypoint.
     unsafe {
         crate::host::sift_col_delta_gc(
-            rel,
+            rel.cast(),
             part_id,
             key_lo,
             sift_pg_core::sys::common::CFullTransactionId { value: horizon },

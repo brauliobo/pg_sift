@@ -64,7 +64,7 @@ unsafe fn prev_node_matches_bucket(
 
 #[repr(C)]
 struct TreeTryCtx {
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     si: CContribSpecInfo,
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,
@@ -256,7 +256,7 @@ unsafe extern "C" fn contrib_tree_try_catch(arg: *mut c_void) {
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_contrib_tree_build(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     spec: *const c_void,
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,
@@ -380,7 +380,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_mark_global_members(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_preagg_contrib_tree_finish(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     spec: *const c_void,
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,

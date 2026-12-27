@@ -3,7 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_col_am::dispatch::{FormatMajor, SIFT_FORMAT1_MAJOR, SIFT_FORMAT2_MAJOR_ID};
 use sift_col_am::route::{
     ParentIndexCandidate, jrnl_covers_rows, parse_repack_index_oid, scope_journal_read_stamp,
@@ -68,7 +68,7 @@ fn read_stamp(stamp: CSiftConnStamp, snap_xmin: u32) -> CSiftConnStamp {
 /// # Safety
 /// `index`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_jrnl_on(
-    index: *mut c_void,
+    index: *mut HostRel,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -89,8 +89,8 @@ pub unsafe fn sift_rs_jrnl_on(
 /// # Safety
 /// `heap`, `index`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_jrnl_covers_rows(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -127,8 +127,8 @@ pub unsafe fn sift_rs_jrnl_covers_rows(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_jrnl_take(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     snap: *mut c_void,
     stamp: *mut CSiftConnStamp,
     out_why: *mut c_int,
@@ -151,8 +151,8 @@ pub unsafe fn sift_rs_jrnl_take(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_jrnl_vouches(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stamp: *const CSiftConnStamp,
     snap: *mut c_void,
     out_why: *mut c_int,
@@ -175,7 +175,7 @@ pub unsafe fn sift_rs_jrnl_vouches(
 /// # Safety
 /// `rel`, `stamp`, `snap`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_scope_journal_read_stamp(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     stamp: *const CSiftConnStamp,
     snap: *mut c_void,
     out: *mut CSiftConnStamp,
@@ -222,8 +222,8 @@ pub unsafe fn sift_rs_scope_journal_read_stamp(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_jrnl_inserted_rows(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stamp: *const CSiftConnStamp,
     snap: *mut c_void,
     out_rows: *mut u64,
@@ -255,8 +255,8 @@ pub unsafe fn sift_rs_jrnl_inserted_rows(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_jrnl_changed(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stamp: *const CSiftConnStamp,
     snap: *mut c_void,
     cap: u32,
@@ -294,8 +294,8 @@ pub unsafe fn sift_rs_jrnl_changed(
 /// # Safety
 /// `heap`, `index`, `snap`, `out_ok`, and `err` must be valid; `stamp` may be null.
 pub unsafe fn sift_rs_jrnl_unchanged(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stamp: *const CSiftConnStamp,
     snap: *mut c_void,
     out_ok: *mut bool,
@@ -404,8 +404,8 @@ pub unsafe fn sift_rs_conn_serving_index(
 }
 
 fn serving_parent_impl(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     spec: *const CSiftConnSpec,
     parent_out: *mut *mut c_void,
     key_out: *mut i16,
@@ -485,8 +485,8 @@ fn serving_parent_impl(
 }
 
 fn route_parent_impl(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     spec: *const CSiftConnSpec,
     parent_out: *mut *mut c_void,
     want_major: u16,
@@ -550,8 +550,8 @@ fn route_parent_impl(
 /// # Safety
 /// `heap`, `index`, `out`, `out_n`, and `err` must be valid; `specs` may be null.
 pub unsafe extern "C" fn sift_rs_conn_parents(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     specs: *const CSiftConnSpecs,
     out: *mut CSiftConnParent,
     out_n: *mut c_int,
@@ -576,10 +576,10 @@ pub unsafe extern "C" fn sift_rs_conn_parents(
             let mut parent: *mut c_void = ptr::null_mut();
             let pidx = route_parent_impl(heap, index, *spec_ptr, &mut parent, major)?;
             // SAFETY: `parent` is a valid open PG `Relation`.
-            let table_oid = unsafe { sift_cpg_rel_oid(parent) };
+            let table_oid = unsafe { sift_cpg_rel_oid(parent.cast()) };
             crate::guard::host_try(|eb| {
                 // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_conn_table_close_nolock_try(parent, eb) }
+                unsafe { sift_r3_conn_table_close_nolock_try(parent.cast(), eb) }
             })?;
             if !refs.iter().any(|r| r.index == pidx) {
                 refs.push(CSiftConnParent {
@@ -605,8 +605,8 @@ pub unsafe extern "C" fn sift_rs_conn_parents(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_conn_route_serving(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     spec: *const CSiftConnSpec,
     parent_out: *mut *mut c_void,
     out_oid: *mut u32,
@@ -627,8 +627,8 @@ pub unsafe fn sift_rs_conn_route_serving(
 }
 
 fn any_parent_check(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     want_major: u16,
     check_f1: bool,
 ) -> Result<bool, sift_host::SiftError> {
@@ -658,7 +658,7 @@ fn any_parent_check(
         let pidx = route_parent_impl(heap, index, *spec_ptr, &mut parent, want_major)?;
         crate::guard::host_try(|eb| {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_conn_table_close_nolock_try(parent, eb) }
+            unsafe { sift_r3_conn_table_close_nolock_try(parent.cast(), eb) }
         })?;
         if check_f1 {
             let mut maj = 0u16;
@@ -679,8 +679,8 @@ fn any_parent_check(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_conn_route_format1(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     out_f1: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -704,8 +704,8 @@ pub unsafe fn sift_rs_conn_route_format1(
 /// # Safety
 /// `heap`, `index`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_conn_route_check_parents(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     major: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -720,8 +720,8 @@ pub unsafe fn sift_rs_conn_route_check_parents(
 /// # Safety
 /// `heap`, `index`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_conn_route_alter(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {

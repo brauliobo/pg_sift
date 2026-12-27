@@ -3,7 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CItemPointerData;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 
 use crate::abi::ws::SiftColVecC;
 use crate::core::ctest::SiftColPredC;
@@ -165,7 +165,7 @@ pub struct ColScanOpaqueC {
     pub cxt: *mut HostMemCtx,
     pub batch: *mut HostMemCtx,
     pub scx: *mut HostMemCtx,
-    pub heap: *mut c_void,
+    pub heap: *mut HostRel,
     pub dirty_rows: i64,
     pub src: *mut c_void,
     pub ssnap: *mut c_void,

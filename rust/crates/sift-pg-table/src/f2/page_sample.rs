@@ -25,7 +25,7 @@ pub struct CSamplePartInfo {
 #[derive(Debug)]
 pub struct SiftTblF2PageRs {
     pub rows: PageRowBuffer<PageRowEntry>,
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub store: *mut c_void,
     pub vis: *mut c_void,
     pub delta: *mut c_void,
@@ -113,7 +113,7 @@ pub unsafe fn sift_rs_tbl_f2_page_open(
     rowcx: *mut c_void,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut rel: *mut c_void = ptr::null_mut();
+    let mut rel: *mut sift_abi::HostRel = ptr::null_mut();
     let mut owner: *mut c_void = ptr::null_mut();
     let mut tid_scan: *mut c_void = ptr::null_mut();
     let mut patch_cx: *mut c_void = ptr::null_mut();
@@ -310,7 +310,7 @@ fn sample_init_rs(
     sm: &mut SiftTblF2SampleRs,
 ) -> Result<(), sift_host::SiftError> {
     sm.blk = SAMPLE_INVALID_BLOCK;
-    let mut rel: *mut c_void = ptr::null_mut();
+    let mut rel: *mut sift_abi::HostRel = ptr::null_mut();
     let mut store: *mut c_void = ptr::null_mut();
     let mut parts_ptr: *mut CSamplePartInfo = ptr::null_mut();
     let mut nparts: c_int = 0;

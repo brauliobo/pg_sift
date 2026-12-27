@@ -115,7 +115,7 @@ pub(crate) unsafe fn child_can_dict(p: *const c_void, leaf: c_int) -> bool {
     if leaf < 0 {
         return false;
     }
-    let gv = unsafe { p.cast::<u8>().add(OFF_GV).cast::<c_void>() };
+    let gv = unsafe { p.byte_add(OFF_GV).cast::<c_void>() };
     let hdr = unsafe { rd_off::<*const c_void>(gv, crate::leaf::pg_leaf::OFF_GV_HDR) };
     if hdr.is_null() {
         return false;

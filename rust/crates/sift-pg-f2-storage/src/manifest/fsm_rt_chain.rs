@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_fsm::wire::{
     SIFT_FSM_CHAIN_SLABS, SIFT_FSM_ROOT_SLABS, SIFT_FSM_ROOT_SLABS_V3, SIFT_FSM_SLABS_OFF,
     SIFT_FSM_STAMP_OFF, SIFT_FSM_STRUCT_FENCE_OFF, SIFT_FSM_VERSION, SiftFsmMetaPageData,
@@ -159,7 +159,7 @@ pub(crate) unsafe fn xlog_registered(x: *const CSiftXlog, blk: u32) -> *mut u8 {
 }
 
 pub(crate) fn chain_read_buf_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     mode: c_int,
 ) -> Result<PgBuf, SiftError> {
@@ -254,7 +254,7 @@ unsafe fn add_page_inner(
 }
 
 pub(crate) unsafe fn dir_read_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     root: *mut u8,
     x: *mut CSiftXlog,
 ) -> Result<CSiftFsmSlabDir, SiftError> {

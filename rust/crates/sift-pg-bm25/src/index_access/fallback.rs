@@ -322,8 +322,8 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_rescan(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_fb_plan(
-    root: *mut c_void,
-    rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
     best: *mut c_void,
     tlist: *mut c_void,
     clauses: *mut c_void,
@@ -411,7 +411,10 @@ pub(crate) unsafe fn sift_rs_bm25a_fb_select_key_index(
     fb_select_key_index(&cands)
 }
 
-pub unsafe fn sift_fallback_publish(root: *mut c_void, rel: *mut c_void) {
+pub unsafe fn sift_fallback_publish(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+) {
     pg_call(ptr::null_mut(), || {
         let (mut seq_total, mut rel_tuples, mut rel_rows, mut cpu_op, mut cpu_tuple) =
             (0.0, 0.0, 0.0, 0.0, 0.0);
@@ -428,6 +431,6 @@ pub unsafe fn sift_fallback_publish(root: *mut c_void, rel: *mut c_void) {
             )
         })?;
         let (startup, total) = fb_path_costs(seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple);
-        unsafe { bm25a_fb_publish_finish_try(rel, startup, total) }
+        unsafe { bm25a_fb_publish_finish_try(rel.cast(), startup, total) }
     });
 }

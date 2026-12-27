@@ -6,13 +6,12 @@ use crate::store::shims::{
     sift_f1c_write_new_pages_try,
 };
 use crate::store::store::rel_name;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use std::collections::HashMap;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::SiftPageType;
 use sift_host::SiftError;
 
@@ -30,7 +29,7 @@ use crate::consts::MAX_GENERIC_XLOG_PAGES;
 const BELOW_STRICT: i32 = 0;
 const BELOW_DEFER: i32 = 2;
 
-fn no_free_below_err(index: *mut c_void, below: u32) -> SiftError {
+fn no_free_below_err(index: *mut HostRel, below: u32) -> SiftError {
     let mut eb = SiftErrBuf::zeroed();
     let st = sift_f1c_err_no_free_below_try(index, below, &mut eb);
     err_from_buf(st, &eb)
@@ -43,7 +42,7 @@ struct GenPos {
 }
 
 struct ChainOut {
-    index: *mut c_void,
+    index: *mut HostRel,
     metabuf: i32,
     version: u64,
     below: u32,
@@ -55,7 +54,7 @@ struct ChainOut {
 }
 
 impl ChainOut {
-    fn new(index: *mut c_void, metabuf: i32, version: u64, below: u32) -> Self {
+    fn new(index: *mut HostRel, metabuf: i32, version: u64, below: u32) -> Self {
         Self {
             index,
             metabuf,
@@ -569,7 +568,7 @@ fn put_top(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_dirchain_write`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_dirchain_write(
-    index: *mut c_void,
+    index: *mut HostRel,
     metabuf: i32,
     version: u64,
     old: *const CSiftDirChain,

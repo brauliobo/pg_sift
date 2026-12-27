@@ -36,7 +36,7 @@ pub use unique::*;
 
 use core::ffi::{c_char, c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::CPartDesc;
 
@@ -295,57 +295,57 @@ pub const SIZEOF_PART_TAIL_VIEW: usize = 264;
 #[inline]
 pub fn plan_manifest_ver(p: *const c_void) -> u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(16).cast() }
+    unsafe { *p.byte_add(16).cast() }
 }
 #[inline]
 pub(crate) fn plan_npartitions(p: *const c_void) -> c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(84).cast() }
+    unsafe { *p.byte_add(84).cast() }
 }
 #[inline]
 pub(crate) fn plan_npartitions_mut(p: *mut c_void) -> *mut c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.cast::<u8>().add(84).cast() }
+    unsafe { p.byte_add(84).cast() }
 }
 #[inline]
 pub(crate) fn plan_partitions(p: *const c_void) -> *const u8 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(88).cast() }
+    unsafe { *p.byte_add(88).cast() }
 }
 #[inline]
 pub(crate) fn plan_partitions_mut(p: *mut c_void) -> *mut *mut u8 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.cast::<u8>().add(88).cast() }
+    unsafe { p.byte_add(88).cast() }
 }
 #[inline]
 pub(crate) fn plan_partlists(p: *const c_void) -> *mut CPlanPartList {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(96).cast() }
+    unsafe { *p.byte_add(96).cast() }
 }
 #[inline]
 pub(crate) fn plan_partlists_mut(p: *mut c_void) -> *mut *mut CPlanPartList {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.cast::<u8>().add(96).cast() }
+    unsafe { p.byte_add(96).cast() }
 }
 #[inline]
 pub(crate) fn plan_tails(p: *const c_void) -> *const u8 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(104).cast() }
+    unsafe { *p.byte_add(104).cast() }
 }
 #[inline]
 pub(crate) fn plan_tails_mut(p: *mut c_void) -> *mut *mut u8 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.cast::<u8>().add(104).cast() }
+    unsafe { p.byte_add(104).cast() }
 }
 #[inline]
 pub(crate) fn plan_parts_fp(p: *const c_void) -> u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(592).cast() }
+    unsafe { *p.byte_add(592).cast() }
 }
 #[inline]
 pub(crate) fn plan_vis_fp(p: *const c_void) -> u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(600).cast() }
+    unsafe { *p.byte_add(600).cast() }
 }
 #[inline]
 pub(crate) fn pe_part_id(pe: *const u8) -> u64 {
@@ -487,7 +487,7 @@ pub unsafe fn sift_r3_uniq_top_xact_cx() -> *mut c_void {
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
 #[inline]
-pub unsafe fn sift_r3_uniq_rel_locator(rel: *mut c_void) -> CRelFileLocator {
+pub unsafe fn sift_r3_uniq_rel_locator(rel: *mut HostRel) -> CRelFileLocator {
     let mut loc = crate::f2::storage::abi::base::CRelFileLocator {
         spc_oid: 0,
         db_oid: 0,
@@ -529,7 +529,10 @@ pub unsafe fn sift_r3_uniq_part_overlaps(d: *const CPartDesc, keys: *const CF2Ke
 /// # Safety
 /// `index` and `err` must be valid.
 #[inline]
-pub unsafe fn sift_r3_uniq_stage_flush_try(index: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_uniq_stage_flush_try(
+    index: *mut HostRel,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     unsafe { crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_flush(index, err) }
 }
 
@@ -538,7 +541,7 @@ pub unsafe fn sift_r3_uniq_stage_flush_try(index: *mut c_void, err: *mut SiftErr
 /// # Safety
 /// `index` must be a valid PG `Relation`.
 #[inline]
-pub unsafe fn sift_r3_uniq_stage_has_pending(index: *mut c_void) -> bool {
+pub unsafe fn sift_r3_uniq_stage_has_pending(index: *mut HostRel) -> bool {
     unsafe { crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending(index) }
 }
 
@@ -555,7 +558,7 @@ pub unsafe fn sift_r3_uniq_last_overlapping(
     unsafe { sift_f2_last_overlapping(plan, first, hi) }
 }
 #[inline]
-pub unsafe fn sift_r3_uniq_walk_init(w: *mut c_void, rel: *mut c_void, label: *const c_char) {
+pub unsafe fn sift_r3_uniq_walk_init(w: *mut c_void, rel: *mut HostRel, label: *const c_char) {
     unsafe {
         *w.cast::<crate::f2::storage::root::entry::CWalk>() =
             crate::f2::storage::root::entry::CWalk {

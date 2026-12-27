@@ -509,7 +509,7 @@ pub(crate) fn derived_cursor_before(c: &SiftDerivedResumeCursor, src_gen: u64) -
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn derived_copy_granule_prefix(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ops: *const c_void,
     s: *const SiftDerivedSourcePart,
     previous: *const SiftDerivedLedger,

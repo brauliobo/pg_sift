@@ -89,7 +89,7 @@ pub unsafe fn two_open_fold_inner(
     eb: *mut SiftErrBuf,
 ) -> Result<*mut TwoFold, SiftStatus> {
     let st = unsafe { state_tail(st_ptr) };
-    let mut cio = CTgvIo::default().pointers(&[st_ptr]);
+    let mut cio = CTgvIo::default().ptrs((st_ptr,));
     unsafe { two_call(TWO_OP_STATE_CSS, &mut cio, eb) }?;
     let new_fold = unsafe {
         let [_, _, descriptor, ..] = cio.p;
@@ -127,9 +127,7 @@ unsafe fn drain_inner_group_inner(
 ) -> Result<(), SiftStatus> {
     unsafe { super::ops::finish_group(igroup).map_err(|e| crate::guard::write_error(eb, &e)) }?;
     loop {
-        let mut nio = CTgvIo::default()
-            .integers(&[17])
-            .pointers(&[igroup, css, sub]);
+        let mut nio = CTgvIo::default().integers(&[17]).ptrs((igroup, css, sub));
         unsafe { two_call(TWO_OP_EXEC, &mut nio, eb) }?;
         let [has_row, ..] = nio.b;
         if !has_row {
@@ -320,7 +318,7 @@ pub unsafe extern "C" fn sift_tgv_two_begin(node: *mut c_void, estate: *mut c_vo
     pg_run_void(|| unsafe {
         let mut io = CTgvIo::default()
             .integers(&[1, i64::from(eflags)])
-            .pointers(&[node, estate]);
+            .ptrs((node, estate));
         ops_exec::state_op(&mut io)?;
         let st = state_tail(node);
         let first_kind = if st.ndims > 0 { *st.dim_kind } else { 0 };
@@ -348,7 +346,7 @@ pub unsafe extern "C" fn sift_tgv_two_next(ss: *mut c_void) -> *mut c_void {
         two_pg_ptr_call(|eb| {
             let st = state_tail(ss);
             if !st.ran {
-                let mut eio = CTgvIo::default().integers(&[4]).pointers(&[ss]);
+                let mut eio = CTgvIo::default().integers(&[4]).ptrs((ss,));
                 two_call(TWO_OP_STATE_CSS, &mut eio, eb)?;
                 let [_, estate, ..] = eio.p;
                 two_run(ss, estate, eb)?;
@@ -368,7 +366,7 @@ pub unsafe extern "C" fn sift_tgv_two_next(ss: *mut c_void) -> *mut c_void {
 pub unsafe extern "C" fn sift_tgv_two_exec(node: *mut c_void) -> *mut c_void {
     // SAFETY: PostgreSQL passes a live TwoState to this executor callback.
     pg_run(ptr::null_mut(), || unsafe {
-        let mut io = CTgvIo::default().integers(&[6]).pointers(&[node]);
+        let mut io = CTgvIo::default().integers(&[6]).ptrs((node,));
         ops_exec::state_op(&mut io)?;
         let [_, tuple_slot, ..] = io.p;
         Ok(tuple_slot)
@@ -445,7 +443,7 @@ pub unsafe extern "C" fn sift_tgv_two_explain(
             {
                 return s;
             }
-            let mut em = CTgvIo::default().pointers(&[es]);
+            let mut em = CTgvIo::default().ptrs((es,));
             crate::try_status!(crate::shared::externs::sift_tgv_vx_op(
                 VX_OP_EXPLAIN_META,
                 &mut em,

@@ -2,7 +2,7 @@
 //! (`src/col/f1/keycols/{gorder,point}.c` cutover).
 
 use crate::common::host_out;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 
 use sift_host::SiftError;
@@ -125,7 +125,7 @@ pub(super) fn list_len(list: Option<&str>) -> usize {
     s.bytes().filter(|&b| b == b',').count() + 1
 }
 
-pub(crate) unsafe fn arrays_open(index: *mut c_void) -> Result<bool, SiftError> {
+pub(crate) unsafe fn arrays_open(index: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     let opt = unsafe {
         get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index))
     };
@@ -150,8 +150,8 @@ pub(crate) unsafe fn arrays_open(index: *mut c_void) -> Result<bool, SiftError> 
 }
 
 pub(crate) unsafe fn auto_gorder_impl(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     layout: bool,
 ) -> Result<(), SiftError> {
     let (mut ko_auto, mut kc_auto, mut dl_auto, mut rk_on, mut arrlen, mut has_scope) =

@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
@@ -55,8 +55,8 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
         }
         1 => {
             let (heap, index) = (c.p[0], c.p[1]);
-            let im = unsafe { rel_meta_info(index)? };
-            let hm = unsafe { rel_meta_info(heap)? };
+            let im = unsafe { rel_meta_info(index.cast())? };
+            let hm = unsafe { rel_meta_info(heap.cast())? };
             if !im.is_col_index || !hm.is_heap_am {
                 return unsafe {
                     pg_error(
@@ -79,8 +79,8 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             check_host_st(
                 unsafe {
                     sift_rs_conn_parents(
-                        heap,
-                        index,
+                        heap.cast(),
+                        index.cast(),
                         c.p[2].cast(),
                         refs.as_mut_ptr().cast(),
                         &mut n,
@@ -124,7 +124,7 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                 let _ = unsafe { table_close(parent, NO_LOCK) };
                 check_host_st(st, &eb2)
             } else {
-                let im = unsafe { rel_meta_info(index)? };
+                let im = unsafe { rel_meta_info(index.cast())? };
                 let pm = unsafe { rel_meta_info(pindex)? };
                 unsafe { conn_depend_impl(im.oid, pm.oid) }
             };
@@ -132,7 +132,7 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             step_res?;
         }
         3 => {
-            let im = unsafe { rel_meta_info(c.p[0])? };
+            let im = unsafe { rel_meta_info(c.p[0].cast())? };
             let child = im.oid;
             let keep =
                 unsafe { crate::guard::opt_slice(c.p[1].cast::<u32>(), c.i[0].max(0) as usize) };
@@ -144,7 +144,7 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             let mut rb = SiftF1APgReq::sub(0)
                 .i(1, 2)
                 .i(2, 0)
-                .p(0, ptr::from_mut(&mut scan).cast())
+                .p(0, ptr::from_mut(&mut scan))
                 .u(0, child)
                 .b(0, false);
             unsafe { f1a2_try(1, &mut rb)? };
@@ -166,11 +166,7 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                 }
                 Ok(())
             })();
-            let mut re = SiftF1APgReq::sub(0)
-                .i(1, 2)
-                .i(2, 2)
-                .p(0, ptr::from_mut(&mut scan).cast());
-            let _ = unsafe { f1a2_try(1, &mut re) };
+            scan.end();
             scan_res?;
             for old in stale {
                 let mut ru = SiftF1APgReq::sub(0).i(1, 2).i(2, 4).u(0, child).u(1, old);
@@ -178,18 +174,18 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             }
         }
         4 => {
-            let im = unsafe { rel_meta_info(c.p[0])? };
-            c.p[1] = unsafe { table_open(im.indrelid, ACCESS_SHARE_LOCK)? };
+            let im = unsafe { rel_meta_info(c.p[0].cast())? };
+            c.p[1] = unsafe { table_open(im.indrelid, ACCESS_SHARE_LOCK)?.cast() };
         }
         5 => {
-            unsafe { table_close(c.p[0], NO_LOCK)? };
+            unsafe { table_close(c.p[0].cast(), NO_LOCK)? };
         }
         6 => {
             let index = c.p[0];
-            let im = unsafe { rel_meta_info(index)? };
+            let im = unsafe { rel_meta_info(index.cast())? };
             let mut ran = SiftF1APgReq::sub(10).u(0, im.indrelid).p(0, c.p[1]);
             unsafe { call3(2, &mut ran)? };
-            let col = unsafe { conn_index_column_impl(index, ran.i32s[2] as i16)? };
+            let col = unsafe { conn_index_column_impl(index.cast(), ran.i32s[2] as i16)? };
             c.i[0] = i64::from(col);
             if col != 0 {
                 let fk = unsafe { CStr::from_ptr(c.p[1].cast()) }
@@ -202,19 +198,17 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
         7 => {
             let (heap, index) = (c.p[0], c.p[1]);
             let s = unsafe { &*c.p[2].cast::<SiftConnSpecC>() };
-            let hm = unsafe { rel_meta_info(heap)? };
-            let mut raf = SiftF1APgReq::sub(10).u(0, hm.oid).p(0, s.fk.cast());
+            let hm = unsafe { rel_meta_info(heap.cast())? };
+            let mut raf = SiftF1APgReq::sub(10).u(0, hm.oid).p(0, s.fk);
             unsafe { call3(2, &mut raf)? };
-            let fk_col = unsafe { conn_index_column_impl(index, raf.i32s[2] as i16)? };
+            let fk_col = unsafe { conn_index_column_impl(index.cast(), raf.i32s[2] as i16)? };
             let ok_fk = i64::from(fk_col) == c.i[0];
             let ok_rel = ok_fk
                 && unsafe {
                     conn_relation_oid_impl(hm.oid, s.parent_schema, s.parent_table, NO_LOCK, false)?
                 } == c.u[0] as u32;
             let ok = if ok_rel {
-                let mut rap = SiftF1APgReq::sub(10)
-                    .u(0, c.u[0] as u32)
-                    .p(0, s.parent_key.cast());
+                let mut rap = SiftF1APgReq::sub(10).u(0, c.u[0] as u32).p(0, s.parent_key);
                 unsafe { call3(2, &mut rap)? };
                 i64::from(rap.i32s[2]) == c.i[1]
             } else {
@@ -246,8 +240,8 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                 let mut eb2 = SiftErrBuf::zeroed();
                 let st = unsafe {
                     sift_rs_conn_route_serving(
-                        heap,
-                        index,
+                        heap.cast(),
+                        index.cast(),
                         c.p[2].cast(),
                         &mut parent,
                         &mut srv,
@@ -255,7 +249,7 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                     )
                 };
                 if !parent.is_null() {
-                    let _ = unsafe { table_close(parent, NO_LOCK) };
+                    let _ = unsafe { table_close(parent.cast(), NO_LOCK) };
                 }
                 check_host_st(st, &eb2)?;
                 c.u[1] = u64::from(srv);
@@ -263,9 +257,9 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
         }
         8 => {
             let (heap, index) = (c.p[0], c.p[1]);
-            let im = unsafe { rel_meta_info(index)? };
-            let hm = unsafe { rel_meta_info(heap)? };
-            let opt = unsafe { opt_connect(index)? };
+            let im = unsafe { rel_meta_info(index.cast())? };
+            let hm = unsafe { rel_meta_info(heap.cast())? };
+            let opt = unsafe { opt_connect(index.cast())? };
             let ob = if opt.is_null() {
                 b""
             } else {
@@ -318,7 +312,7 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             );
             let conkey = rfk.p[2].cast::<i16>();
             c.i[0] = i64::from(fkatt);
-            let hm = unsafe { rel_meta_info(heap)? };
+            let hm = unsafe { rel_meta_info(heap.cast())? };
             let mut why: *const c_char = ptr::null();
             let mut say = false;
             if confrelid == hm.oid {
@@ -326,7 +320,7 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             } else {
                 let mut inside = false;
                 for i in 0..nkeys as usize {
-                    if unsafe { conn_index_column_impl(index, *conkey.add(i))? } != 0 {
+                    if unsafe { conn_index_column_impl(index.cast(), *conkey.add(i))? } != 0 {
                         inside = true;
                     }
                 }
@@ -337,8 +331,8 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             let mut parent: *mut c_void = ptr::null_mut();
             let res_fk = (|| -> Result<(), SiftError> {
                 if why.is_null() {
-                    parent = unsafe { table_open(confrelid, ACCESS_SHARE_LOCK)? };
-                    let pm = unsafe { rel_meta_info(parent)? };
+                    parent = unsafe { table_open(confrelid, ACCESS_SHARE_LOCK)?.cast() };
+                    let pm = unsafe { rel_meta_info(parent.cast())? };
                     if pm.relkind as u8 as u32 != RELKIND_RELATION || !pm.is_heap_am {
                         why = c"the referenced table is not a plain heap table".as_ptr();
                     } else if !unsafe { has_sift_index(parent)? } {
@@ -356,7 +350,7 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                         let mut eb2 = SiftErrBuf::zeroed();
                         if nkeys != 1 {
                             why = c"it has more than one column".as_ptr();
-                        } else if unsafe { conn_index_column_impl(index, fkatt)? } == 0 {
+                        } else if unsafe { conn_index_column_impl(index.cast(), fkatt)? } == 0 {
                             why = c"its column is not in the index".as_ptr();
                         } else if !valid {
                             why = c"it is not validated".as_ptr();
@@ -386,7 +380,7 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                 c.b[0] = why.is_null();
                 c.b[1] = say;
                 if why.is_null() {
-                    let pm = unsafe { rel_meta_info(parent)? };
+                    let pm = unsafe { rel_meta_info(parent.cast())? };
                     let s = unsafe { palloc_cur(size_of::<SiftConnSpecC>(), true)? }
                         .cast::<SiftConnSpecC>();
                     let fk = unsafe { crate::root::pg_callbacks::attribute_name(hm.oid, fkatt)? };
@@ -411,12 +405,12 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                 Ok(())
             })();
             if !parent.is_null() {
-                let _ = unsafe { table_close(parent, NO_LOCK) };
+                let _ = unsafe { table_close(parent.cast(), NO_LOCK) };
             }
             res_fk?;
         }
         10 => {
-            let inm = unsafe { CStr::from_ptr(col_final_name_impl(c.p[0])?) }
+            let inm = unsafe { CStr::from_ptr(col_final_name_impl(c.p[0].cast())?) }
                 .to_str()
                 .unwrap_or("");
             let cnm = unsafe { CStr::from_ptr(c.p[1].cast()) }
@@ -441,7 +435,7 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
         }
         11 => {
             let s = unsafe { &*c.p[2].cast::<SiftConnSpecC>() };
-            let inm = unsafe { CStr::from_ptr(col_final_name_impl(c.p[0])?) }
+            let inm = unsafe { CStr::from_ptr(col_final_name_impl(c.p[0].cast())?) }
                 .to_str()
                 .unwrap_or("");
             let qpt = unsafe { CStr::from_ptr(quote_ident(s.parent_table)?) }
@@ -467,24 +461,24 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             let dup = unsafe { pstrdup(c.p[1].cast())? };
             let mut r = SiftF1APgReq::sub(16)
                 .p(0, c.p[0])
-                .p(2, c"connect".as_ptr().cast_mut().cast())
-                .p(3, dup.cast());
+                .p(2, c"connect".as_ptr().cast_mut())
+                .p(3, dup);
             unsafe { call3(2, &mut r)? };
         }
         13 => {
             let (heap, index) = (c.p[0], c.p[1]);
-            unsafe { check_key(heap, index)? };
-            let im = unsafe { rel_meta_info(index)? };
+            unsafe { check_key(heap.cast(), index.cast())? };
+            let im = unsafe { rel_meta_info(index.cast())? };
             let ch = unsafe { conn_children_vec(im.oid)? };
-            let _ = unsafe { journal_lineage(index)? };
-            let cr = unsafe { conn_rel_info(index)? };
+            let _ = unsafe { journal_lineage(index.cast())? };
+            let cr = unsafe { conn_rel_info(index.cast())? };
             c.b[0] = !ch.is_empty();
             c.b[1] = (c.i[0] as i16) == 0 || cr.i32s[3] != 0;
         }
         14 => {
             let (heap, index) = (c.p[0], c.p[1]);
-            let hm = unsafe { rel_meta_info(heap)? };
-            let im = unsafe { rel_meta_info(index)? };
+            let hm = unsafe { rel_meta_info(heap.cast())? };
+            let im = unsafe { rel_meta_info(index.cast())? };
             let mut eb2 = SiftErrBuf::zeroed();
             check_host_st(
                 unsafe { sift_rs_col_drain_writers(hm.oid, SHARE_LOCK, &mut eb2) },
@@ -504,13 +498,13 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             };
             let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
             unsafe { sift_errctx_push(&mut ctx, im.oid) };
-            let mk_res = unsafe { journal_make(index, trim, c.i[0] as i16) };
+            let mk_res = unsafe { journal_make(index.cast(), trim, c.i[0] as i16) };
             unsafe { sift_errctx_pop(&mut ctx) };
             c.u[0] = mk_res?;
         }
         15 => {
             let index = c.p[0];
-            let im = unsafe { rel_meta_info(index)? };
+            let im = unsafe { rel_meta_info(index.cast())? };
             let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
             unsafe { sift_errctx_push(&mut ctx, im.oid) };
             let r = (|| -> Result<(*mut c_void, *const SiftSegEntry, c_int, u64), SiftError> {
@@ -537,7 +531,7 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
         }
         18 => {
             let (snap, segs, nsegs, _, _, _, _, _, _) =
-                unsafe { dir_read_snap(c.p[0], 0, false, false)? };
+                unsafe { dir_read_snap(c.p[0].cast(), 0, false, false)? };
             let _ = snap;
             c.p[1] = segs.cast_mut().cast();
             c.i[0] = i64::from(nsegs);
@@ -583,7 +577,7 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                     let mut ins = 0u64;
                     unsafe {
                         sift_rs_cwbuf_inserted_since(
-                            index,
+                            index.cast(),
                             c.p[1].cast(),
                             rcr.p[3].cast(),
                             xmin,
@@ -611,19 +605,26 @@ pub unsafe extern "C" fn sift_conn_connect(
             let mut out_lin = 0u64;
             let mut eb2 = SiftErrBuf::zeroed();
             check_host_st(
-                sift_rs_conn_enable(parent_heap, parent_index, false, 0, &mut out_lin, &mut eb2),
+                sift_rs_conn_enable(
+                    parent_heap.cast(),
+                    parent_index.cast(),
+                    false,
+                    0,
+                    &mut out_lin,
+                    &mut eb2,
+                ),
                 &mut eb2,
             )?;
-            let cm = rel_meta_info(child_index)?;
-            let pm = rel_meta_info(parent_index)?;
+            let cm = rel_meta_info(child_index.cast())?;
+            let pm = rel_meta_info(parent_index.cast())?;
             conn_depend_impl(cm.oid, pm.oid)
         });
     }
 }
 
 pub(crate) unsafe fn conn_build_impl(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
 ) -> Result<(), SiftError> {
     let im = unsafe { rel_meta_info(index)? };
     let mut children = unsafe { conn_children_vec(im.oid)? };
@@ -651,7 +652,7 @@ pub(crate) unsafe fn conn_build_impl(
     Ok(())
 }
 
-pub unsafe fn sift_conn_build(heap: *mut c_void, index: *mut c_void) {
+pub unsafe fn sift_conn_build(heap: *mut HostRel, index: *mut HostRel) {
     unsafe {
         pg_result(ptr::null_mut(), || conn_build_impl(heap, index));
     }

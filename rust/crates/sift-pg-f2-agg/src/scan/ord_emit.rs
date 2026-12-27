@@ -68,9 +68,9 @@ pub(crate) unsafe fn ord_emit_row_impl(
     }
     let s = unsafe { rd_off::<*mut c_void>(os, OFF_OS_S) };
     let nret = unsafe { rd_off::<c_int>(s, OFF_S_NRET) }.max(0) as usize;
-    let ret_att = unsafe { s.cast::<u8>().add(OFF_S_RET_ATT).cast::<c_int>() };
-    let ret_leaf = unsafe { s.cast::<u8>().add(OFF_S_RET_LEAF).cast::<c_int>() };
-    let ret_slot = unsafe { os.cast::<u8>().add(OFF_OS_RET_SLOT).cast::<c_int>() };
+    let ret_att = unsafe { s.byte_add(OFF_S_RET_ATT).cast::<c_int>() };
+    let ret_leaf = unsafe { s.byte_add(OFF_S_RET_LEAF).cast::<c_int>() };
+    let ret_slot = unsafe { os.byte_add(OFF_OS_RET_SLOT).cast::<c_int>() };
     let mut vals = [0u64; 32];
     let mut nulls = [true; 32];
     let slab_sort = unsafe { rd_off::<*mut c_void>(c, OFF_C_SLAB_SORT) };
@@ -112,13 +112,9 @@ pub(crate) unsafe fn ord_emit_row_impl(
         let mat_pgen = unsafe { rd_off::<u64>(os, OFF_OS_MAT_PART_GEN) };
         let mat_g = unsafe { rd_off::<u32>(os, OFF_OS_MAT_G) };
         let nbyref = unsafe { rd_off::<c_int>(os, OFF_OS_NBYREF_LEAVES) }.max(0) as usize;
-        let byref = unsafe { os.cast::<u8>().add(OFF_OS_BYREF_LEAVES).cast::<c_int>() };
-        let mat_lg = unsafe {
-            os.cast::<u8>()
-                .add(OFF_OS_MAT_LG)
-                .cast::<CSiftLazyGranule>()
-        };
-        let mat_v = unsafe { os.cast::<u8>().add(OFF_OS_MAT_V).cast::<c_void>() };
+        let byref = unsafe { os.byte_add(OFF_OS_BYREF_LEAVES).cast::<c_int>() };
+        let mat_lg = unsafe { os.byte_add(OFF_OS_MAT_LG).cast::<CSiftLazyGranule>() };
+        let mat_v = unsafe { os.byte_add(OFF_OS_MAT_V).cast::<c_void>() };
         if !mat_valid || mat_pgen != pgen || mat_g != g {
             let mcx = unsafe { rd_off::<*mut HostMemCtx>(os, OFF_OS_MAT_CX) };
             unsafe { sift_host_pg_mcxt_reset(mcx, err) };
@@ -126,7 +122,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
             let old = unsafe { sift_r3_pg_mcxt_switch(mcx) };
             unsafe {
                 sift_f2as_pg_lazy_gran_open(
-                    rel,
+                    rel.cast(),
                     pin.part,
                     g,
                     pin.gdir.add(g as usize),
@@ -141,7 +137,13 @@ pub(crate) unsafe fn ord_emit_row_impl(
             }
             if !err_failed(err) {
                 unsafe {
-                    sift_f2as_pg_lazy_gran_load(rel, mat_lg, chunks.as_ptr(), nbyref as c_int, err)
+                    sift_f2as_pg_lazy_gran_load(
+                        rel.cast(),
+                        mat_lg,
+                        chunks.as_ptr(),
+                        nbyref as c_int,
+                        err,
+                    )
                 };
             }
             unsafe { sift_r3_pg_mcxt_switch(old) };
@@ -178,9 +180,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
                 unsafe { sift_f2_decode_payloads(mat_v, lf, views.add(lf as usize)) };
             }
         }
-        let cd_map = unsafe {
-            rd_off::<*const c_void>(c.cast::<u8>().add(OFF_C_PCX_PP).cast(), OFF_PP_CD_MAP)
-        };
+        let cd_map = unsafe { rd_off::<*const c_void>(c.byte_add(OFF_C_PCX_PP), OFF_PP_CD_MAP) };
         if !cd_map.is_null() {
             unsafe {
                 sift_f2as_pg_cdi_map_patch(

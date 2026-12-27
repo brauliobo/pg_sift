@@ -1,10 +1,10 @@
 //! Canonical Rust interface & RAII `Drop` guards for `src/host_pg/f2_pg_prims.c`.
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::zeroed;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
@@ -22,21 +22,21 @@ pub use crate::f2::storage::l0::ops::pg_l0::{
 
 unsafe extern "C" {
     pub fn sift_f2_pg_mf_read_parts_try(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         e: *const CSiftPartitionEntry,
         out: *mut *mut CPartDesc,
         np_out: *mut c_int,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_f2_pg_mf_read_range_try(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         lo: *const u8,
         hi: *const u8,
         out: *mut CSiftManifestRead,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_f2_pg_mf_commit_update_try(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         part_id: u64,
         key_lo: *const u8,
         update: *const CPartDesc,
@@ -48,7 +48,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
 
     pub fn sift_f2_pg_meta_manifest_version_try(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         ver_out: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -70,7 +70,7 @@ pub unsafe fn sift_f2_pg_check_interrupts_try(err: *mut SiftErrBuf) -> SiftStatu
 /// RAII guard for `sift_horizon_vacuum_read_begin` / `sift_horizon_vacuum_read_end`.
 #[derive(Debug)]
 pub struct VacReadGuard {
-    rel: *mut c_void,
+    rel: *mut HostRel,
 }
 
 impl VacReadGuard {
@@ -78,7 +78,7 @@ impl VacReadGuard {
     ///
     /// # Safety
     /// `rel` must be a valid open PostgreSQL `Relation`.
-    pub unsafe fn begin(rel: *mut c_void) -> Result<Self, SiftError> {
+    pub unsafe fn begin(rel: *mut HostRel) -> Result<Self, SiftError> {
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: `sift_f2_pg_horizon_vac_begin_try` uses `SIFT_HOST_TRY`.
         let st = unsafe { sift_f2_pg_horizon_vac_begin_try(rel, &mut eb) };
@@ -99,7 +99,7 @@ impl Drop for VacReadGuard {
 /// RAII guard for an exclusive `SIFT_PART_CHANGE` partition lock.
 #[derive(Debug)]
 pub struct PartChangeLockGuard {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
 }
 
@@ -108,7 +108,7 @@ impl PartChangeLockGuard {
     ///
     /// # Safety
     /// `rel` must be a valid open PostgreSQL `Relation`.
-    pub unsafe fn acquire(rel: *mut c_void, part_id: u64) -> Result<Self, SiftError> {
+    pub unsafe fn acquire(rel: *mut HostRel, part_id: u64) -> Result<Self, SiftError> {
         let mut got = false;
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: `sift_r3_l0_part_lock_acquire_try` maps `0 -> SIFT_PART_CHANGE` under `SIFT_HOST_TRY`.
@@ -140,7 +140,7 @@ impl Drop for PartChangeLockGuard {
 /// # Safety
 /// `rel` and `e` must be valid.
 pub unsafe fn mf_read_parts(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
 ) -> Result<(*mut CPartDesc, c_int), SiftError> {
     let mut out = ptr::null_mut();
@@ -159,7 +159,7 @@ pub unsafe fn mf_read_parts(
 /// # Safety
 /// `rel` must be valid.
 pub unsafe fn mf_read_range(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     lo: *const u8,
     hi: *const u8,
 ) -> Result<CSiftManifestRead, SiftError> {
@@ -179,7 +179,7 @@ pub unsafe fn mf_read_range(
 /// # Safety
 /// `rel` and `key_lo` must be valid.
 pub unsafe fn mf_find_entry(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
 ) -> Result<Option<CSiftPartitionEntry>, SiftError> {
@@ -230,7 +230,7 @@ pub fn pace_pay() -> Result<(), SiftError> {
 ///
 /// # Safety
 /// `rel` must be valid.
-pub unsafe fn meta_manifest_version(rel: *mut c_void) -> Result<u64, SiftError> {
+pub unsafe fn meta_manifest_version(rel: *mut HostRel) -> Result<u64, SiftError> {
     let mut ver = 0u64;
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_f2_pg_meta_manifest_version_try` uses `SIFT_HOST_TRY`.

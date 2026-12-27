@@ -57,7 +57,7 @@ unsafe fn maint_op_inner(c: *mut MaintHostCtx, op: c_int, m: *mut CW14VacOp) {
             }
             4 => match mr.i0 {
                 0 => {
-                    let min_l0 = if sift_derived_base_has_derived(cr.rel) {
+                    let min_l0 = if sift_derived_base_has_derived(cr.rel.cast()) {
                         1u16
                     } else {
                         2u16
@@ -210,7 +210,7 @@ unsafe fn maint_op_inner(c: *mut MaintHostCtx, op: c_int, m: *mut CW14VacOp) {
                 }
             }
             20 => {
-                let _ = sift_compact_merge_neighbours(cr.rel);
+                let _ = sift_compact_merge_neighbours(cr.rel.cast());
             }
             21 => {
                 let _ = sift_compact_pack_tails(cr.rel);
@@ -246,7 +246,7 @@ unsafe fn maint_op_inner(c: *mut MaintHostCtx, op: c_int, m: *mut CW14VacOp) {
                         (*e).key_lo.as_ptr(),
                         &mut fresh,
                     )
-                    && sift_compact_merge_due(cr.rel, (&raw const fresh).cast());
+                    && sift_compact_merge_due(cr.rel.cast(), (&raw const fresh).cast());
                 sift_f2s_bridge_prune(cr.rel);
             }
             30 => {

@@ -6,7 +6,7 @@ use crate::leaf::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::ws::{
     SiftCRunC, SiftColLeafMemoC, SiftColUnitC, SiftColWTestC, SiftSrcBoundC, SiftSrcDictC,
@@ -44,7 +44,7 @@ pub(crate) unsafe fn allocset_create(
 
 #[inline]
 pub(crate) unsafe fn rel_tuples(rel: *const c_void) -> f64 {
-    unsafe { pg::reltuples(rel.cast_mut()) }
+    unsafe { pg::reltuples(rel.cast_mut().cast()) }
 }
 
 #[inline]
@@ -327,7 +327,7 @@ pub(crate) unsafe fn list_append_ptr_try(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn index_meta_copy_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     heapoid: &mut u32,
     natts: &mut c_int,
     ncols: &mut c_int,
@@ -335,7 +335,7 @@ pub(crate) unsafe fn index_meta_copy_try(
     tupdesc: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe { pg::raw::col_index_defs(index, err) };
+    let (st, c) = unsafe { pg::raw::col_index_defs(index.cast(), err) };
     if st == SiftStatus::Ok {
         unsafe {
             *heapoid = c.0 as u32;
@@ -349,10 +349,10 @@ pub(crate) unsafe fn index_meta_copy_try(
 }
 
 pub(crate) unsafe fn col_att_expr_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     attno: c_int,
 ) -> Result<*mut c_void, sift_host::SiftError> {
-    let c = unsafe { pg::col_att_expr(index, i64::from(attno)) }?;
+    let c = unsafe { pg::col_att_expr(index.cast(), i64::from(attno)) }?;
     Ok(c)
 }
 
@@ -362,14 +362,15 @@ pub(crate) unsafe fn inval_counter() -> u64 {
 }
 
 pub(crate) unsafe fn col_index_meta_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     memo: *mut SiftColLeafMemoC,
     ncols_out: &mut c_int,
     cols_out: *mut *const SiftColDef,
     stats_out: *mut [u8; 80],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe { pg::raw::col_index_meta(index, memo.cast(), stats_out.cast(), err) };
+    let (st, c) =
+        unsafe { pg::raw::col_index_meta(index.cast(), memo.cast(), stats_out.cast(), err) };
     if st == SiftStatus::Ok {
         unsafe {
             *ncols_out = c.0 as c_int;
@@ -380,13 +381,13 @@ pub(crate) unsafe fn col_index_meta_try(
 }
 
 pub(crate) unsafe fn col_scan_note_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     cs: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let settings = unsafe { pg::maintenance_settings(index, 0, 0) };
+    let settings = unsafe { pg::maintenance_settings(index.cast(), 0, 0) };
     if settings.8 && settings.9 {
-        return unsafe { pg::raw::scans_note(index, cs, err).0 };
+        return unsafe { pg::raw::scans_note(index.cast(), cs, err).0 };
     }
     SiftStatus::Ok
 }

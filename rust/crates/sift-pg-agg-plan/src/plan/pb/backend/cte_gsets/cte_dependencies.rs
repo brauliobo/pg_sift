@@ -33,7 +33,7 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 a.i[0] as u64
             )?);
             *a = SiftPbLeafArgs::default()
-                .with_p(&[h])
+                .ptrs((h,))
                 .with_i(&[if h.is_null() {
                     0
                 } else {
@@ -79,7 +79,7 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             } else {
                 a.p[0]
             };
-            *a = SiftPbLeafArgs::default().with_p(&[q, fn_]);
+            *a = SiftPbLeafArgs::default().ptrs((q, fn_));
         }
         14 | 22 => {
             let compare = if a.u[0] == 14 {

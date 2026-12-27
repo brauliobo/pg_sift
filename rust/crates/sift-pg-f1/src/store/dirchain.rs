@@ -14,7 +14,7 @@ use core::sync::atomic::{AtomicI32, Ordering};
 use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::{
     SIFT_CHAIN_LEAF_CAP, SIFT_CHAIN_ROOT_CAP, SIFT_DIR_FLAT_MAX, SIFT_DIR_WIDE_MAX, SiftPageType,
 };
@@ -117,7 +117,7 @@ fn page_used(page: &[u8; SIFT_BLCKSZ]) -> u32 {
 }
 
 fn check_chain_page(
-    index: *mut c_void,
+    index: *mut HostRel,
     blk: u32,
     page: &[u8; SIFT_BLCKSZ],
     ptype: SiftPageType,
@@ -152,7 +152,7 @@ fn check_chain_page(
 }
 
 fn read_chain_page(
-    index: *mut c_void,
+    index: *mut HostRel,
     blk: u32,
     ptype: SiftPageType,
     generation: u64,
@@ -182,7 +182,7 @@ fn leaf_used(n: u32) -> u32 {
 }
 
 fn check_refs(
-    index: *mut c_void,
+    index: *mut HostRel,
     nrefs: u32,
     nsegs: u32,
     rlevel: u32,
@@ -243,7 +243,7 @@ struct ReadChainResult {
 }
 
 fn chain_read_rs(
-    index: *mut c_void,
+    index: *mut HostRel,
     root: u32,
     version: u64,
     keys: *const c_void,
@@ -623,7 +623,7 @@ pub unsafe fn sift_dirchain_entries_release(ent: &mut CSiftDirEntries) {
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_dirchain_entries`.
 pub(crate) unsafe fn sift_rs_f1_dirchain_entries(
-    index: *mut c_void,
+    index: *mut HostRel,
     root: u32,
     version: u64,
     out: *mut CSiftDirEntries,
@@ -710,7 +710,7 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_entries(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_dirchain_load`.
 pub(crate) unsafe fn sift_rs_f1_dirchain_load(
-    index: *mut c_void,
+    index: *mut HostRel,
     root: u32,
     version: u64,
     segs_out: *mut *mut CSiftSegEntry,
@@ -749,7 +749,7 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_load(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_dirchain_read` and `sift_dirchain_read_range`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f1_dirchain_read(
-    index: *mut c_void,
+    index: *mut HostRel,
     root: u32,
     version: u64,
     room: i32,

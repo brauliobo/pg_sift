@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::merge_lookup::scope_col_decode;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 
@@ -50,7 +50,7 @@ pub unsafe fn topk_run(
     css: *mut c_void,
     sp_in: &CScopeSpec,
     scan_spec: &CSiftAggSpec,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     sc: *mut c_void,
     km: *mut c_void,
     limit_expr: *mut c_void,

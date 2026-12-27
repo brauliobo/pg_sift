@@ -81,7 +81,7 @@ fn rdr_wide_read_rs(
     let leaves: *const u8 = unsafe { rd_at(t.lay, src_off::LAYOUT_LEAF) };
     let lf = unsafe { leaves.add(leaf * src_off::LEAF_SIZE).cast::<c_void>() };
     let attno: c_int = unsafe { rd_at(lf, src_off::LEAF_ATTNO) };
-    let desc = crate::table::f2::leaf_fast::relation_desc(t.rel);
+    let desc = crate::table::f2::leaf_fast::relation_desc(t.rel.cast());
     let att_info = crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), desc)?;
     let attname: *const c_char = att_info.name.cast();
     let b_ptr = t.buf[leaf].as_mut_ptr().cast::<c_void>();
@@ -101,11 +101,10 @@ fn rdr_wide_read_rs(
     let old = unsafe { MemoryContextSwitchTo(t.wcxt[leaf]) };
     let res: Result<(u32, *mut u32, *mut u8), SiftError> = (|| {
         let v_nulls: *const u64 = v.map_or(ptr::null(), |vr| unsafe {
-            rd_at((vr as *const CSiftColVecRaw).cast(), col_off::VEC_NULLS)
+            rd_at(vr as *const CSiftColVecRaw, col_off::VEC_NULLS)
         });
         let def_p: *const c_void = p.map_or(ptr::null(), |pr| unsafe {
-            let cols: *const u8 = rd_at(pr.schema, col_off::SCHEMA_COLS);
-            cols.add((pr.col[leaf] as usize) * col_off::DEF_SIZE).cast()
+            column_def(pr, pr.col[leaf]).cast()
         });
         for i in 0..n {
             let isnull = if v.is_some() {
@@ -269,7 +268,7 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
                     return Ok(());
                 }
                 let attno: c_int = rd_at(lf, src_off::LEAF_ATTNO);
-                let desc = crate::table::f2::leaf_fast::relation_desc(t.rel);
+                let desc = crate::table::f2::leaf_fast::relation_desc(t.rel.cast());
                 let ma = crate::table::f2::pg::missing_attr(desc, attno)?;
                 let d = ma.datum as u64;
                 let isn = ma.is_null;
@@ -290,7 +289,7 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
                     ptr::write_bytes(b_isn, 1, n);
                     (*vec).isnull = b_isn;
                 } else {
-                    let abs_v: i64 = rd_at(t.absent[lf_i].as_ptr().cast(), src_off::CONST_V);
+                    let abs_v: i64 = rd_at(t.absent[lf_i].as_ptr(), src_off::CONST_V);
                     let typid: u32 = rd_at(lf, src_off::LEAF_TYPID);
                     for i in 0..n {
                         if vtype == SCV_I32 {
@@ -346,7 +345,7 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
                 Ok(v)
             }
 
-            let nm = cstr_str(lf.cast::<u8>().add(src_off::LEAF_NAME).cast());
+            let nm = cstr_str(lf.byte_add(src_off::LEAF_NAME).cast());
             let b_ptr = t.buf[lf_i].as_mut_ptr().cast::<c_void>();
             if nm == "#present" {
                 let v = srcsel_read_col(&mut t.sel, (&raw mut p.unit).cast(), col)?;
@@ -354,7 +353,7 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
                 crate::dml::stor_direct::srcsel_leaf_buf(t.cxt, b_ptr, vn as u64)?;
                 let b_data: *mut i64 = rd_at(b_ptr, src_off::LBUF_DATA);
                 let b_isn: *mut bool = rd_at(b_ptr, src_off::LBUF_ISNULL);
-                let v_nulls: *const u64 = rd_at((&raw const v).cast(), col_off::VEC_NULLS);
+                let v_nulls: *const u64 = rd_at(&raw const v, col_off::VEC_NULLS);
                 for i in 0..vn {
                     let isnull = !v_nulls.is_null() && sift_col_bit_test(v_nulls, i as u32);
                     *b_isn.add(i) = isnull;
@@ -375,7 +374,7 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
             }
 
             let wide: bool = rd_at(lf, src_off::LEAF_WIDE);
-            let compact: bool = rd_at(t.sel.as_ptr().cast(), src_off::SEL_COMPACT);
+            let compact: bool = rd_at(t.sel.as_ptr(), src_off::SEL_COMPACT);
             if !wide && !compact {
                 let lane_n =
                     crate::dml::stor_direct::col_lane_n(i64::from(col), (&raw mut p.unit).cast())?;
@@ -393,8 +392,7 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
             }
 
             let mut v = srcsel_read_col(&mut t.sel, (&raw mut p.unit).cast(), col)?;
-            let v_dict: *const c_void =
-                rd_at((&raw const v).cast(), col_off::COLUMN_VECTOR_DICT_OFFSET);
+            let v_dict: *const c_void = rd_at(&raw const v, col_off::COLUMN_VECTOR_DICT_OFFSET);
             if wide && !(t.raw[lf_i] && !v_dict.is_null()) {
                 return rdr_wide_read_rs(t, lf_i, Some(p), Some(&v), v.n as usize, 0, false, vec);
             }
@@ -459,7 +457,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_rows(
 ) -> c_int {
     let t = unsafe { &*impl_ptr.cast::<SiftF1TblRs>() };
     unsafe {
-        if rd_at::<bool>(t.sel.as_ptr().cast(), src_off::SEL_COMPACT) {
+        if rd_at::<bool>(t.sel.as_ptr(), src_off::SEL_COMPACT) {
             return -1;
         }
         tbl_pg_val(ptr::null_mut(), || {
@@ -481,7 +479,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_head(
     let t = unsafe { &*impl_ptr.cast::<SiftF1TblRs>() };
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
-            let compact: bool = rd_at(t.sel.as_ptr().cast(), src_off::SEL_COMPACT);
+            let compact: bool = rd_at(t.sel.as_ptr(), src_off::SEL_COMPACT);
             let p = &mut *rd_at::<*mut TblPartRs>(unit, src_off::UNIT_PRIV);
             let col = p.col[leaf as usize];
             if compact || col < 0 {
@@ -498,6 +496,11 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_head(
     }
 }
 
+unsafe fn column_def(part: &TblPartRs, col: c_int) -> *const u8 {
+    let cols: *const u8 = unsafe { rd_at(part.schema, col_off::SCHEMA_COLS) };
+    unsafe { cols.add(col as usize * col_off::DEF_SIZE) }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_unit_agg(
     _impl_ptr: *mut c_void,
@@ -510,8 +513,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_agg(
             let Some((p, col)) = unit_part_col(unit, leaf) else {
                 return Ok(false);
             };
-            let cols: *const u8 = rd_at(p.schema, col_off::SCHEMA_COLS);
-            let def = cols.add((col as usize) * col_off::DEF_SIZE);
+            let def = column_def(p, col);
             crate::reader::unit::f1_unit_agg_impl(
                 (&raw const p.unit).cast(),
                 col,
@@ -647,7 +649,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_seg_hist(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_tbl_preagg(rel: *mut c_void, pa: *mut c_void) {
+pub unsafe extern "C" fn sift_f1_tbl_preagg(rel: *mut sift_abi::HostRel, pa: *mut c_void) {
     unsafe {
         tbl_pg_void(rel, || {
             let st = tbl_rel_impl(rel)?;
@@ -663,7 +665,7 @@ pub unsafe extern "C" fn sift_f1_tbl_preagg(rel: *mut c_void, pa: *mut c_void) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_tbl_stats(rel: *mut c_void, out_st: *mut c_void) {
+pub unsafe extern "C" fn sift_f1_tbl_stats(rel: *mut sift_abi::HostRel, out_st: *mut c_void) {
     unsafe {
         tbl_pg_void(rel, || {
             let tr = tbl_rel_impl(rel)?;
@@ -679,7 +681,7 @@ pub unsafe extern "C" fn sift_f1_tbl_stats(rel: *mut c_void, out_st: *mut c_void
             let dir: *const c_void = rd_at(tr, rel_off::DIR);
             let next_vb: u64 = rd_at(dir, dir_off::META_NEXT_VB);
             let nunits = (next_vb / u64::from(SIFT_SB_PAGES) + 1) as f64;
-            let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0);
+            let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0);
             let tab = crate::table::f2::pg::tuple_stats(rel, relid as u32)?;
             let dead = f64::from_bits(tab.dead.to_bits());
             let nrows = f64::from_bits(tab.tuples.to_bits()).max(0.0);
@@ -732,14 +734,11 @@ pub unsafe extern "C" fn sift_f1_tbl_stats(rel: *mut c_void, out_st: *mut c_void
                 wjnull.as_mut_ptr().cast(),
                 out_st,
             )?;
-            let nd_base = out_st
-                .cast::<u8>()
-                .add(src_off::STATS_NDISTINCT)
-                .cast::<f64>();
+            let nd_base = out_st.byte_add(src_off::STATS_NDISTINCT).cast::<f64>();
             for i in 0..nleaves.min(128) {
                 let def = cols.cast::<u8>().add(i * col_off::DEF_SIZE);
-                let attno: i16 = rd_at(def.cast(), col_off::DEF_ATTNO);
-                let path: *const c_char = rd_at(def.cast(), col_off::DEF_PATH);
+                let attno: i16 = rd_at(def, col_off::DEF_ATTNO);
+                let path: *const c_char = rd_at(def, col_off::DEF_PATH);
                 if attno > 0 && !path.is_null() && *path != 0 {
                     continue;
                 }

@@ -117,7 +117,7 @@ pub(crate) fn derived_cache_open_rs(
             (*c).scratch_cx = mcxt_create(cx, c"sift derived list scratch", false)?;
             (*c).entity_wide_cx = mcxt_create(cx, c"sift derived list wide entity", false)?;
             (*c).ncols = ncols;
-            *ptrs[10].cast::<u32>() = sift_pdl_owner(source.index) as u32;
+            *ptrs[10].cast::<u32>() = sift_pdl_owner(source.index.cast()) as u32;
         }
         let mut stored = unsafe { *source.schema };
         stored.ncols = ncols;
@@ -204,7 +204,7 @@ pub(crate) fn derived_cache_open_rs(
             return Ok(false);
         }
         let fact_heap = sift_pdl_pg_table_open(
-            u64::from(rel_indrelid(source.index)),
+            u64::from(rel_indrelid(source.index.cast())),
             PDL_ACCESS_SHARE_LOCK,
             u64::from(true),
         )?;
@@ -284,16 +284,16 @@ pub(crate) fn check_old_lookup_dep(relid: u32, raw: *mut c_void) -> bool {
 }
 
 pub(super) fn clear_lookup_columns(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     old: *const OldLookupDeps,
 ) -> Result<(), SiftError> {
     f2c_phase_visit(162);
 
-    sift_pdl_pg_dependencies(index, old.cast_mut().cast())
+    sift_pdl_pg_dependencies(index.cast(), old.cast_mut().cast())
 }
 
 pub(super) fn depend_on_lookup(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     r: &CPdlListLookupResolved,
 ) -> Result<(), SiftError> {
     f2c_phase_visit(163);
@@ -321,7 +321,7 @@ pub(super) fn depend_on_lookup(
         let au = sift_pdl_pg_list_append_unique_oid(unique, u64::from(jid.unique_oid))?;
         unique = au;
     }
-    let idx_oid = rel_oid(index);
+    let idx_oid = rel_oid(index.cast());
     for i in 0..list_len(unique) {
         sift_pdl_pg_object_address_set(
             0,
@@ -354,7 +354,7 @@ pub(super) fn depend_on_lookup(
     let rte = sift_pdl_pg_make_range_table(u64::from(rel_oid(r.heap[1])))?;
     sift_pdl_pg_object_address_set(0, columns, rte, u64::from(idx_oid), 0, 1)?;
     for i in 0..2 {
-        sift_pdl_pg_conn_depend(index, r.journal[i])?;
+        sift_pdl_pg_conn_depend(index.cast(), r.journal[i])?;
     }
     Ok(())
 }
@@ -390,7 +390,7 @@ pub(crate) unsafe fn sift_host_lookup_phase_visit(which: c_int) {
 pub use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_corrupt as sift_host_lookup_corrupt;
 
 pub unsafe fn sift_host_lookup_seg_corrupt(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     gen_v: u64,
     fmt: *const c_char,
     detail: *const c_char,
@@ -404,7 +404,7 @@ pub unsafe fn sift_host_lookup_seg_corrupt(
     } else {
         fmt
     };
-    pg_call(|| sift_pdl_pg_seg_corrupt(rel, msg.cast_mut().cast(), gen_v));
+    pg_call(|| sift_pdl_pg_seg_corrupt(rel.cast(), msg.cast_mut().cast(), gen_v));
     unreachable!()
 }
 
@@ -422,7 +422,7 @@ pub(crate) unsafe fn sift_host_lookup_unavailable_status(
             PDL_ERR_OBJ_NOT_IN_STATE,
             &format!(
                 "could not open the list_lookup cache for index \"{}\"",
-                rel_name(s.index)
+                rel_name(s.index.cast())
             ),
             Some(&format!(
                 "Failed at {stage} for relations \"{r0}\" and \"{r1}\"."

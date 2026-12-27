@@ -2,7 +2,7 @@
 
 #[inline]
 unsafe fn sift_compact_lineage_read_desc(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     desc: *const crate::shared::SiftPartDesc,
     part_id: u32,
     previous: *const SiftDerivedLedger,
@@ -21,7 +21,7 @@ unsafe fn sift_compact_lineage_read_desc(
 use crate::f2::preagg::api::cd_stamp::sift_part_open_desc;
 #[inline]
 unsafe fn sift_dv_read(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     desc: *const crate::shared::SiftPartDesc,
     part_id: u32,
     grows: *const u16,
@@ -78,9 +78,12 @@ struct CDvCacheEntry {
 }
 
 #[inline]
-unsafe fn sift_part_granule_dir(rel: *mut c_void, part: *mut c_void) -> *const CSiftGranuleDesc {
+unsafe fn sift_part_granule_dir(
+    rel: *mut sift_abi::HostRel,
+    part: *mut c_void,
+) -> *const CSiftGranuleDesc {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
-    unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel, part) }.cast()
+    unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel.cast(), part) }.cast()
 }
 
 #[inline]
@@ -131,7 +134,7 @@ pub(super) unsafe fn check_part_lineage(
         MemoryContextSwitchTo(tmp);
         let mut lin = MaybeUninit::<CSiftCompactLineageView>::zeroed();
         let mut has = sift_compact_lineage_read_desc(
-            base_rel,
+            base_rel.cast(),
             &(*s).part,
             (*s).part_id,
             previous,
@@ -209,7 +212,7 @@ unsafe fn dv_cache_get(
     cache: *mut *mut CDvCacheEntry,
     len: &mut usize,
     cap: &mut usize,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     r: *const SiftDerivedRecord,
 ) -> *mut CDvCacheEntry {
     // SAFETY: PG-allocated growable array in temp memory context; zero Rust `Drop`.
@@ -249,8 +252,8 @@ unsafe fn dv_cache_get(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn diff_dv_inner(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     spec: *const c_void,
     source: *const SiftDerivedSourcePart,
@@ -291,7 +294,7 @@ unsafe fn diff_dv_inner(
                 *grows.add(g as usize) = (*dir.add(g as usize)).nrows;
             }
             sift_dv_read(
-                sift_host_derived_base_rel(base.cast()),
+                sift_host_derived_base_rel(base.cast()).cast(),
                 desc,
                 (*source).part_id,
                 grows,
@@ -512,8 +515,8 @@ unsafe fn diff_dv_inner(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn diff_preagg_dv_bits(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     preagg: *const c_void,
     source: *const SiftDerivedSourcePart,
@@ -534,8 +537,8 @@ pub(super) unsafe fn diff_preagg_dv_bits(
     // SAFETY: runs inside caller's temporary PG memory context; zero live `Drop` locals.
     unsafe {
         let base_rel = sift_host_derived_base_rel(base.cast());
-        let bpart = sift_part_open_desc(base_rel, &(*source).part, (*source).part_id);
-        let dir = sift_part_granule_dir(base_rel, bpart);
+        let bpart = sift_part_open_desc(base_rel.cast(), &(*source).part, (*source).part_id);
+        let dir = sift_part_granule_dir(base_rel.cast(), bpart);
         let _ = sift_plan_budget_charge(
             budget,
             u64::from(ng) * (size_of::<CSiftGranuleDesc>() as u64) + (BLCKSZ as u64),

@@ -142,8 +142,7 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
                 // SAFETY: writes `build->global_member_invalidated`.
                 unsafe {
                     build
-                        .cast::<u8>()
-                        .add(OFF_BUILD_GLOBAL_INVALIDATED)
+                        .byte_add(OFF_BUILD_GLOBAL_INVALIDATED)
                         .cast::<bool>()
                         .write(true);
                 }
@@ -192,10 +191,7 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
         // SAFETY: pure Rust progress helper + counter update.
         unsafe {
             sift_derived_progress_carried(build.cast(), sp.nrows);
-            let rp = build
-                .cast::<u8>()
-                .add(OFF_BUILD_REUSED_BATCHES)
-                .cast::<u64>();
+            let rp = build.byte_add(OFF_BUILD_REUSED_BATCHES).cast::<u64>();
             rp.write(rp.read().wrapping_add(1));
         }
         #[cfg(feature = "testing")]
@@ -219,16 +215,13 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
         if disp == SIFT_DPART_CLEAN_CARRY {
             // SAFETY: increments `build->reused_batches`.
             unsafe {
-                let rp = build
-                    .cast::<u8>()
-                    .add(OFF_BUILD_REUSED_BATCHES)
-                    .cast::<u64>();
+                let rp = build.byte_add(OFF_BUILD_REUSED_BATCHES).cast::<u64>();
                 rp.write(rp.read().wrapping_add(1));
             }
             #[cfg(feature = "testing")]
             unsafe {
                 // SAFETY: reads `ops->kind` and updates test stat.
-                let kind = ops.cast::<u8>().add(OFF_OPS_KIND).cast::<c_int>().read();
+                let kind = ops.byte_add(OFF_OPS_KIND).cast::<c_int>().read();
                 if kind == SIFT_AM_PREAGG {
                     sift_preagg_refresh_stats.summary_granules_reused += i64::from(sp.ngranules);
                 }
@@ -244,27 +237,16 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
         // SAFETY: reads `ops->merge_part` and `previous->n`.
         let (has_merge, prev_n) = unsafe {
             (
-                !ops.cast::<u8>()
-                    .add(OFF_OPS_MERGE_PART)
+                !ops.byte_add(OFF_OPS_MERGE_PART)
                     .cast::<*const c_void>()
                     .read()
                     .is_null(),
-                previous
-                    .cast::<u8>()
-                    .add(OFF_LEDGER_N)
-                    .cast::<c_int>()
-                    .read(),
+                previous.byte_add(OFF_LEDGER_N).cast::<c_int>().read(),
             )
         };
         if has_merge && prev_n > 0 {
             // SAFETY: reads `build->budget`.
-            let budget = unsafe {
-                build
-                    .cast::<u8>()
-                    .add(OFF_BUILD_BUDGET)
-                    .cast::<u64>()
-                    .read()
-            };
+            let budget = unsafe { build.byte_add(OFF_BUILD_BUDGET).cast::<u64>().read() };
             crate::guard::host_try(|eb| {
                 // SAFETY: wraps `sift_spool_budget` + `sift_spool_write` in `SIFT_HOST_TRY`.
                 unsafe {

@@ -6,7 +6,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use super::host_pfree;
 use super::map_rows::sift_scope_dict_code;
@@ -166,7 +166,7 @@ pub unsafe fn sift_f2s_map_local_codes(
 /// # Safety
 /// `rel`, `pp`, `counts`, `inexact`, `covered_out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_map_accum_cells(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pp: *const c_void,
     cube: i32,
     dict_n: u32,

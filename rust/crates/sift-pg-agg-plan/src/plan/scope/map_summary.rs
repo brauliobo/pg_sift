@@ -36,7 +36,7 @@ pub struct SiftRsMapMeasCand {
 }
 
 pub unsafe fn sift_agg_scope_map_rel_fn(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *const c_void,
     p: *const CScopePlan,
     allow_join: bool,

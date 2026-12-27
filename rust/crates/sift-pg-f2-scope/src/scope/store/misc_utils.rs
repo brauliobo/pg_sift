@@ -102,7 +102,7 @@ pub extern "C" fn sift_rs_f2b_unnamed_subxact_end(
 /// # Safety
 /// `rel` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_unnamed_written(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
 ) -> Result<(), sift_host::SiftError> {
     let need_reg = UNNAMED_REGISTERED.with(|reg| {
         let mut r = reg.borrow_mut();
@@ -147,7 +147,7 @@ pub(crate) unsafe fn sift_rs_f2b_unnamed_written(
 ///
 /// # Safety
 /// `rel` must be a valid `Relation`.
-pub unsafe fn sift_f2s_unnamed_named(rel: *mut c_void) {
+pub unsafe fn sift_f2s_unnamed_named(rel: *mut sift_abi::HostRel) {
     let mut loc = CRelFileLocator::default();
     let mut subid = 0u32;
     // SAFETY: reads `rel->rd_locator` and `GetCurrentSubTransactionId()`.
@@ -476,7 +476,10 @@ use super::dj_rt::{
 ///
 /// # Safety
 /// `storage` and `heap` must be valid pointers.
-pub(crate) unsafe fn sift_f2s_par_bg_workers(storage: *const c_void, heap: *mut c_void) -> i32 {
+pub(crate) unsafe fn sift_f2s_par_bg_workers(
+    storage: *const c_void,
+    heap: *mut sift_abi::HostRel,
+) -> i32 {
     let mut env = CParBgPolicyEnv::default();
     // SAFETY: pure PG global/lock/relation flag inspection (infallible).
     unsafe { sift_f2b_hook_par_bg_env(storage, heap, &mut env) };
@@ -502,7 +505,7 @@ pub(crate) unsafe fn sift_f2s_par_bg_workers(storage: *const c_void, heap: *mut 
 /// `storage` and `heap` must be valid pointers.
 pub(crate) unsafe fn sift_f2s_par_defer_ok(
     storage: *const c_void,
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     nmap_meas: i32,
 ) -> bool {
     let mut env = CParBgPolicyEnv::default();

@@ -35,7 +35,7 @@ pub mod ts;
 pub(crate) mod unique;
 
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::guard::host_try;
@@ -45,7 +45,7 @@ use crate::pg::frame::{sift_ffi_frame_pop, sift_ffi_frame_push};
 /// Executes a fallible Rust closure behind a PostgreSQL `SiftFfiFrame` and raises any error
 /// into PostgreSQL via `sift_pg_raise_status` with zero live `Drop` locals on the Rust stack.
 #[inline]
-pub(crate) fn pg_call<T>(rel: *mut c_void, f: impl FnOnce() -> Result<T, SiftError>) -> T {
+pub(crate) fn pg_call<T>(rel: *mut HostRel, f: impl FnOnce() -> Result<T, SiftError>) -> T {
     let mut frame = [0usize; 4];
     let mut eb = SiftErrBuf::zeroed();
     let mut out: Option<T> = None;

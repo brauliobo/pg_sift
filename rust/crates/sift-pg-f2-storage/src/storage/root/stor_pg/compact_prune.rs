@@ -8,7 +8,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_check_interrupts, sift_host_free};
@@ -67,17 +67,16 @@ pub unsafe fn sift_f2d_phase_compact_marks_overlap() {
 }
 
 pub unsafe fn sift_f2d_compact_drop_row_wide_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     rb: *const c_void,
     row: c_int,
     ev: *mut c_void,
 ) -> Result<(), SiftError> {
     (|| -> Result<(), SiftError> {
         let store = crate::f2::storage::store::store_open_impl(rel)?;
-        let mut r =
-            SiftF2StorReq::default()
-                .with_i32s([0, row])
-                .with_ptrs([rel, rb.cast_mut(), ev]);
+        let mut r = SiftF2StorReq::default()
+            .with_i32s([0, row])
+            .ptrs((rel, rb.cast_mut(), ev));
         r.p[4] = store.cast();
         unsafe { st_op_res(3, &mut r) }
     })()
@@ -93,7 +92,7 @@ pub struct CExtVec {
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2d_compact_drop_cols_wide_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     v: *const c_void,
     remap: *const c_void,
     r0: c_int,
@@ -111,7 +110,7 @@ pub unsafe fn sift_f2d_compact_drop_cols_wide_try(
         let ncols = i32::from(unsafe { (*gv.hdr).nchunks }) - 1;
         let mut drop_flags = vec![true; ncols.max(1) as usize];
         let remap_ncols = unsafe { *(remap.cast::<c_int>()) };
-        let remap_phys = unsafe { *(remap.cast::<u8>().add(8).cast::<*const i16>()) };
+        let remap_phys = unsafe { *(remap.byte_add(8).cast::<*const i16>()) };
         for c in 0..remap_ncols.max(0) as usize {
             let ph = unsafe { *remap_phys.add(c) } as i32;
             if ph >= 0 && ph < ncols {
@@ -126,13 +125,13 @@ pub unsafe fn sift_f2d_compact_drop_cols_wide_try(
         let store = crate::f2::storage::store::store_open_impl(rel)?;
         let mut r = SiftF2StorReq::default()
             .with_i32s([1, ncols, r0, r1])
-            .with_ptrs([
+            .ptrs((
                 rel,
                 v.cast_mut(),
-                (&raw mut ev).cast(),
-                drop_flags.as_ptr().cast_mut().cast(),
-                store.cast(),
-            ]);
+                &raw mut ev,
+                drop_flags.as_ptr().cast_mut(),
+                store,
+            ));
         let st = unsafe { st_op_res(3, &mut r) };
         if st.is_ok() && ev.n > 0 {
             unsafe { sift_ext_append(rel_ext.cast(), nrel, ev.ext.cast(), ev.n) };
@@ -150,13 +149,13 @@ pub unsafe fn sift_f2d_spool_read_desc_try(
 ) -> Result<(), SiftError> {
     let mut r = SiftF2StorReq::default()
         .with_i32s([14, 2])
-        .with_ptrs([source, dst.cast()])
+        .ptrs((source, dst))
         .with_u64s([size_of::<CPartDesc>() as u64]);
     unsafe { crate::storage::root::stor_pg::st_op_res(4, &mut r) }
 }
 
 pub unsafe fn sift_f2d_compact_read_one_input_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     found: *const c_void,
     hc: *mut c_void,
@@ -166,10 +165,9 @@ pub unsafe fn sift_f2d_compact_read_one_input_try(
         let store = store_open_impl(rel)?;
         let si = unsafe { stor_store_info(store.cast(), 0) };
         let mut icx: *mut c_void = ptr::null_mut();
-        let part = unsafe { sift_compact_open_input(rel, found.cast(), part_id as u32, &mut icx) };
-        let mut gr = SiftF2DuReq::default()
-            .with_i32s([12])
-            .with_ptrs([rel, part]);
+        let part =
+            unsafe { sift_compact_open_input(rel.cast(), found.cast(), part_id as u32, &mut icx) };
+        let mut gr = SiftF2DuReq::default().with_i32s([12]).ptrs((rel, part));
         unsafe { du_op_res(1, &mut gr)? };
         let dir = gr.p[1].cast::<CGranuleDesc>();
         let ng = part_ngranules(part);
@@ -184,10 +182,9 @@ pub unsafe fn sift_f2d_compact_read_one_input_try(
         dst.grows = grows;
         unsafe { sift_host_free(dir.cast()) };
         if si.i32s[4] != 0 {
-            let mut rmr =
-                SiftF2StorReq::default()
-                    .with_i32s([2])
-                    .with_ptrs([rel, store.cast(), part]);
+            let mut rmr = SiftF2StorReq::default()
+                .with_i32s([2])
+                .ptrs((rel, store, part));
             unsafe { st_op_res(3, &mut rmr)? };
             dst.remap = rmr.u64s[0] as *mut c_void;
         }
@@ -224,7 +221,7 @@ fn can_join_e(
 }
 
 pub unsafe fn sift_f2d_compact_merge_neighbours_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     merged_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -234,10 +231,10 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
         struct VacG(*mut c_void);
         impl Drop for VacG {
             fn drop(&mut self) {
-                unsafe { sift_horizon_vacuum_read_end(self.0) };
+                unsafe { sift_horizon_vacuum_read_end(self.0.cast()) };
             }
         }
-        let _vg = VacG(rel);
+        let _vg = VacG(rel.cast());
         let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
         host_try(|eb| unsafe {
             crate::f2::manifest::pg_io::sift_f2_pg_col_meta_read_try(rel, &mut meta, eb)
@@ -255,7 +252,7 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
         let Some(first) = first else {
             return Ok(0);
         };
-        let mut lr = SiftF2StorReq::default().with_i32s([6, 1]).with_ptrs([rel]);
+        let mut lr = SiftF2StorReq::default().with_i32s([6, 1]).p(0, rel);
         unsafe { st_fast(2, &mut lr) };
         if lr.i32s[2] == 0 {
             return Ok(0);
@@ -265,12 +262,12 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
             fn drop(&mut self) {
                 let mut ur = SiftF2StorReq::default()
                     .with_i32s([6, 0])
-                    .with_ptrs([self.0])
+                    .p(0, self.0)
                     .with_u32s([SIFT_F2_SPLIT_LOCK_BLKNO]);
                 unsafe { st_fast(2, &mut ur) };
             }
         }
-        let _slg = SplitLockG(rel);
+        let _slg = SplitLockG(rel.cast());
         let mut next: Vec<isize> = (0..n)
             .map(|k| if k + 1 < n { (k + 1) as isize } else { -1 })
             .collect();
@@ -316,7 +313,7 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
                 if join {
                     let mut mr = SiftF2StorReq::default();
                     mr.i32s[0] = 7;
-                    mr.p[0] = rel;
+                    mr.p[0] = rel.cast();
                     mr.u64s[0] = pid_a;
                     mr.u64s[1] = pid_b;
                     mr.p[1] = entries[i].key_lo.as_ptr().cast_mut().cast();
@@ -330,7 +327,7 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
             }
             unsafe { part_change_unlock(rel, lo) };
             if step_res? {
-                let mut dr = SiftF2StorReq::default().with_i32s([6]).with_ptrs([rel]);
+                let mut dr = SiftF2StorReq::default().with_i32s([6]).p(0, rel);
                 unsafe { st_op_res(3, &mut dr)? };
                 merged += 1;
                 entries[i].total_bytes += entries[j].total_bytes;
@@ -350,7 +347,7 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
 }
 
 pub unsafe fn sift_f2d_store_open_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store_out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -366,7 +363,7 @@ pub unsafe fn sift_f2d_store_delta_attnum(store: *const c_void, c: c_int) -> i16
     if c < si.i32s[1] {
         let mut r = SiftF2StorReq::default()
             .with_i32s([8, 8, c])
-            .with_ptrs([store.cast_mut()]);
+            .p(0, store.cast_mut());
         unsafe { st_fast(2, &mut r) };
         r.u64s[0] as i64 as i16
     } else {
@@ -377,7 +374,7 @@ pub unsafe fn sift_f2d_store_delta_attnum(store: *const c_void, c: c_int) -> i16
 pub unsafe fn sift_f2d_fold_folds_granule(fold: *mut c_void, src_gen: u64, granule: u32) -> bool {
     let mut r = SiftF2StorReq::default()
         .with_i32s([5, 4])
-        .with_ptrs([fold])
+        .p(0, fold)
         .with_u64s([src_gen])
         .with_u32s([granule]);
     unsafe { st_fast(1, &mut r) };
@@ -386,10 +383,10 @@ pub unsafe fn sift_f2d_fold_folds_granule(fold: *mut c_void, src_gen: u64, granu
 
 /* ---- Prune / Stage validate / Tier / Anchor LRU (f2_storage_pg_prune.c) ---- */
 
-pub unsafe fn sift_f2d_col_rel_schema(index: *mut c_void) -> *const CSiftColSchema {
+pub unsafe fn sift_f2d_col_rel_schema(index: *mut HostRel) -> *const CSiftColSchema {
     let mut r = crate::f2::storage::build::du_pg::SiftF2DuReq::default();
     r.i32s[0] = 4;
-    r.p[0] = index;
+    r.p[0] = index.cast();
     let mut eb = SiftErrBuf::zeroed();
     if unsafe { crate::f2::storage::build::du_pg::du_op(10, &mut r, &mut eb) } == SiftStatus::Ok {
         r.p[1].cast()
@@ -398,12 +395,12 @@ pub unsafe fn sift_f2d_col_rel_schema(index: *mut c_void) -> *const CSiftColSche
     }
 }
 
-pub unsafe fn sift_f2d_f2_rel(index: *mut c_void) -> *const CSiftF2Rel {
+pub unsafe fn sift_f2d_f2_rel(index: *mut HostRel) -> *const CSiftF2Rel {
     unsafe { sift_f2_rel(index).cast() }
 }
 
 pub unsafe fn sift_f2d_mf_read_col_delta_flags_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     e: *const c_void,
     flags_out: *mut u16,
     err: *mut SiftErrBuf,
@@ -418,7 +415,7 @@ pub unsafe fn sift_f2d_mf_read_col_delta_flags_try(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2d_part_cfilt_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     part: *const c_void,
     schema: *const c_void,
     exc: *const CVariantExcSummary,
@@ -452,7 +449,7 @@ pub unsafe fn sift_f2d_part_cfilt_try(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2d_prune_exclude_part_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     tests: *const c_void,
     ntests: c_int,
     schema: *const CSiftColSchema,
@@ -494,7 +491,7 @@ pub unsafe fn sift_f2d_mask_and_gran(
 ) -> u32 {
     let mut r = SiftF2StorReq::default()
         .with_i32s([7])
-        .with_ptrs([dst.cast(), a.cast_mut().cast(), b.cast_mut().cast()])
+        .ptrs((dst, a.cast_mut(), b.cast_mut()))
         .with_u32s([u32::from(nrows)]);
     unsafe { st_fast(1, &mut r) };
     r.u32s[0]
@@ -531,8 +528,9 @@ pub unsafe fn sift_f2d_stage_check_unique_try(
                 if p >= st.nparts as u32 {
                     break;
                 }
-                let unique =
-                    unsafe { sift_f2_unique_order_begin(bs.heap(), bs.index(), bs.f().cast()) };
+                let unique = unsafe {
+                    sift_f2_unique_order_begin(bs.heap().cast(), bs.index().cast(), bs.f().cast())
+                };
                 host_try(|eb| unsafe {
                     crate::f2::storage::build::core::stage_merge::sift_r3_f2_stage_merge_partition(
                         st_p.cast(),
@@ -548,7 +546,7 @@ pub unsafe fn sift_f2d_stage_check_unique_try(
                 if !f.is_null() {
                     let mut cr = SiftF2StorReq::default()
                         .with_i32s([14, 4])
-                        .with_ptrs([(f as *mut *mut c_void).cast()]);
+                        .p(0, f as *mut *mut c_void);
                     unsafe { st_op_res(4, &mut cr)? };
                 }
             }
@@ -569,11 +567,11 @@ pub unsafe fn sift_f2d_stage_check_unique_try(
 }
 
 pub unsafe fn sift_f2d_tier_refs_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     n_out: *mut c_int,
     refs_out: *mut *const u8,
 ) -> Result<(), SiftError> {
-    let mut r = SiftF2StorReq::default().with_i32s([0]).with_ptrs([rel]);
+    let mut r = SiftF2StorReq::default().with_i32s([0]).p(0, rel);
     unsafe { crate::storage::root::stor_pg::st_op_res(5, &mut r) }?;
 
     unsafe {
@@ -585,7 +583,7 @@ pub unsafe fn sift_f2d_tier_refs_try(
 }
 
 pub unsafe fn sift_f2d_tier_check_one_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     _part_gen: u64,
     tier_ref: *const u8,
     st_out: *mut c_int,
@@ -594,7 +592,7 @@ pub unsafe fn sift_f2d_tier_check_one_try(
 ) -> Result<(), SiftError> {
     let mut r = SiftF2StorReq::default()
         .with_i32s([1])
-        .with_ptrs([rel, tier_ref.cast_mut().cast(), msg_buf.cast()])
+        .ptrs((rel, tier_ref.cast_mut(), msg_buf))
         .with_u64s([msg_cap as u64]);
     unsafe { crate::storage::root::stor_pg::st_op_res(5, &mut r) }?;
 
@@ -611,18 +609,18 @@ pub unsafe fn sift_f2d_tier_raise_try(
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
         .with_i32s([2, st_code])
-        .with_ptrs([msg.cast_mut().cast(), what.cast_mut().cast()]);
+        .ptrs((msg.cast_mut(), what.cast_mut()));
     unsafe { st_op(5, &mut r, err) }
 }
 
 pub unsafe fn sift_f2d_tier_host_open_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_gen: u64,
     image_out: *mut *mut c_char,
     image_len_out: *mut u32,
     remote_out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut r = crate::f2::storage::root::stor_pg::st_req(3, 0, rel, ptr::null_mut());
+    let mut r = crate::f2::storage::root::stor_pg::st_req(3, 0, rel.cast(), ptr::null_mut());
     r.u64s[0] = part_gen;
     unsafe { crate::storage::root::stor_pg::st_op_res(5, &mut r) }?;
 
@@ -634,7 +632,7 @@ pub unsafe fn sift_f2d_tier_host_open_try(
 }
 
 pub unsafe fn sift_f2d_tier_host_prime_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     parts: *const *const c_void,
     n: c_int,
 ) -> Result<(), SiftError> {
@@ -695,7 +693,7 @@ pub unsafe fn sift_f2d_tier_host_prime_try(
                 let mut pr = SiftF2StorReq::default()
                     .with_i32s([5, count as i32])
                     .with_u32s([pid])
-                    .with_ptrs([rel, batch.as_ptr().cast_mut().cast()]);
+                    .ptrs((rel, batch.as_ptr().cast_mut()));
                 unsafe { st_op_res(5, &mut pr)? };
             }
         }
@@ -704,13 +702,13 @@ pub unsafe fn sift_f2d_tier_host_prime_try(
 }
 
 pub unsafe fn sift_f2d_tier_host_pf_open_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     remote: *mut c_void,
     pf_out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
     let mut r = SiftF2StorReq::default()
         .with_i32s([4, 0])
-        .with_ptrs([rel, remote]);
+        .ptrs((rel, remote));
     unsafe { crate::storage::root::stor_pg::st_op_res(5, &mut r) }?;
 
     unsafe { *pf_out = r.p[2] };
@@ -719,7 +717,7 @@ pub unsafe fn sift_f2d_tier_host_pf_open_try(
 }
 
 pub unsafe fn sift_f2d_tier_host_read_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     remote: *mut c_void,
     off: u64,
     len: u64,
@@ -728,36 +726,36 @@ pub unsafe fn sift_f2d_tier_host_read_try(
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
         .with_i32s([4, 1])
-        .with_ptrs([rel, remote, dst])
+        .ptrs((rel, remote, dst))
         .with_u64s([off, len]);
     unsafe { st_op(5, &mut r, err) }
 }
 
 pub unsafe fn sift_f2d_tier_host_read_ranges_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     remote: *mut c_void,
     ranges: *const c_void,
     n: c_int,
     dst_base: *mut c_char,
 ) -> Result<(), SiftError> {
-    let mut r = SiftF2StorReq::default().with_i32s([4, 2, n]).with_ptrs([
+    let mut r = SiftF2StorReq::default().with_i32s([4, 2, n]).ptrs((
         rel,
         remote,
         ranges.cast_mut(),
-        dst_base.cast(),
-    ]);
+        dst_base,
+    ));
     unsafe { crate::storage::root::stor_pg::st_op_res(5, &mut r) }
 }
 
 pub unsafe fn sift_f2d_part_lock_acquire(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     kind: c_int,
     conditional: bool,
 ) -> bool {
     let mut r = SiftF2StorReq::default()
         .with_i32s([6, 2, kind, i32::from(conditional)])
-        .with_ptrs([rel])
+        .p(0, rel)
         .with_u64s([part_id]);
     unsafe { st_fast(2, &mut r) };
     r.i32s[2] != 0
@@ -765,7 +763,7 @@ pub unsafe fn sift_f2d_part_lock_acquire(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2d_tier_release_one_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     desc: *const c_void,
     dropped: bool,

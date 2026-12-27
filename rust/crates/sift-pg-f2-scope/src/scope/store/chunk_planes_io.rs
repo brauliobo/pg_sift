@@ -6,7 +6,7 @@
 
 use core::ffi::c_void;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use super::{
@@ -351,7 +351,7 @@ pub(crate) unsafe fn sift_rs_f2b_copy_reused_chunk(
 /// # Safety
 /// `rel`, `part`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_f2b_ctree_verify(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

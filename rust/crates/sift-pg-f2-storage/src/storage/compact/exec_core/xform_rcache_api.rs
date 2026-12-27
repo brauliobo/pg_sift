@@ -12,7 +12,7 @@ use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{
@@ -60,7 +60,7 @@ use super::vac_pg_leaves::sift_f2v_meta_read;
 
 #[inline]
 unsafe fn sift_transform_find_lineage_ref(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     meta: *const c_void,
     out: *mut CSiftManifestScopeRef,
 ) -> bool {
@@ -120,7 +120,7 @@ pub(crate) fn note_full_sort() {
 /* ---- Shared non-throwing Rust helpers for xform_log/gc/batch ---- */
 
 pub(crate) fn open_part_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     header_blk: u32,
     part_gen: u64,
 ) -> Result<*mut c_void, SiftError> {
@@ -147,7 +147,7 @@ pub(crate) fn part_blocks_raw_try(part: *const c_void) -> Result<(*mut CExtent, 
 }
 
 pub(crate) fn read_sec_raw_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     tag: u16,
 ) -> Result<(*mut c_void, u64), SiftError> {
@@ -163,7 +163,7 @@ pub(crate) fn read_sec_raw_try(
 }
 
 pub(crate) fn read_meta_dir_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     meta_buf: &mut [u8; 512],
 ) -> Result<(u64, u32, u32, u64), SiftError> {
     let mp = meta_buf.as_mut_ptr();
@@ -178,7 +178,7 @@ pub(crate) fn read_meta_dir_try(
 }
 
 pub(crate) fn find_lineage_ref_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     meta_buf: *const u8,
 ) -> Result<Option<CSiftManifestScopeRef>, SiftError> {
     // SAFETY: finds lineage scope ref under `pg_try`.
@@ -214,7 +214,7 @@ where
 }
 
 pub(crate) fn rcache_install_or_invalidate(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     sref: &CSiftManifestScopeRef,
     raw: *mut u8,
     raw_len: u64,
@@ -392,7 +392,7 @@ pub(crate) unsafe fn parse_root_bytes_try(
 /// Pointers follow `sift_transform_root_cache_lookup` invariants.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rcache_lookup_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     meta_buf: *const u8,
     nscopes: u32,
     dir_blk: u32,
@@ -480,7 +480,7 @@ pub(crate) unsafe fn rcache_lookup_try(
 /// # Safety
 /// `rel` and `out` must be valid.
 pub(crate) unsafe fn rcache_lookup_part_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     header_blk: u32,
     meta_gen: u64,
     out: *mut CSiftTransformRootView,
@@ -510,7 +510,7 @@ pub(crate) unsafe fn rcache_lookup_part_try(
 /// `rel`, `sref`, `raw`, and optional `root_ext`/`pin_out` match C invariants.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rcache_install_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     scope_dir_gen: u64,
     scope_dir_blk: u32,
     sref: *const CSiftManifestScopeRef,
@@ -575,7 +575,7 @@ pub(crate) unsafe fn rcache_install_try(
 /// # Safety
 /// `rel` and `out` must be valid.
 pub(crate) unsafe fn read_root_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out: *mut CSiftTransformRootView,
 ) -> Result<bool, SiftError> {
     // SAFETY: zero-init output.
@@ -634,7 +634,7 @@ pub unsafe fn sift_transform_root_pin_release(cache_pin: *mut c_void) {
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_root_cache_repoint`.
 pub unsafe fn sift_transform_root_cache_repoint(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     old_ref: *const CSiftManifestScopeRef,
     new_ref: *const CSiftManifestScopeRef,
 ) {
@@ -650,7 +650,7 @@ pub unsafe fn sift_transform_root_cache_repoint(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_read_root`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_read_root(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out: *mut CSiftTransformRootView,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.

@@ -2,7 +2,7 @@ use super::*;
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sc_begin_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     snap: *mut c_void,
     nk: c_int,
     k: *mut c_void,
@@ -79,7 +79,7 @@ pub unsafe fn sc_begin_try(
     });
     let raw_rs = Box::into_raw(s);
     let mut sh_io = CSiftF2PgIo {
-        p0: rel,
+        p0: rel.cast(),
         p1: snap,
         p2: k,
         p3: pscan,
@@ -338,7 +338,7 @@ pub unsafe fn sc_next_try(sc: *mut c_void, dir: c_int, sl: *mut c_void) -> Resul
         d_op(
             18,
             &mut CSiftF2PgIo {
-                p0: s.rel,
+                p0: s.rel.cast(),
                 p1: sl,
                 p2: gm_eff.cast_mut(),
                 cp0: s.store.cast(),
@@ -381,7 +381,7 @@ pub unsafe fn sc_analyze_next_block_try(
 ) -> Result<bool, SiftError> {
     let s = unsafe { scan_rs_mut(sc) };
     let mut nb_io = CSiftF2PgIo {
-        p0: s.rel,
+        p0: s.rel.cast(),
         ..Default::default()
     };
     c_op(6, &mut nb_io)?;

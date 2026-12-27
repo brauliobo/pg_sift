@@ -135,8 +135,7 @@ pub unsafe extern "C" fn sift_agg_par_share(hdr: *const CSiftAggParDsmHdr) -> u6
     unsafe {
         let h = &*hdr;
         let c = &*hdr
-            .cast::<u8>()
-            .add(h.coord_off)
+            .byte_add(h.coord_off)
             .cast::<crate::abi::par::CSiftParCoord>();
         sift_rs_par_share(
             h.mem_budget.slot_bytes,

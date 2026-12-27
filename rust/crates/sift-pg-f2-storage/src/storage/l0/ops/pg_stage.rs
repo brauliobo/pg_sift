@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
@@ -60,12 +60,12 @@ pub unsafe fn sift_r3_stg_work_mem_bytes() -> u64 {
 }
 
 pub unsafe fn sift_r3_stg_check_ser_conflict_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([2, 0])
-        .with_ptrs([rel])
+        .p(0, rel)
         .with_u32s([INVALID_BLOCK_NUMBER]);
     unsafe { bl_op(5, &mut r, err) }
 }
@@ -83,8 +83,8 @@ pub unsafe fn sift_r3_stg_open_rel_for_del_try(
     st
 }
 
-pub unsafe fn sift_r3_stg_rel_close(rel: *mut c_void) {
-    let mut r = SiftF2BlReq::default().with_i32s([1, 10]).with_ptrs([rel]);
+pub unsafe fn sift_r3_stg_rel_close(rel: *mut HostRel) {
+    let mut r = SiftF2BlReq::default().with_i32s([1, 10]).p(0, rel);
     unsafe { bl_fast(2, &mut r) };
 }
 
@@ -103,9 +103,9 @@ pub unsafe fn sift_r3_stg_stage_rel_open_try(
             let rel = r.p[1];
             if !rel.is_null() {
                 let mut rloc = CRelFileLocator::default();
-                unsafe { stor_rel_info(rel, (&raw mut rloc).cast()) };
+                unsafe { stor_rel_info(rel.cast(), (&raw mut rloc).cast()) };
                 if rloc != loc {
-                    let mut cr = SiftF2BlReq::default().with_i32s([2, 7]).with_ptrs([rel]);
+                    let mut cr = SiftF2BlReq::default().with_i32s([2, 7]).p(0, rel);
                     unsafe { bl_op_res(5, &mut cr)? };
                     return Ok(ptr::null_mut());
                 }
@@ -127,14 +127,14 @@ pub unsafe fn sift_r3_stg_stage_rel_open_try(
     unsafe { unit_to_status(res, err) }
 }
 
-pub unsafe fn sift_r3_stg_quarantine_skips(rel: *mut c_void) -> bool {
-    let mut r = SiftF2BlReq::default().with_i32s([1, 11]).with_ptrs([rel]);
+pub unsafe fn sift_r3_stg_quarantine_skips(rel: *mut HostRel) -> bool {
+    let mut r = SiftF2BlReq::default().with_i32s([1, 11]).p(0, rel);
     unsafe { bl_fast(2, &mut r) };
     r.i32s[2] != 0
 }
 
 pub unsafe fn sift_r3_stg_host_event_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     ev: c_int,
     a: u32,
@@ -143,7 +143,7 @@ pub unsafe fn sift_r3_stg_host_event_try(
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([4, 20, ev])
-        .with_ptrs([rel, st])
+        .ptrs((rel, st))
         .with_u32s([a, b]);
     unsafe { bl_op(4, &mut r, err) }
 }
@@ -151,7 +151,7 @@ pub unsafe fn sift_r3_stg_host_event_try(
 pub unsafe fn sift_r3_stg_host_holds_in(st: *const c_void, lo: u64, hi: u64) -> bool {
     let mut r = SiftF2BlReq::default()
         .with_i32s([1, 12])
-        .with_ptrs([st.cast_mut()])
+        .p(0, st.cast_mut())
         .with_u64s([lo, hi]);
     unsafe { bl_fast(2, &mut r) };
     r.i32s[2] != 0
@@ -167,7 +167,7 @@ unsafe fn clone_opt_slice<T: Copy>(src: *const T, n: usize) -> Result<*const T, 
 }
 
 pub unsafe fn sift_r3_stg_alloc_new_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec_raw: *const c_void,
     out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
@@ -186,11 +186,10 @@ pub unsafe fn sift_r3_stg_alloc_new_try(
             let ri = unsafe { stor_rel_info(rel, (&raw mut loc).cast()) };
             let mut row_src: c_int = 0;
             unsafe { sift_r3_l0_stage_row_source_try(rel, &mut row_src) }?;
-            let mut cl = SiftF2BlReq::default().with_i32s([3, 4]).with_ptrs([
-                cx,
-                spec_raw.cast_mut(),
-                unsafe { st.add(STG_SPEC).cast() },
-            ]);
+            let mut cl =
+                SiftF2BlReq::default()
+                    .with_i32s([3, 4])
+                    .ptrs((cx, spec_raw.cast_mut(), unsafe { st.add(STG_SPEC) }));
             unsafe { bl_op_res(5, &mut cl)? };
             let sp = unsafe { &*spec_raw.cast::<CPartSpec>() };
             let dst = unsafe { &mut *st.add(STG_SPEC).cast::<CPartSpec>() };
@@ -248,7 +247,7 @@ pub unsafe fn sift_r3_stg_update_pool_set_budget(b: usize) {
 }
 
 pub unsafe fn sift_r3_stg_bulk_when_loading_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st_ptr: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -260,7 +259,8 @@ pub unsafe fn sift_r3_stg_bulk_when_loading_try(
         let wm = unsafe { sift_r3_stg_work_mem_bytes() };
         if bulk_rows == 0 && mem_bytes >= wm && total_rows > 0 {
             let store = crate::f2::storage::store::store_open_impl(rel)?;
-            let mut hr = crate::f2::storage::build::bl_pg::bl_req(3, 1, rel, ptr::null_mut());
+            let mut hr =
+                crate::f2::storage::build::bl_pg::bl_req(3, 1, rel.cast(), ptr::null_mut());
             hr.i32s[2] = 3;
             hr.p[2] = store.cast();
             unsafe { bl_op_res(5, &mut hr)? };
@@ -297,13 +297,13 @@ pub unsafe fn sift_r3_sf_is_serializable() -> bool {
 }
 
 pub unsafe fn sift_r3_sf_conflict_in_page_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([2, 0])
-        .with_ptrs([rel])
+        .p(0, rel)
         .with_u32s([blk]);
     unsafe { bl_op(5, &mut r, err) }
 }
@@ -342,7 +342,7 @@ pub unsafe fn sift_r3_sf_del_flush_aux(
     unsafe { unit_to_status(res, err) }
 }
 
-pub unsafe fn sift_r3_sf_release_rb_wide(rel: *mut c_void, rb_raw: *mut c_void) {
+pub unsafe fn sift_r3_sf_release_rb_wide(rel: *mut HostRel, rb_raw: *mut c_void) {
     if rb_raw.is_null() {
         return;
     }
@@ -372,11 +372,9 @@ pub unsafe fn sift_r3_sf_release_rb_wide(rel: *mut c_void, rb_raw: *mut c_void) 
     };
     let mut ok = true;
     for row in 0..rb.n {
-        let mut r = SiftF2StorReq::default().with_i32s([0, row]).with_ptrs([
-            rel,
-            rb_raw,
-            (&raw mut ev).cast(),
-        ]);
+        let mut r = SiftF2StorReq::default()
+            .with_i32s([0, row])
+            .ptrs((rel, rb_raw, &raw mut ev));
         r.p[4] = store.cast();
         if unsafe { st_op_res(3, &mut r) }.is_err() {
             ok = false;
@@ -436,13 +434,13 @@ pub unsafe fn sift_r3_sf_release_rb_wide(rel: *mut c_void, rb_raw: *mut c_void) 
 }
 
 pub unsafe fn sift_r3_sf_spill_wide_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     rb: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let store = crate::f2::storage::store::store_open_impl(rel)?;
-        let mut r = crate::f2::storage::build::bl_pg::bl_req(3, 1, rel, rb);
+        let mut r = crate::f2::storage::build::bl_pg::bl_req(3, 1, rel.cast(), rb);
         r.p[2] = store.cast();
         unsafe { bl_op_res(5, &mut r) }
     })();
@@ -460,7 +458,7 @@ pub unsafe fn sift_r3_sf_note_direct_l1() {
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_sf_manifest_commit_add_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     d: *const CPartDesc,
@@ -485,7 +483,7 @@ pub unsafe fn sift_r3_sf_manifest_commit_add_try(
 }
 
 pub unsafe fn sift_r3_sf_href_stage_values_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     dst_rb: *mut c_void,
     src_rb: *const c_void,
     next_inout: *mut c_int,
@@ -496,7 +494,7 @@ pub unsafe fn sift_r3_sf_href_stage_values_try(
 }
 
 pub unsafe fn sift_r3_sf_post_part_flushed_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     comp: bool,
     subs: *const u32,
     cnts: *const c_int,
@@ -505,11 +503,12 @@ pub unsafe fn sift_r3_sf_post_part_flushed_try(
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let store = crate::f2::storage::store::store_open_impl(rel)?;
-        let mut r1 = crate::f2::storage::build::bl_pg::bl_req(3, 1, rel, ptr::null_mut());
+        let mut r1 = crate::f2::storage::build::bl_pg::bl_req(3, 1, rel.cast(), ptr::null_mut());
         r1.i32s[2] = 1;
         r1.p[2] = store.cast();
         unsafe { bl_op_res(5, &mut r1)? };
-        let mut r2 = crate::f2::storage::build::bl_pg::bl_req(3, 2, rel, subs.cast_mut().cast());
+        let mut r2 =
+            crate::f2::storage::build::bl_pg::bl_req(3, 2, rel.cast(), subs.cast_mut().cast());
         r2.i32s[2] = i32::from(comp);
         r2.i32s[3] = nruns;
         r2.p[2] = cnts.cast_mut().cast();
@@ -520,12 +519,12 @@ pub unsafe fn sift_r3_sf_post_part_flushed_try(
 }
 
 pub unsafe fn sift_r3_sf_on_stage_written_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let store = crate::f2::storage::store::store_open_impl(rel)?;
-        let mut r = crate::f2::storage::build::bl_pg::bl_req(3, 1, rel, ptr::null_mut());
+        let mut r = crate::f2::storage::build::bl_pg::bl_req(3, 1, rel.cast(), ptr::null_mut());
         r.i32s[2] = 2;
         r.p[2] = store.cast();
         unsafe { bl_op_res(5, &mut r) }
@@ -534,25 +533,25 @@ pub unsafe fn sift_r3_sf_on_stage_written_try(
 }
 
 pub unsafe fn sift_r3_sf_split_lock_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     lock: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([3, 5, i32::from(lock)])
-        .with_ptrs([rel]);
+        .p(0, rel);
     unsafe { bl_op(5, &mut r, err) }
 }
 
 pub unsafe fn sift_r3_sf_note_flushes_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entries: *const CSiftPartitionEntry,
     n: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([3, 3, n])
-        .with_ptrs([rel, entries.cast_mut().cast()]);
+        .ptrs((rel, entries.cast_mut()));
     unsafe { bl_op(5, &mut r, err) }
 }
 

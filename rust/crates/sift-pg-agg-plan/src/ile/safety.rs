@@ -281,7 +281,10 @@ pub unsafe extern "C" fn agg_query_rte_has_rls(q: *const c_void, rte: *const c_v
     ile_pg_entry!(true, { rte_has_rls_impl(q, rte, false) })
 }
 
-pub fn root_rte_has_rls_impl(root: *mut c_void, rte: *const c_void) -> Result<bool, SiftError> {
+pub fn root_rte_has_rls_impl(
+    root: *mut sift_abi::HostPlannerInfo,
+    rte: *const c_void,
+) -> Result<bool, SiftError> {
     if root.is_null() {
         return Ok(true);
     }
@@ -293,11 +296,17 @@ pub fn root_rte_has_rls_impl(root: *mut c_void, rte: *const c_void) -> Result<bo
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_rte_has_rls(root: *mut c_void, rte: *const c_void) -> bool {
+pub unsafe extern "C" fn agg_rte_has_rls(
+    root: *mut sift_abi::HostPlannerInfo,
+    rte: *const c_void,
+) -> bool {
     ile_pg_entry!(true, { root_rte_has_rls_impl(root, rte) })
 }
 
-pub fn rel_security_ok_impl(root: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
+pub fn rel_security_ok_impl(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut c_void,
+) -> Result<bool, SiftError> {
     let rel_id = ile_op_raw(204, &[ptr_u64(rel)])?[0];
     let rte = ile_op_ptr(207, &[ptr_u64(root), rel_id])?;
     let qsl = ile_op_raw(37, &[ptr_u64(root), 18])?[5];
@@ -314,11 +323,14 @@ pub fn rel_security_ok_impl(root: *mut c_void, rel: *mut c_void) -> Result<bool,
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_rel_security_ok(root: *mut c_void, rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn agg_rel_security_ok(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut c_void,
+) -> bool {
     ile_pg_entry!(false, { rel_security_ok_impl(root, rel) })
 }
 
-pub fn query_has_rls_root_impl(root: *mut c_void) -> Result<bool, SiftError> {
+pub fn query_has_rls_root_impl(root: *mut sift_abi::HostPlannerInfo) -> Result<bool, SiftError> {
     if root.is_null() {
         return Ok(true);
     }
@@ -328,7 +340,7 @@ pub fn query_has_rls_root_impl(root: *mut c_void) -> Result<bool, SiftError> {
     }
     let mut has = false;
     // SAFETY: `has` is writable.
-    if unsafe { sift_rs_rls_memo_get(root, parse, &mut has) } {
+    if unsafe { sift_rs_rls_memo_get(root.cast(), parse, &mut has) } {
         return Ok(has);
     }
     has = query_has_rls(&IleSafetyHost, ptr_u64(parse))?;
@@ -336,12 +348,12 @@ pub fn query_has_rls_root_impl(root: *mut c_void) -> Result<bool, SiftError> {
         223,
         &[ptr_u64(root), rls_memo_cb as *const () as usize as u64],
     )?;
-    sift_rs_rls_memo_put(root, parse, has);
+    sift_rs_rls_memo_put(root.cast(), parse, has);
     Ok(has)
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_query_has_rls(root: *mut c_void) -> bool {
+pub unsafe extern "C" fn agg_query_has_rls(root: *mut sift_abi::HostPlannerInfo) -> bool {
     ile_pg_entry!(true, { query_has_rls_root_impl(root) })
 }
 
@@ -377,14 +389,17 @@ pub unsafe extern "C" fn agg_rinfos_may_raise(rinfos: *const c_void) -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_planned_qual_may_raise(root: *mut c_void, n: *mut c_void) -> bool {
+pub unsafe extern "C" fn agg_planned_qual_may_raise(
+    root: *mut sift_abi::HostPlannerInfo,
+    n: *mut c_void,
+) -> bool {
     ile_pg_entry!(true, {
         planned_expr_may_raise_after_impl(root, n, ptr::null_mut())
     })
 }
 
 pub unsafe extern "C" fn agg_planned_rinfos_may_raise(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rinfos: *const c_void,
 ) -> bool {
     ile_pg_entry!(true, {
@@ -399,7 +414,10 @@ pub unsafe extern "C" fn agg_planned_rinfos_may_raise(
     })
 }
 
-pub fn initplan_of_impl(root: *mut c_void, prm: *const c_void) -> Result<*mut c_void, SiftError> {
+pub fn initplan_of_impl(
+    root: *mut sift_abi::HostPlannerInfo,
+    prm: *const c_void,
+) -> Result<*mut c_void, SiftError> {
     let inits = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(root), 18])?[3]);
     let pid = ((pg_op(19, ptr_u64(prm), 0, 0)? >> 8) & 0xffff) as i16 as i32;
     for i in 0..list_len(inits)? {

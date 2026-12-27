@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::am::relation_access::{
     cm_rel_info, sift_cpg_cstr_to_text, sift_cpg_mcxt_current, sift_cpg_mcxt_switch,
@@ -311,7 +311,7 @@ pub unsafe fn sift_flip7_dc_alloc_lens(
 
 pub unsafe fn sift_flip7_col_emit_cluster_row(
     rsi: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     col_idx: c_int,
     def: *const SiftColDef,
     units: i64,

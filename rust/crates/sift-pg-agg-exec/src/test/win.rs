@@ -366,7 +366,10 @@ fn parse_win_func(text: &str, err: *mut SiftErrBuf) -> TestResult<(CSiftWinFuncS
     Ok((f, use_arg, use_argf))
 }
 
-pub fn run_window(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
+pub fn run_window(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> TestResult<(u64, bool)> {
     let rsi = init_srf(fcinfo, err)?;
     let (part, pn) = read_i64_arr(fcinfo, 0, err)?;
     let (ord, on) = read_i64_arr(fcinfo, 1, err)?;
@@ -559,7 +562,10 @@ pub fn run_window(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64,
     Ok((0, false))
 }
 
-pub fn run_window_stats(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
+pub fn run_window_stats(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> TestResult<(u64, bool)> {
     let st = LAST_WIN_STATS.lock().map(|g| *g).unwrap_or_default();
     let vals = [
         st.rows_in,

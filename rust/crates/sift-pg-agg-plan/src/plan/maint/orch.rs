@@ -106,7 +106,7 @@ pub unsafe extern "C" fn sift_mops_register(ops: *const c_void) {
 /// # Safety
 /// `index`, `out` must be valid.
 pub unsafe fn sift_rs_mops_of(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     out: *mut *const c_void,
 ) -> Result<(), SiftError> {
     let (kinds, n) = MOPS_REG.with(|r| {
@@ -135,7 +135,7 @@ pub unsafe fn sift_rs_mops_of(
 /// # Safety
 /// `index`, `segs`, `out` must be valid.
 pub unsafe fn sift_rs_maint_inputs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     segs: *const CSiftSegEntry,
     n: c_int,
     out: *mut CSiftMaintInputs,
@@ -187,7 +187,7 @@ pub unsafe fn sift_rs_maint_inputs(
 
 unsafe fn promote_sealed_inner(
     ops: *const c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     propagate: bool,
     limit: c_int,
 ) -> Result<c_int, SiftError> {
@@ -227,7 +227,7 @@ pub struct DirSnapInfo {
 }
 
 /// Reads F1 directory snapshot summary fields under `SIFT_HOST_TRY`.
-pub unsafe fn read_dir_snap_info(index: *mut c_void) -> Result<DirSnapInfo, SiftError> {
+pub unsafe fn read_dir_snap_info(index: *mut sift_abi::HostRel) -> Result<DirSnapInfo, SiftError> {
     let mut s = DirSnapInfo::default();
     host_try(|eb| {
         // SAFETY: reads directory snapshot summary from host.
@@ -238,7 +238,7 @@ pub unsafe fn read_dir_snap_info(index: *mut c_void) -> Result<DirSnapInfo, Sift
 
 unsafe fn with_step_lock_progress<R>(
     ops: *const c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     wait: bool,
     errctx_buf: *mut c_void,
     job: c_int,
@@ -276,7 +276,7 @@ unsafe fn with_step_lock_progress<R>(
 
 unsafe fn make_room_locked_inner(
     ops: *const c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
 ) -> Result<bool, SiftError> {
     loop {
         // SAFETY: reads directory snapshot summary.
@@ -329,7 +329,7 @@ unsafe fn make_room_locked_inner(
 /// `ops`, `index`, `out` must be valid.
 pub unsafe fn sift_rs_mops_promote_locked(
     ops: *const c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     seal_active: bool,
     propagate: bool,
     out: *mut c_int,
@@ -356,7 +356,7 @@ pub unsafe fn sift_rs_mops_promote_locked(
 /// `ops`, `index`, `errctx_buf`, `out` must be valid.
 pub unsafe fn sift_rs_mops_promote(
     ops: *const c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     wait: bool,
     limit: c_int,
     errctx_buf: *mut c_void,
@@ -386,7 +386,7 @@ pub unsafe fn sift_rs_mops_promote(
 /// `ops`, `index`, `errctx_buf`, `out` must be valid.
 pub unsafe fn sift_rs_mops_make_room(
     ops: *const c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     errctx_buf: *mut c_void,
     out: *mut bool,
 ) -> Result<(), SiftError> {
@@ -433,7 +433,7 @@ pub unsafe fn sift_rs_mops_make_room(
 /// `ops`, `index`, `errctx_buf`, `out` must be valid.
 pub unsafe fn sift_rs_mops_merge_step(
     ops: *const c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     wait: bool,
     errctx_buf: *mut c_void,
     out: *mut bool,
@@ -478,7 +478,7 @@ pub unsafe fn sift_rs_mops_merge_step(
 /// `ops`, `index`, `errctx_buf` must be valid.
 pub unsafe fn sift_rs_mops_after_seal(
     ops: *const c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     do_seal: bool,
     allow_self_promote: bool,
     errctx_buf: *mut c_void,
@@ -532,7 +532,7 @@ pub unsafe fn sift_rs_mops_after_seal(
 /// `ops`, `index`, `errctx_buf`, `out` must be valid; `promoted_out` may be null.
 pub unsafe fn sift_rs_mops_rewrite_ex(
     ops: *const c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     errctx_buf: *mut c_void,
     promoted_out: *mut c_int,
     out: *mut c_int,

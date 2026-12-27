@@ -5,7 +5,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::abi::consts::{SPO_GT, SPO_IS_NULL, SPO_NE, SPO_NOT_NULL};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in, sift_host_pg_mcxt_reset};
@@ -113,13 +113,9 @@ unsafe fn col_dict_ok(col: *const c_void) -> bool {
 
 #[inline]
 unsafe fn arms_select(a: &ArmsCtx, s: *mut c_void, mask: *const u64, na: u16) {
-    let bs = unsafe { s.cast::<u8>().add(OFF_AS_BS).cast::<c_void>() };
+    let bs = unsafe { s.byte_add(OFF_AS_BS).cast::<c_void>() };
     unsafe {
-        ptr::copy_nonoverlapping(
-            mask,
-            bs.cast::<u8>().add(OFF_BS_MASK).cast::<u64>(),
-            VEC_WORDS,
-        );
+        ptr::copy_nonoverlapping(mask, bs.byte_add(OFF_BS_MASK).cast::<u64>(), VEC_WORDS);
         wr_off(bs, OFF_BS_NRAW, a.n as u16);
         wr_off(bs, OFF_BS_NACT, na);
         wr_off(bs, OFF_BS_ALL_ACT, c_int::from(na) == a.n);
@@ -168,14 +164,13 @@ pub unsafe extern "C" fn sift_r3_rs_arms_mask(
         let ncols = unsafe { rd_off::<c_int>(s, OFF_AS_NCOLS) }.max(0) as usize;
         let cols_base = unsafe { rd_off::<*const u8>(s, OFF_AS_COLS) };
         for p in 0..npred {
-            let v = unsafe { rd_off::<c_int>(preds_base.add(p * PRED_SIZE).cast(), OFF_PRED_VEC) };
+            let v = unsafe { rd_off::<c_int>(preds_base.add(p * PRED_SIZE), OFF_PRED_VEC) };
             if v < 0 || v >= nfcols {
                 continue;
             }
             let mut seen = false;
             for q in 0..p {
-                let qv =
-                    unsafe { rd_off::<c_int>(preds_base.add(q * PRED_SIZE).cast(), OFF_PRED_VEC) };
+                let qv = unsafe { rd_off::<c_int>(preds_base.add(q * PRED_SIZE), OFF_PRED_VEC) };
                 if qv == v {
                     seen = true;
                     break;
@@ -187,7 +182,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_mask(
             let vec_ptr = unsafe { *argvec.add((fvec + v) as usize) };
             for i in 0..ncols {
                 let cptr = unsafe { cols_base.add(i * AGG_COL_SIZE) };
-                let lane = unsafe { rd_off::<bool>(cptr.cast(), OFF_AC_LANE) };
+                let lane = unsafe { rd_off::<bool>(cptr, OFF_AC_LANE) };
                 let cvec = unsafe { cptr.add(OFF_AC_VEC).cast::<CSiftVec>() };
                 if !lane && cvec == vec_ptr {
                     unsafe {
@@ -304,7 +299,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
             SIFT_VET_VM
         };
         let lead_stats = unsafe { rd_off::<*mut u64>(lead, OFF_AS_STATS) };
-        let lead_bs_mask = unsafe { lead.cast::<u8>().add(OFF_AS_BS + OFF_BS_MASK).cast::<u64>() };
+        let lead_bs_mask = unsafe { lead.byte_add(OFF_AS_BS + OFF_BS_MASK).cast::<u64>() };
         let mut off = 0i32;
         while off < b.n {
             let n = (VEC_LEN as c_int).min(b.n - off);
@@ -403,9 +398,9 @@ unsafe fn gate_pred_to_col(
             for i in 0..sn as usize {
                 let sv = unsafe { src.add(i * PRED_VAL_SIZE) };
                 if kind == SPK_INT as i32 {
-                    unsafe { (*vals.add(i)).v_bits = rd_off::<u64>(sv.cast(), 0) };
+                    unsafe { (*vals.add(i)).v_bits = rd_off::<u64>(sv, 0) };
                 } else {
-                    unsafe { (*vals.add(i)).v_bits = rd_off::<f64>(sv.cast(), 0).to_bits() };
+                    unsafe { (*vals.add(i)).v_bits = rd_off::<f64>(sv, 0).to_bits() };
                 }
             }
             out.vals = vals;
@@ -448,7 +443,7 @@ unsafe fn arms_zones(
             .cast::<CSiftColPrune>();
     for i in 0..narms {
         let si = unsafe { a.s.add(i * AGG_SCAN_SIZE).cast::<c_void>() };
-        let arm_i = unsafe { arms.cast::<u8>().add(i * ARM_SIZE).cast::<c_void>() };
+        let arm_i = unsafe { arms.byte_add(i * ARM_SIZE).cast::<c_void>() };
         let spec_i = unsafe { rd_off::<*const c_void>(si, OFF_AS_SPEC) };
         let stats_i = unsafe { rd_off::<*mut c_void>(si, OFF_AS_STATS) };
         let star_i = unsafe { rd_off::<*mut c_void>(arm_i, OFF_ARM_STAR) };
@@ -566,8 +561,8 @@ unsafe fn arms_zones(
 pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
     cohort: *mut c_void,
     arms: *const c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
     snap: *mut c_void,
@@ -598,7 +593,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
         let mut total_cols = 0usize;
         for i in 0..narms {
             let si = unsafe { scans.add(i * AGG_SCAN_SIZE).cast::<c_void>() };
-            let arm_i = unsafe { arms.cast::<u8>().add(i * ARM_SIZE).cast::<c_void>() };
+            let arm_i = unsafe { arms.byte_add(i * ARM_SIZE).cast::<c_void>() };
             unsafe {
                 wr_off(
                     si,
@@ -698,7 +693,8 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
             }
             if sq.possible {
                 let mut nzones = 0i32;
-                let zones = unsafe { arms_zones(&a, arms, heap, schema, first, &mut nzones, err) };
+                let zones =
+                    unsafe { arms_zones(&a, arms, heap.cast(), schema, first, &mut nzones, err) };
                 return_on_error!(err);
                 let mut want_dict = false;
                 for i in 0..narms {
@@ -757,7 +753,8 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
             return_on_error!(err);
             unsafe { wr_off(lead, OFF_AS_ROUTER, router) };
             let mut nzones = 0i32;
-            let zones = unsafe { arms_zones(&a, arms, index, schema, first, &mut nzones, err) };
+            let zones =
+                unsafe { arms_zones(&a, arms, index.cast(), schema, first, &mut nzones, err) };
             return_on_error!(err);
             unsafe {
                 sift_f2as_pg_agg_arms_scan_run(
@@ -781,7 +778,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
         if !err_failed(err) {
             for i in 0..narms {
                 let si = unsafe { scans.add(i * AGG_SCAN_SIZE).cast::<c_void>() };
-                let arm_i = unsafe { arms.cast::<u8>().add(i * ARM_SIZE).cast::<c_void>() };
+                let arm_i = unsafe { arms.byte_add(i * ARM_SIZE).cast::<c_void>() };
                 let star_i = unsafe { rd_off::<*mut c_void>(arm_i, OFF_ARM_STAR) };
                 unsafe { sift_f2as_pg_agg_scan_end(si, star_i, err) };
                 return_on_error!(err);
@@ -803,8 +800,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_set_rows_bound(
         let cols_base = unsafe { rd_off::<*const u8>(s, OFF_AS_COLS) };
         let mut sink_leaf = 0i32;
         for i in 0..(col as usize) {
-            let leaf =
-                unsafe { rd_off::<c_int>(cols_base.add(i * AGG_COL_SIZE).cast(), OFF_AC_LEAF) };
+            let leaf = unsafe { rd_off::<c_int>(cols_base.add(i * AGG_COL_SIZE), OFF_AC_LEAF) };
             if leaf >= 0 {
                 sink_leaf += 1;
             }

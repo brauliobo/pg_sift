@@ -17,7 +17,7 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::cd::delta_events::sift_epq_ack_on_mvcc_fetch;
@@ -159,7 +159,7 @@ struct ValidateParts {
 }
 
 struct ScanStateRs {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *mut c_void,
     flags: u32,
     par: *mut c_void,
@@ -258,7 +258,7 @@ unsafe extern "C" fn sc_par_sub(e: c_int, sub: u32, par: u32, _a: *mut c_void) {
     }
 }
 
-pub unsafe fn sc_par_estimate_try(rel: *mut c_void) -> Result<usize, SiftError> {
+pub unsafe fn sc_par_estimate_try(rel: *mut HostRel) -> Result<usize, SiftError> {
     host_try(|eb| unsafe { sift_r3_stage_flush_with_deletes(rel, eb) })?;
     let mut cx_io = CSiftF2PgIo {
         p2: unsafe { crate::pg_leaf::sift_f2_pg_top_xact_cx() },
@@ -329,14 +329,14 @@ pub unsafe fn sc_par_estimate_try(rel: *mut c_void) -> Result<usize, SiftError> 
     Ok(bytes)
 }
 
-pub unsafe fn sc_par_init_try(rel: *mut c_void, pscan: *mut c_void) -> Result<usize, SiftError> {
+pub unsafe fn sc_par_init_try(rel: *mut HostRel, pscan: *mut c_void) -> Result<usize, SiftError> {
     let rid = crate::pg_leaf::rel_id(rel);
     let raw = sift_rs_f2_par_img_take(rid);
     let im = unsafe { Box::from_raw(raw.cast::<ParImage>()) };
     d_op(
         15,
         &mut CSiftF2PgIo {
-            p0: rel,
+            p0: rel.cast(),
             p1: pscan,
             a: 0,
             ..Default::default()
@@ -349,7 +349,7 @@ pub unsafe fn sc_par_init_try(rel: *mut c_void, pscan: *mut c_void) -> Result<us
         let _ = d_op(
             22,
             &mut CSiftF2PgIo {
-                p0: rel,
+                p0: rel.cast(),
                 p1: cur,
                 ..Default::default()
             },
@@ -471,7 +471,7 @@ pub unsafe fn sc_page_try(sc: *mut c_void, cr: bool) -> Result<*mut c_void, Sift
 
 pub unsafe fn sc_tid_valid_try(sc: *mut c_void, b: u32, off: u16) -> Result<bool, SiftError> {
     let rel = unsafe { crate::pg_leaf::aux::scan_rel(sc) };
-    let nb = crate::pg_leaf::page_smp::virtual_blocks(rel)?;
+    let nb = crate::pg_leaf::page_smp::virtual_blocks(rel.cast())?;
     let clamped = nb.min(u64::from(INVALID_BLOCK_NUMBER));
     Ok(u64::from(b) < clamped && off >= 1 && u32::from(off) <= SIFT_TBL_ROWS_PER_VBLOCK)
 }

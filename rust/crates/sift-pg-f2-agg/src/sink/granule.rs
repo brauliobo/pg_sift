@@ -71,7 +71,7 @@ unsafe fn poison_live_by_tag(
     err: *mut SiftErrBuf,
     pred: impl Fn(u8) -> bool,
 ) -> bool {
-    let gv = unsafe { p.cast::<u8>().add(OFF_GV).cast::<c_void>() };
+    let gv = unsafe { p.byte_add(OFF_GV).cast::<c_void>() };
     unsafe { sift_f2as_pg_gran_read(gv, leaf, 2, tag.cast(), ptr::null_mut(), 0, err) };
     if err_failed(err) {
         unsafe { sift_r3_pg_mcxt_switch(old_cx) };
@@ -156,15 +156,15 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
     let dir = unsafe { pull_field::<*const CGranuleDesc>(p, OFF_DIR) };
     let dv = unsafe { pull_field::<*const c_void>(p, OFF_DV) };
     let snap = unsafe { pull_field::<*mut c_void>(p, OFF_SNAP) };
-    let lg = unsafe { p.cast::<u8>().add(OFF_LG).cast::<CSiftLazyGranule>() };
-    let gv = unsafe { p.cast::<u8>().add(OFF_GV).cast::<c_void>() };
+    let lg = unsafe { p.byte_add(OFF_LG).cast::<CSiftLazyGranule>() };
+    let gv = unsafe { p.byte_add(OFF_GV).cast::<c_void>() };
     let dg = if !dv.is_null() {
         unsafe { sift_f2as_pg_dv_granule(dv, g) }
     } else {
         ptr::null()
     };
     unsafe {
-        sift_f2as_pg_lazy_gran_open(index, part, g, dir.add(g as usize), lg, gv, err);
+        sift_f2as_pg_lazy_gran_open(index.cast(), part, g, dir.add(g as usize), lg, gv, err);
     }
     if err_failed(err) {
         unsafe { sift_r3_pg_mcxt_switch(old) };
@@ -200,7 +200,7 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
         }
         return false;
     }
-    let prune = unsafe { p.cast::<u8>().add(OFF_PRUNE).cast::<c_void>() };
+    let prune = unsafe { p.byte_add(OFF_PRUNE).cast::<c_void>() };
     let _ = unsafe { sift_rs_f2_pull_prune_rows(prune, lg.cast(), gv, g, p_live, err) };
     if err_failed(err) {
         // SAFETY: restores context.
@@ -236,7 +236,7 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
         }
     }
     // SAFETY: loads head chunks.
-    unsafe { sift_f2as_pg_lazy_gran_load(index, lg, chunks, nc, err) };
+    unsafe { sift_f2as_pg_lazy_gran_load(index.cast(), lg, chunks, nc, err) };
     if err_failed(err) {
         unsafe { sift_r3_pg_mcxt_switch(old) };
         return false;
@@ -434,7 +434,7 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
         bnc += 1;
     }
     // SAFETY: guarded body chunk load.
-    unsafe { sift_f2as_pg_lazy_gran_load(index, lg, chunks, bnc, err) };
+    unsafe { sift_f2as_pg_lazy_gran_load(index.cast(), lg, chunks, bnc, err) };
     if err_failed(err) {
         // SAFETY: restores context.
         unsafe { sift_r3_pg_mcxt_switch(old) };
@@ -507,7 +507,7 @@ unsafe fn begin_slab(p: *mut c_void, err: *mut SiftErrBuf) {
     unsafe { *pull_field_mut::<bool>(p, OFF_SLAB_PENDING) = false };
 
     let index = unsafe { pull_field::<*mut c_void>(p, OFF_INDEX) };
-    let f_ptr = unsafe { sift_f2as_pg_f2_rel(index, err) };
+    let f_ptr = unsafe { sift_f2as_pg_f2_rel(index.cast(), err) };
     if err_failed(err) || f_ptr.is_null() {
         unsafe { sift_r3_pg_mcxt_switch(old) };
         return;
@@ -516,7 +516,7 @@ unsafe fn begin_slab(p: *mut c_void, err: *mut SiftErrBuf) {
     unsafe { *rb_ptr = ptr::null_mut() };
     let _ = unsafe {
         sift_f2as_pg_l0_slab_read(
-            index,
+            index.cast(),
             0,
             ptr::null(),
             u32::MAX,
@@ -568,8 +568,8 @@ unsafe fn begin_slab(p: *mut c_void, err: *mut SiftErrBuf) {
 
 /// Internal Rust helper replacing `index_host.advance` (`ext.c`).
 unsafe fn pull_index_advance_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
-    let prune = unsafe { p.cast::<u8>().add(OFF_PRUNE).cast::<c_void>() };
-    let stats = unsafe { p.cast::<u8>().add(OFF_STATS).cast::<c_void>() };
+    let prune = unsafe { p.byte_add(OFF_PRUNE).cast::<c_void>() };
+    let stats = unsafe { p.byte_add(OFF_STATS).cast::<c_void>() };
     loop {
         let part = unsafe { pull_field::<*mut c_void>(p, OFF_PART) };
         let spec = unsafe { pull_spec(p) };

@@ -9,7 +9,7 @@ use core::mem::size_of;
 use core::ptr;
 use std::ffi::{c_char, c_int, c_void};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
@@ -45,7 +45,7 @@ struct HeapDeadRs {
 }
 
 unsafe fn open_dv_walk_state(
-    index: *mut c_void,
+    index: *mut HostRel,
     log: *mut c_void,
     hz: u32,
     eb: *mut SiftErrBuf,
@@ -101,19 +101,20 @@ pub(crate) unsafe fn sift_cpg_mnt_op(
             cr.p[5] = old.cast();
             cr.p[1] = ptr::null_mut();
             cr.b[0] = false;
-            let q = unsafe { crate::leaf::helpers::maintenance_index_info(index) };
+            let q = unsafe { crate::leaf::helpers::maintenance_index_info(index.cast()) };
             let q2 = unsafe { pg::rows_test_no_track() };
             if q.8 && q.9 && q2.3 {
                 let mut snap = ptr::null_mut();
-                let st =
-                    unsafe { sift_rs_col_dir_read(index, 0, false, ptr::null(), &mut snap, eb) };
+                let st = unsafe {
+                    sift_rs_col_dir_read(index.cast(), 0, false, ptr::null(), &mut snap, eb)
+                };
                 if st != SiftStatus::Ok {
                     return st;
                 }
                 crate::try_status!(unsafe { maint_use_partitions_rs(snap, eb) });
                 let ver =
                     unsafe { (*snap.cast::<crate::store::store_ops::CSiftDirSnapshot>()).version };
-                let myoid = unsafe { sift_cpg_rel_oid(index) };
+                let myoid = unsafe { sift_cpg_rel_oid(index.cast()) };
                 if maint_part_kb.load(core::sync::atomic::Ordering::Relaxed) != 0
                     && !(cr.u[0] as u32 == myoid && cr.u[1] == u64::from(ver))
                 {
@@ -167,17 +168,18 @@ pub(crate) unsafe fn sift_cpg_mnt_op(
                 kind: 0,
                 data: (&raw mut a).cast(),
             };
-            unsafe { ma.apply(index, eb) }
+            unsafe { ma.apply(index.cast(), eb) }
         }
         4 => {
             let index = cr.p[0];
             let log = cr.p[1];
             let _wc =
                 crate::pg_value!(unsafe { pg::raw::wal_snapshot_conflict(index, cr.u[1], eb) });
-            let (ws, rs) = match unsafe { open_dv_walk_state(index, log, cr.u[0] as u32, eb) } {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let (ws, rs) =
+                match unsafe { open_dv_walk_state(index.cast(), log, cr.u[0] as u32, eb) } {
+                    Ok(v) => v,
+                    Err(st) => return st,
+                };
             cr.p[2] = ws.cast();
             cr.p[3] = rs;
             SiftStatus::Ok
@@ -238,7 +240,7 @@ pub(crate) unsafe fn sift_cpg_mnt_op(
             if op == 6 && cr.u[0] > 0 {
                 return unsafe {
                     pg::raw::directory_change(
-                        ws.index,
+                        ws.index.cast(),
                         core::ptr::null_mut(),
                         core::ptr::null_mut(),
                         0,
@@ -253,7 +255,9 @@ pub(crate) unsafe fn sift_cpg_mnt_op(
         }
         7 => {
             let index = cr.p[0];
-            let st = unsafe { sift_cpg_lock_page(index, SIFT_TOMB_LOCK_BLKNO, EXCLUSIVE_LOCK, eb) };
+            let st = unsafe {
+                sift_cpg_lock_page(index.cast(), SIFT_TOMB_LOCK_BLKNO, EXCLUSIVE_LOCK, eb)
+            };
             if st != SiftStatus::Ok {
                 return st;
             }
@@ -268,7 +272,7 @@ pub(crate) unsafe fn sift_cpg_mnt_op(
             };
             cr.b[0] = has_dv;
             if has_dv {
-                let (ws, rs) = match unsafe { open_dv_walk_state(index, log, 0, eb) } {
+                let (ws, rs) = match unsafe { open_dv_walk_state(index.cast(), log, 0, eb) } {
                     Ok(v) => v,
                     Err(st) => return st,
                 };
@@ -287,7 +291,7 @@ pub(crate) unsafe fn sift_cpg_mnt_op(
                 }
                 unsafe {
                     pg::raw::tomb_append_many(
-                        ws.index,
+                        ws.index.cast(),
                         ws.log,
                         cp.as_mut_ptr().cast(),
                         i64::from(ws.cur_n),
@@ -319,7 +323,7 @@ pub(crate) unsafe fn sift_cpg_mnt_op(
                 }
                 unsafe {
                     pg::raw::tomb_append_many(
-                        ws.index,
+                        ws.index.cast(),
                         ws.log,
                         mk.as_mut_ptr().cast(),
                         nm as i64,
@@ -339,7 +343,7 @@ pub(crate) unsafe fn sift_cpg_mnt_op(
             if cr.b[0] {
                 let CpgDirRead {
                     snap, segs, nsegs, ..
-                } = match unsafe { cpg_dir_read(index, eb) } {
+                } = match unsafe { cpg_dir_read(index.cast(), eb) } {
                     Ok(d) => d,
                     Err(st) => return st,
                 };
@@ -356,21 +360,22 @@ pub(crate) unsafe fn sift_cpg_mnt_op(
             let oc = crate::pg_value!(unsafe { pg::raw::col_leaf_stats(index, eb) });
             cr.b[0] = oc != 0;
             if cr.b[0] {
-                let fc = crate::pg_value!(unsafe { pg::raw::table_index_fetch_begin(heap, eb) });
+                let fc =
+                    crate::pg_value!(unsafe { pg::raw::table_index_fetch_begin(heap.cast(), eb) });
                 let scan = fc.0 as usize as *mut c_void;
                 let dead_cb = fc.1;
                 let mut slot = ptr::null_mut();
                 crate::try_status!(unsafe {
-                    crate::col::pg_prim::sift_cpg_slot_create(heap, &mut slot, eb)
+                    crate::col::pg_prim::sift_cpg_slot_create(heap.cast(), &mut slot, eb)
                 });
                 let mut nblocks = 0u32;
-                let st = unsafe { sift_cpg_rel_nblocks(heap, &mut nblocks, eb) };
+                let st = unsafe { sift_cpg_rel_nblocks(heap.cast(), &mut nblocks, eb) };
                 if st != SiftStatus::Ok {
                     return st;
                 }
                 let CpgDirRead {
                     snap, segs, nsegs, ..
-                } = match unsafe { cpg_dir_read(index, eb) } {
+                } = match unsafe { cpg_dir_read(index.cast(), eb) } {
                     Ok(d) => d,
                     Err(st) => return st,
                 };
@@ -436,7 +441,8 @@ pub(crate) unsafe fn sift_cpg_mnt_op(
             let has_j = unsafe { pg::maint_atttypid(index) != 0 };
             let mut found = false;
             if has_j {
-                let rc = crate::pg_value!(unsafe { pg::raw::run_in_subxact(index, heap, eb) });
+                let rc =
+                    crate::pg_value!(unsafe { pg::raw::run_in_subxact(index, heap.cast(), eb) });
                 found = rc != 0;
             }
             if !found {
@@ -446,10 +452,10 @@ pub(crate) unsafe fn sift_cpg_mnt_op(
                     data: (&raw mut rg).cast(),
                 };
 
-                crate::try_status!(unsafe { ma.apply(index, eb) });
+                crate::try_status!(unsafe { ma.apply(index.cast(), eb) });
                 return unsafe {
                     sift_cpg_log_maint(
-                        index,
+                        index.cast(),
                         c"flagged the string roots of".as_ptr(),
                         st_ts,
                         nd as i64,
@@ -493,29 +499,31 @@ pub(crate) unsafe fn run_worker_body_rs(
                 if qc.1 {
                     if pass == 0 {
                         let (mut rd, mut sd) = (false, false);
-                        let _ = unsafe { sift_rs_maint_wbuf_read_due_idx(idx, &mut rd, eb) };
+                        let _ = unsafe { sift_rs_maint_wbuf_read_due_idx(idx.cast(), &mut rd, eb) };
                         if !rd {
-                            let _ = unsafe { sift_rs_maint_wbuf_share_due_idx(idx, &mut sd, eb) };
+                            let _ = unsafe {
+                                sift_rs_maint_wbuf_share_due_idx(idx.cast(), &mut sd, eb)
+                            };
                         }
                         if rd || sd {
                             let mut sg = 0u64;
-                            let _ = unsafe { sift_rs_cwbuf_seal(idx, true, &mut sg, eb) };
+                            let _ = unsafe { sift_rs_cwbuf_seal(idx.cast(), true, &mut sg, eb) };
                         }
                     } else {
                         let mut fd = false;
-                        let _ = unsafe { sift_rs_col_fold_due(idx, &mut fd, eb) };
+                        let _ = unsafe { sift_rs_col_fold_due(idx.cast(), &mut fd, eb) };
                         if fd {
                             let fs = unsafe { sift_cpg_now_ts() };
                             let mut rem = 0u64;
-                            let st = unsafe { sift_rs_col_fold_marks(idx, &mut rem, eb) };
+                            let st = unsafe { sift_rs_col_fold_marks(idx.cast(), &mut rem, eb) };
                             if st != SiftStatus::Ok {
-                                unsafe { sift_cpg_index_close(idx, ROW_EXCLUSIVE_LOCK) };
+                                unsafe { sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK) };
                                 return st;
                             }
                             if rem > 0 {
                                 let _ = unsafe {
                                     sift_cpg_log_maint(
-                                        idx,
+                                        idx.cast(),
                                         c"folded the marks of the log into".as_ptr(),
                                         fs,
                                         rem as i64,
@@ -528,7 +536,7 @@ pub(crate) unsafe fn run_worker_body_rs(
                         }
                     }
                 }
-                unsafe { sift_cpg_index_close(idx, ROW_EXCLUSIVE_LOCK) };
+                unsafe { sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK) };
             }
             crate::pg_value!(unsafe { pg::raw::commit_transaction_command(eb) });
         }
@@ -544,7 +552,7 @@ pub(crate) unsafe fn run_worker_body_rs(
             unsafe { *name = dup as *const c_char };
             let (st, pc) = unsafe { pg::raw::mops_promote(idx, eb) };
             if st != SiftStatus::Ok {
-                unsafe { sift_cpg_index_close(idx, ROW_EXCLUSIVE_LOCK) };
+                unsafe { sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK) };
                 return st;
             }
             if (pc as i64) > 0 {
@@ -553,7 +561,7 @@ pub(crate) unsafe fn run_worker_body_rs(
             } else {
                 let (st, mc) = unsafe { pg::raw::mops_merge_step(idx, eb) };
                 if st != SiftStatus::Ok {
-                    unsafe { sift_cpg_index_close(idx, ROW_EXCLUSIVE_LOCK) };
+                    unsafe { sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK) };
                     return st;
                 }
                 if mc != 0 {
@@ -561,11 +569,11 @@ pub(crate) unsafe fn run_worker_body_rs(
 
                     unsafe { pg::raw::worker_ok(idx, 1, began, eb) };
                 } else {
-                    let st_lk = unsafe { sift_cpg_maint_lock(idx, false, eb) };
+                    let st_lk = unsafe { sift_cpg_maint_lock(idx.cast(), false, eb) };
                     if st_lk != SiftStatus::Ok {
                         ws.res = 3;
                     } else {
-                        let _ = unsafe { sift_cpg_maint_unlock(idx, eb) };
+                        let _ = unsafe { sift_cpg_maint_unlock(idx.cast(), eb) };
                         if ws.last && ws.worked {
                             unsafe { pg::raw::mops_cut_free_end(idx, eb) };
                         }
@@ -573,7 +581,7 @@ pub(crate) unsafe fn run_worker_body_rs(
                 }
             }
         }
-        unsafe { sift_cpg_index_close(idx, ROW_EXCLUSIVE_LOCK) };
+        unsafe { sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK) };
     }
 
     unsafe { pg::raw::commit_transaction_command(eb).0 }

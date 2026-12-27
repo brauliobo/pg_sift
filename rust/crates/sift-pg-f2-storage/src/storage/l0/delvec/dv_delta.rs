@@ -1,10 +1,10 @@
 //! Live C-ABI cutover replacing `src/col/f2/del/delvec_delta.c`.
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use std::collections::HashMap;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::delvec_algo::{
     DvDecodeErr, dv_decode_delta_chunk_hdr, dv_decode_delta_chunk_rows, dv_decode_granule_rows,
     dv_decode_granule_xmax, dv_gran_merge_union,
@@ -681,7 +681,7 @@ pub(super) fn bare_rows(
 }
 
 pub(super) fn dv_head_page(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     gen_id: u64,
     page: &mut [u8; SIFT_PAGE_PAYLOAD],
@@ -720,7 +720,7 @@ pub(super) fn dv_head_page(
     Ok(h)
 }
 
-pub(crate) fn dv_stamp_impl(rel: *mut c_void, dv_blk: u32) -> Result<CChainStamp, SiftError> {
+pub(crate) fn dv_stamp_impl(rel: *mut HostRel, dv_blk: u32) -> Result<CChainStamp, SiftError> {
     let mut page = [0u8; SIFT_PAGE_PAYLOAD];
     let mut lsn = 0u64;
     let h = dv_head_page(rel, dv_blk, 0, &mut page, &mut lsn)?;

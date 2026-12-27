@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, f2_mcxt_switch, f2_op_err, f2_palloc_in, ptr_off_mut, rd_off,
@@ -78,8 +78,8 @@ pub unsafe fn sift_r3_pg_sort_ios_fill_slot(
                 .i(1, leaf)
                 .p(0, store.cast_mut())
                 .p(1, ar.p[2])
-                .p(2, (cell as *const CSiftCell).cast_mut().cast())
-                .p(3, cx.cast());
+                .p(2, (cell as *const CSiftCell).cast_mut())
+                .p(3, cx);
             if unsafe { sift_f2as_scalar_datum(&mut dr, err) } != SiftStatus::Ok {
                 return false;
             }
@@ -93,7 +93,7 @@ pub unsafe fn sift_r3_pg_sort_ios_fill_slot(
 pub unsafe fn sift_r3_pg_sort_ios_answers(
     guard: *mut c_void,
     snap: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     addr: u64,
     vmbuf: *mut c_int,
     err: *mut SiftErrBuf,
@@ -110,7 +110,7 @@ pub unsafe fn sift_r3_pg_sort_ios_answers(
     let mut vr = SiftF2AsPgReq::default()
         .u(0, (addr >> 16) as u32)
         .p(0, rel)
-        .p(1, vmbuf.cast());
+        .p(1, vmbuf);
     if unsafe { sift_f2as_visibility(&mut vr, err) } != SiftStatus::Ok
         || (vr.u32s[1] & VISIBILITYMAP_ALL_VISIBLE as u32) == 0
     {
@@ -309,8 +309,7 @@ pub unsafe fn sift_r3_pg_sort_cursor_step(
         let mut cr = SiftF2AsPgReq::sub(3)
             .i(1, i as c_int)
             .i(2, r)
-            .p(0, rows.cast())
-            .p(1, unsafe { row_out.add(lf as usize).cast() });
+            .ptrs((rows, unsafe { row_out.add(lf as usize) }));
         if unsafe { f2_op_err(8, &mut cr, err) } != SiftStatus::Ok {
             return false;
         }
@@ -343,7 +342,7 @@ pub unsafe fn sift_r3_pg_sort_call_vet(
     let mut r = SiftF2AsPgReq::default()
         .p(
             0,
-            vet.map_or(ptr::null_mut(), |f| (f as *const ()).cast_mut().cast()),
+            vet.map_or(ptr::null_mut(), |f| (f as *const ()).cast_mut()),
         )
         .p(1, vet_arg)
         .p(2, guard)
@@ -403,8 +402,8 @@ pub(crate) unsafe fn sift_r3_pg_sort_ctx_alloc_open(
     }
     let mut chr = SiftF2AsPgReq::default()
         .p(0, ctx)
-        .p(1, q.cast_mut().cast())
-        .p(2, ch_out.cast());
+        .p(1, q.cast_mut())
+        .p(2, ch_out);
     if unsafe { sift_f2as_proj_choose(&mut chr, err) } != SiftStatus::Ok {
         return false;
     }
@@ -418,7 +417,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_ctx_alloc_open(
             nbase: rd_off(ctx, 32 + 40),
         };
     }
-    let cand: c_int = unsafe { rd_off(ch_out.cast(), 0) };
+    let cand: c_int = unsafe { rd_off(ch_out, 0) };
     if cand < 0 {
         return false;
     }
@@ -467,8 +466,8 @@ pub unsafe fn sift_r3_pg_sort_part_spec_new(
     }
     let mut r = SiftF2AsPgReq::default()
         .p(0, store.cast_mut())
-        .p(1, spec.cast_mut().cast())
-        .p(2, cols.cast_mut().cast())
+        .p(1, spec.cast_mut())
+        .p(2, cols.cast_mut())
         .p(3, pps);
     if unsafe { sift_f2as_part_spec(&mut r, err) } != SiftStatus::Ok {
         return ptr::null_mut();
@@ -566,8 +565,8 @@ pub unsafe fn sift_r3_pg_sort_open_read(
         return ptr::null_mut();
     }
     let mut r = SiftF2AsPgReq::default()
-        .p(0, unsafe { rd_off(src, 0) })
-        .p(1, part.cast_mut().cast());
+        .p(0, unsafe { rd_off::<*mut c_void>(src, 0) })
+        .p(1, part.cast_mut());
     if unsafe { sift_f2as_read_open(&mut r, err) } != SiftStatus::Ok {
         return ptr::null_mut();
     }
@@ -597,8 +596,8 @@ pub unsafe fn sift_r3_pg_sort_cursor_on_seek(
     let mut spr = SiftF2AsPgReq::default()
         .i(1, npreds)
         .p(0, pps.cast_mut())
-        .p(1, spec.cast_mut().cast())
-        .p(2, preds.cast_mut().cast())
+        .p(1, spec.cast_mut())
+        .p(2, preds.cast_mut())
         .p(3, ks_p);
     let st = unsafe { sift_f2as_seek_prepare(&mut spr, err) };
     let mut seeked = false;

@@ -1,8 +1,6 @@
 //! Format 2 `connect` orchestration (replaces `src/host_pg/f2_root_pg_connect.c`).
 
-use core::ffi::c_void;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::common::{err_from_buf, pg_rs_call};
@@ -13,7 +11,7 @@ use super::prims::{
     sift_f2s3_connect_resolve_finish_try, sift_f2s3_connect_resolve_prelude_try,
 };
 
-unsafe fn connect_resolve_impl(heap: *mut c_void, index: *mut c_void) -> Result<(), SiftError> {
+unsafe fn connect_resolve_impl(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     let mut is_ric = false;
     let st = unsafe { sift_f2s3_connect_resolve_prelude_try(heap, index, &mut is_ric, &mut eb) };
@@ -43,7 +41,7 @@ unsafe fn connect_resolve_impl(heap: *mut c_void, index: *mut c_void) -> Result<
 /// # Safety
 /// `heap` and `index` must be valid open PostgreSQL `Relation`s.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_connect_resolve(heap: *mut c_void, index: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_connect_resolve(heap: *mut HostRel, index: *mut HostRel) {
     // SAFETY: `pg_rs_call` drops all Rust locals before any PG error raise.
     unsafe {
         pg_rs_call(index, |eb| {
@@ -55,7 +53,7 @@ pub unsafe extern "C" fn sift_f2_connect_resolve(heap: *mut c_void, index: *mut 
 /// # Safety
 /// `heap` and `index` must be valid open PostgreSQL `Relation`s.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_connect_build(heap: *mut c_void, index: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_connect_build(heap: *mut HostRel, index: *mut HostRel) {
     // SAFETY: `pg_rs_call` drops all Rust locals before any PG error raise.
     unsafe {
         pg_rs_call(index, |eb| {
@@ -80,7 +78,7 @@ pub unsafe extern "C" fn sift_f2_connect_build(heap: *mut c_void, index: *mut c_
 /// # Safety
 /// `heap` and `index` must be valid open PostgreSQL `Relation`s.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_connect_alter(heap: *mut c_void, index: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_connect_alter(heap: *mut HostRel, index: *mut HostRel) {
     // SAFETY: `pg_rs_call` drops all Rust locals before any PG error raise.
     unsafe {
         pg_rs_call(index, |eb| {

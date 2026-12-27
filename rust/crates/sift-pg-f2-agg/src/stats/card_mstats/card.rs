@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use sift_abi::ffi::{CSiftCardZone, CSiftGranuleDesc};
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_REMOTE};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_f2_agg::card_fold::{StratifiedPartPick, card_view_alloc_size, choose_stratified_parts};
 
 pub(super) use super::card_abi::{CCardRel, CF2CardPart, CSiftVariantExcSummary};
@@ -209,7 +209,7 @@ unsafe fn card_view_alloc(
 }
 
 pub(super) unsafe fn card_open_part(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     locator: CRelFileLocator,
     d: *const CSiftPartDesc,
     part_id: u32,
@@ -275,7 +275,7 @@ pub(super) unsafe fn card_open_part(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn choose_parts(
-    index: *mut c_void,
+    index: *mut HostRel,
     locator: CRelFileLocator,
     store: *const c_void,
     plan: &CSiftPlanSnapshot,
@@ -424,7 +424,7 @@ unsafe fn column_bytes(plan: &CSiftPlanSnapshot, chosen: &[CardPart]) -> u64 {
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn build_view(
-    index: *mut c_void,
+    index: *mut HostRel,
     meta: &CF2ScanRelMeta,
     plan: &CSiftPlanSnapshot,
     has_l0: bool,
@@ -622,7 +622,7 @@ unsafe fn build_view(
 /// All pointers must match `sift_f2_card_build_full` in `col/f2/agg/card_int.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_card_build_full(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     is_table: bool,
     plan: *const CSiftPlanSnapshot,
     card_cx: *mut HostMemCtx,
@@ -722,14 +722,14 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
             let rel = ScanRelation::Relation.open(relid, eb);
             sift_pg_base::try_status!(err_status(eb));
             let mut meta = CF2ScanRelMeta::default();
-            if !sift_pg_scan_rel_meta(rel, is_table, &mut meta, eb) || err_failed(eb) {
-                ScanRelation::Relation.close(rel, true, eb);
+            if !sift_pg_scan_rel_meta(rel.cast(), is_table, &mut meta, eb) || err_failed(eb) {
+                ScanRelation::Relation.close(rel.cast(), true, eb);
                 return err_status(eb);
             }
             let cur_cx = mcxt_cur();
             let target_cx = if cx.is_null() { cur_cx } else { cx };
             let syn_view = synopsis_load_meta_view_impl(
-                rel,
+                rel.cast(),
                 meta.schema_hash,
                 meta.ncols as u32,
                 meta.timed,
@@ -745,13 +745,13 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                             .insert((relid, is_table), (inval, cid, syn_view as usize));
                     });
                 }
-                ScanRelation::Relation.close(rel, true, eb);
+                ScanRelation::Relation.close(rel.cast(), true, eb);
                 result = syn_view;
                 return err_status(eb);
             }
             let mut plan = sift_pg_card_op(
                 2,
-                rel,
+                rel.cast(),
                 ptr::null_mut(),
                 ptr::null_mut(),
                 1,
@@ -762,12 +762,12 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
             )
             .cast::<CSiftPlanSnapshot>();
             if err_failed(eb) {
-                ScanRelation::Relation.close(rel, true, eb);
+                ScanRelation::Relation.close(rel.cast(), true, eb);
                 return err_status(eb);
             }
             let has_l0 = !sift_pg_card_op(
                 3,
-                rel,
+                rel.cast(),
                 ptr::addr_of_mut!(plan).cast(),
                 target_cx.cast(),
                 0,
@@ -778,12 +778,12 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
             )
             .is_null();
             if err_failed(eb) {
-                ScanRelation::Relation.close(rel, true, eb);
+                ScanRelation::Relation.close(rel.cast(), true, eb);
                 return err_status(eb);
             }
             let mut cached = sift_pg_card_op(
                 5,
-                rel,
+                rel.cast(),
                 plan.cast(),
                 ptr::null_mut(),
                 0,
@@ -799,7 +799,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
             }
             let built = !sift_pg_card_op(
                 4,
-                rel,
+                rel.cast(),
                 plan.cast(),
                 ptr::null_mut(),
                 meta.schema_hash,
@@ -823,7 +823,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                     };
                     let mut shm_key = CCardShmKey::default();
                     let can_shm = card_shm_make_key_impl(
-                        rel,
+                        rel.cast(),
                         ptr::addr_of!(cr).cast(),
                         is_table,
                         plan.cast(),
@@ -832,7 +832,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                     );
                     card_cx = sift_pg_card_op(
                         7,
-                        rel,
+                        rel.cast(),
                         c"sift cache card stats".as_ptr().cast_mut().cast(),
                         ptr::null_mut(),
                         0,
@@ -843,12 +843,12 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                     )
                     .cast();
                     if err_failed(eb) {
-                        ScanRelation::Relation.close(rel, true, eb);
+                        ScanRelation::Relation.close(rel.cast(), true, eb);
                         return err_status(eb);
                     }
                     if can_shm {
                         view = card_shm_load_impl(
-                            rel,
+                            rel.cast(),
                             &shm_key,
                             card_cx.cast(),
                             sampled.as_mut_ptr(),
@@ -860,7 +860,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                         sift_pg_sf_stat_op(2, SIFT_STAT_LEAF_SHARED, 1, 0);
                     } else {
                         view = synopsis_load_view_impl(
-                            rel,
+                            rel.cast(),
                             plan.cast(),
                             meta.schema_hash,
                             meta.ncols as u32,
@@ -872,7 +872,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                         .cast();
                         if view.is_null() {
                             view = build_view(
-                                rel,
+                                rel.cast(),
                                 &meta,
                                 &*plan,
                                 has_l0,
@@ -882,7 +882,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                                 eb,
                             );
                             if err_failed(eb) {
-                                ScanRelation::Relation.close(rel, true, eb);
+                                ScanRelation::Relation.close(rel.cast(), true, eb);
                                 return err_status(eb);
                             }
                             (*view.cast::<CF2CardView>()).is_table = is_table;
@@ -892,7 +892,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                             (*fv).has_shm_key = true;
                             (*fv).shm_key = shm_key;
                             card_shm_store_impl(
-                                rel,
+                                rel.cast(),
                                 &shm_key,
                                 fv.cast(),
                                 sampled.as_ptr(),
@@ -904,7 +904,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                 }
                 let _ = sift_pg_card_op(
                     6,
-                    rel,
+                    rel.cast(),
                     plan.cast(),
                     view.cast(),
                     meta.schema_hash,
@@ -914,13 +914,13 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                     eb,
                 );
                 if err_failed(eb) {
-                    ScanRelation::Relation.close(rel, true, eb);
+                    ScanRelation::Relation.close(rel.cast(), true, eb);
                     return err_status(eb);
                 }
             }
             cached = sift_pg_card_op(
                 5,
-                rel,
+                rel.cast(),
                 plan.cast(),
                 ptr::null_mut(),
                 0,
@@ -930,7 +930,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                 eb,
             )
             .cast::<SiftCardStatsView>();
-            ScanRelation::Relation.close(rel, true, eb);
+            ScanRelation::Relation.close(rel.cast(), true, eb);
             if !cx.is_null() {
                 CARD_VIEW_MEMO.with(|m| {
                     m.borrow_mut()

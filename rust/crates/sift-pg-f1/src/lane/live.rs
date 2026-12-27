@@ -99,7 +99,7 @@ pub(crate) fn eb_msg(eb: &SiftErrBuf) -> &str {
 }
 
 pub(crate) fn seg_read_header_used_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     entry: &CSiftSegEntry,
     used_out: &mut u32,
     copy_out: &mut *mut u8,
@@ -487,7 +487,7 @@ impl LiveEmit {
         let mut a = SiftF1PgArgs::sub(8)
             .p(0, self.wt)
             .n(1, self.first + self.next)
-            .p(1, self.page.as_mut_ptr().cast());
+            .p(1, self.page.as_mut_ptr());
         self.next += 1;
         self.used = 0;
         pg_op(5, &mut a, err)
@@ -653,8 +653,8 @@ pub(crate) unsafe extern "C" fn live_set_dirty_cb(
 ) {
     unsafe {
         let target = *(arg.cast::<u64>());
-        let nsegs = ptr::read_unaligned(d.cast::<u8>().add(4).cast::<u16>()) as usize;
-        let segs = d.cast::<u8>().add(8).cast::<CSiftSegEntry>();
+        let nsegs = ptr::read_unaligned(d.byte_add(4).cast::<u16>()) as usize;
+        let segs = d.byte_add(8).cast::<CSiftSegEntry>();
         for i in 0..nsegs {
             if (*segs.add(i)).generation == target {
                 (*segs.add(i)).flags |= SIFT_SEG_DIRTY;
@@ -666,7 +666,7 @@ pub(crate) unsafe extern "C" fn live_set_dirty_cb(
 /* ---- Direct C-ABI exports (`src/core/f1/live/live.h`) ---- */
 
 pub unsafe fn sift_seg_read_header_used(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     entry: *const CSiftSegEntry,
     usedp: &mut u32,
 ) -> *mut c_void {
@@ -684,7 +684,7 @@ pub unsafe fn sift_seg_read_header_used(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_read_header(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     entry: *const CSiftSegEntry,
 ) -> *mut c_void {
     let mut used = 0u32;
@@ -699,7 +699,10 @@ pub unsafe fn sift_dir_clear_order(snap: *const CSiftDirSnapshot, order: *mut c_
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_seg_mark_dirty(index: *mut c_void, entry: *mut CSiftSegEntry) {
+pub unsafe extern "C" fn sift_seg_mark_dirty(
+    index: *mut sift_abi::HostRel,
+    entry: *mut CSiftSegEntry,
+) {
     unsafe {
         let e = &mut *entry;
         if (e.flags & SIFT_SEG_DIRTY) != 0 {
@@ -753,7 +756,7 @@ pub unsafe extern "C" fn sift_live_write(
                 let mut pa = SiftF1PgArgs::sub(8)
                     .p(0, wt)
                     .n(1, fst + i)
-                    .p(1, page.as_mut_ptr().cast());
+                    .p(1, page.as_mut_ptr());
                 crate::try_status!(pg_op(5, &mut pa, eb));
             }
             SiftStatus::Ok

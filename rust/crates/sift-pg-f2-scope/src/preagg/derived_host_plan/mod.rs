@@ -194,7 +194,7 @@ use crate::f2::preagg::derived_host_ops::sift_col_meta_read;
 use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
 
 #[inline]
-unsafe fn sift_f2_progress_parts(index: *mut c_void, total_rows: u64, n: c_int) {
+unsafe fn sift_f2_progress_parts(index: *mut sift_abi::HostRel, total_rows: u64, n: c_int) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_f2_progress_parts(index, total_rows, n) }
 }
@@ -206,7 +206,12 @@ unsafe fn sift_f2_progress_phase(phase: c_int) {
 }
 
 #[inline]
-unsafe fn sift_col_meta_note_ok(index: *mut c_void, job: c_int, start_ts: i64, shrunk: bool) {
+unsafe fn sift_col_meta_note_ok(
+    index: *mut sift_abi::HostRel,
+    job: c_int,
+    start_ts: i64,
+    shrunk: bool,
+) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_col_meta_note_ok(index, job, start_ts, shrunk) }
 }
@@ -384,7 +389,7 @@ pub(crate) unsafe fn sift_host_derived_plan_collect_sources(
                     arr = sift_host_derived_repalloc_sources(arr, cap);
                 }
                 *arr.add(n as usize) = sift_derived_source_part(
-                    base_rel,
+                    base_rel.cast(),
                     plan.cast(),
                     i,
                     part.cast(),
@@ -400,7 +405,7 @@ pub(crate) unsafe fn sift_host_derived_plan_collect_sources(
 }
 
 pub(crate) unsafe fn sift_host_derived_scope_pairs_changed(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     scope_root: *const SiftDerivedRecord,
 ) -> bool {
     // SAFETY: builds 1-record ledger view on stack.
@@ -414,8 +419,8 @@ pub(crate) unsafe fn sift_host_derived_scope_pairs_changed(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_host_derived_inspect_check_dirty(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     ledger: *const SiftDerivedLedger,
     scope_root: *const SiftDerivedRecord,
@@ -501,7 +506,7 @@ unsafe fn add_base_parts_leaf(
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        sift_plan_ensure_inputs(base, plan, sift_f2c_current_mem_ctx().cast(), 0);
+        sift_plan_ensure_inputs(base.cast(), plan, sift_f2c_current_mem_ctx().cast(), 0);
         let pl = *plan;
         for i in 0..(*pl).npartitions {
             let list = &*(*pl).partlists.add(i as usize);
@@ -517,8 +522,8 @@ unsafe fn add_base_parts_leaf(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     binding: *const c_void,
     full: *const SiftDerivedLedger,
     state: u8,
@@ -538,7 +543,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
         if (*ops).build.is_some() {
             let mut splan = CScopeImpactPlan::default();
             if state == SIFT_DERIVED_READY
-                && sift_scope_am_plan_impact(heap, base_rel, index, full, plan, &mut splan)
+                && sift_scope_am_plan_impact(heap, base_rel.cast(), index, full, plan, &mut splan)
             {
                 (*dirty).dirty_parts = i64::from(splan.dirty_parts);
                 (*dirty).dirty_granules = splan.dirty_granules as i64;
@@ -555,7 +560,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
                 (*dirty).full_rebuild = true;
                 if state != SIFT_DERIVED_READY || bver > (*full).header.synced_base_manifest_version
                 {
-                    add_base_parts_leaf(base_rel, &mut plan, false, dirty);
+                    add_base_parts_leaf(base_rel.cast(), &mut plan, false, dirty);
                     if (*dirty).dirty_parts == 0
                         && bver > (*full).header.synced_base_manifest_version
                     {
@@ -624,7 +629,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
                 || !is_inc_check(dplan.parts.cast(), dplan.nparts, dplan.dirty_parts);
             sift_derived_dirty_plan_free((&raw mut dplan).cast());
             if (*dirty).base_behind && (*dirty).dirty_parts == 0 && (*dirty).dirty_granules == 0 {
-                add_base_parts_leaf(base_rel, &mut plan, true, dirty);
+                add_base_parts_leaf(base_rel.cast(), &mut plan, true, dirty);
                 if (*dirty).dirty_parts > 0 {
                     (*dirty).full_rebuild = false;
                 }
@@ -639,7 +644,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
 /* ---- 3. Refresh & step direct Rust helpers ---- */
 
 pub(crate) unsafe fn sift_host_derived_read_meta_snap(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     meta_buf: *mut CColMetaPageData,
     snap: &mut CRefreshMetaSnap,
 ) {
@@ -700,13 +705,13 @@ pub(crate) unsafe fn sift_host_derived_collect_sorted_sources(
             Some(f) => f(spec),
             None => 0,
         };
-        sift_derived_sources((*base).rel, plan, bloom, budget, unchanged)
+        sift_derived_sources((*base).rel.cast(), plan, bloom, budget, unchanged)
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_host_derived_progress_build_parts_begin(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     info: *const c_void,
     total_rows: u64,
     n: c_int,
@@ -724,7 +729,7 @@ pub(crate) unsafe fn sift_host_derived_progress_build_parts_begin(
 
 #[inline]
 pub(crate) unsafe fn sift_host_derived_progress_build_parts_raw(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     total_rows: u64,
 ) {
     // SAFETY: direct call.
@@ -799,7 +804,7 @@ pub(super) unsafe fn open_cd_vis(base_rel: *mut c_void, bloom: u64, vis: *mut c_
         if snap.is_null() {
             return 0;
         }
-        sift_tbl_f2_vis_begin(vis, base_rel, snap);
+        sift_tbl_f2_vis_begin(vis, base_rel.cast(), snap);
         bloom
     }
 }

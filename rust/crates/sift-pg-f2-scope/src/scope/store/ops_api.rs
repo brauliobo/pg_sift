@@ -30,7 +30,7 @@ use super::refresh_budget::{
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_part_shape(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     d: *const c_void,
     part_id: u32,
     ngranules: *mut u32,
@@ -38,7 +38,7 @@ pub(crate) unsafe fn sift_f2s_part_shape(
 ) {
     // SAFETY: invokes `sift_rs_f2b_part_shape` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel, |eb| {
+        crate::pg_status(rel.cast(), |eb| {
             sift_rs_f2b_part_shape(rel, d, part_id, ngranules, nrows, eb)
         });
     }
@@ -49,7 +49,7 @@ pub(crate) unsafe fn sift_f2s_part_shape(
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe extern "C" fn sift_f2s_diff_parts_with_mode(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     old: *const c_void,
     mr: *const c_void,
     allow_v3_skip: bool,
@@ -57,7 +57,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_diff_parts_with_mode(
 ) {
     // SAFETY: invokes `sift_rs_f2b_diff_parts_with_mode` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel, |eb| {
+        crate::pg_status(rel.cast(), |eb| {
             sift_rs_f2b_diff_parts_with_mode(rel, old, mr, allow_v3_skip, d, eb)
         });
     }
@@ -84,7 +84,7 @@ pub(crate) unsafe fn sift_f2s_refresh_budget_attach(
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_input_slice_budget(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     full: *const c_void,
     mr: *const c_void,
     cap: u64,
@@ -94,7 +94,7 @@ pub(crate) unsafe fn sift_f2s_input_slice_budget(
     let mut ret_val = ptr::null_mut();
     // SAFETY: invokes `sift_rs_f2b_input_slice_budget` under `pg_rs_call`.
     unsafe {
-        crate::pg_result(rel, || {
+        crate::pg_result(rel.cast(), || {
             sift_rs_f2b_input_slice_budget(rel, full, mr, cap, partial_out, total_out, &mut ret_val)
         });
     }
@@ -106,11 +106,13 @@ pub(crate) unsafe fn sift_f2s_input_slice_budget(
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_scope_request_refresh(rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_f2_scope_request_refresh(rel: *mut sift_abi::HostRel) -> bool {
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_request_refresh` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel, |eb| sift_rs_f2b_request_refresh(rel, &mut ret_val, eb));
+        crate::pg_status(rel.cast(), |eb| {
+            sift_rs_f2b_request_refresh(rel, &mut ret_val, eb)
+        });
     }
     ret_val
 }
@@ -120,8 +122,8 @@ pub unsafe extern "C" fn sift_f2_scope_request_refresh(rel: *mut c_void) -> bool
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_mem_open(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     store: *const c_void,
     sc: *const c_void,
     write: bool,
@@ -309,14 +311,14 @@ pub(crate) unsafe fn sift_f2s_mem_slab(
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe extern "C" fn sift_f2s_absorb(
     p: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     diff: *const CSiftF2PartDiff,
     hits: *mut CSiftScopeRowHits,
 ) -> *mut c_void {
     let mut ret_val = ptr::null_mut();
     // SAFETY: invokes `sift_rs_f2b_absorb` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel, |eb| {
+        crate::pg_status(rel.cast(), |eb| {
             sift_rs_f2b_absorb(p, rel, diff, hits, &mut ret_val, eb)
         });
     }
@@ -331,7 +333,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_parts_meta(p: *mut c_void, meta: *const
     // SAFETY: invokes `sift_rs_f2b_parts_meta` under `pg_rs_call`.
     unsafe {
         let rel = super::parts_rel(p.cast());
-        crate::pg_status(rel, |eb| sift_rs_f2b_parts_meta(p, meta.cast(), eb));
+        crate::pg_status(rel.cast(), |eb| sift_rs_f2b_parts_meta(p, meta.cast(), eb));
     }
 }
 
@@ -350,7 +352,9 @@ pub(crate) unsafe fn sift_f2s_exclude_absorbed(
     // SAFETY: invokes `sift_rs_f2b_exclude_absorbed` under `pg_rs_call`.
     unsafe {
         let rel = super::parts_rel(p.cast());
-        crate::pg_result(rel, || sift_rs_f2b_exclude_absorbed(p, s, g, at, n, r));
+        crate::pg_result(rel.cast(), || {
+            sift_rs_f2b_exclude_absorbed(p, s, g, at, n, r)
+        });
     }
 }
 
@@ -359,13 +363,13 @@ pub(crate) unsafe fn sift_f2s_exclude_absorbed(
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_absorbed_verify(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     base: *mut c_void,
     m: *const c_void,
 ) {
     // SAFETY: invokes `sift_rs_f2b_absorbed_verify` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(index, |eb| {
+        crate::pg_status(index.cast(), |eb| {
             sift_rs_f2b_absorbed_verify(index, base, m.cast(), eb)
         });
     }
@@ -384,7 +388,7 @@ pub(crate) unsafe fn sift_f2s_gran_counted(
     // SAFETY: invokes `sift_rs_f2b_gran_counted` under `pg_rs_call`.
     unsafe {
         let rel = super::parts_rel(p.cast());
-        crate::pg_status(rel, |eb| {
+        crate::pg_status(rel.cast(), |eb| {
             sift_rs_f2b_gran_counted(p.cast(), s.cast(), gm, &mut ret_val, eb)
         });
     }
@@ -396,7 +400,7 @@ pub(crate) unsafe fn sift_f2s_gran_counted(
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe extern "C" fn sift_f2s_diff_deltas(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *const c_void,
     sc: *const c_void,
     old: *const c_void,
@@ -405,7 +409,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_diff_deltas(
 ) {
     // SAFETY: invokes `sift_rs_f2b_diff_deltas` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel, |eb| {
+        crate::pg_status(rel.cast(), |eb| {
             sift_rs_f2b_diff_deltas(rel, store, sc.cast(), old.cast(), mr.cast(), d, eb)
         });
     }
@@ -417,7 +421,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_diff_deltas(
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_plan_deltas_unread(
     base: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     meta: *const c_void,
     plan: *const c_void,
     min_absorb: u64,
@@ -425,7 +429,7 @@ pub(crate) unsafe fn sift_f2s_plan_deltas_unread(
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_plan_deltas_unread` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(base, |eb| {
+        crate::pg_status(base.cast(), |eb| {
             sift_rs_f2b_plan_deltas_unread(
                 base,
                 index,
@@ -455,7 +459,9 @@ pub(crate) unsafe fn sift_f2s_maps_decode(
     // SAFETY: invokes `sift_rs_f2b_maps_decode` under `pg_rs_call`.
     unsafe {
         let rel = super::parts_rel(p.cast());
-        crate::pg_result(rel, || sift_rs_f2b_maps_decode(p, s, v, at, map_mask, r));
+        crate::pg_result(rel.cast(), || {
+            sift_rs_f2b_maps_decode(p, s, v, at, map_mask, r)
+        });
     }
 }
 
@@ -478,7 +484,7 @@ pub(crate) unsafe fn sift_f2s_list_cube_attach(
     // SAFETY: invokes `sift_rs_f2b_list_cube_attach` under `pg_rs_call`.
     unsafe {
         let rel = super::cursor_rel(scan.cast());
-        crate::pg_result(rel, || {
+        crate::pg_result(rel.cast(), || {
             sift_rs_f2b_list_cube_attach(
                 scan,
                 b,
@@ -522,7 +528,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_member_mask(
     // SAFETY: invokes `sift_rs_f2b_member_mask` under `pg_rs_call`.
     unsafe {
         let rel = super::parts_rel(arg.cast());
-        crate::pg_status(rel, |eb| {
+        crate::pg_status(rel.cast(), |eb| {
             sift_rs_f2b_member_mask(arg, members, n, first, ng, keep, eb)
         });
     }
@@ -544,6 +550,8 @@ pub(crate) unsafe fn sift_f2s_span_rows(
     // SAFETY: invokes `sift_rs_f2b_span_rows` under `pg_rs_call`.
     unsafe {
         let rel = super::parts_rel(p.cast());
-        crate::pg_result(rel, || sift_rs_f2b_span_rows(p, s, g, r, gone, ngone, dead));
+        crate::pg_result(rel.cast(), || {
+            sift_rs_f2b_span_rows(p, s, g, r, gone, ngone, dead)
+        });
     }
 }

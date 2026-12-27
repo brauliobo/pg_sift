@@ -11,7 +11,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_shm::RelFileLocator;
 use sift_table_am::chain_cache::{
     CHAIN_INVALID_BLOCK, CacheRelLocator, ChainCacheCore, ChainFitsFast, ChainKey, ChainPageStamp,
@@ -129,7 +129,7 @@ struct CcRelInfo {
     appends: u64,
 }
 
-unsafe fn read_cc_rel_info(rel: *mut c_void, entry: *const c_void) -> CcRelInfo {
+unsafe fn read_cc_rel_info(rel: *mut HostRel, entry: *const c_void) -> CcRelInfo {
     let mut raw_loc = RelFileLocator::default();
     let mut info = CcRelInfo {
         loc: CacheRelLocator::default(),
@@ -187,7 +187,7 @@ pub extern "C" fn sift_rs_cc_invalidate(hashvalue: u32) {
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_pend_del_log(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const c_void,
     captured_version: u64,
     epoch: u64,
@@ -340,7 +340,7 @@ pub unsafe fn sift_rs_pend_del_log(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_log_fits(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const c_void,
     anchor: *const CSiftColDeltaAnchor,
     fits_out: &mut bool,
@@ -401,7 +401,7 @@ pub unsafe fn sift_rs_col_delta_log_fits(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_log(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const c_void,
     tv: *const c_void,
     appends: u64,

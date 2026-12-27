@@ -68,8 +68,7 @@ pub unsafe fn sift_lookup_rdep_dirty_granules(
     }
     // SAFETY: `dlp` is a valid 408-byte `SiftDerivedListPart`.
     let rdep_data = unsafe {
-        dlp.cast::<u8>()
-            .add(DLP_OFF_RDEP_DATA)
+        dlp.byte_add(DLP_OFF_RDEP_DATA)
             .cast::<*const c_void>()
             .read()
     };
@@ -77,7 +76,7 @@ pub unsafe fn sift_lookup_rdep_dirty_granules(
         return false;
     }
     // SAFETY: `dlp` is valid.
-    let rdep_len = unsafe { dlp.cast::<u8>().add(DLP_OFF_RDEP_LEN).cast::<u64>().read() };
+    let rdep_len = unsafe { dlp.byte_add(DLP_OFF_RDEP_LEN).cast::<u64>().read() };
     // SAFETY: `dirty` is valid.
     let dv = unsafe { &*dirty };
     if !dv.entity_unchanged && (!dv.entity_exact || dv.entity_unkeyed_add) {

@@ -9,7 +9,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::SiftMemTrackerC;
@@ -160,8 +160,8 @@ pub(super) unsafe fn price_cb_impl(
 }
 
 pub(super) unsafe fn colb_spill_price(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     info: *mut c_void,
     total_rows: u64,
 ) -> Result<f64, SiftError> {
@@ -207,7 +207,7 @@ pub(super) unsafe fn colb_spill_price(
             let _ = unsafe {
                 pg::price_scan(
                     heap,
-                    index,
+                    index.cast(),
                     info,
                     ptr::from_mut(&mut p).cast(),
                     st,
@@ -344,11 +344,11 @@ pub(super) unsafe fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftErro
     let open_ok = sift_rs_colb_open_allowed(b.shared, b.scope_leaf, b.btree != 0);
     let rcap = unsafe { spill_run_cap(b.run_cap) };
     unsafe extern "C" fn rs_colk_run_rows(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         in_b: *const *mut SiftColBatchC,
         n: c_int,
     ) -> u32 {
-        unsafe { sift_colk_run_rows(index, in_b.cast(), n) }
+        unsafe { sift_colk_run_rows(index.cast(), in_b.cast(), n) }
     }
     unsafe {
         sift_rs_colb_spill_start_run(
@@ -630,7 +630,7 @@ unsafe fn sample_add(
 
 pub(super) unsafe fn colb_spill_sample(
     b: &mut ColBuild,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     info: *mut c_void,
 ) -> Result<(), SiftError> {
     let nb = unsafe { pg_rel_nblocks(heap)? };
@@ -697,7 +697,7 @@ pub(super) unsafe fn colb_spill_sample(
                 unsafe {
                     pg::sample_scan(
                         heap,
-                        b.index,
+                        b.index.cast(),
                         info,
                         ptr::from_mut(&mut sm).cast(),
                         st,
@@ -730,7 +730,7 @@ pub(super) unsafe fn colb_spill_sample(
 }
 
 pub(crate) unsafe fn sift_r3_ch_scope_report(
-    index: *mut c_void,
+    index: *mut HostRel,
     r_p: *const c_void,
     s: c_int,
     rows: u64,
@@ -748,7 +748,7 @@ pub(crate) unsafe fn sift_r3_ch_scope_report(
     let path_s = path_c.to_str().unwrap_or("");
     let stripped = path_s.strip_suffix("#scope").unwrap_or(path_s);
     let cwhat = crate::root::pg_callbacks::cstr_of(stripped);
-    let rsp = unsafe { pg::scope_multiplicity(index, s) }?;
+    let rsp = unsafe { pg::scope_multiplicity(index.cast(), s) }?;
     let limit = rsp.1;
     unsafe { sift_rs_colb_scope_report_msg(cwhat.as_ptr(), limit, rows, entries, before, added) }
 }
@@ -761,7 +761,7 @@ pub(super) unsafe fn segs_sum(segs: *const SiftSegEntry, n: c_int, bytes: bool) 
     sum
 }
 
-pub(super) unsafe fn colb_scope_say_rollup(index: *mut c_void) -> Result<(), SiftError> {
+pub(super) unsafe fn colb_scope_say_rollup(index: *mut HostRel) -> Result<(), SiftError> {
     let (snap, segs, nsegs, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 0, false, false)? };
     let res = (|| -> Result<(), SiftError> {
         let fname = unsafe { col_final_name_impl(index)? };

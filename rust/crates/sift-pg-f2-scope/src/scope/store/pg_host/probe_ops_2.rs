@@ -5,7 +5,7 @@
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::{sift_host_check_interrupts, sift_host_free};
 use crate::host::sift_pin_cache_unpin;
@@ -95,7 +95,7 @@ pub(super) unsafe fn keymap_hold_opt(
 
 impl ProberState {
     pub(super) unsafe fn init(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         ix: *mut c_void,
         a_att: i16,
         b_att: i16,
@@ -117,7 +117,7 @@ impl ProberState {
         let mut scid = 0u32;
         unsafe {
             super::phase_stats::sift_pg_readiness_env(
-                rel,
+                rel.cast(),
                 ptr::null_mut(),
                 snap,
                 &mut ser,
@@ -155,7 +155,7 @@ impl ProberState {
                 i64::from(a.attnum),
                 i64::from(b.attnum),
                 pr.scan.as_mut_ptr().cast(),
-                rel,
+                rel.cast(),
                 ix,
                 snap,
                 err,
@@ -362,7 +362,7 @@ pub(super) unsafe fn filter_allows(filter: *const i64, nfilter: u32, code: i64) 
 
 pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
     btree: u32,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     a_att: i16,
     ma: *mut c_void,
     b_att: i16,
@@ -373,7 +373,7 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
     out_io: *mut *mut ScopeSpool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ix: *mut c_void = ptr::null_mut();
+    let mut ix: *mut HostRel = ptr::null_mut();
     let st = unsafe { sift_pg_w6b_index_open_share(btree, &mut ix, err) };
     if st != SiftStatus::Ok {
         return st;
@@ -381,9 +381,9 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
     let ta = unsafe { rel_attr_meta(rel, a_att) }.typid;
     let tb = unsafe { rel_attr_meta(rel, b_att) }.typid;
     let mut ka_p1: *mut c_void = core::ptr::null_mut();
-    let _ = unsafe { super::pg_reads::sift_f2s_pg_rel_indkey_find(ix, &raw mut ka_p1) };
+    let _ = unsafe { super::pg_reads::sift_f2s_pg_rel_indkey_find(ix.cast(), &raw mut ka_p1) };
     let ind0 = unsafe { *ka_p1.cast::<i16>() };
-    let indopt0 = unsafe { super::pg_reads::sift_f2s_pg_w5b_scan_pairs(0, ix) };
+    let indopt0 = unsafe { super::pg_reads::sift_f2s_pg_w5b_scan_pairs(0, ix.cast()) };
     // INDOPTION_DESC = 0x0001
     if out.is_null() && (ind0 != a_att || (indopt0 & 1) != 0) {
         let st_sp = unsafe {
@@ -395,19 +395,19 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
             })
         };
         if st_sp != SiftStatus::Ok {
-            unsafe { sift_pg_w4_index_close_nolock(ix) };
+            unsafe { sift_pg_w4_index_close_nolock(ix.cast()) };
             return st_sp;
         }
     }
     let st_h1 = unsafe { keymap_hold_opt(ma, true, err) };
     if st_h1 != SiftStatus::Ok {
-        unsafe { sift_pg_w4_index_close_nolock(ix) };
+        unsafe { sift_pg_w4_index_close_nolock(ix.cast()) };
         return st_h1;
     }
     let st_h2 = unsafe { keymap_hold_opt(mb, true, err) };
     if st_h2 != SiftStatus::Ok {
         let _ = unsafe { keymap_hold_opt(ma, false, err) };
-        unsafe { sift_pg_w4_index_close_nolock(ix) };
+        unsafe { sift_pg_w4_index_close_nolock(ix.cast()) };
         return st_h2;
     }
     let mut scan = [0u64; 10];
@@ -418,8 +418,8 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
             i64::from(a_att),
             i64::from(b_att),
             scan.as_mut_ptr().cast(),
-            rel,
-            ix,
+            rel.cast(),
+            ix.cast(),
             snap,
             err,
         )
@@ -501,14 +501,14 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
 
     let _ = unsafe { super::pg_storage::sift_f2s_pg_ixscan_end(scan.as_mut_ptr().cast(), err) };
     unsafe {
-        sift_pg_w4_index_close_nolock(ix);
+        sift_pg_w4_index_close_nolock(ix.cast());
         *out_io = out;
     }
     ret_st
 }
 
 pub(crate) unsafe fn sift_pg_w5b_probe_keys(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ix: *mut c_void,
     a_att: i16,
     b_att: i16,

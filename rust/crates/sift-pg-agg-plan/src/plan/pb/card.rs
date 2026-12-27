@@ -495,7 +495,7 @@ pub fn fill_c_card_query(buf: &CardQueryBuf, out_c: *mut c_void) -> Result<(), S
     Ok(())
 }
 
-pub fn may_leak(root: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
+pub fn may_leak(root: *mut sift_abi::HostPlannerInfo, rel: *mut c_void) -> Result<bool, SiftError> {
     let pi = query::planner_info(root);
     let qi = query::query_info(pi.parse);
     if (qi.flags & (1 << 5)) != 0 {

@@ -6,9 +6,9 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::HostMemCtx;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::ffi::CStringInfoData;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{
@@ -36,17 +36,17 @@ use crate::f2::storage::abi::consts::{
 
 #[inline]
 unsafe fn sift_part_dict_load(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     col: c_int,
     kind: c_int,
 ) -> *const CPartDict {
-    (unsafe { crate::host::sift_part_dict_load(rel, part.cast(), col, kind) }).cast()
+    (unsafe { crate::host::sift_part_dict_load(rel.cast(), part.cast(), col, kind) }).cast()
 }
 
 #[inline]
 unsafe fn sift_granule_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     rec: *const c_char,
     len: u32,
     gd: *const CGranuleDesc,
@@ -61,13 +61,15 @@ use crate::f2::storage::compact::sink::sift_granule_open_part;
 
 #[inline]
 pub(crate) unsafe fn sift_part_read_granule_cols(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     g: u32,
     want: *const bool,
     gd_out: *mut CGranuleDesc,
 ) -> *mut c_char {
-    unsafe { crate::host::sift_part_read_granule_cols(rel, part.cast(), g, want, gd_out.cast()) }
+    unsafe {
+        crate::host::sift_part_read_granule_cols(rel.cast(), part.cast(), g, want, gd_out.cast())
+    }
 }
 
 #[inline]
@@ -405,7 +407,7 @@ pub unsafe fn sift_hybrid_rebuild_point_dir(
         let h = &*hx;
         let dom_part = (*h.in_parts.add(h.dp.dominant as usize)).part;
         let cur = sift_f2d_current_mcxt();
-        let pd = sift_point_dir_open(h.rel, dom_part.cast(), cur);
+        let pd = sift_point_dir_open(h.rel.cast(), dom_part.cast(), cur);
         if pd.is_null() {
             return false;
         }

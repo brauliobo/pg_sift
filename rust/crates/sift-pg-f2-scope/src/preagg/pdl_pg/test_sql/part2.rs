@@ -3,13 +3,13 @@
 use super::*;
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_pdl_sql(fcinfo: *mut c_void, which: i32) -> u64 {
+pub unsafe extern "C" fn sift_rs_pdl_sql(fcinfo: *mut sift_abi::HostCallInfo, which: i32) -> u64 {
     pg_call_val(|| dispatch_sql(fcinfo, which))
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_test_return_i64_row(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     vals: *const i64,
     n: c_int,
 ) -> u64 {
@@ -112,8 +112,8 @@ pub(crate) unsafe fn sift_host_test_list_emit_cube(
     });
 }
 
-pub(crate) unsafe fn sift_host_rel_is_derived(rel: *mut c_void) -> bool {
-    unsafe { sift_am_oid_is_derived(rel_am(rel)) }
+pub(crate) unsafe fn sift_host_rel_is_derived(rel: *mut sift_abi::HostRel) -> bool {
+    unsafe { sift_am_oid_is_derived(rel_am(rel.cast())) }
 }
 
 pub(crate) unsafe fn sift_host_test_nan_add(is_f4: bool, a: f64, b: f64) -> f64 {

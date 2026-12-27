@@ -447,12 +447,12 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         8 => {
             let rz = invoke::call!(agg_rte_raises_itself, bool_ptr, p2u(a.p[1]))? != 0
-                || crate::ile::safety_pred::planned_dim_may_raise_impl(a.p[0], a.p[2])?
+                || crate::ile::safety_pred::planned_dim_may_raise_impl(a.p[0].cast(), a.p[2])?
                 || (a.u[1] != 0
                     && if !a.p[3].is_null() {
-                        crate::ile::safety_pred::planned_query_may_raise_impl(a.p[3])?
+                        crate::ile::safety_pred::planned_query_may_raise_impl(a.p[3].cast())?
                     } else {
-                        crate::ile::safety_pred::planned_dim_may_raise_impl(a.p[0], a.p[4])?
+                        crate::ile::safety_pred::planned_dim_may_raise_impl(a.p[0].cast(), a.p[4])?
                     });
             a.u[0] = u64::from(rz);
         }
@@ -532,7 +532,9 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     }
                 }
             }
-            a.u[0] = u64::from(rz || crate::ile::safety_pred::planned_dim_may_raise_impl(rt, cl)?);
+            a.u[0] = u64::from(
+                rz || crate::ile::safety_pred::planned_dim_may_raise_impl(rt.cast(), cl)?,
+            );
         }
         _ => return join_inputs::op_jstar_part(a),
     }

@@ -9,7 +9,7 @@ use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::ws::{sift_r3_mcxt_delete, sift_r3_mcxt_switch};
@@ -207,13 +207,13 @@ unsafe fn leaf_add(lf: &mut WbufLeafC, h: u64, tid: CItemPointerData) -> Result<
 }
 
 unsafe fn leaf_get(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: &SiftSegEntryC,
     col: c_int,
 ) -> Result<*mut WbufLeafC, SiftError> {
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads `index->rd_locator`.
-    unsafe { rel_locator(index, &mut loc) };
+    unsafe { rel_locator(index.cast(), &mut loc) };
 
     let need_init = LOOKUP_CACHE.with(|cell| cell.borrow().cxt.is_null());
     if need_init {
@@ -314,10 +314,10 @@ unsafe fn leaf_get(
 ///
 /// # Safety
 /// `index` must be a valid PostgreSQL `Relation`.
-pub unsafe fn sift_cwbuf_lookup_forget(index: *mut c_void) {
+pub unsafe fn sift_cwbuf_lookup_forget(index: *mut HostRel) {
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads `index->rd_locator`.
-    unsafe { rel_locator(index, &mut loc) };
+    unsafe { rel_locator(index.cast(), &mut loc) };
     let mut to_drop = Vec::<*mut WbufLeafC>::new();
     LOOKUP_CACHE.with(|cell| {
         let c = cell.borrow();
@@ -338,7 +338,7 @@ pub unsafe fn sift_cwbuf_lookup_forget(index: *mut c_void) {
 
 unsafe fn leaf_fill(
     lf: &mut WbufLeafC,
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: &SiftSegEntryC,
     schema: *const SiftColSchema,
 ) -> Result<(), SiftError> {
@@ -412,7 +412,7 @@ unsafe fn leaf_fill(
 /// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cwbuf_lookup(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
     pred: *const SiftColPredC,
@@ -511,7 +511,7 @@ pub unsafe fn sift_rs_cwbuf_lookup(
 /// # Safety
 /// Caller must pass valid pointers.
 pub unsafe fn sift_rs_wbuf_collect_rows(
-    index: *mut c_void,
+    index: *mut HostRel,
     hs: usize,
     page: *mut u8,
     offs: *mut usize,
@@ -564,7 +564,7 @@ pub unsafe fn sift_rs_wbuf_flag_row(page: *mut u8, off: usize) {
 /// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cwbuf_bulkdelete(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntryC,
     cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
     cbstate: *mut c_void,
@@ -592,7 +592,7 @@ pub unsafe fn sift_rs_cwbuf_bulkdelete(
 /// # Safety
 /// Caller must pass valid pointers.
 pub unsafe fn sift_rs_cwbuf_pages(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntryC,
     n: *mut c_int,
     out: *mut *mut c_void,
@@ -614,7 +614,7 @@ pub unsafe fn sift_rs_cwbuf_pages(
 /// # Safety
 /// Caller must pass valid pointers.
 pub unsafe extern "C" fn sift_rs_cwbuf_summary(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntryC,
     nrows: *mut u64,
     npages: *mut u64,
@@ -643,7 +643,7 @@ pub unsafe extern "C" fn sift_rs_cwbuf_summary(
 /// # Safety
 /// Caller must pass valid pointers.
 pub unsafe fn sift_rs_wbuf_verify_page(
-    index: *mut c_void,
+    index: *mut HostRel,
     hs: usize,
     schema: *const SiftColSchema,
     page: *mut u8,
@@ -730,7 +730,7 @@ pub unsafe fn sift_rs_wbuf_verify_page(
 /// # Safety
 /// Caller must pass valid pointers.
 pub unsafe fn sift_rs_cwbuf_verify(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
     out: *mut u64,

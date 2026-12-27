@@ -5,7 +5,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::owners_ops::OwnerEditSet;
 use sift_f2_manifest::tree_tail_ops::PartDirTreeState;
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftOwnerRoot, SiftPartitionEntry};
@@ -42,7 +42,7 @@ impl MfCreated {
         }
     }
 
-    pub fn alloc_page(&mut self, rel: *mut c_void) -> Result<u32, SiftError> {
+    pub fn alloc_page(&mut self, rel: *mut HostRel) -> Result<u32, SiftError> {
         let mut blk = INVALID_BLOCK_NUMBER;
         let mut ok = false;
         unsafe { sift_mf_pg_take_preferred_page_try(rel, &mut blk, &mut ok) }?;
@@ -53,7 +53,7 @@ impl MfCreated {
         Ok(blk)
     }
 
-    pub fn stage_block(&mut self, rel: *mut c_void, preferred: bool) -> Result<u32, SiftError> {
+    pub fn stage_block(&mut self, rel: *mut HostRel, preferred: bool) -> Result<u32, SiftError> {
         let (mut p0, mut w0) = (0u64, 0u64);
         unsafe { sift_mf_pg_usage(&mut p0, &mut w0) };
         if self.staged.is_null() {
@@ -115,7 +115,7 @@ impl MfCreated {
         }
     }
 
-    pub fn discard_staged(&mut self, rel: *mut c_void) {
+    pub fn discard_staged(&mut self, rel: *mut HostRel) {
         unsafe { sift_mf_pg_phase_visit(4) };
         if self.staged.is_null() || self.pending == INVALID_BLOCK_NUMBER {
             return;
@@ -155,7 +155,7 @@ impl MfCreated {
         self.commit_staged();
     }
 
-    pub fn free_created(&mut self, rel: *mut c_void, quiet: bool) {
+    pub fn free_created(&mut self, rel: *mut HostRel, quiet: bool) {
         if !self.blks.is_empty() {
             let mut n = self.blks.len() as c_int;
             if quiet {
@@ -316,7 +316,7 @@ impl MfChange {
 /* ---- Helpers ---- */
 
 #[inline]
-pub fn rel_name_str(rel: *mut c_void) -> String {
+pub fn rel_name_str(rel: *mut HostRel) -> String {
     if rel.is_null() {
         return String::new();
     }
@@ -372,7 +372,7 @@ pub fn entry_pack_count(e: &SiftPartitionEntry) -> u32 {
 }
 
 pub fn read_image_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     ptype: u16,
     magic: u32,
@@ -403,11 +403,11 @@ pub fn read_image_inner(
     Ok(())
 }
 
-pub fn write_image_inner(rel: *mut c_void, blk: u32, img: &[u8; BLCKSZ]) -> Result<(), SiftError> {
+pub fn write_image_inner(rel: *mut HostRel, blk: u32, img: &[u8; BLCKSZ]) -> Result<(), SiftError> {
     host_try(|eb| unsafe { sift_mf_pg_write_image_try(rel, blk, img.as_ptr(), eb) })
 }
 
-pub fn write_pages_inner(rel: *mut c_void, blks: &[u32], imgs: &[u8]) -> Result<(), SiftError> {
+pub fn write_pages_inner(rel: *mut HostRel, blks: &[u32], imgs: &[u8]) -> Result<(), SiftError> {
     if blks.is_empty() {
         return Ok(());
     }
@@ -454,7 +454,7 @@ impl PublishGuard {
     pub fn empty() -> Self {
         Self(CSiftManifestPublish::default())
     }
-    pub fn acquire(&mut self, rel: *mut c_void, excl: bool) -> Result<(), SiftError> {
+    pub fn acquire(&mut self, rel: *mut HostRel, excl: bool) -> Result<(), SiftError> {
         if self.0.lock.is_null() {
             unsafe { sift_mf_pg_publish_lock_try(rel, excl, &mut self.0) }?;
         }

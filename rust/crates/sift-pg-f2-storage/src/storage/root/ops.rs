@@ -50,7 +50,7 @@ pub struct CSiftColFormatOps {
     pub tracks_addresses: bool,
     pub _pad2: [u8; 7],
     pub deletes_heard: *const c_void,
-    pub sql: unsafe extern "C" fn(c_int, *mut c_void) -> usize,
+    pub sql: unsafe extern "C" fn(c_int, *mut sift_abi::HostCallInfo) -> usize,
     pub journal: *const c_void,
     pub check: *const c_void,
 }
@@ -73,8 +73,8 @@ use crate::f2::storage::root::rel::rel_ops::{
 };
 
 unsafe extern "C" fn sift_f2_ambuild(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     info: *mut c_void,
 ) -> *mut c_void {
     unsafe {
@@ -83,7 +83,7 @@ unsafe extern "C" fn sift_f2_ambuild(
     }
 }
 
-unsafe extern "C" fn sift_f2_ambuildempty(index: *mut c_void) {
+unsafe extern "C" fn sift_f2_ambuildempty(index: *mut sift_abi::HostRel) {
     unsafe { crate::f2::storage::build::core::build::build_exports::sift_f2_ambuildempty(index) };
 }
 
@@ -94,7 +94,7 @@ use crate::host::{
 };
 
 unsafe extern "C" {
-    fn sift_f2_index_choices(fcinfo: *mut c_void) -> usize;
+    fn sift_f2_index_choices(fcinfo: *mut sift_abi::HostCallInfo) -> usize;
     static sift_f2_journal_ops: c_void;
 }
 
@@ -106,7 +106,7 @@ unsafe extern "C" fn f2_flush_held() {
     }
 }
 
-unsafe extern "C" fn f2_sql(fn_id: c_int, fcinfo: *mut c_void) -> usize {
+unsafe extern "C" fn f2_sql(fn_id: c_int, fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     // SAFETY: dispatches SQL handler with zero live `Drop` locals.
     unsafe {
         if fn_id == SIFT_SQL_CHOICES {

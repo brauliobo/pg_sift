@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use crate::f2::scope::unnest::dict_map::dict_open_inner;
@@ -56,8 +56,8 @@ pub(crate) unsafe fn unnest_open_run_inner(
     spec_p: *const CSiftAggSpec,
     g: *mut c_void,
     rows: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: i32,
     snap: *mut c_void,
@@ -67,7 +67,11 @@ pub(crate) unsafe fn unnest_open_run_inner(
 ) -> SiftStatus {
     // SAFETY: zero-init `u`.
     unsafe { ptr::write_bytes(u as *mut CUnRun, 0, 1) };
-    u.host = if !index.is_null() { index } else { heap };
+    u.host = if !index.is_null() {
+        index.cast()
+    } else {
+        heap.cast()
+    };
     u.table = index.is_null();
     u.snap = snap;
     u.star = star;

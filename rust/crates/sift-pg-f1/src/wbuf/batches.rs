@@ -8,7 +8,7 @@ use core::ptr;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::ws::{sift_r3_mcxt_delete, sift_r3_mcxt_switch};
@@ -71,7 +71,7 @@ struct PageStampC {
 
 #[repr(C)]
 struct StampListC {
-    index: *mut c_void,
+    index: *mut HostRel,
     hs: usize,
     cx: *mut HostMemCtx,
     p: *mut PageStampC,
@@ -183,10 +183,10 @@ pub extern "C" fn sift_cwbuf_key_reads_reset() {
     });
 }
 
-pub(crate) unsafe fn wbuf_note_written_impl(index: *mut c_void, seg_gen: u64) {
+pub(crate) unsafe fn wbuf_note_written_impl(index: *mut HostRel, seg_gen: u64) {
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads `index->rd_locator`.
-    unsafe { rel_locator(index, &mut loc) };
+    unsafe { rel_locator(index.cast(), &mut loc) };
     let w = WrittenEntry {
         db: loc.db_oid,
         rel: loc.rel_number,
@@ -213,13 +213,13 @@ pub(crate) unsafe fn wbuf_note_written_impl(index: *mut c_void, seg_gen: u64) {
 }
 
 unsafe fn stamp_same(
-    index: *mut c_void,
+    index: *mut HostRel,
     hs: usize,
     page: *mut u8,
     st: &PageStampC,
 ) -> Result<bool, SiftError> {
     // SAFETY: reads page LSN and WAL flag.
-    if unsafe { page_lsn(page) == st.lsn && rel_needs_wal(index) } {
+    if unsafe { page_lsn(page) == st.lsn && rel_needs_wal(index.cast()) } {
         return Ok(true);
     }
     // SAFETY: counts dead records on page.
@@ -614,7 +614,7 @@ unsafe fn fresh_stamp(f: &Fresh, w: &mut SiftXWaitC) {
 /// # Safety
 /// Caller must pass valid pointers.
 pub unsafe fn sift_rs_cwbuf_inserted_since(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
     x: u32,
@@ -653,7 +653,7 @@ pub unsafe fn sift_rs_cwbuf_inserted_since(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn batches_read(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: &SiftSegEntryC,
     schema: *const SiftColSchema,
     keys: *const SiftCWbufKeysC,

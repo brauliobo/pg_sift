@@ -44,13 +44,17 @@ pub unsafe extern "C" fn f2t_tid(base: i64, i: c_int) -> u64 {
     make_tid(base, i)
 }
 
-unsafe fn open_rel_capi(fcinfo: *mut c_void, lockmode: c_int, open_kind: i64) -> *mut c_void {
+unsafe fn open_rel_capi(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    lockmode: c_int,
+    open_kind: i64,
+) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` raises PG error only after dropping Rust locals.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
             crate::guard::run_ffi(eb, || {
                 let g = RelGuard::open(arg_oid(fcinfo, 0)?, i64::from(lockmode), open_kind, 0, 0)?;
-                *out = g.into_raw();
+                *out = g.into_raw().cast();
                 Ok(())
             })
         })
@@ -60,15 +64,21 @@ unsafe fn open_rel_capi(fcinfo: *mut c_void, lockmode: c_int, open_kind: i64) ->
 /// # Safety
 /// C-ABI export of `f2t_open_index`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn f2t_open_index(fcinfo: *mut c_void, lockmode: c_int) -> *mut c_void {
+pub unsafe extern "C" fn f2t_open_index(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    lockmode: c_int,
+) -> *mut sift_abi::HostRel {
     // SAFETY: delegates to `open_rel_capi`.
-    unsafe { open_rel_capi(fcinfo, lockmode, REL_OPEN_INDEX) }
+    unsafe { open_rel_capi(fcinfo, lockmode, REL_OPEN_INDEX).cast() }
 }
 
 /// # Safety
 /// C-ABI export of `f2t_open_col_index`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn f2t_open_col_index(fcinfo: *mut c_void, lockmode: c_int) -> *mut c_void {
+pub unsafe extern "C" fn f2t_open_col_index(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    lockmode: c_int,
+) -> *mut c_void {
     // SAFETY: delegates to `open_rel_capi`.
     unsafe { open_rel_capi(fcinfo, lockmode, REL_OPEN_COL_INDEX) }
 }
@@ -76,7 +86,11 @@ pub unsafe extern "C" fn f2t_open_col_index(fcinfo: *mut c_void, lockmode: c_int
 /// # Safety
 /// `fcinfo` and `buf` (`SIFT_BOUND_BYTES`) must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn f2t_arg_bound(fcinfo: *mut c_void, n: c_int, buf: *mut u8) -> *const u8 {
+pub unsafe extern "C" fn f2t_arg_bound(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    n: c_int,
+    buf: *mut u8,
+) -> *const u8 {
     // SAFETY: `pg_rs_call_out` raises PG error only after dropping Rust locals.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), buf.cast_const(), |out, eb| {
@@ -95,7 +109,7 @@ pub unsafe extern "C" fn f2t_arg_bound(fcinfo: *mut c_void, n: c_int, buf: *mut 
 /// `fcinfo` and `ng` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn f2t_arg_gens(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     argno: c_int,
     ng: *mut c_int,
 ) -> *mut u64 {
@@ -133,8 +147,8 @@ pub unsafe extern "C" fn f2t_arg_gens(
 /// `rel`, `fcinfo`, `n`, and `entry` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn f2t_find_parts(
-    rel: *mut c_void,
-    fcinfo: *mut c_void,
+    rel: *mut sift_abi::HostRel,
+    fcinfo: *mut sift_abi::HostCallInfo,
     idarg: c_int,
     loarg: c_int,
     n: *mut c_int,
@@ -195,7 +209,7 @@ pub unsafe extern "C" fn f2t_find_gen(
 
 /// # Safety
 /// `rel` and `p` must be valid.
-pub unsafe fn f2t_dir_rows(rel: *mut c_void, p: *const CSiftPart) -> *mut u16 {
+pub unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, p: *const CSiftPart) -> *mut u16 {
     // SAFETY: `pg_rs_call_out` raises PG error only after dropping Rust locals.
     unsafe {
         pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
@@ -218,7 +232,7 @@ pub unsafe fn f2t_dir_rows(rel: *mut c_void, p: *const CSiftPart) -> *mut u16 {
 /// # Safety
 /// `rel` must be a valid open relation.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn f2t_check_compact_locks(rel: *mut c_void, part_id: u64) {
+pub unsafe extern "C" fn f2t_check_compact_locks(rel: *mut sift_abi::HostRel, part_id: u64) {
     // SAFETY: `pg_rs_call` raises PG error only after dropping Rust locals.
     unsafe {
         pg_rs_call(rel, |eb| {

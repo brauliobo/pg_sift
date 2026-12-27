@@ -6,7 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_compact::vac_request::{
     AskedKey, MaintReqQueue, SealPartSummary, VacSealHost, apply_settle_or_seal_parts,
     find_hopeless_light_groups, scan_unsealed_parts, select_settled_l0_indices,
@@ -135,7 +135,7 @@ pub(crate) unsafe fn sift_f2_vac_asked(relid: u32, kind: c_int) -> c_int {
 use sift_abi::format::SIFT_PART_FLAG_ALL_VISIBLE;
 
 struct RustSealHost<'a> {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     dv_horizon: u64,
     hc: *mut c_void,
@@ -245,7 +245,7 @@ impl Drop for PgFreePtr {
 
 #[allow(clippy::too_many_arguments)]
 fn settle_or_seal_parts_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cand: &CSiftPartitionEntry,
     all: bool,
     gens: &[u64],
@@ -314,7 +314,7 @@ fn settle_or_seal_parts_impl(
 }
 
 fn seal_one_partition(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: &CSiftPartitionEntry,
     horizon: u64,
     hc: *mut c_void,
@@ -359,7 +359,7 @@ fn seal_one_partition(
 
 #[allow(clippy::too_many_arguments)]
 fn settle_or_seal_parts_entry(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cand: *const CSiftPartitionEntry,
     all: bool,
     gens: *const u64,
@@ -387,7 +387,7 @@ fn settle_or_seal_parts_entry(
 }
 
 fn seal_parts_entry(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     horizon: u64,
     target: *const CSiftPartitionEntry,
     settled_version: *mut u64,
@@ -443,7 +443,7 @@ fn seal_parts_entry(
 /// `rel`, `cand`, `gens`, and `prechecked` must be valid per C contract.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_vac_settle_or_seal_parts(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cand: *const CSiftPartitionEntry,
     all: bool,
     gens: *const u64,
@@ -478,7 +478,7 @@ pub unsafe fn sift_f2_vac_settle_or_seal_parts(
 /// # Safety
 /// `rel`, optional `target`, and optional `settled_version` must be valid per C contract.
 pub unsafe fn sift_f2_vac_seal_parts(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     horizon: u64,
     target: *const CSiftPartitionEntry,
     settled_version: *mut u64,

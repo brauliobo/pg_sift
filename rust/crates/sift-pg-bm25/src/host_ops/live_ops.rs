@@ -11,7 +11,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::{call_op_ok, host_try_out, host_try_void};
 use crate::bmw128::SiftLive2BoundEntryC;
@@ -95,7 +95,7 @@ unsafe extern "C" {
         dead: *const u32,
     );
     #[link_name = "sift_seg_mark_dirty"]
-    fn embed_seg_mark_dirty(index: *mut c_void, entry: *mut SiftSegEntry);
+    fn embed_seg_mark_dirty(index: *mut HostRel, entry: *mut SiftSegEntry);
     #[link_name = "sift_live2_bounds_read"]
     fn embed_live2_bounds_read(
         l: *const CSiftLive,
@@ -152,7 +152,7 @@ unsafe extern "C" {
         handle: *mut *mut c_void,
     ) -> bool;
     #[link_name = "sift_analyzer_config_from_index"]
-    fn embed_analyzer_config_from_index(index: *mut c_void, cfg: *mut SiftAnalyzerConfig);
+    fn embed_analyzer_config_from_index(index: *mut HostRel, cfg: *mut SiftAnalyzerConfig);
 }
 
 /* ---- Liveness (direct under pg_try) ---- */
@@ -394,7 +394,7 @@ pub(crate) unsafe fn seg_live2_set_dead(
 
 #[inline]
 pub(crate) unsafe fn seg_mark_dirty(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *mut SiftSegEntry,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -642,8 +642,8 @@ pub(crate) unsafe fn pg_segcache_get_sr(
 }
 
 #[inline]
-pub(crate) unsafe fn pg_rel_locator(rel: *mut c_void) -> *const CRelFileLocator {
-    unsafe { call_op_ok(35, 7, |c| c.p[0] = rel) }.p[1].cast()
+pub(crate) unsafe fn pg_rel_locator(rel: *mut HostRel) -> *const CRelFileLocator {
+    unsafe { call_op_ok(35, 7, |c| c.p[0] = rel.cast()) }.p[1].cast()
 }
 
 #[inline]
@@ -717,7 +717,7 @@ pub(crate) unsafe fn pg_dir_version(dir: *const c_void) -> u32 {
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn pg_seg_index_nfields_pg(
-    index: *mut c_void,
+    index: *mut HostRel,
     out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -740,7 +740,7 @@ pub(crate) unsafe fn pg_seg_index_nfields_pg(
 
 #[inline]
 pub(crate) unsafe fn pg_analyzer_cfg_from_index(
-    index: *mut c_void,
+    index: *mut HostRel,
     cfg: *mut SiftAnalyzerConfig,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

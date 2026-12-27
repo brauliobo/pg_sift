@@ -13,7 +13,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::shared::SiftPartDesc;
@@ -35,7 +35,7 @@ use super::super::store_structs::CGenMap;
 use super::*;
 
 /// Replaces `sift_f2s_bridge_prune_shm` (`src/col/f2/scope/bridge.c`).
-pub(crate) unsafe fn sift_f2s_bridge_prune_shm(rel: *mut c_void) {
+pub(crate) unsafe fn sift_f2s_bridge_prune_shm(rel: *mut HostRel) {
     let prev = BRIDGE_SKIP_LINEAGE.with(|c| c.replace(true));
     struct Reset(bool);
     impl Drop for Reset {
@@ -49,7 +49,7 @@ pub(crate) unsafe fn sift_f2s_bridge_prune_shm(rel: *mut c_void) {
 
 /// Replaces `sift_f2s_bridge_lookup` (`src/col/f2/scope/bridge.c`).
 pub(crate) unsafe fn sift_f2s_bridge_lookup(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     old_gen: u64,
     out_desc: *mut SiftPartDesc,
     out_part_id: *mut u64,
@@ -139,7 +139,7 @@ pub(super) unsafe extern "C" fn bridge_cov_lookup_cb(
     let (mut nold, mut nnew) = (0u32, 0u32);
     let found = unsafe {
         sift_f2s_bridge_lookup(
-            ctx,
+            ctx.cast(),
             gen_val,
             &mut desc,
             &mut part_id,
@@ -167,7 +167,7 @@ pub(super) unsafe extern "C" fn bridge_cov_lookup_cb(
 
 /// Replaces `sift_f2s_bridge_coverage` (`src/col/f2/scope/bridge.c`).
 pub(crate) unsafe fn sift_f2s_bridge_coverage(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     retired: *const u64,
     nretired: u32,
     live_ptr: *const CGenMap,
@@ -182,7 +182,7 @@ pub(crate) unsafe fn sift_f2s_bridge_coverage(
     let mut added_unnamed = 0u64;
     let mut ok = false;
     unsafe {
-        crate::pg_result(rel, || {
+        crate::pg_result(rel.cast(), || {
             sift_rs_f2b_bridge_coverage_walk(
                 retired,
                 nretired,
@@ -191,7 +191,7 @@ pub(crate) unsafe fn sift_f2s_bridge_coverage(
                 named.gen_arr,
                 named.mask + 1,
                 SIFT_BRIDGE_MAX_HOPS,
-                rel,
+                rel.cast(),
                 bridge_cov_lookup_cb,
                 &mut cov_gens,
                 &mut ncov,
@@ -214,7 +214,7 @@ pub(crate) unsafe fn sift_f2s_bridge_coverage(
 
 /// Replaces `sift_f2s_bridge_deletes` (`src/col/f2/scope/bridge.c`).
 pub(crate) unsafe fn sift_f2s_bridge_deletes(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *mut c_void,
     desc_ptr: *const SiftPartDesc,
     part_id: u64,
@@ -261,7 +261,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
         let mut dv: *mut super::super::structs::CScopeDv = ptr::null_mut();
         let rs = unsafe {
             super::super::absorb_rt::sift_pg_dv_read_for_part(
-                rel,
+                rel.cast(),
                 desc_ptr.cast(),
                 part_id as u32,
                 part,
@@ -423,7 +423,7 @@ pub unsafe extern "C" fn sift_rs_f2b_bridge_subxact_cb(
 }
 
 /// Replaces `sift_f2s_bridge_build_begin` (`src/col/f2/scope/bridge.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_bridge_build_begin(rel: *mut c_void) -> i32 {
+pub(crate) unsafe extern "C" fn sift_f2s_bridge_build_begin(rel: *mut HostRel) -> i32 {
     Phase::BuildBegin.visit();
     let s = unsafe { bridge_get(true) };
     if s.is_null() || !sift_rs_f2b_bhold_has_room() {
@@ -484,7 +484,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_bridge_build_end(slot: i32, defer_to_xa
 
 /// Replaces `sift_f2s_bridge_drop_part` (`src/col/f2/scope/bridge.c`).
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_f2s_bridge_drop_part(rel: *mut c_void, part_id: u64) -> i32 {
+pub(crate) unsafe fn sift_f2s_bridge_drop_part(rel: *mut HostRel, part_id: u64) -> i32 {
     let s = unsafe { bridge_get(false) };
     if s.is_null() {
         return 0;

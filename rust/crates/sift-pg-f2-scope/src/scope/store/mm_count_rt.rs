@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PDIM_DICT32};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 
@@ -460,7 +460,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_part_exact(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_mm_granule_elems(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pt: *mut c_void,
     g: u32,
     w: *const bool,

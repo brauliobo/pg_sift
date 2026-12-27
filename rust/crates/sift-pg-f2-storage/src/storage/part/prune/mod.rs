@@ -12,7 +12,7 @@ use sift_abi::format::{
 };
 use sift_abi::pg::USECS_PER_DAY;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{
     CColPred, CPartHeaderData, CSecDirEntry, INVALID_BLOCK_NUMBER, SIFT_CHINT_NUM64, pg_alloc,
@@ -314,7 +314,7 @@ unsafe fn key_ranges(f: *const c_void, preds: &[CColPred], ks: &mut CF2KeySet) -
 /// Caller upholds C-ABI invariants for `sift_f2_key_set`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_set(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: *const c_void,
     p_2: *const CColPred,
     p_3: c_int,
@@ -329,7 +329,7 @@ pub unsafe extern "C" fn sift_f2_key_set(
 }
 
 pub unsafe fn sift_rs_f2_key_set(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     f: *const c_void,
     preds: *const CColPred,
     npreds: c_int,
@@ -583,7 +583,7 @@ pub unsafe fn sift_f2_key_range_plan(
     unsafe {
         ptr::write_bytes(plan.cast::<u8>(), 0, 1368);
         ptr::write_unaligned(plan.cast::<c_int>(), SIFT_KEY_PLAN_RANGES);
-        ptr::write_unaligned(plan.cast::<u8>().add(4).cast::<c_int>(), 1);
+        ptr::write_unaligned(plan.byte_add(4).cast::<c_int>(), 1);
     }
     // SAFETY: `plan->range[0]` at offset 8; `SiftF2Rel.spec.sort_flags` at `f + 168`.
     let r0 = unsafe { plan.cast::<u8>().add(8) };

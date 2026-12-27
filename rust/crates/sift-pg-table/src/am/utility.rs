@@ -358,11 +358,17 @@ type ValKey = (*mut c_void, u32, u32, RelFileLocator, RelFileLocator);
 
 /// # Safety
 /// `heap` and `index` must be valid PG `Relation`s.
-unsafe fn fetch_val_key(heap: *mut c_void, index: *mut c_void) -> Option<ValKey> {
+unsafe fn fetch_val_key(
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+) -> Option<ValKey> {
     let (key, valid) = unsafe { validation_key(heap, index) };
     valid.then_some(key)
 }
-unsafe fn validation_key(heap: *mut c_void, index: *mut c_void) -> (ValKey, bool) {
+unsafe fn validation_key(
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+) -> (ValKey, bool) {
     use crate::types::rd_at;
     use sift_pg_base::sys::pg_layout;
     unsafe extern "C" {
@@ -396,8 +402,8 @@ unsafe fn validation_key(heap: *mut c_void, index: *mut c_void) -> (ValKey, bool
 /// `heap`, `index`, and optional `scan` must be valid PG pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_concurrent_validation_remember(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     scan: *mut c_void,
 ) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
@@ -419,8 +425,8 @@ pub unsafe extern "C" fn sift_concurrent_validation_remember(
 /// `heap` and `index` must be valid PG `Relation`s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_concurrent_validation_start(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
 ) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
@@ -436,7 +442,7 @@ pub unsafe extern "C" fn sift_concurrent_validation_start(
             let blks = crate::host::sift_f2_validation_heap_blocks(heap) as i64;
             #[cfg(not(feature = "testing"))]
             let blks = 0i64;
-            let _ = tbl_q(Q_UTIL_VAL_NOTE, heap, handle, blks);
+            let _ = tbl_q(Q_UTIL_VAL_NOTE, heap.cast(), handle, blks);
             Ok(true)
         })
     }
@@ -447,7 +453,7 @@ pub unsafe extern "C" fn sift_concurrent_validation_start(
 /// # Safety
 /// `heap` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_concurrent_validation_arm(heap: *mut c_void) {
+pub unsafe extern "C" fn sift_concurrent_validation_arm(heap: *mut sift_abi::HostRel) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { tbl_pg_void(heap, || val_arm_leaf(heap)) };
 }
@@ -464,8 +470,8 @@ pub extern "C" fn sift_tbl_val_forget_cb(handle: *mut c_void) {
 /// All PostgreSQL `index_validate_scan` arguments must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_val_validate_scan(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     info: *mut c_void,
     snapshot: *mut c_void,
     state: *mut c_void,

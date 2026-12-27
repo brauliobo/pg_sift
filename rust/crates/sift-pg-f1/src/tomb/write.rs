@@ -141,7 +141,7 @@ pub(crate) type TombKeepFn = unsafe extern "C" fn(*mut CSiftTomb, *mut c_void) -
 pub(crate) type TombKeepDvFn = unsafe extern "C" fn(*mut CSiftTomb, u32, *mut c_void) -> bool;
 
 fn rewrite_dv_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     t: *mut CSiftTombLog,
     keep: TombKeepFn,
     keep_dv: Option<TombKeepDvFn>,
@@ -310,7 +310,7 @@ fn rewrite_dv_inner(
 }
 
 fn call_rewrite_dv(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     t: *mut CSiftTombLog,
     keep: TombKeepFn,
     keep_dv: Option<TombKeepDvFn>,
@@ -330,7 +330,7 @@ fn call_rewrite_dv(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_rewrite_dv(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     t: *mut CSiftTombLog,
     keep: TombKeepFn,
     keep_dv: Option<TombKeepDvFn>,
@@ -341,7 +341,7 @@ pub unsafe extern "C" fn sift_tomb_rewrite_dv(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_rewrite(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     t: *mut CSiftTombLog,
     keep: TombKeepFn,
     arg: *mut c_void,

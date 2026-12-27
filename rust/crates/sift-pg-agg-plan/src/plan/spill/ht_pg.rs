@@ -138,7 +138,7 @@ pub fn genkey_equal_res(k_ptr: *mut c_void, a_val: usize, b_val: usize) -> Resul
     let mut ca = CoreAArgs::default();
     ca.w[0] = 1;
     // SAFETY: `finfos` has 3 `FmgrInfo` slots; slot 1 is `eq_fn`.
-    ca.p[0] = unsafe { k.finfos.cast::<u8>().add(k.finfo_sz).cast() };
+    ca.p[0] = unsafe { k.finfos.byte_add(k.finfo_sz).cast() };
     ca.w[1] = k.collid;
     ca.u[0] = a_val as u64;
     ca.u[1] = b_val as u64;

@@ -5,7 +5,7 @@
 
 use core::ffi::{c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{dyn_int_range, range_bound_limits};
 
 use crate::common::{err_failed, err_status, finish_out};
@@ -97,11 +97,11 @@ pub unsafe fn sift_r3_rs_agg_dyn_preds(
 pub(crate) unsafe fn sift_r3_rs_agg_scan_set_dyn(
     scan: *mut c_void,
     spec: *const c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ndyn = 0;
-    let dyn_p = unsafe { sift_f2as_pg_agg_dyn_preds(spec, index, &mut ndyn, err) };
+    let dyn_p = unsafe { sift_f2as_pg_agg_dyn_preds(spec, index.cast(), &mut ndyn, err) };
     if !err_failed(err) && ndyn > 0 {
         unsafe { sift_f2as_pg_scan_set_dyn_preds(scan, dyn_p, ndyn, err) };
     }
@@ -132,16 +132,16 @@ pub(crate) unsafe fn sift_r3_rs_map_dim_eval_resid(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let dc = m.cast::<u8>().add(OFF_MP_DIM_CTX).cast::<c_void>();
+        let dc = m.byte_add(OFF_MP_DIM_CTX).cast::<c_void>();
         let nresid: c_int = rd_off(dc, OFF_DC_NRESID);
         let n_raw: u16 = rd_off(bs, OFF_BS_NRAW);
         let nw = (n_raw as usize).div_ceil(64);
         let em_out: *const *const CSiftVec = crate::leaf::pg_leaf::sift_f2as_pg_map_em_out(m);
-        let lvec = dc.cast::<u8>().add(OFF_DC_LVEC).cast::<CSiftVec>();
-        let kvec = dc.cast::<u8>().add(OFF_DC_KVEC).cast::<CSiftVec>();
-        let ev0 = m.cast::<u8>().add(OFF_MP_EV).cast::<CSiftVec>();
+        let lvec = dc.byte_add(OFF_DC_LVEC).cast::<CSiftVec>();
+        let kvec = dc.byte_add(OFF_DC_KVEC).cast::<CSiftVec>();
+        let ev0 = m.byte_add(OFF_MP_EV).cast::<CSiftVec>();
         let resid_base = dc.cast::<u8>().add(OFF_DC_RESID);
-        let bs_mask = bs.cast::<u8>().add(OFF_BS_MASK).cast::<u64>();
+        let bs_mask = bs.byte_add(OFF_BS_MASK).cast::<u64>();
         for j in 0..(nresid.max(0) as usize) {
             if rd_off::<u16>(bs, OFF_BS_NACT) == 0 {
                 break;
@@ -150,7 +150,7 @@ pub(crate) unsafe fn sift_r3_rs_map_dim_eval_resid(
             let pg: *mut c_void = rd_off(mr, OFF_MR_PG);
             let nin: c_int = rd_off(mr, OFF_MR_NIN);
             let sk = mr.cast::<u8>().add(OFF_MR_SRC_KIND);
-            let pay = mr.cast::<u8>().add(OFF_MR_PAY).cast::<c_int>();
+            let pay = mr.byte_add(OFF_MR_PAY).cast::<c_int>();
             let mut inv = [core::ptr::null::<CSiftVec>(); 256];
             for c in 0..(nin.max(0) as usize) {
                 let p = *pay.add(c) as usize;
@@ -165,8 +165,8 @@ pub(crate) unsafe fn sift_r3_rs_map_dim_eval_resid(
             if err_failed(err) {
                 break;
             }
-            let vals = pg.cast::<u8>().add(OFF_PGX_VALS).cast::<usize>();
-            let isnull = pg.cast::<u8>().add(OFF_PGX_ISNULL).cast::<bool>();
+            let vals = pg.byte_add(OFF_PGX_VALS).cast::<usize>();
+            let isnull = pg.byte_add(OFF_PGX_ISNULL).cast::<bool>();
             let mut active = 0u16;
             for w in 0..nw {
                 let mut keep = *bs_mask.add(w);

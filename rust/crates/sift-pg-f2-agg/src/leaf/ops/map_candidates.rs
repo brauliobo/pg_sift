@@ -3,7 +3,7 @@ use core::ptr;
 use sift_pg_f2_storage::storage::leaf_bridge::node_view;
 
 use sift_abi::pg::BOOLOID;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::map::contract::CMapPartDict;
 use crate::preagg::core::abi::CSiftPreaggIndexSpec;
@@ -31,7 +31,7 @@ pub(crate) unsafe fn sift_pg_map_veto_has_cost_exceeds(veto_list: *const c_void)
         let entry = unsafe { pg_list_nth(veto_list, i) };
         let s = unsafe {
             F2AggLeafArgs::default()
-                .ps([pg_list_nth(entry, 1)])
+                .ptrs((pg_list_nth(entry, 1),))
                 .qa(A_STR_NODE)
         };
         if !s.p[0].is_null()
@@ -68,35 +68,35 @@ pub(crate) unsafe fn sift_pg_map_live_subtract<G>(
         .ss_arr([23, naggs, nn_meas])
         .us_arr([bloom])
         .bs_arr([has_bcol, has_dist, is_per_fact])
-        .ps([
+        .ptrs((
             st.cast_mut(),
             rec.cast_mut(),
-            o.cast_mut().cast(),
-            cd.cast_mut().cast(),
+            o.cast_mut(),
+            cd.cast_mut(),
             dict.cast_mut(),
             aggs.cast_mut(),
-            meas.cast_mut().cast(),
+            meas.cast_mut(),
             inputs.cast_mut(),
-            gran.cast(),
-        ]);
+            gran,
+        ));
     unsafe { call_b(103, &mut a, err) == SiftStatus::Ok && a.b[0] }
 }
 
 pub(crate) unsafe fn sift_pg_map_pull_quals_attnos(
-    index: *mut c_void,
+    index: *mut HostRel,
     fact_quals: *mut c_void,
     out: *mut c_int,
     cap: c_int,
     err: *mut SiftErrBuf,
 ) -> c_int {
-    let mut ri = F2AggLeafArgs::ws(1, 0).ps([index]);
+    let mut ri = F2AggLeafArgs::ws(1, 0).ptrs((index,));
     if unsafe { call_a(A_REL_META, &mut ri, err) } != SiftStatus::Ok {
         return -1;
     }
     let mut attnos: *mut c_void = ptr::null_mut();
     for q in [ri.p[1], fact_quals] {
         if !q.is_null() {
-            let mut pv = F2AggLeafArgs::default().ws_arr([8, 1]).ps([attnos, q]);
+            let mut pv = F2AggLeafArgs::default().ws_arr([8, 1]).ptrs((attnos, q));
             if unsafe { call_a(A_BMS_OP, &mut pv, err) } != SiftStatus::Ok {
                 unsafe { pg_bms_free(attnos) };
                 return -1;
@@ -107,7 +107,7 @@ pub(crate) unsafe fn sift_pg_map_pull_quals_attnos(
     let mut n = 0i32;
     let mut bit = -1i32;
     loop {
-        let nx = unsafe { F2AggLeafArgs::ws(5, bit).ps([attnos]).qa(A_BMS_OP) };
+        let nx = unsafe { F2AggLeafArgs::ws(5, bit).ptrs((attnos,)).qa(A_BMS_OP) };
         bit = nx.s[0];
         if bit < 0 {
             break;
@@ -131,7 +131,7 @@ pub(crate) unsafe fn sift_pg_map_filter_inputs_bms<S>(
     bloom_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> *const c_void {
-    let mut cp = F2AggLeafArgs::ws(2, 0).ps([stored_inputs.cast_mut()]);
+    let mut cp = F2AggLeafArgs::ws(2, 0).ptrs((stored_inputs.cast_mut(),));
     if unsafe { call_a(A_BMS_OP, &mut cp, err) } != SiftStatus::Ok {
         return stored_inputs;
     }
@@ -145,7 +145,7 @@ pub(crate) unsafe fn sift_pg_map_filter_inputs_bms<S>(
     loop {
         let nx = unsafe {
             F2AggLeafArgs::ws(5, leaf)
-                .ps([stored_inputs.cast_mut()])
+                .ptrs((stored_inputs.cast_mut(),))
                 .qa(A_BMS_OP)
         };
         leaf = nx.s[0];
@@ -157,10 +157,10 @@ pub(crate) unsafe fn sift_pg_map_filter_inputs_bms<S>(
             widx < nwords && ((unsafe { *used_bits.add(widx as usize) } >> (leaf & 63)) & 1) != 0;
         if leaf < sc.ncols && unsafe { (*cols.add(leaf as usize)).parent } < 0 && !is_used {
             let attno = unsafe { *st.leaf_attno.add(leaf as usize) };
-            let mut al = F2AggLeafArgs::ws(2, i32::from(attno)).ps([store.cast_mut().cast()]);
+            let mut al = F2AggLeafArgs::ws(2, i32::from(attno)).ptrs((store.cast_mut(),));
             unsafe { call_a(A_STORE_META, &mut al, err) };
             if al.s[0] == 1 {
-                let mut dl = F2AggLeafArgs::ws(3, leaf).ps([rel]);
+                let mut dl = F2AggLeafArgs::ws(3, leaf).ptrs((rel,));
                 unsafe { call_a(A_BMS_OP, &mut dl, err) };
                 rel = dl.p[0];
             }
@@ -168,14 +168,14 @@ pub(crate) unsafe fn sift_pg_map_filter_inputs_bms<S>(
     }
     let eq = unsafe {
         F2AggLeafArgs::ws(4, 0)
-            .ps([rel, stored_inputs.cast_mut()])
+            .ptrs((rel, stored_inputs.cast_mut()))
             .qa(A_BMS_OP)
     };
     if eq.b[0] {
         unsafe { pg_bms_free(rel) };
         stored_inputs
     } else {
-        let mut bl = F2AggLeafArgs::ws(5, 22).ps([rel, store.cast_mut().cast()]);
+        let mut bl = F2AggLeafArgs::ws(5, 22).ptrs((rel, store.cast_mut()));
         if unsafe { call_b(103, &mut bl, err) } != SiftStatus::Ok {
             return stored_inputs;
         }
@@ -219,7 +219,7 @@ pub(crate) unsafe fn sift_pg_map_host_schema(
     err: *mut SiftErrBuf,
 ) -> *const sift_pg_f2_storage::storage::abi::structs::CSiftColSchema {
     let mut a = F2AggLeafArgs::default()
-        .ps([host])
+        .ptrs((host,))
         .bs_arr([is_table, priv_rel]);
     if unsafe { call_a(A_STORE_META, &mut a, err) } != SiftStatus::Ok {
         return ptr::null();
@@ -232,11 +232,11 @@ pub(crate) unsafe fn sift_pg_map_close_owned_pgexpr(pg_v: *mut c_void) {
     let pg =
         unsafe { &*pg_v.cast::<sift_pg_agg_exec::shared::sys_crt_expr_eval::CSiftAggPgExpr>() };
     if !pg.econtext.is_null() {
-        let mut a = F2AggLeafArgs::ws(2, 15).ps([pg.econtext]);
+        let mut a = F2AggLeafArgs::ws(2, 15).ptrs((pg.econtext,));
         unsafe { sift_pg_f2_storage::storage::leaf_bridge::call_c(201, &mut a, ptr::null_mut()) };
     }
     if !pg.slot.is_null() {
-        let mut a = F2AggLeafArgs::ws(9, 16).ps([pg.slot]);
+        let mut a = F2AggLeafArgs::ws(9, 16).ptrs((pg.slot,));
         unsafe { sift_pg_f2_storage::storage::leaf_bridge::call_c(200, &mut a, ptr::null_mut()) };
     }
     if !pg.result_cx.is_null() {
@@ -345,7 +345,7 @@ pub(crate) unsafe fn sift_pg_map_quals_varattnos(
     cap: c_int,
     err: *mut SiftErrBuf,
 ) -> c_int {
-    let mut rm = F2AggLeafArgs::default().ps([base_v]);
+    let mut rm = F2AggLeafArgs::default().ptrs((base_v,));
     if unsafe { call_a(A_REL_META, &mut rm, err) } != SiftStatus::Ok {
         return -1;
     }
@@ -360,21 +360,21 @@ pub(crate) unsafe fn sift_pg_map_quals_varattnos(
         }
         let mut pv = F2AggLeafArgs::default()
             .ws_arr([8, 1])
-            .ps([ptr::null_mut(), q]);
+            .ptrs((ptr::null_mut::<core::ffi::c_void>(), q));
         if unsafe { call_a(A_BMS_OP, &mut pv, err) } != SiftStatus::Ok {
             return -1;
         }
         let atts = pv.p[0];
         let mut att = -1i32;
         loop {
-            let nx = unsafe { F2AggLeafArgs::ws(5, att).ps([atts]).qa(A_BMS_OP) };
+            let nx = unsafe { F2AggLeafArgs::ws(5, att).ptrs((atts,)).qa(A_BMS_OP) };
             att = nx.s[0];
             if att < 0 {
                 break;
             }
             let mut attno = att + FIRST_LOW_INVALID_HEAP_ATTNUM;
             if attno > 0 && map_idx {
-                let mut fk = F2AggLeafArgs::ws(2, attno).ps([base_v]);
+                let mut fk = F2AggLeafArgs::ws(2, attno).ptrs((base_v,));
                 unsafe { call_a(A_REL_META, &mut fk, err) };
                 attno = if fk.s[1] > 0 { fk.s[1] } else { 0 };
             }
@@ -399,12 +399,12 @@ pub(crate) unsafe fn sift_pg_map_load_part_dict(
     raw_out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut oa = F2AggLeafArgs::ws(4, 1).ps([o.cast_mut().cast()]);
+    let mut oa = F2AggLeafArgs::ws(4, 1).ptrs((o.cast_mut(),));
     unsafe { call_b(106, &mut oa, err) };
     let mut pd = F2AggLeafArgs::default()
         .ws_arr([5, SIFT_DICT_KIND_STR as u32])
         .ss_arr([leaf])
-        .ps([oa.p[0], oa.p[1]]);
+        .ptrs((oa.p[0], oa.p[1]));
     if unsafe { call_b(102, &mut pd, err) } != SiftStatus::Ok || pd.p[0].is_null() {
         return false;
     }
@@ -432,7 +432,11 @@ pub(crate) unsafe fn sift_pg_map_filter_eq_str(
     len_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a9 = F2AggLeafArgs::ws(0, 9).ps([ptr::null_mut(), ptr::null_mut(), spec_v.cast_mut()]);
+    let mut a9 = F2AggLeafArgs::ws(0, 9).ptrs((
+        ptr::null_mut::<core::ffi::c_void>(),
+        ptr::null_mut::<core::ffi::c_void>(),
+        spec_v.cast_mut(),
+    ));
     unsafe { call_b(106, &mut a9, err) };
     let clause_sz = a9.u[0] as usize;
     let _cl_buf = vec![0u8; clause_sz];
@@ -456,7 +460,7 @@ pub(crate) unsafe fn sift_pg_map_filter_eq_str(
     let mut ol = F2AggLeafArgs::default()
         .ws_arr([4])
         .ss_arr([3, ext.elem.col_leaf[col.slot as usize]])
-        .ps([o.cast_mut().cast()]);
+        .ptrs((o.cast_mut(),));
     unsafe { call_b(106, &mut ol, err) };
     if ol.s[1] != want_leaf {
         return false;
@@ -478,7 +482,7 @@ pub(crate) unsafe fn sift_pg_map_where_eq_str(
     let mut a = F2AggLeafArgs::default()
         .ws_arr([1])
         .ss_arr([5, col])
-        .ps([eev.cast_mut()]);
+        .ptrs((eev.cast_mut(),));
     if unsafe { call_b(104, &mut a, err) } != SiftStatus::Ok {
         return false;
     }
@@ -495,13 +499,17 @@ pub(crate) unsafe fn sift_pg_map_bind_filter_clause<C>(
     cl_out: *mut C,
     err: *mut SiftErrBuf,
 ) {
-    let mut a9 = F2AggLeafArgs::ws(0, 9).ps([ptr::null_mut(), ptr::null_mut(), spec_v.cast_mut()]);
+    let mut a9 = F2AggLeafArgs::ws(0, 9).ptrs((
+        ptr::null_mut::<core::ffi::c_void>(),
+        ptr::null_mut::<core::ffi::c_void>(),
+        spec_v.cast_mut(),
+    ));
     unsafe { call_b(106, &mut a9, err) };
-    let mut ba = F2AggLeafArgs::ws(1, 0).ps([
+    let mut ba = F2AggLeafArgs::ws(1, 0).ptrs((
         unsafe { pg_list_nth(a9.p[1], f) },
         spec_v.cast_mut(),
-        cl_out.cast(),
-    ]);
+        cl_out,
+    ));
     if unsafe { call_b(104, &mut ba, err) } == SiftStatus::Ok && !ba.b[0] {
         let mut inv = F2AggLeafArgs::ws(6, 0);
         inv.p[0] = c"FILTER clause of aggregate scan is not compiled"
@@ -518,7 +526,7 @@ pub(crate) unsafe fn sift_pg_map_spec_probe_meta(
     inval: &mut u64,
     cid: &mut u32,
 ) {
-    let rm = unsafe { F2AggLeafArgs::default().ps([base]).qa(A_REL_META) };
+    let rm = unsafe { F2AggLeafArgs::default().ptrs((base,)).qa(A_REL_META) };
     let env = unsafe { F2AggLeafArgs::default().qa(A_ENV_GLOBALS) };
     *base_oid = rm.w[0];
     *inval = env.u[0];
@@ -554,8 +562,8 @@ pub(crate) unsafe fn sift_pg_map_probe_preagg_index<S, L>(
         return false;
     }
     let mut ok = false;
-    let mut rm = F2AggLeafArgs::default().ps([derived]);
-    let mut ri = F2AggLeafArgs::ws(1, 0).ps([derived]);
+    let mut rm = F2AggLeafArgs::default().ptrs((derived,));
+    let mut ri = F2AggLeafArgs::ws(1, 0).ptrs((derived,));
     if unsafe { call_a(A_REL_META, &mut rm, err) } == SiftStatus::Ok
         && unsafe { call_a(A_REL_META, &mut ri, err) } == SiftStatus::Ok
     {
@@ -564,8 +572,8 @@ pub(crate) unsafe fn sift_pg_map_probe_preagg_index<S, L>(
         let mut pb = F2AggLeafArgs::default()
             .ws_arr([5, oid])
             .ss_arr([25])
-            .ps([heap_v]);
-        let mut imp = F2AggLeafArgs::default().ps([indpred, fq.cast_mut()]);
+            .ptrs((heap_v,));
+        let mut imp = F2AggLeafArgs::default().ptrs((indpred, fq.cast_mut()));
         let dkind = unsafe { crate::preagg::core::host::sift_derived_kind(rm.w[1]) };
         let pred_ok = rm.b[2]
             && dkind == SIFT_AM_PREAGG as u32
@@ -574,7 +582,7 @@ pub(crate) unsafe fn sift_pg_map_probe_preagg_index<S, L>(
             && unsafe { call_a(A_EXPR_PRED, &mut imp, err) } == SiftStatus::Ok
             && imp.b[0];
         if pred_ok {
-            let mut pr = F2AggLeafArgs::ws(5, 24).ps([heap_v, derived, base_v]);
+            let mut pr = F2AggLeafArgs::ws(5, 24).ptrs((heap_v, derived, base_v));
             if unsafe { call_b(103, &mut pr, err) } == SiftStatus::Ok {
                 *gran_out = pr.w[0];
                 if !pr.p[0].is_null() {
@@ -593,11 +601,11 @@ pub(crate) unsafe fn sift_pg_map_probe_preagg_index<S, L>(
                     if ri.b[0] && !schema.is_null() && npred > 0 {
                         let mut tmp: crate::preagg::core::abi::CSiftPreaggStored =
                             unsafe { core::mem::zeroed() };
-                        tmp.index = derived;
+                        tmp.index = derived.cast();
                         let imp_bms = unsafe {
                             super::map_context::sift_pg_map_stored_implied_preds(
                                 (&raw const tmp).cast(),
-                                base_v,
+                                base_v.cast(),
                                 schema.cast(),
                                 preds.cast(),
                                 npred,
@@ -610,13 +618,13 @@ pub(crate) unsafe fn sift_pg_map_probe_preagg_index<S, L>(
             }
         }
     }
-    let mut cl = F2AggLeafArgs::ws(7, 1).ps([derived]);
+    let mut cl = F2AggLeafArgs::ws(7, 1).ptrs((derived,));
     unsafe { call_a(A_REL_OPEN_CLOSE, &mut cl, err) };
     ok
 }
 
 pub(crate) unsafe fn sift_pg_map_stored_candidates(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     preferred: u32,
     veto: *mut c_void,
     out: *mut u32,
@@ -626,7 +634,7 @@ pub(crate) unsafe fn sift_pg_map_stored_candidates(
     let mut a = F2AggLeafArgs::default()
         .ws_arr([5, preferred])
         .ss_arr([19])
-        .ps([heap, veto]);
+        .ptrs((heap, veto));
     if unsafe { call_b(103, &mut a, err) } != SiftStatus::Ok || a.p[0].is_null() {
         return 0;
     }
@@ -634,7 +642,7 @@ pub(crate) unsafe fn sift_pg_map_stored_candidates(
     let len = unsafe { pg_list_len(oids) };
     let n = len.min(cap);
     for i in 0..n {
-        let g = unsafe { F2AggLeafArgs::ws(3, i).ps([oids]).qa(A_LIST_OP) };
+        let g = unsafe { F2AggLeafArgs::ws(3, i).ptrs((oids,)).qa(A_LIST_OP) };
         unsafe { *out.add(i as usize) = g.w[0] };
     }
     unsafe { pg_list_free(oids) };
@@ -652,7 +660,7 @@ pub(crate) unsafe fn sift_pg_map_two_finish_dead_lookup<U, S, X>(
     let mut a = F2AggLeafArgs::default()
         .ws_arr([3, key_lookup_dims])
         .ss_arr([5, dead_left])
-        .ps([u.cast(), spec.cast_mut().cast(), ext.cast()]);
+        .ptrs((u, spec.cast_mut(), ext));
     unsafe { call_b(104, &mut a, err) };
 }
 
@@ -662,8 +670,7 @@ pub(crate) unsafe fn sift_pg_map_pull_only_granule<U>(
     sub_preds: *const SiftColPred,
     err: *mut SiftErrBuf,
 ) {
-    let mut a =
-        F2AggLeafArgs::ws(4, 7).ps([u.cast(), o.cast_mut().cast(), sub_preds.cast_mut().cast()]);
+    let mut a = F2AggLeafArgs::ws(4, 7).ptrs((u, o.cast_mut(), sub_preds.cast_mut()));
     unsafe { call_b(104, &mut a, err) };
 }
 

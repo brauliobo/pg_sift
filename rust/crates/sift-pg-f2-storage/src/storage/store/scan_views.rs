@@ -62,7 +62,7 @@ fn exc_payload(
 
 fn read_wide_blob_raw(
     st: *const CSiftF2Store,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     attno: i16,
     ref_p: *const c_char,
     ref_len: u32,

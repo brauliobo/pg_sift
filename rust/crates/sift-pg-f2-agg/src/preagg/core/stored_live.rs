@@ -177,7 +177,7 @@ pub(super) unsafe fn prior_cd_for_offer(
         let mut plan: *const CSiftPlanSnapshot = ptr::null();
         sift_pg_pp_call_c(
             23,
-            or.rel,
+            or.rel.cast(),
             ptr::null_mut(),
             ptr::addr_of_mut!(plan).cast(),
             ptr::null_mut(),
@@ -212,7 +212,7 @@ pub(super) unsafe fn prior_cd_for_offer(
                     sift_pg_pp_call_c(
                         35,
                         ptr::addr_of_mut!(out).cast(),
-                        or.rel,
+                        or.rel.cast(),
                         ptr::addr_of!((*pa).stored).cast_mut().cast(),
                         dg.as_ptr().cast_mut().cast(),
                         tail as usize as u64,
@@ -258,7 +258,7 @@ unsafe fn adjust_part(
         let mut gdir: *const sift_abi::ffi::CSiftGranuleDesc = ptr::null();
         sift_pg_pp_call_c(
             29,
-            o.rel,
+            o.rel.cast(),
             p.desc.cast_mut().cast(),
             ptr::addr_of_mut!(pin).cast(),
             ptr::addr_of_mut!(part).cast(),
@@ -279,7 +279,7 @@ unsafe fn adjust_part(
             sift_pg_pp_call_c(
                 32,
                 reader.as_mut_ptr().cast(),
-                o.rel,
+                o.rel.cast(),
                 p.entry.cast_mut(),
                 p.tail.cast_mut().cast(),
                 p.version,
@@ -326,7 +326,7 @@ unsafe fn adjust_part(
             let mut dead: *const c_void = ptr::null();
             o.pend_hit = sift_pg_pp_call_c(
                 31,
-                o.rel,
+                o.rel.cast(),
                 pin,
                 o.px.cast_mut(),
                 ptr::addr_of_mut!(dead).cast(),
@@ -381,7 +381,7 @@ unsafe fn adjust_part(
                         sift_pg_pp_call_c(
                             35,
                             ptr::addr_of_mut!(prior_cd).cast(),
-                            o.rel,
+                            o.rel.cast(),
                             ptr::addr_of_mut!((*pa).stored).cast(),
                             dg.as_ptr().cast_mut().cast(),
                             p.tail as usize as u64,
@@ -604,7 +604,7 @@ pub(super) unsafe fn fold_derived(
             let mut implied: *mut c_void = ptr::null_mut();
             sift_r3_rs_preagg_stored_implied_preds(
                 ptr::addr_of!(par.stored).cast(),
-                bound.rel,
+                bound.rel.cast(),
                 bound.schema.cast(),
                 bound.preds.cast(),
                 bound.npreds,
@@ -767,7 +767,7 @@ pub(super) unsafe fn fold_derived(
             );
             sift_pg_pp_call_c(
                 44,
-                (*pb_ptr).rel,
+                (*pb_ptr).rel.cast(),
                 (*pb_ptr).pp.cast_mut().cast(),
                 rspec.as_mut_ptr().cast(),
                 ptr::addr_of_mut!(gran).cast(),
@@ -778,7 +778,7 @@ pub(super) unsafe fn fold_derived(
         } else {
             sift_pg_pp_call_c(
                 44,
-                (*pb_ptr).rel,
+                (*pb_ptr).rel.cast(),
                 (*pb_ptr).pp.cast_mut().cast(),
                 ptr::null_mut(),
                 ptr::addr_of_mut!(gran).cast(),

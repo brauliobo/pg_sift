@@ -65,7 +65,7 @@ pub unsafe fn two_phvs(
 ) -> Result<*mut c_void, SiftStatus> {
     let mut io = CTgvIo::default()
         .integers(&[18])
-        .pointers(&[n, (t as *mut CTwoPlan).cast()]);
+        .ptrs((n, (t as *mut CTwoPlan)));
     unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
     let [_, _, rewritten, ..] = io.p;
     Ok(rewritten)
@@ -77,7 +77,7 @@ unsafe fn add_arm(
     vars: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut io = CTgvIo::default().integers(&[19]).pointers(&[rel]);
+    let mut io = CTgvIo::default().integers(&[19]).ptrs((rel,));
     unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
     let arm_no = t.narms + 1;
     let [usable_value, is_custom, ..] = io.b;
@@ -160,7 +160,7 @@ unsafe fn add_arm(
     for i in 0..nv {
         let mut cio = CTgvIo::default()
             .integers(&[20])
-            .pointers(&[sub, list_nth_ptr(vars, i)]);
+            .ptrs((sub, list_nth_ptr(vars, i)));
         unsafe { two_call(TWO_OP_PLAN, &mut cio, eb) }?;
         let [_, _, target_expr, ..] = cio.p;
         if target_expr.is_null() {
@@ -179,7 +179,7 @@ unsafe fn add_arm(
         }?;
     }
     let scan_path = unsafe {
-        super::ops::subquery_path(t.root, rel, path, sub, vars, i64::from(t.ncols))
+        super::ops::subquery_path(t.root.cast(), rel, path, sub, vars, i64::from(t.ncols))
             .map_err(|e| crate::guard::write_error(eb, &e))
     }?;
     if t.narms == t.arm_capacity {
@@ -198,7 +198,7 @@ unsafe fn add_arm(
     // SAFETY: `t.arm` has capacity > `t.narms`.
     unsafe {
         *t.arm.add(t.narms as usize) = CTwoArm {
-            rel,
+            rel: rel.cast(),
             sub,
             cols,
             id,
@@ -227,7 +227,7 @@ unsafe fn collect_arms(
         };
     }
     *visited = unsafe { pg_bms_add_member(*visited, parent_rti as c_int, eb) }?;
-    let mut aio = CTgvIo::default().integers(&[22]).pointers(&[t.root]);
+    let mut aio = CTgvIo::default().integers(&[22]).ptrs((t.root,));
     unsafe { two_call(TWO_OP_PLAN, &mut aio, eb) }?;
     let [_, append_relations, ..] = aio.p;
     let arl = append_relations;
@@ -237,7 +237,7 @@ unsafe fn collect_arms(
         let ai = list_nth_ptr(arl, i);
         let mut cio = CTgvIo::default()
             .integers(&[23, i64::from(t.ncols)])
-            .pointers(&[t.root, ai, parent_vars])
+            .ptrs((t.root, ai, parent_vars))
             .unsigned(&[u64::from(parent_rti)]);
         unsafe { two_call(TWO_OP_PLAN, &mut cio, eb) }?;
         let [parent_matches, valid_child, inherited, ..] = cio.b;
@@ -275,7 +275,7 @@ unsafe fn collect_arms(
 pub unsafe fn arms_of(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
     let mut io = CTgvIo::default()
         .integers(&[24])
-        .pointers(&[t.root, t.rel])
+        .ptrs((t.root, t.rel))
         .unsigned(&[u64::from(t.srti)]);
     unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
     let [_, column_count, ..] = io.i;
@@ -348,7 +348,7 @@ unsafe fn input_col(
 }
 
 pub unsafe fn compile_keys(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
-    let mut io = CTgvIo::default().integers(&[25]).pointers(&[t.root]);
+    let mut io = CTgvIo::default().integers(&[25]).ptrs((t.root,));
     unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
     let [has_sets, has_sort_value, has_group_value, ..] = io.b;
     let sets = has_sets;
@@ -376,7 +376,7 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool
     let npgc = list_len(pgc);
     for idx in 0..nge {
         let e = list_nth_ptr(t.group_exprs, idx);
-        let mut cio = CTgvIo::default().integers(&[10]).pointers(&[e]);
+        let mut cio = CTgvIo::default().integers(&[10]).ptrs((e,));
         unsafe { two_call(TWO_OP_NODE, &mut cio, eb) }?;
         let [non_null_constant, ..] = cio.b;
         if non_null_constant && !sets {
@@ -416,7 +416,7 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool
         }?;
         if idx < npgc {
             let sgc = list_nth_ptr(pgc, idx);
-            let mut sio = CTgvIo::default().integers(&[26]).pointers(&[sgc]);
+            let mut sio = CTgvIo::default().integers(&[26]).ptrs((sgc,));
             unsafe { two_call(TWO_OP_PLAN, &mut sio, eb) }?;
             let [sort_operator, ..] = sio.u;
             let sortop = sort_operator as u32;
@@ -437,14 +437,14 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool
 
 unsafe fn key_index_of(t: &CTwoPlan, sref: u32, eb: *mut SiftErrBuf) -> Result<c_int, SiftStatus> {
     let group_position = unsafe {
-        super::ops::group_index(t.root, u64::from(sref))
+        super::ops::group_index(t.root.cast(), u64::from(sref))
             .map_err(|e| crate::guard::write_error(eb, &e))
     }?;
     Ok(group_position as c_int)
 }
 
 pub unsafe fn compile_sets(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
-    let mut io = CTgvIo::default().integers(&[28]).pointers(&[t.root]);
+    let mut io = CTgvIo::default().integers(&[28]).ptrs((t.root,));
     unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
     let [_, grouping_sets, ..] = io.p;
     let sets = grouping_sets;
@@ -496,7 +496,7 @@ unsafe fn compile_agg(
     a: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut io = CTgvIo::default().integers(&[1]).pointers(&[a]);
+    let mut io = CTgvIo::default().integers(&[1]).ptrs((a,));
     unsafe { two_call(TWO_OP_AGG_CALL, &mut io, eb) }?;
     let [local_aggregate, known, row_input, ..] = io.b;
     if !local_aggregate {
@@ -517,7 +517,7 @@ unsafe fn compile_agg(
             return Ok(false);
         }
     } else {
-        let mut gio = CTgvIo::default().integers(&[2]).pointers(&[a]);
+        let mut gio = CTgvIo::default().integers(&[2]).ptrs((a,));
         unsafe { two_call(TWO_OP_AGG_CALL, &mut gio, eb) }?;
         let ok_gen = unsafe {
             let [_, name_ptr, ..] = gio.p;
@@ -541,7 +541,7 @@ unsafe fn compile_agg(
     }
     let mut aio = CTgvIo::default()
         .integers(&[3])
-        .pointers(&[a])
+        .ptrs((a,))
         .unsigned(&[u64::from(g.kind)]);
     unsafe { two_call(TWO_OP_AGG_CALL, &mut aio, eb) }?;
     let [input_kind, ..] = aio.u;
@@ -576,12 +576,10 @@ unsafe fn compile_agg(
             return Ok(false);
         }
         if act == 2 {
-            let mut gen_io = CTgvIo::default().integers(&[5]).pointers(&[
-                (t as *mut CTwoPlan).cast(),
-                a,
-                (&raw mut g).cast(),
-                arg,
-            ]);
+            let mut gen_io =
+                CTgvIo::default()
+                    .integers(&[5])
+                    .ptrs(((t as *mut CTwoPlan), a, (&raw mut g), arg));
             unsafe { two_call(TWO_OP_AGG_CALL, &mut gen_io, eb) }?;
             let [compiled, ..] = gen_io.b;
             return Ok(compiled);
@@ -652,7 +650,7 @@ pub unsafe fn compile_aggs(
         let ntl = list_len(t.scan_tlist);
         for k in 0..ntl {
             let te = list_nth_ptr(t.scan_tlist, k);
-            let mut teo = CTgvIo::default().integers(&[13]).pointers(&[te]);
+            let mut teo = CTgvIo::default().integers(&[13]).ptrs((te,));
             unsafe { two_call(TWO_OP_NODE, &mut teo, eb) }?;
             if unsafe {
                 let [_, target_expr, ..] = teo.p;
@@ -665,7 +663,7 @@ pub unsafe fn compile_aggs(
         if in_tl {
             continue;
         }
-        let mut tio = CTgvIo::default().integers(&[12]).pointers(&[n]);
+        let mut tio = CTgvIo::default().integers(&[12]).ptrs((n,));
         unsafe { two_call(TWO_OP_NODE, &mut tio, eb) }?;
         let [_, node_kind, ..] = tio.i;
         let ok = if node_kind == 1 {

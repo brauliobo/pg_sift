@@ -212,7 +212,7 @@ unsafe fn patched(s: &TopSrc, pi: usize, err: *mut SiftErrBuf) -> bool {
         } else {
             sift_pg_topn_op(
                 1,
-                (*s.c).index,
+                (*s.c).index.cast(),
                 plan.partitions.add(pi).cast(),
                 ptr::null_mut(),
                 0,
@@ -517,7 +517,7 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
                 } else {
                     let _ = sift_pg_topn_op(
                         2,
-                        (*(*s).c).index,
+                        (*(*s).c).index.cast(),
                         plan.partitions.add(i).cast(),
                         ptr::addr_of_mut!(tv_local).cast(),
                         0,

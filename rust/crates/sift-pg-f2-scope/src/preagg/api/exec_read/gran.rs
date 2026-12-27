@@ -530,12 +530,12 @@ pub(crate) unsafe fn gran_open_and_subtract_exec(
         let bytes =
             MemoryContextAllocHuge(sift_f2c_current_mem_ctx().cast(), (*gd).data_len as usize)
                 .cast::<c_char>();
-        sift_part_read_granule_into(base_rel, bpart, g, want, gd, bytes);
+        sift_part_read_granule_into(base_rel.cast(), bpart, g, want, gd, bytes);
         #[cfg(feature = "testing")]
         {
             sift_preagg_refresh_stats.base_granules_decoded += 1;
         }
-        let v = sift_granule_open_part(base_rel, bpart, bytes, (*gd).data_len, gd);
+        let v = sift_granule_open_part(base_rel.cast(), bpart, bytes, (*gd).data_len, gd);
         let mut ok = true;
         // SiftPreaggReads is 48 bytes (check offset: 4*u32 + 2*bool + pad + 3*ptr = 16 + 8 + 24 = 48)
         for k in 0..(ncubes as usize) {
@@ -548,7 +548,7 @@ pub(crate) unsafe fn gran_open_and_subtract_exec(
                 (&raw const v).cast(),
                 rows,
                 nrows,
-                reads.cast::<u8>().add(k * 48).cast(),
+                reads.byte_add(k * 48).cast(),
             );
         }
         ok
@@ -678,7 +678,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
 /// Patches a preagg section in-memory with collected CD corrections.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn patch_cd_section_exec(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     spec: *const CPreaggIndexSpec,
     in_data: *const c_void,
     in_len: u64,
@@ -715,7 +715,7 @@ pub(crate) unsafe fn patch_cd_section_exec(
                 _pad0: 0,
             };
             return sift_preagg_apply_corrections(
-                index,
+                index.cast(),
                 spec.cast(),
                 in_data,
                 in_len,
@@ -739,7 +739,7 @@ pub(crate) unsafe fn patch_cd_section_exec(
 /// Initializes predicate + input buffers for DV-delta folding.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn dv_pred_begin_exec(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     bpart: *const CPart,
     spec: *const CPreaggIndexSpec,

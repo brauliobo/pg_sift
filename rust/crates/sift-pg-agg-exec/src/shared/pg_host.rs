@@ -15,10 +15,7 @@ pub struct CTgvIo {
 
 #[cfg(feature = "host-pg")]
 impl CTgvIo {
-    pub(crate) fn pointers(mut self, values: &[*mut c_void]) -> Self {
-        crate::common::copy_prefix(&mut self.p, values);
-        self
-    }
+    sift_pg_base::frame_pointers!();
     pub(crate) fn integers(mut self, values: &[i64]) -> Self {
         crate::common::copy_prefix(&mut self.i, values);
         self

@@ -44,14 +44,14 @@ unsafe extern "C" {
         tuples_fetched: f64,
         pages: u32,
         index_pages: f64,
-        root: *mut c_void,
+        root: *mut sift_abi::HostPlannerInfo,
     ) -> f64;
 }
 
 pub(super) fn opclause_sel(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     relation: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostIndexOptInfo,
     datatype: u64,
     datum: u64,
     strategy: i64,
@@ -64,7 +64,7 @@ pub(super) fn opclause_sel(
         datum as usize,
         strategy as i16,
     );
-    let info = host::index_key(rt, rel, ii);
+    let info = host::index_key(rt, rel.cast(), ii);
     let (rel_relid, tbl_oid, attno, opfam) = (
         info.relid as c_int,
         info.oid as u32,
@@ -175,9 +175,9 @@ pub(super) struct AmcostEst {
     pub pages: u64,
 }
 pub(super) fn amcost_est(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     path: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostIndexOptInfo,
     loops: f64,
 ) -> Result<AmcostEst, SiftError> {
     pg_try(|| unsafe {
@@ -237,13 +237,13 @@ pub(super) struct FetchPagesCost {
     pub fetch_cost: u64,
 }
 pub(super) fn fetch_pages_cost(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     relation: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostIndexOptInfo,
     estimate: f64,
 ) -> Result<FetchPagesCost, SiftError> {
     pg_try(|| unsafe {
-        let inf = host::table_stats(root, relation, index);
+        let inf = host::table_stats(root, relation.cast(), index);
         let (rel_pages, rel_tbl_oid, rel_spc, ii_pages) = (
             inf.pages as u32,
             inf.oid as u32,
@@ -270,14 +270,14 @@ pub(super) fn fetch_pages_cost(
 }
 
 pub(super) fn gather_agg_path(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     relation: *mut c_void,
     path: *mut c_void,
     workers: i64,
 ) -> Result<(), SiftError> {
     const AGGSPLIT_INITIAL_SERIAL: c_int = 2 | 4;
 
-    let exprs = host::rel_target(relation).exprs;
+    let exprs = host::rel_target(relation.cast()).exprs;
     let ne = list_len(exprs);
     let pt = pg_try(|| unsafe { create_empty_pathtarget() })?;
     for i in 0..ne {
@@ -291,7 +291,7 @@ pub(super) fn gather_agg_path(
     pg_try(|| unsafe {
         set_pathtarget_cost_width(root, pt);
         let rows = (workers as f64) + 1.0;
-        host::add_agg(root, relation, path, pt, rows);
+        host::add_agg(root, relation.cast(), path, pt, rows);
     })
 }
 
@@ -302,7 +302,7 @@ pub(super) fn build_scan_tlist(
     cuts: *mut c_void,
     scores: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let rel_inf = host::rel_target(relation);
+    let rel_inf = host::rel_target(relation.cast());
     let reltarget_exprs = rel_inf.exprs;
     let rel_id = rel_inf.relid as i64;
     let vars = pg_try(|| unsafe {
@@ -336,7 +336,7 @@ pub(super) fn build_scan_tlist(
 }
 
 pub(super) fn join_agg_paths(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     join: *mut c_void,
     outer: *mut c_void,
     inner: *mut c_void,
@@ -378,7 +378,7 @@ pub(super) fn join_agg_paths(
                 }
             }
             if jt == pg_layout().join_unique_inner || jt == pg_layout().join_unique_outer {
-                sift_agg_semi_paths(rt, jr, ore, ire, jt as u32, ex);
+                sift_agg_semi_paths(rt.cast(), jr, ore, ire, jt as u32, ex);
             }
         } else if bms_overlap(jr_relids, op_rels)
             && b0
@@ -391,25 +391,25 @@ pub(super) fn join_agg_paths(
 }
 
 pub(super) fn rel_agg_paths(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     relation: *mut c_void,
     entry: *mut c_void,
     pos: u64,
 ) -> Result<host::RelQuery, SiftError> {
     let (rt, rel, rte, rti) = (root, relation, entry, pos as u32);
     pg_try(|| unsafe {
-        let inf = host::rel_query(rt, rel, rte);
+        let inf = host::rel_query(rt, rel.cast(), rte);
         let rtekind = inf.rtekind;
         let rel_relids = inf.relids;
         let lateral = inf.lateral != 0;
         if rtekind == i64::from(pg_layout().rte_relation)
             && sift_agg_rels_have_index(rt, rel_relids)
         {
-            sift_agg_rel_paths(rt, rel, rti, rte);
+            sift_agg_rel_paths(rt.cast(), rel, rti, rte);
         } else if rtekind == i64::from(pg_layout().rte_subquery) {
-            sift_agg_subquery_ordered(rt, rel, rti);
+            sift_agg_subquery_ordered(rt, rel.cast(), rti);
         } else if rtekind == i64::from(pg_layout().rte_function) && lateral {
-            sift_agg_unnest_apply_rel(rt, rel, rte);
+            sift_agg_unnest_apply_rel(rt, rel.cast(), rte);
         }
         inf
     })

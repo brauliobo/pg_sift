@@ -4,7 +4,7 @@ use super::pg;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::{
     sift_fc_host_my_pid, sift_par_host_pfree, sift_shm_host_spin_lock, sift_shm_host_spin_unlock,
@@ -320,10 +320,10 @@ pub(crate) unsafe fn sift_r3_host_prog_read_io(out_io13: *mut u64, out_xlog: *mu
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_prog_rel_start_info(rel: *mut c_void, out: *mut CRelStartInfo) {
+pub(crate) unsafe fn sift_r3_host_prog_rel_start_info(rel: *mut HostRel, out: *mut CRelStartInfo) {
     // SAFETY: fills `CRelStartInfo` from PG relation and globals.
     unsafe {
-        super::leaf_q::prog_rel_start(rel, out.cast());
+        super::leaf_q::prog_rel_start(rel.cast(), out.cast());
     }
 }
 
@@ -334,14 +334,19 @@ pub(crate) unsafe fn sift_r3_host_prog_test_off() -> bool {
 }
 
 pub(crate) unsafe fn sift_r3_host_prog_phase_total_for(
-    index: *mut c_void,
+    index: *mut HostRel,
     phase: *const c_char,
 ) -> CBoundValue {
     let mut out = CBoundValue::unknown();
 
     unsafe {
         pg_rs_call(index, |eb| {
-            pg::sift_crt_pg_phase_total(index, phase.cast_mut().cast(), (&raw mut out).cast(), eb)
+            pg::sift_crt_pg_phase_total(
+                index.cast(),
+                phase.cast_mut().cast(),
+                (&raw mut out).cast(),
+                eb,
+            )
         });
     }
     out
@@ -349,13 +354,13 @@ pub(crate) unsafe fn sift_r3_host_prog_phase_total_for(
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_prog_rel_name_am(
-    index: *mut c_void,
+    index: *mut HostRel,
     out_name: *mut c_char,
     out_am: *mut u32,
 ) {
     // SAFETY: reads relation name and `relam`.
     unsafe {
-        super::leaf_q::prog_rel_name_am(index, out_name.cast(), out_am as usize as i64);
+        super::leaf_q::prog_rel_name_am(index.cast(), out_name.cast(), out_am as usize as i64);
     }
 }
 

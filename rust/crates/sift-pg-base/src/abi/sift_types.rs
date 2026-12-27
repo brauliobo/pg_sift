@@ -331,11 +331,7 @@ pub struct SiftApArgs {
 }
 
 impl SiftApArgs {
-    #[inline]
-    pub fn with_p(mut self, v: &[*mut c_void]) -> Self {
-        self.p[..v.len()].copy_from_slice(v);
-        self
-    }
+    crate::frame_pointers!();
     #[inline]
     pub fn with_u(mut self, v: &[u64]) -> Self {
         self.u[..v.len()].copy_from_slice(v);

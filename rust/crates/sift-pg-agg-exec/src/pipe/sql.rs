@@ -137,13 +137,13 @@ pub extern "C" fn sift_stats_refusal(why: c_int, lim: c_int) {
 /// `fcinfo` and `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_stats_rows(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     local: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         let mut prep = SiftCoreBArgs {
-            p0: fcinfo,
+            p0: fcinfo.cast(),
             b0: local,
             ..SiftCoreBArgs::default()
         };
@@ -181,7 +181,7 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
             cb_sql_stream(SQL_OP_STATS_READ_STAT, &mut r)?;
             // p1 = stat_name[i], i1 = value
             let mut put = SiftCoreBArgs {
-                p0: fcinfo,
+                p0: fcinfo.cast(),
                 p1: r.p1,
                 i0: r.i1,
                 ..SiftCoreBArgs::default()
@@ -217,7 +217,7 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
                 };
                 let label = std::ffi::CString::new(format!("refused.{slug_s}")).unwrap_or_default();
                 let mut put = SiftCoreBArgs {
-                    p0: fcinfo,
+                    p0: fcinfo.cast(),
                     p1: label.as_ptr().cast_mut().cast::<c_void>(),
                     i0: val,
                     ..SiftCoreBArgs::default()
@@ -246,7 +246,7 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
                 let lim_s = unsafe { sift_pg_base::guard::cstr_or_empty(r.p1.cast::<c_char>()) };
                 let label = std::ffi::CString::new(format!("limit.{lim_s}")).unwrap_or_default();
                 let mut put = SiftCoreBArgs {
-                    p0: fcinfo,
+                    p0: fcinfo.cast(),
                     p1: label.as_ptr().cast_mut().cast::<c_void>(),
                     i0: val,
                     ..SiftCoreBArgs::default()
@@ -325,12 +325,12 @@ fn fetch_miss_row(
 /// `fcinfo` and `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_suggest_indexes(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         let mut init = SiftCoreBArgs {
-            p0: fcinfo,
+            p0: fcinfo.cast(),
             ..SiftCoreBArgs::default()
         };
         cb_sql_stream(SQL_OP_SRF_INIT, &mut init)?;
@@ -345,7 +345,7 @@ pub unsafe extern "C" fn sift_rs_sql_suggest_indexes(
                 continue;
             }
             let mut put = SiftCoreBArgs {
-                p0: fcinfo,
+                p0: fcinfo.cast(),
                 p1: slug.as_ptr().cast_mut().cast::<c_void>(),
                 p2: advice.as_ptr().cast_mut().cast::<c_void>(),
                 u0: u64::from(m.rel),
@@ -366,12 +366,12 @@ pub unsafe extern "C" fn sift_rs_sql_suggest_indexes(
 /// `fcinfo` and `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_col_rollup_misses(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         let mut init = SiftCoreBArgs {
-            p0: fcinfo,
+            p0: fcinfo.cast(),
             ..SiftCoreBArgs::default()
         };
         cb_sql_stream(SQL_OP_SRF_INIT, &mut init)?;
@@ -389,7 +389,7 @@ pub unsafe extern "C" fn sift_rs_sql_col_rollup_misses(
                 continue;
             }
             let mut put = SiftCoreBArgs {
-                p0: fcinfo,
+                p0: fcinfo.cast(),
                 p1: slug.as_ptr().cast_mut().cast::<c_void>(),
                 u0: u64::from(m.rel),
                 i0: m.scans,
@@ -472,9 +472,9 @@ pub fn approx_hash_simple_datum(typid: u32, d: u64) -> u64 {
     })
 }
 
-fn approx_cxt_rs(fcinfo: *mut c_void) -> Result<*mut c_void, SiftError> {
+fn approx_cxt_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<*mut c_void, SiftError> {
     let mut cxt = SiftCoreBArgs {
-        p0: fcinfo,
+        p0: fcinfo.cast(),
         ..SiftCoreBArgs::default()
     };
     cb_sql_stream(SQL_OP_APPROX_CXT, &mut cxt)?;
@@ -490,9 +490,9 @@ fn approx_cxt_rs(fcinfo: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(cxt.p1)
 }
 
-fn fcinfo_arg_rs(fcinfo: *mut c_void, idx: i64) -> Result<(bool, u64), SiftError> {
+fn fcinfo_arg_rs(fcinfo: *mut sift_abi::HostCallInfo, idx: i64) -> Result<(bool, u64), SiftError> {
     let mut a = SiftCoreBArgs {
-        p0: fcinfo,
+        p0: fcinfo.cast(),
         i0: idx,
         ..SiftCoreBArgs::default()
     };
@@ -506,7 +506,7 @@ fn fcinfo_arg_rs(fcinfo: *mut c_void, idx: i64) -> Result<(bool, u64), SiftError
 /// `fcinfo`, `out`, and `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_approx_trans(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -521,14 +521,14 @@ pub unsafe extern "C" fn sift_rs_sql_approx_trans(
         let (n1, v1) = fcinfo_arg_rs(fcinfo, 1)?;
         if !n1 {
             let mut setup = SiftCoreBArgs {
-                p0: fcinfo,
+                p0: fcinfo.cast(),
                 ..SiftCoreBArgs::default()
             };
             cb_sql_stream(SQL_OP_APPROX_TRANS_SETUP, &mut setup)?;
             let (kind, ah) = if setup.b0 {
                 let k = classify_approx_hash_kind(setup.u0 as u32, setup.b1);
                 let mut finish = SiftCoreBArgs {
-                    p0: fcinfo,
+                    p0: fcinfo.cast(),
                     i0: i64::from(k),
                     u0: setup.u0,
                     u1: setup.u1,
@@ -567,7 +567,7 @@ pub unsafe extern "C" fn sift_rs_sql_approx_trans(
 /// `fcinfo`, `out`, `isnull_out`, and `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_approx_combine(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut u64,
     isnull_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -609,13 +609,13 @@ pub unsafe extern "C" fn sift_rs_sql_approx_combine(
 /// `fcinfo`, `out`, and `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_approx_serial(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
         let mut a = SiftCoreBArgs {
-            p0: fcinfo,
+            p0: fcinfo.cast(),
             ..SiftCoreBArgs::default()
         };
         cb_sql_stream(SQL_OP_APPROX_SERIAL, &mut a)?;
@@ -631,7 +631,7 @@ pub unsafe extern "C" fn sift_rs_sql_approx_serial(
 /// `fcinfo`, `out`, and `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_approx_deserial(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -639,7 +639,7 @@ pub unsafe extern "C" fn sift_rs_sql_approx_deserial(
         let aggcxt = approx_cxt_rs(fcinfo)?;
         let h = unsafe { approx_new_hll(aggcxt)? };
         let mut ba = SiftCoreBArgs {
-            p0: fcinfo,
+            p0: fcinfo.cast(),
             ..SiftCoreBArgs::default()
         };
         cb_sql_stream(SQL_OP_APPROX_DESERIAL_BYTES, &mut ba)?;
@@ -667,7 +667,7 @@ pub unsafe extern "C" fn sift_rs_sql_approx_deserial(
 /// `fcinfo`, `out`, and `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_approx_final(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

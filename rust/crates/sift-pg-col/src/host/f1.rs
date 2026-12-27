@@ -9,8 +9,8 @@ host_group! { f1: F1Host {
     raw_c sift_col_returns_str(desc: *const c_void, a: i32, nleaves: i32, json: bool) -> bool;
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_conn_enable(
-        heap: *mut c_void,
-        index: *mut c_void,
+        heap: *mut sift_abi::HostRel,
+        index: *mut sift_abi::HostRel,
         read_after: bool,
         tag_att: i16,
         out_lineage: *mut u64,
@@ -18,7 +18,7 @@ host_group! { f1: F1Host {
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_conn_inserted_rows(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         stamp: *const crate::scope::journal::SiftConnStampC,
         out_rows: *mut u64,
         eb: *mut SiftErrBuf
@@ -40,8 +40,8 @@ host_group! { f1: F1Host {
     safe_c sift_conn_why_name(why: i32) -> *const c_char;
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_conn_changed(
-        heap: *mut c_void,
-        index: *mut c_void,
+        heap: *mut sift_abi::HostRel,
+        index: *mut sift_abi::HostRel,
         stamp: *const crate::scope::journal::SiftConnStampC,
         snap: *mut c_void,
         cap: u32,
@@ -54,15 +54,15 @@ host_group! { f1: F1Host {
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_conn_gen(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         gen_out: *mut crate::host::types::SiftConnGenC,
         out: *mut bool,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_conn_take(
-        heap: *mut c_void,
-        index: *mut c_void,
+        heap: *mut sift_abi::HostRel,
+        index: *mut sift_abi::HostRel,
         resolve: *mut c_void,
         stamp: *mut crate::scope::journal::SiftConnStampC,
         gen_out: *mut crate::host::types::SiftConnGenC,
@@ -93,7 +93,7 @@ host_group! { f1: F1Host {
     raw_c sift_rs_ks_ensure_all(
         needs: *const crate::host::types::CKeystoreNeed,
         nneeds: usize,
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
@@ -106,7 +106,7 @@ host_group! { f1: F1Host {
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_ks_finish_drops(deleted_out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_ks_finish_layout(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    raw_c sift_rs_ks_finish_layout(rel: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_ks_follow_names(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "host-pg")]
@@ -163,7 +163,7 @@ host_group! { f1: F1Host {
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_ks_collect_old_extents(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         old: *const crate::host::types::CSiftSegEntry,
         nold: i32,
         ext_out: *mut sift_abi::ffi::CSiftExtent,
@@ -188,25 +188,25 @@ host_group! { f1: F1Host {
     ) -> bool;
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_col_fold_due(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         out_due: *mut bool,
         eb: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_col_fold_marks(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         out_rem: *mut u64,
         eb: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_maint_wbuf_read_due_idx(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         out_due: *mut bool,
         eb: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_col_adopt_partitions(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         out_ok: *mut bool,
         eb: *mut SiftErrBuf
     ) -> SiftStatus;
@@ -225,24 +225,24 @@ host_group! { f1: F1Host {
     raw_c sift_cpagg_syntax(opt: *const c_char) -> *const c_char;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw col_leaf_fold_check_impl(
-        index: *mut c_void
+        index: *mut sift_abi::HostRel
     ) -> core::result::Result<(i32, i32, bool), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw col_pre_stats_impl(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         scope: bool
     ) -> core::result::Result<*const c_void, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw row_key_attno_impl(
-        index: *mut c_void,
-        rel: *mut c_void
+        index: *mut sift_abi::HostRel,
+        rel: *mut sift_abi::HostRel
     ) -> core::result::Result<i16, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw_c sift_col_row_key_check(index: *mut c_void);
+    raw_c sift_col_row_key_check(index: *mut sift_abi::HostRel);
     #[cfg(feature = "host-pg")]
-    raw_c sift_col_row_key_on(index: *mut c_void) -> bool;
+    raw_c sift_col_row_key_on(index: *mut sift_abi::HostRel) -> bool;
     #[cfg(feature = "host-pg")]
-    raw_c sift_col_track_on(index: *mut c_void) -> bool;
+    raw_c sift_col_track_on(index: *mut sift_abi::HostRel) -> bool;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw_c sift_rs_test_changed_emit(
         rsi: *mut c_void,
@@ -279,7 +279,7 @@ host_group! { f1: F1Host {
     ) -> SiftStatus;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw sift_rs_test_scope_price_sql(
-        fcinfo: *mut c_void,
+        fcinfo: *mut sift_abi::HostCallInfo,
         is_refresh: bool,
         out: *mut usize,
         err: *mut SiftErrBuf
@@ -294,7 +294,7 @@ host_group! { f1: F1Host {
     ) -> SiftStatus;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw_c sift_rs_test_take_or_gen_tuple(
-        fcinfo: *mut c_void,
+        fcinfo: *mut sift_abi::HostCallInfo,
         mode: i32,
         a_i64: i64,
         b_u64: u64,
@@ -317,7 +317,7 @@ host_group! { f1: F1Host {
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw sift_rs_test_part_bounds(
         rsi: *mut c_void,
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         mcxt: *mut HostMemCtx,
         segs: *const crate::host::types::agg::SiftSegEntry,
         parts: *const crate::host::types::SiftDirPartC,
@@ -329,7 +329,7 @@ host_group! { f1: F1Host {
     raw sift_rs_test_seg_inspect(
         which: i32,
         rsi: *mut c_void,
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         mcxt: *mut HostMemCtx,
         segs: *const crate::host::types::agg::SiftSegEntry,
         nsegs: i32,
@@ -344,7 +344,7 @@ host_group! { f1: F1Host {
     raw_c sift_rs_test_sort_tombs_by_seq(all: *mut crate::host::types::SiftTombC, n: u32);
     #[cfg(feature = "host-pg")]
     raw sift_rs_col_log(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         entries: bool,
         out_log: *mut *mut c_void,
         eb: *mut SiftErrBuf
@@ -352,7 +352,7 @@ host_group! { f1: F1Host {
     #[cfg(feature = "host-pg")]
     raw sift_rs_col_log_cache_stats(entries_out: *mut i64, bytes_out: *mut i64);
     #[cfg(feature = "host-pg")]
-    raw sift_rs_col_log_create(index: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus;
+    raw sift_rs_col_log_create(index: *mut sift_abi::HostRel, eb: *mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_col_filter_group(
         unit: *const crate::host::types::SiftColUnitC,
@@ -425,8 +425,8 @@ host_group! { f1: F1Host {
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_col_open(
-        heap: *mut c_void,
-        index: *mut c_void,
+        heap: *mut sift_abi::HostRel,
+        index: *mut sift_abi::HostRel,
         snapshot: *mut c_void,
         mcxt: *mut HostMemCtx,
         flags: u32,
@@ -450,7 +450,7 @@ host_group! { f1: F1Host {
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw_c sift_rs_scope_fill_begin_rel(
         mcxt: *mut HostMemCtx,
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         btree: u32,
         member: i16,
         key: i16,
@@ -483,7 +483,7 @@ host_group! { f1: F1Host {
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_cseg_open(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         entry: *const crate::host::types::agg::SiftSegEntry,
         mcxt: *mut HostMemCtx,
         out: *mut *mut crate::host::types::SiftColSegmentC,
@@ -646,10 +646,10 @@ host_group! { f1: F1Host {
     #[cfg(feature = "host-pg")]
     raw_c sift_cwbuf_last_set(out: *mut crate::host::types::SiftWbufSetStatsC);
     #[cfg(feature = "host-pg")]
-    raw_c sift_cwbuf_key_leaf(index: *mut c_void) -> i32;
+    raw_c sift_cwbuf_key_leaf(index: *mut sift_abi::HostRel) -> i32;
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_cwbuf_summary(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         entry: *const crate::host::types::SiftSegEntryC,
         nrows: *mut u64,
         npages: *mut u64,
@@ -657,14 +657,14 @@ host_group! { f1: F1Host {
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_cwbuf_seal(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         force: bool,
         out: *mut u64,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw_c sift_rs_test_wbuf_append(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         sc: *const crate::host::types::SiftColSchema,
         seed: u64,
         first: i64,
@@ -677,7 +677,7 @@ host_group! { f1: F1Host {
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw_c sift_rs_test_wbuf_batches(
         rsinfo: *mut c_void,
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         sc: *const crate::host::types::SiftColSchema,
         mcxt: *mut HostMemCtx,
         segs: *const crate::host::types::SiftSegEntryC,
@@ -691,7 +691,7 @@ host_group! { f1: F1Host {
     ) -> SiftStatus;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw_c sift_rs_test_wbuf_delete(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         segs: *const crate::host::types::SiftSegEntryC,
         nsegs: i32,
         modulus: i32,
@@ -702,7 +702,7 @@ host_group! { f1: F1Host {
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw_c sift_rs_test_wbuf_inspect(
         rsinfo: *mut c_void,
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         sc: *const crate::host::types::SiftColSchema,
         segs: *const crate::host::types::SiftSegEntryC,
         nsegs: i32,
@@ -713,7 +713,7 @@ host_group! { f1: F1Host {
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw_c sift_rs_test_wbuf_keyed(
         rsinfo: *mut c_void,
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         sc: *const crate::host::types::SiftColSchema,
         mcxt: *mut HostMemCtx,
         segs: *const crate::host::types::SiftSegEntryC,
@@ -730,7 +730,7 @@ host_group! { f1: F1Host {
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw_c sift_rs_test_wbuf_rows(
         rsinfo: *mut c_void,
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         sc: *const crate::host::types::SiftColSchema,
         mcxt: *mut HostMemCtx,
         segs: *const crate::host::types::SiftSegEntryC,
@@ -743,7 +743,7 @@ host_group! { f1: F1Host {
     safe_c sift_rs_test_wbuf_set_small(small: bool);
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw_c sift_rs_test_wbuf_special(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         sc: *const crate::host::types::SiftColSchema,
         is_long: bool,
         seed: u64,

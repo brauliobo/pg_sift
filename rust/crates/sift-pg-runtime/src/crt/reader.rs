@@ -10,7 +10,7 @@ pub(crate) use crate::crt::host::io_stream::{
 };
 use core::ffi::c_void;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::progress_ops::sift_progress_requests;
 use super::verify::CExtent;
@@ -73,7 +73,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_sr_page_block(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_sr_init(
     sr_ptr: *mut CStreamReader,
-    index: *mut c_void,
+    index: *mut HostRel,
     extents: *const CExtent,
     nextents: i32,
     gen_id: u64,

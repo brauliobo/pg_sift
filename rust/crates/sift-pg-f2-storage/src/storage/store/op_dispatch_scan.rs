@@ -138,7 +138,7 @@ pub(super) fn visible_granule(
 }
 
 pub(super) fn pending_index(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     snapshot: *mut c_void,
     staged: *mut c_void,
     part_id: u64,
@@ -162,7 +162,10 @@ pub(super) fn pending_index(
     }
 }
 
-pub(super) fn release_pending(index: *mut c_void, parent: *mut c_void) -> Result<(), SiftError> {
+pub(super) fn release_pending(
+    index: *mut sift_abi::HostRel,
+    parent: *mut c_void,
+) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
             crate::f2::storage::l0::del_ops::pend::stamp::sift_pdel_idx_release(
@@ -180,7 +183,7 @@ pub(super) fn staged_index(tids: *mut c_void, count: c_int) -> Result<*mut c_voi
 }
 
 pub(super) fn begin_visibility(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     snap: *mut c_void,
     vis: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -243,7 +246,7 @@ pub(super) fn router_wants(
 
 pub(super) fn take_pin(
     window: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     schema: *mut c_void,
     entry: *mut c_void,
     pin: *mut c_void,
@@ -288,7 +291,7 @@ pub(super) fn pin_predicates(
 }
 
 pub(super) fn open_buffer(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut c_void,
     pin: *mut c_void,
     cx: *mut c_void,
@@ -318,11 +321,13 @@ pub(super) fn decode_buffer(
 }
 
 pub(super) fn begin_delta(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     vis: *mut c_void,
     cx: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    unsafe { pg_try(move || crate::host::sift_col_delta_scan_begin(rel, vis, cx, false).cast()) }
+    unsafe {
+        pg_try(move || crate::host::sift_col_delta_scan_begin(rel.cast(), vis, cx, false).cast())
+    }
 }
 
 pub(super) fn delta_granule(
@@ -402,12 +407,15 @@ pub(super) fn patch_granule(
     }
 }
 
-pub(super) fn has_delta(rel: *mut c_void, entry: *mut c_void) -> Result<bool, SiftError> {
+pub(super) fn has_delta(
+    rel: *mut sift_abi::HostRel,
+    entry: *mut c_void,
+) -> Result<bool, SiftError> {
     unsafe { pg_try(move || part_has_col_delta(rel, entry.cast())) }
 }
 
 pub(super) fn matching_view(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut c_void,
     callback: *mut c_void,
     arg: *mut c_void,
@@ -629,12 +637,12 @@ pub(super) fn lookup_index(
         (*px).tid_max = u64::MAX;
         (*px).blk_bloom = u64::MAX;
     }
-    let index: *mut c_void = px.cast();
-    Ok(index)
+    let index: *mut sift_abi::HostRel = px.cast();
+    Ok(index.cast())
 }
 
 pub(super) fn stage_dead(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     snap: *mut c_void,
 ) -> Result<(*mut c_void, c_int), SiftError> {
     unsafe {
@@ -716,7 +724,7 @@ pub(super) fn prefetch_offered(part: *mut c_void, granule: u32) -> Result<(bool,
 }
 
 pub(super) fn granule_spans(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *mut c_void,
     format: *mut c_void,
     keys: *mut c_void,

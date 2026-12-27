@@ -6,7 +6,7 @@ use core::ptr;
 
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
@@ -48,16 +48,16 @@ pub use super::pg_href_ops::*;
 /* ---- `l0_ffi/slab/{mod,hooks}.rs` hooks ---- */
 
 pub unsafe fn sift_r3_l0c_slab_dropped_refs_conflict_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2BlReq::default().with_i32s([1, 0]).with_ptrs([rel]);
+    let mut r = SiftF2BlReq::default().with_i32s([1, 0]).p(0, rel);
     unsafe { bl_op(5, &mut r, err) }
 }
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0c_manifest_publish_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     d: *const CPartDesc,
@@ -100,8 +100,8 @@ unsafe fn slab_init_page(pg: *mut c_char, gen_num: u64, pid: u32, next: u32) {
 
 unsafe fn slab_place_batch(pg: *mut c_char, rec: *const c_char, pages: c_int, nrows: u32) {
     let b_nrows = unsafe { u32::from(l0_batch_rows(rec)) };
-    let b_bytes = unsafe { *rec.cast::<u8>().add(4).cast::<u32>() };
-    let b_xmin = unsafe { *rec.cast::<u8>().add(8).cast::<u32>() };
+    let b_bytes = unsafe { *rec.byte_add(4).cast::<u32>() };
+    let b_xmin = unsafe { *rec.byte_add(8).cast::<u32>() };
     let mut mp: u32 = 0;
     let mut fr: u32 = 0;
     unsafe { sift_l0_slab_eff_limits(&mut mp, &mut fr) };
@@ -120,7 +120,7 @@ unsafe fn slab_place_batch(pg: *mut c_char, rec: *const c_char, pages: c_int, nr
 }
 
 unsafe fn lock_slab_buf(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     pid: u32,
     excl: bool,
@@ -135,7 +135,7 @@ unsafe fn lock_slab_buf(
             SIFT_PT_L0_SLAB,
         )?
     };
-    let magic = unsafe { *pg.cast::<u8>().add(24).cast::<u32>() };
+    let magic = unsafe { *pg.byte_add(24).cast::<u32>() };
     let used = unsafe { sift_r3_pf_page_get_used(pg) };
     if magic != SIFT_L0_SLAB_MAGIC
         || !unsafe { sift_l0_slab_sum_ok(pg.cast(), false) }
@@ -167,7 +167,7 @@ unsafe fn vm_rmgr_active() -> bool {
 unsafe fn slab_add_page(
     x: *mut u8,
     guard: *mut u8,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pid: u64,
     c: &mut SlabChain,
     rec: *const c_char,
@@ -259,7 +259,7 @@ unsafe fn slab_add_page(
 unsafe fn slab_place_or_add(
     x: *mut u8,
     guard: *mut u8,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pid: u64,
     c: &mut SlabChain,
     rec: *const c_char,
@@ -267,7 +267,7 @@ unsafe fn slab_place_or_add(
     committed: *mut bool,
 ) -> Result<(), SiftError> {
     let b_nrows = unsafe { u32::from(l0_batch_rows(rec)) };
-    let b_bytes = unsafe { *rec.cast::<u8>().add(4).cast::<u32>() };
+    let b_bytes = unsafe { *rec.byte_add(4).cast::<u32>() };
     let mut buf: c_int = 0;
     let mut pg_ptr: *mut c_char = ptr::null_mut();
     if c.tail != INVALID_BLOCK_NUMBER {
@@ -330,7 +330,7 @@ unsafe fn slab_place_or_add(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0c_slab_commit_batches_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     entry_raw: *const c_void,
@@ -385,7 +385,8 @@ pub unsafe fn sift_r3_l0c_slab_commit_batches_try(
                 ab += u64::from(unsafe { *lens.add(i) });
             }
             if ab > 0 {
-                let mut pr = crate::f2::storage::build::bl_pg::bl_req(1, 4, rel, ptr::null_mut());
+                let mut pr =
+                    crate::f2::storage::build::bl_pg::bl_req(1, 4, rel.cast(), ptr::null_mut());
                 pr.u64s[0] = ab;
                 unsafe { bl_op_res(5, &mut pr)? };
             }
@@ -421,7 +422,7 @@ pub unsafe fn sift_r3_l0c_slab_commit_batches_try(
 }
 
 unsafe fn slab_chain_to_append(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pid: u64,
     head: u32,
 ) -> Result<SlabChain, SiftError> {
@@ -488,7 +489,7 @@ unsafe fn slab_chain_to_append(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0c_slab_append_del_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
@@ -550,7 +551,7 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
                                 let _ = unsafe { slab_pdel_place(rel, &e, &tv, dels, ndel, 0, x)? };
                             }
                             let b_nrows = unsafe { u32::from(l0_batch_rows(rec0)) };
-                            let b_bytes = unsafe { *rec0.cast::<u8>().add(4).cast::<u32>() };
+                            let b_bytes = unsafe { *rec0.byte_add(4).cast::<u32>() };
                             if tv.l0_head == INVALID_BLOCK_NUMBER {
                                 let (nb, _) = unsafe {
                                     crate::f2::storage::build::bl_pg::bl_blk_open(
@@ -635,7 +636,7 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
                             let mut rr = crate::f2::storage::build::bl_pg::bl_req(
                                 1,
                                 10,
-                                rel,
+                                rel.cast(),
                                 key_lo.cast_mut().cast(),
                             );
                             rr.u64s[0] = part_id;

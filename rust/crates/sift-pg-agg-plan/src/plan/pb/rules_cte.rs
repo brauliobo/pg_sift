@@ -278,7 +278,7 @@ pub fn const_keys_as_written_rs(p: *const c_void) -> Result<bool, SiftError> {
     if sp.sets_count == 0 {
         return Ok(true);
     }
-    let pi = query::planner_info(root);
+    let pi = query::planner_info(root.cast());
     let ql = query::query_lists(pi.parse);
     let gsets = ql.grouping_sets;
     let ori = query::rel_info(out_rel);
@@ -300,7 +300,7 @@ pub fn const_keys_as_written_rs(p: *const c_void) -> Result<bool, SiftError> {
 
 fn key_bit_of(p: *const c_void, ref_id: u32) -> i32 {
     let api = query::node_fields::aggplan_info(p.cast_mut());
-    let pi = query::planner_info(api.root);
+    let pi = query::planner_info(api.root.cast());
     let proc_gc = pi.group_clause;
     let key_bit = api.key_bit.cast::<i32>();
     for i in 0..list_len(proc_gc) {
@@ -372,7 +372,7 @@ pub(super) fn const_key_groupings_rs(
     out: *mut *mut c_void,
 ) -> Result<bool, SiftError> {
     let api = query::node_fields::aggplan_info(p);
-    let pi = query::planner_info(api.root);
+    let pi = query::planner_info(api.root.cast());
     let proc_gc = pi.group_clause;
     let ql = query::query_lists(pi.parse);
     let tlist = ql.targets;
@@ -445,7 +445,7 @@ fn phv_mut(node: *mut c_void, phvs: *mut c_void) -> Result<*mut c_void, SiftErro
 }
 
 pub(super) fn const_keys_output_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     tlist: *mut c_void,
     scan_tlist: *mut c_void,
     qual: *mut *mut c_void,

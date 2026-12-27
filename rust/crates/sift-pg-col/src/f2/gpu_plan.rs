@@ -13,7 +13,7 @@ use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::{SIFT_DV_MASK_WORDS, SIFT_ZONE_NONE};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_gpu::SIFT_VK_MAXCOLS;
 use sift_host::SiftError;
 
@@ -100,8 +100,8 @@ pub struct CSiftGpuPlan {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CR3GpuQueryView {
-    pub rel: *mut c_void,
-    pub heap: *mut c_void,
+    pub rel: *mut HostRel,
+    pub heap: *mut HostRel,
     pub store: *mut c_void,
     pub snap: *mut c_void,
     pub loc: CRelFileLocator,
@@ -161,7 +161,7 @@ pub struct PlanPart {
 
 #[derive(Debug)]
 pub struct GpuPlanPriv {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub loc: CRelFileLocator,
     pub ncols: usize,
     pub leaf: [c_int; SIFT_VK_MAXCOLS],

@@ -44,7 +44,7 @@ pub(crate) use crate::host::sift_r3_rb_granule_rows;
 use sift_pg_agg_exec::abi::pg_sys::repalloc_huge;
 unsafe extern "C" {
 
-    pub(crate) fn sift_r3_trk_index_ready(index: *mut c_void) -> bool;
+    pub(crate) fn sift_r3_trk_index_ready(index: *mut sift_abi::HostRel) -> bool;
 
 }
 
@@ -323,7 +323,7 @@ pub(crate) unsafe fn preagg_patch_points(
                 return false;
             }
             if !strs.is_null() {
-                let sptr = *p.cast::<u8>().add(8).cast::<*const core::ffi::c_char>();
+                let sptr = *p.byte_add(8).cast::<*const core::ffi::c_char>();
                 *strs.add(i) = if isnull {
                     SiftStrCellC {
                         p: ptr::null(),

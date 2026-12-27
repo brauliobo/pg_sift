@@ -14,7 +14,7 @@ use std::ffi::CString;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::col::SIFT_COLK_GROUP;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_UNKEYED};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::am::ops_upgrade::{CR3MetaPeek, CR3RowState};
@@ -94,7 +94,7 @@ unsafe extern "C" fn ops_unkeyed_cb(
 }
 
 pub unsafe fn ops_store_open_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     nk: &mut c_int,
     hp: &mut bool,
     so: *mut *mut c_void,
@@ -110,7 +110,7 @@ pub unsafe fn ops_store_open_try(
 }
 
 pub unsafe fn ops_has_unkeyed_part_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut u = false;
@@ -129,7 +129,7 @@ pub unsafe fn ops_has_unkeyed_part_try(
 }
 
 pub unsafe fn ops_row_state_read_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     tid: u64,
     o: &mut CR3RowState,
 ) -> Result<(), sift_host::SiftError> {
@@ -177,7 +177,7 @@ pub unsafe fn ops_leaf_top_key(
 
 /* ---- Upgrade host hooks ---- */
 
-pub unsafe fn upg_open_try(relid: u32, ro: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn upg_open_try(relid: u32, ro: *mut *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         sift_f2_pg_upg_op_try(
             1,
@@ -196,7 +196,7 @@ pub unsafe fn upg_module_version() -> *const c_char {
 }
 
 pub unsafe fn upg_peek_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out: &mut CR3MetaPeek,
 ) -> Result<(), sift_host::SiftError> {
     let mut packed = 0u64;
@@ -211,7 +211,7 @@ pub unsafe fn upg_peek_try(
 }
 
 pub unsafe fn upg_resolve_major_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out: &mut u16,
 ) -> Result<(), sift_host::SiftError> {
     let mut maj = 0u64;
@@ -223,7 +223,7 @@ pub unsafe fn upg_resolve_major_try(
 }
 
 pub unsafe fn upg_corrupt_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     msg: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -231,7 +231,7 @@ pub unsafe fn upg_corrupt_try(
         cd_op(
             2,
             &mut CSiftF2PgIo {
-                p0: rel,
+                p0: rel.cast(),
                 a: 6,
                 b: 0,
                 cp0: msg.cast(),
@@ -264,7 +264,7 @@ fn fmt_size_pretty(bytes: u64) -> String {
 use crate::host::sift_r3_host_pstrdup_in_cur;
 
 pub unsafe fn upg_left_as_is_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     why: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
@@ -275,18 +275,18 @@ pub unsafe fn upg_left_as_is_try(
     c_op(
         35,
         &mut CSiftF2PgIo {
-            p1: rel,
+            p1: rel.cast(),
             b0: true,
             ..Default::default()
         },
     )
 }
 
-pub unsafe fn upg_execute_try(rel: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub unsafe fn upg_execute_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     let oid = crate::pg_leaf::rel_id(rel);
     let name = unsafe { cstr_str(sift_r3_host_rel_name(rel)) }.to_owned();
     let mut sz0 = CSiftF2PgIo {
-        p0: rel,
+        p0: rel.cast(),
         ..Default::default()
     };
     c_op(6, &mut sz0)?;
@@ -355,7 +355,7 @@ unsafe fn aux_damage_other_try(msg: *const c_char) -> Result<(), sift_host::Sift
 
 /* ---- Defaults & Paths host hooks ---- */
 
-fn rel_natts(rel: *mut c_void) -> Result<c_int, SiftError> {
+fn rel_natts(rel: *mut HostRel) -> Result<c_int, SiftError> {
     let mut n = 0u64;
     host_try(|eb| unsafe {
         sift_f2_pg_def_pth_op_try(
@@ -375,7 +375,7 @@ fn rel_natts(rel: *mut c_void) -> Result<c_int, SiftError> {
     Ok(n as c_int)
 }
 
-pub unsafe fn def_natts(rel: *mut c_void) -> c_int {
+pub unsafe fn def_natts(rel: *mut HostRel) -> c_int {
     rel_natts(rel).unwrap_or(0)
 }
 
@@ -406,7 +406,7 @@ fn plain_varlena(s: *const u8, len: u32) -> bool {
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn def_attach_scan_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store_p: *mut c_void,
     bad_att: &mut c_int,
     bad_st: &mut c_int,
@@ -518,7 +518,7 @@ pub unsafe fn def_attach_scan_try(
 
 pub unsafe fn def_build_col_remap_try(
     store_p: *const c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     cx: *mut c_void,
     out: *mut *const c_void,
@@ -582,7 +582,7 @@ pub unsafe fn def_build_col_remap_try(
             d_op(
                 10,
                 &mut CSiftF2PgIo {
-                    p0: rel,
+                    p0: rel.cast(),
                     cp0: store_p,
                     a: c_int::from(e.attnum) as u32,
                     u0: num_d,

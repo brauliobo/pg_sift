@@ -98,11 +98,7 @@ pub fn sift_rs_fold_store_new() -> *mut c_void {
 ///
 /// # Safety
 /// `ptr` must be null or a live fold store; the outputs must be writable.
-pub unsafe fn sift_rs_fold_store_visits(
-    ptr: *const c_void,
-    searches: *mut u64,
-    splits: *mut u64,
-) {
+pub unsafe fn sift_rs_fold_store_visits(ptr: *const c_void, searches: *mut u64, splits: *mut u64) {
     // SAFETY: the caller's contract.
     let store = unsafe { ptr.cast::<PgFoldStore>().as_ref() };
     let (found, split) = store.map_or((0, 0), |s| (s.searches, s.splits));

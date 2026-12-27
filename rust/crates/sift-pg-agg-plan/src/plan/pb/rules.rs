@@ -291,7 +291,7 @@ pub fn tid_qual_rs(p: *mut c_void, ri: *const c_void) -> Result<bool, SiftError>
     let xseed_unnest = (api.flags & 4) != 0;
     let xseed_ndims = api.dimensions;
 
-    let pi = query::planner_info(root);
+    let pi = query::planner_info(root.cast());
     let narrows = if !xseed.is_null() && xseed_unnest {
         xseed_ndims == 0 && batch_ok
     } else {
@@ -300,7 +300,7 @@ pub fn tid_qual_rs(p: *mut c_void, ri: *const c_void) -> Result<bool, SiftError>
 
     let reli = query::rel_info(rel);
     let relid = reli.relid as u32;
-    let rta = query::planner_rt(root, relid as u64);
+    let rta = query::planner_rt(root.cast(), relid as u64);
     let rti = query::rte_info(rta);
     let inh = (rti.flags & 1) != 0;
 

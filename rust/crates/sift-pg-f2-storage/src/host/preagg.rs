@@ -6,14 +6,14 @@ sift_pg_base::host_table! {
 PreaggHost;
 rs_safe fn record_payload_range(rec: &SiftDerivedRecord) -> DerivedPayloadRange;
 c_unsafe fn sift_preagg_gran_read(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pp: *const crate::f2::storage::preagg::v2_wire::CPreaggPart,
     cube: c_int,
     g: u32,
     out: *mut crate::f2::storage::preagg::v2_wire::CPreaggGran,
 );
 c_unsafe fn sift_preagg_part_open(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
 ) -> *mut crate::f2::storage::preagg::v2_wire::CPreaggPart;
 c_unsafe fn sift_preagg_v2_add_granule(
@@ -179,7 +179,7 @@ c_unsafe fn sift_derived_list_dirty_view(
 ) -> *const SiftLookupDirtyView;
 c_unsafe fn sift_derived_list_mvcc_ok(dlp: *const SiftDerivedListPart, snap: *mut c_void) -> bool;
 c_unsafe fn sift_derived_list_prepare(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
 ) -> crate::f2::storage::lookup::route::CDerivedListBuildView;
 c_unsafe fn sift_derived_list_unlock(dlp: *const SiftDerivedListPart);
 c_unsafe fn sift_derived_list_view_end(view: *mut crate::f2::storage::lookup::route::CDerivedListBuildView);
@@ -215,7 +215,7 @@ c_unsafe fn sift_host_lookup_spec_dirty_view(
     fk_out: *mut c_int,
     cx: *mut c_void,
 ) -> *const SiftLookupDirtyView;
-rs_unsafe fn sift_lookup_deps_note_written(index: *mut c_void, has_rdep: bool);
+rs_unsafe fn sift_lookup_deps_note_written(index: *mut sift_abi::HostRel, has_rdep: bool);
 c_unsafe fn sift_lookup_granule_current_rdep(src: *const SiftDerivedListPart, g: u32, cache: *mut c_void) -> bool;
 rs_unsafe fn sift_lookup_rdep_dirty_granules(
     dlp: *const SiftDerivedListPart,
@@ -232,11 +232,11 @@ c_unsafe fn sift_derived_list_matches_view(
     view: *const crate::f2::storage::lookup::route::CDerivedListBuildView,
 ) -> bool;
 c_unsafe fn sift_derived_list_open(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const crate::f2::storage::abi::structs::CSiftPart,
 ) -> *mut SiftDerivedListPart;
 rs_unsafe fn sift_derived_list_open_plan(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const crate::f2::storage::abi::structs::CSiftPart,
 ) -> *mut SiftDerivedListPart;
 rs_unsafe fn sift_derived_list_raw_cube(
@@ -252,10 +252,10 @@ rs_unsafe fn sift_lookup_route_validate_header(sec: *const c_void, len: u64) -> 
 rs_unsafe fn sift_plan_budget_charge(budget: *mut SiftPlanBudget, bytes: u64) -> bool;
 rs_unsafe fn sift_derived_base_has_derived(base: *mut c_void) -> bool;
 c_unsafe fn sift_derived_request_for_base(base: *mut c_void);
-c_unsafe fn sift_derived_base_oid(heap: *mut c_void, indexoid: u32) -> u32;
+c_unsafe fn sift_derived_base_oid(heap: *mut sift_abi::HostRel, indexoid: u32) -> u32;
 rs_unsafe fn sift_derived_has_preagg(base: *mut c_void) -> bool;
-rs_unsafe fn sift_host_derived_corrupt(index: *mut c_void, msg: *const c_char) -> !;
-rs_unsafe fn sift_host_derived_seg_corrupt(index: *mut c_void, gen_v: u64, msg: *const c_char) -> !;
+rs_unsafe fn sift_host_derived_corrupt(index: *mut sift_abi::HostRel, msg: *const c_char) -> !;
+rs_unsafe fn sift_host_derived_seg_corrupt(index: *mut sift_abi::HostRel, gen_v: u64, msg: *const c_char) -> !;
 c_unsafe fn sift_derived_list_decode(
     section: *const c_void,
     len: u64,
@@ -264,7 +264,7 @@ c_unsafe fn sift_derived_list_decode(
     dict: *mut c_void,
 ) -> *const c_char;
 rs_unsafe fn sift_host_lookup_seg_corrupt(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     gen_v: u64,
     fmt: *const c_char,
     detail: *const c_char,
@@ -278,7 +278,7 @@ rs_unsafe fn sift_derived_cache_prefetch_fks(
 );
 rs_unsafe fn sift_derived_str_hash(p: *const c_char, len: u32) -> u32;
 rs_unsafe fn sift_host_lookup_begin_for_index(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ncols: c_int,
     _decl: *const c_void,
     view: *mut crate::f2::storage::lookup::route::CDerivedListBuildView,
@@ -289,7 +289,7 @@ rs_unsafe fn sift_host_lookup_begin_for_index(
     schema_out: *mut *const CColSchema,
     row_card_out: *mut *mut u8,
 ) -> *mut CDerivedListCache;
-c_unsafe fn sift_list_lookup_option(index: *mut c_void) -> *const c_char;
+c_unsafe fn sift_list_lookup_option(index: *mut sift_abi::HostRel) -> *const c_char;
 rs_unsafe fn sift_derived_cache_probe(
     c: *mut CDerivedListCache,
     key: *const CPdlLookupKey,
@@ -305,7 +305,7 @@ rs_unsafe fn sift_derived_list_stamps_current(
     lookup: *const SiftDerivedListPart,
     snap: *mut c_void,
 ) -> bool;
-c_unsafe fn sift_preagg_index_granularity(index: *mut c_void) -> c_int;
+c_unsafe fn sift_preagg_index_granularity(index: *mut sift_abi::HostRel) -> c_int;
 #[cfg(feature = "testing")]
 rs_unsafe fn sift_test_lookup_reverse_cubes(pa: *mut c_void, _ng: u32);
 c_unsafe fn sift_preagg_basic_plan(ncols: c_int, plan: *mut SiftPreaggPlan);
@@ -316,7 +316,7 @@ c_unsafe fn sift_preagg_v2_plan(
     ng: c_int,
     plan: *mut SiftPreaggPlan,
 ) -> bool;
-c_unsafe fn sift_proj_columns_of_store(rel: *mut c_void, store: *const c_void) -> SiftProjColumnsC;
+c_unsafe fn sift_proj_columns_of_store(rel: *mut sift_abi::HostRel, store: *const c_void) -> SiftProjColumnsC;
 c_unsafe fn sift_proj_layout_width(
     s: *const crate::f2::storage::derived::core::SiftProjSpec,
     cols: *const crate::f2::storage::derived::core::SiftProjColumns,

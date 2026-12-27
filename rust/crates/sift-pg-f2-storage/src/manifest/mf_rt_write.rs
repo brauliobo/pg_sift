@@ -125,7 +125,7 @@ fn release_capacity(batch: &CReleaseBatch) -> c_int {
 }
 
 fn stage_batch(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     b: &mut CReleaseBatch,
     created: &mut MfCreated,
 ) -> Result<(), SiftError> {
@@ -144,7 +144,7 @@ fn stage_batch(
 }
 
 pub(crate) fn retire_one(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     ch: &mut MfChange,
     created: &mut MfCreated,
     extent: CSiftExtent,
@@ -168,7 +168,7 @@ pub(crate) fn retire_one(
 }
 
 fn prepare_retire(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     ch: &mut MfChange,
     created: &mut MfCreated,
 ) -> Result<(), SiftError> {
@@ -250,7 +250,11 @@ fn prepare_retire(
 
 /* ---- Core publish & retry loop ---- */
 
-fn lock_release_room(rel: *mut c_void, n: c_int, nstruct: c_int) -> Result<PgBuf, SiftError> {
+fn lock_release_room(
+    rel: *mut sift_abi::HostRel,
+    n: c_int,
+    nstruct: c_int,
+) -> Result<PgBuf, SiftError> {
     if n > 0 {
         prepare_release_inner(rel, n)?;
     }
@@ -269,7 +273,7 @@ fn lock_release_room(rel: *mut c_void, n: c_int, nstruct: c_int) -> Result<PgBuf
 }
 
 pub(crate) fn mf_publish_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     t: &mut MfTree,
     ch: &mut MfChange,
     created: &mut MfCreated,
@@ -493,7 +497,7 @@ pub(crate) fn mf_publish_inner(
 /* ---- run_change retry harness ---- */
 
 pub(crate) fn retry_publish_loop<F>(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     mcxt_name: &core::ffi::CStr,
     tries: usize,
     created: &mut MfCreated,
@@ -528,7 +532,7 @@ where
 }
 
 pub(crate) fn run_change_inner<F>(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     lock_ids: &[u64],
     path_key: Option<&BoundBytes>,
     combine: bool,
@@ -545,7 +549,7 @@ where
         lock_ids.to_vec()
     };
     struct ChangeLocks {
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         ids: Vec<u64>,
         locked: usize,
         topology: bool,
@@ -589,7 +593,7 @@ where
                 None => read_tree_paths_inner(rel, &[])?,
             };
             let mut ch = MfChange::default();
-            build(rel, &mut t, &mut ch, created)?;
+            build(rel.cast(), &mut t, &mut ch, created)?;
             if ch.conflict {
                 return Ok(true);
             }
@@ -626,7 +630,10 @@ where
 
 /* ---- Public commit entrypoints ---- */
 
-pub fn manifest_commit_inner(rel: *mut c_void, edit: &CSiftManifestEdit) -> Result<u64, SiftError> {
+pub fn manifest_commit_inner(
+    rel: *mut sift_abi::HostRel,
+    edit: &CSiftManifestEdit,
+) -> Result<u64, SiftError> {
     unsafe { sift_mf_pg_gate_try(0) }?;
     let key_lo = unsafe { &*edit.key_lo.cast::<BoundBytes>() };
     run_change_inner(
@@ -638,7 +645,7 @@ pub fn manifest_commit_inner(rel: *mut c_void, edit: &CSiftManifestEdit) -> Resu
             ch.committed = edit.committed;
             let lf = find_leaf(t, edit.key_lo);
             read_leaves(t, lf, 1, ch)?;
-            apply_edit_inner(rel, t, ch, created, edit)?;
+            apply_edit_inner(rel.cast(), t, ch, created, edit)?;
             if edit.scope_applied.is_null() || unsafe { ptr::read_volatile(edit.scope_applied) } {
                 let rs = if edit.nrelease > 0 && !edit.release.is_null() {
                     unsafe { core::slice::from_raw_parts(edit.release, edit.nrelease as usize) }
@@ -654,13 +661,16 @@ pub fn manifest_commit_inner(rel: *mut c_void, edit: &CSiftManifestEdit) -> Resu
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_commit(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     edit: *const CSiftManifestEdit,
 ) -> u64 {
     pg_call_res(rel, || manifest_commit_inner(rel, unsafe { &*edit }))
 }
 
-pub unsafe fn sift_manifest_commit_directory(rel: *mut c_void, ed: &mut CSiftManifestEdit) -> u64 {
+pub unsafe fn sift_manifest_commit_directory(
+    rel: *mut sift_abi::HostRel,
+    ed: &mut CSiftManifestEdit,
+) -> u64 {
     pg_call_res(rel, || {
         let (_, e0) = find_key_ver_inner(rel, Some(&ZERO_BOUND), false)?;
         let mut locked = e0.part_id;
@@ -668,10 +678,10 @@ pub unsafe fn sift_manifest_commit_directory(rel: *mut c_void, ed: &mut CSiftMan
         struct UnlockPart(*mut c_void, u64);
         impl Drop for UnlockPart {
             fn drop(&mut self) {
-                unsafe { sift_mf_pg_part_lock_release(self.0, self.1, true) };
+                unsafe { sift_mf_pg_part_lock_release(self.0.cast(), self.1, true) };
             }
         }
-        let _ul = UnlockPart(rel, locked);
+        let _ul = UnlockPart(rel.cast(), locked);
         ed.part_id = ent.part_id;
         ed.key_lo = ent.key_lo.as_ptr();
         manifest_commit_inner(rel, ed)
@@ -679,7 +689,7 @@ pub unsafe fn sift_manifest_commit_directory(rel: *mut c_void, ed: &mut CSiftMan
 }
 
 pub(crate) fn commit_many_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     edits: *const CSiftManifestEdit,
     n: c_int,
 ) -> Result<u64, SiftError> {
@@ -707,7 +717,7 @@ pub(crate) fn commit_many_inner(
         read_leaves(t, lo, hi - lo + 1, ch)?;
         ch.committed = es[0].committed;
         for e in es {
-            apply_edit_inner(rel, t, ch, created, e)?;
+            apply_edit_inner(rel.cast(), t, ch, created, e)?;
         }
         ch.release.extend_from_slice(&all_rel);
         Ok(())

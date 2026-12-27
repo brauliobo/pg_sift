@@ -36,7 +36,7 @@ struct BVar {
 }
 
 unsafe fn two_bvar(tl: *mut c_void, slot: i16, err: *mut SiftErrBuf) -> Option<BVar> {
-    let mut te = F2AggLeafArgs::ws(5, i32::from(slot)).ps([tl]);
+    let mut te = F2AggLeafArgs::ws(5, i32::from(slot)).ptrs((tl,));
     if unsafe { call_a(A_EXPR_PRED, &mut te, err) } != SiftStatus::Ok || te.p[0].is_null() {
         return None;
     }
@@ -109,7 +109,7 @@ unsafe fn two_op_pk(
         let mut pr = F2AggLeafArgs::default()
             .ws_arr([1])
             .ss_arr([3, ru.param_id])
-            .ps([pli]);
+            .ptrs((pli,));
         if unsafe { call_c(202, &mut pr, err) } == SiftStatus::Ok
             && pr.b[0]
             && (pr.w[0] == INT2OID || pr.w[0] == INT4OID || pr.w[0] == INT8OID)
@@ -191,7 +191,7 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
     let entity_relid = unsafe { ptr::read_unaligned(hb.add(8).cast::<u32>()) };
     let entity_pk_attnum = unsafe { ptr::read_unaligned(hb.add(120).cast::<i16>()) };
     let entity_attr_attnum = unsafe { ptr::read_unaligned(hb.add(122).cast::<i16>()) };
-    let mut pi = F2AggLeafArgs::ws(1, 0).ps([ps]);
+    let mut pi = F2AggLeafArgs::ws(1, 0).ptrs((ps,));
     if unsafe { call_c(202, &mut pi, err) } != SiftStatus::Ok {
         return;
     }
@@ -232,7 +232,7 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
             ov.next_p = p.attno;
             let nn = unsafe { pg_list_len(extra_list) };
             for i in 0..nn {
-                let mut nl = F2AggLeafArgs::ws(1, 2).ps([unsafe { pg_list_nth(extra_list, i) }]);
+                let mut nl = F2AggLeafArgs::ws(1, 2).ptrs((unsafe { pg_list_nth(extra_list, i) },));
                 unsafe { call_c(202, &mut nl, err) };
                 if nl.b[0]
                     && nl.s[1] == outer_var
@@ -358,7 +358,7 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
     let mut rt = F2AggLeafArgs::default()
         .ws_arr([1, p.varno as u32])
         .ss_arr([1])
-        .ps([ps]);
+        .ptrs((ps,));
     unsafe { call_c(202, &mut rt, err) };
     if rt.w[1] != 0 || rt.w[0] != entity_relid || rt.b[0] {
         return;

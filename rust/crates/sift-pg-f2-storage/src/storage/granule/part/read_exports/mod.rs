@@ -29,7 +29,7 @@ use crate::f2::storage::l0::gbuf::CByteRange;
 use crate::f2::storage::l0::rowbuf::{sift_r3_rb_ctx_create, sift_r3_rb_ctx_delete};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::{ptr, slice};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 // ---- Throwing C entrypoints ----
@@ -37,7 +37,7 @@ use sift_host::SiftError;
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_dicts(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     out: *mut *const CPartDicts,
     err: *mut SiftErrBuf,
@@ -52,7 +52,7 @@ pub unsafe fn sift_r3_part_dicts(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_dict_strings(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     out: *mut *mut u32,
 ) -> Result<(), SiftError> {
@@ -85,7 +85,7 @@ pub unsafe fn sift_r3_part_dict_strings(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_dicts_verify(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -191,7 +191,7 @@ pub unsafe fn sift_r3_part_dicts_verify(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_dict_load(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     col: c_int,
     kind: u16,
@@ -208,7 +208,7 @@ pub unsafe fn sift_r3_part_dict_load(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_codec_dicts(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     out: *mut *const CPartDicts,
     err: *mut SiftErrBuf,
@@ -231,7 +231,7 @@ pub unsafe fn sift_r3_part_codec_dicts(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_granule_dir(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     out: *mut *mut CGranuleDesc,
     err: *mut SiftErrBuf,
@@ -262,7 +262,7 @@ pub unsafe fn sift_r3_part_granule_dir(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_gdesc(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     g: u32,
     out: *mut CGranuleDesc,
@@ -278,7 +278,7 @@ pub unsafe fn sift_r3_part_read_gdesc(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_granule_into(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     g: u32,
     want: *const bool,
@@ -292,7 +292,7 @@ pub unsafe fn sift_r3_part_read_granule_into(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_granule_cols(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     g: u32,
     want: *const bool,
@@ -326,7 +326,7 @@ pub unsafe fn sift_r3_part_read_granule_cols(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_lazy_granule_open_desc(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     g: u32,
     gd: *const CGranuleDesc,
@@ -368,7 +368,7 @@ pub unsafe fn sift_r3_lazy_granule_open_desc(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_lazy_granule_open_batch(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     dir: *const CGranuleDesc,
     granules: *const u32,
@@ -497,7 +497,7 @@ pub unsafe fn sift_r3_lazy_granule_open_batch(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_lazy_granule_load(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     lg: *mut CLazyGranule,
     chunks: *const c_int,
     n: c_int,
@@ -514,7 +514,7 @@ pub unsafe fn sift_r3_lazy_granule_load(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_lazy_granule_load_framed(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     lg: *mut CLazyGranule,
     chunks: *const c_int,
     n: c_int,

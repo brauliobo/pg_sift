@@ -10,7 +10,7 @@ use core::ptr;
 
 use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::common::{
@@ -152,7 +152,7 @@ unsafe fn gbuf_tids_res(gb: *mut CSiftF2GranuleBuf) -> Result<*const u64, SiftEr
 
 #[inline]
 unsafe fn pin_dv_granule_res(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     gid: u32,
 ) -> Result<*const crate::types::CDvGran, SiftError> {
@@ -163,7 +163,7 @@ unsafe fn pin_dv_granule_res(
 
 #[inline]
 unsafe fn pin_tidx_res(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
 ) -> Result<*const CSiftTidIndexEntry, SiftError> {
     let mut out: *const c_void = ptr::null();
@@ -343,10 +343,10 @@ unsafe fn row_vis_res(
 }
 
 pub unsafe fn vis_rel(v: *mut c_void) -> *mut c_void {
-    unsafe { (*v.cast::<CSiftTblVis>()).rel }
+    unsafe { (*v.cast::<CSiftTblVis>()).rel.cast() }
 }
 
-pub unsafe fn vis_begin_init(v: *mut c_void, rel: *mut c_void, snap: *mut c_void, ep: u64) {
+pub unsafe fn vis_begin_init(v: *mut c_void, rel: *mut HostRel, snap: *mut c_void, ep: u64) {
     let vr = unsafe { &mut *v.cast::<CSiftTblVis>() };
     vr.rel = rel;
     vr.snap = snap;
@@ -379,7 +379,7 @@ pub unsafe fn delta_visible(v: *mut c_void, xmin: u32, cid: u32) -> bool {
 }
 
 pub unsafe fn pending_index_head_res(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pid: u64,
     head: u32,
     snap: *mut c_void,

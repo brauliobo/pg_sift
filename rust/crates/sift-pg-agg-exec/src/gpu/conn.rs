@@ -91,7 +91,7 @@ unsafe fn register_worker(shm: *mut CSiftGpuShm, err: *mut SiftErrBuf) -> Result
         )
     };
     let mut io = CTgvIo::default()
-        .pointers(&[(&raw const extra).cast_mut().cast()])
+        .ptrs(((&raw const extra).cast_mut(),))
         .unsigned(&[size_of::<WorkerExtra>() as u64]);
     // SAFETY: registers dynamic background worker under `SIFT_HOST_TRY`.
     let st = unsafe { sift_tgv_gpu_op(GPU_OP_REG_WORKER, &mut io, err) };
@@ -269,10 +269,10 @@ pub unsafe fn gpu_conn_open(
     } else {
         return Ok(ptr::null_mut());
     }
-    let mut cx_io = CTgvIo::default().pointers(&[
-        ptr::null_mut(),
-        c"sift gpu result".as_ptr().cast_mut().cast(),
-    ]);
+    let mut cx_io = CTgvIo::default().ptrs((
+        ptr::null_mut::<core::ffi::c_void>(),
+        c"sift gpu result".as_ptr().cast_mut(),
+    ));
     // SAFETY: creates result memory context.
     let st = unsafe { sift_tgv_order_op(ORD_RANK_CXT_NEW, &mut cx_io, err) };
     if st != SiftStatus::Ok {
@@ -292,7 +292,7 @@ pub unsafe fn gpu_conn_close(c: *mut SiftGpuConn) {
         let conn = Box::from_raw(c);
         if !conn.rcx.is_null() {
             let mut del = CTgvIo::default()
-                .pointers(&[ptr::null_mut(), conn.rcx.cast()])
+                .ptrs((ptr::null_mut::<core::ffi::c_void>(), conn.rcx))
                 .flags(&[true]);
             let _ = sift_tgv_gpu_op(GPU_OP_MCXT_RELEASE_DEL, &mut del, ptr::null_mut());
         }

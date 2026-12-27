@@ -7,8 +7,8 @@ use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
 
-use sift_abi::HostMemCtx;
 use sift_abi::format::SIFT_BOUND_BYTES;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f1_col::merge_plan::TidInputs;
 use sift_host::SiftError;
 
@@ -59,7 +59,7 @@ pub(crate) struct TidInRs {
 }
 
 pub(crate) struct MergeOutRs {
-    pub(crate) index: *mut c_void,
+    pub(crate) index: *mut HostRel,
     pub(crate) schema: *const SiftColSchema,
     pub(crate) policy: *const c_void,
     pub(crate) pagg: *const SiftCPaggSpecC,
@@ -138,9 +138,7 @@ pub(crate) fn out_begin(o: &mut MergeOutRs) -> Result<(), SiftError> {
     let rem =
         o.live_rows.saturating_sub(o.rows_done) / ((o.parts - o.neu.len() as c_int).max(1) as u64);
     let mut fc = CpgCall::default()
-        .p(0, o.index)
-        .p(1, o.pcx.cast())
-        .p(2, o.carry.as_mut_ptr().cast())
+        .ptrs((o.index, o.pcx, o.carry.as_mut_ptr()))
         .u(0, rem)
         .i(0, i64::from(o.nconn));
     fc.b[0] = unsafe { (*o.schema).scoped };
@@ -362,7 +360,7 @@ impl<'a> TidInputs for TidMergeRs<'a> {
     }
 
     fn emit(&mut self, sb: u32) -> Result<(), SiftError> {
-        let mut ac = CpgCall::default().p(0, self.inputs_mt).p(1, self.window_mt);
+        let mut ac = CpgCall::default().ptrs((self.inputs_mt, self.window_mt));
         cpg_call(sift_cpg_mrg_exec_op, 10, &mut ac)?;
         let mut rows = ptr::null_mut();
         unsafe { sift_rs_mw_rows(self.win, sb, &mut rows) }?;

@@ -520,7 +520,7 @@ pub unsafe fn sift_esc_note_tier1_release(loc: *const RelFileLocator, part_id: u
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-pub unsafe fn sift_esc_prepared_locks_possible(rel: *mut c_void) -> bool {
+pub unsafe fn sift_esc_prepared_locks_possible(rel: *mut sift_abi::HostRel) -> bool {
     // SAFETY: reads `max_prepared_xacts`.
     if sift_r3_esc_max_prepared() == 0 {
         return false;

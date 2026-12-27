@@ -37,8 +37,8 @@ use crate::store_ops::zone::{sift_rs_f1_key_scan, sift_rs_f1_star_prunes};
 
 unsafe fn keep_reader(
     k: &mut SiftF1GOrdKeepC,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     snap: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     let im = unsafe { rel_meta_info(index)? };
@@ -64,7 +64,7 @@ unsafe fn keep_reader(
         .p(0, heap)
         .p(2, index)
         .p(3, snap)
-        .p(4, k.cx.cast());
+        .p(4, k.cx);
     unsafe { f1a2_try(2, &mut rop)? };
     k.reader = rop.p[3];
     Ok(k.reader)
@@ -113,20 +113,16 @@ unsafe extern "C" fn rows_emit_tramp(
             let mut ru = SiftF1APgReq::sub(0)
                 .i(1, 4)
                 .i(2, 3)
-                .p(0, f.rows)
-                .p(1, bs.cast_mut())
-                .p(2, kv.cast_mut().cast())
-                .p(3, rt.p[1])
+                .ptrs((f.rows, bs.cast_mut(), kv.cast_mut(), rt.p[1]))
                 .b(2, true);
             f1a2_try(3, &mut ru)?;
             if !f.totals.is_null() {
-                let mut rg = SiftF1APgReq::sub(0)
-                    .i(1, 4)
-                    .i(2, 3)
-                    .p(0, f.totals)
-                    .p(1, bs.cast_mut())
-                    .p(2, kv.cast_mut().cast())
-                    .p(3, av.cast_mut().cast());
+                let mut rg = SiftF1APgReq::sub(0).i(1, 4).i(2, 3).ptrs((
+                    f.totals,
+                    bs.cast_mut(),
+                    kv.cast_mut(),
+                    av.cast_mut(),
+                ));
                 f1a2_try(3, &mut rg)?;
             }
             Ok(())
@@ -152,14 +148,13 @@ unsafe extern "C" fn rows_open_tramp(
             let o = &*arg.cast::<RowsOpenCtx>();
             let mut sc = o.scan;
             sc.texts = texts;
-            let mut ro = SiftF1APgReq::sub(0)
-                .i(1, 1)
-                .i(2, 4)
-                .p(0, o.cx.cast())
-                .p(1, o.snap)
-                .p(2, in_p.cast_mut())
-                .p(3, quals.cast_mut())
-                .p(4, ptr::from_ref(&sc).cast_mut().cast());
+            let mut ro = SiftF1APgReq::sub(0).i(1, 1).i(2, 4).ptrs((
+                o.cx,
+                o.snap,
+                in_p.cast_mut(),
+                quals.cast_mut(),
+                ptr::from_ref(&sc).cast_mut(),
+            ));
             f1a2_try(3, &mut ro)?;
             out = ro.p[2];
             Ok(())
@@ -191,13 +186,11 @@ unsafe extern "C" fn head_offer_tramp(
             let mut r = SiftF1APgReq::sub(1)
                 .i(1, 1)
                 .i(2, 13)
-                .p(0, rd.cast_mut())
-                .p(1, src)
-                .p(2, unit.cast_mut().cast())
+                .ptrs((rd.cast_mut(), src, unit.cast_mut()))
                 .i(3, h.leaf)
                 .b(1, h.desc)
                 .u(0, h.want)
-                .p(3, ents.as_mut_ptr().cast());
+                .p(3, ents.as_mut_ptr());
             f1a2_try(2, &mut r)?;
             if !r.b[0] {
                 out = false;
@@ -208,9 +201,11 @@ unsafe extern "C" fn head_offer_tramp(
                 let mut rp = SiftF1APgReq::sub(0)
                     .i(1, 4)
                     .i(2, 3)
-                    .p(0, h.rows)
-                    .p(1, ptr::addr_of!(ents[i].key).cast_mut().cast())
-                    .p(2, ptr::from_ref(&isnull).cast_mut().cast())
+                    .ptrs((
+                        h.rows,
+                        ptr::addr_of!(ents[i].key).cast_mut(),
+                        ptr::from_ref(&isnull).cast_mut(),
+                    ))
                     .u64v(0, ents[i].addr)
                     .b(1, true);
                 f1a2_try(3, &mut rp)?;
@@ -229,18 +224,19 @@ pub(super) unsafe fn gord_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> 
             let sh = unsafe { &*c.p[0].cast::<SiftF1GWalkShapeC>() };
             let (heap, index, snap, keep) = (c.p[1], c.p[2], c.p[3], c.p[4]);
             let rs = unsafe { &mut *c.p[5].cast::<GWalkRunSpec>() };
-            let Some((lay, leaf, heap_att, collid)) = (unsafe { walk_shape_init(sh, index)? })
+            let Some((lay, leaf, heap_att, collid)) =
+                (unsafe { walk_shape_init(sh, index.cast())? })
             else {
                 c.b[0] = false;
                 return Ok(());
             };
             c.b[0] = true;
-            let im = unsafe { rel_meta_info(index)? };
+            let im = unsafe { rel_meta_info(index.cast())? };
             let mut p = Box::new(WalkHost {
                 sh,
                 lay,
-                heap,
-                index,
+                heap: heap.cast(),
+                index: index.cast(),
                 snapshot: snap,
                 heap_att,
                 typid: unsafe { (*sh.key.add(sh.lead as usize)).typid },
@@ -287,7 +283,7 @@ pub(super) unsafe fn gord_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> 
                 let strat = unsafe { cmp_clause(q, sh.relid, &mut att, &mut vals[0])? };
                 let n = unsafe { pin_values(q, sh.relid, strat, &mut att, &mut vals)? };
                 let qleaf = if strat != 0 || n > 0 {
-                    unsafe { int_leaf(lay, index, att)? }
+                    unsafe { int_leaf(lay, index.cast(), att)? }
                 } else {
                     -1
                 };
@@ -364,11 +360,18 @@ pub(super) unsafe fn gord_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> 
                     .p(0, heap)
                     .p(2, index)
                     .p(3, snap)
-                    .p(4, unsafe { cur_mcxt() }.cast());
+                    .p(4, unsafe { cur_mcxt() });
                 unsafe { f1a2_try(2, &mut rop)? };
                 rop.p[3]
             } else {
-                unsafe { keep_reader(&mut *keep.cast::<SiftF1GOrdKeepC>(), heap, index, snap)? }
+                unsafe {
+                    keep_reader(
+                        &mut *keep.cast::<SiftF1GOrdKeepC>(),
+                        heap.cast(),
+                        index.cast(),
+                        snap,
+                    )?
+                }
             };
             let mut rcs = SiftF1APgReq::sub(1).i(1, 0).i(2, 7).p(0, reader);
             unsafe { f1a2_try(2, &mut rcs)? };
@@ -454,8 +457,7 @@ pub(super) unsafe fn gord_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> 
                 }
                 // Read `keys[i].sk_strategy` via `f1_pg_index_scan.c`? No, `ScanKeyData` has `sk_strategy` at fixed offset 8 (int, i16, u16)!
                 // Wait: `sk_flags: int32 (0..4), sk_attno: i16 (4..6), sk_strategy: u16 (6..8)`!
-                let strat =
-                    unsafe { *(keys.cast::<u8>().add(i as usize * 72 + 6).cast::<u16>()) } as i32;
+                let strat = unsafe { *(keys.byte_add(i as usize * 72 + 6).cast::<u16>()) } as i32;
                 ok = strat != i32::from(COL_STRAT_JSONB_EXISTS)
                     && strat != i32::from(COL_STRAT_JSONB_TYPE);
             }
@@ -472,8 +474,7 @@ pub(super) unsafe fn gord_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> 
                 let mut rsq = SiftF1APgReq::sub(0)
                     .i(1, 3)
                     .i(2, 3)
-                    .p(0, c.p[2])
-                    .p(1, c.p[3])
+                    .ptrs((c.p[2], c.p[3]))
                     .i(3, c.i[0] as i32)
                     .b(0, true);
                 unsafe { f1a2_try(3, &mut rsq)? };
@@ -492,8 +493,7 @@ pub(super) unsafe fn gord_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> 
                     let k = unsafe { palloc_cur(size_of::<SiftF1GOrdKeepC>(), true)? }
                         .cast::<SiftF1GOrdKeepC>();
                     let mut rmc = SiftF1APgReq::sub(0)
-                        .p(0, kcx.cast())
-                        .p(1, c"sift f1 gorder kept reader".as_ptr().cast_mut().cast())
+                        .ptrs((kcx, c"sift f1 gorder kept reader".as_ptr().cast_mut()))
                         .b(1, true);
                     unsafe { call3(10, &mut rmc)? };
                     unsafe { (*k).cx = rmc.p[2].cast() };
@@ -519,9 +519,9 @@ pub(super) unsafe fn gord_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> 
                     let mut rp = SiftF1APgReq::sub(0)
                         .i(1, 4)
                         .i(2, 3)
-                        .p(0, rows)
-                        .p(1, unsafe { w.val.add(i * nkeys).cast() })
-                        .p(2, unsafe { w.nul.add(i * nkeys).cast() })
+                        .ptrs((rows, unsafe { w.val.add(i * nkeys) }, unsafe {
+                            w.nul.add(i * nkeys)
+                        }))
                         .u64v(0, unsafe { *w.tid.add(i) })
                         .b(0, true);
                     unsafe { f1a2_try(3, &mut rp)? };
@@ -551,8 +551,8 @@ pub(super) unsafe fn gord_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> 
 
             let mut scan: SiftF1ScanC = unsafe { MaybeUninit::zeroed().assume_init() };
             if !is_table {
-                unsafe { sift_rs_f1_key_scan(index, keys, nkeys, c.p[1], &mut scan) }?;
-                unsafe { sift_rs_f1_star_prunes(index, star, &mut scan) }?;
+                unsafe { sift_rs_f1_key_scan(index.cast(), keys, nkeys, c.p[1], &mut scan) }?;
+                unsafe { sift_rs_f1_star_prunes(index.cast(), star, &mut scan) }?;
             }
             let q_list = if is_table {
                 unsafe { (*quals).clauses }
@@ -560,8 +560,7 @@ pub(super) unsafe fn gord_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> 
                 let mut rsq = SiftF1APgReq::sub(0)
                     .i(1, 3)
                     .i(2, 3)
-                    .p(0, index)
-                    .p(1, keys)
+                    .ptrs((index, keys))
                     .i(3, nkeys)
                     .b(0, true);
                 unsafe { f1a2_try(3, &mut rsq)? };
@@ -665,38 +664,31 @@ pub(super) unsafe fn gord_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> 
             }
             let mut ropen = RowsOpenCtx { cx, snap, scan };
             if next_chunk == 0 {
-                let mut rr = SiftF1APgReq::sub(0)
-                    .i(1, 3)
-                    .i(2, 1)
-                    .p(0, fold)
-                    .p(1, ptr::from_mut(&mut ropen).cast())
-                    .p(2, rows_open_tramp as *mut c_void);
+                let mut rr = SiftF1APgReq::sub(0).i(1, 3).i(2, 1).ptrs((
+                    fold,
+                    ptr::from_mut(&mut ropen),
+                    rows_open_tramp as *mut c_void,
+                ));
                 unsafe { f1a2_try(3, &mut rr)? };
             } else {
                 loop {
                     let mut rnc = SiftF1APgReq::sub(0)
                         .i(1, 3)
                         .i(2, 7)
-                        .p(0, next_chunk as *mut c_void)
-                        .p(1, chunk_arg);
+                        .ptrs((next_chunk as *mut c_void, chunk_arg));
                     unsafe { f1a2_try(3, &mut rnc)? };
                     if !rnc.b[0] {
                         break;
                     }
                     let bridge = rnc.p[2];
-                    let mut rcc = SiftF1APgReq::sub(0)
-                        .i(1, 3)
-                        .i(2, 5)
-                        .p(0, stats.cast())
-                        .p(1, bridge);
+                    let mut rcc = SiftF1APgReq::sub(0).i(1, 3).i(2, 5).ptrs((stats, bridge));
                     unsafe { f1a2_try(3, &mut rcc)? };
                     ropen.scan.bridge = bridge;
-                    let mut rr = SiftF1APgReq::sub(0)
-                        .i(1, 3)
-                        .i(2, 1)
-                        .p(0, fold)
-                        .p(1, ptr::from_mut(&mut ropen).cast())
-                        .p(2, rows_open_tramp as *mut c_void);
+                    let mut rr = SiftF1APgReq::sub(0).i(1, 3).i(2, 1).ptrs((
+                        fold,
+                        ptr::from_mut(&mut ropen),
+                        rows_open_tramp as *mut c_void,
+                    ));
                     unsafe { f1a2_try(3, &mut rr)? };
                 }
             }

@@ -72,8 +72,7 @@ pub unsafe fn pag_group(
     // SAFETY: caller guarantees `idx` is within `cells`.
     unsafe {
         cells
-            .cast::<u8>()
-            .add(idx as usize * pag_cell_size(cd))
+            .byte_add(idx as usize * pag_cell_size(cd))
             .cast::<CSiftPreaggGroupHdr>()
     }
 }
@@ -84,8 +83,7 @@ pub unsafe fn pag_group(
 pub unsafe fn pag_measure(grp: *const CSiftPreaggGroupHdr, m: c_int) -> *const CSiftPreaggMeasure {
     // SAFETY: measures start at byte offset 144.
     unsafe {
-        grp.cast::<u8>()
-            .add(144 + (m as usize) * 48)
+        grp.byte_add(144 + (m as usize) * 48)
             .cast::<CSiftPreaggMeasure>()
     }
 }
@@ -95,7 +93,7 @@ pub unsafe fn pag_measure(grp: *const CSiftPreaggGroupHdr, m: c_int) -> *const C
 #[inline]
 pub unsafe fn pag_fact_count(cd: &CSiftPreaggCubeDesc, grp: *const CSiftPreaggGroupHdr) -> u64 {
     // SAFETY: fact_count u64 sits at `pag_fact_off(cd)`.
-    unsafe { *grp.cast::<u8>().add(pag_fact_off(cd)).cast::<u64>() }
+    unsafe { *grp.byte_add(pag_fact_off(cd)).cast::<u64>() }
 }
 
 /// # Safety
@@ -108,8 +106,7 @@ pub unsafe fn pag_fact_meas(
 ) -> *const CSiftPreaggMeasure {
     // SAFETY: per-fact measures sit right after the 8-byte fact_count.
     unsafe {
-        grp.cast::<u8>()
-            .add(pag_fact_off(cd) + 8 + (m as usize) * 48)
+        grp.byte_add(pag_fact_off(cd) + 8 + (m as usize) * 48)
             .cast::<CSiftPreaggMeasure>()
     }
 }
@@ -123,8 +120,7 @@ pub unsafe fn pag_bins(
 ) -> *const [u32; 5] {
     // SAFETY: element bins sit right after element measures.
     unsafe {
-        grp.cast::<u8>()
-            .add(144 + (cd.nmeasures as usize) * 48)
+        grp.byte_add(144 + (cd.nmeasures as usize) * 48)
             .cast::<[u32; 5]>()
     }
 }
@@ -138,8 +134,7 @@ pub unsafe fn pag_fact_bins(
 ) -> *const [u32; 5] {
     // SAFETY: fact bins sit right after fact measures.
     unsafe {
-        grp.cast::<u8>()
-            .add(pag_fact_off(cd) + 8 + (cd.nmeasures as usize) * 48)
+        grp.byte_add(pag_fact_off(cd) + 8 + (cd.nmeasures as usize) * 48)
             .cast::<[u32; 5]>()
     }
 }
@@ -153,8 +148,7 @@ pub unsafe fn pag_fact_enum(
 ) -> *const CSiftPreaggElemEnum {
     // SAFETY: enum struct sits after fact bins.
     unsafe {
-        grp.cast::<u8>()
-            .add(pag_fact_off(cd) + 8 + (cd.nmeasures as usize) * 48 + pag_bins_size(cd))
+        grp.byte_add(pag_fact_off(cd) + 8 + (cd.nmeasures as usize) * 48 + pag_bins_size(cd))
             .cast::<CSiftPreaggElemEnum>()
     }
 }
@@ -167,12 +161,7 @@ pub unsafe fn pag_fact_enum_nn(
     grp: *const CSiftPreaggGroupHdr,
 ) -> *const [u32; 4] {
     // SAFETY: nn counts sit 48 bytes after `pag_fact_enum`.
-    unsafe {
-        pag_fact_enum(cd, grp)
-            .cast::<u8>()
-            .add(48)
-            .cast::<[u32; 4]>()
-    }
+    unsafe { pag_fact_enum(cd, grp).byte_add(48).cast::<[u32; 4]>() }
 }
 
 /// # Safety
@@ -191,11 +180,7 @@ pub unsafe fn pag_dist_ref(
         d as usize
     };
     // SAFETY: distinct refs follow sketches in cell layout.
-    unsafe {
-        grp.cast::<u8>()
-            .add(base + slot * 8)
-            .cast::<CSiftPreaggDistRef>()
-    }
+    unsafe { grp.byte_add(base + slot * 8).cast::<CSiftPreaggDistRef>() }
 }
 
 /// # Safety
@@ -682,37 +667,37 @@ pub unsafe fn star_pay_len(dim: &CSiftStarDim, pay: usize, i: u32) -> u32 {
 #[inline]
 pub unsafe fn dlp_source(dlp: *const SiftDerivedListPart) -> *mut c_void {
     // SAFETY: `offsetof(SiftDerivedListPart, source) == 8`.
-    unsafe { *dlp.cast::<u8>().add(8).cast::<*mut c_void>() }
+    unsafe { *dlp.byte_add(8).cast::<*mut c_void>() }
 }
 
 #[inline]
 pub unsafe fn dlp_preagg(dlp: *const SiftDerivedListPart) -> *const CPreaggPart {
     // SAFETY: `offsetof(SiftDerivedListPart, preagg) == 272`.
-    unsafe { *dlp.cast::<u8>().add(272).cast::<*const CPreaggPart>() }
+    unsafe { *dlp.byte_add(272).cast::<*const CPreaggPart>() }
 }
 
 #[inline]
 pub unsafe fn dlp_where(dlp: *const SiftDerivedListPart) -> *const c_char {
     // SAFETY: `offsetof(SiftDerivedListPart, where) == 288`.
-    unsafe { *dlp.cast::<u8>().add(288).cast::<*const c_char>() }
+    unsafe { *dlp.byte_add(288).cast::<*const c_char>() }
 }
 
 #[inline]
 pub unsafe fn dlp_lookup_stale(dlp: *const SiftDerivedListPart) -> bool {
     // SAFETY: `offsetof(SiftDerivedListPart, lookup_stale) == 401`.
-    unsafe { *dlp.cast::<u8>().add(401).cast::<bool>() }
+    unsafe { *dlp.byte_add(401).cast::<bool>() }
 }
 
 #[inline]
 pub unsafe fn dlp_set_lookup_stale(dlp: *mut SiftDerivedListPart, v: bool) {
     // SAFETY: `offsetof(SiftDerivedListPart, lookup_stale) == 401`.
-    unsafe { *dlp.cast::<u8>().add(401).cast::<bool>() = v };
+    unsafe { *dlp.byte_add(401).cast::<bool>() = v };
 }
 
 #[inline]
 pub unsafe fn dlp_set_mvcc_cached(dlp: *mut SiftDerivedListPart, v: bool) {
     // SAFETY: `offsetof(SiftDerivedListPart, mvcc_cached) == 402`.
-    unsafe { *dlp.cast::<u8>().add(402).cast::<bool>() = v };
+    unsafe { *dlp.byte_add(402).cast::<bool>() = v };
 }
 
 #[inline]
@@ -720,7 +705,7 @@ pub unsafe fn dlh_entity_stamp_mut(
     h: *mut sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListHdr,
 ) -> *mut SiftConnStamp {
     // SAFETY: `offsetof(SiftDerivedListHdr, entity_stamp) == 40`.
-    unsafe { h.cast::<u8>().add(40).cast::<SiftConnStamp>() }
+    unsafe { h.byte_add(40).cast::<SiftConnStamp>() }
 }
 
 #[inline]
@@ -728,7 +713,7 @@ pub unsafe fn dlh_lookup_stamp_mut(
     h: *mut sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListHdr,
 ) -> *mut SiftConnStamp {
     // SAFETY: `offsetof(SiftDerivedListHdr, lookup_stamp) == 88`.
-    unsafe { h.cast::<u8>().add(88).cast::<SiftConnStamp>() }
+    unsafe { h.byte_add(88).cast::<SiftConnStamp>() }
 }
 
 #[inline]

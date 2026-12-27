@@ -134,7 +134,7 @@ impl Drop for BuildTextBuf {
 }
 
 struct ToastInputState {
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     valueid: u32,
     len: c_int,
     off: c_int,

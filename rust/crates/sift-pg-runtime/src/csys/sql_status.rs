@@ -22,7 +22,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::consts::{SIFT_FORMAT_MAJOR, SIFT_META_QUARANTINED};
 use crate::csys::sql_api::{
@@ -124,7 +124,7 @@ fn fill_heap_bytes(
     if c.heap == c.relid {
         return SiftStatus::Ok;
     }
-    let mut heap: *mut c_void = ptr::null_mut();
+    let mut heap: *mut HostRel = ptr::null_mut();
     let mut busy = false;
     // SAFETY: attempts conditional open of heap relation inside `SIFT_HOST_TRY`.
     let st = unsafe { sift_sql_host_try_open_listed(c.heap, &mut heap, &mut busy, err) };
@@ -311,8 +311,8 @@ pub(crate) unsafe extern "C" fn sift_rs_status_one(
     }
 
     let derived = api_am_is_derived(c.am);
-    let mut heap: *mut c_void = ptr::null_mut();
-    let mut base: *mut c_void = ptr::null_mut();
+    let mut heap: *mut HostRel = ptr::null_mut();
+    let mut base: *mut HostRel = ptr::null_mut();
     let mut busy = false;
 
     if derived {
@@ -442,7 +442,8 @@ pub(crate) unsafe extern "C" fn sift_rs_status_one(
                     st = put_text_checked(row, ST_STATE, c"building".as_ptr(), err);
                 } else {
                     // SAFETY: invokes `sift_derived_status` inside `SIFT_HOST_TRY`.
-                    st = unsafe { sift_sql_host_derived_status(row, heap, base, r.rel, err) };
+                    st =
+                        unsafe { sift_sql_host_derived_status(row, heap, base.cast(), r.rel, err) };
                 }
             }
         } else {
@@ -483,7 +484,7 @@ pub(crate) unsafe extern "C" fn sift_rs_status_one(
 }
 
 #[inline]
-fn close_derived_rels(base: *mut c_void, heap: *mut c_void) {
+fn close_derived_rels(base: *mut HostRel, heap: *mut HostRel) {
     if !base.is_null() && base != heap {
         // SAFETY: `base` was opened with `AccessShareLock`.
         unsafe { sift_sql_host_relation_close_share(base) };
@@ -698,7 +699,7 @@ fn inspect_rel_flag(
     if st != SiftStatus::Ok || !may {
         return st;
     }
-    let mut rel: *mut c_void = ptr::null_mut();
+    let mut rel: *mut HostRel = ptr::null_mut();
     let mut busy = false;
     // SAFETY: conditionally opens relation.
     let st = unsafe { sift_sql_host_try_open_listed(relid, &mut rel, &mut busy, err) };

@@ -8,7 +8,7 @@ pub use self::exports::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_realloc;
@@ -292,7 +292,7 @@ unsafe fn zones_by_column(w: CStreamPtr, nc: usize) -> Result<*mut CZone, SiftEr
 }
 
 pub(crate) unsafe fn part_stream_release_parts_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     descs: *const CPartDesc,
     nparts: c_int,

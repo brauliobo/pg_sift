@@ -3,7 +3,7 @@
 use core::ffi::c_void;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
 
@@ -219,7 +219,7 @@ fn span_crc(packed: *const c_void, base_off: u64, len: u64) -> Result<u32, SiftE
 /// # Safety
 /// All non-optional pointers must satisfy the C signature contract.
 pub(crate) unsafe fn sift_rs_f2b_cow_plan(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     packed: *const c_void,
     old: *mut c_void,
     spans_ptr: *const CScopeCowSpan,
@@ -374,7 +374,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
 /// # Safety
 /// All non-optional pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_cow_write(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     build: *mut c_void,
     packed: *const c_void,
     dir: *mut CScopeCowDir,
@@ -417,7 +417,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_write(
 /// # Safety
 /// `rel`, `root`, `need_out`, and `err` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_cow_needs_repack(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     root: *const c_void,
     need_out: &mut bool,
     err: *mut SiftErrBuf,
@@ -451,7 +451,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_needs_repack(
 /// # Safety
 /// `rel`, `root`, `dead_out`, `total_out` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_cow_dead_bytes(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     root: *const c_void,
     dead_out: *mut u64,
     total_out: *mut u64,
@@ -483,7 +483,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_dead_bytes(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_cow_repack(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     build: *mut c_void,
     root: *mut c_void,
     publication_cost: u64,

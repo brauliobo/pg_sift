@@ -126,7 +126,10 @@ pub(crate) unsafe fn dir_segs<'a>(st: *mut c_void) -> &'a [CSiftSegEntry] {
     }
 }
 
-pub(crate) fn drop_dead_groups_rs(rel: *mut c_void, st: *mut c_void) -> Result<c_int, SiftError> {
+pub(crate) fn drop_dead_groups_rs(
+    rel: *mut sift_abi::HostRel,
+    st: *mut c_void,
+) -> Result<c_int, SiftError> {
     refresh_rs(rel, st)?;
     let segcx = crate::table::f2::pg::window_context(ptr::null_mut())?;
     let mut gone: Vec<CSiftSegEntry> = Vec::new();
@@ -144,7 +147,7 @@ pub(crate) fn drop_dead_groups_rs(rel: *mut c_void, st: *mut c_void) -> Result<c
                 && (u32::from(e.flags) & SIFT_SEG_SCOPE as u32) == 0;
             if unf || dirty_nonscope {
                 let seg = crate::dml::stor_direct::cseg_open(
-                    rel,
+                    rel.cast(),
                     (e as *const CSiftSegEntry).cast_mut().cast(),
                     segcx,
                 )?;
@@ -185,20 +188,23 @@ pub(crate) fn drop_dead_groups_rs(rel: *mut c_void, st: *mut c_void) -> Result<c
 }
 
 fn with_cseg_in<T>(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: &CSiftSegEntry,
     cx: *mut c_void,
     f: impl FnOnce(*mut c_void) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
-    let seg =
-        crate::dml::stor_direct::cseg_open(rel, (e as *const CSiftSegEntry).cast_mut().cast(), cx)?;
+    let seg = crate::dml::stor_direct::cseg_open(
+        rel.cast(),
+        (e as *const CSiftSegEntry).cast_mut().cast(),
+        cx,
+    )?;
     let r = f(seg);
     let _ = crate::dml::stor_direct::cseg_close(seg);
     r
 }
 
 pub(crate) fn group_bulkdelete_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     cb: *mut c_void,
     state: *mut c_void,
@@ -228,12 +234,12 @@ pub(crate) fn group_bulkdelete_rs(
     })();
     let _ = mcxt_delete(segcx);
     res?;
-    let removed: f64 = unsafe { rd_at(stats.as_ptr().cast(), 16) };
+    let removed: f64 = unsafe { rd_at(stats.as_ptr(), 16) };
     Ok(removed as i64)
 }
 
 pub(crate) fn freeze_groups_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     oldest: u32,
 ) -> Result<c_int, SiftError> {
@@ -256,7 +262,7 @@ pub(crate) fn freeze_groups_rs(
         let old = unsafe { MemoryContextSwitchTo(cx) };
         let fin_res = (|| -> Result<bool, SiftError> {
             let seg = crate::dml::stor_direct::cseg_open(
-                rel,
+                rel.cast(),
                 (e as *const CSiftSegEntry).cast_mut().cast(),
                 cx,
             )?;
@@ -284,7 +290,7 @@ pub(crate) fn freeze_groups_rs(
                         u64::from(u),
                     )?;
                     let nrows: u32 =
-                        unsafe { rd_at(sbdir.add(u as usize * col_off::SBDIR_ELEM).cast(), 4) };
+                        unsafe { rd_at(sbdir.add(u as usize * col_off::SBDIR_ELEM), 4) };
                     let mut has_live = !dirty;
                     if !has_live {
                         crate::dml::stor_direct::cseg_live(
@@ -298,9 +304,9 @@ pub(crate) fn freeze_groups_rs(
                     if !sum.any || !has_live {
                         continue;
                     }
-                    let frozen_rows: bool = unsafe { rd_at((&raw const sum).cast(), 1) };
-                    let xmin_lo: u32 = unsafe { rd_at((&raw const sum).cast(), 4) };
-                    let xmin_hi: u32 = unsafe { rd_at((&raw const sum).cast(), 8) };
+                    let frozen_rows: bool = unsafe { rd_at(&raw const sum, 1) };
+                    let xmin_lo: u32 = unsafe { rd_at(&raw const sum, 4) };
+                    let xmin_hi: u32 = unsafe { rd_at(&raw const sum, 8) };
                     if !frozen_rows && xmin_lo == xmin_hi {
                         fin = unsafe { sift_rs_f1_xid_final((&raw mut m).cast(), xmin_lo, 0) };
                         continue;
@@ -336,7 +342,7 @@ pub(crate) fn freeze_groups_rs(
 }
 
 pub(crate) fn aborted_runs_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     runs: &mut CSiftTblKeyRuns,
     scan: &mut CSiftTblAbortScan,
@@ -363,7 +369,7 @@ pub(crate) fn aborted_runs_rs(
                 e.reserved,
             ) {
                 let seg = crate::dml::stor_direct::cseg_open(
-                    rel,
+                    rel.cast(),
                     (e as *const CSiftSegEntry).cast_mut().cast(),
                     cx,
                 )?;
@@ -380,9 +386,8 @@ pub(crate) fn aborted_runs_rs(
                             u64::from(u),
                         )?;
                         if sum.any {
-                            let nrows: u32 = unsafe {
-                                rd_at(sbdir.add(u as usize * col_off::SBDIR_ELEM).cast(), 4)
-                            };
+                            let nrows: u32 =
+                                unsafe { rd_at(sbdir.add(u as usize * col_off::SBDIR_ELEM), 4) };
                             unit_versions(seg, u, &mut xm, &mut cm, &mut live)?;
                             if unsafe {
                                 sift_rs_f1_vac_unit_has_aborted(xm.as_ptr(), live.as_ptr(), nrows)
@@ -457,7 +462,10 @@ pub(crate) fn aborted_runs_rs(
     res
 }
 
-pub(crate) fn group_live_rows_rs(rel: *mut c_void, st: *mut c_void) -> Result<f64, SiftError> {
+pub(crate) fn group_live_rows_rs(
+    rel: *mut sift_abi::HostRel,
+    st: *mut c_void,
+) -> Result<f64, SiftError> {
     let segcx = crate::table::f2::pg::window_context(ptr::null_mut())?;
     let mut total = 0.0f64;
     let res = (|| -> Result<(), SiftError> {
@@ -480,7 +488,7 @@ pub(crate) fn group_live_rows_rs(rel: *mut c_void, st: *mut c_void) -> Result<f6
                 let old = unsafe { MemoryContextSwitchTo(cx) };
                 let step = (|| -> Result<(), SiftError> {
                     let seg = crate::dml::stor_direct::cseg_open(
-                        rel,
+                        rel.cast(),
                         (e as *const CSiftSegEntry).cast_mut().cast(),
                         cx,
                     )?;
@@ -507,9 +515,8 @@ pub(crate) fn group_live_rows_rs(rel: *mut c_void, st: *mut c_void) -> Result<f6
                                     u64::from(u),
                                 )?;
                             }
-                            let nrows: u32 = unsafe {
-                                rd_at(sbdir.add(u as usize * col_off::SBDIR_ELEM).cast(), 4)
-                            };
+                            let nrows: u32 =
+                                unsafe { rd_at(sbdir.add(u as usize * col_off::SBDIR_ELEM), 4) };
                             total += unsafe {
                                 sift_rs_f1_vac_unfrozen_live_unit(
                                     xm.as_ptr(),
@@ -530,7 +537,7 @@ pub(crate) fn group_live_rows_rs(rel: *mut c_void, st: *mut c_void) -> Result<f6
                 step?;
             } else {
                 let seg = crate::dml::stor_direct::cseg_open(
-                    rel,
+                    rel.cast(),
                     (e as *const CSiftSegEntry).cast_mut().cast(),
                     segcx,
                 )?;
@@ -547,7 +554,11 @@ pub(crate) fn group_live_rows_rs(rel: *mut c_void, st: *mut c_void) -> Result<f6
     Ok(total)
 }
 
-pub(crate) fn merge_rs(rel: *mut c_void, st: *mut c_void, oldest: u32) -> Result<u64, SiftError> {
+pub(crate) fn merge_rs(
+    rel: *mut sift_abi::HostRel,
+    st: *mut c_void,
+    oldest: u32,
+) -> Result<u64, SiftError> {
     let l = layout_of_rs(rel, st)?;
     refresh_rs(rel, st)?;
     let opts: *const crate::table::am::opts_leaf::SiftTblOptsRs =
@@ -557,7 +568,7 @@ pub(crate) fn merge_rs(rel: *mut c_void, st: *mut c_void, oldest: u32) -> Result
     let pressure = dir_pressure_rs(st);
     let dir: *const c_void = unsafe { rd_at(st, rel_off::DIR) };
     let segs: Vec<CSiftSegEntry> = unsafe { dir_segs(st) }.to_vec();
-    let l_schema: *const c_void = unsafe { rd_at(l.cast(), 0) };
+    let l_schema: *const c_void = unsafe { rd_at(l, 0) };
     let l_hash: u64 = unsafe { rd_at(l_schema, col_off::SCHEMA_HASH) };
     let mut sel = vec![CSiftSegEntry::default(); segs.len().max(1)];
     let pol = CMergePolicy {

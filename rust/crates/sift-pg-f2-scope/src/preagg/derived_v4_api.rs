@@ -87,7 +87,7 @@ use sift_pg_core::sys::runtime::spool::sift_spool_rewind;
 /// # Safety
 /// `index` and `out[..n]` must be valid.
 pub(crate) unsafe fn sift_derived_v4_read_root_branches(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     root_blk: u32,
     generation: u64,
     out: *mut DerivedBranchEntry,
@@ -113,7 +113,7 @@ pub(crate) unsafe fn sift_derived_v4_read_root_branches(
 /// All pointers must be valid per C contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_derived_v4_dir_write(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
     generation: u64,
@@ -139,7 +139,7 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
         let sort_ctx = unsafe { (*out_p).sort };
         // SAFETY: invokes streaming V4 writer via `pg_rs_call`.
         unsafe {
-            crate::pg_result(index, || {
+            crate::pg_result(index.cast(), || {
                 sift_rs_derived_v4_dir_write_stream(
                     &host,
                     ledger,
@@ -210,7 +210,7 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
 
     // SAFETY: invokes CoW V4 writer via `pg_rs_call`.
     unsafe {
-        crate::pg_result(index, || {
+        crate::pg_result(index.cast(), || {
             sift_rs_derived_v4_dir_write_cow(
                 &host,
                 ledger,
@@ -252,7 +252,7 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
 /// All pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_quarantine_guard(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     fn_cb: SiftSubxactFn,
     arg: *mut c_void,
     run_cx: *mut c_void,

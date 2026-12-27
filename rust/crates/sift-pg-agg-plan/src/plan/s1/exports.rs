@@ -131,14 +131,20 @@ pub unsafe extern "C" fn sift_agg_strip_zero_interval(e: *const c_void) -> *cons
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_pgexpr_plan_ok(root: *mut c_void, e: *const c_void) -> bool {
+pub unsafe extern "C" fn sift_agg_pgexpr_plan_ok(
+    root: *mut sift_abi::HostPlannerInfo,
+    e: *const c_void,
+) -> bool {
     // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_expr(23, [p2u(root), p2u(e), 0, 0, 0, 0], 0, 0)[0] != 0 }
+    unsafe { call_expr(23, [p2u(root.cast()), p2u(e), 0, 0, 0, 0], 0, 0)[0] != 0 }
 }
 
-pub unsafe fn sift_agg_pgexpr_plan_ok_bound(root: *mut c_void, e: *const c_void) -> bool {
+pub unsafe fn sift_agg_pgexpr_plan_ok_bound(
+    root: *mut sift_abi::HostPlannerInfo,
+    e: *const c_void,
+) -> bool {
     // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_expr(23, [p2u(root), p2u(e), 0, 0, 0, 0], 1, 0)[0] != 0 }
+    unsafe { call_expr(23, [p2u(root.cast()), p2u(e), 0, 0, 0, 0], 1, 0)[0] != 0 }
 }
 
 #[unsafe(no_mangle)]
@@ -180,7 +186,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_renumber(
 }
 
 pub unsafe extern "C" fn sift_agg_pgexpr_derive_of(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rs: *const c_void,
     relid: u32,
     e: *mut c_void,
@@ -194,7 +200,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_derive_of(
         call_expr(
             26,
             [
-                p2u(root),
+                p2u(root.cast()),
                 p2u(rs),
                 u64::from(relid),
                 p2u(e),
@@ -253,19 +259,23 @@ pub unsafe fn sift_agg_spec_pg_inputs(s: *const c_void) -> c_int {
 }
 
 pub unsafe extern "C" fn sift_agg_spec_serial_why(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     s: *const c_void,
 ) -> *const c_char {
     // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_expr(32, [p2u(root), p2u(s), 0, 0, 0, 0], 0, 0)[0] as usize as *const c_char }
+    unsafe {
+        call_expr(32, [p2u(root.cast()), p2u(s), 0, 0, 0, 0], 0, 0)[0] as usize as *const c_char
+    }
 }
 
 pub unsafe extern "C" fn sift_agg_spec_expr_serial_why(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     s: *const c_void,
 ) -> *const c_char {
     // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_expr(33, [p2u(root), p2u(s), 0, 0, 0, 0], 0, 0)[0] as usize as *const c_char }
+    unsafe {
+        call_expr(33, [p2u(root.cast()), p2u(s), 0, 0, 0, 0], 0, 0)[0] as usize as *const c_char
+    }
 }
 
 #[unsafe(no_mangle)]

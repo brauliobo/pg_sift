@@ -139,7 +139,7 @@ impl HdrCache {
 static HDR_CACHE: Mutex<Option<HdrCache>> = Mutex::new(None);
 
 use crate::ffi_guard;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 /// Looks up or loads the cached derived link header & sampled cube stats
 /// (`sift_agg_preagg_cached_header`), propagating host read/corruption errors.
@@ -147,7 +147,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 /// # Safety
 /// `index`, `meta`, `out`, `stats_out`, and `hit_out` must be valid pointers; `syn` may be null.
 pub(crate) unsafe fn sift_rs_agg_preagg_cached_header(
-    index: *mut c_void,
+    index: *mut HostRel,
     meta: *const c_void,
     syn: *const c_void,
     out: *mut c_void,
@@ -265,11 +265,11 @@ struct CostHdrKey {
     link_gen: u64,
 }
 
-unsafe fn read_cost_hdr_key(index: *mut c_void, meta: *const c_void) -> CostHdrKey {
-    let rel = unsafe { F2AggLeafArgs::default().ps([index]).qa(21) };
+unsafe fn read_cost_hdr_key(index: *mut HostRel, meta: *const c_void) -> CostHdrKey {
+    let rel = unsafe { F2AggLeafArgs::default().ptrs((index,)).qa(21) };
     let link = unsafe {
         F2AggLeafArgs::default()
-            .ps([core::ptr::null_mut(), meta.cast_mut()])
+            .ptrs((core::ptr::null_mut::<core::ffi::c_void>(), meta.cast_mut()))
             .qb(103)
     };
     CostHdrKey {
@@ -325,7 +325,7 @@ impl CostHdrKey {
 /// # Safety
 /// `index`, `meta`, `out`, and `has_out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_agg_preagg_cached_family_meta(
-    index: *mut c_void,
+    index: *mut HostRel,
     meta: *const c_void,
     is_global: bool,
     out: *mut c_void,

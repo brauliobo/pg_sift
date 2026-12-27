@@ -11,7 +11,7 @@ use sift_abi::col::{
 };
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::pg::JSONBOID;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::CGranuleDesc;
@@ -93,7 +93,7 @@ unsafe fn dyn_decode_jsonb(
     unsafe { sift_r3_mcxt_switch(row_cx) };
     let mut r = SiftF2StorReq::default()
         .with_i32s([12, 0])
-        .with_ptrs([jbuf.as_mut_ptr().cast()]);
+        .p(0, jbuf.as_mut_ptr());
     let res = unsafe { st_op_res(4, &mut r) };
     unsafe { sift_r3_mcxt_switch(scratch) };
     res?;
@@ -101,7 +101,7 @@ unsafe fn dyn_decode_jsonb(
 }
 
 pub unsafe fn sift_r3_dyn_probe_rel_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *const CPartIn,
     secs: *const CSecInput,
     nsec: c_int,
@@ -112,9 +112,9 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
     let res = (|| -> Result<(), SiftError> {
         let ri = unsafe { stor_rel_info(rel, ptr::null_mut()) };
         let is_index = ri.i32s[2] == RELKIND_INDEX;
-        let mut chk = SiftF2StorReq::default().with_i32s([9]).with_ptrs([rel]);
+        let mut chk = SiftF2StorReq::default().with_i32s([9]).p(0, rel);
         unsafe { st_fast(1, &mut chk) };
-        let mut idx_chk = SiftF2StorReq::default().with_i32s([5, 5]).with_ptrs([rel]);
+        let mut idx_chk = SiftF2StorReq::default().with_i32s([5, 5]).p(0, rel);
         unsafe { st_fast(1, &mut idx_chk) };
         if is_index {
             if idx_chk.i32s[1] == 0 {
@@ -310,7 +310,7 @@ pub unsafe fn sift_r3_dyn_builder_create_try(
     };
     let mut r = SiftF2StorReq::default()
         .with_i32s([12, 2])
-        .with_ptrs([(&raw const cfg).cast_mut().cast()]);
+        .p(0, (&raw const cfg).cast_mut());
     let st = unsafe { st_op(4, &mut r, err) };
     if st == SiftStatus::Ok {
         unsafe { *out = r.p[1] };
@@ -368,7 +368,7 @@ unsafe fn dyn_read_exc_jsonb(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_dyn_process_granule_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     probe: &CDynProbe,
     tmp_part: *const c_void,
     has_dicts: bool,
@@ -602,7 +602,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                         }
                         let mut pr = SiftF2StorReq::default()
                             .with_i32s([13])
-                            .with_ptrs([b, jb, ks.cast_mut().cast()])
+                            .ptrs((b, jb, ks.cast_mut()))
                             .with_u32s([kl]);
                         unsafe { st_op_res(4, &mut pr)? };
                     }
@@ -649,7 +649,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                     })
                     .and_then(|()| -> Result<bool, SiftError> {
                         if !rref.is_null() && rlen > 0 {
-                            let mut wr = st_req(4, 0, rel, probe.store);
+                            let mut wr = st_req(4, 0, rel.cast(), probe.store);
                             wr.p[2] = rref.cast_mut().cast();
                             wr.p[3] = row_cx;
                             wr.u32s[0] = rlen;

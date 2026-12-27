@@ -755,8 +755,7 @@ pub(crate) unsafe fn dlist_foreach_parts(
         while !ptr::eq(cur, head) {
             let next = (*cur).next;
             let p = cur
-                .cast::<u8>()
-                .sub(offset_of!(CSiftStorePart, node))
+                .byte_sub(offset_of!(CSiftStorePart, node))
                 .cast::<CSiftStorePart>();
             f(p);
             cur = next;

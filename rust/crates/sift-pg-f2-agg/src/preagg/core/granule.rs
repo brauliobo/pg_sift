@@ -5,8 +5,8 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 
-use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_PART_EXT_PREAGG;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::preagg::core_bind::{
     ASRC_DIST, hybrid_range_pred_ok, preagg_excl_subtractable, preagg_part_cube_better,
 };
@@ -62,7 +62,7 @@ use sift_pg_f2_storage::storage::part::base::read::sift_r3_part_read_section;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn preagg_matches_inner(
     spec: *const CSiftAggSpec,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     store: *const c_void,
     def: *const CSiftPreaggIndexSpec,
@@ -107,7 +107,7 @@ pub(crate) unsafe fn preagg_matches_inner(
         let sr = &*spec;
         let dr = &*def;
         let mut offer: CSiftF2GranOffer = core::mem::zeroed();
-        offer.rel = base;
+        offer.rel = base.cast();
         offer.schema = stv.schema;
         offer.preds = preds;
         offer.npreds = npreds;
@@ -315,7 +315,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
         {
             sift_pg_pp_call_c(
                 12,
-                par.stored.index,
+                par.stored.index.cast(),
                 record.cast_mut().cast(),
                 pb.part.cast_mut(),
                 ptr::addr_of_mut!(pb.cd).cast(),
@@ -328,30 +328,24 @@ pub(crate) unsafe fn preagg_bind_part_inner(
             pb.pp = sift_preagg_record_open(&par.stored, pb.rel, pb.part, record, o).cast();
         }
         if !has_err(err) && !pb.pp.is_null() {
-            sift_pg_pp_call_c(
-                9,
-                pb.rel,
-                pb.part.cast_mut(),
-                ptr::addr_of_mut!(pb.cond).cast(),
-                ptr::null_mut(),
-                0,
-                0,
-                err,
-            );
+            let read_part = |op, out| {
+                sift_pg_pp_call_c(
+                    op,
+                    pb.rel.cast(),
+                    pb.part.cast_mut(),
+                    out,
+                    ptr::null_mut(),
+                    0,
+                    0,
+                    err,
+                )
+            };
+            read_part(9, ptr::addr_of_mut!(pb.cond).cast());
             if !has_err(err) && !pb.cond.is_null() {
                 pb.cond_streams = (*pb.cond).streams;
                 pb.ncond_streams = c_int::from((*pb.cond).nstreams);
             }
-            let fm_ok = sift_pg_pp_call_c(
-                10,
-                pb.rel,
-                pb.part.cast_mut(),
-                ptr::addr_of_mut!(pb.family_meta).cast(),
-                ptr::null_mut(),
-                0,
-                0,
-                err,
-            );
+            let fm_ok = read_part(10, ptr::addr_of_mut!(pb.family_meta).cast());
             if !has_err(err) && !fm_ok {
                 sift_preagg_family_meta_synth(pb.pp.cast(), 0, 0, 0, &mut pb.family_meta);
             }
@@ -620,7 +614,7 @@ pub(crate) unsafe fn preagg_granule_visible_inner(
         }
         let conflict = sift_pg_pp_call_c(
             1,
-            or.rel,
+            or.rel.cast(),
             or.snap,
             ptr::null_mut(),
             ptr::null_mut(),
@@ -660,7 +654,7 @@ unsafe fn read_and_fold_inner(
                 );
                 sift_pg_pp_call_c(
                     44,
-                    or.rel,
+                    or.rel.cast(),
                     (*pb_ptr).pp.cast_mut().cast(),
                     rspec.as_mut_ptr().cast(),
                     ptr::addr_of_mut!(gran).cast(),
@@ -671,7 +665,7 @@ unsafe fn read_and_fold_inner(
             } else {
                 sift_pg_pp_call_c(
                     44,
-                    or.rel,
+                    or.rel.cast(),
                     (*pb_ptr).pp.cast_mut().cast(),
                     ptr::null_mut(),
                     ptr::addr_of_mut!(gran).cast(),
@@ -683,7 +677,7 @@ unsafe fn read_and_fold_inner(
         } else {
             sift_pg_pp_call_c(
                 44,
-                or.rel,
+                or.rel.cast(),
                 (*pb_ptr).pp.cast_mut().cast(),
                 ptr::null_mut(),
                 ptr::addr_of_mut!(gran).cast(),
@@ -697,11 +691,21 @@ unsafe fn read_and_fold_inner(
         } else if gran.pruned_all {
             true
         } else if gran.ncells == 0 {
-            sift_preagg_note_miss(&mut par.misses, or.rel, c"granule_skipped".as_ptr(), false);
+            sift_preagg_note_miss(
+                &mut par.misses,
+                or.rel.cast(),
+                c"granule_skipped".as_ptr(),
+                false,
+            );
             false
         } else if !paths_exact(pa, pb_ptr, o, err) {
             if !has_err(err) {
-                sift_preagg_note_miss(&mut par.misses, or.rel, c"variant_overflow".as_ptr(), false);
+                sift_preagg_note_miss(
+                    &mut par.misses,
+                    or.rel.cast(),
+                    c"variant_overflow".as_ptr(),
+                    false,
+                );
             }
             false
         } else if (nexcl == 0 || correct_cells(pa, pb_ptr, o, &mut gran, excl, nexcl, err))
@@ -736,7 +740,7 @@ unsafe fn read_and_fold_inner(
             if !ok {
                 sift_preagg_note_miss(
                     &mut par.misses,
-                    or.rel,
+                    or.rel.cast(),
                     c"subtract_fallback".as_ptr(),
                     false,
                 );
@@ -746,7 +750,7 @@ unsafe fn read_and_fold_inner(
             if !has_err(err) {
                 sift_preagg_note_miss(
                     &mut par.misses,
-                    or.rel,
+                    or.rel.cast(),
                     c"subtract_fallback".as_ptr(),
                     false,
                 );
@@ -809,7 +813,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_granule(
                 } else {
                     SLUG_NO_PREAGG
                 };
-                sift_preagg_note_miss(&mut par.misses, or.rel, slug.as_ptr().cast(), true);
+                sift_preagg_note_miss(&mut par.misses, or.rel.cast(), slug.as_ptr().cast(), true);
                 return false;
             }
             if par.emb_unusable_gen != 0 && par.emb_unusable_gen == part_gen {
@@ -822,7 +826,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_granule(
                     par.emb_unusable_gen = part_gen;
                     sift_preagg_note_miss(
                         &mut par.misses,
-                        or.rel,
+                        or.rel.cast(),
                         SLUG_NO_MATCHING_CUBE.as_ptr().cast(),
                         true,
                     );
@@ -834,7 +838,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_granule(
                 par.emb_unusable_gen = part_gen;
                 sift_preagg_note_miss(
                     &mut par.misses,
-                    or.rel,
+                    or.rel.cast(),
                     SLUG_NO_MATCHING_CUBE.as_ptr().cast(),
                     true,
                 );
@@ -847,7 +851,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_granule(
             {
                 sift_preagg_note_miss(
                     &mut par.misses,
-                    or.rel,
+                    or.rel.cast(),
                     SLUG_PRED_NOT_IN_CUBE.as_ptr().cast(),
                     true,
                 );
@@ -856,7 +860,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_granule(
             if !sift_agg_preagg_patch_answerable(pa.cast(), pb_ptr.cast(), o) {
                 sift_preagg_note_miss(
                     &mut par.misses,
-                    or.rel,
+                    or.rel.cast(),
                     SLUG_COL_DELTA_PATCH.as_ptr().cast(),
                     false,
                 );
@@ -866,7 +870,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_granule(
                 if !has_err(err) {
                     sift_preagg_note_miss(
                         &mut par.misses,
-                        or.rel,
+                        or.rel.cast(),
                         SLUG_UNSETTLED_VIS.as_ptr().cast(),
                         true,
                     );
@@ -878,7 +882,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_granule(
             if nexcl < 0 {
                 sift_preagg_note_miss(
                     &mut par.misses,
-                    or.rel,
+                    or.rel.cast(),
                     SLUG_TOO_MANY_DEAD.as_ptr().cast(),
                     true,
                 );
@@ -905,7 +909,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_granule(
             ) {
                 sift_preagg_note_miss(
                     &mut par.misses,
-                    or.rel,
+                    or.rel.cast(),
                     SLUG_DEAD_UNSUB.as_ptr().cast(),
                     true,
                 );

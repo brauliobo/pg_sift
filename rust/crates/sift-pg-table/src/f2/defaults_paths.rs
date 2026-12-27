@@ -5,7 +5,7 @@ use core::ptr;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 use std::ffi::CString;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_table_am::dispatch::{
     PathHashIssue, check_path_hashes_distinct, explicit_paths_opt, path_identity_parts,
     pg_hash_combine,
@@ -42,7 +42,7 @@ use crate::pg_leaf::aux::{
 /// # Safety
 /// `rel`, `store`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_tbl_f2_defaults_attach(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut bad_att: c_int = 0;
@@ -115,7 +115,7 @@ pub fn compute_path_hash(meta: &CR3PathDefMeta) -> u32 {
 /// # Safety
 /// `rel`, `defs` (length `k`), `name`, and `err` must be valid.
 pub unsafe fn sift_rs_tbl_f2_paths_distinct(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     defs: *const CR3PathDefMeta,
     k: c_int,
     name: *const c_char,
@@ -166,7 +166,7 @@ pub unsafe fn sift_rs_tbl_f2_paths_distinct(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_declared_paths(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     paths_relid: u32,
     attno: i16,
     spec_of: *const c_char,
@@ -183,7 +183,7 @@ pub unsafe fn sift_rs_tbl_f2_declared_paths(
 }
 
 fn resolve_table_paths_bytes(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     relid: u32,
     attno: i16,
     spec: *const c_char,
@@ -218,7 +218,7 @@ fn resolve_table_paths_bytes(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_path_leaf_count(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     paths: *const c_char,
     out_n: *mut c_int,
@@ -237,7 +237,7 @@ pub unsafe fn sift_rs_tbl_f2_path_leaf_count(
 /// # Safety
 /// `rel` and `err` must be valid pointers.
 pub unsafe fn sift_rs_tbl_f2_check_ncols(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ncols: c_int,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: reads `sift_limit(tbl_f2_columns, SIFT_TBL_F2_MAX_COLS)`.
@@ -267,7 +267,10 @@ pub unsafe fn sift_rs_tbl_f2_check_ncols(
     Ok(())
 }
 
-fn validate_paths_spec(rel: *mut c_void, paths: *const c_char) -> Result<(), sift_host::SiftError> {
+fn validate_paths_spec(
+    rel: *mut HostRel,
+    paths: *const c_char,
+) -> Result<(), sift_host::SiftError> {
     let mut total: c_int = 0;
     unsafe { pth_validate_spec_try(rel, paths, &mut total) }?;
     // SAFETY: reads column limit.
@@ -297,7 +300,7 @@ fn validate_paths_spec(rel: *mut c_void, paths: *const c_char) -> Result<(), sif
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_paths_check(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     relid: u32,
     attno: i16,
     spec: *const c_char,
@@ -313,7 +316,7 @@ pub unsafe fn sift_rs_tbl_f2_paths_check(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_paths_check_opt(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     relid: u32,
     value: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
@@ -375,7 +378,7 @@ pub unsafe fn sift_rs_tbl_f2_path_identity(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_add_path_leaves(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     attno: c_int,
     n: c_int,

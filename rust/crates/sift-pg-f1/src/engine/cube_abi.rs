@@ -218,7 +218,7 @@ pub(crate) fn with_f1_rel<T>(
     let request = |rel: &mut SiftF1RelC, open: bool| {
         SiftF1APgReq::sub(1)
             .i(1, 2)
-            .p(0, ptr::from_mut(rel).cast())
+            .p(0, ptr::from_mut(rel))
             .b(0, open)
     };
     // SAFETY: fills `rel`.

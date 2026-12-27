@@ -14,7 +14,7 @@ use crate::crt::memtrack::{
 use crate::crt::{CLockRelId, pg_rs_call};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 
 // ---- Memtrack host adapters & direct C-ABI exports ----
@@ -224,12 +224,12 @@ pub unsafe extern "C" fn sift_errctx_name(relid: u32) -> *mut c_char {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_index_ident(index: *mut c_void) -> *const c_char {
+pub unsafe extern "C" fn sift_index_ident(index: *mut HostRel) -> *const c_char {
     unsafe {
         pg_rs_call_out(index, ptr::null(), |out, eb| {
             let mut p: *mut c_void = ptr::null_mut();
             let st = super::return_value(&mut p, |result| {
-                pg::sift_crt_pg_quote_ident(index, result, eb)
+                pg::sift_crt_pg_quote_ident(index.cast(), result, eb)
             });
             *out = p.cast();
             st
@@ -258,16 +258,16 @@ pub(crate) unsafe fn sift_r3_host_catalog_prime(err: *mut SiftErrBuf) -> SiftSta
 }
 
 pub(crate) unsafe fn sift_r3_host_lock_rel_ext(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_lock_extension(rel, err) }
+    unsafe { pg::sift_crt_pg_lock_extension(rel.cast(), err) }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_unlock_rel_ext(rel: *mut c_void) {
+pub(crate) unsafe fn sift_r3_host_unlock_rel_ext(rel: *mut HostRel) {
     unsafe {
-        super::leaf_q_rt::unlock_rel_ext(rel);
+        super::leaf_q_rt::unlock_rel_ext(rel.cast());
     }
 }
 
@@ -289,7 +289,7 @@ pub unsafe fn sift_r3_host_maint_ring() -> *mut c_void {
 }
 
 pub(crate) unsafe fn sift_r3_host_extend_zeroed_to_bas(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     nblocks: u32,
     bas: *mut c_void,
     out_buf: *mut i32,
@@ -297,37 +297,37 @@ pub(crate) unsafe fn sift_r3_host_extend_zeroed_to_bas(
 ) -> SiftStatus {
     unsafe {
         super::return_value(out_buf, |result| {
-            pg::sift_crt_pg_extend_zeroed(rel, bas, u64::from(nblocks), result, err)
+            pg::sift_crt_pg_extend_zeroed(rel.cast(), bas, u64::from(nblocks), result, err)
         })
     }
 }
 
 pub(crate) unsafe fn sift_r3_host_extend_by_batch(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     want: u32,
     out_got: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::return_value(out_got, |result| {
-            pg::sift_crt_pg_extend_batch(rel, u64::from(want), result, err)
+            pg::sift_crt_pg_extend_batch(rel.cast(), u64::from(want), result, err)
         })
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_extension_prepare(rel: *mut c_void) {
+pub unsafe extern "C" fn sift_extension_prepare(rel: *mut HostRel) {
     unsafe { pg_rs_call(rel, |eb| sift_rs_r3_extension_prepare(rel, eb)) };
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_extension_lock(rel: *mut c_void) {
+pub unsafe extern "C" fn sift_extension_lock(rel: *mut HostRel) {
     unsafe { pg_rs_call(rel, |eb| sift_rs_r3_extension_lock(rel, eb)) };
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_extend_zeroed_to_bas(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     nblocks: u32,
     bas: *mut c_void,
 ) -> c_int {
@@ -339,7 +339,7 @@ pub unsafe extern "C" fn sift_extend_zeroed_to_bas(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_extend_zeroed_to(rel: *mut c_void, nblocks: u32) -> c_int {
+pub unsafe extern "C" fn sift_extend_zeroed_to(rel: *mut HostRel, nblocks: u32) -> c_int {
     unsafe {
         pg_rs_call_out(rel, 0, |out, eb| {
             sift_rs_r3_extend_zeroed_to(rel, nblocks, out, eb)
@@ -349,7 +349,7 @@ pub unsafe extern "C" fn sift_extend_zeroed_to(rel: *mut c_void, nblocks: u32) -
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_extend_zeroed_locked_to(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     eof: u32,
     nblocks: u32,
 ) -> u32 {
@@ -457,7 +457,7 @@ pub unsafe extern "C" fn sift_check_relation(ck: *mut CCheck, relid: u32, heapal
 }
 
 pub(crate) unsafe fn sift_crt_check_one(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,
     heapallindexed: bool,
     max_problems: c_int,
@@ -466,7 +466,7 @@ pub(crate) unsafe fn sift_crt_check_one(
     st_try!(unsafe { sift_rs_r3_check_validate_max(max_problems, err) });
     unsafe {
         super::leaf_op_rt::check_one_exec(
-            fcinfo,
+            fcinfo.cast(),
             u64::from(relid),
             u64::from(heapallindexed),
             i64::from(max_problems),

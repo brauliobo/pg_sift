@@ -4,7 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_shm::RelFileLocator;
 use sift_table_am::gcache::FrameCacheKey;
 
@@ -171,7 +171,7 @@ fn frame_get_rs(
 }
 
 fn frame_of_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     gb: *const c_void,
     phys: c_int,
     kind: c_int,
@@ -227,7 +227,7 @@ fn frame_of_rs(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_f2_gcache_cell_str(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     gb: *const c_void,
     phys: c_int,
     row: u16,
@@ -261,7 +261,7 @@ pub unsafe fn sift_rs_f2_gcache_cell_str(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_f2_gcache_cell_f8(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     gb: *const c_void,
     phys: c_int,
     row: u16,
@@ -289,7 +289,7 @@ pub unsafe fn sift_rs_f2_gcache_cell_f8(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_f2_gcache_row_pack_block(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     blk: u32,
     out: *mut *const c_void,
@@ -386,7 +386,7 @@ pub unsafe fn sift_rs_f2_gcache_forget(locator: *const RelFileLocator) {
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_f2_locate_cached_read(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     tid: u64,
     loc: *mut c_void,

@@ -12,9 +12,9 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::SiftStatus;
 use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::pg::INVALID_OID;
+use sift_abi::{HostRel, SiftStatus};
 
 use crate::f2::cube::abi::{SiftScopeBaseBinsC, SiftScopeMetaC, SiftScopeNeedMaskC};
 use crate::f2::cube::route_api::object::{sift_scope_meta_close, sift_scope_meta_ensure_topk};
@@ -56,9 +56,9 @@ pub unsafe extern "C" fn sift_f2_scope_close(sc: *mut CScopeHandle) {
         pg_rs_call(rel, |eb| sift_pg_w4_close_reader(sc, eb));
         let summary = (*sc).summary;
         if !summary.is_null() {
-            sift_pg_w4_horizon_end(summary);
+            sift_pg_w4_horizon_end(summary.cast());
             sift_pg_w4_horizon_end(rel);
-            sift_pg_w4_rel_close_nolock(summary);
+            sift_pg_w4_rel_close_nolock(summary.cast());
         }
         let cx = (*sc).cx;
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -90,7 +90,7 @@ pub unsafe extern "C" fn sift_f2_scope_ring_of(sc: *const CScopeHandle, col: i32
 
 /// Replaces `sift_f2_scope_ring_eligible` (`src/col/f2/scope/scope.c`).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_scope_ring_eligible(rel: *mut c_void, col: i32) -> bool {
+pub unsafe extern "C" fn sift_f2_scope_ring_eligible(rel: *mut HostRel, col: i32) -> bool {
     let store = unsafe { &*open_store(rel) };
     let leaf = unsafe { *store.att_first.add(col as usize) };
     leaf >= 0
@@ -100,7 +100,7 @@ pub unsafe extern "C" fn sift_f2_scope_ring_eligible(rel: *mut c_void, col: i32)
 
 /// Replaces `sift_f2_scope_excl_ok` (`src/col/f2/scope/scope.c`).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_scope_excl_ok(rel: *mut c_void, ord: i32, col: i32) -> bool {
+pub unsafe extern "C" fn sift_f2_scope_excl_ok(rel: *mut HostRel, ord: i32, col: i32) -> bool {
     let store = unsafe { &*open_store(rel) };
     let leaf = unsafe { *store.att_first.add(col as usize) };
     if leaf < 0 || unsafe { sift_pg_w4_store_attr_leaves(store, col) } != 1 {
@@ -123,7 +123,7 @@ pub unsafe fn sift_f2_scope_layout_storage(
 ) -> bool {
     let storage = unsafe { &*storage_ptr };
     let (rel, owner) = (storage.base, storage.summaries);
-    let store_ptr = unsafe { open_store(rel) };
+    let store_ptr = unsafe { open_store(rel.cast()) };
     let store = unsafe { &*store_ptr };
     if owner == rel && !unsafe { sift_f2s_supported(rel, store_ptr.cast(), ord) } {
         return false;
@@ -139,7 +139,7 @@ pub unsafe fn sift_f2_scope_layout_storage(
     let mut have_meta = if owner != rel {
         unsafe {
             sift_scope_plan_synopsis_fill_layout(
-                rel,
+                rel.cast(),
                 owner,
                 store_ptr.cast(),
                 sc.time_leaf,
@@ -157,12 +157,14 @@ pub unsafe fn sift_f2_scope_layout_storage(
     if !have_meta {
         let (mut plan, mut owner_plan) = (ptr::null::<c_void>(), ptr::null::<c_void>());
         unsafe {
-            pg_rs_call(rel, |eb| sift_pg_w4_plan_cache_get(rel, &mut plan, eb));
+            pg_rs_call(rel.cast(), |eb| {
+                sift_pg_w4_plan_cache_get(rel.cast(), &mut plan, eb)
+            });
             if owner == rel {
                 owner_plan = plan;
             } else {
-                pg_rs_call(owner, |eb| {
-                    sift_pg_w4_plan_cache_get(owner, &mut owner_plan, eb)
+                pg_rs_call(owner.cast(), |eb| {
+                    sift_pg_w4_plan_cache_get(owner.cast(), &mut owner_plan, eb)
                 });
             }
         }
@@ -212,14 +214,18 @@ pub unsafe fn sift_f2_scope_layout_storage(
                 }
             } else {
                 unsafe {
-                    pg_rs_call(owner, |eb| {
-                        crate::try_status!(sift_pg_w4_horizon_begin(owner, eb));
+                    pg_rs_call(owner.cast(), |eb| {
+                        crate::try_status!(sift_pg_w4_horizon_begin(owner.cast(), eb));
                         let st = (|| -> SiftStatus {
-                            crate::try_status!(sift_pg_w4_plan_cache_get(rel, &mut plan, eb));
+                            crate::try_status!(sift_pg_w4_plan_cache_get(
+                                rel.cast(),
+                                &mut plan,
+                                eb
+                            ));
                             owner_plan = plan;
                             if owner != rel {
                                 crate::try_status!(sift_pg_w4_plan_cache_get(
-                                    owner,
+                                    owner.cast(),
                                     &mut owner_plan,
                                     eb
                                 ));
@@ -231,7 +237,7 @@ pub unsafe fn sift_f2_scope_layout_storage(
                             have_meta = true;
                             let mut meta: SiftScopeMetaC = core::mem::zeroed();
                             sift_f2_scope_open_ref(
-                                owner,
+                                owner.cast(),
                                 sref2,
                                 (&raw mut meta).cast(),
                                 SIFT_SMETA_OPEN_LAZY_TOPK,
@@ -315,7 +321,7 @@ pub unsafe fn sift_f2_scope_layout_storage(
                             sift_scope_meta_close(&mut meta);
                             sp
                         })();
-                        sift_pg_w4_horizon_end(owner);
+                        sift_pg_w4_horizon_end(owner.cast());
                         st
                     });
                 }
@@ -405,13 +411,13 @@ pub unsafe fn sift_f2_scope_layout_storage(
 
 /// Replaces `sift_f2_scope_layout` (`src/col/f2/scope/scope.c`).
 pub(crate) unsafe extern "C" fn sift_f2_scope_layout(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ord: i32,
     out: *mut CScopeLayoutFull,
 ) -> bool {
     let st = CSiftScopeStorage {
-        base: rel,
-        summaries: rel,
+        base: rel.cast(),
+        summaries: rel.cast(),
         summary_gen: 0,
         build: core::ptr::null_mut(),
         publication_cost: 0,
@@ -422,7 +428,7 @@ pub(crate) unsafe extern "C" fn sift_f2_scope_layout(
 /// Replaces `sift_f2_scope_plan_keymap` (`src/col/f2/scope/scope.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_plan_keymap(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     summary_oid: u32,
     ord: i32,
 ) -> *mut c_void {
@@ -448,7 +454,7 @@ pub unsafe extern "C" fn sift_f2_scope_plan_keymap(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_scope_open_plan(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     summary_oid: u32,
     summary_gen: u64,
     ord: i32,
@@ -478,8 +484,8 @@ pub unsafe extern "C" fn sift_f2_scope_open_plan(
         return ptr::null_mut();
     }
     let st = CSiftScopeStorage {
-        base: rel,
-        summaries: summary,
+        base: rel.cast(),
+        summaries: summary.cast(),
         summary_gen,
         build: core::ptr::null_mut(),
         publication_cost: 0,

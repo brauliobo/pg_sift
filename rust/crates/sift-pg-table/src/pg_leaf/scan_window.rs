@@ -45,7 +45,7 @@ pub(super) fn sc_restart(s: &mut ScanStateRs) {
 
 pub(super) fn sc_cap_root(s: &mut ScanStateRs) -> Result<(), SiftError> {
     let mut eio = CSiftF2PgIo {
-        p0: s.rel,
+        p0: s.rel.cast(),
         p1: s.cx,
         ..Default::default()
     };
@@ -448,7 +448,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
     } else {
         s.parallel_read = true;
     }
-    let is_remote = unsafe { *(*s.pin).part.cast::<u8>().add(80).cast::<bool>() };
+    let is_remote = unsafe { *(*s.pin).part.byte_add(80).cast::<bool>() };
     if is_remote {
         unsafe {
             sift_tier_pf_table_step(
@@ -469,7 +469,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         }
     }
     let mut gb_io = CSiftF2PgIo {
-        p0: s.rel,
+        p0: s.rel.cast(),
         p2: s.store.cast(),
         p3: s.pin.cast(),
         p4: s.cx,

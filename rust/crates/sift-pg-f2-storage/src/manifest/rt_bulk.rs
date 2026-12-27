@@ -6,8 +6,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
 
@@ -37,7 +37,7 @@ thread_local! {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftPartBulkWriter {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub n: c_int,
     pub limit: c_int,
     pub buf: [i32; SIFT_BULK_PAGES as usize],
@@ -55,11 +55,11 @@ pub struct CSiftBulkRun {
 
 pub type SiftPagesFillFn =
     unsafe extern "C" fn(img: *mut c_char, p: c_int, blks: *const u32, n: c_int, arg: *mut c_void);
-pub type SiftBlkAllocFn = unsafe extern "C" fn(rel: *mut c_void, arg: *mut c_void) -> u32;
+pub type SiftBlkAllocFn = unsafe extern "C" fn(rel: *mut HostRel, arg: *mut c_void) -> u32;
 pub type SiftChainFillFn =
     unsafe extern "C" fn(img: *mut c_char, from: c_int, cnt: c_int, next: u32, arg: *mut c_void);
 pub type SiftChainPageFn =
-    unsafe extern "C" fn(rel: *mut c_void, blk: u32, page: *mut u8, arg: *mut c_void) -> u32;
+    unsafe extern "C" fn(rel: *mut HostRel, blk: u32, page: *mut u8, arg: *mut c_void) -> u32;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -100,7 +100,7 @@ use super::core_f2_wrap_f2r::{
 /* ---- Bulk buffered page writer (`bulk_io.h`) ---- */
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bulk_extend(rel: *mut c_void, ext: *const CSiftExtent, next: c_int) {
+pub unsafe extern "C" fn sift_bulk_extend(rel: *mut HostRel, ext: *const CSiftExtent, next: c_int) {
     pg_call_res(rel, || {
         let mut end = 0u32;
         for &e in unsafe { sift_pg_base::guard::opt_slice(ext, next.max(0) as usize) } {
@@ -114,7 +114,7 @@ pub unsafe extern "C" fn sift_bulk_extend(rel: *mut c_void, ext: *const CSiftExt
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bulk_begin(w: *mut CSiftPartBulkWriter, rel: *mut c_void) {
+pub unsafe extern "C" fn sift_bulk_begin(w: *mut CSiftPartBulkWriter, rel: *mut HostRel) {
     unsafe {
         ptr::write_bytes(w, 0, 1);
         (*w).rel = rel;
@@ -189,14 +189,14 @@ pub extern "C" fn sift_bulk_run_set_building(relid: u32) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bulk_run_file_private(rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_bulk_run_file_private(rel: *mut HostRel) -> bool {
     let (mut local, mut priv_f, mut relid) = (false, false, 0u32);
     unsafe { sift_f2r_pg_bulk_rel_flags(rel, &mut local, &mut priv_f, &mut relid) };
     priv_f
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bulk_run_eligible(rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_bulk_run_eligible(rel: *mut HostRel) -> bool {
     let (mut local, mut priv_f, mut relid) = (false, false, 0u32);
     unsafe { sift_f2r_pg_bulk_rel_flags(rel, &mut local, &mut priv_f, &mut relid) };
     let bld = BULK_BUILDING_RELID.with(Cell::get);
@@ -204,7 +204,7 @@ pub unsafe extern "C" fn sift_bulk_run_eligible(rel: *mut c_void) -> bool {
 }
 
 fn bulk_run_start_fresh_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ext: &[CSiftExtent],
 ) -> Result<*mut CSiftBulkRun, SiftError> {
     if ext.is_empty() || !unsafe { sift_bulk_run_eligible(rel) } {
@@ -240,7 +240,7 @@ fn bulk_run_start_fresh_inner(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bulk_run_start_fresh(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ext: *const CSiftExtent,
     next: c_int,
 ) -> *mut CSiftBulkRun {
@@ -254,7 +254,7 @@ pub unsafe extern "C" fn sift_bulk_run_start_fresh(
 }
 
 fn alloc_bulk_extent_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     want_blocks: u32,
     out: &mut CSiftExtent,
     run_out: *mut *mut CSiftBulkRun,
@@ -295,13 +295,13 @@ fn alloc_bulk_extent_inner(
     struct ExtUnlock(*mut c_void);
     impl Drop for ExtUnlock {
         fn drop(&mut self) {
-            unsafe { sift_f2r_pg_ext_release(self.0) };
+            unsafe { sift_f2r_pg_ext_release(self.0.cast()) };
         }
     }
     unsafe { ctx_exclusive_inner(&mut cg.0)? };
     let hw = unsafe { sift_fsm_high_water(&mut cg.0) };
     let mut eof = 0u32;
-    let _ext_guard = ExtUnlock(rel);
+    let _ext_guard = ExtUnlock(rel.cast());
     host_try(|eb| unsafe { sift_f2r_pg_ext_lock_zero_try(rel, hw, want_blocks, &mut eof, eb) })?;
     high_water_check_inner(eof, want_blocks)?;
     unsafe { sift_f2r_pg_test_bulk_extent_fail_try() }?;
@@ -330,7 +330,7 @@ fn alloc_bulk_extent_inner(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_alloc_bulk_extent(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     want_blocks: u32,
     out: *mut CSiftExtent,
     run_out: *mut *mut CSiftBulkRun,
@@ -343,7 +343,7 @@ pub unsafe extern "C" fn sift_fsm_alloc_bulk_extent(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_try_bulk_extent(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     want_blocks: u32,
     out: *mut CSiftExtent,
 ) -> bool {
@@ -360,7 +360,7 @@ pub unsafe extern "C" fn sift_fsm_try_bulk_extent(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bulk_run_begin(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ext: *const CSiftExtent,
     next: c_int,
 ) -> *mut CSiftBulkRun {
@@ -460,7 +460,7 @@ pub unsafe extern "C" fn sift_bulk_run_end(run: *mut CSiftBulkRun) {
 /* ---- Chain page I/O (`chain_io.h`) ---- */
 
 pub(crate) unsafe fn pages_write_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blks: *const u32,
     n: c_int,
     fill: SiftPagesFillFn,
@@ -485,7 +485,7 @@ pub(crate) unsafe fn pages_write_inner(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pages_write(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blks: *const u32,
     n: c_int,
     fill: SiftPagesFillFn,
@@ -500,7 +500,7 @@ pub unsafe extern "C" fn sift_f2_pages_write(
 }
 
 pub(crate) unsafe fn chain_write_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec: &CSiftChainSpec,
 ) -> Result<u32, SiftError> {
     if spec.n <= 0 {
@@ -542,12 +542,12 @@ pub(crate) unsafe fn chain_write_inner(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_chain_write(rel: *mut c_void, s: *const CSiftChainSpec) -> u32 {
+pub unsafe extern "C" fn sift_f2_chain_write(rel: *mut HostRel, s: *const CSiftChainSpec) -> u32 {
     pg_call_res(rel, || unsafe { chain_write_inner(rel, &*s) })
 }
 
 pub(crate) unsafe fn chain_read_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     head: u32,
     spec: &CSiftChainReadSpec,
 ) -> Result<(), SiftError> {
@@ -623,10 +623,6 @@ pub(crate) unsafe fn chain_read_inner(
     Ok(())
 }
 
-pub unsafe fn sift_f2_chain_read(
-    rel: *mut c_void,
-    head: u32,
-    s: *const CSiftChainReadSpec,
-) {
+pub unsafe fn sift_f2_chain_read(rel: *mut HostRel, head: u32, s: *const CSiftChainReadSpec) {
     pg_call_res(rel, || unsafe { chain_read_inner(rel, head, &*s) });
 }

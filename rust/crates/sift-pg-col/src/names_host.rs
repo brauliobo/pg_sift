@@ -5,7 +5,7 @@ use crate::leaves::access;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use std::ffi::CString;
 use std::format;
 use std::vec::Vec;
@@ -302,7 +302,7 @@ pub unsafe fn sift_flip7_names_list_lookup_text(
 }
 
 pub unsafe fn sift_flip7_names_renamed_options_walk(
-    index: *mut c_void,
+    index: *mut HostRel,
     chg: *const SiftNameChange,
 ) -> *mut c_void {
     let mut eb = SiftErrBuf::default();
@@ -317,7 +317,7 @@ pub unsafe fn sift_flip7_names_renamed_options_walk(
     let amname: *const c_char = ac_res.cast();
     let mut rc_b0: bool = false;
     let mut rc_u0: u64 = 0;
-    if unsafe { access::sift_cm_relation_options(index, &mut rc_b0, &mut rc_u0, &mut eb) }
+    if unsafe { access::sift_cm_relation_options(index.cast(), &mut rc_b0, &mut rc_u0, &mut eb) }
         != SiftStatus::Ok
         || rc_b0
     {
@@ -405,7 +405,7 @@ pub unsafe extern "C" fn sift_names_rewrite_expr(
 }
 
 pub unsafe fn suggest_spec_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     attno: i16,
     col: *const c_char,
     count: c_int,
@@ -418,7 +418,7 @@ pub unsafe fn suggest_spec_try(
     let tree = sift_rs_suggest_new(unsafe { *ncols }, unsafe { *ngroups });
     let st = unsafe {
         access::sift_cm_names_sample(
-            rel,
+            rel.cast(),
             sample as *mut c_void,
             tree.cast(),
             sift_rs_suggest_walk_doc as *mut c_void,
@@ -452,7 +452,7 @@ pub unsafe fn suggest_spec_try(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_suggest_spec(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     attno: i16,
     col: *const c_char,
     count: c_int,
@@ -469,7 +469,7 @@ pub unsafe extern "C" fn sift_col_suggest_spec(
 
 pub unsafe fn names_sql_dispatch(
     id: i32,
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut usize,
     isnull: *mut bool,
     eb: *mut SiftErrBuf,
@@ -486,7 +486,7 @@ pub unsafe fn names_sql_dispatch(
         42 => {
             unsafe { *isnull = true };
 
-            let trigger_info = unsafe { access::sift_cm_trigger_info(fcinfo) };
+            let trigger_info = unsafe { access::sift_cm_trigger_info(fcinfo.cast()) };
             if !trigger_info.event_trigger {
                 return unsafe {
                     sift_r3_raise_err_try(
@@ -539,7 +539,13 @@ pub unsafe fn names_sql_dispatch(
             }
             let mut c_res: u64 = 0;
             let st = unsafe {
-                access::sift_cm_names_parse_options(fcinfo, from.cast(), to.cast(), &mut c_res, eb)
+                access::sift_cm_names_parse_options(
+                    fcinfo.cast(),
+                    from.cast(),
+                    to.cast(),
+                    &mut c_res,
+                    eb,
+                )
             };
             if st == SiftStatus::Ok {
                 unsafe { *out = c_res as usize };
@@ -625,7 +631,7 @@ pub unsafe fn names_sql_dispatch(
             let mut ac_u0: u64 = 0;
             let st = unsafe {
                 access::sift_cm_names_suggest_info(
-                    rel,
+                    rel.cast(),
                     col.cast(),
                     &mut ac_i0,
                     &mut ac_u0,
@@ -706,7 +712,7 @@ pub(crate) unsafe fn sift_cm_names_rekey_attribute(
     let mut rekeyed = false;
     let st = unsafe {
         crate::host::table::sift_rs_col_rekey(
-            idx,
+            idx.cast(),
             pos as c_int,
             ch.cast(),
             p2.cast(),
@@ -720,12 +726,12 @@ pub(crate) unsafe fn sift_cm_names_rekey_attribute(
     let mut qname = ptr::null_mut();
     crate::try_status!(unsafe {
         sift_r3_proj_source_qualname(
-            crate::am::relation_access::sift_cpg_rel_oid(idx),
+            crate::am::relation_access::sift_cpg_rel_oid(idx.cast()),
             &mut qname,
             eb,
         )
     });
-    let iname = unsafe { cstr_lossy(sift_cpg_rel_name(idx)) };
+    let iname = unsafe { cstr_lossy(sift_cpg_rel_name(idx.cast())) };
     let from = unsafe { cstr_lossy(ch.cast()) };
     let to = unsafe { cstr_lossy(p2.cast()) };
     let qn = unsafe { cstr_lossy(qname) };

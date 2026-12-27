@@ -8,7 +8,7 @@ use core::ptr;
 use sift_host::SiftError;
 
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::SiftTermInfo;
 use crate::bm25_host::sift_facet_recheck_verify;
@@ -81,7 +81,7 @@ unsafe extern "C" fn fct_recheck_verify_tramp(
 
 #[inline]
 unsafe fn fct_op9(sub: i64, fill: impl FnOnce(&mut Bm25aCall)) -> Bm25aCall {
-    let mut a = Bm25aCall::new([]).ints([sub]);
+    let mut a = Bm25aCall::new(()).ints([sub]);
     fill(&mut a);
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `bm25a_leaf_facet(9, ...)` is a `SIFT_HOST_TRY`-guarded leaf.
@@ -93,8 +93,8 @@ unsafe fn fct_op9(sub: i64, fill: impl FnOnce(&mut Bm25aCall)) -> Bm25aCall {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_eval_chunk_rs(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     plan: *mut c_void,
     collectcx: *mut c_void,
     lo_sb: u32,
@@ -109,8 +109,8 @@ pub(crate) unsafe fn facet_eval_chunk_rs(
             let old = pg_mcxt_switch(collectcx);
             let dir_ver = sift_plan_dir_version(plan.cast::<CSiftPlan>());
             let res = fct_op9(0, |a| {
-                a.p[0] = heap;
-                a.p[1] = index;
+                a.p[0] = heap.cast();
+                a.p[1] = index.cast();
                 a.u[0] = u64::from(dir_ver);
             });
             let (rc, vis) = (res.p[3], res.p[4]);
@@ -178,8 +178,8 @@ pub(crate) unsafe fn facet_wbuf_scan_rs(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_f2_chunk_run_rs(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     col_idx: *mut c_void,
     ops: *const c_void,
     tquals: *mut c_void,
@@ -208,8 +208,8 @@ pub(crate) unsafe fn facet_f2_chunk_run_rs(
             let br = sift_tidbridge_create(chunkcx.cast(), usize::MAX, SIFT_TBR_COMPACT);
             let dir_ver = sift_plan_dir_version(pl);
             let res = fct_op9(0, |a| {
-                a.p[0] = heap;
-                a.p[1] = index;
+                a.p[0] = heap.cast();
+                a.p[1] = index.cast();
                 a.u[0] = u64::from(dir_ver);
             });
             let (rc, vis, snap) = (res.p[3], res.p[4], res.p[5]);
@@ -233,7 +233,7 @@ pub(crate) unsafe fn facet_f2_chunk_run_rs(
             if ntids > 0 {
                 let _ = fct_op9(3, |a| {
                     a.p = [
-                        heap,
+                        heap.cast(),
                         col_idx,
                         ops.cast_mut(),
                         tquals,
@@ -255,8 +255,8 @@ pub(crate) unsafe fn facet_f2_chunk_run_rs(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_state_bind_rs(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     mcxt: *mut c_void,
     query: *const u8,
     qlen: c_int,
@@ -269,7 +269,7 @@ pub(crate) unsafe fn facet_state_bind_rs(
         guarded_call(|| {
             let ist = sift_state_open(index, mcxt);
             let mut q = sift_state_query(ist, query.cast(), qlen);
-            let snap = fct_op9(2, |a| a.p[0] = heap).p[2];
+            let snap = fct_op9(2, |a| a.p[0] = heap.cast()).p[2];
             *st_out = ist.cast();
             *plan_out = sift_plan_bind(ist, &mut q, 1, 0).cast();
             *snap_out = snap;
@@ -286,7 +286,7 @@ pub(crate) unsafe fn facet_state_open_rs(
     // SAFETY: opens index state inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_call(|| {
-            let ist = sift_state_open(findex, mcxt);
+            let ist = sift_state_open(findex.cast(), mcxt);
             let mut nsegs = 0;
             let _ = pg_dir_segs((*ist).dir, &mut nsegs);
             *st_out = ist.cast();
@@ -313,7 +313,7 @@ pub(crate) unsafe fn facet_dict_terms_rs(
                 let en = segs.add(i);
                 if (*en).kind == SIFT_SEG_IMMUTABLE {
                     let mut h = ptr::null_mut();
-                    check_st(seg_read_header(findex, en, &mut h, &mut eb), &eb);
+                    check_st(seg_read_header(findex.cast(), en, &mut h, &mut eb), &eb);
                     n += (*h).nterms;
                     pg_pfree(h.cast());
                     if n > cap {
@@ -362,7 +362,7 @@ pub(crate) unsafe fn facet_fseg_open_all_rs(
                 if (*en).kind != SIFT_SEG_IMMUTABLE {
                     continue;
                 }
-                (*fs.add(n)).seg = sift_seg_open(findex, en, chunkcx);
+                (*fs.add(n)).seg = sift_seg_open(findex.cast(), en, chunkcx);
                 if n < cap.max(0) as usize {
                     *dirty_out.add(n) = ((*en).flags & SIFT_SEG_DIRTY) != 0;
                 }

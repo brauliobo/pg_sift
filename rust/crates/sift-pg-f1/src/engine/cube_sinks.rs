@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::col::SIFT_COLOP_CONTAINS;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::src::SiftVecC;
@@ -702,7 +702,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_tests_keep_except(
 pub(crate) unsafe fn sift_rs_f1_rollup_coverage(
     sink: *const c_void,
     pa: *const c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     out_cov: *mut f64,
 ) -> Result<(), SiftError> {
     unsafe { *out_cov = 0.0 };

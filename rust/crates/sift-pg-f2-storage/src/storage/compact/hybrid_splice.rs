@@ -437,8 +437,7 @@ pub unsafe fn sift_hybrid_splice_preagg(
                             // SAFETY: `rh.cubes_off` points to `SiftPreaggCubeDesc[]`.
                             let rcd = unsafe {
                                 og.rew_pa_sec
-                                    .cast::<u8>()
-                                    .add(rh.cubes_off as usize)
+                                    .byte_add(rh.cubes_off as usize)
                                     .cast::<SiftPreaggCubeDesc>()
                             };
                             // SAFETY: `k < ncubes`.

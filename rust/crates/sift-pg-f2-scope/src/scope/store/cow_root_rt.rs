@@ -84,7 +84,15 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
     let raw_c = unsafe { sift_scpool_section(&obj.pool) };
     let raw: CSiftScopeSection = unsafe { ptr::read((&raw const raw_c).cast()) };
     let (mut is_scope_am, mut minor, mut _ext, mut f25_ok) = (false, 0u16, false, false);
-    unsafe { sift_pg_col_meta_caps(rel, &mut is_scope_am, &mut minor, &mut _ext, &mut f25_ok) };
+    unsafe {
+        sift_pg_col_meta_caps(
+            rel.cast(),
+            &mut is_scope_am,
+            &mut minor,
+            &mut _ext,
+            &mut f25_ok,
+        )
+    };
     let cow = bld.is_null() && !is_scope_am && minor >= SIFT_F2_FMT_2_1;
     let old = old_ptr;
     let prior = if old.is_null() {
@@ -178,7 +186,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                 let mut dir: *mut CScopeCowDir = ptr::null_mut();
                 op_st = unsafe {
                     sift_rs_f2b_cow_plan(
-                        rel,
+                        rel.cast(),
                         (&raw const pw).cast(),
                         old_ptr.cast(),
                         pk.spans,
@@ -212,7 +220,11 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                         - 2 * size_of::<CSiftSecDirEntry>())
                         / size_of::<CSiftExtent>()) as u32;
                     cost += unsafe {
-                        sift_pg_part_write_cost(rel, payload_pages(lw.len + aligned_s1), ninline)
+                        sift_pg_part_write_cost(
+                            rel.cast(),
+                            payload_pages(lw.len + aligned_s1),
+                            ninline,
+                        )
                     } + storage.publication_cost;
                     if unsafe { sift_pg_maint_can_write_since(cost, true, started) } {
                         let mut tr = CScopeChunkTreeHdr::default();
@@ -249,17 +261,19 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                         } else {
                             SIFT_F2_FMT_2_4
                         };
-                        unsafe { sift_pg_col_meta_upgrade_minor(rel, tgt, cmt, err) };
+                        unsafe { sift_pg_col_meta_upgrade_minor(rel.cast(), tgt, cmt, err) };
                         if unsafe { (*err).status } != SiftStatus::Ok as u32 {
                             op_st = SiftStatus::ErrCorruptIndex;
                         }
                         if op_st == SiftStatus::Ok && gen_id == 0 {
-                            op_st = unsafe { sift_pg_manifest_new_gen(rel, 1, &mut gen_id, err) };
+                            op_st = unsafe {
+                                sift_pg_manifest_new_gen(rel.cast(), 1, &mut gen_id, err)
+                            };
                         }
                         if op_st == SiftStatus::Ok {
                             op_st = unsafe {
                                 sift_rs_f2b_cow_write(
-                                    rel,
+                                    rel.cast(),
                                     bld.cast(),
                                     (&raw const pw).cast(),
                                     dir,
@@ -278,7 +292,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                                 let mut rd: CSiftPartDesc = unsafe { core::mem::zeroed() };
                                 op_st = unsafe {
                                     sift_rs_f2b_write_sections(
-                                        rel,
+                                        rel.cast(),
                                         ord,
                                         secs.as_ptr().cast(),
                                         2,
@@ -327,18 +341,29 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
             if cow && (pw.len >= SIFT_SCOPE_COMPACT_BYTES.max(rmb) || old_has_ext) {
                 op_st = unsafe {
                     write_root_object(
-                        rel, ord, &pw, old, gen_id, nk, fl, pt, started, tr, ref_out, err,
+                        rel.cast(),
+                        ord,
+                        &pw,
+                        old,
+                        gen_id,
+                        nk,
+                        fl,
+                        pt,
+                        started,
+                        tr,
+                        ref_out,
+                        err,
                     )
                 };
             } else if unsafe {
                 sift_pg_maint_can_write_since(
-                    part_cost(rel, pw.len, pk.file.is_null() && fits_inl(pw.len))
+                    part_cost(rel.cast(), pw.len, pk.file.is_null() && fits_inl(pw.len))
                         + storage.publication_cost,
                     true,
                     started,
                 )
             } {
-                op_st = unsafe { enable_meas_only(rel, fl, err) };
+                op_st = unsafe { enable_meas_only(rel.cast(), fl, err) };
                 if op_st == SiftStatus::Ok && tr.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT {
                     let tgt = if f25_ok {
                         SIFT_F2_FMT_2_5
@@ -346,20 +371,25 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                         SIFT_F2_FMT_2_4
                     };
                     unsafe {
-                        sift_pg_col_meta_upgrade_minor(rel, tgt, SIFT_F25_SCOPE_OPT_SPLIT, err)
+                        sift_pg_col_meta_upgrade_minor(
+                            rel.cast(),
+                            tgt,
+                            SIFT_F25_SCOPE_OPT_SPLIT,
+                            err,
+                        )
                     };
                     if unsafe { (*err).status } != SiftStatus::Ok as u32 {
                         op_st = SiftStatus::ErrCorruptIndex;
                     }
                 }
                 if op_st == SiftStatus::Ok && gen_id == 0 {
-                    op_st = unsafe { sift_pg_manifest_new_gen(rel, 1, &mut gen_id, err) };
+                    op_st = unsafe { sift_pg_manifest_new_gen(rel.cast(), 1, &mut gen_id, err) };
                 }
                 if op_st == SiftStatus::Ok {
                     let sec = hdr_sec_input(pk.file, pk.bytes.as_ptr(), pw.len);
                     op_st = unsafe {
                         sift_rs_f2b_write_sections(
-                            rel,
+                            rel.cast(),
                             ord,
                             (&raw const sec).cast(),
                             1,

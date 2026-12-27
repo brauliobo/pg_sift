@@ -3,7 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::am::relation_access::{
     EXCLUSIVE_LOCK, cm_rel_info, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree,
@@ -42,17 +42,17 @@ unsafe extern "C" {
     pub fn sift_ks_open_rel_try(
         store: u32,
         lock: i32,
-        rel_out: *mut *mut c_void,
+        rel_out: *mut *mut sift_abi::HostRel,
         view_cx_out: *mut *mut HostMemCtx,
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_ks_close_rel_try(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         view_cx: *mut HostMemCtx,
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_ks_rel_uninitialized_try(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         uninitialized: *mut bool,
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -64,7 +64,7 @@ unsafe extern "C" {
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_ks_seg_extents_try(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         e: *const CSiftSegEntry,
         ext_out: *mut CSiftExtent,
         n_out: *mut i32,
@@ -72,7 +72,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub fn sift_ks_cdict_info(dict: *const c_void, out: *mut CDictInfo);
     pub fn sift_ks_read_run_try(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         e: *const CSiftSegEntry,
         view_cx: *mut HostMemCtx,
         head: *mut [u8; VRUN_HEAD_SIZE],
@@ -109,7 +109,7 @@ unsafe extern "C" {
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_ks_publish_segment(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         release: *mut CSiftExtent,
         nrelease: i32,
         old: *const u64,
@@ -123,9 +123,9 @@ unsafe extern "C" {
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_ks_abort_segment(wt: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_ks_lock_extend_try(rel: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_ks_lock_extend_try(rel: *mut sift_abi::HostRel, eb: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_ks_try_merge_lock_try(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         got: *mut bool,
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -186,7 +186,7 @@ unsafe extern "C" {
     pub fn sift_ks_advance_command(eb: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_ks_comment(oid: u32, text: *const c_char, eb: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_ks_rel_finish_layout_try(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         meta_flag: u32,
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -203,7 +203,7 @@ unsafe extern "C" {
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_ks_candidate(
-        heap: *mut c_void,
+        heap: *mut sift_abi::HostRel,
         col: *const c_char,
         pass: i32,
         nsp: u32,
@@ -219,9 +219,9 @@ unsafe extern "C" {
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_ks_create(
-        heap: *mut c_void,
+        heap: *mut sift_abi::HostRel,
         col: *const c_char,
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         out: *mut u32,
         pending: *mut bool,
         eb: *mut SiftErrBuf,
@@ -275,7 +275,7 @@ pub(super) unsafe extern "C" fn vs_refuse_5(
     _c: u32,
     _d: *mut c_void,
 ) {
-    unsafe { vs_refuse_rel(r) };
+    unsafe { vs_refuse_rel(r.cast()) };
 }
 pub(super) unsafe extern "C" fn vs_refuse_6(
     r: *mut c_void,
@@ -285,10 +285,10 @@ pub(super) unsafe extern "C" fn vs_refuse_6(
     _d: *mut c_void,
     _e: u32,
 ) {
-    unsafe { vs_refuse_rel(r) };
+    unsafe { vs_refuse_rel(r.cast()) };
 }
 pub(super) unsafe extern "C" fn vs_refuse_4(r: *mut c_void, _a: *mut c_void, _b: u32, _c: bool) {
-    unsafe { vs_refuse_rel(r) };
+    unsafe { vs_refuse_rel(r.cast()) };
 }
 pub(super) unsafe extern "C" fn vs_refuse_6i(
     r: *mut c_void,
@@ -298,10 +298,10 @@ pub(super) unsafe extern "C" fn vs_refuse_6i(
     _d: u32,
     _e: *mut c_void,
 ) {
-    unsafe { vs_refuse_rel(r) };
+    unsafe { vs_refuse_rel(r.cast()) };
 }
 pub(super) unsafe extern "C" fn vs_refuse_1(r: *mut c_void) {
-    unsafe { vs_refuse_rel(r) };
+    unsafe { vs_refuse_rel(r.cast()) };
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe extern "C" fn vs_refuse_ibld(
@@ -317,7 +317,7 @@ pub(super) unsafe extern "C" fn vs_refuse_ibld(
     _cs: *mut c_void,
     _sc: *mut c_void,
 ) -> f64 {
-    unsafe { vs_refuse_rel(t) };
+    unsafe { vs_refuse_rel(t.cast()) };
     0.0
 }
 
@@ -332,7 +332,7 @@ pub unsafe fn sift_ks_own_view(
 }
 
 pub unsafe fn sift_ks_rel_info(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     oid_out: &mut u32,
     file_out: &mut u32,
     name_buf: *mut u8,
@@ -356,12 +356,15 @@ pub unsafe fn sift_ks_rel_info(
     }
 }
 
-pub unsafe fn sift_ks_finish_layout_try(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_ks_finish_layout_try(
+    rel: *mut sift_abi::HostRel,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     unsafe { sift_rs_ks_finish_layout(rel, err) }
 }
 
 pub unsafe fn sift_ks_dir_read_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     empty: bool,
     out: &mut CDirSnapView,
     err: *mut SiftErrBuf,
@@ -396,7 +399,7 @@ pub unsafe fn sift_ks_dir_free(snap: *mut c_void) {
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_ks_write_run_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     dict: *mut c_void,
     pol: *const c_void,
     vhead_bytes: *const u8,
@@ -546,7 +549,7 @@ pub unsafe fn sift_ks_write_run_try(
     st
 }
 
-pub unsafe fn sift_ks_unlock_merge_lock(rel: *mut c_void) {
+pub unsafe fn sift_ks_unlock_merge_lock(rel: *mut sift_abi::HostRel) {
     unsafe { sift_cpg_unlock_page(rel, SIFT_KEYSTORE_MERGE_LOCK_BLKNO, EXCLUSIVE_LOCK) };
 }
 
@@ -554,7 +557,7 @@ pub unsafe fn sift_ks_check_interrupts_try(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_cpg_check_interrupts(err) }
 }
 
-pub(super) unsafe fn vs_refuse_rel(rel: *mut c_void) {
+pub(super) unsafe fn vs_refuse_rel(rel: *mut sift_abi::HostRel) {
     unsafe {
         pg_rs_call(rel, |eb| {
             let nm = core::ffi::CStr::from_ptr(sift_cpg_rel_name(rel)).to_string_lossy();

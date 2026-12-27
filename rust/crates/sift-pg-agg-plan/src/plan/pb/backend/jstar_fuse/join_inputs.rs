@@ -22,7 +22,7 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     p2u(p),
                     u64::from(nb)
                 )?;
-                *a = SiftPbLeafArgs::default().with_p(&[wi]).with_u(&[2, blk]);
+                *a = SiftPbLeafArgs::default().ptrs((wi,)).with_u(&[2, blk]);
             } else if invoke::call!(sift_agg_join_scan_path, bool_ptr, p2u(p))? != 0 {
                 let pr = crate::plan::host::inlines::sift_agg_join_rels_of(p);
                 a.u[0] = u64::from(
@@ -45,7 +45,7 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     jt = FD_JOINPATH_JOINTYPE
                 );
                 if pt == 13 && !crate::plan::host::inlines::sift_agg_join_hash_outer_first(p) {
-                    *a = SiftPbLeafArgs::default().with_p(&[u2p(inn)]).with_u(&[2]);
+                    *a = SiftPbLeafArgs::default().ptrs((u2p(inn),)).with_u(&[2]);
                 } else {
                     let blk = (pt == 13
                         && !crate::plan::host::inlines::sift_agg_join_keeps_side(jt, true))
@@ -58,14 +58,14 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                             jri
                         )? != 0;
                     *a = SiftPbLeafArgs::default()
-                        .with_p(&[u2p(ou)])
+                        .ptrs((u2p(ou),))
                         .with_u(&[2, u64::from(blk)]);
                 }
             } else if pt == 12 {
                 let ou = fd_get(p, FD_JOINPATH_OUTERJOINPATH);
                 let blk = !crate::plan::host::inlines::sift_agg_join_merge_sorts_outer(p)?;
                 *a = SiftPbLeafArgs::default()
-                    .with_p(&[u2p(ou)])
+                    .ptrs((u2p(ou),))
                     .with_u(&[2, u64::from(blk)]);
             } else {
                 a.u[0] = 0;
@@ -79,7 +79,7 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 p2u(a.p[1])
             )?);
             let nb = invoke::call!(sift_agg_join_need_block, bool_ptr, p2u(a.p[0]))?;
-            *a = SiftPbLeafArgs::default().with_p(&[ow]).with_u(&[nb]);
+            *a = SiftPbLeafArgs::default().ptrs((ow,)).with_u(&[nb]);
         }
         12 => {
             let jt = u2p(fd_get(
@@ -119,7 +119,7 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             for k in 0..nk as i64 {
                 let pr = arr_rw(probes, 8, k as u64, false, 0);
                 rz |= crate::ile::safety_pred::planned_expr_may_raise_after_impl(
-                    rt,
+                    rt.cast(),
                     pr as *mut _,
                     pq,
                 )?;
@@ -145,12 +145,10 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let n = a.p[0];
             if node_tags(n, false).1 == 13 {
                 let [arg, bt] = fd_batch(n, [FD_BOOLEANTEST_ARG, FD_BOOLEANTEST_BOOLTESTTYPE]);
-                *a = SiftPbLeafArgs::default()
-                    .with_p(&[u2p(arg)])
-                    .with_u(&[1, bt]);
+                *a = SiftPbLeafArgs::default().ptrs((u2p(arg),)).with_u(&[1, bt]);
             } else if pg_leaf::ast_is_not(n) != 0 {
                 let arg = pg_leaf::ast_not_arg(n);
-                *a = SiftPbLeafArgs::default().with_p(&[arg]);
+                *a = SiftPbLeafArgs::default().ptrs((arg,));
             } else {
                 *a = SiftPbLeafArgs::default();
             }
@@ -297,7 +295,7 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 );
                 vl
             };
-            *a = SiftPbLeafArgs::default().with_p(&[res]).with_u(&[1]);
+            *a = SiftPbLeafArgs::default().ptrs((res,)).with_u(&[1]);
         }
         18 => {
             host_op!(ap, star_exec, u = [2], p = [a.p[0]], i = [2])?;
@@ -341,7 +339,7 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         21 => {
             host_op!(ap, star_exec, u = [2], p = [a.p[0]], i = [2])?;
             *a = SiftPbLeafArgs::default()
-                .with_p(&[ap.p[0], ap.p[2], pb_cb(12)])
+                .ptrs((ap.p[0], ap.p[2], pb_cb(12)))
                 .with_i(&[(ap.u[0] & 0xFFFF_FFFF) as i32 as i64]);
         }
         23 => {
@@ -388,7 +386,7 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         24 => {
             a.u[0] = u64::from(crate::ile::safety_pred::planned_expr_may_raise_after_impl(
-                a.p[0],
+                a.p[0].cast(),
                 a.p[1],
                 core::ptr::null_mut(),
             )?)
@@ -405,12 +403,13 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let ji = fd_get(u2p(fc), FD_RELOPTINFO_JOININFO);
             let sa = if sr != 0 { read::func_args(sr) } else { 0 };
             *a = SiftPbLeafArgs::default()
-                .with_p(&[rs, ji, sa, el].map(u2p))
+                .ptrs((u2p(rs), u2p(ji), u2p(sa), u2p(el)))
                 .with_i(&[nd as i64]);
         }
         26 => {
             a.u[0] = u64::from(crate::ile::safety_pred::planned_expr_may_raise_impl(
-                a.p[0], a.p[1],
+                a.p[0].cast(),
+                a.p[1],
             )?)
         }
         27 | 28 => {
@@ -429,7 +428,7 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 );
                 let ji = fd_get(u2p(rel), FD_RELOPTINFO_JOININFO);
                 *a = SiftPbLeafArgs::default()
-                    .with_p(&[u2p(on), u2p(ji)])
+                    .ptrs((u2p(on), u2p(ji)))
                     .with_i(&[nk as i64]);
             } else {
                 let pr = arr_rw(
@@ -440,7 +439,7 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     0,
                 );
                 a.u[0] = u64::from(crate::ile::safety_pred::planned_expr_may_raise_after_impl(
-                    a.p[0],
+                    a.p[0].cast(),
                     pr as *mut _,
                     a.p[2],
                 )?);

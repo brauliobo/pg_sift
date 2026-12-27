@@ -9,7 +9,7 @@ use core::{ptr, slice};
 use std::collections::HashSet;
 
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::preagg::derived_abi::{SiftDerivedLedger, SiftDerivedRecord};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
@@ -61,9 +61,9 @@ unsafe extern "C" fn rw_cb(a: *mut c_void) {
     let w = unsafe { &*a.cast::<RWrArg>() };
     let mut rf = CSiftManifestScopeRef::default();
     unsafe {
-        crate::pg_status(w.ix, |eb| {
+        crate::pg_status(w.ix.cast(), |eb| {
             sift_rs_f2b_write_sections(
-                w.ix,
+                w.ix.cast(),
                 0,
                 w.secs.cast(),
                 w.ns,
@@ -126,8 +126,9 @@ pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
         crate::try_status!(unsafe { sift_pg_derived_get(prev, i, &mut r, err) });
         if r.link.derived_gen != 0 {
             let mut pt: *mut c_void = ptr::null_mut();
-            let st =
-                unsafe { sift_pg_part_open_desc(ix, (&raw const r.part).cast(), 0, &mut pt, err) };
+            let st = unsafe {
+                sift_pg_part_open_desc(ix.cast(), (&raw const r.part).cast(), 0, &mut pt, err)
+            };
             if st != SiftStatus::Ok {
                 return st;
             }
@@ -140,7 +141,7 @@ pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
     if !has_cow {
         return unsafe { sift_pg_derived_move_idle_tail(ix, prev, guard, sg, moved_out, err) };
     }
-    let hw = unsafe { sift_pg_col_meta_high_water(ix) };
+    let hw = unsafe { sift_pg_col_meta_high_water(ix.cast()) };
     let dm = prev.nblocks.max(1) as u32;
     let (cx, old_cx) =
         match unsafe { super::pg_leaf::enter_temp_mcxt(c"sift scope tail relocate".as_ptr(), err) }
@@ -194,7 +195,7 @@ unsafe fn relocate_tail_in_cx(
         }
         let mut rt_ptr: *mut c_void = ptr::null_mut();
         crate::try_status!(unsafe {
-            sift_pg_part_open_desc(ix, (&raw const rec.part).cast(), 0, &mut rt_ptr, err)
+            sift_pg_part_open_desc(ix.cast(), (&raw const rec.part).cast(), 0, &mut rt_ptr, err)
         });
         let rt = unsafe { &*rt_ptr.cast::<CSiftPart>() };
         if unsafe { sift_pg_part_section(rt_ptr, SEC_SCOPE_COW_DIR) }.is_null() {
@@ -207,7 +208,7 @@ unsafe fn relocate_tail_in_cx(
             let hdr_sec = unsafe { sift_pg_part_section(rt_ptr, SEC_SCOPE_HDR) };
             let mut dir_ptr: *const CScopeCowDir = ptr::null();
             crate::try_status!(unsafe {
-                sift_rs_f2b_cow_open(ix, rt_ptr, hdr_sec.cast(), &mut dir_ptr, err)
+                sift_rs_f2b_cow_open(ix.cast(), rt_ptr, hdr_sec.cast(), &mut dir_ptr, err)
             });
             let dir_n = unsafe { (*dir_ptr).n } as usize;
             let spans =
@@ -219,7 +220,7 @@ unsafe fn relocate_tail_in_cx(
                 if sp.header_blk != INVALID_BLOCK_NUMBER && seen.insert(sp.part_gen) {
                     let mut cp: *mut c_void = ptr::null_mut();
                     crate::try_status!(unsafe {
-                        sift_pg_part_open(ix, sp.header_blk, sp.part_gen, 0, &mut cp, err)
+                        sift_pg_part_open(ix.cast(), sp.header_blk, sp.part_gen, 0, &mut cp, err)
                     });
                     ok_cut = collect_chunk(cp, sg, hw, &mut cut, &mut ch);
                 }
@@ -237,19 +238,19 @@ unsafe fn relocate_tail_in_cx(
             any = true;
         }
     }
-    let pm = unsafe { sift_fsm_meta_move_set_wrap(ix) };
+    let pm = unsafe { sift_fsm_meta_move_set_wrap(ix.cast()) };
     let res = unsafe {
         relocate_tail_exec(
             ix, prev, &mut nx, &mut recs, guard, cut, dm, pm, &mut ch, &mut seen, any, moved_out,
             err,
         )
     };
-    let _ = unsafe { sift_fsm_meta_move_set_wrap(pm) };
+    let _ = unsafe { sift_fsm_meta_move_set_wrap(pm.cast()) };
     res
 }
 
 #[inline]
-unsafe fn sift_fsm_meta_move_set_wrap(rel: *mut c_void) -> *mut c_void {
+unsafe fn sift_fsm_meta_move_set_wrap(rel: *mut HostRel) -> *mut c_void {
     unsafe { sift_pg_fsm_meta_move_set(rel) }
 }
 
@@ -291,7 +292,7 @@ unsafe fn relocate_tail_exec(
         }
         let mut rt_ptr: *mut c_void = ptr::null_mut();
         crate::try_status!(unsafe {
-            sift_pg_part_open_desc(ix, (&raw const rec.part).cast(), 0, &mut rt_ptr, err)
+            sift_pg_part_open_desc(ix.cast(), (&raw const rec.part).cast(), 0, &mut rt_ptr, err)
         });
         let mut rpw = 0u64;
         if unsafe { sift_pg_part_section(rt_ptr, SEC_SCOPE_COW_DIR) }.is_null()
@@ -303,7 +304,7 @@ unsafe fn relocate_tail_exec(
         let hdr_sec = unsafe { sift_pg_part_section(rt_ptr, SEC_SCOPE_HDR) };
         let mut dir_ptr: *const CScopeCowDir = ptr::null();
         crate::try_status!(unsafe {
-            sift_rs_f2b_cow_open(ix, rt_ptr, hdr_sec.cast(), &mut dir_ptr, err)
+            sift_rs_f2b_cow_open(ix.cast(), rt_ptr, hdr_sec.cast(), &mut dir_ptr, err)
         });
         let dir_n = unsafe { (*dir_ptr).n } as usize;
         let spans = unsafe { slice::from_raw_parts(dir_ptr.add(1).cast::<CScopeCowSpan>(), dir_n) };
@@ -337,7 +338,15 @@ unsafe fn relocate_tail_exec(
         let mx = wd.min(SIFT_TAIL_MAX_PIECES) as usize;
         to.resize(mx, CSiftExtent::default());
         crate::try_status!(unsafe {
-            sift_pg_fsm_alloc_below(ix, wd, cut, to.as_mut_ptr(), mx as i32, &mut nto, err)
+            sift_pg_fsm_alloc_below(
+                ix.cast(),
+                wd,
+                cut,
+                to.as_mut_ptr(),
+                mx as i32,
+                &mut nto,
+                err,
+            )
         });
         if nto > 0 {
             crate::try_status!(unsafe {
@@ -347,7 +356,9 @@ unsafe fn relocate_tail_exec(
     }
     let mut meta_ok = false;
     if wd == 0 || nto > 0 {
-        crate::try_status!(unsafe { sift_pg_fsm_move_meta_below(ix, cut, wm, &mut meta_ok, err) });
+        crate::try_status!(unsafe {
+            sift_pg_fsm_move_meta_below(ix.cast(), cut, wm, &mut meta_ok, err)
+        });
     }
     if !meta_ok {
         if nto > 0 {
@@ -375,8 +386,9 @@ unsafe fn relocate_tail_exec(
                 err,
             )
         });
-        let st =
-            unsafe { sift_pg_part_move_tail_guarded(ix, c.p, cut, pt, pn, guard, &mut c.mv, err) };
+        let st = unsafe {
+            sift_pg_part_move_tail_guarded(ix.cast(), c.p, cut, pt, pn, guard, &mut c.mv, err)
+        };
         if st != SiftStatus::Ok {
             return st;
         }
@@ -399,8 +411,9 @@ unsafe fn relocate_tail_exec(
             )
         };
         let mut rt_ptr: *mut c_void = ptr::null_mut();
-        let st =
-            unsafe { sift_pg_part_open_desc(ix, (&raw const r.part).cast(), 0, &mut rt_ptr, err) };
+        let st = unsafe {
+            sift_pg_part_open_desc(ix.cast(), (&raw const r.part).cast(), 0, &mut rt_ptr, err)
+        };
         if st != SiftStatus::Ok {
             return st;
         }
@@ -410,7 +423,7 @@ unsafe fn relocate_tail_exec(
         let hdr_sec = unsafe { sift_pg_part_section(rt_ptr, SEC_SCOPE_HDR) };
         let mut od_ptr: *const CScopeCowDir = ptr::null();
         crate::try_status!(unsafe {
-            sift_rs_f2b_cow_open(ix, rt_ptr, hdr_sec.cast(), &mut od_ptr, err)
+            sift_rs_f2b_cow_open(ix.cast(), rt_ptr, hdr_sec.cast(), &mut od_ptr, err)
         });
         let nd_n = unsafe { (*od_ptr).n } as usize;
         let ds = size_of::<CScopeCowDir>() + nd_n * size_of::<CScopeCowSpan>();
@@ -443,7 +456,7 @@ unsafe fn relocate_tail_exec(
             let mut hl = 0u64;
             let mut hdata: *mut core::ffi::c_char = ptr::null_mut();
             crate::try_status!(unsafe {
-                sift_pg_part_read_sec(ix, rt_ptr, SEC_SCOPE_HDR, &mut hl, &mut hdata, err)
+                sift_pg_part_read_sec(ix.cast(), rt_ptr, SEC_SCOPE_HDR, &mut hl, &mut hdata, err)
             });
             let mut enc_len = 0u64;
             let mut enc_data: *mut c_void = ptr::null_mut();
@@ -455,9 +468,9 @@ unsafe fn relocate_tail_exec(
                 CSecInput::from_bytes(SEC_SCOPE_COW_DIR, enc_data, enc_len),
             ];
             crate::try_status!(unsafe { sift_pg_derived_ledger_account_part(nx, r, false, err) });
-            let _ = unsafe { sift_fsm_meta_move_set_wrap(pm) };
+            let _ = unsafe { sift_fsm_meta_move_set_wrap(pm.cast()) };
             let mut ng = 0u64;
-            crate::try_status!(unsafe { sift_pg_manifest_new_gen(ix, 1, &mut ng, err) });
+            crate::try_status!(unsafe { sift_pg_manifest_new_gen(ix.cast(), 1, &mut ng, err) });
             let rt = unsafe { &*rt_ptr.cast::<CSiftPart>() };
             let rw = if unsafe { sift_pg_derived_part_touches_tail(rt_ptr, cut, ptr::null_mut()) } {
                 let tb = unsafe { sift_pg_tail_blocks_from(rt.extents, rt.hdr.total_extents, 0) };
@@ -475,13 +488,21 @@ unsafe fn relocate_tail_exec(
                 nd: &mut ndesc,
             };
             crate::try_status!(unsafe {
-                sift_pg_tail_write_below_cut(ix, rw, cut, guard, rw_cb, (&raw mut w).cast(), err)
+                sift_pg_tail_write_below_cut(
+                    ix.cast(),
+                    rw,
+                    cut,
+                    guard,
+                    rw_cb,
+                    (&raw mut w).cast(),
+                    err,
+                )
             });
             crate::try_status!(unsafe {
                 sift_pg_uncommitted_track_part_guard(guard, (&raw const ndesc).cast(), err)
             });
             r.link.derived_gen = ng;
-            let _ = unsafe { sift_fsm_meta_move_set_wrap(ix) };
+            let _ = unsafe { sift_fsm_meta_move_set_wrap(ix.cast()) };
             unsafe {
                 ptr::copy_nonoverlapping(
                     (&raw const ndesc).cast::<u8>(),
@@ -497,7 +518,9 @@ unsafe fn relocate_tail_exec(
     });
     let hz = unsafe { sift_pg_read_next_fxid() };
     for c in ch.iter() {
-        crate::try_status!(unsafe { sift_pg_fsm_release(ix, c.mv.freed, c.mv.nfreed, hz, err) });
+        crate::try_status!(unsafe {
+            sift_pg_fsm_release(ix.cast(), c.mv.freed, c.mv.nfreed, hz, err)
+        });
     }
     *moved_out = true;
     SiftStatus::Ok

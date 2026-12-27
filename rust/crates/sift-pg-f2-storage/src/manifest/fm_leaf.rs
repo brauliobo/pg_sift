@@ -6,7 +6,7 @@ use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry};
 use sift_f2_wire::page::SiftPageType;
@@ -51,7 +51,7 @@ pub(crate) unsafe fn sift_r3_palloc_try(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     let mut a = SiftCoreF2PgArgs::default()
-        .with_ptrs([cx.cast()])
+        .p(0, cx)
         .with_u([bytes as u64])
         .with_b([zero, huge]);
     let st = unsafe { cf2_op(1, &mut a, err) };
@@ -70,7 +70,7 @@ pub(crate) unsafe fn sift_r3_repalloc_try(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     let mut a = SiftCoreF2PgArgs::default()
-        .with_ptrs([ptr_val])
+        .p(0, ptr_val)
         .with_u([bytes as u64])
         .with_b([huge]);
     let st = unsafe { cf2_op(2, &mut a, err) };
@@ -102,7 +102,7 @@ pub(crate) unsafe fn sift_r3_gen_mcxt_create_try(
     name: *const c_char,
     err: *mut SiftErrBuf,
 ) -> *mut HostMemCtx {
-    let mut a = SiftCoreF2PgArgs::default().with_ptrs([parent.cast(), name.cast_mut().cast()]);
+    let mut a = SiftCoreF2PgArgs::default().ptrs((parent, name.cast_mut()));
     let st = unsafe { cf2_op(3, &mut a, err) };
     if st == SiftStatus::Ok {
         a.p[2].cast()
@@ -139,9 +139,7 @@ pub(crate) unsafe fn sift_r3_cd_writer_dir_data_head_try(
     dir_head: u32,
     out_blk: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = SiftCoreF2PgArgs::default()
-        .with_ptrs([w.cast_mut()])
-        .with_n([0]);
+    let mut a = SiftCoreF2PgArgs::default().p(0, w.cast_mut()).with_n([0]);
     a.n[2] = dir_head;
     unsafe { crate::manifest::core_f2_leaf::cf2_op_res(5, &mut a) }?;
 
@@ -156,7 +154,7 @@ pub(crate) unsafe fn sift_r3_cd_writer_commit_anchor_try(
     anchor: *const SiftColDeltaAnchor,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = SiftCoreF2PgArgs::default()
-        .with_ptrs([w.cast_mut(), anchor.cast_mut().cast()])
+        .ptrs((w.cast_mut(), anchor.cast_mut()))
         .with_n([1]);
     unsafe { crate::manifest::core_f2_leaf::cf2_op_res(5, &mut a) }
 }
@@ -171,7 +169,7 @@ pub(crate) unsafe fn sift_r3_cd_writer_append_head_try(
     out_ok: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = SiftCoreF2PgArgs::default()
-        .with_ptrs([w.cast_mut(), b.cast()])
+        .ptrs((w.cast_mut(), b))
         .with_n([2, head, dir_head])
         .with_u([next]);
     unsafe { crate::manifest::core_f2_leaf::cf2_op_res(5, &mut a) }?;
@@ -188,7 +186,7 @@ pub(crate) unsafe fn sift_r3_cd_writer_reserve_gens_try(
     out_gen: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = SiftCoreF2PgArgs::default()
-        .with_ptrs([w.cast_mut()])
+        .p(0, w.cast_mut())
         .with_n([3, n]);
     unsafe { crate::manifest::core_f2_leaf::cf2_op_res(5, &mut a) }?;
 
@@ -204,9 +202,7 @@ pub(crate) unsafe fn sift_r3_cd_writer_dir_promote_try(
     npages: c_int,
     out_blk: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = SiftCoreF2PgArgs::default()
-        .with_ptrs([w.cast_mut()])
-        .with_n([4]);
+    let mut a = SiftCoreF2PgArgs::default().p(0, w.cast_mut()).with_n([4]);
     a.n[2] = data_head;
     a.i[0] = i64::from(npages);
     unsafe { crate::manifest::core_f2_leaf::cf2_op_res(5, &mut a) }?;
@@ -226,7 +222,7 @@ pub(crate) unsafe fn sift_r3_cd_writer_new_page_try(
     out_blk: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = SiftCoreF2PgArgs::default()
-        .with_ptrs([w.cast_mut(), b.cast_mut().cast()])
+        .ptrs((w.cast_mut(), b.cast_mut()))
         .with_n([5]);
     a.n[2] = prev;
     a.n[3] = u32::from(depth);
@@ -248,11 +244,7 @@ pub(crate) unsafe fn sift_r3_cd_writer_dir_add_try(
     out_blk: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = SiftCoreF2PgArgs::default()
-        .with_ptrs([
-            w.cast_mut(),
-            blks.cast_mut().cast(),
-            parts.cast_mut().cast(),
-        ])
+        .ptrs((w.cast_mut(), blks.cast_mut(), parts.cast_mut()))
         .with_n([6]);
     a.n[2] = dir_head;
     a.i[0] = i64::from(n);
@@ -272,7 +264,7 @@ pub(crate) unsafe fn sift_r3_cd_reader_read_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftCoreF2PgArgs::default()
-        .with_ptrs([reader.cast_mut(), dst.cast()])
+        .ptrs((reader.cast_mut(), dst))
         .with_n([0, blk]);
     let st = unsafe { cf2_op(6, &mut a, err) };
     if st == SiftStatus::Ok {
@@ -290,12 +282,7 @@ pub(crate) unsafe fn sift_r3_cddir_chain_read_try(
     out_why: *mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = SiftCoreF2PgArgs::default()
-        .with_ptrs([
-            anchor.cast_mut().cast(),
-            reader.cast_mut(),
-            prune.cast_mut(),
-            out.cast(),
-        ])
+        .ptrs((anchor.cast_mut(), reader.cast_mut(), prune.cast_mut(), out))
         .with_n([1]);
     unsafe { crate::manifest::core_f2_leaf::cf2_op_res(6, &mut a) }?;
 
@@ -339,7 +326,7 @@ pub(crate) unsafe fn sift_r3_cd_ops_visible_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let a = SiftCoreF2PgArgs::default()
-        .with_ptrs([ops.cast_mut()])
+        .p(0, ops.cast_mut())
         .with_n([xmin, cid]);
     unsafe { cf2_op_bool(8, a, out_vis, err) }
 }
@@ -353,7 +340,7 @@ pub(crate) unsafe fn sift_r3_cd_keep_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let a = SiftCoreF2PgArgs::default()
-        .with_ptrs([keep.cast_mut(), ctx])
+        .ptrs((keep.cast_mut(), ctx))
         .with_n([xmin]);
     unsafe { cf2_op_bool(9, a, out_keep, err) }
 }
@@ -367,7 +354,7 @@ pub(crate) unsafe fn sift_r3_cd_for_gen_try(
     out_c: *mut *mut CSiftColDeltaCollector,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = SiftCoreF2PgArgs::default()
-        .with_ptrs([for_gen.cast_mut(), ctx])
+        .ptrs((for_gen.cast_mut(), ctx))
         .with_u([part_gen])
         .with_n([granule_id]);
     unsafe { crate::manifest::core_f2_leaf::cf2_op_res(10, &mut a) }?;
@@ -384,7 +371,7 @@ pub(crate) unsafe fn sift_r3_cd_observer_notify_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftCoreF2PgArgs::default()
-        .with_ptrs([observer.cast_mut()])
+        .p(0, observer.cast_mut())
         .with_i([i64::from(npages)]);
     unsafe { cf2_op(11, &mut a, err) }
 }
@@ -395,7 +382,7 @@ pub unsafe fn sift_r3_cache_create_context_in_try(
     name: *const c_char,
     err: *mut SiftErrBuf,
 ) -> *mut HostMemCtx {
-    let mut a = SiftCoreF2PgArgs::default().with_ptrs([parent.cast(), name.cast_mut().cast()]);
+    let mut a = SiftCoreF2PgArgs::default().ptrs((parent, name.cast_mut()));
     let st = unsafe { cf2_op(4, &mut a, err) };
     if st == SiftStatus::Ok {
         a.p[2].cast()
@@ -446,7 +433,7 @@ pub(crate) unsafe fn sift_r3_register_pm_hold_try(
     cx: *mut HostMemCtx,
     map: *mut CSiftColDeltaPartMap,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = SiftCoreF2PgArgs::default().with_ptrs([cx.cast(), map.cast()]);
+    let mut a = SiftCoreF2PgArgs::default().ptrs((cx, map));
     unsafe { crate::manifest::core_f2_leaf::cf2_op_res(111, &mut a) }
 }
 
@@ -458,7 +445,7 @@ pub(crate) unsafe fn sift_r3_cdi_load_leaves_try(
     nleaves: c_int,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = SiftCoreF2PgArgs::default()
-        .with_ptrs([load_leaves.cast_mut(), load_ctx, leaves.cast_mut().cast()])
+        .ptrs((load_leaves.cast_mut(), load_ctx, leaves.cast_mut()))
         .with_i([i64::from(nleaves)]);
     unsafe { crate::manifest::core_f2_leaf::cf2_op_res(12, &mut a) }
 }
@@ -475,11 +462,7 @@ pub(crate) unsafe fn sift_r3_cdi_group_cb_try(
     ctx: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = SiftCoreF2PgArgs::default()
-        .with_ptrs([
-            (fn_ptr as usize) as *mut c_void,
-            cell.cast_mut().cast(),
-            ctx,
-        ])
+        .ptrs(((fn_ptr as usize) as *mut c_void, cell.cast_mut(), ctx))
         .with_n([u32::from(leaf_idx), kind, elem_idx, elem_count])
         .with_b([is_elem]);
     unsafe { crate::manifest::core_f2_leaf::cf2_op_res(13, &mut a) }
@@ -493,7 +476,7 @@ struct ExtWriteArg {
     ext: *const CSiftExtent,
 }
 
-unsafe extern "C" fn ext_alloc_meta(rel: *mut c_void, arg: *mut c_void) -> u32 {
+unsafe extern "C" fn ext_alloc_meta(rel: *mut HostRel, arg: *mut c_void) -> u32 {
     unsafe { sift_uncommitted_guard_alloc_meta(arg.cast(), rel) }
 }
 
@@ -520,7 +503,7 @@ struct ExtReadArg {
 }
 
 unsafe extern "C" fn ext_read_cb(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     page: *mut u8,
     arg: *mut c_void,
@@ -538,7 +521,7 @@ unsafe extern "C" fn ext_read_cb(
 }
 
 pub(crate) unsafe fn sift_r3_extlist_chain_write_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     n: c_int,
     cap: c_int,
     guard: *mut c_void,
@@ -575,7 +558,7 @@ pub(crate) unsafe fn sift_r3_extlist_chain_write_try(
 }
 
 pub(crate) unsafe fn sift_r3_extlist_chain_read_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     head: u32,
     part_gen: u64,
     part_id: u32,
@@ -617,7 +600,7 @@ pub(crate) unsafe fn sift_r3_extlist_chain_read_try(
 }
 
 pub(crate) unsafe fn sift_r3_vis_f2_part_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     e: *const c_void,
     d: *const c_void,
     out_part_id: &mut u64,
@@ -645,9 +628,7 @@ pub(crate) unsafe fn sift_r3_vis_f2_part_try(
             *out_moved = false;
             return SiftStatus::Ok;
         }
-        let mut a = SiftCoreF2PgArgs::default()
-            .with_ptrs([index])
-            .with_n([dr.dv_blk]);
+        let mut a = SiftCoreF2PgArgs::default().p(0, index).with_n([dr.dv_blk]);
         let st = cf2_op(14, &mut a, err);
         if st == SiftStatus::Ok {
             *out_dv_len = a.n[1];
@@ -659,7 +640,7 @@ pub(crate) unsafe fn sift_r3_vis_f2_part_try(
 
 #[inline]
 pub(crate) unsafe fn sift_r3_vis_f2_manifest_now_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     out_ver: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -672,7 +653,7 @@ pub(crate) unsafe fn sift_r3_vis_f2_manifest_now_try(
 }
 
 pub(crate) unsafe fn sift_r3_vis_f2_desc_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     scan_ver: u64,
     d: *const c_void,
     g: *mut CSiftVisF2Guard,
@@ -719,13 +700,11 @@ pub(crate) unsafe fn sift_r3_vis_f2_desc_try(
 
 #[inline]
 pub(crate) unsafe fn sift_r3_vis_dv_stream_len_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     dv_blk: u32,
     out_len: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = SiftCoreF2PgArgs::default()
-        .with_ptrs([index])
-        .with_n([dv_blk]);
+    let mut a = SiftCoreF2PgArgs::default().p(0, index).with_n([dv_blk]);
     unsafe { crate::manifest::core_f2_leaf::cf2_op_res(15, &mut a) }?;
 
     *out_len = a.n[1];
@@ -734,7 +713,7 @@ pub(crate) unsafe fn sift_r3_vis_dv_stream_len_try(
 }
 
 pub(crate) unsafe fn sift_r3_vis_part_unchanged_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     part_gen: u64,
@@ -794,7 +773,7 @@ pub(crate) unsafe fn sift_r3_fsm_maint_step_note_cut() {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_fsm_unlock_access_excl(rel: *mut c_void) {
+pub(crate) unsafe fn sift_r3_fsm_unlock_access_excl(rel: *mut HostRel) {
     unsafe { UnlockRelation(rel, ACCESS_EXCLUSIVE_LOCK) };
 }
 
@@ -805,7 +784,7 @@ pub(crate) unsafe fn sift_r3_fsm_gate_tail_shrink_try() -> Result<(), sift_host:
 }
 
 pub(crate) unsafe fn sift_r3_fsm_release_part_quiet(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     header_blk: u32,
     part_gen: u64,
     part_id: u32,
@@ -816,7 +795,7 @@ pub(crate) unsafe fn sift_r3_fsm_release_part_quiet(
         let mut ok = false;
         if let Ok(scratch) = ScratchMcxtGuard::aside(c"sift release part quiet") {
             let mut a = SiftCoreF2PgArgs::default()
-                .with_ptrs([rel, scratch.cx.cast()])
+                .ptrs((rel, scratch.cx))
                 .with_n([0, header_blk, part_id])
                 .with_u([part_gen]);
             if cf2_op(58, &mut a, &mut eb) == SiftStatus::Ok {
@@ -839,7 +818,7 @@ pub(crate) unsafe fn sift_r3_fsm_release_part_quiet(
 }
 
 pub(crate) unsafe fn sift_r3_fsm_try_lock_truncate_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     foreground: bool,
     mut attempts: c_int,
     out: &mut CSiftTailShrinkResult,
@@ -857,7 +836,7 @@ pub(crate) unsafe fn sift_r3_fsm_try_lock_truncate_try(
                 out.standby_skipped = true;
                 break;
             }
-            let mut la = SiftCoreF2PgArgs::default().with_ptrs([rel]);
+            let mut la = SiftCoreF2PgArgs::default().p(0, rel);
             la.b[1] = true;
             let st = cf2_op(32, &mut la, err);
             if st != SiftStatus::Ok {
@@ -890,14 +869,12 @@ pub(crate) unsafe fn sift_r3_fsm_try_lock_truncate_try(
 
 #[inline]
 pub(crate) unsafe fn sift_r3_fsm_truncate_main_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     nblocks: u32,
     out_ok: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftCoreF2PgArgs::default()
-        .with_ptrs([rel])
-        .with_n([nblocks]);
+    let mut a = SiftCoreF2PgArgs::default().p(0, rel).with_n([nblocks]);
     let st = unsafe { cf2_op(34, &mut a, err) };
     *out_ok = st == SiftStatus::Ok && a.b[0];
     st

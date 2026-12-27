@@ -23,7 +23,7 @@ use crate::host::sift_maint_step_lock_waiter;
 use crate::f2::preagg::api::am_bridge::sift_part_open_desc;
 #[inline]
 pub(crate) unsafe fn sift_part_view_section(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     sec: *const crate::shared::CSecDirEntry,
 ) -> *const c_void {
@@ -174,7 +174,7 @@ struct PriorSourceCache {
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn open_packed_source(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     old: *const SiftDerivedRecord,
     spec: *const CPreaggIndexSpec,
     build: *mut SiftDerivedBuildPrefix,
@@ -313,7 +313,7 @@ unsafe fn open_packed_source(
 #[allow(clippy::too_many_arguments)]
 unsafe fn ensure_prior_source(
     cache: &mut PriorSourceCache,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     r: *const SiftDerivedRecord,
     spec: *const CPreaggIndexSpec,
     build: *mut SiftDerivedBuildPrefix,

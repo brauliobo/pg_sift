@@ -80,7 +80,7 @@ fn space_fits(e: &CSiftFreeExtent, min: u32, limit: u32) -> bool {
 }
 
 fn reusable(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     safexid: u64,
     horizon: &mut u64,
 ) -> Result<bool, sift_host::SiftError> {
@@ -96,7 +96,12 @@ fn reusable(
     Ok(safexid < *horizon)
 }
 
-fn take_free(index: *mut c_void, blk: u32, idx: i32, n: u32) -> Result<u32, sift_host::SiftError> {
+fn take_free(
+    index: *mut sift_abi::HostRel,
+    blk: u32,
+    idx: i32,
+    n: u32,
+) -> Result<u32, sift_host::SiftError> {
     let mut start = INVALID_BLOCK_NUMBER;
     crate::guard::host_try(|eb| {
         // SAFETY: takes `n` blocks from freelist page under SIFT_HOST_TRY.
@@ -106,7 +111,7 @@ fn take_free(index: *mut c_void, blk: u32, idx: i32, n: u32) -> Result<u32, sift
 }
 
 pub(crate) fn extend_rel(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     metabuf: i32,
     n: u32,
     ptype: u16,
@@ -139,14 +144,18 @@ pub(crate) fn extend_rel(
     Ok((first, buf))
 }
 
-fn extend_free(index: *mut c_void, metabuf: i32, n: u32) -> Result<u32, sift_host::SiftError> {
+fn extend_free(
+    index: *mut sift_abi::HostRel,
+    metabuf: i32,
+    n: u32,
+) -> Result<u32, sift_host::SiftError> {
     let (first, buf) = extend_rel(index, metabuf, n, SiftPageType::Free as u16, 0)?;
     sift_f1c_unlock_release_buf(buf);
     Ok(first)
 }
 
 struct FreePick {
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     want: u32,
     min: u32,
     limit: u32,
@@ -161,7 +170,7 @@ struct FreePick {
 
 fn walk_reusable_extents(
     view: *const CFreePageView,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     horizon: &mut u64,
     err_slot: &mut Option<sift_host::SiftError>,
     mut keep: impl FnMut(&CSiftFreeExtent) -> bool,
@@ -221,7 +230,7 @@ extern "C" fn pick_free_cb(view: *const CFreePageView, ctx: *mut c_void) -> bool
 }
 
 fn fl_walk<T>(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     metabuf: i32,
     cb: extern "C" fn(*const CFreePageView, *mut c_void) -> bool,
     ctx: &mut T,
@@ -233,7 +242,7 @@ fn fl_walk<T>(
 }
 
 fn pick_and_take_free(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     metabuf: i32,
     want: u32,
     min: u32,
@@ -279,7 +288,7 @@ fn pick_and_take_free(
 }
 
 pub(crate) fn reuse_blocks(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     metabuf: i32,
     want: u32,
     min: u32,
@@ -289,7 +298,7 @@ pub(crate) fn reuse_blocks(
 }
 
 pub(crate) fn alloc_blocks_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     metabuf: i32,
     want: u32,
     min: u32,
@@ -304,7 +313,7 @@ pub(crate) fn alloc_blocks_rs(
 }
 
 pub(crate) fn alloc_blocks_below_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     metabuf: i32,
     want: u32,
     min: u32,
@@ -315,7 +324,7 @@ pub(crate) fn alloc_blocks_below_rs(
 }
 
 struct FreeCountBelow {
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     limit: u32,
     need: u64,
     found: u64,
@@ -341,7 +350,7 @@ extern "C" fn count_free_below_cb(view: *const CFreePageView, ctx: *mut c_void) 
 }
 
 pub(crate) fn free_blocks_below_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     metabuf: i32,
     limit: u32,
     need: u64,
@@ -365,7 +374,7 @@ pub(crate) fn free_blocks_below_rs(
 }
 
 fn write_free_pages(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     metabuf: i32,
     ext: &[CSiftFreeExtent],
 ) -> Result<u32, sift_host::SiftError> {
@@ -424,7 +433,7 @@ extern "C" fn scan_free_cb(view: *const CFreePageView, ctx: *mut c_void) -> bool
 }
 
 pub(crate) fn prepare_free_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     metabuf: i32,
     release: &[CSiftExtent],
     safexid: u64,
@@ -548,7 +557,7 @@ pub(crate) struct RsFreeChain {
     pub pages: Vec<u32>,
     pub cleared: i32,
     pub newest: u64,
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
     pub horizon: u64,
     pub err: Option<sift_host::SiftError>,
 }
@@ -585,7 +594,7 @@ extern "C" fn collect_chain_cb(view: *const CFreePageView, ctx: *mut c_void) -> 
 }
 
 pub(crate) fn read_chain_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     metabuf: i32,
     horizon: u64,
 ) -> Result<RsFreeChain, sift_host::SiftError> {
@@ -648,7 +657,7 @@ pub(crate) fn free_tail(c: &RsFreeChain, hwm: u32) -> u32 {
 }
 
 pub(crate) fn rewrite_chain(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     metabuf: i32,
     c: &mut RsFreeChain,
     trim: bool,

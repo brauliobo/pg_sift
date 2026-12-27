@@ -23,7 +23,7 @@ unsafe extern "C" {
     pub(super) fn f2r_count_scope_map_compare(delta: u64);
     pub(super) fn f2r_read_leaf_dir();
     pub(super) fn f2r_cache_env(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         out: *mut RootCacheEnv,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -60,21 +60,21 @@ unsafe extern "C" {
     );
     #[cfg(feature = "testing")]
     pub(super) fn f2r_test_init_hash(
-        fcinfo: *mut c_void,
+        fcinfo: *mut sift_abi::HostCallInfo,
         out: *mut RootTestInitHash,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     #[cfg(feature = "testing")]
-    pub(super) fn f2r_test_reset(fcinfo: *mut c_void) -> bool;
+    pub(super) fn f2r_test_reset(fcinfo: *mut sift_abi::HostCallInfo) -> bool;
     #[cfg(feature = "testing")]
     pub(super) fn f2r_test_track_xid(
-        fcinfo: *mut c_void,
+        fcinfo: *mut sift_abi::HostCallInfo,
         out: *mut RootTestTrackXid,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     #[cfg(feature = "testing")]
     pub(super) fn f2r_test_seal(
-        fcinfo: *mut c_void,
+        fcinfo: *mut sift_abi::HostCallInfo,
         absolute: bool,
         out: *mut RootTestSeal,
         err: *mut SiftErrBuf,
@@ -85,7 +85,7 @@ unsafe extern "C" {
         out: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn f2r_index_close(rel: *mut c_void, unlock: bool);
+    pub(super) fn f2r_index_close(rel: *mut sift_abi::HostRel, unlock: bool);
     pub(super) fn f2r_inspect_index(
         oid: u32,
         out: *mut *mut c_void,
@@ -98,40 +98,47 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_seal_visible(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         xmin: u32,
         out: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn f2r_seal_close(rel: *mut c_void, idx: *mut c_void);
-    pub(super) fn f2r_seal_snapshot(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    pub(super) fn f2r_seal_close(rel: *mut sift_abi::HostRel, idx: *mut c_void);
+    pub(super) fn f2r_seal_snapshot(
+        rel: *mut sift_abi::HostRel,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
     pub(super) fn f2r_pop_snapshot();
-    pub(super) fn f2r_rel_id(rel: *mut c_void) -> u32;
+    pub(super) fn f2r_rel_id(rel: *mut sift_abi::HostRel) -> u32;
     pub(super) fn f2r_upgrade_info(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         out: *mut RootUpgradeInfo,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn f2r_rel_locator(rel: *mut c_void, out: *mut RootRelLocator);
+    pub(super) fn f2r_rel_locator(rel: *mut sift_abi::HostRel, out: *mut RootRelLocator);
     pub(super) fn f2r_manifest_version(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         out: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_try_meta_lock(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         write: bool,
         out: *mut RootTryMetaLock,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn f2r_seal_init(rel: *mut c_void, hash: u32, err: *mut SiftErrBuf) -> SiftStatus;
+    pub(super) fn f2r_seal_init(
+        rel: *mut sift_abi::HostRel,
+        hash: u32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
     pub(super) fn f2r_extend_logged(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         blocks: u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_write_pages(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         smgr: *mut c_void,
         fork: i32,
         use_wal: bool,
@@ -151,26 +158,29 @@ unsafe extern "C" {
         out: *mut RootErrorNote,
     );
     pub(super) fn f2r_refresh_info(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         out: *mut RootRefreshInfo,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn f2r_clear_refresh_error(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    pub(super) fn f2r_clear_refresh_error(
+        rel: *mut sift_abi::HostRel,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
     pub(super) fn f2r_max_leaves() -> i32;
     pub(super) fn f2r_parse_options(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         r: *mut c_void,
         names: *mut *mut c_char,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_hook_relops(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         out: *mut RootHookRelops,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn f2r_rel_ids(rel: *mut c_void, out: *mut RootRelIds);
+    pub(super) fn f2r_rel_ids(rel: *mut sift_abi::HostRel, out: *mut RootRelIds);
     pub(super) fn f2r_physical_index(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         out: *mut RootPhysicalIndex,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -183,32 +193,32 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_schema_hash(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         out: *mut RootSchemaHash,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn f2r_invalidate(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    pub(super) fn f2r_invalidate(rel: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> SiftStatus;
     pub(super) fn f2r_reconcile(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         before: usize,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_def_info(def: *const c_void, info: *mut c_void);
     pub(super) fn f2r_schema_def_info(schema: *const c_void, col: i32, info: *mut c_void);
     pub(super) fn f2r_scope_order(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         r: *const c_void,
         out: *mut *const c_char,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_build_rel(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         ctx: *mut c_void,
         out: *mut RootBuildRel,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_publish_rel(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         f: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -234,7 +244,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_make_row(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         f: *mut c_void,
         rowcxt: *mut c_void,
         tid: *const c_void,
@@ -245,13 +255,13 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_bounds_spec(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         out: *mut RootBoundsSpec,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_time_value(
-        rel: *mut c_void,
-        heap: *mut c_void,
+        rel: *mut sift_abi::HostRel,
+        heap: *mut sift_abi::HostRel,
         tup: *mut c_void,
         values: *const usize,
         isnull: *const bool,
@@ -262,20 +272,20 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_stage_row(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         f: *const c_void,
         tid: *const c_void,
         out: *mut RootStageRow,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_index_size(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         is_index: bool,
         out: *mut RootIndexSize,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_column_name(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         col: i32,
         buf: *mut c_char,
         capacity: usize,
@@ -292,13 +302,13 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_scalar_int(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         col: i32,
         out: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_pin_part(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         desc: *const CSiftPartDesc,
         part_id: u32,
         out: *mut *mut CSiftF2PartPin,
@@ -318,7 +328,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_parents(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         idx: *mut c_void,
         tables: *mut u32,
         indexes: *mut u32,
@@ -333,14 +343,14 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_lock_parent(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         brief: bool,
         out: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn f2r_close_parent(rel: *mut c_void, idx: *mut c_void, unlock: bool);
+    pub(super) fn f2r_close_parent(rel: *mut sift_abi::HostRel, idx: *mut c_void, unlock: bool);
     pub(super) fn f2r_parent_index(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         oid: u32,
         att: i16,
         enable_tracking: bool,
@@ -348,44 +358,44 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_route_parents(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         idx: *mut c_void,
         out: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_resolve(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         idx: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_journal_info(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         idx: *mut c_void,
         out: *mut RootJournalInfo,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_swap_origin(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         idx: *mut c_void,
         out: *mut u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_native_order(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         cols: *mut NativeOrderCol,
         out: *mut RootNativeOrder,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_def_fields(d: *const c_void, out: *mut RootDefFields);
     pub(super) fn f2r_visit_stored(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         s: *const CSiftColSample,
         visit: SampleVisitFn,
         arg: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_scan_range(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         snap: *mut c_void,
         slot: *mut c_void,
         start: u32,
@@ -399,26 +409,26 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_scan_open(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         out: *mut RootScanOpen,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_scan_close(snap: *mut c_void, slot: *mut c_void);
     pub(super) fn f2r_copy_sample(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         s: *mut CSiftColSample,
         budget: usize,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_auto_paths(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         idx: *mut c_void,
         sample: *const CSiftColSample,
         out: *mut RootAutoPaths,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_candidates(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         idx: *mut c_void,
         candidates: *mut c_void,
         capacity: i32,
@@ -426,7 +436,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_sample_values(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         s: *const CSiftColSample,
         hatts: *const i16,
         nc: i32,
@@ -436,7 +446,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_set_key_order(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         idx: *mut c_void,
         entity: i16,
         time_att: i16,
@@ -550,23 +560,31 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_note_tid(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         tid: *const c_void,
         out: *mut RootNoteTid,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn f2r_take_tid(rel: *mut c_void, tid: *const c_void, out: *mut RootTakeTid);
-    pub(super) fn f2r_begin_memo(rel: *mut c_void, idx: *mut c_void, out: *mut RootBeginMemo);
+    pub(super) fn f2r_take_tid(
+        rel: *mut sift_abi::HostRel,
+        tid: *const c_void,
+        out: *mut RootTakeTid,
+    );
+    pub(super) fn f2r_begin_memo(
+        rel: *mut sift_abi::HostRel,
+        idx: *mut c_void,
+        out: *mut RootBeginMemo,
+    );
     pub(super) fn f2r_memo_valid(generation: u64) -> bool;
     pub(super) fn f2r_trigger(
-        fcinfo: *mut c_void,
+        fcinfo: *mut sift_abi::HostCallInfo,
         out: *mut RootTrigger,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_track_target(
         cx: *mut c_void,
         idx: *mut c_void,
-        heap: *mut c_void,
+        heap: *mut sift_abi::HostRel,
         ia: *mut i16,
         ha: *mut i16,
         out: *mut RootTrackTarget,
@@ -575,7 +593,7 @@ unsafe extern "C" {
     pub(super) fn f2r_prepare_track(
         cx: *mut c_void,
         idx: *mut c_void,
-        heap: *mut c_void,
+        heap: *mut sift_abi::HostRel,
         out: *mut RootPrepareTrack,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -608,7 +626,7 @@ unsafe extern "C" {
         out: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn f2r_mute_track(rel: *mut c_void, entry: *mut c_void);
+    pub(super) fn f2r_mute_track(rel: *mut sift_abi::HostRel, entry: *mut c_void);
     pub(super) fn f2r_recursive_track(
         out: *mut RootRecursiveTrack,
         err: *mut SiftErrBuf,
@@ -633,7 +651,7 @@ unsafe extern "C" {
         out: *mut RootCopyTarget,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn f2r_close_copy(rel: *mut c_void, keep_lock: bool);
+    pub(super) fn f2r_close_copy(rel: *mut sift_abi::HostRel, keep_lock: bool);
     pub(super) fn f2r_diff_context(
         cx: *mut c_void,
         idx: *mut c_void,
@@ -655,9 +673,9 @@ unsafe extern "C" {
         out: *mut RootStageOpen,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn f2r_stage_close(rel: *mut c_void, ctx: *mut c_void);
+    pub(super) fn f2r_stage_close(rel: *mut sift_abi::HostRel, ctx: *mut c_void);
     pub(super) fn f2r_flush_delete(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         stage: *mut c_void,
         tid: u64,
         out: *mut RootFlushDelete,
@@ -682,13 +700,13 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(super) fn f2r_reset_diff(slot: *mut c_void, cx: *mut c_void);
     pub(super) fn f2r_hear_info(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         idx: *mut c_void,
         out: *mut RootHearInfo,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_origin_evidence(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         idx: *mut c_void,
         check: bool,
         concurrent: bool,
@@ -696,13 +714,13 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_hear_step(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         idx: *mut c_void,
         out: *mut i32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_install_hear(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         idx: *mut c_void,
         concurrent: bool,
         out: *mut bool,
@@ -719,45 +737,46 @@ unsafe extern "C" {
         out: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn f2r_close_hear(rel: *mut c_void);
+    pub(super) fn f2r_close_hear(rel: *mut sift_abi::HostRel);
     pub(super) fn f2r_seal_state(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         out: *mut RootSealState,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_xid_bounds(
-        heap: *mut c_void,
+        heap: *mut sift_abi::HostRel,
         out: *mut RootXidBounds,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_snapshot_conflict(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         xid: u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_snapshot_info(snap: *mut c_void, out: *mut RootSnapshotInfo);
     pub(super) fn f2r_removable(
-        heap: *mut c_void,
+        heap: *mut sift_abi::HostRel,
         xmin: u32,
         out: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn f2r_enqueue_seal(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    pub(super) fn f2r_enqueue_seal(rel: *mut sift_abi::HostRel, err: *mut SiftErrBuf)
+    -> SiftStatus;
     pub(super) fn f2r_seal_eligibility(
-        rel: *mut c_void,
-        heap: *mut c_void,
+        rel: *mut sift_abi::HostRel,
+        heap: *mut sift_abi::HostRel,
         out: *mut RootSealEligibility,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2r_open_heap(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         out: *mut RootOpenHeap,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn f2r_close_heap(rel: *mut c_void);
+    pub(super) fn f2r_close_heap(rel: *mut sift_abi::HostRel);
     pub(super) fn f2r_readiness(
-        rel: *mut c_void,
-        heap: *mut c_void,
+        rel: *mut sift_abi::HostRel,
+        heap: *mut sift_abi::HostRel,
         snap: *mut c_void,
         flags: u32,
         xid: u32,

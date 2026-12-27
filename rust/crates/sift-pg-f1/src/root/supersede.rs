@@ -1,7 +1,7 @@
 //! Format 1 update supersede & held-tombstone buffer (`src/col/f1/supersede.c` cutover).
 
 use core::cell::UnsafeCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
@@ -124,11 +124,10 @@ fn flush_slot(slot: &mut HeldSlot) -> Result<(), SiftError> {
         return Ok(());
     }
     let res = (|| -> Result<(), SiftError> {
-        let meta = unsafe { rel_meta_info(idx)? };
+        let meta = unsafe { rel_meta_info(idx.cast())? };
         if meta.relnum == rn {
             let mut r_fl = SiftF1APgReq::sub(5)
-                .p(0, idx)
-                .p(1, drained.as_ptr().cast_mut().cast())
+                .ptrs((idx, drained.as_ptr().cast_mut()))
                 .i(2, drained.len() as c_int);
             unsafe { call3(15, &mut r_fl)? };
         }
@@ -162,7 +161,10 @@ pub(crate) fn tombs_discard_impl() {
     }
 }
 
-pub(crate) fn tomb_hold_impl(index: *mut c_void, ent: &SiftTombC) -> Result<(), SiftError> {
+pub(crate) fn tomb_hold_impl(
+    index: *mut sift_abi::HostRel,
+    ent: &SiftTombC,
+) -> Result<(), SiftError> {
     let meta = unsafe { rel_meta_info(index)? };
     if meta.known_out {
         return Ok(());
@@ -203,7 +205,7 @@ pub(crate) fn tomb_hold_impl(index: *mut c_void, ent: &SiftTombC) -> Result<(), 
 }
 
 fn journal_hold(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     keytype: u32,
     values: *const usize,
     attno: c_int,
@@ -211,8 +213,7 @@ fn journal_hold(
     let mut rec = SiftTombC::default();
     let val = unsafe { *values.add((attno - 1) as usize) } as u64;
     let mut r_cr = SiftF1APgReq::sub(1)
-        .p(0, index)
-        .p(1, (&raw mut rec).cast())
+        .ptrs((index, &raw mut rec))
         .u(0, keytype)
         .u(1, u32::from(SIFT_TOMB_KEPT))
         .u64v(0, val);
@@ -224,7 +225,7 @@ fn journal_hold(
 }
 
 pub(crate) unsafe fn is_speculative_impl(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     blk: u32,
     off: u16,
 ) -> Result<bool, SiftError> {
@@ -238,8 +239,8 @@ pub(crate) unsafe fn is_speculative_impl(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn supersede_impl(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut sift_abi::HostRel,
+    heap: *mut sift_abi::HostRel,
     values: *const usize,
     isnull: *const bool,
     new_blk: u32,
@@ -320,7 +321,10 @@ fn tid_parts(tid: *const CItemPointerData) -> (u32, u16) {
 
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-pub unsafe fn sift_col_is_speculative(heap: *mut c_void, newtid: *const CItemPointerData) -> bool {
+pub unsafe fn sift_col_is_speculative(
+    heap: *mut sift_abi::HostRel,
+    newtid: *const CItemPointerData,
+) -> bool {
     let (blk, off) = tid_parts(newtid);
     let mut out = false;
     unsafe {
@@ -342,7 +346,7 @@ pub unsafe fn sift_col_tombs_flush() {
 
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-pub unsafe fn sift_col_tomb_hold_rec(index: *mut c_void, rec: *const SiftTombC) {
+pub unsafe fn sift_col_tomb_hold_rec(index: *mut sift_abi::HostRel, rec: *const SiftTombC) {
     unsafe {
         pg_result(ptr::null_mut(), || tomb_hold_impl(index, &*rec));
     }
@@ -353,7 +357,10 @@ pub unsafe fn sift_col_tomb_hold_rec(index: *mut c_void, rec: *const SiftTombC) 
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_tomb_hold_tid(index: *mut c_void, tid: *const CItemPointerData) {
+pub unsafe extern "C" fn sift_col_tomb_hold_tid(
+    index: *mut sift_abi::HostRel,
+    tid: *const CItemPointerData,
+) {
     let (blk, off) = tid_parts(tid);
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -374,8 +381,8 @@ pub unsafe extern "C" fn sift_col_tomb_hold_tid(index: *mut c_void, tid: *const 
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe fn sift_col_supersede(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut sift_abi::HostRel,
+    heap: *mut sift_abi::HostRel,
     values: *const usize,
     isnull: *const bool,
     newtid: *const CItemPointerData,

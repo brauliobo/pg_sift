@@ -623,8 +623,7 @@ pub unsafe fn sift_agg_par_dist_count(d: *mut CSiftAggParDist, sl: u32) -> u64 {
                 let off = *(*g).off.add(dagg) as usize;
                 let acc = (*set)
                     .plain
-                    .cast::<u8>()
-                    .add(off)
+                    .byte_add(off)
                     .cast::<crate::abi::agg::CAggAcc>();
                 group_dist_tiered_finish(g, set)?;
                 let c = (*acc).v0;

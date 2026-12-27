@@ -3,7 +3,7 @@
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
@@ -48,7 +48,7 @@ use crate::f2::storage::granule::part::write_abi::{
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete;
 
 #[inline]
-fn relname_str(rel: *mut c_void) -> String {
+fn relname_str(rel: *mut HostRel) -> String {
     if rel.is_null() {
         return String::new();
     }
@@ -186,7 +186,7 @@ fn tid_envelope(pin: &CPartIn, d: &mut CPartDesc) {
 }
 
 fn write_stream_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: &CPartIn,
     secs: &[CSecInput],
     dir: &mut [CSecDirEntry],
@@ -318,7 +318,7 @@ fn write_stream_impl(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn part_write_header_page_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     hdr_blk: u32,
     hdr_ver: u16,
     pin: &CPartIn,
@@ -403,7 +403,7 @@ pub(crate) fn part_write_header_page_impl(
 }
 
 pub(crate) fn part_write_version_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     fmt21_flags: u32,
 ) -> Result<u16, SiftError> {
     if !rel.is_null() {
@@ -432,7 +432,7 @@ pub(crate) fn part_write_version_impl(
 }
 
 pub(crate) fn part_admit_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: &mut CPartIn,
     pages: u64,
     ninline: u32,
@@ -465,7 +465,7 @@ pub(crate) fn part_admit_impl(
 }
 
 fn parse_part_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     payload: *mut c_char,
     used: u32,
     header_blk: u32,
@@ -679,7 +679,7 @@ fn parse_part_impl(
 }
 
 fn open_packed_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     page: *const c_char,
     blk: u32,
     part_gen: u64,
@@ -737,7 +737,7 @@ fn open_packed_impl(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let rc = unsafe {
         sift_r3_pf_pack_read_try(
-            rel,
+            rel.cast(),
             s,
             pdata.add(s.off as usize),
             &mut len,
@@ -764,7 +764,7 @@ fn open_packed_impl(
 }
 
 fn open_at_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     header_blk: u32,
     part_gen: u64,
     slot_hint: c_int,

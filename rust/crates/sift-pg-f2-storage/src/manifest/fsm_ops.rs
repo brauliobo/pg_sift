@@ -93,8 +93,7 @@ unsafe fn slab_table_slice<'a>(
         // SAFETY: `slab[]` immediately follows the 8-byte header with `hdr.nslabs` entries.
         unsafe {
             let base = t
-                .cast::<u8>()
-                .add(core::mem::size_of::<CSiftFsmSlabTableHdr>())
+                .byte_add(core::mem::size_of::<CSiftFsmSlabTableHdr>())
                 .cast::<SiftFsmSlab>();
             slice::from_raw_parts(base, hdr.nslabs as usize)
         }

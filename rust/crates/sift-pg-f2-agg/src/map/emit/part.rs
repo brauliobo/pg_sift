@@ -10,8 +10,8 @@ pub(crate) use crate::leaf::ops::{
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
 use sift_abi::agg::SVEC_STRVIEW;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::map_preagg::contract_emit::{SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND};
 
 use crate::common::{err_failed, host_alloc_in};
@@ -401,7 +401,7 @@ pub(crate) unsafe fn map_part_cache_at_rs(
 /// `m`, `heap`, `base`, and `err` must be valid pointers.
 pub(crate) unsafe fn map_sort_stored_rs(
     m: *mut CMapPreagg,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     err: *mut SiftErrBuf,
 ) {
@@ -549,7 +549,7 @@ pub(crate) unsafe fn map_note_miss_rs(
         }
         crate::preagg::core::sift_preagg_note_miss(
             mr.misses.as_mut_ptr().cast(),
-            or.rel,
+            or.rel.cast(),
             why,
             fixable,
         );

@@ -50,7 +50,7 @@ pub unsafe fn two_fold_pair(
     if !st.post.is_null() {
         let mut io = CTgvIo::default()
             .integers(&[0])
-            .pointers(&[st.post, st.post_cx, cell, sp]);
+            .ptrs((st.post, st.post_cx, cell, sp));
         unsafe { two_call(TWO_OP_EXEC, &mut io, eb) }?;
         let [qualifies, ..] = io.b;
         if !qualifies {
@@ -86,7 +86,7 @@ pub unsafe fn two_fold_unmatched(
 ) -> Result<(), SiftStatus> {
     let st = unsafe { state_tail(st_ptr) };
     let arm0 = list_nth_ptr(st.arms, 0);
-    let mut nio = CTgvIo::default().integers(&[2]).pointers(&[arm0]);
+    let mut nio = CTgvIo::default().integers(&[2]).ptrs((arm0,));
     unsafe { two_call(TWO_OP_EXEC, &mut nio, eb) }?;
     let [_, null_slot, ..] = nio.p;
     let none = null_slot;
@@ -135,12 +135,12 @@ pub unsafe fn two_fold_hashed(
             err_st: SiftStatus::Ok,
             eb,
         };
-        let mut jio = CTgvIo::default().integers(&[6]).pointers(&[
-            hash.cast(),
+        let mut jio = CTgvIo::default().integers(&[6]).ptrs((
+            hash,
             arm0,
             fold_spilled_pair as *mut c_void,
-            (&raw mut se).cast(),
-        ]);
+            (&raw mut se),
+        ));
         unsafe { two_call(TWO_OP_EXEC, &mut jio, eb) }?;
         return if se.err_st == SiftStatus::Ok {
             Ok(())
@@ -194,12 +194,10 @@ unsafe fn probe_dims(
         return unsafe { two_fold_pair(st_ptr, fold, cell, st.dim_slot, eb) };
     }
     let kind = unsafe { *st.dim_kind.add(d as usize) };
-    let mut pio = CTgvIo::default().integers(&[10]).pointers(&[
-        st.hash_cx,
-        st.dim_slot,
-        hashes[d as usize].cast(),
-        cell,
-    ]);
+    let mut pio =
+        CTgvIo::default()
+            .integers(&[10])
+            .ptrs((st.hash_cx, st.dim_slot, hashes[d as usize], cell));
     unsafe { two_call(TWO_OP_EXEC, &mut pio, eb) }?;
     let next_sp = |eb_inner: *mut SiftErrBuf| -> Result<*mut c_void, SiftStatus> {
         unsafe { pg_hash_next(hashes[d as usize], eb_inner) }
@@ -252,7 +250,7 @@ pub unsafe fn two_fold_arms(
         }
         return Ok(());
     }
-    let mut cio = CTgvIo::default().integers(&[0]).pointers(&[st_ptr]);
+    let mut cio = CTgvIo::default().integers(&[0]).ptrs((st_ptr,));
     unsafe { two_call(TWO_OP_STATE_CSS, &mut cio, eb) }?;
     let [_, custom_ps_value, scan_desc_value, ..] = cio.p;
     let custom_ps = custom_ps_value;
@@ -319,7 +317,7 @@ pub unsafe fn two_fold_arms(
                 super::ops::clear_slot(st.dim_slot).map_err(|e| crate::guard::write_error(eb, &e))
             }?;
             loop {
-                let mut pio = CTgvIo::default().integers(&[4]).pointers(&[arm]);
+                let mut pio = CTgvIo::default().integers(&[4]).ptrs((arm,));
                 unsafe { two_call(TWO_OP_EXEC, &mut pio, eb) }?;
                 let [has_row, ..] = pio.b;
                 if !has_row {
@@ -344,7 +342,7 @@ pub unsafe fn two_fold_arms(
         }
         if unsafe { sift_two_hash_left(hashes[0]) } {
             let arm0 = list_nth_ptr(st.arms, 0);
-            let mut nio = CTgvIo::default().integers(&[2]).pointers(&[arm0]);
+            let mut nio = CTgvIo::default().integers(&[2]).ptrs((arm0,));
             unsafe { two_call(TWO_OP_EXEC, &mut nio, eb) }?;
             let [_, null_slot, ..] = nio.p;
             none = null_slot;
@@ -568,7 +566,7 @@ unsafe extern "C" fn dim_compat_cb(arg: *mut c_void, d: c_int, j: c_int) -> bool
     }
     let mut io = CTgvIo::default()
         .integers(&[1, i64::from(d), i64::from(j)])
-        .pointers(&[c.estate, c.pa.cast_mut(), c.pb.cast_mut()]);
+        .ptrs((c.estate, c.pa.cast_mut(), c.pb.cast_mut()));
     let ok = unsafe { two_call(TWO_OP_EXTPLAN, &mut io, c.eb) }.is_ok();
     let [compatible, ..] = io.b;
     ok && compatible
@@ -577,7 +575,7 @@ unsafe extern "C" fn dim_compat_cb(arg: *mut c_void, d: c_int, j: c_int) -> bool
 unsafe fn arms_scan_compatible(a: *const c_void, b: *const c_void, eb: *mut SiftErrBuf) -> bool {
     let mut io = CTgvIo::default()
         .integers(&[2])
-        .pointers(&[a.cast_mut(), b.cast_mut()]);
+        .ptrs((a.cast_mut(), b.cast_mut()));
     let failed = unsafe { two_call(TWO_OP_EXTPLAN, &mut io, eb) }.is_err();
     let [available, same_quals, ..] = io.b;
     if failed || !available {
@@ -692,9 +690,9 @@ pub unsafe fn two_partition_cohorts_inner(
         }
         let mut io = CTgvIo::default()
             .integers(&[3])
-            .pointers(&[unsafe { *csss.add(a as usize) }, unsafe {
+            .ptrs((unsafe { *csss.add(a as usize) }, unsafe {
                 *ists.add(a as usize)
-            }]);
+            }));
         unsafe { two_call(TWO_OP_EXTPLAN, &mut io, eb) }?;
         let [eligible_value, ..] = io.b;
         if eligible_value {
@@ -773,14 +771,14 @@ pub unsafe fn two_pair_rollup_ok(
     }
     let mut m0 = [0u64; 5];
     let mut m1 = [0u64; 5];
-    let mut io = CTgvIo::default().integers(&[4]).pointers(&[
+    let mut io = CTgvIo::default().integers(&[4]).ptrs((
         ist0.cast_mut(),
         ist1.cast_mut(),
         p0.cast_mut(),
         p1.cast_mut(),
-        m0.as_mut_ptr().cast(),
-        m1.as_mut_ptr().cast(),
-    ]);
+        m0.as_mut_ptr(),
+        m1.as_mut_ptr(),
+    ));
     unsafe { two_call(TWO_OP_EXTPLAN, &mut io, eb) }?;
     let [comparable, ..] = io.b;
     if !comparable {
@@ -814,14 +812,14 @@ pub unsafe fn two_pair_rollup_ok(
     let mut pay1 = [0u32; 16];
     let mut mio = CTgvIo::default()
         .integers(&[5, i64::from(n0), i64::from(sub_ecol)])
-        .pointers(&[
-            outer_spec.cast_mut().cast(),
+        .ptrs((
+            outer_spec.cast_mut(),
             ist0.cast_mut(),
             ist1.cast_mut(),
             p0.cast_mut(),
             p1.cast_mut(),
-            map.as_mut_ptr().cast(),
-        ])
+            map.as_mut_ptr(),
+        ))
         .flags(&[identity])
         .unsigned(&[
             pay0.as_mut_ptr() as usize as u64,
@@ -895,7 +893,7 @@ pub unsafe fn two_pair_rollup_ok(
         m &= m - 1;
         let mut aio = CTgvIo::default()
             .integers(&[6, i64::from(j)])
-            .pointers(&[p0.cast_mut(), p1.cast_mut()]);
+            .ptrs((p0.cast_mut(), p1.cast_mut()));
         unsafe { two_call(TWO_OP_EXTPLAN, &mut aio, eb) }?;
         if !unsafe {
             let [_, _, left_index, right_index, ..] = aio.i;

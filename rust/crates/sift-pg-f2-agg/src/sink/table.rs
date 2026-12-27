@@ -528,7 +528,7 @@ pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void, err: *mut SiftErrBuf)
     }
     let rel = unsafe { pull_field::<*mut c_void>(p, OFF_INDEX) };
     let snap = unsafe { pull_field::<*mut c_void>(p, OFF_SNAP) };
-    let store = unsafe { sift_f2as_pg_store_open(rel, err) };
+    let store = unsafe { sift_f2as_pg_store_open(rel.cast(), err) };
     if err_failed(err) || store.is_null() {
         return;
     }
@@ -555,7 +555,7 @@ pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void, err: *mut SiftErrBuf)
     }
     unsafe {
         let o = &mut (*t).o;
-        o.rel = rel;
+        o.rel = rel.cast();
         o.store = store;
         o.snap = snap;
         o.leaves = lbuf;

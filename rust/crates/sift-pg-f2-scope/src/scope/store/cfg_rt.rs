@@ -12,7 +12,7 @@ use sift_abi::col::{
     SIFT_COLS_VAR, SIFT_COLT_DATE, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8,
 };
 use sift_abi::pg::USECS_PER_DAY;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 
@@ -170,7 +170,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_fact_leaf(
         return -1;
     }
     let st = unsafe { &*st_ptr };
-    if !unsafe { sift_pg_rel_is_index(base) } {
+    if !unsafe { sift_pg_rel_is_index(base.cast()) } {
         if i32::from(att) <= st.natts {
             return unsafe { *st.att_first.add(att as usize) };
         }
@@ -278,7 +278,7 @@ unsafe fn add_cfg_meas(st: &CF2Store, sc: &mut CScopeCfgFull, lf: i32, cut: *con
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn cfg_init(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st_ptr: *const c_void,
     ord: i32,
     sp: *const CScopeKeyDecl,
@@ -423,7 +423,7 @@ unsafe fn parse_leaf_list(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_build(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st_ptr: *const c_void,
     ord: i32,
     sc_ptr: *mut CScopeCfgFull,
@@ -514,7 +514,9 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
     if opt.topk < 0 || opt.topk > SIFT_SCOPE_TOPK_CAP as i32 {
         return bad_num(c"topk", opt.topk);
     }
-    crate::try_status!(unsafe { cfg_init(base, st_ptr, ord, opt.spec.cast(), mem, tm, sc, err) });
+    crate::try_status!(unsafe {
+        cfg_init(base.cast(), st_ptr, ord, opt.spec.cast(), mem, tm, sc, err)
+    });
     sc.topk = if opt.topk > 0 {
         opt.topk
     } else {
@@ -719,7 +721,8 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_attrs_run(
         for i in 0..natts {
             let att = unsafe { *atts.add(i as usize) } as i16;
             let mut l = -1i32;
-            let rs = unsafe { sift_f2b_hook_cfg_predicate_col(base, st_ptr, att, &mut l, err) };
+            let rs =
+                unsafe { sift_f2b_hook_cfg_predicate_col(base.cast(), st_ptr, att, &mut l, err) };
             if rs != SiftStatus::Ok {
                 unsafe { sift_host_free(atts.cast()) };
                 return rs;
@@ -786,14 +789,14 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_attrs_run(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_col(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st_ptr: *const c_void,
     att: i16,
     out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let st = unsafe { &*st_ptr.cast::<CF2Store>() };
-    let l = unsafe { sift_f2b_hook_cfg_fact_leaf(rel, st_ptr.cast(), att) };
+    let l = unsafe { sift_f2b_hook_cfg_fact_leaf(rel.cast(), st_ptr.cast(), att) };
     let bad = if l < 0 {
         true
     } else {

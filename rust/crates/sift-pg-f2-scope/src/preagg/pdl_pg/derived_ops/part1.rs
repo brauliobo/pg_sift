@@ -4,13 +4,13 @@ use super::*;
 
 pub(crate) unsafe fn sift_host_derived_status_run_pg(
     row: *mut c_void,
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     base: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     read_cb: unsafe extern "C" fn(
+        *mut sift_abi::HostRel,
         *mut c_void,
-        *mut c_void,
-        *mut c_void,
+        *mut sift_abi::HostRel,
         *const c_void,
         bool,
         *mut CDerivedStatusReadOut,
@@ -28,7 +28,7 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
 ) {
     pg_call(|| {
         let mut meta = unsafe { core::mem::zeroed::<CColMetaPageData>() };
-        sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?;
+        sift_pdl_pg_col_meta_read(index.cast(), (&raw mut meta).cast())?;
         let st = unsafe { crate::host::sift_f2_inspect_free(index) };
         let mut ctx = StatusSubCtx {
             kind: 4,
@@ -40,15 +40,15 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
             read_cb,
             out: unsafe { core::mem::zeroed::<CDerivedStatusReadOut>() },
         };
-        let is_scope = rel_am(index) == sift_pdl_scope_am();
-        let rel_blocks = i64::from(rel_nblocks(index));
+        let is_scope = rel_am(index.cast()) == sift_pdl_scope_am();
+        let rel_blocks = i64::from(rel_nblocks(index.cast()));
         let size = rel_blocks * (BLCKSZ as i64);
         let reusable_bytes = st.reusable_blocks as i64 * (BLCKSZ as i64);
         let free_bytes = (st.reusable_blocks + st.quarantine_blocks + st.struct_pending_blocks)
             as i64
             * (BLCKSZ as i64);
         let info = sift_pdl_pg_api_shrink_blocked_by(
-            index,
+            index.cast(),
             u64::from(meta.shrink_blocked),
             u64::from(meta.high_water),
             rel_blocks as u64,
@@ -150,13 +150,16 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
     });
 }
 
-pub(crate) unsafe fn sift_host_derived_note_building(index: *mut c_void, is_scope: bool) {
+pub(crate) unsafe fn sift_host_derived_note_building(
+    index: *mut sift_abi::HostRel,
+    is_scope: bool,
+) {
     let db = sift_pdl_my_database();
     unsafe {
         crate::host::sift_maint_note_derived_building(
             crate::host::sift_maint_table().cast(),
             db,
-            rel_oid(index),
+            rel_oid(index.cast()),
             is_scope,
         );
     }
@@ -247,8 +250,8 @@ pub(crate) unsafe fn sift_host_derived_step_open(
             || (rel_indflags(index) & 1) == 0
             || (!is_manual
                 && in_queue
-                && (!unsafe { crate::host::sift_maint_worker_options(index) }
-                    || !derived_allows_async_refresh_rs(index)?));
+                && (!unsafe { crate::host::sift_maint_worker_options(index.cast()) }
+                    || !derived_allows_async_refresh_rs(index.cast())?));
         if bad {
             if !index.is_null() {
                 sift_pdl_pg_index_close(index, PDL_SHARE_UPDATE_EXCL_LOCK)?;
@@ -275,7 +278,11 @@ pub(crate) unsafe fn sift_host_derived_step_open(
         }
         let mut locks = ptr::null_mut();
         let locked = unsafe {
-            crate::f2::scope::store::cur_rt::sift_derived_lock_inputs(heap, index, &mut locks)
+            crate::f2::scope::store::cur_rt::sift_derived_lock_inputs(
+                heap.cast(),
+                index.cast(),
+                &mut locks,
+            )
         };
         if !locked {
             unsafe { crate::f2::scope::store::cur_rt::sift_f2s_scope_tables_unlock(locks) };
@@ -285,8 +292,8 @@ pub(crate) unsafe fn sift_host_derived_step_open(
             return Ok(false);
         }
         unsafe {
-            (*out).heap = heap;
-            (*out).index = index;
+            (*out).heap = heap.cast();
+            (*out).index = index.cast();
             (*out).locks = locks;
             (*out).blocks_before = rel_nblocks(index);
             (*out).status = PDL_MSTEP_DONE;
@@ -312,6 +319,6 @@ pub(crate) unsafe fn sift_host_derived_maintain_open(indexoid: u32) -> *mut c_vo
     })
 }
 
-pub(crate) unsafe fn sift_host_derived_maintain_close(heap: *mut c_void) {
-    pg_call(|| sift_pdl_pg_table_close(heap, PDL_ACCESS_SHARE_LOCK));
+pub(crate) unsafe fn sift_host_derived_maintain_close(heap: *mut sift_abi::HostRel) {
+    pg_call(|| sift_pdl_pg_table_close(heap.cast(), PDL_ACCESS_SHARE_LOCK));
 }

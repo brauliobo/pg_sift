@@ -15,7 +15,7 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_maint::tomb_ops::{
     PjdirError, SIFT_PAGE_PAYLOAD, SIFT_TOMB_CAP, build_journal_summary, chain_step_is_cycle,
     should_skip_journal_page, validate_pjdir_header,
@@ -56,7 +56,7 @@ pub struct CSiftJournalPages {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftJournalWalk {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub pages: *mut CSiftJournalPages,
     pub generation: u64,
     pub remaining: u64,
@@ -77,7 +77,7 @@ pub struct CSiftJournalWalk {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftLaneIter {
-    pub index: *mut c_void,
+    pub index: *mut HostRel,
     pub entry: *const CSiftSegEntry,
     pub head: [u32; SIFT_LANES],
     pub lane: c_int,
@@ -112,7 +112,7 @@ fn jpages_store(pg: &mut CSiftJournalPages, generation: u64, sum: CPairJournalPa
 /// # Safety
 /// `rel` and `err` must be valid.
 pub unsafe extern "C" fn sift_rs_f1_jdir_validate(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     used: u32,
     head_flags: u16,
@@ -140,7 +140,7 @@ pub unsafe extern "C" fn sift_rs_f1_jdir_validate(
 /// # Safety
 /// `rel`, `log`, `cx`, `out` must be valid; `tag_bits` may be null.
 pub(crate) unsafe fn sift_rs_f1_journal_begin(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     log: *mut CSiftTombLog,
     xmin: u32,
     tag_bits: *const u64,
@@ -383,7 +383,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
 /// `it`, `index`, `entry` must be valid.
 pub(crate) unsafe fn sift_rs_f1_lane_iter_init(
     it: *mut CSiftLaneIter,
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const CSiftSegEntry,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `it` is valid.
@@ -470,7 +470,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_iter_next(
 /// All pointers and callbacks must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_lane_bulkdelete(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const CSiftSegEntry,
     hdrsize: usize,
     minrec: usize,

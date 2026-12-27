@@ -5,7 +5,7 @@ use super::pg;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::cache_prog::CSiftPhase;
 use super::prog_sql::{explain_resource_inner, resource_identity_inner};
@@ -570,7 +570,7 @@ pub unsafe extern "C" fn sift_default_btree_opfamily(type_oid: u32) -> u32 {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wal_snapshot_conflict(
-    index: *mut c_void,
+    index: *mut HostRel,
     blk: u32,
     horizon: u64,
 ) -> bool {
@@ -578,7 +578,7 @@ pub unsafe extern "C" fn sift_wal_snapshot_conflict(
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
             super::return_value(out, |result| {
-                pg::sift_crt_pg_log_reuse(index, u64::from(blk), horizon, result, eb)
+                pg::sift_crt_pg_log_reuse(index.cast(), u64::from(blk), horizon, result, eb)
             })
         })
     }
@@ -586,7 +586,7 @@ pub unsafe extern "C" fn sift_wal_snapshot_conflict(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_log_pages(
-    index: *mut c_void,
+    index: *mut HostRel,
     bufs: *mut c_int,
     srcs: *mut *mut c_char,
     n: c_int,
@@ -594,7 +594,7 @@ pub unsafe extern "C" fn sift_log_pages(
     // SAFETY: writes FPI WAL record inside critical section.
     unsafe {
         pg_rs_call(index, |eb| {
-            pg::sift_crt_pg_log_pages(index, bufs.cast(), srcs.cast(), i64::from(n), eb)
+            pg::sift_crt_pg_log_pages(index.cast(), bufs.cast(), srcs.cast(), i64::from(n), eb)
         });
     }
 }
@@ -647,12 +647,12 @@ pub unsafe extern "C" fn sift_owner_sql(rel: u32, q: *const c_void) {
 }
 
 pub(crate) unsafe fn sift_crt_scope_refresh_as_owner(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let prev = sift_rs_r3_follow_set_refreshing(true);
     // SAFETY: runs scope refresh SPI as owner under `SIFT_HOST_TRY`.
-    let st = unsafe { super::leaf_op_rt::scope_refresh_owner(fcinfo, err) };
+    let st = unsafe { super::leaf_op_rt::scope_refresh_owner(fcinfo.cast(), err) };
     let _ = sift_rs_r3_follow_set_refreshing(prev);
     st
 }
@@ -782,13 +782,13 @@ struct CLimitTableInfo {
 
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_crt_test_limits(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut rsi: *mut c_void = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut rsi, |result| {
-            pg::sift_crt_pg_init_srf(fcinfo, result, err)
+            pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
         })
     });
     let mut info = CLimitTableInfo {

@@ -6,7 +6,7 @@ use core::ptr;
 
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_I64};
 use sift_abi::pg::DATEOID;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::leaf::pg_context::{sift_f2as_pg_mcxt_delete, sift_r3_pg_list_len, sift_r3_pg_list_nth};
 use crate::leaf::pg_req::{
@@ -52,7 +52,7 @@ unsafe extern "C" {
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_pg_preagg_cover_parts(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     snap: *mut c_void,
     router: *const c_void,
@@ -107,7 +107,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
     }
     let mut plan = pgr.p[3];
     let mut store = ptr::null_mut();
-    if heap == base {
+    if heap == base.cast() {
         let mut sr = SiftF2AsPgReq::sub(2).p(0, base);
         if unsafe { f2_op_err(3, &mut sr, err) } != SiftStatus::Ok {
             return ptr::null();
@@ -115,9 +115,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
         store = sr.p[1];
         let mut svr = SiftF2AsPgReq::sub(10)
             .b(0, true)
-            .p(0, base)
-            .p(1, store)
-            .p(2, cur_cx)
+            .ptrs((base, store, cur_cx))
             .p(4, plan);
         if unsafe { f2_op_err(4, &mut svr, err) } != SiftStatus::Ok {
             return ptr::null();
@@ -125,20 +123,15 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
         plan = svr.p[3];
     }
     let mut vp = [0u8; 24]; // SiftPreaggVisibleParts
-    let mut vpr = SiftF2AsPgReq::sub(20)
-        .p(0, heap)
-        .p(1, base)
-        .p(2, snap)
-        .p(3, (&raw mut plan).cast())
-        .p(4, vp.as_mut_ptr().cast());
+    let mut vpr = SiftF2AsPgReq::sub(20).ptrs((heap, base, snap, &raw mut plan, vp.as_mut_ptr()));
     if unsafe { f2_op_err(11, &mut vpr, err) } != SiftStatus::Ok {
         return ptr::null();
     }
-    let nclean: c_int = unsafe { rd_off(vp.as_ptr().cast(), 16) };
+    let nclean: c_int = unsafe { rd_off(vp.as_ptr(), 16) };
     if nclean <= 0 || plan.is_null() {
         return ptr::null();
     }
-    let schema: *mut c_void = if heap == base {
+    let schema: *mut c_void = if heap == base.cast() {
         unsafe { rd_off(store, 136) }
     } else {
         let mut cr = SiftF2AsPgReq::sub(1).b(0, false).p(0, base);
@@ -156,8 +149,8 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
     if crate::common::err_failed(err) {
         return ptr::null();
     }
-    let clean_arr: *const *const c_void = unsafe { rd_off(vp.as_ptr().cast(), 0) };
-    let bloom_arr: *const u64 = unsafe { rd_off(vp.as_ptr().cast(), 8) };
+    let clean_arr: *const *const c_void = unsafe { rd_off(vp.as_ptr(), 0) };
+    let bloom_arr: *const u64 = unsafe { rd_off(vp.as_ptr(), 8) };
     let mut nskip = 0;
     for (i, &desc) in unsafe { sift_pg_base::guard::opt_slice(clean_arr, nclean as usize) }
         .iter()
@@ -177,7 +170,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
             if rej || gran != SIFT_PREAGG_PART as i32 || (part_cd & abloom) != 0 {
                 continue;
             }
-            let mut ur = SiftF2AsPgReq::sub(21).p(0, s).p(1, desc.cast_mut());
+            let mut ur = SiftF2AsPgReq::sub(21).ptrs((s, desc.cast_mut()));
             if unsafe { f2_op_err(11, &mut ur, err) } != SiftStatus::Ok {
                 unsafe { sift_f2as_pg_mcxt_delete(scratch.cast(), err) };
                 return ptr::null();
@@ -197,9 +190,15 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
         let mut por = SiftF2AsPgReq::sub(8)
             .b(0, true)
             .u(0, SIFT_PART_ID_ANY)
-            .p(0, base)
-            .p(1, desc.cast_mut())
-            .p(2, if heap == base { store } else { ptr::null_mut() });
+            .ptrs((
+                base,
+                desc.cast_mut(),
+                if heap == base.cast() {
+                    store
+                } else {
+                    ptr::null_mut()
+                },
+            ));
         let st = unsafe { f2_op_err(5, &mut por, err) };
         let _ = unsafe { f2_mcxt_switch(old) };
         if st != SiftStatus::Ok {
@@ -207,7 +206,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
             return ptr::null();
         }
         let mut cd_filter = [0u8; 40];
-        unsafe { wr_off(cd_filter.as_mut_ptr().cast(), 8, part_cd) };
+        unsafe { wr_off(cd_filter.as_mut_ptr(), 8, part_cd) };
         let mut offer = [0u8; 168];
         let op = offer.as_mut_ptr().cast::<c_void>();
         unsafe {
@@ -255,7 +254,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_preagg_cover_parts(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     snap: *mut c_void,
     router: *const c_void,
@@ -277,7 +276,7 @@ pub unsafe extern "C" fn sift_preagg_cover_parts(
     r
 }
 
-pub unsafe extern "C" fn sift_agg_preagg_has_elem_distinct(rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_agg_preagg_has_elem_distinct(rel: *mut HostRel) -> bool {
     let am = unsafe { (*(crate::host().sift_catalog)()).preagg_am };
     if am == 0 {
         return false;
@@ -349,8 +348,8 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
     ext: *const c_void,
     inner_spec: *const c_void,
     inner_group: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
     snap: *mut c_void,
@@ -380,7 +379,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
     let month_kidx: c_int = unsafe { rd_off(plan, 144) };
     for i in 0..outer_nkeys.max(0) as usize {
         let ke: c_int = unsafe { rd_off(plan, 16 + i * 4) };
-        let kcol = unsafe { outer_keys.cast::<u8>().add(i * 44).cast::<c_void>() };
+        let kcol = unsafe { outer_keys.byte_add(i * 44).cast::<c_void>() };
         if ke < 0 && (i as c_int) != month_kidx && unsafe { sift_agg_key_generic(outer_spec, kcol) }
         {
             let kind: u8 = if ext.is_null() {
@@ -396,17 +395,17 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
             }
         }
     }
-    let mut uo = SiftF2AsPgReq::sub(8)
-        .i(1, nkeys)
-        .p(0, u)
-        .p(1, inner_spec.cast_mut())
-        .p(2, inner_group)
-        .p(3, heap)
-        .p(4, index)
-        .p(5, keys)
-        .p(6, snap)
-        .p(7, stats)
-        .p(8, star);
+    let mut uo = SiftF2AsPgReq::sub(8).i(1, nkeys).ptrs((
+        u,
+        inner_spec.cast_mut(),
+        inner_group,
+        heap,
+        index,
+        keys,
+        snap,
+        stats,
+        star,
+    ));
     if unsafe { f2_op_err(12, &mut uo, err) } != SiftStatus::Ok {
         return false;
     }
@@ -636,7 +635,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
         for i in 0..ns {
             let s = unsafe { sift_r3_pg_list_nth(shared_stored, i) };
             let sidx: *mut c_void = unsafe { rd_off(s, 0) };
-            let (_, rfr) = unsafe { f2_rel_fields(sidx, false, err) };
+            let (_, rfr) = unsafe { f2_rel_fields(sidx.cast(), false, err) };
             let mut vetoed = false;
             let nv = unsafe { sift_r3_pg_list_len(veto) };
             for vi in 0..nv {
@@ -651,7 +650,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
             if vetoed {
                 continue;
             }
-            let mut ar = SiftF2AsPgReq::sub(0).p(0, out_list).p(1, s);
+            let mut ar = SiftF2AsPgReq::sub(0).ptrs((out_list, s));
             if unsafe { f2_op_err(1, &mut ar, err) } != SiftStatus::Ok {
                 return false;
             }

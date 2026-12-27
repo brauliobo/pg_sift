@@ -2,7 +2,7 @@
 
 use core::ffi::{c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::abi::structs::CSiftPart;
@@ -11,7 +11,7 @@ use crate::f2::storage::compact::xform_root_cache::CSiftTransformRootView;
 use super::prims::{CScopeChunkExtent, CTail, sift_f2s3_tail_fsm_action_try};
 
 pub unsafe fn sift_f2s3_tail_xform_root_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     rv_out: *mut CSiftTransformRootView,
     ok_out: &mut bool,
@@ -55,7 +55,7 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
 }
 
 pub unsafe fn sift_f2s3_tail_rehome_packed_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     from: u32,
     t: *const CTail,
     err: *mut SiftErrBuf,
@@ -64,7 +64,7 @@ pub unsafe fn sift_f2s3_tail_rehome_packed_try(
 }
 
 pub(super) unsafe fn tail_fsm_u64(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     action: c_int,
     a: u64,
     b: u64,
@@ -79,13 +79,13 @@ pub(super) unsafe fn tail_fsm_u64(
 
 unsafe extern "C" {
     pub fn sift_f2s3_tail_scope_extent_open_try(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         ce: *const CScopeChunkExtent,
         out: *mut *mut CSiftPart,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_f2s3_tail_compact_pref_try(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         store: *const c_void,
         kind: u32,
         part_id: u64,
@@ -100,13 +100,13 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_f2s3_tail_compact_lock_try(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         part_id: u64,
         got_out: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_f2s3_tail_write_pref_cb_try(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         ext: *const CExtent,
         n: c_int,
         guard: *mut c_void,
@@ -114,13 +114,13 @@ unsafe extern "C" {
         arg: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_tail_invalidate(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_tail_invalidate(rel: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_tail_request_derived(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         compressed: bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_tail_refresh(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_tail_refresh(rel: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "testing")]
     pub fn sift_tail_gate(finishing: bool, err: *mut SiftErrBuf) -> SiftStatus;
 }

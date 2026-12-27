@@ -7,7 +7,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::col::pg_prim::sift_cpg_palloc;
 
@@ -149,7 +149,7 @@ unsafe fn emit_slot_pair(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn conn_scan_pairs_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pred_index: u32,
     key: i16,
     km1: *mut c_void,
@@ -347,13 +347,13 @@ pub(crate) unsafe fn conn_probe_open_rs(
     let idx = ic;
     // SAFETY: initializes `s` and calls `sift_ixscan_init`.
     unsafe {
-        (*s).heap = heap;
-        (*s).idx = idx;
+        (*s).heap = heap.cast();
+        (*s).idx = idx.cast();
     }
     unsafe {
         pg::raw::ixscan_init(
             (&raw mut (*s).ix).cast(),
-            heap,
+            heap.cast(),
             idx,
             pr.snap,
             1,
@@ -481,7 +481,7 @@ pub(crate) unsafe fn conn_probe_close_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::pg_value!(unsafe { pg::raw::ixscan_end((&raw mut (*s).ix).cast(), err) });
-    crate::pg_value!(unsafe { pg::raw::index_close((*s).idx, err) });
+    crate::pg_value!(unsafe { pg::raw::index_close((*s).idx.cast(), err) });
     unsafe { pg::raw::table_close((*s).heap, err) }.0
 }
 

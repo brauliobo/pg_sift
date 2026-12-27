@@ -35,7 +35,7 @@ impl WriteHost for PgCompact<'_> {
             let n = self.job.ngens.max(0) as usize;
             let rel = self.job.rel;
             let corr_ptr = &raw mut self.job.corr_buf;
-            pg_try_void(move || sift_corr_row_init(corr_ptr, rel, sift_f2d_current_mcxt()))?;
+            pg_try_void(move || sift_corr_row_init(corr_ptr, rel.cast(), sift_f2d_current_mcxt()))?;
             self.job.at = Vec::with_capacity(n);
             self.job.remap = Vec::with_capacity(n);
             self.job.opened = vec![ptr::null_mut(); n];
@@ -298,7 +298,7 @@ impl WriteHost for PgCompact<'_> {
                     ptr::null()
                 };
                 let dm = sift_dict_merge_plan_from(
-                    rel,
+                    rel.cast(),
                     part_id,
                     at_ptr.cast(),
                     opened_ptr.cast(),

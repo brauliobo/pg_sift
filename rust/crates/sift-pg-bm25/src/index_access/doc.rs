@@ -8,7 +8,7 @@ use crate::index_access::build_progress::{
 use crate::index_access::index_support::{doc_key_to_text_rs, doctext_open_rs};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::wbuf_pack::unpack_sorted_doc_head;
 use sift_host::SiftError;
 
@@ -264,7 +264,7 @@ pub(crate) fn attr_array_set_impl(
 }
 
 pub(crate) fn build_attr_layout(
-    index: *mut c_void,
+    index: *mut HostRel,
     types_out: &mut [u32; SIFT_ATTR_MAXCOLS],
 ) -> u16 {
     let mut attnos = [0i16; SIFT_ATTR_MAXCOLS];
@@ -289,7 +289,7 @@ pub(crate) fn build_attr_layout(
 }
 
 struct HeapAttrState {
-    heap: *mut c_void,
+    heap: *mut HostRel,
     slot: *mut c_void,
     ncols: c_int,
     attnos: [i16; SIFT_ATTR_MAXCOLS],
@@ -392,7 +392,7 @@ fn attr_src_impl(wt: *mut c_void, mcxt: *mut c_void) -> Result<*mut CSiftAttrSrc
         )
     })?;
     let state_ptr = Box::into_raw(Box::new(HeapAttrState {
-        heap,
+        heap: heap,
         slot,
         ncols,
         attnos,
@@ -450,7 +450,7 @@ pub(crate) fn doc_next_impl(c: *mut c_void) -> Result<bool, SiftError> {
     }
 }
 
-fn reads_rows(index: *mut c_void) -> Result<(bool, crate::SiftAnalyzerConfig), SiftError> {
+fn reads_rows(index: *mut HostRel) -> Result<(bool, crate::SiftAnalyzerConfig), SiftError> {
     let mut cfg = crate::index_access::zeroed_analyzer_cfg();
     unsafe { bm25a_analyzer_cfg_from_index_try(index, &mut cfg) }?;
     if unsafe { bm25a_testing_knob(KNOB_NO_HEAP_POSITIONS) } != 0 {
@@ -461,7 +461,7 @@ fn reads_rows(index: *mut c_void) -> Result<(bool, crate::SiftAnalyzerConfig), S
     Ok((info.positions && !cfg.keyword, cfg))
 }
 
-fn doctext_writers_busy_impl(index: *mut c_void) -> Result<bool, SiftError> {
+fn doctext_writers_busy_impl(index: *mut HostRel) -> Result<bool, SiftError> {
     if !unsafe { bm25a_doctext_top_xid_valid() } {
         return Ok(false);
     }
@@ -726,7 +726,7 @@ unsafe fn read_tid(tid: *const c_void) -> (u32, u16) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bm25_doc_keys(
-    index: *mut c_void,
+    index: *mut HostRel,
     keys: *mut c_void,
     cx: *mut c_void,
 ) {
@@ -750,7 +750,7 @@ pub unsafe extern "C" fn sift_bm25_keys_doc(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bm25_assemble_doc(
-    index: *mut c_void,
+    index: *mut HostRel,
     values: *const u64,
     isnull: *const bool,
     cx: *mut c_void,
@@ -770,8 +770,8 @@ pub unsafe extern "C" fn sift_bm25_assemble_doc(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bm25_slot_doc(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     info: *mut c_void,
     slot: *mut c_void,
     estate: *mut c_void,
@@ -838,11 +838,11 @@ pub unsafe fn sift_doc_next(c: *mut c_void) -> bool {
     pg_call(ptr::null_mut(), || doc_next_impl(c))
 }
 
-pub unsafe fn sift_doctext_writers_busy(index: *mut c_void) -> bool {
+pub unsafe fn sift_doctext_writers_busy(index: *mut HostRel) -> bool {
     pg_call(index, || doctext_writers_busy_impl(index))
 }
 
-pub unsafe fn sift_doctext_open(index: *mut c_void, settle: bool, windowed: bool) -> *mut c_void {
+pub unsafe fn sift_doctext_open(index: *mut HostRel, settle: bool, windowed: bool) -> *mut c_void {
     pg_call(index, || {
         let (rr, cfg) = reads_rows(index)?;
         if !rr {

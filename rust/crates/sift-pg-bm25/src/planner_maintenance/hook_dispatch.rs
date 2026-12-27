@@ -47,7 +47,7 @@ use sift_pg_base::abi::consts::SIFT_WRITE_SHARED;
 
 #[derive(Copy, Clone)]
 struct JoinSourcesCache {
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     scored: *mut c_void,
     op_rels: *mut c_void,
     aggregate: bool,
@@ -60,13 +60,13 @@ thread_local! {
 unsafe extern "C" fn clear_js_cache(root: *mut c_void) {
     JS_CACHE.with(|cell| {
         let mut slot = cell.borrow_mut();
-        if slot.is_some_and(|cur| cur.root == root) {
+        if slot.is_some_and(|cur| cur.root == root.cast()) {
             *slot = None;
         }
     });
 }
 
-fn ensure_join_sources(rt: *mut c_void) -> Result<JoinSourcesCache, SiftError> {
+fn ensure_join_sources(rt: *mut sift_abi::HostPlannerInfo) -> Result<JoinSourcesCache, SiftError> {
     if let Some(cur) = JS_CACHE.with(|cell| *cell.borrow())
         && cur.root == rt
     {
@@ -92,7 +92,7 @@ fn ensure_join_sources(rt: *mut c_void) -> Result<JoinSourcesCache, SiftError> {
             for j in 0..list_len(plist) {
                 let p = list_nth(plist, j);
                 if sift_bm25_scans_only(p) {
-                    scored = lappend(scored, r);
+                    scored = lappend(scored, r.cast());
                     break;
                 }
             }
@@ -102,7 +102,7 @@ fn ensure_join_sources(rt: *mut c_void) -> Result<JoinSourcesCache, SiftError> {
             }
         }
         let _ = pg_mcxt_switch(old);
-        rs_register_drop(planner_cxt, rt, clear_js_cache);
+        rs_register_drop(planner_cxt, rt.cast(), clear_js_cache);
         let entry = JoinSourcesCache {
             root: rt,
             scored,
@@ -119,7 +119,7 @@ pub(super) struct BufferOptions {
     pub positions: bool,
     pub fields: bool,
 }
-pub(super) fn buffer_options(index: *mut c_void) -> Result<BufferOptions, SiftError> {
+pub(super) fn buffer_options(index: *mut sift_abi::HostRel) -> Result<BufferOptions, SiftError> {
     pg_try(|| unsafe {
         let inf = host::wbuf_options(index);
         let mut pos = sift_store_meta_has_flag(index, 1 << 4) && inf.positions;
@@ -151,7 +151,7 @@ pub(super) fn sort_put(sort: *mut c_void, data: *mut c_void, size: u64) -> Resul
 }
 
 pub(super) fn report_exhaustion(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     snapshot: *mut c_void,
     queue: *mut c_void,
     bytes: u64,
@@ -174,9 +174,9 @@ pub(super) fn report_exhaustion(
 }
 
 pub(super) fn index_correlation(
-    root: *mut c_void,
-    relation: *mut c_void,
-    index: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    relation: *mut sift_abi::HostRelOptInfo,
+    index: *mut sift_abi::HostIndexOptInfo,
 ) -> Result<f64, SiftError> {
     pg_try(|| unsafe {
         let inf = host::index_key(root, relation, index);
@@ -209,8 +209,8 @@ pub(super) struct BitmapCost {
     pub entries: u64,
 }
 pub(super) fn bitmap_cost(
-    root: *mut c_void,
-    relation: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    relation: *mut sift_abi::HostRelOptInfo,
     path: *mut c_void,
 ) -> Result<BitmapCost, SiftError> {
     pg_try(|| unsafe {
@@ -218,7 +218,7 @@ pub(super) fn bitmap_cost(
         let bmqual = host::node_info(path).child;
         let wm = host::settings().work_mem as usize;
         let (mut ic, mut tups, mut bsel) = (0.0f64, 0.0f64, 0.0f64);
-        let pg = compute_bitmap_pages(root, relation, bmqual, 1.0, &mut ic, &mut tups);
+        let pg = compute_bitmap_pages(root, relation.cast(), bmqual, 1.0, &mut ic, &mut tups);
         cost_bitmap_tree_node(bmqual, &mut ic, &mut bsel);
         BitmapCost {
             qual: bmqual,
@@ -241,7 +241,10 @@ pub(super) struct QualRange {
     pub min: u64,
     pub max: u64,
 }
-pub(super) fn qual_range(index: *mut c_void, clause: *mut c_void) -> Result<QualRange, SiftError> {
+pub(super) fn qual_range(
+    index: *mut sift_abi::HostIndexOptInfo,
+    clause: *mut c_void,
+) -> Result<QualRange, SiftError> {
     let mut result: QualRange = Default::default();
     pg_try(|| unsafe {
         let inf = host::qual_info(index, clause);
@@ -346,7 +349,7 @@ pub(super) struct StepTransaction {
     pub error: *mut c_void,
 }
 pub(super) fn step_transaction(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     callback: *mut c_void,
     arg: *mut c_void,
 ) -> Result<StepTransaction, SiftError> {
@@ -373,7 +376,7 @@ pub(super) struct LaunchRanges {
     pub generation: u64,
 }
 pub(super) fn launch_ranges(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     writer: *mut c_void,
     entries: *mut c_void,
     ranges: *mut c_void,
@@ -425,17 +428,20 @@ pub(super) fn launch_ranges(
 }
 
 pub(super) fn adjust_attrs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     node: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<*mut c_void, SiftError> {
     pg_try(|| unsafe {
         let tp = host::rel_stats(rel).parent;
-        adjust_appendrel_attrs_multilevel(root, node, rel, tp)
+        adjust_appendrel_attrs_multilevel(root, node, rel.cast(), tp)
     })
 }
 
-pub(super) fn parallel_workers(rel: *mut c_void, index: *mut c_void) -> Result<i64, SiftError> {
+pub(super) fn parallel_workers(
+    rel: *mut sift_abi::HostRelOptInfo,
+    index: *mut sift_abi::HostIndexOptInfo,
+) -> Result<i64, SiftError> {
     pg_try(|| unsafe {
         let ii_info = host::idx_info(index);
         let guc = host::settings();
@@ -482,7 +488,7 @@ pub(super) struct JoinSources {
     pub op_rels: *mut c_void,
 }
 pub(super) fn join_sources(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     join: *mut c_void,
     outer: *mut c_void,
     inner: *mut c_void,
@@ -492,7 +498,7 @@ pub(super) fn join_sources(
     let mut result: JoinSources = Default::default();
     let (rt, jr, o, i, jt, ex) = (root, join, outer, inner, kind as c_int, extra);
     pg_try(|| {
-        sift_agg_materialize_inner(rt, jr, o, i, jt, ex);
+        sift_agg_materialize_inner(rt.cast(), jr, o, i, jt, ex);
         host::semi_paths(rt, jr, o, i, ex, i64::from(jt));
     })?;
     let js = ensure_join_sources(rt)?;
@@ -514,7 +520,7 @@ pub(super) struct GroupKeys {
     pub oid: u64,
 }
 pub(super) fn group_keys(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     input: *mut c_void,
     output: *mut c_void,
 ) -> Result<GroupKeys, SiftError> {
@@ -541,7 +547,7 @@ pub(super) fn group_keys(
         gexprs = pg_try(|| unsafe { lappend(gexprs, ge) })?;
     }
 
-    result.planner = root;
+    result.planner = root.cast();
     result.source = input;
     result.target = output;
     result.exprs = gexprs;
@@ -558,8 +564,8 @@ pub(super) struct Inheritance {
     pub scored: *mut c_void,
 }
 pub(super) fn inheritance(
-    root: *mut c_void,
-    relation: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    relation: *mut sift_abi::HostRelOptInfo,
 ) -> Result<Inheritance, SiftError> {
     let mut result: Inheritance = Default::default();
 
@@ -573,7 +579,11 @@ pub(super) fn inheritance(
 }
 
 #[cfg(feature = "testing")]
-pub(super) fn stats(fcinfo: *mut c_void, data: *mut c_void, reset: bool) -> Result<(), SiftError> {
+pub(super) fn stats(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    data: *mut c_void,
+    reset: bool,
+) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         let (fcinfo, o, reset) = (fcinfo, data.cast::<u64>(), reset);
         InitMaterializedSRF(fcinfo, 0);
@@ -617,14 +627,14 @@ pub(super) struct Bridge {
     pub count: i64,
     pub limit: i64,
 
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
     pub query: *mut c_void,
     pub tids: *mut c_void,
     pub len: u64,
     pub flags: u64,
 }
 #[cfg(feature = "testing")]
-pub(super) fn bridge(fcinfo: *mut c_void) -> Result<Bridge, SiftError> {
+pub(super) fn bridge(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Bridge, SiftError> {
     pg_try(|| unsafe {
         InitMaterializedSRF(fcinfo, 0);
         let args = host::bridge_args(fcinfo);

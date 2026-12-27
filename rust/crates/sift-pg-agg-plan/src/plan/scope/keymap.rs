@@ -669,11 +669,14 @@ pub unsafe extern "C" fn sift_scope_keystore_needs(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_keystores(heap: *mut c_void, index: *mut c_void) {
+pub unsafe extern "C" fn sift_scope_keystores(
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+) {
     crate::plan::bridge::pg_common::pg_call(|| {
         let mut sa = SiftPmLeafArgs::default();
         sa.i[0] = 11;
-        sa.p[0] = index;
+        sa.p[0] = index.cast();
         leaf_op(10, &mut sa)?;
         let specs = sa.u[0] as usize as *const c_int;
         let n = if specs.is_null() {
@@ -688,8 +691,8 @@ pub unsafe extern "C" fn sift_scope_keystores(heap: *mut c_void, index: *mut c_v
             let mut ra = SiftPmLeafArgs::default();
             ra.i[0] = 12;
             ra.i[1] = i64::from(i);
-            ra.p[0] = heap;
-            ra.p[1] = index;
+            ra.p[0] = heap.cast();
+            ra.p[1] = index.cast();
             ra.p[2] = specs.cast_mut().cast();
             leaf_op(10, &mut ra)?;
             let rel = ra.p[3];
@@ -710,7 +713,7 @@ pub unsafe extern "C" fn sift_scope_keystores(heap: *mut c_void, index: *mut c_v
         let mut ea = SiftPmLeafArgs::default();
         ea.i[0] = 13;
         ea.p[0] = keys;
-        ea.p[1] = index;
+        ea.p[1] = index.cast();
         let ensure_res = leaf_op(10, &mut ea);
         for r in opened {
             let mut ca = SiftPmLeafArgs::default();

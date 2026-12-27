@@ -9,7 +9,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 
 use crate::cd::api::{sift_cddir_cov_page_append, sift_cddir_cov_page_init};
 use crate::cd::bridge::sift_rs_cddir_apply_tail_anchor;
@@ -292,7 +292,7 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_both(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st_p: *mut c_void,
     preds: *const c_void,
     npreds: c_int,
@@ -307,7 +307,7 @@ pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
     let mut plan: CSiftKeyPlan = unsafe { zeroed() };
     if unsafe {
         sift_f2_key_set(
-            rel,
+            rel.cast(),
             ptr::from_ref(&f).cast(),
             preds.cast(),
             npreds,

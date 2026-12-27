@@ -306,7 +306,7 @@ pub extern "C" fn sift_rs_gc_invalidate_all(hashvalue: u32) {
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_f2_gcache_has(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut c_void,
     pin: *mut c_void,
     g: u32,
@@ -341,7 +341,7 @@ pub unsafe fn sift_rs_f2_gcache_has(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_f2_gcache_get(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut c_void,
     pin: *mut c_void,
     g: u32,

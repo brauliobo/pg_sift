@@ -11,7 +11,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_col_api::SIFT_SCOPE_JOURNALS;
 use sift_host::SiftError;
 use sift_scope_plan::union_probe_core::{
@@ -169,7 +169,7 @@ pub fn union_init_qual(pred: *mut c_void) -> Result<*mut c_void, SiftError> {
 
 #[allow(clippy::too_many_arguments)]
 pub fn union_probe_pair(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     idx: *mut c_void,
     a1: i16,
     v1: i64,
@@ -274,7 +274,7 @@ pub fn union_probe_twohop(
             continue;
         };
         if union_probe_pair(
-            p.leg1_rel,
+            p.leg1_rel.cast(),
             p.leg1_idx,
             leg.member,
             via_val,

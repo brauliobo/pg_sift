@@ -14,7 +14,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::{SIFT_FREELIST_CAP, SiftPageType, SiftSegKind};
 use sift_host::SiftError;
 
@@ -122,7 +122,7 @@ pub(crate) fn relocation_leaves_spare(free: &[CSiftFreeExtent], n: usize, given_
     spare >= n.div_ceil(SIFT_FREELIST_CAP) as u64
 }
 
-pub(crate) fn load_free_extents(rel: *mut c_void) -> Result<Vec<CSiftFreeExtent>, SiftError> {
+pub(crate) fn load_free_extents(rel: *mut HostRel) -> Result<Vec<CSiftFreeExtent>, SiftError> {
     crate::store::freelist_ops::with_locked_meta(rel, BUFFER_LOCK_SHARE, |metabuf, _, _| {
         Ok(read_chain_rs(rel, metabuf, 0)?.ext)
     })
@@ -136,7 +136,7 @@ struct RelocPlan {
 }
 
 fn relocation_plan(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: &CSiftSegEntry,
     old: &[CSiftExtent],
     blocks: u64,
@@ -238,7 +238,7 @@ fn relocation_page_type(entry: &CSiftSegEntry, blk: u32, data: bool) -> u16 {
 /// Called via `SIFT_RS_CALL` trampoline for `sift_store_relocate`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_store_relocate(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     wt: *mut c_void,
     entry_ptr: *const CSiftSegEntry,
     old_ptr: *const CSiftExtent,
@@ -364,7 +364,7 @@ pub(crate) struct ShiftPiece {
 }
 
 pub(crate) fn load_shift_pieces(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: &CSiftSegEntry,
     min_end_excl: u32,
     hdrcopy: &mut [u8; SIFT_BLCKSZ],
@@ -497,7 +497,7 @@ where
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn shift_finish(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     wt: *mut c_void,
     entry: &CSiftSegEntry,
     orig_extents: &[CSiftExtent],
@@ -609,7 +609,7 @@ pub(crate) fn shift_finish(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_store_shift`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_store_shift(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     wt: *mut c_void,
     entry_ptr: *const CSiftSegEntry,
     budget: u64,

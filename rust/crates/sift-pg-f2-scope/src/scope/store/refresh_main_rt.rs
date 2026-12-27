@@ -321,7 +321,7 @@ pub(super) fn note_scope_build_ledger(
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn refresh_write_budgeted(
     storage: &CScopeStorageFull,
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     store: *mut CF2Store,
     of_old: *const CScopeCfgFull,
     mr: *const CManifestRead,
@@ -355,10 +355,10 @@ pub(super) unsafe fn refresh_write_budgeted(
     unsafe {
         sift_f2s_cfg_rings_of(&mut cfg, store, old);
         sift_f2s_dims_of(&mut cfg, store, old);
-        sift_f2s_spec_init(owner, store, &cfg, snap, 0, &mut spec);
+        sift_f2s_spec_init(owner.cast(), store, &cfg, snap, 0, &mut spec);
     }
     if ranged {
-        let xmin = unsafe { *(snap.cast::<u8>().add(4).cast::<u32>()) };
+        let xmin = unsafe { *(snap.byte_add(4).cast::<u32>()) };
         let mut unvouched = [0u8; 16];
         unvouched[8..12].copy_from_slice(&xmin.to_ne_bytes());
         for s in &mut spec.stamps {
@@ -397,16 +397,28 @@ pub(super) unsafe fn refresh_write_budgeted(
     }
     if pm.is_null() {
         unsafe {
-            cfg.mem =
-                sift_f2s_mem_open(heap, owner, store.cast(), (&raw const cfg).cast(), true).cast();
-            let km = sift_f2s_key_map(heap, owner, cfg.spec.cast(), true);
-            pm = sift_f2s_build_pairs(heap, owner, (&raw const cfg).cast(), snap, km).cast();
+            cfg.mem = sift_f2s_mem_open(
+                heap,
+                owner.cast(),
+                store.cast(),
+                (&raw const cfg).cast(),
+                true,
+            )
+            .cast();
+            let km = sift_f2s_key_map(heap, owner.cast(), cfg.spec.cast(), true);
+            pm = sift_f2s_build_pairs(heap, owner.cast(), (&raw const cfg).cast(), snap, km).cast();
         }
     }
     unsafe {
         (*pm).from_btree &= summary.is_null();
-        cfg.mem =
-            sift_f2s_mem_open(heap, owner, store.cast(), (&raw const cfg).cast(), false).cast();
+        cfg.mem = sift_f2s_mem_open(
+            heap,
+            owner.cast(),
+            store.cast(),
+            (&raw const cfg).cast(),
+            false,
+        )
+        .cast();
     }
     if pairs.is_null() && !cfg.mem.is_null() && changed.n > 0 {
         changed.n = unsafe { sift_f2s_sorted_members(changed.keys, changed.n) };
@@ -428,7 +440,7 @@ pub(super) unsafe fn refresh_write_budgeted(
     let p_raw = unsafe {
         sift_f2s_refresh_parts(
             heap,
-            rel,
+            rel.cast(),
             store.cast(),
             (&raw const cfg).cast(),
             snap,
@@ -480,7 +492,7 @@ pub(super) unsafe fn refresh_write_budgeted(
         p.absorbed = unsafe {
             sift_f2s_absorb(
                 p_raw,
-                rel,
+                rel.cast(),
                 (diff as *const CF2PartDiff).cast(),
                 (&raw mut held).cast(),
             )
@@ -548,8 +560,7 @@ pub(super) unsafe fn refresh_write_budgeted(
         // out.pool.borrow_source offset inside SiftScopePoolC
         *(out
             .as_mut_ptr()
-            .cast::<u8>()
-            .add(offset_of_borrow_source())
+            .byte_add(offset_of_borrow_source())
             .cast::<*mut c_void>()) = old.chunk_reader;
         sift_f2s_refresh_budget_attach(rbudget.cast(), rebuilt.as_mut_ptr().cast());
     }
@@ -568,7 +579,11 @@ pub(super) unsafe fn refresh_write_budgeted(
     spec.retired_lossless = diff.nretired > 0
         && diff.nadded > 0
         && unsafe {
-            sift_f2s_lineage_retired_lossless(rel, (diff as *const CF2PartDiff).cast(), p_raw)
+            sift_f2s_lineage_retired_lossless(
+                rel.cast(),
+                (diff as *const CF2PartDiff).cast(),
+                p_raw,
+            )
         };
     let sp = unsafe { sift_f2s_sibling_preagg_open(heap, rel, store, &cfg, p.excl_leaf) };
     let mm_n = i32::from(unsafe {
@@ -716,7 +731,7 @@ pub(super) const fn offset_of_borrow_source() -> usize {
 /// Replaces `sift_f2s_refresh_write` (`src/col/f2/scope/refresh.c`).
 pub(crate) unsafe fn sift_f2s_refresh_write(
     storage: &CScopeStorageFull,
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     store: *mut CF2Store,
     of_old: *const CScopeCfgFull,
     mr: *const CManifestRead,
@@ -753,22 +768,22 @@ pub(crate) unsafe fn sift_f2s_refresh_write(
 /// Replaces `sift_f2s_par_maint_ok` (`src/col/f2/scope/refresh.c`).
 pub(crate) unsafe fn sift_f2s_par_maint_ok(
     storage: *const CScopeStorageFull,
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
 ) -> bool {
     unsafe { sift_f2s_par_bg_workers(storage.cast(), heap) > 0 }
 }
 
 pub(super) unsafe fn rebuild_full(
-    heap: *mut c_void,
-    rel: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    rel: *mut sift_abi::HostRel,
     store: *mut CF2Store,
     base: *const CScopeCfgFull,
     mr: *const CManifestRead,
     snap: *mut c_void,
 ) -> CSiftManifestScopeRef {
     let storage = CScopeStorageFull {
-        base: rel,
-        summaries: rel,
+        base: rel.cast(),
+        summaries: rel.cast(),
         summary_gen: 0,
         build: ptr::null_mut(),
         publication_cost: 0,
@@ -827,7 +842,7 @@ pub(super) unsafe fn refresh_restamp_only(
     let mut tr_raw = [0u8; size_of::<SiftScopeTrailerC>()];
     let mut dir: [SiftScopeSecEntryC; SIFT_SCOPE_SECTIONS_CAP] = unsafe { core::mem::zeroed() };
     let mut new_hdr = old.hdr;
-    let nj = unsafe { sift_pg_scope_njournals(sift_pg_scope_spec_at(owner, ord).cast()) }
+    let nj = unsafe { sift_pg_scope_njournals(sift_pg_scope_spec_at(owner.cast(), ord).cast()) }
         .clamp(0, 3) as usize;
     let started = unsafe { sift_pg_w6a_maint_step_bytes() };
     if old.len < (size_of::<crate::f2::cube::abi::SiftScopeMetaHeaderC>() + tr_raw.len()) as u64 {
@@ -896,8 +911,7 @@ pub(super) unsafe fn refresh_restamp_only(
         sift_f2s_refresh_budget_attach(rbudget.cast(), out.as_mut_ptr().cast());
         *(out
             .as_mut_ptr()
-            .cast::<u8>()
-            .add(offset_of_borrow_source())
+            .byte_add(offset_of_borrow_source())
             .cast::<*mut c_void>()) = old.chunk_reader;
         if hdr_off > 0 {
             sift_scope_stream_range(&mut sw, &whole, 0, hdr_off);

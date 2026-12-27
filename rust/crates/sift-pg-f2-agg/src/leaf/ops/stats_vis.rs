@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::common::sift_host_pg_mcxt_delete;
 use crate::preagg::core::abi::CSiftPlanPartList;
@@ -28,33 +28,33 @@ pub(crate) unsafe fn sift_f2e_pg_vis_init(m: *mut c_void, cx: *mut c_void) {
 
 pub(crate) unsafe fn sift_f2e_pg_vis_fence(
     m: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     snap: *mut c_void,
     manifest_ver: u64,
     err: *mut SiftErrBuf,
 ) {
     let mut a = F2AggLeafArgs::ws(1, 0)
-        .ps([m, index, snap])
+        .ptrs((m, index, snap))
         .us_arr([manifest_ver]);
     unsafe { call_b(100, &mut a, err) };
 }
 
 pub(crate) unsafe fn sift_f2e_pg_vis_open_fields(
     v: *mut c_void,
-    heap_out: *mut *mut c_void,
+    heap_out: *mut *mut HostRel,
     snap_out: *mut *mut c_void,
     cur_cx_out: *mut *mut c_void,
 ) {
     let a = unsafe { sift_pg_f2_storage::storage::leaf_bridge::qb(100, 2, 0, &[v]) };
     unsafe {
-        *heap_out = a.p[0];
+        *heap_out = a.p[0].cast();
         *snap_out = a.p[1];
         *cur_cx_out = a.p[2];
     }
 }
 
 pub(crate) unsafe fn sift_f2e_pg_vis_set_sparse(m: *mut c_void, sparse: bool) {
-    let _a = unsafe { F2AggLeafArgs::ws(3, 0).bs_arr([sparse]).ps([m]).qb(100) };
+    let _a = unsafe { F2AggLeafArgs::ws(3, 0).bs_arr([sparse]).ptrs((m,)).qb(100) };
 }
 
 pub(crate) unsafe fn sift_f2e_pg_vis_part_settled(v: *const c_void, d: *const c_void) -> bool {
@@ -70,30 +70,30 @@ pub(crate) unsafe fn sift_f2e_pg_vis_vet_heap(v: *const c_void) -> *mut c_void {
 }
 
 pub(crate) unsafe fn sift_f2e_pg_vis_part(m: *mut c_void, d: *const c_void, err: *mut SiftErrBuf) {
-    let mut a = F2AggLeafArgs::ws(5, 0).ps([m, d.cast_mut()]);
+    let mut a = F2AggLeafArgs::ws(5, 0).ptrs((m, d.cast_mut()));
     unsafe { call_b(100, &mut a, err) };
 }
 
 pub(crate) unsafe fn sift_f2e_pg_vis_trusted(m: *mut c_void, err: *mut SiftErrBuf) -> bool {
-    let mut a = F2AggLeafArgs::ws(6, 0).ps([m]);
+    let mut a = F2AggLeafArgs::ws(6, 0).ptrs((m,));
     unsafe { call_b(100, &mut a, err) == SiftStatus::Ok && a.b[0] }
 }
 
 pub(crate) unsafe fn sift_f2e_pg_vis_ask_index(
     v: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) {
-    let mut a = F2AggLeafArgs::ws(7, 0).ps([v, index]);
+    let mut a = F2AggLeafArgs::ws(7, 0).ptrs((v, index));
     unsafe { call_b(100, &mut a, err) };
 }
 
 pub(crate) unsafe fn sift_f2e_pg_vis_ask_index_ver(
     v: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> u64 {
-    let mut a = F2AggLeafArgs::ws(8, 0).ps([v, index]);
+    let mut a = F2AggLeafArgs::ws(8, 0).ptrs((v, index));
     if unsafe { call_b(100, &mut a, err) } != SiftStatus::Ok {
         return 0;
     }
@@ -111,7 +111,7 @@ pub(crate) unsafe fn sift_f2e_pg_vet_f2_row(
     let blk = (addr >> 16) as u32;
     if blk != unsafe { *vm_blk } {
         unsafe { *vm_blk = blk };
-        let mut a = F2AggLeafArgs::default().ws_arr([9, blk]).ps([v, guard]);
+        let mut a = F2AggLeafArgs::default().ws_arr([9, blk]).ptrs((v, guard));
         if unsafe { call_b(100, &mut a, err) } != SiftStatus::Ok {
             return false;
         }
@@ -120,13 +120,13 @@ pub(crate) unsafe fn sift_f2e_pg_vet_f2_row(
     if unsafe { *vm_visible } {
         return true;
     }
-    let mut f = F2AggLeafArgs::ws(10, 0).us_arr([addr]).ps([v]);
+    let mut f = F2AggLeafArgs::ws(10, 0).us_arr([addr]).ptrs((v,));
     unsafe { call_b(100, &mut f, err) == SiftStatus::Ok && f.b[0] }
 }
 
 pub(crate) unsafe fn sift_f2e_pg_vis_range_all_visible(
     m: *mut c_void,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     d: *const c_void,
     tid_min: u64,
     tid_max: u64,
@@ -146,7 +146,7 @@ pub(crate) unsafe fn sift_f2e_pg_vis_range_all_visible(
         if heap.is_null() || hi < lo || hi - lo > sparse_max {
             false
         } else {
-            let mut rm = F2AggLeafArgs::default().ps([heap]);
+            let mut rm = F2AggLeafArgs::default().ptrs((heap,));
             if unsafe { call_a(21, &mut rm, err) } != SiftStatus::Ok || rm.w[1] != HEAP_TABLE_AM_OID
             {
                 false
@@ -154,7 +154,7 @@ pub(crate) unsafe fn sift_f2e_pg_vis_range_all_visible(
                 let mut all_vis = true;
                 let mut b = lo;
                 loop {
-                    let mut va = F2AggLeafArgs::default().ws_arr([11, b]).ps([m, heap]);
+                    let mut va = F2AggLeafArgs::default().ws_arr([11, b]).ptrs((m, heap));
                     if unsafe { call_b(100, &mut va, err) } != SiftStatus::Ok || !va.b[0] {
                         all_vis = false;
                         break;
@@ -174,7 +174,9 @@ pub(crate) unsafe fn sift_f2e_pg_vis_range_all_visible(
             }
         }
     } else {
-        let mut da = F2AggLeafArgs::default().ws_arr([12, lo, hi]).ps([m, heap]);
+        let mut da = F2AggLeafArgs::default()
+            .ws_arr([12, lo, hi])
+            .ptrs((m, heap));
         unsafe { call_b(100, &mut da, err) == SiftStatus::Ok && da.b[0] }
     };
     ok && !remapped && unsafe { sift_f2e_pg_vis_trusted(m, err) }
@@ -185,10 +187,10 @@ pub(crate) unsafe fn sift_f2e_pg_vis_free(m: *mut c_void) {
 }
 
 pub(crate) unsafe fn sift_f2e_pg_colstat_rel_locator(
-    index: *mut c_void,
+    index: *mut HostRel,
     out: &mut CRelFileLocator,
 ) {
-    let a = unsafe { F2AggLeafArgs::default().ps([index]).qa(21) };
+    let a = unsafe { F2AggLeafArgs::default().ptrs((index,)).qa(21) };
     *out = CRelFileLocator {
         spc_oid: a.w[3],
         db_oid: a.w[4],
@@ -206,10 +208,10 @@ pub(crate) unsafe fn sift_f2e_pg_colstat_alloc_slots(
     if unsafe { call_b(101, &mut r, err) } != SiftStatus::Ok || !r.b[0] {
         return ptr::null_mut();
     }
-    let mut c = F2AggLeafArgs::ws(3, 0).ps([
-        ptr::null_mut(),
-        c"sift cache part column totals".as_ptr().cast_mut().cast(),
-    ]);
+    let mut c = F2AggLeafArgs::ws(3, 0).ptrs((
+        ptr::null_mut::<core::ffi::c_void>(),
+        c"sift cache part column totals".as_ptr().cast_mut(),
+    ));
     if unsafe { call_a(A_MCXT_CREATE, &mut c, err) } != SiftStatus::Ok || c.p[0].is_null() {
         return ptr::null_mut();
     }
@@ -307,7 +309,7 @@ fn fill_syn_meta(a: &F2AggLeafArgs, mo: *mut CSynMetaInfo) {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_syn_read_tail_inline(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ents_out: *mut *mut c_void,
     nents_out: &mut c_int,
     raw: *mut u8,
@@ -325,7 +327,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_read_tail_inline(
     let (st, a) = unsafe {
         F2AggLeafArgs::ws(5, 0)
             .us_arr([cap as u64])
-            .ps([rel, ptr::null_mut(), raw.cast()])
+            .ptrs((rel, ptr::null_mut::<core::ffi::c_void>(), raw))
             .run_b(101, err)
     };
     if st == SiftStatus::Ok {
@@ -339,7 +341,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_read_tail_inline(
 }
 
 pub(crate) unsafe fn sift_f2e_pg_syn_read_tail(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     raw: *mut u8,
     cap: usize,
     tlen: &mut usize,
@@ -350,9 +352,11 @@ pub(crate) unsafe fn sift_f2e_pg_syn_read_tail(
         *tlen = 0;
         *mo = CSynMetaInfo::default();
     }
-    let mut a = F2AggLeafArgs::ws(5, 1)
-        .us_arr([cap as u64])
-        .ps([rel, ptr::null_mut(), raw.cast()]);
+    let mut a = F2AggLeafArgs::ws(5, 1).us_arr([cap as u64]).ptrs((
+        rel,
+        ptr::null_mut::<core::ffi::c_void>(),
+        raw,
+    ));
     if unsafe { call_b(101, &mut a, err) } == SiftStatus::Ok {
         fill_syn_meta(&a, mo);
         *tlen = a.u[1] as usize;
@@ -360,7 +364,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_read_tail(
 }
 
 pub(crate) unsafe fn sift_f2e_pg_syn_read_inline_only(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ents_out: *mut *mut c_void,
     nents_out: &mut c_int,
     mo: *mut CSynMetaInfo,
@@ -371,7 +375,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_read_inline_only(
         *nents_out = 0;
         *mo = CSynMetaInfo::default();
     }
-    let mut a = F2AggLeafArgs::ws(5, 2).ps([rel]);
+    let mut a = F2AggLeafArgs::ws(5, 2).ptrs((rel,));
     if unsafe { call_b(101, &mut a, err) } == SiftStatus::Ok {
         fill_syn_meta(&a, mo);
         unsafe {
@@ -402,7 +406,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_plan_info(plan: *const c_void, out: &mut CS
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_syn_alloc_view(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     syn: *const CSiftColPlanSynopsis,
     _parts: *const c_void,
     npartitions: c_int,
@@ -421,7 +425,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_alloc_view(
     let old = unsafe { pg_mcxt_switch(card_cx.cast()) };
     let mut al = F2AggLeafArgs::default()
         .ws_arr([7, ncols, npartitions as u32, 0])
-        .ps([rel, card_cx]);
+        .ptrs((rel, card_cx));
     let st = unsafe { call_b(101, &mut al, err) };
     unsafe { pg_mcxt_switch(old) };
     if st != SiftStatus::Ok || al.p[0].is_null() {
@@ -440,9 +444,9 @@ pub(crate) unsafe fn sift_f2e_pg_syn_alloc_view(
             false,
             has_l0,
         ])
-        .ps([fv]);
+        .ptrs((fv,));
     unsafe { call_b(101, &mut wr, err) };
-    let mut rd = F2AggLeafArgs::ws(8, 0).bs_arr([true]).ps([fv]);
+    let mut rd = F2AggLeafArgs::ws(8, 0).bs_arr([true]).ptrs((fv,));
     unsafe { call_b(101, &mut rd, err) };
     unsafe {
         *cols_out = rd.p[1].cast();
@@ -453,8 +457,8 @@ pub(crate) unsafe fn sift_f2e_pg_syn_alloc_view(
     rd.p[0]
 }
 
-pub(crate) unsafe fn sift_f2e_pg_syn_can_refresh(rel: *mut c_void, err: *mut SiftErrBuf) -> bool {
-    let mut a = F2AggLeafArgs::ws(9, 0).ps([rel]);
+pub(crate) unsafe fn sift_f2e_pg_syn_can_refresh(rel: *mut HostRel, err: *mut SiftErrBuf) -> bool {
+    let mut a = F2AggLeafArgs::ws(9, 0).ptrs((rel,));
     unsafe { call_b(101, &mut a, err) == SiftStatus::Ok && a.b[0] }
 }
 
@@ -466,7 +470,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_finish_build(scratch: *mut c_void, old_cx: 
 }
 
 pub(crate) unsafe fn sift_f2e_pg_syn_build_view(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     is_table: bool,
     single_part: bool,
     out: *mut CSynBuiltView,
@@ -474,24 +478,21 @@ pub(crate) unsafe fn sift_f2e_pg_syn_build_view(
 ) {
     unsafe { ptr::write_bytes(out, 0, 1) };
     let old = unsafe { pg_mcxt_current() };
-    let mut mc = F2AggLeafArgs::ws(2, 0).ps([
-        old.cast(),
-        c"sift col plan synopsis".as_ptr().cast_mut().cast(),
-    ]);
+    let mut mc = F2AggLeafArgs::ws(2, 0).ptrs((old, c"sift col plan synopsis".as_ptr().cast_mut()));
     if unsafe { call_a(A_MCXT_CREATE, &mut mc, err) } != SiftStatus::Ok || mc.p[0].is_null() {
         return;
     }
     let scratch = mc.p[0];
     unsafe { pg_mcxt_switch(scratch.cast()) };
     let plan = if single_part {
-        let mut sp = F2AggLeafArgs::ws(10, 0).ps([rel, scratch]);
+        let mut sp = F2AggLeafArgs::ws(10, 0).ptrs((rel, scratch));
         if unsafe { call_b(101, &mut sp, err) } != SiftStatus::Ok {
             unsafe { sift_f2e_pg_syn_finish_build(scratch, old.cast()) };
             return;
         }
         sp.p[0]
     } else {
-        let mut pc = F2AggLeafArgs::ws(16, 0).ps([rel, scratch]);
+        let mut pc = F2AggLeafArgs::ws(16, 0).ptrs((rel, scratch));
         if unsafe { call_b(101, &mut pc, err) } != SiftStatus::Ok {
             unsafe { sift_f2e_pg_syn_finish_build(scratch, old.cast()) };
             return;
@@ -499,12 +500,12 @@ pub(crate) unsafe fn sift_f2e_pg_syn_build_view(
         pc.p[0]
     };
     if !plan.is_null() {
-        let mut pi = F2AggLeafArgs::ws(6, 0).ps([plan]);
+        let mut pi = F2AggLeafArgs::ws(6, 0).ptrs((plan,));
         unsafe { call_b(101, &mut pi, err) };
         if pi.u[1] > pi.u[2] {
             let mut bf = F2AggLeafArgs::ws(11, 0)
                 .bs_arr([is_table])
-                .ps([rel, plan, scratch]);
+                .ptrs((rel, plan, scratch));
             if unsafe { call_b(101, &mut bf, err) } != SiftStatus::Ok {
                 unsafe { sift_f2e_pg_syn_finish_build(scratch, old.cast()) };
                 return;
@@ -512,7 +513,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_build_view(
             let fv = bf.p[0];
             let sh = bf.w[0];
             if !fv.is_null() {
-                let mut rd = F2AggLeafArgs::ws(8, 0).bs_arr([true]).ps([fv]);
+                let mut rd = F2AggLeafArgs::ws(8, 0).bs_arr([true]).ptrs((fv,));
                 unsafe { call_b(101, &mut rd, err) };
                 if rd.w[0] > 0 && rd.w[0] <= SIFT_COL_SYNOPSIS_MAX_COLS as u32 {
                     unsafe {
@@ -546,7 +547,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_build_view(
 }
 
 pub(crate) unsafe fn sift_f2e_pg_syn_publish_wire(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     target_ver: u64,
     wire: *mut u8,
     syn_bytes: usize,
@@ -554,7 +555,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_publish_wire(
     crc_from: usize,
     err: *mut SiftErrBuf,
 ) {
-    let mut a = F2AggLeafArgs::ws(12, 0).ps([rel, wire.cast()]).us_arr([
+    let mut a = F2AggLeafArgs::ws(12, 0).ptrs((rel, wire)).us_arr([
         target_ver,
         syn_bytes as u64,
         crc_off as u64,

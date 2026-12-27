@@ -394,8 +394,8 @@ fn why_select(
     Ok(())
 }
 
-pub fn explain_why_rs(fcinfo: *mut c_void) -> Result<(), SiftError> {
-    let pa = pb_op1(backend::core_ops::tail::plan_run, 1, fcinfo)?;
+pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
+    let pa = pb_op1(backend::core_ops::tail::plan_run, 1, fcinfo.cast())?;
     let raw = pa.p[0];
     let sql = pa.p[1].cast::<c_char>();
     let stmt = pa.p[2];
@@ -468,8 +468,12 @@ pub fn explain_why_rs(fcinfo: *mut c_void) -> Result<(), SiftError> {
     run_res
 }
 
-pub fn refusal_slugs_rs(fcinfo: *mut c_void) -> Result<(), SiftError> {
-    let init = pb_op1(backend::core_ops::path_properties::refuse_pg, 12, fcinfo)?;
+pub fn refusal_slugs_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
+    let init = pb_op1(
+        backend::core_ops::path_properties::refuse_pg,
+        12,
+        fcinfo.cast(),
+    )?;
     let store = init.p[0];
     let desc = init.p[1];
     let mut i: c_int = 1;
@@ -494,13 +498,13 @@ pub fn refusal_slugs_rs(fcinfo: *mut c_void) -> Result<(), SiftError> {
             backend::core_ops::path_properties::refuse_pg,
             SiftPbLeafArgs::default()
                 .with_u(&[13, u64::from(limit)])
-                .with_p(&[
+                .ptrs((
                     store,
                     desc,
-                    slug.cast_mut().cast(),
-                    text.cast_mut().cast(),
-                    action.cast_mut().cast(),
-                ]),
+                    slug.cast_mut(),
+                    text.cast_mut(),
+                    action.cast_mut(),
+                )),
         )?;
         i += 1;
     }

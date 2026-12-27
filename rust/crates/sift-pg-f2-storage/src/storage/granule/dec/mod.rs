@@ -394,8 +394,7 @@ fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, Si
             ptr::null_mut()
         };
         let e_ptr = h
-            .cast::<u8>()
-            .add(core::mem::size_of::<CExcHeader>() + exc_mask_bytes((*h).flags))
+            .byte_add(core::mem::size_of::<CExcHeader>() + exc_mask_bytes((*h).flags))
             .cast::<CVariantExcEntry>();
         let mut k = 0usize;
         for i in 0..nrows as usize {

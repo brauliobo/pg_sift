@@ -119,26 +119,24 @@ unsafe fn sizes_slice<'a>(s: *const MorselShared) -> &'a [u32] {
     if parts == 0 {
         &[]
     } else {
-        unsafe {
-            core::slice::from_raw_parts(s.cast::<u8>().add(size_of::<MorselShared>()).cast(), parts)
-        }
+        unsafe { core::slice::from_raw_parts(s.byte_add(size_of::<MorselShared>()).cast(), parts) }
     }
 }
 
 unsafe fn visits_ptr(s: *mut MorselShared, v_off: usize) -> *mut AtomicU32 {
-    unsafe { s.cast::<u8>().add(v_off).cast() }
+    unsafe { s.byte_add(v_off).cast() }
 }
 
 fn participant_run(s_ptr: *mut MorselShared, v_off: usize, err: *mut SiftErrBuf) -> CtResult<()> {
     let s = unsafe { &*s_ptr };
-    let q = unsafe { s_ptr.cast::<u8>().add(queue_off(s.parts)).cast::<c_void>() };
+    let q = unsafe { s_ptr.byte_add(queue_off(s.parts)).cast::<c_void>() };
     let sizes = unsafe { sizes_slice(s_ptr) };
     let visits = unsafe { visits_ptr(s_ptr, v_off) };
     loop {
         let mut m = CSiftMorsel::default();
         let mut a = SiftCoreTestArgs::default()
             .counts(&[6, 3])
-            .pointers(&[q, ptr::from_mut(&mut m).cast()]);
+            .pointers((q, ptr::from_mut(&mut m)));
         ct_op(4, &mut a, err)?;
         if !a.b[0] {
             break;
@@ -183,7 +181,7 @@ fn participant_run(s_ptr: *mut MorselShared, v_off: usize, err: *mut SiftErrBuf)
 pub(crate) fn run_morsel_worker(toc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
     let mut a = SiftCoreTestArgs::default()
         .counts(&[2])
-        .pointers(&[toc])
+        .pointers((toc,))
         .unsigned(&[KEY_SHARED]);
     ct_op(4, &mut a, err)?;
     let s = a.p[1].cast::<MorselShared>();
@@ -212,7 +210,7 @@ fn morsel_open(
     }
     let mut a = SiftCoreTestArgs::default()
         .counts(&[0])
-        .pointers(&[c"sift_morsel_test_worker".as_ptr().cast_mut().cast()])
+        .pointers((c"sift_morsel_test_worker".as_ptr().cast_mut(),))
         .signed(&[i64::from(workers)])
         .unsigned(&[size as u64]);
     ct_op(4, &mut a, err)?;
@@ -220,7 +218,7 @@ fn morsel_open(
     let s = align_up(a.p[2] as usize, SIFT_PAR_SHM_ALIGN) as *mut MorselShared;
     let mut ia = SiftCoreTestArgs::default()
         .counts(&[1])
-        .pointers(&[pcxt, s.cast()])
+        .pointers((pcxt, s))
         .unsigned(&[KEY_SHARED]);
     ct_op(4, &mut ia, err)?;
     Ok((pcxt, s))
@@ -234,7 +232,7 @@ fn morsel_run(
 ) -> CtResult<(i32, i64)> {
     let mut launched = 0i32;
     if !pcxt.is_null() {
-        let mut a = SiftCoreTestArgs::default().counts(&[3]).pointers(&[pcxt]);
+        let mut a = SiftCoreTestArgs::default().counts(&[3]).pointers((pcxt,));
         ct_op(4, &mut a, err)?;
         launched = a.i[0] as i32;
         while unsafe { (*s).arrived.load(Ordering::Acquire) } < launched as u32 {
@@ -245,7 +243,7 @@ fn morsel_run(
     }
     participant_run(s, v_off, err)?;
     if !pcxt.is_null() {
-        let mut wa = SiftCoreTestArgs::default().counts(&[4]).pointers(&[pcxt]);
+        let mut wa = SiftCoreTestArgs::default().counts(&[4]).pointers((pcxt,));
         ct_op(4, &mut wa, err)?;
     }
     let total = unsafe { (*s).total };
@@ -287,7 +285,7 @@ pub(crate) fn par_fill_cb(
 
 pub(crate) fn par_emit_cb(arg: *mut c_void, worker: i32, row: *mut c_void) {
     let t = unsafe { &mut *(arg.cast::<ParTestState>()) };
-    let cnt = unsafe { ptr::read_unaligned(row.cast::<u8>().add(776).cast::<u64>()) };
+    let cnt = unsafe { ptr::read_unaligned(row.byte_add(776).cast::<u64>()) };
     t.tally[worker as usize].groups += 1;
     t.tally[worker as usize].rows += cnt;
 }
@@ -296,15 +294,14 @@ fn barrier_flag(t: *mut BarrierShared, f: *const AtomicU32, err: *mut SiftErrBuf
     unsafe { (*f).store(1, Ordering::Release) };
     let mut a = SiftCoreTestArgs::default()
         .counts(&[7, 1])
-        .pointers(&[unsafe { ptr::addr_of_mut!((*t).cv) }.cast()]);
+        .pointers((unsafe { ptr::addr_of_mut!((*t).cv) },));
     ct_op(4, &mut a, err)
 }
 
 fn barrier_await(t: *mut BarrierShared, f: *const AtomicU32, err: *mut SiftErrBuf) -> CtResult<()> {
-    let mut a = SiftCoreTestArgs::default().counts(&[7, 2]).pointers(&[
-        unsafe { ptr::addr_of_mut!((*t).cv) }.cast(),
-        f.cast_mut().cast(),
-    ]);
+    let mut a = SiftCoreTestArgs::default()
+        .counts(&[7, 2])
+        .pointers((unsafe { ptr::addr_of_mut!((*t).cv) }, f.cast_mut()));
     ct_op(4, &mut a, err)
 }
 
@@ -316,7 +313,7 @@ fn barrier_cancel_self(err: *mut SiftErrBuf) -> CtResult<()> {
 pub(crate) fn run_barrier_worker(toc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
     let mut a = SiftCoreTestArgs::default()
         .counts(&[2])
-        .pointers(&[toc])
+        .pointers((toc,))
         .unsigned(&[KEY_TEST]);
     ct_op(4, &mut a, err)?;
     let t = a.p[1].cast::<BarrierShared>();
@@ -325,10 +322,9 @@ pub(crate) fn run_barrier_worker(toc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
         return barrier_await(t, unsafe { ptr::addr_of!((*t).tested) }, err);
     }
     let mut m = [0u8; 32];
-    let mut ba = SiftCoreTestArgs::default().counts(&[7, 5]).pointers(&[
-        m.as_mut_ptr().cast(),
-        unsafe { ptr::addr_of_mut!((*t).b) }.cast(),
-    ]);
+    let mut ba = SiftCoreTestArgs::default()
+        .counts(&[7, 5])
+        .pointers((m.as_mut_ptr(), unsafe { ptr::addr_of_mut!((*t).b) }));
     ct_op(4, &mut ba, err)?;
     let mut pwa = SiftCoreTestArgs::default().counts(&[6, 4]);
     ct_op(4, &mut pwa, err)?;
@@ -337,7 +333,7 @@ pub(crate) fn run_barrier_worker(toc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
         let arrive = |eb: *mut SiftErrBuf| -> CtResult<bool> {
             let mut aa = SiftCoreTestArgs::default()
                 .counts(&[7, 6])
-                .pointers(&[m.as_ptr().cast_mut().cast()]);
+                .pointers((m.as_ptr().cast_mut(),));
             ct_op(4, &mut aa, eb)?;
             Ok(aa.b[0])
         };
@@ -384,13 +380,13 @@ pub(crate) fn run_barrier_worker(toc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
         }
         let mut fa = SiftCoreTestArgs::default()
             .counts(&[7, 9])
-            .pointers(&[m.as_mut_ptr().cast()]);
+            .pointers((m.as_mut_ptr(),));
         ct_op(4, &mut fa, err)
     })();
     let mut cleanup_eb = SiftErrBuf::zeroed();
     let mut la = SiftCoreTestArgs::default()
         .counts(&[7, 10])
-        .pointers(&[m.as_mut_ptr().cast()]);
+        .pointers((m.as_mut_ptr(),));
     let _ = ct_op(4, &mut la, &mut cleanup_eb);
     if wno == 0 {
         let _ = barrier_flag(
@@ -417,8 +413,7 @@ pub(crate) fn release_test_claim_cb(idx: i32) {
     if ct_op(4, &mut a, &mut eb).is_ok() && !a.p[0].is_null() {
         unsafe {
             let slot = a.p[0]
-                .cast::<u8>()
-                .add(1_064_960 + idx as usize * 128)
+                .byte_add(1_064_960 + idx as usize * 128)
                 .cast::<AtomicU32>();
             (*slot).store(0, Ordering::Release);
         }
@@ -432,7 +427,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         63 => run_par_group(fc, err).map(Some),
         64 => run_par_barrier(fc, err).map(Some),
         65 => {
-            srf_init(fc, err)?;
+            srf_init(fc.cast(), err)?;
             let mut a = SiftCoreTestArgs::default().counts(&[9, 0]);
             ct_op(4, &mut a, err)?;
             for i in 0..SIFT_DSM_DEFERRED_MAX {
@@ -442,32 +437,32 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                     break;
                 }
                 let nm = unsafe { CStr::from_ptr(ent.cast::<c_char>()) }.to_string_lossy();
-                srf_put(fc, &[text_datum(&nm, err)?, n], &[false; 2], err)?;
+                srf_put(fc.cast(), &[text_datum(&nm, err)?, n], &[false; 2], err)?;
             }
             Ok(Some(0))
         }
         66 | 67 => {
-            let nm = std::ffi::CString::new(fc_text(fc, 0, err)?).unwrap_or_default();
+            let nm = std::ffi::CString::new(fc_text(fc.cast(), 0, err)?).unwrap_or_default();
             let mut a = SiftCoreTestArgs::default()
                 .counts(&[9, if id == 66 { 1 } else { 2 }])
-                .pointers(&[nm.as_ptr().cast_mut().cast()])
-                .signed(&[fc_i64(fc, 1, err)?]);
+                .pointers((nm.as_ptr().cast_mut(),))
+                .signed(&[fc_i64(fc.cast(), 1, err)?]);
             ct_op(4, &mut a, err)?;
             Ok(Some(0))
         }
         68 => {
-            let stamp = fc_i32(fc, 0, err)?;
+            let stamp = fc_i32(fc.cast(), 0, err)?;
             LAYOUT_PROBE_STAMP.store(stamp, Ordering::Relaxed);
             let bstr = std::ffi::CString::new(format!("layout{stamp}")).unwrap_or_default();
             let mut ba = SiftCoreTestArgs::default()
                 .counts(&[9, 0])
-                .pointers(&[bstr.as_ptr().cast_mut().cast()]);
+                .pointers((bstr.as_ptr().cast_mut(),));
             ct_op(3, &mut ba, err)?;
-            let nm = std::ffi::CString::new(fc_text(fc, 1, err)?).unwrap_or_default();
+            let nm = std::ffi::CString::new(fc_text(fc.cast(), 1, err)?).unwrap_or_default();
             let mut a = SiftCoreTestArgs::default()
                 .counts(&[9, 2])
-                .pointers(&[nm.as_ptr().cast_mut().cast()])
-                .signed(&[fc_i64(fc, 2, err)?])
+                .pointers((nm.as_ptr().cast_mut(),))
+                .signed(&[fc_i64(fc.cast(), 2, err)?])
                 .flags(&[true]);
             ct_op(4, &mut a, err)?;
             let empty = c"";
@@ -478,23 +473,24 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             Ok(Some((i64::from(p.stamp) * 1_000_000 + p.calls) as u64))
         }
         69 => {
-            let nm = std::ffi::CString::new(fc_text(fc, 0, err)?).unwrap_or_default();
+            let nm = std::ffi::CString::new(fc_text(fc.cast(), 0, err)?).unwrap_or_default();
             let mut a = SiftCoreTestArgs::default()
                 .counts(&[9, 3])
-                .pointers(&[nm.as_ptr().cast_mut().cast()])
-                .signed(&[fc_i64(fc, 1, err)?]);
+                .pointers((nm.as_ptr().cast_mut(),))
+                .signed(&[fc_i64(fc.cast(), 1, err)?]);
             ct_op(4, &mut a, err)?;
             Ok(Some(u64::from(a.b[0])))
         }
         70 => {
-            let mut a = SiftCoreTestArgs::default().counts(&[9, 4, fc_i64(fc, 0, err)? as u32]);
+            let mut a =
+                SiftCoreTestArgs::default().counts(&[9, 4, fc_i64(fc.cast(), 0, err)? as u32]);
             ct_op(4, &mut a, err)?;
             Ok(Some(a.i[0] as u64))
         }
         71 => {
-            let (_, _, nargs) = fc_arg(fc, 0, err)?;
-            let excl = nargs > 0 && fc_bool(fc, 0, err)?;
-            srf_init(fc, err)?;
+            let (_, _, nargs) = fc_arg(fc.cast(), 0, err)?;
+            let excl = nargs > 0 && fc_bool(fc.cast(), 0, err)?;
+            srf_init(fc.cast(), err)?;
             let mut i = 0i64;
             loop {
                 let mut a = SiftCoreTestArgs::default()
@@ -509,7 +505,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                     let nm = unsafe { CStr::from_ptr(a.p[0].cast::<c_char>()) }.to_string_lossy();
                     let bd = unsafe { CStr::from_ptr(a.p[1].cast::<c_char>()) }.to_string_lossy();
                     srf_put(
-                        fc,
+                        fc.cast(),
                         &[
                             text_datum(&nm, err)?,
                             text_datum(&bd, err)?,
@@ -528,12 +524,12 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         72 => {
             let mut a = SiftCoreTestArgs::default()
                 .counts(&[9, 6])
-                .unsigned(&[fc_i64(fc, 0, err)? as u64]);
+                .unsigned(&[fc_i64(fc.cast(), 0, err)? as u64]);
             ct_op(4, &mut a, err)?;
             Ok(Some(u64::from(a.b[0])))
         }
         73 => {
-            let site = fc_i32(fc, 0, err)?;
+            let site = fc_i32(fc.cast(), 0, err)?;
             let mut n = 0u64;
             for i in 0..SIFT_B0_SITES {
                 if site < 0 || site == i as i32 {
@@ -543,9 +539,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             Ok(Some(n))
         }
         74 => {
-            let rel = fc_oid(fc, 0, err)?;
-            let iters = fc_i64(fc, 1, err)?;
-            let what = fc_i32(fc, 2, err)?;
+            let rel = fc_oid(fc.cast(), 0, err)?;
+            let iters = fc_i64(fc.cast(), 1, err)?;
+            let what = fc_i32(fc.cast(), 2, err)?;
             let mut info = SiftCoreTestArgs::default().counts(&[6]);
             ct_op(3, &mut info, err)?;
             let mut req = [0u8; 104];
@@ -555,7 +551,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             req[12..16].copy_from_slice(&SIFT_MAINT_TIER_DEFAULT.to_ne_bytes());
             let mut a = SiftCoreTestArgs::default()
                 .counts(&[8, 1])
-                .pointers(&[core::ptr::null_mut(), req.as_mut_ptr().cast()]);
+                .pointers((ptr::null_mut::<c_void>(), req.as_mut_ptr()));
             ct_op(3, &mut a, err)?;
             if a.p[0].is_null() {
                 return Err(ct_err("sift test: the maintenance queue is not there", err));
@@ -581,12 +577,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let mut a = SiftCoreTestArgs::default().counts(&[9, 7]);
             ct_op(4, &mut a, err)?;
             for i in (0..SIFT_SHM_TID_LEASES).rev() {
-                let slot = unsafe {
-                    &*(a.p[0]
-                        .cast::<u8>()
-                        .add(1_064_960 + i * 128)
-                        .cast::<AtomicU32>())
-                };
+                let slot = unsafe { &*(a.p[0].byte_add(1_064_960 + i * 128).cast::<AtomicU32>()) };
                 if slot
                     .compare_exchange(
                         0,
@@ -609,12 +600,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             ct_op(4, &mut a, err)?;
             let mut claims = 0i32;
             for i in 0..SIFT_SHM_TID_LEASES {
-                let slot = unsafe {
-                    &*(a.p[0]
-                        .cast::<u8>()
-                        .add(1_064_960 + i * 128)
-                        .cast::<AtomicU32>())
-                };
+                let slot = unsafe { &*(a.p[0].byte_add(1_064_960 + i * 128).cast::<AtomicU32>()) };
                 if slot.load(Ordering::Relaxed) == SIFT_TID_LEASE_CLAIMING {
                     claims += 1;
                 }
@@ -634,14 +620,14 @@ fn run_morsel_par(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
             err,
         ));
     }
-    let seed = fc_i64(fc, 0, err)? as u64;
-    let workers = fc_i32(fc, 1, err)?;
-    let parts = fc_i32(fc, 2, err)? as u32;
-    let granules = fc_i32(fc, 3, err)? as u32;
+    let seed = fc_i64(fc.cast(), 0, err)? as u64;
+    let workers = fc_i32(fc.cast(), 1, err)?;
+    let parts = fc_i32(fc.cast(), 2, err)? as u32;
+    let granules = fc_i32(fc.cast(), 3, err)? as u32;
     let v_off = visits_off(parts, err)?;
     let sz = SIFT_PAR_SHM_ALIGN + v_off + granules as usize * 4;
     let (pcxt, s) = morsel_open(workers, sz, err)?;
-    let sizes_ptr = unsafe { s.cast::<u8>().add(size_of::<MorselShared>()).cast::<u32>() };
+    let sizes_ptr = unsafe { s.byte_add(size_of::<MorselShared>()).cast::<u32>() };
     let sizes_mut = unsafe { core::slice::from_raw_parts_mut(sizes_ptr, parts as usize) };
     fill_zipf_part_sizes(sizes_mut, granules, seed);
     let total: u32 = sizes_mut.iter().copied().sum();
@@ -655,10 +641,7 @@ fn run_morsel_par(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
     }
     let mut ia = SiftCoreTestArgs::default()
         .counts(&[6, 1, parts, (workers + 1) as u32])
-        .pointers(&[
-            unsafe { s.cast::<u8>().add(queue_off(parts)).cast() },
-            sizes_ptr.cast(),
-        ]);
+        .pointers((unsafe { s.byte_add(queue_off(parts)) }, sizes_ptr));
     ct_op(4, &mut ia, err)?;
     let (launched, wrong) = morsel_run(pcxt, s, v_off, err)?;
     let vals = unsafe {
@@ -673,16 +656,16 @@ fn run_morsel_par(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
         ]
     };
     if !pcxt.is_null() {
-        let mut da = SiftCoreTestArgs::default().counts(&[5]).pointers(&[pcxt]);
+        let mut da = SiftCoreTestArgs::default().counts(&[5]).pointers((pcxt,));
         ct_op(4, &mut da, err)?;
     }
-    tuple_row(fc, &vals, &[false; 7], err)
+    tuple_row(fc.cast(), &vals, &[false; 7], err)
 }
 
 fn run_morsel_weighted(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
-    let workers = fc_i32(fc, 0, err)?;
-    let g_arr = deconstruct_i32_arr(fc, 1, err)?;
-    let w_arr = deconstruct_i64_arr(fc, 2, err)?;
+    let workers = fc_i32(fc.cast(), 0, err)?;
+    let g_arr = deconstruct_i32_arr(fc.cast(), 1, err)?;
+    let w_arr = deconstruct_i64_arr(fc.cast(), 2, err)?;
     if g_arr.is_empty() || g_arr.len() != w_arr.len() {
         return Err(ct_err(
             "granules and weights must have the same positive length",
@@ -702,7 +685,7 @@ fn run_morsel_weighted(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
     let v_off = visits_off(parts, err)?;
     let sz = SIFT_PAR_SHM_ALIGN + v_off + total as usize * 4;
     let (pcxt, s) = morsel_open(workers, sz, err)?;
-    let sizes_ptr = unsafe { s.cast::<u8>().add(size_of::<MorselShared>()).cast::<u32>() };
+    let sizes_ptr = unsafe { s.byte_add(size_of::<MorselShared>()).cast::<u32>() };
     unsafe {
         ptr::write_bytes(s.cast::<u8>(), 0, size_of::<MorselShared>());
         (*s).parts = parts;
@@ -715,11 +698,7 @@ fn run_morsel_weighted(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
     let q = unsafe { s.cast::<u8>().add(queue_off(parts)) };
     let mut ia = SiftCoreTestArgs::default()
         .counts(&[6, 2, parts, (workers + 1) as u32])
-        .pointers(&[
-            q.cast(),
-            sizes.as_ptr().cast_mut().cast(),
-            weights.as_ptr().cast_mut().cast(),
-        ]);
+        .pointers((q, sizes.as_ptr().cast_mut(), weights.as_ptr().cast_mut()));
     ct_op(4, &mut ia, err)?;
     let n_lanes = unsafe { ptr::read_unaligned(q.add(12).cast::<u32>()) } as usize;
     let part_starts =
@@ -763,20 +742,20 @@ fn run_morsel_weighted(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
         ]
     };
     if !pcxt.is_null() {
-        let mut da = SiftCoreTestArgs::default().counts(&[5]).pointers(&[pcxt]);
+        let mut da = SiftCoreTestArgs::default().counts(&[5]).pointers((pcxt,));
         ct_op(4, &mut da, err)?;
     }
-    tuple_row(fc, &vals, &[false; 8], err)
+    tuple_row(fc.cast(), &vals, &[false; 8], err)
 }
 
 fn run_par_group(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
     let mut ta = SiftCoreTestArgs::default().counts(&[8, 0]);
     ct_op(4, &mut ta, err)?;
-    let workers = fc_i32(fc, 0, err)?.min(ta.i[0] as i32);
-    let rows = fc_i32(fc, 1, err)? as u32;
-    let groups = fc_i32(fc, 2, err)? as u32;
-    let loops = fc_i32(fc, 3, err)?;
-    let cancel_at = fc_i32(fc, 4, err)? as u32;
+    let workers = fc_i32(fc.cast(), 0, err)?.min(ta.i[0] as i32);
+    let rows = fc_i32(fc.cast(), 1, err)? as u32;
+    let groups = fc_i32(fc.cast(), 2, err)? as u32;
+    let loops = fc_i32(fc.cast(), 3, err)?;
+    let cancel_at = fc_i32(fc.cast(), 4, err)? as u32;
     let mut pa = SiftCoreTestArgs::default().counts(&[6]);
     ct_op(3, &mut pa, err)?;
     let mut key = Vec::with_capacity(rows as usize);
@@ -800,7 +779,7 @@ fn run_par_group(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
         st.tally.fill(TallySlot::default());
         let mut ra = SiftCoreTestArgs::default()
             .counts(&[8, 1, rows])
-            .pointers(&[ptr::from_mut(&mut st).cast()])
+            .pointers((ptr::from_mut(&mut st),))
             .signed(&[i64::from(workers)])
             .flags(&[groups > SIFT_PAR_GROUP_LOW]);
         ct_op(4, &mut ra, err)?;
@@ -812,7 +791,7 @@ fn run_par_group(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
         pg_f1_check_int(err)?;
     }
     tuple_row(
-        fc,
+        fc.cast(),
         &[workers as u64, done as u64, seen_groups, bad],
         &[false; 4],
         err,
@@ -821,7 +800,7 @@ fn run_par_group(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
 
 fn run_par_barrier(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
     const SCENARIOS: [&str; 5] = ["ok", "error", "ghost", "fatal", "cancel"];
-    let sname = fc_text(fc, 0, err)?;
+    let sname = fc_text(fc.cast(), 0, err)?;
     let Some(sc) = SCENARIOS.iter().position(|&x| x == sname) else {
         return Err(ct_err_code(
             ERRCODE_INVALID_PARAMETER_VALUE,
@@ -832,7 +811,7 @@ fn run_par_barrier(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
     };
     let mut a = SiftCoreTestArgs::default()
         .counts(&[0])
-        .pointers(&[c"sift_test_par_barrier_worker".as_ptr().cast_mut().cast()])
+        .pointers((c"sift_test_par_barrier_worker".as_ptr().cast_mut(),))
         .signed(&[2])
         .unsigned(&[size_of::<BarrierShared>() as u64]);
     ct_op(4, &mut a, err)?;
@@ -843,14 +822,14 @@ fn run_par_barrier(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
     }
     let mut ba = SiftCoreTestArgs::default()
         .counts(&[7, 4])
-        .pointers(&[unsafe { ptr::addr_of_mut!((*t).b) }.cast()]);
+        .pointers((unsafe { ptr::addr_of_mut!((*t).b) },));
     ct_op(4, &mut ba, err)?;
     ba.n[1] = 0;
     ba.p[0] = unsafe { ptr::addr_of_mut!((*t).cv) }.cast();
     ct_op(4, &mut ba, err)?;
     let mut ia = SiftCoreTestArgs::default()
         .counts(&[1])
-        .pointers(&[pcxt, t.cast()])
+        .pointers((pcxt, t))
         .unsigned(&[KEY_TEST]);
     ct_op(4, &mut ia, err)?;
     let mut m = [0u8; 32];
@@ -863,7 +842,7 @@ fn run_par_barrier(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
     let r = (|| -> CtResult<()> {
         let mut la = SiftCoreTestArgs::default()
             .counts(&[3])
-            .pointers(&[pcxt])
+            .pointers((pcxt,))
             .flags(&[true]);
         ct_op(4, &mut la, err)?;
         if la.i[0] != 2 {
@@ -907,7 +886,7 @@ fn run_par_barrier(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
         ct_op(4, &mut ba, err)?;
         ba.n[1] = 9;
         ct_op(4, &mut ba, err)?;
-        let mut wa = SiftCoreTestArgs::default().counts(&[4]).pointers(&[pcxt]);
+        let mut wa = SiftCoreTestArgs::default().counts(&[4]).pointers((pcxt,));
         ct_op(4, &mut wa, err)?;
         passed = unsafe { (*t).passed.load(Ordering::Relaxed) };
         Ok(())
@@ -916,7 +895,7 @@ fn run_par_barrier(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
     ba.n[1] = 10;
     ba.p[0] = m.as_mut_ptr().cast();
     let _ = ct_op(4, &mut ba, &mut cleanup_eb);
-    let mut da = SiftCoreTestArgs::default().counts(&[5]).pointers(&[pcxt]);
+    let mut da = SiftCoreTestArgs::default().counts(&[5]).pointers((pcxt,));
     let _ = ct_op(4, &mut da, &mut cleanup_eb);
     r.map(|()| u64::from(passed))
 }

@@ -1,11 +1,11 @@
 //! Format 2 key journal identity resolution and DROP NOT NULL guard
 //! (replaces `src/host_pg/f2_journal_pg_identity.c`).
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::key_journal::identity::{
     named_att_conflicts, peek_jrnl_bound_att, peek_meta_jrnl_blk, resolve_sole_unique,
     select_named_att,
@@ -23,7 +23,7 @@ use super::prims::{
     sift_f2s3_jrnl_peek_pages_try, sift_f2s3_jrnl_sole_unique_cands_try, sift_f2s3_jrnl_visit,
 };
 
-pub(crate) unsafe fn peek_bound_att(index: *mut c_void) -> Result<i16, SiftError> {
+pub(crate) unsafe fn peek_bound_att(index: *mut HostRel) -> Result<i16, SiftError> {
     // SAFETY: testing phase counter (`peek_bound_att_visits`).
     unsafe { sift_f2s3_jrnl_visit(11, 1) };
     if unsafe { crate::host::sift_index_quarantined(index) } {
@@ -64,7 +64,7 @@ pub(crate) unsafe fn peek_bound_att(index: *mut c_void) -> Result<i16, SiftError
 }
 
 unsafe fn check_eligible_att(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     att: i16,
     require_notnull: bool,
 ) -> Result<(c_int, u32), SiftError> {
@@ -77,8 +77,8 @@ unsafe fn check_eligible_att(
 }
 
 pub unsafe fn resolve_identity(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     referenced_key: i16,
     inspect_header: bool,
 ) -> Result<CJournalIdentity, SiftError> {
@@ -164,8 +164,8 @@ pub unsafe fn resolve_identity(
 }
 
 pub(super) unsafe fn bind_lock_identity(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     referenced_key: i16,
     context: &str,
 ) -> Result<CJournalIdentity, SiftError> {
@@ -217,8 +217,8 @@ pub(super) unsafe fn bind_lock_identity(
 /// `heap` and `index` must be valid open PostgreSQL `Relation`s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_resolve(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     referenced_key: i16,
     inspect_header: bool,
 ) -> CJournalIdentity {
@@ -237,8 +237,8 @@ pub unsafe extern "C" fn sift_f2_journal_resolve(
 /// `heap`, `index`, and `context` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_bind_lock(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     referenced_key: i16,
     context: *const c_char,
 ) -> CJournalIdentity {
@@ -262,8 +262,8 @@ pub unsafe extern "C" fn sift_f2_journal_bind_lock(
 /// `heap`, `index`, and `key` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_key(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     key: *mut i16,
 ) -> u32 {
     // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
@@ -285,9 +285,9 @@ pub unsafe extern "C" fn sift_f2_journal_key(
 }
 
 unsafe extern "C" {
-    fn sift_jrnl_explicit(index: *mut c_void) -> i16;
+    fn sift_jrnl_explicit(index: *mut sift_abi::HostRel) -> i16;
     fn sift_jrnl_eligible(
-        heap: *mut c_void,
+        heap: *mut sift_abi::HostRel,
         att: i16,
         require_notnull: bool,
         oid: *mut u32,
@@ -295,7 +295,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_jrnl_primary(
-        heap: *mut c_void,
+        heap: *mut sift_abi::HostRel,
         oid: *mut u32,
         att: *mut i16,
         err: *mut SiftErrBuf,

@@ -5,8 +5,8 @@ use core::mem::zeroed;
 use core::{ptr, slice};
 use std::sync::Mutex;
 
-use sift_abi::SiftErrBuf;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::f2::manifest::fsm_repack::sift_rs_fsm_walk_list;
@@ -95,7 +95,7 @@ static PREV_ROUTE_USAGE: Mutex<PgUsage> = Mutex::new(PgUsage {
 
 /* ---- l0_stage ---- */
 
-pub fn sql_stage_routes(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_stage_routes(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let cur = pg_usage()?;
     let mut prev = match PREV_ROUTE_USAGE.lock() {
         Ok(g) => g,
@@ -140,7 +140,7 @@ fn owns_declarations(spec: &CSiftPartSpec, cx: *mut c_void) -> Result<bool, Sift
         if p.is_null() {
             return Ok(false);
         }
-        let mut c = F2tCall::default().with_ptrs([p.cast_mut()]).with_i([0]);
+        let mut c = F2tCall::default().p(0, p.cast_mut()).with_i([0]);
         host_call(15, &mut c)?;
         if c.p[0] != cx {
             return Ok(false);
@@ -149,9 +149,11 @@ fn owns_declarations(spec: &CSiftPartSpec, cx: *mut c_void) -> Result<bool, Sift
     Ok(true)
 }
 
-pub fn sql_spec_owns_declarations(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_spec_owns_declarations(
+    fcinfo: *mut sift_abi::HostCallInfo,
+) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
-    let mut sc = F2tCall::default().with_ptrs([rel.raw()]).with_i([2]);
+    let mut sc = F2tCall::default().p(0, rel.raw()).with_i([2]);
     host_call(110, &mut sc)?;
     let store = sc.p[1].cast::<CSiftF2Store>();
 
@@ -180,7 +182,7 @@ pub fn sql_spec_owns_declarations(fcinfo: *mut c_void) -> Result<SqlRet, SiftErr
     Ok(SqlRet::bool(ok))
 }
 
-pub fn sql_stage_spec_abort(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_stage_spec_abort(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let spec = make_test_spec(false);
     let mut stage_ptr = ptr::null_mut();
@@ -233,7 +235,7 @@ pub fn sql_stage_spec_abort(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::i32(changed))
 }
 
-pub fn sql_l0_hot_dirs(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_l0_hot_dirs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let (_, entries) = read_all_partitions(rel.raw())?;
     let mut n = 0i32;
@@ -253,7 +255,7 @@ pub fn sql_l0_hot_dirs(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::i32(n))
 }
 
-fn first_part_id(rel: *mut c_void) -> Result<u64, SiftError> {
+fn first_part_id(rel: *mut HostRel) -> Result<u64, SiftError> {
     let (_, entries) = read_all_partitions(rel)?;
     entries
         .first()
@@ -261,7 +263,7 @@ fn first_part_id(rel: *mut c_void) -> Result<u64, SiftError> {
         .ok_or_else(|| err_msg("no partition"))
 }
 
-pub fn sql_l0_hot_hold_fatal(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_l0_hot_hold_fatal(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let pid = first_part_id(rel.raw())?;
     // SAFETY: `sift_r3_l0_hot_test_hold_fatal` returns `SiftStatus`.
@@ -269,7 +271,7 @@ pub fn sql_l0_hot_hold_fatal(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Void)
 }
 
-pub fn sql_l0_hot_holders(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_l0_hot_holders(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let pid = first_part_id(rel.raw())?;
     // SAFETY: `sift_l0_hot_test_holders` is non-throwing Rust.
@@ -277,11 +279,11 @@ pub fn sql_l0_hot_holders(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::i32(n as i32))
 }
 
-pub fn sql_l0_hot_promote(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_l0_hot_promote(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_ROW_EXCL)?;
     // SAFETY: `CSiftPartitionEntry` is POD.
     let mut first: CSiftPartitionEntry = unsafe { zeroed() };
-    let mut fc = F2tCall::default().with_ptrs([rel.raw()]);
+    let mut fc = F2tCall::default().p(0, rel.raw());
     fc.p[2] = (&raw mut first).cast();
     host_call(50, &mut fc)?;
     let mut hot = false;
@@ -297,7 +299,7 @@ pub fn sql_l0_hot_promote(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::bool(hot))
 }
 
-pub fn sql_l0_totals(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_l0_totals(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let (_, entries) = read_all_partitions(rel.raw())?;
     let Some(e) = entries.first().copied() else {
@@ -348,20 +350,20 @@ pub fn sql_l0_totals(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Datum(datum_record_i64s(fcinfo, &vals)?))
 }
 
-pub fn sql_stage_sub_scans(_fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_stage_sub_scans(_fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     // SAFETY: backend-local counter read.
     Ok(SqlRet::i64(unsafe { sift_stage_sub_scans as i64 }))
 }
 
 /* ---- pack ---- */
 
-pub fn sql_pack_rehome(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_pack_rehome(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, TEST_ACCESS_EXCLUSIVE_LOCK, LOCK_NO)?;
     let mut cursor = 0u64;
     let mut total = 0i64;
     loop {
         let mut c = F2tCall::default()
-            .with_ptrs([rel.raw()])
+            .p(0, rel.raw())
             .with_u([u64::from(F2T_FIRST_SLAB_BLKNO), cursor]);
         host_call(52, &mut c)?;
         cursor = c.u[1];
@@ -378,12 +380,12 @@ pub fn sql_pack_rehome(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 }
 
 fn drain_parts(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     batch: *mut c_void,
     e: &CSiftPartitionEntry,
     version: u64,
 ) -> Result<(), SiftError> {
-    let mut sr = F2tCall::default().with_ptrs([rel]).with_b([true]);
+    let mut sr = F2tCall::default().p(0, rel).with_b([true]);
     host_call(61, &mut sr)?;
     let sr_ptr = sr.p[1];
 
@@ -392,23 +394,19 @@ fn drain_parts(
         zeroed()
     };
     let res = (|| -> Result<(), SiftError> {
-        let mut rc = F2tCall::default().with_ptrs([sr_ptr]);
+        let mut rc = F2tCall::default().p(0, sr_ptr);
         host_call(63, &mut rc)?;
         if rc.u[0] != version {
             return Err(err_msg("the fixture still has the captured list"));
         }
-        let mut sc = F2tCall::default().with_ptrs([(&raw const *e).cast_mut().cast()]);
+        let mut sc = F2tCall::default().p(0, (&raw const *e).cast_mut());
         host_call(64, &mut sc)?;
         let cur = sc.p[1];
         // SAFETY: `CF2tSourcePage` is POD.
         let mut page: CF2tSourcePage = unsafe { zeroed() };
         loop {
-            let mut nc = F2tCall::default().with_ptrs([
-                rel,
-                (&raw const *e).cast_mut().cast(),
-                cur,
-                (&raw mut page).cast(),
-            ]);
+            let mut nc =
+                F2tCall::default().ptrs((rel, (&raw const *e).cast_mut(), cur, &raw mut page));
             host_call(65, &mut nc)?;
             if !nc.b[0] {
                 break;
@@ -420,8 +418,7 @@ fn drain_parts(
                 if d.dv_blk != INVALID_BLOCK_NUMBER {
                     return Err(err_msg("the packing fixture has no deletes"));
                 }
-                let mut ec =
-                    F2tCall::default().with_ptrs([batch, (&raw const *d).cast_mut().cast()]);
+                let mut ec = F2tCall::default().ptrs((batch, (&raw const *d).cast_mut()));
                 host_call(56, &mut ec)?;
                 if (d.flags & F2T_PART_FLAG_PACKED_SLOT) != 0 {
                     continue;
@@ -451,62 +448,62 @@ fn drain_parts(
             }?;
             if next > 0 {
                 let mut rc2 = F2tCall::default()
-                    .with_ptrs([batch, ext.cast()])
+                    .ptrs((batch, ext))
                     .with_i([i64::from(next)]);
                 host_call(57, &mut rc2)?;
                 // SAFETY: `ext` was palloc'd by `sift_rs_tier_release_extents`.
                 unsafe { pg_free(ext.cast()) };
             }
         }
-        let mut cc = F2tCall::default().with_ptrs([cur]);
+        let mut cc = F2tCall::default().p(0, cur);
         host_call(66, &mut cc)
     })();
 
-    let mut end_c = F2tCall::default().with_ptrs([sr_ptr]);
+    let mut end_c = F2tCall::default().p(0, sr_ptr);
     let _ = host_call(62, &mut end_c);
     res?;
     if keep.part_gen == 0 {
         return Err(err_msg("the replacement retains one unpacked part"));
     }
-    let mut pc = F2tCall::default().with_ptrs([batch, (&raw const keep).cast_mut().cast()]);
+    let mut pc = F2tCall::default().ptrs((batch, (&raw const keep).cast_mut()));
     host_call(58, &mut pc)
 }
 
-pub fn sql_pack_drain(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_pack_drain(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     // SAFETY: `CSiftPartitionEntry` is POD.
     let mut e: CSiftPartitionEntry = unsafe { zeroed() };
-    let mut fc = F2tCall::default().with_ptrs([rel.raw()]).with_u([1]);
+    let mut fc = F2tCall::default().p(0, rel.raw()).with_u([1]);
     fc.p[2] = (&raw mut e).cast();
     host_call(51, &mut fc)?;
     if !fc.b[0] {
         return Err(err_msg("the packed test partition exists"));
     }
     let version = fc.u[1];
-    let mut rc = F2tCall::default().with_ptrs([rel.raw()]);
+    let mut rc = F2tCall::default().p(0, rel.raw());
     host_call(53, &mut rc)?;
 
     let mut bc = F2tCall::default()
-        .with_ptrs([rel.raw(), (&raw const e).cast_mut().cast()])
+        .ptrs((rel.raw(), (&raw const e).cast_mut()))
         .with_u([version]);
     host_call(55, &mut bc)?;
     let batch = bc.p[2];
 
     let res = (|| -> Result<bool, SiftError> {
         drain_parts(rel.raw(), batch, &e, version)?;
-        let mut pc = F2tCall::default().with_ptrs([batch]);
+        let mut pc = F2tCall::default().p(0, batch);
         host_call(59, &mut pc)?;
         Ok(pc.b[0])
     })();
-    let mut ec = F2tCall::default().with_ptrs([batch]);
+    let mut ec = F2tCall::default().p(0, batch);
     let _ = host_call(60, &mut ec);
     Ok(SqlRet::bool(res?))
 }
 
-pub fn sql_pack_pending(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_pack_pending(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let blk = arg_i64(fcinfo, 1)? as u32;
-    let mut sc = F2tCall::default().with_ptrs([rel.raw()]);
+    let mut sc = F2tCall::default().p(0, rel.raw());
     host_call(82, &mut sc)?;
     let root = sc.i[0];
     let holdoff = sc.u[0];
@@ -555,7 +552,7 @@ pub fn sql_pack_pending(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::i32(count))
 }
 
-pub fn sql_pack_stats(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_pack_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let u = pg_usage()?;
     // SAFETY: backend-local `sift_owner_stats`.
     let ow = unsafe { sift_owner_stats.vals };

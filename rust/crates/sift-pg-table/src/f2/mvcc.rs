@@ -6,7 +6,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_table_am::gcache::PagePdelLru;
 
 use crate::common::{SNAPSHOT_DIRTY, SNAPSHOT_MVCC, err_from_buf};
@@ -32,7 +32,7 @@ use crate::pg_leaf::mvcc::{
 ///
 /// # Safety
 /// `v`, `rel`, and `snap` must be valid pointers.
-pub unsafe fn sift_rs_tbl_f2_vis_begin(v: *mut c_void, rel: *mut c_void, snap: *mut c_void) {
+pub unsafe fn sift_rs_tbl_f2_vis_begin(v: *mut c_void, rel: *mut HostRel, snap: *mut c_void) {
     let next_epoch = PD_EPOCHS.with(|c| {
         let e = c.get().wrapping_add(1);
         c.set(e);
@@ -105,7 +105,7 @@ pub unsafe fn sift_rs_tbl_f2_vis_granule(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_tbl_f2_vis_scan_dirty_row(
     v: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut *mut c_void,
     gb: *mut c_void,
     row: u16,
@@ -167,7 +167,7 @@ pub unsafe fn sift_rs_tbl_f2_vis_scan_dirty_row(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_predicate_scan(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -210,7 +210,9 @@ pub unsafe fn sift_rs_mv_page_pdel_get(
     let mut bytes: usize = 0;
     unsafe { pdel_build_in_try(vis, part_id, pd_head, cx, &mut index, &mut bytes) }?;
     let limit = sift_cache_scan_bytes();
-    let evicted = pdel.cache.insert_within_budget(key, index, bytes, limit);
+    let evicted = pdel
+        .cache
+        .insert_within_budget(key, index.cast(), bytes, limit);
     // SAFETY: frees evicted `SiftPendDelIndex` handles and writes `idx_out`.
     unsafe {
         for old_idx in evicted {

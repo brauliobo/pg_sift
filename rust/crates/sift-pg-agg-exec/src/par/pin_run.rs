@@ -74,7 +74,7 @@ pub struct CSiftAggPinRun {
     d: CSiftAggPinDesc,
     spec: *const CSiftAggSpec,
     stats: *mut CSiftAggScanStats,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     win: *mut c_void,
     grp: *mut c_void,
     sink: *mut c_void,
@@ -235,7 +235,7 @@ pub unsafe fn pinrun_new_inner(
     d: *const CSiftAggPinDesc,
     spec: *const CSiftAggSpec,
     st: *mut CSiftAggScanStats,
-    idx: *mut c_void,
+    idx: *mut sift_abi::HostRel,
     snap: *mut c_void,
     ok: *const c_void,
     parg: *mut c_void,
@@ -253,7 +253,7 @@ pub unsafe fn pinrun_new_inner(
         (*r).index = idx;
         (*r).win = c_try(|| {
             sift_pin_win_new(
-                idx,
+                idx.cast(),
                 snap,
                 (*d).leaf,
                 (*d).nleaves,
@@ -386,7 +386,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                                 (&raw const PIN_OPS).cast(),
                                 r.cast(),
                                 ar,
-                                idx,
+                                idx.cast(),
                             )
                         })?;
                         Ok((ar.cast(), done))
@@ -529,7 +529,7 @@ pub unsafe extern "C" fn sift_agg_pin_begin(
     g: *mut CSiftAggGroup,
     st: *mut CSiftAggScanStats,
     first: *const c_int,
-    idx: *mut c_void,
+    idx: *mut sift_abi::HostRel,
     snap: *mut c_void,
     ok: *const c_void,
     parg: *mut c_void,

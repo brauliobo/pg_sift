@@ -6,7 +6,7 @@ use core::ptr;
 
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::patch::{CPatchCheckView, CRepatchView};
@@ -24,13 +24,13 @@ use sift_pg_base::abi::{SAGG_SRC_ATTR, SIFT_CDCOL_IS_NULL};
 // ---- card_shm ----
 
 pub(crate) unsafe fn sift_f2e_pg_card_shm_attach(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     bytes: usize,
     failed_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     *failed_out = false;
-    let mut a = F2AggLeafArgs::ws(13, 0).ps([rel]).us_arr([bytes as u64]);
+    let mut a = F2AggLeafArgs::ws(13, 0).ptrs((rel,)).us_arr([bytes as u64]);
     if unsafe { call_b(101, &mut a, err) } != SiftStatus::Ok {
         *failed_out = true;
         return ptr::null_mut();
@@ -41,7 +41,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_attach(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cr: *const c_void,
     plan: *const c_void,
     slabs: &mut bool,
@@ -58,11 +58,11 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
     fblk: &mut u32,
     tparts: &mut u32,
 ) {
-    let ra = unsafe { F2AggLeafArgs::default().ps([rel]).qa(21) };
+    let ra = unsafe { F2AggLeafArgs::default().ptrs((rel,)).qa(21) };
     let ca = unsafe {
         F2AggLeafArgs::ws(15, 0)
             .bs_arr([true])
-            .ps([cr.cast_mut()])
+            .ptrs((cr.cast_mut(),))
             .qb(101)
     };
     let pa = unsafe { qb(101, 6, 0, &[plan.cast_mut()]) };
@@ -88,7 +88,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     card_cx: *mut c_void,
     key: *const CCardShmKey,
     tlr: u64,
@@ -111,7 +111,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
     let old = unsafe { pg_mcxt_switch(card_cx.cast()) };
     let mut al = F2AggLeafArgs::default()
         .ws_arr([7, ncols, nparts, n_sample])
-        .ps([rel, card_cx]);
+        .ptrs((rel, card_cx));
     let st = unsafe { call_b(101, &mut al, err) };
     unsafe { pg_mcxt_switch(old) };
     if st != SiftStatus::Ok || al.p[0].is_null() {
@@ -124,9 +124,9 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
         .ss_arr([stride as i32, n_joints as i32, n_sample as i32])
         .us_arr([tlr, tg, tb, rrows])
         .bs_arr([false, kr.is_table, all_parts, true, kr.has_l0])
-        .ps([fv, key.cast_mut().cast()]);
+        .ptrs((fv, key.cast_mut()));
     unsafe { call_b(101, &mut wr, err) };
-    let mut rd = F2AggLeafArgs::ws(8, 0).bs_arr([true]).ps([fv]);
+    let mut rd = F2AggLeafArgs::ws(8, 0).bs_arr([true]).ptrs((fv,));
     unsafe { call_b(101, &mut rd, err) };
     unsafe {
         *out = CCardShmViewImport {
@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_export_view(
     let rd = unsafe {
         F2AggLeafArgs::ws(8, 0)
             .bs_arr([true])
-            .ps([fv.cast_mut()])
+            .ptrs((fv.cast_mut(),))
             .qb(101)
     };
     unsafe {
@@ -203,7 +203,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_agg_at(
     let a = unsafe {
         F2AggLeafArgs::default()
             .ss_arr([3, j])
-            .ps([pa.cast_mut(), pb.cast_mut()])
+            .ptrs((pa.cast_mut(), pb.cast_mut()))
             .qb(106)
     };
     *src_out = a.w[1];
@@ -312,7 +312,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
         F2AggLeafArgs::default()
             .ws_arr([18])
             .ss_arr([0, i32::from(attno)])
-            .ps([(&raw mut it).cast(), oa.p[3]])
+            .ptrs((&raw mut it, oa.p[3]))
             .qb(102)
     };
     let mut n = 0u16;
@@ -362,14 +362,14 @@ pub(crate) unsafe fn sift_f2e_pg_repatch_apply(
     let mut a = F2AggLeafArgs::default()
         .ws_arr([4, u32::from(n)])
         .ss_arr([6, m])
-        .ps([
-            cd.cast_mut().cast(),
-            o.cast_mut().cast(),
+        .ptrs((
+            cd.cast_mut(),
+            o.cast_mut(),
             gran,
-            want.cast_mut().cast(),
-            rows.cast_mut().cast(),
-            values.cast_mut().cast(),
-            isnull.cast_mut().cast(),
-        ]);
+            want.cast_mut(),
+            rows.cast_mut(),
+            values.cast_mut(),
+            isnull.cast_mut(),
+        ));
     unsafe { call_b(103, &mut a, err) == SiftStatus::Ok && a.b[0] }
 }

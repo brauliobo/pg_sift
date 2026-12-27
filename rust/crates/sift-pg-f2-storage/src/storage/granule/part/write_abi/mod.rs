@@ -265,17 +265,17 @@ pub fn col_set_key_leaf(c: *mut CColIn, v: bool) {
 #[inline]
 pub fn col_xplen(c: *const CColIn) -> *const u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *c.cast::<u8>().add(80).cast() }
+    unsafe { *c.byte_add(80).cast() }
 }
 #[inline]
 pub fn col_promo(c: *const CColIn) -> *const CColPromo {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *c.cast::<u8>().add(112).cast() }
+    unsafe { *c.byte_add(112).cast() }
 }
 #[inline]
 pub fn col_set_promo(c: *mut CColIn, p: *const CColPromo) {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *c.cast::<u8>().add(112).cast::<*const CColPromo>() = p }
+    unsafe { *c.byte_add(112).cast::<*const CColPromo>() = p }
 }
 
 pub(crate) use crate::storage::l0::rowbuf::CRows;

@@ -7,7 +7,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::host::p_list_free;
@@ -216,7 +216,7 @@ pub(crate) unsafe fn sift_pg_dim_plan_read_fs(
 /* ---- Transform Log / Derived Dependents / Subxact ---- */
 
 pub(crate) unsafe fn sift_pg_transform_part_blocks(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     keep: *const c_void,
     ext_out: *mut *mut CSiftExtent,
@@ -241,7 +241,7 @@ pub(crate) unsafe fn sift_pg_transform_part_blocks(
 }
 
 pub(crate) unsafe fn sift_pg_transform_to_scope_log(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     log: *mut CSiftLineageLog,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
@@ -255,7 +255,7 @@ pub(crate) unsafe fn sift_pg_transform_to_scope_log(
 }
 
 pub(crate) unsafe fn sift_pg_transform_find_lineage_ref(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     sref: *mut CSiftManifestScopeRef,
     found_out: &mut bool,
     err: *mut SiftErrBuf,
@@ -264,7 +264,7 @@ pub(crate) unsafe fn sift_pg_transform_find_lineage_ref(
     unsafe {
         *found_out = false;
         let st = super::pg_storage::sift_f2s_pg_col_meta_read_transform_find_lineage_ref(
-            rel,
+            rel.cast(),
             sref.cast(),
             &raw mut a_u1,
             err,
@@ -275,7 +275,7 @@ pub(crate) unsafe fn sift_pg_transform_find_lineage_ref(
 }
 
 pub(crate) unsafe fn sift_pg_transform_prepare_generic(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pid: u64,
     in_p: *const u8,
     st_sz: usize,
@@ -319,7 +319,7 @@ pub(crate) unsafe fn sift_pg_transform_prepare_generic(
 }
 
 pub(crate) unsafe fn sift_pg_transform_attach_draft(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pid: u64,
     dr_raw: *mut c_void,
     in_p: *const u8,
@@ -382,7 +382,7 @@ pub(crate) unsafe fn sift_pg_transform_attach_draft(
 }
 
 pub(crate) unsafe fn sift_pg_transform_abort(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pr: *mut ScopeLineagePrepared,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -395,7 +395,7 @@ pub(crate) unsafe fn sift_pg_transform_abort(
     }
 }
 
-unsafe fn transform_root_present(rel: *mut c_void) -> bool {
+unsafe fn transform_root_present(rel: *mut HostRel) -> bool {
     let mut rv: crate::shared::CSiftTransformRootView = unsafe { core::mem::zeroed() };
     if unsafe { crate::host::sift_transform_read_root(rel, &mut rv) } {
         unsafe {
@@ -408,7 +408,7 @@ unsafe fn transform_root_present(rel: *mut c_void) -> bool {
 }
 
 pub(crate) unsafe fn sift_pg_transform_has_folded_check(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ret: *const u64,
     nret: u32,
     donly: bool,
@@ -430,7 +430,7 @@ pub(crate) unsafe fn sift_pg_transform_has_folded_check(
 }
 
 pub(crate) unsafe fn sift_pg_transform_root_exists(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     exists_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -441,7 +441,7 @@ pub(crate) unsafe fn sift_pg_transform_root_exists(
 }
 
 pub(crate) unsafe fn sift_pg_transform_read_part_ev(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pt: *mut c_void,
     flags_out: *mut u32,
     srcs_out: *mut *mut u64,
@@ -494,7 +494,7 @@ pub(crate) unsafe fn sift_pg_transform_read_part_ev(
 }
 
 pub(crate) unsafe fn sift_pg_transform_prune_gens(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     gens: *const u64,
     ngens: u32,
     mver: u64,
@@ -532,7 +532,7 @@ pub(crate) unsafe fn sift_pg_transform_prune_gens(
 }
 
 pub(crate) unsafe fn sift_pg_w6b_transform_repoint(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cur: *const CSiftManifestScopeRef,
     upd: *const CSiftManifestScopeRef,
     err: *mut SiftErrBuf,
@@ -545,7 +545,7 @@ pub(crate) unsafe fn sift_pg_w6b_transform_repoint(
 }
 
 pub(super) unsafe fn collect_derived_vec(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     preagg: bool,
     err: *mut SiftErrBuf,
 ) -> Result<Vec<u32>, SiftStatus> {
@@ -569,7 +569,7 @@ pub(super) unsafe fn collect_derived_vec(
     let base = unsafe { super::phase_stats::sift_pg_rel_oid(rel) };
     let is_ix = unsafe { sift_pg_rel_is_index(rel) };
     let h = if is_ix {
-        let indrelid = unsafe { super::pg_reads::sift_f2s_pg_index_heap_oid(rel) as u32 };
+        let indrelid = unsafe { super::pg_reads::sift_f2s_pg_index_heap_oid(rel.cast()) as u32 };
         let mut oa_p0: *mut c_void = core::ptr::null_mut();
         crate::check_status(unsafe {
             super::pg_storage::sift_f2s_pg_table_open_collect_derived_vec(
@@ -580,13 +580,13 @@ pub(super) unsafe fn collect_derived_vec(
         })?;
         oa_p0
     } else {
-        rel
+        rel.cast()
     };
     let mut la_p1: *mut c_void = core::ptr::null_mut();
     let st3 =
         unsafe { super::pg_storage::sift_f2s_pg_relation_get_index_list(h, &raw mut la_p1, err) };
     if st3 != SiftStatus::Ok {
-        if h != rel {
+        if h != rel.cast() {
             unsafe { super::pg_reads::sift_f2s_pg_table_close(h, 1) };
         }
         return Err(st3);
@@ -596,8 +596,8 @@ pub(super) unsafe fn collect_derived_vec(
     let mut out = Vec::new();
     let cleanup = |oids: *mut c_void, h: *mut c_void| {
         p_list_free(oids as usize as u64);
-        if h != rel {
-            unsafe { super::pg_close_share(h) };
+        if h != rel.cast() {
+            unsafe { super::pg_close_share(h.cast()) };
         }
     };
     for i in 0..n {
@@ -623,7 +623,7 @@ pub(super) unsafe fn collect_derived_vec(
         }
     }
     p_list_free(oids as usize as u64);
-    if h != rel {
+    if h != rel.cast() {
         unsafe { super::pg_reads::sift_f2s_pg_table_close(h, 1) };
     }
     Ok(out)

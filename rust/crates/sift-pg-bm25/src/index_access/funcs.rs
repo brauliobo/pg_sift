@@ -106,7 +106,7 @@ struct MatchCache {
 }
 
 fn get_match_cache<'a>(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     args: &Bm25aFuncArgs,
     q_bytes: &[u8],
     index: u32,
@@ -213,7 +213,7 @@ fn detoast_bytes(d: u64) -> Result<(*mut c_void, *const u8, usize), SiftError> {
     Ok((t, p, l.max(0) as usize))
 }
 
-fn parse_query_impl(fcinfo: *mut c_void) -> Result<Option<*mut c_void>, SiftError> {
+fn parse_query_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Option<*mut c_void>, SiftError> {
     let mut args = Bm25aFuncArgs::default();
     unsafe { bm25a_fcinfo_inspect(fcinfo, &mut args) };
     if args.isnull[0] {
@@ -238,7 +238,7 @@ fn parse_query_impl(fcinfo: *mut c_void) -> Result<Option<*mut c_void>, SiftErro
     Ok(Some(out))
 }
 
-fn field_query_impl(fcinfo: *mut c_void) -> Result<Option<*mut c_void>, SiftError> {
+fn field_query_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Option<*mut c_void>, SiftError> {
     let mut args = Bm25aFuncArgs::default();
     unsafe { bm25a_fcinfo_inspect(fcinfo, &mut args) };
     if args.isnull[0] {
@@ -322,7 +322,10 @@ fn field_query_impl(fcinfo: *mut c_void) -> Result<Option<*mut c_void>, SiftErro
     Ok(Some(out))
 }
 
-fn match_text_impl(fcinfo: *mut c_void, with_index: bool) -> Result<bool, SiftError> {
+fn match_text_impl(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    with_index: bool,
+) -> Result<bool, SiftError> {
     let mut args = Bm25aFuncArgs::default();
     unsafe { bm25a_fcinfo_inspect(fcinfo, &mut args) };
     let idx = if with_index { args.vals[2] as u32 } else { 0 };
@@ -335,7 +338,7 @@ fn match_text_impl(fcinfo: *mut c_void, with_index: bool) -> Result<bool, SiftEr
     Ok(hit)
 }
 
-fn match_any_impl(fcinfo: *mut c_void) -> Result<bool, SiftError> {
+fn match_any_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<bool, SiftError> {
     let mut args = Bm25aFuncArgs::default();
     unsafe { bm25a_fcinfo_inspect(fcinfo, &mut args) };
     let (_qt, qp, qlen) = detoast_bytes(args.vals[1])?;
@@ -357,7 +360,7 @@ fn match_any_impl(fcinfo: *mut c_void) -> Result<bool, SiftError> {
     res
 }
 
-fn highlight_impl(fcinfo: *mut c_void) -> Result<Option<*mut c_void>, SiftError> {
+fn highlight_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Option<*mut c_void>, SiftError> {
     let mut args = Bm25aFuncArgs::default();
     unsafe { bm25a_fcinfo_inspect(fcinfo, &mut args) };
     if args.isnull[0] || args.isnull[1] {
@@ -543,7 +546,7 @@ fn match_support_impl(req: *mut c_void) -> Result<*mut c_void, SiftError> {
     }
 }
 
-fn matchsel_impl(fcinfo: *mut c_void) -> Result<f64, SiftError> {
+fn matchsel_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<f64, SiftError> {
     let mut args = Bm25aFuncArgs::default();
     unsafe { bm25a_fcinfo_inspect(fcinfo, &mut args) };
     let root = args.vals[0] as usize as *mut c_void;
@@ -565,7 +568,7 @@ fn matchsel_impl(fcinfo: *mut c_void) -> Result<f64, SiftError> {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_parse_query(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     out_text: *mut *mut c_void,
     is_null_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -584,7 +587,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_parse_query(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_field_query(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     out_text: *mut *mut c_void,
     is_null_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -603,7 +606,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_field_query(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_match(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     with_index: bool,
     hit_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -617,7 +620,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_match(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_match_any(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     hit_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -630,7 +633,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_match_any(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_key_equal(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     eq_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -665,7 +668,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_key_equal(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_highlight(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     out_text: *mut *mut c_void,
     is_null_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -684,7 +687,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_highlight(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_score_only(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     is_max: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -736,7 +739,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_match_support(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_matchsel(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     sel_out: *mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -749,7 +752,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_matchsel(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_build_info(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     status_from_err(err, || {

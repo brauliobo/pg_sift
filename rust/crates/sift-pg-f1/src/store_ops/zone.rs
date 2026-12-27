@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::TEXTOID;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::src::{ScanKeyDataC, SiftAggSpecC};
@@ -71,7 +71,7 @@ pub extern "C" fn sift_rs_f1_dict_has_dict32(_relid: u32, _is_table: bool, _att:
 /// # Safety
 /// `q` and `econtext` must be valid pointers.
 pub(crate) unsafe extern "C" fn sift_rs_f1_zone_bind_quals(
-    _heap: *mut c_void,
+    _heap: *mut sift_abi::HostRel,
     q: *mut c_void,
     econtext: *mut c_void,
 ) {
@@ -84,7 +84,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_zone_bind_quals(
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe extern "C" fn sift_rs_f1_zone_compile_quals(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     indexqual: *mut c_void,
     _jsonqual: *mut c_void,
     cx: *mut HostMemCtx,
@@ -182,7 +182,7 @@ unsafe fn str_key(
 }
 
 pub(crate) unsafe fn f1_key_scan_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     keys: *const c_void,
     nkeys: c_int,
     spec: *const c_void,
@@ -275,7 +275,7 @@ pub(crate) unsafe fn f1_key_scan_impl(
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_f1_key_scan(
-    index: *mut c_void,
+    index: *mut HostRel,
     keys: *const c_void,
     nkeys: c_int,
     spec: *const c_void,
@@ -289,7 +289,7 @@ pub unsafe fn sift_rs_f1_key_scan(
 }
 
 pub(crate) unsafe fn f1_star_prunes_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     star: *const c_void,
     scan: &mut SiftF1ScanC,
 ) -> Result<(), SiftError> {
@@ -367,7 +367,7 @@ pub(crate) unsafe fn f1_star_prunes_impl(
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_f1_star_prunes(
-    index: *mut c_void,
+    index: *mut HostRel,
     star: *const c_void,
     scan: *mut SiftF1ScanC,
 ) -> Result<(), SiftError> {
@@ -381,7 +381,7 @@ pub unsafe fn sift_rs_f1_star_prunes(
 pub(crate) unsafe fn sift_rs_f1_zone_scan_table(
     spec: *const c_void,
     g: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     quals: *const c_void,
     snap: *mut c_void,
     nskip: c_int,
@@ -407,7 +407,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_table(
             zone_fold_run_try(
                 spec,
                 g,
-                rel,
+                rel.cast(),
                 true,
                 clauses,
                 estate,
@@ -430,7 +430,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_table(
 pub(crate) unsafe fn sift_rs_f1_zone_scan_run(
     spec: *const c_void,
     g: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     keys: *const c_void,
     nkeys: c_int,
     snap: *mut c_void,
@@ -460,7 +460,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_run(
             zone_fold_run_try(
                 spec,
                 g,
-                index,
+                index.cast(),
                 false,
                 quals,
                 ptr::null_mut(),
@@ -483,8 +483,8 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_run(
 pub(crate) unsafe fn sift_rs_f1_zone_scan_arms(
     cohort: *mut c_void,
     arms: *const c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *const c_void,
     nkeys: c_int,
     snap: *mut c_void,

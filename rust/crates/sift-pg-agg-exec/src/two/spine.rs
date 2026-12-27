@@ -110,7 +110,7 @@ unsafe fn dim_pair(
     ri: *const c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut io = CTgvIo::default().integers(&[0]).pointers(&[ri.cast_mut()]);
+    let mut io = CTgvIo::default().integers(&[0]).ptrs((ri.cast_mut(),));
     unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
     let [equality, null_safe_value, ..] = io.b;
     if !equality {
@@ -128,9 +128,9 @@ unsafe fn dim_pair(
         let [_, _, right_expr, ..] = io.p;
         crate::two::plan::two_phvs(right_expr, t, eb)
     }?;
-    let mut hl = CTgvIo::default().integers(&[7]).pointers(&[l]);
+    let mut hl = CTgvIo::default().integers(&[7]).ptrs((l,));
     unsafe { two_call(TWO_OP_NODE, &mut hl, eb) }?;
-    let mut hr = CTgvIo::default().integers(&[7]).pointers(&[r]);
+    let mut hr = CTgvIo::default().integers(&[7]).ptrs((r,));
     unsafe { two_call(TWO_OP_NODE, &mut hr, eb) }?;
     let [left_volatile, ..] = hl.b;
     let [right_volatile, ..] = hr.b;
@@ -182,9 +182,7 @@ unsafe fn decompose_join(
     let mut depth = 0usize;
     while depth < 256 {
         depth += 1;
-        let mut io = CTgvIo::default()
-            .integers(&[1])
-            .pointers(&[p.cast_mut(), t.rel]);
+        let mut io = CTgvIo::default().integers(&[1]).ptrs((p.cast_mut(), t.rel));
         unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
         let [_, path_kind, ..] = io.i;
         if path_kind == 1 {
@@ -209,7 +207,7 @@ unsafe fn decompose_join(
         let dim_child = if in_outer { inner } else { outer };
         let mut uio = CTgvIo::default()
             .integers(&[2])
-            .pointers(&[dim_child, arms_child, t.rel]);
+            .ptrs((dim_child, arms_child, t.rel));
         unsafe { two_call(TWO_OP_PLAN, &mut uio, eb) }?;
         let [unique_dimension, projected, ..] = uio.b;
         let k =
@@ -239,7 +237,7 @@ unsafe fn dim_join(
     let dkind = unsafe { (*t.dim.add(dim_idx as usize)).kind };
     for i in 0..n {
         let ri = list_nth_ptr(restrictlist, i);
-        let mut rio = CTgvIo::default().integers(&[3]).pointers(&[ri]);
+        let mut rio = CTgvIo::default().integers(&[3]).ptrs((ri,));
         unsafe { two_call(TWO_OP_PLAN, &mut rio, eb) }?;
         let [pushed_down, ..] = rio.b;
         let post = dkind != TWO_DIM_INNER && dkind != TWO_DIM_SEMI && pushed_down;
@@ -296,12 +294,12 @@ unsafe fn try_join_path(
     let mut dnattrs = Vec::with_capacity(steps.len());
     for (d, step) in steps.iter().enumerate() {
         let (valid, dimension_rows, dimension_width, columns, relids, cheapest) = unsafe {
-            super::ops::dimension_info(t.root, step.dim)
+            super::ops::dimension_info(t.root.cast(), step.dim)
                 .map_err(|e| crate::guard::write_error(eb, &e))
         }?;
         // SAFETY: `t.dim` covers `steps.len()`.
         let dim = unsafe { &mut *t.dim.add(d) };
-        dim.rel = step.dim;
+        dim.rel = step.dim.cast();
         dim.rels = relids;
         dim.path = cheapest;
         dim.kind = step.kind;
@@ -337,7 +335,7 @@ pub unsafe fn two_candidates(
     input: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let mut io = CTgvIo::default().integers(&[6]).pointers(&[root, input]);
+    let mut io = CTgvIo::default().integers(&[6]).ptrs((root, input));
     unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
     let [_, relation_kind, ..] = io.i;
     if relation_kind == 1 {
@@ -362,7 +360,7 @@ pub unsafe fn two_candidates(
         }
         let mut cio = CTgvIo::default()
             .integers(&[7, i64::from(idx)])
-            .pointers(&[root]);
+            .ptrs((root,));
         unsafe { two_call(TWO_OP_PLAN, &mut cio, eb) }?;
         let [candidate, ..] = cio.b;
         if candidate {
@@ -380,7 +378,7 @@ pub unsafe fn two_from(
     cand: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut io = CTgvIo::default().integers(&[8]).pointers(&[cand, t.input]);
+    let mut io = CTgvIo::default().integers(&[8]).ptrs((cand, t.input));
     unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
     t.rel = cand;
     let [relation_id, ..] = io.u;
@@ -402,7 +400,7 @@ pub unsafe fn two_from(
             for d in 0..trial.ndims {
                 let mut cio = CTgvIo::default()
                     .integers(&[9])
-                    .pointers(&[unsafe { (*trial.dim.add(d as usize)).path }]);
+                    .ptrs((unsafe { (*trial.dim.add(d as usize)).path },));
                 unsafe { two_call(TWO_OP_PLAN, &mut cio, eb) }?;
                 dcost += cio.f[0];
             }
@@ -446,7 +444,7 @@ pub unsafe fn two_pack_dims(
             r = unsafe { pg_bms_add_member(r, m, eb) }?;
         }
         let dp = list_nth_ptr(custom_plans, narms + d);
-        let mut tio = CTgvIo::default().integers(&[10]).pointers(&[dp]);
+        let mut tio = CTgvIo::default().integers(&[10]).ptrs((dp,));
         unsafe { two_call(TWO_OP_PLAN, &mut tio, eb) }?;
         let [_, target_list, ..] = tio.p;
         let tl = target_list;
@@ -461,12 +459,12 @@ pub unsafe fn two_pack_dims(
      -> Result<*mut c_void, SiftStatus> {
         let mut mio = CTgvIo::default()
             .integers(&[11, i64::from(ndims), i64::from(outer_dim)])
-            .pointers(&[
+            .ptrs((
                 node,
-                rels_v.as_ptr().cast_mut().cast(),
-                tlists_v.as_ptr().cast_mut().cast(),
-                offs_v.as_ptr().cast_mut().cast(),
-            ])
+                rels_v.as_ptr().cast_mut(),
+                tlists_v.as_ptr().cast_mut(),
+                offs_v.as_ptr().cast_mut(),
+            ))
             .flags(&[earlier_inner]);
         unsafe { two_call(TWO_OP_PLAN, &mut mio, eb) }?;
         let [_, _, _, _, rewritten, ..] = mio.p;
@@ -500,13 +498,13 @@ pub unsafe fn two_outer_parallel_safe(
     having: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut io = CTgvIo::default().integers(&[12]).pointers(&[
+    let mut io = CTgvIo::default().integers(&[12]).ptrs((
         t.root,
         t.inputs,
         having,
         output_rel,
         t.post_quals,
-    ]);
+    ));
     unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
     let [inputs_safe, ..] = io.b;
     if !inputs_safe {
@@ -524,12 +522,12 @@ pub unsafe fn two_outer_parallel_safe(
                 return Ok(false);
             }
         }
-        let mut dio = CTgvIo::default().integers(&[13]).pointers(&[
+        let mut dio = CTgvIo::default().integers(&[13]).ptrs((
             t.root,
             dm.cell_keys,
             dm.spine_keys,
             dm.match_quals,
-        ]);
+        ));
         unsafe { two_call(TWO_OP_PLAN, &mut dio, eb) }?;
         let [dimension_safe, ..] = dio.b;
         if !dimension_safe {

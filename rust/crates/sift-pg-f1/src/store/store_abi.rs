@@ -13,7 +13,7 @@ use crate::store::store_upd_ops::{dir_update_rs, store_update_rs};
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
 pub(crate) unsafe fn f1c_init_new_pages_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     first: u32,
     n: u32,
     ptype: u16,
@@ -37,7 +37,7 @@ pub(crate) unsafe fn f1c_init_new_pages_rs(
 }
 
 pub(crate) unsafe fn f1c_write_fl_chain_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     blks: *const u32,
     k: i32,
     ext: *const CSiftFreeExtent,
@@ -99,7 +99,7 @@ pub(crate) unsafe fn f1c_write_fl_chain_rs(
 }
 
 pub(crate) unsafe fn f1c_fl_walk_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     metabuf: i32,
     cb: extern "C" fn(*const CFreePageView, *mut c_void) -> bool,
     ctx: *mut c_void,
@@ -121,7 +121,7 @@ pub(crate) unsafe fn f1c_fl_walk_rs(
 }
 
 pub(crate) unsafe fn f1c_meta_set_fl_hwm_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     metabuf: i32,
     new_head: u32,
     set_hwm: bool,
@@ -148,7 +148,7 @@ pub(crate) unsafe fn f1c_meta_set_fl_hwm_rs(
 }
 
 pub(crate) unsafe fn f1c_live_rewrite_page_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     blk: u32,
     generation: u64,
     nbytes: u32,
@@ -224,7 +224,7 @@ pub(crate) unsafe extern "C" fn f1c_bound_of(
 }
 
 pub(crate) unsafe fn f1c_ref_span_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     refs: *const CSiftChainRef,
     n: u32,
     keys: *const c_void,
@@ -264,7 +264,7 @@ pub(crate) unsafe fn f1c_ref_span_rs(
 }
 
 pub(crate) unsafe fn f1c_write_new_pages_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     blks: *const u32,
     images: *const u8,
     n: i32,
@@ -295,7 +295,7 @@ pub(crate) unsafe fn f1c_write_new_pages_rs(
 }
 
 pub(crate) fn f1c_err_no_free_below_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     below: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -315,7 +315,7 @@ pub(crate) fn f1c_err_no_free_below_rs(
 }
 
 pub(crate) fn f1c_err_live_corrupt_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     detail: &str,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -326,7 +326,7 @@ pub(crate) fn f1c_err_live_corrupt_rs(
 }
 
 pub(crate) fn f1c_err_format_newer_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     major: u16,
     minor: u16,
     err: *mut SiftErrBuf,
@@ -347,7 +347,7 @@ pub(crate) fn f1c_err_format_newer_rs(
 }
 
 pub(crate) unsafe fn f1c_dir_has_page_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     generation: u64,
     ptype: u16,
     blk: u32,
@@ -404,7 +404,7 @@ pub(crate) unsafe fn f1c_dir_has_page_rs(
 }
 
 pub(crate) fn dir_read_segs_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     snap_out: &mut *mut CSiftDirSnapshot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -441,7 +441,7 @@ pub(crate) fn dir_read_segs_rs(
 }
 
 pub(crate) unsafe fn f1c_meta_peek_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     hash: *mut u32,
     flags: *mut u32,
     written: *mut bool,
@@ -476,8 +476,8 @@ pub(crate) struct F21Arg {
 pub(crate) unsafe extern "C" fn stamp_f21_cb(m: *mut c_void, arg: *mut c_void) -> bool {
     unsafe {
         let a = &mut *(arg.cast::<F21Arg>());
-        let fp = m.cast::<u8>().add(SIFT_META_OFF_FLAGS).cast::<u32>();
-        let mp = m.cast::<u8>().add(SIFT_META_OFF_MINOR).cast::<u16>();
+        let fp = m.byte_add(SIFT_META_OFF_FLAGS).cast::<u32>();
+        let mp = m.byte_add(SIFT_META_OFF_MINOR).cast::<u16>();
         let cur_f = ptr::read_unaligned(fp);
         let cur_m = ptr::read_unaligned(mp);
         if (cur_f & a.flag) != 0 && cur_m >= a.minor {
@@ -494,7 +494,7 @@ pub(crate) unsafe extern "C" fn stamp_f21_cb(m: *mut c_void, arg: *mut c_void) -
 }
 
 pub(crate) unsafe fn f1c_meta_upgrade_bm25_f21_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     flag: u32,
     minor: u16,
     changed: *mut bool,
@@ -520,16 +520,14 @@ pub(crate) unsafe extern "C" fn rekey_cb(
 ) {
     unsafe {
         ptr::write_unaligned(
-            m.cast::<u8>()
-                .add(SIFT_META_OFF_ANALYZER_HASH)
-                .cast::<u32>(),
+            m.byte_add(SIFT_META_OFF_ANALYZER_HASH).cast::<u32>(),
             *(arg.cast::<u32>()),
         );
     }
 }
 
 pub(crate) fn f1c_rekey_layout_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     mut hash: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -543,7 +541,7 @@ pub(crate) fn f1c_rekey_layout_rs(
 }
 
 pub(crate) unsafe fn f1c_new_gen_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     gen_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -562,7 +560,7 @@ pub(crate) unsafe fn f1c_new_gen_rs(
 /* ---- Direct C-ABI exports (`core/f1/store/{store,int}.h`, `core/f1/freelist/int.h`) ---- */
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lock_meta(index: *mut c_void, mode: c_int) -> i32 {
+pub unsafe extern "C" fn lock_meta(index: *mut sift_abi::HostRel, mode: c_int) -> i32 {
     unsafe {
         pg_rs_call_out(index, INVALID_BUFFER, |b, eb| {
             lock_meta_rs(index, mode, b, eb)
@@ -571,7 +569,7 @@ pub unsafe extern "C" fn lock_meta(index: *mut c_void, mode: c_int) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dir_version(index: *mut c_void) -> u32 {
+pub unsafe extern "C" fn sift_dir_version(index: *mut sift_abi::HostRel) -> u32 {
     let mut v = 0u32;
     unsafe {
         pg_rs_call(index, |eb| {
@@ -588,7 +586,7 @@ pub unsafe extern "C" fn sift_dir_version(index: *mut c_void) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dir_read(index: *mut c_void) -> *mut CSiftDirSnapshot {
+pub unsafe extern "C" fn sift_dir_read(index: *mut sift_abi::HostRel) -> *mut CSiftDirSnapshot {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |s, eb| {
             dir_read_rs(index, true, ptr::null(), s, eb)
@@ -598,7 +596,7 @@ pub unsafe extern "C" fn sift_dir_read(index: *mut c_void) -> *mut CSiftDirSnaps
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_read_range(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     keys: *const c_void,
 ) -> *mut CSiftDirSnapshot {
     unsafe {
@@ -609,7 +607,9 @@ pub unsafe extern "C" fn sift_dir_read_range(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dir_read_segs(index: *mut c_void) -> *mut CSiftDirSnapshot {
+pub unsafe extern "C" fn sift_dir_read_segs(
+    index: *mut sift_abi::HostRel,
+) -> *mut CSiftDirSnapshot {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |s, eb| {
             dir_read_segs_rs(index, s, eb)
@@ -619,7 +619,7 @@ pub unsafe extern "C" fn sift_dir_read_segs(index: *mut c_void) -> *mut CSiftDir
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn store_update(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     chg: *const CSiftDirChange,
     publish: bool,
     published: *mut c_void,
@@ -632,6 +632,9 @@ pub unsafe extern "C" fn store_update(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dir_update(index: *mut c_void, chg: *const CSiftDirChange) {
+pub unsafe extern "C" fn sift_dir_update(
+    index: *mut sift_abi::HostRel,
+    chg: *const CSiftDirChange,
+) {
     unsafe { store_update(index, chg, true, ptr::null_mut()) };
 }

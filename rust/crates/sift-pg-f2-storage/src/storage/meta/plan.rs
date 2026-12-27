@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_F2_FMT_2_4;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftMetaInlineHeader};
 use sift_f2_wire::page::crc32c;
 
@@ -451,7 +451,7 @@ pub unsafe fn sift_col_meta_plan_cache_put_peek(locator: *const CRelFileLocator,
 /// Direct C-ABI entrypoint for `sift_col_meta_read_tail_inline`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_read_tail_inline(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     inline_entries: *mut *mut c_void,
     n: *mut c_int,
     tail_buf: *mut u8,
@@ -483,7 +483,7 @@ pub unsafe extern "C" fn sift_col_meta_read_tail_inline(
 /// Direct C-ABI entrypoint for `sift_col_meta_read_tail`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_read_tail(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     tail_buf: *mut u8,
     tail_cap: usize,
     tail_len_out: *mut usize,
@@ -505,7 +505,7 @@ pub unsafe extern "C" fn sift_col_meta_read_tail(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_col_meta_read_tail_inline`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_meta_read_tail_inline(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     inline_entries: *mut *mut c_void,
     n: *mut c_int,
     tail_buf: *mut u8,

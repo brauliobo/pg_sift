@@ -409,13 +409,13 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                             *cp.add(sl as usize) = 0;
                             let dst = out.add(nout as usize * 56);
                             ptr::write_bytes(dst, 0, 56);
-                            wr_off(dst.cast(), 0, attno);
-                            wr_off(dst.cast(), 8, kdup.p[1]);
-                            wr_off(dst.cast(), 16, CStr::from_ptr(key).to_bytes().len() as u32);
-                            wr_off(dst.cast(), 20, SIFT_DYNP_STR_EQ);
-                            wr_off(dst.cast(), 40, cp);
-                            wr_off(dst.cast(), 48, sl);
-                            wr_off(dst.cast(), 53, sift_agg_json_text_unambiguous(cp.cast()));
+                            wr_off(dst, 0, attno);
+                            wr_off(dst, 8, kdup.p[1]);
+                            wr_off(dst, 16, CStr::from_ptr(key).to_bytes().len() as u32);
+                            wr_off(dst, 20, SIFT_DYNP_STR_EQ);
+                            wr_off(dst, 40, cp);
+                            wr_off(dst, 48, sl);
+                            wr_off(dst, 53, sift_agg_json_text_unambiguous(cp.cast()));
                         }
                         nout += 1;
                         continue;
@@ -495,12 +495,12 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
             unsafe {
                 let dst = out.add(nout as usize * 56);
                 ptr::write_bytes(dst, 0, 56);
-                wr_off(dst.cast(), 0, attno);
-                wr_off(dst.cast(), 8, kdup.p[1]);
-                wr_off(dst.cast(), 16, CStr::from_ptr(key).to_bytes().len() as u32);
-                wr_off(dst.cast(), 52, guarded);
+                wr_off(dst, 0, attno);
+                wr_off(dst, 8, kdup.p[1]);
+                wr_off(dst, 16, CStr::from_ptr(key).to_bytes().len() as u32);
+                wr_off(dst, 52, guarded);
                 wr_off(
-                    dst.cast(),
+                    dst,
                     20,
                     if is_eq {
                         SIFT_DYNP_I64_EQ
@@ -508,8 +508,8 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                         SIFT_DYNP_I64_RANGE
                     },
                 );
-                wr_off(dst.cast(), 24, lo);
-                wr_off(dst.cast(), 32, hi);
+                wr_off(dst, 24, lo);
+                wr_off(dst, 32, hi);
             }
             nout += 1;
         }

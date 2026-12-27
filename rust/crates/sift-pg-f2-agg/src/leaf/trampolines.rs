@@ -36,8 +36,8 @@ use sift_pg_f2_storage::storage::common::pg_rs_call;
 /* ---- agg_small / agg_datum_sink / agg_plan_injective / preagg_live_elem ---- */
 
 pub unsafe extern "C" fn sift_agg_price_preagg(
-    root: *mut c_void,
-    rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
     base: u32,
     spec: *mut c_void,
     scan: *const c_void,
@@ -232,7 +232,7 @@ pub unsafe extern "C" fn sift_f2_store_compile_quals(
 ) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_f2_store_compile_quals(r, st, q, jq, cx.cast(), out.cast(), eb)
+            sift_r3_rs_f2_store_compile_quals(r.cast(), st, q, jq, cx.cast(), out.cast(), eb)
         });
     }
 }
@@ -245,7 +245,7 @@ pub(crate) unsafe extern "C" fn sift_f2_store_bind_quals(
 ) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_f2_store_bind_quals(r, st, q.cast(), ec, eb)
+            sift_r3_rs_f2_store_bind_quals(r.cast(), st, q.cast(), ec, eb)
         });
     }
 }

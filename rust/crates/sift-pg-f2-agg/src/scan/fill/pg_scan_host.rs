@@ -11,7 +11,7 @@ pub(crate) use crate::leaf::ops::{
 };
 use core::ffi::{c_char, c_int, c_void};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::stats::colstat::CRelFileLocator;
 use sift_pg_table::col::api::SiftColSchema;
@@ -143,8 +143,8 @@ impl ScanRelation {
         unsafe { args.ptr_a(A_REL_OPEN_CLOSE, err) }
     }
 
-    pub(crate) unsafe fn close(self, rel: *mut c_void, release_lock: bool, err: *mut SiftErrBuf) {
-        let args = F2AggLeafArgs::ws(6 + self as u32, i32::from(release_lock)).ps([rel]);
+    pub(crate) unsafe fn close(self, rel: *mut HostRel, release_lock: bool, err: *mut SiftErrBuf) {
+        let args = F2AggLeafArgs::ws(6 + self as u32, i32::from(release_lock)).ptrs((rel,));
         unsafe { args.run_a(A_REL_OPEN_CLOSE, err) };
     }
 }

@@ -103,7 +103,7 @@ pub unsafe fn sift_rs_col_delta_head_mask(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_read_captured_chain(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     tv: *const c_void,
     smv: u64,
@@ -113,7 +113,9 @@ pub unsafe fn sift_rs_col_delta_read_captured_chain(
 ) -> Result<(), sift_host::SiftError> {
     crate::guard::host_try(|eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_cdi_read_captured_try(rel, entry, tv, smv, prune, chain, loaded_out, eb) }
+        unsafe {
+            sift_r3_cdi_read_captured_try(rel.cast(), entry, tv, smv, prune, chain, loaded_out, eb)
+        }
     })?;
     Ok(())
 }
@@ -123,7 +125,7 @@ pub unsafe fn sift_rs_col_delta_read_captured_chain(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_load_chain(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     smv: u64,
     chain: *mut CSiftColDeltaChain,
@@ -131,7 +133,9 @@ pub unsafe fn sift_rs_col_delta_load_chain(
 ) -> Result<(), sift_host::SiftError> {
     crate::guard::host_try(|eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_cdi_load_pruned_try(rel, entry, smv, ptr::null(), chain, loaded_out, eb) }
+        unsafe {
+            sift_r3_cdi_load_pruned_try(rel.cast(), entry, smv, ptr::null(), chain, loaded_out, eb)
+        }
     })?;
     Ok(())
 }
@@ -142,7 +146,7 @@ pub unsafe fn sift_rs_col_delta_load_chain(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_delta_load_map_pruned(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     tv: *const c_void,
     prune: *const CSiftColDeltaPrune,
@@ -156,7 +160,16 @@ pub unsafe fn sift_rs_col_delta_load_map_pruned(
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         unsafe {
             sift_r3_cdi_load_map_pruned_try(
-                rel, entry, tv, prune, ngranules, vis, smv, settled, map_out, eb,
+                rel.cast(),
+                entry,
+                tv,
+                prune,
+                ngranules,
+                vis,
+                smv,
+                settled,
+                map_out,
+                eb,
             )
         }
     })?;
@@ -169,7 +182,7 @@ pub unsafe fn sift_rs_col_delta_load_map_pruned(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_delta_part_att_bloom(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     tv: *const c_void,
     part: *const c_void,
@@ -181,7 +194,17 @@ pub unsafe fn sift_rs_col_delta_part_att_bloom(
     crate::guard::host_try(|eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         unsafe {
-            sift_r3_cdi_part_att_bloom_try(rel, entry, tv, part, vis, ver, inputs, bloom_out, eb)
+            sift_r3_cdi_part_att_bloom_try(
+                rel.cast(),
+                entry,
+                tv,
+                part,
+                vis,
+                ver,
+                inputs,
+                bloom_out,
+                eb,
+            )
         }
     })?;
     Ok(())
@@ -192,7 +215,7 @@ pub unsafe fn sift_rs_col_delta_part_att_bloom(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_plan(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut c_void,
     loc: *const c_void,
     old: *mut c_void,
@@ -211,7 +234,7 @@ pub unsafe fn sift_rs_col_delta_plan(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_stage_plan(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     plan: *const c_void,
     cid: u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -227,7 +250,7 @@ pub unsafe fn sift_rs_col_delta_stage_plan(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_fresh_entry(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
     out_entry: *mut c_void,

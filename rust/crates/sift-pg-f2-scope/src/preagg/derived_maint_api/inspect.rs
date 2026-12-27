@@ -9,13 +9,13 @@ use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 #[inline]
 unsafe fn sift_host_derived_status_run_pg(
     row: *mut c_void,
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     base: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     read_cb: unsafe extern "C" fn(
+        *mut sift_abi::HostRel,
         *mut c_void,
-        *mut c_void,
-        *mut c_void,
+        *mut sift_abi::HostRel,
         *const c_void,
         bool,
         *mut CDerivedStatusReadOut,
@@ -82,7 +82,8 @@ use crate::f2::preagg::common::{
     SIFT_DERIVED_DIAG_HAS_DIRTY, SIFT_DERIVED_READY,
 };
 
-type DerivedPartFn = unsafe extern "C" fn(*mut c_void, u64, *const SiftPartDesc, *mut c_void);
+type DerivedPartFn =
+    unsafe extern "C" fn(*mut sift_abi::HostRel, u64, *const SiftPartDesc, *mut c_void);
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -127,7 +128,7 @@ use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_inspect_parts(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     meta: *const c_void,
     visit: Option<DerivedPartFn>,
     arg: *mut c_void,
@@ -154,7 +155,7 @@ pub unsafe extern "C" fn sift_derived_inspect_parts(
                 sift_host_derived_check_interrupts();
                 let idx = *reps.add(i as usize);
                 cb(
-                    index,
+                    index.cast(),
                     u64::from(part_id),
                     &(*ledger.records.add(idx as usize)).part,
                     arg,
@@ -176,7 +177,7 @@ pub unsafe extern "C" fn sift_derived_inspect_parts(
 }
 
 unsafe fn compute_derived_state(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     header: *const SiftDerivedLinkHeader,
 ) -> u8 {
@@ -234,7 +235,7 @@ pub(crate) unsafe fn derived_ledger_gens(ledger: *const SiftDerivedLedger) -> c_
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_note_unusable(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     header: *const SiftDerivedLinkHeader,
     arm: *const c_char,
@@ -252,8 +253,8 @@ unsafe extern "C" fn plan_is_inc_cb(parts: *const c_void, nparts: c_int, dirty_p
 }
 
 unsafe fn derived_dirty_summary(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     meta: *const c_void,
     binding: *const c_void,
     ledger: *const SiftDerivedLedger,
@@ -371,9 +372,9 @@ unsafe fn derived_dirty_summary(
 }
 
 unsafe extern "C" fn status_read_cb(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     base: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     meta: *const c_void,
     check_lag: bool,
     out: *mut CDerivedStatusReadOut,
@@ -502,9 +503,9 @@ unsafe extern "C" fn status_due_cb(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_status(
     row: *mut c_void,
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     base: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
 ) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_STATUS);
     // SAFETY: delegates PG subxact + `StatusRow` formatting to thin PG shim.

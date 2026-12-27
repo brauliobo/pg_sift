@@ -354,12 +354,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
         let mut ht = vec![u32::MAX; ht_cap];
         for c in 0..nc {
             // SAFETY: `c < nc` lies within `gcells`.
-            let grp = unsafe {
-                &*gcells
-                    .cast::<u8>()
-                    .add(c * csize)
-                    .cast::<SiftPreaggGroupHdr>()
-            };
+            let grp = unsafe { &*gcells.byte_add(c * csize).cast::<SiftPreaggGroupHdr>() };
             let mut slot = (cell_key_hash(grp.dim_null_mask, &grp.keys, ndims) as usize) & ht_mask;
             while ht[slot] != u32::MAX {
                 slot = (slot + 1) & ht_mask;
@@ -385,12 +380,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
             while ht[slot] != u32::MAX {
                 let cand = ht[slot] as usize;
                 // SAFETY: `cand < nc` lies within `gcells`.
-                let grp = unsafe {
-                    &*gcells
-                        .cast::<u8>()
-                        .add(cand * csize)
-                        .cast::<SiftPreaggGroupHdr>()
-                };
+                let grp = unsafe { &*gcells.byte_add(cand * csize).cast::<SiftPreaggGroupHdr>() };
                 if grp.dim_null_mask == nullmask && grp.keys[..ndims] == keys[..ndims] {
                     cell_idx = Some(cand);
                     break;

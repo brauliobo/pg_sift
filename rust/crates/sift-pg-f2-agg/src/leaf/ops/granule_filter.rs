@@ -1,7 +1,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::scan::chunk_filter::sift_f2_cfilt_apply_res;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
@@ -18,8 +18,8 @@ use sift_pg_f2_storage::storage::abi::consts::SIFT_CFILT_WORDS;
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_map_month_day_pair(
     root: *mut c_void,
-    rel: *mut c_void,
-    heap: *mut c_void,
+    rel: *mut sift_abi::HostRel,
+    heap: *mut HostRel,
     base: *mut c_void,
     spec: *const c_void,
     indexes: *mut c_void,
@@ -42,7 +42,7 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
     } else {
         base
     };
-    let mut rd = F2AggLeafArgs::ws(6, 8).ps([root, rel, heap, base_idx, spec.cast_mut()]);
+    let mut rd = F2AggLeafArgs::ws(6, 8).ptrs((root, rel, heap, base_idx, spec.cast_mut()));
     let st = unsafe { call_b(103, &mut rd, err) };
     if st != SiftStatus::Ok {
         return st;
@@ -82,10 +82,10 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
             return st;
         }
         let idx_rel = ix_a.p[0];
-        let mut da = F2AggLeafArgs::ws(6, 7).ps([heap, idx_rel, base]);
+        let mut da = F2AggLeafArgs::ws(6, 7).ptrs((heap, idx_rel, base));
         let st = unsafe { call_b(103, &mut da, err) };
         let def = da.p[0];
-        let mut cl = F2AggLeafArgs::ws(7, 1).ps([idx_rel]);
+        let mut cl = F2AggLeafArgs::ws(7, 1).ptrs((idx_rel,));
         unsafe { call_a(A_REL_OPEN_CLOSE, &mut cl, err) };
         if st != SiftStatus::Ok {
             return st;
@@ -96,7 +96,7 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
                 && def_r.lookup_decl.is_null()
                 && def_r.group_leaf == group_leaf
             {
-                let mut ma = F2AggLeafArgs::ws(5, 21).ps([def]);
+                let mut ma = F2AggLeafArgs::ws(5, 21).ptrs((def,));
                 unsafe { call_b(103, &mut ma, err) };
                 if month_oid == 0 && ma.b[0] {
                     month_oid = ix_oid;
@@ -115,7 +115,7 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
             let mut va = F2AggLeafArgs::default()
                 .ws_arr([5, check_oid])
                 .ss_arr([20])
-                .ps([vl]);
+                .ptrs((vl,));
             unsafe { call_b(103, &mut va, err) };
             if !va.p[0].is_null()
                 && unsafe { core::ffi::CStr::from_ptr(va.p[0].cast::<c_char>()).to_bytes() }
@@ -128,13 +128,13 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
         let n = unsafe { pg_list_len(vl) };
         for i in 0..n {
             let entry = unsafe { pg_list_nth(vl, i) };
-            let mut iv = F2AggLeafArgs::ws(1, 0).ps([unsafe { pg_list_nth(entry, 0) }]);
+            let mut iv = F2AggLeafArgs::ws(1, 0).ptrs((unsafe { pg_list_nth(entry, 0) },));
             unsafe { call_a(12, &mut iv, err) };
             let oid = iv.s[0] as u32;
             if oid == month_oid || oid == day_oid {
                 continue;
             }
-            let mut ap = F2AggLeafArgs::ws(5, 0).ps([kept, entry]);
+            let mut ap = F2AggLeafArgs::ws(5, 0).ptrs((kept, entry));
             let st = unsafe { call_a(A_LIST_OP, &mut ap, err) };
             if st != SiftStatus::Ok {
                 return st;
@@ -176,12 +176,12 @@ pub unsafe extern "C" fn sift_rs_f2_gf_load_cols(
     };
     let ld = unsafe {
         F2AggLeafArgs::ws(13, 0)
-            .ps([ga.p[0], ga.p[2], chunks_ptr.cast_mut().cast()])
+            .ptrs((ga.p[0], ga.p[2], chunks_ptr.cast_mut()))
             .ss_arr([0, ncols])
             .qb(102)
     };
     let bytes = ld.u[0];
-    let _nb = unsafe { F2AggLeafArgs::ws(1, 1).ps([ctx]).us_arr([bytes]).qb(105) };
+    let _nb = unsafe { F2AggLeafArgs::ws(1, 1).ptrs((ctx,)).us_arr([bytes]).qb(105) };
     bytes
 }
 
@@ -236,12 +236,17 @@ pub unsafe extern "C" fn sift_rs_f2_gf_load_whole(
     }
     let ld = unsafe {
         F2AggLeafArgs::ws(13, 0)
-            .ps([rel, lg, want.as_ptr().cast_mut().cast()])
+            .ptrs((rel, lg, want.as_ptr().cast_mut()))
             .ss_arr([0, want.len() as c_int])
             .qb(102)
     };
     unsafe { *bytes = ld.u[0] };
-    let _nb = unsafe { F2AggLeafArgs::ws(1, 1).ps([ctx]).us_arr([ld.u[0]]).qb(105) };
+    let _nb = unsafe {
+        F2AggLeafArgs::ws(1, 1)
+            .ptrs((ctx,))
+            .us_arr([ld.u[0]])
+            .qb(105)
+    };
     true
 }
 
@@ -273,12 +278,7 @@ pub unsafe extern "C" fn sift_rs_f2_gf_eval(
         F2AggLeafArgs::default()
             .ws_arr([1])
             .ss_arr([2, slot])
-            .ps([
-                ctx,
-                active.cast(),
-                mask.as_mut_ptr().cast(),
-                recheck.as_mut_ptr().cast(),
-            ])
+            .ptrs((ctx, active, mask.as_mut_ptr(), recheck.as_mut_ptr()))
             .qb(105)
     };
     if !unsafe {

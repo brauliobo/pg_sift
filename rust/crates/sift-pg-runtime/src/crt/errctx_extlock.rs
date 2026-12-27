@@ -13,7 +13,7 @@ pub(crate) use crate::crt::host::memory_transactions::{
 pub(crate) use crate::crt::host::runtime::sift_r3_host_rel_lock_id;
 use core::cell::Cell;
 use core::ffi::{c_char, c_void};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::{CLockRelId, INVALID_OID, copy_cstr, set_err, sift_r3_host_check_interrupts};
 
@@ -271,12 +271,12 @@ static EXTEND_OWNER_MARKER: u8 = 0;
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_extension_prepare(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: freezes errctx scopes and primes `sift_catalog()`.
     unsafe {
-        sift_errctx_freeze(rel);
+        sift_errctx_freeze(rel.cast());
         sift_r3_host_catalog_prime(err)
     }
 }
@@ -286,7 +286,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_extension_prepare(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_extension_lock(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: prepares then acquires relation extension lock inside `SIFT_HOST_TRY`.
@@ -303,7 +303,7 @@ pub unsafe extern "C" fn sift_rs_r3_extension_lock(
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub(crate) unsafe fn sift_extension_held(rel: *mut c_void) -> bool {
+pub(crate) unsafe fn sift_extension_held(rel: *mut HostRel) -> bool {
     // SAFETY: `LockHeldByMe` is infallible.
     unsafe { sift_r3_host_ext_held(sift_r3_host_rel_lock_id(rel)) }
 }
@@ -321,11 +321,11 @@ pub extern "C" fn sift_extension_any_held() -> bool {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_extension_unlock(rel: *mut c_void) {
+pub unsafe extern "C" fn sift_extension_unlock(rel: *mut HostRel) {
     // SAFETY: releases extension lock, thaws errctx, runs test hook.
     unsafe {
         sift_r3_host_unlock_rel_ext(rel);
-        sift_errctx_thaw(rel);
+        sift_errctx_thaw(rel.cast());
         sift_r3_host_dir_test_unlocked();
     }
 }
@@ -335,13 +335,13 @@ pub unsafe extern "C" fn sift_extension_unlock(rel: *mut c_void) {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_extension_release(rel: *mut c_void) {
+pub unsafe extern "C" fn sift_extension_release(rel: *mut HostRel) {
     // SAFETY: checks whether held and either unlocks or thaws.
     unsafe {
         if sift_extension_held(rel) {
             sift_extension_unlock(rel);
         } else {
-            sift_errctx_thaw(rel);
+            sift_errctx_thaw(rel.cast());
         }
     }
 }
@@ -351,7 +351,7 @@ pub unsafe extern "C" fn sift_extension_release(rel: *mut c_void) {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_extend_zeroed_to_bas(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     nblocks: u32,
     bas: *mut c_void,
     out_buf: *mut i32,
@@ -374,7 +374,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_extend_zeroed_to_bas(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_extend_zeroed_to(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     nblocks: u32,
     out_buf: *mut i32,
     err: *mut SiftErrBuf,
@@ -391,7 +391,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_extend_zeroed_to(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_extend_zeroed_locked_to(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     mut eof: u32,
     nblocks: u32,
     out_eof: *mut u32,

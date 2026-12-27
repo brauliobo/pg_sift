@@ -7,7 +7,7 @@ use core::{ptr, slice};
 use std::cell::RefCell;
 use std::collections::HashSet;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::route_reader::{
     RouteReaderErr, SafeRouteReader, i64_in_sorted, route_mask_worth, route_time_bounds_safe,
     sort_route_parts,
@@ -21,7 +21,7 @@ const _: () = assert!(core::mem::size_of::<CSiftScopeRoutePart>() == 24);
 
 /// Host I/O callbacks supplied by `route.c` (all wrapped in `SIFT_HOST_TRY`).
 pub type RouteReadSecFn = unsafe extern "C" fn(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: *const c_void,
     off: u64,
@@ -44,7 +44,7 @@ pub type RouteCrc32cFn = unsafe extern "C" fn(data: *const u8, len: usize) -> u3
 /// Heap-allocated safe route reader handle owned by `RouteMetaSlot`.
 #[derive(Debug)]
 struct RouteReaderHandle {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: *const c_void,
     read_sec: RouteReadSecFn,
@@ -75,7 +75,7 @@ thread_local! {
 /// All callback pointers and `ok_out`/`rawlen_out`/`handle_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_route_reader_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: *const c_void,
     sec_len: u64,
@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_open(
 ///
 /// # Safety
 /// `handle` must be null or returned by `sift_rs_f2b_route_reader_open`.
-pub(crate) unsafe fn sift_rs_f2b_route_reader_bind(handle: *mut c_void, rel: *mut c_void) {
+pub(crate) unsafe fn sift_rs_f2b_route_reader_bind(handle: *mut c_void, rel: *mut HostRel) {
     if !handle.is_null() {
         // SAFETY: `handle` points to a live `RouteReaderHandle`.
         unsafe { (*handle.cast::<RouteReaderHandle>()).rel = rel };

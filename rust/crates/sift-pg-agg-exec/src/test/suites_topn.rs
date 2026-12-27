@@ -1,7 +1,7 @@
 //! Rust-backed SQL test suites for `sift._test_agg_explain`, `sift._test_topn*`,
 //! `sift._test_f64_order`, and `sift._test_window_tail_tie` (`#[cfg(feature = "testing")]`).
 
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_char};
 use core::mem::MaybeUninit;
 use std::sync::Mutex;
 
@@ -21,7 +21,10 @@ use crate::test::pg_host::{
 
 static LAST_TOPN_STATS: Mutex<Option<SiftTournStats>> = Mutex::new(None);
 
-pub fn run_agg_explain(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
+pub fn run_agg_explain(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> TestResult<(u64, bool)> {
     let scenario = fc_i32(fcinfo, 0, err)?;
     let fmt = fc_string(fcinfo, 1, err)?;
     let (_, v_null, nargs) = fc_arg(fcinfo, 2, err)?;
@@ -112,7 +115,10 @@ pub fn run_agg_explain(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<
     Ok((str_to_text_datum(&out, err)?, false))
 }
 
-pub fn run_topn(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
+pub fn run_topn(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> TestResult<(u64, bool)> {
     let rsi = init_srf(fcinfo, err)?;
     let workers = fc_i32(fcinfo, 13, err)?;
     if !(1..=8).contains(&workers) {
@@ -283,7 +289,10 @@ fn range_bound(keys: &[(Vec<i64>, Vec<bool>)], col: usize, from: usize, to: usiz
     b
 }
 
-pub fn run_topn_stats(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
+pub fn run_topn_stats(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> TestResult<(u64, bool)> {
     let st = LAST_TOPN_STATS
         .lock()
         .ok()
@@ -300,12 +309,18 @@ pub fn run_topn_stats(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(
     Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
 }
 
-pub fn run_f64_order(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
+pub fn run_f64_order(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> TestResult<(u64, bool)> {
     let f = fc_f64(fcinfo, 0, err)?;
     Ok((f64_order_i64(f) as u64, false))
 }
 
-pub fn run_window_tail_tie(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
+pub fn run_window_tail_tie(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> TestResult<(u64, bool)> {
     let (vals, nulls) = read_i64_arr(fcinfo, 0, err)?;
     let gr = fc_i32(fcinfo, 1, err)?;
     if vals.is_empty() || gr <= 0 {

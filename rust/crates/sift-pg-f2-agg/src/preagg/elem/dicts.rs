@@ -75,7 +75,7 @@ unsafe fn make_key_dict(o: &CSiftF2GranOffer, pd: &CSiftPartDict) -> CSiftKeyDic
     // SAFETY: non-throwing C accessor for `o.desc->part_gen`.
     let pgen = unsafe { crate::abi_readers::desc_part_gen(o.desc.cast()) };
     // SAFETY: computes per-relation part dictionary generation.
-    let gen_id = unsafe { sift_agg_dict_gen(o.rel, pgen) };
+    let gen_id = unsafe { sift_agg_dict_gen(o.rel.cast(), pgen) };
     CSiftKeyDict {
         d: CSiftGranuleDict {
             n: pd.n,

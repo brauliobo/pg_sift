@@ -8,7 +8,7 @@ use core::{ptr, slice};
 
 use sift_abi::ffi::{CRelFileLocator, CSiftColDef};
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_SCOPE};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_f2_wire::page::crc32c;
 use sift_f2_wire::synopses::{
@@ -108,7 +108,7 @@ pub(crate) struct CSiftF2ScopeLayout {
 
 /// Pure-Rust replacement for `sift_f2b_hook_ctree_verify_part`.
 pub(crate) unsafe fn ctree_verify_part(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -245,7 +245,7 @@ pub(crate) unsafe fn ctree_verify_part(
 
 /// Pure-Rust replacement for `sift_f2b_hook_syn_collect`.
 pub(crate) unsafe fn syn_collect(
-    index: *mut c_void,
+    index: *mut HostRel,
     ledger_ptr: *const SiftDerivedLedger,
     raw_out: *mut CPlanSynopsisBuildRaw,
     err: *mut SiftErrBuf,
@@ -544,7 +544,7 @@ pub(crate) unsafe fn syn_tail_check(
 /// Pure-Rust replacement for `sift_f2b_hook_syn_fill_layout_apply`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn syn_fill_layout_apply(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     _owner: *mut c_void,
     store: *const c_void,
     time_leaf: i32,

@@ -6,7 +6,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
         20 => {
             vr.store = store_open_impl(vr.rel)?;
             let mut cio = CSiftF2PgIo {
-                p0: vr.rel,
+                p0: vr.rel.cast(),
                 cp0: vr.params,
                 p1: vr.cutoffs_buf.as_mut_ptr().cast(),
                 ..Default::default()
@@ -65,7 +65,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
             d2_op(
                 18,
                 &mut CSiftF2PgIo {
-                    p0: vr.rel,
+                    p0: vr.rel.cast(),
                     a: 0,
                     ..Default::default()
                 },
@@ -74,7 +74,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 d2_op(
                     18,
                     &mut CSiftF2PgIo {
-                        p0: vr.rel,
+                        p0: vr.rel.cast(),
                         p1: vr.trace_buf.as_mut_ptr().cast(),
                         a: 7,
                         ..Default::default()
@@ -83,7 +83,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
             }
             if !vr.ski {
                 let mut iio = CSiftF2PgIo {
-                    p0: vr.rel,
+                    p0: vr.rel.cast(),
                     b0: true,
                     ..Default::default()
                 };
@@ -114,13 +114,13 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
             d2_op(
                 18,
                 &mut CSiftF2PgIo {
-                    p0: vr.rel,
+                    p0: vr.rel.cast(),
                     a: 1,
                     ..Default::default()
                 },
             )?;
             let mut nb_io = CSiftF2PgIo {
-                p0: vr.rel,
+                p0: vr.rel.cast(),
                 ..Default::default()
             };
             c_op(6, &mut nb_io)?;
@@ -197,7 +197,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
             }
             vr.oldest_mxact = unsafe { sift_tbl_rowlock_vacuum_mxid(vr.rel, vr.oldest_mxact) };
             if vr.tr {
-                let _ = vc_reclaim_ex(vr.rel, true)?;
+                let _ = vc_reclaim_ex(vr.rel.cast(), true)?;
             }
             io.b0 = idef;
             io.b1 = asw;
@@ -245,7 +245,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
             let cand = vr.entries[io.i0 as usize];
             io.b0 = unsafe {
                 sift_vac_settle(
-                    vr.rel,
+                    vr.rel.cast(),
                     vr.store.cast(),
                     &cand,
                     CFullTransactionId { value: vr.old_fx },
@@ -274,7 +274,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
             d2_op(
                 15,
                 &mut CSiftF2PgIo {
-                    p0: vr.rel,
+                    p0: vr.rel.cast(),
                     u0: h,
                     ..Default::default()
                 },
@@ -282,7 +282,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
             d2_op(
                 17,
                 &mut CSiftF2PgIo {
-                    p0: vr.rel,
+                    p0: vr.rel.cast(),
                     b: io.a as u32,
                     c: vr.oldest_mxact,
                     b0: false,
@@ -328,7 +328,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 d2_op(
                     14,
                     &mut CSiftF2PgIo {
-                        p0: vr.rel,
+                        p0: vr.rel.cast(),
                         p1: vr.vc.indexes.cast(),
                         p2: vr.vc.stats.cast(),
                         cp0: vr.bs,
@@ -342,7 +342,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 d2_op(
                     13,
                     &mut CSiftF2PgIo {
-                        p0: vr.rel,
+                        p0: vr.rel.cast(),
                         p1: vr.vc.indexes.cast(),
                         a: vr.vc.nindexes as u32,
                         b0: false,
@@ -388,14 +388,14 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 d2_op(
                     15,
                     &mut CSiftF2PgIo {
-                        p0: vr.rel,
+                        p0: vr.rel.cast(),
                         u0: h,
                         ..Default::default()
                     },
                 )?;
                 let mt = crate::pg_leaf::read_col_meta(vr.rel)?;
                 let mut nb_io = CSiftF2PgIo {
-                    p0: vr.rel,
+                    p0: vr.rel.cast(),
                     ..Default::default()
                 };
                 c_op(6, &mut nb_io)?;
@@ -405,7 +405,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 d2_op(
                     17,
                     &mut CSiftF2PgIo {
-                        p0: vr.rel,
+                        p0: vr.rel.cast(),
                         a: nb_io.a,
                         b: lo as u32,
                         c: vr.oldest_mxact,
@@ -430,7 +430,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 },
             )?;
             let qb = unsafe { sift_fsm_stats_fast(vr.rel) }.quarantine_blocks;
-            if !(vr.tr && qb > 0 && vc_reclaim_ex(vr.rel, false)?) {
+            if !(vr.tr && qb > 0 && vc_reclaim_ex(vr.rel.cast(), false)?) {
                 let _ = unsafe { sift_fsm_reclaim(vr.rel) };
             }
             if vr.tr && !sift_maint_step_spent(sift_f2_step_budget()) {
@@ -470,7 +470,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
             d2_op(
                 18,
                 &mut CSiftF2PgIo {
-                    p0: vr.rel,
+                    p0: vr.rel.cast(),
                     p1: vr.trace_buf.as_mut_ptr().cast(),
                     a: 8,
                     b: vr.elevel as u32,
@@ -672,7 +672,7 @@ pub unsafe fn sift_vac_stage(
     df: *mut bool,
 ) -> bool {
     let mut vs = VacStageCtx {
-        rel: r,
+        rel: r.cast(),
         st: s.cast(),
         cand: unsafe { *c },
         oldest: o.value,
@@ -695,7 +695,7 @@ pub unsafe fn sift_vac_stage(
         ord_len: 0,
         cur_it: unsafe { zeroed() },
     };
-    unsafe { sift_vac_stage_run_c(r, ptr::from_mut(&mut vs).cast(), l, pl, df) }
+    unsafe { sift_vac_stage_run_c(r.cast(), ptr::from_mut(&mut vs).cast(), l, pl, df) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -711,7 +711,7 @@ pub unsafe extern "C" fn sift_vac_settle(
     l: *mut u64,
 ) -> bool {
     let mut sc = VacSettleCtx {
-        rel: r,
+        rel: r.cast(),
         st: s.cast(),
         cand: unsafe { *c },
         old: o.value,
@@ -724,7 +724,7 @@ pub unsafe extern "C" fn sift_vac_settle(
         meta: Vec::new(),
         shc: unsafe { zeroed() },
     };
-    unsafe { sift_vac_settle_run_c(r, ptr::from_mut(&mut sc).cast(), kd, l) }
+    unsafe { sift_vac_settle_run_c(r.cast(), ptr::from_mut(&mut sc).cast(), kd, l) }
 }
 
 #[unsafe(no_mangle)]
@@ -735,7 +735,7 @@ pub unsafe extern "C" fn sift_rs_f2_vacuum_entry(
     em: bool,
 ) {
     let mut vr = VacRunCtx {
-        rel: r,
+        rel: r.cast(),
         params,
         bs,
         em,
@@ -755,7 +755,7 @@ pub unsafe extern "C" fn sift_rs_f2_vacuum_entry(
         tgt_fx: 0,
         vc: VacCtx {
             cx: ptr::null_mut(),
-            rel: r,
+            rel: r.cast(),
             indexes: ptr::null_mut(),
             nindexes: 0,
             stats: ptr::null_mut(),
@@ -776,5 +776,5 @@ pub unsafe extern "C" fn sift_rs_f2_vacuum_entry(
         pcx: ptr::null_mut(),
         win_buf: None,
     };
-    unsafe { sift_tbl_f2_vacuum_run_c(r, ptr::from_mut(&mut vr).cast()) };
+    unsafe { sift_tbl_f2_vacuum_run_c(r.cast(), ptr::from_mut(&mut vr).cast()) };
 }

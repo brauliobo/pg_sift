@@ -5,7 +5,7 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::pg_prim::sift_cpg_rel_oid;
@@ -116,7 +116,7 @@ static SJ: RefCell<ScopeJournalGlobals> = RefCell::new(ScopeJournalGlobals::new(
 }
 
 pub(super) struct ScopeJournals {
-    index: *mut c_void,
+    index: *mut HostRel,
     scope: c_int,
     pub(super) n: usize,
     pub(super) rel: [*mut c_void; SIFT_SCOPE_JOURNALS],
@@ -128,7 +128,7 @@ pub(super) struct ScopeJournals {
 }
 
 impl ScopeJournals {
-    pub(super) fn empty(index: *mut c_void, scope: c_int) -> Self {
+    pub(super) fn empty(index: *mut HostRel, scope: c_int) -> Self {
         Self {
             index,
             scope,
@@ -146,20 +146,20 @@ impl ScopeJournals {
         while self.n > 0 {
             self.n -= 1;
             unsafe {
-                crate::pg_prim::sift_cpg_index_close(self.jidx[self.n], 0);
-                crate::pg_prim::sift_cpg_table_close(self.rel[self.n], 0);
+                crate::pg_prim::sift_cpg_index_close(self.jidx[self.n].cast(), 0);
+                crate::pg_prim::sift_cpg_table_close(self.rel[self.n].cast(), 0);
             }
         }
         Ok(())
     }
-    fn add(&mut self, rel: *mut c_void, joid: u32, lock: i64) -> Result<(), SiftError> {
+    fn add(&mut self, rel: *mut sift_abi::HostRel, joid: u32, lock: i64) -> Result<(), SiftError> {
         journal_step()?;
-        let mut c_index: *mut c_void = Default::default();
+        let mut c_index: *mut sift_abi::HostRel = Default::default();
         crate::guard::host_try(|eb| unsafe {
             crate::pg_prim::sift_cpg_index_open(joid, lock as i32, &mut c_index, eb)
         })?;
-        self.jidx[self.n] = c_index;
-        self.rel[self.n] = rel;
+        self.jidx[self.n] = c_index.cast();
+        self.rel[self.n] = rel.cast();
         self.n += 1;
         Ok(())
     }
@@ -191,7 +191,7 @@ pub(super) fn catmemo_begin(which: i32) -> Result<u64, SiftError> {
 }
 
 pub(super) fn journals_open(
-    index: *mut c_void,
+    index: *mut HostRel,
     scope: c_int,
     lock: i64,
     j_out: &mut ScopeJournals,
@@ -202,7 +202,7 @@ pub(super) fn journals_open(
     let mut c_fact: u64 = Default::default();
     crate::guard::host_try(|eb| unsafe {
         super::host_b2::specs_info(
-            index,
+            index.cast(),
             i64::from(scope),
             &mut c_count,
             &mut c_paths,
@@ -234,7 +234,7 @@ pub(super) fn journals_open(
         for j in 0..m.n {
             journal_step()?;
             j_out.skey[j] = m.skey[j];
-            let mut tc_relation: *mut c_void = Default::default();
+            let mut tc_relation: *mut sift_abi::HostRel = Default::default();
             crate::guard::host_try(|eb| unsafe {
                 crate::pg_prim::sift_cpg_table_open(
                     m.rel[j],
@@ -243,11 +243,11 @@ pub(super) fn journals_open(
                     eb,
                 )
             })?;
-            j_out.add(tc_relation, m.jidx[j], lock)?;
+            j_out.add(tc_relation.cast(), m.jidx[j], lock)?;
         }
         return Ok(true);
     }
-    let mut hc_relation: *mut c_void = Default::default();
+    let mut hc_relation: *mut sift_abi::HostRel = Default::default();
     crate::guard::host_try(|eb| unsafe {
         crate::pg_prim::sift_cpg_table_open(fact_oid, ACCESS_SHARE_LOCK, &mut hc_relation, eb)
     })?;
@@ -262,8 +262,8 @@ pub(super) fn journals_open(
             let mut rc_key: i64 = Default::default();
             crate::guard::host_try(|eb| unsafe {
                 super::host_b2::resolve_hop(
-                    heap,
-                    index,
+                    heap.cast(),
+                    index.cast(),
                     i64::from(scope),
                     j as i64,
                     &mut rc_relation,
@@ -281,7 +281,7 @@ pub(super) fn journals_open(
             let b = rc_key as i16;
             if joid == 0 {
                 if !rel.is_null() {
-                    unsafe { crate::pg_prim::sift_cpg_table_close(rel, 0) };
+                    unsafe { crate::pg_prim::sift_cpg_table_close(rel.cast(), 0) };
                 }
                 j_out.close()?;
                 return Ok(false);
@@ -292,11 +292,11 @@ pub(super) fn journals_open(
                 j_out.via = a;
                 j_out.member = b;
             }
-            j_out.add(rel, joid, lock)?;
+            j_out.add(rel.cast(), joid, lock)?;
         }
         Ok(true)
     })();
-    unsafe { crate::pg_prim::sift_cpg_table_close(heap, 0) };
+    unsafe { crate::pg_prim::sift_cpg_table_close(heap.cast(), 0) };
     let opened = loop_res?;
 
     if !opened {
@@ -316,8 +316,8 @@ pub(super) fn journals_open(
             skey: j_out.skey,
         };
         for j in 0..j_out.n {
-            entry.rel[j] = unsafe { sift_cpg_rel_oid(j_out.rel[j]) };
-            entry.jidx[j] = unsafe { sift_cpg_rel_oid(j_out.jidx[j]) };
+            entry.rel[j] = unsafe { sift_cpg_rel_oid(j_out.rel[j].cast()) };
+            entry.jidx[j] = unsafe { sift_cpg_rel_oid(j_out.jidx[j].cast()) };
         }
         SJ.with(|s| {
             let mut g = s.borrow_mut();
@@ -579,8 +579,8 @@ pub(super) fn journals_changed(
         crate::guard::host_try(|eb| unsafe {
             super::ffi::sift_sc_changed_by(
                 j.index,
-                j.rel[idx],
-                j.jidx[idx],
+                j.rel[idx].cast(),
+                j.jidx[idx].cast(),
                 stamp.add(idx),
                 snap,
                 cap,
@@ -609,7 +609,7 @@ pub(super) fn journals_changed(
         let mut gm_count: u32 = Default::default();
         crate::guard::host_try(|eb| unsafe {
             super::ffi::sift_sc_group_members(
-                j.rel[2],
+                j.rel[2].cast(),
                 snap,
                 &k[1],
                 j.via_btree,
@@ -682,7 +682,7 @@ pub(super) fn journals_changed(
 /// # Safety
 /// `index`, `out` must be valid.
 pub unsafe fn sift_rs_scope_has_journal(
-    index: *mut c_void,
+    index: *mut HostRel,
     scope: c_int,
     out: *mut bool,
 ) -> Result<(), SiftError> {
@@ -697,11 +697,14 @@ pub unsafe fn sift_rs_scope_has_journal(
 ///
 /// # Safety
 /// `index` must be valid.
-pub unsafe fn sift_rs_scope_two_paths(index: *mut c_void, out: &mut bool) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_scope_two_paths(
+    index: *mut HostRel,
+    out: &mut bool,
+) -> Result<(), SiftError> {
     let mut c_joined: bool = Default::default();
     crate::guard::host_try(|eb| unsafe {
         super::host_b2::specs_info(
-            index,
+            index.cast(),
             -1,
             &mut Default::default(),
             &mut Default::default(),
@@ -733,7 +736,7 @@ pub unsafe extern "C" fn sift_rs_scope_probe_arm(fail_at: c_int) {
 /// `index`, `counted_out`, and `eb` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_probe_open_close(
-    index: *mut c_void,
+    index: *mut HostRel,
     scope: c_int,
     counted_out: *mut c_int,
     eb: *mut SiftErrBuf,
@@ -753,7 +756,7 @@ pub unsafe extern "C" fn sift_rs_scope_probe_open_close(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_scope_take(
-    index: *mut c_void,
+    index: *mut HostRel,
     scope: c_int,
     snap: *mut c_void,
     stamp: *mut SiftConnStampC,
@@ -781,7 +784,7 @@ pub unsafe fn sift_rs_scope_take(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_scope_vouch(
-    index: *mut c_void,
+    index: *mut HostRel,
     scope: c_int,
     stamp: *const SiftConnStampC,
     snap: *mut c_void,
@@ -800,8 +803,8 @@ pub unsafe fn sift_rs_scope_vouch(
                 crate::guard::host_try(|eb| unsafe {
                     super::ffi::sift_sc_vouches(
                         j.index,
-                        j.rel[i],
-                        j.jidx[i],
+                        j.rel[i].cast(),
+                        j.jidx[i].cast(),
                         stamp.add(i),
                         snap,
                         &mut c_why,
@@ -825,7 +828,7 @@ pub unsafe fn sift_rs_scope_vouch(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_changed(
-    index: *mut c_void,
+    index: *mut HostRel,
     scope: c_int,
     stamp: *const SiftConnStampC,
     snap: *mut c_void,
@@ -857,13 +860,13 @@ pub unsafe fn sift_rs_scope_changed(
 /// `heap`, `index`, `out_att` must be valid.
 pub unsafe fn sift_rs_scope_journal_tagatt(
     owner: u32,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     out_att: &mut i16,
 ) -> Result<(), SiftError> {
     let mut c_att: i64 = Default::default();
     crate::guard::host_try(|eb| unsafe {
-        super::host_b2::tagatt(u64::from(owner), heap, index, &mut c_att, eb)
+        super::host_b2::tagatt(u64::from(owner), heap.cast(), index.cast(), &mut c_att, eb)
     })?;
     *out_att = c_att as i16;
     Ok(())
@@ -873,7 +876,7 @@ pub unsafe fn sift_rs_scope_journal_tagatt(
 ///
 /// # Safety
 /// `index` must be valid.
-pub unsafe fn sift_rs_scope_start(index: *mut c_void, read_after: bool) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_scope_start(index: *mut HostRel, read_after: bool) -> Result<(), SiftError> {
     let bc_upgrade = unsafe { crate::ks_host::sift_ks_binary_upgrade() };
     if bc_upgrade {
         return Ok(());
@@ -890,8 +893,8 @@ pub unsafe fn sift_rs_scope_start(index: *mut c_void, read_after: bool) -> Resul
             if journals_open(index, i as c_int, ACCESS_SHARE_LOCK as i64, ji)? {
                 for k in 0..ji.n {
                     all.push((ji.rel[k], ji.jidx[k], ji.skey[k]));
-                    rel_oids.push(unsafe { sift_cpg_rel_oid(ji.rel[k]) });
-                    jidx_oids.push(unsafe { sift_cpg_rel_oid(ji.jidx[k]) });
+                    rel_oids.push(unsafe { sift_cpg_rel_oid(ji.rel[k].cast()) });
+                    jidx_oids.push(unsafe { sift_cpg_rel_oid(ji.jidx[k].cast()) });
                 }
             }
         }
@@ -911,7 +914,7 @@ pub unsafe fn sift_rs_scope_start(index: *mut c_void, read_after: bool) -> Resul
             for &idx in &ordered[..nordered as usize] {
                 let (rel, jidx, skey) = all[idx as usize];
                 crate::guard::host_try(|eb| unsafe {
-                    super::ffi::sift_sc_enable(rel, jidx, read_after, skey, eb)
+                    super::ffi::sift_sc_enable(rel.cast(), jidx.cast(), read_after, skey, eb)
                 })?;
             }
         }
@@ -939,7 +942,14 @@ pub(super) fn take_journals_loop(
     for i in 0..j.n {
         let mut c_why: i32 = Default::default();
         crate::guard::host_try(|eb| unsafe {
-            super::ffi::sift_sc_take(j.rel[i], j.jidx[i], snap, stamp.add(i), &mut c_why, eb)
+            super::ffi::sift_sc_take(
+                j.rel[i].cast(),
+                j.jidx[i].cast(),
+                snap,
+                stamp.add(i),
+                &mut c_why,
+                eb,
+            )
         })?;
         let jwhy = c_why;
         if jwhy != SIFT_CONN_OK && why == SIFT_CONN_OK {

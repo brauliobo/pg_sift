@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::col::{SIFT_COLOP_IN, SIFT_COLOP_KEY_EXISTS};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{
     CPartDesc, CVariantExcSummary, pg_alloc, pg_free, sift_f2d_part_section,
@@ -80,7 +80,7 @@ fn pr_has_exc(pr: &CSiftF2PullPrune, g: u32, leaf: c_int, is_key_exists: bool) -
 
 pub unsafe fn sift_rs_f2_pull_prune_begin(
     pr: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     spec: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -183,7 +183,7 @@ pub unsafe fn sift_f2_time_window_clean_flags(
 }
 
 pub unsafe fn sift_rs_f2_time_window_clean(
-    index: *mut c_void,
+    index: *mut HostRel,
     e: *const c_void,
     w: *const CF2TimeWin,
     out: *mut CF2TimeWin,

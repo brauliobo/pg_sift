@@ -9,7 +9,7 @@ use core::ptr;
 use core::sync::atomic::{Ordering, fence};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
 use sift_f2_manifest::io::{SIFT_EXTLIST_CAP, decode_extlist_page, format_extlist_page};
 use sift_f2_wire::page::BLCKSZ;
@@ -30,7 +30,7 @@ use super::{
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftVisF2Guard {
-    pub index: *mut c_void,
+    pub index: *mut HostRel,
     pub scan_ver: u64,
     pub checked_ver: u64,
     pub part_id: u64,
@@ -125,7 +125,7 @@ pub(crate) unsafe fn sift_rs_extlist_decode_page(
 /// # Safety
 /// `rel`, `ext`, `out_head` must be valid; `guard` and `err` valid or null.
 pub unsafe fn sift_rs_extlist_write_guarded(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_gen: u64,
     part_id: u32,
     ext: *const CSiftExtent,
@@ -163,7 +163,7 @@ pub unsafe fn sift_rs_extlist_write_guarded(
 /// # Safety
 /// `rel` and `out_ext` must be valid; `pages`, `npages`, `err` valid or null.
 pub unsafe fn sift_rs_extlist_read(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     head: u32,
     part_gen: u64,
     part_id: u32,
@@ -230,7 +230,7 @@ unsafe { try_alloc(cx, count * size_of::<u32>(), false, false)?.cast() };
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_f2_begin(
     g: *mut CSiftVisF2Guard,
-    index: *mut c_void,
+    index: *mut HostRel,
     manifest_ver: u64,
 ) {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -288,7 +288,7 @@ pub unsafe fn sift_rs_vis_f2_part(
 /// # Safety
 /// `index` and `out_ver` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_vis_f2_manifest_now(
-    index: *mut c_void,
+    index: *mut HostRel,
     out_ver: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

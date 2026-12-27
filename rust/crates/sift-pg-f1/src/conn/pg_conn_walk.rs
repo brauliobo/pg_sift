@@ -9,7 +9,7 @@ use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::SiftMemTrackerC;
@@ -63,8 +63,8 @@ struct ConnWalkHandle {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_conn_journal_info(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     snap: *mut c_void,
     why_out: &mut c_int,
     lineage_out: &mut u64,
@@ -128,7 +128,7 @@ pub(crate) unsafe fn sift_r3_conn_journal_info(
 }
 
 pub(crate) unsafe fn sift_r3_conn_gen_of(
-    index: *mut c_void,
+    index: *mut HostRel,
     gen_out: *mut SiftConnGenC,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
@@ -155,7 +155,7 @@ pub(crate) unsafe fn sift_r3_conn_gen_of(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_conn_walk_begin(
-    index: *mut c_void,
+    index: *mut HostRel,
     log: *mut c_void,
     xmin: u32,
     adds: bool,
@@ -288,7 +288,7 @@ pub(crate) unsafe fn sift_r3_conn_tags_fill_cb(
     _index: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(1).i(1, 2).i(2, 7).p(0, tags.cast());
+    let mut r = SiftF1APgReq::sub(1).i(1, 2).i(2, 7).p(0, tags);
     status_from_res(unsafe { f1a2_try(1, &mut r) }, err)
 }
 
@@ -311,12 +311,12 @@ pub(crate) unsafe fn sift_r3_conn_keymap_hashes(
 }
 
 pub(crate) unsafe fn sift_r3_conn_wbuf_rows(
-    index: *mut c_void,
+    index: *mut HostRel,
     e: *const SiftSegEntry,
     is_wbuf_out: *mut bool,
     rows_out: *mut u64,
 ) -> Result<(), SiftError> {
-    let mut rwb = SiftF1APgReq::sub(10).p(1, e.cast_mut().cast());
+    let mut rwb = SiftF1APgReq::sub(10).p(1, e.cast_mut());
     unsafe { call3_infallible(0, &mut rwb) };
     let is_wb = rwb.b[0];
     let mut rows = 0u64;
@@ -343,7 +343,7 @@ pub(crate) unsafe fn sift_r3_conn_stamp_inserted_since(
     let mut r = SiftF1APgReq::sub(1)
         .i(1, 2)
         .i(2, 3)
-        .p(0, st.cast_mut().cast())
+        .p(0, st.cast_mut())
         .u(0, horizon);
     if unsafe { f1a2_try(1, &mut r) }.is_err() {
         return false;
@@ -384,8 +384,8 @@ pub(crate) unsafe fn sift_r3_conn_scan_keys(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_inserted_rows(
-    _heap: *mut c_void,
-    index: *mut c_void,
+    _heap: *mut sift_abi::HostRel,
+    index: *mut HostRel,
     stamp: *const SiftConnStampC,
 ) -> u64 {
     unsafe {
@@ -396,21 +396,21 @@ pub unsafe extern "C" fn sift_conn_inserted_rows(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_conn_resolve(heap: *mut c_void, index: *mut c_void) {
+pub unsafe extern "C" fn sift_conn_resolve(heap: *mut HostRel, index: *mut HostRel) {
     unsafe { pg_result(index, || sift_rs_conn_lifecycle(0, heap, index)) };
 }
 
-pub unsafe fn sift_conn_start(heap: *mut c_void, index: *mut c_void) {
+pub unsafe fn sift_conn_start(heap: *mut HostRel, index: *mut HostRel) {
     unsafe { pg_result(index, || sift_rs_conn_lifecycle(1, heap, index)) };
 }
 
-pub unsafe fn sift_conn_alter(index: *mut c_void) {
+pub unsafe fn sift_conn_alter(index: *mut HostRel) {
     unsafe { pg_result(index, || sift_rs_conn_lifecycle(2, ptr::null_mut(), index)) };
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_leaves(
-    index: *mut c_void,
+    index: *mut HostRel,
     defs: *mut SiftColDef,
     n: c_int,
     max: c_int,
@@ -425,8 +425,8 @@ pub unsafe extern "C" fn sift_conn_leaves(
 }
 
 pub unsafe fn sift_conn_find(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     fk: i16,
     parent_relid: u32,
     parent_key: i16,
@@ -450,14 +450,14 @@ pub unsafe fn sift_conn_find(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_conn_auto(heap: *mut c_void, index: *mut c_void) {
+pub unsafe extern "C" fn sift_conn_auto(heap: *mut HostRel, index: *mut HostRel) {
     unsafe { pg_result(index, || sift_rs_conn_auto(heap, index)) };
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_enable(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     read_after: bool,
     tag_att: i16,
 ) -> u64 {
@@ -469,7 +469,7 @@ pub unsafe extern "C" fn sift_conn_enable(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_conn_horizon(index: *mut c_void) -> u32 {
+pub unsafe extern "C" fn sift_conn_horizon(index: *mut HostRel) -> u32 {
     unsafe { pg_result_out(index, 0u32, |out| sift_rs_conn_horizon(index, out)) }
 }
 
@@ -489,8 +489,8 @@ pub unsafe extern "C" fn sift_conn_tags(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_take(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     resolve: *mut c_void,
     stamp: *mut SiftConnStampC,
     gen_out: *mut SiftConnGenC,
@@ -502,7 +502,7 @@ pub unsafe extern "C" fn sift_conn_take(
     }
 }
 
-pub unsafe fn sift_conn_gen(index: *mut c_void, gen_out: *mut SiftConnGenC) -> bool {
+pub unsafe fn sift_conn_gen(index: *mut HostRel, gen_out: *mut SiftConnGenC) -> bool {
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
             sift_rs_conn_gen(index, gen_out, out, eb)
@@ -512,8 +512,8 @@ pub unsafe fn sift_conn_gen(index: *mut c_void, gen_out: *mut SiftConnGenC) -> b
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_vouches(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stamp: *const SiftConnStampC,
     snap: *mut c_void,
 ) -> c_int {
@@ -527,8 +527,8 @@ pub unsafe extern "C" fn sift_conn_vouches(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_conn_changed_by(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stamp: *const SiftConnStampC,
     snap: *mut c_void,
     cap: u32,
@@ -545,8 +545,8 @@ pub unsafe extern "C" fn sift_conn_changed_by(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_changed(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stamp: *const SiftConnStampC,
     snap: *mut c_void,
     cap: u32,
@@ -576,8 +576,8 @@ pub unsafe extern "C" fn sift_conn_changed(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_jops_take(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     snap: *mut c_void,
     stamp: *mut SiftConnStampC,
 ) -> c_int {
@@ -586,7 +586,7 @@ pub unsafe extern "C" fn sift_rs_f1_jops_take(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_jops_state(
-    index: *mut c_void,
+    index: *mut HostRel,
     lineage: *mut u64,
     records: *mut u64,
 ) -> bool {
@@ -607,20 +607,23 @@ pub unsafe extern "C" fn sift_rs_f1_jops_state(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_jops_alter(_heap: *mut c_void, index: *mut c_void) {
+pub unsafe extern "C" fn sift_rs_f1_jops_alter(_heap: *mut sift_abi::HostRel, index: *mut HostRel) {
     unsafe { sift_conn_alter(index) };
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_jops_fill(index: *mut c_void, fcinfo: *mut c_void) -> usize {
+pub unsafe extern "C" fn sift_rs_f1_jops_fill(
+    index: *mut HostRel,
+    fcinfo: *mut sift_abi::HostCallInfo,
+) -> usize {
     unsafe { pg_result(index, || sift_rs_conn_fill_srf(index, fcinfo)) };
     0
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_cops_conn(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     fk: i16,
     parent: u32,
     key: i16,
@@ -632,7 +635,7 @@ pub unsafe extern "C" fn sift_rs_f1_cops_conn(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_cops_proof(
-    index: *mut c_void,
+    index: *mut HostRel,
     c: c_int,
     oldest: *mut SiftConnStampC,
     clean: *mut bool,
@@ -646,7 +649,7 @@ pub unsafe extern "C" fn sift_rs_f1_cops_proof(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_found_leaf(
-    index: *mut c_void,
+    index: *mut HostRel,
     lay: *const SiftSrcLayoutC,
     attno: c_int,
 ) -> *const SiftSrcLeafC {

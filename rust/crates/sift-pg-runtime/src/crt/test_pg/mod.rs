@@ -17,7 +17,7 @@ use core::ffi::{CStr, c_char, c_void};
 use std::ffi::CString;
 
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 pub(crate) use crate::f1::store::host::make_sqlstate;
 use crate::f1::store::host::{PG_ELEVEL_ERROR, SiftF1PgArgs, pg_op as f1_pg_op, raise_ereport};
@@ -35,8 +35,8 @@ pub(crate) struct SiftCoreTestArgs {
 }
 
 impl SiftCoreTestArgs {
-    fn pointers(mut self, values: &[*mut c_void]) -> Self {
-        self.p[..values.len()].copy_from_slice(values);
+    fn pointers(mut self, values: impl sift_pg_base::frame::FramePointers) -> Self {
+        values.write(&mut self.p);
         self
     }
     fn counts(mut self, values: &[u32]) -> Self {
@@ -89,44 +89,68 @@ pub(crate) fn ct_err_code(
 }
 
 pub(crate) fn fc_arg(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<(u64, bool, u32)> {
     let mut a = SiftCoreTestArgs::default()
-        .pointers(&[fcinfo])
+        .pointers((fcinfo,))
         .counts(&[0, idx]);
     ct_op(1, &mut a, err)?;
     Ok((a.u[0], a.b[0], a.n[2]))
 }
 
-pub(crate) fn fc_i32(fcinfo: *mut c_void, idx: u32, err: *mut SiftErrBuf) -> CtResult<i32> {
+pub(crate) fn fc_i32(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: u32,
+    err: *mut SiftErrBuf,
+) -> CtResult<i32> {
     Ok(fc_arg(fcinfo, idx, err)?.0 as i32)
 }
 
-pub(crate) fn fc_i64(fcinfo: *mut c_void, idx: u32, err: *mut SiftErrBuf) -> CtResult<i64> {
+pub(crate) fn fc_i64(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: u32,
+    err: *mut SiftErrBuf,
+) -> CtResult<i64> {
     Ok(fc_arg(fcinfo, idx, err)?.0 as i64)
 }
 
-pub(crate) fn fc_oid(fcinfo: *mut c_void, idx: u32, err: *mut SiftErrBuf) -> CtResult<u32> {
+pub(crate) fn fc_oid(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: u32,
+    err: *mut SiftErrBuf,
+) -> CtResult<u32> {
     Ok(fc_arg(fcinfo, idx, err)?.0 as u32)
 }
 
-pub(crate) fn fc_bool(fcinfo: *mut c_void, idx: u32, err: *mut SiftErrBuf) -> CtResult<bool> {
+pub(crate) fn fc_bool(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: u32,
+    err: *mut SiftErrBuf,
+) -> CtResult<bool> {
     Ok(fc_arg(fcinfo, idx, err)?.0 != 0)
 }
 
-pub(crate) fn fc_fxid(fcinfo: *mut c_void, idx: u32, err: *mut SiftErrBuf) -> CtResult<u64> {
+pub(crate) fn fc_fxid(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: u32,
+    err: *mut SiftErrBuf,
+) -> CtResult<u64> {
     let mut a = SiftCoreTestArgs::default()
-        .pointers(&[fcinfo])
+        .pointers((fcinfo,))
         .counts(&[5, idx]);
     ct_op(1, &mut a, err)?;
     Ok(a.u[0])
 }
 
-pub(crate) fn fc_text(fcinfo: *mut c_void, idx: u32, err: *mut SiftErrBuf) -> CtResult<String> {
+pub(crate) fn fc_text(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: u32,
+    err: *mut SiftErrBuf,
+) -> CtResult<String> {
     let mut a = SiftCoreTestArgs::default()
-        .pointers(&[fcinfo])
+        .pointers((fcinfo,))
         .counts(&[1, idx]);
     ct_op(1, &mut a, err)?;
     // SAFETY: PG `text_to_cstring` returns a valid NUL-terminated palloc'd C string.
@@ -137,24 +161,24 @@ pub(crate) fn fc_text(fcinfo: *mut c_void, idx: u32, err: *mut SiftErrBuf) -> Ct
 }
 
 pub(crate) fn fc_array_raw(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<(*const u8, usize)> {
     let mut a = SiftCoreTestArgs::default()
-        .pointers(&[fcinfo])
+        .pointers((fcinfo,))
         .counts(&[2, idx]);
     ct_op(1, &mut a, err)?;
     Ok((a.p[1].cast(), a.i[0].max(0) as usize))
 }
 
 pub(crate) fn fc_jsonb(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<*mut c_void> {
     let mut a = SiftCoreTestArgs::default()
-        .pointers(&[fcinfo])
+        .pointers((fcinfo,))
         .counts(&[4, idx]);
     ct_op(1, &mut a, err)?;
     Ok(a.p[1])
@@ -171,61 +195,49 @@ pub(crate) fn text_datum(s: &str, err: *mut SiftErrBuf) -> CtResult<u64> {
     .unwrap_or_default();
     let mut a = SiftCoreTestArgs::default()
         .counts(&[6])
-        .pointers(&[core::ptr::null_mut(), c.as_ptr().cast_mut().cast()]);
+        .pointers((core::ptr::null_mut::<c_void>(), c.as_ptr().cast_mut()));
     ct_op(1, &mut a, err)?;
     Ok(a.u[0])
 }
 
-pub(crate) fn srf_init(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
-    let mut a = SiftCoreTestArgs::default().pointers(&[fcinfo]).counts(&[8]);
+pub(crate) fn srf_init(fcinfo: *mut sift_abi::HostCallInfo, err: *mut SiftErrBuf) -> CtResult<()> {
+    let mut a = SiftCoreTestArgs::default().pointers((fcinfo,)).counts(&[8]);
     ct_op(1, &mut a, err)
 }
 
 pub(crate) fn srf_put(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     vals: &[u64],
     nulls: &[bool],
     err: *mut SiftErrBuf,
 ) -> CtResult<()> {
     let mut a = SiftCoreTestArgs::default()
-        .pointers(&[
-            fcinfo,
-            vals.as_ptr().cast_mut().cast(),
-            nulls.as_ptr().cast_mut().cast(),
-        ])
+        .pointers((fcinfo, vals.as_ptr().cast_mut(), nulls.as_ptr().cast_mut()))
         .counts(&[9]);
     ct_op(1, &mut a, err)
 }
 
 pub(crate) fn res_row(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     vals: &[u64],
     nulls: &[bool],
     err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
     let mut a = SiftCoreTestArgs::default()
-        .pointers(&[
-            fcinfo,
-            vals.as_ptr().cast_mut().cast(),
-            nulls.as_ptr().cast_mut().cast(),
-        ])
+        .pointers((fcinfo, vals.as_ptr().cast_mut(), nulls.as_ptr().cast_mut()))
         .counts(&[10]);
     ct_op(1, &mut a, err)?;
     Ok(a.u[0])
 }
 
 pub(crate) fn tuple_row(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     vals: &[u64],
     nulls: &[bool],
     err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
     let mut a = SiftCoreTestArgs::default()
-        .pointers(&[
-            fcinfo,
-            vals.as_ptr().cast_mut().cast(),
-            nulls.as_ptr().cast_mut().cast(),
-        ])
+        .pointers((fcinfo, vals.as_ptr().cast_mut(), nulls.as_ptr().cast_mut()))
         .counts(&[11]);
     ct_op(1, &mut a, err)?;
     Ok(a.u[0])
@@ -240,7 +252,7 @@ pub(crate) fn make_array(
 ) -> CtResult<u64> {
     let mut a = SiftCoreTestArgs::default()
         .counts(&[12, 0, elem_oid])
-        .pointers(&[core::ptr::null_mut(), elems.as_ptr().cast_mut().cast()])
+        .pointers((core::ptr::null_mut::<c_void>(), elems.as_ptr().cast_mut()))
         .signed(&[elems.len() as i64, typlen, i64::from(typalign)]);
     ct_op(1, &mut a, err)?;
     Ok(a.u[0])
@@ -257,23 +269,23 @@ pub(crate) fn make_bool_array(elems: &[bool], err: *mut SiftErrBuf) -> CtResult<
 }
 
 pub(crate) fn srf_per_query_mcxt(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> CtResult<*mut c_void> {
     let mut a = SiftCoreTestArgs::default()
-        .pointers(&[fcinfo])
+        .pointers((fcinfo,))
         .counts(&[13]);
     ct_op(1, &mut a, err)?;
     Ok(a.p[1])
 }
 
 pub(crate) fn deconstruct_i32_arr(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<Vec<Option<i32>>> {
     let mut a = SiftCoreTestArgs::default()
-        .pointers(&[fcinfo])
+        .pointers((fcinfo,))
         .counts(&[3, idx, INT4OID])
         .signed(&[4, i64::from(b'i')]);
     ct_op(1, &mut a, err)?;
@@ -295,12 +307,12 @@ pub(crate) fn deconstruct_i32_arr(
 }
 
 pub(crate) fn deconstruct_i64_arr(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<Vec<Option<i64>>> {
     let mut a = SiftCoreTestArgs::default()
-        .pointers(&[fcinfo])
+        .pointers((fcinfo,))
         .counts(&[3, idx, INT8OID])
         .signed(&[8, i64::from(b'd')]);
     ct_op(1, &mut a, err)?;
@@ -342,19 +354,19 @@ pub(crate) fn pg_f1_check_int(err: *mut SiftErrBuf) -> CtResult<()> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_core_test_dispatch(
     id: u32,
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     res_out: *mut u64,
     is_null_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let r = match id {
-        1..=12 => f1_dir::dispatch(id, fcinfo, err),
-        14..=22 => f1_store::dispatch(id, fcinfo, err),
-        23..=48 => maint::dispatch(id, fcinfo, err),
-        49..=60 => mem_leak::dispatch(id, fcinfo, err),
-        61..=76 => par_shm::dispatch(id, fcinfo, err),
-        77..=95 => root::dispatch(id, fcinfo, err),
-        96..=122 => store_ops::dispatch(id, fcinfo, err),
+        1..=12 => f1_dir::dispatch(id, fcinfo.cast(), err),
+        14..=22 => f1_store::dispatch(id, fcinfo.cast(), err),
+        23..=48 => maint::dispatch(id, fcinfo.cast(), err),
+        49..=60 => mem_leak::dispatch(id, fcinfo.cast(), err),
+        61..=76 => par_shm::dispatch(id, fcinfo.cast(), err),
+        77..=95 => root::dispatch(id, fcinfo.cast(), err),
+        96..=122 => store_ops::dispatch(id, fcinfo.cast(), err),
         _ => Err(ct_err("unknown core_test dispatch id", err)),
     };
     match r {
@@ -397,8 +409,8 @@ pub unsafe extern "C" fn sift_rs_core_test_worker(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_core_test_am_build(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     info: *mut c_void,
     res_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -414,7 +426,7 @@ pub unsafe extern "C" fn sift_rs_core_test_am_build(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_core_test_am_buildempty(
-    index: *mut c_void,
+    index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     f1_dir::run_test_ambuildempty(index, err)

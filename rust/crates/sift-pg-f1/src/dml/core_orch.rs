@@ -11,7 +11,7 @@ use sift_f1_store::tomb::SIFT_TOMB_HOT;
 pub(crate) use sift_table_f1::core_gscan_engine::{TM_DELETED, TM_OK, TM_UPDATED};
 
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::consts::SIFT_TBL_VER_ALL;
@@ -53,7 +53,7 @@ pub(crate) use sift_pg_col::host::types::SIFT_TOMB_DELETE;
 pub(crate) use sift_table_f1::scan_engine::SIFT_SB_PAGES;
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CF1CoreOp {
     pub p0: *mut c_void,
     pub p1: *mut c_void,
@@ -70,22 +70,12 @@ pub struct CF1CoreOp {
     pub _pad: [u8; 2],
 }
 
-impl Default for CF1CoreOp {
-    fn default() -> Self {
+impl CF1CoreOp {
+    fn relation(rel: *mut HostRel, st: *mut c_void) -> Self {
         Self {
-            p0: ptr::null_mut(),
-            p1: ptr::null_mut(),
-            p2: ptr::null_mut(),
-            p3: ptr::null_mut(),
-            u64_0: 0,
-            u64_1: 0,
-            u32_0: 0,
-            u32_1: 0,
-            i0: 0,
-            i1: 0,
-            b0: false,
-            b1: false,
-            _pad: [0; 2],
+            p0: rel.cast(),
+            p1: st,
+            ..Self::default()
         }
     }
 }
@@ -233,7 +223,7 @@ pub unsafe fn sift_tbl_vers_rowver(
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-pub unsafe fn sift_tbl_rel_invalidate(rel: *mut c_void) {
+pub unsafe fn sift_tbl_rel_invalidate(rel: *mut HostRel) {
     // SAFETY: invalidates cached F1 store state for `rel`.
     unsafe {
         tbl_pg_void(rel, || {
@@ -249,9 +239,9 @@ pub unsafe fn sift_tbl_rel_invalidate(rel: *mut c_void) {
     }
 }
 
-pub(super) fn tbl_rel_impl(rel: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(super) fn tbl_rel_impl(rel: *mut HostRel) -> Result<*mut c_void, SiftError> {
     let mut io = CF1CoreOp {
-        p0: rel,
+        p0: rel.cast(),
         ..Default::default()
     };
     core_op(4, &mut io)?;
@@ -282,7 +272,7 @@ pub(super) fn tbl_rel_impl(rel: *mut c_void) -> Result<*mut c_void, SiftError> {
         return Ok(stp);
     }
     let mut alloc_io = CF1CoreOp {
-        p0: rel,
+        p0: rel.cast(),
         u32_0: relid,
         u32_1: relnumber,
         ..Default::default()
@@ -296,7 +286,7 @@ pub(super) fn tbl_rel_impl(rel: *mut c_void) -> Result<*mut c_void, SiftError> {
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-pub unsafe fn sift_tbl_rel(rel: *mut c_void) -> *mut c_void {
+pub unsafe fn sift_tbl_rel(rel: *mut HostRel) -> *mut c_void {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { tbl_pg_val(rel, || tbl_rel_impl(rel)) }
 }
@@ -307,7 +297,7 @@ pub unsafe fn sift_tbl_rel(rel: *mut c_void) -> *mut c_void {
 /// All output pointers must be writable and `rel` valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f1_chain_end(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     tid: u64,
     xmin: *mut u32,
     cmin: *mut u32,
@@ -324,22 +314,16 @@ pub unsafe extern "C" fn sift_tbl_f1_chain_end(
             *cmin = 0;
             *xmax = 0;
             *cmax = 0;
-            let mut sync_io = CF1CoreOp {
-                p0: rel,
-                p1: st,
-                ..Default::default()
-            };
+            let mut sync_io = CF1CoreOp::relation(rel, st);
             core_op(7, &mut sync_io)?;
             let max_tries = sift_host_limit_get(c"chain_tries".as_ptr(), 1_048_576).max(1) as u64;
             for _ in 0..max_tries {
                 let mut rv = zero_row_ver();
                 let mut fio = CF1CoreOp {
-                    p0: rel,
-                    p1: st,
                     p2: (&raw mut rv).cast(),
                     u64_0: key,
                     b0: true,
-                    ..Default::default()
+                    ..CF1CoreOp::relation(rel, st)
                 };
                 core_op(8, &mut fio)?;
                 if !fio.b1 {
@@ -382,7 +366,7 @@ struct F1VerGroup {
 }
 
 struct F1TblVersRs {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cxt: *mut c_void,
     seg_indices: Vec<i32>,
     seg_entries_buf: *mut c_void,
@@ -411,7 +395,7 @@ unsafe extern "C" fn f1_vers_drop_cb(arg: *mut c_void) {
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_tbl_vers_build(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     dir: *const c_void,
     cxt: *mut c_void,
@@ -420,11 +404,9 @@ pub unsafe fn sift_tbl_vers_build(
     unsafe {
         tbl_pg_val(rel, || {
             let mut io = CF1CoreOp {
-                p0: rel,
-                p1: st,
                 p2: dir.cast_mut(),
                 p3: cxt,
-                ..Default::default()
+                ..CF1CoreOp::relation(rel, st)
             };
             core_op(10, &mut io)?;
             let n_unfrozen = io.i0.max(0) as usize;
@@ -440,7 +422,7 @@ pub unsafe fn sift_tbl_vers_build(
                 if !sift_rs_f1_gcache_vg_get(st, gen_id, &mut nsb, ptr::null_mut(), ptr::null_mut())
                 {
                     let mut load_io = CF1CoreOp {
-                        p0: rel,
+                        p0: rel.cast(),
                         p1: entries_buf,
                         i0: i as c_int,
                         ..Default::default()
@@ -526,7 +508,7 @@ fn vers_find(v: &F1TblVersRs, sb: u32) -> Option<(usize, u32)> {
 /// # Safety
 /// `rel` and `snap` must be valid; `vers` may be null.
 pub unsafe fn sift_tbl_vers_sb(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *mut c_void,
     vers: *mut c_void,
     sb: u32,
@@ -568,7 +550,7 @@ pub unsafe fn sift_tbl_vers_page(vers: *mut c_void, vblock: u32, vp: *mut CSiftT
             if v.cu_g != g_i32 || v.cu_u != u {
                 if v.seg_g != g_i32 {
                     let mut open_io = CF1CoreOp {
-                        p0: v.rel,
+                        p0: v.rel.cast(),
                         p1: v.seg,
                         p2: v.seg_entries_buf,
                         p3: v.cxt,
@@ -621,7 +603,7 @@ pub unsafe fn sift_tbl_vers_page(vers: *mut c_void, vblock: u32, vp: *mut CSiftT
 /* ---- F1 DML orchestration (insert, delete, update, lock, new_loc, trunc) ---- */
 
 pub(super) fn tomb_claim_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     tid: *const CItemPointerData,
     cid: u32,
@@ -632,20 +614,14 @@ pub(super) fn tomb_claim_rs(
     del: &mut CSiftTblDel,
     rv: &mut CSiftTblRowVer,
 ) -> Result<c_int, SiftError> {
-    let mut defrag_io = CF1CoreOp {
-        p0: rel,
-        p1: st,
-        ..Default::default()
-    };
+    let mut defrag_io = CF1CoreOp::relation(rel, st);
     core_op(16, &mut defrag_io)?;
     loop {
         let mut lio = CF1CoreOp {
-            p0: rel,
-            p1: st,
             p2: tid.cast_mut().cast(),
             p3: (rv as *mut CSiftTblRowVer).cast(),
             b0: locking,
-            ..Default::default()
+            ..CF1CoreOp::relation(rel, st)
         };
         core_op(17, &mut lio)?;
         if !lio.b1 {
@@ -704,7 +680,7 @@ pub(super) fn tomb_claim_rs(
             return Ok(TM_OK);
         }
         let mut uio = CF1CoreOp {
-            p0: rel,
+            p0: rel.cast(),
             p1: tid.cast_mut().cast(),
             p2: (rv as *mut CSiftTblRowVer).cast(),
             ..Default::default()
@@ -745,7 +721,7 @@ pub(super) fn tomb_claim_rs(
             ));
         }
         let mut wio = CF1CoreOp {
-            p0: rel,
+            p0: rel.cast(),
             p1: tid.cast_mut().cast(),
             p2: tmfd,
             u32_0: wx,
@@ -757,7 +733,7 @@ pub(super) fn tomb_claim_rs(
 }
 
 fn prepare_modify_claim(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     tid: *const CItemPointerData,
     cid: u32,
     cc: *mut c_void,
@@ -766,7 +742,7 @@ fn prepare_modify_claim(
 ) -> Result<(*mut c_void, bool, c_int, CSiftTblRowVer), SiftError> {
     let st = tbl_rel_impl(rel)?;
     let mut pio = CF1CoreOp {
-        p0: rel,
+        p0: rel.cast(),
         ..Default::default()
     };
     core_op(30, &mut pio)?;
@@ -788,7 +764,7 @@ fn prepare_modify_claim(
         // SAFETY: `rel`, `st`, `cc`, and `rv` are valid pointers.
         if !unsafe { sift_tbl_visible(rel, st, cc, &rv) } {
             let mut uio = CF1CoreOp {
-                p0: rel,
+                p0: rel.cast(),
                 p1: tid.cast_mut().cast(),
                 p2: (&raw mut rv).cast(),
                 ..Default::default()
@@ -807,7 +783,7 @@ fn prepare_modify_claim(
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f1_tuple_delete_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     tid: *const CItemPointerData,
     cid: u32,
     _snap: *mut c_void,
@@ -824,7 +800,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_delete_rs(
                 return Ok(res);
             }
             let mut dio = CF1CoreOp {
-                p0: rel,
+                p0: rel.cast(),
                 p1: st,
                 p2: tid.cast_mut().cast(),
                 p3: (&raw mut rv).cast(),
@@ -841,7 +817,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_delete_rs(
             };
             core_op(22, &mut dio)?;
             let mut uio = CF1CoreOp {
-                p0: rel,
+                p0: rel.cast(),
                 p1: tid.cast_mut().cast(),
                 p2: (&raw mut rv).cast(),
                 ..Default::default()
@@ -859,7 +835,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_delete_rs(
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f1_tuple_update_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     otid: *const CItemPointerData,
     slot: *mut c_void,
     cid: u32,
@@ -881,8 +857,6 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_update_rs(
                 return Ok(res);
             }
             let mut uo = CF1CoreOp {
-                p0: rel,
-                p1: st,
                 p2: slot,
                 p3: (&raw mut rv).cast(),
                 u64_0: item_ptr_bound_pack(old),
@@ -891,14 +865,14 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_update_rs(
                 i1: SIFT_TBL_OP_UPDATE as i32,
                 b0: log,
                 b1: SIFT_TOMB_HOT != 0,
-                ..Default::default()
+                ..CF1CoreOp::relation(rel, st)
             };
             core_op(23, &mut uo)?;
             if uo.b0 {
                 *ui = TU_NONE;
             }
             let mut uio = CF1CoreOp {
-                p0: rel,
+                p0: rel.cast(),
                 p1: (&raw const old).cast_mut().cast(),
                 p2: (&raw mut rv).cast(),
                 ..Default::default()

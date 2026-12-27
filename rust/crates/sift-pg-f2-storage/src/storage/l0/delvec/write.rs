@@ -5,7 +5,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};
@@ -525,7 +525,7 @@ pub(crate) fn serialize_dv(
 }
 
 fn dv_write_streams_body_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     streams: *const CDvStream,
     descs: *const *mut CPartDesc,
@@ -867,7 +867,7 @@ pub unsafe fn sift_r3_dvd_serialize(
 /// Caller upholds C-ABI invariants for `sift_dv_write_streams_body`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_write_streams_body(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: u32,
     p_2: *const CDvStream,
     p_3: *const *mut CPartDesc,
@@ -884,7 +884,7 @@ pub unsafe extern "C" fn sift_dv_write_streams_body(
 }
 
 pub unsafe fn sift_r3_dv_write_streams_body(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     streams: *const CDvStream,
     descs: *const *mut CPartDesc,

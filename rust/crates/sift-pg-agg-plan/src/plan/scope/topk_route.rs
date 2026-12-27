@@ -29,8 +29,8 @@ use crate::plan::consts::AGG_REFUSE_SCOPE;
 
 struct DirectTopkHost {
     scope: *const c_void,
-    root: *mut c_void,
-    input_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
     out: *mut c_void,
     rtis: Vec<i32>,
     brels: u64,
@@ -41,7 +41,7 @@ struct DirectTopkHost {
 
 impl ScopeTopkHost for DirectTopkHost {
     fn topk_precheck(&mut self) -> (bool, i32, i32, i32) {
-        match plan_topk_precheck(self.root, self.input_rel) {
+        match plan_topk_precheck(self.root, self.input_rel.cast()) {
             Ok(Some((rtis, brels, target, lim, off))) => {
                 let nr = rtis.len() as i32;
                 self.rtis = rtis;
@@ -192,9 +192,9 @@ impl Drop for DirectTopkHost {
 /// All pointers must be valid PG planner pointers.
 pub unsafe extern "C" fn sift_agg_scope_topk_paths(
     scope: *const c_void,
-    root: *mut c_void,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
 ) {
     unsafe {
         scope_pg_call((), || {
@@ -202,7 +202,7 @@ pub unsafe extern "C" fn sift_agg_scope_topk_paths(
                 scope,
                 root,
                 input_rel,
-                out: output_rel,
+                out: output_rel.cast(),
                 rtis: Vec::new(),
                 brels: 0,
                 target: 0,
@@ -268,7 +268,7 @@ unsafe extern "C" fn key_route_match_cb(p: *mut CScopePlan, arg: *mut c_void) ->
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_scope_route_key(
     scope: *const c_void,
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,
     pairs: *mut c_void,
     ix: *mut c_void,
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_key(
             pl.root = root;
             pl.fact = fact;
             pl.pairs = pairs;
-            pl.index = ix;
+            pl.index = ix.cast();
             pl.route = true;
             let ok = if sift_agg_scope_pairs_ok(p) {
                 let mut k = KeyRouteArg {

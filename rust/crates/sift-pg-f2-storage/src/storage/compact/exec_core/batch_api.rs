@@ -9,9 +9,9 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
 use sift_abi::format::SIFT_PART_FLAG_UNFROZEN;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostMemCtx, HostRel};
 
 use crate::f2::storage::abi::base::{
     pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset,
@@ -60,13 +60,13 @@ pub unsafe fn sift_derived_list_view_end(view: *mut c_void) {
 }
 
 #[inline]
-pub unsafe fn sift_f2s_bridge_needed(rel: *mut c_void) -> bool {
+pub unsafe fn sift_f2s_bridge_needed(rel: *mut HostRel) -> bool {
     unsafe { crate::host::sift_f2s_bridge_needed(rel) }
 }
 
 #[inline]
 pub unsafe fn sift_f2s_bridge_begin(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     inputs: *const c_char,
     stride: usize,
@@ -247,7 +247,7 @@ unsafe fn stage_outputs(
 }
 
 struct StageCleanupGuard {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     id: u64,
     old_cx: *mut HostMemCtx,
     run: *mut CSiftCompactChunk,
@@ -408,7 +408,7 @@ pub unsafe extern "C" fn sift_compact_batch_publish(b: *mut CSiftCompactBatch) -
             if !ok {
                 return Ok(false);
             }
-            pg_try_void(move || sift_derived_request_for_base(rel))?;
+            pg_try_void(move || sift_derived_request_for_base(rel.cast()))?;
             Ok(true)
         })
     }
@@ -446,7 +446,7 @@ pub unsafe fn sift_compact_batch_end(b: *mut CSiftCompactBatch) {
                         let mut d: CSiftPartDesc = zeroed();
                         sift_spool_read(outputs, (&raw mut d).cast(), size_of::<CSiftPartDesc>());
                         if d.header_blk == INVALID_BLOCK_NUMBER {
-                            sift_compact_release_outputs_dv(rel, (&raw const d).cast());
+                            sift_compact_release_outputs_dv(rel.cast(), (&raw const d).cast());
                         } else {
                             sift_compact_release_outputs_quiet(
                                 rel,

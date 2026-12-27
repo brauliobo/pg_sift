@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::host::f2_part::sift_r3_dict_enc_build;
 use crate::host::f2_part::sift_r3_part_write_rows;
@@ -55,7 +55,7 @@ use crate::{
 unsafe extern "C" {
     fn sift_gran_is_scoped() -> bool;
     fn sift_gran_raise(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         frame: *mut c_void,
         st: SiftStatus,
         eb: *const SiftErrBuf,
@@ -63,7 +63,7 @@ unsafe extern "C" {
 }
 
 #[inline]
-pub unsafe fn gran_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(rel: *mut c_void, f: F) {
+pub unsafe fn gran_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(rel: *mut HostRel, f: F) {
     let scoped = unsafe { sift_gran_is_scoped() };
     let mut frame = MaybeUninit::<CSiftFfiFrame>::uninit();
     let mut eb = SiftErrBuf::default();
@@ -92,7 +92,7 @@ pub unsafe fn gran_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(rel: *mut c_vo
 
 #[inline]
 pub unsafe fn gran_ret<T, F: FnOnce(*mut T, *mut SiftErrBuf) -> SiftStatus>(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     init: T,
     f: F,
 ) -> T {
@@ -531,8 +531,8 @@ pub unsafe extern "C" fn sift_granule_visit_wide(
 
 pub unsafe fn sift_part_read_gdesc(r: *mut c_void, p: *const c_void, g: u32) -> PartGranuleDesc {
     unsafe {
-        pg_rs_call_out(r, PartGranuleDesc::default(), |go, eb| {
-            sift_r3_part_read_gdesc(r, p, g, go, eb)
+        pg_rs_call_out(r.cast(), PartGranuleDesc::default(), |go, eb| {
+            sift_r3_part_read_gdesc(r.cast(), p, g, go, eb)
         })
     }
 }
@@ -546,8 +546,8 @@ pub unsafe extern "C" fn sift_lazy_granule_open_desc(
     lg: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(r, |eb| {
-            sift_r3_lazy_granule_open_desc(r, p, g, gd, lg.cast(), eb)
+        pg_rs_call(r.cast(), |eb| {
+            sift_r3_lazy_granule_open_desc(r.cast(), p, g, gd, lg.cast(), eb)
         })
     };
 }
@@ -560,8 +560,8 @@ pub unsafe extern "C" fn sift_lazy_granule_load(
     n: c_int,
 ) -> u64 {
     unsafe {
-        pg_rs_call_out(r, 0, |go, eb| {
-            sift_r3_lazy_granule_load(r, lg.cast(), ch, n, go, eb)
+        pg_rs_call_out(r.cast(), 0, |go, eb| {
+            sift_r3_lazy_granule_load(r.cast(), lg.cast(), ch, n, go, eb)
         })
     }
 }
@@ -577,8 +577,8 @@ pub unsafe extern "C" fn sift_lazy_granule_load_framed(
     sd: *mut u64,
 ) -> u64 {
     unsafe {
-        pg_rs_call_out(r, 0, |go, eb| {
-            sift_r3_lazy_granule_load_framed(r, lg.cast(), ch, n, rows, nr, sd, go, eb)
+        pg_rs_call_out(r.cast(), 0, |go, eb| {
+            sift_r3_lazy_granule_load_framed(r.cast(), lg.cast(), ch, n, rows, nr, sd, go, eb)
         })
     }
 }
@@ -620,8 +620,8 @@ pub unsafe extern "C" fn sift_lazy_granule_open_batch(
     b: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(r, |eb| {
-            sift_r3_lazy_granule_open_batch(r, p, d, g, n, b.cast(), eb)
+        pg_rs_call(r.cast(), |eb| {
+            sift_r3_lazy_granule_open_batch(r.cast(), p, d, g, n, b.cast(), eb)
         })
     };
 }
@@ -639,7 +639,7 @@ pub unsafe extern "C" fn sift_lazy_granule_open(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_rows_in_memory(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     tier: c_int,
     rows: *const c_void,

@@ -4,7 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_fsm::quarantine::quarantine_lag;
 use sift_f2_fsm::repack::{
     RepackCommit, RepackEnv, RepackHost, RepackMode, RepackVisit, coalesce_lists_should_repack,
@@ -95,7 +95,7 @@ fn extvec_push(ev: *mut CFsmExtVec, start: u32, nblocks: u32, fence: u64) -> Res
 
 struct PgRepackHost {
     ctx: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     standby_lag: u64,
 }
 
@@ -121,7 +121,7 @@ impl RepackHost for PgRepackHost {
     fn read_chain_page(&self, blk: u32) -> Result<[u8; BLCKSZ], SiftError> {
         let mut buf = [0u8; BLCKSZ];
         CAbiHost.read_page(
-            sift_host::RelHandle::from_raw(self.rel.cast::<sift_abi::HostRel>()),
+            sift_host::RelHandle::from_raw(self.rel.cast::<HostRel>()),
             blk,
             &mut buf,
         )?;
@@ -209,7 +209,7 @@ impl RepackHost for PgRepackHost {
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_repack_lists(
     ctx: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     env: *const CRsRepackEnv,
     new_hw: *mut u32,
     mode: u8,
@@ -248,7 +248,7 @@ pub unsafe fn sift_rs_fsm_repack_lists(
 /// `rel`, `out_ext`, and `out_pages` must be valid PG pointers; `out_tail` writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_fsm_walk_list(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     head: u32,
     size_class: u16,
     rel_nblocks: u32,
@@ -362,7 +362,7 @@ pub unsafe fn sift_rs_fsm_coalesce_lists_should_repack(
 /// `eligible_out` holds `eligible_cap` writable bools; `out_conflict` and `err` are writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_eval_quarantine_head(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     page: *const u8,
     exclusive: bool,
     standby_horizon: u64,

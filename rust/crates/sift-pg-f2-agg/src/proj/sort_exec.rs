@@ -7,7 +7,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_agg::proj::{FirstKeyIntPred, first_key_bounds};
 
 use crate::common::{host_alloc_in, host_free_ptr};
@@ -47,9 +47,9 @@ pub struct CSiftAggSortStats {
 pub(crate) struct CProjHostView {
     pub(crate) derived: *mut c_void,
     pub(crate) derived_has_pred: bool,
-    pub(crate) rel: *mut c_void,
+    pub(crate) rel: *mut HostRel,
     pub(crate) store: *mut c_void,
-    pub(crate) heap: *mut c_void,
+    pub(crate) heap: *mut HostRel,
     pub(crate) preds: *const CSiftProjPred,
     pub(crate) npreds: c_int,
     pub(crate) store_ncols: c_int,
@@ -60,7 +60,7 @@ pub(crate) struct CProjHostView {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct CProjSrcView {
-    pub(crate) rel: *mut c_void,
+    pub(crate) rel: *mut HostRel,
     pub(crate) name: *const c_char,
     pub(crate) spec: *const CSiftProjSpec,
     pub(crate) parts: *const CSiftProjParts,
@@ -576,7 +576,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_sort_begin(
         if ok && !err_failed(err) {
             if !s.hv.derived.is_null() {
                 // SAFETY: updates pgstat index scan counter.
-                unsafe { sift_r3_pg_count_index_scan(s.hv.derived) };
+                unsafe { sift_r3_pg_count_index_scan(s.hv.derived.cast()) };
             }
             // SAFETY: restores caller context.
             unsafe { sift_r3_pg_mcxt_switch(old) };

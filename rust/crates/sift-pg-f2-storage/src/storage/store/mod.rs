@@ -77,7 +77,7 @@ fn rel_locator_eq(a: CRelFileLocator, b: CRelFileLocator) -> bool {
     a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
 }
 
-fn store_att_sig(rel: *mut c_void) -> Result<u64, SiftError> {
+fn store_att_sig(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
     let info_natts = unsafe { types::sift_store_natts(rel) };
     let natts = info_natts.max(0) as usize;
     let mut cfields = vec![CStoreAttField::default(); natts.max(1)];
@@ -104,7 +104,7 @@ fn store_att_sig(rel: *mut c_void) -> Result<u64, SiftError> {
     Ok(compute_att_sig(&fields))
 }
 
-fn store_idx_sig(rel: *mut c_void) -> Result<u64, SiftError> {
+fn store_idx_sig(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
     let (info_kind, info_primary, info_replica) = unsafe {
         let (mut pk, mut repl) = (0, 0);
         types::sift_store_index_keys(rel, &mut pk, &mut repl);
@@ -128,7 +128,7 @@ fn store_idx_sig(rel: *mut c_void) -> Result<u64, SiftError> {
 }
 
 fn verify_stale(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     need_att: bool,
     need_idx: bool,
     att_sig: u64,
@@ -143,7 +143,10 @@ fn verify_stale(
     Ok((ag, ig, stale))
 }
 
-unsafe fn rel_hash_and_is_index(rel: *mut c_void, s: *const CSiftF2Store) -> (u32, bool) {
+unsafe fn rel_hash_and_is_index(
+    rel: *mut sift_abi::HostRel,
+    s: *const CSiftF2Store,
+) -> (u32, bool) {
     // SAFETY: `s` and `(*s).host` are valid; `sift_f2_rel_hash` is pure.
     unsafe {
         (
@@ -153,7 +156,10 @@ unsafe fn rel_hash_and_is_index(rel: *mut c_void, s: *const CSiftF2Store) -> (u3
     }
 }
 
-fn store_xact_find(rel: *mut c_void, relid: u32) -> Result<*mut CSiftF2Store, SiftError> {
+fn store_xact_find(
+    rel: *mut sift_abi::HostRel,
+    relid: u32,
+) -> Result<*mut CSiftF2Store, SiftError> {
     let mut start = 0usize;
     while start < 8 {
         let (ag, ig) = STORE_FAST.with(|f| {
@@ -198,7 +204,7 @@ fn ensure_registered_hook(
 }
 
 fn store_xact_keep(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     relid: u32,
     s: *mut CSiftF2Store,
     ag: u64,
@@ -230,7 +236,7 @@ fn store_xact_keep(
 }
 
 /// Internal Rust entry for `sift_f2_store_open`.
-pub fn store_open_impl(rel: *mut c_void) -> Result<*mut CSiftF2Store, SiftError> {
+pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store, SiftError> {
     let mut loc = CRelFileLocator::default();
     let info_oid = unsafe { types::sift_store_locator(rel, (&raw mut loc).cast()) };
     let relid = info_oid;
@@ -394,8 +400,8 @@ pub fn store_open_impl(rel: *mut c_void) -> Result<*mut CSiftF2Store, SiftError>
 /// Internal Rust entry for `sift_f2_store_from_oid`.
 pub(crate) fn store_from_oid_impl(relid: u32) -> Result<*mut CSiftF2Store, SiftError> {
     let rel = pg_open_rel(relid)?;
-    let res = store_open_impl(rel);
-    pg_close_rel(rel, false);
+    let res = store_open_impl(rel.cast());
+    pg_close_rel(rel.cast(), false);
     res
 }
 
@@ -413,7 +419,7 @@ pub(crate) fn leaf_is_path_impl(s: *const CSiftF2Store, leaf: c_int) -> bool {
 }
 
 fn attr_pack_info(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     att: *mut c_void,
     att_idx: c_int,
 ) -> Result<CStoreAttrPackInfo, SiftError> {
@@ -443,7 +449,7 @@ fn pack_cell_raw(
     op_dispatch::pack(row_cx, c.cast(), k.kind, k.scale, k.len, d, spill)
 }
 
-fn packers_build(rel: *mut c_void, store: *mut CSiftF2Store) -> Result<(), SiftError> {
+fn packers_build(rel: *mut sift_abi::HostRel, store: *mut CSiftF2Store) -> Result<(), SiftError> {
     // SAFETY: `store` is a valid `SiftF2Store`.
     let (cx, natts, headerless, att_first, relid) = unsafe {
         let st = &*store;
@@ -575,13 +581,13 @@ pub unsafe extern "C" fn sift_rs_store_idx_bump(_a: usize, _c: c_int, _h: u32) {
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_store_open(rel: *mut c_void) -> *mut CSiftF2Store {
+pub unsafe extern "C" fn sift_f2_store_open(rel: *mut sift_abi::HostRel) -> *mut CSiftF2Store {
     run_store(rel, ptr::null_mut(), || store_open_impl(rel))
 }
 
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-pub unsafe extern "C" fn sift_table_scope_option(rel: *mut c_void) -> *const c_char {
+pub unsafe extern "C" fn sift_table_scope_option(rel: *mut sift_abi::HostRel) -> *const c_char {
     run_store(rel, ptr::null(), || {
         let s = store_open_impl(rel)?;
         // SAFETY: `store_open_impl` returns a valid `SiftF2Store`.
@@ -642,7 +648,7 @@ pub unsafe extern "C" fn sift_f2_cell_of_datum(
 /// All row packing pointers must match the relation's descriptor and store schema.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_store_pack_row(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut CSiftF2Store,
     row_cx: *mut c_void,
     tid: *const c_void,

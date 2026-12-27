@@ -40,7 +40,7 @@ pub unsafe fn sift_col_delta_ops_init(o: *mut CSiftColDeltaOps, v: *mut c_void) 
 }
 
 fn cdi_retry_recycled(r: *mut c_void, b: u32, s: u64, v: u64) -> Result<(), SiftError> {
-    if unsafe { sift_standby_recycled(r, b, s, v) } {
+    if unsafe { sift_standby_recycled(r.cast(), b, s, v) } {
         cd_op(
             2,
             &mut CSiftF2PgIo {
@@ -80,7 +80,7 @@ pub(super) fn cdi_read_typed_rs(
         7,
         &mut CSiftF2PgIo {
             a: 3,
-            p0: d.rel,
+            p0: d.rel.cast(),
             p1: dst.cast(),
             b: blk,
             c: (u32::from(tp) << 16) | (d.part_id & 0xFFFF),
@@ -102,7 +102,7 @@ pub(super) fn cdi_read_typed_rs(
             ..Default::default()
         };
         cd_op(7, &mut lio)?;
-        cdi_retry_recycled(d.rel, blk, lio.u1, d.snap_manifest_ver)?;
+        cdi_retry_recycled(d.rel.cast(), blk, lio.u1, d.snap_manifest_ver)?;
     }
     Ok(())
 }
@@ -127,8 +127,8 @@ unsafe extern "C" fn cdi_read_dir_cb(c: *mut c_void, b: u32, dst: *mut c_char) -
         });
     }
     if !d.head_mask.is_null() {
-        let h_fl = unsafe { *dst.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>() };
-        let h_cm = unsafe { *dst.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>() };
+        let h_fl = unsafe { *dst.byte_add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>() };
+        let h_cm = unsafe { *dst.byte_add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>() };
         unsafe {
             *d.head_mask = if (h_fl & SIFT_CDDIR_CHAIN_MASK) != 0 {
                 h_cm
@@ -213,7 +213,7 @@ pub unsafe fn cdi_head_mask_read_try(
 }
 
 fn cdi_read_cap_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: &CSiftPartitionEntry,
     tv: &CSiftPartTailView,
     smv: u64,
@@ -246,7 +246,7 @@ fn cdi_read_cap_rs(
             unsafe { core::ptr::read(ptr::from_ref(&tv.col_delta).cast()) };
         if rec {
             let st = cd_anchor_stamp(&a);
-            cdi_retry_recycled(rel, a.delta_head_blkno, st, smv)?;
+            cdi_retry_recycled(rel.cast(), a.delta_head_blkno, st, smv)?;
         }
         let ws = unsafe { core::ffi::CStr::from_ptr(why).to_string_lossy() };
         return Err(cd_corrupt_err(
@@ -258,7 +258,7 @@ fn cdi_read_cap_rs(
 }
 
 fn cdi_load_pruned_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: &CSiftPartitionEntry,
     smv: u64,
     pr: *const CSiftColDeltaPrune,
@@ -298,7 +298,7 @@ fn cdi_load_pruned_rs(
             &mut CSiftF2PgIo {
                 a: 6,
                 b: 3,
-                p0: rel,
+                p0: rel.cast(),
                 cp0: c"column delta anchor moved during read, retry"
                     .as_ptr()
                     .cast(),
@@ -351,7 +351,7 @@ pub unsafe fn cdi_read_captured_try(
 ) -> SiftStatus {
     ffi_guard!(err, {
         let res = cdi_read_cap_rs(
-            r,
+            r.cast(),
             unsafe { &*e.cast::<CSiftPartitionEntry>() },
             unsafe { &*tv.cast::<CSiftPartTailView>() },
             smv,
@@ -373,7 +373,13 @@ pub unsafe fn cdi_load_pruned_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        let res = cdi_load_pruned_rs(r, unsafe { &*e.cast::<CSiftPartitionEntry>() }, smv, p, c)?;
+        let res = cdi_load_pruned_rs(
+            r.cast(),
+            unsafe { &*e.cast::<CSiftPartitionEntry>() },
+            smv,
+            p,
+            c,
+        )?;
         unsafe { *o = res };
         Ok(())
     })
@@ -396,7 +402,7 @@ pub unsafe fn cdi_load_map_pruned_try(
         let mut ch: CSiftColDeltaChain = unsafe { zeroed() };
         let loaded = if !tv.is_null() {
             cdi_read_cap_rs(
-                r,
+                r.cast(),
                 unsafe { &*e.cast::<CSiftPartitionEntry>() },
                 unsafe { &*tv.cast::<CSiftPartTailView>() },
                 smv,
@@ -405,7 +411,7 @@ pub unsafe fn cdi_load_map_pruned_try(
             )?
         } else {
             cdi_load_pruned_rs(
-                r,
+                r.cast(),
                 unsafe { &*e.cast::<CSiftPartitionEntry>() },
                 smv,
                 p,
@@ -443,7 +449,10 @@ pub unsafe fn cdi_load_map_pruned_try(
             if !why.is_null() {
                 let ws = unsafe { core::ffi::CStr::from_ptr(why).to_string_lossy() };
                 let pid = unsafe { (*e.cast::<CSiftPartitionEntry>()).part_id };
-                return Err(cd_corrupt_err(r, &format!("{ws} (partition {pid}).")));
+                return Err(cd_corrupt_err(
+                    r.cast(),
+                    &format!("{ws} (partition {pid})."),
+                ));
             }
             if !set.is_null() {
                 unsafe { *set = !so.unsettled };
@@ -497,7 +506,7 @@ pub unsafe fn cdi_part_att_bloom_try(
 }
 
 pub unsafe fn cdi_plan_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store_p: *mut c_void,
     loc_p: *const c_void,
     old_sl: *mut c_void,
@@ -552,7 +561,7 @@ pub unsafe fn cdi_plan_try(
             }
             let au = (a - 1) as usize;
             let mut eq = CSiftF2PgIo {
-                p0: rel,
+                p0: rel.cast(),
                 a: a as u32,
                 u0: unsafe { *ov_ptr.add(au) } as u64,
                 u1: unsafe { *nv_ptr.add(au) } as u64,
@@ -566,7 +575,7 @@ pub unsafe fn cdi_plan_try(
             }
             let mut bio = CSiftF2PgIo {
                 a: 1,
-                p0: rel,
+                p0: rel.cast(),
                 p1: x.cast(),
                 b: a as u32,
                 ..Default::default()
@@ -581,7 +590,7 @@ pub unsafe fn cdi_plan_try(
             if !n_null {
                 let mut cio = CSiftF2PgIo {
                     a: 0,
-                    p0: rel,
+                    p0: rel.cast(),
                     p1: nw_sl,
                     p2: ptr::from_mut(&mut cell).cast(),
                     cp0: store_p,
@@ -609,7 +618,7 @@ pub unsafe fn cdi_plan_try(
             !gb_p.is_null() && unsafe { !(*gb_p).pin.is_null() && (*(*gb_p).pin).part_gen != 0 };
         let mut tio = CSiftF2PgIo {
             a: 1,
-            p0: rel,
+            p0: rel.cast(),
             p1: x.cast(),
             b: 0,
             ..Default::default()
@@ -682,7 +691,7 @@ pub unsafe fn cdi_plan_try(
 }
 
 pub unsafe fn cdi_stage_plan_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     plan_p: *const c_void,
     cid: u32,
     err: *mut SiftErrBuf,
@@ -747,7 +756,7 @@ pub unsafe fn cdi_stage_plan_try(
 }
 
 pub unsafe fn cdi_fresh_entry_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pid: u64,
     klo: *const u8,
     o: *mut c_void,

@@ -85,19 +85,11 @@ pub use crate::f2::storage::l0::ops::pg_slab::{
 pub(crate) struct BufGuard(pub(crate) HostBuf);
 
 impl BufGuard {
-    pub(crate) fn read_share(rel: *mut c_void, blk: u32) -> Result<Self, SiftError> {
+    pub(crate) fn read_share(rel: *mut HostRel, blk: u32) -> Result<Self, SiftError> {
         let mut buf = HostBuf::INVALID;
         crate::guard::host_try(|eb| {
             // SAFETY: `sift_host_buf_read` pins and share-locks `blk` under `SIFT_HOST_TRY`.
-            unsafe {
-                sift_host_buf_read(
-                    rel.cast::<HostRel>(),
-                    blk,
-                    SIFT_BUF_LOCK_SHARE,
-                    &mut buf,
-                    eb,
-                )
-            }
+            unsafe { sift_host_buf_read(rel, blk, SIFT_BUF_LOCK_SHARE, &mut buf, eb) }
         })?;
         Ok(Self(buf))
     }
@@ -113,7 +105,7 @@ impl BufGuard {
 }
 
 pub(crate) fn check_slab_dir_href(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     head: u32,
 ) -> Result<(bool, bool), SiftError> {
@@ -133,7 +125,7 @@ pub(crate) fn check_slab_dir_href(
 }
 
 pub(crate) fn read_slab_rows_into(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     head: u32,
     rb: *mut c_void,
@@ -164,7 +156,7 @@ pub(crate) fn read_slab_rows_into(
 }
 
 pub(crate) fn walk_slab_chain_checked(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     head: u32,
     first: BufGuard,
@@ -189,7 +181,7 @@ pub(crate) fn walk_slab_chain_checked(
 }
 
 pub(crate) fn visit_page_batches(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     bg: &BufGuard,
     used: u32,
@@ -202,12 +194,12 @@ pub(crate) fn visit_page_batches(
     for i in 0..c_int::from(nbatches) {
         let mut bptr: *const c_void = ptr::null();
         // SAFETY: validates batch offset/size via Rust `sift_r3_l0_page_batch_at`.
-        unsafe { sift_r3_l0_page_batch_at(rel, blk, i, pay_ptr, used, off, &mut bptr) }?;
+        unsafe { sift_r3_l0_page_batch_at(rel.cast(), blk, i, pay_ptr, used, off, &mut bptr) }?;
         if on_batch(bptr.cast::<u8>())? {
             return Ok(true);
         }
         // SAFETY: `bptr` is validated; `bytes` field is at offset 4.
-        let bbytes = unsafe { *bptr.cast::<u8>().add(4).cast::<u32>() };
+        let bbytes = unsafe { *bptr.byte_add(4).cast::<u32>() };
         off = off.saturating_add(bbytes);
     }
     Ok(false)
@@ -233,7 +225,7 @@ struct SlabChainInfo {
 }
 
 fn chain_totals_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     head: u32,
 ) -> Result<(u32, c_int, u32, bool, bool), SiftError> {
@@ -268,7 +260,7 @@ fn chain_totals_impl(
 }
 
 fn chain_to_append_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     head: u32,
 ) -> Result<SlabChainInfo, SiftError> {
@@ -356,7 +348,7 @@ pub unsafe fn sift_l0_slab_eff_limits(max_pages: &mut u32, flush_rows: &mut u32)
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_l0_page_batch_at`.
 pub unsafe fn sift_l0_page_batch_at(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: u32,
     p_2: c_int,
     p_3: *const c_char,
@@ -366,7 +358,7 @@ pub unsafe fn sift_l0_page_batch_at(
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(p_0, core::ptr::null(), |out| {
-            sift_r3_l0_page_batch_at(p_0, p_1, p_2, p_3, p_4, p_5, out)
+            sift_r3_l0_page_batch_at(p_0.cast(), p_1, p_2, p_3, p_4, p_5, out)
         })
     }
 }
@@ -411,13 +403,13 @@ pub unsafe fn sift_r3_l0_page_batch_at(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_l0_slab_rows`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_l0_slab_rows(p_0: *mut c_void, p_1: u64, p_2: u32) -> u64 {
+pub unsafe extern "C" fn sift_l0_slab_rows(p_0: *mut sift_abi::HostRel, p_1: u64, p_2: u32) -> u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe { pg_result_out(p_0, 0, |out| sift_r3_l0_slab_rows(p_0, p_1, p_2, out)) }
 }
 
 pub unsafe fn sift_r3_l0_slab_rows(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     head: u32,
     out: *mut u64,
@@ -444,7 +436,7 @@ pub unsafe fn sift_r3_l0_slab_rows(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_slab_stamp(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     head: u32,
 ) -> CChainStamp {
@@ -458,7 +450,7 @@ pub unsafe extern "C" fn sift_l0_slab_stamp(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_slab_stamp(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     head: u32,
     out: *mut CChainStamp,
@@ -495,7 +487,7 @@ pub unsafe fn sift_r3_l0_slab_stamp(
 }
 
 struct TidBoundsCtx {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec: *const c_void,
     stamp: CChainStamp,
     tmin: u64,
@@ -575,7 +567,7 @@ unsafe extern "C" fn tb_refs_cb(ctx: *mut c_void, refs: *const CL0HeapRef, n: u3
 }
 
 pub unsafe fn sift_r3_l0_slab_tid_bounds(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     head: u32,
     spec: *const c_void,
@@ -601,7 +593,7 @@ pub unsafe fn sift_r3_l0_slab_tid_bounds(
         // SAFETY: initializes `SiftHrefIo` buffer via Rust `l0_ffi` helper.
         unsafe { sift_r3_l0h_href_io_init(hbuf.as_mut_ptr().cast(), rel, part_id as u32) };
         // SAFETY: `SiftHrefIo.io` sits at offset 552.
-        let io_ptr = unsafe { hbuf.as_ptr().cast::<u8>().add(552).cast::<CL0PageIO>() };
+        let io_ptr = unsafe { hbuf.as_ptr().byte_add(552).cast::<CL0PageIO>() };
         let v = CL0ScanVisitor {
             batch: Some(tb_batch_cb),
             refs: Some(tb_refs_cb),
@@ -669,7 +661,7 @@ pub unsafe fn sift_r3_l0_slab_tid_bounds(
 }
 
 struct DirDecodeCtx {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     rb: *mut CRowBuf,
     spec: *const c_void,
     want: *const bool,

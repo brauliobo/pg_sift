@@ -5,7 +5,7 @@ use crate::host::sift_derived_restore_bases;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::am::utility_ddl::{CAlterIdxScan, CEvTrigInfo};
@@ -89,7 +89,7 @@ fn owns_idx(oid: u32) -> Result<bool, SiftError> {
     )?)
 }
 
-pub fn has_brin_idx(rel: *mut c_void) -> Result<bool, SiftError> {
+pub fn has_brin_idx(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     let ix = crate::f2::pg::index_list(rel)?;
     let n = list_len(ix);
     let mut found = false;
@@ -142,13 +142,13 @@ fn with_try_heap_index(
     let res = (|| -> Result<(), SiftError> {
         let ix = crate::f2::pg::try_open_index(oid, idx_lock as i32)?;
         if !ix.is_null() {
-            let r2 = f(heap, ix);
-            let _ = crate::f2::pg::close_index(ix, idx_lock as i32);
+            let r2 = f(heap.cast(), ix.cast());
+            let _ = crate::f2::pg::close_index(ix.cast(), idx_lock as i32);
             r2?;
         }
         Ok(())
     })();
-    let _ = crate::f2::pg::close_table(heap, ACCESS_SHARE as i32);
+    let _ = crate::f2::pg::close_table(heap.cast(), ACCESS_SHARE as i32);
     res
 }
 
@@ -179,9 +179,9 @@ pub fn wake_built_index_leaf(oid: u32) -> Result<(), SiftError> {
     }
     with_try_heap_index(oid, ACCESS_SHARE, |_, ix| {
         if am == col_am {
-            crate::f2::pg::request_base(ix).map(|_| ())
-        } else if crate::f2::pg::wants_restart(ix)? {
-            crate::f2::pg::request_refresh(ix).map(|_| ())
+            crate::f2::pg::request_base(ix.cast()).map(|_| ())
+        } else if crate::f2::pg::wants_restart(ix.cast())? {
+            crate::f2::pg::request_refresh(ix.cast()).map(|_| ())
         } else {
             Ok(())
         }
@@ -194,7 +194,7 @@ pub fn reindex_xid_ready_leaf(oid: u32, xid: u32) -> Result<bool, SiftError> {
 
 pub fn refresh_deferred_one_leaf(oid: u32) -> Result<(), SiftError> {
     with_try_heap_index(oid, SHARE_UPDATE_EXCL, |heap, ix| {
-        crate::f2::pg::refresh_index(ix, heap).map(|_| ())
+        crate::f2::pg::refresh_index(ix.cast(), heap.cast()).map(|_| ())
     })
 }
 
@@ -240,14 +240,14 @@ pub fn val_alloc_leaf(scan: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(b)
 }
 
-pub fn val_arm_leaf(heap: *mut c_void) -> Result<(), SiftError> {
+pub fn val_arm_leaf(heap: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     crate::f2::pg::validation_begin(heap)?;
     Ok(())
 }
 
 pub fn val_run_scan_leaf(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     info: *mut c_void,
     snapshot: *mut c_void,
     state: *mut c_void,
@@ -292,10 +292,10 @@ pub unsafe extern "C" fn sift_rs_tbl_drop_restore(
             if !h.is_null() {
                 let b = crate::f2::pg::try_open_index(idx_oid, SHARE_UPDATE_EXCL as i32)?;
                 if !b.is_null() {
-                    sift_derived_restore_bases(h, b, changed);
-                    let _ = crate::f2::pg::close_index(b, 0);
+                    sift_derived_restore_bases(h.cast(), b.cast(), changed);
+                    let _ = crate::f2::pg::close_index(b.cast(), 0);
                 }
-                let _ = crate::f2::pg::close_table(h, 0);
+                let _ = crate::f2::pg::close_table(h.cast(), 0);
             }
             Ok(())
         });
@@ -367,11 +367,11 @@ pub fn prepare_drop_indexes_leaf(stmt: *const c_void, sess: *mut c_void) -> Resu
         for &h in &heaps {
             let hr = crate::f2::pg::try_open_table(h, lock as i32)?;
             if !hr.is_null() {
-                let ch = crate::f2::pg::drop_bases(hr, drop_list, concurrent)?;
+                let ch = crate::f2::pg::drop_bases(hr.cast(), drop_list, concurrent)?;
                 if !ch.is_null() && !sess.is_null() {
-                    crate::f2::pg::drop_session(hr, sess, ch, drop_oids[0])?;
+                    crate::f2::pg::drop_session(hr.cast(), sess, ch, drop_oids[0])?;
                 }
-                let _ = crate::f2::pg::close_table(hr, 0);
+                let _ = crate::f2::pg::close_table(hr.cast(), 0);
             }
         }
         crate::f2::pg::command_increment()?;
@@ -481,15 +481,18 @@ pub fn alter_idx_leaf_step(
     let heap = crate::f2::pg::open_table(he as u32, 0)?;
     let idx = crate::f2::pg::open_index(ie as u32, 0)?;
     let r = (|| -> Result<(), SiftError> {
-        let _ =
-            crate::f2::pg::alter_options(heap, idx, u64::from(rebind) | (u64::from(tuning) << 1))?;
+        let _ = crate::f2::pg::alter_options(
+            heap.cast(),
+            idx.cast(),
+            u64::from(rebind) | (u64::from(tuning) << 1),
+        )?;
         if rebind {
-            crate::f2::pg::localize_base(idx)?;
+            crate::f2::pg::localize_base(idx.cast())?;
         }
         Ok(())
     })();
-    let _ = crate::f2::pg::close_index(idx, 0);
-    let _ = crate::f2::pg::close_table(heap, 0);
+    let _ = crate::f2::pg::close_index(idx.cast(), 0);
+    let _ = crate::f2::pg::close_table(heap.cast(), 0);
     r
 }
 
@@ -508,10 +511,10 @@ pub fn alter_tree_step_leaf(
     crate::f2::pg::lock_relation(h, SHARE_UPDATE_EXCL as i32)?;
     let idx = crate::f2::pg::open_index(oid, SHARE_UPDATE_EXCL as i32)?;
     let r = (|| -> Result<(), SiftError> {
-        let part = crate::f2::pg::set_options(stmt, idx, cmds, oid)?;
+        let part = crate::f2::pg::set_options(stmt, idx.cast(), cmds, oid)?;
         if part {
             if rebind {
-                crate::f2::pg::sync_parent(idx)?;
+                crate::f2::pg::sync_parent(idx.cast())?;
             }
             let ch = crate::f2::pg::children(oid, 0)?;
             for i in 0..list_len(ch) {
@@ -522,31 +525,31 @@ pub fn alter_tree_step_leaf(
             let he = u64::from(crate::f2::pg::require_relation(h)?);
             let heap = crate::f2::pg::open_table(he as u32, 0)?;
             let r2 = crate::f2::pg::alter_options(
-                heap,
-                idx,
+                heap.cast(),
+                idx.cast(),
                 u64::from(rebind) | (u64::from(tuning) << 1),
             );
-            let _ = crate::f2::pg::close_table(heap, 0);
+            let _ = crate::f2::pg::close_table(heap.cast(), 0);
             r2?;
         }
         Ok(())
     })();
-    let _ = crate::f2::pg::close_index(idx, 0);
+    let _ = crate::f2::pg::close_index(idx.cast(), 0);
     r
 }
 
 pub fn alter_tree_finish_leaf(oid: u32, rebind: bool) -> Result<(), SiftError> {
     if rebind {
         let idx = crate::f2::pg::open_index(oid, 0)?;
-        let r = crate::f2::pg::localize_base(idx);
-        let _ = crate::f2::pg::close_index(idx, 0);
+        let r = crate::f2::pg::localize_base(idx.cast());
+        let _ = crate::f2::pg::close_index(idx.cast(), 0);
         r?;
     }
     Ok(())
 }
 
-pub fn evtrig_info_leaf(fcinfo: *mut c_void) -> Result<CEvTrigInfo, SiftError> {
-    let a = crate::f2::pg::event_trigger(fcinfo)?;
+pub fn evtrig_info_leaf(fcinfo: *mut sift_abi::HostCallInfo) -> Result<CEvTrigInfo, SiftError> {
+    let a = crate::f2::pg::event_trigger(fcinfo.cast())?;
     if !a.ok {
         return Ok(crate::am::utility_ddl::CEvTrigInfo::default());
     }
@@ -621,8 +624,8 @@ pub fn oid_action_leaf(
                     (crate::f2::pg::index_relation(oid).map(|value| value as u64)?) as u32,
                 )?);
                 let hr = crate::f2::pg::open_table(h as u32, 0)?;
-                let r = crate::f2::pg::renamed_base(hr, oid);
-                let _ = crate::f2::pg::close_table(hr, 0);
+                let r = crate::f2::pg::renamed_base(hr.cast(), oid);
+                let _ = crate::f2::pg::close_table(hr.cast(), 0);
                 r?;
             }
             Ok(false)
@@ -635,8 +638,8 @@ pub fn oid_action_leaf(
                 } else {
                     let ie = u64::from(crate::f2::pg::require_relation(oid)?);
                     let ix = crate::f2::pg::open_index(ie as u32, 0)?;
-                    let r = crate::f2::pg::sync_parent(ix);
-                    let _ = crate::f2::pg::close_index(ix, 0);
+                    let r = crate::f2::pg::sync_parent(ix.cast());
+                    let _ = crate::f2::pg::close_index(ix.cast(), 0);
                     r?;
                 }
             }
@@ -665,8 +668,8 @@ fn ours_of_list(lst: *mut c_void) -> Result<*mut c_void, SiftError> {
         let id = list_nth_oid(lst, i);
         if crate::f2::pg::is_sift_table(id)? {
             let r = crate::f2::pg::open_relation(id, 0)?;
-            let ok = unsafe { sift_tbl_is_table(r) };
-            let _ = crate::f2::pg::close_relation(r, 0);
+            let ok = unsafe { sift_tbl_is_table(r.cast()) };
+            let _ = crate::f2::pg::close_relation(r.cast(), 0);
             if ok {
                 out = crate::f2::pg::append_oid(out, id)?;
             }
@@ -710,8 +713,8 @@ pub fn brin_check_leaf(parse: *mut c_void) -> Result<CBrinCheckInfo, SiftError> 
                     let locked = crate::f2::pg::owned_relation(info.relation, ACCESS_EXCL as i32)?;
                     if locked != INVALID_OID {
                         let r = crate::f2::pg::open_relation(locked, 0)?;
-                        let brin = has_brin_idx(r);
-                        let _ = crate::f2::pg::close_relation(r, 0);
+                        let brin = has_brin_idx(r.cast());
+                        let _ = crate::f2::pg::close_relation(r.cast(), 0);
                         if brin? {
                             out.violation = 2;
                             out.relname = info.name.cast();
@@ -853,8 +856,8 @@ pub fn run_prepare_leaf(parse: *mut c_void) -> Result<CUtilityPreInfo, SiftError
             out.named = relid;
             if relid != INVALID_OID {
                 let r = crate::f2::pg::open_relation(relid, 0)?;
-                let ok = unsafe { sift_tbl_is_table(r) };
-                let _ = crate::f2::pg::close_relation(r, 0);
+                let ok = unsafe { sift_tbl_is_table(r.cast()) };
+                let _ = crate::f2::pg::close_relation(r.cast(), 0);
                 if ok {
                     relids = crate::f2::pg::append_oid(relids, relid)?;
                 }
@@ -865,8 +868,8 @@ pub fn run_prepare_leaf(parse: *mut c_void) -> Result<CUtilityPreInfo, SiftError
     for i in 0..list_len(relids) {
         let id = list_nth_oid(relids, i);
         let r = crate::f2::pg::open_relation(id, 0)?;
-        let ops = crate::f2::pg::format_ops(r)?;
-        let _ = crate::f2::pg::close_relation(r, 0);
+        let ops = crate::f2::pg::format_ops(r.cast())?;
+        let _ = crate::f2::pg::close_relation(r.cast(), 0);
         formats = crate::f2::pg::append(formats, ops)?;
     }
     out.lock = lock as c_int;

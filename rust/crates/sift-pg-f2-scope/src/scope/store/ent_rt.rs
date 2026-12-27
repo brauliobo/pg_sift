@@ -8,7 +8,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::SiftStatus;
+use sift_abi::{HostRel, SiftStatus};
 
 use crate::f2::cube::abi::{SiftScopeNeedMaskC, SiftScopePairMapC};
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_owns_key;
@@ -70,9 +70,9 @@ use crate::f2::scope::common::{SIFT_CHUNK_HAS_OVERFLOW, SIFT_CMAP_DIRECT};
 
 /// Replaces `sift_f2s_parts_new` (`src/col/f2/scope/ent.c`).
 pub(crate) unsafe fn sift_f2s_parts_new(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     sc: *const CScopeCfgFull,
     snap: *mut c_void,
     pm: *mut c_void,
@@ -138,7 +138,11 @@ pub(crate) unsafe fn parts_pairs(p_ptr: *mut CScopeParts) -> *mut SiftScopePairM
     if p.pm.is_null() {
         let old = unsafe { sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr.cast())) };
         let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-        let owner = if !sc.owner.is_null() { sc.owner } else { p.rel };
+        let owner = if !sc.owner.is_null() {
+            sc.owner
+        } else {
+            p.rel.cast()
+        };
         let mut out_pm: *mut SiftScopePairMapC = ptr::null_mut();
         unsafe {
             pg_rs_call(p.rel, |eb| {
@@ -148,7 +152,7 @@ pub(crate) unsafe fn parts_pairs(p_ptr: *mut CScopeParts) -> *mut SiftScopePairM
                 }
                 sift_pg_v3_load_pairs(
                     p.heap,
-                    owner,
+                    owner.cast(),
                     p.sc.cast(),
                     snap,
                     p.km,
@@ -809,7 +813,7 @@ pub(crate) unsafe fn sift_f2s_owns_any(
     unsafe { ent_owns_count(p.cast(), member, keys, nkeys, true) > 0 }
 }
 
-unsafe fn mark_all_excluded(rel: *mut c_void, n: usize, r: &mut CScopeRowsFull) {
+unsafe fn mark_all_excluded(rel: *mut HostRel, n: usize, r: &mut CScopeRowsFull) {
     // SAFETY: allocates exclusion byte mask and sets all `n` entries to 1.
     unsafe {
         pg_rs_call(rel, |eb| {

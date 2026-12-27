@@ -22,7 +22,7 @@ use core::ptr;
 use sift_abi::ffi::CRelFileLocator as RelFileLocator;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::{FROZEN_XID, INVALID_BLOCK_NUMBER};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::cd::delta_events::sift_epq_ack_record;
@@ -106,8 +106,8 @@ fn err_st(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
 }
 
 #[inline]
-fn rel_locator(rel: *mut c_void) -> Result<RelFileLocator, SiftError> {
-    let a = crate::f2::leaf_fast::locator(rel)?;
+fn rel_locator(rel: *mut sift_abi::HostRel) -> Result<RelFileLocator, SiftError> {
+    let a = crate::f2::leaf_fast::locator(rel.cast())?;
     Ok(RelFileLocator {
         spc_oid: a.tablespace as u32,
         db_oid: a.database as u32,
@@ -116,7 +116,7 @@ fn rel_locator(rel: *mut c_void) -> Result<RelFileLocator, SiftError> {
 }
 
 fn read_state_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     tid: u64,
     loc_p: *const c_void,
     rs: &mut SiftRowStateC,
@@ -138,7 +138,7 @@ fn read_state_inner(
             rs.xmin = *gb.single_xmin_mut();
             rs.cmin = *gb.single_cmin_mut();
         } else {
-            let vers = *loc.gb.cast::<u8>().add(248).cast::<*const CRowVerEntry>();
+            let vers = *loc.gb.byte_add(248).cast::<*const CRowVerEntry>();
             let v = *vers.add(usize::from(loc.row));
             rs.xmin = v.xmin;
             rs.cmin = v.cmin;
@@ -222,7 +222,7 @@ fn read_state_inner(
 }
 
 unsafe fn col_delta_writers_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *mut c_void,
     loc: *const CSiftF2Loc,
     tid: u64,
@@ -252,7 +252,7 @@ unsafe fn col_delta_writers_rs(
 }
 
 unsafe extern "C" fn row_cb_state(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     tid: u64,
     loc: *const c_void,
     arg: *mut c_void,
@@ -274,7 +274,7 @@ struct SysAttrCtxRs {
 }
 
 unsafe extern "C" fn row_cb_sysattr(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     tid: u64,
     loc: *const c_void,
     arg: *mut c_void,
@@ -309,7 +309,7 @@ struct LockedRowCtxRs {
 }
 
 unsafe extern "C" fn row_cb_locked(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     tid: u64,
     loc: *const c_void,
     arg: *mut c_void,
@@ -331,7 +331,7 @@ unsafe extern "C" fn row_cb_locked(
             }
             if r.verdict.result == TM_OK && !r.snap.is_null() {
                 sift_tbl_cd_modify_verdict_into(
-                    rel,
+                    rel.cast(),
                     loc,
                     tid,
                     r.cid,
@@ -354,21 +354,21 @@ unsafe extern "C" fn row_cb_locked(
 }
 
 unsafe extern "C" fn row_cb_latest(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     tid: u64,
     loc: *const c_void,
     arg: *mut c_void,
 ) {
     // SAFETY: `arg` points to caller's `CSiftColDeltaLast`.
     unsafe {
-        *arg.cast::<CSiftColDeltaLast>() = sift_col_delta_latest_of(rel, loc, tid);
+        *arg.cast::<CSiftColDeltaLast>() = sift_col_delta_latest_of(rel.cast(), loc, tid);
     }
 }
 
 fn locate_checked_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     tid: u64,
-    cb: unsafe extern "C" fn(*mut c_void, u64, *const c_void, *mut c_void),
+    cb: unsafe extern "C" fn(*mut HostRel, u64, *const c_void, *mut c_void),
     arg: *mut c_void,
 ) -> Result<(bool, CSiftF2Loc), SiftError> {
     let store = store_open_impl(rel)?;
@@ -405,7 +405,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
             // SAFETY: delegates section read to Rust F2 part reader.
             let st = unsafe {
                 sift_r3_part_read_section_bytes(
-                    io.p0,
+                    io.p0.cast(),
                     io.p1,
                     io.p2.cast(),
                     io.u64_0,
@@ -418,15 +418,15 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
         }
         3 => {
             // SAFETY: guards structural reads around `read_state_inner`.
-            let guarded = unsafe { sift_horizon_read_guard(io.p0) };
-            let res = read_state_inner(io.p0, io.u64_0, io.p1, unsafe {
+            let guarded = unsafe { sift_horizon_read_guard(io.p0.cast()) };
+            let res = read_state_inner(io.p0.cast(), io.u64_0, io.p1, unsafe {
                 &mut *io.p2.cast::<SiftRowStateC>()
             });
-            unsafe { sift_horizon_read_unguard(io.p0, guarded) };
+            unsafe { sift_horizon_read_unguard(io.p0.cast(), guarded) };
             res?;
         }
         4 => {
-            let (ok, loc) = locate_checked_rs(io.p0, io.u64_0, row_cb_state, io.p1)?;
+            let (ok, loc) = locate_checked_rs(io.p0.cast(), io.u64_0, row_cb_state, io.p1)?;
             if ok {
                 unsafe { sift_f2_gbuf_unref(loc.gb) };
             } else {
@@ -442,13 +442,17 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
                 state: crate::row::state::SiftRowStateC::default(),
                 writers: crate::pg_leaf::cd_exec::CSiftColDeltaWriters::default(),
             };
-            let (ok, loc) =
-                locate_checked_rs(io.p0, io.u64_0, row_cb_sysattr, (&raw mut ctx).cast())?;
+            let (ok, loc) = locate_checked_rs(
+                io.p0.cast(),
+                io.u64_0,
+                row_cb_sysattr,
+                (&raw mut ctx).cast(),
+            )?;
             if ok {
                 unsafe { sift_f2_gbuf_unref(loc.gb) };
             } else {
                 unsafe {
-                    let peek = sift_tbl_rowlock_peek(io.p0, io.u64_0);
+                    let peek = sift_tbl_rowlock_peek(io.p0.cast(), io.u64_0);
                     ctx.locker = peek.locker;
                     ctx.state = crate::row::state::SiftRowStateC::default();
                     ctx.writers = crate::pg_leaf::cd_exec::CSiftColDeltaWriters::default();
@@ -456,7 +460,12 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
                     let mut eb = SiftErrBuf::zeroed();
                     err_st(
                         sift_r3_stage_find_insert(
-                            io.p0, io.u64_0, &mut xn, &mut cn, &mut found, &mut eb,
+                            io.p0.cast(),
+                            io.u64_0,
+                            &mut xn,
+                            &mut cn,
+                            &mut found,
+                            &mut eb,
                         ),
                         &eb,
                     )?;
@@ -464,8 +473,14 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
                     ctx.state.xmin = xn;
                     ctx.state.cmin = cn;
                     let (mut sxm, mut scm, mut hs, mut sc) = (0u32, 0u32, false, 0u64);
-                    if sift_stage_find_delete(io.p0, io.u64_0, &mut sxm, &mut scm, &mut hs, &mut sc)
-                    {
+                    if sift_stage_find_delete(
+                        io.p0.cast(),
+                        io.u64_0,
+                        &mut sxm,
+                        &mut scm,
+                        &mut hs,
+                        &mut sc,
+                    ) {
                         ctx.state.xmax = sxm;
                         ctx.state.cmax = scm;
                         ctx.state.has_succ = hs;
@@ -483,14 +498,15 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
                 u64::from(ctx.writers.newest.xid) | (u64::from(ctx.writers.newest.cid) << 32);
         }
         6 => {
-            let w = unsafe { col_delta_writers_rs(io.p0, io.p1, io.p2.cast(), io.u64_0, 0, 0) };
+            let w =
+                unsafe { col_delta_writers_rs(io.p0.cast(), io.p1, io.p2.cast(), io.u64_0, 0, 0) };
             io.b0 = w.seen.found;
             io.u32_0 = w.seen.xid;
             io.u32_1 = w.seen.cid;
         }
         7 => {
             let mut eb = SiftErrBuf::zeroed();
-            err_st(unsafe { sift_r3_stage_flush(io.p0, &mut eb) }, &eb)?;
+            err_st(unsafe { sift_r3_stage_flush(io.p0.cast(), &mut eb) }, &eb)?;
         }
         8 => {
             io.b0 = unsafe { sift_vis_deleted(io.u32_0, io.u32_1, io.p0) };
@@ -504,7 +520,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
                 verdict: CColDeltaVerdict::default(),
             };
             let (ok, mut loc) =
-                locate_checked_rs(io.p0, io.u64_0, row_cb_locked, (&raw mut r).cast())?;
+                locate_checked_rs(io.p0.cast(), io.u64_0, row_cb_locked, (&raw mut r).cast())?;
             if !ok {
                 if !io.b0 && io.p3.is_null() {
                     io.i0 = TM_OK;
@@ -524,7 +540,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
                         *io.p3.cast::<CSiftF2Loc>() = loc;
                     }
                     if r.verdict.acked {
-                        let rloc = rel_locator(io.p0)?;
+                        let rloc = rel_locator(io.p0.cast())?;
                         unsafe { sift_epq_ack_drop((&raw const rloc).cast(), io.u64_0, io.u32_0) };
                     }
                 } else {
@@ -535,13 +551,17 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
         }
         10 => {
             let mut last = crate::cd::epq::CSiftColDeltaLast::default();
-            let (ok, loc) =
-                locate_checked_rs(io.p0, io.u64_0, row_cb_latest, (&raw mut last).cast())?;
+            let (ok, loc) = locate_checked_rs(
+                io.p0.cast(),
+                io.u64_0,
+                row_cb_latest,
+                (&raw mut last).cast(),
+            )?;
             io.b0 = false;
             if ok {
                 unsafe { sift_f2_gbuf_unref(loc.gb) };
                 if last.found {
-                    let rloc = rel_locator(io.p0)?;
+                    let rloc = rel_locator(io.p0.cast())?;
                     unsafe {
                         sift_epq_ack_record((&raw const rloc).cast(), io.u64_0, io.u32_0, &last)
                     };
@@ -550,13 +570,13 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
             }
         }
         11 => {
-            io.u32_0 = unsafe { sift_f2_manifest_meta(io.p0).npartitions };
+            io.u32_0 = unsafe { sift_f2_manifest_meta(io.p0.cast()).npartitions };
         }
         12 => {
             io.b0 = crate::f2::pg::removable(io.p0, io.u32_0)?;
         }
         13 => {
-            let a = crate::f2::pg::index_delete_info(io.p0, io.p1)?;
+            let a = crate::f2::pg::index_delete_info(io.p0.cast(), io.p1)?;
             io.p2 = a.visibility;
             io.i0 = a.count;
         }
@@ -566,11 +586,11 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
             let mut held = false;
             let mut eb = SiftErrBuf::zeroed();
             err_st(
-                unsafe { sift_r3_stage_holds_in(io.p0, tid, tid, &mut held, &mut eb) },
+                unsafe { sift_r3_stage_holds_in(io.p0.cast(), tid, tid, &mut held, &mut eb) },
                 &eb,
             )?;
             let mut xmax = 0u32;
-            let del = !held && unsafe { sift_row_dead_to_all(io.p0, io.p2, tid, &mut xmax) };
+            let del = !held && unsafe { sift_row_dead_to_all(io.p0.cast(), io.p2, tid, &mut xmax) };
             let fin = crate::f2::leaf_fast::mark_deleted(
                 i64::from(io.i0),
                 io.p1,
@@ -603,7 +623,7 @@ pub unsafe extern "C" fn sift_test_f2_row_pack_parts_rs(relid: u32) -> *mut c_ch
             let cx = crate::f2::pg::pack_context()?;
             let mut out = String::new();
             let res: Result<(), SiftError> = (|| {
-                let v = &*sift_plan_cache_get(rel, cx);
+                let v = &*sift_plan_cache_get(rel.cast(), cx);
                 for p in 0..(v.npartitions.max(0) as usize) {
                     let pl = &*v.partlists.add(p);
                     let pid = (*v.partitions.add(p)).part_id as u32;
@@ -613,7 +633,7 @@ pub unsafe extern "C" fn sift_test_f2_row_pack_parts_rs(relid: u32) -> *mut c_ch
                         let mut eb = SiftErrBuf::zeroed();
                         err_st(
                             sift_r3_part_open(
-                                rel,
+                                rel.cast(),
                                 d.header_blk,
                                 d.part_gen,
                                 pid,
@@ -641,7 +661,7 @@ pub unsafe extern "C" fn sift_test_f2_row_pack_parts_rs(relid: u32) -> *mut c_ch
             })();
             let mut eb = SiftErrBuf::zeroed();
             let _ = sift_host_pg_mcxt_delete(cx.cast(), &mut eb);
-            let _ = crate::f2::pg::close_relation(rel, 1);
+            let _ = crate::f2::pg::close_relation(rel.cast(), 1);
             res?;
             pg_strdup_in(ptr::null_mut(), out.as_bytes())
         })

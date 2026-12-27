@@ -5,7 +5,7 @@ use core::{ptr, slice};
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{
     PG_MAX_ALLOC_SIZE, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_GRANULE_ROWS,
@@ -582,7 +582,7 @@ fn read_compact_tid(
 }
 
 pub unsafe fn sift_rs_l0_decode_batch_cols(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     rb: *mut c_void,
     spec: *const c_void,
     b: *const u8,
@@ -757,11 +757,15 @@ pub unsafe fn sift_l0_batch_tids(
     p_3: *mut u64,
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { pg_result(p_0, || sift_rs_l0_batch_tids(p_0, p_1, p_2, p_3)) };
+    unsafe {
+        pg_result(p_0.cast(), || {
+            sift_rs_l0_batch_tids(p_0.cast(), p_1, p_2, p_3)
+        })
+    };
 }
 
 pub unsafe fn sift_rs_l0_batch_tids(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     b: *const u8,
     spec: *const c_void,
     tids: *mut u64,
@@ -866,7 +870,7 @@ pub unsafe fn sift_rs_l0_batch_tids(
 }
 
 pub unsafe fn sift_rs_l0_batch_tid_bounds(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     b: *const u8,
     spec: *const c_void,
     tid_min: &mut u64,

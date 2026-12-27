@@ -123,14 +123,14 @@ pub unsafe extern "C" fn sift_agg_fifo_close(f: *mut CSiftAggFifo) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_lateral_register(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     dim: *mut c_void,
     plan: *mut c_void,
 ) {
     rs_void(|| {
         let mut a = CoreAArgs::default();
         a.w[0] = 0;
-        a.p[0] = root;
+        a.p[0] = root.cast();
         a.p[1] = dim;
         a.p[2] = plan;
         ca_op(25, &mut a)

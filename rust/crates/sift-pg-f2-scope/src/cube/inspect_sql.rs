@@ -5,7 +5,7 @@ use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftManifestScopeRef;
 
 use super::abi::{F2aRemapRunC, SiftF2aPgArgs, SiftScopeMetaC, f2a_op};
@@ -14,7 +14,7 @@ use crate::f2::consts::SIFT_SCOPEREF_ACTIVE;
 
 unsafe fn inspect_row(
     rsi: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     base: *mut c_void,
     sref: &SiftManifestScopeRef,
     section_sizes: bool,
@@ -24,7 +24,7 @@ unsafe fn inspect_row(
     let mut a = SiftF2aPgArgs::new(
         &[3],
         &[
-            rel,
+            rel.cast(),
             (sref as *const SiftManifestScopeRef).cast_mut().cast(),
             m.as_mut_ptr().cast(),
         ],
@@ -55,7 +55,7 @@ unsafe fn inspect_row(
         &[4],
         &[
             rsi,
-            rel,
+            rel.cast(),
             base,
             (sref as *const SiftManifestScopeRef).cast_mut().cast(),
             m.as_mut_ptr().cast(),
@@ -71,13 +71,13 @@ unsafe fn inspect_row(
 /// Rust entrypoint for `sift_scope_stats` and `sift_scope_section_sizes`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     section_sizes: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut api_rel = [0u64; 8];
     let mut a = SiftF2aPgArgs::default();
-    a.p[..2].copy_from_slice(&[fcinfo, api_rel.as_mut_ptr().cast()]);
+    a.p[..2].copy_from_slice(&[fcinfo.cast(), api_rel.as_mut_ptr().cast()]);
     a.b[0] = section_sizes;
     // SAFETY: initializes SRF and opens relation via op 17/0.
     crate::try_status!(unsafe { f2a_op(17, &mut a, err) });
@@ -85,7 +85,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
     let rsi = a.p[2];
     let rel = a.p[3];
     let mut derived_base = [0u64; 8];
-    let mut heap: *mut c_void = ptr::null_mut();
+    let mut heap: *mut HostRel = ptr::null_mut();
     let mut vac_began = false;
     let mut res = SiftStatus::Ok;
     if kind == 1 {
@@ -102,12 +102,12 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
         );
         // SAFETY: binds derived base and reads scope ref via op 17/1.
         res = unsafe { f2a_op(17, &mut ba, err) };
-        heap = ba.p[2];
+        heap = ba.p[2].cast();
         let base_rel = ba.p[3];
         vac_began = !base_rel.is_null();
         if res == SiftStatus::Ok && ba.b[0] {
             // SAFETY: inspects the active scope summary row.
-            res = unsafe { inspect_row(rsi, rel, base_rel, &sref, section_sizes, err) };
+            res = unsafe { inspect_row(rsi, rel.cast(), base_rel, &sref, section_sizes, err) };
         }
     } else if kind == 2 {
         let mut ra = SiftF2aPgArgs::new(&[2], &[api_rel.as_mut_ptr().cast()]);
@@ -120,7 +120,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
                 if (sref.flags & SIFT_SCOPEREF_ACTIVE) != 0 {
                     // SAFETY: inspects active scope summary row.
                     res = unsafe {
-                        inspect_row(rsi, rel, ptr::null_mut(), &sref, section_sizes, err)
+                        inspect_row(rsi, rel.cast(), ptr::null_mut(), &sref, section_sizes, err)
                     };
                     if res != SiftStatus::Ok {
                         break;
@@ -138,7 +138,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
             } else {
                 derived_base.as_mut_ptr().cast()
             },
-            heap,
+            heap.cast(),
         ],
     )
     .flags(&[vac_began]);

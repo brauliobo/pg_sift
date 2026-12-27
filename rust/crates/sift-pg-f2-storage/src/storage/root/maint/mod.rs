@@ -9,10 +9,10 @@ pub mod pack;
 mod prims;
 pub(crate) mod sql_ffi;
 
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{CStr, c_int};
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
@@ -26,7 +26,7 @@ use crate::f2::storage::root::tail::prims::{
 /// Walks every part descriptor in `ents[0..nents)`, running `f` inside a fresh
 /// per-part scratch memory context and freeing each partlist cleanly on exit.
 pub(crate) unsafe fn walk_entry_parts(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ents: *const CSiftPartitionEntry,
     nents: c_int,
     cx_name: &CStr,

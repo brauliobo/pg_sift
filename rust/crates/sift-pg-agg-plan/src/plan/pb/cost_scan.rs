@@ -161,7 +161,7 @@ pub(super) fn spec_ncols_read_rs(spec: *const c_void) -> Result<i32, SiftError> 
 }
 
 pub fn spec_cols_keys_derive_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     ix: *const c_void,
     spec: *const c_void,
 ) -> Result<
@@ -249,7 +249,7 @@ pub fn spec_cols_keys_derive_rs(
     for i in 0..(sp.nderive.max(0) as usize) {
         if sp.derive[i].kind == SVD_PG_EXPR {
             let pi = backend::sift_range::index_paths::expression_cost(
-                root,
+                root.cast(),
                 spec.cast_mut(),
                 read,
                 i as i64,
@@ -287,7 +287,7 @@ pub fn spec_cols_keys_derive_rs(
 }
 
 pub(super) fn quals_sel_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     quals: *mut c_void,
     var_relid: i32,
 ) -> Result<f64, SiftError> {
@@ -308,14 +308,17 @@ pub(super) fn quals_sel_rs(
     }
     let mut sa = SiftPbLeafArgs::default();
     sa.u[0] = 1; // clauselist_selectivity(root, quals, var_relid, JOIN_INNER, NULL)
-    sa.p[0] = root;
+    sa.p[0] = root.cast();
     sa.p[1] = quals;
     sa.i[0] = var_relid as i64;
     backend::core_ops::tail::selectivity(&mut sa)?;
     Ok(sa.d[0])
 }
 
-pub(super) fn aggs_row_cost_rs(root: *mut c_void, spec: *const c_void) -> Result<f64, SiftError> {
+pub(super) fn aggs_row_cost_rs(
+    root: *mut sift_abi::HostPlannerInfo,
+    spec: *const c_void,
+) -> Result<f64, SiftError> {
     if spec.is_null() {
         return Ok(0.0);
     }
@@ -329,7 +332,7 @@ pub(super) fn aggs_row_cost_rs(root: *mut c_void, spec: *const c_void) -> Result
         let ai = query::tail::aggref_info(list_nth(sp.genref, i));
         let mut ag = SiftPbLeafArgs::default();
         ag.u[0] = 7; // AGGFNOID lookup + add_function_cost
-        ag.p[0] = root;
+        ag.p[0] = root.cast();
         ag.u[1] = ai.function;
         backend::core_ops::tail::syscache(&mut ag)?;
         per_tuple += ag.d[0];
@@ -362,16 +365,19 @@ pub(super) fn aggs_row_cost_rs(root: *mut c_void, spec: *const c_void) -> Result
             if has_dim {
                 continue;
             }
-            let qc = pb_op2(backend::core_ops::tail::selectivity, 3, je, root)?;
+            let qc = pb_op2(backend::core_ops::tail::selectivity, 3, je, root.cast())?;
             per_tuple += qc.d[1] + (nv as f64) * cpu_op;
         }
     }
     Ok(per_tuple + ops * cpu_op)
 }
 
-pub(super) fn distinct_sort_cost_rs(root: *mut c_void, group_rows: f64) -> Result<f64, SiftError> {
+pub(super) fn distinct_sort_cost_rs(
+    root: *mut sift_abi::HostPlannerInfo,
+    group_rows: f64,
+) -> Result<f64, SiftError> {
     let p = PgCostParams::from(snapshot_cost_params());
-    let pi = query::node_fields::aggregate_infos(root);
+    let pi = query::node_fields::aggregate_infos(root.cast());
     let agginfos = pi;
     let mut seen: Vec<i32> = Vec::new();
     let mut cost = 0.0f64;
@@ -386,7 +392,12 @@ pub(super) fn distinct_sort_cost_rs(root: *mut c_void, group_rows: f64) -> Resul
             continue;
         }
         seen.push(transno);
-        let sa = pb_op2(backend::core_ops::tail::selectivity, 4, root, gi.filter)?;
+        let sa = pb_op2(
+            backend::core_ops::tail::selectivity,
+            4,
+            root.cast(),
+            gi.filter,
+        )?;
         cost += distinct_sort_cost(group_rows, sa.d[0], &p);
     }
     Ok(cost)
@@ -473,7 +484,7 @@ fn row_search_walk(
 }
 
 pub fn open_cost_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *const c_void,
     spec: *const c_void,
     relid: u32,
@@ -489,7 +500,7 @@ pub fn open_cost_rs(
             && rli.cheapest_startup != ri.cheapest
             && cheap_native_path(rel, rli.cheapest_startup, is_table)?);
 
-    let sp = backend::sift_range::index_paths::open_flags(root, spec.cast_mut())?;
+    let sp = backend::sift_range::index_paths::open_flags(root.cast(), spec.cast_mut())?;
     let has_route_sum = (sp.flags & 1) != 0;
     let is_unnest = (sp.flags & 2) != 0;
     let base_cached_ok = (sp.flags & 4) != 0;

@@ -6,7 +6,7 @@ use crate::store::store_ops::{
 };
 
 pub fn freelist_walk_rs<F>(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     metabuf: i32,
     mut visit: F,
     err: *mut SiftErrBuf,
@@ -80,13 +80,13 @@ where
 }
 
 #[inline]
-pub fn store_removable_rs(index: *mut c_void, xid: u64) -> bool {
+pub fn store_removable_rs(index: *mut sift_abi::HostRel, xid: u64) -> bool {
     space_exclusive.load(Ordering::Relaxed)
         || unsafe { crate::store::host::sift_horizon_removable(index, xid) }
 }
 
 pub fn store_free_stats_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     out: &mut CFreeStats,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -118,7 +118,7 @@ pub fn store_free_stats_rs(
 }
 
 pub fn store_free_below_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     limit: u32,
     min_run: u32,
     out: &mut i64,
@@ -155,7 +155,7 @@ pub fn store_free_below_rs(
 }
 
 pub fn store_free_profile_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     min_run: u32,
     fp_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -199,7 +199,7 @@ pub unsafe fn f1c_meta_hwm_head(metabuf: i32, hwm_out: *mut u32, fl_head_out: *m
 }
 
 pub unsafe fn f1c_lock_meta_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     mode: i32,
     buf_out: *mut i32,
     hwm_out: *mut u32,
@@ -238,16 +238,13 @@ pub unsafe fn f1c_apply_free_page(
         }
     } else if newhead != INVALID_BLOCK_NUMBER {
         unsafe {
-            ptr::write_unaligned(
-                meta.cast::<u8>().add(SIFT_META_OFF_FL_HEAD).cast::<u32>(),
-                newhead,
-            )
+            ptr::write_unaligned(meta.byte_add(SIFT_META_OFF_FL_HEAD).cast::<u32>(), newhead)
         };
     }
 }
 
 pub unsafe fn f1c_take_free_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     blk: u32,
     idx: i32,
     n: u32,
@@ -280,7 +277,7 @@ pub unsafe fn f1c_take_free_rs(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn f1c_extend_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     metabuf: i32,
     n: u32,
     ptype: u16,

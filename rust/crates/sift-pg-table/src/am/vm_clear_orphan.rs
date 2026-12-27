@@ -190,7 +190,7 @@ pub extern "C" fn sift_rs_vm_counts_stored(
 
 /* ---- Direct C-ABI VM clear, orphan, and metapage exports ---- */
 
-fn vm_can_clear(rel: *mut c_void) -> Result<bool, SiftError> {
+fn vm_can_clear(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     let mut status = 0;
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
     unsafe { vmc_can_clear_try(rel, &mut status) }?;
@@ -207,7 +207,7 @@ fn vm_can_clear(rel: *mut c_void) -> Result<bool, SiftError> {
     Ok(status == 1)
 }
 
-fn vm_lock_writer(rel: *mut c_void, stripe: u32) -> Result<(), SiftError> {
+fn vm_lock_writer(rel: *mut sift_abi::HostRel, stripe: u32) -> Result<(), SiftError> {
     let mut loc = RelFileLocator::default();
     let mut newly_locked = false;
     // SAFETY: acquires ShareLock on VM stripe page inside `SIFT_HOST_TRY`.
@@ -245,7 +245,7 @@ pub extern "C" fn sift_tbl_vm_clear_release_cb(is_top_level: bool) {
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-pub unsafe fn sift_tbl_vm_clear(rel: *mut c_void, vblock: u32) {
+pub unsafe fn sift_tbl_vm_clear(rel: *mut sift_abi::HostRel, vblock: u32) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(rel, || {
@@ -271,7 +271,11 @@ pub unsafe fn sift_tbl_vm_clear(rel: *mut c_void, vblock: u32) {
 ///
 /// # Safety
 /// `rel` must be valid; `ranges` writable for `n` items when `n > 0`.
-pub unsafe fn sift_tbl_vm_clear_ranges(rel: *mut c_void, ranges: *mut CSiftVmClearRange, n: c_int) {
+pub unsafe fn sift_tbl_vm_clear_ranges(
+    rel: *mut sift_abi::HostRel,
+    ranges: *mut CSiftVmClearRange,
+    n: c_int,
+) {
     if n <= 0 {
         return;
     }
@@ -369,7 +373,7 @@ pub extern "C" fn sift_tbl_vm_orphan_dropping(relid: u32) {
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-pub unsafe fn sift_tbl_vm_orphan_read(rel: *mut c_void) -> CSiftVmOrphanSeen {
+pub unsafe fn sift_tbl_vm_orphan_read(rel: *mut sift_abi::HostRel) -> CSiftVmOrphanSeen {
     let mut seen = CSiftVmOrphanSeen::default();
     // SAFETY: reads orphan count for `(MyDatabaseId, RelationGetRelid(rel))`.
     unsafe {
@@ -387,7 +391,10 @@ pub unsafe fn sift_tbl_vm_orphan_read(rel: *mut c_void) -> CSiftVmOrphanSeen {
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-pub unsafe fn sift_tbl_vm_orphan_clear(rel: *mut c_void, seen: CSiftVmOrphanSeen) -> bool {
+pub unsafe fn sift_tbl_vm_orphan_clear(
+    rel: *mut sift_abi::HostRel,
+    seen: CSiftVmOrphanSeen,
+) -> bool {
     if seen.made == 0 {
         return false;
     }
@@ -415,7 +422,7 @@ pub unsafe fn sift_tbl_vm_orphan_clear(rel: *mut c_void, seen: CSiftVmOrphanSeen
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-pub unsafe fn sift_vm_mark_orphans(rel: *mut c_void) {
+pub unsafe fn sift_vm_mark_orphans(rel: *mut sift_abi::HostRel) {
     let _ = SIFT_ROCOMPAT_TABLE_VM;
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
@@ -439,7 +446,7 @@ pub unsafe fn sift_vm_mark_orphans(rel: *mut c_void) {
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-pub unsafe fn sift_tbl_vm_note_orphans(rel: *mut c_void) {
+pub unsafe fn sift_tbl_vm_note_orphans(rel: *mut sift_abi::HostRel) {
     // SAFETY: notes orphan in SHM and marks metapage flag.
     unsafe {
         sift_tbl_vm_orphan_note(vmo_relid(rel));

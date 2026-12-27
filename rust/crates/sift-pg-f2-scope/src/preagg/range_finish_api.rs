@@ -73,7 +73,7 @@ type RangeReadFn = unsafe extern "C" fn(*const c_void, c_int) -> *const c_void;
 /// C-ABI mirror of `SiftPreaggMergePart` (`src/col/f2/preagg/merge.h`, 56 bytes).
 #[repr(C)]
 struct SiftPreaggMergePartC {
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     cube: c_int,
     first_gran: u32,
@@ -87,7 +87,7 @@ const _: () = assert!(size_of::<SiftPreaggMergePartC>() == 48);
 
 #[repr(C)]
 struct RangeInputs {
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ranges: *const SiftPreaggRangeC,
     read: RangeReadFn,
     arg: *const c_void,
@@ -97,7 +97,7 @@ struct RangeInputs {
 /// C-ABI mirror of `SiftDerivedBase` (`src/col/f2/derived/derived.h`, 32 bytes).
 #[repr(C)]
 struct SiftDerivedBaseC {
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut c_void,
     leaf: *mut i16,
     required: *mut c_void,
@@ -130,7 +130,7 @@ struct PreaggSpecInfo {
     input_leaves_ptr: *mut *mut c_void,
 }
 
-unsafe fn sift_part_write(rel: *mut c_void, part_in: *const CPartIn) -> SiftPartDesc {
+unsafe fn sift_part_write(rel: *mut sift_abi::HostRel, part_in: *const CPartIn) -> SiftPartDesc {
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call_out(
             rel,
@@ -148,7 +148,7 @@ unsafe fn sift_part_write(rel: *mut c_void, part_in: *const CPartIn) -> SiftPart
 }
 
 unsafe fn sift_part_in_memory(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_in: *const CPartIn,
     desc: *mut SiftPartDesc,
 ) -> *const c_void {
@@ -230,7 +230,7 @@ unsafe extern "C" fn read_range_cb(arg: *const c_void, at: c_int) -> CPreaggMerg
 /// # Safety
 /// All pointers must be valid per C contract.
 pub(crate) unsafe fn sift_preagg_merge_ranges(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     spec: *const c_void,
     ranges: *const SiftPreaggRangeC,
     n: c_int,
@@ -279,7 +279,7 @@ pub(crate) unsafe fn sift_preagg_merge_ranges(
 }
 
 unsafe fn write_one_range(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     part: &SiftPartDesc,
     info: &PreaggSpecInfo,
     range: SiftPreaggRangeC,
@@ -339,7 +339,7 @@ unsafe fn write_one_range(
 /// All pointers must be valid per C contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_write_ranges(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     source: *const SiftDerivedSourcePart,
     spec: *const c_void,
     ranges: *const SiftPreaggRangeC,
@@ -490,7 +490,7 @@ pub(crate) unsafe fn sift_preagg_spec_mark_inputs(spec: *mut c_void, base: *cons
 /// All pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_index_finish(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     opaque: *const c_void,
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,
@@ -587,8 +587,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
         let mut record: SiftDerivedRecord = MaybeUninit::zeroed().assume_init();
         record.link.src_gen = SIFT_DERIVED_GLOBAL_GEN;
         let guard_ptr = build
-            .cast::<u8>()
-            .add(size_of::<SiftDerivedBuildPrefix>())
+            .byte_add(size_of::<SiftDerivedBuildPrefix>())
             .cast::<c_void>();
         if step == SIFT_GLOBAL_REUSE {
             record = *prior;

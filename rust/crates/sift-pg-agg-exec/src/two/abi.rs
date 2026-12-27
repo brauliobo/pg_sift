@@ -4,7 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::spec::CSiftAggSpec;
 use crate::shared::externs::{sift_tgv_two_op, sift_tgv_two_state_tail};
@@ -44,7 +44,7 @@ impl Default for CTwoArm {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTwoDim {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub rels: *mut c_void,
     pub path: *mut c_void,
     pub kind: c_int,
@@ -60,8 +60,8 @@ pub struct CTwoDim {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTwoPlan {
-    pub root: *mut c_void,
-    pub input: *mut c_void,
+    pub root: *mut sift_abi::HostPlannerInfo,
+    pub input: *mut sift_abi::HostRelOptInfo,
     pub rel: *mut c_void,
     pub srti: u32,
     pub ndims: c_int,
@@ -442,7 +442,7 @@ pub unsafe fn pg_strip_nulling(
     n: *const c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let mut io = CTgvIo::default().integers(&[4]).pointers(&[n.cast_mut()]);
+    let mut io = CTgvIo::default().integers(&[4]).ptrs((n.cast_mut(),));
     unsafe { two_call(TWO_OP_NODE, &mut io, eb) }?;
     let [_, stripped, ..] = io.p;
     Ok(stripped)
@@ -464,7 +464,7 @@ pub unsafe fn pg_node_op(
     n: *const c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<CTgvIo, SiftStatus> {
-    let mut io = CTgvIo::default().integers(&[sub]).pointers(&[n.cast_mut()]);
+    let mut io = CTgvIo::default().integers(&[sub]).ptrs((n.cast_mut(),));
     unsafe { two_call(TWO_OP_NODE, &mut io, eb) }?;
     Ok(io)
 }
@@ -491,7 +491,7 @@ pub unsafe fn pg_exec_proc_node(
     arm: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<Option<*mut c_void>, SiftStatus> {
-    let mut pio = CTgvIo::default().integers(&[4]).pointers(&[arm]);
+    let mut pio = CTgvIo::default().integers(&[4]).ptrs((arm,));
     unsafe { two_call(crate::shared::pg_host::TWO_OP_EXEC, &mut pio, eb) }?;
     let [_, tuple_slot, ..] = pio.p;
     let [has_row, ..] = pio.b;

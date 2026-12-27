@@ -679,7 +679,7 @@ pub(crate) fn push_frame(ordinal: usize) -> Option<usize> {
     })
 }
 
-pub(crate) fn start_frame(rel: *mut c_void, job: i32, phase: i32) -> Option<usize> {
+pub(crate) fn start_frame(rel: *mut sift_abi::HostRel, job: i32, phase: i32) -> Option<usize> {
     let depth0 = PROG.with(|c| c.borrow().depth == 0);
     // SAFETY: reads `sift_test_progress_off`.
     if depth0 && unsafe { sift_r3_host_prog_test_off() } {

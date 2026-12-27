@@ -18,7 +18,7 @@ pub(super) fn has_minimum(tree: &CFsmQueueTree, minimum: u64) -> bool {
 /// # Safety
 /// `rel` and `out_ok` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_fsm_queue_select(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     head: u32,
     minimum: u64,
     out_ok: &mut bool,
@@ -81,7 +81,7 @@ pub unsafe fn sift_rs_fsm_queue_select(
 }
 
 pub(super) unsafe fn queue_summary(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     head: u32,
     valid_only: bool,
 ) -> Result<SiftFsmRootV2, SiftError> {
@@ -128,7 +128,7 @@ pub(super) unsafe fn queue_summary(
 /// # Safety
 /// `rel`, `root`, `queue` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_fsm_quarantine_refresh(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     root: *mut u8,
     queue: *const u8,
 ) -> Result<(), sift_host::SiftError> {
@@ -173,7 +173,7 @@ pub unsafe fn sift_rs_fsm_quarantine_refresh(
 }
 
 pub(crate) unsafe fn quarantine_lag_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     held: u64,
     standby_lag: u64,
 ) -> Result<u64, SiftError> {
@@ -186,7 +186,7 @@ pub(crate) unsafe fn quarantine_lag_inner(
 /// # Safety
 /// `rel` and `out_lag` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_fsm_quarantine_lag(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     held: u64,
     standby_lag: u64,
     out_lag: &mut u64,
@@ -198,7 +198,7 @@ pub unsafe fn sift_rs_fsm_quarantine_lag(
 }
 
 pub(crate) unsafe fn quarantine_peek_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
 ) -> Result<CSiftFsmQuarantinePeek, SiftError> {
     let rp = peek_root(rel)?;
     let mut p = CSiftFsmQuarantinePeek {
@@ -255,7 +255,7 @@ pub(crate) unsafe fn quarantine_peek_inner(
 /// # Safety
 /// `rel` and `out` must be valid.
 pub unsafe fn sift_rs_fsm_quarantine_peek(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     out: &mut CSiftFsmQuarantinePeek,
 ) -> Result<(), SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -279,7 +279,7 @@ fn to_fsm_peek(p: &CSiftFsmQuarantinePeek) -> QuarantinePeek {
 }
 
 pub(super) unsafe fn reclaim_blocker_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     p: &CSiftFsmQuarantinePeek,
 ) -> Result<&'static core::ffi::CStr, SiftError> {
     let nblocks = rel_nblocks(rel)?;
@@ -297,7 +297,7 @@ pub(super) unsafe fn reclaim_blocker_inner(
 /// # Safety
 /// `rel`, `p`, `out_str` must be valid.
 pub unsafe fn sift_rs_fsm_reclaim_blocker(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     p: *const CSiftFsmQuarantinePeek,
     out_str: *mut *const c_char,
 ) -> Result<(), SiftError> {
@@ -308,14 +308,14 @@ pub unsafe fn sift_rs_fsm_reclaim_blocker(
     Ok(())
 }
 
-pub(super) unsafe fn tail_blocker_inner(rel: *mut c_void) -> Result<c_int, SiftError> {
+pub(super) unsafe fn tail_blocker_inner(rel: *mut sift_abi::HostRel) -> Result<c_int, SiftError> {
     let nblocks = rel_nblocks(rel)?;
     let mut eb = SiftErrBuf::default();
     if nblocks <= 2 {
         return Ok(SHRINK_STILL_OPEN);
     }
     let hw = read_meta_hw(rel)?;
-    let hrel = rel.cast::<HostRel>();
+    let hrel = rel;
     let mut eff_hw = hw;
     if hw > nblocks {
         let st3 =
@@ -346,7 +346,7 @@ unsafe { sift_rs_fsm_effective_high_water(hrel, hw, nblocks, &mut eff_hw, &mut e
 /// # Safety
 /// `rel` and `out_blk` must be valid.
 pub unsafe fn sift_rs_fsm_tail_blocker(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     out_blk: &mut c_int,
 ) -> Result<(), SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -358,7 +358,7 @@ pub unsafe fn sift_rs_fsm_tail_blocker(
 /// # Safety
 /// `rel` and `out_blk` must be valid.
 pub unsafe fn sift_rs_fsm_shrink_block(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     shrink_blocked: u16,
     out_blk: &mut c_int,
 ) -> Result<(), SiftError> {

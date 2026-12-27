@@ -702,7 +702,7 @@ pub(crate) unsafe fn ts_scan_driver(
         }
         u.ps.router = src.router;
         unsafe { xtest_open_inner(u) };
-        st = unsafe { sift_r3_rs_pull_begin(u.host, u.snap, &u.ps, &mut u.pull, err) };
+        st = unsafe { sift_r3_rs_pull_begin(u.host.cast(), u.snap, &u.ps, &mut u.pull, err) };
         if st == SiftStatus::Ok {
             let reuse = !spine.is_null() && unsafe { stable_spine_keys(plan, spine_keys, coded) };
             let allow_par = cov.is_null() || !unsafe { (*cov).partial_arms };

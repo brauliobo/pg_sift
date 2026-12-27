@@ -146,7 +146,7 @@ unsafe fn decode_child_codes(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftE
     if valid.is_null() {
         return false;
     }
-    let gv = unsafe { p.cast::<u8>().add(OFF_GV).cast::<c_void>() };
+    let gv = unsafe { p.byte_add(OFF_GV).cast::<c_void>() };
     if !gr.every_elem && run_elems.saturating_mul(2) < n {
         // SAFETY: guarded sparse-run string-code decode.
         let ok = unsafe {
@@ -252,7 +252,7 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
                 .add((cur_idx as usize) * SIFT_GRAN_VEC_CURSOR_SIZE)
                 .cast::<c_void>()
         };
-        let gv = unsafe { p.cast::<u8>().add(OFF_GV).cast::<c_void>() };
+        let gv = unsafe { p.byte_add(OFF_GV).cast::<c_void>() };
         unsafe {
             sift_f2as_pg_vec_cursor_open(
                 gv,
@@ -365,7 +365,7 @@ unsafe fn decode_child_kinds(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftE
         return;
     }
     // SAFETY: guarded granule tag reader.
-    let gv = unsafe { p.cast::<u8>().add(OFF_GV).cast::<c_void>() };
+    let gv = unsafe { p.byte_add(OFF_GV).cast::<c_void>() };
     unsafe { sift_f2as_pg_gran_read(gv, leaf, 2, tag.cast(), ptr::null_mut(), 0, err) };
     return_on_error!(err);
     for e in 0..n {
@@ -458,8 +458,8 @@ pub(crate) unsafe fn pull_decode_groups_impl(p: *mut c_void, err: *mut SiftErrBu
     }
     if nc > 0 {
         let index = unsafe { pull_field::<*mut c_void>(p, OFF_INDEX) };
-        let lg = unsafe { p.cast::<u8>().add(OFF_LG).cast::<CSiftLazyGranule>() };
-        unsafe { sift_f2as_pg_lazy_gran_load(index, lg, chunks, nc, err) };
+        let lg = unsafe { p.byte_add(OFF_LG).cast::<CSiftLazyGranule>() };
+        unsafe { sift_f2as_pg_lazy_gran_load(index.cast(), lg, chunks, nc, err) };
         return_on_error!(err);
     }
     for g in 0..spec.ngroups.max(0) {
@@ -517,7 +517,7 @@ pub(crate) unsafe fn pull_read_slab_impl(
     let rb_ptr = unsafe { pull_field_mut::<*mut CSiftRowBuf>(p, OFF_RB) };
     unsafe {
         sift_f2as_pg_l0_slab_read(
-            index,
+            index.cast(),
             (*e).part_id,
             ptr::null(),
             l0_head,
@@ -556,8 +556,8 @@ pub(crate) unsafe fn pull_next_granule_impl(p: *mut c_void, err: *mut SiftErrBuf
     let ahead_at_ptr = unsafe { pull_field_mut::<c_int>(p, OFF_AHEAD_AT) };
     let ahead_arr = unsafe { pull_field_mut::<u32>(p, OFF_AHEAD) };
     let spec = unsafe { pull_spec(p) };
-    let prune = unsafe { p.cast::<u8>().add(OFF_PRUNE).cast::<c_void>() };
-    let stats = unsafe { p.cast::<u8>().add(OFF_STATS).cast::<c_void>() };
+    let prune = unsafe { p.byte_add(OFF_PRUNE).cast::<c_void>() };
+    let stats = unsafe { p.byte_add(OFF_STATS).cast::<c_void>() };
 
     if unsafe { *ahead_at_ptr == *ahead_n_ptr } {
         unsafe {

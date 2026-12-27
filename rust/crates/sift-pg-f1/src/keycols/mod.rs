@@ -8,10 +8,10 @@ pub mod point_auto;
 pub mod report;
 
 use crate::common::host_out;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_COL_FORMAT_PRESENCE, sift_r3_mcxt_current};
@@ -100,7 +100,7 @@ pub(crate) fn append_name(s: &mut String, name: &str) {
 }
 
 pub(crate) unsafe fn set_opt(
-    index: *mut c_void,
+    index: *mut HostRel,
     name: &CStr,
     val: Option<&str>,
 ) -> Result<(), SiftError> {
@@ -120,7 +120,7 @@ pub(crate) unsafe fn get_opt_string(p: *const c_char) -> Option<String> {
 }
 
 pub(crate) unsafe fn is_entity_impl(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     hatt: i16,
     name: &str,
 ) -> Result<bool, SiftError> {
@@ -130,8 +130,8 @@ pub(crate) unsafe fn is_entity_impl(
 }
 
 pub(crate) unsafe fn point_key_impl(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     schema: *const SiftColSchema,
     d: &SiftColDef,
 ) -> Result<Option<f64>, SiftError> {
@@ -177,7 +177,7 @@ pub(super) struct KcOptFlags {
     pub has_scope: bool,
 }
 
-pub(super) unsafe fn kc_opt_flags(index: *mut c_void) -> KcOptFlags {
+pub(super) unsafe fn kc_opt_flags(index: *mut HostRel) -> KcOptFlags {
     let mut f = KcOptFlags {
         ko_auto: false,
         kc_auto: false,
@@ -202,7 +202,7 @@ pub(super) unsafe fn kc_opt_flags(index: *mut c_void) -> KcOptFlags {
 }
 
 pub(super) unsafe fn kc_col_stats(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     hatt: i16,
 ) -> Result<Option<(f64, f64, i32)>, SiftError> {
     let (mut nd, mut corr, mut width, mut ok) = (0.0f64, 0.0f64, 0i32, false);
@@ -214,7 +214,7 @@ pub(super) unsafe fn kc_col_stats(
 }
 
 pub(crate) unsafe fn key_attr_impl(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     hatt: i16,
     schema: *const SiftColSchema,
     d: &SiftColDef,
@@ -235,8 +235,8 @@ pub(crate) unsafe fn key_attr_impl(
 }
 
 pub(crate) unsafe fn key_shaped_impl(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     schema: *const SiftColSchema,
     d: &SiftColDef,
 ) -> Result<bool, SiftError> {
@@ -250,8 +250,8 @@ pub(crate) unsafe fn key_shaped_impl(
 }
 
 pub(crate) unsafe fn scope_key_impl(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     build: bool,
 ) -> Result<Option<String>, SiftError> {
     let ko = unsafe { get_opt_string(crate::col::am::tramps::sift_col_options_key_order(index)) }
@@ -349,8 +349,8 @@ pub(crate) unsafe fn scope_key_impl(
 }
 
 unsafe fn unique_needs_list(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     rel: &KeycolsRelInfoC,
     d: &SiftColDef,
 ) -> Result<bool, SiftError> {
@@ -380,7 +380,7 @@ unsafe fn unique_needs_list(
     Ok(!follows)
 }
 
-pub(crate) unsafe fn set_chosen(index: *mut c_void, list: &str) -> Result<(), SiftError> {
+pub(crate) unsafe fn set_chosen(index: *mut HostRel, list: &str) -> Result<(), SiftError> {
     if list.is_empty() {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_opt`.
         unsafe { set_opt(index, c"key_columns", Some("auto")) }
@@ -411,7 +411,7 @@ pub unsafe extern "C" fn sift_col_list_has(list: *const c_char, name: *const c_c
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_key_attr(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     hatt: i16,
     schema: *const SiftColSchema,
     d: *const SiftColDef,
@@ -430,8 +430,8 @@ pub unsafe fn sift_rs_col_key_attr(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_scope_key(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     build: bool,
     out: *mut *const c_char,
 ) -> Result<(), SiftError> {
@@ -458,8 +458,8 @@ pub unsafe fn sift_rs_col_scope_key(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_keys(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     out: *mut bool,
 ) -> Result<(), SiftError> {
     if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
@@ -520,7 +520,7 @@ pub unsafe fn sift_rs_col_auto_keys(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_redecide_busy(
-    index: *mut c_void,
+    index: *mut HostRel,
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -543,7 +543,7 @@ pub unsafe fn sift_rs_col_redecide_busy(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe fn sift_rs_col_auto_redecide(index: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_col_auto_redecide(index: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(err, {
         if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE)
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_catalog_write_ok`.
@@ -557,7 +557,7 @@ pub unsafe fn sift_rs_col_auto_redecide(index: *mut c_void, err: *mut SiftErrBuf
         if !locked {
             return Ok(());
         }
-        let mut heap: *mut c_void = ptr::null_mut();
+        let mut heap: *mut HostRel = ptr::null_mut();
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_open_heap`.
         let pushed = host_out(false, |output, err| unsafe {
             sift_r3_kc_open_heap(index, true, &mut heap, output, err)

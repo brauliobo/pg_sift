@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::{AtomicU64, Ordering};
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid::{
     SIFT_TID_HASH_FLAG_RPACK, SIFT_TID_HASH_MAGIC, SIFT_TID_HASH_MIN_ROWS, SIFT_TID_HASH_V2_LOAD,
     SIFT_TID_HASH_VER_V2, SIFT_TID_HASH_VER_V3, TidHashHdr, TidHashSlotV2, TidHashSlotV3,
@@ -368,7 +368,7 @@ pub unsafe extern "C" fn sift_tid_hash_build_end(
 }
 
 unsafe fn read_hdr_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     se: *const CSecDirEntry,
     nrows: u64,
@@ -419,7 +419,7 @@ unsafe fn read_hdr_impl(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_tid_hash_read_header`.
 pub unsafe fn sift_rs_tid_hash_read_header(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     se: *const CSecDirEntry,
     nrows: u64,
@@ -438,7 +438,7 @@ pub unsafe fn sift_rs_tid_hash_read_header(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_tid_hash_check`.
 pub unsafe fn sift_rs_tid_hash_check(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     nrows: u64,
 ) -> Result<(), sift_host::SiftError> {

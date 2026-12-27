@@ -5,10 +5,9 @@
 //! `CAbiHost` for zero extra disk reads/writes.
 
 use core::cmp::Ordering;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::{ptr, slice};
 
-use sift_abi::HostRel;
 use sift_f2_manifest::tierdir::{
     TierDirPage, apply_tier_compat_flags, check_tier_refs, expire_tier_ref, format_tier_interior,
     format_tier_leaf, merge_tier_leaf_ops, read_tier_page, tier_grace_us, tier_int_route,
@@ -72,7 +71,7 @@ fn merge_leaf_ops(refs: &[SiftTierPartRef], ops: &[TierOp]) -> (Vec<SiftTierPart
 }
 
 struct TierEditCtx<'a> {
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     t: &'a mut MfTree,
     ch: &'a mut MfChange,
     created: &'a mut MfCreated,
@@ -84,7 +83,7 @@ struct TierEditCtx<'a> {
 
 impl TierEditCtx<'_> {
     fn rel_handle(&self) -> RelHandle {
-        RelHandle::from_raw(self.rel.cast::<HostRel>().cast())
+        RelHandle::from_raw(self.rel.cast())
     }
 
     unsafe fn edit_gen(&mut self) -> Result<u64, SiftError> {
@@ -391,7 +390,7 @@ impl TierEditCtx<'_> {
 }
 
 unsafe fn find_tier_one(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     t: &mut MfTree,
     meta: *const SiftColMetaPageData,
     part_gen: u64,
@@ -400,22 +399,13 @@ unsafe fn find_tier_one(
     let mut found = false;
     let mut pages = 0i32;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
-        sift_rs_tierdir_find(
-            rel.cast::<HostRel>(),
-            meta,
-            part_gen,
-            out_ref,
-            &mut found,
-            &mut pages,
-        )
-    }?;
+    unsafe { sift_rs_tierdir_find(rel, meta, part_gen, out_ref, &mut found, &mut pages) }?;
     t.state.pages_read += pages;
     Ok(found)
 }
 
 unsafe fn prepare_tier_ops(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     t: &mut MfTree,
     meta: &SiftColMetaPageData,
     set_tier: *const SiftTierPartRef,
@@ -550,7 +540,7 @@ unsafe fn prepare_tier_ops(
 }
 
 pub(crate) fn build_tier_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     t: &mut MfTree,
     ch: &mut MfChange,
     e: &CSiftManifestEdit,

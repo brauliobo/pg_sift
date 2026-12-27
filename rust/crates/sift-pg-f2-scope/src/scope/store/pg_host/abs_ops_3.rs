@@ -5,7 +5,7 @@
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::shared::CColPred;
 
@@ -18,7 +18,7 @@ use super::part_manifest::sift_pg_part_dict_load;
 use super::abs_ops::*;
 
 pub(crate) unsafe fn sift_pg_mc_gran_spans(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *mut c_void,
     f: *const c_void,
     keys: *const c_void,
@@ -32,7 +32,7 @@ pub(crate) unsafe fn sift_pg_mc_gran_spans(
     unsafe {
         host_try_copy(err, || {
             *n_out = crate::host::sift_f2_granule_spans(
-                rel,
+                rel.cast(),
                 part.cast(),
                 f.cast(),
                 keys.cast(),
@@ -47,7 +47,7 @@ pub(crate) unsafe fn sift_pg_mc_gran_spans(
 }
 
 pub(crate) unsafe fn sift_pg_mc_skip_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *mut c_void,
     def: *const c_void,
     has_mem: bool,
@@ -107,7 +107,7 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
 }
 
 pub(crate) unsafe fn sift_pg_mc_skip_probe(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *mut c_void,
     sk: *mut c_void,
     q: *mut c_void,

@@ -18,7 +18,7 @@ struct LfWork {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn lf_attempt(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,

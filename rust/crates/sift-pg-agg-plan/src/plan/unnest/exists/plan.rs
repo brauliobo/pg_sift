@@ -169,7 +169,8 @@ unsafe fn build_exists(
         let mut one = CSiftAggElemRte::zeroed();
         if !c.td.is_null() {
             let td = &*c.td;
-            if !pv.has_jsonb() || !unnest_array_ok_inner(*pv.root, *pv.rel, td.rte.array)? {
+            if !pv.has_jsonb() || !unnest_array_ok_inner((*pv.root).cast(), *pv.rel, td.rte.array)?
+            {
                 return Ok(false);
             }
             b.elem_rel = td.elem_rel;
@@ -187,7 +188,7 @@ unsafe fn build_exists(
             rter.u32s[0] = relid;
             let rte = plan_op(4, rter)?.p[0];
             if !unnest_exists_rte_inner(rte, c.sp, &mut one)?
-                || !unnest_array_ok_inner(*pv.root, *pv.rel, one.array)?
+                || !unnest_array_ok_inner((*pv.root).cast(), *pv.rel, one.array)?
             {
                 return Ok(false);
             }
@@ -217,7 +218,7 @@ unsafe fn build_path(
         let e = (*b.cand).node;
         let is_table = *pv.is_table;
         let array = unnest_path_array_inner(e, is_table)?;
-        if array.is_null() || !unnest_array_ok_inner(*pv.root, *pv.rel, array)? {
+        if array.is_null() || !unnest_array_ok_inner((*pv.root).cast(), *pv.rel, array)? {
             return Ok(false);
         }
         let pfn = unnest_path_fn_inner(e)?;
@@ -229,7 +230,7 @@ unsafe fn build_path(
             rte.r#fn = pfn;
         }
         b.test.nullable = true;
-        b.heap = pg_copy(e)?;
+        b.heap = pg_copy(e)?.cast();
         if !is_table {
             return Ok(unnest_path_quals_inner(p, rte, e, &mut b.parts)?
                 && (!unnest_path_keyed_inner(e)?
@@ -362,7 +363,7 @@ unsafe fn store_tests(p: *mut c_void) -> Result<bool, SiftError> {
                 b.parts
             };
             let p2 = if !b.heap.is_null() {
-                list_make1(b.heap)?
+                list_make1(b.heap.cast())?
             } else {
                 ptr::null_mut()
             };
@@ -452,7 +453,7 @@ pub unsafe fn unnest_tests_beside_inner(
         let streams = pv.jb_streams();
         let wflags = pv.jb_where_flags() && !*pv.is_table;
         let cands = collect_cands(
-            *pv.root,
+            (*pv.root).cast(),
             *pv.rel,
             out,
             extra,
@@ -657,7 +658,7 @@ pub unsafe fn unnest_exists_cost_inner(p: *mut c_void) -> Result<f64, SiftError>
             let b = &*list_nth(*pv.tests, i as i32)?.cast::<TestBuilt>();
             let array_test = (*b.cand).sp.is_null() && array_test_call_inner((*b.cand).node)?;
             test_ops[i] = if array_test {
-                array_test_ops_inner(*pv.root, (*b.cand).node)?
+                array_test_ops_inner((*pv.root).cast(), (*b.cand).node)?
             } else if !b.parts.is_null() && !*pv.heap_rows {
                 VECTOR_TEST_ROW_OPERATORS
             } else {
@@ -708,7 +709,7 @@ pub unsafe fn unnest_tests_seed_inner(
     unsafe {
         let mut st = TestStreams::new();
         let cands = collect_cands(
-            *pv.root,
+            (*pv.root).cast(),
             *pv.rel,
             *pv.out,
             extra,
@@ -855,7 +856,7 @@ fn unnest_cand_hint_walk(n: *const c_void) -> Result<bool, SiftError> {
 /// # Safety
 /// Pointers must be valid per `agg/unnest/exists.h`.
 pub unsafe extern "C" fn sift_agg_unnest_exists_paths(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     out: *mut c_void,
     extra: *mut c_void,

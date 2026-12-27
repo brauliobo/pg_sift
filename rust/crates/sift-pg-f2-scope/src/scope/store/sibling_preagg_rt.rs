@@ -12,7 +12,7 @@ use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 
 use sift_abi::col::SIFT_COLT_DATE;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::SiftScopeShapeC;
@@ -56,7 +56,7 @@ pub(crate) use sift_pg_f2_storage::storage::preagg::types::SiftPreaggCubeDesc as
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct CPreaggStored {
-    index: *mut c_void,
+    index: *mut HostRel,
     _pad0: [u8; 25],
     ledger_link_mode: u8,
     _pad1: [u8; 342],
@@ -252,7 +252,7 @@ pub(super) unsafe fn match_cube(
 
 /// Replaces `sift_f2s_sibling_preagg_open` (`src/col/f2/scope/sibling_preagg.c`).
 pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     store_ptr: *const CF2Store,
     sc_ptr: *const CScopeCfgFull,
@@ -329,18 +329,18 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
     };
     let (mut oids, mut n_oids) = (ptr::null_mut::<u32>(), 0i32);
     unsafe {
-        pg_rs_call(base, |eb| {
+        pg_rs_call(base.cast(), |eb| {
             sift_pg_w4_preagg_candidates(heap, &mut oids, &mut n_oids, eb)
         });
     }
     if n_oids <= 0 || oids.is_null() {
         return ptr::null_mut();
     }
-    let base_nblocks = unsafe { sift_pg_w4_rel_nblocks(base) };
+    let base_nblocks = unsafe { sift_pg_w4_rel_nblocks(base.cast()) };
     let mut sp_out: *mut CSiblingPreagg = ptr::null_mut();
     unsafe {
         let parent_cx = sift_host_current_mcxt();
-        pg_rs_call(base, |eb| {
+        pg_rs_call(base.cast(), |eb| {
             let mut cx: *mut c_void = ptr::null_mut();
             let rs = sift_pg_mcxt_create(
                 parent_cx.cast(),
@@ -402,7 +402,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                             && cand.stored.granularity != SIFT_PREAGG_GRANULE as u8);
                     if !bad_shape {
                         let rs = sift_pg_w4_preagg_pred_exact(
-                            cand.stored.index,
+                            cand.stored.index.cast(),
                             sc.predicate,
                             &mut pred_ok,
                             eb,

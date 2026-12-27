@@ -222,7 +222,7 @@ unsafe fn add_distinct(s: &mut CPreaggIndexSpec, schema: &CColSchema, leaf: c_in
 /// lookup leaves, and per-fact rollups (`sift_rs_preagg_spec_finalize_body`).
 pub unsafe fn sift_rs_preagg_spec_finalize_body(
     s: *mut CPreaggIndexSpec,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     schema: *const CColSchema,
     d_paths: *const CPreaggPathSpec,
@@ -364,7 +364,7 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
         if !dp.list_lookup.is_null() {
             s.lookup = CListLookupSource {
                 index,
-                base: base.rel,
+                base: base.rel.cast(),
                 schema: (*base.store).schema.cast(),
                 decl: dp.list_lookup,
             };

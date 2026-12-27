@@ -9,7 +9,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::col::pg_prim::{
     sift_cpg_dir_free, sift_cpg_mcxt_create, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_close,
@@ -199,7 +199,7 @@ unsafe extern "C" fn verify_page_rs_cb(arg: *mut c_void, page: *mut u8, blk: u32
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn lane_bulkdelete_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntryC,
     hs: usize,
     recsize0: usize,
@@ -238,7 +238,7 @@ pub(crate) unsafe fn lane_bulkdelete_try(
 }
 
 pub(crate) unsafe fn lane_extents_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntryC,
     n: *mut c_int,
     out: *mut *mut c_void,
@@ -273,7 +273,7 @@ pub(crate) unsafe fn lane_extents_try(
 }
 
 pub(crate) unsafe fn lane_npages_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntryC,
     out: *mut u64,
     err: *mut SiftErrBuf,
@@ -287,7 +287,7 @@ pub(crate) unsafe fn lane_npages_try(
 }
 
 pub(crate) unsafe fn lane_verify_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntryC,
     hs: usize,
     schema: *const SiftColSchema,
@@ -320,15 +320,15 @@ pub(crate) unsafe fn reloid_exists_try(oid: u32) -> Result<bool, sift_host::Sift
 }
 
 pub(crate) unsafe fn pend_check_slots_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     rows: *const u8,
     total: usize,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::check_pending_slots(index, rows.cast_mut().cast(), total as u64) }
+    unsafe { pg::check_pending_slots(index.cast(), rows.cast_mut().cast(), total as u64) }
 }
 
 pub(crate) unsafe fn seal_limit_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     limit_pages: u32,
     out: *mut u32,
     err: *mut SiftErrBuf,
@@ -364,7 +364,7 @@ pub(crate) unsafe fn seal_limit_try(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn lane_seal_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     force: bool,
     hs: usize,
     format: u16,
@@ -375,7 +375,7 @@ pub(crate) unsafe fn lane_seal_try(
 ) -> SiftStatus {
     let (st, c) = unsafe {
         pg::raw::lane_seal(
-            index,
+            index.cast(),
             force,
             hs as u64,
             u64::from(format),
@@ -391,13 +391,13 @@ pub(crate) unsafe fn lane_seal_try(
 }
 
 pub(crate) unsafe fn lane_rotate_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     hs: usize,
     format: u16,
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe { pg::raw::lane_rotate(index, hs as u64, u64::from(format), err) };
+    let (st, c) = unsafe { pg::raw::lane_rotate(index.cast(), hs as u64, u64::from(format), err) };
     if st == SiftStatus::Ok {
         unsafe { *out = c };
     }
@@ -405,7 +405,7 @@ pub(crate) unsafe fn lane_rotate_try(
 }
 
 pub(crate) unsafe fn lane_flag_sealed_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntryC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -418,12 +418,13 @@ pub(crate) unsafe fn page_lsn(page: *const u8) -> u64 {
 }
 
 pub(crate) unsafe fn read_wbuf_page_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     blk: u32,
     seg_gen: u64,
     page_copy: *mut u8,
 ) -> Result<u64, sift_host::SiftError> {
-    let c = unsafe { pg::lane_read_locked(index, u64::from(blk), seg_gen, page_copy.cast()) }?;
+    let c =
+        unsafe { pg::lane_read_locked(index.cast(), u64::from(blk), seg_gen, page_copy.cast()) }?;
     Ok(c)
 }
 
@@ -512,10 +513,10 @@ pub(crate) unsafe fn arena_slot_alive_try(
     }
     let CpgDirRead {
         snap, segs, nsegs, ..
-    } = match unsafe { cpg_dir_read(index, err) } {
+    } = match unsafe { cpg_dir_read(index.cast(), err) } {
         Ok(d) => d,
         Err(st) => {
-            unsafe { sift_cpg_rel_close(index, ACCESS_SHARE_LOCK) };
+            unsafe { sift_cpg_rel_close(index.cast(), ACCESS_SHARE_LOCK) };
             return st;
         }
     };
@@ -527,7 +528,7 @@ pub(crate) unsafe fn arena_slot_alive_try(
         }
     }
     unsafe { sift_cpg_dir_free(snap) };
-    unsafe { sift_cpg_rel_close(index, ACCESS_SHARE_LOCK) };
+    unsafe { sift_cpg_rel_close(index.cast(), ACCESS_SHARE_LOCK) };
     unsafe { *out = alive };
     SiftStatus::Ok
 }

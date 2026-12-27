@@ -57,7 +57,7 @@ pub extern "C" fn sift_fsm_tail_policy() -> *const c_char {
     }
 }
 
-unsafe fn standby_feedback_pinned(rel: *mut c_void) -> Result<bool, SiftError> {
+unsafe fn standby_feedback_pinned(rel: *mut HostRel) -> Result<bool, SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let (conflicts, streams) =
         unsafe { (sift_f2_pg_standby_conflicts(), sift_f2_pg_standby_streams()) };
@@ -86,7 +86,7 @@ unsafe fn standby_feedback_pinned(rel: *mut c_void) -> Result<bool, SiftError> {
 }
 
 unsafe fn try_lock_truncate_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     foreground: bool,
     attempts: c_int,
 ) -> Result<CSiftTailShrinkResult, SiftError> {
@@ -115,7 +115,7 @@ unsafe { sift_r3_fsm_try_lock_truncate_try(rel, foreground, attempts, &mut out, 
 /// # Safety
 /// `rel` and `out` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_fsm_tail_lock(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     retry_worker: bool,
     out: &mut CSiftTailShrinkResult,
     err: *mut SiftErrBuf,
@@ -140,7 +140,7 @@ pub unsafe fn sift_rs_fsm_tail_lock(
 /// # Safety
 /// `rel` and `out_blocks` must be valid.
 pub unsafe fn sift_rs_fsm_tail_pending_meta_blocks(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     end: u32,
     out_blocks: &mut u64,
 ) -> Result<(), SiftError> {
@@ -166,14 +166,14 @@ pub unsafe fn sift_rs_fsm_tail_pending_meta_blocks(
     Ok(())
 }
 
-unsafe fn may_shrink(rel: *mut c_void, relocated: bool) -> Result<bool, SiftError> {
+unsafe fn may_shrink(rel: *mut HostRel, relocated: bool) -> Result<bool, SiftError> {
     let hw = high_water_locked(rel)?;
     let nblocks = rel_nblocks(rel)?;
     let mut eb = SiftErrBuf::default();
     let mut c = CSiftTailCoarse::default();
     let st3 =
 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-unsafe { sift_rs_fsm_tail_coarse(rel.cast::<HostRel>(), hw, nblocks, &mut c, &mut eb) };
+unsafe { sift_rs_fsm_tail_coarse(rel, hw, nblocks, &mut c, &mut eb) };
     if st3 != SiftStatus::Ok {
         return Err(err_from_buf(st3, &eb));
     }
@@ -199,7 +199,7 @@ unsafe fn preview_horizon(standby: u64) -> u64 {
 /// # Safety
 /// `rel`, `matured`, `out_blocks` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_fsm_suffix_blocks(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     nblocks: u32,
     matured: *mut u64,
     out_blocks: &mut u64,
@@ -229,7 +229,7 @@ pub unsafe fn sift_rs_fsm_suffix_blocks(
 }
 
 unsafe fn tail_shrink_pass(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     relocated: bool,
 ) -> Result<CSiftTailShrinkResult, SiftError> {
     let mut eb = SiftErrBuf::default();
@@ -288,10 +288,10 @@ relocated && (standby == INVALID_FULL_XID || standby < unsafe { sift_f2_pg_next_
     struct AccessExclGuard(*mut c_void);
     impl Drop for AccessExclGuard {
         fn drop(&mut self) {
-            unsafe { sift_r3_fsm_unlock_access_excl(self.0) };
+            unsafe { sift_r3_fsm_unlock_access_excl(self.0.cast()) };
         }
     }
-    let _lock = AccessExclGuard(rel);
+    let _lock = AccessExclGuard(rel.cast());
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     if unsafe { sift_f2_pg_standby_blocks_tail() } {
         res.standby_skipped = true;
@@ -321,7 +321,7 @@ relocated && (standby == INVALID_FULL_XID || standby < unsafe { sift_f2_pg_next_
 /// # Safety
 /// `rel` and `out` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_fsm_tail_shrink(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     relocated: bool,
     out: &mut CSiftTailShrinkResult,
     err: *mut SiftErrBuf,

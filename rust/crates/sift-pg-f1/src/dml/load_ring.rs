@@ -264,19 +264,19 @@ pub(crate) fn ring_room_rs(st: *mut c_void, pending: c_int) -> bool {
 pub(crate) fn load_write_group_rs(
     r: &CLoadRun,
     rows: *const u8,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     g: c_int,
     seg_out: &mut CSiftSegEntry,
 ) -> Result<(), SiftError> {
     let st = tbl_rel_impl(rel)?;
     let l = layout_of_rs(rel, st)?;
-    let desc = crate::table::f2::leaf_fast::relation_desc(rel);
+    let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
     let natts = crate::table::f2::leaf_fast::natts(desc)? as usize;
     let cx = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
     let rowcx = mcxt_create_small(cx, c"sift_table load row")?;
     let old = unsafe { MemoryContextSwitchTo(cx) };
     let res = (|| -> Result<(), SiftError> {
-        let schema: *const c_void = unsafe { rd_at(l.cast(), 0) };
+        let schema: *const c_void = unsafe { rd_at(l, 0) };
         let pol = layout_policy_rs(rel, l.cast())?;
         let batch = unsafe { sift_cbatch_create(cx.cast(), schema.cast()) };
         let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2);
@@ -398,7 +398,7 @@ pub(crate) fn ring_write_rs(
     rg: *mut CLoadRing,
     sl: *mut CLoadSlot,
     g: c_int,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
 ) -> Result<(), SiftError> {
     let idx = unsafe { sl.offset_from(ring_slot(rg, 0)) } as usize;
     let rows = unsafe { ring_slot_rows(rg, idx) };
@@ -417,7 +417,7 @@ pub(crate) fn ring_write_rs(
 
 pub(crate) fn ring_reap_rs(
     rl: &mut LoadRingLeader,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     wait: bool,
 ) -> Result<bool, SiftError> {
     let rg = rl.rg;
@@ -455,7 +455,7 @@ pub(crate) fn ring_reap_rs(
 
 pub(crate) fn ring_publish_inline_rs(
     rl: &mut LoadRingLeader,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
 ) -> Result<bool, SiftError> {
     #[cfg(feature = "testing")]
@@ -515,7 +515,7 @@ pub(crate) fn ring_publish_inline_rs(
 }
 
 pub(crate) fn ring_start_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     cxt: *mut c_void,
     unit_kb: c_int,
@@ -547,10 +547,10 @@ pub(crate) fn ring_start_rs(
         )?;
         if setup_ok {
             let rg: *mut CLoadRing = unsafe { rd_at(ldr, 24) };
-            let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
+            let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
             unsafe {
                 ptr::write_bytes((&raw mut (*rg).common).cast::<u8>(), 0, 44);
-                wr_at((&raw mut (*rg).common).cast(), 0, relid);
+                wr_at((&raw mut (*rg).common), 0, relid);
             }
             let cv = unsafe { (&raw mut (*rg).cv).cast::<c_void>() };
             crate::table::f2::pg::cv_init(cv)?;
@@ -598,7 +598,7 @@ pub(crate) fn ring_start_rs(
 fn take_shared_groups(
     sh: *mut CLoadShared,
     parts_p: *mut CSiftSegEntry,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
 ) -> Result<(), SiftError> {
     let ng = unsafe { (*sh).ngroups };
     loop {
@@ -622,7 +622,7 @@ fn take_shared_groups(
 pub(crate) fn par_run_groups_rs(
     r: &mut CLoadRun,
     rows: &[u8],
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     parts: c_int,
 ) -> Result<Vec<CSiftSegEntry>, SiftError> {
     let ng = sift_rs_f1_load_share_units(
@@ -654,11 +654,11 @@ pub(crate) fn par_run_groups_rs(
         )?;
         if setup_ok {
             let sh: *mut CLoadShared = unsafe { rd_at(ldr, 24) };
-            let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
+            let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
             unsafe {
                 (*sh).run = *r;
                 ptr::write_bytes((&raw mut (*sh).run.common).cast::<u8>(), 0, 44);
-                wr_at((&raw mut (*sh).run.common).cast(), 0, relid);
+                wr_at((&raw mut (*sh).run.common), 0, relid);
                 ptr::copy_nonoverlapping(rows.as_ptr(), sh.add(1).cast::<u8>(), rowsz);
                 (*sh).ngroups = ng;
                 (*sh).next.store(0, Ordering::Release);
@@ -688,7 +688,7 @@ pub(crate) fn par_run_groups_rs(
 
 pub(crate) fn ring_stop_drain_rs(
     rl: &mut LoadRingLeader,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
 ) -> Result<Vec<CSiftSegEntry>, SiftError> {
     let rg = rl.rg;
     unsafe { (*rg).closed.store(1, Ordering::Release) };
@@ -710,9 +710,9 @@ pub(crate) fn ring_stop_drain_rs(
 pub(crate) fn worker_main_rs(toc: *mut c_void, is_ring: bool) -> Result<(), SiftError> {
     let mut w = [0u8; 72];
     crate::table::f2::pg::worker_begin(w.as_mut_ptr().cast(), toc)?;
-    let heap: *mut c_void = unsafe { rd_at(w.as_ptr().cast(), 24) };
-    let shared: *mut c_void = unsafe { rd_at(w.as_ptr().cast(), 8) };
-    let parts: *mut CSiftSegEntry = unsafe { rd_at(w.as_ptr().cast(), 16) };
+    let heap: *mut sift_abi::HostRel = unsafe { rd_at(w.as_ptr(), 24) };
+    let shared: *mut c_void = unsafe { rd_at(w.as_ptr(), 8) };
+    let parts: *mut CSiftSegEntry = unsafe { rd_at(w.as_ptr(), 16) };
     let res = (|| -> Result<(), SiftError> {
         if !is_ring {
             take_shared_groups(shared.cast::<CLoadShared>(), parts, heap)?;

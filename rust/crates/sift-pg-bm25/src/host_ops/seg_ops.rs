@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use sift_abi::ffi::CSiftExtent;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::{call_op, host_try_out, host_try_void};
 use crate::seg_abi::{CItemPointerData, CSiftSegHeaderData, CSiftStreamReader};
@@ -28,13 +28,13 @@ unsafe extern "C" {
     fn embed_attr_src(wt: *mut c_void, mcxt: *mut c_void) -> *mut c_void;
     #[link_name = "sift_seg_read_header"]
     fn embed_seg_read_header(
-        index: *mut c_void,
+        index: *mut HostRel,
         entry: *const SiftSegEntry,
     ) -> *mut CSiftSegHeaderData;
     #[link_name = "sift_sr_init"]
     fn embed_sr_init(
         sr: *mut CSiftStreamReader,
-        index: *mut c_void,
+        index: *mut HostRel,
         extents: *const CSiftExtent,
         nextents: c_int,
         seg_gen: u64,
@@ -56,7 +56,7 @@ unsafe extern "C" {
 
 #[inline]
 pub(crate) unsafe fn seg_corrupt_msg(
-    index: *mut c_void,
+    index: *mut HostRel,
     seg_gen: u64,
     msg: *const c_char,
     err: *mut SiftErrBuf,
@@ -66,7 +66,7 @@ pub(crate) unsafe fn seg_corrupt_msg(
             30,
             0,
             |c| {
-                c.p[0] = index;
+                c.p[0] = index.cast();
                 c.u[0] = seg_gen;
                 c.p[1] = msg.cast_mut().cast();
             },
@@ -79,7 +79,7 @@ pub(crate) unsafe fn seg_corrupt_msg(
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_corrupt_hdr(
-    index: *mut c_void,
+    index: *mut HostRel,
     seg_gen: u64,
     h_gen: u64,
     ndocs: u64,
@@ -93,7 +93,7 @@ pub(crate) unsafe fn seg_corrupt_hdr(
             30,
             1,
             |c| {
-                c.p[0] = index;
+                c.p[0] = index.cast();
                 c.u[0] = seg_gen;
                 c.u[1] = h_gen;
                 c.u[2] = ndocs;
@@ -109,7 +109,7 @@ pub(crate) unsafe fn seg_corrupt_hdr(
 
 #[inline]
 pub(crate) unsafe fn seg_bad_format_err(
-    index: *mut c_void,
+    index: *mut HostRel,
     fmt: u8,
     max_fmt: u8,
     err: *mut SiftErrBuf,
@@ -119,7 +119,7 @@ pub(crate) unsafe fn seg_bad_format_err(
             30,
             2,
             |c| {
-                c.p[0] = index;
+                c.p[0] = index.cast();
                 c.u[0] = u64::from(fmt);
                 c.u[1] = u64::from(max_fmt);
             },
@@ -261,7 +261,7 @@ pub(crate) unsafe fn pg_attr_src_try(
 
 #[inline]
 pub(crate) unsafe fn seg_read_header(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntry,
     out: *mut *mut CSiftSegHeaderData,
     err: *mut SiftErrBuf,
@@ -283,7 +283,7 @@ pub(crate) unsafe fn seg_read_header(
 #[inline]
 pub(crate) unsafe fn seg_sr_init(
     sr: *mut CSiftStreamReader,
-    index: *mut c_void,
+    index: *mut HostRel,
     extents: *const CSiftExtent,
     nextents: c_int,
     seg_gen: u64,

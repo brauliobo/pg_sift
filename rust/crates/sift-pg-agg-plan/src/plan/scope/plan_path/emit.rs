@@ -164,7 +164,7 @@ pub unsafe extern "C" fn sift_agg_scope_detach_summary_paths(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe extern "C" fn sift_agg_scope_reattach_summary_paths(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     out: *mut c_void,
     detached: *mut c_void,
     prev_skip_out: *const c_void,
@@ -286,7 +286,7 @@ pub unsafe extern "C" fn sift_agg_scope_parts_kept(
 
 pub fn add_path_parts(
     parts: u64,
-    input_rel: *mut c_void,
+    input_rel: *mut sift_abi::HostRelOptInfo,
     out_rel: *mut c_void,
     extra: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -518,7 +518,7 @@ pub fn add_path_parts(
 /// All PG planner pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_plan_path(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     _rel: *mut c_void,
     best: *mut c_void,
     tlist: *mut c_void,

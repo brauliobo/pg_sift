@@ -5,7 +5,7 @@ use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::build::stage_slice::CSliceStageDel;
 use core::ffi::{c_char, c_int, c_void};
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 
 use crate::f2::storage::abi::base::{CColPromo, CDictEnc, CGranuleDesc};
 
@@ -334,7 +334,7 @@ pub struct CSiftHybClassItem {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftHybridCtx {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub part_id: u64,
     pub spec: *const CSiftPartSpec,
     pub cut: *const CSiftCompactCut,

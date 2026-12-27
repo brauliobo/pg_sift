@@ -2,7 +2,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::time::{CSiftPreaggQual, CTimeBoundOut};
@@ -50,7 +50,7 @@ pub(crate) unsafe fn sift_f2e_pg_totals_merge_cells(
     err: *mut SiftErrBuf,
 ) {
     if do_merge {
-        let mut a = F2AggLeafArgs::default().ps([group, accs.cast_mut().cast()]);
+        let mut a = F2AggLeafArgs::default().ptrs((group, accs.cast_mut()));
         if unsafe { call_b(104, &mut a, err) } != SiftStatus::Ok {
             return;
         }
@@ -70,25 +70,25 @@ pub(crate) unsafe fn sift_f2e_pg_part_read_zones_cached(
 ) -> *const SiftZone {
     let _pv = unsafe { F2AggLeafArgs::ws(0, 68).qa(A_STAT_PHASE) };
 
-    let mut oa = F2AggLeafArgs::ws(4, 1).ps([o.cast_mut().cast()]);
+    let mut oa = F2AggLeafArgs::ws(4, 1).ptrs((o.cast_mut(),));
     unsafe { call_b(106, &mut oa, err) };
     let rel = oa.p[0];
     let part = oa.p[1];
 
     let mut sa = F2AggLeafArgs::default()
         .ws_arr([0, SEC_ZONES as u32])
-        .ps([part]);
+        .ptrs((part,));
     if unsafe { call_b(102, &mut sa, err) } != SiftStatus::Ok || sa.p[0].is_null() {
         return ptr::null();
     }
     let zs = sa.p[0];
     // `SiftSecDirEntry.len` is at offset 16 (u16 tag, u16 flags, u32 pad, u64 off, u64 len).
-    let zs_len = unsafe { *(zs.cast::<u8>().add(16).cast::<u64>()) };
+    let zs_len = unsafe { *(zs.byte_add(16).cast::<u64>()) };
 
     let mut za = F2AggLeafArgs::default()
         .ws_arr([4])
         .ss_arr([2, phys])
-        .ps([o.cast_mut().cast()]);
+        .ptrs((o.cast_mut(),));
     unsafe { call_b(106, &mut za, err) };
     let ncols = za.w[0];
     let ng = za.w[1];
@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_f2e_pg_part_read_zones_cached(
         }
         let mut set = F2AggLeafArgs::ws(4, 2)
             .bs_arr([true])
-            .ps([o.cast_mut().cast(), arr]);
+            .ptrs((o.cast_mut(), arr));
         unsafe { call_b(106, &mut set, err) };
     }
     let bytes = (ng as usize) * size_of::<SiftZone>();
@@ -125,7 +125,7 @@ pub(crate) unsafe fn sift_f2e_pg_part_read_zones_cached(
     if z.is_null() {
         return ptr::null();
     }
-    let mut rd = F2AggLeafArgs::ws(1, 0).ps([rel, part, zs, z]).us_arr([
+    let mut rd = F2AggLeafArgs::ws(1, 0).ptrs((rel, part, zs, z)).us_arr([
         (phys as u64) * u64::from(ng) * (size_of::<SiftZone>() as u64),
         bytes as u64,
     ]);
@@ -136,7 +136,7 @@ pub(crate) unsafe fn sift_f2e_pg_part_read_zones_cached(
         .ws_arr([4])
         .ss_arr([2, phys])
         .bs_arr([false, true])
-        .ps([o.cast_mut().cast(), z]);
+        .ptrs((o.cast_mut(), z));
     unsafe { call_b(106, &mut set, err) };
     z.cast()
 }
@@ -213,7 +213,7 @@ pub(crate) unsafe fn sift_f2e_pg_f2scan_note_bridge_probe(
             .ss_arr([4, kept])
             .us_arr([bytes_comp])
             .bs_arr([false, no_bridge])
-            .ps([s])
+            .ptrs((s,))
             .qb(105)
     };
 }
@@ -228,7 +228,7 @@ pub(crate) unsafe fn sift_f2e_pg_scan_set_ext_preds(
         F2AggLeafArgs::default()
             .bs_arr([true])
             .ss_arr([5, npreds])
-            .ps([scan, preds.cast_mut().cast(), parts_skipped.cast()])
+            .ptrs((scan, preds.cast_mut(), parts_skipped))
             .qb(105)
     };
 }
@@ -238,7 +238,7 @@ pub(crate) unsafe fn sift_f2e_pg_scan_set_ext_recheck(scan: *mut c_void) {
         F2AggLeafArgs::default()
             .bs_arr([true])
             .ss_arr([6])
-            .ps([scan])
+            .ptrs((scan,))
             .qb(105)
     };
 }
@@ -248,7 +248,7 @@ pub(crate) unsafe fn sift_f2e_pg_scan_set_heap_decide(scan: *mut c_void) {
         F2AggLeafArgs::default()
             .bs_arr([true])
             .ss_arr([7])
-            .ps([scan])
+            .ptrs((scan,))
             .qb(105)
     };
 }
@@ -262,7 +262,7 @@ pub(crate) unsafe fn sift_f2e_pg_scan_set_zones(
         F2AggLeafArgs::default()
             .bs_arr([true])
             .ss_arr([8, nzones])
-            .ps([scan, zones.cast_mut().cast()])
+            .ptrs((scan, zones.cast_mut()))
             .qb(105)
     };
 }
@@ -276,7 +276,7 @@ pub(crate) unsafe fn sift_f2e_pg_scan_set_dyn_preds(
         F2AggLeafArgs::default()
             .bs_arr([true])
             .ss_arr([9, npreds])
-            .ps([scan, preds.cast_mut()])
+            .ptrs((scan, preds.cast_mut()))
             .qb(105)
     };
 }
@@ -300,7 +300,7 @@ pub(crate) unsafe fn sift_f2e_pg_lg_nrows(lg: *const c_void) -> c_int {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_bridge_load_tids(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cd_map: *const c_void,
     g: u32,
     lg: *mut c_void,
@@ -318,21 +318,21 @@ pub(crate) unsafe fn sift_f2e_pg_bridge_load_tids(
     *any_dead_out = false;
     let n = unsafe { sift_f2e_pg_lg_nrows(lg) };
     *n_out = n;
-    let mut ld = F2AggLeafArgs::ws(13, 0).ps([rel, lg]);
+    let mut ld = F2AggLeafArgs::ws(13, 0).ptrs((rel, lg));
     ld.s[0] = 0; // SIFT_COL_TID_IDX
     ld.s[1] = 1;
     if unsafe { call_b(102, &mut ld, err) } != SiftStatus::Ok {
         return;
     }
     *bytes_out = ld.u[0];
-    let mut td = F2AggLeafArgs::default().ws_arr([14, g]).ss_arr([n]).ps([
+    let mut td = F2AggLeafArgs::default().ws_arr([14, g]).ss_arr([n]).ptrs((
         v.cast_mut(),
-        tids.cast(),
+        tids,
         cd_map.cast_mut(),
         dg.cast_mut(),
         snap,
-        dead.cast(),
-    ]);
+        dead,
+    ));
     if unsafe { call_b(102, &mut td, err) } == SiftStatus::Ok {
         *any_dead_out = td.b[0];
     }
@@ -366,7 +366,7 @@ pub(crate) unsafe fn sift_f2e_pg_time_bound_of(
     out: &mut CTimeBoundOut,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a = F2AggLeafArgs::ws(4, 0).ps([clause.cast_mut()]);
+    let mut a = F2AggLeafArgs::ws(4, 0).ptrs((clause.cast_mut(),));
     if unsafe { call_b(104, &mut a, err) } != SiftStatus::Ok || !a.b[0] {
         return false;
     }
@@ -424,7 +424,7 @@ pub(crate) unsafe fn sift_f2e_pg_two_star_in_values(
     err: *mut SiftErrBuf,
 ) -> *const i64 {
     *n_out = 0;
-    let mut a = F2AggLeafArgs::ws(3, 0).ps([ctx]);
+    let mut a = F2AggLeafArgs::ws(3, 0).ptrs((ctx,));
     unsafe { call_b(106, &mut a, err) };
     let npred = a.s[0];
     let gcx: *mut HostMemCtx = a.p[4].cast();
@@ -435,25 +435,25 @@ pub(crate) unsafe fn sift_f2e_pg_two_star_in_values(
         if arr.is_null() {
             return ptr::null();
         }
-        let mut s = F2AggLeafArgs::ws(3, 1).ps([ctx, arr]);
+        let mut s = F2AggLeafArgs::ws(3, 1).ptrs((ctx, arr));
         unsafe { call_b(106, &mut s, err) };
     }
     let mut cur = F2AggLeafArgs::default()
         .ws_arr([3])
         .ss_arr([2, k])
-        .ps([ctx]);
+        .ptrs((ctx,));
     unsafe { call_b(106, &mut cur, err) };
     if cur.p[0] == src.cast_mut().cast() && cur.s[0] == nsrc {
         *n_out = cur.w[0] as u16;
         return cur.p[1].cast();
     }
     let bytes = (nsrc as usize) * size_of::<i64>();
-    let mut we = F2AggLeafArgs::ws(2, 0).ps([vmem]).us_arr([bytes as u64]);
+    let mut we = F2AggLeafArgs::ws(2, 0).ptrs((vmem,)).us_arr([bytes as u64]);
     unsafe { call_a(A_MEM_TRACKER, &mut we, err) };
     if we.b[0] {
         return ptr::null();
     }
-    let mut al = F2AggLeafArgs::ws(3, 0).ps([vmem]).us_arr([bytes as u64]);
+    let mut al = F2AggLeafArgs::ws(3, 0).ptrs((vmem,)).us_arr([bytes as u64]);
     if unsafe { call_a(A_MEM_TRACKER, &mut al, err) } != SiftStatus::Ok || al.p[0].is_null() {
         return ptr::null();
     }
@@ -464,13 +464,13 @@ pub(crate) unsafe fn sift_f2e_pg_two_star_in_values(
     let mut su = F2AggLeafArgs::default()
         .ws_arr([6, nsrc as u32])
         .ss_arr([9])
-        .ps([v.cast()]);
+        .ptrs((v,));
     unsafe { call_b(103, &mut su, err) };
     let uniq_n = su.u[0] as u16;
     let mut wr = F2AggLeafArgs::default()
         .ws_arr([3, u32::from(uniq_n)])
         .ss_arr([3, k, nsrc])
-        .ps([ctx, src.cast_mut().cast(), v.cast()]);
+        .ptrs((ctx, src.cast_mut(), v));
     unsafe { call_b(106, &mut wr, err) };
     *n_out = uniq_n;
     v
@@ -485,7 +485,7 @@ pub(crate) unsafe fn sift_f2e_pg_pull_image_view(
         F2AggLeafArgs::default()
             .ws_arr([2])
             .ss_arr([0, g])
-            .ps([p])
+            .ptrs((p,))
             .qb(106)
     };
     *out = CPullImageView {
@@ -514,15 +514,7 @@ pub(crate) unsafe fn sift_f2e_pg_pull_image_finish(
         F2AggLeafArgs::default()
             .ws_arr([2, n, total, child_type])
             .ss_arr([1, g])
-            .ps([
-                p,
-                doc_valid.cast(),
-                blocks.cast(),
-                lengths.cast(),
-                offsets.cast(),
-                data,
-                valid.cast(),
-            ])
+            .ptrs((p, doc_valid, blocks, lengths, offsets, data, valid))
             .qb(106)
     };
 }
@@ -534,11 +526,11 @@ pub(crate) unsafe fn sift_f2e_pg_pull_read_and_patch_images(
     tag: *mut u8,
     err: *mut SiftErrBuf,
 ) {
-    let mut iv = F2AggLeafArgs::ws(2, 0).ps([p]);
+    let mut iv = F2AggLeafArgs::ws(2, 0).ptrs((p,));
     unsafe { call_b(106, &mut iv, err) };
     let gv = iv.p[1];
     let gm = iv.p[2];
-    let mut rd = F2AggLeafArgs::ws(15, leaf).ps([gv, img.cast(), tag.cast()]);
+    let mut rd = F2AggLeafArgs::ws(15, leaf).ptrs((gv, img, tag));
     if unsafe { call_b(102, &mut rd, err) } != SiftStatus::Ok || gm.is_null() {
         return;
     }
@@ -546,10 +538,10 @@ pub(crate) unsafe fn sift_f2e_pg_pull_read_and_patch_images(
     let mut init = F2AggLeafArgs::default()
         .ws_arr([18])
         .ss_arr([0, leaf + 1])
-        .ps([(&raw mut it).cast(), gm]);
+        .ptrs((&raw mut it, gm));
     unsafe { call_b(102, &mut init, err) };
     loop {
-        let mut nx = F2AggLeafArgs::ws(18, 1).ps([(&raw mut it).cast()]);
+        let mut nx = F2AggLeafArgs::ws(18, 1).ptrs((&raw mut it,));
         unsafe { call_b(102, &mut nx, err) };
         if nx.p[0].is_null() {
             break;

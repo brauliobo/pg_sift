@@ -206,7 +206,7 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 );
                 if arg == 0 && args != 0 {
                     *a = SiftPbLeafArgs::default()
-                        .with_p(&[u2p(args), u2p(def)])
+                        .ptrs((u2p(args), u2p(def)))
                         .with_u(&[1 | (me << 1), ct, cc]);
                     return Ok(());
                 }
@@ -247,7 +247,7 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 };
             *a = if ok {
                 SiftPbLeafArgs::default()
-                    .with_p(&[u2p(res)])
+                    .ptrs((u2p(res),))
                     .with_u(&[1])
                     .with_i(&[i64::from(m), i64::from(pm)])
             } else {
@@ -297,7 +297,7 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 arr_rw(as_, 4, j as u64, true, att);
             }
             *a = SiftPbLeafArgs::default()
-                .with_p(&[ks, fs, as_, fd_addr(sp, FD_SCOPEPLAN_SPEC_BIN_BAND_MASKS)])
+                .ptrs((ks, fs, as_, fd_addr(sp, FD_SCOPEPLAN_SPEC_BIN_BAND_MASKS)))
                 .with_u(&[
                     nbb,
                     na,
@@ -321,7 +321,7 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 && lf == 0
             {
                 SiftPbLeafArgs::default()
-                    .with_p(&[u2p(rt)])
+                    .ptrs((u2p(rt),))
                     .with_u(&[1])
                     .with_i(&[mc as i64])
             } else {
@@ -479,7 +479,7 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 pg_leaf::index_close(sr, 0)?;
             }
             pg_leaf::relation_close(bo, 0)?;
-            *a = SiftPbLeafArgs::default().with_p(&[bs]).with_u(&[3, st]);
+            *a = SiftPbLeafArgs::default().ptrs((bs,)).with_u(&[3, st]);
         }
         12 => {
             read_fields!(

@@ -41,7 +41,7 @@ use sift_abi::format::{
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{
@@ -108,7 +108,7 @@ use crate::f2::storage::root::stor_pg::{
 /// # Safety
 /// Direct C-ABI entrypoint for `sift_compact_drop_row_wide`.
 pub unsafe fn sift_compact_drop_row_wide(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     rb: *const c_void,
     r: c_int,
     ev: *mut c_void,
@@ -119,7 +119,7 @@ pub unsafe fn sift_compact_drop_row_wide(
 }
 
 pub unsafe fn sift_rs_compact_drop_row_wide(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     rb: *const c_void,
     r: c_int,
     ev: *mut c_void,
@@ -135,7 +135,7 @@ pub unsafe fn sift_rs_compact_drop_row_wide(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_drop_cols_wide`.
 pub unsafe fn sift_compact_drop_cols_wide(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: *const c_void,
     p_2: *const c_void,
     p_3: c_int,
@@ -152,7 +152,7 @@ pub unsafe fn sift_compact_drop_cols_wide(
 }
 
 pub unsafe fn sift_rs_compact_drop_cols_wide(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     v: *const c_void,
     remap: *const c_void,
     r0: c_int,
@@ -170,7 +170,7 @@ pub unsafe fn sift_rs_compact_drop_cols_wide(
 /// # Safety
 /// Direct C-ABI entrypoint for `sift_compact_bits_of`.
 pub unsafe fn sift_compact_bits_of(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const c_void,
     ngranules: u32,
     grows: *const u16,
@@ -185,7 +185,7 @@ pub unsafe fn sift_compact_bits_of(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_compact_bits_of(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const c_void,
     ngranules: u32,
     grows: *const u16,
@@ -257,7 +257,7 @@ pub unsafe fn sift_rs_compact_bits_of(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_ranges_begin`.
 pub unsafe fn sift_compact_ranges_begin(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: u32,
     p_2: *const c_void,
     p_3: *const c_void,
@@ -272,7 +272,7 @@ pub unsafe fn sift_compact_ranges_begin(
 }
 
 pub unsafe fn sift_rs_compact_ranges_begin(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     spec: *const c_void,
     parts: *const c_void,
@@ -320,7 +320,7 @@ pub(crate) unsafe fn sift_rs_compact_ranges_overlap(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_read_inputs`.
 pub unsafe fn sift_compact_read_inputs(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: u64,
     p_2: *const u8,
     p_3: c_int,
@@ -338,7 +338,7 @@ pub unsafe fn sift_compact_read_inputs(
 }
 
 pub unsafe fn sift_rs_compact_read_inputs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     parts: *const u8,
     nparts: c_int,

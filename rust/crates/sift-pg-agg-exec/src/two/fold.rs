@@ -111,7 +111,7 @@ use crate::leaf::{
 #[inline]
 unsafe fn rd<T: Copy>(base: *const c_void, off: usize) -> T {
     // SAFETY: Caller supplies valid pointer and measured field offset.
-    unsafe { ptr::read(base.cast::<u8>().add(off).cast::<T>()) }
+    unsafe { ptr::read(base.byte_add(off).cast::<T>()) }
 }
 
 fn direct_compare(t: &TwoDirectTest, values: *const usize, nulls: *const bool) -> bool {

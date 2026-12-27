@@ -2,7 +2,7 @@ use crate::leaves::granules;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 pub use crate::gran::write_stream::*;
 use crate::host::types::CZone;
@@ -83,7 +83,7 @@ pub unsafe fn sift_r3_gp_visit_tids_cb_try(
     }
 }
 pub unsafe fn sift_r3_gp_visit_read_ranges_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     ranges: *const CByteRange,
     n: c_int,
@@ -146,7 +146,7 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
     }
     unsafe {
         granules::sift_cm_gp_visit_read_ranges(
-            rel,
+            rel.cast(),
             part.cast_mut(),
             reqs.as_mut_ptr().cast(),
             u64::from(nreqs),
@@ -344,5 +344,5 @@ unsafe extern "C" {
     ) -> u32;
     pub fn sift_r3_gpw_aux_kll_explicit_k(aux: *const CAuxBudget, k: u16) -> u16;
     pub fn sift_r3_gpw_tstride_check(pts: *const c_char, len: u64, ng: u32) -> *const c_char;
-    pub fn sift_r3_gpw_indexed_table(rel: *mut c_void, ncol_ids: c_int) -> bool;
+    pub fn sift_r3_gpw_indexed_table(rel: *mut sift_abi::HostRel, ncol_ids: c_int) -> bool;
 }

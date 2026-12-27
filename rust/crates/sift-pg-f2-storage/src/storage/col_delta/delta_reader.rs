@@ -26,7 +26,7 @@ const _: () = assert!(size_of::<CSiftDeltaReader>() == 24);
 /// C-ABI mirror of `SiftDeltaPart` (`src/col/f2/col_delta/idx.h`, 56 bytes).
 #[repr(C)]
 struct CSiftDeltaPart {
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     tail: *const c_void,
     version: u64,
@@ -76,7 +76,7 @@ use crate::pg::externs::sift_col_delta_part_map_free;
 
 #[inline]
 unsafe fn sift_cdi_part_map(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: *const c_void,
     tv: *const c_void,
     snap_manifest_ver: u64,

@@ -89,7 +89,7 @@ use crate::f2::storage::lookup::impact::sift_part_open_desc;
 
 #[inline]
 unsafe fn sift_part_section_length(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     sec: *const crate::f2::storage::part::base::CSecDirEntry,
 ) -> u64 {
@@ -98,7 +98,7 @@ unsafe fn sift_part_section_length(
 
 #[inline]
 unsafe fn sift_part_view_section(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     sec: *const crate::f2::storage::part::base::CSecDirEntry,
 ) -> *const c_void {
@@ -106,14 +106,14 @@ unsafe fn sift_part_view_section(
 }
 
 #[inline]
-unsafe fn sift_part_write(rel: *mut c_void, part_in: *const CPartIn) -> SiftPartDesc {
+unsafe fn sift_part_write(rel: *mut sift_abi::HostRel, part_in: *const CPartIn) -> SiftPartDesc {
     unsafe { part_write(rel, part_in.cast()) }
 }
 
 unsafe extern "C" {}
 
 #[inline]
-unsafe fn sift_manifest_new_gen(rel: *mut c_void, level: u32) -> u64 {
+unsafe fn sift_manifest_new_gen(rel: *mut sift_abi::HostRel, level: u32) -> u64 {
     unsafe { crate::f2::storage::compact::exec_core::adopt_api::sift_manifest_new_gen(rel, level) }
 }
 
@@ -179,7 +179,7 @@ unsafe fn route_count(ledger: *const SiftDerivedLedger, first: c_int) -> c_int {
 }
 
 unsafe fn open_route_sec(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     rec: *const SiftDerivedRecord,
 ) -> Option<(*const u8, u64)> {
     // SAFETY: `rec` is valid.
@@ -208,7 +208,7 @@ unsafe fn open_route_sec(
 /// # Safety
 /// All pointers must be valid per caller contract.
 pub(crate) unsafe fn lookup_route_open(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     view: *const CDerivedListBuildView,
     parent_cx: *mut c_void,
@@ -403,7 +403,7 @@ struct FreshRdepDesc {
 }
 
 unsafe fn load_fresh_rdep(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     part_desc: *const SiftPartDesc,
     spec64: u64,
     ord: u32,
@@ -496,7 +496,7 @@ unsafe fn publish_leaves(
 /// # Safety
 /// All pointers must be valid per caller contract.
 pub unsafe fn lookup_route_finish(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     spec: *const c_void,
     previous: *const SiftDerivedLedger,
     build_raw: *mut c_void,
@@ -737,8 +737,7 @@ pub unsafe fn lookup_route_finish(
                 fresh.link.derived_gen = new_gen;
                 fresh.part = sift_part_write(index, &part_in);
                 let guard_ptr = build
-                    .cast::<u8>()
-                    .add(size_of::<SiftDerivedBuildPrefix>())
+                    .byte_add(size_of::<SiftDerivedBuildPrefix>())
                     .cast::<c_void>();
                 sift_uncommitted_guard_track_part(guard_ptr, &fresh.part, SIFT_DERIVED_PART_ID);
                 sift_lookup_deps_note_written(index, true);

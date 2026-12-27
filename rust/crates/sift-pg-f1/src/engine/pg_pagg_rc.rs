@@ -7,7 +7,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::pg_req::{ERRCODE_INVALID_PARAM, SiftF1APgReq, f1a2_try};
@@ -48,7 +48,7 @@ fn oid_is_int(t: u32) -> bool {
 
 /// Public C entrypoint `sift_col_pagg_spec`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_pagg_spec(index: *mut c_void, spec: *mut SiftCPaggSpecC) {
+pub unsafe extern "C" fn sift_col_pagg_spec(index: *mut HostRel, spec: *mut SiftCPaggSpecC) {
     unsafe {
         pg_result(ptr::null_mut(), || {
             let mut r = SiftF1APgReq::sub(2).p(0, index);
@@ -63,7 +63,7 @@ pub unsafe extern "C" fn sift_col_pagg_spec(index: *mut c_void, spec: *mut SiftC
 }
 
 pub(crate) unsafe fn sift_cpg_pagg_index_info(
-    index: *mut c_void,
+    index: *mut HostRel,
     major_out: *mut u16,
     schema_out: *mut *const SiftColSchema,
     desc_out: *mut *mut c_void,
@@ -78,7 +78,7 @@ pub(crate) unsafe fn sift_cpg_pagg_index_info(
         unsafe {
             *schema_out = rcr.p[3].cast();
             // Pass `index` itself as opaque `desc` handle; `sift_cpg_pagg_attname` reads via `op 4`.
-            *desc_out = index;
+            *desc_out = index.cast();
         }
     }
     Ok(())
@@ -91,7 +91,7 @@ pub(crate) unsafe fn sift_cpg_pagg_attname(desc: *mut c_void, attno: i16) -> *co
 }
 
 unsafe fn key_text_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     def: &SiftColDef,
     key: i64,
 ) -> Result<usize, SiftError> {
@@ -161,7 +161,7 @@ unsafe fn key_text_impl(
 }
 
 unsafe extern "C" fn pagg_key_text_cb(
-    index: *mut c_void,
+    index: *mut HostRel,
     def: *const SiftColDef,
     key: i64,
     out: *mut usize,
@@ -202,7 +202,7 @@ static PAGG_SQL_CBS: PaggSqlCbs = PaggSqlCbs {
 };
 
 unsafe fn check_arg_required(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     argno: c_int,
     func: &str,
     name: &str,
@@ -222,7 +222,9 @@ unsafe fn check_arg_required(
 
 /// Public PG SQL entrypoint `sift_col_unit_aggs_sql`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1a2_col_unit_aggs_sql(fcinfo: *mut c_void) -> usize {
+pub unsafe extern "C" fn sift_rs_f1a2_col_unit_aggs_sql(
+    fcinfo: *mut sift_abi::HostCallInfo,
+) -> usize {
     unsafe {
         pg_result(ptr::null_mut(), || {
             check_arg_required(fcinfo, 0, "sift.col_unit_agg", "index")?;
@@ -235,7 +237,9 @@ pub unsafe extern "C" fn sift_rs_f1a2_col_unit_aggs_sql(fcinfo: *mut c_void) -> 
 
 /// Public PG SQL entrypoint `sift_col_unit_hists_sql`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1a2_col_unit_hists_sql(fcinfo: *mut c_void) -> usize {
+pub unsafe extern "C" fn sift_rs_f1a2_col_unit_hists_sql(
+    fcinfo: *mut sift_abi::HostCallInfo,
+) -> usize {
     unsafe {
         pg_result(ptr::null_mut(), || {
             check_arg_required(fcinfo, 0, "sift.col_unit_hist", "index")?;
@@ -282,12 +286,11 @@ pub(crate) unsafe fn rc_offer_impl(
     let c = unsafe { &mut *arg.cast::<RangeCount>() };
     let u = unsafe { &*unit };
     let seg: *const c_void = if u.nsu == 0 {
-        let mut r = SiftF1APgReq::sub(1)
-            .i(1, 1)
-            .i(2, 8)
-            .p(0, rd.cast_mut())
-            .p(1, src)
-            .p(2, unit.cast_mut().cast());
+        let mut r =
+            SiftF1APgReq::sub(1)
+                .i(1, 1)
+                .i(2, 8)
+                .ptrs((rd.cast_mut(), src, unit.cast_mut()));
         unsafe { f1a2_try(2, &mut r)? };
         r.p[3]
     } else {
@@ -297,12 +300,12 @@ pub(crate) unsafe fn rc_offer_impl(
         if c.next.is_null() {
             return Ok(false);
         }
-        let mut r = SiftF1APgReq::sub(1)
-            .i(1, 3)
-            .p(0, c.next.cast_mut().cast())
-            .p(1, rd.cast_mut())
-            .p(2, src)
-            .p(3, unit.cast_mut().cast());
+        let mut r = SiftF1APgReq::sub(1).i(1, 3).ptrs((
+            c.next.cast_mut(),
+            rd.cast_mut(),
+            src,
+            unit.cast_mut(),
+        ));
         unsafe { f1a2_try(2, &mut r)? };
         Ok(r.b[0])
     };
@@ -326,12 +329,10 @@ pub(crate) unsafe fn rc_offer_impl(
         let mut rrc = SiftF1APgReq::sub(1)
             .i(1, 1)
             .i(2, 11)
-            .p(0, rd.cast_mut())
-            .p(1, src)
-            .p(2, unit.cast_mut().cast())
+            .ptrs((rd.cast_mut(), src, unit.cast_mut()))
             .i(3, c.leaf)
-            .p(3, ptr::from_ref(&c.range).cast_mut().cast())
-            .p(4, c.cx.cast());
+            .p(3, ptr::from_ref(&c.range).cast_mut())
+            .p(4, c.cx);
         let rc_res = unsafe { f1a2_try(2, &mut rrc) };
         unsafe { mcxt_switch(old) };
         rc_res?;
@@ -346,7 +347,7 @@ pub(crate) unsafe fn rc_offer_impl(
                 .i(1, 0)
                 .i(2, 1)
                 .p(0, c.group)
-                .p(2, ptr::from_ref(&acc).cast_mut().cast())
+                .p(2, ptr::from_ref(&acc).cast_mut())
                 .u(0, 1);
             unsafe { f1a2_try(3, &mut rm)? };
         }
@@ -419,7 +420,7 @@ unsafe fn rc_bind(
     let var_attno = rvi.8;
     let var_type = rvi.1;
     c.range.is_str = var_type == TEXTOID;
-    let lp = unsafe { heap_att_leaf_impl(host, lay, var_attno)? };
+    let lp = unsafe { heap_att_leaf_impl(host.cast(), lay, var_attno)? };
     if lp.is_null() {
         return Ok(false);
     }

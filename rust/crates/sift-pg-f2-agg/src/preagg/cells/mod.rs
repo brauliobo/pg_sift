@@ -334,8 +334,7 @@ unsafe fn pag_group(
     // SAFETY: `i` is a valid cell index within `cells`.
     unsafe {
         cells
-            .cast::<u8>()
-            .add((i as usize) * pag_cell_size(cd))
+            .byte_add((i as usize) * pag_cell_size(cd))
             .cast::<CSiftPreaggGroupHdr>()
     }
 }
@@ -344,8 +343,7 @@ unsafe fn pag_group(
 unsafe fn pag_measure(grp: *const CSiftPreaggGroupHdr, m: c_int) -> *const CSiftPreaggMeasure {
     // SAFETY: `m < cd.nmeasures`.
     unsafe {
-        grp.cast::<u8>()
-            .add(size_of::<CSiftPreaggGroupHdr>())
+        grp.byte_add(size_of::<CSiftPreaggGroupHdr>())
             .cast::<CSiftPreaggMeasure>()
             .add(m as usize)
     }
@@ -360,8 +358,7 @@ unsafe fn pag_dist(
     let nd = pag_cell_ndist(cd);
     // SAFETY: `d < nd`.
     unsafe {
-        grp.cast::<u8>()
-            .add(pag_cell_size(cd))
+        grp.byte_add(pag_cell_size(cd))
             .cast::<CSiftPreaggDistRef>()
             .sub(nd)
             .add(d as usize)

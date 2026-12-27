@@ -11,6 +11,7 @@ pub use sift_pg_sys as sys;
 pub mod abi;
 pub mod c_host;
 pub mod cpu;
+pub mod frame;
 pub mod guard;
 mod host_table;
 pub mod pg;

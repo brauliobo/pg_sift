@@ -1,11 +1,11 @@
 //! SQL test harnesses for `check` (`sift_test_check_flip`, `sift_test_check_legacy_delvec`,
 //! `sift_test_check_rewrite`).
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::{offset_of, size_of, zeroed};
 use core::{ptr, slice};
 
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
 
@@ -54,7 +54,7 @@ use super::check::*;
 use super::check_preagg::*;
 
 fn rewrite_dicts_unsorted(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     sec: &mut Vec<u8>,
 ) -> Result<String, SiftError> {
@@ -161,7 +161,7 @@ fn rewrite_dicts_unsorted(
     Ok("two strings swapped".to_owned())
 }
 
-fn rewrite_part(rel: *mut c_void, mode: i32, col: i32) -> Result<String, SiftError> {
+fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftError> {
     let (entry, fdesc, part) = first_part(rel)?;
     // SAFETY: `part` is valid.
     let (hdr, is_packed, secdir) = unsafe {
@@ -343,9 +343,9 @@ fn rewrite_part(rel: *mut c_void, mode: i32, col: i32) -> Result<String, SiftErr
                 let nc = (*rec.cast::<CGranuleHeader>()).nchunks as usize;
                 let coff =
                     size_of::<CGranuleHeader>() + ((col + 1) as usize) * size_of::<CChunkRef>();
-                let mut cref = ptr::read_unaligned(rec.cast::<u8>().add(coff).cast::<CChunkRef>());
+                let mut cref = ptr::read_unaligned(rec.byte_add(coff).cast::<CChunkRef>());
                 cref.enc = (cref.enc & !SIFT_ENC_MASK) | SIFT_CENC_STR_BLOCK;
-                ptr::write_unaligned(rec.cast::<u8>().add(coff).cast::<CChunkRef>(), cref);
+                ptr::write_unaligned(rec.byte_add(coff).cast::<CChunkRef>(), cref);
                 let hlen = size_of::<CGranuleHeader>() + nc * size_of::<CChunkRef>();
                 let c = crc32c(slice::from_raw_parts(rec.cast::<u8>(), hlen));
                 pg_free(rec.cast());
@@ -381,7 +381,7 @@ fn rewrite_part(rel: *mut c_void, mode: i32, col: i32) -> Result<String, SiftErr
     let key_sig = if info.relkind == RELKIND_INDEX_BYTE {
         0
     } else {
-        let mut sc = F2tCall::default().with_ptrs([rel]).with_i([2]);
+        let mut sc = F2tCall::default().p(0, rel).with_i([2]);
         host_call(110, &mut sc)?;
         // SAFETY: `sift_f2_spec_key_sig` is pure Rust over `CSiftF2Store.spec`.
         unsafe { sift_f2_spec_key_sig((&raw const (*sc.p[1].cast::<CSiftF2Store>()).spec).cast()) }
@@ -404,7 +404,7 @@ fn rewrite_part(rel: *mut c_void, mode: i32, col: i32) -> Result<String, SiftErr
     Ok(what)
 }
 
-pub fn sql_check_rewrite(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_check_rewrite(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let mode = arg_i32(fcinfo, 1)?;
     let col = arg_i32(fcinfo, 2)?;

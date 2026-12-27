@@ -5,7 +5,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView};
@@ -51,7 +51,7 @@ fn alloc_in(cx: *mut c_void, bytes: usize, zero: bool) -> Result<*mut u8, SiftEr
 }
 
 fn read_slice_batch(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     gb: CGbufPtr,
     reqs: &[SliceReq],
@@ -197,7 +197,7 @@ fn read_slice_batch(
 }
 
 pub(crate) fn gbuf_ensure_chunks_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     gb: CGbufPtr,
     chunks: *const c_int,
     nchunks: c_int,
@@ -230,7 +230,7 @@ pub(crate) fn gbuf_ensure_chunks_impl(
         return Ok(out);
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let hdr = unsafe { *gb.view().cast::<u8>().add(16).cast::<*const u8>() };
+    let hdr = unsafe { *gb.view().byte_add(16).cast::<*const u8>() };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let chunks_arr = unsafe { hdr.add(16).cast::<CChunkRef>() };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -293,7 +293,7 @@ pub(crate) fn gbuf_ensure_chunks_impl(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_gbuf_ensure_chunks`.
 pub unsafe fn sift_f2_gbuf_ensure_chunks(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: *mut c_void,
     p_2: *const c_int,
     p_3: c_int,
@@ -307,7 +307,7 @@ pub unsafe fn sift_f2_gbuf_ensure_chunks(
 }
 
 pub unsafe fn sift_r3_gbuf_ensure_chunks(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     gb_p: *mut c_void,
     chunks: *const c_int,
     nchunks: c_int,
@@ -324,7 +324,7 @@ pub unsafe fn sift_r3_gbuf_ensure_chunks(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_gbuf_load_maint`.
 pub unsafe extern "C" fn sift_f2_gbuf_load_maint(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     gb_p: *mut c_void,
 ) -> *mut c_void {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
@@ -335,7 +335,7 @@ pub unsafe extern "C" fn sift_f2_gbuf_load_maint(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_gbuf_load_maint(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     gb_p: *mut c_void,
 ) -> Result<(), SiftError> {
     let gb = CGbufPtr(gb_p.cast());
@@ -353,7 +353,7 @@ pub unsafe fn sift_r3_gbuf_load_maint(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_gbuf_init_sliced`.
 pub unsafe fn sift_f2_gbuf_init_sliced(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: *mut c_void,
     p_2: *const bool,
     p_3: bool,
@@ -363,7 +363,7 @@ pub unsafe fn sift_f2_gbuf_init_sliced(
 }
 
 pub unsafe fn sift_r3_gbuf_init_sliced(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     gb_p: *mut c_void,
     want: *const bool,
     load_chunks: bool,
@@ -374,26 +374,26 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let gs = unsafe { sift_r3_del_part_section(part, SEC_GRANULES) };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ncols = unsafe { *part.cast::<u8>().add(30).cast::<u16>() } as u32;
+    let ncols = unsafe { *part.byte_add(30).cast::<u16>() } as u32;
     let nchunks = ncols + 1;
     let hdrlen = 16u32 + nchunks * (core::mem::size_of::<CChunkRef>() as u32);
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let gd = unsafe { gb.gdesc() };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let data_off = unsafe { *gd.cast::<u8>().cast::<u64>() };
+    let data_off = unsafe { *gd.cast::<u64>() };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let data_len = unsafe { *gd.cast::<u8>().add(8).cast::<u32>() };
+    let data_len = unsafe { *gd.byte_add(8).cast::<u32>() };
     let gs_off = if gs.is_null() {
         0
     } else {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *gs.cast::<u8>().add(8).cast::<u64>() }
+        unsafe { *gs.byte_add(8).cast::<u64>() }
     };
     let gs_len = if gs.is_null() {
         0
     } else {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *gs.cast::<u8>().add(16).cast::<u64>() }
+        unsafe { *gs.byte_add(16).cast::<u64>() }
     };
     if gs.is_null() || data_off + data_len as u64 > gs_len || hdrlen > data_len {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -404,9 +404,9 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
     }
     let base = gs_off + data_off;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let remote = unsafe { *part.cast::<u8>().add(176).cast::<*const c_void>() };
+    let remote = unsafe { *part.byte_add(176).cast::<*const c_void>() };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let wide = unsafe { *part.cast::<u8>().add(184).cast::<*const c_void>() };
+    let wide = unsafe { *part.byte_add(184).cast::<*const c_void>() };
     let prefix = if remote.is_null() && wide.is_null() {
         slice_prefix_len(base, hdrlen, data_len)
     } else {
@@ -446,8 +446,7 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         *(&mut view as *mut CGranuleView)
-            .cast::<u8>()
-            .add(24)
+            .byte_add(24)
             .cast::<*const *const c_char>() = chunk_slices.cast();
         *gb.rec() = hdr_buf.cast();
         *gb.nchunks() = nchunks;

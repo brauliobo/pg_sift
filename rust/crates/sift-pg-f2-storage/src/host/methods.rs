@@ -176,18 +176,7 @@ impl SiftF2AsPgReq {
         r.i32s[0] = s;
         r
     }
-    #[inline]
-    pub fn p(mut self, idx: usize, v: *mut c_void) -> Self {
-        self.p[idx] = v;
-        self
-    }
-    #[inline]
-    pub fn ps(mut self, ptrs: &[*mut c_void]) -> Self {
-        for (i, &v) in ptrs.iter().enumerate() {
-            self.p[i] = v;
-        }
-        self
-    }
+    sift_pg_base::frame_pointers!();
     #[inline]
     pub fn i(mut self, idx: usize, v: i32) -> Self {
         self.i32s[idx] = v;

@@ -13,7 +13,7 @@ use crate::abi::sift_types::SiftColDef;
 use crate::common::SIFT_SCOPE_JOURNALS;
 use crate::scope::journal::SiftConnStampC;
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 #[cfg(feature = "testing")]
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_keystore::VRunHead;
@@ -22,7 +22,7 @@ pub use sift_pg_base::abi::engine::CSiftSegEntry;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CKeystoreNeed {
-    pub heap: *mut c_void,
+    pub heap: *mut HostRel,
     pub relid: u32,
     pub attno: i16,
     pub _pad: i16,
@@ -120,7 +120,7 @@ pub struct SiftCBisectSlotsC {
 #[derive(Copy, Clone, Debug)]
 pub struct SiftColSegmentC {
     pub dv: *mut c_void,
-    pub index: *mut c_void,
+    pub index: *mut HostRel,
     pub entry: SiftSegEntry,
     pub hdr: *mut SiftSegHeaderDataC,
     pub sr: SiftStreamReaderC,
@@ -211,7 +211,7 @@ pub struct SiftWbufSetStatsC {
 #[derive(Copy, Clone, Debug)]
 pub struct WbufTestCbs {
     pub lock_busy: unsafe extern "C" fn(
-        index: *mut c_void,
+        index: *mut HostRel,
         hint: *mut SiftCWbufHintC,
         rnd: u64,
         bufs: *mut c_int,
@@ -219,19 +219,19 @@ pub struct WbufTestCbs {
     pub unlock_busy: unsafe extern "C" fn(bufs: *const c_int, n: c_int),
     pub set_fail_grow: unsafe extern "C" fn(n: c_int),
     pub lane_blocks: unsafe extern "C" fn(
-        index: *mut c_void,
+        index: *mut HostRel,
         e: *const SiftSegEntryC,
         nb: *mut c_int,
     ) -> *mut u32,
     pub page_head: unsafe extern "C" fn(
-        index: *mut c_void,
+        index: *mut HostRel,
         blk: u32,
         nrecs: *mut u16,
         flags: *mut u16,
         kmin: *mut i64,
         kmax: *mut i64,
     ),
-    pub lanes_used: unsafe extern "C" fn(index: *mut c_void, e: *const SiftSegEntryC) -> c_int,
+    pub lanes_used: unsafe extern "C" fn(index: *mut HostRel, e: *const SiftSegEntryC) -> c_int,
     pub global_rand_u64: unsafe extern "C" fn() -> u64,
 }
 

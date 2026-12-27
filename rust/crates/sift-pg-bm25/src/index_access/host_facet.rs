@@ -3,7 +3,7 @@
 use crate::index_access::guarded_call;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::index_access::host_scan::bm25a_leaf_facet;
@@ -13,16 +13,16 @@ use sift_pg_core::bm25_simd::SiftGrp;
 /* ---- Facet / RLS / Reduce / F2 leaves (bm25a_leaf_facet) ---- */
 
 pub(crate) unsafe fn bm25a_facet_stat_inc(kind: c_int, val: u64) {
-    let a = Bm25aCall::new([]).ints([i64::from(kind)]).uints([val]);
+    let a = Bm25aCall::new(()).ints([i64::from(kind)]).uints([val]);
     unsafe { a.invoke_infallible(bm25a_leaf_facet, 0) };
 }
 pub(crate) unsafe fn bm25a_facet_open_check_try(
-    _fcinfo: *mut c_void,
+    _fcinfo: *mut sift_abi::HostCallInfo,
     index_oid: u32,
     findex_oid: u32,
-    index_out: *mut *mut c_void,
+    index_out: *mut *mut HostRel,
     findex_out: *mut *mut c_void,
-    heap_out: *mut *mut c_void,
+    heap_out: *mut *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -32,11 +32,11 @@ pub(crate) unsafe fn bm25a_facet_open_check_try(
     }
 }
 pub(crate) unsafe fn bm25a_facet_rls_open_try(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     snap: *mut c_void,
     mcxt: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let a = unsafe { Bm25aCall::new([heap, snap, mcxt]).invoke(bm25a_leaf_facet, 3) }?;
+    let a = unsafe { Bm25aCall::new((heap, snap, mcxt)).invoke(bm25a_leaf_facet, 3) }?;
     Ok(a.p[3])
 }
 pub(crate) unsafe fn bm25a_facet_rls_version_try(
@@ -45,7 +45,7 @@ pub(crate) unsafe fn bm25a_facet_rls_version_try(
     off: u16,
 ) -> Result<u64, SiftError> {
     let a = unsafe {
-        Bm25aCall::new([rls_ctx])
+        Bm25aCall::new((rls_ctx,))
             .uints([u64::from(blk), u64::from(off)])
             .invoke(bm25a_leaf_facet, 4)
     }?;
@@ -101,7 +101,7 @@ pub(crate) unsafe fn bm25a_facet_reduce_op_try(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_facet_f2_find_store_try(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     findex: *mut c_void,
     mcxt: *mut c_void,
     ok_out: &mut bool,
@@ -119,7 +119,7 @@ pub(crate) unsafe fn bm25a_facet_f2_find_store_try(
             28,
             err,
             |a| {
-                *a = Bm25aCall::new([heap, findex, mcxt]);
+                *a = Bm25aCall::new((heap, findex, mcxt));
             },
             |a| {
                 *ok_out = a.b[0];
@@ -141,7 +141,7 @@ pub(crate) unsafe fn bm25a_facet_f2_fetch_tag_try(
     must_free_out: &mut bool,
 ) -> Result<(), SiftError> {
     let a = unsafe {
-        Bm25aCall::new([rc])
+        Bm25aCall::new((rc,))
             .ints([i64::from(attno)])
             .uints([packed_tid])
             .invoke(bm25a_leaf_facet, 31)

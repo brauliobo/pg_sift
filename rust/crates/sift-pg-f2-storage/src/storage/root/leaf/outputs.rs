@@ -43,7 +43,7 @@ pub struct RootTestInitHash {
 #[derive(Default)]
 pub struct RootTestTrackXid {
     pub idx: *mut c_void,
-    pub heap: *mut c_void,
+    pub heap: *mut sift_abi::HostRel,
     pub snap: *mut c_void,
 }
 
@@ -52,7 +52,7 @@ pub struct RootTestTrackXid {
 #[derive(Default)]
 pub struct RootTestSeal {
     pub idx: *mut c_void,
-    pub heap: *mut c_void,
+    pub heap: *mut sift_abi::HostRel,
     pub is_null: bool,
     pub allow_rearm: bool,
     pub ts: i64,
@@ -64,7 +64,7 @@ pub struct RootSealOpen {
     pub has_top_xid: bool,
     pub workers_off: bool,
     pub keep: bool,
-    pub heap: *mut c_void,
+    pub heap: *mut sift_abi::HostRel,
     pub idx: *mut c_void,
     pub top_xid: u32,
 }
@@ -545,7 +545,7 @@ pub struct RootSealState {
     pub valid: bool,
     pub busy: bool,
     pub now: i64,
-    pub heap: *mut c_void,
+    pub heap: *mut sift_abi::HostRel,
 }
 
 #[repr(C)]
@@ -575,7 +575,7 @@ pub struct RootSealEligibility {
 #[repr(C)]
 #[derive(Default)]
 pub struct RootOpenHeap {
-    pub heap: *mut c_void,
+    pub heap: *mut sift_abi::HostRel,
     pub valid: bool,
 }
 

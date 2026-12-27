@@ -3,7 +3,7 @@ use super::*;
 /* ---- Index & Transaction Fetch ---- */
 
 pub(super) struct FetchStateRs {
-    pub(super) rel: *mut c_void,
+    pub(super) rel: *mut sift_abi::HostRel,
     pub(super) store: *mut CSiftF2Store,
     pub(super) cx: *mut c_void,
     pub(super) rowcx: *mut c_void,
@@ -70,7 +70,11 @@ pub(super) fn fetch_rs_mut<'a>(shell: *mut c_void) -> &'a mut FetchStateRs {
     unsafe { &mut *io.p2.cast::<FetchStateRs>() }
 }
 
-fn ft_new(rel: *mut c_void, par: *mut c_void, held: bool) -> Result<*mut c_void, SiftError> {
+fn ft_new(
+    rel: *mut sift_abi::HostRel,
+    par: *mut c_void,
+    held: bool,
+) -> Result<*mut c_void, SiftError> {
     let store = store_open_impl(rel)?;
     let natts = unsafe { crate::pg_leaf::aux::def_natts(rel) }.max(1) as usize;
     let rowcx = crate::pg_leaf::alloc_mcxt(par, c"sift f2 fetch row")?;
@@ -110,7 +114,7 @@ fn ft_new(rel: *mut c_void, par: *mut c_void, held: bool) -> Result<*mut c_void,
         )
     }?;
     let mut sh = CSiftF2PgIo {
-        p0: rel,
+        p0: rel.cast(),
         p2: par,
         p3: rs.cast(),
         a: 0,
@@ -518,21 +522,21 @@ unsafe extern "C" fn ft_tx_sub(ev: c_int, _m: u32, _p: u32, _a: *mut c_void) {
 }
 
 pub unsafe fn ft_flush_host_pending_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     any: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let s = unsafe { sift_stage_peek(rel) };
     let hp = if s.is_null() {
         0
     } else {
-        unsafe { *s.cast::<u8>().add(584).cast::<u64>() }
+        unsafe { *s.byte_add(584).cast::<u64>() }
     };
     *any = hp > 0;
     host_try(|eb| unsafe { sift_r3_stage_flush_host_pending(rel, eb) })
 }
 
 pub unsafe fn ft_index_begin_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     o: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     host_try(|eb| unsafe { sift_r3_stage_flush_host_pending(rel, eb) })?;
@@ -607,7 +611,7 @@ pub unsafe fn ft_prepare_one_try(
     tid: u64,
     s: *mut c_void,
     sl: *mut c_void,
-    ro: *mut *mut c_void,
+    ro: *mut *mut sift_abi::HostRel,
 ) -> Result<(), sift_host::SiftError> {
     let f = fetch_rs_mut(f_sh);
     if f.reset {
@@ -629,7 +633,7 @@ pub unsafe fn ft_prepare_one_try(
     )?;
     unsafe {
         pg_mcxt_reset(f.rowcx);
-        *ro = f.rel;
+        *ro = f.rel.cast();
     }
     Ok(())
 }
@@ -660,7 +664,7 @@ pub unsafe fn ft_attempt_locked_try(
         host_try(|eb| unsafe { sift_r3_stage_flush(f.rel, eb) })?;
     }
     let mut lio = CSiftF2PgIo {
-        p0: f.rel,
+        p0: f.rel.cast(),
         a: 0,
         ..Default::default()
     };
@@ -669,7 +673,7 @@ pub unsafe fn ft_attempt_locked_try(
     let _ = d2_op(
         19,
         &mut CSiftF2PgIo {
-            p0: f.rel,
+            p0: f.rel.cast(),
             p1: lio.p1,
             a: 1,
             ..Default::default()
@@ -688,7 +692,7 @@ pub unsafe fn ft_index_finish_try(
 ) -> Result<(), sift_host::SiftError> {
     let rel = unsafe { fetch_rel(sc) };
     if found {
-        unsafe { sift_epq_ack_on_mvcc_fetch(rel, s, tid) };
+        unsafe { sift_epq_ack_on_mvcc_fetch(rel.cast(), s, tid) };
     }
     if !ad.is_null() {
         let mut stype = 0;
@@ -710,7 +714,7 @@ pub unsafe fn ft_index_finish_try(
             };
             d2_op(7, &mut vio)?;
             let mut xm = 0u32;
-            unsafe { sift_row_dead_to_all(rel, vio.p1, tid, &mut xm) }
+            unsafe { sift_row_dead_to_all(rel.cast(), vio.p1, tid, &mut xm) }
         } else {
             false
         };
@@ -725,13 +729,13 @@ pub unsafe fn ft_fetch_order_try(
     o: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     let rel = unsafe { fetch_rel(sc) };
-    let st = store_open_impl(rel)?;
-    unsafe { *o = sift_f2_locate_order(rel, st.cast(), tid) };
+    let st = store_open_impl(rel.cast())?;
+    unsafe { *o = sift_f2_locate_order(rel.cast(), st.cast(), tid) };
     Ok(())
 }
 
 pub unsafe fn ft_tx_for_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     fo: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let store = store_open_impl(rel)?;

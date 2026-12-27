@@ -7,7 +7,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, NO_LOCK, SIFT_FMT_KNOWN, cm_col_ops, cm_peek_format, sift_cpg_mcxt_current,
@@ -115,7 +115,7 @@ pub unsafe fn sift_r3_th_alloc_want(
 }
 
 pub unsafe fn sift_r3_th_tracks_addresses(
-    index: *mut c_void,
+    index: *mut HostRel,
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -131,7 +131,7 @@ pub unsafe fn sift_r3_th_tracks_addresses(
 }
 
 pub unsafe fn sift_r3_th_track_ctid(
-    index: *mut c_void,
+    index: *mut HostRel,
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -162,7 +162,7 @@ pub unsafe fn sift_r3_th_cond_lock_rel(
 
 pub unsafe fn sift_r3_th_table_open_nolock(
     relid: u32,
-    out_rel: *mut *mut c_void,
+    out_rel: *mut *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_cpg_table_open(relid, NO_LOCK, out_rel, err) }
@@ -173,8 +173,8 @@ pub unsafe fn sift_r3_th_cci(err: *mut SiftErrBuf) -> SiftStatus {
 }
 
 pub unsafe fn sift_r3_th_may_make_heap_check(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     concurrent: bool,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -339,7 +339,7 @@ pub unsafe fn sift_r3_th_ric_find_origin(
 }
 
 pub unsafe fn sift_r3_th_repack_origin_oid(
-    index: *mut c_void,
+    index: *mut HostRel,
     out: *mut u32,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -348,12 +348,12 @@ pub unsafe fn sift_r3_th_repack_origin_oid(
     SiftStatus::Ok
 }
 
-pub unsafe fn sift_r3_th_close_rel_share(rel: *mut c_void) {
+pub unsafe fn sift_r3_th_close_rel_share(rel: *mut sift_abi::HostRel) {
     unsafe { sift_cpg_rel_close(rel, ACCESS_SHARE_LOCK) };
 }
 
 pub unsafe fn sift_r3_th_out_of_service(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -382,7 +382,7 @@ pub unsafe fn sift_r3_th_lock_not_avail(
 // ---- Public C-caller trampolines (previously in col_track.c) ----
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_hear_find(index: *mut c_void, row: bool) -> *mut c_void {
+pub unsafe extern "C" fn sift_col_hear_find(index: *mut HostRel, row: bool) -> *mut c_void {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
             sift_rs_col_hear_find(index, row, out, eb)
@@ -392,7 +392,7 @@ pub unsafe extern "C" fn sift_col_hear_find(index: *mut c_void, row: bool) -> *m
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_read(
     heapoid: u32,
-    index: *mut c_void,
+    index: *mut HostRel,
     trigs: *const c_void,
     h: *mut CHear,
 ) {
@@ -412,10 +412,10 @@ pub unsafe extern "C" fn sift_col_hear_lock_briefly(relid: u32, mode: c_int) -> 
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_open_heap_briefly(
-    index: *mut c_void,
+    index: *mut HostRel,
     mode: c_int,
     what: *const c_char,
-) -> *mut c_void {
+) -> *mut HostRel {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
             sift_rs_col_open_heap_briefly(index, mode, what, out, eb)
@@ -423,17 +423,17 @@ pub unsafe extern "C" fn sift_col_open_heap_briefly(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_hear_create(heap: *mut c_void, index: *mut c_void) {
+pub unsafe extern "C" fn sift_col_hear_create(heap: *mut HostRel, index: *mut HostRel) {
     unsafe { pg_rs_call(index, |eb| sift_rs_col_hear_create(heap, index, eb)) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_hear_drop_all(index: *mut c_void) {
+pub unsafe extern "C" fn sift_col_hear_drop_all(index: *mut HostRel) {
     unsafe { pg_rs_call(index, |eb| sift_rs_col_hear_drop_all(index, eb)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_plan(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     trigs: *const c_void,
 ) -> CHearPlan {
     let init = unsafe { core::mem::MaybeUninit::<CHearPlan>::zeroed().assume_init() };
@@ -445,8 +445,8 @@ pub unsafe extern "C" fn sift_col_hear_plan(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_apply(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     plan: *const CHearPlan,
 ) -> bool {
     unsafe {
@@ -457,8 +457,8 @@ pub unsafe extern "C" fn sift_col_hear_apply(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_may_make(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     concurrent: bool,
 ) -> bool {
     unsafe {
@@ -468,15 +468,19 @@ pub unsafe extern "C" fn sift_col_hear_may_make(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_hear_remove(index: *mut c_void) {
+pub unsafe extern "C" fn sift_col_hear_remove(index: *mut HostRel) {
     unsafe { pg_rs_call(index, |eb| sift_rs_col_hear_remove(index, eb)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_defer_swap(origin: u32, copy: *mut c_void) {
-    unsafe { pg_rs_call(copy, |eb| sift_rs_col_hear_defer_swap(origin, copy, eb)) };
+    unsafe {
+        pg_rs_call(copy.cast(), |eb| {
+            sift_rs_col_hear_defer_swap(origin, copy, eb)
+        })
+    };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_track_deaf(heap: *mut c_void) -> *const c_char {
+pub unsafe extern "C" fn sift_col_track_deaf(heap: *mut HostRel) -> *const c_char {
     unsafe {
         pg_rs_call_out(heap, ptr::null(), |out, eb| {
             sift_rs_col_track_deaf(heap, out, eb)
@@ -496,8 +500,8 @@ pub unsafe fn sift_col_ric_record(copy: u32, am: u32) {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_swap_origin_evidence(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     row: bool,
     ev: *mut CSiftSwapOrigin,
 ) -> bool {
@@ -517,8 +521,8 @@ pub unsafe extern "C" fn sift_col_track_awaits_update() -> bool {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_swap_origin(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     triggered: bool,
 ) -> u32 {
     unsafe {
@@ -532,12 +536,12 @@ unsafe extern "C" {
     pub fn sift_r3_th_list_free_deep(list: *mut c_void);
     pub fn sift_r3_th_usleep(usec: i64);
     pub fn sift_r3_th_drop_trigger(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         trig_oid: u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_th_lock_to_arm_heap(
-        heap: *mut c_void,
+        heap: *mut sift_abi::HostRel,
         relid: u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -558,19 +562,19 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_th_find_trigs(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         row: bool,
         out_list: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_th_create_trigger(
         relid: u32,
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         events: c_int,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_th_enable_trigger(
-        heap: *mut c_void,
+        heap: *mut sift_abi::HostRel,
         relid: u32,
         name: *const c_char,
         err: *mut SiftErrBuf,
@@ -591,8 +595,8 @@ unsafe extern "C" {
     pub fn sift_r3_th_subscribed(relid: u32, out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_r3_th_is_binary_upgrade() -> bool;
     pub fn sift_r3_th_open_copy_origin(
-        heap: *mut c_void,
-        index: *mut c_void,
+        heap: *mut sift_abi::HostRel,
+        index: *mut sift_abi::HostRel,
         origin: u32,
         orig_out: *mut *mut c_void,
         err: *mut SiftErrBuf,

@@ -9,7 +9,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_gpu::vk_types::{
     SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS, SIFT_VK_RETRY_WORDS, SiftVkKey,
 };
@@ -141,8 +141,8 @@ pub struct CSiftGpuUnits {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftGpuQueryFull {
-    pub rel: *mut c_void,
-    pub heap: *mut c_void,
+    pub rel: *mut HostRel,
+    pub heap: *mut HostRel,
     pub ops: *const c_void,
     pub sch: CSiftStoreSchemaFull,
     pub live_rows: f64,
@@ -223,7 +223,7 @@ unsafe extern "C" fn h_open_plan(
     let h = unsafe { &mut *a.cast::<ScanHostCtx>() };
     let mut io = CTgvIo::default()
         .integers(&[0])
-        .pointers(&[h.q.cast_mut().cast(), h.cx.cast()]);
+        .ptrs((h.q.cast_mut(), h.cx));
     // SAFETY: invokes `q->ops->plan` under `SIFT_HOST_TRY`.
     try_status!(unsafe { sift_tgv_gpu_op(GPU_OP_PLAN_CALL, &mut io, err) });
     let [_, _, plan_ptr, ..] = io.p;
@@ -259,7 +259,7 @@ unsafe extern "C" fn h_free_plan(a: *mut c_void) {
     // SAFETY: checks and frees `h.run->plan`.
     unsafe {
         if !(*h.run).plan.is_null() {
-            let mut io = CTgvIo::default().integers(&[1]).pointers(&[(*h.run).plan]);
+            let mut io = CTgvIo::default().integers(&[1]).ptrs(((*h.run).plan,));
             let _ = sift_tgv_gpu_op(GPU_OP_PLAN_CALL, &mut io, ptr::null_mut());
             (*h.run).plan = ptr::null_mut();
             h.plan = ptr::null_mut();
@@ -276,7 +276,7 @@ unsafe extern "C" fn h_open_units(
 ) -> SiftStatus {
     // SAFETY: `a` points to live `ScanHostCtx`.
     let h = unsafe { &mut *a.cast::<ScanHostCtx>() };
-    let mut io = CTgvIo::default().pointers(&[h.q.cast_mut().cast(), h.plan.cast(), h.cx.cast()]);
+    let mut io = CTgvIo::default().ptrs((h.q.cast_mut(), h.plan, h.cx));
     // SAFETY: calls `sift_gpu_units` under `SIFT_HOST_TRY`.
     try_status!(unsafe { sift_tgv_gpu_op(GPU_OP_UNITS_OPEN, &mut io, err) });
     let [_, _, _, units_ptr, ..] = io.p;
@@ -466,9 +466,7 @@ unsafe extern "C" fn h_open_conn(
             };
             h.keys = keys;
             h.resident = res;
-            let mut io = CTgvIo::default()
-                .integers(&[2])
-                .pointers(&[h.plan.cast(), keys.cast()]);
+            let mut io = CTgvIo::default().integers(&[2]).ptrs((h.plan, keys));
             try_status!(sift_tgv_gpu_op(GPU_OP_PLAN_CALL, &mut io, err));
             *caps_out = gpu_conn_caps(conn);
             *shared_out = gpu_conn_shared(conn);
@@ -575,14 +573,14 @@ unsafe extern "C" fn h_run_job_range(
     let h = unsafe { &mut *a.cast::<ScanHostCtx>() };
     let mut lio = CTgvIo::default()
         .integers(&[3])
-        .pointers(&[
-            h.plan.cast(),
+        .ptrs((
+            h.plan,
             if elide {
                 h.resident.cast()
             } else {
-                ptr::null_mut()
+                ptr::null_mut::<core::ffi::c_void>()
             },
-        ])
+        ))
         .unsigned(&[u64::from(g0), u64::from(gmax), limit]);
     // SAFETY: loads granule chunks under `SIFT_HOST_TRY`.
     try_status!(unsafe { sift_tgv_gpu_op(GPU_OP_PLAN_CALL, &mut lio, err) });
@@ -607,7 +605,7 @@ unsafe extern "C" fn h_run_job_range(
         j.ngran = g1 - g0;
         let mut tio = CTgvIo::default()
             .integers(&[4])
-            .pointers(&[h.plan.cast(), (&raw mut j.tab).cast()])
+            .ptrs((h.plan, (&raw mut j.tab)))
             .unsigned(&[u64::from(g0), u64::from(g1)]);
         try_status!(sift_tgv_gpu_op(GPU_OP_PLAN_CALL, &mut tio, err));
     }
@@ -620,7 +618,7 @@ unsafe extern "C" fn h_run_job_range(
         if has_take { Some(h_stream_sink) } else { None };
     // SAFETY: runs stream job on GPU connection.
     let run_res = unsafe { gpu_conn_run_stream(h.conn, j, r_out, sink, (&raw mut sw).cast(), err) };
-    let mut uio = CTgvIo::default().integers(&[5]).pointers(&[h.plan.cast()]);
+    let mut uio = CTgvIo::default().integers(&[5]).ptrs((h.plan,));
     // SAFETY: unloads granule chunks regardless of run status.
     let _ = unsafe { sift_tgv_gpu_op(GPU_OP_PLAN_CALL, &mut uio, ptr::null_mut()) };
     match run_res {
@@ -645,14 +643,14 @@ unsafe extern "C" fn h_fold_group(
     // SAFETY: `a` points to live `ScanHostCtx`.
     let h = unsafe { &mut *a.cast::<ScanHostCtx>() };
     let mut io = CTgvIo::default()
-        .pointers(&[
-            h.q.cast_mut().cast(),
-            h.plan.cast(),
-            h.units.cast(),
-            h.unit.cast_mut().cast(),
-            key.cast_mut().cast(),
-            accs.cast_mut().cast(),
-        ])
+        .ptrs((
+            h.q.cast_mut(),
+            h.plan,
+            h.units,
+            h.unit.cast_mut(),
+            key.cast_mut(),
+            accs.cast_mut(),
+        ))
         .unsigned(&[
             nulls,
             u64::from(naggs),
@@ -681,7 +679,7 @@ unsafe extern "C" fn h_locate_gran(
     let h = unsafe { &*a.cast::<ScanHostCtx>() };
     let mut io = CTgvIo::default()
         .integers(&[6])
-        .pointers(&[h.plan.cast()])
+        .ptrs((h.plan,))
         .unsigned(&[u64::from(gi)]);
     // SAFETY: invokes `plan->ops->locate`.
     let _ = unsafe { sift_tgv_gpu_op(GPU_OP_PLAN_CALL, &mut io, ptr::null_mut()) };
@@ -827,13 +825,12 @@ unsafe fn report_diag(
     if d.prog_err_sqlstate != 0 {
         let mut io = CTgvIo::default()
             .unsigned(&[u64::from(d.prog_err_sqlstate)])
-            .pointers(&[d.prog_err_msg.cast_mut().cast()]);
+            .ptrs((d.prog_err_msg.cast_mut(),));
         // SAFETY: raises PG program error via `SIFT_HOST_TRY` so it propagates cleanly.
         return unsafe { sift_tgv_gpu_op(GPU_OP_DIAG_ERR, &mut io, eb) };
     }
     if d.warn_cpu_fallback {
-        let mut io =
-            CTgvIo::default().pointers(&[unsafe { (*run).why.as_ptr().cast_mut().cast() }]);
+        let mut io = CTgvIo::default().ptrs((unsafe { (*run).why.as_ptr().cast_mut() },));
         // SAFETY: emits PG `WARNING`.
         return unsafe { sift_tgv_gpu_op(GPU_OP_DIAG_WARN, &mut io, eb) };
     }
@@ -921,13 +918,12 @@ pub unsafe fn gpu_agg_run(
 
             if !(*h.run).used {
                 if !h.g.is_null() {
-                    let mut gio = CTgvIo::default().integers(&[1]).pointers(&[h.g]);
+                    let mut gio = CTgvIo::default().integers(&[1]).ptrs((h.g,));
                     let _ = sift_tgv_gpu_op(GPU_OP_GROUP_NEW_FREE, &mut gio, ptr::null_mut());
                 }
                 h.g = ptr::null_mut();
             } else if h.g.is_null() {
-                let mut gio =
-                    CTgvIo::default().pointers(&[(*q).spec.cast_mut().cast(), gcx.cast(), desc]);
+                let mut gio = CTgvIo::default().ptrs(((*q).spec.cast_mut(), gcx, desc));
                 let gs = sift_tgv_gpu_op(GPU_OP_GROUP_NEW_FREE, &mut gio, eb);
                 if gs != SiftStatus::Ok {
                     return Err(gs);

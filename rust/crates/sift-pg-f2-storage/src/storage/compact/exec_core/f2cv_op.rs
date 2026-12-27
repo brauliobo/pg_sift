@@ -39,17 +39,21 @@ unsafe extern "C" {
     pub(crate) fn sift_f2c_bridge_slot_push(list: *mut c_void, slot: c_int) -> *mut c_void;
     pub(crate) fn sift_f2c_bridge_slots_finish(list: *mut c_void, committed: bool);
     pub(crate) fn sift_f2c_compact_note(res: *const CSiftCompactResult, is_join: bool, done: bool);
-    pub(crate) fn sift_f2c_rel_is_table(rel: *mut c_void) -> bool;
-    pub(crate) fn sift_xform_pg_rel_id(rel: *mut c_void) -> u32;
-    pub(crate) fn sift_f2v_rel_indisvalid(rel: *mut c_void) -> bool;
-    pub(crate) fn sift_f2v_drop_vm_note_eligible(rel: *mut c_void) -> bool;
-    pub(crate) fn sift_f2v_keeps_dead(rel: *mut c_void) -> bool;
-    pub(crate) fn sift_f2v_tail_tier(rel: *mut c_void) -> c_int;
+    pub(crate) fn sift_f2c_rel_is_table(rel: *mut sift_abi::HostRel) -> bool;
+    pub(crate) fn sift_xform_pg_rel_id(rel: *mut sift_abi::HostRel) -> u32;
+    pub(crate) fn sift_f2v_rel_indisvalid(rel: *mut sift_abi::HostRel) -> bool;
+    pub(crate) fn sift_f2v_drop_vm_note_eligible(rel: *mut sift_abi::HostRel) -> bool;
+    pub(crate) fn sift_f2v_keeps_dead(rel: *mut sift_abi::HostRel) -> bool;
+    pub(crate) fn sift_f2v_tail_tier(rel: *mut sift_abi::HostRel) -> c_int;
     pub(crate) fn sift_f2c_mem_cx_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize;
     pub(crate) fn sift_f2c_mem_budget(mem: *const c_void) -> usize;
-    pub(crate) fn sift_f2v_my_db_rel(rel: *mut c_void, db_out: *mut u32, rel_out: *mut u32);
+    pub(crate) fn sift_f2v_my_db_rel(
+        rel: *mut sift_abi::HostRel,
+        db_out: *mut u32,
+        rel_out: *mut u32,
+    );
     pub(crate) fn sift_f2c_par_env(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         w: *mut c_int,
         mm: *mut c_int,
         mp: *mut c_int,
@@ -57,7 +61,7 @@ unsafe extern "C" {
         rid: *mut u32,
     );
     pub(crate) fn sift_f2v_par_env(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         mm: *mut c_int,
         mp: *mut c_int,
         blk: *mut bool,
@@ -65,7 +69,7 @@ unsafe extern "C" {
         rid: *mut u32,
     );
     pub(crate) fn sift_f2v_sweep_env(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         pw: *mut bool,
         ip: *mut bool,
         lb: *mut bool,
@@ -95,12 +99,16 @@ unsafe extern "C" {
         slice_kb: c_int,
     );
     pub(crate) fn sift_f2v_par_drain_begin(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         mode: c_int,
         q: *mut c_void,
         prev: *mut *mut c_void,
     );
-    pub(crate) fn sift_f2v_par_drain_end(rel: *mut c_void, mode: c_int, prev: *mut c_void);
+    pub(crate) fn sift_f2v_par_drain_end(
+        rel: *mut sift_abi::HostRel,
+        mode: c_int,
+        prev: *mut c_void,
+    );
     pub(crate) fn sift_f2c_derived_part_preagg_off(part: *const c_void) -> u64;
     pub(crate) fn sift_f2c_derived_view_nout(view: *const c_void) -> u16;
     pub(crate) fn sift_f2c_derived_cubes_fields(
@@ -111,28 +119,32 @@ unsafe extern "C" {
     );
     pub(crate) fn sift_f2c_hyb_derived_preagg(part: *const c_void) -> *mut c_void;
     pub(crate) fn sift_f2c_preagg_am() -> u32;
-    pub(crate) fn sift_f2c_preagg_heap(rel: *mut c_void) -> *mut c_void;
+    pub(crate) fn sift_f2c_preagg_heap(rel: *mut sift_abi::HostRel) -> *mut c_void;
     pub(crate) fn sift_f2c_index_am(oid: u32) -> u32;
     pub(crate) fn sift_f2c_needs_dicts(idx: *mut c_void) -> bool;
-    pub(crate) fn sift_f2v_report_vacuum(rel: *mut c_void, live: u64, dead: u64);
-    pub(crate) fn sift_f2v_policy_index(rel: *mut c_void, l0: *mut c_int, sc: *mut f64);
-    fn LockPage(rel: *mut c_void, blkno: u32, lockmode: c_int);
+    pub(crate) fn sift_f2v_report_vacuum(rel: *mut sift_abi::HostRel, live: u64, dead: u64);
+    pub(crate) fn sift_f2v_policy_index(rel: *mut sift_abi::HostRel, l0: *mut c_int, sc: *mut f64);
+    fn LockPage(rel: *mut sift_abi::HostRel, blkno: u32, lockmode: c_int);
 
 }
 
 #[allow(non_snake_case)]
 #[inline]
-unsafe fn ConditionalLockPage(rel: *mut c_void, blkno: u32, lockmode: c_int) -> bool {
+unsafe fn ConditionalLockPage(rel: *mut sift_abi::HostRel, blkno: u32, lockmode: c_int) -> bool {
     unsafe { crate::pg::externs::ConditionalLockPage(rel, blkno, lockmode) }
 }
 
 #[allow(non_snake_case)]
 #[inline]
-unsafe fn UnlockPage(rel: *mut c_void, blkno: u32, lockmode: c_int) {
+unsafe fn UnlockPage(rel: *mut sift_abi::HostRel, blkno: u32, lockmode: c_int) {
     unsafe { crate::pg::externs::UnlockPage(rel, blkno, lockmode) };
 }
 
-pub(crate) unsafe fn sift_f2c_page_lock(rel: *mut c_void, blkno: u32, nowait: bool) -> bool {
+pub(crate) unsafe fn sift_f2c_page_lock(
+    rel: *mut sift_abi::HostRel,
+    blkno: u32,
+    nowait: bool,
+) -> bool {
     use crate::f2::consts::EXCLUSIVE_LOCK;
     if nowait {
         unsafe { ConditionalLockPage(rel, blkno, EXCLUSIVE_LOCK) }
@@ -142,16 +154,16 @@ pub(crate) unsafe fn sift_f2c_page_lock(rel: *mut c_void, blkno: u32, nowait: bo
     }
 }
 
-pub(crate) unsafe fn sift_f2c_page_unlock(rel: *mut c_void, blkno: u32) {
+pub(crate) unsafe fn sift_f2c_page_unlock(rel: *mut sift_abi::HostRel, blkno: u32) {
     use crate::f2::consts::EXCLUSIVE_LOCK;
     unsafe { UnlockPage(rel, blkno, EXCLUSIVE_LOCK) };
 }
 
-pub(crate) unsafe fn sift_f2v_rel_id(rel: *mut c_void) -> u32 {
+pub(crate) unsafe fn sift_f2v_rel_id(rel: *mut sift_abi::HostRel) -> u32 {
     unsafe { sift_xform_pg_rel_id(rel) }
 }
 
-pub(crate) unsafe fn sift_f2v_rel_is_index(rel: *mut c_void) -> bool {
+pub(crate) unsafe fn sift_f2v_rel_is_index(rel: *mut sift_abi::HostRel) -> bool {
     !unsafe { sift_f2c_rel_is_table(rel) }
 }
 

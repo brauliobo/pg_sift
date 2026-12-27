@@ -3,7 +3,7 @@
 
 use core::ffi::{c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::manifest::mf_rt_read::find_key_ver_inner;
@@ -24,7 +24,6 @@ pub(crate) struct SiftF2DuReq {
 crate::frame_fields!(
     SiftF2DuReq,
     with_u64s => u64s: u64,
-    with_ptrs => p: *mut c_void,
     with_u32s => u32s: u32,
     with_i32s => i32s: i32,
 );
@@ -59,7 +58,7 @@ pub(crate) unsafe fn du_fast(op: u32, r: &mut SiftF2DuReq) {
 
 #[inline]
 pub(crate) fn du_req(k: i32, s: i32, p0: *mut c_void, p1: *mut c_void) -> SiftF2DuReq {
-    SiftF2DuReq::default().with_i32s([k, s]).with_ptrs([p0, p1])
+    SiftF2DuReq::default().with_i32s([k, s]).ptrs((p0, p1))
 }
 
 #[inline(always)]
@@ -106,7 +105,7 @@ pub(crate) unsafe fn unit_to_status(
 
 /// Non-throwing Rust wrapper around `find_key_ver_inner` + `part_id` match.
 pub(crate) unsafe fn mf_find_entry_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
 ) -> Result<(bool, u64, sift_f2_manifest::wire::SiftPartitionEntry), SiftError> {
@@ -121,7 +120,7 @@ pub(crate) unsafe fn mf_find_entry_inner(
 
 /// Non-throwing Rust wrapper around `part_tail_read_inner`.
 pub(crate) unsafe fn mf_part_tail_read_res(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const u8,
     tv: *mut u8,
 ) -> Result<(), SiftError> {
@@ -131,7 +130,10 @@ pub(crate) unsafe fn mf_part_tail_read_res(
 }
 
 /// Non-throwing Rust wrapper around `sift_r3_l0_part_lock_acquire` (`SIFT_PART_CHANGE`, `ExclusiveLock`).
-pub(crate) unsafe fn part_change_lock_res(rel: *mut c_void, part_id: u64) -> Result<(), SiftError> {
+pub(crate) unsafe fn part_change_lock_res(
+    rel: *mut HostRel,
+    part_id: u64,
+) -> Result<(), SiftError> {
     let mut ok = false;
     host_try(|eb| unsafe {
         crate::host::sift_rs_r3_part_lock_acquire(rel, part_id as u32, 20986, 7, false, &mut ok, eb)
@@ -139,7 +141,7 @@ pub(crate) unsafe fn part_change_lock_res(rel: *mut c_void, part_id: u64) -> Res
 }
 
 /// Non-throwing Rust wrapper around `sift_part_lock_release` (`SIFT_PART_CHANGE`, `ExclusiveLock`).
-pub(crate) unsafe fn part_change_unlock(rel: *mut c_void, part_id: u64) {
+pub(crate) unsafe fn part_change_unlock(rel: *mut HostRel, part_id: u64) {
     unsafe {
         crate::host::sift_part_lock_release(rel, part_id as u32, 20986, 7);
     }
@@ -159,7 +161,7 @@ pub(crate) unsafe fn alloc_small_cx(
     parent: *mut c_void,
     name: *const core::ffi::c_char,
 ) -> Result<*mut c_void, SiftError> {
-    let mut r = SiftF2DuReq::default().with_i32s([13]).with_ptrs([parent]);
+    let mut r = SiftF2DuReq::default().with_i32s([13]).p(0, parent);
     r.p[2] = name.cast_mut().cast();
     unsafe { du_op_res(1, &mut r)? };
     Ok(r.p[1])
@@ -167,7 +169,7 @@ pub(crate) unsafe fn alloc_small_cx(
 
 /// Resets a PG `MemoryContext` (`MemoryContextReset`).
 pub(crate) unsafe fn reset_mcxt(cx: *mut c_void) {
-    let mut r = SiftF2DuReq::default().with_i32s([0]).with_ptrs([cx]);
+    let mut r = SiftF2DuReq::default().with_i32s([0]).p(0, cx);
     unsafe { du_fast(4, &mut r) };
 }
 

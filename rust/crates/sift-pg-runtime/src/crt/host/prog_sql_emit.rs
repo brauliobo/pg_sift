@@ -643,7 +643,7 @@ unsafe extern "C" fn report_row_cb(r: *const CProgressRow, arg: *mut c_void) {
 }
 
 pub(crate) unsafe fn sift_crt_resource_usage(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: phase visit + SRF init + scratch context.
@@ -651,7 +651,7 @@ pub(crate) unsafe fn sift_crt_resource_usage(
     let mut rsi: *mut c_void = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut rsi, |result| {
-            pg::sift_crt_pg_init_srf(fcinfo, result, err)
+            pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
         })
     });
     let mut scratch: *mut c_void = ptr::null_mut();

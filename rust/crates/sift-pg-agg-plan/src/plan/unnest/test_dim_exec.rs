@@ -394,8 +394,7 @@ unsafe fn slice_vec(dst: &mut CSiftVec, src: &CSiftVec, at: u32, cnt: u32) {
         // SAFETY: `at + cnt <= src.len`.
         dst.data = unsafe {
             dst.data
-                .cast::<u8>()
-                .add(at as usize * sift_gather_width(dst.r#type))
+                .byte_add(at as usize * sift_gather_width(dst.r#type))
                 .cast()
         };
     }

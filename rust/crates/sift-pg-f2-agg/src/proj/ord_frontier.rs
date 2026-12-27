@@ -5,7 +5,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, f2_op_err, f2_palloc_in, ptr_off_mut, rd_off, sift_f2as_bounds_wanted,
@@ -21,7 +21,7 @@ use sift_pg_f2_storage::storage::abi::structs::{
 /* ---- Frontier walk_begin & partition_step ---- */
 
 pub unsafe fn sift_f2as_pg_frontier_walk_begin(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     mut plan: *const c_void,
     staged: *const u64,
@@ -55,9 +55,7 @@ pub unsafe fn sift_f2as_pg_frontier_walk_begin(
     let mut tails: *const c_void = unsafe { rd_off(plan, 104) };
     if tails.is_null() {
         let mut hr = SiftF2AsPgReq::sub(7)
-            .p(0, rel)
-            .p(1, (&raw mut plan).cast())
-            .p(2, unsafe { rd_off(s, 128) });
+            .ptrs((rel, &raw mut plan, unsafe { rd_off::<*mut c_void>(s, 128) }));
         if unsafe { f2_op_err(4, &mut hr, err) } != SiftStatus::Ok {
             return 0;
         }
@@ -87,12 +85,10 @@ pub unsafe fn sift_f2as_pg_frontier_walk_begin(
         } {
             break;
         }
-        let np: c_int = unsafe { rd_off(plists.add(i as usize * 32).cast(), 16) };
+        let np: c_int = unsafe { rd_off(plists.add(i as usize * 32), 16) };
         total += np;
     }
-    let mut str = SiftF2AsPgReq::sub(4)
-        .i(1, nstaged)
-        .p(0, staged.cast_mut().cast());
+    let mut str = SiftF2AsPgReq::sub(4).i(1, nstaged).p(0, staged.cast_mut());
     if unsafe { f2_op_err(4, &mut str, err) } != SiftStatus::Ok {
         return 0;
     }
@@ -131,7 +127,7 @@ pub unsafe fn sift_f2as_pg_frontier_walk_begin(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2as_pg_frontier_partition_step(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     plan: *const c_void,
     tails: *const c_void,
@@ -154,8 +150,8 @@ pub unsafe fn sift_f2as_pg_frontier_partition_step(
     let e = unsafe { parts.add(pi as usize) };
     let tv = unsafe { tails.cast::<CSiftPartTailView>().add(pi as usize) };
     let list = unsafe { plists.add(pi as usize * 32) };
-    let nparts: c_int = unsafe { rd_off(list.cast(), 16) };
-    let lparts: *const CSiftPartDesc = unsafe { rd_off(list.cast(), 24) };
+    let nparts: c_int = unsafe { rd_off(list, 16) };
+    let lparts: *const CSiftPartDesc = unsafe { rd_off(list, 24) };
     let has_hi: bool = unsafe { rd_off(s, 176 + 1769) };
     let hi = if has_hi {
         unsafe { ptr_off_mut(s, 176 + 1728) }
@@ -174,19 +170,19 @@ pub unsafe fn sift_f2as_pg_frontier_partition_step(
     }
     let mut win = [0u8; 40];
     let mut sel = SiftF2AsPgReq::default()
-        .p(0, e.cast_mut().cast())
-        .p(1, tv.cast_mut().cast())
+        .p(0, e.cast_mut())
+        .p(1, tv.cast_mut())
         .p(2, unsafe { ptr_off_mut(s, 176) })
         .p(3, unsafe { ptr_off_mut(s, 2000) })
-        .p(4, win.as_mut_ptr().cast());
+        .p(4, win.as_mut_ptr());
     if unsafe { sift_f2as_select_entry(&mut sel, err) } != SiftStatus::Ok || !sel.b[0] {
         return 0;
     }
     let mut etr = SiftF2AsPgReq::default()
-        .p(0, e.cast_mut().cast())
-        .p(1, win.as_mut_ptr().cast());
+        .p(0, e.cast_mut())
+        .p(1, win.as_mut_ptr());
     let mut lbr = SiftF2AsPgReq::default()
-        .p(0, tv.cast_mut().cast())
+        .p(0, tv.cast_mut())
         .p(1, unsafe { ptr_off_mut(s, 176) })
         .p(2, unsafe { ptr_off_mut(s, 2000) })
         .p(3, unsafe { ptr_off_mut(f, 136) });
@@ -194,7 +190,7 @@ pub unsafe fn sift_f2as_pg_frontier_partition_step(
         .i(1, 1)
         .b(0, false)
         .p(0, rel)
-        .p(1, e.cast_mut().cast());
+        .p(1, e.cast_mut());
     if unsafe { sift_f2as_entry_time(&mut etr, err) } != SiftStatus::Ok
         || unsafe { sift_f2as_bounds_wanted(&mut lbr, err) } != SiftStatus::Ok
         || unsafe { sift_f2as_note_parts(&mut mnr, err) } != SiftStatus::Ok
@@ -215,8 +211,8 @@ pub unsafe fn sift_f2as_pg_frontier_partition_step(
         let mut swr = SiftF2AsPgReq::default()
             .p(0, rel)
             .p(1, s)
-            .p(2, e.cast_mut().cast())
-            .p(3, tv.cast_mut().cast());
+            .p(2, e.cast_mut())
+            .p(3, tv.cast_mut());
         if unsafe { sift_f2as_slab_wanted(&mut swr, err) } != SiftStatus::Ok {
             return 0;
         }
@@ -225,9 +221,7 @@ pub unsafe fn sift_f2as_pg_frontier_partition_step(
                 .b(0, false)
                 .u64v(0, unsafe { (*e).part_id })
                 .u(0, unsafe { (*tv).pd_head })
-                .p(0, rel)
-                .p(1, snap)
-                .p(2, staged_px.cast_mut());
+                .ptrs((rel, snap, staged_px.cast_mut()));
             if unsafe { f2_op_err(5, &mut phr, err) } != SiftStatus::Ok {
                 return 0;
             }
@@ -236,15 +230,15 @@ pub unsafe fn sift_f2as_pg_frontier_partition_step(
                 .p(0, fn_cb.cast_mut())
                 .p(1, s)
                 .p(2, rel)
-                .p(3, e.cast_mut().cast())
-                .p(4, ptr::null_mut())
+                .p(3, e.cast_mut())
+                .p(4, ptr::null_mut::<c_void>())
                 .p(5, px)
-                .p(6, tv.cast_mut().cast())
+                .p(6, tv.cast_mut())
                 .p(7, arg)
                 .u64v(0, unsafe { rd_off(plan, 16) });
             let st = unsafe { sift_f2as_unit(&mut ur, err) };
             if !px.is_null() {
-                let mut relr = SiftF2AsPgReq::sub(2).p(0, px).p(1, staged_px.cast_mut());
+                let mut relr = SiftF2AsPgReq::sub(2).ptrs((px, staged_px.cast_mut()));
                 let _ = unsafe { f2_op_err(5, &mut relr, err) };
             }
             if st != SiftStatus::Ok {
@@ -261,13 +255,13 @@ pub unsafe fn sift_f2as_pg_frontier_partition_step(
         return 0;
     }
     let hcd = unsafe { (*tv).has_col_delta };
-    let cd_flags: u16 = unsafe { rd_off(tv.cast(), 76) }; // tv->col_delta.flags
+    let cd_flags: u16 = unsafe { rd_off(tv, 76) }; // tv->col_delta.flags
     for p in 0..nparts as usize {
         let d = unsafe { lparts.add(p) };
         let mut pwr = SiftF2AsPgReq::default()
             .p(0, s)
-            .p(1, tv.cast_mut().cast())
-            .p(2, d.cast_mut().cast());
+            .p(1, tv.cast_mut())
+            .p(2, d.cast_mut());
         if unsafe { sift_f2as_part_wanted(&mut pwr, err) } != SiftStatus::Ok {
             return 0;
         }
@@ -275,8 +269,8 @@ pub unsafe fn sift_f2as_pg_frontier_partition_step(
         let mut in_t = false;
         if wanted && in_window {
             let mut ptr_r = SiftF2AsPgReq::default()
-                .p(0, d.cast_mut().cast())
-                .p(1, win.as_mut_ptr().cast());
+                .p(0, d.cast_mut())
+                .p(1, win.as_mut_ptr());
             let _ = unsafe { sift_f2as_part_time(&mut ptr_r, err) };
             in_t = ptr_r.b[0];
         }

@@ -164,8 +164,7 @@ unsafe extern "C" fn write_page_cb(arg: *mut c_void, pg: *const CSiftParPlan) {
             for i in 0..(*pg).nrefs {
                 let rf = (*pg)
                     .refs
-                    .cast::<u8>()
-                    .add((i as usize) * (*pg).ref_bytes)
+                    .byte_add((i as usize) * (*pg).ref_bytes)
                     .cast::<CSiftParPartHdr>();
                 let mut h = *rf;
                 let mut rec = UnitRecHdr {
@@ -453,7 +452,7 @@ pub unsafe fn sift_agg_par_stream_rebalance(h: *mut CSiftAggParDsmHdr, q: *mut C
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
-            let u = h.cast::<u8>().add((*h).parts_off).cast::<UnitsHdr>();
+            let u = h.byte_add((*h).parts_off).cast::<UnitsHdr>();
             if !(*h).streamed || (*u).nrefs <= 1 || (*u).total_work == 0 || (*q).n_lanes <= 1 {
                 return Ok(());
             }
@@ -498,7 +497,7 @@ pub unsafe fn sift_agg_par_reader(h: *mut CSiftAggParDsmHdr) -> *mut CSiftAggPar
             if !(*h).streamed {
                 return Ok(ptr::null_mut());
             }
-            let u = h.cast::<u8>().add((*h).parts_off).cast::<UnitsHdr>();
+            let u = h.byte_add((*h).parts_off).cast::<UnitsHdr>();
             let ar = units_arena(u);
             let fs = (*u).files.as_mut_ptr().cast::<c_void>();
             let r = palloc0(size_of::<CSiftAggParReader>())?.cast::<CSiftAggParReader>();
@@ -706,7 +705,7 @@ pub unsafe fn sift_agg_par_unit_excluded(
             *stop = false;
             return false;
         }
-        let u = &*h.cast::<u8>().add((*h).parts_off).cast::<UnitsHdr>();
+        let u = &*h.byte_add((*h).parts_off).cast::<UnitsHdr>();
         sift_rs_par_unit_excluded(
             (*b).active,
             (*r).rec.known != 0,

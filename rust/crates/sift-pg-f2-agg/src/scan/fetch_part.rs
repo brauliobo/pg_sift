@@ -18,7 +18,7 @@ use crate::scan::am_exec::{
 };
 use crate::scan::bridge::CSiftTidIndexEntry;
 use crate::scan::frontier::CSiftF2Bound;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::prune::SIFT_ZONE_NONE;
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2PartPin;
@@ -50,7 +50,7 @@ pub struct CSiftF2PartZone {
 #[inline]
 unsafe fn scan_opaque(scan: *const c_void) -> *mut u8 {
     // SAFETY: `IndexScanDescData.opaque` sits at verified offset `OFF_SCAN_OPAQUE`.
-    unsafe { ptr::read(scan.cast::<u8>().add(OFF_SCAN_OPAQUE).cast::<*mut u8>()) }
+    unsafe { ptr::read(scan.byte_add(OFF_SCAN_OPAQUE).cast::<*mut u8>()) }
 }
 
 #[inline]
@@ -347,7 +347,7 @@ pub unsafe fn sift_f2_scan_used_cols(
 /// # Safety
 /// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_ambeginscan(
-    index: *mut c_void,
+    index: *mut HostRel,
     nkeys: c_int,
     norderbys: c_int,
     out: *mut *mut c_void,
@@ -438,7 +438,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pa_deferred_load_elems(
 /// # Safety
 /// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_pa_prefetch_window(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     pin: *mut c_void,
     pp: *const c_void,
@@ -481,7 +481,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pa_prefetch_window(
 /// # Safety
 /// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_pa_part_dicts_answer(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     has_col_delta: bool,
     pin: *mut c_void,
@@ -496,7 +496,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pa_part_dicts_answer(
 /// # Safety
 /// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_pa_zones_answer(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     pin: *mut c_void,
     has_col_delta: bool,

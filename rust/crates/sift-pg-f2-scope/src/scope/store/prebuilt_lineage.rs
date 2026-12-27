@@ -6,7 +6,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::lineage_remap::CSiftLineageGranMap;
 use super::refresh_budget::CSiftF2PartDiff;
@@ -436,7 +436,7 @@ pub unsafe extern "C" fn sift_f2s_lineage_free(log: *mut CSiftLineageLog) {
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_f2b_lineage_read(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     log: *mut CSiftLineageLog,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -458,7 +458,7 @@ pub(crate) use super::lineage_rt::sift_f2b_hook_lineage_attach_run as sift_rs_f2
 /// # Safety
 /// `rel` must be valid (`prep` may be null).
 pub(crate) unsafe fn sift_rs_f2b_lineage_abort(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     prep: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     if prep.is_null() {
@@ -476,7 +476,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_abort(
 /// `rel`, `retired`, `folded_out` must be valid (`rows` may be null).
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_lineage_has_folded(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     retired: *const u64,
     nretired: u32,
     deltas_only: bool,
@@ -509,7 +509,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_has_folded(
 /// # Safety
 /// All pointers must be valid (`diff` and `parts` may be null).
 pub(crate) unsafe fn sift_rs_f2b_lineage_retired_lossless(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     diff: *const CSiftF2PartDiff,
     parts: *const c_void,
     ok_out: *mut bool,
@@ -543,7 +543,7 @@ pub(crate) use super::lineage_rt::sift_f2b_hook_commit_lineage_cas_run as sift_r
 /// # Safety
 /// `rel` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_lineage_prune(
-    rel: *mut c_void,
+    rel: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: prunes unreferenced lineage events inside `SIFT_HOST_TRY`.

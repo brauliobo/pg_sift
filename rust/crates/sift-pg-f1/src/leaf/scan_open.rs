@@ -8,7 +8,7 @@ use core::mem::size_of;
 use core::ptr;
 use std::ffi::CString;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::src::SiftColSourceC;
 use crate::col::pg_prim::{
@@ -230,11 +230,11 @@ pub(crate) unsafe fn gkept_fail_hook_try(err: *mut SiftErrBuf) -> SiftStatus {
 }
 
 pub(crate) unsafe fn check_access_try(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     flags: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::raw::pg_class_aclcheck(heap, u64::from(flags), err) }.0
+    unsafe { pg::raw::pg_class_aclcheck(heap.cast(), u64::from(flags), err) }.0
 }
 
 pub(crate) unsafe fn dv_unit_cb_rs(
@@ -303,7 +303,7 @@ pub(crate) unsafe fn dv_unit_cb_rs(
                             }
                             if v == SIFT_TOMB_UNKNOWN {
                                 sift_tomb_key_end(w.as_mut_ptr().cast());
-                                let q = pg::index_state(src.index);
+                                let q = pg::index_state(src.index.cast());
                                 let nm = core::ffi::CStr::from_ptr(q.3.cast()).to_string_lossy();
                                 let msg = CString::new(format!(
                                     "a deletion record of index \"{nm}\" names a transaction that the commit log no longer holds"
@@ -327,7 +327,7 @@ pub(crate) unsafe fn dv_unit_cb_rs(
                         }
                         if r.desc.row_lo + r.desc.span > n {
                             sift_tomb_key_end(w.as_mut_ptr().cast());
-                            let q = pg::index_state(seg.index);
+                            let q = pg::index_state(seg.index.cast());
                             let nm = core::ffi::CStr::from_ptr(q.3.cast()).to_string_lossy();
                             let msg = CString::new(format!(
                                 "sift_col: a deletion record of index \"{nm}\" names rows past unit {u} of segment {}",
@@ -495,7 +495,7 @@ pub(crate) unsafe fn vis_counters_call(v: *const SiftColVisibilityC, hp: *mut i6
 }
 
 unsafe fn col_source_alloc_rs(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     store: *mut c_void,
     schema: *const SiftColSchema,
     mcxt: *mut HostMemCtx,
@@ -505,7 +505,7 @@ unsafe fn col_source_alloc_rs(
     let (st, c) = unsafe {
         pg::raw::memory_context_alloc_aligned(
             mcxt.cast(),
-            heap,
+            heap.cast(),
             store,
             u64::from(flags),
             schema.cast_mut().cast(),
@@ -520,7 +520,7 @@ unsafe fn col_source_alloc_rs(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn open_table_pg_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     schema: *const SiftColSchema,
     dir: *mut c_void,
     layouts: *const *const SiftColSchema,
@@ -533,7 +533,7 @@ pub(crate) unsafe fn open_table_pg_try(
     let src_ptr = match unsafe {
         col_source_alloc_rs(
             rel,
-            rel,
+            rel.cast(),
             schema,
             mcxt,
             SIFT_COLO_NOWBUF | SIFT_COLO_NOCHECKS | COLO_TABLE,
@@ -618,8 +618,8 @@ pub(crate) unsafe fn open_table_pg_try(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn open_pg_try(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     snapshot: *mut c_void,
     mcxt: *mut HostMemCtx,
     flags: u32,
@@ -630,7 +630,8 @@ pub(crate) unsafe fn open_pg_try(
 ) -> SiftStatus {
     let schema = crate::pg_value!(unsafe { pg::raw::buffer_schema(index, err) }).cast();
     let old = unsafe { sift_cpg_mcxt_switch(mcxt.cast()) };
-    let src_ptr = match unsafe { col_source_alloc_rs(heap, index, schema, mcxt, flags, err) } {
+    let src_ptr = match unsafe { col_source_alloc_rs(heap, index.cast(), schema, mcxt, flags, err) }
+    {
         Ok(p) => p,
         Err(st) => {
             unsafe { sift_cpg_mcxt_switch(old) };
@@ -668,14 +669,16 @@ pub(crate) unsafe fn open_pg_try(
             dir_ref.meta[22],
             dir_ref.meta[23],
         ]);
-        crate::pg_value!(unsafe { pg::raw::quarantine_net(index, u64::from(meta_flags), err) });
+        crate::pg_value!(unsafe {
+            pg::raw::quarantine_net(index.cast(), u64::from(meta_flags), err)
+        });
         crate::try_status!(unsafe { sift_rs_col_hf_open(src_ptr.cast(), err) });
         crate::pg_value!(unsafe { pg::raw::open_gate(err) });
         let dc = crate::pg_value!(unsafe {
             pg::raw::lane_layout_error(false, src.dir.cast(), u64::from((*src.schema).hash), err)
         });
         if (meta_flags & SIFT_COL_META_FLAG) == 0 || dc != 0 {
-            return unsafe { pg::raw::lane_layout_error(true, index, 0, err).0 };
+            return unsafe { pg::raw::lane_layout_error(true, index.cast(), 0, err).0 };
         }
         let mut nsegs = 0;
         let segs = unsafe { sift_r3_dir_segs(src.dir.cast(), &mut nsegs) };

@@ -2,7 +2,7 @@
 
 use crate::index_access::guarded_call;
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::index_access::host_build::{
@@ -19,12 +19,12 @@ unsafe extern "C" {
 }
 
 pub(crate) unsafe fn bm25a_extract_inspect_datum(val: u64, out: *mut Bm25aVarlenaInfo) {
-    let a = Bm25aCall::new([out.cast()]).uints([val]);
+    let a = Bm25aCall::new((out,)).uints([val]);
     unsafe { a.invoke_infallible(bm25a_leaf_extract, 0) };
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_extract_toast_slice_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     valueid: u32,
     total_len: c_int,
     off: c_int,
@@ -33,7 +33,7 @@ pub(crate) unsafe fn bm25a_extract_toast_slice_try(
     dst: *mut u8,
 ) -> Result<(), SiftError> {
     unsafe {
-        Bm25aCall::new([rel, slice_buf, dst.cast()])
+        Bm25aCall::new((rel, slice_buf, dst))
             .uints([u64::from(valueid)])
             .ints([i64::from(total_len), i64::from(off), i64::from(take)])
             .invoke(bm25a_leaf_extract, 1)
@@ -54,7 +54,7 @@ pub(crate) unsafe fn bm25a_extract_buffile_write_try(
 }
 pub(crate) use crate::pg::externs::BufFileClose as bm25a_extract_buffile_close;
 pub(crate) unsafe fn bm25a_extract_key_fn_kind(keys: *const c_void, col: c_int) -> c_int {
-    let a = Bm25aCall::new([keys.cast_mut()]).ints([i64::from(col)]);
+    let a = Bm25aCall::new((keys.cast_mut(),)).ints([i64::from(col)]);
     unsafe { a.invoke_infallible(bm25a_leaf_extract, 6).i[1] as c_int }
 }
 pub(crate) unsafe fn bm25a_extract_numeric_out_try(
@@ -82,7 +82,7 @@ pub(crate) unsafe fn bm25a_extract_tsort_bytea_put_try(
     len: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::new([sort, raw.cast_mut().cast()]).uints([len as u64]);
+    let mut a = Bm25aCall::new((sort, raw.cast_mut())).uints([len as u64]);
     unsafe { bm25a_leaf_extract(13, &mut a, err) }
 }
 pub(crate) unsafe fn bm25a_extract_tsort_bytea_perform_try(
@@ -107,7 +107,7 @@ pub(crate) unsafe fn bm25a_extract_tsort_bytea_get_try(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::new([sort]);
+    let mut a = Bm25aCall::new((sort,));
     let st = unsafe { bm25a_leaf_extract(15, &mut a, err) };
     if st == SiftStatus::Ok {
         unsafe {
@@ -120,7 +120,7 @@ pub(crate) unsafe fn bm25a_extract_tsort_bytea_get_try(
 }
 pub(crate) use crate::planner_maintenance::pg_syms::tuplesort_end as bm25a_extract_tsort_end;
 pub(crate) unsafe fn bm25a_ranges_info(shared: *const c_void, out: *mut Bm25aRangesInfo) {
-    let a = Bm25aCall::new([shared.cast_mut(), out.cast()]);
+    let a = Bm25aCall::new((shared.cast_mut(), out));
     unsafe { a.invoke_infallible(bm25a_leaf_ranges, 0) };
 }
 pub(crate) unsafe fn bm25a_ranges_wait_try(
@@ -129,11 +129,11 @@ pub(crate) unsafe fn bm25a_ranges_wait_try(
     arg: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::new([shared]).ints([i64::from(kind), i64::from(arg)]);
+    let mut a = Bm25aCall::new((shared,)).ints([i64::from(kind), i64::from(arg)]);
     unsafe { bm25a_leaf_ranges(1, &mut a, err) }
 }
 pub(crate) unsafe fn bm25a_ranges_spin_op(shared: *mut c_void, op: c_int, arg: c_int) -> c_int {
-    let a = Bm25aCall::new([shared]).ints([i64::from(op), i64::from(arg)]);
+    let a = Bm25aCall::new((shared,)).ints([i64::from(op), i64::from(arg)]);
     unsafe { a.invoke_infallible(bm25a_leaf_ranges, 2).i[2] as c_int }
 }
 pub(crate) unsafe fn bm25a_ranges_publish_leaf(
@@ -142,7 +142,7 @@ pub(crate) unsafe fn bm25a_ranges_publish_leaf(
     writers: c_int,
     stream: bool,
 ) {
-    let a = Bm25aCall::new([shared])
+    let a = Bm25aCall::new((shared,))
         .ints([i64::from(ncuts), i64::from(writers)])
         .flags([stream]);
     unsafe { a.invoke_infallible(bm25a_leaf_ranges, 3) };

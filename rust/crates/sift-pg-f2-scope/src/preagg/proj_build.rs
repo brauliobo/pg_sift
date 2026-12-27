@@ -155,21 +155,9 @@ pub unsafe extern "C" fn sift_proj_part_spec(
     unsafe { base.add(PROJ_PARTSPEC_OFF_NLAY).cast::<c_int>().write(nlay) };
 
     // SAFETY: reading `store->hints` and `store->scales` at verified offsets.
-    let store_hints = unsafe {
-        store
-            .cast::<u8>()
-            .add(STORE_OFF_HINTS)
-            .cast::<*const u8>()
-            .read()
-    };
+    let store_hints = unsafe { store.byte_add(STORE_OFF_HINTS).cast::<*const u8>().read() };
     // SAFETY: reading `store->scales` at verified offset.
-    let store_scales = unsafe {
-        store
-            .cast::<u8>()
-            .add(STORE_OFF_SCALES)
-            .cast::<*const u8>()
-            .read()
-    };
+    let store_scales = unsafe { store.byte_add(STORE_OFF_SCALES).cast::<*const u8>().read() };
 
     // SAFETY: embedded arrays at verified offsets inside `SiftProjPartSpec`.
     let kinds_ptr = unsafe { base.add(PROJ_PARTSPEC_OFF_KINDS).cast::<u32>() };
@@ -241,7 +229,7 @@ use crate::host::sift_proj_host_store_ncols;
 /// `rel` and `store` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_columns_of_store(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *const c_void,
 ) -> SiftProjColumnsC {
     // SAFETY: zero live `Drop` locals; allocates in current PG MemoryContext and populates each leaf.

@@ -20,7 +20,7 @@ use crate::f2::storage::l0::delvec::write::{
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::{ptr, slice};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result;
 
@@ -331,12 +331,12 @@ pub unsafe extern "C" fn sift_dv_conflict_out(
     p_2: *mut c_void,
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { pg_result(p_1, || sift_r3_dv_conflict_out(p_0, p_1, p_2)) };
+    unsafe { pg_result(p_1.cast(), || sift_r3_dv_conflict_out(p_0, p_1.cast(), p_2)) };
 }
 
 pub unsafe fn sift_r3_dv_conflict_out(
     g: *const CDvGran,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *mut c_void,
 ) -> Result<(), SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -451,7 +451,7 @@ pub unsafe fn sift_r3_dv_settle(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_write(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     dv: *const CDv,
     part_id: u32,
     desc: *mut CPartDesc,

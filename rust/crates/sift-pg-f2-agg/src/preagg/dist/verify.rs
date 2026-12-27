@@ -365,11 +365,7 @@ pub(crate) unsafe fn elem_cell_passes_inner(
 
     if is_per_fact {
         // SAFETY: per-fact count sits at `pag_fact_count_offset(cdr)` bytes past `grp`.
-        let fc = unsafe {
-            *grp.cast::<u8>()
-                .add(pag_fact_count_offset(cdr))
-                .cast::<u64>()
-        };
+        let fc = unsafe { *grp.byte_add(pag_fact_count_offset(cdr)).cast::<u64>() };
         if fc == 0 {
             return false;
         }

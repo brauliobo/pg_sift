@@ -16,7 +16,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
 use sift_shm::RelFileLocator;
@@ -219,7 +219,7 @@ pub fn cdp_work_mem_kb() -> usize {
     io.u0 as usize
 }
 
-pub unsafe fn cdp_rel_loc(rel: *mut c_void) -> RelFileLocator {
+pub unsafe fn cdp_rel_loc(rel: *mut HostRel) -> RelFileLocator {
     crate::pg_leaf::rel_locator(rel)
 }
 
@@ -255,7 +255,7 @@ pub fn cdp_inc_v2_neg() {
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cdp_read_data_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pid: u32,
     ver: u64,
     blk: u32,
@@ -277,8 +277,8 @@ pub unsafe fn cdp_read_data_try(
         let ws = unsafe { core::ffi::CStr::from_ptr(why).to_string_lossy() };
         return Err(cd_corrupt_err(rel, &format!("{ws} (block {blk}).")));
     }
-    let h_prev = unsafe { *pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + 12).cast::<u32>() };
-    let h_cp = unsafe { *pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + 18).cast::<u16>() };
+    let h_prev = unsafe { *pg.byte_add(SIFT_PAGE_HDR_SIZE + 12).cast::<u32>() };
+    let h_cp = unsafe { *pg.byte_add(SIFT_PAGE_HDR_SIZE + 18).cast::<u16>() };
     if (depth != 0 && u32::from(h_cp) != depth) || ((h_cp == 1) != (h_prev == INVALID_BLOCK_NUMBER))
     {
         return Err(cd_corrupt_err(
@@ -369,7 +369,7 @@ pub unsafe fn cdp_visit_page_try(
 }
 
 pub unsafe fn cdp_read_dir_head_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pid: u32,
     ver: u64,
     tv_p: *const c_void,
@@ -441,7 +441,7 @@ pub unsafe fn cdp_tv_info(tv_p: *const c_void, out: &mut CPointTailView) {
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cdp_load_dir_entries_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pid: u32,
     ver: u64,
     a: *const CSiftColDeltaAnchor,

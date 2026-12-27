@@ -5,7 +5,7 @@
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::SiftScopePairMapC;
 
@@ -13,8 +13,8 @@ use super::super::store_abi::CFuseScope;
 use super::host_try_copy;
 
 pub(crate) unsafe fn sift_pg_v3_probe_pairs(
-    heap: *mut c_void,
-    rel: *mut c_void,
+    heap: *mut HostRel,
+    rel: *mut HostRel,
     cfg: *const c_void,
     snap: *mut c_void,
     km: *mut c_void,
@@ -100,7 +100,7 @@ pub(crate) unsafe fn sift_pg_v3_checkpoint_changes(
         host_try_copy(err, || {
             *ok_out = super::super::cur_rt::sift_f2s_checkpoint_changes(
                 ow,
-                h,
+                h.cast(),
                 cfg.cast(),
                 old.cast(),
                 sn,
@@ -119,7 +119,7 @@ pub(crate) unsafe fn sift_pg_fuse_pm_view(
     unsafe {
         host_try_copy(err, || {
             let fsp = &*fs;
-            let base = h.cast::<u8>().add(fsp.pairs_off).cast::<c_void>();
+            let base = h.byte_add(fsp.pairs_off).cast::<c_void>();
             *out = super::super::pair_pages_rt::sift_f2s_pair_attach(
                 (&raw const fsp.pairs).cast(),
                 base,

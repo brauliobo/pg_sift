@@ -463,7 +463,7 @@ pub(crate) unsafe fn sift_f2b_hook_pend_need_mask(
 ) -> bool {
     let p = unsafe { &*p_ptr };
     let xmin = unsafe { sift_pg_vis_snap_xmin(p.snap) };
-    let mr_n = unsafe { *mr_ptr.cast::<u8>().add(8).cast::<i32>() };
+    let mr_n = unsafe { *mr_ptr.byte_add(8).cast::<i32>() };
     for k in 0..(mr_n.max(0) as usize) {
         if unsafe { (*p.tails.add(k)).pd_head } != INVALID_BLOCK_NUMBER {
             return true;

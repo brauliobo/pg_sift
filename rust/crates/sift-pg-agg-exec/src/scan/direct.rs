@@ -93,7 +93,7 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                 pass.keys = c_try(|| {
                     sift_agg_star_scan_keys(
                         st.star,
-                        pass.index,
+                        pass.index.cast(),
                         pass.keys,
                         nk_in,
                         in_max,
@@ -121,8 +121,8 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                     f(
                         pass.spec,
                         st.group,
-                        pass.heap,
-                        pass.index,
+                        pass.heap.cast(),
+                        pass.index.cast(),
                         pass.keys,
                         pass.nkeys,
                         snap,
@@ -169,7 +169,7 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                         f(
                             pass.spec,
                             st.group,
-                            pass.heap,
+                            pass.heap.cast(),
                             pass.quals,
                             snap,
                             st.gpu.skip,
@@ -199,8 +199,8 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                         f(
                             pass.spec,
                             st.group,
-                            pass.heap,
-                            pass.index,
+                            pass.heap.cast(),
+                            pass.index.cast(),
                             pass.keys,
                             pass.nkeys,
                             snap,
@@ -239,7 +239,14 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                     src.index
                 };
                 let is_tbl = src.index.is_null();
-                let res = c_try(|| f(rel, is_tbl, paths, f64::from_bits(0x58F0_0000_0000_0000)));
+                let res = c_try(|| {
+                    f(
+                        rel.cast(),
+                        is_tbl,
+                        paths,
+                        f64::from_bits(0x58F0_0000_0000_0000),
+                    )
+                });
                 let _ = c_try(|| bms_free(paths));
                 a.b0 = res?;
             } else {
@@ -274,7 +281,7 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                             f(
                                 a.p1.cast(),
                                 g,
-                                src.heap,
+                                src.heap.cast(),
                                 src.quals,
                                 snap,
                                 ptr::null(),
@@ -304,8 +311,8 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                             f(
                                 a.p1.cast(),
                                 g,
-                                src.heap,
-                                src.index,
+                                src.heap.cast(),
+                                src.index.cast(),
                                 src.keys,
                                 src.nkeys,
                                 snap,
@@ -521,7 +528,7 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                         } else {
                             (s.heap, true)
                         };
-                        c_try(|| sift_agg_source_enter(rel, is_tbl, snap))?;
+                        c_try(|| sift_agg_source_enter(rel.cast(), is_tbl, snap))?;
                     }
                 }
             } else {
@@ -581,8 +588,8 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
             a.b1 = (*src.ops).zone.is_null();
             a.p1 = st.gpu.cpu_rows.cast_mut().cast();
             a.p2 = src.ops.cast_mut().cast();
-            a.p3 = src.heap;
-            a.p4 = src.index;
+            a.p3 = src.heap.cast();
+            a.p4 = src.index.cast();
             a.p0 = src.spec.cast_mut().cast();
             Ok(())
         }),
@@ -657,7 +664,7 @@ pub fn try_cb_prune_extra(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), S
             let pseudo = rf[0] != 0;
             let cl = u64_p::<c_void>(rf[1]);
             let mut guard = ptr::null_mut();
-            if !pseudo && c_try(|| agg_planned_qual_may_raise(a.p0, cl))? {
+            if !pseudo && c_try(|| agg_planned_qual_may_raise(a.p0.cast(), cl))? {
                 a.i0 = 1;
             } else {
                 let other = c_try(|| sift_agg_qual_optional_param(cl, &raw mut guard))?;

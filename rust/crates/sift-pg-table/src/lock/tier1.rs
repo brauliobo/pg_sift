@@ -42,7 +42,7 @@ use crate::lock::tier1_xact::sweep_all;
 use sift_pg_base::c_host::{sift_host_free, sift_host_limit_get};
 
 pub unsafe fn tbl_rowlock_acquire_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     tid: u64,
     part_id: u64,
     mode: c_int,
@@ -265,7 +265,7 @@ pub unsafe fn tbl_rowlock_acquire_impl(
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-pub unsafe fn sift_tbl_rowlock_lower(rel: *mut c_void, tid: u64, prev_mode: c_int) {
+pub unsafe fn sift_tbl_rowlock_lower(rel: *mut sift_abi::HostRel, tid: u64, prev_mode: c_int) {
     let rows = ROWS_TBL.get();
     if rows.is_null() {
         return;
@@ -347,7 +347,7 @@ fn held_entry(
 }
 
 unsafe fn with_held_entry(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     tid: u64,
     f: impl FnOnce(*mut RowLockEntry),
 ) -> Result<(), sift_host::SiftError> {
@@ -366,7 +366,7 @@ unsafe fn with_held_entry(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn tbl_rowlock_mark_updated_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     old_tid: u64,
     new_tid: u64,
     xid: u32,
@@ -398,7 +398,7 @@ pub unsafe fn tbl_rowlock_mark_updated_impl(
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-pub unsafe fn sift_tbl_rowlock_mark_col_delta(rel: *mut c_void, tid: u64, cid: u32) {
+pub unsafe fn sift_tbl_rowlock_mark_col_delta(rel: *mut sift_abi::HostRel, tid: u64, cid: u32) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(rel, || {
@@ -413,7 +413,7 @@ pub unsafe fn sift_tbl_rowlock_mark_col_delta(rel: *mut c_void, tid: u64, cid: u
 }
 
 fn set_staged_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     tid: u64,
     token: u32,
     bounds: u64,
@@ -492,7 +492,11 @@ fn set_staged_impl(
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-pub unsafe fn sift_tbl_rowlock_set_staged(rel: *mut c_void, tid: u64, token: u32) -> bool {
+pub unsafe fn sift_tbl_rowlock_set_staged(
+    rel: *mut sift_abi::HostRel,
+    tid: u64,
+    token: u32,
+) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_val(rel, || {
@@ -507,7 +511,7 @@ pub unsafe fn sift_tbl_rowlock_set_staged(rel: *mut c_void, tid: u64, token: u32
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
 pub unsafe fn sift_tbl_rowlock_set_staged_range(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     lo: u64,
     hi: u64,
     xid: u32,
@@ -531,7 +535,7 @@ pub unsafe fn sift_tbl_rowlock_set_staged_range(
 /// # Safety
 /// `rel` and `si_out` must be valid; `tag_out` may be null.
 pub unsafe fn sift_tbl_rowlock_find_locked(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     tid: u64,
     mode: c_int,
     si_out: &mut c_int,
@@ -600,7 +604,7 @@ pub unsafe fn sift_tbl_rowlock_drop_idle(si: c_int, e: *mut RowLockEntry, tag: *
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-pub unsafe fn sift_tbl_rowlock_clear_lockers(rel: *mut c_void) {
+pub unsafe fn sift_tbl_rowlock_clear_lockers(rel: *mut sift_abi::HostRel) {
     // SAFETY: reads relation locator and sweeps all stripes.
     let mut loc = unsafe { sift_r3_t1_rel_loc(rel) };
     // SAFETY: sweeps all stripes.
@@ -611,7 +615,7 @@ pub unsafe fn sift_tbl_rowlock_clear_lockers(rel: *mut c_void) {
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-pub unsafe fn sift_tbl_rowlock_is_escalated(rel: *mut c_void) -> bool {
+pub unsafe fn sift_tbl_rowlock_is_escalated(rel: *mut sift_abi::HostRel) -> bool {
     // SAFETY: reads relation locator and queries escalation state.
     let loc = unsafe { sift_r3_t1_rel_loc(rel) };
     sift_esc_rel_is_escalated(&loc)
@@ -673,7 +677,7 @@ pub unsafe fn sift_tbl_rowlock_clear_overflow(k: *const RowLockKey, mx: u32) {
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-pub unsafe fn sift_rowlock_release_new(rel: *mut c_void, tid: u64, part_id: u64) {
+pub unsafe fn sift_rowlock_release_new(rel: *mut sift_abi::HostRel, tid: u64, part_id: u64) {
     let rows = ROWS_TBL.get();
     // SAFETY: reads relation locator and current xid/subxid.
     let loc = unsafe { sift_r3_t1_rel_loc(rel) };

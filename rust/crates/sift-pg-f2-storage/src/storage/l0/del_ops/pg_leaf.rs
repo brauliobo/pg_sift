@@ -117,7 +117,7 @@ unsafe fn pd_room(page: *const u8, recs: *const CPendDelRec, n: c_int, waiting: 
 /* ---- Core pending-delete page helpers (also called by l0_ffi) ---- */
 
 pub(crate) unsafe fn meta_new_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     guard: *mut c_void,
 ) -> Result<CMetaNew, SiftError> {
     let mut blk = INVALID_BLOCK_NUMBER;
@@ -136,27 +136,30 @@ pub(crate) unsafe fn meta_new_inner(
     })
 }
 
-pub(crate) unsafe fn meta_new_release_inner(rel: *mut c_void, blk: u32) -> Result<(), SiftError> {
+pub(crate) unsafe fn meta_new_release_inner(
+    rel: *mut sift_abi::HostRel,
+    blk: u32,
+) -> Result<(), SiftError> {
     let mut n: c_int = 1;
     release_unpublished_inner(rel, true, &blk, ptr::null_mut(), &mut n)
 }
 
 unsafe fn lock_pd_page_buf(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     blk: u32,
     part_id: u32,
     mode: c_int,
 ) -> Result<(c_int, *mut u8), SiftError> {
     let mut r = SiftF2DuReq::default()
         .with_i32s([2, mode])
-        .with_ptrs([rel])
+        .p(0, rel)
         .with_u32s([blk, part_id]);
     unsafe { du_op_res(2, &mut r)? };
     Ok((r.i32s[2], r.p[1].cast()))
 }
 
 unsafe fn pd_tail_of(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u32,
     head: u32,
     pages: &mut c_int,
@@ -183,7 +186,7 @@ unsafe fn pd_tail_of(
 }
 
 unsafe fn pd_append_target(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u32,
     head: u32,
     pages: &mut c_int,
@@ -200,7 +203,7 @@ unsafe fn pd_append_target(
 }
 
 pub(crate) unsafe fn pend_del_can_place_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: *const CPartitionEntryBuf,
     tv: *const CPartTailViewBuf,
     recs: *const CPendDelRec,
@@ -267,7 +270,7 @@ pub(crate) unsafe fn pend_del_can_place_inner(
 }
 
 pub(crate) unsafe fn pend_del_try_lock_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: *const CPartitionEntryBuf,
     tv: *const CPartTailViewBuf,
     recs: *const CPendDelRec,
@@ -348,7 +351,7 @@ unsafe fn pd_build_new_rec(
 
 pub(crate) unsafe fn pend_del_first_inner(
     x: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     page: CMetaNew,
     part_id: u64,
     recs: *const CPendDelRec,
@@ -373,19 +376,14 @@ pub(crate) unsafe fn pend_del_first_inner(
     let mut r = SiftF2DuReq::default()
         .with_i32s([7, 0])
         .with_u32s([page.blk])
-        .with_ptrs([
-            rel,
-            x,
-            (&raw const rec).cast_mut().cast(),
-            enc.as_ptr().cast_mut().cast(),
-        ]);
+        .ptrs((rel, x, (&raw const rec).cast_mut(), enc.as_ptr().cast_mut()));
     unsafe { du_op_res(2, &mut r)? };
     Ok(page.blk)
 }
 
 pub(crate) unsafe fn pend_del_place_inner(
     x: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: *const CPartitionEntryBuf,
     tv: *const CPartTailViewBuf,
     locked_buf: c_int,
@@ -407,7 +405,7 @@ pub(crate) unsafe fn pend_del_place_inner(
             "pending deletes fit after the preflight under the partition lock",
         ));
     }
-    let mut r = crate::f2::storage::build::du_pg::du_req(7, 1, rel, x);
+    let mut r = crate::f2::storage::build::du_pg::du_req(7, 1, rel.cast(), x);
     r.i32s[2] = buf;
     r.p[2] = (&raw const rec).cast_mut().cast();
     r.p[3] = enc.as_ptr().cast_mut().cast();
@@ -417,7 +415,7 @@ pub(crate) unsafe fn pend_del_place_inner(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn write_new_pages_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u32,
     head: &mut u32,
     pages: *mut c_int,
@@ -475,12 +473,12 @@ pub(super) unsafe fn write_new_pages_inner(
             done += take;
             nb += 1;
         }
-        let mut r = SiftF2DuReq::default().with_i32s([0, nb as i32]).with_ptrs([
+        let mut r = SiftF2DuReq::default().with_i32s([0, nb as i32]).ptrs((
             rel,
-            meta.as_ptr().cast_mut().cast(),
-            batch.as_mut_ptr().cast(),
-            enc_ptrs.as_ptr().cast_mut().cast(),
-        ]);
+            meta.as_ptr().cast_mut(),
+            batch.as_mut_ptr(),
+            enc_ptrs.as_ptr().cast_mut(),
+        ));
         unsafe { du_op_res(2, &mut r)? };
     }
     Ok(())
@@ -488,7 +486,7 @@ pub(super) unsafe fn write_new_pages_inner(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn write_chain_pages_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     entry: *const CPartitionEntryBuf,
     tv: *const CPartTailViewBuf,
@@ -549,7 +547,7 @@ pub(super) unsafe fn write_chain_pages_inner(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn extend_chain_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     entry: *const CPartitionEntryBuf,
     tv: *const CPartTailViewBuf,
@@ -578,24 +576,21 @@ unsafe fn extend_chain_inner(
     let mut wr = SiftF2DuReq::default()
         .with_i32s([5])
         .with_u32s([page.blk])
-        .with_ptrs([
-            rel,
-            (&raw const rec).cast_mut().cast(),
-            enc.as_ptr().cast_mut().cast(),
-        ]);
+        .ptrs((rel, (&raw const rec).cast_mut(), enc.as_ptr().cast_mut()));
     unsafe { du_op_res(2, &mut wr)? };
 
-    let mut lr = SiftF2DuReq::default()
-        .with_i32s([6])
-        .with_ptrs([rel])
-        .with_u32s([part_id as u32, old, page.blk]);
+    let mut lr =
+        SiftF2DuReq::default()
+            .with_i32s([6])
+            .p(0, rel)
+            .with_u32s([part_id as u32, old, page.blk]);
     unsafe { du_op_res(2, &mut lr)? };
     *pages += 1;
     Ok(take)
 }
 
 pub(super) unsafe fn pend_del_append_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     mut part_id: u64,
     key_lo: *const u8,
     mut recs: *const CPendDelRec,
@@ -608,10 +603,10 @@ pub(super) unsafe fn pend_del_append_inner(
     struct UnlockGuard(*mut c_void, u64);
     impl Drop for UnlockGuard {
         fn drop(&mut self) {
-            unsafe { part_change_unlock(self.0, self.1) };
+            unsafe { part_change_unlock(self.0.cast(), self.1) };
         }
     }
-    let _ul = UnlockGuard(rel, part_id);
+    let _ul = UnlockGuard(rel.cast(), part_id);
     let mut tv_buf = CPartTailViewBuf([0u8; 264]);
     unsafe { mf_part_tail_read_res(rel, entry_buf.0.as_ptr(), tv_buf.0.as_mut_ptr())? };
     let mut head = tv_buf.pd_head();
@@ -636,11 +631,11 @@ pub(super) unsafe fn pend_del_append_inner(
                     ..CXlPdAppend::default()
                 };
                 let t = unsafe { pd_put(pg, recs, n, &mut rec, enc.as_mut_ptr()) };
-                let mut ar = SiftF2DuReq::default().with_i32s([4, buf]).with_ptrs([
+                let mut ar = SiftF2DuReq::default().with_i32s([4, buf]).ptrs((
                     rel,
-                    (&raw const rec).cast_mut().cast(),
-                    enc.as_ptr().cast_mut().cast(),
-                ]);
+                    (&raw const rec).cast_mut(),
+                    enc.as_ptr().cast_mut(),
+                ));
                 unsafe { du_op_res(2, &mut ar)? };
                 t
             } else {

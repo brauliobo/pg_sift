@@ -571,7 +571,7 @@ pub(crate) unsafe fn sift_rs_f1_stats(
             let mut st_src: SiftSrcStatsC = core::mem::zeroed();
             let rd = sift_f1_reader_of(is_table);
             rd_stats_try(rd, r.rel, &mut st_src)?;
-            let reltuples = rel_tuples(r.heap);
+            let reltuples = rel_tuples(r.heap.cast());
             let stored_bytes = if is_table {
                 let sz = table_relation_size_try(r.heap)?;
                 sz

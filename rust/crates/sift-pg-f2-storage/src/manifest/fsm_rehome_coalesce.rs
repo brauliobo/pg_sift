@@ -75,29 +75,29 @@ const fn pages_for(n: usize) -> usize {
 ///
 /// # Safety
 /// `rel` may be any relation pointer or null.
-pub unsafe fn sift_fsm_meta_move_set(rel: *mut c_void) -> *mut c_void {
-    MOVING_META.swap(rel, Ordering::Relaxed)
+pub unsafe fn sift_fsm_meta_move_set(rel: *mut HostRel) -> *mut c_void {
+    MOVING_META.swap(rel.cast(), Ordering::Relaxed)
 }
 
 /// Direct C-ABI export replacing `sift_fsm_meta_move_active`.
 ///
 /// # Safety
 /// `rel` may be any relation pointer or null.
-pub(crate) unsafe extern "C" fn sift_fsm_meta_move_active(rel: *mut c_void) -> bool {
-    ptr::eq(MOVING_META.load(Ordering::Relaxed), rel)
+pub(crate) unsafe extern "C" fn sift_fsm_meta_move_active(rel: *mut HostRel) -> bool {
+    ptr::eq(MOVING_META.load(Ordering::Relaxed), rel.cast())
 }
 
 /// # Safety
 /// `rel` and `out_ok` must be valid.
 pub unsafe fn sift_rs_fsm_move_meta_below(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cut: u32,
     pages: u32,
     out_ok: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let exclusive = unsafe { sift_fsm_meta_move_active(rel) };
-    let hrel = rel.cast::<HostRel>();
+    let hrel = rel;
     let mut lack = 0u32;
     crate::guard::host_try(|eb| {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -144,13 +144,13 @@ pub unsafe fn sift_rs_fsm_move_meta_below(
 /// # Safety
 /// `rel` and `out_ok` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_fsm_slab_room_below(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     from: u32,
     out_ok: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        let hrel = rel.cast::<HostRel>();
+        let hrel = rel;
         let mut needed = 0u32;
         crate::guard::host_try(|eb| {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -207,7 +207,7 @@ pub unsafe fn sift_rs_fsm_rehome_list_page(
 /// # Safety
 /// `rel` and `out_moved` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_fsm_rehome_lists(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     from: u32,
     out_moved: &mut u32,
     err: *mut SiftErrBuf,

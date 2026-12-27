@@ -6,7 +6,7 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 
 use sift_abi::ffi::{CSiftGranuleDesc, CSiftManifestScopeRef};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::{SiftScopeDirtyC, SiftScopePairMapC};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
@@ -105,9 +105,9 @@ pub(crate) unsafe fn sift_pg_over_gcx_reset(
 /* ---- Scan / Build / Bridge / W4 / V3 / Pck2 Bridges ---- */
 
 pub(crate) unsafe fn sift_pg_scan_parts_new(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     cfg: *const c_void,
     snap: *mut c_void,
     pm: *mut c_void,
@@ -180,8 +180,8 @@ pub(crate) unsafe fn sift_pg_scan_granule_done(
 }
 
 pub(crate) unsafe fn sift_pg_scan_sibling_preagg_open(
-    heap: *mut c_void,
-    rel: *mut c_void,
+    heap: *mut HostRel,
+    rel: *mut HostRel,
     store: *mut c_void,
     cfg: *const c_void,
     excl_leaf: i32,
@@ -193,7 +193,7 @@ pub(crate) unsafe fn sift_pg_scan_sibling_preagg_open(
         host_try_copy(err, || {
             *out = super::super::sibling_preagg_rt::sift_f2s_sibling_preagg_open(
                 heap,
-                rel,
+                rel.cast(),
                 store.cast(),
                 cfg.cast(),
                 excl_leaf,
@@ -279,7 +279,13 @@ pub(crate) unsafe fn sift_pg_bridge_coverage(
         *ok_out = false;
         host_try_copy(err, || {
             *ok_out = super::super::bridge_rt::sift_f2s_bridge_coverage(
-                base, ret, nret, live, nm, cov, ur,
+                base.cast(),
+                ret,
+                nret,
+                live,
+                nm,
+                cov,
+                ur,
             )
         })
     }
@@ -387,7 +393,7 @@ pub(crate) unsafe fn sift_pg_w4_close_reader(
 }
 
 pub(crate) unsafe fn sift_pg_w4_readiness(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *mut c_void,
     out: &mut i32,
     err: *mut SiftErrBuf,
@@ -413,7 +419,7 @@ pub(crate) unsafe fn sift_pg_w4_cursor_part(
 }
 
 pub(crate) unsafe fn sift_pg_w4_granule_elems(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *mut c_void,
     g: u32,
     want: *const bool,
@@ -531,8 +537,8 @@ pub(crate) unsafe fn sift_pg_w5b_bridge_deletes<D, B>(
 }
 
 pub(crate) unsafe fn sift_pg_v3_build_one(
-    heap: *mut c_void,
-    rel: *mut c_void,
+    heap: *mut HostRel,
+    rel: *mut HostRel,
     store: *mut c_void,
     base: *const c_void,
     mr: *const c_void,
@@ -555,7 +561,7 @@ pub(crate) unsafe fn sift_pg_v3_build_one(
 }
 
 pub(crate) unsafe fn sift_pg_v3_prebuilt_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ord: i32,
     old: *mut c_void,
     found_out: &mut bool,
@@ -570,7 +576,7 @@ pub(crate) unsafe fn sift_pg_v3_prebuilt_open(
 }
 
 pub(crate) unsafe fn sift_pg_v3_spec_for_flip(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     cfg: *mut c_void,
     old: *const c_void,
@@ -600,8 +606,8 @@ pub(crate) unsafe fn sift_pg_v3_spec_for_flip(
 }
 
 pub(crate) unsafe fn sift_pg_v3_refresh_write(
-    rel: *mut c_void,
-    heap: *mut c_void,
+    rel: *mut HostRel,
+    heap: *mut HostRel,
     store: *mut c_void,
     cfg: *mut c_void,
     mr: *const c_void,
@@ -618,8 +624,8 @@ pub(crate) unsafe fn sift_pg_v3_refresh_write(
         *ok_out = false;
         host_try_copy(err, || {
             let storage = CScopeStorageFull {
-                base: rel,
-                summaries: rel,
+                base: rel.cast(),
+                summaries: rel.cast(),
                 summary_gen: 0,
                 build: ptr::null_mut(),
                 publication_cost: 0,
@@ -643,8 +649,8 @@ pub(crate) unsafe fn sift_pg_v3_refresh_write(
 }
 
 pub(crate) unsafe fn sift_pg_v3_load_pairs(
-    heap: *mut c_void,
-    rel: *mut c_void,
+    heap: *mut HostRel,
+    rel: *mut HostRel,
     cfg: *const c_void,
     snap: *mut c_void,
     km: *mut c_void,

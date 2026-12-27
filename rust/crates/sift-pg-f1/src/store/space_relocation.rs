@@ -209,7 +209,7 @@ impl SiftMaintSwitch {
 
 #[repr(C)]
 pub(crate) struct InspectRelation {
-    pub(crate) rel: *mut c_void,
+    pub(crate) rel: *mut sift_abi::HostRel,
     pub(crate) am: u32,
     pub(crate) peek_status: u32,
     pub(crate) peek_major: u16,
@@ -283,7 +283,7 @@ pub(crate) fn fmt_bytes_str(bytes: u64) -> String {
 }
 
 pub(crate) unsafe fn f1s_read_checked_page_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     blk: u32,
     ptype: u16,
     generation: u64,
@@ -349,7 +349,7 @@ pub(crate) unsafe fn f1s_remap_page_rs(
             let hd = &mut *lane_head_ptr(raw_page);
             hd.next = sift_store_relocated_block(hd.next, map.cast());
             if (hd.flags & SIFT_WBUFPAGE_PJDIR) != 0 {
-                let mut qa = SiftF1PgArgs::sub(21).p(0, raw_page.cast());
+                let mut qa = SiftF1PgArgs::sub(21).p(0, raw_page);
                 pg_query(7, &mut qa);
                 let v2 = qa.b[0];
                 let mut ga = SiftF1PgArgs::sub(23).b(0, v2);
@@ -364,22 +364,19 @@ pub(crate) unsafe fn f1s_remap_page_rs(
                     e.block = sift_store_relocated_block(e.block, map.cast());
                     e.next = sift_store_relocated_block(e.next, map.cast());
                 }
-                let mut sa = SiftF1PgArgs::sub(22).p(0, raw_page.cast());
+                let mut sa = SiftF1PgArgs::sub(22).p(0, raw_page);
                 pg_query(7, &mut sa);
             }
         }
         if call_cb && !reloc_cb.is_null() {
-            let mut a = SiftF1PgArgs::sub(9)
-                .p(0, reloc_cb.cast_mut())
-                .p(1, raw_page.cast())
-                .p(2, map.cast_mut());
+            let mut a = SiftF1PgArgs::sub(9).ptrs((reloc_cb.cast_mut(), raw_page, map.cast_mut()));
             return pg_op(12, &mut a, err);
         }
     }
     SiftStatus::Ok
 }
 
-pub(crate) fn cut_lock_mode(rel: *mut c_void) -> i64 {
+pub(crate) fn cut_lock_mode(rel: *mut sift_abi::HostRel) -> i64 {
     let ri = rel_info(rel);
     if ri.is_index && ri.indisready_false {
         STORE_EXCLUSIVE_LOCK
@@ -388,7 +385,7 @@ pub(crate) fn cut_lock_mode(rel: *mut c_void) -> i64 {
     }
 }
 
-pub(crate) fn f1s_online_fallback_possible(rel: *mut c_void) -> bool {
+pub(crate) fn f1s_online_fallback_possible(rel: *mut sift_abi::HostRel) -> bool {
     let ri = rel_info(rel);
     ri.is_index
         && cut_lock_mode(rel) == PG_ACCESS_EXCLUSIVE_LOCK
@@ -397,7 +394,7 @@ pub(crate) fn f1s_online_fallback_possible(rel: *mut c_void) -> bool {
 }
 
 pub(crate) fn cut_say_truncated_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     what: *const c_char,
     elevel: i32,
     freed: u32,
@@ -417,7 +414,7 @@ pub(crate) fn cut_say_truncated_rs(
     let _ = raise_ereport(i64::from(elevel), 0, &msg, None, None, &mut eb);
 }
 
-pub(crate) fn cut_say_relocated_rs(rel: *mut c_void, elevel: i32, bytes: u64) {
+pub(crate) fn cut_say_relocated_rs(rel: *mut sift_abi::HostRel, elevel: i32, bytes: u64) {
     let mut eb = SiftErrBuf::zeroed();
     let rname = rel_name_string(rel);
     let sz = fmt_bytes_str(bytes);
@@ -428,7 +425,7 @@ pub(crate) fn cut_say_relocated_rs(rel: *mut c_void, elevel: i32, bytes: u64) {
 }
 
 pub(crate) fn cut_say_skipped_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     what: *const c_char,
     elevel: i32,
     why: i32,
@@ -479,8 +476,8 @@ pub(crate) fn cut_say_skipped_rs(
 pub(crate) unsafe extern "C" fn stamp_shrink_cb(m: *mut c_void, arg: *mut c_void) -> bool {
     unsafe {
         let n = &*(arg.cast::<ShrinkNote>());
-        let sb_p = m.cast::<u8>().add(698).cast::<u16>();
-        let ls_p = m.cast::<u8>().add(680).cast::<i64>();
+        let sb_p = m.byte_add(698).cast::<u16>();
+        let ls_p = m.byte_add(680).cast::<i64>();
         if ptr::read_unaligned(sb_p) == n.why && n.shrunk == 0 {
             return false;
         }
@@ -493,7 +490,7 @@ pub(crate) unsafe extern "C" fn stamp_shrink_cb(m: *mut c_void, arg: *mut c_void
 }
 
 pub(crate) fn f1s_note_shrink_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     why: u16,
     shrunk: bool,
     err: *mut SiftErrBuf,
@@ -523,7 +520,7 @@ pub(crate) fn f1s_note_shrink_rs(
 }
 
 pub(crate) fn cut_lock_try_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     mode: i64,
     nowait: bool,
     got_out: &mut bool,
@@ -565,7 +562,7 @@ pub(crate) fn cut_lock_try_rs(
 }
 
 pub(crate) unsafe fn f1s_lock_for_cut_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     nowait: bool,
     mode_out: *mut i32,
     waited_out: *mut i32,
@@ -600,7 +597,7 @@ pub(crate) unsafe fn f1s_lock_for_cut_rs(
 }
 
 pub(crate) unsafe fn f1s_cut_lock_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     mode: i32,
     nowait: bool,
     got_out: *mut bool,

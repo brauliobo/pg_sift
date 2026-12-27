@@ -9,7 +9,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use super::HybridScan;
@@ -76,7 +76,7 @@ pub(crate) unsafe fn sift_cpg_hyb_setup(
     let rp = unsafe { palloc_cur(size_of::<SiftF1RelC>(), true)? }.cast::<SiftF1RelC>();
     let mut rop = SiftF1APgReq::sub(1)
         .i(1, 2)
-        .p(0, rp.cast())
+        .p(0, rp)
         .u(0, hm.oid)
         .b(0, true)
         .b(1, is_table);
@@ -95,8 +95,7 @@ pub(crate) unsafe fn sift_cpg_hyb_setup(
     let mut rini = SiftF1APgReq::sub(1)
         .i(1, 0)
         .i(2, 5)
-        .p(0, in_p.cast())
-        .p(1, host)
+        .ptrs((in_p, host))
         .b(0, is_table)
         .b(1, !is_table);
     unsafe { f1a2_try(3, &mut rini)? };
@@ -166,8 +165,7 @@ pub(crate) unsafe fn sift_cpg_hyb_setup(
         let mut rsq = SiftF1APgReq::sub(0)
             .i(1, 3)
             .i(2, 3)
-            .p(0, s.index)
-            .p(1, s.keys)
+            .ptrs((s.index, s.keys))
             .i(3, s.nkeys)
             .b(0, true);
         unsafe { f1a2_try(3, &mut rsq)? };
@@ -183,11 +181,7 @@ pub(crate) unsafe fn sift_cpg_hyb_setup(
         ptr::null_mut()
     };
     if !estate.is_null() {
-        let mut rb = SiftF1APgReq::sub(1)
-            .i(1, 0)
-            .i(2, 5)
-            .p(0, in_p.cast())
-            .p(1, estate);
+        let mut rb = SiftF1APgReq::sub(1).i(1, 0).i(2, 5).ptrs((in_p, estate));
         unsafe { f1a2_try(3, &mut rb)? };
     }
     let mut source_quals = false;
@@ -195,11 +189,7 @@ pub(crate) unsafe fn sift_cpg_hyb_setup(
         let mut rvq = SiftF1APgReq::sub(1)
             .i(1, 0)
             .i(2, 4)
-            .p(0, cx.cast())
-            .p(1, clauses)
-            .p(2, estate)
-            .p(3, in_p.cast())
-            .p(4, quals_p);
+            .ptrs((cx, clauses, estate, in_p, quals_p));
         unsafe { f1a2_try(3, &mut rvq)? };
         source_quals = rvq.b[0];
         out.heap_decides |= !source_quals;
@@ -207,9 +197,7 @@ pub(crate) unsafe fn sift_cpg_hyb_setup(
     let mut rso = SiftF1APgReq::sub(0)
         .i(1, 1)
         .i(2, 4)
-        .p(0, cx.cast())
-        .p(1, s.snap)
-        .p(2, in_p.cast())
+        .ptrs((cx, s.snap, in_p))
         .p(
             3,
             if source_quals {
@@ -218,7 +206,7 @@ pub(crate) unsafe fn sift_cpg_hyb_setup(
                 ptr::null_mut()
             },
         )
-        .p(4, ptr::null_mut());
+        .p(4, ptr::null_mut::<c_void>());
     unsafe { f1a2_try(3, &mut rso)? };
     out.src = rso.p[2];
     Ok(())
@@ -252,8 +240,7 @@ pub(crate) unsafe fn sift_cpg_hyb_next(
     let mut r = SiftF1APgReq::sub(0)
         .i(1, 1)
         .i(2, 5)
-        .p(0, src)
-        .p(1, ptr::from_mut(&mut b).cast())
+        .ptrs((src, ptr::from_mut(&mut b)))
         .b(0, true);
     let res = unsafe { f1a2_try(3, &mut r) };
     if res.is_ok() {
@@ -279,10 +266,9 @@ pub(crate) unsafe fn sift_cpg_hyb_hot_roots(
     let mut r = SiftF1APgReq::sub(1)
         .i(1, 1)
         .i(2, 22)
-        .p(0, hot.cast_mut())
-        .p(1, tag.cast_mut().cast())
+        .ptrs((hot.cast_mut(), tag.cast_mut()))
         .i(3, n)
-        .p(3, root.cast())
+        .p(3, root)
         .b(1, true);
     let _ = unsafe { f1a2_try(2, &mut r) };
     r.p[2].cast()
@@ -314,9 +300,7 @@ pub(crate) unsafe fn sift_cpg_hyb_call_sink(
     let mut r = SiftF1APgReq::sub(0)
         .i(1, 3)
         .i(2, 6)
-        .p(0, sink.cast_mut())
-        .p(1, arg)
-        .p(2, hb.cast_mut().cast());
+        .ptrs((sink.cast_mut(), arg, hb.cast_mut()));
     status_from_res(unsafe { f1a2_try(3, &mut r) }, eb)
 }
 
@@ -324,8 +308,8 @@ pub(crate) unsafe fn sift_cpg_hyb_call_sink(
 pub(crate) unsafe fn sift_cpg_hyb_fold_setup(
     spec: *const c_void,
     g: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stats: *mut c_void,
     cx: *mut HostMemCtx,
     out: *mut HybFoldSetupC,
@@ -350,7 +334,7 @@ pub(crate) unsafe fn sift_cpg_hyb_fold_setup(
             gate: ptr::null(),
             emit: None,
             emit_arg: ptr::null_mut(),
-            host,
+            host: host.cast(),
             is_table,
             quals: ptr::null_mut(),
             estate: ptr::null_mut(),
@@ -438,8 +422,7 @@ pub(crate) unsafe fn sift_cpg_hyb_fold_batch(
     let mut r = SiftF1APgReq::sub(0)
         .i(1, 3)
         .i(2, 2)
-        .p(0, fold)
-        .p(1, ptr::from_mut(&mut b).cast())
+        .ptrs((fold, ptr::from_mut(&mut b)))
         .b(0, false);
     status_from_res(unsafe { f1a2_try(3, &mut r) }, eb)
 }
@@ -470,7 +453,7 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_survey_entry(s_p: *const HybridScan) -> 
                     .i(1, 0)
                     .i(2, 2)
                     .p(0, rel.rel)
-                    .p(3, ptr::from_mut(&mut st).cast())
+                    .p(3, ptr::from_mut(&mut st))
                     .b(0, is_t);
                 f1a2_try(2, &mut rst)?;
                 Ok(st)
@@ -492,8 +475,8 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_table_has_preds(q: *const c_void) -> boo
 pub unsafe extern "C" fn sift_rs_f1_hyb_fold_begin_entry(
     spec: *const c_void,
     g: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     _snap: *mut c_void,
     stats: *mut c_void,
     recheck: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
@@ -555,8 +538,8 @@ pub(crate) unsafe fn sift_cpg_scope_key_datum(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cpg_scope_key_pairs(
-    heap: *mut c_void,
-    rel: *mut c_void,
+    heap: *mut HostRel,
+    rel: *mut HostRel,
     ord: c_int,
     snap: *mut c_void,
     codes: *const i64,
@@ -596,7 +579,7 @@ pub(crate) unsafe fn sift_cpg_scope_alloc_members(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_scp_readable(rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_rs_f1_scp_readable(rel: *mut HostRel) -> bool {
     let mut out = false;
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -612,7 +595,7 @@ pub unsafe extern "C" fn sift_rs_f1_scp_readable(rel: *mut c_void) -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_scp_count(rel: *mut c_void) -> c_int {
+pub unsafe extern "C" fn sift_rs_f1_scp_count(rel: *mut HostRel) -> c_int {
     let mut out = 0;
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -625,7 +608,7 @@ pub unsafe extern "C" fn sift_rs_f1_scp_count(rel: *mut c_void) -> c_int {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_scp_member_col(rel: *mut c_void, ord: c_int) -> c_int {
+pub unsafe extern "C" fn sift_rs_f1_scp_member_col(rel: *mut HostRel, ord: c_int) -> c_int {
     let mut col = 0;
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -635,7 +618,7 @@ pub unsafe extern "C" fn sift_rs_f1_scp_member_col(rel: *mut c_void, ord: c_int)
             let fk_nm = (*sp.s[ord as usize]).fk;
             let mut ran = SiftF1APgReq::sub(10)
                 .u(0, rm.indrelid)
-                .p(0, fk_nm.cast_mut().cast());
+                .p(0, fk_nm.cast_mut());
             call3(2, &mut ran)?;
             let fk = ran.i32s[2] as i16;
             for i in 0..rm.natts as usize {
@@ -664,8 +647,8 @@ pub unsafe extern "C" fn sift_rs_f1_scp_key_codes(kt: u32, t: u32) -> bool {
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_scp_key_members_entry(
-    heap: *mut c_void,
-    rel: *mut c_void,
+    heap: *mut HostRel,
+    rel: *mut HostRel,
     ord: c_int,
     snap: *mut c_void,
     kt: u32,
@@ -692,15 +675,13 @@ pub(super) unsafe fn create_fold(
     a: &mut SiftSrcFoldArgsC,
 ) -> Result<*mut c_void, SiftError> {
     let mut rfcx = SiftF1APgReq::sub(0)
-        .p(0, cx)
-        .p(1, name.as_ptr().cast_mut().cast())
+        .ptrs((cx, name.as_ptr().cast_mut()))
         .b(1, true);
     unsafe { call3(10, &mut rfcx)? };
     let mut rfn = SiftF1APgReq::sub(0)
         .i(1, 3)
         .i(2, 0)
-        .p(0, ptr::from_mut(a).cast())
-        .p(1, rfcx.p[2]);
+        .ptrs((ptr::from_mut(a), rfcx.p[2]));
     unsafe { f1a2_try(3, &mut rfn)? };
     Ok(rfn.p[2])
 }

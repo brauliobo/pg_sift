@@ -9,7 +9,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 
 use crate::f2::storage::abi::base::{
     pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch,
@@ -70,7 +70,7 @@ use super::vac_pg_leaves::{sift_f2v_check_interrupts, sift_f2v_visit};
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vm_dirty_capture(
     ds: *mut c_void,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     vm_flag: u8,
     mut limit: u32,
 ) -> u32 {
@@ -109,7 +109,7 @@ pub unsafe extern "C" fn sift_vm_dirty_capture(
 /// # Safety
 /// `ds` must point to a valid `SiftVmDirtySet`; `heap` may be null.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_vm_dirty_build(ds: *mut c_void, heap: *mut c_void) {
+pub unsafe extern "C" fn sift_vm_dirty_build(ds: *mut c_void, heap: *mut HostRel) {
     // SAFETY: forwards to `sift_vm_dirty_capture`.
     unsafe {
         let _ = sift_vm_dirty_capture(ds, heap, VISIBILITYMAP_ALL_VISIBLE, PG_MAX_BLOCK_NUMBER);
@@ -126,8 +126,8 @@ pub unsafe extern "C" fn sift_vm_dirty_build(ds: *mut c_void, heap: *mut c_void)
 /// Called from `sift_maint_partition_worker` with valid worker pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_par_worker_run(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     queue_p: *mut c_void,
     window_p: *mut c_void,
 ) {
@@ -145,7 +145,7 @@ pub unsafe extern "C" fn sift_maint_par_worker_run(
 }
 
 pub(crate) unsafe fn sift_maint_par_drain(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     queue_p: *mut c_void,
     window_p: *mut c_void,
 ) {
@@ -180,7 +180,7 @@ pub(crate) unsafe fn sift_maint_par_drain(
             sift_f2v_par_drain_begin(rel, mode, queue.cast(), &mut prev_lock);
             let saved = sift_maint_set_slice_kb((*queue).slice_kb);
             struct DrainGuard {
-                rel: *mut c_void,
+                rel: *mut HostRel,
                 mode: c_int,
                 prev_lock: *mut c_void,
                 saved: c_int,
@@ -217,7 +217,7 @@ pub(crate) unsafe fn sift_maint_par_drain(
                         let old = sift_f2d_mcxt_switch(cx);
                         let mut b = u64::MAX;
                         let deferred = sift_vac_settle(
-                            rel,
+                            rel.cast(),
                             store.cast(),
                             &w.entries[iu],
                             sift_pg_core::sys::common::CFullTransactionId { value: w.horizon },
@@ -259,7 +259,7 @@ pub(crate) unsafe fn sift_maint_par_drain(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_maint_window`.
 pub unsafe extern "C" fn sift_maint_window(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     window: *mut CSiftMaintWindow,
 ) -> bool {
     // SAFETY: zero live `Drop` locals in C-ABI frame.
@@ -339,7 +339,7 @@ pub unsafe extern "C" fn sift_maint_window(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_maint_index_window`.
 pub unsafe fn sift_maint_index_window(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     window: *mut CSiftMaintWindow,
     entries: *const CSiftPartitionEntry,
     remaining: c_int,

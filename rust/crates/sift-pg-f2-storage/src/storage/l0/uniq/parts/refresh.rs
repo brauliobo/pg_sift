@@ -5,8 +5,8 @@ use super::*;
 #[allow(clippy::too_many_arguments)]
 pub(super) fn refresh(
     f: &mut PartsFilter,
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut sift_abi::HostRel,
+    heap: *mut sift_abi::HostRel,
     plan: *const c_void,
     probe: &ProbeRange,
     pfp: u64,
@@ -148,11 +148,11 @@ pub(super) fn shallow_snapshot(
         ptr::copy_nonoverlapping(plan.cast::<u8>(), out.cast::<u8>(), SIZEOF_PLAN_SNAPSHOT);
         *plan_partlists_mut(out) = partlists;
         *out.cast::<u8>().add(584) = 0; // fingerprinted = false
-        *out.cast::<u8>().add(112).cast::<*mut c_void>() = ptr::null_mut(); // part_id_ht
-        *out.cast::<u8>().add(120).cast::<u32>() = 0; // part_id_mask
-        *out.cast::<u8>().add(124).cast::<c_int>() = 0; // nscopes
-        *out.cast::<u8>().add(128).cast::<*mut c_void>() = ptr::null_mut(); // scopes
-        *out.cast::<u8>().add(160).cast::<*mut c_void>() = ptr::null_mut(); // card_view
+        *out.byte_add(112).cast::<*mut c_void>() = ptr::null_mut(); // part_id_ht
+        *out.byte_add(120).cast::<u32>() = 0; // part_id_mask
+        *out.byte_add(124).cast::<c_int>() = 0; // nscopes
+        *out.byte_add(128).cast::<*mut c_void>() = ptr::null_mut(); // scopes
+        *out.byte_add(160).cast::<*mut c_void>() = ptr::null_mut(); // card_view
     }
     Ok(out)
 }
@@ -321,8 +321,8 @@ pub(crate) unsafe fn sift_uniq_parts_forget(locator: *const CRelFileLocator) {
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_uniq_parts_prune(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut sift_abi::HostRel,
+    heap: *mut sift_abi::HostRel,
     plan: *const c_void,
     r: &CF2KeyRange,
     fp64: u64,

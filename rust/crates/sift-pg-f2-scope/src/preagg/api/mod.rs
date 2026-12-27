@@ -35,7 +35,7 @@ use super::distinct::SiftDictEnc;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggSectionOpener {
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
     pub ncols: c_int,
     pub level: u8,
     pub _pad0: [u8; 3],
@@ -47,7 +47,7 @@ pub struct CPreaggSectionOpener {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggMergePart {
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub part: *const CPreaggPart,
     pub cube: c_int,
     pub first_gran: u32,
@@ -115,12 +115,17 @@ pub struct CContribTreeOut {
 /// # Safety
 /// All pointers must be valid.
 pub(super) unsafe fn try_append_copied_sec(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     part: *const c_void,
     tag: u16,
     secs: *mut crate::shared::CSecInput,
     nsecs: *mut c_int,
-    read_fn: unsafe extern "C" fn(*mut c_void, *const c_void, u16, *mut u64) -> *mut c_void,
+    read_fn: unsafe extern "C" fn(
+        *mut sift_abi::HostRel,
+        *const c_void,
+        u16,
+        *mut u64,
+    ) -> *mut c_void,
 ) {
     // SAFETY: delegates section read and writes to `secs[*nsecs]`.
     unsafe {

@@ -114,7 +114,7 @@ pub struct CSiftHybridOps {
             *const c_void,
             *mut c_void,
             *mut c_void,
-            *mut c_void,
+            *mut sift_abi::HostRel,
             *mut c_void,
             *mut c_void,
             *const c_void,
@@ -209,9 +209,9 @@ unsafe fn fill_native_key(
     if !(num || uuid) {
         return false;
     }
-    let v = unsafe { &mut *c.cast::<u8>().add(OFF_AC_VEC).cast::<CSiftVec>() };
-    let valid = unsafe { c.cast::<u8>().add(OFF_AC_VALID).cast::<u64>() };
-    let nan = unsafe { c.cast::<u8>().add(OFF_AC_NAN).cast::<u64>() };
+    let v = unsafe { &mut *c.byte_add(OFF_AC_VEC).cast::<CSiftVec>() };
+    let valid = unsafe { c.byte_add(OFF_AC_VALID).cast::<u64>() };
+    let nan = unsafe { c.byte_add(OFF_AC_NAN).cast::<u64>() };
     unsafe {
         ptr::write_bytes(valid, 0, VEC_WORDS);
         ptr::write_bytes(nan, 0, VEC_WORDS);
@@ -316,8 +316,8 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_fill_datum(
                 rd_off::<*const SiftColDef>(c, OFF_AC_DEF),
             )
         };
-        let v = unsafe { &mut *c.cast::<u8>().add(OFF_AC_VEC).cast::<CSiftVec>() };
-        let valid = unsafe { c.cast::<u8>().add(OFF_AC_VALID).cast::<u64>() };
+        let v = unsafe { &mut *c.byte_add(OFF_AC_VEC).cast::<CSiftVec>() };
+        let valid = unsafe { c.byte_add(OFF_AC_VALID).cast::<u64>() };
         let out = v.data.cast::<usize>();
         let kind: c_int = if is_table {
             1
@@ -406,15 +406,15 @@ pub unsafe extern "C" fn sift_f2_agg_flush_grans(s: *mut c_void) {
     }
     unsafe {
         let stats: *mut c_void = rd_off(s, OFF_AS_STATS);
-        let grans = s.cast::<u8>().add(OFF_AS_GRANS).cast::<c_void>();
+        let grans = s.byte_add(OFF_AS_GRANS).cast::<c_void>();
         for &(goff, soff) in &GRAN_TO_STATS_U64 {
             let add: u64 = rd_off(grans, goff);
             let cur: u64 = rd_off(stats, soff);
             wr_off(stats, soff, cur.wrapping_add(add));
         }
         // SiftScanCacheStats: 8 u64s (hits[4] + misses[4]) = 64 bytes.
-        let gc = grans.cast::<u8>().add(OFF_GRANS_CACHE).cast::<u64>();
-        let sc = stats.cast::<u8>().add(OFF_STATS_CACHE).cast::<u64>();
+        let gc = grans.byte_add(OFF_GRANS_CACHE).cast::<u64>();
+        let sc = stats.byte_add(OFF_STATS_CACHE).cast::<u64>();
         for i in 0..8usize {
             *sc.add(i) = (*sc.add(i)).wrapping_add(*gc.add(i));
         }

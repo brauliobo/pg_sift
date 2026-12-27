@@ -72,7 +72,7 @@ fn due_cstr(d: u32) -> *const c_char {
 
 fn tally_one_partition(
     t: &mut F2Tally,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: &SiftPartitionEntry,
     tail: &CSiftPartTailView,
     parts: &[SiftPartDesc],
@@ -324,7 +324,7 @@ pub unsafe extern "C" fn sift_rs_f2_fill(
     });
 }
 
-fn read_shape(rel: *mut c_void) -> Result<(u64, CSiftF2Counts, i64), SiftError> {
+fn read_shape(rel: *mut sift_abi::HostRel) -> Result<(u64, CSiftF2Counts, i64), SiftError> {
     let dead = col_meta_read(rel)?.total_dead;
     let cnt = inspect_partitions_with(rel, false, |_, _, _| Ok(true))?;
     let blks = i64::from(rel_nblocks(rel)?);
@@ -364,7 +364,7 @@ pub unsafe extern "C" fn sift_rs_f2_maintain(
             return Ok(());
         }
         struct MaintUnlock {
-            rel: *mut c_void,
+            rel: *mut sift_abi::HostRel,
             col: bool,
         }
         impl Drop for MaintUnlock {
@@ -403,7 +403,10 @@ pub unsafe extern "C" fn sift_rs_f2_maintain(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_progress_total(rel: *mut c_void, _promote: bool) -> i64 {
+pub unsafe extern "C" fn sift_rs_f2_progress_total(
+    rel: *mut sift_abi::HostRel,
+    _promote: bool,
+) -> i64 {
     pg_call_res(rel, || {
         Ok(inspect_partitions_with(rel, false, |_, _, _| Ok(true))?.parts)
     })
@@ -411,7 +414,7 @@ pub unsafe extern "C" fn sift_rs_f2_progress_total(rel: *mut c_void, _promote: b
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_quarantine_mark(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     already_flagged: bool,
     sqlerrcode: c_int,
     reason: *const c_char,

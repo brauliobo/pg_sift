@@ -346,8 +346,7 @@ unsafe fn l0_read_batch(
     let dst = unsafe {
         buf.as_mut_ptr()
             .add(take as usize)
-            .cast::<u8>()
-            .sub(total)
+            .byte_sub(total)
             .cast::<c_void>()
     };
     // SAFETY: reads `total` bytes from `em.l0_entries_sec`.

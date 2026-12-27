@@ -150,12 +150,12 @@ pub unsafe fn resolve_scope_rel(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn rel_index_oids(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut u32, usize), SiftStatus> {
     let mut lc_i1: i64 = 0;
     let mut lc_p1: *mut c_void = ptr::null_mut();
-    let st = unsafe { access::sift_cm_index_oids(rel, &mut lc_p1, &mut lc_i1, err) };
+    let st = unsafe { access::sift_cm_index_oids(rel.cast(), &mut lc_p1, &mut lc_i1, err) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
@@ -168,11 +168,11 @@ pub unsafe fn rel_index_oids(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn col_ops_for_index(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     err: *mut SiftErrBuf,
 ) -> Result<*const c_void, SiftStatus> {
     let mut c_res: u64 = 0;
-    let st = unsafe { access::sift_cm_major(index, &mut c_res, err) };
+    let st = unsafe { access::sift_cm_major(index.cast(), &mut c_res, err) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
@@ -192,7 +192,7 @@ pub unsafe fn col_ops_for_index(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn arg_cstr_opt(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     argno: c_int,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_char, SiftStatus> {
@@ -215,7 +215,7 @@ pub unsafe fn arg_cstr_opt(
 /// `fcinfo` must be a valid PostgreSQL `FunctionCallInfo`.
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 #[inline]
-pub unsafe fn arg_i32_or_zero(fcinfo: *mut c_void, argno: c_int) -> i64 {
+pub unsafe fn arg_i32_or_zero(fcinfo: *mut sift_abi::HostCallInfo, argno: c_int) -> i64 {
     // SAFETY: reads null flag and i32 arg from `fcinfo`.
     if unsafe { sift_cpg_arg_isnull(fcinfo, argno) } {
         0

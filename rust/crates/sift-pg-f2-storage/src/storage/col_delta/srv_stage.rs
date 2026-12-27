@@ -6,7 +6,7 @@ use core::mem::zeroed;
 use core::ptr;
 use core::sync::atomic::{AtomicI64, Ordering};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::col_delta::srv_validate::CdTxnStageCache;
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
@@ -235,7 +235,7 @@ unsafe fn staged_move_find(
 
 #[repr(C)]
 struct LocateCurrent {
-    index: *mut c_void,
+    index: *mut HostRel,
     store: *mut CSiftF2Store,
     tail: *mut CSiftPartTailView,
     range: *const CF2KeyRange,
@@ -360,7 +360,7 @@ unsafe extern "C" fn locate_remapped_cb(
 }
 
 pub(crate) unsafe fn locate_published_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     store: *mut CSiftF2Store,
     tid: u64,
     loc: *mut CSiftF2Loc,
@@ -419,7 +419,7 @@ pub(crate) unsafe fn locate_published_impl(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_locate_published`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cdi_locate_published(
-    index: *mut c_void,
+    index: *mut HostRel,
     store: *mut CSiftF2Store,
     _st: *mut c_void,
     tid: u64,
@@ -437,7 +437,7 @@ pub unsafe fn sift_cdi_locate_published(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_flush_remapped_delete`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_flush_remapped_delete(
-    index: *mut c_void,
+    index: *mut HostRel,
     st: *mut c_void,
     tid: u64,
 ) {
@@ -517,7 +517,7 @@ unsafe fn stage_update_impl(
     // SAFETY: checks unique key overlap.
     unsafe {
         sift_cd_pg_rel_info(
-            index,
+            index.cast(),
             ptr::null_mut(),
             ptr::null_mut(),
             &mut is_unique,
@@ -527,7 +527,7 @@ unsafe fn stage_update_impl(
             ptr::null_mut(),
         );
         sift_cd_pg_col_info(
-            index,
+            index.cast(),
             ptr::null(),
             0,
             ptr::null_mut(),
@@ -607,7 +607,8 @@ unsafe fn stage_update_impl(
     // SAFETY: `CSiftF2Loc` and `CSiftPartTailView` are POD.
     let mut loc: CSiftF2Loc = unsafe { zeroed() };
     let mut tv: CSiftPartTailView = unsafe { zeroed() };
-    if !unsafe { locate_published_impl(index, store, anchor_tid, &mut loc, &mut tv, range)? } {
+    if !unsafe { locate_published_impl(index.cast(), store, anchor_tid, &mut loc, &mut tv, range)? }
+    {
         let mut rpid = 0u64;
         // SAFETY: reads `st->routing.entry.part_id`.
         unsafe {
@@ -629,7 +630,7 @@ unsafe fn stage_update_impl(
             let mut reb = SiftErrBuf::zeroed();
             // SAFETY: peeks route into `st->routing` under `SIFT_HOST_TRY`.
             let rst = unsafe {
-                sift_cd_pg_stage_action_try(index, st, 0, lo, 0, 0, ptr::null(), 0, &mut reb)
+                sift_cd_pg_stage_action_try(index.cast(), st, 0, lo, 0, 0, ptr::null(), 0, &mut reb)
             };
             if rst != SiftStatus::Ok {
                 return Err(err_from_buf(rst, &reb));
@@ -701,7 +702,7 @@ unsafe fn stage_update_impl(
             let mut p = false;
             let mut heb = SiftErrBuf::zeroed();
             // SAFETY: checks horizon pinning under `SIFT_HOST_TRY`.
-            let hst = unsafe { sift_cd_pg_horizon_pinned_try(index, &mut p, &mut heb) };
+            let hst = unsafe { sift_cd_pg_horizon_pinned_try(index.cast(), &mut p, &mut heb) };
             if hst != SiftStatus::Ok {
                 return Err(err_from_buf(hst, &heb));
             }
@@ -742,7 +743,7 @@ unsafe fn stage_update_impl(
     // SAFETY: stages record via `sift_f2_delta_ops.writer->stage` under `SIFT_HOST_TRY`.
     let wst = unsafe {
         sift_cd_pg_stage_action_try(
-            index,
+            index.cast(),
             st,
             2,
             loc.entry.key_lo.as_ptr(),
@@ -779,7 +780,7 @@ unsafe fn stage_update_impl(
         // SAFETY: flushes staged delta records on pressure under `SIFT_HOST_TRY`.
         let fst = unsafe {
             sift_cd_pg_stage_action_try(
-                index,
+                index.cast(),
                 st,
                 1,
                 ptr::null(),
@@ -814,7 +815,7 @@ pub unsafe extern "C" fn sift_cdi_stage_update(
     let mut range: *const CF2KeyRange = ptr::null();
     // SAFETY: reads `env->index`.
     unsafe { sift_cd_pg_diff_env_info(env, &mut index, &mut range) };
-    run_pg_out(index, false, || {
+    run_pg_out(index.cast(), false, || {
         // SAFETY: caller upholds valid pointers.
         unsafe { stage_update_impl(queued, env, st, oldt, newt, old_tid, index_unchanged) }
     })

@@ -40,7 +40,7 @@ pub unsafe extern "C" fn sift_granule_part_dict(
     let vr = unsafe { &*v };
     if let Some(loader) = vr.load_dict {
         // SAFETY: invokes caller-configured dictionary loader.
-        return unsafe { loader(vr.dict_rel, vr.dict_part, col, kind) };
+        return unsafe { loader(vr.dict_rel.cast(), vr.dict_part, col, kind) };
     }
     if vr.dicts.is_null() {
         return ptr::null();

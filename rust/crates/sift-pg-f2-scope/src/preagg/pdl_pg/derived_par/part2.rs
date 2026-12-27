@@ -19,18 +19,19 @@ pub(super) fn run_schedule(
     f2c_phase_visit(150);
     let p = unsafe { &raw mut (*s).leader };
     let concurrent = !info.is_null() && sift_pdl_concurrent(info) != 0;
-    let heap = rel_oid(unsafe { (*p).heap });
-    let index = rel_oid(unsafe { (*p).index });
+    let heap = rel_oid(unsafe { (*p).heap.cast() });
+    let index = rel_oid(unsafe { (*p).index.cast() });
     let workers = rp.workers;
     let bytes = { sift_rs_derived_sched_window_bytes(workers) };
     let asz = sift_pdl_pg_spool_arena_size(CLAIM_BYTES as u64)?;
     let arena_sz = asz as usize;
     let mut ldr: *mut c_void = ptr::null_mut();
     if unsafe { (*s).progress } {
-        sift_pdl_pg_f2_progress_parts(unsafe { (*p).index }, unsafe { (*s).vst.rows }, unsafe {
-            (*s).vst.nparts
-        }
-            as u64)?;
+        sift_pdl_pg_f2_progress_parts(
+            unsafe { (*p).index.cast() },
+            unsafe { (*s).vst.rows },
+            unsafe { (*s).vst.nparts } as u64,
+        )?;
     } else {
         unsafe {
             crate::host::sift_progress_build_phase(c"scan".as_ptr(), (*s).vst.rows);
@@ -87,7 +88,7 @@ pub(super) fn run_schedule(
                     i64::from(workers),
                     launch,
                     c"sift_preagg".as_ptr().cast_mut().cast(),
-                    unsafe { (*p).index },
+                    unsafe { (*p).index.cast() },
                     unsafe { (&raw mut (*p).phase).cast() },
                 )?;
                 if pl != 0 {
@@ -171,7 +172,7 @@ pub(super) fn run_schedule(
     if let Err(e) = body_res {
         let _ = mcxt_switch(guard_cx_of(unsafe { (*s).build }));
         unsafe { (*(*s).build).mem = ptr::null_mut() };
-        let _ = sift_pdl_pg_fsm_note_orphans(unsafe { (*p).index });
+        let _ = sift_pdl_pg_fsm_note_orphans(unsafe { (*p).index.cast() });
         let _ = sift_pdl_pg_par_barrier_leave(unsafe { (&raw mut (*p).phase).cast() });
         if !ldr.is_null() {
             let _ = sift_pdl_pg_par_end(ldr);
@@ -188,15 +189,15 @@ pub(super) fn run_schedule(
 }
 
 pub(crate) unsafe fn sift_derived_schedule(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     info: *const c_void,
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
     pg_call_val(|| {
         f2c_phase_visit(151);
-        let ops = derived_ops_rs(index)?;
+        let ops = derived_ops_rs(index.cast())?;
         let spec = call_ops_prepare(ops, heap, index, base, false)?.cast::<CPreaggIndexSpec>();
         if spec.is_null()
             || !(unsafe { (*spec).lookup.decl }).is_null()
@@ -223,7 +224,7 @@ pub(crate) unsafe fn sift_derived_schedule(
             };
         }
         let mut read_buf = [0u8; 24]; // sizeof(SiftStructRead) == 24
-        sift_pdl_pg_struct_read_begin(unsafe { (*base).rel }, read_buf.as_mut_ptr().cast())?;
+        sift_pdl_pg_struct_read_begin(unsafe { (*base).rel.cast() }, read_buf.as_mut_ptr().cast())?;
         let mut scheduled = false;
         let body_res = (|| -> Result<(), SiftError> {
             let mut walk_buf = [0u8; 48]; // sizeof(SiftManifestWalk) == 48
@@ -249,8 +250,8 @@ pub(crate) unsafe fn sift_derived_schedule(
                 sift_pdl_workers(info)
             } else {
                 let pw = sift_pdl_pg_plan_create_index_workers(
-                    u64::from(rel_oid(heap)),
-                    u64::from(rel_oid(index)),
+                    u64::from(rel_oid(heap.cast())),
+                    u64::from(rel_oid(index.cast())),
                 )?;
                 pw as i32
             };

@@ -7,7 +7,7 @@ use crate::test::store_ops;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::guard::host_try;
@@ -61,7 +61,7 @@ pub(super) fn f1t_open_col(oid: u32, lock: i64, am_check: i64) -> Result<*mut c_
 }
 
 pub(super) fn f1t_dir_read(
-    index: *mut c_void,
+    index: *mut HostRel,
 ) -> Result<(*mut c_void, *const c_void, c_int, u32), SiftError> {
     let (mut snap, mut segs, mut count, mut version, mut meta) =
         (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut());
@@ -86,7 +86,7 @@ pub(super) fn f1t_text_datum(s: &str) -> Result<usize, SiftError> {
 }
 
 pub(super) fn run_seg_srf(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     which: c_int,
     am_check: i64,
     leaf: c_int,
@@ -106,13 +106,13 @@ pub(super) fn run_seg_srf(
                 return Ok(());
             }
         }
-        let (_snap, segs, nsegs, _) = f1t_dir_read(index)?;
+        let (_snap, segs, nsegs, _) = f1t_dir_read(index.cast())?;
         let mcxt = unsafe { sift_cpg_mcxt_current() };
         host_try(|eb| unsafe {
             sift_rs_test_seg_inspect(
                 which,
                 rsi,
-                index,
+                index.cast(),
                 mcxt,
                 segs.cast(),
                 nsegs,
@@ -125,7 +125,7 @@ pub(super) fn run_seg_srf(
             )
         })
     })();
-    unsafe { crate::pg_prim::sift_cpg_index_close(index, ACCESS_SHARE as c_int) };
+    unsafe { crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as c_int) };
     res
 }
 
@@ -162,7 +162,7 @@ where
     f(&sc).and(crate::test::misc_pg::close_test_scan(scan))
 }
 
-fn run_blob_damage(fcinfo: *mut c_void, is_run: bool) -> Result<usize, SiftError> {
+fn run_blob_damage(fcinfo: *mut sift_abi::HostCallInfo, is_run: bool) -> Result<usize, SiftError> {
     let oid = unsafe { sift_cpg_arg_oid(fcinfo, 0) };
     let maxunits = unsafe { sift_cpg_arg_i32(fcinfo, 1) };
     let mut d = CBlobDamage::default();
@@ -198,7 +198,10 @@ fn run_blob_damage(fcinfo: *mut c_void, is_run: bool) -> Result<usize, SiftError
     f1t_result_row(fcinfo, &vals, &[false; 12])
 }
 
-fn run_section_damage(fcinfo: *mut c_void, which: c_int) -> Result<usize, SiftError> {
+fn run_section_damage(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    which: c_int,
+) -> Result<usize, SiftError> {
     let oid = unsafe { sift_cpg_arg_oid(fcinfo, 0) };
     let stride = if which == 0 {
         1u64
@@ -208,7 +211,7 @@ fn run_section_damage(fcinfo: *mut c_void, which: c_int) -> Result<usize, SiftEr
     let index = f1t_open_col(oid, ACCESS_SHARE, 0)?;
     let (mut items, mut damaged, mut refused, mut unnoticed) = (0i64, 0i64, 0i64, 0i64);
     let work = (|| -> Result<(), SiftError> {
-        let (_snap, segs, nsegs, _) = f1t_dir_read(index)?;
+        let (_snap, segs, nsegs, _) = f1t_dir_read(index.cast())?;
         let masks: [u8; 2] = [0x01, 0x80];
         for i in 0..nsegs {
             let entry = unsafe {
@@ -222,7 +225,7 @@ fn run_section_damage(fcinfo: *mut c_void, which: c_int) -> Result<usize, SiftEr
             unsafe {
                 pg_leaf!(
                     crate::host::f1::sift_rs_cseg_open,
-                    index,
+                    index.cast(),
                     entry.cast_mut().cast(),
                     sift_cpg_mcxt_current(),
                     &mut seg
@@ -279,7 +282,7 @@ fn run_section_damage(fcinfo: *mut c_void, which: c_int) -> Result<usize, SiftEr
         }
         Ok(())
     })();
-    unsafe { crate::pg_prim::sift_cpg_index_close(index, ACCESS_SHARE as c_int) };
+    unsafe { crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as c_int) };
     work?;
     let vals = [
         items as usize,
@@ -297,7 +300,7 @@ fn run_section_damage(fcinfo: *mut c_void, which: c_int) -> Result<usize, SiftEr
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_test_sql(
     id: i32,
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     out_d: *mut usize,
     out_isnull: *mut bool,
     eb: *mut SiftErrBuf,
@@ -319,7 +322,11 @@ pub unsafe extern "C" fn sift_rs_f1_test_sql(
     })
 }
 
-fn dispatch_store(id: i32, fcinfo: *mut c_void, isnull: &mut bool) -> Result<usize, SiftError> {
+fn dispatch_store(
+    id: i32,
+    fcinfo: *mut sift_abi::HostCallInfo,
+    isnull: &mut bool,
+) -> Result<usize, SiftError> {
     if (0..=18).contains(&id) {
         let reset = id <= 11 && unsafe { sift_cpg_arg_bool(fcinfo, 0) };
         return Ok(super::misc_pg::read_counter(id, reset) as usize);
@@ -580,7 +587,7 @@ fn dispatch_store(id: i32, fcinfo: *mut c_void, isnull: &mut bool) -> Result<usi
                 pg_leaf!(
                     [ac_p1, ac_p2, ac_p3, ac_p4, ac_p5, ac_i1],
                     testing::sift_cm_test_json_array,
-                    fcinfo
+                    fcinfo.cast()
                 )
             }?;
             let mut pk = ptr::null();
@@ -590,7 +597,7 @@ fn dispatch_store(id: i32, fcinfo: *mut c_void, isnull: &mut bool) -> Result<usi
             unsafe { pg_leaf!(sift_cpg_arg_text, fcinfo, 3, &mut pk, &mut pk_len) }?;
             unsafe { pg_leaf!(sift_cpg_arg_text, fcinfo, 7, &mut ps, &mut ps_len) }?;
             store_ops::json_roundtrip(
-                fcinfo,
+                fcinfo.cast(),
                 ac_p4,
                 ac_p5,
                 pk.cast(),
@@ -616,7 +623,7 @@ fn dispatch_store(id: i32, fcinfo: *mut c_void, isnull: &mut bool) -> Result<usi
                 unsafe { pg_leaf!(sift_rs_test_shred_kern_rate, name, n, iters, &mut rate) }?;
                 return Ok(unsafe { sift_cpg_f8_datum(rate) });
             }
-            let jb = unsafe { pg_leaf!([ac_res], testing::sift_cm_test_json_arg, fcinfo) }?;
+            let jb = unsafe { pg_leaf!([ac_res], testing::sift_cm_test_json_arg, fcinfo.cast()) }?;
             let spec = f1t_cstr(fcinfo, 1)?;
             match id {
                 52 => {
@@ -675,7 +682,7 @@ fn dispatch_store(id: i32, fcinfo: *mut c_void, isnull: &mut bool) -> Result<usi
                     pg_leaf!(
                         [pc_i0, pc_p2, pc_p3, pc_p4],
                         testing::sift_cm_test_dir_parts,
-                        fcinfo,
+                        fcinfo.cast(),
                         index
                     )
                 }?;
@@ -683,7 +690,7 @@ fn dispatch_store(id: i32, fcinfo: *mut c_void, isnull: &mut bool) -> Result<usi
                 host_try(|eb| unsafe {
                     sift_rs_test_part_bounds(
                         pc_p2,
-                        index,
+                        index.cast(),
                         mcxt,
                         pc_p3.cast(),
                         pc_p4.cast(),
@@ -693,7 +700,7 @@ fn dispatch_store(id: i32, fcinfo: *mut c_void, isnull: &mut bool) -> Result<usi
                     )
                 })
             })();
-            unsafe { crate::pg_prim::sift_cpg_index_close(index, ACCESS_SHARE as c_int) };
+            unsafe { crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as c_int) };
             work?;
             Ok(0)
         }

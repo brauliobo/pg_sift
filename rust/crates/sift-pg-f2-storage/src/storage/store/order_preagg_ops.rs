@@ -49,7 +49,11 @@ fn phys_leaf(st: &CSiftF2Store, phys: *const i16, leaf: c_int) -> c_int {
     }
 }
 
-fn heap_att_leaf(rel: *mut c_void, st: &CSiftF2Store, att: i16) -> Result<c_int, SiftError> {
+fn heap_att_leaf(
+    rel: *mut sift_abi::HostRel,
+    st: &CSiftF2Store,
+    att: i16,
+) -> Result<c_int, SiftError> {
     if att <= 0 {
         return Ok(-1);
     }
@@ -85,7 +89,7 @@ fn spec_col_leaf(st: &CSiftF2Store, c: &CSpecColInfo) -> c_int {
 }
 
 fn quals_match_cube(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: &CSiftF2Store,
     phys: *const i16,
     cd: &SiftPreaggCubeDesc,
@@ -150,7 +154,7 @@ fn quals_match_cube(
 }
 
 fn cube_matches_unnest(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: &CSiftF2Store,
     phys: *const i16,
     cd: &SiftPreaggCubeDesc,
@@ -331,7 +335,7 @@ fn collect_leaf_text(
 }
 
 fn cube_matches_row(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: &CSiftF2Store,
     phys: *const i16,
     cd: &SiftPreaggCubeDesc,
@@ -387,7 +391,7 @@ fn cube_matches_row(
 }
 
 fn cube_matches_any(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: &CSiftF2Store,
     phys: *const i16,
     cd: &SiftPreaggCubeDesc,
@@ -404,7 +408,7 @@ fn cube_matches_any(
 }
 
 fn cube_granule_coverage(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     pp: &CSiftPreaggPart,
     cd: &SiftPreaggCubeDesc,
@@ -427,7 +431,7 @@ fn cube_granule_coverage(
 }
 
 fn part_preagg_cov(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: &CSiftF2Store,
     plan: *const CPlanSnapshot,
     is_table: bool,
@@ -542,7 +546,7 @@ fn part_preagg_cov(
 }
 
 fn preagg_part_open(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
 ) -> Result<*const CSiftPreaggPart, SiftError> {
     if part.is_null() {
@@ -552,7 +556,10 @@ fn preagg_part_open(
     Ok(po_preagg.cast())
 }
 
-fn synopsis_has_preagg(rel: *mut c_void, plan: *const CPlanSnapshot) -> Result<bool, SiftError> {
+fn synopsis_has_preagg(
+    rel: *mut sift_abi::HostRel,
+    plan: *const CPlanSnapshot,
+) -> Result<bool, SiftError> {
     let (op_found, op_has_info) = super::op_dispatch_meta::has_preagg(rel, plan.cast_mut().cast())?;
     Ok(op_found || !op_has_info)
 }
@@ -600,23 +607,23 @@ fn preagg_answered_impl(
     let (elem_dims, fonly) = (el_dims, el_filters);
     let rel = pg_open_rel(relid)?;
     let res = (|| -> Result<f64, SiftError> {
-        if !synopsis_has_preagg(rel, ptr::null())? {
+        if !synopsis_has_preagg(rel.cast(), ptr::null())? {
             return Ok(0.0);
         }
-        let po_plan = super::op_dispatch::cached_plan(rel, false)?;
+        let po_plan = super::op_dispatch::cached_plan(rel.cast(), false)?;
         let plan = po_plan.cast::<CPlanSnapshot>();
         // SAFETY: `plan` is valid.
         let pl = unsafe { &*plan };
         if pl.total_rows <= pl.total_dead {
             return Ok(0.0);
         }
-        if !synopsis_has_preagg(rel, plan)? {
+        if !synopsis_has_preagg(rel.cast(), plan)? {
             return Ok(0.0);
         }
         let vis = if is_table {
             1.0
         } else {
-            let vo_share = super::op_dispatch_meta::visible(rel)?;
+            let vo_share = super::op_dispatch_meta::visible(rel.cast())?;
             vo_share
         };
         if vis <= 0.0 {
@@ -659,12 +666,23 @@ fn preagg_answered_impl(
         let share = preagg_answered(query, &rows_vec, |idx, put| {
             let (d, pid) = cands[idx];
             part_preagg_cov(
-                rel, st, plan, is_table, d, pid, put, &sp, elem_dims, fonly, quals, cx.cx,
+                rel.cast(),
+                st,
+                plan,
+                is_table,
+                d,
+                pid,
+                put,
+                &sp,
+                elem_dims,
+                fonly,
+                quals,
+                cx.cx,
             )
         })?;
         Ok(share * vis)
     })();
-    pg_close_rel(rel, true);
+    pg_close_rel(rel.cast(), true);
     res
 }
 
@@ -725,12 +743,12 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_share(spec: *const c_void) -> f64
             let res = match pg_open_rel(sp.route_summary_oid) {
                 Ok(sum) => {
                     let out = super::op_dispatch_meta::stored_share(base, sum);
-                    pg_close_rel(sum, true);
+                    pg_close_rel(sum.cast(), true);
                     out
                 }
                 Err(e) => Err(e),
             };
-            pg_close_rel(base, true);
+            pg_close_rel(base.cast(), true);
             return res;
         }
         let derived = if sp.derived_list_preagg != 0 {
@@ -746,23 +764,24 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_share(spec: *const c_void) -> f64
             let heap = if sp.is_table {
                 base
             } else {
-                let hi_oid = unsafe { super::types::sift_store_heap_oid(base) };
+                let hi_oid = unsafe { super::types::sift_store_heap_oid(base.cast()) };
                 pg_open_rel(hi_oid as u32)?
             };
             let share_res = match pg_open_rel(derived) {
                 Ok(index) => {
-                    let out = super::op_dispatch_meta::derived_share(heap, index, base);
-                    pg_close_rel(index, true);
+                    let out =
+                        super::op_dispatch_meta::derived_share(heap.cast(), index.cast(), base);
+                    pg_close_rel(index.cast(), true);
                     out
                 }
                 Err(e) => Err(e),
             };
             if heap != base {
-                pg_close_rel(heap, true);
+                pg_close_rel(heap.cast(), true);
             }
             share_res
         })();
-        pg_close_rel(base, true);
+        pg_close_rel(base.cast(), true);
         res
     })
 }
@@ -796,7 +815,7 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_read_cost(
         }
         let rel = pg_open_rel(summary_oid)?;
         let res = (|| -> Result<(f64, bool, f64), SiftError> {
-            let nb_blocks = super::op_dispatch_meta::blocks(rel)?;
+            let nb_blocks = super::op_dispatch_meta::blocks(rel.cast())?;
             let rel_pages = nb_blocks as f64;
             let need_rp = !(sp.prune_share_ppm > 0 && sp.prune_share_ppm < 1_000_000)
                 && !sp.is_table
@@ -811,7 +830,7 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_read_cost(
             };
             Ok((rel_pages, need_rp, rp))
         })();
-        pg_close_rel(rel, true);
+        pg_close_rel(rel.cast(), true);
         let (rel_pages, need_rp, rp) = res?;
         let (pages, decode_work) = scale_preagg_stored_read_pages(
             rel_pages,

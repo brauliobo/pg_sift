@@ -62,7 +62,7 @@ pub unsafe fn sift_epq_ack_record(
 
 /// # Safety
 /// `rel` must be valid; `snap` may be null.
-pub unsafe fn sift_epq_ack_on_mvcc_fetch(rel: *mut c_void, snap: *mut c_void, tid: u64) {
+pub unsafe fn sift_epq_ack_on_mvcc_fetch(rel: *mut sift_abi::HostRel, snap: *mut c_void, tid: u64) {
     let mut cid = 0u32;
     // SAFETY: checks MVCC snapshot and drops unscoped ACK.
     unsafe {
@@ -102,7 +102,7 @@ pub unsafe fn sift_col_delta_watch_matches(
 /// Pointers must match `sift_col_delta_watch_read` C signature.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_col_delta_watch_read(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     a: *const CSiftColDeltaAnchor,
     entries: *const CSiftColDeltaDirEntry,
@@ -411,7 +411,7 @@ unsafe extern "C" fn foreign_emit_writer_cb(ctx: *mut c_void, h: *const ForeignE
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_tbl_cd_foreign_writers_into(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     anchor: *const CSiftColDeltaAnchor,
     t: *const CSiftColDeltaTarget,

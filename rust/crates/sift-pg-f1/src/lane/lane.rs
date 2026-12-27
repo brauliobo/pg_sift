@@ -13,7 +13,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 use sift_host::SiftError;
 
@@ -268,7 +268,7 @@ pub(crate) unsafe fn sift_rs_f1_blocks_to_extents(
     })
 }
 
-fn lane_step(index: *mut c_void, generation: u64, steps: &mut u32) -> Result<(), SiftError> {
+fn lane_step(index: *mut HostRel, generation: u64, steps: &mut u32) -> Result<(), SiftError> {
     crate::guard::host_try(|eb| sift_f1lt_check_interrupts_try(eb))?;
     *steps += 1;
     if *steps > 1024 {
@@ -289,7 +289,7 @@ fn lane_step(index: *mut c_void, generation: u64, steps: &mut u32) -> Result<(),
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_lane_blocks`.
 pub(crate) unsafe fn sift_rs_f1_lane_blocks(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const CSiftSegEntry,
     n_out: *mut i32,
     blks_out: *mut *mut u32,
@@ -334,7 +334,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_blocks(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_lane_verify`.
 pub(crate) unsafe fn sift_rs_f1_lane_verify(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const CSiftSegEntry,
     hdrsize: usize,
     check: *const c_void,
@@ -417,7 +417,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_verify(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_lane_flag_sealed` / `sift_lane_flag_sealed_pages`.
 pub(crate) unsafe fn sift_rs_f1_lane_flag_chains(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const CSiftSegEntry,
     whole: bool,
     err: *mut SiftErrBuf,
@@ -432,7 +432,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_flag_chains(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_lane_seal*` / `sift_lane_rotate*`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_lane_seal_open(
-    index: *mut c_void,
+    index: *mut HostRel,
     rotate: bool,
     force: bool,
     hdrsize: usize,
@@ -468,7 +468,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_seal_open(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_lane_refresh`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_lane_refresh(
-    index: *mut c_void,
+    index: *mut HostRel,
     hash: u32,
     what: *const c_char,
     hdrsize: usize,

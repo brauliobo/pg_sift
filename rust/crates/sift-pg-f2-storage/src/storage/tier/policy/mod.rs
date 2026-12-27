@@ -11,7 +11,7 @@ use core::ptr;
 use std::ffi::CString;
 
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_tier::curl_state::{PolicySignature, TierPolicySession};
 use sift_f2_tier::policy::compute_cutoff;
 use sift_host::SiftError;
@@ -98,7 +98,7 @@ pub struct CSiftTierPolicyRow {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTierPgOp {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub store: *mut CSiftF2Store,
     pub e: *const CSiftPartitionEntry,
     pub d: *const CSiftPartDesc,
@@ -424,7 +424,7 @@ unsafe fn keep_policy(o: *mut Opened, p: &CSiftTierPolicy) -> Result<(), SiftErr
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_tier_policy_of`.
-pub(crate) unsafe fn sift_tier_policy_of(rel: *mut c_void, out: &mut CSiftTierPolicy) -> bool {
+pub(crate) unsafe fn sift_tier_policy_of(rel: *mut HostRel, out: &mut CSiftTierPolicy) -> bool {
     run_pg_out(rel, false, || {
         let mut info = CTierPgOp {
             rel,
@@ -437,7 +437,7 @@ pub(crate) unsafe fn sift_tier_policy_of(rel: *mut c_void, out: &mut CSiftTierPo
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_ttl_policy_of`.
-pub unsafe fn sift_ttl_policy_of(rel: *mut c_void, out: *mut CSiftTtlPolicy) -> bool {
+pub unsafe fn sift_ttl_policy_of(rel: *mut HostRel, out: *mut CSiftTtlPolicy) -> bool {
     run_pg_out(rel, false, || {
         let mut op = CTierPgOp {
             rel,
@@ -459,7 +459,7 @@ pub unsafe extern "C" fn sift_tier_refs_forget(locator: *const CRelFileLocator) 
 }
 
 pub(crate) unsafe fn tier_policy_by_id_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     policy_id: u32,
     out: *mut CSiftTierPolicy,
 ) -> Result<(), SiftError> {
@@ -488,7 +488,7 @@ pub(crate) unsafe fn tier_policy_by_id_impl(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_tier_policy_by_id`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_policy_by_id(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     policy_id: u32,
     out: *mut CSiftTierPolicy,
 ) {
@@ -562,7 +562,7 @@ fn open_or_raise<T>(
     Ok(ptr_out)
 }
 
-fn rel_refs_header(rel: *mut c_void) -> Result<(u32, u32, u32, usize, u64), SiftError> {
+fn rel_refs_header(rel: *mut HostRel) -> Result<(u32, u32, u32, usize, u64), SiftError> {
     let mut ri = CTierPgOp {
         rel,
         ..Default::default()
@@ -659,7 +659,7 @@ pub unsafe extern "C" fn sift_tier_cache(p: *const CSiftTierPolicy) -> *mut c_vo
 }
 
 pub(crate) unsafe fn tier_refs_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     n_out: *mut c_int,
 ) -> Result<*const SiftTierPartRefC, SiftError> {
     let (spc, db, rnum, n, ver) = rel_refs_header(rel)?;
@@ -691,7 +691,7 @@ pub(crate) unsafe fn tier_refs_impl(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_tier_refs`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_refs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     n: *mut c_int,
 ) -> *const SiftTierPartRefC {
     run_pg_out(rel, ptr::null(), || unsafe { tier_refs_impl(rel, n) })
@@ -701,7 +701,7 @@ pub unsafe extern "C" fn sift_tier_refs(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_tier_ref_find`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_ref_find(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_gen: u64,
     out: *mut SiftTierPartRefC,
 ) -> bool {
@@ -734,7 +734,7 @@ pub unsafe extern "C" fn sift_tier_ref_find(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_tier_ref_find_batch`.
 pub(crate) unsafe fn sift_tier_ref_find_batch(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_gens: *const u64,
     n: c_int,
     out: *mut SiftTierPartRefC,
@@ -777,7 +777,7 @@ pub(crate) unsafe fn sift_tier_ref_find_batch(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_tier_time_slot`.
 pub(crate) unsafe fn sift_tier_time_slot(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const CSiftF2Store,
     col: *const c_char,
 ) -> c_int {

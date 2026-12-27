@@ -399,7 +399,11 @@ pub extern "C" fn sift_agg_std_ec_ops(ec: *const c_void) -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_agg_dim_rel_ok(r: *mut c_void, rel: *mut c_void, nd: c_int) -> bool {
+pub extern "C" fn sift_agg_dim_rel_ok(
+    r: *mut c_void,
+    rel: *mut sift_abi::HostRel,
+    nd: c_int,
+) -> bool {
     pg_call_ret(false, || join_dim_rel_ok(u64_pm(r), u64_pm(rel), nd))
 }
 
@@ -452,8 +456,8 @@ pub unsafe extern "C" fn sift_agg_join_key_op(
 /// # Safety
 /// `limited` must be a valid writable `*mut bool`.
 pub unsafe extern "C" fn sift_agg_dim_rel_readable_lim(
-    root: *mut c_void,
-    rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
     limited: *mut bool,
 ) -> bool {
     pg_call_ret(false, || {
@@ -471,7 +475,7 @@ pub unsafe extern "C" fn sift_agg_dim_rel_readable_lim(
 /// `span_out` and `sparse_out` are null or valid writable pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_dim_dense_bytes(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *const c_void,
     mode: u32,
     nkeys: c_int,
@@ -562,14 +566,17 @@ pub extern "C" fn sift_agg_join_add_result(
     });
 }
 
-pub extern "C" fn sift_agg_rels_have_index(root: *mut c_void, relids: *mut c_void) -> bool {
+pub extern "C" fn sift_agg_rels_have_index(
+    root: *mut sift_abi::HostPlannerInfo,
+    relids: *mut c_void,
+) -> bool {
     pg_call_ret(false, || {
         Ok(call_join(23, &[u64_pm(root), u64_pm(relids)])? != 0)
     })
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_query_touches_sift(root: *mut c_void) -> bool {
+pub extern "C" fn sift_query_touches_sift(root: *mut sift_abi::HostPlannerInfo) -> bool {
     pg_call_ret(false, || {
         let ep = pg_cost_gucs()?.planner_epoch;
         let r = u64_pm(root);
@@ -612,7 +619,7 @@ pub fn note_try_fact() {
 
 fn run_joinrel_entry(
     op: u32,
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     joinrel: *mut c_void,
     outerrel: *mut c_void,
     innerrel: *mut c_void,
@@ -638,7 +645,7 @@ fn run_joinrel_entry(
 }
 
 pub fn sift_agg_materialize_inner(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     joinrel: *mut c_void,
     outerrel: *mut c_void,
     innerrel: *mut c_void,
@@ -673,7 +680,7 @@ pub unsafe extern "C" fn sift_agg_join_path_info(
 }
 
 pub fn sift_agg_join_paths(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     joinrel: *mut c_void,
     outerrel: *mut c_void,
     innerrel: *mut c_void,
@@ -745,7 +752,10 @@ pub extern "C" fn sift_agg_join_own_paths(r: *mut c_void, o: *mut c_void) -> *mu
     })
 }
 
-pub extern "C" fn sift_agg_join_first_quals(root: *mut c_void, fact: *const c_void) -> *mut c_void {
+pub extern "C" fn sift_agg_join_first_quals(
+    root: *mut sift_abi::HostPlannerInfo,
+    fact: *const c_void,
+) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || {
         Ok(p_u64(join_first_quals(u64_pm(root), u64_p(fact))?))
     })
@@ -762,7 +772,7 @@ pub extern "C" fn sift_agg_spec_ext(p: *mut c_void) -> *mut c_void {
 /// `guards` and `any_row_guards` must be valid writable pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_join_dim_guards(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     out_rel: *mut c_void,
     dim_rels: *mut c_void,
     dims: *const c_void,

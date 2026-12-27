@@ -13,7 +13,7 @@ use sift_abi::col::{
 };
 use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::SIFT_F2_FMT_2_3;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{
     CColDef, CDictEnc, CDvGran, CDvXmaxEntry, CGranuleDesc, CPartDesc, pg_alloc,
@@ -127,7 +127,7 @@ pub unsafe fn sift_f2d_col_def_type(def: *const c_void) -> c_int {
 }
 
 pub unsafe fn sift_f2d_ensure_gstate_compat_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
@@ -148,7 +148,7 @@ pub unsafe fn sift_f2d_ensure_gstate_compat_try(
 }
 
 pub unsafe fn sift_f2d_meta_read_f2(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     is_f2: &mut bool,
     fmt_minor: &mut u16,
     compat_flags: &mut u64,
@@ -184,7 +184,7 @@ unsafe fn sift_f2d_write_ceiling() -> c_int {
 }
 
 pub unsafe fn sift_f2d_part_classify_exc_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     gdir: *const CGranuleDesc,
     g: u32,
@@ -277,7 +277,7 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
 }
 
 pub unsafe fn sift_f2d_pin_open_scan_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     desc: *const CPartDesc,
     part_id: u32,
     out_pin: *mut *mut c_void,
@@ -701,7 +701,7 @@ pub unsafe fn sift_f2d_cdi_exceptions_try(
 }
 
 pub unsafe fn sift_f2d_elem_dict_none_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     part: *const c_void,
     pred: *const crate::f2::storage::abi::base::CColPred,
     none_out: *mut bool,
@@ -804,7 +804,7 @@ pub unsafe fn sift_f2d_granule_filter_live_try(
 
 #[inline]
 pub unsafe fn sift_f2d_mf_read_all_entries_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     n_out: *mut c_int,
     ents_out: *mut *mut c_void,
     err: *mut SiftErrBuf,

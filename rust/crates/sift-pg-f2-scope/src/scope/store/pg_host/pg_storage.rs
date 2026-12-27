@@ -270,11 +270,11 @@ unsafe extern "C" {
         error: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_part_read_granule_into(
-        p0: *mut c_void,
-        p1: *mut c_void,
-        p2: *mut c_void,
-        p3: *mut c_void,
-        p4: *mut c_void,
+        rel: *mut sift_abi::HostRel,
+        part: *mut c_void,
+        want: *const bool,
+        gd: *const sift_abi::ffi::CSiftGranuleDesc,
+        rec: *mut core::ffi::c_char,
         u1: u64,
         error: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -334,11 +334,11 @@ unsafe extern "C" {
         error: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_granule_open_part(
-        p0: *mut c_void,
-        p1: *mut c_void,
-        p2: *mut c_void,
-        p3: *mut c_void,
-        p4: *mut c_void,
+        rel: *mut sift_abi::HostRel,
+        part: *mut c_void,
+        rec: *const core::ffi::c_char,
+        gd: *const sift_abi::ffi::CSiftGranuleDesc,
+        view: *mut super::super::cfg_structs::CGranuleView,
         u1: u64,
         error: *mut SiftErrBuf,
     ) -> SiftStatus;

@@ -25,7 +25,10 @@ unsafe fn sift_host_preagg_serialize_packed_dv(
 use crate::host::sift_granule_state_ensure_compat;
 
 #[inline]
-pub(crate) unsafe fn sift_part_write(rel: *mut c_void, part_in: *const CPartIn) -> SiftPartDesc {
+pub(crate) unsafe fn sift_part_write(
+    rel: *mut sift_abi::HostRel,
+    part_in: *const CPartIn,
+) -> SiftPartDesc {
     unsafe {
         crate::f2::preagg::common::pod_cast(crate::host::sift_part_write(rel, part_in.cast()))
     }
@@ -113,7 +116,7 @@ pub unsafe fn sift_uncommitted_guard_track_part(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_preagg_write_payload(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     part_in: *mut CPartIn,
     record: &mut SiftDerivedRecord,
     build: *mut SiftDerivedBuildPrefix,
@@ -205,7 +208,7 @@ pub(super) unsafe fn emit_carried_slice(
 /// Writes one built preagg cube payload + auxiliary sections.
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn write_cube(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     spec: *const CPreaggIndexSpec,
     input: *const CPreaggPartInput,
     dicts: *const *const SiftDictEnc,
@@ -352,9 +355,7 @@ pub(super) unsafe fn write_cube(
             let has_rdep = has_deps
                 && if !partials.data.is_null() {
                     // SiftLookupDepsHdr.flags is u16 at offset 6
-                    (partials.data.cast::<u8>().add(6).cast::<u16>().read()
-                        & SIFT_LDEP_HDR_HAS_RDEP)
-                        != 0
+                    (partials.data.byte_add(6).cast::<u16>().read() & SIFT_LDEP_HDR_HAS_RDEP) != 0
                 } else {
                     sift_deps_writer_has_rdep(partials.fill_arg.cast())
                 };
@@ -394,8 +395,8 @@ pub(super) unsafe fn write_cube(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_index_part(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     opaque: *const c_void,
     source: *const SiftDerivedSourcePart,
@@ -466,7 +467,7 @@ pub unsafe extern "C" fn sift_preagg_index_part(
             let folded = if (*source).patched {
                 (part.ngranules == 1 || old_has_pp)
                     && sift_preagg_try_fold_cd_delta(
-                        heap,
+                        heap.cast(),
                         index,
                         base,
                         opaque,
@@ -531,8 +532,8 @@ fn init_source_record(part: &SiftPartDesc, has_dv: bool, unsettled: bool) -> Sif
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_build_range(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     source: *const SiftDerivedSourcePart,
     spec: *const c_void,

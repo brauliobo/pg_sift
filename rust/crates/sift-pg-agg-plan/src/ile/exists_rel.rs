@@ -74,7 +74,7 @@ fn remap_single_var(n: *mut c_void, from: u32) -> Result<Option<*mut c_void>, Si
 }
 
 fn rel_key_side(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     side: *mut c_void,
     srels: *mut c_void,
     relid: u32,
@@ -136,7 +136,7 @@ fn clause_has_later_dim(
 }
 
 fn add_rel_equi_keys(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     sh: *mut CSiftAggJoinShape,
     at: i32,
     relid: u32,
@@ -269,7 +269,7 @@ fn add_rel_equi_keys(
 }
 
 pub fn exists_plain_rel_dim_impl(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     sub_home: *mut c_void,
     rel: *mut c_void,
     relid: u32,
@@ -375,7 +375,7 @@ pub fn exists_plain_rel_dim_impl(
         )?;
         return Ok(false);
     }
-    if planned_query_may_raise_impl(sub)? {
+    if planned_query_may_raise_impl(sub.cast())? {
         ile_op(
             227,
             &[
@@ -520,7 +520,7 @@ pub fn exists_plain_rel_dim_impl(
 }
 
 pub unsafe fn sift_agg_exists_plain_rel_dim(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     sub_home: *mut c_void,
     rel: *mut c_void,
     relid: u32,

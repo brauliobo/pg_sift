@@ -4,7 +4,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::slice;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
 
 use super::chunk_cow::CScopeCowSpan;
@@ -141,7 +141,7 @@ pub(crate) use super::cow_ext_rt::sift_f2b_hook_cow_write_root_hdr_run as sift_r
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_move_chunk(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ord: i32,
     slot: u32,
     gen_id: u64,

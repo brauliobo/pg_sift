@@ -8,7 +8,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_agg::two_preagg::{
     MvccEntryVerdict, SlabPullColKey, eval_mvcc_cache_entry, find_slab_pull_col,
     find_slab_pull_mask, mvcc_from_xid, xid_precedes,
@@ -127,7 +127,7 @@ use crate::leaf::scan_api::{
 #[inline]
 unsafe fn read_two_ctx_pull_spec(ctxs: *const c_void, idx: c_int) -> CPullSpecHeader {
     let ctx = unsafe { ctxs.cast::<u8>().add((idx as usize) * TWO_PREAGG_CTX_SIZE) };
-    let u = unsafe { rd_off::<*const u8>(ctx.cast(), OFF_TWO_U) };
+    let u = unsafe { rd_off::<*const u8>(ctx, OFF_TWO_U) };
     let ps = unsafe { u.add(OFF_UNRUN_PS).cast::<CPullSpecHeader>() };
     unsafe { *ps }
 }
@@ -186,8 +186,8 @@ pub unsafe fn sift_agg_preagg_open_cost(rel: *const c_void, open_cost: f64) -> f
 /// # Safety
 /// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_agg_price_preagg(
-    root: *mut c_void,
-    rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
     base: u32,
     spec: *mut c_void,
     scan: *const c_void,
@@ -212,8 +212,8 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_price_preagg(
         // SAFETY: guarded planner cost helper hook.
         unsafe {
             sift_f2as_pg_price_preagg_setup(
-                root,
-                rel,
+                root.cast(),
+                rel.cast(),
                 base,
                 spec,
                 scan,
@@ -234,7 +234,8 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_price_preagg(
         let scale = rows / scan_rows;
         let scan_work = (startup - open_cost).max(0.0);
         // SAFETY: calls our own `sift_agg_preagg_open_cost`.
-        let new_startup = unsafe { sift_agg_preagg_open_cost(rel, open_cost) } + scan_work * scale;
+        let new_startup =
+            unsafe { sift_agg_preagg_open_cost(rel.cast(), open_cost) } + scan_work * scale;
         let new_total = new_startup + emit;
         unsafe {
             sift_pg_sys::pg_path_set_costs(path.cast(), new_startup, new_total);
@@ -739,7 +740,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_close_mvcc_cache(
 }
 
 pub unsafe extern "C" fn sift_r3_rs_preagg_probe_first_granule(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     snap: *mut c_void,
     probe_fn: *const c_void,

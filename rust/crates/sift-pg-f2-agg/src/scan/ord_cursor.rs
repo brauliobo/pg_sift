@@ -64,7 +64,7 @@ use crate::leaf::pg_leaf::rd_off as rd;
 #[inline]
 unsafe fn wr<T>(base: *mut c_void, off: usize, v: T) {
     // SAFETY: caller guarantees `base` is valid and `off` matches C layout.
-    unsafe { ptr::write(base.cast::<u8>().add(off).cast::<T>(), v) };
+    unsafe { ptr::write(base.byte_add(off).cast::<T>(), v) };
 }
 
 /// Direct export of `ord_row_cmp` (`ord_cursor.c`).

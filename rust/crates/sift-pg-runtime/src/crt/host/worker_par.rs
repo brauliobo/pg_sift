@@ -6,7 +6,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::set_invariant;
 use crate::crt::dispatch::{
@@ -145,11 +145,11 @@ pub(crate) fn sift_crt_worker_release_self() {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_worker_subject(index: *mut c_void) -> *mut c_char {
+pub unsafe extern "C" fn sift_worker_subject(index: *mut HostRel) -> *mut c_char {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
             super::return_value(out, |result| {
-                super::leaf_op_par::wrk_subject(index, result, eb)
+                super::leaf_op_par::wrk_subject(index.cast(), result, eb)
             })
         })
     }
@@ -178,7 +178,7 @@ pub unsafe extern "C" fn sift_worker_register(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_worker_ok(_index: *mut c_void, _job: c_int, _start: i64) {}
+pub unsafe extern "C" fn sift_worker_ok(_index: *mut sift_abi::HostRel, _job: c_int, _start: i64) {}
 
 pub unsafe fn sift_worker_init() {
     unsafe { super::leaf_op_par::init_workers() };
@@ -341,7 +341,7 @@ pub unsafe extern "C" fn sift_par_launch_workers(ldr: *mut c_void) -> c_int {
 pub unsafe extern "C" fn sift_par_launch(
     ldr: *mut c_void,
     what: *const c_char,
-    index: *mut c_void,
+    index: *mut HostRel,
     nworkers: c_int,
     phase: *mut CParMember,
 ) -> bool {

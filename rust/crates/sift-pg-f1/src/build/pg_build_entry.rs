@@ -44,9 +44,11 @@ use crate::wbuf::lookup::sift_cwbuf_lookup_forget;
 use crate::wbuf::pending::{sift_cwbuf_discard, sift_rs_cwbuf_pending};
 
 pub(super) unsafe fn bld_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
+    let heap = c.p[0].cast::<sift_abi::HostRel>();
+    let index = c.p[1].cast::<sift_abi::HostRel>();
     match op {
         0 => {
-            let (heap, index, info) = (c.p[0], c.p[1], c.p[2]);
+            let info = c.p[2];
             let im = unsafe { rel_meta_info(index)? };
             let rh = unsafe { pg::get_heapam_table_am_routine(heap) };
             #[cfg(feature = "testing")]
@@ -77,7 +79,7 @@ pub(super) unsafe fn bld_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                 };
             }
 
-            unsafe { pg::list_lookup_format1(index) }?;
+            unsafe { pg::list_lookup_format1(index.cast()) }?;
             let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
             let is_conc = rii.0;
             unsafe {
@@ -135,13 +137,12 @@ pub(super) unsafe fn bld_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             c.i[0] = i64::from(rii2.2);
         }
         1 => {
-            c.p[3] = unsafe { sift_colp_build_impl(c.p[0], c.p[1], c.p[2])? };
+            c.p[3] = unsafe { sift_colp_build_impl(heap, index, c.p[2])? };
         }
         2 => {
-            c.p[4] = unsafe { serial_build(c.p[0], c.p[1], c.p[2], c.p[3].cast())? };
+            c.p[4] = unsafe { serial_build(heap, index, c.p[2], c.p[3].cast())? };
         }
         3 => {
-            let (heap, index) = (c.p[0], c.p[1]);
             let mut eb2 = SiftErrBuf::zeroed();
             if c.b[0] {
                 unsafe { pg::pop_snapshot() }?;
@@ -160,7 +161,7 @@ pub(super) unsafe fn bld_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                 )?;
                 unsafe { conn_build_impl(heap, index)? };
             } else {
-                unsafe { pg::col_track_reconcile(index) }?;
+                unsafe { pg::col_track_reconcile(index.cast()) }?;
             }
             unsafe { sift_rs_conn_lifecycle(1, heap, index) }?;
             unsafe { sift_rs_scope_start(index, c.b[1]) }?;

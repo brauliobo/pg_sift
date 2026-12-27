@@ -79,7 +79,7 @@ pub unsafe extern "C" fn sift_preagg_copy_sketches(
     let sk_off = (c.cell_size() as usize)
         - (c.cell_ndist() as usize + usize::from(c.nsketches)) * size_of::<SiftPreaggSketchRef>();
     // SAFETY: `sk_off` lies inside the AoS cell at `group`.
-    let sk_ptr = unsafe { group.cast::<u8>().add(sk_off).cast::<SiftPreaggSketchRef>() };
+    let sk_ptr = unsafe { group.byte_add(sk_off).cast::<SiftPreaggSketchRef>() };
     // SAFETY: `data` is valid and writable.
     let out = unsafe { &mut *data };
     for s in 0..usize::from(c.nsketches) {

@@ -5,10 +5,10 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicI32, AtomicU32};
 
-use sift_abi::HostMemCtx;
 pub use sift_abi::engine::{CSiftSegEntry, SiftTidBridgePage};
 use sift_abi::ffi::{CSiftExtent, CSiftExtent as CExtent, CStringInfoData};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{HostMemCtx, HostRel};
 
 use super::consts::SIFT_PAGEMASK_WORDS;
 use super::consts_shared::SIFT_SR_PINS;
@@ -116,12 +116,7 @@ impl CSiftDirSnapshot {
     #[inline]
     pub unsafe fn segs_ptr(&self) -> *const CSiftSegEntry {
         // SAFETY: flexible array `segs[]` starts immediately after the 736-byte header.
-        unsafe {
-            ptr::from_ref(self)
-                .cast::<u8>()
-                .add(size_of::<Self>())
-                .cast()
-        }
+        unsafe { ptr::from_ref(self).byte_add(size_of::<Self>()).cast() }
     }
 
     /// # Safety
@@ -129,12 +124,7 @@ impl CSiftDirSnapshot {
     #[inline]
     pub unsafe fn segs_mut_ptr(&mut self) -> *mut CSiftSegEntry {
         // SAFETY: flexible array `segs[]` starts immediately after the 736-byte header.
-        unsafe {
-            ptr::from_mut(self)
-                .cast::<u8>()
-                .add(size_of::<Self>())
-                .cast()
-        }
+        unsafe { ptr::from_mut(self).byte_add(size_of::<Self>()).cast() }
     }
 
     /// # Safety
@@ -254,7 +244,7 @@ pub type CSrAheadFn = Option<unsafe extern "C" fn(*mut c_void, *mut u64, *mut u6
 #[repr(C)]
 #[derive(Debug)]
 pub struct CStreamReader {
-    pub index: *mut c_void,
+    pub index: *mut HostRel,
     pub mcxt: *mut c_void,
     pub extents: *const CExtent,
     pub nextents: i32,
@@ -435,10 +425,10 @@ pub type SiftVisNextFn = unsafe extern "C" fn(*mut c_void) -> u32;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftVis {
-    pub heap: *mut c_void,
+    pub heap: *mut HostRel,
     pub snapshot: *mut c_void,
     pub use_vm: bool,
-    pub index: *mut c_void,
+    pub index: *mut HostRel,
     pub dir_version: u32,
     pub dir_moved: bool,
     pub dirbuf: i32,
@@ -480,7 +470,7 @@ pub const PG_ELEVEL_DEBUG1: i64 = 14;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftLiveBridge {
-    pub index: *mut c_void,
+    pub index: *mut HostRel,
     pub generation: u64,
     pub first: u32,
     pub npages: u32,

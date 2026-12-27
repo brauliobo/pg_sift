@@ -477,7 +477,7 @@ pub(super) fn index_advice_rs(
             backend::cte_gsets::gsets::op_gsets,
             SiftPbLeafArgs::default()
                 .with_u(&[4, u64::from(heapoid)])
-                .with_p(&[base, fact_quals, ctx]),
+                .ptrs((base, fact_quals, ctx)),
         )?;
         if fa.p[0].is_null() {
             return Ok(ptr::null_mut());
@@ -735,16 +735,19 @@ fn other_score_walk(
     })
 }
 
-pub fn reads_other_score_rs(root: *mut c_void, relid: u32) -> Result<bool, SiftError> {
-    let pi = query::node_fields::scores(root);
+pub fn reads_other_score_rs(
+    root: *mut sift_abi::HostPlannerInfo,
+    relid: u32,
+) -> Result<bool, SiftError> {
+    let pi = query::node_fields::scores(root.cast());
     let pair = pg_list_make2(pi.targets, pi.having)?;
     other_score_walk(pair, relid, pi.score, pi.max_score)
 }
 
 pub(super) fn source_group_path_rs(
-    root: *mut c_void,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     source: *const c_void,
     extra: *mut c_void,
     group_exprs: *mut c_void,
@@ -760,7 +763,7 @@ pub(super) fn source_group_path_rs(
                 backend::cte_gsets::gsets::op_gsets,
                 SiftPbLeafArgs::default()
                     .with_u(&[13, u64::from(attempt == 0)])
-                    .with_p(&[
+                    .ptrs((
                         root,
                         input_rel,
                         output_rel,
@@ -768,7 +771,7 @@ pub(super) fn source_group_path_rs(
                         rel,
                         extra,
                         group_exprs,
-                    ]),
+                    )),
             )?;
             if (ca.u[0] & 1) == 0 {
                 break; // bind failed
@@ -790,7 +793,7 @@ pub(super) fn source_group_path_rs(
                 let mut add = SiftPbLeafArgs::default();
                 add.u[0] = 14; // add_group_path + optional par_only retry
                 add.p[0] = ca.p[0]; // AggPlan *p
-                add.p[1] = output_rel;
+                add.p[1] = output_rel.cast();
                 add.p[2] = group_exprs;
                 add.p[3] = extra;
                 add.p[4] = source.cast_mut();
@@ -813,7 +816,7 @@ pub(super) fn source_group_path_rs(
 fn compile_aggregate_rs(a: &mut SiftPbLeafArgs) -> Result<bool, SiftError> {
     // SAFETY: C trampoline passes 9 pointers in `a.p[7]`.
     let ex = unsafe { core::slice::from_raw_parts(a.p[7].cast::<*mut c_void>(), 9) };
-    let group_exprs = group_exprs_of_rs(ex[0])?;
+    let group_exprs = group_exprs_of_rs(ex[0].cast())?;
     // SAFETY: `ex[8]` is `List **group_exprs`.
     unsafe { *ex[8].cast::<*mut c_void>() = group_exprs };
     for attempt in 0..2 {

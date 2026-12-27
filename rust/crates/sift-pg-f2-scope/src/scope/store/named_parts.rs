@@ -5,7 +5,7 @@ use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::named_parts::{
     BridgeRecord, NamedPartsHost, PartSource, PlanPartition, resolve_named_parts,
 };
@@ -66,7 +66,7 @@ pub(crate) struct CScopeReadMask {
 #[repr(C)]
 struct ScopePartsRelHead {
     _predicate: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
 }
 
 /// One retired part and its compaction inputs stored in Rust `Vec<RetiredEntry>`.
@@ -396,7 +396,7 @@ pub(crate) unsafe fn sift_f2s_named_parts(
     };
     // SAFETY: caller guarantees valid C-ABI pointers and bounds.
     unsafe {
-        crate::pg_result(rel, || run_named_parts(p, plan, m, &mut missing));
+        crate::pg_result(rel.cast(), || run_named_parts(p, plan, m, &mut missing));
     }
     missing
 }

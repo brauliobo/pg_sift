@@ -76,7 +76,7 @@ pub fn range_join_clause_vars(
 }
 
 pub fn range_join_list_vals(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     mut rte: *mut c_void,
     mut resno: i32,
     allow_null: bool,
@@ -87,7 +87,7 @@ pub fn range_join_list_vals(
         if body.is_null() {
             return Ok(None);
         }
-        let bpi = query::planner_info(body);
+        let bpi = query::planner_info(body.cast());
         let q = bpi.parse;
         let qi = query::query_info(q);
         let ql = query::query_lists(q);
@@ -145,7 +145,7 @@ pub fn range_join_list_vals(
 }
 
 pub fn range_join_dim_range_consts(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rng: *const c_void,
 ) -> Result<Option<*mut c_void>, SiftError> {
     let rvi = query::var_info(rng.cast_mut());
@@ -167,7 +167,7 @@ pub fn range_join_dim_range_consts(
         let ra = pb_op3(
             backend::sift_range::range::op_range,
             0,
-            root,
+            root.cast(),
             dim,
             rng.cast_mut(),
         )?;
@@ -178,7 +178,7 @@ pub fn range_join_dim_range_consts(
     let ec = pb_op2(
         backend::sift_range::range::op_range,
         1,
-        root,
+        root.cast(),
         rng.cast_mut(),
     )?;
     if ec.u[0] != 0 {
@@ -187,7 +187,10 @@ pub fn range_join_dim_range_consts(
     Ok(None)
 }
 
-pub fn range_join_rows_rs(root: *mut c_void, rel: *mut c_void) -> Result<(), SiftError> {
+pub fn range_join_rows_rs(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut c_void,
+) -> Result<(), SiftError> {
     let gf = query::guc_flags();
     if (gf.flags & 1) == 0 || (gf.flags & 2) != 0 {
         return Ok(());
@@ -198,7 +201,7 @@ pub fn range_join_rows_rs(root: *mut c_void, rel: *mut c_void) -> Result<(), Sif
         let _ra = pb_op3(
             backend::sift_range::range::op_range,
             2,
-            root,
+            root.cast(),
             rel,
             list_nth(joininfo, i),
         )?;
@@ -248,7 +251,7 @@ fn sample_intervals_share(
 }
 
 fn prune_ranges_share(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     ix: *const c_void,
     view: *const SiftCardStatsView,
     granules: f64,
@@ -310,7 +313,7 @@ fn prune_ranges_share(
     }
     let mut pr = SiftPbLeafArgs::default();
     pr.u[0] = 6; // build union rinfos from merged intervals -> rinfos list
-    pr.p[0] = root;
+    pr.p[0] = root.cast();
     pr.p[1] = col;
     pr.p[2] = raw.as_ptr().cast_mut().cast();
     pr.i[0] = raw.len() as i64;
@@ -388,7 +391,7 @@ fn const_range_qual(
 }
 
 pub fn range_join_prune_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     ix: *const c_void,
     spec: *const c_void,
@@ -423,7 +426,7 @@ pub fn range_join_prune_rs(
             // SAGG_J_INNER_EQUI / SAGG_J_SEMI_EQUI -> equi_lead_prune_share
             let mut eq = SiftPbLeafArgs::default();
             eq.u[0] = 9;
-            eq.p[0] = root;
+            eq.p[0] = root.cast();
             eq.p[1] = rel;
             eq.p[2] = ix.cast_mut();
             eq.p[3] = (xd as *const sift_pg_agg_abi::agg::CSiftAggXDim)
@@ -505,11 +508,11 @@ pub fn range_join_prune_rs(
 }
 
 pub(super) fn range_join_prune(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    a.d[0] = range_join_prune_rs(a.p[0], a.p[1], a.p[2], a.p[3], a.p[4].cast(), a.d[0])?;
+    a.d[0] = range_join_prune_rs(a.p[0].cast(), a.p[1], a.p[2], a.p[3], a.p[4].cast(), a.d[0])?;
     Ok(())
 }
 pub(super) fn range_list_values(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    match range_join_list_vals(a.p[0], a.p[1], a.i[0] as i32, a.u[0] != 0)? {
+    match range_join_list_vals(a.p[0].cast(), a.p[1], a.i[0] as i32, a.u[0] != 0)? {
         Some(ls) => {
             // SAFETY: caller provides writable `List **out` in `a.p[2]`.
             unsafe { *a.p[2].cast::<*mut c_void>() = ls };

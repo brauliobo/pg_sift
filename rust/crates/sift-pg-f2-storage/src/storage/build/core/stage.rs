@@ -381,7 +381,7 @@ unsafe fn append_keys(
         let mut xpay = [ptr::null_mut(); INDEX_MAX_KEYS];
         let mut xplen = [ptr::null_mut(); INDEX_MAX_KEYS];
 
-        let key_cols = st.f.cast::<u8>().add(32).cast::<u16>();
+        let key_cols = st.f.byte_add(32).cast::<u16>();
         let ncols = st.key_spec.ncols as usize;
         for k in 0..ncols {
             let c = *key_cols.add(k) as usize;

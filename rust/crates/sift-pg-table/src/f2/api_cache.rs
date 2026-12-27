@@ -22,7 +22,7 @@ use crate::pg_leaf::mvcc::vis_rel;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_vis_begin(
     v: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     snap: *mut c_void,
 ) {
     // SAFETY: initializes `SiftTblVis`.
@@ -44,7 +44,7 @@ pub unsafe fn sift_tbl_f2_delta_visible(v: *mut c_void, xmin: u32, cid: u32) -> 
 /// `rel` and `snap` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_pending_index_head(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     pd_head: u32,
     snap: *mut c_void,
@@ -70,7 +70,7 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_row(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         let rel = vis_rel(v);
-        rs_out(rel, false, |out, eb| {
+        rs_out(rel.cast(), false, |out, eb| {
             crate::f2::mvcc::sift_rs_tbl_f2_vis_row(v, gb, row, pdel, out, eb)
         })
     }
@@ -89,7 +89,7 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_granule(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         let rel = vis_rel(v);
-        crate::common::tbl_pg_out(rel, 0u16, |out| {
+        crate::common::tbl_pg_out(rel.cast(), 0u16, |out| {
             crate::f2::mvcc::sift_rs_tbl_f2_vis_granule(v, gb, pdel, sel, out)
         })
     }
@@ -99,7 +99,10 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_granule(
 ///
 /// # Safety
 /// `rel` and `snap` must be valid pointers.
-pub unsafe extern "C" fn sift_tbl_f2_predicate_scan(rel: *mut c_void, snap: *mut c_void) {
+pub unsafe extern "C" fn sift_tbl_f2_predicate_scan(
+    rel: *mut sift_abi::HostRel,
+    snap: *mut c_void,
+) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_void(rel, |eb| {
@@ -114,7 +117,7 @@ pub unsafe extern "C" fn sift_tbl_f2_predicate_scan(rel: *mut c_void, snap: *mut
 /// `rel`, `slot`, and `snap` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_satisfies_snapshot(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     slot: *mut c_void,
     snap: *mut c_void,
 ) -> bool {
@@ -133,7 +136,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_satisfies_snapshot(
 /// # Safety
 /// `rel`, `entry`, and `tv` must be valid pointers.
 pub unsafe fn sift_col_delta_log(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     tv: *const c_void,
     appends: u64,
@@ -153,7 +156,7 @@ pub unsafe fn sift_col_delta_log(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe extern "C" fn sift_f2_gcache_get(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut c_void,
     pin: *mut c_void,
     g: u32,
@@ -185,7 +188,7 @@ pub unsafe fn sift_f2_gcache_frame_free(f: *mut c_void) {
 /// # Safety
 /// All required pointers must be valid.
 pub unsafe fn sift_f2_gcache_cell_str(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     gb: *const c_void,
     phys: c_int,
     row: u16,
@@ -205,7 +208,7 @@ pub unsafe fn sift_f2_gcache_cell_str(
 /// # Safety
 /// All required pointers must be valid.
 pub unsafe fn sift_f2_gcache_cell_f8(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     gb: *const c_void,
     phys: c_int,
     row: u16,
@@ -225,7 +228,7 @@ pub unsafe fn sift_f2_gcache_cell_f8(
 /// # Safety
 /// `rel` and `pin` must be valid pointers.
 pub unsafe fn sift_f2_gcache_row_pack_block(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pin: *mut c_void,
     blk: u32,
 ) -> *const c_void {

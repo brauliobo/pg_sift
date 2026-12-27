@@ -29,7 +29,7 @@ pub mod test_sql_2;
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 pub(crate) use abs_ops::*;
 pub(crate) use bridge_ops::*;
@@ -65,7 +65,7 @@ unsafe extern "C" {
 
 #[inline]
 pub(crate) unsafe fn sift_col_meta_read(
-    rel: *mut c_void,
+    rel: *mut HostRel,
 ) -> sift_f2_manifest::wire::SiftColMetaPageData {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_col_meta_read(rel) }
@@ -97,8 +97,8 @@ pub(crate) unsafe fn pg_cur_mcxt() -> *mut c_void {
 }
 
 #[inline]
-pub(crate) unsafe fn pg_close_share(rel: *mut c_void) {
-    unsafe { pg_reads::sift_f2s_pg_table_close(rel, 1) };
+pub(crate) unsafe fn pg_close_share(rel: *mut sift_abi::HostRel) {
+    unsafe { pg_reads::sift_f2s_pg_table_close(rel.cast(), 1) };
 }
 
 #[inline]
@@ -173,7 +173,7 @@ pub(crate) unsafe fn pg_cd_iter_init(
 #[inline]
 pub(crate) unsafe fn pg_open_keymap_rel(
     sub: u64,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     ix: *mut c_void,
     spec: *const c_void,
     second_att: bool,
@@ -190,7 +190,7 @@ pub(crate) unsafe fn pg_open_keymap_rel(
     crate::try_status!(unsafe {
         match sub {
             12 => pg_storage::sift_f2s_pg_scope_relation(
-                heap,
+                heap.cast(),
                 ix,
                 spec.cast_mut(),
                 &raw mut a_i1,
@@ -199,7 +199,7 @@ pub(crate) unsafe fn pg_open_keymap_rel(
                 err,
             ),
             13 => pg_storage::sift_f2s_pg_scope_relation_index(
-                heap,
+                heap.cast(),
                 ix,
                 spec.cast_mut(),
                 &raw mut a_i1,
@@ -227,7 +227,7 @@ pub(crate) unsafe fn pg_open_keymap_rel(
             unsafe { *oid_out = ks_u1 as u32 };
         }
     }
-    unsafe { phase_stats::sift_pg_w4_table_close_nolock(rel) };
+    unsafe { phase_stats::sift_pg_w4_table_close_nolock(rel.cast()) };
     st2
 }
 

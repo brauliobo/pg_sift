@@ -3,12 +3,12 @@
 use super::*;
 
 pub(super) fn preagg_spec(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     s: *mut CPreaggIndexSpec,
 ) -> Result<Option<String>, SiftError> {
-    let opt = rel_options(index).cast::<CPdlPreaggIndexOptions>();
+    let opt = rel_options(index.cast()).cast::<CPdlPreaggIndexOptions>();
     let measures = pa_opt_str(opt, |o| o.measures);
     let sketches = pa_opt_str(opt, |o| o.sketches);
     let grouping_sets = pa_opt_str(opt, |o| o.grouping_sets);
@@ -22,7 +22,7 @@ pub(super) fn preagg_spec(
     }
     d.paths.measures = d.measures.as_ptr();
     d.paths.dims = d.dims.as_ptr();
-    let pr = sift_pdl_pg_relation_get_index_predicate(index)?;
+    let pr = sift_pdl_pg_relation_get_index_predicate(index.cast())?;
     if !unsafe { sift_derived_predicate_ok(pr, true) } {
         return Ok(Some(
             "A preaggregate predicate must use immutable, leakproof built-in functions.".to_owned(),
@@ -40,10 +40,10 @@ pub(super) fn preagg_spec(
         return Ok(Some(unsafe { cstr_to_str(why_p) }.to_owned()));
     }
     // add_key_dims
-    let keys = sift_pdl_index_nkeys(index) as usize;
-    let ex = sift_pdl_pg_relation_get_index_expressions(index)?;
+    let keys = sift_pdl_index_nkeys(index.cast()) as usize;
+    let ex = sift_pdl_pg_relation_get_index_expressions(index.cast())?;
     let exprs = ex as *const c_void;
-    let indkey = sift_pdl_indkey(index);
+    let indkey = sift_pdl_indkey(index.cast());
     let base_leaf = unsafe { (*base).leaf };
     let mut expr_i = 0i32;
     for i in 0..keys {
@@ -154,7 +154,7 @@ pub(super) fn preagg_spec(
         }
         let _ = walk_filter_columns(d.filter_expr[m], (&raw mut d.filters).cast());
     }
-    let heap_oid = rel_oid(heap);
+    let heap_oid = rel_oid(heap.cast());
     for &name in &d.filters {
         let an = sift_pdl_pg_get_attnum(name.cast_mut().cast(), u64::from(heap_oid))?;
         let att = an as i16;
@@ -213,7 +213,7 @@ pub(super) fn preagg_spec(
     let mut include_leaves = [0; SIFT_PREAGG_MAX_MEAS];
     let mut ninclude = 0usize;
     if measures.is_null() {
-        let natts = sift_pdl_index_natts(index) as usize;
+        let natts = sift_pdl_index_natts(index.cast()) as usize;
         for i in keys..natts {
             if ninclude >= SIFT_PREAGG_MAX_MEAS {
                 return Ok(Some(
@@ -320,18 +320,18 @@ pub(super) fn preagg_spec(
 
 pub(crate) fn preagg_index_uses_part_partials_rs(
     base: *const CDerivedBase,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
 ) -> Result<bool, SiftError> {
-    if preagg_index_granularity_rs(index) != PDL_PREAGG_PART {
+    if preagg_index_granularity_rs(index.cast()) != PDL_PREAGG_PART {
         return Ok(false);
     }
     if !base.is_null()
         && !unsafe { (*base).rel }.is_null()
-        && rel_kind(unsafe { (*base).rel }) == PDL_RELKIND_RELATION
+        && rel_kind(unsafe { (*base).rel.cast() }) == PDL_RELKIND_RELATION
     {
         return Ok(true);
     }
-    let opt = rel_options(index).cast::<CPdlPreaggIndexOptions>();
+    let opt = rel_options(index.cast()).cast::<CPdlPreaggIndexOptions>();
     if opt.is_null() {
         return Ok(false);
     }
@@ -446,8 +446,8 @@ pub unsafe extern "C" fn sift_preagg_validate_sketches(value: *const c_char) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_index_base_error(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
 ) -> *const c_char {
     pg_call_val(|| {
@@ -461,8 +461,8 @@ pub unsafe extern "C" fn sift_preagg_index_base_error(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_index_prepare(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     creating: bool,
 ) -> *mut c_void {
@@ -482,9 +482,14 @@ pub unsafe extern "C" fn sift_preagg_index_prepare(
         if creating && sift_pdl_parallel_mode() == 0 {
             unsafe { sift_list_lookup_ddl(&(*s).lookup) };
         }
-        let pr = sift_pdl_pg_relation_get_index_predicate(index)?;
+        let pr = sift_pdl_pg_relation_get_index_predicate(index.cast())?;
         unsafe {
-            sift_rs_preagg_spec_prepare_finish(s, base, preagg_index_granularity_rs(index), pr);
+            sift_rs_preagg_spec_prepare_finish(
+                s,
+                base,
+                preagg_index_granularity_rs(index.cast()),
+                pr,
+            );
         }
         Ok(s.cast())
     })

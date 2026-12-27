@@ -14,9 +14,9 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::HostMemCtx;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{
@@ -174,7 +174,7 @@ unsafe extern "C" fn ask_queue_cb(event: c_int, _arg: *mut c_void) {
     }
 }
 
-unsafe fn maint_request_opts(rel: *mut c_void, req: CVacuumMaintRequest) -> bool {
+unsafe fn maint_request_opts(rel: *mut HostRel, req: CVacuumMaintRequest) -> bool {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         let chk = sift_f2v_req_check(rel, req.kind);
@@ -225,7 +225,7 @@ unsafe fn maint_request_opts(rel: *mut c_void, req: CVacuumMaintRequest) -> bool
 }
 
 unsafe fn init_maint_req(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     kind: c_int,
     tier: c_int,
     part_id: u64,
@@ -252,7 +252,7 @@ unsafe fn init_maint_req(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_vac_request_parts`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2_vac_request_parts(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     kind: c_int,
     tier: c_int,
     urgency: u32,
@@ -278,7 +278,7 @@ pub(crate) unsafe fn sift_f2_vac_request_parts(
 }
 
 unsafe fn queue_refresh_inner(
-    index: *mut c_void,
+    index: *mut HostRel,
     base: u32,
     mut policy: CSiftRefreshPolicy,
     urgency: u32,
@@ -309,7 +309,7 @@ unsafe fn queue_refresh_inner(
 /// Caller upholds PostgreSQL C-ABI invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_queue_refresh(
-    index: *mut c_void,
+    index: *mut HostRel,
     base: u32,
     policy: CSiftRefreshPolicy,
 ) {
@@ -321,7 +321,7 @@ pub unsafe extern "C" fn sift_f2_queue_refresh(
 /// Caller upholds PostgreSQL C-ABI invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_queue_refresh_wake(
-    index: *mut c_void,
+    index: *mut HostRel,
     base: u32,
     policy: CSiftRefreshPolicy,
 ) {
@@ -333,7 +333,7 @@ pub unsafe extern "C" fn sift_f2_queue_refresh_wake(
 /// Caller upholds PostgreSQL C-ABI invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_maint_request_settle(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
 ) {
@@ -354,7 +354,7 @@ pub unsafe extern "C" fn sift_f2_maint_request_settle(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants.
 pub unsafe extern "C" fn sift_f2_maint_request_tier(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     kind: c_int,
     tier: c_int,
     part_id: u64,
@@ -368,7 +368,7 @@ pub unsafe extern "C" fn sift_f2_maint_request_tier(
 /// Caller upholds PostgreSQL C-ABI invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_maint_request(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     kind: c_int,
     part_id: u64,
     key_lo: *const u8,
@@ -392,7 +392,7 @@ pub unsafe extern "C" fn sift_f2_maint_request(
 /// Caller upholds PostgreSQL C-ABI invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_maint_wake(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     kind: c_int,
     part_id: u64,
     key_lo: *const u8,
@@ -423,7 +423,11 @@ pub(crate) unsafe fn sift_f2_vac_plan_budget(budget: u64) -> u64 {
     }
 }
 
-unsafe fn pressure_target(rel: *mut c_void, e: *const CSiftPartitionEntry, selected: bool) -> bool {
+unsafe fn pressure_target(
+    rel: *mut HostRel,
+    e: *const CSiftPartitionEntry,
+    selected: bool,
+) -> bool {
     // SAFETY: checks relation-wide L0 pressure target with per-backend version cache.
     unsafe {
         if (*e).l0_count < 2 || !sift_f2_l0_crowded(rel) {
@@ -457,7 +461,7 @@ unsafe fn pressure_target(rel: *mut c_void, e: *const CSiftPartitionEntry, selec
     }
 }
 
-unsafe fn part_settled(rel: *mut c_void, part: *const CSiftPartDesc, horizon: u64) -> bool {
+unsafe fn part_settled(rel: *mut HostRel, part: *const CSiftPartDesc, horizon: u64) -> bool {
     // SAFETY: checks whether part's DV has settled before `horizon`.
     unsafe {
         let mut d = *part;
@@ -476,7 +480,7 @@ unsafe fn part_settled(rel: *mut c_void, part: *const CSiftPartDesc, horizon: u6
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn plan_with_ranges(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     spec: *const CSiftPartSpec,
     parts: *const CSiftPartDesc,
@@ -491,7 +495,7 @@ unsafe fn plan_with_ranges(
         (*chain).rel = rel;
         (*chain).part_id = part_id;
         (*chain).ranges =
-            sift_compact_ranges_begin(rel, part_id as u32, spec.cast(), parts.cast(), np);
+            sift_compact_ranges_begin(rel.cast(), part_id as u32, spec.cast(), parts.cast(), np);
         let groups = sift_compact_plan_chained_cut(parts, np, budget, cut, chain, ngroups);
         sift_compact_ranges_end((*chain).ranges);
         groups
@@ -502,7 +506,7 @@ unsafe fn plan_with_ranges(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_vac_plan_partition`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_vac_plan_partition(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec: *const CSiftPartSpec,
     e: *const CSiftPartitionEntry,
     parts: *const CSiftPartDesc,
@@ -687,7 +691,7 @@ pub(crate) unsafe fn sift_f2_vac_mode_runs_group(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_vac_planned_groups`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_vac_planned_groups(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec: *const CSiftPartSpec,
     e: *const CSiftPartitionEntry,
     horizon: u64,

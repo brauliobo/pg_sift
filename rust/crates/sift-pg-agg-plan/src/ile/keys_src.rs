@@ -67,7 +67,7 @@ pub unsafe extern "C" fn sift_agg_rel_scannable(relid: u32) -> bool {
     ile_pg_entry!(false, { rel_scannable_impl(relid) })
 }
 
-fn rel_is_tbl(root: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
+fn rel_is_tbl(root: *mut sift_abi::HostPlannerInfo, rel: *mut c_void) -> Result<bool, SiftError> {
     let rti = ile_op_raw(204, &[ptr_u64(rel)])?[0];
     let rte = ile_op_ptr(207, &[ptr_u64(root), rti])?;
     let oid = pg_op(22, ptr_u64(rte), 0, 2)? as u32;
@@ -75,7 +75,10 @@ fn rel_is_tbl(root: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
     Ok(unsafe { sift_agg_rel_owned(oid, true) })
 }
 
-pub fn rel_has_source_impl(root: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
+pub fn rel_has_source_impl(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut c_void,
+) -> Result<bool, SiftError> {
     if rel_is_tbl(root, rel)? {
         return Ok(true);
     }
@@ -88,11 +91,17 @@ pub fn rel_has_source_impl(root: *mut c_void, rel: *mut c_void) -> Result<bool, 
     Ok(false)
 }
 
-pub unsafe fn sift_agg_rel_has_source(root: *mut c_void, rel: *mut c_void) -> bool {
+pub unsafe fn sift_agg_rel_has_source(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut c_void,
+) -> bool {
     ile_pg_entry!(false, { rel_has_source_impl(root, rel) })
 }
 
-pub fn base_rel_ok_impl(root: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
+pub fn base_rel_ok_impl(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut c_void,
+) -> Result<bool, SiftError> {
     let rw = ile_op_raw(37, &[ptr_u64(rel), 22])?;
     let r2 = ile_op_raw(225, &[0, ptr_u64(rel)])?;
     if rw[0] != 0
@@ -117,7 +126,10 @@ pub fn base_rel_ok_impl(root: *mut c_void, rel: *mut c_void) -> Result<bool, Sif
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_base_rel_ok(root: *mut c_void, rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_agg_base_rel_ok(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut c_void,
+) -> bool {
     ile_pg_entry!(false, { base_rel_ok_impl(root, rel) })
 }
 
@@ -156,7 +168,7 @@ pub unsafe extern "C" fn sift_agg_table_lead(relid: u32) -> i16 {
 }
 
 fn tbl_scan_price(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     relid: u32,
     cols: *const c_void,
@@ -188,7 +200,7 @@ fn tbl_scan_price(
 }
 
 fn source_price_impl(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     s: *const CSiftAggRelSource,
     key: i16,
@@ -231,7 +243,7 @@ fn source_price_impl(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_source_scan_price(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     s: *const CSiftAggRelSource,
     key: i16,
@@ -245,7 +257,7 @@ pub unsafe extern "C" fn sift_agg_source_scan_price(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_source_filter_price(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     s: *const CSiftAggRelSource,
     key: i16,
@@ -258,7 +270,7 @@ pub unsafe extern "C" fn sift_agg_source_filter_price(
 }
 
 fn table_qual_cost_impl(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     relid: u32,
     vqual: *const c_void,
 ) -> Result<f64, SiftError> {
@@ -282,7 +294,7 @@ fn table_qual_cost_impl(
 }
 
 pub unsafe extern "C" fn sift_agg_table_qual_cost(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     relid: u32,
     vqual: *const c_void,
 ) -> f64 {
@@ -291,7 +303,7 @@ pub unsafe extern "C" fn sift_agg_table_qual_cost(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_table_spec_cost(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     relid: u32,
     spec: *const CSiftAggSpec,
@@ -392,7 +404,7 @@ pub unsafe extern "C" fn sift_agg_table_spec_cost(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_sources_alloc(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     n_out: *mut c_int,
 ) -> *mut CSiftAggRelSource {

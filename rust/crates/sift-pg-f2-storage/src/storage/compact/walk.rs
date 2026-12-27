@@ -40,7 +40,7 @@ struct SiftCompactRowFilterC {
     row0: u32,
     hc: *mut XidHorizonCachePrefix,
     res: *mut CompactResultPrefix,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     wide: *mut c_void,
     fold_buf: *mut c_void,
     keep_dead: bool,
@@ -48,7 +48,7 @@ struct SiftCompactRowFilterC {
 
 #[inline]
 unsafe fn sift_compact_drop_row_wide(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     one: *mut CSiftRowBuf,
     r: c_int,
     wide: *mut c_void,

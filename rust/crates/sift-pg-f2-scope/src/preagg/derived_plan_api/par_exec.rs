@@ -204,7 +204,7 @@ unsafe extern "C" fn stage_range_cb(
         }
         if range.len > 0 {
             // SiftPreaggSecHdr.flags is u16 at offset 6
-            range.format_flags = u32::from(data.cast::<u8>().add(6).cast::<u16>().read());
+            range.format_flags = u32::from(data.byte_add(6).cast::<u16>().read());
             range.buffer_offset = reserve_range(sh, range.len as usize);
             if range.buffer_offset != u64::MAX {
                 ptr::copy_nonoverlapping(
@@ -233,8 +233,8 @@ unsafe fn build_range_one(
     sh: *mut DerivedParallelC,
     at: c_int,
     part: *const SiftDerivedSourcePart,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     spec: *const CPreaggIndexSpec,
     build: *mut SiftDerivedBuildPrefix,
@@ -388,8 +388,8 @@ unsafe fn par_init_build(sh: *mut DerivedParallelC, build: *mut SiftDerivedBuild
 pub unsafe fn sift_rs_derived_par_build_parts(
     sh: *mut DerivedParallelC,
     parts: *const SiftDerivedSourcePart,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     spec: *const c_void,
     build: *mut SiftDerivedBuildPrefix,
@@ -409,7 +409,14 @@ pub unsafe fn sift_rs_derived_par_build_parts(
             let before_rescanned = (*build).base_rows_rescanned;
             let before_progress = (*build).progress_rows;
             let old = MemoryContextSwitchTo(cx);
-            build_part(heap, index, base, spec, parts.add(at as usize), build);
+            build_part(
+                heap.cast(),
+                index.cast(),
+                base,
+                spec,
+                parts.add(at as usize),
+                build,
+            );
             if !records.is_null() {
                 share_records(sh, records, build);
             }
@@ -434,8 +441,8 @@ pub unsafe fn sift_rs_derived_par_build_dirty_ranges(
     parts: *const SiftDerivedSourcePart,
     dirty: *const SiftPreaggDirtyRange,
     priors: *const SiftDerivedRecord,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     spec: *const CPreaggIndexSpec,
     build: *mut SiftDerivedBuildPrefix,
@@ -518,8 +525,8 @@ pub unsafe fn sift_rs_derived_par_build_dirty_ranges(
 pub unsafe fn sift_rs_derived_par_worker_exec(
     sh: *mut DerivedParallelC,
     parts: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     build: *mut SiftDerivedBuildPrefix,
 ) {
@@ -535,8 +542,7 @@ pub unsafe fn sift_rs_derived_par_worker_exec(
         );
         let records = if (*sh).ndirty > 0 {
             parts
-                .cast::<u8>()
-                .add(at.records_off as usize)
+                .byte_add(at.records_off as usize)
                 .cast::<SiftDerivedRecord>()
         } else if (*sh).record_cap > 0 {
             parts
@@ -547,14 +553,12 @@ pub unsafe fn sift_rs_derived_par_worker_exec(
             ptr::null_mut()
         };
         if (*sh).ndirty > 0 {
-            let spec = prepare(heap, index, base, false).cast::<CPreaggIndexSpec>();
+            let spec = prepare(heap.cast(), index.cast(), base, false).cast::<CPreaggIndexSpec>();
             let dirty = parts
-                .cast::<u8>()
-                .add(at.ranges_off as usize)
+                .byte_add(at.ranges_off as usize)
                 .cast::<SiftPreaggDirtyRange>();
             let priors = parts
-                .cast::<u8>()
-                .add(at.priors_off as usize)
+                .byte_add(at.priors_off as usize)
                 .cast::<SiftDerivedRecord>();
             sift_rs_derived_par_build_dirty_ranges(
                 sh,
@@ -569,7 +573,7 @@ pub unsafe fn sift_rs_derived_par_worker_exec(
                 records,
             );
         } else if (*sh).nranges > 0 {
-            let spec = prepare(heap, index, base, true).cast::<CPreaggIndexSpec>();
+            let spec = prepare(heap.cast(), index.cast(), base, true).cast::<CPreaggIndexSpec>();
             let cx = sift_mem_allocset_create(
                 sift_f2c_current_mem_ctx().cast(),
                 c"sift derived granule range".as_ptr(),
@@ -599,7 +603,7 @@ pub unsafe fn sift_rs_derived_par_worker_exec(
             }
             MemoryContextDelete(cx);
         } else {
-            let spec = prepare(heap, index, base, false);
+            let spec = prepare(heap.cast(), index.cast(), base, false);
             sift_rs_derived_par_build_parts(
                 sh,
                 parts.cast(),
@@ -655,8 +659,8 @@ pub unsafe fn sift_rs_derived_par_worker_finish(
 pub unsafe fn sift_rs_derived_par_leader_range(
     sh: *mut DerivedParallelC,
     shared_part: *const SiftDerivedSourcePart,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     spec: *const CPreaggIndexSpec,
     build: *mut SiftDerivedBuildPrefix,
@@ -736,7 +740,7 @@ pub unsafe fn sift_rs_derived_par_collect_shared(
 pub unsafe fn sift_rs_derived_par_collect_ranges(
     sh: *mut DerivedParallelC,
     part: *const SiftDerivedSourcePart,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     spec: *const CPreaggIndexSpec,
     part_id: u32,
     build: *mut SiftDerivedBuildPrefix,

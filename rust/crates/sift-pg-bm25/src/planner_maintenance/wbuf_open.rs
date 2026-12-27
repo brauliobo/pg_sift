@@ -3,7 +3,6 @@
 
 use super::{host, write_buffer_ops};
 use core::cell::Cell;
-use core::ffi::c_void;
 use core::hint::spin_loop;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering, fence};
@@ -230,7 +229,7 @@ unsafe fn read_summary_from_page(page_data: *const u8, used: usize) -> Option<Wb
 }
 
 pub(crate) fn wbuf_stamp_summary(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     entry: &SiftSegEntry,
 ) -> Result<(), SiftError> {
     let loc = unsafe { *crate::host_ops::io_ops::pg_rel_locator(index) };
@@ -286,7 +285,7 @@ pub(crate) fn wbuf_stamp_summary(
 }
 
 pub(crate) fn wbuf_summary(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     entry: &SiftSegEntry,
 ) -> Result<(u64, u64, u64), SiftError> {
     let r = host::read_header(index, u64::from(entry.header_blk), entry.seg_gen)?;

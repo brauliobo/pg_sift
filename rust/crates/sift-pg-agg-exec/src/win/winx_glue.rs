@@ -410,7 +410,7 @@ pub unsafe fn sift_agg_winx_filters(
                 let filt: *mut c_void = u64_p(node_fields(9, wf)?[5]);
                 if !filt.is_null() {
                     let flist = c_try(|| lappend(ptr::null_mut(), filt))?;
-                    let dst = out.cast::<u8>().add(k * 41616).cast::<c_void>();
+                    let dst = out.byte_add(k * 41616).cast::<c_void>();
                     k += 1;
                     if !c_try(|| sift_agg_vexpr_quals(cx, flist, rti, params, inp, dst))? {
                         return Ok(false);
@@ -578,7 +578,7 @@ unsafe extern "C" fn winx_feed_next_cb(p: *mut c_void, out_b: *mut CSiftWinxBatc
                 let fi = (*s.func.add(f)).filter;
                 if fi >= 0 {
                     let fiu = fi as usize;
-                    let ve = (*fd).filters.cast::<u8>().add(fiu * 41616).cast::<c_void>();
+                    let ve = (*fd).filters.byte_add(fiu * 41616).cast::<c_void>();
                     let dst = (*(*fd).bits.add(fiu)).as_mut_ptr();
                     let vctx = (*fd).vctx;
                     let bp = (&raw const (*fd).b).cast::<c_void>();

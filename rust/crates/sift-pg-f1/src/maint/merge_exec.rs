@@ -11,7 +11,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_col::merge_plan::merge_by_superblock;
 use sift_host::SiftError;
 
@@ -201,7 +201,7 @@ pub(crate) fn merge_writer_budget(np: c_int) -> usize {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn merge_segments_rs(
-    index: *mut c_void,
+    index: *mut HostRel,
     schema_in: *const SiftColSchema,
     policy_in: *const c_void,
     pagg_in: *const SiftCPaggSpecC,
@@ -249,8 +249,7 @@ pub(crate) fn merge_segments_rs(
             in_b
         } else {
             let mut mc = CpgCall::default()
-                .p(0, index)
-                .p(1, in_segs.cast_mut().cast())
+                .ptrs((index, in_segs.cast_mut()))
                 .i(0, i64::from(n));
             cpg_call(sift_cpg_mrg_exec_op, 11, &mut mc)?;
             mc.u[0]
@@ -322,10 +321,10 @@ pub(crate) fn merge_segments_rs(
         let dir_rel = if has_from {
             unsafe { (*slice).from }
         } else {
-            index
+            index.cast()
         };
         let dir_snap = host_out(ptr::null_mut(), |output, err| unsafe {
-            sift_rs_col_dir_read(dir_rel, 0, scope, ptr::null(), output, err)
+            sift_rs_col_dir_read(dir_rel.cast(), 0, scope, ptr::null(), output, err)
         })?;
         let mut dc = CpgCall::default().p(0, dir_snap);
         cpg_call(sift_cpg_mrg_exec_op, 12, &mut dc)?;
@@ -372,7 +371,7 @@ pub(crate) fn merge_segments_rs(
                 &mut lr,
             )
         }?;
-        let mut mtc = CpgCall::default().p(0, cx.cast()).p(1, icx.cast());
+        let mut mtc = CpgCall::default().ptrs((cx, icx));
         mtc.p[2] = unsafe { sift_rs_mw_context(win) }.cast();
         mtc.u[0] = mb as u64;
         cpg_call(sift_cpg_mrg_exec_op, 13, &mut mtc)?;
@@ -468,8 +467,7 @@ pub(crate) fn merge_segments_rs(
         if lr > 0 {
             if scope {
                 let mut cc = CpgCall::default()
-                    .p(0, info.r.cast_mut())
-                    .p(1, cut.as_mut_ptr().cast())
+                    .ptrs((info.r.cast_mut(), cut.as_mut_ptr()))
                     .i(0, i64::from(o.scope));
                 cpg_call(sift_cpg_mrg_exec_op, 2, &mut cc)?;
                 ncut = cc.i[1] as c_int;
@@ -659,7 +657,7 @@ pub(crate) fn merge_segments_rs(
             ptr::null(),
             known,
         )?;
-        let mut ac = CpgCall::default().p(0, mt_w).p(1, ptr::null_mut());
+        let mut ac = CpgCall::default().ptrs((mt_w, ptr::null_mut::<c_void>()));
         cpg_call(sift_cpg_mrg_exec_op, 10, &mut ac)?;
         Ok(nneu)
     })();
@@ -670,7 +668,7 @@ pub(crate) fn merge_segments_rs(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_rs_maint_merge_segments(
-    index: *mut c_void,
+    index: *mut HostRel,
     schema: *const SiftColSchema,
     policy: *const c_void,
     pagg: *const SiftCPaggSpecC,
@@ -736,7 +734,7 @@ pub(crate) unsafe extern "C" fn roll_write_rs_cb(
         };
         let fmt = sift_col_format_minor.load(Ordering::Relaxed);
         let _ = merge_segments_rs(
-            idx,
+            idx.cast(),
             ptr::null(),
             ptr::null(),
             ptr::null(),
@@ -754,7 +752,7 @@ pub(crate) unsafe extern "C" fn roll_write_rs_cb(
 }
 
 pub(crate) fn merge_segments_simple(
-    index: *mut c_void,
+    index: *mut HostRel,
     in_segs: *const SiftSegEntry,
     n: c_int,
     part_bytes: u64,

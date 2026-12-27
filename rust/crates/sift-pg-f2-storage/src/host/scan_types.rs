@@ -56,7 +56,7 @@ pub struct CSiftPreaggPart {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2GranOffer {
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub part: *const c_void,
     pub desc: *const CSiftPartDescHead,
     pub schema: *const SiftColSchema,

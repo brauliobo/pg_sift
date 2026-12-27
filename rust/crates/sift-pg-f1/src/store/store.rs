@@ -18,7 +18,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::bytes::{u16_at, u32_at, u64_at};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::{
     SIFT_DIR_FLAT_MAX, SIFT_DIR_WIDE_MAX, SIFT_DIRECTORY_BLKNO, SIFT_FORMAT_MAJOR,
     SIFT_FORMAT_MINOR_BM25_F21, SIFT_MAGIC, SiftPageType, SiftSegKind,
@@ -70,14 +70,14 @@ fn sift_cache_room(bytes: usize) -> bool {
     st == SiftStatus::Ok && ok
 }
 
-pub(crate) fn rel_name(index: *mut c_void) -> String {
+pub(crate) fn rel_name(index: *mut HostRel) -> String {
     let mut buf = [0u8; 128];
     sift_f1c_rel_name(index, buf.as_mut_ptr(), buf.len());
     let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
     String::from_utf8_lossy(&buf[..end]).into_owned()
 }
 
-fn page_corrupt(index: *mut c_void, ptype: u16, detail: String) -> SiftError {
+fn page_corrupt(index: *mut HostRel, ptype: u16, detail: String) -> SiftError {
     if ptype == SiftPageType::Live as u16 {
         let mut cmsg = detail.into_bytes();
         cmsg.push(0);
@@ -135,7 +135,7 @@ pub extern "C" fn sift_rs_f1_dir_memo_evict() -> bool {
 ///
 /// # Safety
 /// `index` must be a valid PG `Relation`.
-pub unsafe fn sift_dir_memo_drop(index: *mut c_void) {
+pub unsafe fn sift_dir_memo_drop(index: *mut HostRel) {
     let mut oid = 0u32;
     let mut file = 0u32;
     // SAFETY: reads relation OID and relNumber.
@@ -157,7 +157,7 @@ pub unsafe fn sift_dir_memo_drop(index: *mut c_void) {
 /// # Safety
 /// Caller upholds the pointer contract of `sift_dir_read_memo`.
 pub(crate) unsafe fn sift_rs_f1_dir_read_memo(
-    index: *mut c_void,
+    index: *mut HostRel,
     snap_out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
     let mut oid = 0u32;
@@ -270,7 +270,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_read_memo(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_dir_corpus_stats`.
 pub(crate) unsafe fn sift_rs_f1_dir_corpus_stats(
-    index: *mut c_void,
+    index: *mut HostRel,
     ndocs_out: *mut u64,
     sum_dl_out: *mut u64,
     seg_bytes_out: *mut u64,
@@ -386,7 +386,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_shared_sbs(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_store_check_page`.
 pub(crate) unsafe fn sift_rs_f1_store_check_page(
-    index: *mut c_void,
+    index: *mut HostRel,
     buf: i32,
     ptype: u16,
     generation: u64,
@@ -455,7 +455,7 @@ pub(crate) unsafe fn sift_rs_f1_store_check_page(
 /// # Safety
 /// Called via `SIFT_RS_CALL` from `core_store_pg.c` after `sift_store_check_page`.
 pub unsafe extern "C" fn sift_rs_f1_check_meta_payload(
-    index: *mut c_void,
+    index: *mut HostRel,
     page: *const u8,
     used: u32,
     meta_format_size: u32,
@@ -505,7 +505,7 @@ pub unsafe extern "C" fn sift_rs_f1_check_meta_payload(
 /// # Safety
 /// Called via `SIFT_RS_CALL` from `core_store_pg.c` after `sift_store_check_page`.
 pub unsafe extern "C" fn sift_rs_f1_check_dir_payload(
-    index: *mut c_void,
+    index: *mut HostRel,
     page: *const u8,
     used: u32,
     err: *mut SiftErrBuf,
@@ -554,7 +554,7 @@ pub unsafe extern "C" fn sift_rs_f1_check_dir_payload(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_cap(meta: *const c_void) -> i32 {
     // SAFETY: `flags` is at byte offset 20 of `SiftMetaPageData`.
-    let flags = unsafe { ptr::read_unaligned(meta.cast::<u8>().add(20).cast::<u32>()) };
+    let flags = unsafe { ptr::read_unaligned(meta.byte_add(20).cast::<u32>()) };
     if (flags & SIFT_COL_META_FLAG) != 0 {
         SIFT_DIR_WIDE_MAX as i32
     } else {
@@ -565,7 +565,7 @@ pub unsafe extern "C" fn sift_dir_cap(meta: *const c_void) -> i32 {
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_dir_reload`.
 pub(crate) unsafe fn sift_rs_f1_dir_reload(
-    index: *mut c_void,
+    index: *mut HostRel,
     slot: *mut *mut c_void,
     cxt: *mut HostMemCtx,
     err: *mut SiftErrBuf,
@@ -579,7 +579,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_reload(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_store_meta_peek`.
 pub(crate) unsafe fn sift_rs_f1_store_meta_peek(
-    index: *mut c_void,
+    index: *mut HostRel,
     hash_out: *mut u32,
     flags_out: *mut u32,
     written_out: *mut bool,
@@ -591,7 +591,7 @@ pub(crate) unsafe fn sift_rs_f1_store_meta_peek(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_store_meta_upgrade_bm25_f21`.
 pub(crate) unsafe fn sift_rs_f1_store_meta_upgrade_bm25_f21(
-    index: *mut c_void,
+    index: *mut HostRel,
     changed_out: *mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: updates metapage flags and format_minor under SIFT_HOST_TRY.
@@ -609,7 +609,7 @@ pub(crate) unsafe fn sift_rs_f1_store_meta_upgrade_bm25_f21(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_store_rekey_layout`.
 pub(crate) unsafe fn sift_rs_f1_store_rekey_layout(
-    index: *mut c_void,
+    index: *mut HostRel,
     hash: u32,
 ) -> Result<(), SiftError> {
     host_try(|eb| sift_f1c_rekey_layout_try(index, hash, eb))
@@ -618,7 +618,7 @@ pub(crate) unsafe fn sift_rs_f1_store_rekey_layout(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_store_new_gen`.
 pub unsafe fn sift_rs_f1_store_new_gen(
-    index: *mut c_void,
+    index: *mut HostRel,
     gen_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

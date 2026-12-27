@@ -29,7 +29,7 @@ use crate::plan::rewrites::offset_sums::sift_agg_collapse_offset_sums;
 use crate::plan::tail::rows_out::sift_agg_placeholder_strip_strict;
 
 unsafe extern "C" {
-    fn record_plan_function_dependency(root: *mut c_void, funcid: u32);
+    fn record_plan_function_dependency(root: *mut sift_abi::HostPlannerInfo, funcid: u32);
     fn psprintf(fmt: *const core::ffi::c_char, ...) -> *mut c_void;
 }
 

@@ -7,7 +7,7 @@ use core::mem::zeroed;
 use core::ptr;
 
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::col_delta::remap_cache::{
     CdRemapCache, CdRemapEntry, CdRemapKey, RemapWriters, remap_tid_bounds, tid_bloom_bits,
 };
@@ -333,7 +333,7 @@ unsafe fn remap_store(
 }
 
 fn point_lookup_raw(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     tv: *const CSiftPartTailView,
     ver: u64,
@@ -351,7 +351,7 @@ fn point_lookup_raw(
     Ok(())
 }
 
-fn rel_loc_and_hash(rel: *mut c_void) -> (CRelFileLocator, u32) {
+fn rel_loc_and_hash(rel: *mut HostRel) -> (CRelFileLocator, u32) {
     let mut loc = CRelFileLocator::default();
     let mut relhash = 0u32;
     // SAFETY: reads relation locator and hash.
@@ -371,7 +371,7 @@ fn rel_loc_and_hash(rel: *mut c_void) -> (CRelFileLocator, u32) {
 }
 
 fn read_tail_captured(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const CSiftPartitionEntry,
     ver: u64,
     out: *mut CSiftPartTailView,
@@ -435,7 +435,7 @@ fn store_built_remap(
 }
 
 unsafe fn indexed_point_lookup(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: &CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
     ver: u64,
@@ -488,7 +488,7 @@ unsafe extern "C" fn writers_abort_cb(arg: *mut c_void) {
 }
 
 unsafe fn cd_remap_build(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: &CSiftPartitionEntry,
     tv: &CSiftPartTailView,
     ver: u64,
@@ -572,7 +572,7 @@ unsafe fn cd_remap_build(
 }
 
 pub(crate) unsafe fn remap_lookup_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const CSiftPartitionEntry,
     ver: u64,
     tid: u64,
@@ -651,7 +651,7 @@ pub(crate) unsafe fn remap_lookup_impl(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn remap_is_current_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const CSiftPartitionEntry,
     part_gen: u64,
     granule_id: u32,
@@ -741,7 +741,7 @@ pub(crate) unsafe fn remap_is_current_impl(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_remap_is_current`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cdi_remap_is_current(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const CSiftPartitionEntry,
     part_gen: u64,
     granule_id: u32,

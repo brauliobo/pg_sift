@@ -5,7 +5,7 @@ use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::{
@@ -136,7 +136,7 @@ pub unsafe extern "C" fn sift_rs_scope_floor_put_cb(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_scope_floor_lower(
-    index: *mut c_void,
+    index: *mut HostRel,
     mine: *const SiftScopeStampsC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -247,7 +247,7 @@ pub(crate) fn with_switched_mcxt<T>(
 
 /// # Safety
 /// All pointers must be valid.
-pub unsafe fn sift_rs_scope_floor_after_build(index: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_scope_floor_after_build(index: *mut HostRel) -> Result<(), SiftError> {
     with_switched_mcxt(c"sift_col scope floor", |cx| {
         let mut dir: *mut c_void = ptr::null_mut();
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_dir_read_full`.
@@ -313,8 +313,8 @@ pub unsafe fn sift_rs_scope_floor_after_build(index: *mut c_void) -> Result<(), 
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_scope_precheck(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
 ) -> Result<(), SiftError> {
     let mut nscopes: c_int = 0;
     let mut nblocks = 0u32;

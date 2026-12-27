@@ -10,7 +10,7 @@ pub use point::*;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_limit_get, sift_host_realloc};
@@ -356,7 +356,7 @@ impl CStreamWriterPtr {
 
 #[inline]
 pub unsafe fn sift_r3_saux_meta_minor(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -524,7 +524,7 @@ const _: () = assert!(core::mem::size_of::<CKeyVal>() == 40);
 fn f2rel_key_cols(f: &CF2Rel) -> *const u16 {
     // `key_cols` is an inline `uint16[8]` array at offset 32 inside `SiftF2Rel`.
     // SAFETY: `f` points to a valid `SiftF2Rel` (312 bytes) with `key_cols` at offset 32.
-    unsafe { (f as *const CF2Rel).cast::<u8>().add(32).cast::<u16>() }
+    unsafe { (f as *const CF2Rel).byte_add(32).cast::<u16>() }
 }
 
 #[inline]
@@ -683,7 +683,7 @@ fn stream_km_add_impl(
         let mut minor = 0u32;
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let st = unsafe { sift_r3_saux_meta_minor(rel, &mut minor, &mut eb) };
+        let st = unsafe { sift_r3_saux_meta_minor(rel.cast(), &mut minor, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }

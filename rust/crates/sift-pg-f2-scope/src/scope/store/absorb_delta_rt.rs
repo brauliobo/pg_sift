@@ -7,7 +7,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::{sift_host_free, sift_host_realloc};
 use crate::f2::cube::abi::{
@@ -50,7 +50,7 @@ use crate::abi::consts::{SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL};
 use crate::f2::consts::{SIFT_CDCOL_KEY_ABSENT, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_NULL_FILTERED};
 
 pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
-    index: *mut c_void,
+    index: *mut HostRel,
     base: *mut c_void,
     m_ptr: *const SiftScopeMetaC,
     err: *mut SiftErrBuf,
@@ -91,7 +91,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
         let mut part_ptr: *mut c_void = ptr::null_mut();
         crate::try_status!(unsafe {
             sift_pg_part_open_desc(
-                base,
+                base.cast(),
                 (&raw const descs[i]).cast(),
                 pids[i],
                 &mut part_ptr,
@@ -427,7 +427,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_diff_deltas_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     sc_ptr: *const CScopeCfgFull,
     old_ptr: *const SiftScopeMetaC,
@@ -507,7 +507,7 @@ pub(crate) struct PlanSnapAbsPrefix {
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
     base: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     meta_ptr: *const c_void,
     plan_ptr: *const PlanSnapAbsPrefix,
     min_absorb: u64,
@@ -524,15 +524,15 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
     }
     let st = CSiftScopeStorage {
         base,
-        summaries: index,
+        summaries: index.cast(),
         summary_gen: 0,
         build: core::ptr::null_mut(),
         publication_cost: 0,
     };
     let mut store: *mut c_void = ptr::null_mut();
-    crate::try_status!(unsafe { sift_pg_f2_store_open(base, &mut store, err) });
+    crate::try_status!(unsafe { sift_pg_f2_store_open(base.cast(), &mut store, err) });
     let mut hz = 0u64;
-    crate::try_status!(unsafe { sift_pg_horizon_u64(base, &mut hz, err) });
+    crate::try_status!(unsafe { sift_pg_horizon_u64(base.cast(), &mut hz, err) });
     let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
     crate::try_status!(unsafe {
         sift_pg_storage_cfg_build(&st, store, 0, (&raw mut cfg).cast(), err)
@@ -554,7 +554,7 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
             let e = unsafe { &*plan.partitions.add(i) };
             crate::try_status!(unsafe {
                 sift_pg_deltas_unread_part(
-                    base,
+                    base.cast(),
                     e,
                     plan.manifest_version,
                     a.seen,

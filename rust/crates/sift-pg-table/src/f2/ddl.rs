@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::common::{
     TABLE_ERR_DEPENDENT_OBJECTS, TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err,
@@ -83,7 +83,7 @@ pub unsafe fn sift_rs_tbl_f2_schema_identities(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_define_leaves(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -97,7 +97,7 @@ pub unsafe fn sift_rs_tbl_f2_define_leaves(
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_build_col_map(
     store: *const c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     cx: *mut c_void,
     out: *mut *mut c_void,
@@ -116,7 +116,7 @@ pub unsafe fn sift_rs_tbl_f2_build_col_map(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_ddl_before(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     stmt: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut err_kind: c_int = 0;

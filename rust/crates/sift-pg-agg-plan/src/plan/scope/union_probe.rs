@@ -195,7 +195,7 @@ pub unsafe fn sift_agg_scope_union_probe_open(
                 return Ok(false);
             }
             let nlegs = crate::plan::pb::core_bridge::scope_legs_rs(
-                ix,
+                ix.cast(),
                 scope_ord,
                 p.legs.as_mut_ptr().cast(),
             )
@@ -205,15 +205,15 @@ pub unsafe fn sift_agg_scope_union_probe_open(
             {
                 return Ok(false);
             }
-            p.leg0_rel = table_open(p.legs[0].rel, PG_LOCK_ACCESS_SHARE)?;
-            p.leg0_idx = index_open(p.legs[0].btree, PG_LOCK_ACCESS_SHARE)?;
-            p.leg1_rel = table_open(p.legs[1].rel, PG_LOCK_ACCESS_SHARE)?;
-            p.leg1_idx = index_open(p.legs[1].btree, PG_LOCK_ACCESS_SHARE)?;
-            p.via_rel = table_open(p.legs[1].via_rel, PG_LOCK_ACCESS_SHARE)?;
+            p.leg0_rel = table_open(p.legs[0].rel, PG_LOCK_ACCESS_SHARE)?.cast();
+            p.leg0_idx = index_open(p.legs[0].btree, PG_LOCK_ACCESS_SHARE)?.cast();
+            p.leg1_rel = table_open(p.legs[1].rel, PG_LOCK_ACCESS_SHARE)?.cast();
+            p.leg1_idx = index_open(p.legs[1].btree, PG_LOCK_ACCESS_SHARE)?.cast();
+            p.via_rel = table_open(p.legs[1].via_rel, PG_LOCK_ACCESS_SHARE)?.cast();
             let via_oid =
                 union_find_rev_idx(p.legs[1].via_rel, p.legs[1].via_member, p.legs[1].via_pred)?;
             p.via_idx = if via_oid != 0 {
-                index_open(via_oid, PG_LOCK_ACCESS_SHARE)?
+                index_open(via_oid, PG_LOCK_ACCESS_SHARE)?.cast()
             } else {
                 ptr::null_mut()
             };
@@ -256,7 +256,7 @@ pub unsafe fn sift_agg_scope_union_probe_has_via_key(
             };
             if p.leg1_ok {
                 return union_probe_pair(
-                    p.leg1_rel,
+                    p.leg1_rel.cast(),
                     p.leg1_idx,
                     p.legs[1].member,
                     via_key,
@@ -290,7 +290,7 @@ pub unsafe fn sift_agg_scope_union_probe_has_member(
             };
             if p.leg0_ok
                 && union_probe_pair(
-                    p.leg0_rel,
+                    p.leg0_rel.cast(),
                     p.leg0_idx,
                     p.legs[0].member,
                     member,

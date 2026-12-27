@@ -88,7 +88,7 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
                 if rs != SiftStatus::Ok {
                     return rs;
                 }
-                let rb_tid = *rb.cast::<u8>().add(24).cast::<*const u64>();
+                let rb_tid = *rb.byte_add(24).cast::<*const u64>();
                 if !sift_rs_f2b_match_slab_tids(
                     want_tids.as_ptr(),
                     cnt as u32,
@@ -369,7 +369,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
         if built_ok && total > 0 {
             let retain_sel = settled && st.pages != 0;
             unsafe {
-                crate::pg_result(p.rel, || {
+                crate::pg_result(p.rel.cast(), || {
                     sift_rs_f2b_dv_entry_alloc(
                         (&raw mut built).cast(),
                         total,

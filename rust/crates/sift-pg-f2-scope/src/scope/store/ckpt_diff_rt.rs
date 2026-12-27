@@ -175,15 +175,27 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
     });
     let pv = unsafe { sift_pg_mcxt_switch(out.cx) };
     let mut km: *mut c_void = ptr::null_mut();
-    let mut status = unsafe { sift_rs_f2b_key_map(h, ow, cfg.spec.cast(), wr, &mut km, err) };
+    let mut status =
+        unsafe { sift_rs_f2b_key_map(h.cast(), ow, cfg.spec.cast(), wr, &mut km, err) };
     if status == SiftStatus::Ok {
         status = if wr {
             let mut pm: *mut c_void = ptr::null_mut();
-            let s = unsafe { sift_rs_f2b_build_pairs(h, ow, cfg_ptr, sn, km, &mut pm, err) };
+            let s = unsafe { sift_rs_f2b_build_pairs(h.cast(), ow, cfg_ptr, sn, km, &mut pm, err) };
             out.live = pm.cast();
             s
         } else {
-            unsafe { sift_pg_v3_load_pairs(h, ow, cfg_ptr, sn, km, false, &mut out.live, err) }
+            unsafe {
+                sift_pg_v3_load_pairs(
+                    h.cast(),
+                    ow.cast(),
+                    cfg_ptr,
+                    sn,
+                    km,
+                    false,
+                    &mut out.live,
+                    err,
+                )
+            }
         };
     }
     let (mut op, mut np) = (0u64, 0u64);
@@ -252,7 +264,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
     let cfg = unsafe { &mut *cfg_ptr.cast::<CScopeCfgFull>() };
     let mut mem_p: *mut super::mem_replace::CSiftF2Mem = ptr::null_mut();
     crate::try_status!(unsafe {
-        sift_rs_f2b_mem_open(h, ow, store, cfg_ptr, true, &mut mem_p, err)
+        sift_rs_f2b_mem_open(h.cast(), ow.cast(), store, cfg_ptr, true, &mut mem_p, err)
     });
     cfg.mem = mem_p.cast();
     let mut d: CCkptDiff = unsafe { core::mem::zeroed() };

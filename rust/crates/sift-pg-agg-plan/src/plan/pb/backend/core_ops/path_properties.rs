@@ -133,7 +133,7 @@ pub fn refuse_pg(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 a.p[0],
                 [FD_SIFTREFUSALNOTE_SLUG, FD_SIFTREFUSALNOTE_CANDIDATE_OID],
             );
-            *a = SiftPbLeafArgs::default().with_p(&[u2p(sl)]).with_u(&[co]);
+            *a = SiftPbLeafArgs::default().ptrs((u2p(sl),)).with_u(&[co]);
         }
         _ => {}
     }
@@ -342,7 +342,7 @@ pub fn win_pg_op(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     sgr = FD_TARGETENTRY_RESSORTGROUPREF
                 );
                 *a = SiftPbLeafArgs::default()
-                    .with_p(&[u2p(ex)])
+                    .ptrs((u2p(ex),))
                     .with_u(&[1 | (rj << 1), sgr]);
             } else {
                 *a = SiftPbLeafArgs::default();
@@ -350,13 +350,13 @@ pub fn win_pg_op(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         3 => {
             let ap = pg_leaf::sort_expression(a.p[0], a.p[1])?;
-            *a = SiftPbLeafArgs::default().with_p(&[ap]);
+            *a = SiftPbLeafArgs::default().ptrs((ap,));
         }
         4 => {
-            *a = SiftPbLeafArgs::default().with_p(&[pull_vars(
+            *a = SiftPbLeafArgs::default().ptrs((pull_vars(
                 a.p[0],
                 PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS,
-            )?])
+            )?,))
         }
         5 => {
             *a = SiftPbLeafArgs::default().with_u(&[invoke::call!(
@@ -366,7 +366,7 @@ pub fn win_pg_op(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 a.i[0] as u8 as u64
             )?])
         }
-        6 => *a = SiftPbLeafArgs::default().with_p(&[pg_leaf::ast_ands_implicit(a.p[0])?]),
+        6 => *a = SiftPbLeafArgs::default().ptrs((pg_leaf::ast_ands_implicit(a.p[0])?,)),
         7 => *a = SiftPbLeafArgs::default().with_u(&[pg_leaf::ast_window(a.p[0])?]),
         8 => {
             *a = SiftPbLeafArgs::default().with_u(&[invoke::call!(
@@ -376,12 +376,12 @@ pub fn win_pg_op(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             )?])
         }
         9 => {
-            *a = SiftPbLeafArgs::default().with_p(&[u2p(invoke::call!(
+            *a = SiftPbLeafArgs::default().ptrs((u2p(invoke::call!(
                 sift_cte_folded_query_cached,
                 ptr_ptr_ptr,
                 p2u(a.p[0]),
                 p2u(a.p[1])
-            )?)])
+            )?),))
         }
         _ => *a = SiftPbLeafArgs::default(),
     }

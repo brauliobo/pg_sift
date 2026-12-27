@@ -13,7 +13,7 @@ use sift_abi::agg::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_DATUM, SVEC_F64,
     SVEC_STRVIEW,
 };
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::src::SiftVecC;
@@ -391,8 +391,8 @@ struct HybFoldState {
 pub(crate) unsafe fn sift_rs_f1_hyb_fold_begin(
     spec: *const c_void,
     g: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stats: *mut c_void,
     recheck: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
     recheck_arg: *mut c_void,
@@ -597,8 +597,8 @@ pub(crate) unsafe fn sift_rs_f1_hyb_fold_end(state: *mut c_void) -> Result<(), S
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f1_scope_key_members(
-    heap: *mut c_void,
-    rel: *mut c_void,
+    heap: *mut HostRel,
+    rel: *mut HostRel,
     ord: c_int,
     snap: *mut c_void,
     key_type: u32,

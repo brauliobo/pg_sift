@@ -479,7 +479,7 @@ pub fn text_datum_to_string(d: u64) -> Result<String, SiftError> {
 }
 
 #[inline]
-pub fn table_open(oid: u32, lock: u64) -> Result<*mut c_void, SiftError> {
+pub fn table_open(oid: u32, lock: u64) -> Result<*mut sift_abi::HostRel, SiftError> {
     Ok(u2p(cat(3, u64::from(oid), 0, 0, &[lock])?[0]))
 }
 
@@ -492,7 +492,7 @@ pub fn table_close(rel: *mut c_void, lock: u64) -> Result<(), SiftError> {
 }
 
 #[inline]
-pub fn index_open(oid: u32, lock: u64) -> Result<*mut c_void, SiftError> {
+pub fn index_open(oid: u32, lock: u64) -> Result<*mut sift_abi::HostRel, SiftError> {
     Ok(u2p(cat(3, u64::from(oid), 1, 0, &[lock])?[0]))
 }
 
@@ -535,8 +535,8 @@ pub fn extract_plain_var_op2(
 #[derive(Debug)]
 pub struct TryAuxCtx {
     pub scope: *const c_void,
-    pub root: *mut c_void,
-    pub input_rel: *mut c_void,
+    pub root: *mut sift_abi::HostPlannerInfo,
+    pub input_rel: *mut sift_abi::HostRelOptInfo,
     pub out: *mut c_void,
     pub extra: *mut c_void,
     pub semi: *const crate::plan::abi::scope::CSiftScopeSemi,

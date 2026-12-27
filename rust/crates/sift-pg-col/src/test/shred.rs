@@ -152,7 +152,7 @@ fn parse_spec(spec_text: *const c_char) -> Result<*mut CSiftShredSpec, SiftError
 /// # Safety
 /// `fcinfo`, `jb`, `spec_text`, and `err` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_test_shred(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     jb: *const c_void,
     spec_text: *const c_char,
     max_elems: u32,
@@ -282,7 +282,7 @@ pub unsafe extern "C" fn sift_rs_test_shred(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_test_shred_payloads(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     jb: *const c_void,
     spec_text: *const c_char,
     attname: *const c_char,
@@ -344,7 +344,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_payloads(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_test_shred_recheck(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     jb: *const c_void,
     spec_text: *const c_char,
     mode: *const c_char,
@@ -423,7 +423,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_recheck(
 
 /// Parses `spec_text`, creates a shredder, initializes the SRF, runs `f`, and frees the shredder.
 unsafe fn with_shred_srf<F>(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     spec_text: *const c_char,
     f: F,
 ) -> Result<(), SiftError>
@@ -447,7 +447,7 @@ where
 /// # Safety
 /// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_test_shred_summary(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     jb: *const c_void,
     spec_text: *const c_char,
     err: *mut SiftErrBuf,

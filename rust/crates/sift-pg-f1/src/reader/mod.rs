@@ -171,8 +171,8 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_unit_seg(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1_idx_open_keys_impl(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     snapshot: *mut c_void,
     mcxt: *mut HostMemCtx,
     view: *const c_void,
@@ -245,8 +245,8 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f1_idx_open_keys(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     snapshot: *mut c_void,
     mcxt: *mut HostMemCtx,
     view: *const c_void,

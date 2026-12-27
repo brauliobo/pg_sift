@@ -5,7 +5,7 @@ use core::mem::zeroed;
 use core::ptr;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::manifest::mf_io::CSiftStructRead;
 use crate::f2::manifest::mf_rt_read::{
@@ -28,7 +28,7 @@ use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn loc_slab_check_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     snap_ver: u64,
     entry: *const CSiftPartitionEntry,
@@ -148,7 +148,7 @@ impl Drop for LocPinGuard {
 }
 
 struct LocOuterGuard {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pins: *mut c_void,
     loc: *mut CSiftF2Loc,
     guarded: bool,
@@ -172,7 +172,7 @@ impl Drop for LocOuterGuard {
 }
 
 pub(super) struct LocCbArg {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub tid: u64,
     pub loc: *mut CSiftF2Loc,
     pub live_only: bool,
@@ -264,7 +264,7 @@ pub(super) unsafe fn loc_cb_inner(
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn loc_point_rs(
     pins: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     tid: u64,
     live_only: bool,
@@ -549,7 +549,7 @@ pub(super) unsafe fn loc_point_rs(
 
 unsafe extern "C" {
     fn f2e_loc_finish(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         plan: *mut c_void,
         read: *mut c_void,
         loc: *mut c_void,
@@ -565,7 +565,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     fn f2e_loc_candidates();
     fn f2e_loc_plan(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         pins: *mut c_void,
         retry: bool,
         plan: *mut *mut c_void,
@@ -579,7 +579,7 @@ unsafe extern "C" {
         arg: *mut *mut c_void,
     );
     fn f2e_loc_begin(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         guarded: *mut bool,
         is_index: *mut bool,
         err: *mut SiftErrBuf,
@@ -594,7 +594,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn f2e_loc_appends(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         part_id: u32,
         recovery: *mut bool,
         appends: *mut u64,

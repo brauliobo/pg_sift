@@ -9,7 +9,7 @@ use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::col::pg_prim::{
     sift_cpg_arg_oid, sift_cpg_index_close, sift_cpg_rel_indrelid, sift_cpg_result_row,
@@ -203,7 +203,7 @@ pub(crate) unsafe fn sift_r3_drop_convert_impl(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_dead_begin(
-    index: *mut c_void,
+    index: *mut HostRel,
     log: *mut c_void,
     old_rel: *mut c_void,
 ) -> *mut c_void {
@@ -244,7 +244,7 @@ pub unsafe extern "C" fn sift_col_dead_end(d: *mut c_void) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_track_check(heap: *mut c_void, index: *mut c_void) {
+pub unsafe extern "C" fn sift_col_track_check(heap: *mut HostRel, index: *mut HostRel) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::track::track::sift_rs_col_track_check(heap, index, eb)
@@ -252,7 +252,7 @@ pub unsafe extern "C" fn sift_col_track_check(heap: *mut c_void, index: *mut c_v
     }
 }
 
-pub unsafe fn sift_col_track_install(heap: *mut c_void, index: *mut c_void, concurrent: bool) {
+pub unsafe fn sift_col_track_install(heap: *mut HostRel, index: *mut HostRel, concurrent: bool) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::track::track::sift_rs_col_track_install(heap, index, concurrent, eb)
@@ -261,7 +261,10 @@ pub unsafe fn sift_col_track_install(heap: *mut c_void, index: *mut c_void, conc
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_track_rebaseline(index: *mut c_void, heap: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_col_track_rebaseline(
+    index: *mut HostRel,
+    heap: *mut HostRel,
+) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |r, eb| {
             crate::track::track::sift_rs_col_track_rebaseline(index, heap, r, eb)
@@ -312,7 +315,7 @@ pub unsafe extern "C" fn sift_col_track_orphans_main(main_arg: usize) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_f1_track_reconcile(index: *mut c_void) {
+pub unsafe extern "C" fn sift_col_f1_track_reconcile(index: *mut HostRel) {
     unsafe {
         pg_result(ptr::null_mut(), || {
             crate::track::track::sift_rs_col_f1_track_reconcile(index)
@@ -325,8 +328,8 @@ pub unsafe fn sift_col_track_own(log: *const c_void) -> bool {
 }
 
 pub unsafe fn sift_col_track_ok_log(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     snap: *mut c_void,
     log: *mut c_void,
 ) -> bool {
@@ -337,7 +340,7 @@ pub unsafe fn sift_col_track_ok_log(
     }
 }
 
-pub unsafe fn sift_col_track_incomplete(index: *mut c_void) -> bool {
+pub unsafe fn sift_col_track_incomplete(index: *mut HostRel) -> bool {
     unsafe {
         pg_result_out(ptr::null_mut(), false, |o| {
             crate::track::track::sift_rs_col_track_incomplete(index, o)
@@ -346,7 +349,7 @@ pub unsafe fn sift_col_track_incomplete(index: *mut c_void) -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_f1_tracking(fcinfo: *mut c_void) -> usize {
+pub unsafe extern "C" fn sift_col_f1_tracking(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     let mut out = 0usize;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -359,18 +362,22 @@ pub unsafe extern "C" fn sift_col_f1_tracking(fcinfo: *mut c_void) -> usize {
                 status
             });
             let index = oc as usize as *mut c_void;
-            let heapoid = sift_cpg_rel_indrelid(index);
+            let heapoid = sift_cpg_rel_indrelid(index.cast());
             let mut heap = ptr::null_mut();
             let st = sift_cpg_table_open(heapoid, ACCESS_SHARE_LOCK, &mut heap, eb);
             if st != SiftStatus::Ok {
-                sift_cpg_index_close(index, 0);
+                sift_cpg_index_close(index.cast(), 0);
                 return st;
             }
             let mut vals = [false; 4];
-            let st =
-                crate::track::track::sift_rs_col_f1_tracking(index, heap, vals.as_mut_ptr(), eb);
+            let st = crate::track::track::sift_rs_col_f1_tracking(
+                index.cast(),
+                heap,
+                vals.as_mut_ptr(),
+                eb,
+            );
             sift_cpg_table_close(heap, 0);
-            sift_cpg_index_close(index, 0);
+            sift_cpg_index_close(index.cast(), 0);
             if st != SiftStatus::Ok {
                 return st;
             }

@@ -310,7 +310,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             p2u((&mut nc as *mut c_int).cast()),
                         )?);
                         *a = SiftApArgs::default()
-                            .with_p(&[f, cols])
+                            .ptrs((f, cols))
                             .with_u(&[nc as u32 as u64]);
                     }
                     1 => {
@@ -401,7 +401,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                                 p2u(ah) + coff,
                                 seg
                             )?;
-                            *a = SiftApArgs::default().with_p(&[hdr.cast(), ah]);
+                            *a = SiftApArgs::default().ptrs((hdr, ah));
                         }
                     }
                     2 => {
@@ -445,9 +445,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                                 p2u(g.as_ptr().cast())
                             )?)
                         };
-                        *a = SiftApArgs::default()
-                            .with_p(&[hdr.cast(), ah])
-                            .with_u(&[off as u64]);
+                        *a = SiftApArgs::default().ptrs((hdr, ah)).with_u(&[off as u64]);
                     }
                     9 => {
                         let mut t = tid_of_key(a.u[3]);

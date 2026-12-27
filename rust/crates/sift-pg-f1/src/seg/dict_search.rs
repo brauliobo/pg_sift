@@ -55,10 +55,7 @@ pub(super) unsafe fn look_slot(l: &DictLookC, pos: u32) -> *mut BisectSlotC {
     unsafe {
         let sl = l.slots.cast::<SiftCBisectSlotsC>();
         let idx = ((pos.wrapping_mul(0x9E37_79B1u32)) >> 8) & (*sl).mask;
-        sl.cast::<u8>()
-            .add(4)
-            .cast::<BisectSlotC>()
-            .add(idx as usize)
+        sl.byte_add(4).cast::<BisectSlotC>().add(idx as usize)
     }
 }
 

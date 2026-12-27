@@ -9,7 +9,7 @@ use sift_abi::col::{
 };
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::tags::SIFT_PARTHDR_VERSION_2_1;
 
 use crate::f2::storage::abi::base::{
@@ -181,7 +181,7 @@ pub unsafe extern "C" fn sift_f2_exc_has(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_f2_scan_pin`.
 pub unsafe fn sift_rs_f2_scan_pin(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const CPartDesc,
     part_id: u32,
     out_pin: *mut *mut c_void,
@@ -199,7 +199,7 @@ pub unsafe fn sift_rs_f2_scan_pin(
 /// Direct C-ABI entrypoint for `sift_f2_exc_blocks_pred`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_exc_blocks_pred(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     part: *const c_void,
     def: *const CColDef,
@@ -218,7 +218,7 @@ pub unsafe extern "C" fn sift_f2_exc_blocks_pred(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_exc_blocks_pred(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     part: *const c_void,
     def: *const CColDef,
@@ -338,7 +338,7 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
 /// Caller upholds the pointer contract of `sift_f2_exc_blocks_part_pred`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_exc_blocks_part_pred(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     def: *const CColDef,
     pred: *const CColPred,
@@ -405,7 +405,7 @@ pub unsafe fn sift_rs_f2_exc_blocks_part_pred(
 }
 
 unsafe fn classify_exc_lazy(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     gdir: &mut *mut CGranuleDesc,
     granule: u32,
@@ -432,7 +432,7 @@ unsafe fn classify_exc_lazy(
 }
 
 unsafe fn pin_read_optional_sec(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut CSiftF2PartPin,
     tag: u16,
 ) -> Result<Option<(*const CSiftPart, *mut c_void, u64)>, sift_host::SiftError> {
@@ -458,7 +458,7 @@ unsafe fn pin_read_optional_sec(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_f2_exc_has_wide_blob`.
 pub unsafe fn sift_rs_f2_exc_has_wide_blob(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     out_has: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -522,7 +522,7 @@ pub unsafe fn sift_rs_f2_exc_has_wide_blob(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_f2_pin_exc`.
 pub unsafe fn sift_rs_f2_pin_exc(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     nexc_out: *mut c_int,
     out_ptr: *mut *const CVariantExcSummary,
@@ -562,7 +562,7 @@ pub unsafe fn sift_rs_f2_pin_exc(
 }
 
 pub(crate) unsafe fn pin_zones(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     col: c_int,
 ) -> Result<*const c_void, sift_host::SiftError> {
@@ -574,7 +574,7 @@ pub(crate) unsafe fn pin_zones(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_f2_pin_zones`.
 pub unsafe fn sift_rs_f2_pin_zones(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     leaf: c_int,
     out_ptr: *mut *const c_void,
@@ -660,7 +660,7 @@ pub unsafe fn sift_rs_f2_pin_zones(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_f2_pin_point`.
 pub unsafe fn sift_rs_f2_pin_point(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     out_ptr: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
@@ -689,7 +689,7 @@ pub unsafe fn sift_rs_f2_pin_point(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_f2_pin_range_zone`.
 pub unsafe fn sift_rs_f2_pin_range_zone(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     g: u32,
     col: c_int,
@@ -745,7 +745,7 @@ pub unsafe fn sift_rs_f2_pin_range_zone(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_f2_pin_dyn`.
 pub unsafe fn sift_rs_f2_pin_dyn(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     out_ptr: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
@@ -780,7 +780,7 @@ pub unsafe fn sift_rs_f2_pin_dyn(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_f2_pin_daymask`.
 pub unsafe fn sift_rs_f2_pin_daymask(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     out_ptr: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {

@@ -10,7 +10,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::pg_req::{
@@ -102,8 +102,8 @@ unsafe fn open_rel_must_exist(
     let heap = if is_table {
         rel
     } else {
-        let rm = unsafe { rel_meta_info(rel)? };
-        unsafe { table_open(rm.indrelid, ACCESS_SHARE_LOCK)? }
+        let rm = unsafe { rel_meta_info(rel.cast())? };
+        unsafe { table_open(rm.indrelid, ACCESS_SHARE_LOCK)?.cast() }
     };
     Ok((rel, heap))
 }
@@ -126,7 +126,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_ops_info(
     let mut rkl = SiftF1APgReq::sub(1)
         .i(1, 0)
         .i(2, 7)
-        .p(3, c"k".as_ptr().cast_mut().cast())
+        .p(3, c"k".as_ptr().cast_mut())
         .b(1, true);
     unsafe { f1a2_try(3, &mut rkl)? };
     out.key_leaf = unsafe { sift_rs_f1_jb_key_leaf(relid, is_table, att, rkl.p[2]) };
@@ -163,7 +163,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_ops_info(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,
     is_table: bool,
     att: c_int,
@@ -176,7 +176,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
     let ops = unsafe { test_ops_of(relid, is_table)? };
     let (rel, heap) = unsafe { open_rel_must_exist(relid, is_table)? };
     let res = (|| -> Result<(), SiftError> {
-        let heap_att = unsafe { heap_attribute(rel, is_table, att)? };
+        let heap_att = unsafe { heap_attribute(rel.cast(), is_table, att)? };
         let mut rtd = SiftF1APgReq::sub(i32::from(heap_att)).p(0, heap);
         unsafe { call3(4, &mut rtd)? };
         let typid = rtd.u32s[0];
@@ -190,7 +190,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
             .i(1, 4)
             .i(2, 5)
             .u(0, typid)
-            .p(0, if desc { c">" } else { c"<" }.as_ptr().cast_mut().cast());
+            .p(0, if desc { c">" } else { c"<" }.as_ptr().cast_mut());
         unsafe { f1a2_try(3, &mut rop)? };
         unsafe {
             (*key_col).attno = att;
@@ -219,8 +219,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
                 .i(1, 4)
                 .i(2, 5)
                 .u(0, typid)
-                .p(0, c">".as_ptr().cast_mut().cast())
-                .p(1, sk_buf.as_mut_ptr().cast())
+                .ptrs((c">".as_ptr().cast_mut(), sk_buf.as_mut_ptr()))
                 .i(3, att)
                 .i64v(0, gt_val)
                 .b(0, is_table)
@@ -233,8 +232,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
         let mut rrn = SiftF1APgReq::sub(0)
             .i(1, 4)
             .i(2, 1)
-            .p(0, unsafe { cur_mcxt() }.cast())
-            .p(1, spec.cast())
+            .ptrs((unsafe { cur_mcxt() }, spec))
             .b(0, true);
         unsafe { f1a2_try(3, &mut rrn)? };
         let rows = rrn.p[1];
@@ -243,8 +241,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
             let mut rcq = SiftF1APgReq::sub(1)
                 .i(1, 1)
                 .i(2, 23)
-                .p(0, ops.cast_mut())
-                .p(1, heap)
+                .ptrs((ops.cast_mut(), heap))
                 .p(3, unsafe { (*spec).indexqual })
                 .p(4, unsafe { (*spec).jsonqual })
                 .b(1, false);
@@ -259,8 +256,12 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
                 rows,
                 ptr::null_mut(),
                 ptr::null_mut(),
-                heap,
-                if is_table { ptr::null_mut() } else { rel },
+                heap.cast(),
+                if is_table {
+                    ptr::null_mut()
+                } else {
+                    rel.cast()
+                },
                 sk_buf.as_mut_ptr().cast(),
                 i32::from(has_gt && !is_table),
                 quals_c,
@@ -292,9 +293,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
                 let td = key_to_tid_d(rnx.u64s[0]);
                 let blk = (u32::from(td.bi_hi) << 16) | u32::from(td.bi_lo);
                 let mut rtu = SiftF1APgReq::sub(9)
-                    .p(0, fetch)
-                    .p(1, snap)
-                    .p(2, slot)
+                    .ptrs((fetch, snap, slot))
                     .u(0, blk)
                     .u(1, u32::from(td.ip_posid));
                 unsafe { call3(20, &mut rtu)? };
@@ -355,15 +354,15 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
         loop_res
     })();
     if !is_table {
-        let _ = unsafe { table_close(heap, NO_LOCK) };
+        let _ = unsafe { table_close(heap.cast(), NO_LOCK) };
     }
-    let _ = unsafe { relation_close(rel, NO_LOCK) };
+    let _ = unsafe { relation_close(rel.cast(), NO_LOCK) };
     res
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,
     is_table: bool,
     att: c_int,
@@ -374,7 +373,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
     let _ = unsafe { test_ops_of(relid, is_table)? };
     let (rel, heap) = unsafe { open_rel_must_exist(relid, is_table)? };
     let res = (|| -> Result<(), SiftError> {
-        let heap_att = unsafe { heap_attribute(rel, is_table, att)? };
+        let heap_att = unsafe { heap_attribute(rel.cast(), is_table, att)? };
         let etype = if recordset {
             INT4OID
         } else {
@@ -384,7 +383,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
             ret
         };
         let gtype = if group_att > 0 {
-            let gha = unsafe { heap_attribute(rel, is_table, group_att)? };
+            let gha = unsafe { heap_attribute(rel.cast(), is_table, group_att)? };
             let mut rtd = SiftF1APgReq::sub(i32::from(gha)).p(0, heap);
             unsafe { call3(4, &mut rtd)? };
             rtd.u32s[0]
@@ -420,8 +419,8 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
                 let mut rln = SiftF1APgReq::sub(1)
                     .i(1, 0)
                     .i(2, 7)
-                    .p(3, c"a".as_ptr().cast_mut().cast())
-                    .p(4, c"b".as_ptr().cast_mut().cast())
+                    .p(3, c"a".as_ptr().cast_mut())
+                    .p(4, c"b".as_ptr().cast_mut())
                     .b(2, true);
                 f1a2_try(3, &mut rln)?;
                 (*x).elem_names = rln.p[2];
@@ -456,18 +455,17 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
         let mut rtd = SiftF1APgReq::sub(0)
             .i(1, 4)
             .i(2, 6)
-            .p(0, tps.as_mut_ptr().cast())
+            .p(0, tps.as_mut_ptr())
             .i(3, nkeys + 1);
         unsafe { f1a2_try(3, &mut rtd)? };
-        let mut rgn = SiftF1APgReq::sub(0)
-            .i(1, 4)
-            .i(2, 1)
-            .p(0, spec.cast())
-            .p(1, unsafe { cur_mcxt() }.cast())
-            .p(2, rtd.p[1]);
+        let mut rgn =
+            SiftF1APgReq::sub(0)
+                .i(1, 4)
+                .i(2, 1)
+                .ptrs((spec, unsafe { cur_mcxt() }, rtd.p[1]));
         unsafe { f1a2_try(3, &mut rgn)? };
         let g = rgn.p[1];
-        let mut reb = SiftF1APgReq::sub(0).i(1, 4).i(2, 7).p(0, spec.cast());
+        let mut reb = SiftF1APgReq::sub(0).i(1, 4).i(2, 7).p(0, spec);
         unsafe { f1a2_try(3, &mut reb)? };
         let estate = reb.p[1];
         let mut stats: CSiftAggScanStats = unsafe { MaybeUninit::zeroed().assume_init() };
@@ -476,8 +474,12 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
             sift_f1_unnest_run(
                 spec.cast(),
                 g,
-                heap,
-                if is_table { ptr::null_mut() } else { rel },
+                heap.cast(),
+                if is_table {
+                    ptr::null_mut()
+                } else {
+                    rel.cast()
+                },
                 ptr::null_mut(),
                 0,
                 snap,
@@ -497,12 +499,11 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
         let mut vals = [0usize; 4];
         let mut nulls = [false; 4];
         loop {
-            let mut rnx = SiftF1APgReq::sub(0)
-                .i(1, 4)
-                .i(2, 2)
-                .p(0, g)
-                .p(1, vals.as_mut_ptr().cast())
-                .p(2, nulls.as_mut_ptr().cast());
+            let mut rnx = SiftF1APgReq::sub(0).i(1, 4).i(2, 2).ptrs((
+                g,
+                vals.as_mut_ptr(),
+                nulls.as_mut_ptr(),
+            ));
             unsafe { f1a2_try(3, &mut rnx)? };
             if !rnx.b[2] {
                 break;
@@ -529,15 +530,15 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
         Ok(())
     })();
     if !is_table {
-        let _ = unsafe { table_close(heap, NO_LOCK) };
+        let _ = unsafe { table_close(heap.cast(), NO_LOCK) };
     }
-    let _ = unsafe { relation_close(rel, NO_LOCK) };
+    let _ = unsafe { relation_close(rel.cast(), NO_LOCK) };
     res
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cpg_test_f1_match_extract_tids(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,
     is_table: bool,
     blks_out: *mut *mut u32,
@@ -568,7 +569,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_extract_tids(
     let mut rf = SiftF1APgReq::sub(1)
         .i(1, 0)
         .i(2, 7)
-        .p(0, unsafe { cur_mcxt() }.cast())
+        .p(0, unsafe { cur_mcxt() })
         .b(0, true);
     unsafe { f1a2_try(3, &mut rf)? };
     unsafe {
@@ -591,7 +592,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_filter_add_page(
         .i(2, 7)
         .p(0, f)
         .u(0, blk)
-        .p(1, offmask.cast_mut().cast())
+        .p(1, offmask.cast_mut())
         .b(0, false);
     status_from_res(unsafe { f1a2_try(3, &mut r) }, eb)
 }
@@ -605,13 +606,12 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
 ) -> Result<(), SiftError> {
     let (rel, _) = unsafe { open_rel_must_exist(relid, is_table)? };
     let res = (|| -> Result<(), SiftError> {
-        let heap_att = unsafe { heap_attribute(rel, is_table, att)? };
+        let heap_att = unsafe { heap_attribute(rel.cast(), is_table, att)? };
         let mut inp: SiftAggInputC = unsafe { MaybeUninit::zeroed().assume_init() };
         let mut rini = SiftF1APgReq::sub(1)
             .i(1, 0)
             .i(2, 5)
-            .p(0, ptr::from_mut(&mut inp).cast())
-            .p(1, rel)
+            .ptrs((ptr::from_mut(&mut inp), rel))
             .b(0, is_table)
             .b(1, !is_table);
         unsafe { f1a2_try(3, &mut rini)? };
@@ -628,10 +628,8 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
         let mut rso = SiftF1APgReq::sub(0)
             .i(1, 1)
             .i(2, 4)
-            .p(0, unsafe { cur_mcxt() }.cast())
-            .p(1, snap)
-            .p(2, ptr::from_mut(&mut inp).cast())
-            .p(4, ptr::from_mut(&mut scan).cast());
+            .ptrs((unsafe { cur_mcxt() }, snap, ptr::from_mut(&mut inp)))
+            .p(4, ptr::from_mut(&mut scan));
         unsafe { f1a2_try(3, &mut rso)? };
         let src = rso.p[2];
         let loop_res = (|| -> Result<(), SiftError> {
@@ -640,8 +638,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
                 let mut rnx = SiftF1APgReq::sub(0)
                     .i(1, 1)
                     .i(2, 5)
-                    .p(0, src)
-                    .p(1, ptr::from_mut(&mut b).cast())
+                    .ptrs((src, ptr::from_mut(&mut b)))
                     .b(0, true);
                 unsafe { f1a2_try(3, &mut rnx)? };
                 if !rnx.b[1] {
@@ -659,10 +656,10 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
                         .i(2, 5)
                         .p(0, src)
                         .u64v(0, unsafe { *b.tag.add(r) })
-                        .p(1, ptr::from_ref(&heap_att).cast_mut().cast())
+                        .p(1, ptr::from_ref(&heap_att).cast_mut())
                         .i(3, 1)
-                        .p(2, ptr::from_mut(&mut val).cast())
-                        .p(3, ptr::from_mut(&mut isnull).cast());
+                        .p(2, ptr::from_mut(&mut val))
+                        .p(3, ptr::from_mut(&mut isnull));
                     unsafe { f1a2_try(3, &mut rft)? };
                     if !rft.b[3] {
                         continue;
@@ -680,12 +677,12 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
         let _ = unsafe { f1a2_try(3, &mut rcl) };
         loop_res
     })();
-    let _ = unsafe { relation_close(rel, NO_LOCK) };
+    let _ = unsafe { relation_close(rel.cast(), NO_LOCK) };
     res
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_test_f1_ops(fcinfo: *mut c_void) -> usize {
+pub unsafe extern "C" fn sift_rs_test_f1_ops(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     unsafe {
         pg_result_out(ptr::null_mut(), 0usize, |out| {
             sift_rs_f1_ext_test_sql(0, fcinfo, out)
@@ -694,7 +691,7 @@ pub unsafe extern "C" fn sift_rs_test_f1_ops(fcinfo: *mut c_void) -> usize {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_test_f1_topn(fcinfo: *mut c_void) -> usize {
+pub unsafe extern "C" fn sift_rs_test_f1_topn(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     unsafe {
         pg_result_out(ptr::null_mut(), 0usize, |out| {
             sift_rs_f1_ext_test_sql(1, fcinfo, out)
@@ -703,7 +700,7 @@ pub unsafe extern "C" fn sift_rs_test_f1_topn(fcinfo: *mut c_void) -> usize {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_test_f1_unnest(fcinfo: *mut c_void) -> usize {
+pub unsafe extern "C" fn sift_rs_test_f1_unnest(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     unsafe {
         pg_result_out(ptr::null_mut(), 0usize, |out| {
             sift_rs_f1_ext_test_sql(2, fcinfo, out)
@@ -712,7 +709,7 @@ pub unsafe extern "C" fn sift_rs_test_f1_unnest(fcinfo: *mut c_void) -> usize {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_test_f1_match(fcinfo: *mut c_void) -> usize {
+pub unsafe extern "C" fn sift_rs_test_f1_match(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     unsafe {
         pg_result_out(ptr::null_mut(), 0usize, |out| {
             sift_rs_f1_ext_test_sql(3, fcinfo, out)
@@ -732,7 +729,7 @@ unsafe fn put_row<const N: usize>(
     crate::common::check_host_st(st, &eb2)
 }
 
-unsafe fn heap_attribute(rel: *mut c_void, is_table: bool, att: c_int) -> Result<i16, SiftError> {
+unsafe fn heap_attribute(rel: *mut HostRel, is_table: bool, att: c_int) -> Result<i16, SiftError> {
     let rm = unsafe { rel_meta_info(rel)? };
     let heap_att = if is_table {
         att as i16

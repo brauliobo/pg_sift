@@ -3,7 +3,7 @@
 use super::*;
 
 unsafe fn cd_check_record_granules(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     spec: *const c_void,
     record: *const SiftDerivedRecord,
@@ -69,7 +69,7 @@ unsafe fn cd_check_record_granules(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_cd_record_current(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     spec: *const c_void,
     record: *const SiftDerivedRecord,
@@ -95,7 +95,7 @@ pub(crate) unsafe fn sift_preagg_cd_record_current(
 }
 
 unsafe fn cd_walk_source(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     spec: *const c_void,
     plan: *const c_void,
@@ -112,7 +112,7 @@ unsafe fn cd_walk_source(
         let pgen = (*source).part.part_gen;
         let by_granule = (*ledger).header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
         let cd_map = sift_preagg_cd_load_part(
-            base_rel,
+            base_rel.cast(),
             plan,
             (*source).part_id,
             pgen,
@@ -162,7 +162,7 @@ unsafe fn cd_walk_source(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_cd_source_current(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     spec: *const c_void,
     plan: *const c_void,
@@ -196,7 +196,7 @@ pub(crate) unsafe fn sift_preagg_cd_source_current(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_cd_dirty_granules(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     spec: *const c_void,
     plan: *const c_void,
@@ -231,7 +231,7 @@ pub(crate) unsafe fn sift_preagg_cd_dirty_granules(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_rollup_partials(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     spec: *const c_void,
     dicts: *const *const SiftDictEnc,
     ng: u32,
@@ -287,7 +287,7 @@ pub(crate) unsafe fn sift_preagg_rollup_partials(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_preagg_cd_part_dv(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     old: *const SiftDerivedRecord,
     dir: *const CSiftGranuleDesc,
     ng: u32,
@@ -328,7 +328,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_cd_part_dv(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_dicts_match(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     old: *const SiftDerivedRecord,
     part: *const c_void,
     spec: *const c_void,
@@ -376,7 +376,7 @@ pub(crate) unsafe fn sift_preagg_dicts_match(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_preagg_image_deletes_preserved(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     old_rec: *const SiftDerivedRecord,
     part: *const c_void,
     old: *const c_void,

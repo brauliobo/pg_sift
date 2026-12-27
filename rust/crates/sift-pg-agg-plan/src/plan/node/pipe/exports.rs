@@ -257,11 +257,7 @@ pub unsafe fn sift_rs_pipe_count_active(
 ///
 /// # Safety
 /// `bits` and `mask` cover `VEC_WORDS`.
-pub unsafe fn sift_rs_pipe_mask_any_active(
-    bits: *const u64,
-    mask: *const u64,
-    n_raw: u16,
-) -> bool {
+pub unsafe fn sift_rs_pipe_mask_any_active(bits: *const u64, mask: *const u64, n_raw: u16) -> bool {
     // SAFETY: both pointers cover `VEC_WORDS`.
     let (b, m) = unsafe { (opt_slice(bits, VEC_WORDS), opt_slice(mask, VEC_WORDS)) };
     mask_any_active(b, m, n_raw)

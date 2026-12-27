@@ -527,7 +527,7 @@ pub(crate) fn store_filter_part_init(p: *mut CSiftStorePart) -> Result<bool, Sif
 // ---- `DynGranule` direct Rust implementation ----
 
 struct StoreDynHost<'a> {
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     schema: *const CSiftColSchema,
     dp: *const c_void,
     preds: &'a [CSiftDynPred],
@@ -619,7 +619,7 @@ impl DynGranule for StoreDynHost<'_> {
 }
 
 pub(crate) fn dyn_prune_granule_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     schema: *const CSiftColSchema,
     pin: *mut CSiftF2PartPin,
     dyn_preds: *const CSiftDynPred,
@@ -720,7 +720,7 @@ impl GranuleFacts for StorePruneHost {
         }
         let pr = unsafe { o.preds.add(pred) };
         let cdef = unsafe { (*(*s.store).schema).cols.add((*pr).col as usize) };
-        let pset = unsafe { s.psets.cast::<u8>().add(pred * SIFT_PRED_SET_BYTES).cast() };
+        let pset = unsafe { s.psets.byte_add(pred * SIFT_PRED_SET_BYTES).cast() };
         let z = unsafe { zbase.add(self.g as usize) };
         let zv =
             unsafe { sift_f2_zone_verdict(cdef.cast(), pr.cast(), z, self.nrows, has_exc, pset) };

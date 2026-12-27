@@ -5,7 +5,7 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{
@@ -95,20 +95,25 @@ const _: () = assert!(size_of::<CSiftPartCodecs>() == 48);
 const _: () = assert!(size_of::<CSiftChunk>() == 88);
 
 #[inline]
-unsafe fn sift_part_codec_dicts(rel: *mut c_void, part: *const CSiftPart) -> *const CSiftPartDicts {
-    (unsafe { crate::host::sift_part_codec_dicts(rel, part.cast()) }).cast()
+unsafe fn sift_part_codec_dicts(
+    rel: *mut HostRel,
+    part: *const CSiftPart,
+) -> *const CSiftPartDicts {
+    (unsafe { crate::host::sift_part_codec_dicts(rel.cast(), part.cast()) }).cast()
 }
 
 #[inline]
 pub unsafe fn sift_part_read_granule_into(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     g: u32,
     want: *const bool,
     gd: *const CGranuleDesc,
     dst: *mut c_char,
 ) {
-    unsafe { crate::host::sift_part_read_granule_into(rel, part.cast(), g, want, gd.cast(), dst) };
+    unsafe {
+        crate::host::sift_part_read_granule_into(rel.cast(), part.cast(), g, want, gd.cast(), dst)
+    };
 }
 
 use crate::f2::storage::compact::sink::sift_granule_open_part;
@@ -140,7 +145,7 @@ use super::pg_leaves::sift_f2c_hyb_cdict_register;
 /// # Safety
 /// `rel`, `dom_part`, and `dp` must be valid.
 pub(crate) unsafe fn hyb_adopt_codecs_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     dom_part: *const CSiftPart,
     dp: *mut CSiftHybridDictPlan,
     nc: c_int,
@@ -254,7 +259,7 @@ pub(crate) unsafe fn hyb_remap_chunk_try(
             *raw_rec_out = raw_rec;
             *nchunks_out = nchunks;
             *nrows_out = u32::from((*v.hdr).nrows);
-            let chunks_ptr = v.hdr.cast::<u8>().add(16).cast::<CSiftChunkRef>();
+            let chunks_ptr = v.hdr.byte_add(16).cast::<CSiftChunkRef>();
             ptr::copy_nonoverlapping(chunks_ptr, refs_out, nchunks as usize);
         })
     }

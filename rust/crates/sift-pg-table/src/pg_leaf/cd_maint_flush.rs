@@ -9,7 +9,7 @@ pub unsafe fn cdf_item_part_id(cd_p: *const c_void, ord: *const c_int, idx: c_in
 }
 
 pub unsafe fn cdf_conflict_in_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     p: *const u32,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
@@ -60,7 +60,7 @@ pub unsafe fn cdf_compact_stage_try(
 }
 
 fn cdf_relocate_stale(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     ts: *mut c_void,
     cd_p: *mut CSiftColDeltaStage,
@@ -144,7 +144,7 @@ fn cdf_relocate_stale(
 }
 
 fn cdf_append_locked(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: &CSiftPartitionEntry,
     b: *mut CSiftColDeltaBatch,
     next: u64,
@@ -194,7 +194,7 @@ fn cdf_append_locked(
 }
 
 fn cdf_table_fallback(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store_p: *mut c_void,
     cd_p: *const CSiftColDeltaStage,
     ord: *const c_int,
@@ -208,7 +208,7 @@ fn cdf_table_fallback(
     })?;
     let mut fb_io = CSiftF2PgIo {
         a: 0,
-        p0: rel,
+        p0: rel.cast(),
         ..Default::default()
     };
     cd_op(6, &mut fb_io)?;
@@ -370,7 +370,7 @@ fn cdf_table_fallback(
                             };
                             let mut pio = CSiftF2PgIo {
                                 a: 3,
-                                p0: rel,
+                                p0: rel.cast(),
                                 p1: vs,
                                 p2: ptr::from_mut(&mut pt).cast(),
                                 p3: rcx,
@@ -499,7 +499,7 @@ fn cdf_table_fallback(
 }
 
 fn cdf_run_stable(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: &CSiftPartitionEntry,
     cd_p: *const CSiftColDeltaStage,
     ord: *const c_int,
@@ -565,7 +565,7 @@ fn cdf_release_and_gate(
 }
 
 pub unsafe fn cdf_flush_part_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store_p: *mut c_void,
     ts: *mut c_void,
     cd_p: *mut c_void,

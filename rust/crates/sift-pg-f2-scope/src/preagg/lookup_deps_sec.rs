@@ -122,7 +122,7 @@ unsafe fn validate_rdep_tail(
         return c"the reverse dependency directory lies outside the section".as_ptr();
     }
     // SAFETY: `rdep_off <= len` lies within `sec`.
-    let rdep_ptr = unsafe { sec.cast::<u8>().add(rdep_off as usize).cast::<c_void>() };
+    let rdep_ptr = unsafe { sec.byte_add(rdep_off as usize).cast::<c_void>() };
     if header_only {
         // SAFETY: `rdep_ptr` covers `len - rdep_off` readable bytes.
         unsafe { sift_rdep_validate_header(rdep_ptr, len - rdep_off) }
@@ -195,8 +195,7 @@ pub unsafe extern "C" fn sift_deps_sec_validate(
     // SAFETY: `h.directory_off + ngranules * 64 <= len`.
     let slots = unsafe {
         slice::from_raw_parts(
-            sec.cast::<u8>()
-                .add(h.directory_off as usize)
+            sec.byte_add(h.directory_off as usize)
                 .cast::<SiftLookupDepsSlot>(),
             ngranules as usize,
         )
@@ -212,7 +211,7 @@ pub unsafe extern "C" fn sift_deps_sec_validate(
             // SAFETY: `s.refs_off + s.refs_len <= payload_end <= len`.
             let perr = unsafe {
                 sift_deps_pooled_refs_validate(
-                    sec.cast::<u8>().add(s.refs_off as usize).cast::<c_char>(),
+                    sec.byte_add(s.refs_off as usize).cast::<c_char>(),
                     s.refs_len,
                     pool_nstrings,
                 )

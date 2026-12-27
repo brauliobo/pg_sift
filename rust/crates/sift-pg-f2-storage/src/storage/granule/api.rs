@@ -17,7 +17,7 @@ use crate::f2::storage::abi::consts::{
 };
 
 unsafe fn sift_part_open_desc(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     d: *const SiftPartDesc,
     part_id: u32,
 ) -> *mut CSiftPart {
@@ -28,7 +28,7 @@ unsafe fn sift_part_open_desc(
 
 #[inline]
 unsafe fn sift_manifest_read_range(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     lo: *const c_void,
     hi: *const c_void,
 ) -> CSiftManifestRead {
@@ -43,7 +43,7 @@ unsafe fn sift_manifest_read_range(
 
 #[inline]
 unsafe fn sift_manifest_read_parts(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const CSiftPartitionEntry,
     nparts: *mut c_int,
 ) -> *mut SiftPartDesc {
@@ -62,7 +62,7 @@ use crate::f2::storage::compact::exec_core::adopt_api::sift_part_granule_dir;
 /// # Safety
 /// `rel`, `d`, and `arg` (`ReturnSetInfo *`) must be valid.
 pub(crate) unsafe fn sift_f2_granules_emit_part(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     d: *const SiftPartDesc,
     arg: *mut c_void,
@@ -114,7 +114,7 @@ pub(crate) unsafe fn sift_f2_granules_emit_part(
 ///
 /// # Safety
 /// `rel` and `rsi` must be valid.
-pub(crate) unsafe fn sift_f2_granules_walk_manifest(rel: *mut c_void, rsi: *mut c_void) {
+pub(crate) unsafe fn sift_f2_granules_walk_manifest(rel: *mut sift_abi::HostRel, rsi: *mut c_void) {
     // SAFETY: zero live `Drop` locals; reads manifest partitions and parts.
     unsafe {
         let mr = sift_manifest_read_range(rel, ptr::null(), ptr::null());

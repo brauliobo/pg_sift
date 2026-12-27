@@ -70,7 +70,7 @@ pub struct CSiftQuery {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftIndexState {
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
     pub dir: *mut c_void,
     pub analyzer: *mut c_void,
     pub nfields: c_int,

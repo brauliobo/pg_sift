@@ -119,7 +119,7 @@ fn scan_seg_candidates(
 }
 
 fn scan_wbuf_candidates(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     entry: &SiftSegEntry,
     term: &[u8; SIFT_UNIQUE_TERM_BYTES],
     mut hash: u32,
@@ -173,8 +173,8 @@ struct CachedSeg {
 }
 
 struct Prober {
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut sift_abi::HostRel,
+    heap: *mut sift_abi::HostRel,
     info: *mut c_void,
     estate: *mut c_void,
     slot: *mut c_void,
@@ -188,7 +188,11 @@ struct Prober {
 }
 
 impl Prober {
-    fn open(heap: *mut c_void, index: *mut c_void, segcx: *mut c_void) -> Result<Self, SiftError> {
+    fn open(
+        heap: *mut sift_abi::HostRel,
+        index: *mut sift_abi::HostRel,
+        segcx: *mut c_void,
+    ) -> Result<Self, SiftError> {
         let (mut info, mut estate, mut slot, mut fetch, mut pred) = (
             ptr::null_mut(),
             ptr::null_mut(),
@@ -531,8 +535,8 @@ fn unique_check_impl(
 }
 
 pub(crate) fn unique_twins_vec(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut sift_abi::HostRel,
+    heap: *mut sift_abi::HostRel,
     keys: *const c_void,
     nkeys: c_int,
 ) -> Result<Vec<u64>, SiftError> {
@@ -579,8 +583,8 @@ pub(crate) fn unique_twins_vec(
 /* ---- Build-time unique checker (`SiftUniqueBuild`) ---- */
 
 pub(crate) struct UniqueBuilder {
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     desc: *mut c_void,
     sort: *mut c_void,
     put: *mut c_void,
@@ -589,8 +593,8 @@ pub(crate) struct UniqueBuilder {
 
 impl UniqueBuilder {
     pub(crate) fn begin(
-        heap: *mut c_void,
-        index: *mut c_void,
+        heap: *mut sift_abi::HostRel,
+        index: *mut sift_abi::HostRel,
         cx: *mut c_void,
         budget: usize,
     ) -> Result<Self, SiftError> {
@@ -711,8 +715,8 @@ impl Drop for UniqueBuilder {
 /* ---- Direct C-linkage entrypoints (non-dlsym) ---- */
 
 pub unsafe fn sift_bm25_unique_probe(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     cx: *mut c_void,
 ) -> *mut c_void {
     pg_call(index, || {
@@ -756,7 +760,7 @@ pub unsafe fn sift_bm25_unique_check(
     })
 }
 
-pub unsafe fn sift_bm25_unique_release(index: *mut c_void, key: u64) {
+pub unsafe fn sift_bm25_unique_release(index: *mut sift_abi::HostRel, key: u64) {
     pg_call(index, || {
         let (blk, off) = key_lock_tid(key);
         unsafe { unique_lock_tid_rs(index, blk, off, true) }

@@ -5,7 +5,7 @@ use super::{chunk_cow, chunk_planes_io, map_cells, scan_storage};
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_realloc};
@@ -343,7 +343,7 @@ pub(crate) fn scope_write_try_mark_reused(
 #[repr(C)]
 pub(crate) struct ScopePartsRelPrefix {
     pub(crate) _predicate: *mut c_void,
-    pub(crate) rel: *mut c_void,
+    pub(crate) rel: *mut HostRel,
 }
 
 #[inline]
@@ -352,7 +352,7 @@ pub(crate) unsafe fn parts_rel(p: *const ScopePartsRelPrefix) -> *mut c_void {
         ptr::null_mut()
     } else {
         // SAFETY: `p` is a valid `SiftF2ScopeParts` whose 2nd pointer field is `Relation rel`.
-        unsafe { (*p).rel }
+        unsafe { (*p).rel.cast() }
     }
 }
 
@@ -361,7 +361,7 @@ pub(crate) struct ScopeCursorRelPrefix {
     _input: *mut c_void,
     _file: *mut c_void,
     _cx: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
 }
 
 #[inline]
@@ -370,14 +370,14 @@ pub(crate) unsafe fn cursor_rel(s: *const ScopeCursorRelPrefix) -> *mut c_void {
         ptr::null_mut()
     } else {
         // SAFETY: `s` is a valid `SiftScopeCursor` whose 4th pointer field is `Relation rel`.
-        unsafe { (*s).rel }
+        unsafe { (*s).rel.cast() }
     }
 }
 
 #[repr(C)]
 pub(crate) struct ScopeFuseIndexPrefix {
-    _heap: *mut c_void,
-    index: *mut c_void,
+    _heap: *mut sift_abi::HostRel,
+    index: *mut HostRel,
 }
 
 #[inline]
@@ -386,7 +386,7 @@ pub(crate) unsafe fn fuse_index(fz: *const ScopeFuseIndexPrefix) -> *mut c_void 
         ptr::null_mut()
     } else {
         // SAFETY: `fz` is a valid `SiftF2ScopeFuse` whose 2nd pointer field is `Relation index`.
-        unsafe { (*fz).index }
+        unsafe { (*fz).index.cast() }
     }
 }
 
@@ -481,7 +481,7 @@ pub(crate) unsafe fn mcxt_create_child(
 /// `rel` must be null or a valid PG `Relation`.
 #[inline]
 pub(crate) unsafe fn mcxt_create_switch(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     name: &core::ffi::CStr,
     exact: bool,
 ) -> (*mut c_void, *mut c_void) {
@@ -575,13 +575,13 @@ pub(crate) fn union_u16(a: &[u16], b: &[u16], out: &mut [u16]) -> u32 {
 ///
 /// # Safety
 /// `rel` and `summary` must be valid PG `Relation` handles.
-pub(crate) unsafe fn horizon_begin_pair(rel: *mut c_void, summary: *mut c_void) {
-    if summary != rel {
+pub(crate) unsafe fn horizon_begin_pair(rel: *mut HostRel, summary: *mut c_void) {
+    if summary != rel.cast() {
         // SAFETY: begins horizon read on `rel` and `summary`, rolling back `rel` on failure.
         unsafe {
             sift_pg_base::pg::frame::pg_rs_call(rel, |eb| {
                 crate::try_status!(super::pg_host::sift_pg_horizon_vac_begin(rel, eb));
-                let s2 = super::pg_host::sift_pg_horizon_vac_begin(summary, eb);
+                let s2 = super::pg_host::sift_pg_horizon_vac_begin(summary.cast(), eb);
                 if s2 != SiftStatus::Ok {
                     crate::host::sift_horizon_vacuum_read_end(rel);
                     return s2;

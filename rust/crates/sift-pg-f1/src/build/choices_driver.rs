@@ -6,7 +6,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use std::ffi::CString;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::bm::{
@@ -54,7 +54,7 @@ struct FoundItem {
 }
 
 struct DeriveState {
-    index: *mut c_void,
+    index: *mut HostRel,
     kinds: c_int,
     mcxt: *mut HostMemCtx,
     rows_ptr: *const SiftMsgRowC,
@@ -138,8 +138,8 @@ unsafe extern "C" fn caps_add_cb(ctx: *mut c_void, id: *const c_char, val: *cons
 }
 
 fn derive_all(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     kinds: c_int,
 ) -> Result<(Vec<FoundItem>, c_int, *const c_char), SiftError> {
     let mut init = CpgCall::default().p(0, index);
@@ -161,7 +161,7 @@ fn derive_all(
     let ko = d.opt_str(0)?;
     if let Some(aa) = after_auto(ko) {
         let aas = cstr_opt(aa);
-        let mut sc = CpgCall::default().p(0, heap).p(1, index);
+        let mut sc = CpgCall::default().ptrs((heap, index));
         let scs = if !heap.is_null() {
             unsafe { ch_op(3, &mut sc) }?;
             cstr_opt(sc.p[2].cast())
@@ -336,7 +336,7 @@ fn derive_all(
         }
     }
     // 10. track
-    let mut tr_c = CpgCall::default().p(0, heap).p(1, index);
+    let mut tr_c = CpgCall::default().ptrs((heap, index));
     unsafe { ch_op(8, &mut tr_c) }?;
     let rk_s = cstr_opt(tr_c.p[2].cast());
     if tr_c.b[0] {
@@ -391,10 +391,10 @@ fn derive_all(
     }
     // 13-14. foreign_keys & hot_updates
     if !heap.is_null() {
-        let mut fk_c = CpgCall::default().p(0, heap).p(1, index);
+        let mut fk_c = CpgCall::default().ptrs((heap, index));
         unsafe { ch_op(10, &mut fk_c) }?;
         d.add_nonempty(c"foreign-key-not-indexed", fk_c.p[2].cast())?;
-        let mut hu_c = CpgCall::default().p(0, heap).p(1, index);
+        let mut hu_c = CpgCall::default().ptrs((heap, index));
         unsafe { ch_op(11, &mut hu_c) }?;
         let nh = hu_c.i[0].max(0) as usize;
         let names = unsafe { crate::guard::opt_slice(hu_c.p[2].cast::<*const c_char>(), nh) };
@@ -413,10 +413,11 @@ fn derive_all(
     }
     // 15. caps
     if (d.kinds & SIFT_CHOICE_CAP) != 0 {
-        let mut cap_c = CpgCall::default()
-            .p(0, index)
-            .p(1, (caps_add_cb as *const ()).cast_mut().cast())
-            .p(2, ptr::from_mut(&mut d).cast());
+        let mut cap_c = CpgCall::default().ptrs((
+            index,
+            (caps_add_cb as *const ()).cast_mut(),
+            ptr::from_mut(&mut d),
+        ));
         unsafe { ch_op(12, &mut cap_c) }?;
     }
     // scope minor
@@ -436,14 +437,14 @@ fn derive_all(
 }
 
 pub(crate) fn choices_say_impl(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     kinds: c_int,
     build: bool,
 ) -> Result<(), SiftError> {
     let (found, minor, minor_choice) = derive_all(heap, index, kinds)?;
     if build {
-        let mut sl = CpgCall::default().p(0, heap).p(1, index);
+        let mut sl = CpgCall::default().ptrs((heap, index));
         unsafe { ch_op(14, &mut sl) }?;
     }
     if found.is_empty() {
@@ -497,12 +498,13 @@ pub(crate) fn choices_say_impl(
                 &mut dneed,
             );
         }
-        let mut say = CpgCall::default()
-            .p(0, index)
-            .p(1, name.cast())
-            .p(2, head.as_mut_ptr().cast())
-            .p(3, detail.as_mut_ptr().cast())
-            .p(4, minor_choice.cast_mut().cast());
+        let mut say = CpgCall::default().ptrs((
+            index,
+            name,
+            head.as_mut_ptr(),
+            detail.as_mut_ptr(),
+            minor_choice.cast_mut(),
+        ));
         say.p[5] = if minor > 0 {
             unsafe { sift_rs_bld_minor_lib(minor) }.cast_mut().cast()
         } else {
@@ -519,35 +521,33 @@ pub(crate) fn choices_say_impl(
     Ok(())
 }
 
-pub(crate) fn index_choices_impl(fcinfo: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn index_choices_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     let mut op = CpgCall::default().p(0, fcinfo);
     unsafe { ch_op(18, &mut op) }?;
     let (index, heap, qname) = (op.p[1], op.p[2], op.p[3]);
     let res = (|| -> Result<(), SiftError> {
-        let (found, _, _) = derive_all(heap, index, SIFT_CHOICE_ALL)?;
+        let (found, _, _) = derive_all(heap.cast(), index.cast(), SIFT_CHOICE_ALL)?;
         for f in &found {
             let mut put = CpgCall::default()
-                .p(0, fcinfo)
-                .p(1, f.row.cast_mut().cast())
-                .p(2, f.value.as_ptr().cast_mut().cast())
+                .ptrs((fcinfo, f.row.cast_mut(), f.value.as_ptr().cast_mut()))
                 .p(
                     3,
                     f.cost
                         .as_ref()
-                        .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()),
+                        .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut()),
                 )
                 .p(4, qname);
             unsafe { ch_op(19, &mut put) }?;
         }
         Ok(())
     })();
-    let mut cl = CpgCall::default().p(0, heap).p(1, index);
+    let mut cl = CpgCall::default().ptrs((heap, index));
     let cl_res = unsafe { ch_op(20, &mut cl) };
     res?;
     cl_res
 }
 
-pub(crate) fn help_impl(fcinfo: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn help_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     let mut h = CpgCall::default().p(0, fcinfo);
     unsafe { ch_op(21, &mut h) }?;
     let (rsi, rows_ptr, nrows, all, slug) = (

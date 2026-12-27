@@ -3,7 +3,7 @@ use super::*;
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe fn sift_rs_col_check_access(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     flags: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -14,7 +14,7 @@ pub unsafe fn sift_rs_col_check_access(
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe fn sift_rs_col_open_table(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     schema: *const SiftColSchema,
     dir: *mut c_void,
     layouts: *const *const SiftColSchema,
@@ -31,8 +31,8 @@ pub unsafe fn sift_rs_col_open_table(
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_open(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     snapshot: *mut c_void,
     mcxt: *mut HostMemCtx,
     flags: u32,

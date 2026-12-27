@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 use core::sync::atomic::{Ordering, fence};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::CPartDesc;
@@ -80,7 +80,7 @@ fn unhold(e: *mut c_void) {
     release_unpin(e);
 }
 
-fn find_held(t: *mut c_void, rel: *mut c_void, part_id: u64) -> Result<*mut c_void, SiftError> {
+fn find_held(t: *mut c_void, rel: *mut HostRel, part_id: u64) -> Result<*mut c_void, SiftError> {
     if t.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -91,7 +91,7 @@ fn find_held(t: *mut c_void, rel: *mut c_void, part_id: u64) -> Result<*mut c_vo
     hold(e)
 }
 
-fn claim_held(t: *mut c_void, rel: *mut c_void, part_id: u64) -> Result<*mut c_void, SiftError> {
+fn claim_held(t: *mut c_void, rel: *mut HostRel, part_id: u64) -> Result<*mut c_void, SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let loc = unsafe { sift_r3_uniq_rel_locator(rel) };
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -101,7 +101,7 @@ fn claim_held(t: *mut c_void, rel: *mut c_void, part_id: u64) -> Result<*mut c_v
 
 fn hot_entry(
     t: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
@@ -195,7 +195,7 @@ unsafe extern "C" fn add_stamp_cb(ctx: *mut c_void, _blk: u32, pg: *const c_char
         }
         st.count = st.count.wrapping_add(prows as u64);
         // max_xid is at offset 24 of CChainStamp (which is _pad[1..3] -> u64 at offset 24)
-        let mx_p = (st as *mut CChainStamp).cast::<u8>().add(24).cast::<u64>();
+        let mx_p = (st as *mut CChainStamp).byte_add(24).cast::<u64>();
         if *mx_p == 0 || max_xid > *mx_p {
             *mx_p = max_xid;
         }
@@ -203,7 +203,7 @@ unsafe extern "C" fn add_stamp_cb(ctx: *mut c_void, _blk: u32, pg: *const c_char
 }
 
 pub(crate) fn lock_range_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
@@ -238,7 +238,7 @@ pub(crate) fn lock_range_impl(
 }
 
 pub(crate) fn hot_flush_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     spec: *const c_void,
@@ -300,7 +300,7 @@ pub(crate) fn hot_flush_impl(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_slab_is_dir(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     _part_id: u64,
     blk: u32,
     out: *mut bool,
@@ -320,7 +320,7 @@ pub unsafe fn sift_r3_l0_slab_is_dir(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_dir_pages(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     anchor: u32,
     visit: unsafe extern "C" fn(*mut c_void, u32, *const c_char),
@@ -334,7 +334,7 @@ pub unsafe fn sift_r3_l0_dir_pages(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_slab_units(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     anchor: u32,
     visit: unsafe extern "C" fn(*mut c_void, u32),
@@ -346,7 +346,7 @@ pub unsafe fn sift_r3_l0_slab_units(
 }
 
 unsafe fn scan_dir_with_cb<T: Default>(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     anchor: u32,
     cb: unsafe extern "C" fn(*mut c_void, u32, *const c_char),
@@ -362,7 +362,7 @@ unsafe fn scan_dir_with_cb<T: Default>(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_dir_rows(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     anchor: u32,
     out: *mut u64,
@@ -377,7 +377,7 @@ pub unsafe fn sift_r3_l0_dir_rows(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_dir_stamp(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     anchor: u32,
     out: *mut CChainStamp,
@@ -392,7 +392,7 @@ pub unsafe fn sift_r3_l0_dir_stamp(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_settle(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     e: *const c_void,
@@ -476,7 +476,7 @@ pub unsafe fn sift_r3_l0_settle(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_l0_hot_active(rel: *mut c_void, part_id: u64) -> bool {
+pub unsafe fn sift_l0_hot_active(rel: *mut HostRel, part_id: u64) -> bool {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let t = unsafe { sift_r3_l0_hot_table_try_c() };
     let Ok(shm) = find_held(t, rel, part_id) else {
@@ -493,7 +493,7 @@ pub unsafe fn sift_l0_hot_active(rel: *mut c_void, part_id: u64) -> bool {
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn hot_write_guarded(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
@@ -537,7 +537,7 @@ unsafe fn hot_write_guarded(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_hot_refs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
@@ -571,7 +571,7 @@ pub unsafe fn sift_r3_l0_hot_refs(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_hot_batches(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
@@ -606,7 +606,7 @@ pub unsafe fn sift_r3_l0_hot_batches(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_lock_busy(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     out: *mut bool,
 ) -> Result<(), SiftError> {
@@ -631,7 +631,7 @@ pub unsafe fn sift_r3_l0_lock_busy(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_lock_range(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
@@ -649,7 +649,7 @@ pub unsafe fn sift_r3_l0_lock_range(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_hot_test_hold_fatal(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
 ) -> Result<(), SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -672,7 +672,7 @@ pub unsafe fn sift_r3_l0_hot_test_hold_fatal(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_hot_test_draining(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     anchor: u32,
     out: *mut u32,
@@ -689,7 +689,7 @@ pub unsafe fn sift_r3_l0_hot_test_draining(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_hot_test_promote(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     href: bool,
     out: &mut bool,
@@ -743,7 +743,7 @@ pub unsafe fn sift_r3_l0_hot_test_promote(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_l0_hot_test_holders(rel: *mut c_void, part_id: u64) -> u32 {
+pub unsafe fn sift_l0_hot_test_holders(rel: *mut HostRel, part_id: u64) -> u32 {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let t = unsafe { sift_r3_l0_hot_table_try_c() };
     let Ok(shm) = find_held(t, rel, part_id) else {

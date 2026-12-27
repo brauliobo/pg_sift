@@ -60,7 +60,7 @@ pub unsafe extern "C" fn sift_col_leaf_clustering(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_emit_clustering_row(
     rsi: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     c: c_int,
     def: *const SiftColDef,
     units: i64,

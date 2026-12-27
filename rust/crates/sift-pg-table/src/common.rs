@@ -338,7 +338,7 @@ pub const SIFT_ASK_ROUNDS: i32 = 4;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftXidAsk {
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub n: i32,
     pub nq: i32,
     pub rounds: i32,
@@ -519,7 +519,7 @@ pub fn raise_pg_err(
 /// Must be called from a PostgreSQL backend thread; `rel` is null or a valid `Relation`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn tbl_pg_void(rel: *mut c_void, f: impl FnOnce() -> Result<(), SiftError>) {
+pub unsafe fn tbl_pg_void(rel: *mut sift_abi::HostRel, f: impl FnOnce() -> Result<(), SiftError>) {
     // SAFETY: `pg_rs_call` pushes/pops `SiftFfiFrame` and diverges only after `f` drops.
     unsafe {
         crate::types::pg_rs_call(rel, |eb| crate::guard::run_ffi(eb, f));
@@ -533,7 +533,7 @@ pub unsafe fn tbl_pg_void(rel: *mut c_void, f: impl FnOnce() -> Result<(), SiftE
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn tbl_pg_val<T: Default>(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     f: impl FnOnce() -> Result<T, SiftError>,
 ) -> T {
     let mut out = T::default();
@@ -556,7 +556,7 @@ pub unsafe fn tbl_pg_val<T: Default>(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn tbl_pg_ptr<T>(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     f: impl FnOnce() -> Result<*mut T, SiftError>,
 ) -> *mut T {
     let mut out: *mut T = ptr::null_mut();
@@ -579,7 +579,7 @@ pub unsafe fn tbl_pg_ptr<T>(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn tbl_pg_cptr<T>(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     f: impl FnOnce() -> Result<*const T, SiftError>,
 ) -> *const T {
     let mut out: *const T = ptr::null();
@@ -601,7 +601,7 @@ pub unsafe fn tbl_pg_cptr<T>(
 /// Must be called from a PostgreSQL backend thread; `rel` is null or a valid `Relation`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn rs_void(rel: *mut c_void, f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) {
+pub unsafe fn rs_void(rel: *mut sift_abi::HostRel, f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) {
     // SAFETY: delegates to `pg_rs_call`.
     unsafe { crate::types::pg_rs_call(rel, f) };
 }
@@ -613,7 +613,7 @@ pub unsafe fn rs_void(rel: *mut c_void, f: impl FnOnce(*mut SiftErrBuf) -> SiftS
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn rs_out<T: Copy>(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     init: T,
     f: impl FnOnce(*mut T, *mut SiftErrBuf) -> SiftStatus,
 ) -> T {
@@ -749,7 +749,7 @@ pub use sift_pg_base::abi::sift_types::CSiftF2Spans;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTblF2Bulk {
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub store: *mut crate::types::CSiftF2Store,
     pub stage: *mut c_void,
     pub nrows: u64,
@@ -788,7 +788,7 @@ pub use sift_pg_base::pg::externs::sift_pg_xid_precedes;
 
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn tbl_pg_out<T>(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     mut out: T,
     f: impl FnOnce(&mut T) -> Result<(), SiftError>,
 ) -> T {

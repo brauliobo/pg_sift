@@ -2,8 +2,8 @@
 
 use crate::types::{CSiftColDeltaGranMap, CSiftXlog};
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::HostMemCtx;
 use sift_abi::ffi::CSiftExtent;
+use sift_abi::{HostMemCtx, HostRel};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -481,7 +481,7 @@ const _: () = assert!(core::mem::size_of::<crate::types::CSiftManifestPublish>()
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftManifestWalk {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub inl: *mut sift_f2_manifest::wire::SiftPartitionEntry,
     pub ninl: c_int,
     pub root: u32,
@@ -544,7 +544,7 @@ pub struct CSiftSourcePage {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStructRead {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub meta: i32,
     pub holdoff: u32,
     pub outer: *mut CSiftStructRead,
@@ -555,7 +555,7 @@ const _: () = assert!(core::mem::size_of::<crate::types::CSiftStructRead>() == 2
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftWalk {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub what: *const c_char,
     pub steps: u64,
     pub bound: u64,
@@ -567,7 +567,7 @@ pub struct StructReadGuard {
 }
 
 impl crate::types::StructReadGuard {
-    pub fn begin(rel: *mut c_void) -> Result<Self, sift_host::SiftError> {
+    pub fn begin(rel: *mut HostRel) -> Result<Self, sift_host::SiftError> {
         let mut inner = Box::new(crate::types::CSiftStructRead {
             rel: core::ptr::null_mut(),
             meta: sift_abi::pg::INVALID_BUFFER,
@@ -577,7 +577,7 @@ impl crate::types::StructReadGuard {
         crate::host::struct_read_push_inner(rel, &mut inner, false)?;
         Ok(Self { inner })
     }
-    pub fn lock(rel: *mut c_void) -> Result<Self, sift_host::SiftError> {
+    pub fn lock(rel: *mut HostRel) -> Result<Self, sift_host::SiftError> {
         let mut inner = Box::new(crate::types::CSiftStructRead {
             rel: core::ptr::null_mut(),
             meta: sift_abi::pg::INVALID_BUFFER,
@@ -607,7 +607,7 @@ pub struct CSiftF2Counts {
 }
 
 pub type SiftF2PartitionFn = unsafe extern "C" fn(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const sift_f2_manifest::wire::SiftPartitionEntry,
     tail: *const crate::types::CSiftPartTailView,
     parts: *const sift_f2_manifest::wire::SiftPartDesc,
@@ -618,7 +618,7 @@ pub type SiftF2PartitionFn = unsafe extern "C" fn(
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftNewPageLog {
-    pub index: *mut c_void,
+    pub index: *mut HostRel,
     pub x: CSiftXlog,
 }
 

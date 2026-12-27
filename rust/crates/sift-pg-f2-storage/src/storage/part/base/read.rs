@@ -3,7 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::CExtent;
@@ -55,7 +55,7 @@ fn check_range(part: *const c_void, off: u64, len: u64) -> Result<(), SiftError>
 }
 
 pub(crate) fn part_read_phys_bytes_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     phys_off: u64,
     len: u64,
@@ -93,7 +93,7 @@ pub(crate) fn part_read_phys_bytes_impl(
 }
 
 pub(crate) fn part_read_bytes_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     off: u64,
     len: u64,
@@ -131,7 +131,7 @@ pub(crate) fn part_read_bytes_impl(
 }
 
 fn read_stored_section(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     s: &CSecDirEntry,
 ) -> Result<*mut c_char, SiftError> {
@@ -197,7 +197,7 @@ fn decoded_slot(
 }
 
 fn blocked_dir(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
 ) -> Result<*mut c_void, SiftError> {
@@ -220,7 +220,7 @@ fn blocked_dir(
 }
 
 fn decoded_section(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
 ) -> Result<*const CSecDecoded, SiftError> {
@@ -254,7 +254,14 @@ fn decoded_section(
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let st = unsafe {
                 sift_r3_part_decomp_section_try(
-                    rel, part, sec, stored, cx, &mut len, &mut data, &mut eb,
+                    rel.cast(),
+                    part,
+                    sec,
+                    stored,
+                    cx,
+                    &mut len,
+                    &mut data,
+                    &mut eb,
                 )
             };
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -273,7 +280,7 @@ fn decoded_section(
 }
 
 fn part_read_section_bytes_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
     off: u64,
@@ -466,7 +473,7 @@ pub unsafe extern "C" fn sift_part_slice_ranges(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_phys_bytes(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     phys_off: u64,
     len: u64,
@@ -481,7 +488,7 @@ pub unsafe fn sift_r3_part_read_phys_bytes(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_bytes(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     off: u64,
     len: u64,
@@ -494,7 +501,7 @@ pub unsafe fn sift_r3_part_read_bytes(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_part_read_ranges(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     ranges: *const CByteRange,
     n: c_int,
@@ -594,7 +601,7 @@ pub unsafe extern "C" fn sift_r3_part_read_ranges(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_section_length(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
     out: *mut u64,
@@ -622,7 +629,7 @@ pub unsafe fn sift_r3_part_section_length(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_part_read_section(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     tag: u16,
     len_out: *mut u64,
@@ -673,7 +680,7 @@ pub unsafe extern "C" fn sift_r3_part_read_section(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_view_section(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
     out: *mut *const c_void,
@@ -694,7 +701,7 @@ pub unsafe fn sift_r3_part_view_section(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_section_prefix(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
     len: u64,
@@ -723,8 +730,9 @@ pub unsafe fn sift_r3_part_read_section_prefix(
         let stored = read_stored_section(rel, part, s)?;
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let st =
-            unsafe { sift_r3_part_decomp_prefix_try(rel, part, sec, stored, dst, len, &mut eb) };
+        let st = unsafe {
+            sift_r3_part_decomp_prefix_try(rel.cast(), part, sec, stored, dst, len, &mut eb)
+        };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { scope_free(stored.cast()) };
         if st != SiftStatus::Ok {
@@ -738,7 +746,7 @@ pub unsafe fn sift_r3_part_read_section_prefix(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_part_read_section_bytes(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
     off: u64,
@@ -754,7 +762,7 @@ pub unsafe extern "C" fn sift_r3_part_read_section_bytes(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_section_kept(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
     off: u64,

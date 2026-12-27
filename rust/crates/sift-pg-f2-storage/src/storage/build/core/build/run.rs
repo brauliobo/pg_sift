@@ -35,7 +35,7 @@ pub(super) unsafe fn write_part_rb(
         let mut desc: CPartDesc = core::mem::zeroed();
         crate::guard::host_try(|eb| {
             sift_r3_bld_part_write_rows_try(
-                b.index(),
+                b.index().cast(),
                 pid,
                 pgen,
                 SIFT_MAX_PART_LEVEL,
@@ -47,10 +47,7 @@ pub(super) unsafe fn write_part_rb(
         })?;
         *b_written(b).add(nw) = desc;
         *b.parts_written() += 1;
-        let nbytes = *(&desc as *const CPartDesc)
-            .cast::<u8>()
-            .add(72)
-            .cast::<u64>();
+        let nbytes = *(&desc as *const CPartDesc).byte_add(72).cast::<u64>();
         *b_tiny(b) |= nbytes <= SIFT_PACKED_SLOT_MAX_BYTES;
         *b_nwritten(b) = (nw + 1) as c_int;
         if nw + 1 == SIFT_PARTLIST_CAP {
@@ -169,7 +166,7 @@ pub(super) unsafe fn flush_stage_work(b: CBuildPtr) -> Result<(), SiftError> {
         })?;
         *b_nended(b) = 0;
         build_rowbuf_reset_impl(rb);
-        crate::guard::host_try(|eb| sift_r3_bs_shred_reset_keys_try(b.index(), eb))?;
+        crate::guard::host_try(|eb| sift_r3_bs_shred_reset_keys_try(b.index().cast(), eb))?;
         if alloc_bytes > (*rb).mem_bytes as usize {
             sift_r3_p1_mem_release_os(alloc_bytes - (*rb).mem_bytes as usize);
         }
@@ -235,7 +232,7 @@ pub(super) fn build_target_parts(
 }
 
 pub(crate) unsafe fn build_sample_plan(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     budget: usize,
     concurrent: bool,
 ) -> Result<CColSample, SiftError> {
@@ -310,8 +307,14 @@ pub(super) unsafe fn build_ranges(
                 boundary_inversion: false,
                 last: [0u8; SIFT_BOUND_BYTES],
             };
-            let visit_res =
-                sift_r3_bld_sample_visit_try(b.heap(), info, plan, &mut sample, sample_cx, &mut eb);
+            let visit_res = sift_r3_bld_sample_visit_try(
+                b.heap().cast(),
+                info,
+                plan,
+                &mut sample,
+                sample_cx,
+                &mut eb,
+            );
             if visit_res != SiftStatus::Ok {
                 sift_r3_bs_rowbuf_free(sample.rb);
                 return Err(err_from_buf(visit_res, &eb));
@@ -333,7 +336,7 @@ pub(super) unsafe fn build_ranges(
             };
             let freed = (*sample.rb).mem_bytes as usize;
             sift_r3_bs_rowbuf_free(sample.rb);
-            crate::guard::host_try(|eb| sift_r3_bs_shred_reset_keys_try(b.index(), eb))?;
+            crate::guard::host_try(|eb| sift_r3_bs_shred_reset_keys_try(b.index().cast(), eb))?;
             sift_r3_p1_mem_release_os(freed);
 
             if mem_bpr == 0.0 {
@@ -391,7 +394,7 @@ pub(super) unsafe fn build_ranges(
                 let mut id = 0u64;
                 crate::guard::host_try(|eb| {
                     sift_r3_bld_manifest_split_empty_try(
-                        b.index(),
+                        b.index().cast(),
                         bounds.as_ptr(),
                         (*b.ranges()) - 1,
                         &mut id,
@@ -474,7 +477,14 @@ pub unsafe extern "C" fn sift_r3_build_cb(
         let mut cmin = 0u32;
         if !tuple_is_alive {
             let mut held = false;
-            sift_r3_bld_read_ended_try(b.heap(), tid, &mut xmin, &mut cmin, &mut del, &mut held)?;
+            sift_r3_bld_read_ended_try(
+                b.heap().cast(),
+                tid,
+                &mut xmin,
+                &mut cmin,
+                &mut del,
+                &mut held,
+            )?;
             if !held {
                 return Ok(());
             }
@@ -512,7 +522,7 @@ unsafe fn shred_f2_row(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         sift_r3_bld_f2_row_try(
-            b.index(),
+            b.index().cast(),
             b.f(),
             *b_rowcxt(b),
             tid,
@@ -578,7 +588,7 @@ pub unsafe extern "C" fn sift_r3_build_sample_row(
             push_shredded_row(b, sample.rb, tid64, FROZEN_TRANSACTION_ID, 0, &key)?;
         } else {
             sift_r3_bld_f2_key_of_try(
-                b.index(),
+                b.index().cast(),
                 b.f(),
                 *b_cells(b),
                 tid,

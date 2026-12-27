@@ -210,7 +210,7 @@ pub unsafe fn attach_shm(err: *mut SiftErrBuf) -> Result<*mut CSiftGpuShm, SiftS
     if !cur.is_null() {
         return Ok(cur);
     }
-    let mut io = CTgvIo::default().pointers(&[shm_init_cb as *mut c_void]);
+    let mut io = CTgvIo::default().ptrs((shm_init_cb as *mut c_void,));
     // SAFETY: `GPU_OP_DSM_TRY` attaches or creates `SIFT_GPU_SHM_NAME` under `SIFT_HOST_TRY`.
     let st = unsafe { sift_tgv_gpu_op(GPU_OP_DSM_TRY, &mut io, err) };
     if st != SiftStatus::Ok {
@@ -238,7 +238,7 @@ unsafe extern "C" fn worker_exit_cb(_code: c_int, arg: u64) {
     // SAFETY: cleans up active slot and resets worker state in DSM.
     unsafe { sift_rs_gpu_worker_exit_cleanup(shm, my_pid, w.cur, w.gen_id) };
     if !w.jobcx.is_null() {
-        let mut del = CTgvIo::default().pointers(&[w.basecx.cast(), w.jobcx.cast()]);
+        let mut del = CTgvIo::default().ptrs((w.basecx, w.jobcx));
         // SAFETY: switches back to `basecx` and deletes `jobcx`.
         let _ = unsafe { sift_tgv_gpu_op(GPU_OP_MCXT_RELEASE_DEL, &mut del, ptr::null_mut()) };
         w.jobcx = ptr::null_mut();
@@ -452,8 +452,7 @@ unsafe extern "C" fn serve_body_cb(arg: *mut c_void, eb: *mut SiftErrBuf) -> Sif
 }
 
 unsafe fn serve(w: &mut WorkerState, s: *mut CSiftGpuSlot, gen_id: u32, stage: *mut c_char) {
-    let mut cx_io =
-        CTgvIo::default().pointers(&[w.basecx.cast(), c"sift gpu job".as_ptr().cast_mut().cast()]);
+    let mut cx_io = CTgvIo::default().ptrs((w.basecx, c"sift gpu job".as_ptr().cast_mut()));
     // SAFETY: creates `jobcx` under `basecx`.
     if unsafe { sift_tgv_order_op(ORD_RANK_CXT_NEW, &mut cx_io, ptr::null_mut()) } != SiftStatus::Ok
     {
@@ -470,12 +469,12 @@ unsafe fn serve(w: &mut WorkerState, s: *mut CSiftGpuSlot, gen_id: u32, stage: *
     }
     let mut tup = (w as *mut WorkerState, s, stage);
     let mut eb = SiftErrBuf::zeroed();
-    let mut try_io = CTgvIo::default().pointers(&[
-        w.jobcx.cast(),
+    let mut try_io = CTgvIo::default().ptrs((
+        w.jobcx,
         serve_body_cb as *mut c_void,
-        (&raw mut tup).cast(),
-        (&raw mut eb).cast(),
-    ]);
+        (&raw mut tup),
+        (&raw mut eb),
+    ));
     // SAFETY: runs `serve_body_cb` in `jobcx` under `SIFT_PG_TRY_QUIET`.
     let _ = unsafe { sift_tgv_gpu_op(GPU_OP_WORKER_SERVE_TRY, &mut try_io, ptr::null_mut()) };
     let [failed, ..] = try_io.b;
@@ -496,15 +495,12 @@ unsafe fn serve(w: &mut WorkerState, s: *mut CSiftGpuSlot, gen_id: u32, stage: *
             copy_cstr((*s).error.as_mut_ptr(), (*s).error.len(), msg_ptr);
             let cancelled = (*s).cancelled.load(Ordering::Acquire) == gen_id;
             if !cancelled {
-                let mut log_io =
-                    CTgvIo::default().pointers(&[(*s).error.as_ptr().cast_mut().cast()]);
+                let mut log_io = CTgvIo::default().ptrs(((*s).error.as_ptr().cast_mut(),));
                 let _ = sift_tgv_gpu_op(GPU_OP_WORKER_LOG, &mut log_io, ptr::null_mut());
             }
         }
     }
-    let mut del = CTgvIo::default()
-        .pointers(&[w.basecx.cast(), w.jobcx.cast()])
-        .flags(&[true]); // release_os
+    let mut del = CTgvIo::default().ptrs((w.basecx, w.jobcx)).flags(&[true]); // release_os
     // SAFETY: switches back to `basecx`, releases OS memory, and deletes `jobcx`.
     let _ = unsafe { sift_tgv_gpu_op(GPU_OP_MCXT_RELEASE_DEL, &mut del, ptr::null_mut()) };
     w.jobcx = ptr::null_mut();
@@ -524,9 +520,7 @@ unsafe fn worker_idle_release(w: &mut WorkerState) {
             free_mask |= 1u64 << i;
         }
     }
-    let mut io = CTgvIo::default()
-        .pointers(&[w.shm.cast()])
-        .unsigned(&[free_mask]);
+    let mut io = CTgvIo::default().ptrs((w.shm,)).unsigned(&[free_mask]);
     // SAFETY: advises MADV_DONTNEED on free staging buffers and trims OS heap.
     let _ = unsafe { sift_tgv_gpu_op(GPU_OP_IDLE_RELEASE, &mut io, ptr::null_mut()) };
 }
@@ -627,7 +621,7 @@ pub unsafe extern "C" fn sift_tgv_gpu_worker_main() {
     };
     let mut init = CTgvIo::default()
         .integers(&[1])
-        .pointers(&[(&raw mut extra).cast()])
+        .ptrs(((&raw mut extra),))
         .unsigned(&[size_of::<WorkerExtra>() as u64]);
     // SAFETY: runs PG bgworker initialization.
     let _ = unsafe { sift_tgv_gpu_op(GPU_OP_WORKER_INIT, &mut init, ptr::null_mut()) };
@@ -661,7 +655,7 @@ pub unsafe extern "C" fn sift_tgv_gpu_worker_main() {
     }
     let mut reg = CTgvIo::default()
         .integers(&[2])
-        .pointers(&[worker_exit_cb as *mut c_void, shm.cast()]);
+        .ptrs((worker_exit_cb as *mut c_void, shm));
     // SAFETY: registers before_exit handler.
     let _ = unsafe { sift_tgv_gpu_op(GPU_OP_WORKER_INIT, &mut reg, ptr::null_mut()) };
     // SAFETY: publishes procno and heartbeat, then runs loop.

@@ -15,7 +15,7 @@ pub unsafe fn sift_compact_output_row_cap(mem: *const c_void) -> c_int {
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_open_input`.
 pub unsafe fn sift_compact_open_input(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: *const c_void,
     p_2: u32,
     p_3: *mut *mut c_void,
@@ -29,7 +29,7 @@ pub unsafe fn sift_compact_open_input(
 }
 
 pub unsafe fn sift_rs_compact_open_input(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     d: *const c_void,
     part_id: u32,
     cx: *mut *mut c_void,
@@ -49,7 +49,7 @@ pub unsafe fn sift_rs_compact_open_input(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_adopt_part_dicts`.
 pub unsafe fn sift_compact_adopt_part_dicts(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: *const c_void,
     p_2: u32,
     p_3: *mut c_void,
@@ -64,7 +64,7 @@ pub unsafe fn sift_compact_adopt_part_dicts(
 }
 
 pub unsafe fn sift_rs_compact_adopt_part_dicts(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     d: *const c_void,
     part_id: u32,
     parent: *mut c_void,
@@ -147,7 +147,7 @@ pub unsafe fn sift_compact_preagg_slack(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_compact_release_outputs_dv`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_release_outputs_dv`.
-pub unsafe fn sift_compact_release_outputs_dv(p_0: *mut c_void, p_1: *const c_void) {
+pub unsafe fn sift_compact_release_outputs_dv(p_0: *mut sift_abi::HostRel, p_1: *const c_void) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call(p_0, |eb| {
@@ -157,7 +157,7 @@ pub unsafe fn sift_compact_release_outputs_dv(p_0: *mut c_void, p_1: *const c_vo
 }
 
 pub unsafe fn sift_rs_compact_release_outputs_dv(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     out: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -169,7 +169,12 @@ pub unsafe fn sift_rs_compact_release_outputs_dv(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_compact_release_outputs`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_release_outputs`.
-pub unsafe fn sift_compact_release_outputs(p_0: *mut c_void, p_1: u64, p_2: *mut u8, p_3: c_int) {
+pub unsafe fn sift_compact_release_outputs(
+    p_0: *mut sift_abi::HostRel,
+    p_1: u64,
+    p_2: *mut u8,
+    p_3: c_int,
+) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call(p_0, |eb| {
@@ -179,7 +184,7 @@ pub unsafe fn sift_compact_release_outputs(p_0: *mut c_void, p_1: u64, p_2: *mut
 }
 
 pub unsafe fn sift_rs_compact_release_outputs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     out: *mut u8,
     nout: c_int,
@@ -196,7 +201,7 @@ pub unsafe fn sift_rs_compact_release_outputs(
 /// # Safety
 /// `rel` and `out` are valid (or `out` is null / `nout <= 0`).
 pub unsafe fn sift_compact_release_outputs_quiet(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     out: *mut u8,
     nout: c_int,
@@ -212,7 +217,7 @@ pub unsafe fn sift_compact_release_outputs_quiet(
 /// Direct C-ABI entrypoint for `sift_compact_join_outputs`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_compact_join_outputs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     out: *mut u8,
     slots: *const c_int,
@@ -244,7 +249,7 @@ pub unsafe fn sift_compact_join_outputs(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_compact_join_outputs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     out: *mut u8,
     slots: *const c_int,
@@ -377,13 +382,13 @@ pub unsafe fn sift_compact_neighbours_due(mr: *const c_void) -> bool {
 /// Called via `SIFT_RS_CALL` trampoline for `sift_compact_merge_due`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_merge_due`.
-pub unsafe fn sift_compact_merge_due(p_0: *mut c_void, p_1: *const u8) -> bool {
+pub unsafe fn sift_compact_merge_due(p_0: *mut sift_abi::HostRel, p_1: *const u8) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe { pg_result_out(p_0, false, |out| sift_rs_compact_merge_due(p_0, p_1, out)) }
 }
 
 pub unsafe fn sift_rs_compact_merge_due(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: *const u8,
     due_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -441,7 +446,7 @@ pub unsafe fn sift_rs_compact_merge_due(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_compact_merge_neighbours`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_merge_neighbours`.
-pub unsafe fn sift_compact_merge_neighbours(p_0: *mut c_void) -> c_int {
+pub unsafe fn sift_compact_merge_neighbours(p_0: *mut sift_abi::HostRel) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
@@ -451,7 +456,7 @@ pub unsafe fn sift_compact_merge_neighbours(p_0: *mut c_void) -> c_int {
 }
 
 pub unsafe fn sift_rs_compact_merge_neighbours(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     merged_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -481,7 +486,7 @@ pub unsafe fn sift_compact_part_follows(a: *const u8, b: *const u8) -> bool {
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_parts_joinable`.
 pub unsafe fn sift_compact_parts_joinable(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: *const *mut c_void,
     p_2: *const *const c_void,
     p_3: c_int,
@@ -496,7 +501,7 @@ pub unsafe fn sift_compact_parts_joinable(
 }
 
 pub(crate) unsafe fn sift_rs_compact_parts_joinable(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     src: *const *mut c_void,
     at: *const *const c_void,
     n: c_int,
@@ -557,7 +562,7 @@ pub(crate) unsafe fn sift_rs_compact_parts_joinable(
 /// Direct C-ABI entrypoint for `sift_compact_join_parts_at_level`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_compact_join_parts_at_level(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     at: *const *const c_void,
     n: c_int,
@@ -597,7 +602,7 @@ pub unsafe fn sift_compact_join_parts_at_level(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_compact_join_parts(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     at: *const *const c_void,
     n: c_int,

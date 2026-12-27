@@ -544,7 +544,7 @@ pub struct LookupSjCtx {
 }
 
 pub fn lookup_setup(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     semi: *const CSiftScopeSemi,
     map_rel_out: &mut *mut c_void,
     period_rel_out: &mut *mut c_void,

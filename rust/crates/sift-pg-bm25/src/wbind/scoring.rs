@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::eval_abi::{
     CEvalLeaf, CLeafTerm, CSharedBind, CSharedHit, CSiftIndexState, CSiftPlan, CTopTerms,
@@ -241,7 +241,7 @@ pub(crate) unsafe fn score_wbuf_rs(p: &mut CSiftPlan) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shared_dir(shared: *const c_void) -> *const c_void {
     // SAFETY: directory immediately follows `CSharedBind`.
-    unsafe { shared.cast::<u8>().add(size_of::<CSharedBind>()).cast() }
+    unsafe { shared.byte_add(size_of::<CSharedBind>()).cast() }
 }
 
 /// Exported directly as `score_wbuf`.
@@ -430,7 +430,7 @@ pub unsafe extern "C" fn sift_rs_r3_dir_export(
 /// # Safety
 /// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_index_dir_export(
-    index: *mut c_void,
+    index: *mut HostRel,
     len_out: *mut usize,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -448,7 +448,7 @@ pub unsafe extern "C" fn sift_rs_r3_index_dir_export(
 /// # Safety
 /// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_state_open_shared(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut c_void,
     shared: *const c_void,
     out: *mut *mut CSiftIndexState,

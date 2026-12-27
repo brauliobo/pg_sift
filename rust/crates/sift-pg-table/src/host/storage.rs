@@ -7,7 +7,7 @@ use crate::types::{
     CSiftTtlPolicy, CVariantExcSummary,
 };
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 host_table! {
 storage StorageHost;
@@ -16,14 +16,14 @@ rs_unsafe fn pg_mcxt_delete(cx: *mut c_void);
 rs_unsafe fn pg_mcxt_reset(cx: *mut c_void);
 rs_unsafe fn sift_cd_pg_delta_changes(map: *const c_void, g: u32) -> *const CSiftColDeltaGranMap;
 rs_unsafe fn sift_cdi_fallback(
-    index: *mut c_void,
+    index: *mut HostRel,
     cd: *const CSiftColDeltaStage,
     ord: *const c_int,
     lo: c_int,
     hi: c_int,
 );
 rs_unsafe fn sift_cdi_locate_published(
-    index: *mut c_void,
+    index: *mut HostRel,
     store: *mut CSiftF2Store,
     a2: *mut c_void,
     tid: u64,
@@ -52,7 +52,7 @@ c_unsafe fn sift_defaults_free(d: *mut CSchemaDefaults);
 c_safe fn sift_defaults_new() -> *mut CSchemaDefaults;
 c_safe fn sift_defaults_status_text(st: c_int) -> *const c_char;
 c_unsafe fn sift_f2_exc_blocks_pred(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     part: *const c_void,
     def: *const CColDef,
@@ -62,9 +62,9 @@ c_unsafe fn sift_f2_exc_blocks_pred(
     g: u32,
     col: c_int,
 ) -> bool;
-c_unsafe fn sift_f2_forget_file(p_0: *mut c_void);
+c_unsafe fn sift_f2_forget_file(p_0: *mut sift_abi::HostRel);
 rs_unsafe fn sift_f2_granule_spans(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: *const c_void,
     p_2: *const c_void,
     p_3: *const CF2KeySet,
@@ -81,7 +81,7 @@ c_unsafe fn sift_f2_key_plan(
     plan: *mut c_void,
 );
 c_unsafe fn sift_f2_key_set(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: *const c_void,
     p_2: *const CColPred,
     p_3: c_int,
@@ -99,7 +99,7 @@ rs_unsafe fn sift_f2_store_cached(relid: u32) -> *mut CSiftF2Store;
 c_unsafe fn sift_f2_store_cut(s: *const c_void) -> CCompactCut;
 rs_unsafe fn sift_f2_store_morsel_stream(s: *mut c_void, lookup: *mut c_void, arg: *mut c_void);
 rs_unsafe fn sift_f2_store_pack_row(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut CSiftF2Store,
     row_cx: *mut c_void,
     tid: *const c_void,
@@ -122,7 +122,7 @@ rs_unsafe fn sift_f2_store_scan_morsel(
 );
 rs_unsafe fn sift_f2_store_scan_open(o: *const CSiftStoreScanOpts) -> *mut c_void;
 rs_unsafe fn sift_f2_store_zones_exclude(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const CSiftF2Store,
     pin: *mut CSiftF2PartPin,
     preds: *const CColPred,
@@ -131,7 +131,7 @@ rs_unsafe fn sift_f2_store_zones_exclude(
     psets: *mut c_void,
 ) -> bool;
 rs_unsafe fn sift_f2_tier_maintain(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut CSiftF2Store,
     horizon: u64,
     keep_dead: bool,
@@ -142,7 +142,7 @@ c_unsafe fn sift_f2_time_window(
     npreds: c_int,
     w: *mut CF2TimeWin,
 ) -> bool;
-c_unsafe fn sift_f2_validation_heap_blocks(heap: *mut c_void) -> u64;
+c_unsafe fn sift_f2_validation_heap_blocks(heap: *mut HostRel) -> u64;
 rs_unsafe fn sift_f2d_pdel_idx_has(px: *const c_void, tid: u64) -> bool;
 rs_unsafe fn sift_f2d_read_next_fxid() -> u64;
 c_unsafe fn sift_granule_state_digest_col_patch(
@@ -152,17 +152,17 @@ c_unsafe fn sift_granule_state_digest_col_patch(
     p: *const sift_pg_base::abi::sift_types::CSiftColDeltaPatch,
 );
 c_unsafe fn sift_granule_state_digest_finish(any: bool, h0: *mut u64, h1: *mut u64);
-c_unsafe fn sift_part_open(p_0: *mut c_void, p_1: u32, p_2: u64, p_3: u32) -> *mut c_void;
+c_unsafe fn sift_part_open(p_0: *mut sift_abi::HostRel, p_1: u32, p_2: u64, p_3: u32) -> *mut c_void;
 c_unsafe fn sift_part_read_section(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     tag: u16,
     len: *mut u64,
 ) -> *mut c_void;
 c_unsafe fn sift_part_section(part: *const c_void, tag: u16) -> *const CSecDirEntry;
 rs_unsafe fn sift_r3_f2_validate_concurrent(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     info: *mut c_void,
     snapshot: *mut c_void,
     state: *mut c_void,
@@ -179,7 +179,7 @@ rs_unsafe fn sift_r3_f2_validation_capture(
 rs_unsafe fn sift_r3_mcxt_current() -> *mut c_void;
 rs_unsafe fn sift_r3_mcxt_switch(cx: *mut c_void) -> *mut c_void;
 c_unsafe fn sift_r3_part_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     header_blk: u32,
     part_gen: u64,
     a3: u32,
@@ -187,14 +187,14 @@ c_unsafe fn sift_r3_part_open(
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 c_unsafe fn sift_r3_part_open_desc(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const CPartDesc,
     a2: u32,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 c_unsafe fn sift_r3_part_read_section(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     tag: u16,
     len_out: *mut u64,
@@ -202,7 +202,7 @@ c_unsafe fn sift_r3_part_read_section(
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 c_unsafe fn sift_r3_part_read_section_bytes(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
     off: u64,
@@ -241,7 +241,7 @@ rs_unsafe fn sift_rs_granule_frame_str(
 ) -> SiftStatus;
 rs_unsafe fn sift_tier_pf_close(pf: *mut c_void);
 rs_unsafe fn sift_tier_pf_table_step(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     g: u32,
     owner_cx: *mut c_void,
@@ -251,10 +251,10 @@ rs_unsafe fn sift_tier_pf_table_step(
     wanted: Option<unsafe extern "C" fn(*mut c_void, u32) -> bool>,
     wanted_arg: *mut c_void,
 );
-rs_unsafe fn sift_ttl_policy_of(rel: *mut c_void, out: *mut CSiftTtlPolicy) -> bool;
-rs_unsafe fn sift_ttl_rearm_rocompat(rel: *mut c_void) -> bool;
+rs_unsafe fn sift_ttl_policy_of(rel: *mut HostRel, out: *mut CSiftTtlPolicy) -> bool;
+rs_unsafe fn sift_ttl_rearm_rocompat(rel: *mut HostRel) -> bool;
 c_unsafe fn sift_vis_deleted(xmax: u32, cmax: u32, snap: *const c_void) -> bool;
 c_unsafe fn sift_vis_part_inserts_settled(d: *const CPartDesc, snap_xmin: u64) -> bool;
 c_unsafe fn sift_vis_snap_xmin(snap: *const c_void) -> u64;
-rs_safe fn store_open_impl(rel: *mut c_void) -> Result<*mut CSiftF2Store, sift_host::SiftError>;
+rs_safe fn store_open_impl(rel: *mut HostRel) -> Result<*mut CSiftF2Store, sift_host::SiftError>;
 }

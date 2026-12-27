@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_compact::xform_ops::{RootDirData, compute_prune_plan};
 use sift_f2_compact::xform_wire::OutIdxEntry;
 use sift_f2_wire::transform_log::SiftTransformDirEntry;
@@ -48,7 +48,7 @@ const _: () = assert!(core::mem::size_of::<CSiftPartMove>() == 40);
 
 #[inline]
 unsafe fn sift_part_move_tail(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     cut: u32,
     to: *const CExtent,
@@ -78,7 +78,7 @@ unsafe fn sift_part_move_tail(
 
 #[inline]
 unsafe fn sift_f2s_commit_lineage_cas(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     new_ref: *mut CSiftManifestScopeRef,
     old_ref: *const CSiftManifestScopeRef,
     rel_ext: *mut CExtent,
@@ -118,7 +118,7 @@ unsafe fn parse_raw_or_free(
 }
 
 unsafe fn read_part_root_view_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     rv: *mut CSiftTransformRootView,
 ) -> Result<bool, SiftError> {
@@ -157,7 +157,7 @@ fn part_blocks_vec(part: *const CSiftPart) -> Result<Vec<CExtent>, SiftError> {
 }
 
 fn part_blocks_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     keep: *const CSiftPart,
 ) -> Result<Option<Vec<CExtent>>, SiftError> {
@@ -205,7 +205,7 @@ fn part_blocks_inner(
 /// # Safety
 /// `part` may be null; `out_ext` and `out_n` writable.
 pub(crate) unsafe fn sift_rs_xform_part_blocks_full(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     keep: *const CSiftPart,
     out_ext: *mut *mut CExtent,
@@ -240,7 +240,7 @@ pub(crate) unsafe fn sift_rs_xform_part_blocks_full(
 /// # Safety
 /// `root_part` must be valid.
 pub(crate) unsafe fn sift_rs_xform_verify_full(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     root_part: *const CSiftPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -300,7 +300,7 @@ pub(crate) unsafe fn sift_rs_xform_verify_full(
 /// # Safety
 /// `named` may be null.
 pub(crate) unsafe fn sift_rs_xform_prune_full(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     named: *const CSiftU64SetPrefix,
     min_preagg_version: u64,
     min_corr_ack_seq: u64,
@@ -434,7 +434,7 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
 /// `to` holds `nto` extents; `applied_out` writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_xform_move_event_full(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     slot: u32,
     gen_val: u64,
     header: u32,

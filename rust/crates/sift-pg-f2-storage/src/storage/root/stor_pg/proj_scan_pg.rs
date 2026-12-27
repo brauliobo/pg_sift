@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::{FROZEN_XID, INVALID_BLOCK_NUMBER};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
@@ -77,7 +77,7 @@ use crate::f2::storage::abi::consts::{
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftProjRead {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub part: *mut c_void,
     pub dir: *mut CGranuleDesc,
     pub dv: *mut c_void,
@@ -109,7 +109,7 @@ unsafe fn rowbuf_new_in_cx(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_pa_flush_rows_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     layout_ptr: *const c_void,
     source_ptr: *const c_void,
     rows: *mut c_void,
@@ -194,8 +194,8 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_pa_write_setup_try(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     base_ptr: *const c_void,
     layout_ptr: *const c_void,
     part_ptr: *const c_void,
@@ -220,14 +220,13 @@ pub unsafe fn sift_r3_pa_write_setup_try(
         if (u32::from(unsafe { (*src).flags }) & SIFT_PART_FLAG_DV_SETTLED) == 0 {
             unsafe {
                 (*src).dv_blk = INVALID_BLOCK_NUMBER;
-                *src.cast::<u8>().add(64).cast::<u64>() = 0;
+                *src.byte_add(64).cast::<u64>() = 0;
             }
         }
         let pred = scope_alloc(size_of::<CDerivedPredicate>(), true)?.cast::<CDerivedPredicate>();
-        let mut pr =
-            SiftF2StorReq::default()
-                .with_i32s([6, 3])
-                .with_ptrs([heap, index, pred.cast()]);
+        let mut pr = SiftF2StorReq::default()
+            .with_i32s([6, 3])
+            .ptrs((heap, index, pred));
         unsafe { st_op_res(7, &mut pr)? };
         let mut remap: *mut c_void = ptr::null_mut();
         if s0.i32s[4] != 0 {
@@ -235,11 +234,9 @@ pub unsafe fn sift_r3_pa_write_setup_try(
             host_try(|eb| unsafe {
                 sift_r3_part_open_desc(base.rel, part_ptr.cast(), part_id, &mut opart, eb)
             })?;
-            let mut rmr = SiftF2StorReq::default().with_i32s([2]).with_ptrs([
-                base.rel,
-                base.store.cast(),
-                opart,
-            ]);
+            let mut rmr = SiftF2StorReq::default()
+                .with_i32s([2])
+                .ptrs((base.rel, base.store, opart));
             unsafe { st_op_res(3, &mut rmr)? };
             remap = rmr.u64s[0] as usize as *mut c_void;
         }
@@ -278,7 +275,7 @@ pub unsafe fn sift_r3_pa_write_setup_try(
                 if att > 0 {
                     let mut br = SiftF2StorReq::default()
                         .with_i32s([5, 7, att - FIRST_LOW_INVALID_HEAP_ATT])
-                        .with_ptrs([unsafe { (*pred).attrs }]);
+                        .p(0, unsafe { (*pred).attrs });
                     unsafe { st_fast(1, &mut br) };
                     if br.i32s[1] != 0 {
                         unsafe { *want.add(c) = true };
@@ -389,7 +386,7 @@ pub unsafe fn sift_r3_pa_write_finish_try(
     (|| -> Result<(), SiftError> {
         let src = unsafe { &*source_ptr.cast::<CPartDesc>() };
         let part = unsafe { &*part_ptr.cast::<CPartDesc>() };
-        let src_ndead = unsafe { *source_ptr.cast::<u8>().add(64).cast::<u64>() } as u32;
+        let src_ndead = unsafe { *source_ptr.byte_add(64).cast::<u64>() } as u32;
         let mut rec = unsafe { core::mem::zeroed::<SiftDerivedRecord>() };
         rec.link.src_dv_gen = if src.dv_blk != INVALID_BLOCK_NUMBER {
             src.dv_gen
@@ -416,8 +413,7 @@ pub unsafe fn sift_r3_pa_write_finish_try(
             };
             let guard = unsafe {
                 build_ptr
-                    .cast::<u8>()
-                    .add(size_of::<SiftDerivedBuildPrefix>())
+                    .byte_add(size_of::<SiftDerivedBuildPrefix>())
                     .cast()
             };
             host_try(|eb| unsafe {
@@ -432,7 +428,7 @@ pub unsafe fn sift_r3_pa_write_finish_try(
             rec.link.src_gen = part.part_gen;
         }
         unsafe { sift_derived_append(build_ptr.cast(), &rec) };
-        let mut er = SiftF2StorReq::default().with_i32s([6, 5]).with_ptrs([pred]);
+        let mut er = SiftF2StorReq::default().with_i32s([6, 5]).p(0, pred);
         unsafe { st_op_res(7, &mut er)? };
         unsafe {
             sift_host_free(pred);
@@ -448,16 +444,14 @@ pub unsafe fn sift_r3_pa_write_finish_try(
 /* ---- `proj_ffi/mod.rs` scan hooks + `sift_proj_read_open` ---- */
 
 unsafe fn proj_read_open_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const CPartDesc,
     part_id: u32,
 ) -> Result<*mut SiftProjRead, SiftError> {
     let read = scope_alloc(size_of::<SiftProjRead>(), true)?.cast::<SiftProjRead>();
     let mut part: *mut c_void = ptr::null_mut();
     host_try(|eb| unsafe { sift_r3_part_open_desc(rel, d, part_id, &mut part, eb) })?;
-    let mut gr = SiftF2DuReq::default()
-        .with_i32s([12])
-        .with_ptrs([rel, part]);
+    let mut gr = SiftF2DuReq::default().with_i32s([12]).ptrs((rel, part));
     unsafe { du_op_res(1, &mut gr)? };
     let dir = gr.p[1].cast::<CGranuleDesc>();
     let mut dv: *mut c_void = ptr::null_mut();
@@ -485,7 +479,7 @@ unsafe fn proj_read_open_inner(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_read_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const CPartDesc,
     part_id: u32,
 ) -> *mut SiftProjRead {
@@ -502,7 +496,7 @@ pub unsafe extern "C" fn sift_proj_read_open(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_proj_cursor_init_pg_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const c_void,
     part_id: u32,
     read_in: *mut c_void,
@@ -572,9 +566,7 @@ pub unsafe fn sift_r3_proj_seek_try(
         }
         let cap = unsafe { sift_key_span_capacity(plan.cast(), ng) };
         if read.marks.base.is_null() {
-            let mut cr = SiftF2StorReq::default()
-                .with_i32s([2, 4])
-                .with_ptrs([read_ptr]);
+            let mut cr = SiftF2StorReq::default().with_i32s([2, 4]).p(0, read_ptr);
             unsafe { st_op_res(1, &mut cr)? };
             let old = unsafe { sift_r3_mcxt_current() };
             unsafe { sift_r3_mcxt_switch(cr.p[2]) };

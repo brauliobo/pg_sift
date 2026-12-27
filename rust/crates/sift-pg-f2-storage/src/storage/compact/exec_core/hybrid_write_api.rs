@@ -5,9 +5,9 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::HostMemCtx;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::format::SIFT_BOUND_BYTES;
+use sift_abi::{HostMemCtx, HostRel};
 
 use crate::f2::storage::abi::base::{
     CCrcSecInput, CGranuleDesc, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT, pg_alloc, pg_free,
@@ -91,12 +91,12 @@ pub(super) struct HybFill {
 
 #[inline]
 unsafe fn sift_part_read_granule(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     g: u32,
     gd_out: *mut CGranuleDesc,
 ) -> *mut c_char {
-    unsafe { crate::host::sift_part_read_granule(rel, part.cast(), g, gd_out.cast()) }
+    unsafe { crate::host::sift_part_read_granule(rel.cast(), part.cast(), g, gd_out.cast()) }
 }
 
 use crate::f2::storage::compact::exec_core::hybrid_point_api::sift_part_read_granule_cols;
@@ -105,7 +105,7 @@ use crate::f2::storage::compact::exec_core::hybrid_dict_api::sift_part_read_gran
 
 #[inline]
 unsafe fn sift_granule_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     rec: *const c_char,
     len: u32,
     gd: *const CGranuleDesc,

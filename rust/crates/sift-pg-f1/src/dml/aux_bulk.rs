@@ -76,7 +76,7 @@ fn st_opts(st: *const c_void) -> *const crate::table::am::opts_leaf::SiftTblOpts
 /* ---- Verify ---- */
 
 struct TblVerifyRs {
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     segs: Vec<CSiftSegEntry>,
     cur_seg: CSiftSegEntry,
     live: i64,
@@ -112,7 +112,7 @@ unsafe extern "C" fn tv_step_seg_cb(arg: *mut c_void) {
             crate::table::f2::pg::lock_page(rel, SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK)?;
             let res = (|| -> Result<i64, SiftError> {
                 let seg_p: *mut c_void = (&raw mut tv.cur_seg).cast();
-                let s = crate::dml::stor_direct::cseg_open(rel, seg_p, ptr::null_mut())?;
+                let s = crate::dml::stor_direct::cseg_open(rel.cast(), seg_p, ptr::null_mut())?;
                 let v = crate::dml::stor_direct::cseg_verify(s)? as i64;
                 crate::dml::stor_direct::cseg_close(s)?;
                 Ok(v)
@@ -124,7 +124,10 @@ unsafe extern "C" fn tv_step_seg_cb(arg: *mut c_void) {
     }
 }
 
-pub(crate) fn tbl_verify_run_rs(ck: *mut c_void, rel: *mut c_void) -> Result<i64, SiftError> {
+pub(crate) fn tbl_verify_run_rs(
+    ck: *mut c_void,
+    rel: *mut sift_abi::HostRel,
+) -> Result<i64, SiftError> {
     let mut tv = TblVerifyRs {
         rel,
         segs: Vec::new(),
@@ -132,9 +135,9 @@ pub(crate) fn tbl_verify_run_rs(ck: *mut c_void, rel: *mut c_void) -> Result<i64
         live: 0,
     };
     let ts = crate::table::f2::pg::transaction_snapshot()?;
-    let sn = crate::table::f2::pg::register_snapshot(ts)?;
+    let sn = crate::table::f2::pg::register_snapshot(ts.cast())?;
     let mut errctx = [0u64; 25];
-    let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
+    let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
     unsafe { sift_errctx_push_diagnostic(errctx.as_mut_ptr().cast(), relid) };
     let res: Result<(), SiftError> = (|| {
         let ok = crate::dml::stor_direct::check_step(
@@ -162,13 +165,13 @@ pub(crate) fn tbl_verify_run_rs(ck: *mut c_void, rel: *mut c_void) -> Result<i64
         Ok(())
     })();
     unsafe { sift_errctx_pop(errctx.as_mut_ptr().cast()) };
-    let _ = crate::table::f2::pg::unregister_snapshot(sn);
+    let _ = crate::table::f2::pg::unregister_snapshot(sn.cast());
     res?;
     Ok(tv.live)
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f1_check(ck: *mut c_void, rel: *mut c_void) {
+pub unsafe extern "C" fn sift_tbl_f1_check(ck: *mut c_void, rel: *mut sift_abi::HostRel) {
     unsafe {
         tbl_pg_void(rel, || {
             let _ = tbl_verify_run_rs(ck, rel)?;
@@ -182,8 +185,8 @@ pub unsafe extern "C" fn sift_table_verify_rs(relid: u32) -> i64 {
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
             let r = crate::table::f2::pg::open_verifiable(relid)?;
-            let res = tbl_verify_run_rs(ptr::null_mut(), r);
-            let _ = crate::table::f2::pg::close_table(r, ACCESS_SHARE_LOCK);
+            let res = tbl_verify_run_rs(ptr::null_mut(), r.cast());
+            let _ = crate::table::f2::pg::close_table(r.cast(), ACCESS_SHARE_LOCK);
             res
         })
     }
@@ -207,7 +210,10 @@ fn split_key_order_names(spec: *const c_char) -> Result<(*mut c_void, usize), Si
     Ok((names, len))
 }
 
-pub fn key_order_check_rs(rel: *mut c_void, spec: *const c_char) -> Result<*mut c_char, SiftError> {
+pub fn key_order_check_rs(
+    rel: *mut sift_abi::HostRel,
+    spec: *const c_char,
+) -> Result<*mut c_char, SiftError> {
     let sp_s = unsafe { cstr_str(spec) };
     let (names, n) = split_key_order_names(spec)?;
     if n == 0 {
@@ -231,9 +237,9 @@ pub fn key_order_check_rs(rel: *mut c_void, spec: *const c_char) -> Result<*mut 
             )),
         ));
     }
-    let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
-    let desc = crate::table::f2::leaf_fast::relation_desc(rel);
-    let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
+    let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
+    let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
+    let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
     let mut seen: Vec<i16> = Vec::with_capacity(n);
     let mut out = String::new();
     for i in 0..n {
@@ -283,12 +289,15 @@ pub fn key_order_check_rs(rel: *mut c_void, spec: *const c_char) -> Result<*mut 
     Ok(buf.cast())
 }
 
-pub unsafe fn sift_tbl_key_order_check(rel: *mut c_void, spec: *const c_char) -> *mut c_char {
+pub unsafe fn sift_tbl_key_order_check(
+    rel: *mut sift_abi::HostRel,
+    spec: *const c_char,
+) -> *mut c_char {
     unsafe { tbl_pg_val(rel, || key_order_check_rs(rel, spec)) }
 }
 
 pub(crate) fn key_order_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *const c_void,
     att_out: &mut [i16; SIFT_TBL_KEY_MAX],
 ) -> Result<usize, SiftError> {
@@ -297,7 +306,7 @@ pub(crate) fn key_order_rs(
         return Ok(0);
     }
     let (names, len) = split_key_order_names(spec)?;
-    let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
+    let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
     let mut n = 0usize;
     for i in 0..len {
         let nm_p = tbl_q(Q_UTIL_LIST_NTH_PTR, names, ptr::null(), i as i64) as *mut c_void;
@@ -311,7 +320,7 @@ pub(crate) fn key_order_rs(
 }
 
 pub(crate) fn key_state_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     ks: &mut CSiftTblKeyState,
 ) -> Result<(), SiftError> {
@@ -327,9 +336,9 @@ pub(crate) fn key_state_rs(
     let leaf_col = unsafe { *(*l).leaf.add(att[0] as usize) };
     let cols_base: *const u8 = unsafe { rd_at(schema, col_off::SCHEMA_COLS) };
     let def_p = unsafe { cols_base.add((leaf_col as usize) * col_off::DEF_SIZE) };
-    let def_store: u8 = unsafe { rd_at(def_p.cast(), col_off::DEF_STORE) };
-    let def_kind: u8 = unsafe { rd_at(def_p.cast(), col_off::DEF_KIND) };
-    let def_lane: u8 = unsafe { rd_at(def_p.cast(), col_off::DEF_LANE) };
+    let def_store: u8 = unsafe { rd_at(def_p, col_off::DEF_STORE) };
+    let def_kind: u8 = unsafe { rd_at(def_p, col_off::DEF_KIND) };
+    let def_lane: u8 = unsafe { rd_at(def_p, col_off::DEF_LANE) };
 
     let dir: *const c_void = unsafe { rd_at(st, rel_off::DIR) };
     let nsegs = unsafe { rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize };
@@ -352,7 +361,7 @@ pub(crate) fn key_state_rs(
                 continue;
             }
             let s = crate::dml::stor_direct::cseg_open(
-                rel,
+                rel.cast(),
                 (e as *const CSiftSegEntry).cast_mut().cast(),
                 cx,
             )?;
@@ -392,11 +401,14 @@ pub(crate) fn key_state_rs(
     Ok(())
 }
 
-pub fn key_order_notice_rs(rel: *mut c_void, spec: *const c_char) -> Result<(), SiftError> {
+pub fn key_order_notice_rs(
+    rel: *mut sift_abi::HostRel,
+    spec: *const c_char,
+) -> Result<(), SiftError> {
     let st = tbl_rel_impl(rel)?;
     let mut ks = CSiftTblKeyState::default();
     key_state_rs(rel, st, &mut ks)?;
-    let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
+    let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
     let sp = unsafe { cstr_str(spec) };
     let first = sp.split(',').next().unwrap_or(sp);
     let mb = (crate::table::f2::pg::blocks(rel)? as f64) * (BLCKSZ as f64) / (1024.0 * 1024.0);
@@ -417,11 +429,14 @@ pub fn key_order_notice_rs(rel: *mut c_void, spec: *const c_char) -> Result<(), 
     )
 }
 
-pub unsafe fn sift_tbl_key_order_notice(rel: *mut c_void, spec: *const c_char) {
+pub unsafe fn sift_tbl_key_order_notice(rel: *mut sift_abi::HostRel, spec: *const c_char) {
     unsafe { tbl_pg_void(rel, || key_order_notice_rs(rel, spec)) };
 }
 
-pub(crate) fn key_order_vacuum_rs(rel: *mut c_void, st: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn key_order_vacuum_rs(
+    rel: *mut sift_abi::HostRel,
+    st: *mut c_void,
+) -> Result<(), SiftError> {
     let spec = f1_opt_str_rs(st_opts(st), SIFT_TBL_OPT_KEY_ORDER);
     if spec.is_null() || unsafe { *spec == 0 } {
         return Ok(());
@@ -431,7 +446,7 @@ pub(crate) fn key_order_vacuum_rs(rel: *mut c_void, st: *mut c_void) -> Result<(
     if !ks.known || ks.out_of_order_pct < SIFT_TBL_KEY_DECAY_PCT {
         return Ok(());
     }
-    let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
+    let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
     let sp = unsafe { cstr_str(spec) };
     let mb = (crate::table::f2::pg::blocks(rel)? as f64) * (BLCKSZ as f64) / (1024.0 * 1024.0);
     emit_pg_msg(
@@ -461,7 +476,7 @@ fn text_datum(s: &str) -> Result<usize, SiftError> {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut c_void, relid: u32) {
+pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut sift_abi::HostCallInfo, relid: u32) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let oid = u64::from(crate::table::f2::pg::require_relation(relid)?);
@@ -470,7 +485,7 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut c_void, relid: u32)
                 crate::table::f2::pg::check_inspect(oid as u32)?;
                 let st = tbl_rel_impl(rel)?;
                 let ts = crate::table::f2::pg::transaction_snapshot()?;
-                let sn = crate::table::f2::pg::register_snapshot(ts)?;
+                let sn = crate::table::f2::pg::register_snapshot(ts.cast())?;
                 let inner: Result<(), SiftError> = (|| {
                     crate::table::f2::pg::init_srf(fcinfo)?;
                     refresh_rs(rel, st)?;
@@ -483,7 +498,7 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut c_void, relid: u32)
                         v[0] = e.generation as usize;
                         if e.kind == SIFT_SEG_IMMUTABLE {
                             let s = crate::dml::stor_direct::cseg_open(
-                                rel,
+                                rel.cast(),
                                 (&raw const e).cast_mut().cast(),
                                 ptr::null_mut(),
                             )?;
@@ -531,7 +546,10 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut c_void, relid: u32)
                                     hdr: e.header_blk,
                                     ..Default::default()
                                 };
-                                crate::dml::stor_direct::reset_segment(rel, (&raw mut seg).cast())?;
+                                crate::dml::stor_direct::reset_segment(
+                                    rel.cast(),
+                                    (&raw mut seg).cast(),
+                                )?;
                                 v[3] = (seg.npages as usize) * BLCKSZ;
                                 v[4] = e.sb_lo as usize;
                                 v[5] = e.sb_hi as usize;
@@ -550,7 +568,7 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut c_void, relid: u32)
                     }
                     Ok(())
                 })();
-                let _ = crate::table::f2::pg::unregister_snapshot(sn);
+                let _ = crate::table::f2::pg::unregister_snapshot(sn.cast());
                 inner
             })();
             let _ = crate::table::f2::pg::close_table(rel, ACCESS_SHARE_LOCK);
@@ -560,7 +578,7 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut c_void, relid: u32)
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_table_layouts_rs(fcinfo: *mut c_void, relid: u32) {
+pub unsafe extern "C" fn sift_table_layouts_rs(fcinfo: *mut sift_abi::HostCallInfo, relid: u32) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let oid = u64::from(crate::table::f2::pg::require_relation(relid)?);
@@ -570,7 +588,7 @@ pub unsafe extern "C" fn sift_table_layouts_rs(fcinfo: *mut c_void, relid: u32) 
                 crate::table::f2::pg::init_srf(fcinfo)?;
                 let st = tbl_rel_impl(rel)?;
                 let mut att = [0i16; SIFT_TBL_KEY_MAX];
-                let kd = key_order_rs(rel, st, &mut att)? > 0;
+                let kd = key_order_rs(rel.cast(), st, &mut att)? > 0;
                 let ord = f1_opt_str_rs(st_opts(st), SIFT_TBL_OPT_KEY_ORDER);
                 let mut ks = CSiftTblKeyState::default();
                 key_state_rs(rel, st, &mut ks)?;
@@ -611,7 +629,10 @@ pub unsafe extern "C" fn sift_table_layouts_rs(fcinfo: *mut c_void, relid: u32) 
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_table_space_rs(fcinfo: *mut c_void, relid: u32) -> usize {
+pub unsafe extern "C" fn sift_table_space_rs(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    relid: u32,
+) -> usize {
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
             let oid = u64::from(crate::table::f2::pg::require_relation(relid)?);
@@ -638,7 +659,7 @@ pub unsafe extern "C" fn sift_table_space_rs(fcinfo: *mut c_void, relid: u32) ->
                 ];
                 let out = crate::table::f2::tuple_ops::integer_row(
                     6,
-                    fcinfo,
+                    fcinfo.cast(),
                     vals.as_ptr().cast_mut().cast(),
                 )?;
                 Ok(out as usize)
@@ -650,7 +671,10 @@ pub unsafe extern "C" fn sift_table_space_rs(fcinfo: *mut c_void, relid: u32) ->
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_table_maintain_rs(fcinfo: *mut c_void, relid: u32) -> usize {
+pub unsafe extern "C" fn sift_table_maintain_rs(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    relid: u32,
+) -> usize {
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
             let mut r = CSiftTblMaintain::default();
@@ -666,7 +690,7 @@ pub unsafe extern "C" fn sift_table_maintain_rs(fcinfo: *mut c_void, relid: u32)
                         != ACLCHECK_OK
                     {
                         let rk = u64::from(crate::table::f2::pg::rel_kind(relid)?);
-                        let rname = tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0);
+                        let rname = tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0);
                         crate::table::f2::pg::acl_error(
                             rname.cast_mut().cast(),
                             relid,
@@ -674,7 +698,7 @@ pub unsafe extern "C" fn sift_table_maintain_rs(fcinfo: *mut c_void, relid: u32)
                             1,
                         )?;
                     }
-                    maintain_rs(rel, false, true, &mut r)
+                    maintain_rs(rel.cast(), false, true, &mut r)
                 })();
                 let _ = crate::table::f2::pg::close_table(rel, NO_LOCK);
                 mres?;
@@ -703,7 +727,7 @@ pub unsafe extern "C" fn sift_table_maintain_rs(fcinfo: *mut c_void, relid: u32)
 /* ---- Write-buffer batch & path stats ---- */
 
 pub(crate) fn path_stats_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     ls: *mut c_void,
     wovf: *mut bool,
@@ -763,7 +787,7 @@ pub(crate) fn path_stats_rs(
             let tmp = mcxt_create_small(ptr::null_mut(), c"sift_table path stats")?;
             let step: Result<(), SiftError> = (|| {
                 let e = unsafe { dir_segs.add(i) };
-                let s = crate::dml::stor_direct::cseg_open(rel, e.cast_mut().cast(), tmp)?;
+                let s = crate::dml::stor_direct::cseg_open(rel.cast(), e.cast_mut().cast(), tmp)?;
                 let sres: Result<(), SiftError> = (|| {
                     let s_sc: *const c_void = unsafe { rd_at(s, col_off::SEG_SCHEMA) };
                     let s_nc =
@@ -771,23 +795,22 @@ pub(crate) fn path_stats_rs(
                     let s_cols: *const u8 = unsafe { rd_at(s_sc, col_off::SCHEMA_COLS) };
                     for k in 0..nc {
                         let d = unsafe { lcols.add(k * col_off::DEF_SIZE) };
-                        let d_att: i16 = unsafe { rd_at(d.cast(), col_off::DEF_ATTNO) };
-                        let d_path: *const c_char = unsafe { rd_at(d.cast(), col_off::DEF_PATH) };
+                        let d_att: i16 = unsafe { rd_at(d, col_off::DEF_ATTNO) };
+                        let d_path: *const c_char = unsafe { rd_at(d, col_off::DEF_PATH) };
                         if d_att <= 0 || d_path.is_null() || unsafe { *d_path == 0 } {
                             continue;
                         }
-                        let d_kind: u8 = unsafe { rd_at(d.cast(), col_off::DEF_KIND) };
-                        let d_store: u8 = unsafe { rd_at(d.cast(), col_off::DEF_STORE) };
-                        let d_type: u8 = unsafe { rd_at(d.cast(), col_off::DEF_TYPE) };
+                        let d_kind: u8 = unsafe { rd_at(d, col_off::DEF_KIND) };
+                        let d_store: u8 = unsafe { rd_at(d, col_off::DEF_STORE) };
+                        let d_type: u8 = unsafe { rd_at(d, col_off::DEF_TYPE) };
                         let d_ps = unsafe { cstr_str(d_path) };
                         for j in 0..s_nc {
                             let ed = unsafe { s_cols.add(j * col_off::DEF_SIZE) };
-                            let e_att: i16 = unsafe { rd_at(ed.cast(), col_off::DEF_ATTNO) };
-                            let e_kind: u8 = unsafe { rd_at(ed.cast(), col_off::DEF_KIND) };
-                            let e_store: u8 = unsafe { rd_at(ed.cast(), col_off::DEF_STORE) };
-                            let e_type: u8 = unsafe { rd_at(ed.cast(), col_off::DEF_TYPE) };
-                            let e_path: *const c_char =
-                                unsafe { rd_at(ed.cast(), col_off::DEF_PATH) };
+                            let e_att: i16 = unsafe { rd_at(ed, col_off::DEF_ATTNO) };
+                            let e_kind: u8 = unsafe { rd_at(ed, col_off::DEF_KIND) };
+                            let e_store: u8 = unsafe { rd_at(ed, col_off::DEF_STORE) };
+                            let e_type: u8 = unsafe { rd_at(ed, col_off::DEF_TYPE) };
+                            let e_path: *const c_char = unsafe { rd_at(ed, col_off::DEF_PATH) };
                             if e_att == d_att
                                 && e_kind == d_kind
                                 && e_store == d_store
@@ -834,7 +857,7 @@ pub(crate) fn path_stats_rs(
                 if !seg_page_rs(rel, &mut seg, p, copy.as_mut_ptr())? {
                     continue;
                 }
-                let nr: u16 = unsafe { rd_at(copy.as_ptr().cast(), SIFT_PAGE_DATA_OFFSET + 4) };
+                let nr: u16 = unsafe { rd_at(copy.as_ptr(), SIFT_PAGE_DATA_OFFSET + 4) };
                 if !sift_rs_f1_pwb_needs_page(st, seg.gen_id, p, nr, nc as c_int) {
                     continue;
                 }
@@ -852,37 +875,34 @@ pub(crate) fn path_stats_rs(
                         let elem_p: *const *const u8 = unsafe { rd_at(row, col_off::ROW_ELEM) };
                         for c in 0..nc {
                             let cd = unsafe { cols_base.add(c * col_off::DEF_SIZE) };
-                            let attno: i16 = unsafe { rd_at(cd.cast(), col_off::DEF_ATTNO) };
-                            let path: *const c_char =
-                                unsafe { rd_at(cd.cast(), col_off::DEF_PATH) };
+                            let attno: i16 = unsafe { rd_at(cd, col_off::DEF_ATTNO) };
+                            let path: *const c_char = unsafe { rd_at(cd, col_off::DEF_PATH) };
                             if attno == 0 || path.is_null() || unsafe { *path == 0 } {
                                 continue;
                             }
-                            let parent: i16 = unsafe { rd_at(cd.cast(), col_off::DEF_PARENT) };
+                            let parent: i16 = unsafe { rd_at(cd, col_off::DEF_PARENT) };
                             if parent < 0 {
                                 let v = unsafe { vals_p.add(c * col_off::VAL_SIZE) };
-                                let ovf: bool = unsafe { rd_at(v.cast(), col_off::VAL_OVERFLOW) };
-                                let isnull: bool = unsafe { rd_at(v.cast(), col_off::VAL_ISNULL) };
-                                let tag: u8 = unsafe { rd_at(v.cast(), col_off::VAL_TAG) };
+                                let ovf: bool = unsafe { rd_at(v, col_off::VAL_OVERFLOW) };
+                                let isnull: bool = unsafe { rd_at(v, col_off::VAL_ISNULL) };
+                                let tag: u8 = unsafe { rd_at(v, col_off::VAL_TAG) };
                                 povf[c] |= ovf;
                                 pjnull[c] |= isnull && !ovf && tag == SIFT_COLTAG_JNULL;
                             } else {
                                 let pv =
                                     unsafe { vals_p.add((parent as usize) * col_off::VAL_SIZE) };
-                                let p_null: bool = unsafe { rd_at(pv.cast(), col_off::VAL_ISNULL) };
+                                let p_null: bool = unsafe { rd_at(pv, col_off::VAL_ISNULL) };
                                 let cnt = if p_null {
                                     0
                                 } else {
-                                    unsafe { rd_at::<u64>(pv.cast(), col_off::VAL_V) }
+                                    unsafe { rd_at::<u64>(pv, col_off::VAL_V) }
                                 };
                                 let arr = unsafe { *elem_p.add(c) };
                                 for j in 0..cnt as usize {
                                     let ev = unsafe { arr.add(j * col_off::VAL_SIZE) };
-                                    let ovf: bool =
-                                        unsafe { rd_at(ev.cast(), col_off::VAL_OVERFLOW) };
-                                    let isnull: bool =
-                                        unsafe { rd_at(ev.cast(), col_off::VAL_ISNULL) };
-                                    let tag: u8 = unsafe { rd_at(ev.cast(), col_off::VAL_TAG) };
+                                    let ovf: bool = unsafe { rd_at(ev, col_off::VAL_OVERFLOW) };
+                                    let isnull: bool = unsafe { rd_at(ev, col_off::VAL_ISNULL) };
+                                    let tag: u8 = unsafe { rd_at(ev, col_off::VAL_TAG) };
                                     povf[c] |= ovf;
                                     pjnull[c] |= isnull && !ovf && tag == SIFT_COLTAG_JNULL;
                                 }

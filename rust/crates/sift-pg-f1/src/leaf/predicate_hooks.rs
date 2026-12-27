@@ -7,7 +7,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::src::SiftF1SrcC;
 use crate::abi::ws::{
@@ -116,7 +116,7 @@ pub(crate) unsafe fn list_length(l: *const c_void) -> c_int {
         return 0;
     }
     // SAFETY: PG `List` stores `int length` at byte offset 4.
-    unsafe { *(l.cast::<u8>().add(4).cast::<c_int>()) }
+    unsafe { *(l.byte_add(4).cast::<c_int>()) }
 }
 
 #[inline]
@@ -126,7 +126,7 @@ pub(crate) unsafe fn list_nth(l: *const c_void, i: c_int) -> *mut c_void {
     }
     // SAFETY: PG `List` stores `ListCell *elements` (8-byte union) at byte offset 16.
     unsafe {
-        let cells = *(l.cast::<u8>().add(16).cast::<*const *mut c_void>());
+        let cells = *(l.byte_add(16).cast::<*const *mut c_void>());
         *cells.add(i as usize)
     }
 }
@@ -231,8 +231,8 @@ pub(crate) unsafe fn f1_tbl_reader_ptr() -> *const c_void {
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rd_open_try(
     rd: *const c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     snap: *mut c_void,
     cx: *mut HostMemCtx,
     view: *const c_void,
@@ -243,7 +243,7 @@ pub(crate) unsafe fn rd_open_try(
         pg::raw::reader_open(
             rd.cast_mut(),
             heap,
-            index,
+            index.cast(),
             snap,
             cx.cast(),
             view.cast_mut(),
@@ -313,7 +313,7 @@ pub(crate) unsafe fn rd_zone_try(
 
 pub(crate) unsafe fn rd_layout_try(
     rd: *const c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
 ) -> Result<*const SiftSrcLayoutC, sift_host::SiftError> {
     let c = unsafe { pg::reader_layout(rd.cast_mut(), rel) }?;
     Ok(c as *const SiftSrcLayoutC)
@@ -321,7 +321,7 @@ pub(crate) unsafe fn rd_layout_try(
 
 pub(crate) unsafe fn rd_stats_try(
     rd: *const c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st_out: *mut SiftSrcStatsC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pg::reader_stats(rd.cast_mut(), rel, st_out.cast()) }
@@ -417,8 +417,8 @@ pub(crate) unsafe fn rd_elems(rd: *const c_void, src: *mut c_void, elems: *const
 }
 
 #[inline]
-pub(crate) unsafe fn col_rel_first_att(index: *mut c_void, attno: i16) -> c_int {
-    unsafe { pg::reader_col_rel(index, i64::from(attno)) as i64 as c_int }
+pub(crate) unsafe fn col_rel_first_att(index: *mut sift_abi::HostRel, attno: i16) -> c_int {
+    unsafe { pg::reader_col_rel(index.cast(), i64::from(attno)) as i64 as c_int }
 }
 
 pub(crate) unsafe fn par_morsel_begin_try(
@@ -449,7 +449,7 @@ pub(crate) unsafe fn par_end_try(s: *mut c_void, err: *mut SiftErrBuf) -> SiftSt
 }
 
 pub(crate) unsafe fn zone_compile_quals_try(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     indexqual: *mut c_void,
     cx: *mut HostMemCtx,
     out: *mut *mut c_void,
@@ -498,11 +498,11 @@ pub(crate) unsafe fn zone_fold_run_try(
 }
 
 pub(crate) unsafe fn zone_scankey_quals_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     keys: *const c_void,
     nkeys: c_int,
 ) -> Result<*mut c_void, sift_host::SiftError> {
-    let c = unsafe { pg::parallel_quals(index, keys.cast_mut(), i64::from(nkeys)) }?;
+    let c = unsafe { pg::parallel_quals(index.cast(), keys.cast_mut(), i64::from(nkeys)) }?;
     Ok(c)
 }
 
@@ -523,8 +523,8 @@ pub(crate) unsafe fn zone_table_quals(
 pub(crate) unsafe fn zone_scan_arms_try(
     cohort: *mut c_void,
     arms: *const c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *const c_void,
     nkeys: c_int,
     snap: *mut c_void,
@@ -536,7 +536,7 @@ pub(crate) unsafe fn zone_scan_arms_try(
             scan.cast_mut().cast(),
             cohort,
             arms.cast_mut(),
-            index,
+            index.cast(),
             heap,
             keys as usize as u64,
             i64::from(nkeys),

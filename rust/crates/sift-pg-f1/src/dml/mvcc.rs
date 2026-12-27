@@ -113,7 +113,7 @@ pub extern "C" fn sift_tbl_xid_aborted(xid: u32) -> bool {
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-pub unsafe fn sift_tbl_xid_removable(rel: *mut c_void, xid: u32) -> bool {
+pub unsafe fn sift_tbl_xid_removable(rel: *mut sift_abi::HostRel, xid: u32) -> bool {
     if xid < FIRST_NORMAL_XID {
         return true;
     }
@@ -242,7 +242,7 @@ pub unsafe fn sift_tbl_inserted_visible(
 /// # Safety
 /// `rel`, `snapshot` (nullable), and `sum_ptr` must be valid.
 pub unsafe fn sift_tbl_ver_state(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     snapshot: *mut c_void,
     sum_ptr: *const CSiftColVerSum,
 ) -> i32 {
@@ -292,7 +292,7 @@ pub unsafe fn sift_tbl_ver_state(
 }
 
 unsafe fn ended_by(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *const c_void,
     snapshot: *mut c_void,
     key: u64,
@@ -329,7 +329,7 @@ unsafe fn ended_by(
 /// # Safety
 /// `rel`, `st`, `snapshot`, and `rv_ptr` must be valid pointers.
 pub unsafe fn sift_tbl_visible(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *const c_void,
     snapshot: *mut c_void,
     rv_ptr: *const CSiftTblRowVer,
@@ -382,7 +382,7 @@ pub unsafe fn sift_tbl_deleted_by_self(st: *const c_void, snapshot: *mut c_void,
 /// # Safety
 /// `rel`, `st`, `snapshot`, and `dead` (nullable) must be valid pointers.
 pub unsafe fn sift_tbl_chain_skip(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     snapshot: *mut c_void,
     mut key: u64,

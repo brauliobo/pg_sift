@@ -147,7 +147,7 @@ pub(crate) fn tid_block_bit(tid: u64) -> u64 {
 pub(crate) unsafe fn granule_tid_end(rec: *const c_char) -> u32 {
     // SAFETY: `SiftGranuleHeader` is 16 bytes followed by `chunks[0]` (`off: u32, len: u32`).
     unsafe {
-        let p = rec.cast::<u8>().add(16).cast::<u32>();
+        let p = rec.byte_add(16).cast::<u32>();
         (*p).wrapping_add(*p.add(1))
     }
 }
@@ -319,8 +319,8 @@ pub unsafe fn sift_hybrid_encode_slice(
                 && cnt >= GRANULE_FRAME_ROWS as i32 * 2,
             _pad2: [0; 6],
         };
-        if !h.draft.is_null() && sift_col_lineage_write_allowed(h.rel) {
-            ogr.out_col_digests = sift_col_digest_cols(h.rel, gcols.cast(), nc, cnt).cast();
+        if !h.draft.is_null() && sift_col_lineage_write_allowed(h.rel.cast()) {
+            ogr.out_col_digests = sift_col_digest_cols(h.rel.cast(), gcols.cast(), nc, cnt).cast();
         }
         let mut gbuf: CPartBuf = zeroed();
         ogr.gd = sift_granule_encode_buf(&mut gbuf, &gi);

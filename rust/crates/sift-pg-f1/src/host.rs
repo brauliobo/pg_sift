@@ -5,7 +5,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use std::sync::OnceLock;
 #[cfg(feature = "host-pg")]
 use {
-    sift_abi::{HostMemCtx, ffi::CSiftExtent},
+    sift_abi::{HostMemCtx, HostRel, ffi::CSiftExtent},
     sift_col_am::cluster::SiftClusterZone,
     sift_pg_agg_exec::{
         CSiftVec,
@@ -119,19 +119,19 @@ c_unsafe fn sift_agg_refusal_row(i: i32, slug: *mut *const c_char, text: *mut *c
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_rs_col_is_scope_journal(rk: *const c_char, conn: *const c_char) -> bool;
 #[cfg(feature = "host-pg")]
-c_unsafe fn promote_locked(ops: *const c_void, index: *mut c_void, seal_active: bool, propagate: bool) -> i32;
+c_unsafe fn promote_locked(ops: *const c_void, index: *mut HostRel, seal_active: bool, propagate: bool) -> i32;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_index_quarantined(index: *mut c_void) -> bool;
+c_unsafe fn sift_index_quarantined(index: *mut HostRel) -> bool;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_maint_inputs(index: *mut c_void, segs: *const CSiftSegEntry, n: i32) -> CSiftMaintInputs;
+c_unsafe fn sift_maint_inputs(index: *mut HostRel, segs: *const CSiftSegEntry, n: i32) -> CSiftMaintInputs;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_mops_of(index: *mut c_void) -> *const c_void;
+c_unsafe fn sift_mops_of(index: *mut HostRel) -> *const c_void;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_mops_rewrite_ex(ops: *const c_void, index: *mut c_void, promoted: *mut i32) -> i32;
+c_unsafe fn sift_mops_rewrite_ex(ops: *const c_void, index: *mut HostRel, promoted: *mut i32) -> i32;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_agg_json_float_int(ty: u32, f: f64, o: *mut c_void) -> u32;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_index_known_out(index: *mut c_void) -> bool;
+c_unsafe fn sift_index_known_out(index: *mut HostRel) -> bool;
 #[cfg(feature = "host-pg")]
 c_safe fn sift_keymap_type(typid: u32) -> bool;
 #[cfg(feature = "host-pg")]
@@ -190,11 +190,11 @@ c_unsafe fn sift_errctx_push_diagnostic(ctx: *mut CErrCtx, relid: u32);
 #[cfg(feature = "host-pg")]
 c_safe fn sift_extension_any_held() -> bool;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_extension_unlock(rel: *mut c_void);
+c_unsafe fn sift_extension_unlock(rel: *mut HostRel);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_rs_r3_check_step(ck: *mut CCheck, segment: u64, step: unsafe extern "C" fn(*mut c_void), arg: *mut c_void, out_ok: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_rs_r3_extension_lock(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+c_unsafe fn sift_rs_r3_extension_lock(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_cache_adopt(cx: *mut c_void);
 #[cfg(feature = "host-pg")]
@@ -206,7 +206,7 @@ c_unsafe fn sift_cache_room(need: usize) -> bool;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_wt_abort(wt: *mut c_void);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_horizon_removable(index: *mut c_void, xid: CFullTransactionId) -> bool;
+rs_unsafe fn sift_horizon_removable(index: *mut sift_abi::HostRel, xid: CFullTransactionId) -> bool;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_shm_register_before_exit(func: unsafe extern "C" fn(i32, usize), arg: usize);
 #[cfg(feature = "host-pg")]
@@ -222,15 +222,15 @@ c_safe fn sift_mem_trim_os();
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_mem_used(t: *mut CMemTracker) -> usize;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_rs_r3_meta_resolve_major(rel: *mut c_void, out_major: *mut u16, err: *mut SiftErrBuf) -> SiftStatus;
+c_unsafe fn sift_rs_r3_meta_resolve_major(rel: *mut HostRel, out_major: *mut u16, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_log_maint(index: *mut c_void, what: *const c_char, start: i64, docs: i64, bytes: i64);
+c_unsafe fn sift_log_maint(index: *mut HostRel, what: *const c_char, start: i64, docs: i64, bytes: i64);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_warn_due(index: *mut c_void, kind: i32) -> bool;
+rs_unsafe fn sift_warn_due(index: *mut sift_abi::HostRel, kind: i32) -> bool;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_rs_r3_sr_get(sr_ptr: *mut CStreamReader, off: u64, len: usize, scratch: *mut c_void, out_ptr: *mut *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_rs_r3_sr_init(sr_ptr: *mut CStreamReader, index: *mut c_void, extents: *const CSiftExtent, nextents: i32, gen_id: u64, err: *mut SiftErrBuf) -> SiftStatus;
+c_unsafe fn sift_rs_r3_sr_init(sr_ptr: *mut CStreamReader, index: *mut HostRel, extents: *const CSiftExtent, nextents: i32, gen_id: u64, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_rs_r3_sr_read_ranges(sr: *const CStreamReader, r: *const CSrRange, n: i32, out_reads: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
@@ -240,15 +240,15 @@ c_unsafe fn sift_sr_release(sr_ptr: *mut CStreamReader);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_sr_unlock(sr: *mut CStreamReader);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_col_marks_note(index: *mut c_void, loggen: u64, instr: u64);
+rs_unsafe fn sift_col_marks_note(index: *mut sift_abi::HostRel, loggen: u64, instr: u64);
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_col_marks_take() -> bool;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_cwbuf_decoded_note(index: *mut c_void, gen_id: u64, rows: u64);
+c_unsafe fn sift_cwbuf_decoded_note(index: *mut HostRel, gen_id: u64, rows: u64);
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_reads_pending(index: u32) -> bool;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_scans_paid(index: *mut c_void, meta: *const c_void) -> u64;
+c_unsafe fn sift_scans_paid(index: *mut HostRel, meta: *const c_void) -> u64;
 #[cfg(feature = "host-pg")]
 c_safe fn sift_wait_event(w: u32) -> u32;
 #[cfg(feature = "host-pg")]
@@ -270,11 +270,11 @@ c_unsafe fn sift_srun_reset(s: *mut CSortRunSet);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_rs_r3_store_block_extents(set: *const c_void, out_n: *mut i32, out_ext: *mut *mut CSiftExtent, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_rs_r3_store_immutable_extents(index: *mut c_void, s: *const CSegEntry, out_nextents: *mut i32, out_ext: *mut *mut CSiftExtent, err: *mut SiftErrBuf) -> SiftStatus;
+c_unsafe fn sift_rs_r3_store_immutable_extents(index: *mut HostRel, s: *const CSegEntry, out_nextents: *mut i32, out_ext: *mut *mut CSiftExtent, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_rs_r3_store_orphans(index: *mut c_void, seen: *mut *mut c_void, out_bms: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+c_unsafe fn sift_rs_r3_store_orphans(index: *mut HostRel, seen: *mut *mut c_void, out_bms: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_rs_r3_store_segment_blocks_since(index: *mut c_void, snap: *const c_void, before: *const c_void, out_bms: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+c_unsafe fn sift_rs_r3_store_segment_blocks_since(index: *mut HostRel, snap: *const c_void, before: *const c_void, out_bms: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_rs_r3_sw_finish(sw_ptr: *mut CStreamWriter, out_nextents: *mut i32, out_ext: *mut *mut CSiftExtent, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
@@ -288,13 +288,13 @@ c_safe fn sift_api_shrink_blocked_by(shrink_blocked: u16) -> *const c_char;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_inspect_set_busy(space: *mut CApiSpace, busy: bool);
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_rs_vis_begin(v: *mut CSiftVis, heap: *mut c_void, snapshot: *mut c_void, index: *mut c_void, dir_version: u32, err: *mut SiftErrBuf) -> SiftStatus;
+c_unsafe fn sift_rs_vis_begin(v: *mut CSiftVis, heap: *mut HostRel, snapshot: *mut c_void, index: *mut HostRel, dir_version: u32, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_rs_vis_blocks_allvisible(v: *mut CSiftVis, blocks: *const u32, n: u32, bits: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_rs_vis_range_allvisible(v: *mut CSiftVis, lo: u32, hi: u32, out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_maint_unlock(index: *mut c_void);
+c_unsafe fn sift_maint_unlock(index: *mut HostRel);
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_maint_standby_info(lag_bytes: *mut u64, replay_floor: *mut u64) -> bool;
 #[cfg(feature = "host-pg")]

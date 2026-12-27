@@ -3,7 +3,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_OID;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
@@ -32,8 +32,8 @@ use crate::{
 /// # Safety
 /// `heap`, `index`, `plan` valid; `out` and `err` writable.
 pub unsafe extern "C" fn sift_rs_col_hear_apply(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     plan: *const CHearPlan,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -92,8 +92,8 @@ pub unsafe extern "C" fn sift_rs_col_hear_apply(
 /// # Safety
 /// `heap`, `index` valid; `out` and `err` writable.
 pub unsafe fn sift_rs_col_hear_may_make(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     concurrent: bool,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -117,7 +117,7 @@ pub unsafe fn sift_rs_col_hear_may_make(
 
 /// # Safety
 /// `index` valid; `err` writable.
-pub unsafe fn sift_rs_col_hear_remove(index: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_col_hear_remove(index: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         let tlist = find_trigs_list(index, false)?;
         let trigs = extract_trigs(tlist)?;
@@ -167,7 +167,7 @@ pub unsafe fn sift_rs_col_hear_defer_swap(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        let tlist = find_trigs_list(copy, false)?;
+        let tlist = find_trigs_list(copy.cast(), false)?;
         let trigs = extract_trigs(tlist)?;
         let oids: Vec<u32> = trigs
             .iter()
@@ -190,7 +190,7 @@ pub unsafe fn sift_rs_col_hear_defer_swap(
             }
         });
         // SAFETY: reads OID of `copy`.
-        let copy_oid = unsafe { sift_r3_th_rel_oid(copy) };
+        let copy_oid = unsafe { sift_r3_th_rel_oid(copy.cast()) };
         HEAR_SWAPS.with(|swaps| {
             swaps.borrow_mut().push(HearSwapState {
                 origin,
@@ -281,7 +281,7 @@ pub unsafe fn sift_rs_col_track_function(
 /// # Safety
 /// `heap` valid; `out` and `err` writable.
 pub unsafe fn sift_rs_col_track_deaf(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     out: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -407,15 +407,15 @@ pub unsafe fn sift_rs_col_ric_record(copy: u32, am: u32) -> Result<(), SiftError
 /// # Safety
 /// `index` is a valid PG `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_ric_origin(index: *mut c_void) -> u32 {
+pub unsafe extern "C" fn sift_col_ric_origin(index: *mut HostRel) -> u32 {
     ric_origin_oid(index)
 }
 
 /// # Safety
 /// `heap`, `index`, `out`, `ok_out`, `err` valid.
 pub unsafe extern "C" fn sift_rs_col_swap_origin_evidence(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     row: bool,
     out: *mut CSiftSwapOrigin,
     ok_out: *mut bool,
@@ -442,16 +442,16 @@ pub unsafe extern "C" fn sift_rs_col_swap_origin_evidence(
             return Ok(());
         }
         let res = (|| -> Result<(), SiftError> {
-            let in_service = !out_of_service(orig)?;
+            let in_service = !out_of_service(orig.cast())?;
             // SAFETY: `out` is writable.
             let o = unsafe { &mut *out };
             o.origin = origin;
             o.ric = ric != INVALID_OID;
             o.in_service = in_service;
             if in_service {
-                o.tracks_addresses = tracks_addresses(orig)?;
-                o.ctid = track_ctid(orig)?;
-                let tlist = find_trigs_list(orig, row)?;
+                o.tracks_addresses = tracks_addresses(orig.cast())?;
+                o.ctid = track_ctid(orig.cast())?;
+                let tlist = find_trigs_list(orig.cast(), row)?;
                 let trigs = extract_trigs(tlist)?;
                 let body = (|| -> Result<(), SiftError> {
                     if let Some(&first) = trigs.first() {
@@ -469,11 +469,11 @@ pub unsafe extern "C" fn sift_rs_col_swap_origin_evidence(
                             t.shape && (t.events == HEAR_EVENT_0 || t.events == HEAR_EVENT_1);
                     }
                     let own = if o.ctid == row {
-                        hear_read_impl(heap_oid, orig, &trigs)?
+                        hear_read_impl(heap_oid, orig.cast(), &trigs)?
                     } else {
-                        let own_list = find_trigs_list(orig, o.ctid)?;
+                        let own_list = find_trigs_list(orig.cast(), o.ctid)?;
                         let own_trigs = extract_trigs(own_list)?;
-                        let own_res = hear_read_impl(heap_oid, orig, &own_trigs);
+                        let own_res = hear_read_impl(heap_oid, orig.cast(), &own_trigs);
                         // SAFETY: frees `own_list`.
                         unsafe { sift_r3_th_list_free_deep(own_list) };
                         own_res?
@@ -488,7 +488,7 @@ pub unsafe extern "C" fn sift_rs_col_swap_origin_evidence(
             Ok(())
         })();
         // SAFETY: always closes `orig`.
-        unsafe { sift_r3_th_close_rel_share(orig) };
+        unsafe { sift_r3_th_close_rel_share(orig.cast()) };
         res?;
         // SAFETY: `ok_out` is writable.
         unsafe { *ok_out = true };
@@ -499,8 +499,8 @@ pub unsafe extern "C" fn sift_rs_col_swap_origin_evidence(
 /// # Safety
 /// `heap`, `index`, `out`, `err` valid.
 pub unsafe fn sift_rs_col_swap_origin(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     triggered: bool,
     out: *mut u32,
     err: *mut SiftErrBuf,
@@ -525,7 +525,7 @@ pub unsafe fn sift_rs_col_swap_origin(
             Ok(true)
         };
         // SAFETY: always closes `orig`.
-        unsafe { sift_r3_th_close_rel_share(orig) };
+        unsafe { sift_r3_th_close_rel_share(orig.cast()) };
         // SAFETY: `out` is writable.
         unsafe { *out = if ok? { origin } else { INVALID_OID } };
         Ok(())

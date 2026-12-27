@@ -6,7 +6,7 @@ use core::ptr;
 
 use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64};
 use sift_abi::pg::{FLOAT4OID, INT2OID, INT4OID, INT8OID, NUMERICOID};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec::{TopRowC, topn_merge_kway, topn_sort_rows};
 use sift_f2_agg::scope::exec_ext::{ScopeSpanC, check_int_fk_range};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
@@ -38,7 +38,7 @@ pub use super::topk_fetch::topk_run;
 const TOPN_WINDOW_READ_MAX: u32 = 4096;
 
 pub(super) unsafe fn rel_schema_first(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     is_table: bool,
     err: *mut SiftErrBuf,
 ) -> Result<(*const crate::shared::CColDef, *const i32, *const i16), SiftStatus> {

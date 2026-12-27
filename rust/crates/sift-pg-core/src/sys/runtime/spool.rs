@@ -67,7 +67,7 @@ unsafe fn arena_tail<'a>(arena: *mut c_void) -> &'a mut SpoolArenaTail {
     // SAFETY: `sift_util_spool_arena_next_off` returns `offsetof(SiftSpoolArena, next)`.
     let off = unsafe { sift_util_spool_arena_next_off() };
     // SAFETY: `arena + off` is aligned and points to the tail fields of `SiftSpoolArena`.
-    unsafe { &mut *arena.cast::<u8>().add(off).cast::<SpoolArenaTail>() }
+    unsafe { &mut *arena.byte_add(off).cast::<SpoolArenaTail>() }
 }
 
 #[inline]
@@ -76,7 +76,7 @@ unsafe fn arena_block_next_ptr(arena: *mut c_void, block: usize) -> *mut usize {
     let data_off = unsafe { sift_util_spool_arena_data_off() };
     let byte_off = data_off + (block - 1) * SPOOL_BLOCK_BYTES;
     // SAFETY: block index is 1-based within `arena->data`.
-    unsafe { arena.cast::<u8>().add(byte_off).cast::<usize>() }
+    unsafe { arena.byte_add(byte_off).cast::<usize>() }
 }
 
 #[inline]

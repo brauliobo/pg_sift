@@ -5,7 +5,7 @@ use super::*;
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_in_memory(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pin_ptr: *const CPartIn,
     d_out: *mut CPartDesc,
     out: *mut *mut c_void,
@@ -103,7 +103,7 @@ pub unsafe fn sift_r3_part_in_memory(
 /// Caller upholds C-ABI invariants for `sift_part_open`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_open(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: u32,
     p_2: u64,
     p_3: u32,
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn sift_part_open(
 }
 
 pub unsafe extern "C" fn sift_r3_part_open(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     header_blk: u32,
     part_gen: u64,
     _part_id: u32,
@@ -134,7 +134,7 @@ pub unsafe extern "C" fn sift_r3_part_open(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_part_open_desc(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     d: *const CPartDesc,
     _part_id: u32,
     out: *mut *mut c_void,
@@ -190,7 +190,7 @@ pub unsafe extern "C" fn sift_r3_part_open_desc(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_move_tail_guarded(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     cut: u32,
     to: *const CExtent,

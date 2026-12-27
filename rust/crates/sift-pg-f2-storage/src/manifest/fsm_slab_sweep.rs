@@ -293,7 +293,7 @@ pub(crate) unsafe extern "C" fn sift_rs_fsm_patch_plan_prev(
 
 struct PgSparseHost {
     ctx: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     hw: u32,
 }
 
@@ -305,7 +305,7 @@ impl SparseRehomeHost for PgSparseHost {
     }
 
     fn sparse_repack_floor(&self) -> Result<(u32, bool), SiftError> {
-        let rel_h = require_rel(self.rel.cast::<HostRel>(), "sparse_repack_floor")?;
+        let rel_h = require_rel(self.rel, "sparse_repack_floor")?;
         let mut buf = [0u8; BLCKSZ];
         root_snapshot_copy(self.rel, &mut buf)?;
         let root = FsmRootPage::decode(&buf)?;
@@ -344,7 +344,7 @@ impl SparseRehomeHost for PgSparseHost {
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_fsm_rehome_sparse_lists(
     ctx: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     loc: *const CRsRelLocator,
     hw: u32,
     max_pages: u32,

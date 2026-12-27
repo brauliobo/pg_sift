@@ -5,7 +5,7 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry};
 use sift_host::SiftError;
 
@@ -194,7 +194,7 @@ unsafe extern "C" fn par_staged_collect_cb(arg: *mut c_void, ids: *mut u64, n: c
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn stream_parts_inner<FM, FV>(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *mut c_void,
     bytes: usize,
     min_bytes: usize,
@@ -358,7 +358,7 @@ where
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn par_stream_parts_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *mut c_void,
     bytes: usize,
     min_bytes: usize,
@@ -522,7 +522,7 @@ impl ParPlanAcc {
 
     unsafe fn plan_unit(
         &mut self,
-        rel: *mut c_void,
+        rel: *mut HostRel,
         e: &SiftPartitionEntry,
         tv: &CSiftPartTailView,
         ver: u64,
@@ -682,17 +682,17 @@ pub(super) unsafe fn par_plan_build_rs(
                 return Ok(());
             }
 
-            if !recovery && sift_stage_has_pending(irel) {
-                host_try(|eb| sift_r3_stage_flush(irel, eb))?;
+            if !recovery && sift_stage_has_pending(irel.cast()) {
+                host_try(|eb| sift_r3_stage_flush(irel.cast(), eb))?;
             }
             let mut ns: c_int = 0;
             let mut staged: *mut u64 = ptr::null_mut();
-            sift_r3_stage_dead(irel, snap, &mut ns, &mut staged)?;
+            sift_r3_stage_dead(irel.cast(), snap, &mut ns, &mut staged)?;
             let mut units: Vec<CollectedUnit> = Vec::new();
             let mut shared_si = ptr::null_mut();
             let wr = host_try(|eb| {
                 f2e_parallel_units(
-                    irel,
+                    irel.cast(),
                     scan_s,
                     snap,
                     staged,
@@ -723,7 +723,7 @@ pub(super) unsafe fn par_plan_build_rs(
                 router,
             };
             for u in &units {
-                acc.plan_unit(irel, &u.e, &u.tv, u.ver, u.d.as_ref())?;
+                acc.plan_unit(irel.cast(), &u.e, &u.tv, u.ver, u.d.as_ref())?;
             }
             let mut data_out = ptr::null_mut();
             let mut words = 0;
@@ -790,7 +790,7 @@ pub(super) unsafe fn par_plan_stream_rs(
             };
             let min_bytes = super::par::sift_f2_plan_window();
             let peak = stream_parts_inner(
-                irel,
+                irel.cast(),
                 snap,
                 bytes,
                 min_bytes,
@@ -825,7 +825,7 @@ pub(super) unsafe fn par_plan_stream_rs(
                     let mut wanted = false;
                     host_try(|eb| {
                         f2e_parallel_wanted(
-                            irel,
+                            irel.cast(),
                             scan_s,
                             ptr::from_ref(e).cast_mut().cast(),
                             ptr::from_ref(tv).cast_mut().cast(),
@@ -840,7 +840,7 @@ pub(super) unsafe fn par_plan_stream_rs(
                         return Ok(());
                     }
                     acc.stream = ptr::from_mut(stream);
-                    acc.plan_unit(irel, e, tv, ver, d)
+                    acc.plan_unit(irel.cast(), e, tv, ver, d)
                 },
             )?;
             *peak_out = peak;

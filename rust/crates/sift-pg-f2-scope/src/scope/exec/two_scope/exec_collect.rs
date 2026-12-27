@@ -10,7 +10,7 @@ use core::{ptr, slice};
 
 use sift_abi::agg::SIFT_VEC_LEN;
 use sift_abi::pg::USECS_PER_DAY;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_scope::{
     DaySpan, SIFT_SCOPE_LIST_ENUM_MAX, ScopeMonthWindowC, intersect_day_spans,
     month_bounds_for_ent_month, window_from_days,
@@ -112,7 +112,7 @@ pub struct TwoScopePlan {
     pub ext: *const CSiftTwoExtPlan,
     pub inner_spec: *const CSiftAggSpec,
     pub store: *const CSiftF2Store,
-    pub index: *mut c_void,
+    pub index: *mut HostRel,
     pub ord: i32,
     pub excl_col: i32,
     pub rdim_idx: i32,

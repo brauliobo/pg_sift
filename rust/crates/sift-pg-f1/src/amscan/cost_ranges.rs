@@ -593,7 +593,7 @@ pub unsafe fn sift_rs_col_amcostestimate(
 /// Pointers must be valid for the call.
 pub unsafe fn sift_rs_col_add_ordered_paths(
     root: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: Delegates to PG path builder hook.

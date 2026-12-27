@@ -5,7 +5,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
@@ -66,12 +66,12 @@ unsafe fn pd_xlog_damage(msg: &str) -> Result<(), SiftError> {
     cbuf.push(0);
     let mut r = SiftF2DuReq::default()
         .with_i32s([9])
-        .with_ptrs([cbuf.as_ptr().cast_mut().cast()]);
+        .p(0, cbuf.as_ptr().cast_mut());
     unsafe { du_op_res(2, &mut r) }
 }
 
 unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
-    let mut info = SiftF2DuReq::default().with_i32s([4]).with_ptrs([r_ptr]);
+    let mut info = SiftF2DuReq::default().with_i32s([4]).p(0, r_ptr);
     unsafe { du_fast(8, &mut info) };
     let data = info.p[1].cast::<u8>();
     let len = info.u32s[0] as usize;
@@ -121,7 +121,7 @@ unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
         let mut br = SiftF2DuReq::default()
             .with_i32s([8, i32::from(legacy)])
             .with_u32s([i as u32])
-            .with_ptrs([r_ptr, rec.cast(), enc.cast()]);
+            .ptrs((r_ptr, rec, enc));
         unsafe { du_op_res(2, &mut br)? };
         enc = unsafe { enc.add((*rec).held as usize) };
     }
@@ -132,7 +132,7 @@ unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_del_write_new_pages_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     head: *mut u32,
     pages: *mut c_int,
@@ -161,8 +161,8 @@ pub unsafe fn sift_r3_del_write_new_pages_try(
     unsafe { unit_to_status(res, err) }
 }
 
-pub unsafe fn sift_r3_del_rel_index_invalid(rel: *mut c_void) -> bool {
-    let mut r = SiftF2DuReq::default().with_i32s([0]).with_ptrs([rel]);
+pub unsafe fn sift_r3_del_rel_index_invalid(rel: *mut HostRel) -> bool {
+    let mut r = SiftF2DuReq::default().with_i32s([0]).p(0, rel);
     unsafe { du_fast(1, &mut r) };
     r.i32s[1] != 0
 }
@@ -180,7 +180,7 @@ pub unsafe fn sift_r3_del_global_vis_removable_fxid(fxid: u64) -> bool {
 }
 
 pub unsafe fn sift_r3_del_manifest_find_entry_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     out: *mut CPartitionEntryBuf,
@@ -198,7 +198,7 @@ pub unsafe fn sift_r3_del_manifest_find_entry_try(
 }
 
 pub unsafe fn sift_r3_del_manifest_find_key_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     key_lo: *const u8,
     out: *mut CPartitionEntryBuf,
     err: *mut SiftErrBuf,
@@ -218,7 +218,7 @@ pub unsafe fn sift_r3_del_manifest_find_key_try(
 }
 
 pub unsafe fn sift_r3_del_part_tail_read_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
     tv: *mut CPartTailViewBuf,
     err: *mut SiftErrBuf,
@@ -232,7 +232,7 @@ pub unsafe fn sift_r3_del_part_tail_read_try(
 }
 
 pub unsafe fn sift_r3_del_pd_read_page_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     part_id: u32,
     out_page: *mut u8,
@@ -240,7 +240,7 @@ pub unsafe fn sift_r3_del_pd_read_page_try(
 ) -> SiftStatus {
     let mut r = SiftF2DuReq::default()
         .with_i32s([1])
-        .with_ptrs([rel, out_page.cast()])
+        .ptrs((rel, out_page))
         .with_u32s([blk, part_id]);
     unsafe { du_op(2, &mut r, err) }
 }
@@ -250,7 +250,7 @@ pub unsafe fn sift_r3_del_maint_here_available() -> bool {
 }
 
 pub unsafe fn sift_r3_del_maint_request_fold_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     wake: bool,
@@ -258,7 +258,7 @@ pub unsafe fn sift_r3_del_maint_request_fold_try(
 ) -> Result<(), SiftError> {
     let mut r = SiftF2DuReq::default().with_i32s([10]);
     r.i32s[2] = i32::from(wake);
-    r.p[0] = rel;
+    r.p[0] = rel.cast();
     r.p[1] = key_lo.cast_mut().cast();
     r.u64s[0] = part_id;
     unsafe { crate::storage::build::du_pg::du_op_res(2, &mut r) }?;
@@ -269,23 +269,23 @@ pub unsafe fn sift_r3_del_maint_request_fold_try(
 }
 
 pub unsafe fn sift_r3_del_maint_note_parts_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
 ) -> Result<(), SiftError> {
     let mut r = SiftF2DuReq::default()
         .with_i32s([11])
-        .with_ptrs([rel, e.cast_mut().cast()]);
+        .ptrs((rel, e.cast_mut()));
     unsafe { crate::storage::build::du_pg::du_op_res(2, &mut r) }
 }
 
 pub unsafe fn sift_r3_del_note_flushes_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2DuReq::default()
         .with_i32s([12])
-        .with_ptrs([rel, e.cast_mut().cast()]);
+        .ptrs((rel, e.cast_mut()));
     unsafe { du_op(2, &mut r, err) }
 }
 
@@ -296,7 +296,7 @@ pub unsafe fn sift_r3_del_grace_visit() {
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_del_pd_append_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     recs: *const CPendDelRec,
@@ -333,29 +333,29 @@ pub unsafe fn sift_r3_pend_global_vis_removable_xid(xid: u32) -> bool {
     r.i32s[1] != 0
 }
 
-pub unsafe fn sift_r3_pend_wal_conflict_try(rel: *mut c_void, fxid: u64) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_pend_wal_conflict_try(rel: *mut HostRel, fxid: u64) -> Result<(), SiftError> {
     let mut r = SiftF2DuReq::default()
         .with_i32s([7])
-        .with_ptrs([rel])
+        .p(0, rel)
         .with_u32s([INVALID_BLOCK_NUMBER])
         .with_u64s([fxid]);
     unsafe { crate::storage::build::du_pg::du_op_res(1, &mut r) }
 }
 
 pub unsafe fn sift_r3_pend_clear_prev_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     blk: u32,
 ) -> Result<(), SiftError> {
     let mut r = SiftF2DuReq::default()
         .with_i32s([3])
-        .with_ptrs([rel])
+        .p(0, rel)
         .with_u32s([blk, part_id]);
     unsafe { crate::storage::build::du_pg::du_op_res(2, &mut r) }
 }
 
 pub unsafe fn sift_r3_pend_meta_new_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     guard: *mut c_void,
     out: *mut CMetaNew,
     err: *mut SiftErrBuf,
@@ -368,7 +368,7 @@ pub unsafe fn sift_r3_pend_meta_new_try(
 }
 
 pub unsafe fn sift_r3_pend_meta_release_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -376,7 +376,7 @@ pub unsafe fn sift_r3_pend_meta_release_try(
 }
 
 pub unsafe fn sift_r3_pend_can_place_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
     tv: *const CPartTailViewBuf,
     recs: *const CPendDelRec,
@@ -392,7 +392,7 @@ pub unsafe fn sift_r3_pend_can_place_try(
 }
 
 pub unsafe fn sift_r3_pend_release_until_quiet(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     head: u32,
     stop: u32,
@@ -427,7 +427,7 @@ pub unsafe fn sift_r3_pend_release_until_quiet(
                 if orphan { 0 } else { blks.len() as i32 },
                 i32::from(orphan),
             ])
-            .with_ptrs([rel, blks.as_ptr().cast_mut().cast()]);
+            .ptrs((rel, blks.as_ptr().cast_mut()));
         unsafe { du_fast(4, &mut r) };
     }
 }
@@ -488,7 +488,7 @@ pub(crate) unsafe fn sift_r3_del_maint_step_active() -> bool {
 }
 
 pub(crate) unsafe fn sift_r3_del_guard_new_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     guard_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -516,7 +516,7 @@ pub(crate) unsafe fn sift_r3_del_guard_finish(guard: *mut c_void, committed: boo
 }
 
 pub(crate) unsafe fn sift_r3_del_lock_pair_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     acquire: bool,
     err: *mut SiftErrBuf,
@@ -530,7 +530,7 @@ pub(crate) unsafe fn sift_r3_del_lock_pair_try(
 }
 
 pub(crate) unsafe fn sift_r3_del_l0_lock_range_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
@@ -543,7 +543,7 @@ pub(crate) unsafe fn sift_r3_del_l0_lock_range_try(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_del_lf_snapshot_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     entry_out: *mut CSiftPartitionEntry,
@@ -593,7 +593,7 @@ pub(crate) unsafe fn sift_r3_del_lf_snapshot_try(
 }
 
 pub(crate) unsafe fn sift_r3_del_cdi_remap_load_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     tv: *const CPartTailViewBuf,
     ver: u64,
@@ -613,19 +613,19 @@ pub(crate) unsafe fn sift_r3_del_cdi_remap_free(rm: *mut CSiftCdRemapMap) {
 }
 
 pub(crate) unsafe fn sift_r3_del_rel_is_index_appends(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     is_idx_out: &mut bool,
     appends_out: &mut u64,
 ) {
-    let mut r = SiftF2DuReq::default().with_i32s([6]).with_ptrs([rel]);
+    let mut r = SiftF2DuReq::default().with_i32s([6]).p(0, rel);
     unsafe { du_fast(1, &mut r) };
     let is_idx = r.i32s[1] != 0;
     *is_idx_out = is_idx;
     if is_idx {
         let mut ar = SiftF2DuReq::default()
             .with_i32s([4])
-            .with_ptrs([rel])
+            .p(0, rel)
             .with_u64s([part_id]);
         unsafe { du_fast(4, &mut ar) };
         *appends_out = ar.u64s[0];
@@ -640,20 +640,20 @@ pub(crate) unsafe fn sift_r3_del_gate_try(which: c_int, err: *mut SiftErrBuf) ->
 }
 
 pub(crate) unsafe fn sift_r3_del_derived_req_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     is_compressed: bool,
     marks: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2DuReq::default()
         .with_i32s([15, i32::from(is_compressed), marks])
-        .with_ptrs([rel]);
+        .p(0, rel);
     unsafe { du_op(1, &mut r, err) }
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_del_pend_settle_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     settled: u32,
     recs: *const CPendDelRec,
@@ -688,7 +688,7 @@ pub(crate) unsafe fn sift_r3_del_pend_settle_try(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_del_pend_chain_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     below: u32,
     recs: *const CPendDelRec,
@@ -725,7 +725,7 @@ pub(crate) unsafe fn sift_r3_del_pend_chain_try(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_del_pend_release_trimmed_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     settled: u32,
@@ -758,7 +758,7 @@ pub(crate) unsafe fn sift_r3_del_pend_release_trimmed_try(
 }
 
 pub(crate) unsafe fn sift_r3_del_commit_edit_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const CSiftPartitionEntry,
     tv: *const CPartTailViewBuf,
     ed: *const CDelCommitEdit,

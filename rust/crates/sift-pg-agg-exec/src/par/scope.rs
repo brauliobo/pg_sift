@@ -226,8 +226,7 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
                 let n = ((*wt).mask as usize) + 1;
                 let w = palloc(size_of::<CSiftScopeWeights>())?.cast::<CSiftScopeWeights>();
                 let entries_ptr = wt
-                    .cast::<u8>()
-                    .add(offset_of!(ScopeWtsHdr, entries))
+                    .byte_add(offset_of!(ScopeWtsHdr, entries))
                     .cast::<CSiftScopeMemberWeight>();
                 *w = CSiftScopeWeights {
                     col: (*wt).col,
@@ -318,7 +317,7 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
             }
             if !mem.is_null() {
                 let k_off = (src.nkeys as usize) * 72;
-                let kptr = src.keys.cast::<u8>().add(k_off).cast::<c_void>();
+                let kptr = src.keys.byte_add(k_off).cast::<c_void>();
                 src.nkeys += 1;
                 let _ = pg_op(
                     9,
@@ -513,8 +512,7 @@ pub unsafe fn sift_agg_par_run(
                             (*sh).byval = (*wt).byval;
                             (*sh).typlen = (*wt).typlen;
                             let sh_entries = sh
-                                .cast::<u8>()
-                                .add(offset_of!(ScopeWtsHdr, entries))
+                                .byte_add(offset_of!(ScopeWtsHdr, entries))
                                 .cast::<CSiftScopeMemberWeight>();
                             ptr::copy_nonoverlapping((*wt).entries, sh_entries, n);
                             let by = sh_entries.add(n).cast::<u8>();

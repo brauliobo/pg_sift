@@ -8,7 +8,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::manifest::mf_io::CSiftManifestEdit;
@@ -153,7 +153,7 @@ pub(crate) unsafe fn sift_r3_tier_pf_register_cb(
 }
 
 pub(crate) unsafe fn sift_r3_tier_host_pf_open_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     remote: *mut c_void,
     out_pf: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -161,7 +161,8 @@ pub(crate) unsafe fn sift_r3_tier_host_pf_open_try(
     unsafe { *out_pf = ptr::null_mut() };
     unsafe {
         pg_try_into_err(err, move || {
-            *out_pf = crate::f2::storage::tier::build_anchor::sift_tier_host_pf_open(rel, remote);
+            *out_pf =
+                crate::f2::storage::tier::build_anchor::sift_tier_host_pf_open(rel.cast(), remote);
         })
     }
 }
@@ -527,7 +528,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     let mut rel_ext: *mut CExtent = ptr::null_mut();
                     let mut nrel =
                         crate::f2::storage::tier::build_anchor::sift_tier_release_extents(
-                            a.rel,
+                            a.rel.cast(),
                             (*a.e).part_id,
                             a.p0,
                             a.n0,
@@ -585,7 +586,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     };
                     let _ = crate::f2::manifest::mf_rt_write::sift_manifest_commit(a.rel, &ed);
                     if a.b2 {
-                        sift_derived_request_for_base(a.rel);
+                        sift_derived_request_for_base(a.rel.cast());
                     }
                 }
                 16 => {

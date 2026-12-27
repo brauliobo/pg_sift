@@ -9,7 +9,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::bm25::SiftSegEntry;
@@ -30,7 +30,7 @@ use sift_abi::ffi::CSiftExtent;
 /// Rust-managed `DvSettle` (replaces `struct DvSettle` in `dvfold.c`).
 #[derive(Debug)]
 pub struct DvSettleRs {
-    index: *mut c_void,
+    index: *mut HostRel,
     segcx: *mut HostMemCtx,
     segs: Vec<SiftSegEntry>,
     seg: *mut SiftColSegmentC,
@@ -74,7 +74,7 @@ impl DvSettleRs {
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_dv_settle_new(
-    index: *mut c_void,
+    index: *mut HostRel,
     segcx: *mut HostMemCtx,
     segs: *const SiftSegEntry,
     nsegs: c_int,
@@ -317,12 +317,12 @@ pub unsafe fn sift_rs_net_split_extents(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
-    index: *mut c_void,
+    index: *mut HostRel,
     scx: *mut HostMemCtx,
     segs: *const SiftSegEntry,
     nsegs: c_int,
     write_cb: unsafe extern "C" fn(
-        index: *mut c_void,
+        index: *mut HostRel,
         entry: *const SiftSegEntry,
         net: *mut StringInfoDataC,
         err: *mut SiftErrBuf,

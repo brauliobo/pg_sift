@@ -462,8 +462,8 @@ unsafe fn open_scan(e: *mut CParEnv, ch: u32) -> Result<*mut c_void, SiftError> 
             let sc = c_try(|| {
                 begin_fn(
                     (*src).spec,
-                    (*src).heap,
-                    (*src).index,
+                    (*src).heap.cast(),
+                    (*src).index.cast(),
                     (*src).keys,
                     (*src).nkeys,
                     (*src).quals,

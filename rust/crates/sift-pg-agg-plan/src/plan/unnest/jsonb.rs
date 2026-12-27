@@ -40,7 +40,7 @@ pub use crate::plan::unnest::jsonb_seed::{
     unnest_elem_seed_inner, unnest_member_type_inner, unnest_seed_inner,
 };
 pub fn unnest_rte_inner(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,
     rel: *mut c_void,
     out: &mut CSiftAggElemRte,
@@ -236,7 +236,7 @@ pub unsafe fn sift_agg_unnest_rte_function(
 }
 
 pub fn unnest_array_ok_inner(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     fact: *const c_void,
     e: *const c_void,
 ) -> Result<bool, SiftError> {
@@ -256,7 +256,7 @@ pub fn unnest_array_ok_inner(
 /// Pointers must be valid per `agg/unnest/jsonb.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_array_ok(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     fact: *const c_void,
     e: *const c_void,
 ) -> bool {
@@ -264,7 +264,7 @@ pub unsafe extern "C" fn sift_agg_unnest_array_ok(
 }
 
 pub fn unnest_rte_joined_inner(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,
     rel: *mut c_void,
     out: &mut CSiftAggElemRte,
@@ -301,7 +301,7 @@ pub fn unnest_rte_joined_inner(
 /// # Safety
 /// Pointers must be valid per `agg/unnest/jsonb.h`.
 pub unsafe extern "C" fn sift_agg_unnest_rte_joined(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,
     rel: *mut c_void,
     out: *mut CSiftAggElemRte,

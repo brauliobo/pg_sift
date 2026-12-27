@@ -151,7 +151,7 @@ unsafe fn cube_extract_body(
             .i(1, 0)
             .i(2, 3)
             .p(0, a.host)
-            .p(3, ptr::from_mut(&mut pa).cast())
+            .p(3, ptr::from_mut(&mut pa))
             .b(0, a.is_table);
         unsafe { f1a2_try(2, &mut rpa)? };
     }
@@ -228,11 +228,7 @@ unsafe fn cube_extract_body(
             dst.linear = unsafe { sift_agg_agg_linear(a.spec.cast(), ac, lin_p.cast()) };
             if ac.fclause > 0 {
                 let clause = unsafe { list_nth_ptr(spec.filter, ac.fclause - 1) };
-                let mut rce = SiftF1APgReq::sub(0)
-                    .i(1, 0)
-                    .i(2, 2)
-                    .p(0, clause)
-                    .p(1, a.host);
+                let mut rce = SiftF1APgReq::sub(0).i(1, 0).i(2, 2).ptrs((clause, a.host));
                 unsafe { f1a2_try(2, &mut rce)? };
                 if ac.kind == SAGG_COUNT_DISTINCT || rce.b[0] {
                     return Ok(false);
@@ -240,8 +236,7 @@ unsafe fn cube_extract_body(
                 let mut rhq = SiftF1APgReq::sub(0)
                     .i(1, 3)
                     .i(2, 3)
-                    .p(0, a.host)
-                    .p(1, clause)
+                    .ptrs((a.host, clause))
                     .b(1, true);
                 unsafe { f1a2_try(3, &mut rhq)? };
                 let quals = rhq.p[2];
@@ -377,7 +372,7 @@ unsafe fn dc_bind_one(
     {
         return Ok(false);
     }
-    let l = unsafe { heap_att_leaf_impl(host, lay, vi.8)? };
+    let l = unsafe { heap_att_leaf_impl(host.cast(), lay, vi.8)? };
     if l.is_null() {
         return Ok(false);
     }
@@ -622,7 +617,7 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
                     gate: ptr::null(),
                     emit: None,
                     emit_arg: ptr::null_mut(),
-                    host: rel.rel,
+                    host: rel.rel.cast(),
                     is_table,
                     quals,
                     estate: ptr::null_mut(),
@@ -645,7 +640,7 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
                         .i(1, 0)
                         .i(2, 2)
                         .p(0, rel.rel)
-                        .p(3, ptr::from_mut(&mut st).cast())
+                        .p(3, ptr::from_mut(&mut st))
                         .b(0, is_table);
                     f1a2_try(2, &mut rst)?;
                 }
@@ -665,7 +660,7 @@ pub unsafe extern "C" fn sift_rs_f1_pa_stored_share(spec: *const CSiftAggSpec) -
 }
 
 pub(super) unsafe fn preagg_info(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     is_table: bool,
 ) -> Result<SiftSrcPreaggC, SiftError> {
     let mut pa: SiftSrcPreaggC = unsafe { MaybeUninit::zeroed().assume_init() };
@@ -673,7 +668,7 @@ pub(super) unsafe fn preagg_info(
         .i(1, 0)
         .i(2, 3)
         .p(0, rel)
-        .p(3, ptr::from_mut(&mut pa).cast())
+        .p(3, ptr::from_mut(&mut pa))
         .b(0, is_table);
     unsafe { f1a2_try(2, &mut rpa)? };
     Ok(pa)

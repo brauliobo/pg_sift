@@ -176,7 +176,7 @@ pub(super) unsafe fn read_rows(
 /* ---- 4. Contrib patching replacing col/f2/preagg/contrib_patch.c ---- */
 
 unsafe fn load_patch_inputs_arr(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     parts: *const *const c_void,
     n: c_int,
     ncols: c_int,
@@ -202,7 +202,7 @@ unsafe fn load_patch_inputs_arr(
 }
 
 unsafe fn load_patch_input(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     part: *const c_void,
     ncols: c_int,
     out: *mut SiftContribPatchInputC,
@@ -243,7 +243,7 @@ unsafe fn load_patch_input(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_preagg_contrib_patch_parts(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     prior_part: *const c_void,
     retired_parts: *const *const c_void,
     nretired: c_int,

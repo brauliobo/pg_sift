@@ -538,7 +538,7 @@ unsafe fn ord_open(
             ))?;
             check_status(sift_rs_col_open(
                 (*so).heap,
-                ord_index_rel(scan),
+                ord_index_rel(scan).cast(),
                 ord_snapshot(scan),
                 (*o).cxt,
                 SIFT_COLO_NOACL | SIFT_COLO_POINTS | SIFT_COLO_POINT_ROWS,

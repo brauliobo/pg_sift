@@ -328,7 +328,7 @@ pub use crate::abi::pg_types::PgMemoryContextCallback as PgMcxtCallback;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftDerivedPgIoCtxC {
-    pub index: *mut core::ffi::c_void,
+    pub index: *mut sift_abi::HostRel,
     pub guard: *mut core::ffi::c_void,
 }
 

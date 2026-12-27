@@ -3,7 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
@@ -26,7 +26,7 @@ use crate::f2::storage::l0::delvec_wire::sift_dvd_base_crc;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 
 fn read_cov_pages(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     first_blk: u32,
     dv_gen: u64,
     need_bytes: usize,
@@ -60,7 +60,7 @@ fn read_cov_pages(
 }
 
 fn dv_read_coverage_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const CPartDesc,
     bits_out: *mut *mut u64,
     nwords_out: *mut u32,
@@ -209,7 +209,7 @@ fn dv_read_coverage_impl(
 }
 
 pub(crate) fn dv_v2_dirty_granules_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const CPartDesc,
     ngranules: u32,
     dirty_bits: *mut u64,
@@ -495,7 +495,7 @@ fn dv_prepare_delta_impl(
 }
 
 pub unsafe fn sift_r3_dv_read_coverage(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const CPartDesc,
     bits_out: *mut *mut u64,
     nwords_out: *mut u32,
@@ -527,7 +527,7 @@ pub unsafe fn sift_r3_dv_prepare_delta(
 }
 
 pub unsafe fn sift_r3_dv_write_delta(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const CPartDesc,
     append: *const CDvAppend,
     err: *mut SiftErrBuf,
@@ -542,7 +542,7 @@ pub unsafe fn sift_r3_dv_write_delta(
 /// Caller upholds C-ABI invariants for `sift_dv_stream_untailed`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_stream_untailed(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: u32,
     p_2: *mut u32,
 ) -> bool {
@@ -555,7 +555,7 @@ pub unsafe extern "C" fn sift_dv_stream_untailed(
 }
 
 pub unsafe fn sift_r3_dv_stream_untailed(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     dv_blk: u32,
     len_out: *mut u32,
     ok_out: *mut bool,

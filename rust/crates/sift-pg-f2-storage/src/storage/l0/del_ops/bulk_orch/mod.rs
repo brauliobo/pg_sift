@@ -12,8 +12,8 @@ use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_free, sift_host_limit_get};
@@ -100,7 +100,7 @@ pub(super) unsafe fn build_remapped_set(rm: *const CSiftCdRemapMap) -> HashSet<u
 }
 
 pub(super) unsafe fn route_check(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
@@ -126,7 +126,7 @@ pub(super) unsafe fn route_check(
 }
 
 pub(super) unsafe fn del_entry_tail(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     e: &mut CSiftPartitionEntry,
@@ -175,7 +175,7 @@ pub(super) struct PartLocateHit {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn locate_part_if_candidate(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const CPartDesc,
     part_id: u64,
     recs: *const CPendDelRec,
@@ -234,7 +234,7 @@ pub(super) unsafe fn locate_part_if_candidate(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn write_merged_dv(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     d: *const CPartDesc,
     img: *const CDvImage,
@@ -304,7 +304,7 @@ pub(super) unsafe fn write_merged_dv(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn compute_pend_settleable(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     pend_pages: *const u32,
     check_np: c_int,
@@ -394,7 +394,7 @@ pub(super) unsafe fn append_pend_release_extents(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn stage_fold_pend(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     tv: &CPartTailViewBuf,
     ed: &mut CDelCommitEdit,
@@ -482,7 +482,7 @@ unsafe fn stage_fold_pend(
 }
 
 unsafe fn commit_edit_and_disarm(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: &CSiftPartitionEntry,
     tv: &CPartTailViewBuf,
     ed: &CDelCommitEdit,
@@ -503,7 +503,7 @@ unsafe fn commit_edit_and_disarm(
 }
 
 pub(super) unsafe fn append_pd_recs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     recs: *const CPendDelRec,
@@ -534,7 +534,7 @@ pub(super) unsafe fn append_pd_recs(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn build_stage_and_commit(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     entry: &CSiftPartitionEntry,
@@ -593,7 +593,7 @@ unsafe fn build_stage_and_commit(
 }
 
 pub(super) struct PartScanArgs<'a> {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub part_id: u64,
     pub parts: *const CPartDesc,
     pub nparts: c_int,
@@ -656,7 +656,7 @@ where
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn del_bulk_range_orch(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,

@@ -4,7 +4,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_free};
@@ -50,7 +50,7 @@ pub struct CHrefHeap {
 use super::href::{sift_r3_l0h_request_flush_try, sift_r3_l0h_slab_is_href_try};
 
 pub(crate) unsafe fn sift_r3_l0h_chain_rows_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     tail: u32,
     out: *mut u32,
@@ -60,7 +60,7 @@ pub(crate) unsafe fn sift_r3_l0h_chain_rows_try(
     // SAFETY: reads `tail` under `SIFT_HOST_TRY` and releases before returning.
     let st = unsafe {
         crate::c_host::sift_host_buf_read(
-            rel.cast::<sift_abi::HostRel>(),
+            rel.cast::<HostRel>(),
             tail,
             sift_abi::SIFT_BUF_LOCK_SHARE,
             &mut buf,
@@ -280,7 +280,7 @@ pub unsafe fn sift_r3_href_resolve(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_href_stage_values(
-    index: *mut c_void,
+    index: *mut HostRel,
     rb: *mut c_void,
     staged: *const c_void,
     next: *mut c_int,
@@ -302,7 +302,7 @@ pub unsafe fn sift_r3_href_stage_values(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_href_rows(
-    index: *mut c_void,
+    index: *mut HostRel,
     snap: *mut c_void,
     px: *const c_void,
     refs: *mut CL0HeapRef,
@@ -317,7 +317,7 @@ pub unsafe fn sift_r3_href_rows(
 }
 
 fn read_chain_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     tail: u32,
     n: *mut u32,
@@ -328,7 +328,7 @@ fn read_chain_impl(
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_l0h_href_io_init(hbuf.as_mut_ptr().cast(), rel, part_id as u32) };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let io_ptr = unsafe { hbuf.as_ptr().cast::<u8>().add(552).cast() };
+    let io_ptr = unsafe { hbuf.as_ptr().byte_add(552).cast() };
     let mut why: *const c_char = ptr::null();
     let mut bad = INVALID_BLOCK_NUMBER;
     let refs = href_chain_read_impl(io_ptr, tail, n, pages, npages, &mut why, &mut bad)?;
@@ -350,7 +350,7 @@ fn read_chain_impl(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_href_refs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     tail: u32,
     n: *mut u32,
@@ -367,7 +367,7 @@ pub unsafe fn sift_r3_l0_href_refs(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_slab_is_href(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     _part_id: u64,
     blk: u32,
     out: *mut bool,
@@ -388,7 +388,7 @@ pub unsafe fn sift_r3_l0_slab_is_href(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_href_chain_rows(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     tail: u32,
     out: *mut u32,
@@ -420,7 +420,7 @@ pub unsafe fn sift_r3_l0_href_chain_rows(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_href_read(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     tail: u32,
     rb: *mut c_void,
@@ -459,7 +459,7 @@ pub unsafe fn sift_r3_l0_href_read(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_slab_request_flush_ex(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     wake_backoff: bool,

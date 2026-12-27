@@ -7,7 +7,7 @@ use core::ptr;
 use std::ffi::CString;
 
 use sift_abi::ffi::CSiftManifestScopeRef;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeSectionC};
@@ -62,7 +62,7 @@ unsafe extern "C" fn ctree_trim_cb(arg: *mut c_void) {
     r.trim_clock = r.lru_clock;
 }
 
-unsafe extern "C" fn ctree_set_rel_cb(arg: *mut c_void, rel: *mut c_void) {
+unsafe extern "C" fn ctree_set_rel_cb(arg: *mut c_void, rel: *mut HostRel) {
     if !arg.is_null() {
         let r = unsafe { &mut *arg.cast::<CScopeChunkReader>() };
         r.rel = rel;
@@ -73,7 +73,7 @@ unsafe extern "C" fn ctree_set_rel_cb(arg: *mut c_void, rel: *mut c_void) {
 }
 
 pub(crate) unsafe fn sift_f2b_hook_scope_open_part_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     m: *mut c_void,
     flags: u32,
@@ -110,7 +110,7 @@ pub(crate) unsafe fn sift_f2b_hook_scope_open_part_run(
 }
 
 pub(crate) unsafe fn open_part_then(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     gen_id: u64,
     m: *mut c_void,
@@ -118,7 +118,7 @@ pub(crate) unsafe fn open_part_then(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
     opener: unsafe fn(
-        *mut c_void,
+        *mut HostRel,
         *const c_void,
         *mut c_void,
         u32,
@@ -134,7 +134,7 @@ pub(crate) unsafe fn open_part_then(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_scope_open_ref_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     sref_ptr: *const CSiftManifestScopeRef,
     m: *mut c_void,
     flags: u32,
@@ -163,7 +163,7 @@ pub(crate) unsafe fn sift_f2b_hook_scope_open_ref_run(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     m_ptr: *mut c_void,
     flags: u32,
@@ -227,7 +227,7 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
     r.no_put = want_cache;
     r.nlru = SIFT_SCOPE_SUB_LRU_SLOTS as u32;
     if want_cache {
-        r.cow_read_page = unsafe { r_raw.cast::<u8>().add(r_aligned).cast() };
+        r.cow_read_page = unsafe { r_raw.byte_add(r_aligned).cast() };
         unsafe { sift_pg_part_set_read_page_if_unset(part.cast_mut(), r.cow_read_page, 15) };
     }
     if !cow.is_null() {

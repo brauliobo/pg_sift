@@ -4,7 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 pub use sift_pg_agg_exec::shared::f1_abi_ws::SIFT_AGG_MAX_MASKS;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::core::SiftCZoneC;
 use crate::core::ctest::SiftCTestC;
@@ -369,8 +369,8 @@ pub struct SiftF1IdxC {
     pub rdict: [SiftSrcDictC; SIFT_SRC_MAX_RDIMS],
     pub buf: *mut SiftSrcLeafBufC,
     pub raw: *mut bool,
-    pub heap: *mut c_void,
-    pub index: *mut c_void,
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
     pub snapshot: *mut c_void,
     pub sel: SiftSrcSelC,
     pub zones: SiftSrcZoneTestsC,
@@ -491,8 +491,8 @@ pub struct SiftStrViewC {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF1RelC {
-    pub rel: *mut c_void,
-    pub heap: *mut c_void,
+    pub rel: *mut HostRel,
+    pub heap: *mut HostRel,
 }
 
 #[repr(C)]

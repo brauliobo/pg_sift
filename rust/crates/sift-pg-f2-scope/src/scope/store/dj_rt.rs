@@ -16,7 +16,7 @@ use std::ffi::CString;
 
 use sift_abi::ffi::{CRelFileLocator, CSiftManifestScopeRef, CSiftSecDirEntry};
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::{
@@ -78,7 +78,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_sec_info(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_dj_read_sec(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     off: u64,
     len: u64,
@@ -93,7 +93,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_read_sec(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_dj_open_attach(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     hdr_ptr: *const CScopeDeltaJournalHdr,
     raw: *mut u8,
     m_ptr: *mut c_void,
@@ -196,7 +196,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_open_attach(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_dj_verify_finish(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const PartHdrPrefix,
     hdr_ptr: *const CScopeDeltaJournalHdr,
     raw: *mut u8,
@@ -246,7 +246,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_verify_finish(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_dj_corrupt(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const PartHdrPrefix,
     msg: *const c_char,
     err: *mut SiftErrBuf,
@@ -306,16 +306,16 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_commit(
     let storage = unsafe { &*storage_ptr };
     let rel = storage.summaries;
     let pub_cost = storage.publication_cost;
-    let cost = unsafe { sift_pg_part_write_cost(rel, 0, 1) } + pub_cost;
+    let cost = unsafe { sift_pg_part_write_cost(rel.cast(), 0, 1) } + pub_cost;
     if !unsafe { sift_pg_maint_can_write_since(cost, true, started) } {
         unsafe { ptr::write_bytes(ref_out, 0, 1) };
         return SiftStatus::Ok;
     }
     let (mut _is_am, mut _minor, mut _ext, mut f25_ok) = (false, 0u16, false, false);
     unsafe {
-        sift_pg_col_meta_caps(rel, &mut _is_am, &mut _minor, &mut _ext, &mut f25_ok);
+        sift_pg_col_meta_caps(rel.cast(), &mut _is_am, &mut _minor, &mut _ext, &mut f25_ok);
         sift_pg_col_meta_upgrade_minor(
-            rel,
+            rel.cast(),
             if f25_ok {
                 SIFT_F2_FMT_2_5
             } else {
@@ -326,7 +326,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_commit(
         );
     }
     if gen_id == 0 {
-        crate::try_status!(unsafe { sift_pg_manifest_new_gen(rel, 1, &mut gen_id, err) });
+        crate::try_status!(unsafe { sift_pg_manifest_new_gen(rel.cast(), 1, &mut gen_id, err) });
     }
     let sec = CSecInput {
         tag: SEC_SCOPE_DELTA_JOURNAL,
@@ -342,7 +342,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_commit(
     let mut desc: CSiftPartDesc = unsafe { core::mem::zeroed() };
     let st = unsafe {
         sift_rs_f2b_write_sections(
-            rel,
+            rel.cast(),
             ord,
             (&raw const sec).cast(),
             1,
@@ -455,7 +455,7 @@ pub(crate) unsafe fn sift_f2b_hook_ocr_key_chunks(
 }
 
 pub(crate) unsafe fn open_active_ref_lazy(
-    index: *mut c_void,
+    index: *mut HostRel,
     header_blk: u32,
     meta_gen: u64,
     meta: *mut SiftScopeMetaC,
@@ -473,7 +473,7 @@ pub(crate) unsafe fn open_active_ref_lazy(
 }
 
 pub(crate) unsafe fn open_desc_lazy(
-    index: *mut c_void,
+    index: *mut HostRel,
     header_blk: u32,
     meta_gen: u64,
     err: *mut SiftErrBuf,

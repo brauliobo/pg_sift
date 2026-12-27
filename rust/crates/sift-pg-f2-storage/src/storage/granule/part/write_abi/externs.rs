@@ -33,29 +33,29 @@ pub use crate::host::{sift_preagg_decl_dim, sift_preagg_decl_distinct};
 #[inline]
 pub fn dict_enc_n(d: *const c_void) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *d.cast::<u8>().add(0).cast() }
+    unsafe { *d.byte_add(0).cast() }
 }
 #[inline]
 pub fn dict_enc_row_codes_slot(d: *mut c_void) -> *mut *mut u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.cast::<u8>().add(24).cast() }
+    unsafe { d.byte_add(24).cast() }
 }
 
 // Verified SiftPartDesc accessors (sizeof == 312).
 #[inline]
 pub fn pdesc_part_gen(d: *const CPartDesc) -> u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *d.cast::<u8>().add(0).cast() }
+    unsafe { *d.byte_add(0).cast() }
 }
 #[inline]
 pub fn pdesc_ext_flags_mut(d: *mut CPartDesc) -> *mut u8 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.cast::<u8>().add(9).cast() }
+    unsafe { d.byte_add(9).cast() }
 }
 #[inline]
 pub fn pdesc_flags(d: *const CPartDesc) -> u16 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *d.cast::<u8>().add(10).cast() }
+    unsafe { *d.byte_add(10).cast() }
 }
 #[inline]
 pub fn pdesc_key_lo_ptr(d: *const CPartDesc) -> *const u8 {
@@ -80,39 +80,39 @@ pub fn pdesc_key_hi_mut(d: *mut CPartDesc) -> *mut u8 {
 #[inline]
 pub fn pdesc_time_min(d: *const CPartDesc) -> [i64; 2] {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *d.cast::<u8>().add(160).cast() }
+    unsafe { *d.byte_add(160).cast() }
 }
 #[inline]
 pub fn pdesc_time_min_mut(d: *mut CPartDesc) -> *mut i64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.cast::<u8>().add(160).cast() }
+    unsafe { d.byte_add(160).cast() }
 }
 #[inline]
 pub fn pdesc_time_max(d: *const CPartDesc) -> [i64; 2] {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *d.cast::<u8>().add(176).cast() }
+    unsafe { *d.byte_add(176).cast() }
 }
 #[inline]
 pub fn pdesc_time_max_mut(d: *mut CPartDesc) -> *mut i64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.cast::<u8>().add(176).cast() }
+    unsafe { d.byte_add(176).cast() }
 }
 
 // Verified SiftPart extra header accessors.
 #[inline]
 pub fn part_granule_rows(p: *const c_void) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(52).cast() }
+    unsafe { *p.byte_add(52).cast() }
 }
 #[inline]
 pub fn part_min_xid(p: *const c_void) -> u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(56).cast() }
+    unsafe { *p.byte_add(56).cast() }
 }
 #[inline]
 pub fn part_max_xid(p: *const c_void) -> u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(64).cast() }
+    unsafe { *p.byte_add(64).cast() }
 }
 
 #[inline]
@@ -168,7 +168,7 @@ pub(crate) unsafe fn sift_r3_gpw_codecs_free(pc: *mut CPartCodecs) {
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_agg_totals_join_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     src: *const *mut c_void,
     n: c_int,
     ng: u32,
@@ -195,7 +195,7 @@ pub(crate) unsafe fn sift_r3_gpw_range_zone_build_try(
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_range_zone_join_try(
     buf: *mut CPartBuf,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     goff: u32,
     err: *mut SiftErrBuf,
@@ -205,7 +205,7 @@ pub(crate) unsafe fn sift_r3_gpw_range_zone_join_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_preagg_join_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     src: *const *mut c_void,
     n: c_int,
     dir: *const CGranuleDesc,
@@ -219,7 +219,7 @@ pub(crate) unsafe fn sift_r3_gpw_preagg_join_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_marks_join_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     src: *const *mut c_void,
     n: c_int,
     secs: *mut CSecInput,
@@ -232,7 +232,7 @@ pub(crate) unsafe fn sift_r3_gpw_marks_join_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_write_version_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     out: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -279,7 +279,7 @@ pub(crate) unsafe fn sift_r3_gpw_skip_build_try(
 pub(crate) use crate::f2::storage::build::core::externs::sift_r3_bs_kll_add_section_try as sift_r3_gpw_kll_add_sec_try;
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_part_write_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pin: *const CPartIn,
     out: *mut CPartDesc,
     err: *mut SiftErrBuf,
@@ -289,7 +289,7 @@ pub(crate) unsafe fn sift_r3_gpw_part_write_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_part_in_memory_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pin: *const CPartIn,
     desc_out: *mut CPartDesc,
     out: *mut *mut c_void,
@@ -300,7 +300,7 @@ pub(crate) unsafe fn sift_r3_gpw_part_in_memory_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_part_read_section_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     tag: u16,
     len_out: *mut u64,
@@ -312,7 +312,7 @@ pub(crate) unsafe fn sift_r3_gpw_part_read_section_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_part_granule_dir_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     out: *mut *mut CGranuleDesc,
     err: *mut SiftErrBuf,
@@ -322,7 +322,7 @@ pub(crate) unsafe fn sift_r3_gpw_part_granule_dir_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_part_read_tids_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     dir: *const CGranuleDesc,
     g: u32,
@@ -334,7 +334,7 @@ pub(crate) unsafe fn sift_r3_gpw_part_read_tids_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_part_read_granule_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     g: u32,
     gd_out: *mut CGranuleDesc,

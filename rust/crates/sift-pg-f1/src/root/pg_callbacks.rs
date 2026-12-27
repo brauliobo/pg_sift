@@ -4,7 +4,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use std::ffi::CString;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 pub use crate::abi::pg_req::{
@@ -46,16 +46,16 @@ unsafe fn pg_emit_msg(
     let ch = hint.map(cstr_of);
     let mut r = SiftF1APgReq::sub(2)
         .i(2, code as i32)
-        .p(0, cm.as_ptr().cast_mut().cast())
+        .p(0, cm.as_ptr().cast_mut())
         .p(
             1,
             cd.as_ref()
-                .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast()),
+                .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut()),
         )
         .p(
             2,
             ch.as_ref()
-                .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast()),
+                .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut()),
         )
         .b(0, is_error);
     // SAFETY: `cm`/`cd`/`ch` live across `call3`.
@@ -79,11 +79,10 @@ pub unsafe fn pg_error(
     unsafe { pg_emit_msg(true, code, msg, detail, hint) }
 }
 
-pub(crate) unsafe fn pg_corrupt(index: *mut c_void, msg: &str) -> Result<(), SiftError> {
+pub(crate) unsafe fn pg_corrupt(index: *mut HostRel, msg: &str) -> Result<(), SiftError> {
     let cm = cstr_of(msg);
     let mut r = SiftF1APgReq::sub(3)
-        .p(0, index)
-        .p(1, cm.as_ptr().cast_mut().cast())
+        .ptrs((index, cm.as_ptr().cast_mut()))
         .b(0, true);
     // SAFETY: `index` and `cm` are valid.
     unsafe { call3(12, &mut r) }
@@ -95,9 +94,7 @@ pub(crate) unsafe fn pg_option_err(
     msg: *const c_char,
 ) -> Result<(), SiftError> {
     let mut r = SiftF1APgReq::sub(3)
-        .p(0, opt.cast_mut().cast())
-        .p(1, val.cast_mut().cast())
-        .p(2, msg.cast_mut().cast())
+        .ptrs((opt.cast_mut(), val.cast_mut(), msg.cast_mut()))
         .b(0, false);
     // SAFETY: pointers are valid NUL-terminated C strings.
     unsafe { call3(12, &mut r) }
@@ -127,7 +124,7 @@ pub struct RelMetaInfo {
     pub relam: u32,
 }
 
-pub unsafe fn rel_meta_info(rel: *mut c_void) -> Result<RelMetaInfo, SiftError> {
+pub unsafe fn rel_meta_info(rel: *mut HostRel) -> Result<RelMetaInfo, SiftError> {
     let mut r = SiftF1APgReq::default().p(0, rel);
     // SAFETY: `rel` is a valid open `Relation`.
     unsafe { call3(1, &mut r)? };
@@ -162,7 +159,7 @@ pub(crate) unsafe fn rel_exists(oid: u32) -> bool {
     r.b[0]
 }
 
-pub(crate) unsafe fn opt_str(rel: *mut c_void, which: i32) -> *const c_char {
+pub(crate) unsafe fn opt_str(rel: *mut HostRel, which: i32) -> *const c_char {
     let mut r = SiftF1APgReq::sub(1).p(0, rel).i(2, which);
     // SAFETY: `rel` is a valid index relation.
     unsafe { call3_infallible(5, &mut r) };
@@ -170,7 +167,7 @@ pub(crate) unsafe fn opt_str(rel: *mut c_void, which: i32) -> *const c_char {
 }
 
 pub(crate) unsafe fn dir_read_snap(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     kind: i32,
     scope: bool,
     plain_segs: bool,
@@ -207,7 +204,7 @@ pub(crate) unsafe fn dir_read_snap(
     ))
 }
 
-pub(crate) unsafe fn dir_version(index: *mut c_void) -> Result<u32, SiftError> {
+pub(crate) unsafe fn dir_version(index: *mut HostRel) -> Result<u32, SiftError> {
     let mut r = SiftF1APgReq::sub(4).p(0, index).b(0, false);
     // SAFETY: `index` is valid.
     unsafe { call3(6, &mut r)? };
@@ -222,9 +219,7 @@ pub(crate) unsafe fn snap_version(snap: *const c_void) -> u32 {
 }
 
 pub(crate) unsafe fn f1_limit_get(name: *const c_char, def: i64) -> i64 {
-    let mut r = SiftF1APgReq::sub(0)
-        .p(0, name.cast_mut().cast())
-        .i64v(0, def);
+    let mut r = SiftF1APgReq::sub(0).p(0, name.cast_mut()).i64v(0, def);
     // SAFETY: `name` is null or valid NUL-terminated string.
     unsafe { call3_infallible(12, &mut r) };
     r.i64s[1]
@@ -259,7 +254,7 @@ pub unsafe fn cur_mcxt() -> *mut HostMemCtx {
 }
 
 pub unsafe fn mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    let mut r = SiftF1APgReq::sub(2).p(0, cx.cast()).b(0, false);
+    let mut r = SiftF1APgReq::sub(2).p(0, cx).b(0, false);
     // SAFETY: switches `CurrentMemoryContext`.
     unsafe { call3_infallible(10, &mut r) };
     r.p[2].cast()
@@ -271,8 +266,7 @@ pub(crate) unsafe fn mcxt_create(
     small: bool,
 ) -> Result<*mut HostMemCtx, SiftError> {
     let mut r = SiftF1APgReq::sub(0)
-        .p(0, parent.cast())
-        .p(1, name.as_ptr().cast_mut().cast())
+        .ptrs((parent, name.as_ptr().cast_mut()))
         .b(0, small);
     // SAFETY: `name` is static NUL-terminated string.
     unsafe { call3(10, &mut r)? };
@@ -281,7 +275,7 @@ pub(crate) unsafe fn mcxt_create(
 
 pub unsafe fn mcxt_delete(cx: *mut HostMemCtx) {
     if !cx.is_null() {
-        let mut r = SiftF1APgReq::sub(5).p(0, cx.cast()).b(0, true);
+        let mut r = SiftF1APgReq::sub(5).p(0, cx).b(0, true);
         // SAFETY: `cx` is a valid `MemoryContext`.
         unsafe { call3_infallible(10, &mut r) };
     }
@@ -289,14 +283,14 @@ pub unsafe fn mcxt_delete(cx: *mut HostMemCtx) {
 
 pub unsafe fn mcxt_reset(cx: *mut HostMemCtx) {
     if !cx.is_null() {
-        let mut r = SiftF1APgReq::sub(5).p(0, cx.cast()).b(0, false);
+        let mut r = SiftF1APgReq::sub(5).p(0, cx).b(0, false);
         // SAFETY: `cx` is a valid `MemoryContext`.
         unsafe { call3_infallible(10, &mut r) };
     }
 }
 
 pub(crate) unsafe fn mcxt_allocated(cx: *mut HostMemCtx, recurse: bool) -> i64 {
-    let mut r = SiftF1APgReq::sub(4).p(0, cx.cast()).b(0, recurse);
+    let mut r = SiftF1APgReq::sub(4).p(0, cx).b(0, recurse);
     // SAFETY: `cx` is a valid `MemoryContext`.
     unsafe { call3_infallible(10, &mut r) };
     r.i64s[0]
@@ -359,33 +353,33 @@ pub(crate) unsafe fn test_flag(which: i32) -> bool {
     r.b[0]
 }
 
-pub unsafe fn table_open(oid: u32, lock: i32) -> Result<*mut c_void, SiftError> {
+pub unsafe fn table_open(oid: u32, lock: i32) -> Result<*mut HostRel, SiftError> {
     let mut r = SiftF1APgReq::sub(2).u(0, oid).i(2, lock);
     // SAFETY: invokes `table_open` under `SIFT_HOST_TRY`.
     unsafe { call3(8, &mut r)? };
-    Ok(r.p[0])
+    Ok(r.p[0].cast())
 }
 
-pub unsafe fn table_close(rel: *mut c_void, lock: i32) -> Result<(), SiftError> {
+pub unsafe fn table_close(rel: *mut HostRel, lock: i32) -> Result<(), SiftError> {
     let mut r = SiftF1APgReq::sub(7).p(0, rel).i(2, lock);
     // SAFETY: invokes `table_close` under `SIFT_HOST_TRY`.
     unsafe { call3(8, &mut r) }
 }
 
-pub unsafe fn index_open(oid: u32, lock: i32) -> Result<*mut c_void, SiftError> {
+pub unsafe fn index_open(oid: u32, lock: i32) -> Result<*mut HostRel, SiftError> {
     let mut r = SiftF1APgReq::sub(3).u(0, oid).i(2, lock);
     // SAFETY: invokes `index_open` under `SIFT_HOST_TRY`.
     unsafe { call3(8, &mut r)? };
-    Ok(r.p[0])
+    Ok(r.p[0].cast())
 }
 
-pub unsafe fn index_close(rel: *mut c_void, lock: i32) -> Result<(), SiftError> {
+pub unsafe fn index_close(rel: *mut HostRel, lock: i32) -> Result<(), SiftError> {
     let mut r = SiftF1APgReq::sub(6).p(0, rel).i(2, lock);
     // SAFETY: invokes `index_close` under `SIFT_HOST_TRY`.
     unsafe { call3(8, &mut r) }
 }
 
-pub unsafe fn relation_close(rel: *mut c_void, lock: i32) -> Result<(), SiftError> {
+pub unsafe fn relation_close(rel: *mut HostRel, lock: i32) -> Result<(), SiftError> {
     let mut r = SiftF1APgReq::sub(5).p(0, rel).i(2, lock);
     // SAFETY: invokes `relation_close` under `SIFT_HOST_TRY`.
     unsafe { call3(8, &mut r) }
@@ -423,7 +417,7 @@ pub unsafe fn pfree(p: *mut c_void) {
 }
 
 pub(crate) unsafe fn pstrdup(s: *const c_char) -> Result<*mut c_char, SiftError> {
-    let mut r = SiftF1APgReq::sub(3).p(0, s.cast_mut().cast()).b(0, true);
+    let mut r = SiftF1APgReq::sub(3).p(0, s.cast_mut()).b(0, true);
     // SAFETY: invokes `pstrdup` under `SIFT_HOST_TRY`.
     unsafe { call3(10, &mut r)? };
     Ok(r.p[2].cast())

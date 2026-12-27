@@ -49,12 +49,12 @@ unsafe fn call_jb(entry: u32, a: [u64; 6], i0: i64) -> [u64; 4] {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgqual_plan_ok(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     inp: *const c_void,
     clause: *const c_void,
 ) -> bool {
     // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_q(90, [p2u(root), p2u(inp), p2u(clause), 0, 0, 0], 0, 0)[0] != 0 }
+    unsafe { call_q(90, [p2u(root.cast()), p2u(inp), p2u(clause), 0, 0, 0], 0, 0)[0] != 0 }
 }
 
 #[unsafe(no_mangle)]
@@ -77,22 +77,22 @@ pub unsafe extern "C" fn sift_agg_pgqual_prepare(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_plan_stage(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     inp: *const c_void,
     clause: *const c_void,
 ) -> c_int {
     // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_q(94, [p2u(root), p2u(inp), p2u(clause), 0, 0, 0], 0, 0)[0] as c_int }
+    unsafe { call_q(94, [p2u(root.cast()), p2u(inp), p2u(clause), 0, 0, 0], 0, 0)[0] as c_int }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_plan_ok(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     inp: *const c_void,
     clause: *const c_void,
 ) -> bool {
     // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_q(95, [p2u(root), p2u(inp), p2u(clause), 0, 0, 0], 0, 0)[0] != 0 }
+    unsafe { call_q(95, [p2u(root.cast()), p2u(inp), p2u(clause), 0, 0, 0], 0, 0)[0] != 0 }
 }
 
 #[unsafe(no_mangle)]
@@ -239,7 +239,7 @@ pub unsafe extern "C" fn sift_agg_qual_like_exact(pattern: *const c_void) -> boo
 pub unsafe extern "C" fn sift_agg_qual_scankeys(
     ps: *mut c_void,
     jsonqual: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     quals: *mut c_void,
     extra: c_int,
     keys: *mut *mut c_void,
@@ -260,7 +260,7 @@ pub unsafe extern "C" fn sift_agg_qual_scankeys(
             [
                 p2u(ps),
                 p2u(jsonqual),
-                p2u(index),
+                p2u(index.cast()),
                 p2u(quals),
                 outp.as_ptr() as usize as u64,
                 0,
@@ -301,13 +301,13 @@ pub unsafe extern "C" fn sift_agg_qual_optional_param(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_qual_plan_optional(
     spec: *const c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     iq_out: *mut *mut c_void,
     vq_out: *mut *mut c_void,
     pn_out: *mut c_int,
 ) -> bool {
     // SAFETY: forwards to guarded Rust dispatcher; writes outputs when true.
-    let out = unsafe { call_q(112, [p2u(spec), p2u(index), 0, 0, 0, 0], 0, 0) };
+    let out = unsafe { call_q(112, [p2u(spec), p2u(index.cast()), 0, 0, 0, 0], 0, 0) };
     if out[0] == 0 {
         return false;
     }
@@ -323,14 +323,14 @@ pub unsafe extern "C" fn sift_agg_qual_plan_optional(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_qual_specialize_optional(
     spec: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     allow_ext_where: bool,
 ) -> bool {
     // SAFETY: forwards to guarded Rust dispatcher.
     unsafe {
         call_q(
             113,
-            [p2u(spec), p2u(index), 0, 0, 0, 0],
+            [p2u(spec), p2u(index.cast()), 0, 0, 0, 0],
             i64::from(allow_ext_where),
             0,
         )[0] != 0
@@ -339,7 +339,7 @@ pub unsafe extern "C" fn sift_agg_qual_specialize_optional(
 
 pub unsafe extern "C" fn sift_agg_split_quals(
     cx: *mut c_void,
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     quals: *const c_void,
     relid: u32,
     params: *mut c_void,
@@ -352,7 +352,7 @@ pub unsafe extern "C" fn sift_agg_split_quals(
             114,
             [
                 p2u(cx),
-                p2u(root),
+                p2u(root.cast()),
                 p2u(quals),
                 p2u(params),
                 p2u(inp),

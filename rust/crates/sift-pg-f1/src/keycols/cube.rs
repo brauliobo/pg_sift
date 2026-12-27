@@ -68,7 +68,10 @@ use super::pg_ops::{
     sift_r3_kc_heap_nblocks, sift_r3_kc_rows_sample,
 };
 
-unsafe fn cube_cands(index: *mut c_void, schema: *const SiftColSchema) -> Option<Vec<CubeCandC>> {
+unsafe fn cube_cands(
+    index: *mut sift_abi::HostRel,
+    schema: *const SiftColSchema,
+) -> Option<Vec<CubeCandC>> {
     // SAFETY: `schema` is valid and properly aligned per caller contract.
     let sr = unsafe { &*schema };
     if sr.kinds {
@@ -116,8 +119,8 @@ fn arr_both_pays(total: f64, c: &ArrCandResC, growth: f64) -> bool {
 }
 
 pub(crate) unsafe fn auto_array_specs_impl(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     sample: *const c_void,
 ) -> Result<String, SiftError> {
     let (mut ko_auto, mut kc_auto, mut dl_auto, mut rk_on, mut arrlen, mut has_scope) =
@@ -199,8 +202,8 @@ pub(crate) unsafe fn auto_array_specs_impl(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_cube(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
 ) -> Result<(), SiftError> {
     let opt = unsafe {
         get_opt_string(crate::col::am::connection_api::sift_col_options_preagg(
@@ -244,7 +247,7 @@ pub unsafe fn sift_rs_col_auto_cube(
 }
 
 unsafe fn sample_cube_cands(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     cands: &mut [CubeCandC],
 ) -> Result<c_int, SiftError> {
     // SAFETY: `heap` and `cands` are valid.
@@ -255,7 +258,7 @@ unsafe fn sample_cube_cands(
 
 /// # Safety
 /// All pointers must be valid.
-pub unsafe fn sift_rs_col_auto_arrlen(index: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_col_auto_arrlen(index: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     // SAFETY: reads keycols option flags from `index`.
     if unsafe { super::kc_opt_flags(index) }.arrlen != SIFT_COL_ARRLEN_AUTO {
         return Ok(());
@@ -274,8 +277,8 @@ pub unsafe fn sift_rs_col_auto_arrlen(index: *mut c_void) -> Result<(), SiftErro
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_rows(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
 ) -> Result<(), SiftError> {
     let opt = unsafe {
         get_opt_string(crate::col::am::tramps::sift_col_options_rollup_columns(
@@ -411,8 +414,8 @@ pub unsafe fn sift_rs_col_auto_rows(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_paths(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     sample: *const c_void,
 ) -> Result<(), SiftError> {
     let opt = unsafe { get_opt_string(crate::col::am::tramps::sift_col_options_paths_raw(index)) }

@@ -7,7 +7,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::count::{
     sift_rs_r3_eval_count_grouped, sift_rs_r3_eval_count_ranges, sift_rs_r3_eval_pages,
@@ -247,7 +247,7 @@ pub unsafe fn sift_eval_count_grouped(
 /// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_state_open_dir(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut c_void,
     dir: *const c_void,
 ) -> *mut CSiftIndexState {
@@ -261,7 +261,7 @@ pub unsafe extern "C" fn sift_state_open_dir(
 /// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_state_open(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut c_void,
 ) -> *mut CSiftIndexState {
     // SAFETY: delegates to `sift_state_open_dir`.
@@ -401,7 +401,10 @@ pub unsafe extern "C" fn sift_dir_export(dir: *const c_void, len: *mut usize) ->
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-pub unsafe extern "C" fn sift_index_dir_export(index: *mut c_void, len: *mut usize) -> *mut c_void {
+pub unsafe extern "C" fn sift_index_dir_export(
+    index: *mut HostRel,
+    len: *mut usize,
+) -> *mut c_void {
     let mut r: *mut c_void = ptr::null_mut();
     // SAFETY: delegates to Rust index dir exporter.
     unsafe { checked_call(|eb| sift_rs_r3_index_dir_export(index, len, &mut r, eb)) };
@@ -411,7 +414,7 @@ pub unsafe extern "C" fn sift_index_dir_export(index: *mut c_void, len: *mut usi
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
 pub unsafe extern "C" fn sift_state_open_shared(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut c_void,
     shared: *const c_void,
 ) -> *mut CSiftIndexState {
@@ -637,7 +640,7 @@ pub unsafe extern "C" fn sift_plan_est_postings(plan: *const CSiftPlan) -> f64 {
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_eval_estimate_src(
-    index: *mut c_void,
+    index: *mut HostRel,
     srcs: *const CSiftQuerySrc,
     nqueries: c_int,
     est: *mut CSiftEstimate,

@@ -200,8 +200,7 @@ pub unsafe extern "C" fn sift_live2_write(
             };
             if refs > 0 {
                 let mut rda = SiftF1PgArgs::sub(16)
-                    .p(0, regions)
-                    .p(1, ptr::from_mut(&mut rref).cast())
+                    .ptrs((regions, ptr::from_mut(&mut rref)))
                     .u(0, size_of::<CSiftLive2RegionRef>() as u64);
                 crate::try_status!(pg_op(5, &mut rda, eb));
                 refs -= 1;
@@ -217,8 +216,7 @@ pub unsafe extern "C" fn sift_live2_write(
                         rref.after = u32::MAX;
                         if refs > 0 {
                             let mut rda = SiftF1PgArgs::sub(16)
-                                .p(0, regions)
-                                .p(1, ptr::from_mut(&mut rref).cast())
+                                .ptrs((regions, ptr::from_mut(&mut rref)))
                                 .u(0, size_of::<CSiftLive2RegionRef>() as u64);
                             crate::try_status!(pg_op(5, &mut rda, eb));
                             refs -= 1;
@@ -238,8 +236,7 @@ pub unsafe extern "C" fn sift_live2_write(
             while left > 0 {
                 let n = (left as usize).min(SIFT_PAGE_PAYLOAD);
                 let mut rda = SiftF1PgArgs::sub(16)
-                    .p(0, rows)
-                    .p(1, buf.as_mut_ptr().cast())
+                    .ptrs((rows, buf.as_mut_ptr()))
                     .u(0, n as u64);
                 crate::try_status!(pg_op(5, &mut rda, eb));
                 crate::try_status!(em.emit(&buf[..n], eb));

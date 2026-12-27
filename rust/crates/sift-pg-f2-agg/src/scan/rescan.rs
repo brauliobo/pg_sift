@@ -6,7 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_agg::scan::{RescanBound, rescan_rows_window};
 
 use crate::common::{err_failed, host_alloc_in, sift_host_pg_mcxt_delete};
@@ -452,8 +452,7 @@ pub(crate) unsafe fn rescan_begin_impl(
         }
         for j in 0..bv.nrowcmp.max(0) as usize {
             let rb = unsafe {
-                s.cast::<u8>()
-                    .add(OFF_S_ROWCMP + j * ROW_BOUND_SIZE)
+                s.byte_add(OFF_S_ROWCMP + j * ROW_BOUND_SIZE)
                     .cast::<c_void>()
             };
             let rcv = RowCmpVal {
@@ -491,7 +490,7 @@ pub(crate) unsafe fn rescan_end_impl(s: *mut c_void, err: *mut SiftErrBuf) {
 
 /// Internal Rust helper replacing `sift_rescan_part_ok` (`rescan_cache.c`).
 pub(crate) unsafe fn rescan_part_ok_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const c_void,
     tv: *const c_void,
     snap_manifest_ver: u64,
@@ -559,7 +558,7 @@ unsafe fn slot_for(rp: &mut SiftRescanPart, g: u32, leaves: *const c_void) -> (u
 }
 
 unsafe fn fill_granule(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     sc: &SiftRescanScan,
     pin: *mut c_void,
     g: u32,
@@ -729,7 +728,7 @@ unsafe fn fill_granule(
 /// Internal Rust helper replacing `sift_rescan_granule` (`rescan_cache.c`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rescan_granule_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     sc_ptr: *mut SiftRescanScan,
     schema: *const SiftColSchema,

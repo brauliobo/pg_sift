@@ -221,7 +221,7 @@ unsafe fn prepare_set(
         let args = crate::shared::F2AggLeafArgs::default()
             .ws_arr([3, funcid, collid])
             .ss_arr([len as i32])
-            .ps([s_ptr.cast_mut().cast()]);
+            .ptrs((s_ptr.cast_mut(),));
         let (status, result) = unsafe { args.run_a(crate::shared::A_FUNC_TZ_OP, err) };
         unsafe { pg_pfree(owned.cast()) };
         crate::check_status(status)?;
@@ -471,8 +471,8 @@ unsafe fn members_covered_impl(
         let (mut live, mut nlive, mut got_live) = (ptr::null_mut(), 0i32, false);
         ret_st = unsafe {
             f2s_pg_live_key_members(
-                base,
-                owner,
+                base.cast(),
+                owner.cast(),
                 is_tbl,
                 ord,
                 ptr::null_mut(),

@@ -15,7 +15,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::cd::compact::CSiftColDeltaBatch;
 use crate::cd::xlog::CSiftColDeltaAnchor;
@@ -156,7 +156,7 @@ pub unsafe fn sift_rs_cddir_parts_summary(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_cddir_cov_batches_extract(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blks: *const u32,
     parts: *const CSiftColDeltaBatch,
     n: c_int,
@@ -266,7 +266,7 @@ unsafe fn read_cdd_page_checked(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cddir_cov_chunk_take(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blks: *const u32,
     parts: *const CSiftColDeltaBatch,
     n: c_int,

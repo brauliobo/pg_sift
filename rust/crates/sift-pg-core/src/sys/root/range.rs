@@ -213,10 +213,7 @@ pub unsafe extern "C" fn sift_range_contains(r: *const SiftRange, key: *const Si
 ///
 /// # Safety
 /// `a` and `b` must be valid readable pointers.
-pub unsafe fn sift_key_range_equal(
-    a: *const SiftKeyRange,
-    b: *const SiftKeyRange,
-) -> bool {
+pub unsafe fn sift_key_range_equal(a: *const SiftKeyRange, b: *const SiftKeyRange) -> bool {
     // SAFETY: caller guarantees `a` and `b` are valid.
     unsafe { (&*a).equal(&*b) }
 }

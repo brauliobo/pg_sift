@@ -3,7 +3,7 @@
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::common::err_from_buf;
@@ -46,7 +46,6 @@ pub struct F2tCall {
 
 crate::frame_fields!(
     F2tCall,
-    with_ptrs => p: *mut c_void,
     with_i => i: i64,
     with_u => u: u64,
     with_b => b: bool,
@@ -147,7 +146,7 @@ pub fn d_i64(v: i64) -> u64 {
 
 pub fn datum_text(s: &str) -> Result<u64, SiftError> {
     let mut c = F2tCall::default()
-        .with_ptrs([s.as_ptr().cast_mut().cast()])
+        .p(0, s.as_ptr().cast_mut())
         .with_u([s.len() as u64]);
     host_call(4, &mut c)?;
     Ok(c.u[0])
@@ -155,7 +154,7 @@ pub fn datum_text(s: &str) -> Result<u64, SiftError> {
 
 pub fn datum_bytea(b: &[u8]) -> Result<u64, SiftError> {
     let mut c = F2tCall::default()
-        .with_ptrs([b.as_ptr().cast_mut().cast()])
+        .p(0, b.as_ptr().cast_mut())
         .with_u([b.len() as u64]);
     host_call(5, &mut c)?;
     Ok(c.u[0])
@@ -164,40 +163,40 @@ pub fn datum_bytea(b: &[u8]) -> Result<u64, SiftError> {
 pub fn datum_i64_array(vals: &[i64]) -> Result<u64, SiftError> {
     let ds: Vec<u64> = vals.iter().map(|&v| d_i64(v)).collect();
     let mut c = F2tCall::default()
-        .with_ptrs([ds.as_ptr().cast_mut().cast()])
+        .p(0, ds.as_ptr().cast_mut())
         .with_i([ds.len() as i64]);
     host_call(6, &mut c)?;
     Ok(c.u[0])
 }
 
-pub fn datum_record(fcinfo: *mut c_void, vals: &[u64], nulls: &[bool]) -> Result<u64, SiftError> {
-    let mut c = F2tCall::default().with_ptrs([
-        fcinfo,
-        vals.as_ptr().cast_mut().cast(),
-        nulls.as_ptr().cast_mut().cast(),
-    ]);
+pub fn datum_record(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    vals: &[u64],
+    nulls: &[bool],
+) -> Result<u64, SiftError> {
+    let mut c =
+        F2tCall::default().ptrs((fcinfo, vals.as_ptr().cast_mut(), nulls.as_ptr().cast_mut()));
     host_call(7, &mut c)?;
     Ok(c.u[0])
 }
 
-pub fn datum_record_i64s(fcinfo: *mut c_void, vals: &[i64]) -> Result<u64, SiftError> {
+pub fn datum_record_i64s(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    vals: &[i64],
+) -> Result<u64, SiftError> {
     let ds: Vec<u64> = vals.iter().map(|&v| d_i64(v)).collect();
     let nulls = vec![false; vals.len()];
     datum_record(fcinfo, &ds, &nulls)
 }
 
-pub fn srf_begin(fcinfo: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut c = F2tCall::default().with_ptrs([fcinfo]);
+pub fn srf_begin(fcinfo: *mut sift_abi::HostCallInfo) -> Result<*mut c_void, SiftError> {
+    let mut c = F2tCall::default().p(0, fcinfo);
     host_call(8, &mut c)?;
     Ok(c.p[1])
 }
 
 pub fn srf_put(rsi: *mut c_void, vals: &[u64], nulls: &[bool]) -> Result<(), SiftError> {
-    let mut c = F2tCall::default().with_ptrs([
-        rsi,
-        vals.as_ptr().cast_mut().cast(),
-        nulls.as_ptr().cast_mut().cast(),
-    ]);
+    let mut c = F2tCall::default().ptrs((rsi, vals.as_ptr().cast_mut(), nulls.as_ptr().cast_mut()));
     host_call(9, &mut c)
 }
 
@@ -209,16 +208,16 @@ pub fn datum_itemptr(tid: u64) -> Result<u64, SiftError> {
 
 pub fn datum_payload_text(has_path: bool, is_num: bool, bytes: &[u8]) -> Result<u64, SiftError> {
     let mut c = F2tCall::default()
-        .with_ptrs([bytes.as_ptr().cast_mut().cast()])
+        .p(0, bytes.as_ptr().cast_mut())
         .with_u([bytes.len() as u64])
         .with_b([has_path, is_num]);
     host_call(11, &mut c)?;
     Ok(c.u[0])
 }
 
-pub fn run_subxact(kind: i32, rel: *mut c_void, mode: i32, check: bool) -> Result<u64, SiftError> {
+pub fn run_subxact(kind: i32, rel: *mut HostRel, mode: i32, check: bool) -> Result<u64, SiftError> {
     let mut c = F2tCall::default()
-        .with_ptrs([rel])
+        .p(0, rel)
         .with_i([i64::from(kind), i64::from(mode)])
         .with_b([check]);
     host_call(12, &mut c)?;
@@ -226,48 +225,53 @@ pub fn run_subxact(kind: i32, rel: *mut c_void, mode: i32, check: bool) -> Resul
 }
 
 /// Reads `(raw_datum, is_null, nargs)` for SQL argument `idx`.
-pub fn arg_raw(fcinfo: *mut c_void, idx: i32) -> Result<(u64, bool, i32), SiftError> {
-    let mut c = F2tCall::default()
-        .with_ptrs([fcinfo])
-        .with_i([i64::from(idx)]);
+pub fn arg_raw(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+) -> Result<(u64, bool, i32), SiftError> {
+    let mut c = F2tCall::default().p(0, fcinfo).with_i([i64::from(idx)]);
     host_call(1, &mut c)?;
     Ok((c.u[0], c.b[0], c.i[1] as i32))
 }
 
-pub fn arg_oid(fcinfo: *mut c_void, idx: i32) -> Result<u32, SiftError> {
+pub fn arg_oid(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> Result<u32, SiftError> {
     Ok(arg_raw(fcinfo, idx)?.0 as u32)
 }
 
-pub fn arg_i32(fcinfo: *mut c_void, idx: i32) -> Result<i32, SiftError> {
+pub fn arg_i32(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> Result<i32, SiftError> {
     Ok(arg_raw(fcinfo, idx)?.0 as i32)
 }
 
-pub fn arg_i64(fcinfo: *mut c_void, idx: i32) -> Result<i64, SiftError> {
+pub fn arg_i64(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> Result<i64, SiftError> {
     Ok(arg_raw(fcinfo, idx)?.0 as i64)
 }
 
-pub fn arg_f64(fcinfo: *mut c_void, idx: i32) -> Result<f64, SiftError> {
+pub fn arg_f64(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> Result<f64, SiftError> {
     Ok(f64::from_bits(arg_raw(fcinfo, idx)?.0))
 }
 
-pub fn arg_bool(fcinfo: *mut c_void, idx: i32) -> Result<bool, SiftError> {
+pub fn arg_bool(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> Result<bool, SiftError> {
     Ok(arg_raw(fcinfo, idx)?.0 != 0)
 }
 
-pub fn arg_opt_i64(fcinfo: *mut c_void, idx: i32) -> Result<Option<i64>, SiftError> {
+pub fn arg_opt_i64(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+) -> Result<Option<i64>, SiftError> {
     let (v, isnull, _) = arg_raw(fcinfo, idx)?;
     Ok((!isnull).then_some(v as i64))
 }
 
-pub fn arg_opt_bool(fcinfo: *mut c_void, idx: i32) -> Result<Option<bool>, SiftError> {
+pub fn arg_opt_bool(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+) -> Result<Option<bool>, SiftError> {
     let (v, isnull, _) = arg_raw(fcinfo, idx)?;
     Ok((!isnull).then_some(v != 0))
 }
 
-pub fn arg_bytes(fcinfo: *mut c_void, idx: i32) -> Result<Vec<u8>, SiftError> {
-    let mut c = F2tCall::default()
-        .with_ptrs([fcinfo])
-        .with_i([i64::from(idx)]);
+pub fn arg_bytes(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> Result<Vec<u8>, SiftError> {
+    let mut c = F2tCall::default().p(0, fcinfo).with_i([i64::from(idx)]);
     host_call(2, &mut c)?;
     let n = c.u[0] as usize;
     if n == 0 || c.p[1].is_null() {
@@ -277,20 +281,21 @@ pub fn arg_bytes(fcinfo: *mut c_void, idx: i32) -> Result<Vec<u8>, SiftError> {
     Ok(unsafe { slice::from_raw_parts(c.p[1].cast::<u8>(), n) }.to_vec())
 }
 
-pub fn arg_string(fcinfo: *mut c_void, idx: i32) -> Result<String, SiftError> {
+pub fn arg_string(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> Result<String, SiftError> {
     let bytes = arg_bytes(fcinfo, idx)?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Copies elements of a fixed-width PG array argument (returns `(elems, has_nulls)`).
-pub fn arg_array_copy<T: Copy>(fcinfo: *mut c_void, idx: i32) -> Result<(Vec<T>, bool), SiftError> {
+pub fn arg_array_copy<T: Copy>(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+) -> Result<(Vec<T>, bool), SiftError> {
     let (_, isnull, _) = arg_raw(fcinfo, idx)?;
     if isnull {
         return Ok((Vec::new(), false));
     }
-    let mut c = F2tCall::default()
-        .with_ptrs([fcinfo])
-        .with_i([i64::from(idx), 0]);
+    let mut c = F2tCall::default().p(0, fcinfo).with_i([i64::from(idx), 0]);
     host_call(3, &mut c)?;
     let n = c.u[0] as usize;
     if n == 0 || c.p[1].is_null() {
@@ -302,14 +307,15 @@ pub fn arg_array_copy<T: Copy>(fcinfo: *mut c_void, idx: i32) -> Result<(Vec<T>,
 }
 
 /// Extracts a `text[]` PG array argument into `Vec<String>`.
-pub fn arg_text_array(fcinfo: *mut c_void, idx: i32) -> Result<Vec<String>, SiftError> {
+pub fn arg_text_array(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+) -> Result<Vec<String>, SiftError> {
     let (_, isnull, _) = arg_raw(fcinfo, idx)?;
     if isnull {
         return Ok(Vec::new());
     }
-    let mut c = F2tCall::default()
-        .with_ptrs([fcinfo])
-        .with_i([i64::from(idx), 1]);
+    let mut c = F2tCall::default().p(0, fcinfo).with_i([i64::from(idx), 1]);
     host_call(3, &mut c)?;
     let n = c.u[0] as usize;
     if n == 0 || c.p[1].is_null() {
@@ -401,8 +407,8 @@ pub struct TestRelationInfo {
     pub resolved_major: i64,
 }
 
-pub fn rel_info(rel: *mut c_void, resolve_major: bool) -> Result<TestRelationInfo, SiftError> {
-    let mut c = F2tCall::default().with_ptrs([rel]);
+pub fn rel_info(rel: *mut HostRel, resolve_major: bool) -> Result<TestRelationInfo, SiftError> {
+    let mut c = F2tCall::default().p(0, rel);
     c.b[2] = resolve_major;
     host_call(22, &mut c)?;
     let name = if c.p[2].is_null() {
@@ -432,7 +438,7 @@ pub fn rel_info(rel: *mut c_void, resolve_major: bool) -> Result<TestRelationInf
 /// RAII guard for an open PostgreSQL `Relation` (auto-closes on drop).
 #[derive(Debug)]
 pub struct RelGuard {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     close_kind: i64,
     close_lock: i64,
 }
@@ -450,7 +456,7 @@ impl RelGuard {
             .with_i([lock, open_kind]);
         host_call(20, &mut c)?;
         let g = Self {
-            rel: c.p[0],
+            rel: c.p[0].cast(),
             close_kind,
             close_lock,
         };
@@ -458,9 +464,7 @@ impl RelGuard {
             let info = rel_info(g.rel, true)?;
             if info.resolved_major != F2T_FORMAT2_MAJOR {
                 let name = info.name;
-                let mut cc = F2tCall::default()
-                    .with_ptrs([g.rel])
-                    .with_i([lock, REL_CLOSE_REL]);
+                let mut cc = F2tCall::default().p(0, g.rel).with_i([lock, REL_CLOSE_REL]);
                 let _ = host_call(21, &mut cc);
                 core::mem::forget(g);
                 return Err(err_unsupported(
@@ -472,7 +476,11 @@ impl RelGuard {
         Ok(g)
     }
 
-    pub fn open_index(fcinfo: *mut c_void, lock: i64, close_lock: i64) -> Result<Self, SiftError> {
+    pub fn open_index(
+        fcinfo: *mut sift_abi::HostCallInfo,
+        lock: i64,
+        close_lock: i64,
+    ) -> Result<Self, SiftError> {
         Self::open(
             arg_oid(fcinfo, 0)?,
             lock,
@@ -483,7 +491,7 @@ impl RelGuard {
     }
 
     pub fn open_col_index(
-        fcinfo: *mut c_void,
+        fcinfo: *mut sift_abi::HostCallInfo,
         lock: i64,
         close_lock: i64,
     ) -> Result<Self, SiftError> {
@@ -496,7 +504,11 @@ impl RelGuard {
         )
     }
 
-    pub fn open_raw(fcinfo: *mut c_void, lock: i64, close_lock: i64) -> Result<Self, SiftError> {
+    pub fn open_raw(
+        fcinfo: *mut sift_abi::HostCallInfo,
+        lock: i64,
+        close_lock: i64,
+    ) -> Result<Self, SiftError> {
         Self::open(
             arg_oid(fcinfo, 0)?,
             lock,
@@ -507,13 +519,13 @@ impl RelGuard {
     }
 
     #[inline]
-    pub fn raw(&self) -> *mut c_void {
+    pub fn raw(&self) -> *mut HostRel {
         self.rel
     }
 
     /// Transfers ownership of the open `Relation` out of the guard without closing.
     #[inline]
-    pub fn into_raw(self) -> *mut c_void {
+    pub fn into_raw(self) -> *mut HostRel {
         let r = self.rel;
         core::mem::forget(self);
         r
@@ -524,7 +536,7 @@ impl Drop for RelGuard {
     fn drop(&mut self) {
         if !self.rel.is_null() {
             let mut c = F2tCall::default()
-                .with_ptrs([self.rel])
+                .p(0, self.rel)
                 .with_i([self.close_lock, self.close_kind]);
             let _ = host_call(21, &mut c);
             self.rel = ptr::null_mut();
@@ -543,9 +555,9 @@ pub struct BufPin {
 
 impl BufPin {
     /// `mode`: 0 = `sift_blk_read`, 1 = `ReadBuffer+LockBuffer`, 2 = `sift_col_meta_lock`.
-    pub fn read(rel: *mut c_void, mode: i64, blk: u32, lock: i64) -> Result<Self, SiftError> {
+    pub fn read(rel: *mut HostRel, mode: i64, blk: u32, lock: i64) -> Result<Self, SiftError> {
         let mut c = F2tCall::default()
-            .with_ptrs([rel])
+            .p(0, rel)
             .with_i([mode, lock])
             .with_u([u64::from(blk)]);
         host_call(23, &mut c)?;

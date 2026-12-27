@@ -62,8 +62,8 @@ pub use sift_pg_agg_abi::sys_crt_host_hybrid_driver::CSiftHybridBatch;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftHybridScan {
-    pub heap: *mut c_void,
-    pub index: *mut c_void,
+    pub heap: *mut sift_abi::HostRel,
+    pub index: *mut sift_abi::HostRel,
     pub snap: *mut c_void,
     pub keys: *mut c_void,
     pub nkeys: c_int,

@@ -284,7 +284,7 @@ pub unsafe fn sift_agg_conjuncts(clause: *mut c_void) -> *mut c_void {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_guarded_qual(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *const c_void,
     ri: *const c_void,
 ) -> *mut c_void {

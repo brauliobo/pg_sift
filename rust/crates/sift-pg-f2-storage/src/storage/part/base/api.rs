@@ -20,7 +20,7 @@ use crate::f2::storage::part::base::wide::sift_r3_wide_read_bytes;
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_part_read_bytes`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_bytes(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     off: u64,
     len: u64,
@@ -38,7 +38,7 @@ pub unsafe extern "C" fn sift_part_read_bytes(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_part_read_ranges`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_ranges(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     ranges: *const CByteRange,
     n: c_int,
@@ -57,7 +57,7 @@ pub unsafe extern "C" fn sift_part_read_ranges(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_part_section_length`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_section_length(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
 ) -> u64 {
@@ -73,7 +73,7 @@ pub unsafe extern "C" fn sift_part_section_length(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_part_read_section`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_section(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     tag: u16,
     len: *mut u64,
@@ -89,7 +89,7 @@ pub unsafe extern "C" fn sift_part_read_section(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_part_view_section`.
 pub unsafe extern "C" fn sift_part_view_section(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
 ) -> *const c_void {
@@ -104,7 +104,7 @@ pub unsafe extern "C" fn sift_part_view_section(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_part_read_section_prefix`.
 pub unsafe fn sift_part_read_section_prefix(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
     len: u64,
@@ -122,7 +122,7 @@ pub unsafe fn sift_part_read_section_prefix(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_part_read_section_bytes`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_section_bytes(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
     off: u64,
@@ -153,7 +153,7 @@ pub unsafe extern "C" fn sift_part_blocks(part: *const c_void, n: *mut c_int) ->
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_wide_read_bytes`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wide_read_bytes(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     off: u64,
     len: u64,
@@ -171,7 +171,7 @@ pub unsafe extern "C" fn sift_wide_read_bytes(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_part_write`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_write(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     input: *const crate::f2::storage::granule::part::write_abi::CPartIn,
 ) -> crate::f2::storage::abi::base::CPartDesc {
     // SAFETY: `CPartDesc` is POD; `pg_rs_call_out` drops Rust locals before any PG error raise.
@@ -186,7 +186,7 @@ pub unsafe extern "C" fn sift_part_write(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_part_in_memory`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_in_memory(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     input: *const crate::f2::storage::granule::part::write_abi::CPartIn,
     d: *mut crate::f2::storage::abi::base::CPartDesc,
 ) -> *mut c_void {
@@ -202,7 +202,7 @@ pub unsafe extern "C" fn sift_part_in_memory(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_part_open_desc`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_open_desc(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     d: *const crate::f2::storage::abi::base::CPartDesc,
     part_id: u32,
 ) -> *mut c_void {
@@ -217,7 +217,7 @@ pub unsafe extern "C" fn sift_part_open_desc(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_part_move_tail_guarded`.
 pub unsafe fn sift_part_move_tail_guarded(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     cut: u32,
     to: *const CExtent,
@@ -235,7 +235,7 @@ pub unsafe fn sift_part_move_tail_guarded(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_part_move_tail`.
 pub unsafe fn sift_part_move_tail(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     cut: u32,
     to: *const CExtent,

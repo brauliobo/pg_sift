@@ -11,7 +11,7 @@ pub(crate) use crate::crt::host::io_meta::{
 };
 use core::cell::RefCell;
 use core::ffi::{c_char, c_void};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::{CRelFileLocator, INVALID_OID, cstr_or_empty, set_err, sift_r3_host_rel_name};
 pub use crate::abi::consts::{SIFT_FMT_BAD, SIFT_FMT_EMPTY, SIFT_FMT_KNOWN, SIFT_FMT_OTHER};
@@ -208,7 +208,7 @@ pub extern "C" fn sift_new_relation_format_minor() -> u16 {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_meta_memo_inval(rel: *mut c_void) {
+pub unsafe extern "C" fn sift_meta_memo_inval(rel: *mut HostRel) {
     let (mut oid, mut loc, mut rk, mut pers, mut hs): (u32, CRelFileLocator, c_char, c_char, bool) =
         (0, CRelFileLocator::default(), 0, 0, false);
     // SAFETY: reads `Relation` fields.
@@ -223,7 +223,7 @@ pub unsafe extern "C" fn sift_meta_memo_inval(rel: *mut c_void) {
     });
 }
 
-fn resolve_version(rel: *mut c_void, err: *mut SiftErrBuf) -> Result<(u16, u16), SiftStatus> {
+fn resolve_version(rel: *mut HostRel, err: *mut SiftErrBuf) -> Result<(u16, u16), SiftStatus> {
     let (mut oid, mut loc, mut rk, mut pers, mut has_storage): (
         u32,
         CRelFileLocator,
@@ -328,7 +328,7 @@ fn resolve_version(rel: *mut c_void, err: *mut SiftErrBuf) -> Result<(u16, u16),
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_meta_resolve_major(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out_major: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -347,7 +347,7 @@ pub unsafe extern "C" fn sift_rs_r3_meta_resolve_major(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_meta_resolve_minor(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out_minor: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -361,7 +361,7 @@ pub unsafe extern "C" fn sift_rs_r3_meta_resolve_minor(
     }
 }
 
-fn is_f2_storage(rel: *mut c_void, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+fn is_f2_storage(rel: *mut HostRel, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
     let (mut oid, mut loc, mut rk, mut pers, mut hs): (u32, CRelFileLocator, c_char, c_char, bool) =
         (0, CRelFileLocator::default(), 0, 0, false);
     // SAFETY: reads `Relation` metadata.
@@ -385,7 +385,7 @@ fn is_f2_storage(rel: *mut c_void, err: *mut SiftErrBuf) -> Result<bool, SiftSta
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_maint_storage_failed(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ed: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -404,7 +404,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_maint_storage_failed(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_maint_storage_step(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     claim: *const c_void,
     is_track_seal: bool,
     out_step: *mut i32,
@@ -447,7 +447,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_maint_storage_step(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_quar_meta_info(
-    index: *mut c_void,
+    index: *mut HostRel,
     sqlerrcode: *mut i32,
     reason: *mut c_char,
     reason_len: usize,

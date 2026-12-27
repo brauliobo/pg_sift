@@ -253,7 +253,7 @@ pub(crate) unsafe fn sift_r3_href_io_spare_release(h: *mut c_void) -> Result<(),
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_href_append(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
@@ -457,7 +457,7 @@ pub unsafe fn sift_r3_l0_href_append(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_href_append_deleting(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,

@@ -9,7 +9,7 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{
 };
 
 use super::*;
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostRel, SiftErrBuf};
 
 /// Resolve the schema leaf index for a zone-testable FILTER predicate.
 ///
@@ -376,7 +376,7 @@ unsafe extern "C" fn clause_zone_empty_sample_cb(
     f: *const SiftPreaggFcols,
     first: *const c_int,
     schema: *const c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     zs: *const c_void,
     g: u32,
@@ -491,7 +491,7 @@ pub(crate) unsafe fn sift_agg_preagg_residual_empty(
 /// `pa`, `heap`, `base`, and `store` must be valid (or null where handled).
 pub(crate) unsafe fn sift_agg_preagg_residual_frac(
     pa: *const c_void,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     store: *const c_void,
     residual_fclause_mask: u64,

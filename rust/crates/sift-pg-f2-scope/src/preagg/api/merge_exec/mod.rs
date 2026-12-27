@@ -37,7 +37,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::host::host_alloc_bytes;
@@ -224,7 +224,7 @@ pub(super) unsafe fn load_lineage_dict_for_leaf<F: FnMut(usize, *const u32)>(
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        let d = sift_preagg_index_dictionary(base_rel, base_part.cast(), leaf);
+        let d = sift_preagg_index_dictionary(base_rel.cast(), base_part.cast(), leaf);
         *dict_slot = d;
         if d.is_null() {
             return false;
@@ -249,7 +249,7 @@ pub(super) unsafe fn load_lineage_dict_for_leaf<F: FnMut(usize, *const u32)>(
 }
 
 unsafe fn union_dictionary(
-    index: *mut c_void,
+    index: *mut HostRel,
     leaf: c_int,
     inputs: *mut PreaggMergeInput,
     n: usize,
@@ -277,7 +277,7 @@ unsafe fn union_dictionary(
 }
 
 unsafe fn extend_dicts_with_corrs(
-    index: *mut c_void,
+    index: *mut HostRel,
     spec: *const CPreaggIndexSpec,
     inputs: *mut PreaggMergeInput,
     n: usize,
@@ -388,7 +388,7 @@ unsafe fn extend_dicts_with_corrs(
 /// Merges `n` already-opened preagg parts into a new part or spooled run.
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn merge_opened_parts(
-    index: *mut c_void,
+    index: *mut HostRel,
     base: *const CDerivedBase,
     base_part: *const CPart,
     lin: *const CSiftCompactLineageView,
@@ -479,7 +479,7 @@ pub(super) unsafe fn merge_opened_parts(
                     return false;
                 }
                 if !load_lineage_dict_for_leaf(
-                    (*base).rel,
+                    (*base).rel.cast(),
                     base_part,
                     lin,
                     leaf,
@@ -513,12 +513,12 @@ pub(super) unsafe fn merge_opened_parts(
             return false;
         }
         // SiftPreaggSecHdr.ngranules is u32 at offset 12
-        pin.ngranules = sec[0].data.cast::<u8>().add(8).cast::<u32>().read();
+        pin.ngranules = sec[0].data.byte_add(8).cast::<u32>().read();
         if ncorr_filters > 0 && !corrs.is_null() {
             let mut corr_pa: *mut c_void = ptr::null_mut();
             let mut corr_len = 0u64;
             if !sift_preagg_apply_corrections(
-                index,
+                index.cast(),
                 spec.cast(),
                 sec[0].data,
                 sec[0].len,
@@ -574,9 +574,9 @@ pub(super) unsafe fn merge_opened_parts(
             if ncorr_filters > 0 && !corrs.is_null() {
                 let mut cr: *mut c_void = ptr::null_mut();
                 let mut cl = 0u64;
-                let rng = rdata.cast::<u8>().add(8).cast::<u32>().read();
+                let rng = rdata.byte_add(8).cast::<u32>().read();
                 if !sift_preagg_apply_corrections(
-                    index,
+                    index.cast(),
                     spec.cast(),
                     rdata,
                     rlen,
@@ -605,7 +605,7 @@ pub(super) unsafe fn merge_opened_parts(
             pin.nsections += 1;
             (*out).link.flags |= SIFT_DERIVED_PART_PARTIALS;
             if (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS {
-                pin.ngranules = rdata.cast::<u8>().add(8).cast::<u32>().read();
+                pin.ngranules = rdata.byte_add(8).cast::<u32>().read();
             }
         }
         if (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS {

@@ -5,7 +5,7 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::scan_algo::{coalesce_prefetch_pages, sparse_pred_eval_order};
 use sift_host::SiftError;
 
@@ -58,7 +58,7 @@ use crate::f2::consts::{INVALID_BLK, SEC_GRANULE_TSTRIDE, SIFT_GVIS_HEAP};
 pub use sift_pg_col::host::types::CTidIndexEntry;
 
 unsafe fn point_zone(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     zs: *const CSecDirEntry,
     col: c_int,
@@ -97,7 +97,7 @@ unsafe fn point_zone(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn ensure_exc(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     cd_map: *const c_void,
     schema: *const CSiftColSchema,
@@ -131,7 +131,7 @@ unsafe fn ensure_exc(
 }
 
 unsafe fn sparse_prefetch_granules(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     info: &CScanPgInfo,
     part: *const CSiftPart,
@@ -186,7 +186,7 @@ unsafe fn sparse_prefetch_granules(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sparse_part_scan_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     f: *const CSiftF2Rel,
     schema: *const CSiftColSchema,

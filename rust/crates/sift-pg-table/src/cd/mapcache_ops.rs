@@ -28,7 +28,7 @@ fn watch_ahead(from: &CSiftColDeltaWatch, s: &CSiftColDeltaWatch) -> bool {
 
 #[allow(clippy::too_many_arguments)]
 fn advance_slot(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     view_tail: *const c_void,
     ver: u64,
@@ -216,7 +216,7 @@ fn new_empty_slot(key: MapKey, relhash: u32, built_bloom: u64) -> MapSlot {
 /// All pointers must match `sift_col_delta_mapcache_get` ABI.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_delta_mapcache_get(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     view_tail: *const c_void,
     ver: u64,

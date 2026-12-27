@@ -3,7 +3,7 @@
 use core::ffi::{c_char, c_void};
 use sift_abi::pg::BLCKSZ;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::common::{TABLE_ERR_FEATURE_NOT_SUPPORTED, raise_pg_err};
 
@@ -16,7 +16,7 @@ use crate::pg_leaf::am::{
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_relation_set_new_filelocator(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     newloc: *const c_void,
     persistence: c_char,
     freeze_xid: *mut u32,
@@ -42,7 +42,7 @@ pub unsafe fn sift_rs_tbl_f2_relation_set_new_filelocator(
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_index_validate_scan(
     tbl: *mut c_void,
-    idx: *mut c_void,
+    idx: *mut HostRel,
     info: *mut c_void,
     snap: *mut c_void,
     state: *mut c_void,
@@ -51,7 +51,7 @@ pub unsafe fn sift_rs_tbl_f2_index_validate_scan(
     // SAFETY: executes concurrent index validation scan inside `SIFT_HOST_TRY`.
     unsafe {
         crate::guard::run_host_try(err, |eb| {
-            sift_r3_am_index_validate_try(tbl, idx, info, snap, state, eb)
+            sift_r3_am_index_validate_try(tbl, idx.cast(), info, snap, state, eb)
         })
     }
 }

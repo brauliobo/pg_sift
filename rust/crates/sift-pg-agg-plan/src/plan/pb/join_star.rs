@@ -190,11 +190,11 @@ pub(super) fn star_fit_push_rs(
 // ============================================================================
 
 fn series_bound_ok(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     fact_relids: *const c_void,
     e: *const c_void,
 ) -> Result<bool, SiftError> {
-    let ex = backend::core_ops::vars_within(root, e.cast_mut(), fact_relids.cast_mut())?;
+    let ex = backend::core_ops::vars_within(root.cast(), e.cast_mut(), fact_relids.cast_mut())?;
     if !ex {
         return Ok(false);
     }
@@ -223,7 +223,7 @@ fn series_step_of(fn_expr: *const c_void) -> Option<i64> {
 }
 
 pub(super) fn series_rte_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     fact: *const c_void,
     rel: *const c_void,
     fn_out: *mut *const c_void,
@@ -270,7 +270,7 @@ pub(super) fn series_rte_rs(
 }
 
 pub(super) fn semi_paths_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     joinrel: *mut c_void,
     outerrel: *mut c_void,
     innerrel: *mut c_void,
@@ -295,7 +295,7 @@ pub(super) fn semi_paths_rs(
     } else {
         innerrel
     };
-    let chk = pb_op3(backend::jstar_fuse::op_jstar, 6, root, other, extra)?;
+    let chk = pb_op3(backend::jstar_fuse::op_jstar, 6, root.cast(), other, extra)?;
     if chk.u[0] == 0 {
         return Ok(());
     }
@@ -307,14 +307,9 @@ pub(super) fn semi_paths_rs(
     if semi_rel_too_small(force, ri.pages as f64, ri.tuples) {
         return Ok(());
     }
-    let mut em = SiftPbLeafArgs::default();
-    em.u[0] = 7; // verify target exprs + rels_have_index + build keys RelOptInfo + sift_agg_scan_paths + add_semi_hash_join
-    em.p[0] = root;
-    em.p[1] = joinrel;
-    em.p[2] = other;
-    em.p[3] = rel;
-    em.p[4] = extra;
-    em.u[1] = jointype;
+    let mut em = SiftPbLeafArgs::default()
+        .ptrs((root, joinrel, other, rel, extra))
+        .with_u(&[7, jointype]);
     backend::jstar_fuse::op_jstar(&mut em)
 }
 
@@ -323,20 +318,23 @@ pub(super) fn semi_paths_rs(
 // ============================================================================
 
 pub(super) fn join_rel_raises_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *const c_void,
     rels: *mut c_void,
 ) -> Result<bool, SiftError> {
     super::join_safety::join_rel_raises_impl(root, rel, rels)
 }
 
-pub fn join_eclasses_raise_rs(root: *mut c_void, rels: *mut c_void) -> Result<bool, SiftError> {
-    let a = pb_op2(backend::jstar_fuse::op_jstar, 9, root, rels)?;
+pub fn join_eclasses_raise_rs(
+    root: *mut sift_abi::HostPlannerInfo,
+    rels: *mut c_void,
+) -> Result<bool, SiftError> {
+    let a = pb_op2(backend::jstar_fuse::op_jstar, 9, root.cast(), rels)?;
     Ok(a.u[0] != 0)
 }
 
 pub(super) fn join_dim_quals_raise_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rels: *mut c_void,
 ) -> Result<bool, SiftError> {
     if join_eclasses_raise_rs(root, rels)? {
@@ -357,7 +355,7 @@ pub(super) fn join_dim_quals_raise_rs(
 }
 
 pub(super) fn join_path_always_read_first_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     p: *mut c_void,
     dim_rels: *mut c_void,
     need_block: bool,
@@ -371,7 +369,7 @@ pub(super) fn join_path_always_read_first_rs(
     }
     let mut ca = SiftPbLeafArgs::default();
     ca.u[0] = 10; // sip check + whole_input + scan_path + join_path helpers
-    ca.p[0] = root;
+    ca.p[0] = root.cast();
     ca.p[1] = p;
     ca.p[2] = dim_rels;
     ca.u[1] = u64::from(need_block);
@@ -385,14 +383,14 @@ pub(super) fn join_path_always_read_first_rs(
 }
 
 pub(super) fn join_dim_always_read_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     out_rel: *mut c_void,
     dim_rels: *mut c_void,
 ) -> Result<bool, SiftError> {
     if bms_membership(dim_rels) != BMS_SINGLETON {
         return Ok(false);
     }
-    let ca = pb_op2(backend::jstar_fuse::op_jstar, 11, root, out_rel)?;
+    let ca = pb_op2(backend::jstar_fuse::op_jstar, 11, root.cast(), out_rel)?;
     let paths = ca.p[0];
     let need_block = ca.u[0] != 0;
     if paths.is_null() {
@@ -620,7 +618,7 @@ pub(super) fn export_star_scan_keys(
         backend::jstar_fuse::op_jstar,
         SiftPbLeafArgs::default()
             .with_u(&[3, u64::from(im)])
-            .with_p(&[r, ix, ks, n])
+            .ptrs((r, ix, ks, n))
             .with_i(&[i64::from(nk)]),
     )?;
     Ok(sk.p[0])
@@ -636,7 +634,7 @@ pub(super) fn export_series_seed(
         backend::jstar_fuse::op_jstar,
         SiftPbLeafArgs::default()
             .with_u(&[4, u64::from(lf)])
-            .with_p(&[p, l, fn_]),
+            .ptrs((p, l, fn_)),
     )?;
     Ok(ss.u[0])
 }

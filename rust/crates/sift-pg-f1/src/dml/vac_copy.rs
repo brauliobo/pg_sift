@@ -51,21 +51,21 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
     tups_recently_dead: *mut f64,
 ) {
     unsafe {
-        tbl_pg_void(new_table, || {
-            let new_st = tbl_rel_impl(new_table)?;
-            let old_st = tbl_rel_impl(old_table)?;
+        tbl_pg_void(new_table.cast(), || {
+            let new_st = tbl_rel_impl(new_table.cast())?;
+            let old_st = tbl_rel_impl(old_table.cast())?;
             let cctx = sift_rs_f1_copy_new(old_st, oldest_xmin);
             *num_tuples = 0.0;
             *tups_vacuumed = 0.0;
             *tups_recently_dead = 0.0;
             let res: Result<(), SiftError> = (|| {
                 wr_at::<bool>(new_st, rel_off::FRESH, true);
-                layout_adopt_rs(new_table, new_st, old_table)?;
-                ensure_init_rs(new_table)?;
-                refresh_rs(old_table, old_st)?;
+                layout_adopt_rs(new_table.cast(), new_st, old_table)?;
+                ensure_init_rs(new_table.cast())?;
+                refresh_rs(old_table.cast(), old_st)?;
                 let tomb_ptr = ptr_at(old_st, rel_off::TOMB);
-                sift_tomb_sync_all(old_table, tomb_ptr.cast());
-                let mut bulk = bulk_begin_rs(new_table, new_st)?;
+                sift_tomb_sync_all(old_table.cast(), tomb_ptr.cast());
+                let mut bulk = bulk_begin_rs(new_table.cast(), new_st)?;
                 let mut att = [0i16; SIFT_TBL_KEY_MAX];
                 let mode = if !old_index.is_null() {
                     if tbl_q(Q_F1_VAC_FIELDS, old_index, ptr::null(), 9) != 0 {
@@ -74,12 +74,14 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                         2
                     }
                 } else {
-                    let nk = key_order_rs(old_table, old_st, &mut att)?;
+                    let nk = key_order_rs(old_table.cast(), old_st, &mut att)?;
                     if nk > 0 { 3 + (nk as i64) * 16 } else { 0 }
                 };
                 if mode == 1 {
-                    let sort = crate::table::f2::pg::cluster_sort(old_table, old_index)?;
-                    let scan = crate::table::f2::pg::begin_scan(old_table, ptr::null_mut(), false)?;
+                    let sort =
+                        crate::table::f2::pg::cluster_sort(old_table.cast(), old_index.cast())?;
+                    let scan =
+                        crate::table::f2::pg::begin_scan(old_table.cast(), ptr::null_mut(), false)?;
                     let mut rv = zero_row_ver();
                     while scan_next_stored_rs(scan, &mut rv)? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
@@ -99,7 +101,8 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                     }
                     crate::table::f2::pg::end_sort(sort)?;
                 } else if mode == 2 {
-                    let iscan = crate::table::f2::pg::begin_index_scan(old_table, old_index)?;
+                    let iscan =
+                        crate::table::f2::pg::begin_index_scan(old_table.cast(), old_index.cast())?;
                     loop {
                         let tid_a = crate::table::f2::pg::next_tid(iscan)?;
                         if !tid_a.ok {
@@ -107,7 +110,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                         }
                         crate::table::f2::leaf_fast::check_interrupts()?;
                         let mut rv = zero_row_ver();
-                        if !fetch_row_rs(old_table, old_st, key_tid(tid_a.key), &mut rv)? {
+                        if !fetch_row_rs(old_table.cast(), old_st, key_tid(tid_a.key), &mut rv)? {
                             continue;
                         }
                         if sift_rs_f1_copy_keep((&raw const rv).cast(), cctx) {
@@ -125,7 +128,8 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                     )?;
                     let sort = ks.sort;
                     let in_slot = ks.slot;
-                    let scan = crate::table::f2::pg::begin_scan(old_table, ptr::null_mut(), false)?;
+                    let scan =
+                        crate::table::f2::pg::begin_scan(old_table.cast(), ptr::null_mut(), false)?;
                     let mut rv = zero_row_ver();
                     while scan_next_stored_rs(scan, &mut rv)? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
@@ -155,7 +159,8 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                         cctx,
                     )
                 })? {
-                    let scan = crate::table::f2::pg::begin_scan(old_table, ptr::null_mut(), false)?;
+                    let scan =
+                        crate::table::f2::pg::begin_scan(old_table.cast(), ptr::null_mut(), false)?;
                     let mut rv = zero_row_ver();
                     while scan_next_stored_rs(scan, &mut rv)? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
@@ -182,16 +187,16 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_index_validate_scan(
     table_rel: *mut c_void,
-    index_rel: *mut c_void,
+    index_rel: *mut sift_abi::HostRel,
     index_info: *mut c_void,
     snapshot: *mut c_void,
     state: *mut c_void,
 ) {
     unsafe {
-        tbl_pg_void(table_rel, || {
-            let st = tbl_rel_impl(table_rel)?;
+        tbl_pg_void(table_rel.cast(), || {
+            let st = tbl_rel_impl(table_rel.cast())?;
             let tomb_ptr = ptr_at(st, rel_off::TOMB);
-            let init = crate::table::f2::pg::prepare_executor(table_rel, index_info)?;
+            let init = crate::table::f2::pg::prepare_executor(table_rel.cast(), index_info)?;
             let estate = init.estate;
             let econtext = init.context;
             let slot = init.slot;
@@ -210,7 +215,7 @@ pub unsafe extern "C" fn sift_tbl_index_validate_scan(
                 if more_a.ok {
                     let mut have_next = true;
                     let mut next_val = more_a.key as i64;
-                    let m = crate::table::f2::pg::root_sort(table_rel, snapshot)?;
+                    let m = crate::table::f2::pg::root_sort(table_rel.cast(), snapshot.cast())?;
                     let mine = m.sort;
                     let put = m.input;
                     let rows = m.output;
@@ -271,13 +276,22 @@ pub unsafe extern "C" fn sift_tbl_index_validate_scan(
                             continue;
                         }
                         crate::table::f2::pg::validate_version(
-                            table_rel, index_rel, index_info, estate, econtext, slot, snapshot,
-                            state, root, own,
+                            table_rel.cast(),
+                            index_rel,
+                            index_info,
+                            estate,
+                            econtext,
+                            slot,
+                            snapshot.cast(),
+                            state,
+                            root,
+                            own,
                         )?;
                     }
                     crate::table::f2::tuple_ops::drop_roots(put, rows, mine)?;
                 } else {
-                    let scan = crate::table::f2::pg::begin_scan(table_rel, snapshot, true)?;
+                    let scan =
+                        crate::table::f2::pg::begin_scan(table_rel.cast(), snapshot.cast(), true)?;
                     loop {
                         let s = crate::table::f2::tuple_ops::next_row(scan, slot)?;
                         if s.found == 0 {
@@ -290,7 +304,14 @@ pub unsafe extern "C" fn sift_tbl_index_validate_scan(
                         wr_at(state, 8, htups + 1.0);
                         if missing {
                             crate::table::f2::pg::validate_tuple(
-                                table_rel, index_rel, index_info, estate, econtext, slot, state, rk,
+                                table_rel.cast(),
+                                index_rel,
+                                index_info,
+                                estate,
+                                econtext,
+                                slot,
+                                state,
+                                rk,
                             )?;
                         }
                     }

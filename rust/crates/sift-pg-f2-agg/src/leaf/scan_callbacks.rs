@@ -40,7 +40,7 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 /* ---- AM / scan_fetch_part / scan_ord_stream / agg_qual_dim ---- */
 
 pub unsafe extern "C" fn sift_f2_ambeginscan(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     nkeys: c_int,
     norderbys: c_int,
 ) -> *mut c_void {
@@ -142,7 +142,7 @@ pub unsafe extern "C" fn sift_f2_deferred_load_elems(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_prefetch_window(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     pin: *mut CSiftF2PartPin,
     pp: *const c_void,
@@ -183,7 +183,7 @@ pub unsafe extern "C" fn sift_f2_prefetch_window(
 }
 
 pub unsafe extern "C" fn sift_f2_part_dicts_answer(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     _e: *const CSiftPartitionEntry,
     hcd: bool,
@@ -200,7 +200,7 @@ pub unsafe extern "C" fn sift_f2_part_dicts_answer(
 }
 
 pub unsafe extern "C" fn sift_f2_zones_answer(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     pin: *mut CSiftF2PartPin,
     _e: *const CSiftPartitionEntry,
@@ -266,7 +266,7 @@ pub unsafe extern "C" fn sift_f2_scan_sort_put(
 pub(crate) unsafe extern "C" fn sift_agg_scan_table(
     sp: *const c_void,
     g: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     q: *const c_void,
     sn: *mut c_void,
     sk: *const u64,
@@ -288,7 +288,7 @@ pub(crate) unsafe extern "C" fn sift_agg_fold_begin(
     sp: *const c_void,
     g: *mut c_void,
     h: *mut c_void,
-    idx: *mut c_void,
+    idx: *mut sift_abi::HostRel,
     sn: *mut c_void,
     st: *mut c_void,
     rc: *const c_void,
@@ -297,7 +297,7 @@ pub(crate) unsafe extern "C" fn sift_agg_fold_begin(
     let mut f = ptr::null_mut();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_agg_fold_begin(sp, g, h, idx, sn, st, rc, ra, &mut f, eb)
+            sift_r3_rs_agg_fold_begin(sp, g, h.cast(), idx, sn, st, rc, ra, &mut f, eb)
         });
     }
     f
@@ -332,14 +332,14 @@ pub(crate) unsafe extern "C" fn sift_agg_scan_run_arms(
     c: *mut c_void,
     a: *const c_void,
     h: *mut c_void,
-    idx: *mut c_void,
+    idx: *mut sift_abi::HostRel,
     k: *mut c_void,
     nk: c_int,
     sn: *mut c_void,
 ) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_agg_scan_run_arms(c, a, h, idx, k, nk, sn, eb)
+            sift_r3_rs_agg_scan_run_arms(c, a, h.cast(), idx, k, nk, sn, eb)
         });
     }
 }
@@ -355,7 +355,7 @@ pub(crate) unsafe extern "C" fn sift_f2_scan_survey(scan: *mut c_void) -> u64 {
 }
 
 pub unsafe extern "C" fn sift_f2_scan_stride_begin(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *const c_void,
     pin: *mut CSiftF2PartPin,
     pp: *mut c_void,
@@ -368,7 +368,7 @@ pub unsafe extern "C" fn sift_f2_scan_stride_begin(
 }
 
 pub unsafe extern "C" fn sift_f2_scan_stride_mask(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     pp: *const c_void,
     g: u32,
@@ -383,7 +383,7 @@ pub unsafe extern "C" fn sift_f2_scan_stride_mask(
 }
 
 pub unsafe extern "C" fn sift_f2_scan_point(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *const c_void,
     schema: *const CSiftColSchema,
     pin: *mut CSiftF2PartPin,
@@ -410,7 +410,7 @@ pub unsafe extern "C" fn sift_f2_scan_point(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_walk_units_frontier(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     plan: *const c_void,
     snap: *mut c_void,
@@ -428,7 +428,7 @@ pub unsafe extern "C" fn sift_f2_walk_units_frontier(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_scan_pinned_frontier(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     schema: *const CSiftColSchema,
     pin: *mut CSiftF2PartPin,
@@ -490,7 +490,7 @@ pub unsafe extern "C" fn sift_store_prefetch_close(p: *mut c_void) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pull_begin(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     snap: *mut c_void,
     spec: *const c_void,
 ) -> *mut c_void {

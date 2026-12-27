@@ -252,7 +252,7 @@ pub(super) fn part_promos(
 }
 
 pub(super) fn write_rows_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u32,
     part_gen: u64,
     level: u16,
@@ -391,11 +391,7 @@ pub unsafe fn sift_part_compressible_bytes(rows: *const c_void, data_bytes: u64)
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_granule_xid_bounds(
-    xmin: *const u32,
-    cnt: c_int,
-    gi: *mut CGranuleIn,
-) {
+pub unsafe fn sift_granule_xid_bounds(xmin: *const u32, cnt: c_int, gi: *mut CGranuleIn) {
     let mut lo = 0u32;
     let mut hi = 0u32;
     let mut frozen = true;
@@ -610,7 +606,7 @@ pub unsafe fn sift_r3_part_add_tstride_section(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_write_rows(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u32,
     part_gen: u64,
     level: u16,

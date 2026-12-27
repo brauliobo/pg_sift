@@ -10,7 +10,7 @@ pub(crate) use crate::crt::host::worker_par::{
 use core::cell::RefCell;
 use core::ffi::{c_char, c_void};
 use core::sync::atomic::Ordering;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::progress_ops::sift_progress_wait;
 use super::set_err;
@@ -268,7 +268,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_par_barrier_lead(
 pub(crate) unsafe extern "C" fn sift_rs_r3_par_launch(
     ldr: *mut c_void,
     what: *const c_char,
-    index: *mut c_void,
+    index: *mut HostRel,
     nworkers: i32,
     phase: *mut CParMember,
     out_attached: *mut bool,
@@ -276,8 +276,9 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_par_launch(
 ) -> SiftStatus {
     let mut attached = false;
     // SAFETY: launches and awaits worker attachment inside `SIFT_HOST_TRY`.
-    let st =
-        unsafe { sift_r3_host_par_launch_core(ldr, what, index, nworkers, &mut attached, err) };
+    let st = unsafe {
+        sift_r3_host_par_launch_core(ldr, what, index.cast(), nworkers, &mut attached, err)
+    };
     if !attached {
         if !phase.is_null() {
             // SAFETY: leaves barrier on failure or 0 workers.

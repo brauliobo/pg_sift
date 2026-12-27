@@ -152,8 +152,8 @@ unsafe fn plan_set_full_part(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn plan_one_part(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     ops: *const c_void,
     skip_check_src: bool,
@@ -487,7 +487,7 @@ unsafe fn plan_budget_full(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn plan_defer_budget_part(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     ops: *const c_void,
     skip_check_src: bool,
@@ -567,8 +567,8 @@ unsafe fn plan_defer_budget_part(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn plan_step_part(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     ops: *const c_void,
     skip_check_src: bool,

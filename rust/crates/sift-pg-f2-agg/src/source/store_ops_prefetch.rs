@@ -9,7 +9,7 @@ use core::ptr;
 pub use sift_pg_agg_exec::shared::f2_source_store_ops_prefetch::CSiftGpuOps;
 
 use sift_abi::format::SIFT_PART_FLAG_INLINE_STREAM;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::PrefetchSpans;
 
 use crate::common::{err_failed, err_status};
@@ -78,14 +78,18 @@ pub struct F2ZoneOps {
     pub table_json: bool,
     pub batch_cols: c_int,
     pub in_keys_max: u32,
-    pub compile_quals:
-        unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut HostMemCtx) -> *mut c_void,
-    pub bind_quals: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void),
+    pub compile_quals: unsafe extern "C" fn(
+        *mut HostRel,
+        *mut c_void,
+        *mut c_void,
+        *mut HostMemCtx,
+    ) -> *mut c_void,
+    pub bind_quals: unsafe extern "C" fn(*mut HostRel, *mut c_void, *mut c_void),
     pub quals_keys: unsafe extern "C" fn(*const c_void, *mut *mut c_void, *mut c_int) -> bool,
     pub scan_table: unsafe extern "C" fn(
         *const c_void,
         *mut c_void,
-        *mut c_void,
+        *mut HostRel,
         *const c_void,
         *mut c_void,
         *const u64,
@@ -98,8 +102,8 @@ pub struct F2ZoneOps {
     pub scan_run: unsafe extern "C" fn(
         *const c_void,
         *mut c_void,
-        *mut c_void,
-        *mut c_void,
+        *mut HostRel,
+        *mut HostRel,
         *mut c_void,
         c_int,
         *mut c_void,
@@ -115,7 +119,7 @@ pub struct F2ZoneOps {
         *mut c_void,
         *const c_void,
         *mut c_void,
-        *mut c_void,
+        *mut HostRel,
         *mut c_void,
         c_int,
         *mut c_void,
@@ -192,8 +196,8 @@ unsafe extern "C" {
     fn sift_agg_scan_run_ext(
         spec: *const c_void,
         g: *mut c_void,
-        heap: *mut c_void,
-        index: *mut c_void,
+        heap: *mut HostRel,
+        index: *mut HostRel,
         keys: *mut c_void,
         nkeys: c_int,
         snap: *mut c_void,
@@ -207,8 +211,8 @@ unsafe extern "C" {
     );
     fn sift_agg_scan_begin(
         spec: *const CSiftAggSpec,
-        heap: *mut c_void,
-        index: *mut c_void,
+        heap: *mut HostRel,
+        index: *mut HostRel,
         keys: *mut c_void,
         nkeys: c_int,
         quals: *const c_void,
@@ -297,8 +301,8 @@ pub unsafe fn sift_store_prefetch_was_offered(r: *mut c_void, g: u32, answered: 
     unsafe {
         let mut cur = rd_off::<u8>(r, OFF_PR_PF_CHECK_CUR) as usize;
         let n = rd_off::<u8>(r, OFF_PR_PF_NCHECKED) as usize;
-        let cg = r.cast::<u8>().add(OFF_PR_PF_CHECKED_G).cast::<u32>();
-        let ca = r.cast::<u8>().add(OFF_PR_PF_CHECKED_ANS).cast::<bool>();
+        let cg = r.byte_add(OFF_PR_PF_CHECKED_G).cast::<u32>();
+        let ca = r.byte_add(OFF_PR_PF_CHECKED_ANS).cast::<bool>();
         while cur < n && *cg.add(cur) < g {
             cur += 1;
         }
@@ -325,7 +329,7 @@ unsafe fn emit_prefetch_spans(
         let pin: *const CSiftF2PartPin = rd_off(p, OFF_SP_PIN);
         let part = (*pin).part;
         let dir = (*pin).gdir;
-        let flags: u32 = rd_off(part.cast(), OFF_PART_HDR_FLAGS);
+        let flags: u32 = rd_off(part, OFF_PART_HDR_FLAGS);
         let has_cands: bool = rd_off(r, OFF_PR_HAS_CANDS);
         let pinwin: *const c_void = rd_off(o, OFF_SO_PINWIN);
         if nspans > 0
@@ -334,7 +338,7 @@ unsafe fn emit_prefetch_spans(
             && (flags & SIFT_PART_FLAG_INLINE_STREAM) == 0
             && !has_cands
         {
-            let remote: *const c_void = rd_off(part.cast(), OFF_PART_REMOTE);
+            let remote: *const c_void = rd_off(part, OFF_PART_REMOTE);
             let grans: *mut c_void = rd_off(o, OFF_SO_GRANS);
             if !remote.is_null() {
                 let enq = sift_f2as_pg_store_pf_remote_emit(p, spans, nspans, err);
@@ -358,7 +362,7 @@ unsafe fn emit_prefetch_spans(
                         rd_off(r, OFF_PR_PHYS_WANT)
                     };
                     let tids_unneeded: bool = rd_off(o, OFF_SO_TIDS_UNNEEDED);
-                    let rel: *mut c_void = rd_off(o, OFF_SO_REL);
+                    let rel: *mut HostRel = rd_off(o, OFF_SO_REL);
                     let pf = sift_f2as_pg_prefetch_cols(
                         rel,
                         part,
@@ -408,7 +412,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_store_prefetch_window(
         {
             return;
         }
-        let is_remote = !rd_off::<*const c_void>((*pin).part.cast(), OFF_PART_REMOTE).is_null();
+        let is_remote = !rd_off::<*const c_void>((*pin).part, OFF_PART_REMOTE).is_null();
         let span: c_int = rd_off(r, OFF_PR_SPAN);
         let nspans: c_int = rd_off(r, OFF_PR_NSPANS);
         let spans_items: *const [u32; 2] = rd_off(r, OFF_PR_SPANS_ITEMS);
@@ -491,7 +495,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_store_prefetch_morsel(
         {
             return;
         }
-        let is_remote = !rd_off::<*const c_void>((*pin).part.cast(), OFF_PART_REMOTE).is_null();
+        let is_remote = !rd_off::<*const c_void>((*pin).part, OFF_PART_REMOTE).is_null();
         let win = if is_remote {
             SIFT_TIER_PF_WINDOW_GRANULES
         } else {

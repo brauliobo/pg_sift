@@ -26,7 +26,7 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let p0 = u64::from(crate::plan::host::inlines::sift_agg_ext_piped(u2p(e0)));
             let p1 = u64::from(crate::plan::host::inlines::sift_agg_ext_piped(u2p(e1)));
             *a = SiftPbLeafArgs::default()
-                .with_p(&[u2p(q0), u2p(q1)])
+                .ptrs((u2p(q0), u2p(q1)))
                 .with_u(&[p0 | (p1 << 1)])
                 .with_i(&[l0 as i64, l1 as i64, k0 as i64, k1 as i64]);
         }
@@ -87,7 +87,7 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 ],
             );
             *a = SiftPbLeafArgs::default()
-                .with_p(&[u2p(iq)])
+                .ptrs((u2p(iq),))
                 .with_u(&[opf])
                 .with_i(&[la]);
         }
@@ -115,13 +115,13 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         6 => {
             let batch = bridge::prepare_batch(a.p[0], a.p[1], a.p[2], a.p[3])?;
             *a = SiftPbLeafArgs::default()
-                .with_p(&[
+                .ptrs((
                     batch.data,
                     batch.valid,
                     batch.mask,
                     batch.offsets,
                     batch.active,
-                ])
+                ))
                 .with_u(&[batch.rows])
                 .with_i(&[batch.micros]);
         }
@@ -149,7 +149,7 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 uk = FD_SIFTAGGFUSECOHORT_UNION_KEYS_N
             );
             *a = SiftPbLeafArgs::default()
-                .with_p(&[cx])
+                .ptrs((cx,))
                 .with_u(&[sk])
                 .with_i(&[na as i64, uk as i64]);
         }
@@ -164,9 +164,7 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let sp = u2p(fd_get(ar, FD_SIFTAGGFUSEARM_SPEC));
             let [iq, ext] = fd_batch(sp, [FD_SIFTAGGSPEC_INDEXQUAL, FD_SIFTAGGSPEC_EXT]);
             let pp = u64::from(crate::plan::host::inlines::sift_agg_ext_piped(u2p(ext)));
-            *a = SiftPbLeafArgs::default()
-                .with_p(&[sp, u2p(iq)])
-                .with_u(&[pp]);
+            *a = SiftPbLeafArgs::default().ptrs((sp, u2p(iq))).with_u(&[pp]);
         }
         13 => {
             a.u[0] = bridge::make_clause(a.p[0], a.p[1], a.p[2])?;

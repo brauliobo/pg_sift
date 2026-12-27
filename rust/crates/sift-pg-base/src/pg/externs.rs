@@ -5,7 +5,7 @@
 
 use core::ffi::{c_char, c_int, c_long, c_void};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::pg_types::{
     CBufferUsageHead, CMallinfo2, CRelFileLocator, CRusage, CWalUsageHead, PgExitCb, PgSubXactCb,
@@ -48,11 +48,11 @@ unsafe extern "C" {
     pub fn ReleaseBuffer(buffer: c_int);
     pub fn UnlockReleaseBuffer(buffer: c_int);
     pub fn read_stream_end(stream: *mut c_void);
-    pub fn try_relation_open(relid: u32, lockmode: c_int) -> *mut c_void;
-    pub fn relation_close(rel: *mut c_void, lockmode: c_int);
-    pub fn table_close(rel: *mut c_void, lockmode: c_int);
-    pub fn index_close(rel: *mut c_void, lockmode: c_int);
-    pub fn RelationClose(rel: *mut c_void);
+    pub fn try_relation_open(relid: u32, lockmode: c_int) -> *mut HostRel;
+    pub fn relation_close(rel: *mut HostRel, lockmode: c_int);
+    pub fn table_close(rel: *mut HostRel, lockmode: c_int);
+    pub fn index_close(rel: *mut HostRel, lockmode: c_int);
+    pub fn RelationClose(rel: *mut HostRel);
 
     pub fn LWLockInitialize(lock: *mut c_void, tranche_id: c_int);
     pub fn sift_pg_tranche_new(name: *const c_char) -> c_int;
@@ -60,9 +60,9 @@ unsafe extern "C" {
     pub fn LWLockConditionalAcquire(lock: *mut c_void, mode: c_int) -> bool;
     pub fn LockRelease(tag: *const c_void, lockmode: c_int, session_lock: bool) -> bool;
     pub fn LockHeldByMe(tag: *const c_void, lockmode: c_int, session_lock: bool) -> bool;
-    pub fn UnlockPage(rel: *mut c_void, blkno: u32, lockmode: c_int);
-    pub fn ConditionalLockPage(rel: *mut c_void, blkno: u32, lockmode: c_int) -> bool;
-    pub fn UnlockRelationForExtension(rel: *mut c_void, lockmode: c_int);
+    pub fn UnlockPage(rel: *mut HostRel, blkno: u32, lockmode: c_int);
+    pub fn ConditionalLockPage(rel: *mut HostRel, blkno: u32, lockmode: c_int) -> bool;
+    pub fn UnlockRelationForExtension(rel: *mut HostRel, lockmode: c_int);
 
     pub fn BarrierInit(barrier: *mut c_void, num_workers: c_int);
     pub fn BarrierAttach(barrier: *mut c_void) -> c_int;
@@ -78,7 +78,7 @@ unsafe extern "C" {
     pub fn pgstat_get_wait_event(wait_event_info: u32) -> *const c_char;
     pub fn pgstat_report_activity(state: c_int, cmd_str: *const c_char);
     pub fn pg_usleep(microsec: c_long);
-    pub fn UnlockRelation(rel: *mut c_void, lockmode: c_int);
+    pub fn UnlockRelation(rel: *mut HostRel, lockmode: c_int);
     pub fn UnlockRelationOid(relid: u32, lockmode: c_int);
     pub fn UnregisterSnapshot(snap: *mut c_void);
     pub fn ReadNextFullTransactionId() -> u64;
@@ -219,8 +219,8 @@ unsafe extern "C" {
     pub fn sift_host_pg_mcxt_reset(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_host_pg_mcxt_delete(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
 
-    pub fn sift_r3_host_rel_name(rel: *mut c_void) -> *const c_char;
-    pub fn sift_r3_host_rel_oid(rel: *mut c_void) -> u32;
+    pub fn sift_r3_host_rel_name(rel: *mut HostRel) -> *const c_char;
+    pub fn sift_r3_host_rel_oid(rel: *mut HostRel) -> u32;
     pub fn sift_r3_host_now_us() -> i64;
     pub fn sift_r3_host_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_r3_host_alloc_exact_cx(
@@ -250,7 +250,7 @@ unsafe extern "C" {
     pub fn sift_shm_host_dsa_free(area: *mut c_void, dp: u64);
     pub fn sift_shm_host_backoff_no_cfi(spins: *mut u32);
     pub fn sift_par_host_pfree(p: *mut c_void);
-    pub fn sift_pg_tbl_rel_name(rel: *mut c_void) -> *const c_char;
+    pub fn sift_pg_tbl_rel_name(rel: *mut HostRel) -> *const c_char;
     pub fn sift_rs_owned_drop(slot: *mut c_void);
     pub fn sift_library_build() -> *const c_char;
 
@@ -259,7 +259,7 @@ unsafe extern "C" {
     pub fn sift_crc32c(data: *const c_void, len: usize) -> u32;
     pub fn sift_f2_inval_hits(relhash: u32, hashvalue: u32) -> bool;
     pub fn sift_f2_invalidator_register(cb: unsafe extern "C" fn(u32));
-    pub fn sift_f2_rel_hash(rel: *mut c_void) -> u32;
+    pub fn sift_f2_rel_hash(rel: *mut HostRel) -> u32;
     pub fn sift_f2_scope_note(mode: *const c_char, built: bool);
     pub fn sift_f2agg_mcxt_create(
         parent: *mut HostMemCtx,
@@ -271,9 +271,9 @@ unsafe extern "C" {
     pub fn sift_f2e_pg_totals_phase_visit(which: c_int);
     pub fn sift_f2e_pg_varlena_bytes(p: *const c_char, len_out: *mut u32) -> *const c_char;
     pub fn sift_fc_host_my_pid() -> i32;
-    pub fn sift_fsm_scanned_here(rel: *mut c_void) -> bool;
+    pub fn sift_fsm_scanned_here(rel: *mut HostRel) -> bool;
     pub fn sift_host_pg_blk_read_copy(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         blk: u32,
         bas: *mut c_void,
         dst: *mut c_void,
@@ -296,12 +296,12 @@ unsafe extern "C" {
         arg: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_manifest_new_gen(rel: *mut c_void, n: u32) -> u64;
+    pub fn sift_manifest_new_gen(rel: *mut HostRel, n: u32) -> u64;
     pub fn sift_catalog_write_ok() -> bool;
     pub fn sift_pg_raise_status(frame: *mut c_void, st: SiftStatus, err: *const SiftErrBuf) -> !;
     pub fn sift_pg_xid_precedes(a: u32, b: u32) -> bool;
     pub fn sift_shm_first(name: *const c_char, reason: *const c_char) -> bool;
-    pub fn sift_tbl_is_table(rel: *mut c_void) -> bool;
+    pub fn sift_tbl_is_table(rel: *mut HostRel) -> bool;
     #[cfg(feature = "testing")]
     pub fn sift_test_phase_wait(phase: c_int);
     pub fn sift_xid_unassignable() -> bool;

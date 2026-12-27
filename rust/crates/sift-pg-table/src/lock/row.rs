@@ -114,7 +114,7 @@ fn tier1_result(lr: &CSiftRowLockResult, tid: u64, tmfd: *mut c_void) -> c_int {
 
 #[allow(clippy::too_many_arguments)]
 fn lock_entry_or_partition(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     loc: &RelFileLocator,
     tid: u64,
     part_id: u64,
@@ -187,7 +187,7 @@ fn lock_entry_or_partition(
 
 #[allow(clippy::too_many_arguments)]
 fn lock_held(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     tid: u64,
     mode: c_int,
@@ -238,7 +238,7 @@ fn lock_held(
 }
 
 fn drop_holder(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     tid: u64,
     part_id: u64,
     took: &CSiftRowLockResult,
@@ -258,7 +258,7 @@ fn drop_holder(
 
 #[allow(clippy::too_many_arguments)]
 fn lock_row_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     tid: u64,
     mode: c_int,
     wait_policy: c_int,
@@ -336,7 +336,7 @@ fn lock_row_impl(
 /// All pointers must match `sift_tbl_f2_lock_for_modify` ABI.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_tbl_f2_lock_for_modify(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     tid: u64,
     mode: c_int,
     wait: bool,
@@ -377,7 +377,7 @@ pub unsafe fn sift_tbl_f2_lock_for_modify(
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
 pub unsafe fn sift_tbl_f2_record_update(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     old_tid: u64,
     new_tid: u64,
     xid: u32,
@@ -395,7 +395,12 @@ pub unsafe fn sift_tbl_f2_record_update(
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-pub unsafe fn sift_tbl_f2_record_delete(rel: *mut c_void, tid: u64, cid: u32, changing_part: bool) {
+pub unsafe fn sift_tbl_f2_record_delete(
+    rel: *mut sift_abi::HostRel,
+    tid: u64,
+    cid: u32,
+    changing_part: bool,
+) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(rel, || {
@@ -413,7 +418,7 @@ pub unsafe fn sift_tbl_f2_record_delete(rel: *mut c_void, tid: u64, cid: u32, ch
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     tid: *mut CItemPointer,
     snapshot: *mut c_void,
     slot: *mut c_void,

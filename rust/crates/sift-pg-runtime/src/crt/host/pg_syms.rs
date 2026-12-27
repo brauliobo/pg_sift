@@ -91,7 +91,7 @@ pub(crate) struct CSiftAnalyzerConfig {
 
 #[repr(C)]
 pub(crate) struct CSiftWriteTarget {
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
     pub mode: c_int,
     pub bulk: *mut c_void,
     pub bulk_pages: u16,
@@ -122,8 +122,8 @@ pub(crate) struct CSiftParWorker {
     pub toc: *mut c_void,
     pub shared: *mut c_void,
     pub parts: *mut c_void,
-    pub heap: *mut c_void,
-    pub index: *mut c_void,
+    pub heap: *mut sift_abi::HostRel,
+    pub index: *mut sift_abi::HostRel,
     pub info: *mut c_void,
     pub snapshot: *mut c_void,
     pub heaplock: c_int,
@@ -396,7 +396,7 @@ pub(crate) unsafe fn sift_page_init_data(page: *mut c_void, ptype: u16, gen_id: 
 pub(crate) unsafe fn sift_page_set_used(page: *mut c_void, used: u16) {
     // SAFETY: sets `PageHeaderData.pd_lower = 24 + used`.
     unsafe {
-        *page.cast::<u8>().add(12).cast::<u16>() = 24u16.wrapping_add(used);
+        *page.byte_add(12).cast::<u16>() = 24u16.wrapping_add(used);
     }
 }
 

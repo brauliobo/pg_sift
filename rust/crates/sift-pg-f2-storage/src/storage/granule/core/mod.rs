@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
 
 use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, SIFT_GRANULE_ROWS};
@@ -30,7 +30,7 @@ pub use sift_pg_col::host::types::CGranuleWideVisitFn;
 #[inline]
 unsafe fn chunks_ptr(hdr: *const CGranuleHeader) -> *const CChunkRef {
     // SAFETY: `chunks[]` starts at offset 16 immediately after `CGranuleHeader`.
-    unsafe { hdr.cast::<u8>().add(16).cast::<CChunkRef>() }
+    unsafe { hdr.byte_add(16).cast::<CChunkRef>() }
 }
 
 #[inline]
@@ -51,7 +51,7 @@ unsafe fn exc_mask_of(h: *const CExcHeader) -> *const u64 {
     // SAFETY: `h` is readable.
     if (unsafe { (*h).flags } & SIFT_EXC_MASKED) != 0 {
         // SAFETY: 1024-byte bitmask follows 8-byte `SiftExcHeader`.
-        unsafe { h.cast::<u8>().add(8).cast::<u64>() }
+        unsafe { h.byte_add(8).cast::<u64>() }
     } else {
         ptr::null()
     }
@@ -297,7 +297,7 @@ pub unsafe fn sift_rs_granule_open(
 /// Called via granule trampoline for `sift_granule_open_part`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_open_part(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     rec: *const c_char,
     len: u32,
@@ -312,7 +312,7 @@ pub unsafe fn sift_rs_granule_open_part(
         })?;
         // SAFETY: attaches lazy part dictionary loader to `out_view`.
         unsafe {
-            (*out_view).dict_rel = rel;
+            (*out_view).dict_rel = rel.cast();
             (*out_view).dict_part = part;
             (*out_view).load_dict = sift_f2d_gran_part_dict_load_fn();
         }

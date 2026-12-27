@@ -127,7 +127,13 @@ unsafe fn bind_payload(
         {
             if !err_failed(err)
                 && !derived.is_null()
-                && !derived_list_matches_lctx(&mut *ctx.list_bind, offer, rel, &*derived, err)
+                && !derived_list_matches_lctx(
+                    &mut *ctx.list_bind,
+                    offer,
+                    rel.cast(),
+                    &*derived,
+                    err,
+                )
             {
                 derived = ptr::null_mut();
             }
@@ -163,7 +169,7 @@ unsafe fn bind_payload(
                 derived = derived_list_bind_part_rs(
                     &mut *ctx.list_bind,
                     offer,
-                    rel,
+                    rel.cast(),
                     part,
                     stored,
                     record,

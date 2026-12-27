@@ -10,7 +10,7 @@ pub use self::read::{
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_check_interrupts, sift_host_colz_available};
@@ -76,7 +76,7 @@ fn alloc_in(cx: *mut c_void, bytes: usize, zero: bool) -> Result<*mut c_void, Si
 }
 
 fn wide_load_stream_dir(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     wp: &mut CWidePart,
     stream_id: u32,
@@ -158,7 +158,7 @@ fn wide_load_stream_dir(
 }
 
 struct WideBlockLoadCtx {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     loc: CWideStreamLoc,
     sd: *const WideStreamDir,
@@ -286,7 +286,7 @@ fn first_chunk(cs: *const CWideChunkLoc, n: u32, rel_lo: u32) -> u32 {
 }
 
 fn read_stream_span(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     stream_id: u32,
     mut raw_off: u64,
@@ -360,7 +360,7 @@ fn read_stream_span(
 }
 
 fn wide_read_one(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     off: u64,
     len: u64,
@@ -474,7 +474,7 @@ fn wide_read_one(
 }
 
 pub(crate) fn wide_read_bytes_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     off: u64,
     len: u64,

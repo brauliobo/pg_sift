@@ -3,7 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_stage_algo::{stage_part_htab_cap, stage_part_htab_fill, stage_part_htab_find};
 use sift_host::SiftError;
 
@@ -204,7 +204,7 @@ fn take_update(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_row_source(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -218,7 +218,7 @@ pub unsafe fn sift_r3_stage_row_source(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_part_get(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     key: *const u8,
     out: *mut *mut CStagePart,
@@ -628,7 +628,7 @@ pub unsafe fn sift_r3_stage_pop_update(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_drain_updates(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

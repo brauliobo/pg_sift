@@ -3,12 +3,17 @@
 
 use crate::f2::preagg::pdl_pg::test_sql::{sift_host_test_nan_add, sift_pag_date_month_rs};
 #[inline]
-unsafe fn sift_part_open(rel: *mut c_void, blk: u32, gen_val: u64, pid: u32) -> *mut CPart {
-    unsafe { (crate::host::sift_part_open(rel, blk, gen_val, pid)).cast() }
+unsafe fn sift_part_open(
+    rel: *mut sift_abi::HostRel,
+    blk: u32,
+    gen_val: u64,
+    pid: u32,
+) -> *mut CPart {
+    unsafe { (crate::host::sift_part_open(rel.cast(), blk, gen_val, pid)).cast() }
 }
 #[inline]
 unsafe fn sift_dv_read(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     desc: *const SiftPartDesc,
     pid: u32,
     grows: *const u16,
@@ -16,7 +21,7 @@ unsafe fn sift_dv_read(
     unsafe { crate::host::sift_dv_read(rel, desc.cast(), pid, grows).cast() }
 }
 #[inline]
-unsafe fn f2t_dir_rows(rel: *mut c_void, p: *const CPart) -> *mut u16 {
+unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, p: *const CPart) -> *mut u16 {
     unsafe { crate::host::f2t_dir_rows(rel, p.cast()) }
 }
 use crate::f2::preagg::part_helpers::excl_union_u16 as sift_excl_union_u16;
@@ -190,26 +195,30 @@ unsafe fn sift_granule_nonnull_rows(
 
 #[inline]
 unsafe fn sift_part_read_nonnull_rows(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     p: *const CPart,
     gd: *const CSiftGranuleDesc,
     col: c_int,
     out: *mut u16,
     cap: u16,
 ) -> u16 {
-    unsafe { crate::host::sift_part_read_nonnull_rows(rel, p.cast(), gd.cast(), col, out, cap) }
+    unsafe {
+        crate::host::sift_part_read_nonnull_rows(rel.cast(), p.cast(), gd.cast(), col, out, cap)
+    }
 }
 
 use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
 #[inline]
 unsafe fn sift_part_read_granule(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CPart,
     g: u32,
     gd: *mut CSiftGranuleDesc,
 ) -> *mut c_char {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
-    unsafe { crate::f2::preagg::common::sift_part_read_granule(rel, part.cast(), g, gd.cast()) }
+    unsafe {
+        crate::f2::preagg::common::sift_part_read_granule(rel.cast(), part.cast(), g, gd.cast())
+    }
 }
 #[inline]
 unsafe fn sift_granule_chunk_len(v: *const CGranuleView, leaf: c_int) -> c_int {
@@ -254,11 +263,9 @@ unsafe fn pag_group(
     cells: *const c_void,
     c: u32,
 ) -> *const SiftPreaggGroupHdr {
-    // SAFETY: cell stride is `cd.cell_size() as usize`.
     unsafe {
         cells
-            .cast::<u8>()
-            .add((c as usize) * cd.cell_size() as usize)
+            .byte_add((c as usize) * cd.cell_size() as usize)
             .cast()
     }
 }
@@ -580,7 +587,7 @@ fn meas_matches(pm: &SiftPreaggMeasure, o: &OMeas, is_float: bool) -> bool {
 }
 
 unsafe fn dist_matches(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
     cd: &SiftPreaggCubeDesc,
     gh: *const SiftPreaggGroupHdr,
@@ -638,7 +645,7 @@ unsafe fn dist_matches(
 
 /// Computes cell mismatch count against the reference oracle (`sift_rs_test_preagg_cube_diff`).
 pub unsafe fn sift_rs_test_preagg_cube_diff(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
     k: c_int,
     gran: &CPreaggGran,
@@ -703,7 +710,7 @@ pub unsafe fn sift_rs_test_preagg_cube_diff(
 
 /// Callback for `sift_test_preagg_v2_check` (`sift_rs_test_preagg_check_part`).
 pub unsafe extern "C" fn sift_rs_test_preagg_check_part(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     pd: *const SiftPartDesc,
     arg: *mut c_void,
@@ -764,7 +771,7 @@ fn dim_cube(pp: *const CPreaggPart, dim: c_int) -> c_int {
 
 /// Callback for `sift_test_f2_preagg_index` (`sift_rs_test_preagg_index_part`).
 pub unsafe extern "C" fn sift_rs_test_preagg_index_part(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     pd: *const SiftPartDesc,
     arg: *mut c_void,
@@ -829,7 +836,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_index_part(
 
 /// Callback for `sift_test_f2_preagg_excl` (`sift_rs_test_preagg_excl_part`).
 pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     pd: *const SiftPartDesc,
     arg: *mut c_void,

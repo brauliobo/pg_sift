@@ -460,13 +460,10 @@ pub unsafe extern "C" fn sift_deps_pool_parse(
             *nstrings_out = nstrings;
         }
         if !offs_out.is_null() {
-            *offs_out = sec.cast::<u8>().add(offs_start).cast::<u32>();
+            *offs_out = sec.byte_add(offs_start).cast::<u32>();
         }
         if !bytes_out.is_null() {
-            *bytes_out = sec
-                .cast::<u8>()
-                .add(poff + (hdr_bytes as usize))
-                .cast::<c_char>();
+            *bytes_out = sec.byte_add(poff + (hdr_bytes as usize)).cast::<c_char>();
         }
     }
     ptr::null()

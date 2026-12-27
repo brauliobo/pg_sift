@@ -9,7 +9,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::bm::SiftMemTrackerC;
@@ -147,8 +147,8 @@ unsafe fn participate(
     sh: *mut c_void,
     parts: *mut u8,
     slot: c_int,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     info: *mut c_void,
     snapshot: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -211,7 +211,7 @@ unsafe fn participate(
 unsafe fn merge_slices(
     sh: *mut c_void,
     out: *mut SiftSegEntry,
-    index: *mut c_void,
+    index: *mut HostRel,
 ) -> Result<(), SiftError> {
     let mut rs = SiftF1APgReq::sub(0).i(1, 8).i(2, 1).p(0, sh);
     unsafe { f1a2_try(0, &mut rs)? };
@@ -226,13 +226,13 @@ unsafe fn merge_slices(
         }
         let dst = unsafe { out.add((i as usize) * (nmax as usize)) };
 
-        unsafe { pg::col_merge_slice(index, in_p, n, i, nslices, npart, nmax, dst.cast()) }?;
+        unsafe { pg::col_merge_slice(index.cast(), in_p, n, i, nslices, npart, nmax, dst.cast()) }?;
     }
     Ok(())
 }
 
 unsafe fn colp_merge_impl(
-    index: *mut c_void,
+    index: *mut HostRel,
     in_segs: *const SiftSegEntry,
     n: c_int,
     nworkers: c_int,
@@ -253,8 +253,7 @@ unsafe fn colp_merge_impl(
     let out_sz = (nslices as usize) * (nmax as usize) * size_of::<SiftSegEntry>();
     let mut rsup = SiftF1APgReq::sub(0)
         .i(1, 1)
-        .p(0, ldr)
-        .p(1, c"sift_col_merge_worker".as_ptr().cast_mut().cast())
+        .ptrs((ldr, c"sift_col_merge_worker".as_ptr().cast_mut()))
         .i(2, nworkers)
         .u64v(0, sh_sz as u64)
         .u64v(1, out_sz as u64)
@@ -285,8 +284,7 @@ unsafe fn colp_merge_impl(
     }
     let mut rln = SiftF1APgReq::sub(0)
         .i(1, 2)
-        .p(0, ldr)
-        .p(1, index)
+        .ptrs((ldr, index))
         .i(2, nworkers);
     unsafe { f1a2_try(0, &mut rln)? };
     if !rln.b[0] {
@@ -309,7 +307,7 @@ unsafe fn colp_merge_impl(
 
     unsafe {
         pg::col_merge_switch(
-            index,
+            index.cast(),
             in_segs.cast_mut().cast(),
             n,
             made.cast(),
@@ -322,8 +320,8 @@ unsafe fn colp_merge_impl(
 }
 
 pub(crate) unsafe fn sift_colp_build_impl(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     info: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     let max_w = unsafe { f1_limit_get(c"par_build_workers".as_ptr(), PAR_MAX_WORKERS) } as c_int;
@@ -371,8 +369,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
     let parts_sz = colp_part_size(segcap) * (nworkers as usize + 1);
     let rsup = SiftF1APgReq::sub(0)
         .i(1, 1)
-        .p(0, ldr)
-        .p(1, c"sift_col_build_worker".as_ptr().cast_mut().cast())
+        .ptrs((ldr, c"sift_col_build_worker".as_ptr().cast_mut()))
         .i(2, nworkers)
         .u64v(0, rsz.u64s[1])
         .u64v(1, parts_sz as u64)
@@ -484,7 +481,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
 /// Public C entrypoint `sift_colp_merge`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colp_merge(
-    index: *mut c_void,
+    index: *mut HostRel,
     in_segs: *const SiftSegEntry,
     n: c_int,
     nworkers: c_int,
@@ -505,7 +502,11 @@ pub unsafe extern "C" fn sift_colp_merge(
 /// Public PG parallel worker entrypoint `sift_col_merge_worker`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_merge_worker(_seg: *mut c_void, toc: *mut c_void) {
-    unsafe { run_worker(toc, |rwb| merge_slices(rwb.p[2], rwb.p[3].cast(), rwb.p[5])) }
+    unsafe {
+        run_worker(toc, |rwb| {
+            merge_slices(rwb.p[2], rwb.p[3].cast(), rwb.p[5].cast())
+        })
+    }
 }
 
 /// Public PG parallel worker entrypoint `sift_col_build_worker`.
@@ -521,8 +522,8 @@ pub unsafe extern "C" fn sift_rs_col_build_worker(_seg: *mut c_void, toc: *mut c
                 rwb.p[2],
                 rwb.p[3].cast(),
                 rwb.i32s[2],
-                rwb.p[4],
-                rwb.p[5],
+                rwb.p[4].cast(),
+                rwb.p[5].cast(),
                 rwb.p[6],
                 rwb.p[7],
             )
@@ -573,8 +574,8 @@ pub(crate) unsafe fn bt_participate(
     sh: *mut c_void,
     parts: *mut u8,
     slot: c_int,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     info: *mut c_void,
     snap: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -617,8 +618,8 @@ pub(crate) unsafe fn bt_participate(
 }
 
 pub(crate) unsafe fn colb_btree_build_par(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     info: *mut c_void,
     plan: &BtPlan,
     nworkers: c_int,
@@ -657,9 +658,7 @@ pub(crate) unsafe fn colb_btree_build_par(
     let parts_sz = colp_part_size(segcap) * (nworkers as usize + 1);
     let rsup = SiftF1APgReq::sub(0)
         .i(1, 1)
-        .p(0, ldr)
-        .p(1, c"sift_col_btree_worker".as_ptr().cast_mut().cast())
-        .p(2, snap)
+        .ptrs((ldr, c"sift_col_btree_worker".as_ptr().cast_mut(), snap))
         .i(2, nworkers)
         .u64v(0, sh_sz as u64)
         .u64v(1, parts_sz as u64)
@@ -745,8 +744,7 @@ pub(crate) unsafe fn sift_r3_bld_btree_worker_exec(
     let mut wbuf = vec![0u8; rsz.u64s[3] as usize];
     let mut rwb = SiftF1APgReq::sub(0)
         .i(1, 4)
-        .p(0, wbuf.as_mut_ptr().cast())
-        .p(1, toc)
+        .ptrs((wbuf.as_mut_ptr(), toc))
         .b(0, true);
     unsafe { f1a2_try(0, &mut rwb)? };
     let (sh, parts, heap, index, info, snap, wnum) = (
@@ -762,10 +760,10 @@ pub(crate) unsafe fn sift_r3_bld_btree_worker_exec(
     unsafe { f1a2_try(0, &mut rs)? };
     unsafe {
         colp_gate_await(rs.p[3])?;
-        bt_participate(sh, parts, wnum, heap, index, info, snap)?;
+        bt_participate(sh, parts, wnum, heap.cast(), index.cast(), info, snap)?;
         let mut rwe = SiftF1APgReq::sub(0)
             .i(1, 4)
-            .p(0, wbuf.as_mut_ptr().cast())
+            .p(0, wbuf.as_mut_ptr())
             .b(0, false);
         f1a2_try(0, &mut rwe)?;
     }
@@ -780,14 +778,13 @@ unsafe fn run_worker(toc: *mut c_void, work: impl FnOnce(&SiftF1APgReq) -> Resul
             let mut wbuf = vec![0u8; rsz.u64s[3] as usize];
             let mut rwb = SiftF1APgReq::sub(0)
                 .i(1, 4)
-                .p(0, wbuf.as_mut_ptr().cast())
-                .p(1, toc)
+                .ptrs((wbuf.as_mut_ptr(), toc))
                 .b(0, true);
             f1a2_try(0, &mut rwb)?;
             work(&rwb)?;
             let mut rwe = SiftF1APgReq::sub(0)
                 .i(1, 4)
-                .p(0, wbuf.as_mut_ptr().cast())
+                .p(0, wbuf.as_mut_ptr())
                 .b(0, false);
             f1a2_try(0, &mut rwe)
         });
@@ -803,13 +800,12 @@ unsafe fn setup_build(
 
 unsafe fn launch_build(
     ldr: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     nworkers: i32,
 ) -> Result<Option<i32>, SiftError> {
     let mut rln = SiftF1APgReq::sub(0)
         .i(1, 2)
-        .p(0, ldr)
-        .p(1, index)
+        .ptrs((ldr, index))
         .i(2, nworkers);
     unsafe { f1a2_try(0, &mut rln)? };
     if !rln.b[0] {

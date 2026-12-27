@@ -21,7 +21,7 @@ use core::ptr;
 
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_UNFROZEN};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
 use sift_shm::RelFileLocator;
@@ -125,7 +125,7 @@ use sift_pg_base::pg::externs::sift_fsm_scanned_here;
 
 struct VacCtx {
     cx: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     indexes: *mut *mut c_void,
     nindexes: c_int,
     stats: *mut *mut c_void,
@@ -137,7 +137,7 @@ struct VacCtx {
 }
 
 struct VacStageCtx {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut CSiftF2Store,
     cand: CSiftPartitionEntry,
     oldest: u64,
@@ -162,7 +162,7 @@ struct VacStageCtx {
 }
 
 struct VacSettleCtx {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut CSiftF2Store,
     cand: CSiftPartitionEntry,
     old: u64,
@@ -177,7 +177,7 @@ struct VacSettleCtx {
 }
 
 struct VacRunCtx {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     params: *const c_void,
     bs: *mut c_void,
     em: bool,
@@ -295,7 +295,7 @@ fn vc_flush(vc: &mut VacCtx, prep: *const c_void) -> Result<bool, SiftError> {
     let res = d2_op(
         10,
         &mut CSiftF2PgIo {
-            p0: vc.rel,
+            p0: vc.rel.cast(),
             p1: vc.indexes.cast(),
             p2: vc.stats.cast(),
             p3: ptr::from_mut(&mut orphans).cast(),
@@ -331,7 +331,7 @@ fn vc_flush(vc: &mut VacCtx, prep: *const c_void) -> Result<bool, SiftError> {
 }
 
 fn vc_chain_old(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pid: u64,
     mut blk: u32,
     tp: u16,
@@ -382,7 +382,7 @@ unsafe extern "C" fn vc_dir_old_cb(ctx: *mut c_void, _b: u32, pg: *const c_char)
     }
 }
 
-fn vc_slab_old(rel: *mut c_void, pid: u64, hd: u32, mut lo: u64) -> Result<u64, SiftError> {
+fn vc_slab_old(rel: *mut HostRel, pid: u64, hd: u32, mut lo: u64) -> Result<u64, SiftError> {
     if hd == INVALID_BLOCK_NUMBER || !unsafe { sift_l0_slab_is_dir(rel, pid, hd) } {
         return vc_chain_old(rel, pid, hd, SIFT_PT_L0_SLAB, lo);
     }
@@ -390,7 +390,7 @@ fn vc_slab_old(rel: *mut c_void, pid: u64, hd: u32, mut lo: u64) -> Result<u64, 
     Ok(lo)
 }
 
-fn vc_part_old(rel: *mut c_void, e: &CSiftPartitionEntry, mut lo: u64) -> Result<u64, SiftError> {
+fn vc_part_old(rel: *mut HostRel, e: &CSiftPartitionEntry, mut lo: u64) -> Result<u64, SiftError> {
     let mut tv: CSiftPartTailView = unsafe { zeroed() };
     part_tail_read_inner(
         rel,
@@ -474,10 +474,10 @@ fn vc_cmp_grp(
     let cut_c: crate::types::CSiftCompactCut =
         unsafe { core::ptr::read(ptr::from_ref(&cut).cast()) };
     let mode = if jn { 1 } else { 0 };
-    let bridge = unsafe { sift_f2s_bridge_needed(r) };
+    let bridge = unsafe { sift_f2s_bridge_needed(r.cast()) };
     let _ = unsafe {
         sift_f2_vac_compact_group(
-            r,
+            r.cast(),
             spec,
             e.cast(),
             g,
@@ -510,7 +510,7 @@ fn vc_cmp_planned(
     let mut found = false;
     host_try(|eb| unsafe {
         sift_r3_del_manifest_find_entry_try(
-            r,
+            r.cast(),
             c.part_id,
             c.key_lo.as_ptr(),
             (&raw mut e).cast(),
@@ -522,7 +522,7 @@ fn vc_cmp_planned(
         return Ok(());
     }
     let pts = read_parts_vec(
-        r,
+        r.cast(),
         unsafe { &*ptr::from_ref(&e).cast::<SiftPartitionEntry>() },
         None,
         None,
@@ -562,7 +562,7 @@ fn vc_cmp_planned(
 }
 
 fn vc_reclaim_ex(r: *mut c_void, ke: bool) -> Result<bool, SiftError> {
-    if unsafe { sift_maint_standby_streams() || sift_fsm_scanned_here(r) } {
+    if unsafe { sift_maint_standby_streams() || sift_fsm_scanned_here(r.cast()) } {
         return Ok(false);
     }
     let mut lio = CSiftF2PgIo {
@@ -576,7 +576,7 @@ fn vc_reclaim_ex(r: *mut c_void, ke: bool) -> Result<bool, SiftError> {
             let mut rid = 0u32;
             unsafe {
                 sift_f2_pg_rel_info(
-                    r,
+                    r.cast(),
                     ptr::null_mut(),
                     &mut rid,
                     ptr::null_mut(),
@@ -587,7 +587,7 @@ fn vc_reclaim_ex(r: *mut c_void, ke: bool) -> Result<bool, SiftError> {
         }
         return Ok(false);
     }
-    let _ = unsafe { sift_fsm_reclaim_exclusive(r, ke) };
+    let _ = unsafe { sift_fsm_reclaim_exclusive(r.cast(), ke) };
     d2_op(
         16,
         &mut CSiftF2PgIo {
@@ -627,7 +627,7 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
             && !has_pd
             && vc_slab_old(vr.rel, cand.part_id, tv.l0_head, vr.raw_o)? < vr.raw_o;
         let srows = if lt_raw && !vr.ag {
-            unsafe { sift_l0_slab_rows(vr.rel, cand.part_id, tv.l0_head) }
+            unsafe { sift_l0_slab_rows(vr.rel.cast(), cand.part_id, tv.l0_head) }
         } else {
             0
         };
@@ -762,7 +762,7 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                                 } else {
                                     unsafe {
                                         sift_part_read_vers(
-                                            vr.rel,
+                                            vr.rel.cast(),
                                             pin.part.cast(),
                                             pin.gdir.cast(),
                                             g,

@@ -5,7 +5,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_swap_witness_try;
 use crate::f2::storage::root::dml::write::sift_f2s3_write_set_cic_scope_rs;
@@ -20,7 +20,7 @@ use super::write_host::{CIndexBulkDeleteResult, wr_probe_index_parts_rs};
 
 struct BulkDelGuard {
     irel: *mut c_void,
-    heaprel: *mut c_void,
+    heaprel: *mut HostRel,
     ctx_buf: *mut c_void,
     tr_buf: *mut c_void,
     report_progress: bool,
@@ -35,14 +35,14 @@ impl Drop for BulkDelGuard {
         if self.horizon_active {
             self.horizon_active = false;
 
-            unsafe { f2e_bulk_release(self.irel, &mut SiftErrBuf::zeroed()) };
+            unsafe { f2e_bulk_release(self.irel.cast(), &mut SiftErrBuf::zeroed()) };
         }
         if self.active {
             self.active = false;
 
             unsafe {
                 f2e_bulk_end(
-                    self.irel,
+                    self.irel.cast(),
                     self.heaprel,
                     self.ctx_buf,
                     self.tr_buf,
@@ -99,7 +99,7 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
 
             let mut guard = BulkDelGuard {
                 irel,
-                heaprel,
+                heaprel: heaprel.cast(),
                 ctx_buf,
                 tr_buf,
                 report_progress,
@@ -109,7 +109,10 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                 active: true,
             };
             host_try(|eb| {
-                crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_flush(irel, eb)
+                crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_flush(
+                    irel.cast(),
+                    eb,
+                )
             })?;
 
             let mut witness = 0u32;
@@ -122,8 +125,8 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                 let mut witness_out = 0;
                 host_try(|eb| {
                     f2e_bulk_witness(
-                        irel,
-                        heaprel,
+                        irel.cast(),
+                        heaprel.cast(),
                         &mut hearing,
                         &mut valid_out,
                         &mut trigger_out,
@@ -137,7 +140,12 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                 if origin != 0 {
                     host_try(|eb| {
                         sift_f2s3_trk_swap_witness_try(
-                            heaprel, irel, &mut w0, &mut w1, &mut sw_ok, eb,
+                            heaprel.cast(),
+                            irel.cast(),
+                            &mut w0,
+                            &mut w1,
+                            &mut sw_ok,
+                            eb,
                         )
                     })?;
                 }
@@ -153,8 +161,8 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
 
             host_try(|eb| {
                 wr_probe_index_parts_rs(
-                    irel,
-                    heaprel,
+                    irel.cast(),
+                    heaprel.cast(),
                     stats,
                     if custom { ptr::null() } else { callback },
                     callback_state,
@@ -169,14 +177,14 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                 let mut def = false;
                 sift_f2s3_write_set_cic_scope_rs(true, ptr::null_mut());
                 let vr = host_try(|eb| {
-                    f2e_bulk_validate(irel, origin, own_trig, track_on, &mut replaced, eb)
+                    f2e_bulk_validate(irel.cast(), origin, own_trig, track_on, &mut replaced, eb)
                 });
                 sift_f2s3_write_set_cic_scope_rs(false, &mut def);
                 vr?;
                 guard.scope_replaced = replaced;
                 if def {
                     crate::f2::storage::compact::exec_core::vac_req_plan_api::sift_f2_maint_request(
-                        irel,
+                        irel.cast(),
                         crate::f2::storage::compact::exec_core::vac_maint_api::SIFT_MK_SLAB_FLUSH,
                         0,
                         ptr::null(),
@@ -185,7 +193,7 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                 if track_on {
                     if !seal {
                         crate::f2::storage::compact::exec_core::vac_req_plan_api::sift_f2_maint_request(
-                            irel,
+                            irel.cast(),
                             crate::f2::storage::compact::exec_core::vac_maint_api::SIFT_MK_TRACK_SEAL,
                             0,
                             ptr::null(),
@@ -193,16 +201,19 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                     }
                     if seal {
                         crate::f2::storage::root::rel::meta::sift_f2_track_defer_seal(
-                            irel,
+                            irel.cast(),
                             witness,
                             origin != 0,
                         );
                     }
                     let jrnl_on =
-                        crate::f2::storage::root::journal::identity::peek_bound_att(irel)? != 0;
+                        crate::f2::storage::root::journal::identity::peek_bound_att(irel.cast())?
+                            != 0;
                     if jrnl_on && !seal && origin != 0 {
                         crate::f2::storage::root::rel::meta::sift_f2_track_defer_seal(
-                            irel, 0, true,
+                            irel.cast(),
+                            0,
+                            true,
                         );
                     }
                     if seal && origin != 0 {
@@ -210,27 +221,27 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                         host_try(|eb| {
                             sift_f2s3_jrnl_xid_info_try(false, true, false, &mut xc, eb)
                         })?;
-                        set_probed_inner(irel, witness, xc.top_xid)?;
+                        set_probed_inner(irel.cast(), witness, xc.top_xid)?;
                     }
                     if jrnl_on {
                         let mut xc = CJrnlXactInfo::default();
                         host_try(|eb| {
                             sift_f2s3_jrnl_xid_info_try(false, false, false, &mut xc, eb)
                         })?;
-                        host_try(|eb| sift_f2s3_jrnl_raise_trim_try(irel, xc.next_xid, eb))?;
+                        host_try(|eb| sift_f2s3_jrnl_raise_trim_try(irel.cast(), xc.next_xid, eb))?;
                     }
                 }
             }
 
             guard.horizon_active = false;
 
-            host_try(|eb| f2e_bulk_release(irel, eb))?;
+            host_try(|eb| f2e_bulk_release(irel.cast(), eb))?;
             guard.active = false;
 
             host_try(|eb| {
                 f2e_bulk_end(
-                    irel,
-                    heaprel,
+                    irel.cast(),
+                    heaprel.cast(),
                     ctx_buf,
                     tr_buf,
                     guard.scope_replaced,
@@ -248,8 +259,8 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
 
 unsafe extern "C" {
     fn f2e_bulk_end(
-        rel: *mut c_void,
-        heap: *mut c_void,
+        rel: *mut sift_abi::HostRel,
+        heap: *mut sift_abi::HostRel,
         ctx: *mut c_void,
         trace: *mut c_void,
         replaced: bool,
@@ -258,9 +269,9 @@ unsafe extern "C" {
         success: bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    fn f2e_bulk_release(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    fn f2e_bulk_release(rel: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> SiftStatus;
     fn f2e_bulk_validate(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         origin: u32,
         trigger: u32,
         track: bool,
@@ -268,8 +279,8 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn f2e_bulk_witness(
-        rel: *mut c_void,
-        heap: *mut c_void,
+        rel: *mut sift_abi::HostRel,
+        heap: *mut sift_abi::HostRel,
         hearing: *mut bool,
         valid: *mut bool,
         trigger: *mut u32,

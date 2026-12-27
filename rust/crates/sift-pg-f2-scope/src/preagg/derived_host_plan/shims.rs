@@ -6,7 +6,7 @@ pub(super) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 #[inline]
 pub(super) unsafe fn sift_host_preagg_stamp_part(
     hdr: *const crate::shared::CDerivedListHdr,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     where_str: *const c_char,
     e_stamp: *const SiftConnStamp,
     l_stamp: *const SiftConnStamp,
@@ -26,7 +26,7 @@ pub(super) unsafe fn sift_host_preagg_stamp_part(
 
 #[inline]
 pub(super) unsafe fn sift_plan_cache_get(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     cx: *mut c_void,
 ) -> *const CPlanSnapshot {
     unsafe { (crate::host::sift_plan_cache_get(rel, cx)).cast() }
@@ -34,7 +34,7 @@ pub(super) unsafe fn sift_plan_cache_get(
 
 #[inline]
 pub(super) unsafe fn sift_plan_ensure_hydrated(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     plan: *mut *const CPlanSnapshot,
     cx: *mut c_void,
 ) {
@@ -43,7 +43,7 @@ pub(super) unsafe fn sift_plan_ensure_hydrated(
 
 #[inline]
 pub(super) unsafe fn sift_plan_ensure_inputs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     plan: *mut *const CPlanSnapshot,
     cx: *mut c_void,
     flags: u64,
@@ -76,7 +76,7 @@ pub(super) unsafe fn sift_col_delta_part_att_bloom(
 
 #[inline]
 pub(super) unsafe fn sift_scope_am_pairs_changed_nowait(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
 ) -> bool {
     unsafe {
@@ -86,9 +86,9 @@ pub(super) unsafe fn sift_scope_am_pairs_changed_nowait(
 
 #[inline]
 pub(super) unsafe fn sift_scope_am_plan_impact(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     base_rel: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     full: *const SiftDerivedLedger,
     plan: *const CPlanSnapshot,
     out: *mut CScopeImpactPlan,
@@ -134,7 +134,7 @@ pub(crate) unsafe fn sift_bsort_finish(bs: *mut c_void) {
 #[inline]
 pub(super) unsafe fn sift_scope_am_delta_only(
     base_rel: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     prev: *const SiftDerivedLedger,
     plan: *const c_void,
 ) -> bool {
@@ -150,8 +150,8 @@ pub(super) unsafe fn sift_scope_am_delta_only(
 
 #[inline]
 pub(super) unsafe fn sift_scope_am_replay_lineage(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     build: *mut c_void,
     superseded: *mut SiftPartDesc,
@@ -169,7 +169,7 @@ pub(super) unsafe fn sift_scope_am_replay_lineage(
 
 #[inline]
 pub(super) unsafe fn sift_scope_cow_needs_repack(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     part: *const SiftPartDesc,
 ) -> bool {
     unsafe { crate::f2::scope::store::cow_api::sift_scope_cow_needs_repack(index, part.cast()) }
@@ -181,7 +181,10 @@ pub(super) unsafe fn sift_maint_skip(reason: c_int) {
 }
 
 #[inline]
-pub(super) unsafe fn sift_fsm_tail_shrink(index: *mut c_void, aggressive: bool) -> CTailShrinkRes {
+pub(super) unsafe fn sift_fsm_tail_shrink(
+    index: *mut sift_abi::HostRel,
+    aggressive: bool,
+) -> CTailShrinkRes {
     unsafe {
         crate::f2::preagg::common::pod_cast(crate::host::sift_fsm_tail_shrink(index, aggressive))
     }
@@ -189,7 +192,7 @@ pub(super) unsafe fn sift_fsm_tail_shrink(index: *mut c_void, aggressive: bool) 
 
 #[inline]
 pub(super) unsafe fn sift_f2_maint_request(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     kind: c_int,
     a: u64,
     b: *const c_void,

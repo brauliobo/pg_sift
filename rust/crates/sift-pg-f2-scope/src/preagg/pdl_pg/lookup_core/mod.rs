@@ -180,14 +180,14 @@ pub(super) fn entity_eq(pk_type: u32) -> u32 {
 
 pub(super) fn entity_btree_matches(
     r: &CPdlListLookupResolved,
-    idx: *mut c_void,
+    idx: *mut sift_abi::HostRel,
     ty: u32,
 ) -> Result<bool, SiftError> {
-    let indkey = sift_pdl_indkey(idx);
-    if unsafe { *indkey } != r.entity_pk || sift_pdl_has_predicate(idx) != 0 {
+    let indkey = sift_pdl_indkey(idx.cast());
+    if unsafe { *indkey } != r.entity_pk || sift_pdl_has_predicate(idx.cast()) != 0 {
         return Ok(false);
     }
-    let opfam = unsafe { *(sift_pdl_opfamily(idx)) };
+    let opfam = unsafe { *(sift_pdl_opfamily(idx.cast())) };
     let om = sift_pdl_pg_get_opfamily_member(
         PDL_BTEQUAL_STRAT,
         u64::from(opfam),
@@ -215,13 +215,15 @@ pub(super) fn entity_open_index(
         return Ok(false);
     }
     let mut blocked = false;
-    if !idx.is_null() && sift_pdl_btree_usable(idx, snap) != 0 && entity_btree_matches(r, idx, ty)?
+    if !idx.is_null()
+        && sift_pdl_btree_usable(idx, snap) != 0
+        && entity_btree_matches(r, idx.cast(), ty)?
     {
         *result = idx;
         return Ok(true);
     }
     if !idx.is_null() {
-        if sift_pdl_xmin_pending(idx, snap) != 0 && entity_btree_matches(r, idx, ty)? {
+        if sift_pdl_xmin_pending(idx, snap) != 0 && entity_btree_matches(r, idx.cast(), ty)? {
             blocked = true;
         }
         sift_pdl_pg_index_close(idx, PDL_ACCESS_SHARE_LOCK)?;
@@ -240,13 +242,13 @@ pub(super) fn entity_open_index(
         }
         if !idx2.is_null()
             && sift_pdl_btree_usable(idx2, snap) != 0
-            && entity_btree_matches(r, idx2, ty)?
+            && entity_btree_matches(r, idx2.cast(), ty)?
         {
             *result = idx2;
             break;
         }
         if !idx2.is_null() {
-            if sift_pdl_xmin_pending(idx2, snap) != 0 && entity_btree_matches(r, idx2, ty)? {
+            if sift_pdl_xmin_pending(idx2, snap) != 0 && entity_btree_matches(r, idx2.cast(), ty)? {
                 blocked = true;
             }
             sift_pdl_pg_index_close(idx2, PDL_ACCESS_SHARE_LOCK)?;
@@ -332,7 +334,7 @@ pub(super) fn entity_ensure_scan(
     let ptrs = cache_ptrs(c.cast());
     let r = unsafe { &*(&raw const (*c).r).cast::<CPdlListLookupResolved>() };
     let scan_ptr = ptrs[2];
-    let init_flag = unsafe { c.cast::<u8>().add(504).cast::<bool>() };
+    let init_flag = unsafe { c.byte_add(504).cast::<bool>() };
     if !unsafe { *init_flag } {
         let _ = sift_pdl_pg_ixscan_init2(
             i64::from(r.entity_pk),
@@ -424,7 +426,7 @@ pub(super) fn where_attrs_mask(qual: *mut c_void) -> Result<u64, SiftError> {
 
 pub(super) fn lookup_attrs_mask(
     h: &CPdlDerivedListHdr,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     lookup_heap: *mut c_void,
     where_str: *const c_char,
     where_qual: *mut c_void,
@@ -507,7 +509,7 @@ pub(super) fn unchanged_rel(
         && rel_loc_eq(heap_loc, heap)
         && rel_loc_eq(jrnl_loc, journal)
         && rls == 0
-        && list_lookup_journal_rs(journal, heap_oid)?;
+        && list_lookup_journal_rs(journal.cast(), heap_oid)?;
     if ok && !stamp.is_null() {
         let unc = sift_pdl_pg_jrnl_unchanged(heap, journal, stamp.cast_mut().cast(), snap)?;
         if unc == 0 {
@@ -515,7 +517,7 @@ pub(super) fn unchanged_rel(
                 let dlp = unsafe { &*lookup_dlp };
                 lookup_attrs_mask(
                     unsafe { &*(&raw const dlp.hdr).cast::<CPdlDerivedListHdr>() },
-                    dlp.source,
+                    dlp.source.cast(),
                     heap,
                     dlp.where_str,
                     ptr::null_mut(),

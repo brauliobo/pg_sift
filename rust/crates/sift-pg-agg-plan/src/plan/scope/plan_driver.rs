@@ -391,8 +391,8 @@ pub unsafe fn sift_agg_scope_compile_summary_rel(
 
 struct DirectUpperHost {
     scope: *const c_void,
-    root: *mut c_void,
-    input_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
     out: *mut c_void,
     extra: *mut c_void,
     semi: CSiftScopeSemi,
@@ -402,12 +402,12 @@ struct DirectUpperHost {
 
 impl ScopePlanHost for DirectUpperHost {
     fn upper_precheck(&mut self) -> bool {
-        plan_upper_precheck(self.root, self.input_rel, self.out).unwrap_or(false)
-            && !unsafe { sift_cte_join_needs_deferred_fence(self.root) }
+        plan_upper_precheck(self.root, self.input_rel.cast(), self.out).unwrap_or(false)
+            && !unsafe { sift_cte_join_needs_deferred_fence(self.root.cast()) }
     }
 
     fn resolve_semi(&mut self) -> (i32, i32, bool) {
-        let _ = resolve_semi(self.scope, self.root, self.input_rel, &mut self.semi);
+        let _ = resolve_semi(self.scope, self.root, self.input_rel.cast(), &mut self.semi);
         let nji = pg(10, p2u(self.root), 0, 2).map_or(0, |r| r[0] as i32);
         let nrels = bms_count(p2u(self.semi.rels)).unwrap_or(0);
         (nji, nrels, self.semi.folded != 0)
@@ -483,7 +483,7 @@ impl ScopePlanHost for DirectUpperHost {
             pl.root = self.root;
             pl.fact = fact;
             pl.pairs = pairs;
-            pl.outer = outer_join(self.root).unwrap_or(false);
+            pl.outer = outer_join(self.root.cast()).unwrap_or(false);
             pl.folded = self.semi.folded;
             pl.folded_member_att = self.semi.folded_att;
         }
@@ -590,9 +590,9 @@ impl Drop for DirectUpperHost {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_upper_paths(
     scope: *const c_void,
-    root: *mut c_void,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut c_void,
 ) {
     unsafe {
@@ -601,7 +601,7 @@ pub unsafe extern "C" fn sift_agg_scope_upper_paths(
                 scope,
                 root,
                 input_rel,
-                out: output_rel,
+                out: output_rel.cast(),
                 extra,
                 semi: CSiftScopeSemi {
                     base: ptr::null_mut(),

@@ -123,7 +123,7 @@ pub extern "C" fn sift_progress_requests(count: u64) {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_progress_begin(index: *mut c_void, job: i32) -> bool {
+pub unsafe extern "C" fn sift_progress_begin(index: *mut sift_abi::HostRel, job: i32) -> bool {
     // SAFETY: reads `SIFT_PHASE_COUNT`.
     let pc = unsafe { sift_r3_host_prog_phase_count() };
     let _ = start_frame(index, job, pc);
@@ -184,7 +184,7 @@ pub extern "C" fn sift_progress_spill(spilling: bool) {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_progress_phase(index: *mut c_void, phase: *const c_char) {
+pub unsafe extern "C" fn sift_progress_phase(index: *mut sift_abi::HostRel, phase: *const c_char) {
     let ok = PROG.with(|c| {
         let st = c.borrow();
         st.active_idx()
@@ -304,8 +304,8 @@ pub fn sift_progress_in_build() -> bool {
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_progress_build(
-    rel: *mut c_void,
-    index: *mut c_void,
+    rel: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     phase: *const c_char,
 ) {
     // SAFETY: reads `SIFT_PHASE_COUNT`.
@@ -711,7 +711,11 @@ pub fn sift_progress_detach() {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_progress_enter(rel: *mut c_void, phase: i32, inputs: *const c_void) {
+pub unsafe extern "C" fn sift_progress_enter(
+    rel: *mut sift_abi::HostRel,
+    phase: i32,
+    inputs: *const c_void,
+) {
     // SAFETY: phase visit hook.
     unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressEnter as i32) };
     let Some(idx) = start_frame(rel, SIFT_JOB_NONE, phase) else {

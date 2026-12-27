@@ -5,7 +5,7 @@ use core::ptr;
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
 use std::ffi::CString;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_col_am::options::{FORMAT1_ONLY_RELOPTS, SIFT_SUPER_MIN_FAN};
 use sift_col_api::ident_take;
 
@@ -359,7 +359,7 @@ fn untransform_pairs(datum: usize) -> Result<Vec<(String, String)>, sift_host::S
     Ok(out)
 }
 
-fn warn_f2_deprecated_impl(index: *mut c_void, before: usize) -> Result<(), sift_host::SiftError> {
+fn warn_f2_deprecated_impl(index: *mut HostRel, before: usize) -> Result<(), sift_host::SiftError> {
     let mut stored: usize = 0;
     let mut isnull = true;
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
@@ -395,7 +395,7 @@ fn warn_f2_deprecated_impl(index: *mut c_void, before: usize) -> Result<(), sift
 /// # Safety
 /// `index` and `err` must be valid pointers.
 pub unsafe fn sift_rs_col_warn_f2_deprecated_relopts(
-    index: *mut c_void,
+    index: *mut HostRel,
     before: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -407,8 +407,8 @@ pub unsafe fn sift_rs_col_warn_f2_deprecated_relopts(
 /// # Safety
 /// `heap`, `index`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_col_warn_f2_build_relopts(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {

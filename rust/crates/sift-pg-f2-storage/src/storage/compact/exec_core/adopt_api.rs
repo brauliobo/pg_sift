@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_compact::compact_exec::{
     AdoptDelRec, collect_set_bit_rows, keep_meanwhile_entry, keep_unsettled_entry,
     run_adopt_deletes,
@@ -58,7 +58,7 @@ struct CSiftDvStream {
 const _: () = assert!(size_of::<CSiftDvStream>() == 24);
 
 struct AdoptReadState {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     d: *const CSiftPartDesc,
     part: *mut CSiftPart,
@@ -90,7 +90,7 @@ use super::rust_deps::sift_part_open_desc;
 unsafe extern "C" {
 
     fn sift_dv_write_streams(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         part_id: u32,
         streams: *const CSiftDvStream,
         descs: *mut *mut CSiftPartDesc,
@@ -103,7 +103,7 @@ pub use crate::pg::externs::sift_manifest_new_gen;
 #[cfg(feature = "testing")]
 #[inline]
 unsafe fn sift_manifest_read_parts(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const crate::f2::storage::abi::structs::CSiftPartitionEntry,
     n_out: *mut c_int,
 ) -> *mut CSiftPartDesc {
@@ -117,18 +117,21 @@ unsafe fn sift_manifest_read_parts(
 }
 
 #[inline]
-pub unsafe fn sift_part_granule_dir(rel: *mut c_void, part: *const CSiftPart) -> *mut CGranuleDesc {
-    (unsafe { crate::host::sift_part_granule_dir(rel, part.cast()) }).cast()
+pub unsafe fn sift_part_granule_dir(
+    rel: *mut HostRel,
+    part: *const CSiftPart,
+) -> *mut CGranuleDesc {
+    (unsafe { crate::host::sift_part_granule_dir(rel.cast(), part.cast()) }).cast()
 }
 
 #[inline]
 unsafe fn sift_part_read_tids(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     dir: *const CGranuleDesc,
     g: u32,
 ) -> *mut u64 {
-    unsafe { crate::host::sift_part_read_tids(rel, part.cast(), dir.cast(), g) }
+    unsafe { crate::host::sift_part_read_tids(rel.cast(), part.cast(), dir.cast(), g) }
 }
 use crate::f2::storage::compact::exec_core::f2cv_op::sift_f2c_adopt_limit;
 #[cfg(feature = "testing")]
@@ -141,7 +144,7 @@ use super::rust_deps::sift_manifest_find_entry;
 #[cfg(feature = "testing")]
 #[allow(clippy::too_many_arguments)]
 unsafe fn sift_del_bulk(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     recs: *const CPendDelRec,
@@ -292,7 +295,8 @@ fn read_tids_for(st: &mut AdoptReadState, gid: u32, nrows: u16) -> Result<*mut u
             };
             if (*part_ptr).is_null() {
                 let mut icx_raw: *mut c_void = ptr::null_mut();
-                *part_ptr = sift_compact_open_input(rel, d.cast(), part_id, &mut icx_raw).cast();
+                *part_ptr =
+                    sift_compact_open_input(rel.cast(), d.cast(), part_id, &mut icx_raw).cast();
                 *icx_ptr = icx_raw.cast();
                 *dir_ptr = sift_part_granule_dir(rel, *part_ptr);
             }
@@ -316,7 +320,7 @@ fn read_tids_for(st: &mut AdoptReadState, gid: u32, nrows: u16) -> Result<*mut u
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_collect_meanwhile`.
 pub unsafe fn sift_compact_collect_meanwhile(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     d: *const CSiftPartDesc,
     committed: *const *const u64,
@@ -400,7 +404,7 @@ pub unsafe fn sift_compact_collect_meanwhile(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_collect_settled_dead`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_compact_collect_settled_dead(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     d: *const CSiftPartDesc,
     ngranules: u32,
@@ -454,7 +458,7 @@ pub unsafe fn sift_compact_collect_settled_dead(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_collect_unsettled_dead`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_compact_collect_unsettled_dead(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     d: *const CSiftPartDesc,
     ngranules: u32,
@@ -546,7 +550,7 @@ pub unsafe fn sift_compact_collect_unsettled_dead(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_adopt_deletes`.
 pub unsafe fn sift_compact_adopt_deletes(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     del: *const CSiftCompactDeletes,
     out: *mut CSiftPartDesc,
@@ -615,7 +619,7 @@ pub unsafe fn sift_compact_adopt_deletes(
                         };
                         let mut marks_out: *mut CDvMark = ptr::null_mut();
                         let nm = sift_del_locate(
-                            rel,
+                            rel.cast(),
                             part.cast(),
                             dir,
                             twice_ptr,
@@ -695,7 +699,7 @@ pub unsafe fn sift_compact_adopt_deletes(
                             ptr::null_mut(),
                         );
                         *outk = replacement;
-                        sift_compact_release_outputs_dv(rel, (&raw const original).cast());
+                        sift_compact_release_outputs_dv(rel.cast(), (&raw const original).cast());
                     })?;
                     drop(_sw);
                     sift_f2d_mcxt_reset(scratch);
@@ -711,7 +715,7 @@ pub unsafe fn sift_compact_adopt_deletes(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_test_delete_first`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_test_delete_first(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     d: *const CSiftPartDesc,
@@ -722,8 +726,8 @@ pub unsafe extern "C" fn sift_compact_test_delete_first(
     // SAFETY: test helper deleting first `count` rows from granule 0.
     unsafe {
         let mut icx: *mut c_void = ptr::null_mut();
-        let part =
-            sift_compact_open_input(rel, d.cast(), part_id as u32, &mut icx).cast::<CSiftPart>();
+        let part = sift_compact_open_input(rel.cast(), d.cast(), part_id as u32, &mut icx)
+            .cast::<CSiftPart>();
         let dir = sift_part_granule_dir(rel, part);
         let tids = sift_part_read_tids(rel, part, dir, 0);
         let n = count.min(c_int::from((*dir).nrows)).max(0) as usize;
@@ -755,7 +759,7 @@ pub unsafe extern "C" fn sift_compact_test_delete_first(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_test_delete_meanwhile`.
 pub unsafe fn sift_compact_test_delete_meanwhile(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     d: *const CSiftPartDesc,
@@ -774,7 +778,7 @@ pub unsafe fn sift_compact_test_delete_meanwhile(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_test_delete_aborted`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_test_delete_aborted(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     part_gen: u64,

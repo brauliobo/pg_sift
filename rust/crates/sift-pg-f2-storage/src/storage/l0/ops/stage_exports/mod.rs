@@ -33,7 +33,7 @@ pub unsafe extern "C" fn sift_stage_epoch() -> u64 {
 pub unsafe extern "C" fn sift_part_spec_stamp(spec: *mut c_void) {
     let g = SPEC_LAST_GEN.fetch_add(1, Ordering::Relaxed) + 1;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *spec.cast::<u8>().add(168).cast::<u64>() = g };
+    unsafe { *spec.byte_add(168).cast::<u64>() = g };
 }
 
 /// # Safety
@@ -136,14 +136,14 @@ pub unsafe extern "C" fn sift_stage_set_bulk(st: *mut c_void, flush_rows: u32, b
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_stage_peek(rel: *mut c_void) -> *const c_void {
+pub unsafe extern "C" fn sift_stage_peek(rel: *mut sift_abi::HostRel) -> *const c_void {
     stage_of(rel).cast_const()
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_stage_rows(rel: *mut c_void) -> u64 {
+pub unsafe extern "C" fn sift_stage_rows(rel: *mut sift_abi::HostRel) -> u64 {
     let st = stage_of(rel);
     if st.is_null() {
         0
@@ -156,7 +156,7 @@ pub unsafe extern "C" fn sift_stage_rows(rel: *mut c_void) -> u64 {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_stage_has_pending(rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_stage_has_pending(rel: *mut sift_abi::HostRel) -> bool {
     let st = stage_of(rel);
     !st.is_null() && stage_holds(st)
 }
@@ -188,21 +188,22 @@ pub unsafe extern "C" fn sift_r3_stage_xact_cb(kind: c_int, err: *mut SiftErrBuf
                         }
                     }
                     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    let step = if !rel.is_null() && !unsafe { sift_r3_stg_quarantine_skips(rel) } {
-                        flush_rows_and_deletes_impl(rel, st, true, true)
-                    } else {
-                        let rc =
+                    let step =
+                        if !rel.is_null() && !unsafe { sift_r3_stg_quarantine_skips(rel.cast()) } {
+                            flush_rows_and_deletes_impl(rel.cast(), st, true, true)
+                        } else {
+                            let rc =
                             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                             unsafe { sift_r3_stage_drain_updates(ptr::null_mut(), st, &mut eb) };
-                        if rc != SiftStatus::Ok {
-                            Err(err_from_buf(rc, &eb))
-                        } else {
-                            Ok(())
-                        }
-                    };
+                            if rc != SiftStatus::Ok {
+                                Err(err_from_buf(rc, &eb))
+                            } else {
+                                Ok(())
+                            }
+                        };
                     if !rel.is_null() {
                         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                        unsafe { sift_r3_stg_rel_close(rel) };
+                        unsafe { sift_r3_stg_rel_close(rel.cast()) };
                     }
                     step?;
                 }
@@ -339,7 +340,7 @@ pub unsafe extern "C" fn sift_r3_stage_subxact_cb(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_stage_discard(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
@@ -356,7 +357,7 @@ pub unsafe extern "C" fn sift_r3_stage_discard(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_stage_get(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     spec: *const c_void,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -364,10 +365,10 @@ pub unsafe extern "C" fn sift_r3_stage_get(
     crate::ffi_guard!(err, {
         let st = stage_of(rel);
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let sgen = unsafe { *spec.cast::<u8>().add(168).cast::<u64>() };
+        let sgen = unsafe { *spec.byte_add(168).cast::<u64>() };
         if !st.is_null() {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let cur_gen = unsafe { *st_spec(st).cast::<u8>().add(168).cast::<u64>() };
+            let cur_gen = unsafe { *st_spec(st).byte_add(168).cast::<u64>() };
             if sgen != 0 && cur_gen == sgen {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe { *out = st };
@@ -377,7 +378,7 @@ pub unsafe extern "C" fn sift_r3_stage_get(
             if unsafe { same_part_spec(st_spec(st), spec) } {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe {
-                    *st_spec(st).cast_mut().cast::<u8>().add(168).cast::<u64>() = sgen;
+                    *st_spec(st).cast_mut().byte_add(168).cast::<u64>() = sgen;
                     *out = st;
                 }
                 return Ok(());
@@ -418,7 +419,7 @@ pub unsafe fn sift_r3_stage_host_staged(st: *mut c_void, bytes: u64) -> Result<(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_r3_stage_add(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     key: *const u8,
     tid: u64,

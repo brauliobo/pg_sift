@@ -128,10 +128,13 @@ pub fn sift_tupdesc_finalize(td: *mut c_void) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub fn sift_rel_unique_bound(root: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
+pub fn sift_rel_unique_bound(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut c_void,
+) -> Result<bool, SiftError> {
     unsafe extern "C" {
         fn sift_ap_rel_unique_bound(
-            root: *mut c_void,
+            root: *mut sift_abi::HostPlannerInfo,
             rel: *mut c_void,
             out: *mut bool,
             err: *mut sift_abi::SiftErrBuf,
@@ -852,10 +855,8 @@ pub(crate) fn pointer_call<const N: usize>(
     pointers: &[u64; N],
     costs: &[f64],
 ) -> Result<u64, SiftError> {
-    let mut args = SiftApArgs::default()
-        .with_u(&[sub])
-        .with_p(&pointers.map(u2p))
-        .with_d(costs);
+    let mut args = SiftApArgs::default().with_u(&[sub]).with_d(costs);
+    args.p[..N].copy_from_slice(&pointers.map(u2p));
     op(&mut args)?;
     Ok(p2u(args.p[0]))
 }

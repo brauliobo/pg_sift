@@ -35,7 +35,7 @@ pub unsafe extern "C" fn sift_list_lookup_notnull_tautology(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_list_lookup_predicate(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     lookup: *mut c_void,
     text: *const c_char,
     qual: *mut *mut c_void,
@@ -52,12 +52,12 @@ pub unsafe extern "C" fn sift_list_lookup_predicate(
 pub unsafe extern "C" fn sift_list_lookup_open_index(
     oid: u32,
     ddl: bool,
-    index: *mut *mut c_void,
+    index: *mut *mut sift_abi::HostRel,
 ) -> bool {
     pg_call_val(|| {
         let (ok, rel) = list_lookup_open_index_rs(oid, ddl)?;
         if ok {
-            unsafe { *index = rel };
+            unsafe { *index = rel.cast() };
         }
         Ok(ok)
     })
@@ -77,8 +77,8 @@ pub(crate) unsafe fn sift_list_lookup_resolve(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_list_lookup_format1(index: *mut c_void) {
-    if !list_lookup_option_ptr(index).is_null() {
+pub unsafe extern "C" fn sift_list_lookup_format1(index: *mut sift_abi::HostRel) {
+    if !list_lookup_option_ptr(index.cast()).is_null() {
         pg_call(|| {
             ereport_err(
                 PDL_ERR_FEATURE_NOT_SUPPORTED,

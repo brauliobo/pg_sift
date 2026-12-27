@@ -49,10 +49,10 @@ pub use hooks::*;
 
 use crate::seg::seg_core::cseg_close_impl;
 use crate::seg::seg_core::cseg_open_impl;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::bm::{SiftColSBRefC, SiftSectionRefC, SiftSegHeaderDataC};
@@ -390,7 +390,7 @@ pub(crate) const fn seg_hdrlen(h: &SiftSegHeaderDataC) -> usize {
 /// # Safety
 /// `index`, `e`, and `mcxt` must be valid PG pointers.
 pub(crate) unsafe fn with_open_seg<F>(
-    index: *mut c_void,
+    index: *mut HostRel,
     e: *const SiftSegEntry,
     mcxt: *mut HostMemCtx,
     f: F,

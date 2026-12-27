@@ -6,8 +6,8 @@ use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::{ptr, slice};
 
-use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_BOUND_BYTES;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 
@@ -86,7 +86,7 @@ unsafe extern "C" {
     static mut sift_plan_cache_stats: CPlanCacheStats;
 }
 
-pub fn sql_scan_counters(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_scan_counters(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let reset = arg_bool(fcinfo, 0)?;
     let mut cc = F2tCall::default().with_b([reset]);
     host_call(97, &mut cc)?;
@@ -117,7 +117,7 @@ pub fn sql_scan_counters(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Datum(datum_i64_array(&vals)?))
 }
 
-pub fn sql_prune_counters(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_prune_counters(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let reset = arg_bool(fcinfo, 0)?;
     // SAFETY: backend-local scan stats.
     let vals = unsafe {
@@ -134,7 +134,7 @@ pub fn sql_prune_counters(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Datum(datum_i64_array(&vals)?))
 }
 
-pub fn sql_plan_cache(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_plan_cache(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let reset = arg_bool(fcinfo, 0)?;
     // SAFETY: backend-local plan cache stats.
     let vals = unsafe {
@@ -153,7 +153,7 @@ pub fn sql_plan_cache(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Datum(datum_i64_array(&vals)?))
 }
 
-pub fn sql_plan_cache_shm(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_plan_cache_shm(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let reset = arg_bool(fcinfo, 0)?;
     // SAFETY: backend-local plan cache stats.
     let vals = unsafe {
@@ -170,15 +170,15 @@ pub fn sql_plan_cache_shm(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Datum(datum_i64_array(&vals)?))
 }
 
-pub fn sql_plan_cache_drop(_fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_plan_cache_drop(_fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let mut c = F2tCall::default();
     host_call(115, &mut c)?;
     Ok(SqlRet::Void)
 }
 
-pub fn sql_scan_owns_cddir(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_scan_owns_cddir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
-    let mut c = F2tCall::default().with_ptrs([rel.raw()]);
+    let mut c = F2tCall::default().p(0, rel.raw());
     host_call(116, &mut c)?;
     // SAFETY: `sift_f2_scan_plan_get` returns a valid `SiftPlanSnapshot` with `tails`.
     let plan = unsafe { &*c.p[1].cast::<CPlanSnap>() };
@@ -197,11 +197,11 @@ pub fn sql_scan_owns_cddir(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::bool(indexed && complete))
 }
 
-pub fn sql_plan_snapshot(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_plan_snapshot(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let rsi = srf_begin(fcinfo)?;
     let cx = pg_xact_ctx(0)?.cur_cx;
-    let mut c = F2tCall::default().with_ptrs([rel.raw(), cx]);
+    let mut c = F2tCall::default().ptrs((rel.raw(), cx));
     host_call(113, &mut c)?;
     // SAFETY: `sift_plan_cache_get` returns a valid `SiftPlanSnapshot`.
     let snap = unsafe { &*c.p[2].cast::<CPlanSnap>() };
@@ -220,7 +220,7 @@ pub fn sql_plan_snapshot(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Void)
 }
 
-pub fn sql_f2_init(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_init(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open(
         arg_oid(fcinfo, 0)?,
         TEST_ACCESS_EXCLUSIVE_LOCK,
@@ -229,14 +229,14 @@ pub fn sql_f2_init(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         LOCK_NO,
     )?;
     let mut c = F2tCall::default()
-        .with_ptrs([rel.raw()])
+        .p(0, rel.raw())
         .with_i([F2T_AM_COL])
         .with_u([0, 0x5EED, F2T_META_FLAG_UNKEYED]);
     host_call(41, &mut c)?;
     Ok(SqlRet::Void)
 }
 
-pub fn sql_meta_resize(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_meta_resize(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, TEST_ACCESS_EXCLUSIVE_LOCK, LOCK_NO)?;
     let new_sz = arg_i32(fcinfo, 1)? as u64;
     let pin = BufPin::read(rel.raw(), 0, 0, BUF_LOCK_EXCL)?;
@@ -246,7 +246,7 @@ pub fn sql_meta_resize(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::i32(i32::from(was)))
 }
 
-pub fn sql_f2_meta(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_meta(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let m = col_meta_read(rel.raw())?;
     let v = [
@@ -266,7 +266,7 @@ pub fn sql_f2_meta(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 12])?))
 }
 
-pub fn sql_f2_scopes(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_scopes(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let first = arg_i32(fcinfo, 1)?;
     let n = arg_i32(fcinfo, 2)?;
@@ -297,11 +297,11 @@ pub fn sql_f2_scopes(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::i64(ver as i64))
 }
 
-pub fn sql_f2_scope_dir(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_scope_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let rsi = srf_begin(fcinfo)?;
     let m = col_meta_read(rel.raw())?;
-    let mut c = F2tCall::default().with_ptrs([rel.raw(), (&raw const m).cast_mut().cast()]);
+    let mut c = F2tCall::default().ptrs((rel.raw(), (&raw const m).cast_mut()));
     host_call(49, &mut c)?;
     let n = c.u[0] as usize;
     if n > 0 && !c.p[2].is_null() {
@@ -320,7 +320,7 @@ pub fn sql_f2_scope_dir(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Void)
 }
 
-pub fn sql_f2_sections(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_sections(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let required_unknown = arg_bool(fcinfo, 1)?;
     let inline_cap = arg_i32(fcinfo, 2)?;
@@ -416,7 +416,7 @@ pub fn sql_f2_sections(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 
 #[allow(clippy::too_many_arguments)]
 fn write_rows(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     n: i32,
     base: i64,
@@ -489,7 +489,7 @@ fn write_rows(
     )
 }
 
-pub fn sql_f2_add_part(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_add_part(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let part_id = arg_i64(fcinfo, 1)? as u64;
     let lo = arg_bound_rs(fcinfo, 2)?;
@@ -522,7 +522,7 @@ pub fn sql_f2_add_part(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::i64(d.part_gen as i64))
 }
 
-pub fn sql_f2_drop_part(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_drop_part(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
     let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
@@ -560,12 +560,11 @@ pub fn sql_f2_drop_part(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::i64(ver as i64))
 }
 
-pub fn sql_f2_split(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_split(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let lo = arg_bound_rs(fcinfo, 2)?;
     let sp = encode_key(arg_i64(fcinfo, 3)?);
-    let mut c = F2tCall::default();
-    c.p[0] = rel.raw();
+    let mut c = F2tCall::default().p(0, rel.raw());
     c.u[0] = arg_i64(fcinfo, 1)? as u64;
     c.p[1] = lo.as_ptr().cast_mut().cast();
     c.p[2] = sp.as_ptr().cast_mut().cast();
@@ -573,7 +572,7 @@ pub fn sql_f2_split(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::i64(c.u[0] as i64))
 }
 
-pub fn sql_f2_split_many(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_split_many(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let mut id = arg_i64(fcinfo, 1)? as u64;
     let mut lo = arg_bound_rs(fcinfo, 2)?;
@@ -581,8 +580,7 @@ pub fn sql_f2_split_many(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let step = arg_i64(fcinfo, 4)?;
     for i in 1..=n {
         let sp = encode_key(i64::from(i) * step);
-        let mut c = F2tCall::default();
-        c.p[0] = rel.raw();
+        let mut c = F2tCall::default().p(0, rel.raw());
         c.u[0] = id;
         c.p[1] = lo.as_ptr().cast_mut().cast();
         c.p[2] = sp.as_ptr().cast_mut().cast();
@@ -593,12 +591,11 @@ pub fn sql_f2_split_many(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::i32(n))
 }
 
-pub fn sql_f2_merge(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_merge(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let a = arg_bound_rs(fcinfo, 2)?;
     let b = arg_bound_rs(fcinfo, 4)?;
-    let mut c = F2tCall::default();
-    c.p[0] = rel.raw();
+    let mut c = F2tCall::default().p(0, rel.raw());
     c.u[0] = arg_i64(fcinfo, 1)? as u64;
     c.p[1] = a.as_ptr().cast_mut().cast();
     c.u[1] = arg_i64(fcinfo, 3)? as u64;

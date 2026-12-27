@@ -3,7 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
 
 use crate::f2::storage::abi::base::{
@@ -497,10 +497,7 @@ pub unsafe fn sift_rs_granule_encode(
                     + c * core::mem::size_of::<CChunkRef>();
                 // SAFETY: writes `CChunkRef` into reserved header table.
                 unsafe {
-                    ptr::write_unaligned(
-                        (*out).data.cast::<u8>().add(ref_off).cast::<CChunkRef>(),
-                        r,
-                    );
+                    ptr::write_unaligned((*out).data.byte_add(ref_off).cast::<CChunkRef>(), r);
                 }
             }
             let h = CGranuleHeader {
@@ -538,7 +535,7 @@ pub unsafe fn sift_rs_granule_encode(
 /// # Safety
 /// `rel` and `rows` are valid pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_range_zone_types(rel: *mut c_void, rows: *const c_void) -> *mut u32 {
+pub unsafe extern "C" fn sift_range_zone_types(rel: *mut HostRel, rows: *const c_void) -> *mut u32 {
     // SAFETY: delegates PG catalog lookup to C helper.
     unsafe { sift_f2d_gran_range_zone_types(rel, rows) }
 }
@@ -645,7 +642,7 @@ pub unsafe fn sift_rs_range_zone_build(
 /// # Safety
 /// Called via granule trampoline for `sift_range_zone_read`.
 pub unsafe fn sift_rs_range_zone_read(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     n_out: *mut c_int,
     out_ptr: *mut *const CRangeZone,
@@ -679,7 +676,7 @@ pub unsafe fn sift_rs_range_zone_read(
 /// Called via granule trampoline for `sift_range_zone_join`.
 pub unsafe fn sift_rs_range_zone_join(
     out: *mut CPartBuf,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     goff: u32,
     err: *mut SiftErrBuf,

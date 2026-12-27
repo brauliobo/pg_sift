@@ -2,11 +2,11 @@
 
 use crate::common::host_out;
 use crate::pg::mcxt::host_mcxt_reset;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use std::sync::Mutex;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::{
@@ -347,7 +347,7 @@ pub unsafe fn sift_rs_colk_streams(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_colk_recorded(
-    index: *mut c_void,
+    index: *mut HostRel,
     sel: *const SiftSegEntry,
     n: c_int,
     out: *mut bool,

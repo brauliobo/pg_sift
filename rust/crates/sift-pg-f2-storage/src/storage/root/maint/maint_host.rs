@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{SiftPartDesc, SiftPartitionEntry};
 use sift_f2_wire::page::{BLCKSZ, PageReader, SIFT_PAGE_DATA_OFFSET, SiftPageType};
 use sift_host::SiftError;
@@ -29,7 +29,7 @@ use crate::f2::consts::SIFT_PART_PACK_SLOT_SHIFT;
 const SIFT_PART_PACK_SLOT_MASK: u16 = 0xF << SIFT_PART_PACK_SLOT_SHIFT;
 
 struct PackLocksGuard {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     groups: Vec<u64>,
     cl: [bool; SIFT_PACKED_MAX_SLOTS],
     pl: [bool; SIFT_PACKED_MAX_SLOTS],
@@ -58,7 +58,7 @@ impl Drop for PackLocksGuard {
 }
 
 pub(super) unsafe fn pack_commit_batch_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cands: *const PackCand,
     n: c_int,
     groups: *const PackGroupC,
@@ -264,7 +264,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
 }
 
 pub(super) unsafe fn insp_pages_exact_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     nblocks: u32,
     bytes: *mut u64,
     data_pages_out: *mut u64,
@@ -309,7 +309,7 @@ pub(super) unsafe fn insp_pages_exact_rs(
 }
 
 unsafe fn load_col_stats(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const crate::f2::storage::abi::structs::CSiftPart,
 ) -> Result<Option<crate::f2::storage::meta::stats::SiftColStatsC>, SiftError> {
     let mut cs = crate::f2::storage::meta::stats::SiftColStatsC {
@@ -331,7 +331,7 @@ unsafe fn load_col_stats(
 }
 
 pub(super) unsafe fn maint_leaves_part_stats_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const crate::f2::storage::abi::structs::CSiftPart,
     lc: *mut sift_f2_part::rel_view::LeafCensusC,
     ncols: c_int,
@@ -372,7 +372,7 @@ pub(super) unsafe fn maint_leaves_part_stats_rs(
 }
 
 pub(super) unsafe fn insp_gran_exact_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const crate::f2::storage::abi::structs::CSiftPart,
     leaf: *mut u64,
     nleaf: c_int,
@@ -432,7 +432,7 @@ pub(super) unsafe fn insp_gran_exact_rs(
 }
 
 pub(super) unsafe fn insp_col_stats_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const crate::f2::storage::abi::structs::CSiftPart,
     has_out: *mut bool,
     encs_out: *mut u16,
@@ -458,27 +458,27 @@ pub(super) unsafe fn insp_col_stats_rs(
 
 unsafe extern "C" {
     fn f2e_pack_publish(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         updated: u64,
         retired: u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn f2e_pack_track(guard: *mut c_void, block: u32, err: *mut SiftErrBuf) -> SiftStatus;
     fn f2e_pack_lock(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         group: u64,
         change: bool,
         acquired: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn f2e_pack_begin(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         split: bool,
         guard: *mut *mut c_void,
         locked: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn f2e_pack_end(guard: *mut c_void, committed: bool);
-    fn f2e_pack_split_unlock(rel: *mut c_void);
-    fn f2e_pack_unlock(rel: *mut c_void, group: u64, change: bool);
+    fn f2e_pack_split_unlock(rel: *mut sift_abi::HostRel);
+    fn f2e_pack_unlock(rel: *mut sift_abi::HostRel, group: u64, change: bool);
 }

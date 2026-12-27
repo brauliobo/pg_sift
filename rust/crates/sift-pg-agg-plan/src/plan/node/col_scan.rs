@@ -180,7 +180,7 @@ pub unsafe fn sift_rs_col_scan_path_costs(
 /// # Safety
 /// All pointers satisfy C-ABI contracts.
 pub unsafe extern "C" fn sift_rs_col_scan_opfamily_clause(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     ix: *const c_void,
     clause: *const c_void,
     relid: u32,

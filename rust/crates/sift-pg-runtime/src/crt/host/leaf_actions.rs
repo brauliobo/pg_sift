@@ -133,11 +133,11 @@ pub(super) unsafe fn inspect_open_target(
 
         let st = pg::sift_crt_pg_acl_mask(u64::from(verified), u64::from(any_of), &mut aa_ret, err);
         if st != SiftStatus::Ok {
-            relation_close(rel, lock);
+            relation_close(rel.cast(), lock);
             return st;
         }
         if aa_ret == 0 {
-            relation_close(rel, lock);
+            relation_close(rel.cast(), lock);
 
             return pg::sift_crt_pg_access_denied(u64::from(verified), err);
         }
@@ -606,7 +606,7 @@ pub(super) unsafe fn analyzer_lookup_idx(
             let rname = CStr::from_ptr(info_buf.as_ptr().add(16).cast())
                 .to_string_lossy()
                 .into_owned();
-            super::pg_syms::index_close(idx, ACCESS_SHARE_LOCK);
+            super::pg_syms::index_close(idx.cast(), ACCESS_SHARE_LOCK);
             return set_pg_err(
                 err,
                 super::ERRCODE_WRONG_OBJECT_TYPE,
@@ -617,7 +617,7 @@ pub(super) unsafe fn analyzer_lookup_idx(
         }
 
         let st = pg::sift_crt_pg_analyzer_config(idx, a_p0, err);
-        super::pg_syms::index_close(idx, ACCESS_SHARE_LOCK);
+        super::pg_syms::index_close(idx.cast(), ACCESS_SHARE_LOCK);
         st
     }
 }
@@ -848,8 +848,8 @@ pub(super) unsafe fn shm_test_epoch_leave(a_u0: u64, err: *mut SiftErrBuf) -> Si
             Ok(p) => p,
             Err(st) => return st,
         };
-        super::shm_host::sift_struct_epoch_leave(rel);
-        relation_close(rel, ACCESS_SHARE_LOCK);
+        super::shm_host::sift_struct_epoch_leave(rel.cast());
+        relation_close(rel.cast(), ACCESS_SHARE_LOCK);
         SiftStatus::Ok
     }
 }

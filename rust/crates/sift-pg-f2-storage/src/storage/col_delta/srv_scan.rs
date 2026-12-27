@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::col_delta::srv_validate::find_unique_point_row;
 use sift_host::SiftError;
 
@@ -76,7 +76,7 @@ unsafe extern "C" fn snapshot_sees_cb(ctx: *mut c_void, xmin: u32, cid: u32) -> 
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn load_chain_checked(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
     prune: *const CCdPrune,
@@ -124,7 +124,7 @@ unsafe fn load_chain_checked(
 }
 
 pub(crate) unsafe fn remap_load_ops_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
     snap_manifest_ver: u64,
@@ -159,7 +159,7 @@ pub(crate) unsafe fn remap_load_ops_impl(
 }
 
 pub(crate) unsafe fn cdi_remap_load_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
     snap_manifest_ver: u64,
@@ -190,7 +190,7 @@ pub(crate) unsafe fn cdi_remap_load_inner(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_remap_load`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_remap_load(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
     snap_manifest_ver: u64,
@@ -203,7 +203,7 @@ pub unsafe extern "C" fn sift_cdi_remap_load(
 /// # Safety
 /// Backing entrypoint for C shim `sift_cdi_part_map`.
 pub unsafe fn sift_cdi_part_map(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
     snap_manifest_ver: u64,
@@ -323,7 +323,7 @@ unsafe fn slot_drop(slot: *mut CSiftCdiMapSlot) -> Result<(), SiftError> {
 }
 
 unsafe fn point_row_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *const CSiftF2PartPin,
     g: u32,
     leaf: c_int,
@@ -378,7 +378,7 @@ fn is_integer_leaf(d: &CColDef) -> bool {
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_point_pred`.
-pub(crate) unsafe fn sift_cdi_point_pred(rel: *mut c_void, s: *const c_void) -> *const CColPred {
+pub(crate) unsafe fn sift_cdi_point_pred(rel: *mut HostRel, s: *const c_void) -> *const CColPred {
     // SAFETY: records phase visit.
     unsafe { sift_cd_pg_misc_hook(0, 2, ptr::null()) };
     let mut f_ptr: *const CSiftF2Rel = ptr::null();
@@ -434,7 +434,7 @@ pub(crate) unsafe fn sift_cdi_point_pred(rel: *mut c_void, s: *const c_void) -> 
 unsafe fn point_map_impl(
     s: *mut c_void,
     slot: *mut CSiftCdiMapSlot,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     schema: *const CSiftColSchema,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
@@ -526,7 +526,7 @@ unsafe fn point_map_impl(
 unsafe fn scan_begin_part_impl(
     s: *mut c_void,
     slot: *mut CSiftCdiMapSlot,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     schema: *const CSiftColSchema,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
@@ -597,7 +597,7 @@ unsafe fn scan_begin_part_impl(
 pub(crate) unsafe fn sift_cdi_scan_begin_part(
     s: *mut c_void,
     slot: *mut CSiftCdiMapSlot,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     schema: *const CSiftColSchema,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
@@ -662,7 +662,7 @@ pub(crate) unsafe fn sift_cdi_map_exceptions(
 pub(crate) unsafe fn sift_cdi_pin_exceptions(
     s: *mut c_void,
     slot: *mut CSiftCdiMapSlot,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     schema: *const CSiftColSchema,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
@@ -828,7 +828,7 @@ pub unsafe extern "C" fn sift_cdi_map_remap_tids(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_read_tids`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_read_tids(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     dir: *const CGranuleDesc,
     g: u32,

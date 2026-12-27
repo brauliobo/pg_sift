@@ -3,7 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 pub use sift_pg_core::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 /// Allocates `n` elements of `T` in `CurrentMemoryContext` via `sift_cpg_palloc`.
 #[inline]
@@ -41,7 +41,7 @@ pub unsafe fn table_open_st(
     if st != SiftStatus::Ok {
         Err(st)
     } else {
-        Ok(rel)
+        Ok(rel.cast())
     }
 }
 
@@ -62,7 +62,7 @@ pub unsafe fn cstr_to_text_z(
 
 #[cfg(feature = "testing")]
 unsafe extern "C" {
-    pub fn sift_col_test_inval(idx: *mut c_void);
+    pub fn sift_col_test_inval(idx: *mut HostRel);
 }
 
 #[allow(dead_code)]
@@ -92,12 +92,12 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_cpg_store_new_gen(
-        index: *mut c_void,
+        index: *mut HostRel,
         out: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_cpg_store_imm_extents(
-        index: *mut c_void,
+        index: *mut HostRel,
         e: *const crate::host::types::agg::SiftSegEntry,
         next_out: *mut c_int,
         out: *mut *mut sift_pg_core::sys::root::extent::SiftExtent,
@@ -163,19 +163,19 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub fn sift_cpg_mcxt_disarm_drop(slot: *mut c_void);
 
-    pub fn sift_cpg_rel_oid(rel: *mut c_void) -> u32;
-    pub fn sift_cpg_rel_name(rel: *mut c_void) -> *const c_char;
+    pub fn sift_cpg_rel_oid(rel: *mut HostRel) -> u32;
+    pub fn sift_cpg_rel_name(rel: *mut HostRel) -> *const c_char;
     pub fn sift_cpg_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_lock_page(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         blk: u32,
         mode: c_int,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_cpg_unlock_page(rel: *mut c_void, blk: u32, mode: c_int);
+    pub fn sift_cpg_unlock_page(rel: *mut HostRel, blk: u32, mode: c_int);
 
     pub fn sift_cpg_srf_init(
-        fcinfo: *mut c_void,
+        fcinfo: *mut sift_abi::HostCallInfo,
         out: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -192,7 +192,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_cpg_tuple_form_datum(
-        fcinfo: *mut c_void,
+        fcinfo: *mut sift_abi::HostCallInfo,
         vals: *const usize,
         nulls: *const bool,
         out: *mut usize,
@@ -212,20 +212,20 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_cpg_f8_datum(v: f64) -> usize;
-    pub fn sift_cpg_arg_isnull(fcinfo: *mut c_void, i: c_int) -> bool;
-    pub fn sift_cpg_arg_oid(fcinfo: *mut c_void, i: c_int) -> u32;
-    pub fn sift_cpg_arg_i32(fcinfo: *mut c_void, i: c_int) -> i32;
-    pub fn sift_cpg_arg_i64(fcinfo: *mut c_void, i: c_int) -> i64;
-    pub fn sift_cpg_arg_bool(fcinfo: *mut c_void, i: c_int) -> bool;
-    pub fn sift_cpg_arg_f64(fcinfo: *mut c_void, i: c_int) -> f64;
+    pub fn sift_cpg_arg_isnull(fcinfo: *mut sift_abi::HostCallInfo, i: c_int) -> bool;
+    pub fn sift_cpg_arg_oid(fcinfo: *mut sift_abi::HostCallInfo, i: c_int) -> u32;
+    pub fn sift_cpg_arg_i32(fcinfo: *mut sift_abi::HostCallInfo, i: c_int) -> i32;
+    pub fn sift_cpg_arg_i64(fcinfo: *mut sift_abi::HostCallInfo, i: c_int) -> i64;
+    pub fn sift_cpg_arg_bool(fcinfo: *mut sift_abi::HostCallInfo, i: c_int) -> bool;
+    pub fn sift_cpg_arg_f64(fcinfo: *mut sift_abi::HostCallInfo, i: c_int) -> f64;
     pub fn sift_cpg_arg_cstr(
-        fcinfo: *mut c_void,
+        fcinfo: *mut sift_abi::HostCallInfo,
         i: c_int,
         out: *mut *mut c_char,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_cpg_arg_text(
-        fcinfo: *mut c_void,
+        fcinfo: *mut sift_abi::HostCallInfo,
         i: c_int,
         ptr_out: *mut *const c_char,
         len_out: *mut u32,
@@ -240,47 +240,47 @@ unsafe extern "C" {
     pub fn sift_cpg_rel_open(
         oid: u32,
         mode: c_int,
-        out: *mut *mut c_void,
+        out: *mut *mut HostRel,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_cpg_rel_close(rel: *mut c_void, mode: c_int);
+    pub fn sift_cpg_rel_close(rel: *mut HostRel, mode: c_int);
     pub fn sift_cpg_table_open(
         oid: u32,
         mode: c_int,
-        out: *mut *mut c_void,
+        out: *mut *mut HostRel,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_cpg_table_close(rel: *mut c_void, mode: c_int);
+    pub fn sift_cpg_table_close(rel: *mut HostRel, mode: c_int);
     pub fn sift_cpg_index_open(
         oid: u32,
         mode: c_int,
-        out: *mut *mut c_void,
+        out: *mut *mut HostRel,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_cpg_index_close(rel: *mut c_void, mode: c_int);
+    pub fn sift_cpg_index_close(rel: *mut HostRel, mode: c_int);
     pub fn sift_cpg_rel_must_exist(oid: u32, out: *mut u32, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_col_open_index(
         oid: u32,
         mode: c_int,
-        out: *mut *mut c_void,
+        out: *mut *mut HostRel,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_cpg_rel_indrelid(rel: *mut c_void) -> u32;
-    pub fn sift_cpg_rel_kind(rel: *mut c_void) -> c_char;
+    pub fn sift_cpg_rel_indrelid(rel: *mut HostRel) -> u32;
+    pub fn sift_cpg_rel_kind(rel: *mut HostRel) -> c_char;
     pub fn sift_cpg_rel_nblocks(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         out: *mut u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_cpg_maint_lock(rel: *mut c_void, excl: bool, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_cpg_maint_unlock(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_cpg_maint_lock(rel: *mut HostRel, excl: bool, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_cpg_maint_unlock(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_active_snap(out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_xact_snap(out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_now_ts() -> i64;
     pub fn sift_cpg_cur_xid(out: *mut u32, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_cur_cid(used: bool, out: *mut u32, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_dir_read(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         snap_out: *mut *mut c_void,
         segs_out: *mut *mut crate::host::types::agg::SiftSegEntry,
         nsegs_out: *mut c_int,
@@ -290,21 +290,26 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub fn sift_cpg_dir_free(snap: *mut c_void);
     pub fn sift_cpg_result_row(
-        fcinfo: *mut c_void,
+        fcinfo: *mut sift_abi::HostCallInfo,
         vals: *const usize,
         nulls: *const bool,
         out: *mut usize,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_cpg_arg_xid(fcinfo: *mut c_void, i: c_int) -> u32;
-    pub fn sift_cpg_arg_tid(fcinfo: *mut c_void, i: c_int, blk: *mut u32, off: *mut u16);
-    pub fn sift_cpg_arg_type(fcinfo: *mut c_void, i: c_int) -> u32;
-    pub fn sift_cpg_nargs(fcinfo: *mut c_void) -> c_int;
-    pub fn sift_cpg_fn_extra(fcinfo: *mut c_void) -> *mut c_void;
-    pub fn sift_cpg_set_fn_extra(fcinfo: *mut c_void, p: *mut c_void);
-    pub fn sift_cpg_fn_mcxt(fcinfo: *mut c_void) -> *mut HostMemCtx;
+    pub fn sift_cpg_arg_xid(fcinfo: *mut sift_abi::HostCallInfo, i: c_int) -> u32;
+    pub fn sift_cpg_arg_tid(
+        fcinfo: *mut sift_abi::HostCallInfo,
+        i: c_int,
+        blk: *mut u32,
+        off: *mut u16,
+    );
+    pub fn sift_cpg_arg_type(fcinfo: *mut sift_abi::HostCallInfo, i: c_int) -> u32;
+    pub fn sift_cpg_nargs(fcinfo: *mut sift_abi::HostCallInfo) -> c_int;
+    pub fn sift_cpg_fn_extra(fcinfo: *mut sift_abi::HostCallInfo) -> *mut c_void;
+    pub fn sift_cpg_set_fn_extra(fcinfo: *mut sift_abi::HostCallInfo, p: *mut c_void);
+    pub fn sift_cpg_fn_mcxt(fcinfo: *mut sift_abi::HostCallInfo) -> *mut HostMemCtx;
     pub fn sift_cpg_arg_i64_array(
-        fcinfo: *mut c_void,
+        fcinfo: *mut sift_abi::HostCallInfo,
         i: c_int,
         vals_out: *mut *mut usize,
         nulls_out: *mut *mut bool,
@@ -319,14 +324,14 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub fn sift_cpg_get_attnum(relid: u32, name: *const c_char) -> i16;
     pub fn sift_cpg_slot_create(
-        heap: *mut c_void,
+        heap: *mut HostRel,
         out: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_cpg_slot_drop(slot: *mut c_void);
     pub fn sift_cpg_mem_budget(kind: c_int, npart: c_int, div: c_int) -> usize;
     pub fn sift_cpg_wt_begin(
-        index: *mut c_void,
+        index: *mut HostRel,
         mode: c_int,
         out: *mut *mut c_void,
         err: *mut SiftErrBuf,
@@ -334,7 +339,7 @@ unsafe extern "C" {
     pub fn sift_cpg_wt_expect(wt: *mut c_void, bytes: u64);
     pub fn sift_cpg_wt_finish(wt: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_log_maint(
-        index: *mut c_void,
+        index: *mut HostRel,
         what: *const c_char,
         start: i64,
         rows: i64,
@@ -346,7 +351,7 @@ unsafe extern "C" {
         snap: *const c_void,
     ) -> *const crate::host::types::agg::SiftSegEntry;
     pub fn sift_cpg_tomb_append(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         log: *mut c_void,
         key: u64,
         xid: u32,
@@ -357,7 +362,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_cpg_tomb_set_chan(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         log: *mut c_void,
         ch: *const c_void,
         err: *mut SiftErrBuf,
@@ -389,7 +394,9 @@ pub unsafe fn register_box_drop<T>(
     res.map(|()| slot)
 }
 
-pub(crate) unsafe fn init_srf(fcinfo: *mut c_void) -> Result<*mut c_void, sift_host::SiftError> {
+pub(crate) unsafe fn init_srf(
+    fcinfo: *mut sift_abi::HostCallInfo,
+) -> Result<*mut c_void, sift_host::SiftError> {
     let mut rsi = core::ptr::null_mut();
     crate::guard::host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
     Ok(rsi)

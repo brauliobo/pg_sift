@@ -64,7 +64,7 @@ unsafe fn scan_index_oids(heapoid: u32, mut pred: impl FnMut(u32) -> bool) -> bo
             }
             pfree(la_p0);
         }
-        relation_close(h, NO_LOCK);
+        relation_close(h.cast(), NO_LOCK);
         found
     }
 }
@@ -187,7 +187,7 @@ pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) 
                 LogAccessExclusiveLock(super::pg_syms::MyDatabaseId, h);
             }
         }
-        table_close(idxs, ACCESS_SHARE_LOCK);
+        table_close(idxs.cast(), ACCESS_SHARE_LOCK);
     }
 }
 
@@ -400,14 +400,14 @@ pub(crate) unsafe extern "C" fn object_access(
         let derived = sift_am_oid_is_derived(idx_am);
         let ar = !derived || sift_derived_options_async_refresh(rd_opts);
         let war = !derived || sift_derived_options_async_refresh(old);
-        let dis =
-            !enabled || (derived && (!sift_derived_allows_async_refresh(idx) || (war && !ar)));
+        let dis = !enabled
+            || (derived && (!sift_derived_allows_async_refresh(idx.cast()) || (war && !ar)));
         let old_enabled = !old.is_null() && (*old.cast::<CSiftMaintOptions>()).enabled;
         let wdis = !old.is_null() && (!old_enabled || !war);
         if col {
-            sift_col_alter_check(idx, before as usize);
+            sift_col_alter_check(idx.cast(), before as usize);
         } else if preagg {
-            sift_list_lookup_reset(idx, before as u64);
+            sift_list_lookup_reset(idx.cast(), before as u64);
         } else if idx_am == cat.am {
             let mut cfg = core::mem::MaybeUninit::<CSiftAnalyzerConfig>::zeroed();
 
@@ -415,8 +415,8 @@ pub(crate) unsafe extern "C" fn object_access(
             let cfg_hash = (*cfg.as_ptr()).hash;
             let mut h = 0u32;
             let mut fl = 0u32;
-            if sift_store_meta_peek(idx, &mut h, &mut fl) && h != cfg_hash {
-                sift_lane_alter_refuse(idx, c"analyzer options".as_ptr());
+            if sift_store_meta_peek(idx.cast(), &mut h, &mut fl) && h != cfg_hash {
+                sift_lane_alter_refuse(idx.cast(), c"analyzer options".as_ptr());
             }
         }
         if dis {
@@ -424,9 +424,9 @@ pub(crate) unsafe extern "C" fn object_access(
                 sift_maint_rel_vacuum_end(object_id, true, true);
             }
         } else if wdis && sift_async_maintenance {
-            io_meta::sift_meta_restart_maintenance(idx, col);
+            io_meta::sift_meta_restart_maintenance(idx.cast(), col);
         }
-        relation_close(idx, NO_LOCK);
+        relation_close(idx.cast(), NO_LOCK);
     }
 }
 

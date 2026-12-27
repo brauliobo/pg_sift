@@ -48,7 +48,10 @@ const _: () = assert!(core::mem::size_of::<CDerivedView>() == 280);
 const _: () = assert!(core::mem::size_of::<CDerivedPart>() == 408);
 
 #[inline]
-unsafe fn sift_derived_list_open(rel: *mut c_void, part: *const c_void) -> *mut CDerivedPart {
+unsafe fn sift_derived_list_open(
+    rel: *mut sift_abi::HostRel,
+    part: *const c_void,
+) -> *mut CDerivedPart {
     (unsafe { crate::host::sift_derived_list_open(rel, part.cast()) }).cast()
 }
 

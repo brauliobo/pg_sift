@@ -118,7 +118,7 @@ struct CStrideMaskView {
 }
 
 use crate::common::{err_failed, err_status, finish_out};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::prune::{SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_NONE, SIFT_ZONE_PROMO};
 use sift_pg_base::c_host::sift_host_check_interrupts;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
@@ -216,7 +216,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_survey(
 /// # Safety
 /// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_begin(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *const c_void,
     pin: *mut c_void,
     pp: *mut c_void,
@@ -266,7 +266,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_begin(
         if !km.is_null() && unsafe { rd_off::<bool>(km, OFF_KM_HAS_SUB) } {
             unsafe { wr_off(pp, OFF_PP_SUB_KM, km) };
             let kp_ptr = unsafe { s.cast::<u8>().add(OFF_S_KEYPLAN) };
-            if unsafe { rd_off::<u32>(kp_ptr.cast(), 0) } == SIFT_KEY_PLAN_RANGES as u32 {
+            if unsafe { rd_off::<u32>(kp_ptr, 0) } == SIFT_KEY_PLAN_RANGES as u32 {
                 unsafe { wr_off(pp, OFF_PP_SUB_PLAN, kp_ptr.cast::<c_void>()) };
             }
             let stc = unsafe { rd_off::<u16>(km, OFF_KM_SUB_TIME_COL) };
@@ -305,7 +305,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_begin(
 /// # Safety
 /// Pointers must be valid; `active` covers `nrows` bits.
 pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_mask(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     pp: *const c_void,
     g: u32,
@@ -467,7 +467,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_mask(
 /// # Safety
 /// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_scan_point(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *const c_void,
     schema: *const SiftColSchema,
     pin: *mut c_void,
@@ -562,7 +562,7 @@ unsafe fn part_desc_bound(
 /// # Safety
 /// Pointers must be valid for the call duration.
 pub(crate) unsafe extern "C" fn sift_r3_rs_walk_units_frontier(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     plan: *const c_void,
     snap: *mut c_void,

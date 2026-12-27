@@ -7,7 +7,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{CColPromo, CDictEnc, pg_free};
 use crate::f2::storage::abi::granule::{CChunk, CChunkRef};
@@ -119,7 +119,7 @@ pub unsafe extern "C" fn sift_chunk_tids_head(c: *const CChunk, n: c_int, w: c_i
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_skip_join(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     src: *const *mut c_void,
     n: c_int,
     aux: *const c_void,

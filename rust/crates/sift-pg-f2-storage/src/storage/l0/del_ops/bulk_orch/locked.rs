@@ -11,7 +11,7 @@ use crate::f2::storage::root::pg_prims::mf_read_parts;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn del_bulk_locked(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     mut part_id: u64,
     mut key_lo: *const u8,
     key_hi: *const u8,

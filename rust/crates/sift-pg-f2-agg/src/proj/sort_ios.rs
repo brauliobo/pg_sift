@@ -6,7 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_agg::proj::{SIFT_PROJ_VET_CACHE_SZ, limit_rows, sort_ios_type_ok, vet_cache_idx};
 
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in, host_free_ptr};
@@ -102,7 +102,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_sort_ios_fill(
 pub(crate) unsafe extern "C" fn sift_r3_rs_sort_ios_answers(
     guard: *mut c_void,
     snap: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     addr: u64,
     vmbuf: *mut c_int,
     out: *mut bool,

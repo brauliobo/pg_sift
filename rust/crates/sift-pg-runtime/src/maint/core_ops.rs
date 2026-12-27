@@ -7,7 +7,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicI64, Ordering};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::crt::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
 use crate::crt::progress_ops::sift_progress_end;
@@ -88,15 +88,15 @@ pub struct CMaintSwitch {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_options_written(index: *mut c_void) {
-    OPTIONS_INDEX.with(|c| c.set(rel_id(index)));
+pub unsafe extern "C" fn sift_maint_options_written(index: *mut HostRel) {
+    OPTIONS_INDEX.with(|c| c.set(rel_id(index.cast())));
     OPTIONS_XID.with(|c| c.set(leaf_q(2, ptr::null(), ptr::null(), 19) as u32));
 }
 
-pub unsafe fn maint_lock_mode(index: *mut c_void, wait: bool, mode: c_int) -> bool {
+pub unsafe fn maint_lock_mode(index: *mut sift_abi::HostRel, wait: bool, mode: c_int) -> bool {
     let mut got = false;
     pg_call(|| {
-        let mut a = super::maint_args(&[index], &[u64::from(wait)], &[8, i64::from(mode)]);
+        let mut a = super::maint_args((index,), &[u64::from(wait)], &[8, i64::from(mode)]);
         leaf_op(1, &mut a)?;
         got = a.u[1] != 0;
         Ok(())
@@ -104,33 +104,35 @@ pub unsafe fn maint_lock_mode(index: *mut c_void, wait: bool, mode: c_int) -> bo
     got
 }
 
-pub unsafe fn maint_unlock_mode(index: *mut c_void, mode: c_int) {
+pub unsafe fn maint_unlock_mode(index: *mut sift_abi::HostRel, mode: c_int) {
     let cur_xid = leaf_q(1, ptr::null(), ptr::null(), 23) as u32;
-    if OPTIONS_INDEX.with(Cell::get) == rel_id(index) && OPTIONS_XID.with(Cell::get) == cur_xid {
+    if OPTIONS_INDEX.with(Cell::get) == rel_id(index.cast())
+        && OPTIONS_XID.with(Cell::get) == cur_xid
+    {
         return;
     }
-    let _ = leaf_q(3, index, mode as usize as *const c_void, 0);
+    let _ = leaf_q(3, index.cast(), mode as usize as *const c_void, 0);
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_lock(index: *mut c_void, wait: bool) -> bool {
+pub unsafe extern "C" fn sift_maint_lock(index: *mut HostRel, wait: bool) -> bool {
     // SAFETY: `index` is valid.
     unsafe { maint_lock_mode(index, wait, EXCLUSIVE_LOCK) }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_unlock(index: *mut c_void) {
+pub unsafe extern "C" fn sift_maint_unlock(index: *mut HostRel) {
     // SAFETY: `index` is valid.
     unsafe { maint_unlock_mode(index, EXCLUSIVE_LOCK) }
 }
 
 pub unsafe fn host_mops_is_index_try(
     ops: *const c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = super::maint_args(&[ops.cast_mut(), index], &[], &[0]);
+    let mut a = super::maint_args((ops.cast_mut(), index), &[], &[0]);
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     let st = unsafe { leaf_op_st(1, &mut a, err) };
     if st.is_ok() {
@@ -141,13 +143,13 @@ pub unsafe fn host_mops_is_index_try(
 }
 
 pub unsafe fn host_imm_extents_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     seg: *const CSiftSegEntry,
     ext_out: *mut *const CSiftExtent,
     k_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = super::maint_args(&[index, seg.cast_mut().cast()], &[], &[1]);
+    let mut a = super::maint_args((index, seg.cast_mut()), &[], &[1]);
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     let st = unsafe { leaf_op_st(1, &mut a, err) };
     if st.is_ok() {
@@ -161,11 +163,11 @@ pub unsafe fn host_imm_extents_try(
 }
 
 pub unsafe fn host_dir_snap_info_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     out: *mut DirSnapInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = super::maint_args(&[index], &[], &[7]);
+    let mut a = super::maint_args((index,), &[], &[7]);
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     let st = unsafe { leaf_op_st(1, &mut a, err) };
     if !st.is_ok() {
@@ -207,13 +209,13 @@ pub unsafe fn host_step_lock_mode(ops: *const c_void) -> c_int {
 }
 
 pub unsafe fn host_lock_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     wait: bool,
     mode: c_int,
     got_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = super::maint_args(&[index], &[u64::from(wait)], &[8, i64::from(mode)]);
+    let mut a = super::maint_args((index,), &[u64::from(wait)], &[8, i64::from(mode)]);
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     let st = unsafe { leaf_op_st(1, &mut a, err) };
     if st.is_ok() {
@@ -223,18 +225,18 @@ pub unsafe fn host_lock_try(
     st
 }
 
-pub unsafe fn host_page_unlock(index: *mut c_void, mode: c_int) {
+pub unsafe fn host_page_unlock(index: *mut HostRel, mode: c_int) {
     // SAFETY: `index` is valid.
     unsafe { maint_unlock_mode(index, mode) };
 }
 
 pub unsafe fn host_wait_claim_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     generation: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let start = now_ts();
-    let mut a = super::maint_args(&[index], &[generation], &[9]);
+    let mut a = super::maint_args((index,), &[generation], &[9]);
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     let st = unsafe { leaf_op_st(1, &mut a, err) };
     if st.is_ok() {
@@ -247,7 +249,7 @@ pub unsafe fn host_wait_claim_try(
 unsafe fn host_step_next_try(
     sub: i64,
     ops: *const c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     u0: bool,
     u1: bool,
     goal: c_int,
@@ -257,7 +259,7 @@ unsafe fn host_step_next_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = super::maint_args(
-        &[ops.cast_mut(), index],
+        (ops.cast_mut(), index),
         &[u64::from(u0), u64::from(u1)],
         &[sub, 0, i64::from(goal)],
     );
@@ -277,7 +279,7 @@ unsafe fn host_step_next_try(
 
 pub unsafe fn host_promote_next_try(
     ops: *const c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     propagate: bool,
     busy_out: *mut u64,
     res_out: *mut c_int,
@@ -294,7 +296,7 @@ pub unsafe fn host_promote_next_try(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn host_merge_next_try(
     ops: *const c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     force: bool,
     goal: c_int,
     propagate: bool,
@@ -312,12 +314,12 @@ pub unsafe fn host_merge_next_try(
 
 pub unsafe fn host_seal_try(
     ops: *const c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     force: bool,
     gen_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = super::maint_args(&[ops.cast_mut(), index], &[u64::from(force)], &[4]);
+    let mut a = super::maint_args((ops.cast_mut(), index), &[u64::from(force)], &[4]);
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     let st = unsafe { leaf_op_st(1, &mut a, err) };
     if st.is_ok() {
@@ -328,23 +330,19 @@ pub unsafe fn host_seal_try(
 }
 
 pub unsafe fn host_check_interrupts_try(err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = super::maint_args(&[], &[5], &[14]);
+    let mut a = super::maint_args((), &[5], &[14]);
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     unsafe { leaf_op_st(1, &mut a, err) }
 }
 
 pub unsafe fn host_progress_begin_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     job: c_int,
     phase: *const c_char,
     began_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = super::maint_args(
-        &[index, phase.cast_mut().cast()],
-        &[],
-        &[10, i64::from(job)],
-    );
+    let mut a = super::maint_args((index, phase.cast_mut()), &[], &[10, i64::from(job)]);
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     let st = unsafe { leaf_op_st(1, &mut a, err) };
     if st.is_ok() && job >= 0 {
@@ -357,20 +355,20 @@ pub unsafe fn host_progress_begin_try(
 pub unsafe fn host_progress_end(began: bool) {
     sift_progress_end(began);
 }
-pub unsafe fn host_errctx_push(ctx: *mut c_void, index: *mut c_void) {
+pub unsafe fn host_errctx_push(ctx: *mut c_void, index: *mut HostRel) {
     // SAFETY: `ctx` is a valid `SiftErrCtx`.
-    unsafe { sift_errctx_push(ctx.cast(), rel_id(index)) };
+    unsafe { sift_errctx_push(ctx.cast(), rel_id(index.cast())) };
 }
 pub unsafe fn host_errctx_pop(ctx: *mut c_void) {
     // SAFETY: `ctx` was pushed.
     unsafe { sift_errctx_pop(ctx.cast()) };
 }
-pub unsafe fn host_bulk_load_pending(index: *mut c_void) -> bool {
-    let indrelid = leaf_q(2, index, ptr::null(), 15) as u32;
+pub unsafe fn host_bulk_load_pending(index: *mut HostRel) -> bool {
+    let indrelid = leaf_q(2, index.cast(), ptr::null(), 15) as u32;
     sift_tbl_bulk_load_pending(indrelid)
 }
-pub unsafe fn host_bulk_load_publish(index: *mut c_void) {
-    let indrelid = leaf_q(2, index, ptr::null(), 15) as u32;
+pub unsafe fn host_bulk_load_publish(index: *mut HostRel) {
+    let indrelid = leaf_q(2, index.cast(), ptr::null(), 15) as u32;
     sift_tbl_bulk_load_publish(indrelid);
 }
 pub fn host_now_us() -> i64 {
@@ -388,18 +386,18 @@ pub fn host_note_wait_done(start_us: i64) {
 }
 
 pub unsafe fn host_log_stall_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     start_us: i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = super::maint_args(&[index], &[3], &[14, start_us]);
+    let mut a = super::maint_args((index,), &[3], &[14, start_us]);
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     unsafe { leaf_op_st(1, &mut a, err) }
 }
 
 pub unsafe fn host_async_request_try(
     ops: *const c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
@@ -414,12 +412,12 @@ pub unsafe fn host_async_request_try(
 
 pub unsafe fn host_rewrite_due_try(
     ops: *const c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     why_out: *mut *const c_char,
     all_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = super::maint_args(&[ops.cast_mut(), index], &[], &[11]);
+    let mut a = super::maint_args((ops.cast_mut(), index), &[], &[11]);
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     let st = unsafe { leaf_op_st(1, &mut a, err) };
     if st.is_ok() {
@@ -434,7 +432,7 @@ pub unsafe fn host_rewrite_due_try(
 
 pub unsafe fn host_cut_free_end_try(
     ops: *const c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     released: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -444,14 +442,14 @@ pub unsafe fn host_cut_free_end_try(
 }
 
 pub unsafe fn host_log_rewrite_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     all: bool,
     why: *const c_char,
     start_us: i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = super::maint_args(
-        &[index, why.cast_mut().cast()],
+        (index, why.cast_mut()),
         &[1, u64::from(all), u64::MAX],
         &[12, start_us, -1],
     );
@@ -460,18 +458,18 @@ pub unsafe fn host_log_rewrite_try(
 }
 
 pub unsafe fn host_worker_ok_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     job: c_int,
     began_us: i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = super::maint_args(&[index], &[4], &[14, i64::from(job), began_us]);
+    let mut a = super::maint_args((index,), &[4], &[14, i64::from(job), began_us]);
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     unsafe { leaf_op_st(1, &mut a, err) }
 }
 
 pub unsafe fn host_schedule_f1_retry_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     retry_at: i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

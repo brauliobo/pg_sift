@@ -1,11 +1,10 @@
 //! SQL test harnesses for `wide` (Format 2.1 wide parts, SEC_DYN_JSONB, blocked sections).
 
-use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 
-use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_part::wide::SiftWideMeta;
 use sift_f2_wire::tags::part_hdr::{SiftSecBlockDesc, SiftSecBlockHdr};
 use sift_host::SiftError;
@@ -71,7 +70,7 @@ unsafe fn sift_ios_wide_stats_reset() {
     crate::f2::manifest::wide_cache_rt::sift_ios_wide_stats_reset();
 }
 
-pub fn sql_wide_io_stats(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_wide_io_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let reset = arg_bool(fcinfo, 0)?;
     let rsi = srf_begin(fcinfo)?;
     // SAFETY: `sift_ios_wide_stats` returns a valid pointer to backend-local counters.
@@ -92,7 +91,7 @@ pub fn sql_wide_io_stats(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Void)
 }
 
-pub fn sql_wide_part_bytes(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_wide_part_bytes(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let mut total = 0u64;
     for_each_part_rs(rel.raw(), |e, pd| {
@@ -109,13 +108,13 @@ pub fn sql_wide_part_bytes(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::i64(total as i64))
 }
 
-pub fn sql_meta_compat_flags(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_meta_compat_flags(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let m = col_meta_read(rel.raw())?;
     Ok(SqlRet::i64(m.common.compat_flags as i64))
 }
 
-pub fn sql_part_dyn_inspect(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let key = arg_bytes(fcinfo, 1)?;
     let probe_lo = arg_i64(fcinfo, 2)?;
@@ -228,7 +227,7 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
             Ok(())
         })();
 
-        let mut uc = F2tCall::default().with_ptrs([pin]);
+        let mut uc = F2tCall::default().p(0, pin);
         let _ = host_call(134, &mut uc);
         inner
     })?;
@@ -251,7 +250,7 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Void)
 }
 
-pub fn sql_part_desc_flags(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_part_desc_flags(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let rsi = srf_begin(fcinfo)?;
     for_each_part_rs(rel.raw(), |_e, pd| {
@@ -265,7 +264,7 @@ pub fn sql_part_desc_flags(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Void)
 }
 
-fn wide_target_phys(rel: *mut c_void, p: *const CSiftPart, mode: &str) -> Result<u64, SiftError> {
+fn wide_target_phys(rel: *mut HostRel, p: *const CSiftPart, mode: &str) -> Result<u64, SiftError> {
     let Some(sec) = part_section_rs(p, SEC_WIDE_STREAMS) else {
         return Err(err_msg("missing SEC_WIDE_STREAMS"));
     };
@@ -273,8 +272,7 @@ fn wide_target_phys(rel: *mut c_void, p: *const CSiftPart, mode: &str) -> Result
     let m = unsafe {
         ptr::read_unaligned(
             (*p).inline_payload
-                .cast::<u8>()
-                .add(sec.off as usize)
+                .byte_add(sec.off as usize)
                 .cast::<SiftWideMeta>(),
         )
     };
@@ -309,7 +307,7 @@ fn wide_target_phys(rel: *mut c_void, p: *const CSiftPart, mode: &str) -> Result
     Ok(loc.phys_off + bd.file_off + u64::from(bd.comp_len / 2))
 }
 
-fn corrupt_wal_byte(rel: *mut c_void, blk: u32, off: usize) -> Result<(), SiftError> {
+fn corrupt_wal_byte(rel: *mut HostRel, blk: u32, off: usize) -> Result<(), SiftError> {
     let pin = BufPin::read(rel, 1, blk, BUF_LOCK_EXCL)?;
     // SAFETY: `off < SIFT_PAGE_PAYLOAD` inside locked buffer page payload.
     unsafe { *pin.data.add(off) ^= 0x5A };
@@ -317,7 +315,7 @@ fn corrupt_wal_byte(rel: *mut c_void, blk: u32, off: usize) -> Result<(), SiftEr
 }
 
 fn corrupt_sec_offset(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     p: *const CSiftPart,
     sec: &CSecDirEntry,
     rel_off: u64,
@@ -357,7 +355,7 @@ fn find_blocked_sec(p: *const CSiftPart) -> Option<CSecDirEntry> {
 }
 
 fn read_sec_pod<T: Copy>(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     p: *const CSiftPart,
     sec: &CSecDirEntry,
     rel_off: usize,
@@ -381,7 +379,7 @@ fn read_sec_pod<T: Copy>(
     Ok(unsafe { ptr::read_unaligned(buf.as_ptr().cast::<T>()) })
 }
 
-pub fn sql_part_corrupt(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let mode = arg_string(fcinfo, 1)?;
     let is_wide = matches!(mode.as_str(), "wide" | "wide_dir" | "wide_footer_hdr");
@@ -475,7 +473,7 @@ pub fn sql_part_corrupt(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Null)
 }
 
-pub fn sql_blocked_sec_stats(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_blocked_sec_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let reset = arg_bool(fcinfo, 0)?;
     let rsi = srf_begin(fcinfo)?;
     // SAFETY: `sift_blocked_sec_stats` returns valid backend-local stats pointer.
@@ -494,7 +492,7 @@ pub fn sql_blocked_sec_stats(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     Ok(SqlRet::Void)
 }
 
-pub fn sql_blocked_sec_info(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+pub fn sql_blocked_sec_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let rsi = srf_begin(fcinfo)?;
     for_each_part_rs(rel.raw(), |e, pd| {

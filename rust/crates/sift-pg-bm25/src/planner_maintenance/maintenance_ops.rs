@@ -3,7 +3,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::SiftSegEntry;
@@ -184,7 +184,7 @@ unsafe extern "C" fn heal_docs_cb(
 }
 
 unsafe fn inv_create_for(
-    index: *mut c_void,
+    index: *mut HostRel,
     budget: usize,
     cx: *mut c_void,
     positions: bool,
@@ -214,7 +214,7 @@ pub(super) struct ReadDir {
     pub b: f64,
     pub snap: *mut c_void,
 }
-pub(super) fn read_dir(index: *mut c_void) -> Result<ReadDir, SiftError> {
+pub(super) fn read_dir(index: *mut sift_abi::HostRel) -> Result<ReadDir, SiftError> {
     pg_try(|| unsafe {
         let snap = sift_dir_read(index).cast::<c_void>();
         let (mut k1, mut b) = (0.0f32, 0.0f32);
@@ -228,17 +228,17 @@ pub(super) fn read_dir(index: *mut c_void) -> Result<ReadDir, SiftError> {
 }
 pg_function!(free_dir(snap: *mut c_void) -> () => sift_dir_free(snap.cast()));
 
-pub(super) fn register_worker(index: *mut c_void, kind: i64) -> Result<(), SiftError> {
+pub(super) fn register_worker(index: *mut sift_abi::HostRel, kind: i64) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         if !sift_index_known_out(index) {
             let _ = sift_maint_register_worker(index, kind as u32);
         }
     })
 }
-pg_function!(unlock_index(index: *mut c_void) -> () => maint_unlock_mode(index, ROW_EXCLUSIVE_LOCK));
+pg_function!(unlock_index(index: *mut sift_abi::HostRel) -> () => maint_unlock_mode(index, ROW_EXCLUSIVE_LOCK));
 
 pub(super) fn worker_ok(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     job: i64,
     start: i64,
     kind: i64,
@@ -251,11 +251,11 @@ pub(super) fn worker_ok(
         }
     })
 }
-pg_function!(log_step(index: *mut c_void, start: i64) -> () =>
+pg_function!(log_step(index: *mut sift_abi::HostRel, start: i64) -> () =>
     sift_log_maint(index, c"maintenance worker finished".as_ptr(), start, -1, -1));
 
 pub(super) fn finish_step(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     tracker: *mut c_void,
     previous: *mut c_void,
     context: *mut c_void,
@@ -271,7 +271,7 @@ pub(super) fn finish_step(
     })
 }
 
-pub(super) fn commit_step(index: *mut c_void) -> Result<(), SiftError> {
+pub(super) fn commit_step(index: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         if !index.is_null() {
             index_close(index, ROW_EXCLUSIVE_LOCK);
@@ -295,7 +295,7 @@ pub(super) fn worker_stay(oid: u64, start: i64, promote: bool) -> Result<(), Sif
 }
 pg_function!(free_error(error: *mut c_void) -> () => FreeErrorData(error));
 
-pub(super) fn damage(index: *mut c_void, error: *mut c_void) -> Result<(), SiftError> {
+pub(super) fn damage(index: *mut sift_abi::HostRel, error: *mut c_void) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         sift_quarantine_stopped(index, 1 /* SIFT_SKIP_VACUUM */);
         FreeErrorData(error);
@@ -310,7 +310,7 @@ pub(super) struct SegmentCuts {
     pub cuts: *mut c_void,
 }
 pub(super) fn segment_cuts(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     segments: *mut c_void,
     bytes: u64,
     count: i64,
@@ -318,7 +318,7 @@ pub(super) fn segment_cuts(
 ) -> Result<SegmentCuts, SiftError> {
     let mut result: SegmentCuts = Default::default();
     pg_try(|| unsafe {
-        let old = pg_mcxt_switch(index);
+        let old = pg_mcxt_switch(index.cast());
         let segs = segments.cast::<*mut CSiftSegment>();
         let cuts = palloc0((MAX_RANGES - 1) * size_of::<CSiftTermCut>()).cast::<CSiftTermCut>();
         result.count = i64::from(sift_segs_cuts(
@@ -336,7 +336,7 @@ pub(super) fn segment_cuts(
 }
 
 pub(super) fn run_ranges(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     writer: *mut c_void,
     shared: *mut c_void,
     segments: *mut c_void,
@@ -410,11 +410,11 @@ pub(super) fn finish_ranges(
 pg_function!(begin_sort() -> *mut c_void =>
     tuplesort_begin_datum(BYTEAOID, BYTEA_LESS_OP, 0, false, sift_mem_maint_kb() / 2, ptr::null_mut(), TUPLESORT_RANDOMACCESS));
 pg_function!(perform_sort(sort: *mut c_void) -> () => tuplesort_performsort(sort));
-pg_function!(open_docs(index: *mut c_void, positions: bool, heap: bool) -> *mut c_void =>
+pg_function!(open_docs(index: *mut sift_abi::HostRel, positions: bool, heap: bool) -> *mut c_void =>
     sift_doctext_open(index, positions, heap));
 
 pub(super) fn finish_promotion(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     writer: *mut c_void,
     sort: *mut c_void,
     docs: *mut c_void,
@@ -560,10 +560,10 @@ pub(super) fn finish_promotion(
         );
     })
 }
-pg_function!(writers_busy(index: *mut c_void) -> bool => sift_doctext_writers_busy(index));
+pg_function!(writers_busy(index: *mut sift_abi::HostRel) -> bool => sift_doctext_writers_busy(index));
 
 pub(super) fn exhausted(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     bytes: u64,
     count: i64,
     total: i64,
@@ -628,15 +628,15 @@ pub(super) fn pick_merge(
             queue: queue.cast(),
         };
         i64::from(if dead {
-            sift_merge_pick_dead(snap, &pol, context, output.cast())
+            sift_merge_pick_dead(snap.cast(), &pol, context, output.cast())
         } else {
-            sift_merge_pick(snap, &pol, context, force, output.cast())
+            sift_merge_pick(snap.cast(), &pol, context, force, output.cast())
         })
     })
 }
 
 pub(super) fn heal(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     writer: *mut c_void,
     entries: *mut c_void,
     docs: *mut c_void,
@@ -693,7 +693,7 @@ pub(super) fn heal(
 }
 
 pub(super) fn finish_merge(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     writer: *mut c_void,
     tracker: *mut c_void,
     inputs: *mut c_void,
@@ -745,9 +745,9 @@ pub(super) fn exclude(
         }
     })
 }
-pg_function!(version(index: *mut c_void) -> u64 => u64::from(sift_dir_version(index)));
+pg_function!(version(index: *mut sift_abi::HostRel) -> u64 => u64::from(sift_dir_version(index)));
 
-pub(super) fn recycle(index: *mut c_void) -> Result<(), SiftError> {
+pub(super) fn recycle(index: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         let _ = sift_recycle(index);
     })

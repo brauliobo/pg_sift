@@ -4,7 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_stage_algo::{
     del_htab_cap, del_htab_find, del_htab_insert, del_htab_rebuild, del_htab_remove,
 };
@@ -109,7 +109,7 @@ pub unsafe fn sift_stage_del_index_add(st: *mut c_void, i: c_int) {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_stage_find_delete(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     tid: u64,
     xmax: *mut u32,
     cmax: *mut u32,

@@ -10,7 +10,7 @@ use core::ptr;
 use sift_abi::col::SIFT_COLD_SCOPE;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_scope_plan::legs::{
     ScopeCounts, scope_changed_price, scope_entity_price, scope_refresh_price, scope_units_price,
@@ -86,7 +86,7 @@ pub unsafe extern "C" fn sift_rs_test_scope_expand_emit(
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_test_scope_entries(
     rsi: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     segs: *const SiftSegEntry,
     nsegs: c_int,
@@ -273,7 +273,7 @@ pub unsafe extern "C" fn sift_rs_test_changed_emit(
 /// # Safety
 /// `fcinfo` and `out` must be valid.
 pub unsafe fn sift_rs_test_scope_price_sql(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     is_refresh: bool,
     out: *mut usize,
     err: *mut SiftErrBuf,
@@ -412,7 +412,7 @@ pub unsafe extern "C" fn sift_rs_test_i64_contains(members: *const i64, n: u32, 
 /// # Safety
 /// `fcinfo` and `out` must be valid.
 pub unsafe extern "C" fn sift_rs_test_take_or_gen_tuple(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     mode: c_int,
     a_i64: i64,
     b_u64: u64,

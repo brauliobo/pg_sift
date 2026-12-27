@@ -5,7 +5,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::pg::INVALID_BUFFER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{SIFT_FIRST_SLAB_BLKNO, SIFT_FIRST_SLAB_BLOCKS, SiftColMetaPageData};
 use sift_f2_wire::caps::{SIFT_COMPAT_PACK_OWNERS, SIFT_FORMAT2_MAJOR};
 use sift_f2_wire::page::{
@@ -42,7 +42,7 @@ impl Drop for StructReadEndGuard {
     }
 }
 
-pub(crate) fn read_meta_inner(rel: *mut c_void) -> Result<SiftColMetaPageData, SiftError> {
+pub(crate) fn read_meta_inner(rel: *mut HostRel) -> Result<SiftColMetaPageData, SiftError> {
     let mut copy = SiftColMetaPageData::default();
     let loc = unsafe { sift_f2_pg_rel_locator(rel) };
     if unsafe { sift_col_meta_plan_get_meta(loc.cast(), (&raw mut copy).cast()) } {
@@ -60,7 +60,7 @@ pub(crate) fn read_meta_inner(rel: *mut c_void) -> Result<SiftColMetaPageData, S
 }
 
 pub(crate) fn read_meta_now_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out: *mut SiftColMetaPageData,
 ) -> Result<bool, SiftError> {
     let buf = unsafe { sift_struct_read_meta(rel) };
@@ -91,7 +91,7 @@ pub(crate) fn read_meta_now_inner(
 }
 
 pub(crate) fn read_meta_inline_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     inline_entries: *mut *mut CSiftPartitionEntry,
     n: *mut c_int,
 ) -> Result<SiftColMetaPageData, SiftError> {
@@ -115,13 +115,13 @@ pub(crate) fn read_meta_inline_inner(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_meta_read(rel: *mut c_void) -> SiftColMetaPageData {
+pub unsafe extern "C" fn sift_col_meta_read(rel: *mut HostRel) -> SiftColMetaPageData {
     pg_call_res(rel, || read_meta_inner(rel))
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_read_now(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     meta: *mut SiftColMetaPageData,
 ) -> bool {
     pg_call_res(rel, || read_meta_now_inner(rel, meta))
@@ -129,7 +129,7 @@ pub unsafe extern "C" fn sift_col_meta_read_now(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_read_inline(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     inline_entries: *mut *mut CSiftPartitionEntry,
     n: *mut c_int,
 ) -> SiftColMetaPageData {
@@ -137,7 +137,7 @@ pub unsafe extern "C" fn sift_col_meta_read_inline(
 }
 
 pub unsafe fn sift_col_open_meta(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out: *mut SiftColMetaPageData,
 ) -> *const SiftColMetaPageData {
     pg_call_res(rel, || {
@@ -148,7 +148,7 @@ pub unsafe fn sift_col_open_meta(
 }
 
 pub unsafe extern "C" fn sift_col_meta_note_ok(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     job: c_int,
     start: i64,
     burst: bool,
@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_col_meta_note_ok(
 }
 
 pub(crate) fn meta_upgrade_apply_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     target_minor: u16,
     add_compat: u64,
 ) -> Result<(), SiftError> {
@@ -226,7 +226,10 @@ pub(crate) fn meta_upgrade_apply_inner(
     Ok(())
 }
 
-pub(crate) fn meta_copies_trigger_inner(rel: *mut c_void, trigger: u32) -> Result<bool, SiftError> {
+pub(crate) fn meta_copies_trigger_inner(
+    rel: *mut HostRel,
+    trigger: u32,
+) -> Result<bool, SiftError> {
     let buf = PgBuf::read(rel, 0, BUFFER_LOCK_SHARE)?;
     let page = unsafe { &*buf.page.cast::<[u8; BLCKSZ]>() };
     let Ok(pv) = PageReader::open(page) else {
@@ -248,7 +251,7 @@ pub(crate) fn meta_copies_trigger_inner(rel: *mut c_void, trigger: u32) -> Resul
 }
 
 pub(crate) fn meta_edit_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cb: unsafe extern "C" fn(*mut SiftColMetaPageData, *const c_void, bool) -> bool,
     arg: *const c_void,
     skip_rec: bool,
@@ -289,7 +292,7 @@ pub(crate) fn meta_edit_inner(
     Ok(true)
 }
 
-pub(crate) fn meta_set_schema_hash_inner(rel: *mut c_void, hash: u32) -> Result<(), SiftError> {
+pub(crate) fn meta_set_schema_hash_inner(rel: *mut HostRel, hash: u32) -> Result<(), SiftError> {
     let mut x = PgXlog::start(rel, INVALID_BUFFER)?;
     let buf = PgBuf::lock_meta(rel, BUFFER_LOCK_EXCLUSIVE)?;
     let p0 = x.register_owned(buf, 0)?;
@@ -305,7 +308,7 @@ pub(crate) fn meta_set_schema_hash_inner(rel: *mut c_void, hash: u32) -> Result<
 }
 
 pub(crate) fn meta_init_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cb: unsafe extern "C" fn(*mut u8, *mut u8, *mut u8, *const c_void),
     arg: *const c_void,
 ) -> Result<(), SiftError> {
@@ -339,7 +342,7 @@ pub(crate) unsafe fn meta_init_three_pages(
 }
 
 pub(crate) unsafe fn meta_read_direct_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out: *mut SiftColMetaPageData,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -352,7 +355,7 @@ pub(crate) unsafe fn meta_read_direct_try(
 }
 
 pub(crate) unsafe fn meta_upgrade_apply_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     target_minor: u16,
     add_compat: u64,
     err: *mut SiftErrBuf,

@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
@@ -125,7 +125,7 @@ pub(super) struct UncommittedGuard {
     pub committed: bool,
 }
 impl UncommittedGuard {
-    pub(super) unsafe fn new(rel: *mut c_void) -> Result<Self, SiftError> {
+    pub(super) unsafe fn new(rel: *mut HostRel) -> Result<Self, SiftError> {
         let mut p = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
         check_st(
@@ -161,7 +161,7 @@ impl Drop for RemapGuard {
 }
 
 pub(super) struct PartLockRelease {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub part_id: u64,
     pub active: bool,
     pub is_pair: bool,
@@ -182,7 +182,7 @@ impl Drop for PartLockRelease {
 }
 
 pub(super) struct PendRollbackGuard {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub part_id: u64,
     pub key_lo: *const u8,
     pub pend_head: u32,

@@ -4,7 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::granule_state::{
     GranuleColDigest, GranuleState, GranuleStateHeader, SIFT_GRANULE_STATE_MAGIC,
     SIFT_GRANULE_STATE_VERSION, SIFT_GRANULE_STATE_VERSION_LEGACY, SIFT_GSTATE_EXACT_DIGEST,
@@ -203,7 +203,7 @@ pub unsafe fn sift_granule_state_project_digest(
     let cols_off = core::mem::size_of::<GranuleStateHeader>()
         + (hdr.count as usize) * core::mem::size_of::<GranuleState>();
     // SAFETY: `sec` contains `hdr.count` entries followed by `hdr.col_count` column digests.
-    let cols_base = unsafe { sec.cast::<u8>().add(cols_off).cast::<GranuleColDigest>() };
+    let cols_base = unsafe { sec.byte_add(cols_off).cast::<GranuleColDigest>() };
     let mut h0 = 0u64;
     let mut h1 = 0u64;
     let mut any = false;
@@ -245,8 +245,7 @@ pub unsafe fn sift_granule_state_find(
     }
     // SAFETY: entries immediately follow `GranuleStateHeader`.
     let base = unsafe {
-        sec.cast::<u8>()
-            .add(core::mem::size_of::<GranuleStateHeader>())
+        sec.byte_add(core::mem::size_of::<GranuleStateHeader>())
             .cast::<GranuleState>()
     };
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
@@ -334,7 +333,7 @@ pub unsafe fn sift_rs_granule_state_serialize_cols(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_granule_state_read`.
 pub unsafe fn sift_rs_granule_state_read(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     out_ptr: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
@@ -438,7 +437,7 @@ pub unsafe fn sift_rs_granule_state_read(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_granule_state_ensure_compat`.
 pub unsafe fn sift_rs_granule_state_ensure_compat(
-    rel: *mut c_void,
+    rel: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
     crate::guard::host_try(|eb| {
         // SAFETY: SIFT_HOST_TRY-guarded meta check/upgrade.

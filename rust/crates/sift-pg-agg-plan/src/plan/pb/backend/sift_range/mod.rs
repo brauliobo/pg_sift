@@ -105,24 +105,36 @@ pub fn elem_op(ty: u32, strat: i64) -> Result<u64, SiftError> {
     Ok(om)
 }
 
-pub fn nulled_placeholder(placeholder: *mut c_void, root: *mut c_void) -> Result<u64, SiftError> {
+pub fn nulled_placeholder(
+    placeholder: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+) -> Result<u64, SiftError> {
     invoke::call!(
         sift_agg_nulled_placeholder,
         bool_ptr_ptr,
         p2u(placeholder),
-        p2u(root)
+        p2u(root.cast())
     )
 }
 
-pub fn unsafe_relation(root: *mut c_void, rel: *mut c_void, relid: u64) -> Result<u64, SiftError> {
+pub fn unsafe_relation(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut c_void,
+    relid: u64,
+) -> Result<u64, SiftError> {
     let hit = crate::ile::safety::query_has_rls_root_impl(root)?
         || !crate::ile::safety::rel_security_ok_impl(root, rel)?
-        || invoke::call!(sift_agg_reads_other_score, bool_ptr_u32, p2u(root), relid)? != 0;
+        || invoke::call!(
+            sift_agg_reads_other_score,
+            bool_ptr_u32,
+            p2u(root.cast()),
+            relid
+        )? != 0;
     Ok(u64::from(hit))
 }
 
 pub fn stored_source(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     rte: *mut c_void,
 ) -> Result<u64, SiftError> {
@@ -133,7 +145,7 @@ pub fn stored_source(
 }
 
 pub fn relation_flags(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     rte: *mut c_void,
 ) -> Result<u64, SiftError> {
@@ -710,8 +722,11 @@ pub fn write_card_query(
     Ok(())
 }
 
-pub fn rte_has_rls(root: *mut c_void, rte: *mut c_void) -> Result<u64, SiftError> {
-    invoke::call!(agg_rte_has_rls, bool_ptr_ptr, p2u(root), p2u(rte))
+pub fn rte_has_rls(
+    root: *mut sift_abi::HostPlannerInfo,
+    rte: *mut c_void,
+) -> Result<u64, SiftError> {
+    invoke::call!(agg_rte_has_rls, bool_ptr_ptr, p2u(root.cast()), p2u(rte))
 }
 
 #[derive(Debug, Default)]
@@ -727,7 +742,11 @@ pub fn unique_rows(rel: *mut c_void) -> Result<UniqueRowsResult, SiftError> {
     Ok(UniqueRowsResult { bounded, rows })
 }
 
-pub fn unique_relation(root: *mut c_void, rel: *mut c_void, rows: f64) -> Result<u64, SiftError> {
+pub fn unique_relation(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut c_void,
+    rows: f64,
+) -> Result<u64, SiftError> {
     let mut mr = 0u32;
     Ok(u64::from(
         crate::plan::host::inlines::sift_rel_unique_bound(root, rel)?

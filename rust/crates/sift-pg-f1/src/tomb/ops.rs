@@ -193,13 +193,13 @@ pub(crate) unsafe fn pjdir_page_ptr(page: *mut u8) -> *mut CSiftPairJrnlDirPage 
 }
 
 pub(crate) fn pjdir_query(page: *mut u8) -> (bool, bool, u16) {
-    let mut a = SiftF1PgArgs::sub(21).p(0, page.cast());
+    let mut a = SiftF1PgArgs::sub(21).p(0, page);
     pg_query(7, &mut a);
     (a.b[0], a.b[1], a.n[1] as u16)
 }
 
 pub(crate) fn pjdir_seal(page: *mut u8) {
-    let mut a = SiftF1PgArgs::sub(22).p(0, page.cast());
+    let mut a = SiftF1PgArgs::sub(22).p(0, page);
     pg_query(7, &mut a);
 }
 
@@ -216,14 +216,18 @@ pub(crate) unsafe fn pjdir_ents_ptr(page: *mut u8, v2: bool) -> *mut CPairJourna
     unsafe { page.add(SIFT_PAGE_DATA_OFFSET + init_b).cast() }
 }
 
-pub(crate) fn tomb_corrupt_rs(rel: *mut c_void, detail: &str, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn tomb_corrupt_rs(
+    rel: *mut sift_abi::HostRel,
+    detail: &str,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     let rname = rel_name_string(rel);
     let msg = format!("relation \"{rname}\" has a corrupted tombstone log");
     raise_damage_data(rel, &msg, Some(detail), err)
 }
 
 pub(crate) fn f1lt_tomb_corrupt_cstr(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     detail: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -237,7 +241,7 @@ pub(crate) fn f1lt_tomb_corrupt_cstr(
 }
 
 pub(crate) fn store_meta_minor_rs(
-    idx: *mut c_void,
+    idx: *mut sift_abi::HostRel,
     out: &mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -277,7 +281,7 @@ pub(crate) unsafe extern "C" fn stamp_minor_cb(m: *mut c_void, a: *mut c_void) -
     // SAFETY: `m` is `SiftMetaPageData` (minor at offset 6), `a` is `MinorArg`.
     unsafe {
         let ma = &mut *(a.cast::<MinorArg>());
-        let mp = m.cast::<u8>().add(6).cast::<u16>();
+        let mp = m.byte_add(6).cast::<u16>();
         let cur = ptr::read_unaligned(mp);
         if cur >= ma.target {
             return false;
@@ -289,7 +293,7 @@ pub(crate) unsafe extern "C" fn stamp_minor_cb(m: *mut c_void, a: *mut c_void) -
 }
 
 pub(crate) fn store_meta_upgrade_minor_rs(
-    idx: *mut c_void,
+    idx: *mut sift_abi::HostRel,
     target: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -340,7 +344,7 @@ pub(crate) unsafe fn f1lt_srun_cur_init_rs(
 ) -> SiftStatus {
     let run_ptr = if run_idx >= 0 {
         // SAFETY: `s` has valid `runs` array of `CSortRun` (32 bytes each).
-        unsafe { (*s).runs.cast::<u8>().add(run_idx as usize * 32).cast() }
+        unsafe { (*s).runs.byte_add(run_idx as usize * 32).cast() }
     } else {
         ptr::null()
     };
@@ -362,7 +366,7 @@ pub(crate) unsafe fn f1lt_srun_cur_seek_rs(
 ) -> SiftStatus {
     // SAFETY: `s.runs` holds `CSortRun` (32 bytes each).
     unsafe {
-        let run_ptr = (*s).runs.cast::<u8>().add(run_idx as usize * 32).cast();
+        let run_ptr = (*s).runs.byte_add(run_idx as usize * 32).cast();
         sift_srun_cur_seek(c.cast(), run_ptr, lo);
     }
     SiftStatus::Ok
@@ -403,8 +407,7 @@ pub(crate) unsafe fn f1lt_hotm_enter_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF1PgArgs::sub(0)
-        .p(0, hotm_slot.cast())
-        .p(1, cxt)
+        .ptrs((hotm_slot, cxt))
         .u(0, succ)
         .u(1, pred);
     pg_op(10, &mut a, err)
@@ -438,7 +441,7 @@ pub(crate) unsafe fn f1lt_hotm_spill_rs(
 }
 
 pub(crate) unsafe fn f1lt_tomb_table_count_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: *const CSiftSegEntry,
     t: *const CSiftTombLog,
     n_out: *mut u64,
@@ -484,7 +487,7 @@ pub(crate) unsafe fn f1lt_tomb_table_count_rs(
 
 /// Reads and checks a tombstone journal head page.
 pub(crate) fn read_tomb_head(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     blk: u32,
     mode: u32,
     generation: u64,
@@ -495,7 +498,7 @@ pub(crate) fn read_tomb_head(
 }
 
 pub(crate) unsafe fn f1lt_read_tomb_hdr_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: *const CSiftSegEntry,
     out: *mut CTombHdrInfo,
     err: *mut SiftErrBuf,
@@ -531,7 +534,7 @@ pub(crate) unsafe fn f1lt_read_tomb_hdr_rs(
 }
 
 pub(crate) unsafe fn f1lt_read_tomb_page_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     generation: u64,
     blk: u32,
     from: u32,
@@ -608,7 +611,7 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
 }
 
 pub(crate) fn jdir_validate_buf_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     buf: i32,
     generation: u64,
     blk: u32,
@@ -636,7 +639,7 @@ pub(crate) fn jdir_validate_buf_rs(
 }
 
 pub(crate) unsafe fn f1lt_jdir_read_page_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     generation: u64,
     blk: u32,
     from_pos: u16,

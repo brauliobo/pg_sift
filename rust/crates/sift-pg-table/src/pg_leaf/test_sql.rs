@@ -9,7 +9,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use sift_pg_base::pg::externs::{sift_r3_host_mcxt_allocated, sift_r3_host_read_next_fxid};
 
 use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::cd::fold::sift_rs_col_delta_gc;
 use crate::cd::gc_orch::sift_tbl_cd_test_classify_entry;
@@ -51,7 +51,7 @@ struct CPdelLookup {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_plan_index_run(
-    index_rel: *mut c_void,
+    index_rel: *mut HostRel,
     scan: *mut c_void,
     probe_scan: *mut c_void,
     bytes: usize,
@@ -62,7 +62,7 @@ pub unsafe extern "C" fn sift_rs_test_plan_index_run(
     let leaf: c_int = 0;
     let mut probe = CTestPlanProbe {
         rel: index_rel,
-        index: probe_scan,
+        index: probe_scan.cast(),
         table: ptr::null_mut(),
         ref_size,
         last: 0,
@@ -111,7 +111,7 @@ fn write_c_str(out_buf: *mut c_char, cap: usize, s: &str) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_seed(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     budget: i32,
     oldest_out: *mut u64,
 ) -> u64 {
@@ -141,7 +141,7 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_seed(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_plan_table_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *mut c_void,
     bytes: usize,
     ref_size: usize,
@@ -226,8 +226,8 @@ pub unsafe extern "C" fn sift_rs_test_vm_lease_floor(
 #[repr(C)]
 #[derive(Debug)]
 pub struct CTestPlanProbe {
-    pub rel: *mut c_void,
-    pub index: *mut c_void,
+    pub rel: *mut HostRel,
+    pub index: *mut HostRel,
     pub table: *mut c_void,
     pub ref_size: usize,
     pub last: u64,
@@ -260,7 +260,7 @@ struct CF2BatchPrefix {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_filter_pages_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *mut c_void,
     pages: *const usize,
     npages: c_int,
@@ -292,7 +292,7 @@ pub unsafe extern "C" fn sift_rs_test_filter_pages_run(
     })
 }
 
-fn test_open_rel(oid: u32, lock: u32, req: bool) -> Result<*mut c_void, sift_host::SiftError> {
+fn test_open_rel(oid: u32, lock: u32, req: bool) -> Result<*mut HostRel, sift_host::SiftError> {
     let mut io = CSiftF2PgIo {
         a: oid,
         b: lock,
@@ -301,14 +301,14 @@ fn test_open_rel(oid: u32, lock: u32, req: bool) -> Result<*mut c_void, sift_hos
         ..Default::default()
     };
     c_op(34, &mut io)?;
-    Ok(io.p1)
+    Ok(io.p1.cast())
 }
 
-fn test_close_rel(rel: *mut c_void, lock: u32) {
+fn test_close_rel(rel: *mut HostRel, lock: u32) {
     let _ = c_op(
         35,
         &mut CSiftF2PgIo {
-            p1: rel,
+            p1: rel.cast(),
             b: lock,
             ..Default::default()
         },
@@ -317,7 +317,7 @@ fn test_close_rel(rel: *mut c_void, lock: u32) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_body(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     oldest: u64,
     removed_out: *mut i64,
     incomplete_out: *mut bool,
@@ -325,7 +325,7 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_body(
 ) -> SiftStatus {
     ffi_guard!(err, {
         let mut oio = CSiftF2PgIo {
-            p0: rel,
+            p0: rel.cast(),
             b0: true,
             ..Default::default()
         };
@@ -352,14 +352,14 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_body(
         let mut removed = 0i64;
         for &st in unsafe { sift_pg_base::guard::opt_slice(stats, nindexes.max(0) as usize) } {
             if !st.is_null() {
-                let rem = unsafe { *st.cast::<u8>().add(16).cast::<f64>() };
+                let rem = unsafe { *st.byte_add(16).cast::<f64>() };
                 removed += rem as i64;
             }
         }
         let _ = d2_op(
             13,
             &mut CSiftF2PgIo {
-                p0: rel,
+                p0: rel.cast(),
                 a: nindexes as u32,
                 p1: indexes.cast(),
                 b0: false,
@@ -411,7 +411,7 @@ pub unsafe extern "C" fn sift_rs_test_plan_probe_page(arg: *mut c_void, page_p: 
         p.refs += 1;
         p.granules += ng;
         if !p.index.is_null() {
-            unsafe { sift_f2_scan_morsel(p.index, rp.cast(), 0, ng) };
+            unsafe { sift_f2_scan_morsel(p.index.cast(), rp.cast(), 0, ng) };
         } else {
             unsafe {
                 sift_f2_store_scan_morsel(
@@ -472,7 +472,7 @@ pub unsafe extern "C" fn sift_rs_test_set_next_vblock(
         let rel = test_open_rel(oid, 8, false)?;
         let res = (|| -> Result<(), sift_host::SiftError> {
             let mut io = CSiftF2PgIo {
-                p0: rel,
+                p0: rel.cast(),
                 a: 1,
                 u0: next_vb,
                 ..Default::default()

@@ -7,7 +7,7 @@ pub use crate::plan::scope::keys_cube::mm_test;
 
 #[allow(clippy::too_many_arguments)]
 pub fn fn_rel_path(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *const c_void,
     p: *const CScopePlan,
     allow_join: bool,
@@ -112,7 +112,7 @@ pub fn mentions_rel(n: u64, relid: u32) -> Result<bool, SiftError> {
 }
 
 pub fn fn_rel_isolated(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     map_rel: *const c_void,
     all_rels: u64,
 ) -> Result<bool, SiftError> {
@@ -146,7 +146,7 @@ pub fn fn_rel_isolated(
 }
 
 pub fn map_each_setup(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     semi: *const CSiftScopeSemi,
     map_rel_out: &mut *mut c_void,
     period_rel_out: &mut *mut c_void,
@@ -194,7 +194,7 @@ pub fn map_each_setup(
     let nm = bms_count(no_mp)?;
     let jlen = pg(10, p2u(root), 0, 2)?[0] as i32;
     if nm < 2
-        || (!period_rel.is_null() && (nm != 2 || outer_join(root)?))
+        || (!period_rel.is_null() && (nm != 2 || outer_join(root.cast())?))
         || jlen >= nm + i32::from(folded != 0)
     {
         return Ok(false);
@@ -206,7 +206,7 @@ pub fn map_each_setup(
 }
 
 pub fn map_fact_ji_check(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     fact: *const c_void,
     pairs: *const c_void,
     period_rel: *const c_void,

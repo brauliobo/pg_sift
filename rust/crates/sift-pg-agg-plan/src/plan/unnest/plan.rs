@@ -41,9 +41,12 @@ pub use crate::plan::unnest::plan_cost::unnest_read_share_inner;
 pub const UNNEST_FLOOR_ROWS: f64 = 100.0;
 pub use crate::plan::consts::SIFT_COL_ARRLEN_LANES_BYTE as SIFT_COL_ARRLEN_LANES;
 
-pub fn join_kind(root: *mut c_void, elem_rti: i32) -> Result<(bool, bool), SiftError> {
+pub fn join_kind(
+    root: *mut sift_abi::HostPlannerInfo,
+    elem_rti: i32,
+) -> Result<(bool, bool), SiftError> {
     let mut pr = SiftUnPgReq::default();
-    pr.p[0] = root;
+    pr.p[0] = root.cast();
     let ji = plan_op(3, pr)?.p[5];
     let mut left = false;
     for i in 0..list_len(ji)? {
@@ -58,7 +61,7 @@ pub fn join_kind(root: *mut c_void, elem_rti: i32) -> Result<(bool, bool), SiftE
 }
 
 pub fn quals_in_order_inner(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     infos: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     let mut ordered = ptr::null_mut();
@@ -67,7 +70,7 @@ pub fn quals_in_order_inner(
         let rin = node_inspect(ri)?;
         let mut cr = SiftUnPgReq::default();
         cr.p[0] = rin.ptrs[0];
-        cr.p[1] = root;
+        cr.p[1] = root.cast();
         let c_pt = cat_op(31, cr)?.f64s[1];
         let olen = list_len(ordered)?;
         let mut at = 0;
@@ -75,7 +78,7 @@ pub fn quals_in_order_inner(
             let ori = node_inspect(list_nth(ordered, at)?)?;
             let mut or = SiftUnPgReq::default();
             or.p[0] = ori.ptrs[0];
-            or.p[1] = root;
+            or.p[1] = root.cast();
             if c_pt < cat_op(31, or)?.f64s[1] {
                 break;
             }
@@ -92,7 +95,7 @@ pub fn quals_in_order_inner(
 /// `root` and `infos` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_quals_in_order(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     infos: *mut c_void,
 ) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || quals_in_order_inner(root, infos))
@@ -296,7 +299,7 @@ pub unsafe fn where_order_unsafe_inner(
     // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         if !(*pv.tests).is_null() {
-            let ordered = quals_in_order_inner(*pv.root, rinfos)?;
+            let ordered = quals_in_order_inner((*pv.root).cast(), rinfos)?;
             for i in 0..list_len(ordered)? {
                 let ri_ptr = list_nth(ordered, i)?;
                 let ri = node_inspect(ri_ptr)?;
@@ -351,7 +354,7 @@ pub unsafe fn unnest_where_inner(p: *mut c_void) -> Result<bool, SiftError> {
         let mut rr = SiftUnPgReq::default();
         rr.p[0] = *pv.rel;
         let br = plan_op(5, rr)?.p[3];
-        let ordered = quals_in_order_inner(*pv.root, br)?;
+        let ordered = quals_in_order_inner((*pv.root).cast(), br)?;
         for i in 0..list_len(ordered)? {
             let ri_ptr = list_nth(ordered, i)?;
             if !unnest_test_ri_inner(p, ri_ptr)? {
@@ -551,7 +554,7 @@ pub unsafe extern "C" fn sift_agg_unnest_filter_as_case(
             if node_inspect(expr)?.tag == TAG_VAR
                 || expr_type(expr)? != FLOAT8OID
                 || !bms_equal(
-                    pull_varnos(*pv.root, list_make2(an.ptrs[1], expr)?)?,
+                    pull_varnos((*pv.root).cast(), list_make2(an.ptrs[1], expr)?)?,
                     bms_make_singleton(elem_id)?,
                 )?
             {

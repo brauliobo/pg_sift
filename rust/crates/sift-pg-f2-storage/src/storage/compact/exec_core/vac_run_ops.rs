@@ -385,7 +385,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
                 sift_mem_release_os(sift_maint_worker_budget_bytes(1, 1));
             }
             50 => {
-                let _ = sift_compact_merge_neighbours(vr.rel);
+                let _ = sift_compact_merge_neighbours(vr.rel.cast());
             }
             51 => sift_vacuum_say_deferred((*vr.info).message_level, mr.u0),
             52 => sift_f2_pace_pay(),

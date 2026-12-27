@@ -2,7 +2,7 @@
 
 use crate::index_access::guarded_call;
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_FIELDS;
 use sift_host::SiftError;
 
@@ -163,8 +163,8 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     static sift_test_dict_max: c_int;
     pub(crate) fn bm25a_build_table_scan_try(
-        heap: *mut c_void,
-        index: *mut c_void,
+        heap: *mut HostRel,
+        index: *mut HostRel,
         info: *mut c_void,
         shared: *mut c_void,
         progress: bool,
@@ -179,7 +179,7 @@ unsafe extern "C" {
 pub(crate) unsafe fn bm25a_ranges_exec_write_try(
     shared: *mut c_void,
     pcxt: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     wt: *mut c_void,
     runs: *mut *mut c_void,
     nruns: c_int,
@@ -222,20 +222,20 @@ use sift_pg_core::sys::runtime::spool::sift_spool_arena_size;
 
 /* ---- Build leaves (bm25a_leaf_build) ---- */
 
-pub(crate) unsafe fn bm25a_build_check_heap_try(heap: *mut c_void) -> Result<(), SiftError> {
-    unsafe { Bm25aCall::new([heap]).invoke(bm25a_leaf_build, 0) }?;
+pub(crate) unsafe fn bm25a_build_check_heap_try(heap: *mut HostRel) -> Result<(), SiftError> {
+    unsafe { Bm25aCall::new((heap,)).invoke(bm25a_leaf_build, 0) }?;
     Ok(())
 }
-pub(crate) unsafe fn bm25a_build_heap_reltuples(heap: *mut c_void) -> f64 {
-    let a = Bm25aCall::new([heap]);
+pub(crate) unsafe fn bm25a_build_heap_reltuples(heap: *mut HostRel) -> f64 {
+    let a = Bm25aCall::new((heap,));
     unsafe { a.invoke_infallible(bm25a_leaf_build, 1).f[0] }
 }
 pub(crate) unsafe fn bm25a_build_index_info_par_workers(info: *mut c_void) -> c_int {
-    let a = Bm25aCall::new([info]);
+    let a = Bm25aCall::new((info,));
     unsafe { a.invoke_infallible(bm25a_leaf_build, 2).i[0] as c_int }
 }
 pub(crate) unsafe fn bm25a_build_index_info_concurrent(info: *mut c_void) -> bool {
-    let a = Bm25aCall::new([info]);
+    let a = Bm25aCall::new((info,));
     unsafe { a.invoke_infallible(bm25a_leaf_build, 2).b[0] }
 }
 pub(crate) unsafe fn bm25a_build_progress_mem(scan_bytes: usize, budget: usize, spills: u64) {
@@ -375,13 +375,13 @@ pub(crate) unsafe fn bm25a_build_runs_write_tracked_try(
 pub(crate) unsafe fn bm25a_build_analyzer_set_budget(an: *mut c_void, budget: usize) {
     unsafe { crate::analyze::sift_analyzer_set_build_budget(an.cast(), budget) };
 }
-pub(crate) unsafe fn bm25a_build_key_space(index: *mut c_void) -> usize {
-    let a = Bm25aCall::new([index]);
+pub(crate) unsafe fn bm25a_build_key_space(index: *mut HostRel) -> usize {
+    let a = Bm25aCall::new((index,));
     unsafe { a.invoke_infallible(bm25a_leaf_build, 22).u[0] as usize }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_build_doc_sizes_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     keys: *const c_void,
     values: *const u64,
     isnull: *const bool,
@@ -392,15 +392,15 @@ pub(crate) unsafe fn bm25a_build_doc_sizes_try(
     convert_out: &mut bool,
 ) -> Result<(), SiftError> {
     let a = unsafe {
-        Bm25aCall::new([
+        Bm25aCall::new((
             index,
             keys.cast_mut(),
-            values.cast_mut().cast(),
-            isnull.cast_mut().cast(),
-            raw_sizes.cast(),
-            toast_sizes.cast(),
-            ext_comp.cast(),
-        ])
+            values.cast_mut(),
+            isnull.cast_mut(),
+            raw_sizes,
+            toast_sizes,
+            ext_comp,
+        ))
         .invoke(bm25a_leaf_build, 23)
     }?;
     *nvalid_out = a.i[0] as c_int;
@@ -411,12 +411,12 @@ pub(crate) unsafe fn bm25a_build_wt_finish_try(wt: *mut c_void) -> Result<(), Si
     guarded_call(|| unsafe { crate::bm25_host::sift_wt_finish(wt) })
 }
 pub(crate) unsafe fn bm25a_build_publish_dir_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     segs: *const SiftSegEntry,
     nsegs: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        Bm25aCall::new([index, segs.cast_mut().cast()])
+        Bm25aCall::new((index, segs.cast_mut()))
             .ints([i64::from(nsegs)])
             .invoke(bm25a_leaf_build, 26)
     }?;
@@ -427,7 +427,7 @@ pub(crate) unsafe fn bm25a_build_result_alloc_try(
     index_tuples: f64,
 ) -> Result<*mut c_void, SiftError> {
     let a = unsafe {
-        Bm25aCall::new([])
+        Bm25aCall::new(())
             .floats([heap_tuples, index_tuples])
             .invoke(bm25a_leaf_build, 27)
     }?;
@@ -510,11 +510,11 @@ pub(crate) unsafe fn bm25a_build_shared_info(
     ldr: *const c_void,
     out: *mut Bm25aSharedInfo,
 ) {
-    let a = Bm25aCall::new([shared.cast_mut(), ldr.cast_mut(), out.cast()]);
+    let a = Bm25aCall::new((shared.cast_mut(), ldr.cast_mut(), out));
     unsafe { a.invoke_infallible(bm25a_leaf_build, 40) };
 }
 pub(crate) unsafe fn bm25a_build_par_add_counts(shared: *mut c_void, reltuples: f64, indexed: f64) {
-    let a = Bm25aCall::new([shared]).floats([reltuples, indexed]);
+    let a = Bm25aCall::new((shared,)).floats([reltuples, indexed]);
     unsafe { a.invoke_infallible(bm25a_leaf_build, 41) };
 }
 #[allow(clippy::too_many_arguments)]
@@ -524,18 +524,18 @@ pub(crate) unsafe fn bm25a_build_worker_begin_try(
     out_w: *mut *mut c_void,
     out_shared: *mut *mut c_void,
     out_part: *mut *mut c_void,
-    out_heap: *mut *mut c_void,
-    out_index: *mut *mut c_void,
+    out_heap: *mut *mut HostRel,
+    out_index: *mut *mut HostRel,
     out_info: *mut *mut c_void,
     worker_num_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    let a = unsafe { Bm25aCall::new([seg, toc]).invoke(bm25a_leaf_build, 44) }?;
+    let a = unsafe { Bm25aCall::new((seg, toc)).invoke(bm25a_leaf_build, 44) }?;
     unsafe {
         *out_w = a.p[2];
         *out_shared = a.p[3];
         *out_part = a.p[4];
-        *out_heap = a.p[5];
-        *out_index = a.p[6];
+        *out_heap = a.p[5].cast();
+        *out_index = a.p[6].cast();
         *out_info = a.p[7];
         *worker_num_out = a.i[0] as c_int;
     };

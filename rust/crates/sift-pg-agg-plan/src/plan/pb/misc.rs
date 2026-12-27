@@ -215,7 +215,7 @@ pub fn cut_desc_rs(buf: *mut c_void, a: *const c_void) -> Result<(), SiftError> 
 // ============================================================================
 
 pub fn hybrid_par_shape_ok_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     rte: *mut c_void,
     for_agg: bool,
@@ -228,7 +228,14 @@ pub fn hybrid_par_shape_ok_rs(
     let ri = query::rel_info(rel);
     let pi = query::planner_info(root);
     let qi = query::query_info(pi.parse);
-    let secured = pb_op2(backend::core_ops::path_properties::hybrid_par, 0, root, rel)?.u[0] != 0;
+    let secured = pb_op2(
+        backend::core_ops::path_properties::hybrid_par,
+        0,
+        root.cast(),
+        rel,
+    )?
+    .u[0]
+        != 0;
     let (rtekind, relkind, inh, tablesample, security_quals) = (
         rti.kind,
         rti.relkind,
@@ -263,7 +270,7 @@ pub fn hybrid_par_shape_ok_rs(
 
 #[allow(clippy::too_many_arguments)]
 pub fn hybrid_par_can_parallel_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     disjunct: bool,
     ranked: bool,
@@ -290,18 +297,23 @@ pub fn hybrid_par_can_parallel_rs(
     if !par_mode_ok || !consider_par {
         return Ok(false);
     }
-    let se = pb_op2(backend::core_ops::path_properties::hybrid_par, 1, root, rel)?;
+    let se = pb_op2(
+        backend::core_ops::path_properties::hybrid_par,
+        1,
+        root.cast(),
+        rel,
+    )?;
     if se.u[0] != 0 {
         return Ok(false);
     }
-    Ok((pg_leaf::parallel_safe(root, queries)? != 0)
-        && (pg_leaf::parallel_safe(root, quals)? != 0)
-        && (pg_leaf::parallel_safe(root, clauses)? != 0)
-        && (pg_leaf::parallel_safe(root, reltarget_exprs)? != 0))
+    Ok((pg_leaf::parallel_safe(root.cast(), queries)? != 0)
+        && (pg_leaf::parallel_safe(root.cast(), quals)? != 0)
+        && (pg_leaf::parallel_safe(root.cast(), clauses)? != 0)
+        && (pg_leaf::parallel_safe(root.cast(), reltarget_exprs)? != 0))
 }
 
 pub fn hybrid_par_add_partial_rs(
-    _root: *mut c_void,
+    _root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     text_ix: *mut c_void,
     serial: *const c_void,

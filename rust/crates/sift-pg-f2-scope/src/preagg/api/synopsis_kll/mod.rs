@@ -88,7 +88,7 @@ use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use crate::f2::preagg::api::am_bridge::sift_col_meta_read;
 
 #[inline]
-pub(crate) unsafe fn sift_horizon_read_guard(rel: *mut c_void) -> bool {
+pub(crate) unsafe fn sift_horizon_read_guard(rel: *mut sift_abi::HostRel) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_horizon_read_guard(rel) }
 }
@@ -111,7 +111,7 @@ const _: () = assert!(size_of::<CPreaggVisibleParts>() == 24);
 /// `rel` and `part` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_summary_open(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
 ) -> *const CPreaggPart {
     // SAFETY: zero live `Drop` locals across PG calls.
@@ -156,7 +156,7 @@ pub unsafe extern "C" fn sift_preagg_summary_open(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_sample_soa_cube(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
     k: c_int,
     fallback: f64,
@@ -253,7 +253,7 @@ pub unsafe extern "C" fn sift_preagg_sample_soa_cube(
 }
 
 unsafe fn collect_sample_records(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     root_blk: u32,
     root_gen: u64,
@@ -368,7 +368,7 @@ unsafe fn collect_sample_records(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     root_blk: u32,
     root_gen: u64,
@@ -560,10 +560,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_apply(
         let tail_ptr = if valid && syn_bytes > 0 {
             ptr::copy_nonoverlapping(syn.cast::<u8>(), (&raw mut out_syn).cast::<u8>(), syn_bytes);
             // SIFT_COL_META(page) == (char*)page + SizeOfPageHeaderData (24).
-            let m = &*page
-                .cast::<u8>()
-                .add(24)
-                .cast::<super::abi::CColMetaPageData>();
+            let m = &*page.byte_add(24).cast::<super::abi::CColMetaPageData>();
             out_syn.hdr.derived_link_gen = m.derived_link_gen;
             out_syn.hdr.derived_link_blk = m.derived_link_blk;
             out_syn.hdr.nderived_links = m.nderived_links;
@@ -625,8 +622,7 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_decode(
             && hdr.derived_link_blk == m.derived_link_blk
             && hdr.nderived_links == m.nderived_links;
         let crc_ok = tail_len >= crc_from
-            && sift_crc32c(tail.cast::<u8>().add(crc_from).cast(), tail_len - crc_from)
-                == hdr.crc32c;
+            && sift_crc32c(tail.byte_add(crc_from).cast(), tail_len - crc_from) == hdr.crc32c;
         if cube_size == 0 || !links_ok || !crc_ok {
             return false;
         }
@@ -651,7 +647,7 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_decode(
 /// `index` must be a valid `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cost_synopsis_read_meta(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     syn_out: *mut SiftPreaggCostSynopsisC,
     has_syn_out: *mut bool,
 ) -> super::abi::CColMetaPageData {
@@ -701,7 +697,7 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_to_family_meta(
 /* ---- 2. Quantile KLL sketch folding replacing col/f2/preagg/quantile.c ---- */
 
 unsafe fn kll_fold_part(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     record: *const SiftDerivedRecord,
     leaf: c_int,
     sketch: *mut c_void,
@@ -763,8 +759,8 @@ unsafe fn kll_fold_part(
 
 #[repr(C)]
 struct QuantileFoldCtx {
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     binding: *const c_void,
     leaf: c_int,
     snap: *mut c_void,
@@ -791,8 +787,13 @@ unsafe extern "C" fn quantile_fold_cb(arg: *mut c_void) {
             }
             let identity = sift_derived_identity(binding, ctx.index);
             let meta = sift_col_meta_read(ctx.index);
-            let visible =
-                sift_agg_preagg_visible_parts(ctx.heap, binding.rel, ctx.snap, &mut plan, u64::MAX);
+            let visible = sift_agg_preagg_visible_parts(
+                ctx.heap,
+                binding.rel.cast(),
+                ctx.snap,
+                &mut plan,
+                u64::MAX,
+            );
             if visible.nclean != visible.nparts {
                 break 'done;
             }
@@ -857,7 +858,7 @@ unsafe extern "C" fn quantile_fold_cb(arg: *mut c_void) {
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_index_kll(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     indexoid: u32,
     att: i16,
     snap: *mut c_void,
@@ -866,7 +867,7 @@ pub unsafe extern "C" fn sift_preagg_index_kll(
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let mut base: *mut c_void = ptr::null_mut();
-        let mut index: *mut c_void = ptr::null_mut();
+        let mut index: *mut sift_abi::HostRel = ptr::null_mut();
         let mut binding_buf = [0u8; 64];
         let mut leaf: c_int = -1;
         if !sift_host_preagg_kll_open(

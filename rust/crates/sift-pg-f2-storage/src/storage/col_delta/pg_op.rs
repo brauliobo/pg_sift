@@ -2,7 +2,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::{CCdScanInfo, CF2KeyRange};
 use crate::f2::manifest::col_delta_types::CSiftColDeltaStage;
@@ -18,7 +18,7 @@ use sift_pg_agg_exec::abi::pg_sys::GetMemoryChunkSpace;
 unsafe extern "C" {
     pub(crate) fn sift_cd_pg_mcxt_op(op: c_int, cx: *mut c_void) -> *mut c_void;
     pub fn sift_cd_pg_rel_info(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         loc: *mut CRelFileLocator,
         is_index: *mut bool,
         is_unique: *mut bool,
@@ -36,7 +36,7 @@ unsafe extern "C" {
         open_max_out: *mut c_int,
     );
     pub(crate) fn sift_cd_pg_restore_open_try(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         out: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -52,7 +52,7 @@ unsafe extern "C" {
     pub(crate) fn sift_cd_pg_restore_close_try(rc: *mut c_void, err: *mut SiftErrBuf)
     -> SiftStatus;
     pub(crate) fn sift_cd_pg_col_info(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         r_in: *const c_void,
         attno: c_int,
         shred_out: *mut *mut c_void,
@@ -71,7 +71,7 @@ unsafe extern "C" {
         routing_part_id_out: *mut u64,
     );
     pub(crate) fn sift_cd_pg_stage_peek_route(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         st_arg: *mut c_void,
         key_lo: *const u8,
         err: *mut SiftErrBuf,
@@ -105,7 +105,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(crate) fn sift_cd_pg_l0_scan_try(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         part_id: u32,
         l0_head: u32,
         on_page: unsafe extern "C" fn(*mut c_void, u32, *const c_char),
@@ -123,9 +123,9 @@ unsafe extern "C" {
         index_out: *mut *mut c_void,
         range_out: *mut *const CF2KeyRange,
     ) -> *const CSiftF2Rel;
-    pub(crate) fn sift_cd_pg_rel_name(rel: *mut c_void) -> *const c_char;
+    pub(crate) fn sift_cd_pg_rel_name(rel: *mut sift_abi::HostRel) -> *const c_char;
     pub(crate) fn sift_cd_pg_corrupt_try(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         msg: *const c_char,
         part_id: u64,
         has_part: bool,
@@ -133,21 +133,21 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(crate) fn sift_cd_pg_locate_gate();
     pub(crate) fn sift_cd_pg_moved_gate();
-    fn sift_col_options_skip_index(rel: *mut c_void) -> *const c_char;
-    fn sift_col_options_time_slice(rel: *mut c_void) -> *const c_char;
+    fn sift_col_options_skip_index(rel: *mut sift_abi::HostRel) -> *const c_char;
+    fn sift_col_options_time_slice(rel: *mut sift_abi::HostRel) -> *const c_char;
 
 }
 use crate::pg::externs::sift_f2_invalidator_register;
 
 #[inline]
-unsafe fn sift_col_rel_private(rel: *mut c_void, cx: *mut c_void) -> *const c_void {
+unsafe fn sift_col_rel_private(rel: *mut HostRel, cx: *mut c_void) -> *const c_void {
     (unsafe { crate::host::sift_col_rel_private(rel, cx) })
         .cast_const()
         .cast()
 }
 
 #[inline]
-pub(crate) unsafe fn sift_col_track_on(rel: *mut c_void) -> bool {
+pub(crate) unsafe fn sift_col_track_on(rel: *mut HostRel) -> bool {
     unsafe { crate::host::sift_col_track_on(rel) }
 }
 
@@ -229,7 +229,7 @@ pub(crate) unsafe fn sift_cd_pg_remap_init_try(
 }
 
 pub(crate) unsafe fn sift_cd_pg_host_load_info_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cx: *mut c_void,
     r_out: *mut *const c_void,
     f_out: *mut *const CSiftF2Rel,
@@ -250,7 +250,7 @@ pub(crate) unsafe fn sift_cd_pg_host_load_info_try(
 }
 
 pub(crate) unsafe fn sift_cd_pg_horizon_pinned_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pinned_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -268,7 +268,7 @@ pub(crate) unsafe fn sift_cd_pg_horizon_pinned_try(
 }
 
 pub(crate) unsafe fn sift_cd_pg_serial_err_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     recycled: bool,
     part_id: u64,
     err: *mut SiftErrBuf,

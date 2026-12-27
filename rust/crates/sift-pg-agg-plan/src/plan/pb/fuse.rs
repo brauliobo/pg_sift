@@ -340,7 +340,7 @@ pub fn fuse_prep_pass_rs(
         backend::jstar_fuse::fuse::op_qual_fuse,
         SiftPbLeafArgs::default()
             .with_u(&[17, u64::from(same_keys)])
-            .with_p(&[ps, cx, src.cast_mut(), quals, nkeys_out.cast()]),
+            .ptrs((ps, cx, src.cast_mut(), quals, nkeys_out)),
     )?;
     let keys = ks.p[0];
 
@@ -359,7 +359,7 @@ pub fn fuse_prep_pass_rs(
             backend::jstar_fuse::fuse::op_qual_fuse,
             SiftPbLeafArgs::default()
                 .with_u(&[18])
-                .with_p(&[cx, arms, own])
+                .ptrs((cx, arms, own))
                 .with_i(&[i as i64]),
         )?;
     }

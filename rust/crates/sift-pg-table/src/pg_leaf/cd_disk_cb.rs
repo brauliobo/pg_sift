@@ -337,7 +337,7 @@ pub unsafe fn sift_col_delta_disk_writer(d_p: *mut c_void) -> CSiftColDeltaWrite
         7,
         &mut CSiftF2PgIo {
             a: 12,
-            p0: d.rel,
+            p0: d.rel.cast(),
             p1: d.new_pages.as_mut_ptr().cast(),
             ..Default::default()
         },

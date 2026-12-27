@@ -107,7 +107,7 @@ pub(crate) fn preagg_request_lookup_rs(journal: *mut c_void) -> Result<(), SiftE
                         PDL_DTRIG_LOOKUP_JOURNAL,
                     );
                 }
-                derived_request_delayed_rs(index)?;
+                derived_request_delayed_rs(index.cast())?;
             }
             Ok(())
         })();
@@ -120,7 +120,7 @@ pub(crate) fn preagg_request_lookup_rs(journal: *mut c_void) -> Result<(), SiftE
 
 pub(super) struct CondParseCtx {
     is_raw: bool,
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     att_leaf: *const i16,
     schema: *const CColSchema,
     first: *const c_int,
@@ -147,7 +147,8 @@ pub(super) fn resolve_cond_leaf(
         if name.is_null() {
             return Ok(-1);
         }
-        let an = sift_pdl_pg_get_attnum(name.cast_mut().cast(), u64::from(rel_oid(ctx.heap)))?;
+        let an =
+            sift_pdl_pg_get_attnum(name.cast_mut().cast(), u64::from(rel_oid(ctx.heap.cast())))?;
         let att = an as i16;
         let leaf = if att > 0 {
             i32::from(unsafe { *ctx.att_leaf.add(att as usize) })
@@ -353,7 +354,7 @@ pub(super) fn parse_cond_node(
 
 pub(crate) fn preagg_cond_parse_raw_rs(
     raw_expr: *const c_void,
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     att_leaf: *const i16,
     schema: *const CColSchema,
     out: &mut SiftPreaggCondPredC,
@@ -377,10 +378,10 @@ pub(crate) fn preagg_cond_parse_raw_rs(
 /* ---- C-ABI Exports & Rust-internal Bridge Helpers ---- */
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_pdl_preagg_hash(index: *mut c_void, out: *mut c_void) {
+pub unsafe extern "C" fn sift_rs_pdl_preagg_hash(index: *mut sift_abi::HostRel, out: *mut c_void) {
     pg_call(|| {
-        let mut s = format!(" {}", preagg_index_granularity_rs(index));
-        let opts = rel_options(index).cast::<CPdlPreaggIndexOptions>();
+        let mut s = format!(" {}", preagg_index_granularity_rs(index.cast()));
+        let opts = rel_options(index.cast()).cast::<CPdlPreaggIndexOptions>();
         if !opts.is_null() {
             let o = unsafe { &*opts };
             let fields = [
@@ -417,8 +418,8 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_col_delta_bloom(spec: *const c_void)
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_preagg_index_granularity(index: *mut c_void) -> c_int {
-    preagg_index_granularity_rs(index)
+pub unsafe extern "C" fn sift_preagg_index_granularity(index: *mut sift_abi::HostRel) -> c_int {
+    preagg_index_granularity_rs(index.cast())
 }
 
 pub(crate) unsafe fn sift_host_preagg_verdict_cert_get(
@@ -474,10 +475,10 @@ pub(crate) unsafe fn sift_host_preagg_verdict_cert_info(
     true
 }
 
-pub(crate) unsafe fn sift_preagg_verdict(index: *mut c_void) -> *mut SiftJournalVerdict {
+pub(crate) unsafe fn sift_preagg_verdict(index: *mut sift_abi::HostRel) -> *mut SiftJournalVerdict {
     pg_call_val(|| {
         f2c_phase_visit(167);
-        let opt = rel_options(index).cast::<CPdlPreaggIndexOptions>();
+        let opt = rel_options(index.cast()).cast::<CPdlPreaggIndexOptions>();
         if opt.is_null() || unsafe { (*opt).list_lookup == 0 } {
             return Ok(ptr::null_mut());
         }

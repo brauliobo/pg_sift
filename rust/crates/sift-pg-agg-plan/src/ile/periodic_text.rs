@@ -13,7 +13,7 @@ use core::ptr;
 
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::{TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::guard::host_try;
@@ -484,7 +484,7 @@ pub unsafe extern "C" fn sift_agg_text_clause(rel: *mut c_void, ri: *mut c_void)
 }
 
 pub unsafe extern "C" fn sift_agg_search_key_first(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     postings: f64,
 ) -> bool {
@@ -587,8 +587,8 @@ struct RsAggText {
     own: *mut c_void,
     cx: *mut c_void,
     tmp: *mut c_void,
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     ist: *mut c_void,
     run: *mut c_void,
     plans: Vec<*mut c_void>,
@@ -785,7 +785,7 @@ unsafe extern "C" fn text_scored_next(arg: *mut c_void, key: *mut u64, score: *m
 
 fn text_heap_begin(
     t: &mut RsAggText,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     snap: *mut c_void,
     plan: *const c_void,
 ) -> Result<(), SiftError> {
@@ -810,7 +810,7 @@ fn text_heap_begin(
 
 pub unsafe extern "C" fn sift_agg_text_open(
     spec: *const CSiftAggSpec,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     snap: *mut c_void,
     parent: *mut c_void,
 ) -> *mut c_void {
@@ -832,7 +832,7 @@ pub unsafe extern "C" fn sift_agg_text_open(
                 own: ptr::null_mut(),
                 cx,
                 tmp: ptr::null_mut(),
-                index,
+                index: index.cast(),
                 heap: ptr::null_mut(),
                 ist,
                 run: ptr::null_mut(),

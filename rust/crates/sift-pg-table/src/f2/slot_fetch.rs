@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::common::{TABLE_ERR_SERIALIZATION_FAILURE, cstr_str, raise_pg_err};
 
@@ -39,7 +39,7 @@ pub unsafe fn sift_rs_f2_slot_patch_datum(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_slot_store(
     slot: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     gb: *mut c_void,
     row: u16,
@@ -81,7 +81,7 @@ pub unsafe fn sift_rs_f2_slot_store(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_slot_store_packed(
     slot: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     pin: *mut c_void,
     granule_id: u32,
@@ -128,7 +128,7 @@ fn fetch_one_rs(
     snap: *mut c_void,
     slot: *mut c_void,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut rel: *mut c_void = ptr::null_mut();
+    let mut rel: *mut HostRel = ptr::null_mut();
     unsafe { ft_prepare_one_try(f, tid, snap, slot, &mut rel) }?;
     for _ in 0..SIFT_POINT_FETCH_MAX_RETRIES {
         let mut res: c_int = -1;
@@ -171,7 +171,7 @@ pub unsafe fn sift_rs_tbl_f2_index_fetch_tuple(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_tuple_fetch_row_version(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     packed: u64,
     snap: *mut c_void,
     slot: *mut c_void,
@@ -193,7 +193,7 @@ pub unsafe fn sift_rs_tbl_f2_tuple_fetch_row_version(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_store_locked_row(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     loc: *mut c_void,
     slot: *mut c_void,

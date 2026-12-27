@@ -6,17 +6,17 @@ pub(super) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 #[inline]
 pub(super) unsafe fn sift_derived_identity(
     base: *const super::super::abi::CDerivedBase,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
 ) -> SiftDerivedLinkHeader {
     unsafe { crate::f2::preagg::pdl_pg::derived_bind::sift_derived_identity(base.cast(), index) }
 }
 #[inline]
 pub(super) unsafe fn sift_host_preagg_kll_open(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     indexoid: u32,
     att: i16,
     base_out: *mut *mut c_void,
-    index_out: *mut *mut c_void,
+    index_out: *mut *mut sift_abi::HostRel,
     binding_buf: *mut c_void,
     leaf_out: *mut c_int,
 ) -> bool {
@@ -41,7 +41,7 @@ pub(super) use crate::f2::preagg::api::am_bridge::sift_part_open_desc;
 
 #[inline]
 pub(super) unsafe fn sift_col_meta_read_tail(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     tail_buf: *mut c_void,
     tail_cap: usize,
     tail_len_out: *mut usize,
@@ -57,13 +57,16 @@ pub(super) unsafe fn sift_col_meta_read_tail(
 }
 
 #[inline]
-pub(super) unsafe fn sift_plan_cache_get(rel: *mut c_void, mcxt: *mut c_void) -> *const c_void {
+pub(super) unsafe fn sift_plan_cache_get(
+    rel: *mut sift_abi::HostRel,
+    mcxt: *mut c_void,
+) -> *const c_void {
     unsafe { (crate::host::sift_plan_cache_get(rel, mcxt)).cast() }
 }
 
 #[inline]
 pub(super) unsafe fn sift_plan_ensure_hydrated(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     plan_p: *mut *const c_void,
     mcxt: *mut c_void,
 ) {
@@ -72,7 +75,7 @@ pub(super) unsafe fn sift_plan_ensure_hydrated(
 
 #[inline]
 pub(super) unsafe fn sift_plan_has_l0(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     plan_p: *mut *const c_void,
     mcxt: *mut c_void,
 ) -> bool {
@@ -81,7 +84,7 @@ pub(super) unsafe fn sift_plan_has_l0(
 
 #[inline]
 pub(super) unsafe fn sift_agg_preagg_visible_parts(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     base: *mut c_void,
     snap: *mut c_void,
     plan_p: *mut *const c_void,

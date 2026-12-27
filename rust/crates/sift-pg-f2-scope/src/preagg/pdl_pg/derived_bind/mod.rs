@@ -55,13 +55,13 @@ pub(super) fn map_leaves(heap: *const c_void, base: &mut CDerivedBase) -> bool {
     let store = base.store.cast::<c_void>();
     let snatts = sift_pdl_store_natts(store);
     let att_first = sift_pdl_store_first(store);
-    let indkey = if base.rel == heap.cast_mut() {
+    let indkey = if base.rel == heap.cast_mut().cast() {
         ptr::null()
     } else {
-        sift_pdl_indkey(base.rel)
+        sift_pdl_indkey(base.rel.cast())
     };
     for a in 1..=snatts {
-        let att = if base.rel == heap.cast_mut() {
+        let att = if base.rel == heap.cast_mut().cast() {
             a
         } else {
             // SAFETY: `a - 1 < snatts <= indnatts`.
@@ -126,21 +126,21 @@ pub(super) fn required_columns(
     Ok(out)
 }
 
-pub(super) fn index_ident_str(rel: *mut c_void) -> Result<String, SiftError> {
-    let a = sift_pdl_pg_index_ident(rel)?;
+pub(super) fn index_ident_str(rel: *mut sift_abi::HostRel) -> Result<String, SiftError> {
+    let a = sift_pdl_pg_index_ident(rel.cast())?;
     Ok(unsafe { cstr_to_str(a) }.to_owned())
 }
 
 pub(super) fn covering(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: &mut CDerivedBase,
     predicate: *mut c_void,
     mut reject: Option<&mut BaseReject>,
 ) -> Result<bool, SiftError> {
-    let ops = derived_ops_rs(index)?;
-    let bname = rel_name(base.rel);
-    if base.rel != heap && (rel_indflags(base.rel) & 3) != 3 {
+    let ops = derived_ops_rs(index.cast())?;
+    let bname = rel_name(base.rel.cast());
+    if base.rel != heap && (rel_indflags(base.rel.cast()) & 3) != 3 {
         if let Some(r) = reject.as_deref_mut() {
             r.code = PDL_ERR_OBJ_NOT_IN_STATE;
             r.msg = Some(format!("base index \"{bname}\" is not valid"));
@@ -152,9 +152,9 @@ pub(super) fn covering(
         return Ok(false);
     }
     let mut peek = CPdlMetaPeek::default();
-    sift_pdl_pg_meta_peek_format(base.rel, (&raw mut peek).cast())?;
+    sift_pdl_pg_meta_peek_format(base.rel.cast(), (&raw mut peek).cast())?;
     let out_check = sift_pdl_pg_col_rel(
-        base.rel,
+        base.rel.cast(),
         u64::from(peek.flags),
         0,
         0,
@@ -163,7 +163,7 @@ pub(super) fn covering(
     if (peek.flags & PDL_META_QUARANTINED) != 0 || (base.rel != heap && out_check.2 != 0) {
         if let Some(r) = reject.as_deref_mut() {
             let reason = if base.rel != heap {
-                let ra = sift_pdl_pg_col_rel(base.rel, 0, 0, 1, 0)?;
+                let ra = sift_pdl_pg_col_rel(base.rel.cast(), 0, 0, 1, 0)?;
                 if ra.0.is_null() {
                     None
                 } else {
@@ -228,9 +228,9 @@ pub(super) fn covering(
         return Ok(false);
     }
     if base.rel != heap {
-        let wp = sift_pdl_pg_relation_get_index_predicate(base.rel)?;
+        let wp = sift_pdl_pg_relation_get_index_predicate(base.rel.cast())?;
         let where_pred = wp;
-        let st_a = sift_pdl_pg_col_rel(base.rel, 0, 1, 0, 0)?;
+        let st_a = sift_pdl_pg_col_rel(base.rel.cast(), 0, 1, 0, 0)?;
         if st_a.1 != 0 {
             if let Some(r) = reject.as_deref_mut() {
                 r.code = PDL_ERR_OBJ_NOT_IN_STATE;
@@ -259,18 +259,18 @@ pub(super) fn covering(
             }
         }
     }
-    let so = sift_pdl_pg_f2_store_open(base.rel)?;
+    let so = sift_pdl_pg_f2_store_open(base.rel.cast())?;
     base.store = (so).cast();
-    if !map_leaves(heap, base) {
+    if !map_leaves(heap.cast(), base) {
         if let Some(r) = reject.as_deref_mut() {
             r.code = PDL_ERR_INVALID_OBJ_DEF;
             r.msg = Some(format!(
                 "base index \"{bname}\" does not store column {}",
-                required_columns(heap, base.required, base.leaf)?
+                required_columns(heap.cast(), base.required, base.leaf)?
             ));
             r.detail = Some(format!(
                 "The derived index requires {}.",
-                required_columns(heap, base.required, ptr::null())?
+                required_columns(heap.cast(), base.required, ptr::null())?
             ));
         }
         return Ok(false);
@@ -280,11 +280,11 @@ pub(super) fn covering(
             r.code = PDL_ERR_INVALID_OBJ_DEF;
             r.msg = Some(format!(
                 "base index \"{bname}\" does not cover derived index \"{}\"",
-                rel_name(index)
+                rel_name(index.cast())
             ));
             r.detail = Some(format!(
                 "The base must store {} and cover every row that satisfies the derived index predicate.",
-                required_columns(heap, base.required, ptr::null())?
+                required_columns(heap.cast(), base.required, ptr::null())?
             ));
         }
         return Ok(false);
@@ -304,21 +304,24 @@ pub(super) fn order_prefix(index: *const c_void, base: &CDerivedBase) -> i32 {
     unsafe { sift_derived_order_prefix(n, indkey, indopt, sflags, kcols, base.leaf) }
 }
 
-pub(crate) fn derived_base_oid_rs(heap: *mut c_void, indexoid: u32) -> Result<u32, SiftError> {
-    if rel_am(heap) == sift_pdl_tbl_am() {
-        return Ok(rel_oid(heap));
+pub(crate) fn derived_base_oid_rs(
+    heap: *mut sift_abi::HostRel,
+    indexoid: u32,
+) -> Result<u32, SiftError> {
+    if rel_am(heap.cast()) == sift_pdl_tbl_am() {
+        return Ok(rel_oid(heap.cast()));
     }
-    let a = sift_pdl_pg_find_base(heap, u64::from(indexoid))?;
+    let a = sift_pdl_pg_find_base(heap.cast(), u64::from(indexoid))?;
     Ok(a as u32)
 }
 
-pub(super) fn required_attrs(index: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let pr = sift_pdl_pg_relation_get_index_predicate(index)?;
+pub(super) fn required_attrs(index: *mut sift_abi::HostRel) -> Result<*mut c_void, SiftError> {
+    let pr = sift_pdl_pg_relation_get_index_predicate(index.cast())?;
     let attrs = sift_pdl_pg_pull_varattnos(pr, ptr::null_mut())?;
-    let ex = sift_pdl_pg_relation_get_index_expressions(index)?;
+    let ex = sift_pdl_pg_relation_get_index_expressions(index.cast())?;
     let mut req = sift_pdl_pg_pull_varattnos(ex, attrs)?;
-    let natts = sift_pdl_index_natts(index) as i32;
-    let indkey = sift_pdl_indkey(index);
+    let natts = sift_pdl_index_natts(index.cast()) as i32;
+    let indkey = sift_pdl_indkey(index.cast());
     for i in 0..natts {
         let k = i32::from(unsafe { *indkey.add(i as usize) });
         if k != 0 {
@@ -329,26 +332,26 @@ pub(super) fn required_attrs(index: *mut c_void) -> Result<*mut c_void, SiftErro
 }
 
 pub(crate) fn derived_base_of_rs(
-    heap: *mut c_void,
-    index: *mut c_void,
-    rel: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+    rel: *mut sift_abi::HostRel,
     store: *mut c_void,
 ) -> Result<CDerivedBase, SiftError> {
-    let natts = rel_natts(heap);
+    let natts = rel_natts(heap.cast());
     let mut base = CDerivedBase {
         rel,
         store: store.cast(),
         required: required_attrs(index)?,
         leaf: palloc_pg(((natts + 1) as usize) * size_of::<i16>(), false)?.cast(),
     };
-    let _ = map_leaves(heap, &mut base);
+    let _ = map_leaves(heap.cast(), &mut base);
     Ok(base)
 }
 
 pub(crate) fn derived_bound_rs(
-    heap: *mut c_void,
-    index: *mut c_void,
-    rel: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+    rel: *mut sift_abi::HostRel,
 ) -> Result<CDerivedBase, SiftError> {
     let mut base = CDerivedBase {
         rel,
@@ -357,10 +360,10 @@ pub(crate) fn derived_bound_rs(
         required: ptr::null_mut(),
     };
     if !rel.is_null() {
-        let natts = rel_natts(heap);
+        let natts = rel_natts(heap.cast());
         base.required = required_attrs(index)?;
         base.leaf = palloc_pg(((natts + 1) as usize) * size_of::<i16>(), false)?.cast();
-        let pr = sift_pdl_pg_relation_get_index_predicate(index)?;
+        let pr = sift_pdl_pg_relation_get_index_predicate(index.cast())?;
         if !covering(heap, index, &mut base, pr, None)? {
             base.rel = ptr::null_mut();
         }
@@ -369,26 +372,26 @@ pub(crate) fn derived_bound_rs(
 }
 
 pub(crate) fn derived_bind_rs(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
 ) -> Result<CDerivedBase, SiftError> {
-    let oid = derived_base_oid_rs(heap, rel_oid(index))?;
-    let rel = if oid == rel_oid(heap) {
+    let oid = derived_base_oid_rs(heap, rel_oid(index.cast()))?;
+    let rel = if oid == rel_oid(heap.cast()) {
         heap
     } else if oid != 0 {
-        sift_pdl_pg_try_relation_open(u64::from(oid), PDL_ACCESS_SHARE_LOCK)?
+        sift_pdl_pg_try_relation_open(u64::from(oid), PDL_ACCESS_SHARE_LOCK)?.cast()
     } else {
         ptr::null_mut()
     };
     let base = derived_bound_rs(heap, index, rel)?;
     if base.rel.is_null() && !rel.is_null() && rel != heap {
-        sift_pdl_pg_relation_close(rel, PDL_ACCESS_SHARE_LOCK)?;
+        sift_pdl_pg_relation_close(rel.cast(), PDL_ACCESS_SHARE_LOCK)?;
     }
     Ok(base)
 }
 
 pub(crate) fn derived_depend_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     old: u32,
     base: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -399,7 +402,11 @@ pub(crate) fn derived_depend_rs(
     }
     sift_pdl_pg_lock_relation(base, PDL_ACCESS_SHARE_LOCK)?;
 
-    sift_pdl_pg_base_dependencies(u64::from(rel_oid(index)), u64::from(old), u64::from(target))
+    sift_pdl_pg_base_dependencies(
+        u64::from(rel_oid(index.cast())),
+        u64::from(old),
+        u64::from(target),
+    )
 }
 
 pub(crate) fn derived_base_names_rs(name: *const c_char) -> Result<*mut c_void, SiftError> {
@@ -422,7 +429,7 @@ pub(crate) fn derived_base_names_rs(name: *const c_char) -> Result<*mut c_void, 
 }
 
 pub(crate) fn derived_named_base_rs(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     name: *const c_char,
 ) -> Result<u32, SiftError> {
     let names = derived_base_names_rs(name)?;
@@ -436,10 +443,10 @@ pub(crate) fn derived_named_base_rs(
     } else {
         0
     };
-    let mk = sift_pdl_pg_list_make1_oid(u64::from(rel_oid(heap)))?;
+    let mk = sift_pdl_pg_list_make1_oid(u64::from(rel_oid(heap.cast())))?;
     let mut heaps = mk;
-    if sift_pdl_is_partition(heap) != 0 {
-        let anc = sift_pdl_pg_get_partition_ancestors(u64::from(rel_oid(heap)))?;
+    if sift_pdl_is_partition(heap.cast()) != 0 {
+        let anc = sift_pdl_pg_get_partition_ancestors(u64::from(rel_oid(heap.cast())))?;
         let cc = sift_pdl_pg_list_concat(heaps, anc)?;
         heaps = cc;
     }
@@ -469,15 +476,18 @@ pub(crate) fn derived_named_base_rs(
     Ok(base)
 }
 
-pub(crate) fn derived_partition_base_rs(base: u32, heap: *mut c_void) -> Result<u32, SiftError> {
+pub(crate) fn derived_partition_base_rs(
+    base: u32,
+    heap: *mut sift_abi::HostRel,
+) -> Result<u32, SiftError> {
     if base == 0 {
         return Ok(0);
     }
     let hr = sift_pdl_pg_index_get_relation(u64::from(base), 0)?;
-    if hr as u32 == rel_oid(heap) {
+    if hr as u32 == rel_oid(heap.cast()) {
         return Ok(base);
     }
-    let il = sift_pdl_pg_relation_get_index_list(heap)?;
+    let il = sift_pdl_pg_relation_get_index_list(heap.cast())?;
     let indexes = il;
     let col_am = sift_pdl_col_am();
     let mut result = 0u32;
@@ -504,10 +514,10 @@ pub(crate) fn derived_partition_base_rs(base: u32, heap: *mut c_void) -> Result<
 
 pub(crate) fn derived_base_close_rs(
     base: &mut CDerivedBase,
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
 ) -> Result<(), SiftError> {
     if !base.rel.is_null() && base.rel != heap {
-        sift_pdl_pg_relation_close(base.rel, PDL_ACCESS_SHARE_LOCK)?;
+        sift_pdl_pg_relation_close(base.rel.cast(), PDL_ACCESS_SHARE_LOCK)?;
     }
     base.rel = ptr::null_mut();
     Ok(())

@@ -500,9 +500,9 @@ pub unsafe extern "C" fn sift_agg_exists_has_subplan_param(
     pg_call_ret(false, || exists_has_subplan_param_inner(n, sp))
 }
 
-fn outer_exec_param(root: *mut c_void, paramid: i32) -> Result<bool, SiftError> {
+fn outer_exec_param(root: *mut sift_abi::HostPlannerInfo, paramid: i32) -> Result<bool, SiftError> {
     let mut pr = SiftUnPgReq::default();
-    pr.p[0] = root;
+    pr.p[0] = root.cast();
     let mut r = plan_op(3, pr)?.p[6];
     while !r.is_null() {
         let mut rr = SiftUnPgReq::default();
@@ -530,12 +530,12 @@ fn append_init_unique(inits: &mut *mut c_void, isp: *mut c_void) -> Result<(), S
 }
 
 fn adopt_initplan_ok(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     pr: *mut c_void,
     isp: *mut c_void,
 ) -> Result<bool, SiftError> {
     let mut rr = SiftUnPgReq::default();
-    rr.p[0] = root;
+    rr.p[0] = root.cast();
     let subroots = plan_op(3, rr)?.p[1];
     let isp_n = node_inspect(isp)?;
     let pid = isp_n.i32s[2];
@@ -547,7 +547,7 @@ fn adopt_initplan_ok(
     sr.p[0] = isp_sub;
     let parse = plan_op(3, sr)?.p[0];
     let _ = subroot_of(ptr::null(), 0)?;
-    Ok(safety_flag(16, root, pr, 0)?
+    Ok(safety_flag(16, root.cast(), pr, 0)?
         && isp_n.i32s[0] == ARRAY_SUBLINK
         && !safety_flag(12, parse, ptr::null(), 0)?
         && !query_has_tablesample(parse, isp_sub, subroots)?)
@@ -566,7 +566,7 @@ pub unsafe fn exists_collect_inits_inner(
     let par_param = node_inspect(sp)?.ptrs[1];
     fn walk(
         n: *const c_void,
-        root: *mut c_void,
+        root: *mut sift_abi::HostPlannerInfo,
         sub: *mut c_void,
         par_param: *const c_void,
         inits: &mut *mut c_void,
@@ -584,9 +584,9 @@ pub unsafe fn exists_collect_inits_inner(
                 return Ok(true);
             }
             if ni.i32s[0] == PARAM_EXEC && !list_member_int(par_param, ni.i32s[1])? {
-                let isp = initplan_of(sub, n.cast_mut())?;
+                let isp = initplan_of(sub.cast(), n.cast_mut())?;
                 if !isp.is_null() {
-                    if !adopt_initplan_ok(sub, n.cast_mut(), isp)? {
+                    if !adopt_initplan_ok(sub.cast(), n.cast_mut(), isp)? {
                         return Ok(false);
                     }
                     append_init_unique(inits, isp)?;
@@ -610,7 +610,7 @@ pub unsafe fn exists_collect_inits_inner(
         }
         Ok(true)
     }
-    walk(clause, root, sub.cast_mut(), par_param, inits)
+    walk(clause, root.cast(), sub.cast_mut(), par_param, inits)
 }
 
 pub fn exists_inits_cost_inner(
@@ -636,7 +636,10 @@ pub fn exists_inits_cost_inner(
 ///
 /// # Safety
 /// `root` and `ext` must be valid.
-pub unsafe extern "C" fn sift_agg_exists_adopt_inits(root: *mut c_void, ext: *mut CSiftAggExt) {
+pub unsafe extern "C" fn sift_agg_exists_adopt_inits(
+    root: *mut sift_abi::HostPlannerInfo,
+    ext: *mut CSiftAggExt,
+) {
     pg_call(|| {
         if ext.is_null() {
             return Ok(());
@@ -645,11 +648,11 @@ pub unsafe extern "C" fn sift_agg_exists_adopt_inits(root: *mut c_void, ext: *mu
         unsafe {
             if !(*ext).test_inits.is_null() {
                 let mut pr = SiftUnPgReq::default();
-                pr.p[0] = root;
+                pr.p[0] = root.cast();
                 let cur_inits = plan_op(3, pr)?.u64s[1] as usize as *mut c_void;
                 let merged = list_concat(cur_inits, pg_copy((*ext).test_inits)?)?;
                 let mut sr = SiftUnPgReq::default();
-                sr.p[0] = root;
+                sr.p[0] = root.cast();
                 sr.i32s[0] = 3;
                 sr.p[1] = merged;
                 plan_op(4, sr)?;

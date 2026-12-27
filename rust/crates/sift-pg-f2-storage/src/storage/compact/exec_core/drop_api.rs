@@ -44,7 +44,7 @@ use crate::f2::storage::root::stor_pg::{sift_f2_gbuf_load, sift_f2_pin_hold, sif
 unsafe extern "C" {
     #[link_name = "sift_manifest_read_range"]
     fn sift_manifest_read_range_raw(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         lo: *const c_void,
         hi: *const c_void,
     ) -> CSiftManifestRead;
@@ -53,7 +53,7 @@ unsafe extern "C" {
 use crate::pg::externs::sift_tbl_is_table;
 
 #[inline]
-pub unsafe fn sift_f2_scope_refresh(rel: *mut c_void) -> c_int {
+pub unsafe fn sift_f2_scope_refresh(rel: *mut sift_abi::HostRel) -> c_int {
     unsafe { crate::host::sift_f2_scope_refresh(rel) }
 }
 use crate::f2::storage::compact::exec_core::f2cv_op::{
@@ -65,7 +65,11 @@ use super::vac_pg_leaves::{
     sift_f2v_drop_store_has_reclaim,
 };
 
-unsafe fn exception_granules(rel: *mut c_void, part: *const CSiftPart, n: &mut c_int) -> *mut u32 {
+unsafe fn exception_granules(
+    rel: *mut sift_abi::HostRel,
+    part: *const CSiftPart,
+    n: &mut c_int,
+) -> *mut u32 {
     // SAFETY: reads `SEC_VARIANT_EXC` and deduplicates granule indices.
     unsafe {
         let mut len = 0u64;
@@ -97,7 +101,7 @@ unsafe fn exception_granules(rel: *mut c_void, part: *const CSiftPart, n: &mut c
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_part_wide_extents`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_wide_extents(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut CSiftF2Store,
     pin: *mut CSiftF2PartPin,
     v: *mut SiftExtVec,
@@ -120,7 +124,7 @@ pub unsafe extern "C" fn sift_part_wide_extents(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_drop_wide_extents`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_drop_wide_extents(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut CSiftF2Store,
     part_id: u32,
     parts: *const CSiftPartDesc,
@@ -163,7 +167,7 @@ pub unsafe fn sift_drop_wide_extents(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_drop_clear_vm`.
 pub unsafe fn sift_drop_clear_vm(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     parts: *const CSiftPartDesc,
     np: c_int,
     gens: *const u64,
@@ -185,7 +189,7 @@ pub unsafe fn sift_drop_clear_vm(
 }
 
 unsafe fn commit_partition(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut CSiftF2Store,
     slot: c_int,
     cutoff: i64,
@@ -235,7 +239,7 @@ unsafe fn commit_partition(
         if (*plan).ndrop + nupd > 0 {
             let mut rel_ext: *mut CExtent = ptr::null_mut();
             let mut nrel = sift_tier_release_extents(
-                rel,
+                rel.cast(),
                 (*e).part_id,
                 parts.cast(),
                 np,
@@ -288,7 +292,7 @@ unsafe fn commit_partition(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants.
 pub(crate) unsafe fn sift_f2_drop_parts_before_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut CSiftF2Store,
     slot: c_int,
     cutoff: i64,
@@ -371,16 +375,16 @@ pub use crate::f2::storage::compact::exec_core::adopt_api::sift_mem_allocset_cre
 
 #[inline]
 pub unsafe fn sift_manifest_read_parts(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: *const CSiftPartitionEntry,
     np_out: *mut c_int,
 ) -> *mut CSiftPartDesc {
-    unsafe { crate::host::sift_manifest_read_parts(rel, e.cast(), np_out).cast() }
+    unsafe { crate::host::sift_manifest_read_parts(rel.cast(), e.cast(), np_out).cast() }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_manifest_read_range(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     lo: *const u8,
     hi: *const u8,
 ) -> CSiftManifestRead {

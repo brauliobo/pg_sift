@@ -9,7 +9,7 @@ pub use self::finish::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
@@ -263,7 +263,7 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
 }
 
 pub(crate) fn part_rows_writer_open_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     part_gen: u64,
     level: u16,

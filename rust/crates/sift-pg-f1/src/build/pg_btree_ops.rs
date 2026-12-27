@@ -8,8 +8,8 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::HostMemCtx;
 use sift_abi::ffi::CItemPointerData;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::bm::SiftMemTrackerC;
@@ -101,7 +101,7 @@ pub(super) unsafe fn btree_probe_next_cb(data: *mut c_void, _pb: *mut c_void) ->
     }
 }
 
-unsafe fn probe_read_us(rel: *mut c_void, blk: &[u32]) -> Result<f64, SiftError> {
+unsafe fn probe_read_us(rel: *mut HostRel, blk: &[u32]) -> Result<f64, SiftError> {
     let mut feed = ProbeFeed {
         blk: blk.as_ptr(),
         n: blk.len(),
@@ -151,7 +151,7 @@ unsafe fn prng_range(lo: u64, hi: u64) -> u64 {
     r.2
 }
 
-unsafe fn seq_probe_us(rel: *mut c_void) -> Result<f64, SiftError> {
+unsafe fn seq_probe_us(rel: *mut HostRel) -> Result<f64, SiftError> {
     let nb = unsafe { pg_rel_nblocks(rel)? };
     let n = (nb / 4).min(512) as usize;
     let first = if n > 0 {
@@ -163,7 +163,7 @@ unsafe fn seq_probe_us(rel: *mut c_void) -> Result<f64, SiftError> {
     unsafe { probe_read_us(rel, &blk) }
 }
 
-pub(crate) unsafe fn colb_seq_us(rel: *mut c_void) -> Result<f64, SiftError> {
+pub(crate) unsafe fn colb_seq_us(rel: *mut HostRel) -> Result<f64, SiftError> {
     #[cfg(feature = "testing")]
     {
         let ov = f64::from_bits(crate::build::sift_test_col_pick_seq_us.load(Ordering::Relaxed));
@@ -175,7 +175,7 @@ pub(crate) unsafe fn colb_seq_us(rel: *mut c_void) -> Result<f64, SiftError> {
     Ok(unsafe { sift_rs_bld_clamp_us(us) })
 }
 
-unsafe fn colb_btree_costs(heap: *mut c_void) -> Result<BtCostsC, SiftError> {
+unsafe fn colb_btree_costs(heap: *mut HostRel) -> Result<BtCostsC, SiftError> {
     #[cfg(feature = "testing")]
     {
         let rv = f64::from_bits(crate::build::sift_test_col_pick_random_us.load(Ordering::Relaxed));
@@ -225,8 +225,8 @@ unsafe fn pg_datum_copy(val: usize, byval: bool, attlen: i32) -> Result<usize, S
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn colb_btree_best(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     info: *mut c_void,
     cands: &[u32],
     tuples: u64,
@@ -264,7 +264,7 @@ pub(crate) unsafe fn colb_btree_best(
                             if ov >= 0 { ov as u32 } else { cblks }
                         };
                         let sim = unsafe { sift_rs_pick_sim_new(cblks) };
-                        let rproc = unsafe { pg::index_getprocinfo(bt) }?;
+                        let rproc = unsafe { pg::index_getprocinfo(bt.cast()) }?;
                         let cmp = rproc;
                         let btm = unsafe { rel_meta_info(bt)? };
                         let coll0 = unsafe { *btm.indcollation };
@@ -281,8 +281,9 @@ pub(crate) unsafe fn colb_btree_best(
                         let rstr = unsafe { pg::bulk_strategy() }?;
                         let strat = rstr;
 
-                        let rbuf =
-                            unsafe { pg::bt_get_endpoint(true, bt, 0, core::ptr::null_mut()) }?;
+                        let rbuf = unsafe {
+                            pg::bt_get_endpoint(true, bt.cast(), 0, core::ptr::null_mut())
+                        }?;
                         let mut cur_buf = rbuf.0;
                         let mut valid = rbuf.1;
                         let mut pg = rbuf.2;
@@ -296,8 +297,9 @@ pub(crate) unsafe fn colb_btree_best(
                                 for off in first_off..=max_off {
                                     let ent = unsafe { sift_rs_pick_sim_entries(sim) };
                                     let want_key = ent >= next_sample;
-                                    let rit =
-                                        unsafe { pg::page_get_item_id(pg, off, want_key, bt) };
+                                    let rit = unsafe {
+                                        pg::page_get_item_id(pg, off, want_key, bt.cast())
+                                    };
                                     if rit.0 {
                                         continue;
                                     }
@@ -358,7 +360,8 @@ pub(crate) unsafe fn colb_btree_best(
                             if next_blk == 0 {
                                 break;
                             }
-                            let rnx = unsafe { pg::bt_get_endpoint(false, bt, next_blk, strat) }?;
+                            let rnx =
+                                unsafe { pg::bt_get_endpoint(false, bt.cast(), next_blk, strat) }?;
                             cur_buf = rnx.0;
                             valid = rnx.1;
                             pg = rnx.2;
@@ -483,8 +486,8 @@ pub(crate) unsafe fn colb_btree_best(
 }
 
 pub(crate) unsafe fn colb_btree_candidates(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     info: *mut c_void,
 ) -> Result<Vec<u32>, SiftError> {
     let cr = unsafe { col_rel_info(index, ptr::null_mut())? };
@@ -525,7 +528,7 @@ pub(crate) unsafe fn colb_btree_candidates(
     for i in 0..nidx {
         let oid = unsafe { list_nth_oid(ilist, i) };
         let bt = unsafe { index_open(oid, ACCESS_SHARE_LOCK)? };
-        let rbt = unsafe { pg::scan_get_base_type(bt, 0, false) }?;
+        let rbt = unsafe { pg::scan_get_base_type(bt.cast(), 0, false) }?;
         #[cfg(feature = "testing")]
         let gate_open = crate::build::sift_test_col_btree_gate_open.load(Ordering::Relaxed);
         #[cfg(not(feature = "testing"))]
@@ -601,7 +604,7 @@ pub(super) unsafe fn btree_feed_next_cb(
 
 pub(super) unsafe fn colb_btree_scan(
     b: &mut ColBuild,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     info: *mut c_void,
     snap: *mut c_void,
     btree: u32,
@@ -625,7 +628,7 @@ pub(super) unsafe fn colb_btree_scan(
 
         let rsc = unsafe {
             pg::scan_scan_key_entry_initialize(
-                bt,
+                bt.cast(),
                 rg.is_some_and(|r| r.nulls),
                 rg.is_some_and(|r| r.has_lo),
                 rg.map_or(0, |r| r.lo as u64),

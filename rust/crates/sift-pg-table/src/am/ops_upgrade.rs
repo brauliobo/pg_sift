@@ -5,7 +5,7 @@ use core::ptr;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 use std::ffi::CString;
 
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostRel, SiftErrBuf};
 
 use crate::common::{TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, err_from_buf, raise_pg_err};
 
@@ -49,7 +49,7 @@ unsafe extern "C" {
 /// # Safety
 /// `rel`, `unapplied_out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_tbl_f2_options_unapplied(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     unapplied_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut nkey: c_int = 0;
@@ -76,7 +76,7 @@ pub unsafe fn sift_rs_tbl_f2_options_unapplied(
 /// # Safety
 /// All output pointers and `err` must be valid.
 pub unsafe fn sift_rs_tbl_f2_row_ends(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     tid: u64,
     xmin: *mut u32,
     cmin: *mut u32,
@@ -168,7 +168,7 @@ pub unsafe fn sift_rs_upgrade_table(
     upgraded_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    let mut rel: *mut c_void = ptr::null_mut();
+    let mut rel: *mut HostRel = ptr::null_mut();
     crate::guard::host_try(|eb| {
         // SAFETY: opens target relation under AccessExclusiveLock with ACL_MAINTAIN.
         unsafe { upg_open_try(relid, &mut rel, eb) }

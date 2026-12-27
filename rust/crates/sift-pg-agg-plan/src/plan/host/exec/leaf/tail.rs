@@ -79,7 +79,7 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         let td = u2p(fd_get(heap, FD_RELATIONDATA_RD_ATT));
                         let tl = u2p(fd_get(u2p(pl), FD_PLAN_TARGETLIST));
                         *a = SiftApArgs::default()
-                            .with_p(&[heap, td, tl])
+                            .ptrs((heap, td, tl))
                             .with_u(&[kind | (scanrelid << 8) | (((-7i32) as u32 as u64) << 32)]);
                     }
                 }
@@ -93,20 +93,20 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         match node_tags(a.p[0], false).2 {
                             38 => {
                                 *a = SiftApArgs::default()
-                                    .with_p(&[u2p(fd_get(
+                                    .ptrs((u2p(fd_get(
                                         a.p[0],
                                         FD_BITMAPINDEXSCANSTATE_BISS_RELATIONDESC,
-                                    ))])
+                                    )),))
                                     .with_u(&[1])
                             }
                             49 => {
                                 *a = SiftApArgs::default()
-                                    .with_p(&[u2p(fd_get(a.p[0], FD_BITMAPANDSTATE_BITMAPPLANS))])
+                                    .ptrs((u2p(fd_get(a.p[0], FD_BITMAPANDSTATE_BITMAPPLANS)),))
                                     .with_u(&[2, fd_get(a.p[0], FD_BITMAPANDSTATE_NPLANS)])
                             }
                             50 => {
                                 *a = SiftApArgs::default()
-                                    .with_p(&[u2p(fd_get(a.p[0], FD_BITMAPORSTATE_BITMAPPLANS))])
+                                    .ptrs((u2p(fd_get(a.p[0], FD_BITMAPORSTATE_BITMAPPLANS)),))
                                     .with_u(&[3, fd_get(a.p[0], FD_BITMAPORSTATE_NPLANS)])
                             }
                             _ => a.u[0] = 0,
@@ -142,7 +142,7 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     let pr = invoke::call!(RelationGetIndexPredicate, ptr_ptr, p0)?;
                     let nblk = invoke::call!(RelationGetNumberOfBlocksInFork, u32_ptr_int, p0, 0)?;
                     *a = SiftApArgs::default()
-                        .with_p(&[r1.p[0], u2p(iopt), u2p(icoll), u2p(opf), u2p(ex)])
+                        .ptrs((r1.p[0], u2p(iopt), u2p(icoll), u2p(opf), u2p(ex)))
                         .with_u(&[
                             (nka as u32 as u64)
                                 | (u64::from(am == 403 && val != 0 && rdy != 0) << 32),
@@ -398,7 +398,7 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         ptr::null_mut(),
                     )?;
                     let _ = pg_leaf::switch(old);
-                    *a = SiftApArgs::default().with_p(&[ec, s1, s2a, sc]);
+                    *a = SiftApArgs::default().ptrs((ec, s1, s2a, sc));
                 }
                 2 => {
                     read_fields!(

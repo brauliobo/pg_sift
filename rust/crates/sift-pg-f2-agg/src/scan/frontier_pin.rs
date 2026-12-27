@@ -2,7 +2,7 @@
 
 use core::ffi::{c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{FrontierGran, sort_frontier_grans};
 
 use crate::common::{err_failed, err_status};
@@ -24,7 +24,7 @@ const OFF_S_SURVEY_GRANULES: usize = 4040;
 /// # Safety
 /// Pointers must be valid.
 pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     schema: *const SiftColSchema,
     pin: *mut c_void,
@@ -82,7 +82,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
             break 'body;
         }
         let part = unsafe { (*pin.cast::<CSiftF2PartPin>()).part };
-        let ng: u32 = unsafe { rd_off(part.cast(), 48) };
+        let ng: u32 = unsafe { rd_off(part, 48) };
         let mut total = 0usize;
         for &sp in unsafe { sift_pg_base::guard::opt_slice(sp_items, nspans.max(0) as usize) } {
             total += sp[1].saturating_sub(sp[0]) as usize;

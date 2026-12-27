@@ -1,7 +1,7 @@
 use super::*;
 
 unsafe fn read_sec_hdr<T: Default>(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     sr: &CSecDirEntry,
     require_payload: bool,
@@ -26,7 +26,7 @@ unsafe fn read_sec_hdr<T: Default>(
 }
 
 unsafe fn read_validated_blocked_hdr(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     sr: &CSecDirEntry,
 ) -> Result<SiftSecBlockHdr, sift_host::SiftError> {
@@ -40,7 +40,7 @@ unsafe fn read_validated_blocked_hdr(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_blocked_dir_open`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_blocked_dir_open(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
     cx: *mut HostMemCtx,
@@ -141,7 +141,7 @@ pub unsafe fn sift_rs_part_blocked_dir_open(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_blocked_read_slice`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_blocked_read_slice(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
     dir: *mut CSecBlockDir,
@@ -182,7 +182,7 @@ pub unsafe fn sift_rs_part_blocked_read_slice(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_blocked_decompress_all`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_blocked_decompress_all(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
     dir: *mut CSecBlockDir,
@@ -228,7 +228,7 @@ pub unsafe fn sift_rs_part_blocked_decompress_all(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_check_blocked_section`.
 pub unsafe fn sift_rs_part_check_blocked_section(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
 ) -> Result<(), sift_host::SiftError> {
@@ -279,7 +279,7 @@ pub unsafe fn sift_rs_part_check_blocked_section(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_part_decoded_size`.
 pub unsafe fn sift_rs_part_decoded_size(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
     len_out: *mut u64,
@@ -481,7 +481,7 @@ pub unsafe fn sift_rs_part_prepare_sections(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_publish_caps`.
 pub unsafe fn sift_rs_part_publish_caps(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     hdr_ver: u16,
     fmt21_flags: u32,
     req_compat: u64,

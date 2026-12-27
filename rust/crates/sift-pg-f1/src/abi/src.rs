@@ -6,7 +6,7 @@ use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::ffi::CItemPointerData;
 pub use sift_pg_agg_exec::shared::f1_abi_src::{SiftAggInColC, SiftAggInputC};
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 
 use crate::abi::engine::CSiftVis;
 use crate::abi::ws::{
@@ -263,8 +263,8 @@ pub struct SiftTombMemoC {
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftColSourceC {
-    pub heap: *mut c_void,
-    pub index: *mut c_void,
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
     pub mcxt: *mut HostMemCtx,
     pub arena: *mut HostMemCtx,
     pub scan: *mut HostMemCtx,

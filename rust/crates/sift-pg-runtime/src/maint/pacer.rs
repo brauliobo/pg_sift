@@ -186,10 +186,10 @@ fn telemetry() -> &'static PacerTelemetry {
     let mut ptr_out: *mut PacerTelemetry = ptr::null_mut();
     pg_call(|| {
         let mut a = super::maint_args(
-            &[
-                core::ptr::null_mut(),
-                c"sift_pacer_2".as_ptr().cast_mut().cast(),
-            ],
+            (
+                ptr::null_mut::<c_void>(),
+                c"sift_pacer_2".as_ptr().cast_mut(),
+            ),
             &[(size_of::<PacerTelemetry>() + 64) as u64, 0],
             &[0],
         );
@@ -636,7 +636,7 @@ pub fn sift_pacer_defer_db(db: u32, tier: u32, rel: u32) -> bool {
     };
     pg_call(|| {
         let mut a = super::maint_args(
-            &[],
+            (),
             &[
                 u64::from(log_due),
                 u64::from(w.active_oltp.load(Ordering::Relaxed)),
@@ -715,17 +715,23 @@ pub fn sift_pacer_set_worker_state(delay: c_int, rate: c_int, bucket_rel: u32, q
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_worker_options(rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_maint_worker_options(rel: *mut sift_abi::HostRel) -> bool {
     // SAFETY: `maint_opts` returns valid options.
-    let opts = unsafe { *maint_opts(rel) };
-    let brel = if opts.wal_rate < 0 { 0 } else { rel_id(rel) };
+    let opts = unsafe { *maint_opts(rel.cast()) };
+    let brel = if opts.wal_rate < 0 {
+        0
+    } else {
+        rel_id(rel.cast())
+    };
     let qrel = PACER_LOC.with(|l| l.borrow().queue_rel);
     sift_pacer_set_worker_state(opts.delay, opts.wal_rate, brel, qrel);
     // SAFETY: checks derived AM for testing gate.
-    if opts.enabled && unsafe { sift_am_oid_is_derived(leaf_q(2, rel, ptr::null(), 18) as u32) } {
+    if opts.enabled
+        && unsafe { sift_am_oid_is_derived(leaf_q(2, rel.cast(), ptr::null(), 18) as u32) }
+    {
         let wr = sift_pacer_wal_rate_kbps();
         pg_call(|| {
-            let mut a = super::maint_args(&[rel], &[1], &[5, i64::from(opts.delay), i64::from(wr)]);
+            let mut a = super::maint_args((rel,), &[1], &[5, i64::from(opts.delay), i64::from(wr)]);
             leaf_op(2, &mut a)
         });
     }
@@ -790,7 +796,7 @@ pub extern "C" fn sift_maint_ring_open() {
         return;
     }
     pg_call(|| {
-        let mut a = super::maint_args(&[], &[], &[7]);
+        let mut a = super::maint_args((), &[], &[7]);
         leaf_op(3, &mut a)
     });
     PACER_LOC.with(|l| l.borrow_mut().ring_cached = true);
@@ -818,7 +824,7 @@ pub fn sift_maint_worker_budget_bytes(nparticipants: c_int, noperators: c_int) -
     pg_call(|| {
         let paced = sift_worker_paced();
         let mut a = super::maint_args(
-            &[],
+            (),
             &[],
             &[
                 2,

@@ -132,12 +132,16 @@ pub fn emit_pg_msg(
     let h = hint.and_then(|s| std::ffi::CString::new(s).ok());
     let dp = d
         .as_ref()
-        .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
+        .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut());
     let hp = h
         .as_ref()
-        .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
-    let _ =
-        crate::table::f2::pg::report_message(m.as_ptr().cast_mut().cast(), dp, hp, elevel as i32)?;
+        .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut());
+    let _ = crate::table::f2::pg::report_message(
+        m.as_ptr().cast_mut().cast(),
+        dp.cast(),
+        hp.cast(),
+        elevel as i32,
+    )?;
     Ok(())
 }
 
@@ -150,7 +154,7 @@ pub(crate) use sift_pg_table::types::wr_at;
 #[inline]
 pub unsafe fn ptr_at(base: *mut c_void, off: usize) -> *mut c_void {
     // SAFETY: caller guarantees `base + off` is within the C struct.
-    unsafe { base.cast::<u8>().add(off).cast() }
+    unsafe { base.byte_add(off).cast() }
 }
 
 /// Verified offsets of `SiftTblRel` (`src/table/f1/table.h`, size 544).

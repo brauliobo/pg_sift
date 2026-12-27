@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::format::SIFT_ZONE_NONE;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::CVariantExcSummary;
 use crate::f2::storage::abi::granule::CGranuleView;
@@ -63,7 +63,7 @@ pub(super) struct PinPartEntry {
 #[derive(Debug)]
 pub struct PinWin {
     pub(super) cx: *mut c_void,
-    pub(super) rel: *mut c_void,
+    pub(super) rel: *mut HostRel,
     pub(super) snap: *mut c_void,
     pub(super) scan: *mut c_void,
     pub(super) replay: *const c_void,
@@ -115,7 +115,7 @@ unsafe extern "C" fn pin_win_drop_cb(arg: *mut c_void) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_new(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *mut c_void,
     leaves: *const c_int,
     nleaves: c_int,
@@ -259,7 +259,7 @@ pub unsafe extern "C" fn sift_pin_win_zone_range(
 #[allow(clippy::too_many_arguments)]
 unsafe fn list_granule(
     w: &mut PinWin,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     schema: *const c_void,
     pin: *mut CSiftF2PartPin,
     pp: *const c_void,
@@ -390,7 +390,7 @@ unsafe fn list_granule(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_take(
     w: *mut PinWin,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     s: *mut c_void,
     schema: *const c_void,
     pin: *mut CSiftF2PartPin,
@@ -489,7 +489,7 @@ pub unsafe extern "C" fn sift_pin_win_table_preds(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_take_table(
     w: *mut PinWin,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     schema: *const c_void,
     host: *const c_void,
     pin: *mut CSiftF2PartPin,

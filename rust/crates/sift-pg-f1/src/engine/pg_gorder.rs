@@ -8,7 +8,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicI64, Ordering};
 
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
@@ -114,8 +114,8 @@ pub(super) struct UCol {
 pub(super) struct WalkHost {
     pub sh: *const SiftF1GWalkShapeC,
     pub lay: *const SiftSrcLayoutC,
-    pub heap: *mut c_void,
-    pub index: *mut c_void,
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
     pub snapshot: *mut c_void,
     pub heap_att: i16,
     pub typid: u32,
@@ -183,7 +183,7 @@ fn bt_commute(strat: i32) -> i32 {
 
 pub(super) unsafe fn int_leaf(
     lay: *const SiftSrcLayoutC,
-    index: *mut c_void,
+    index: *mut HostRel,
     att: i16,
 ) -> Result<c_int, SiftError> {
     let im = unsafe { rel_meta_info(index)? };
@@ -309,7 +309,7 @@ pub(super) unsafe fn ucol_add(p: &mut WalkHost, att: i16) -> Result<bool, SiftEr
 
 pub(super) unsafe fn walk_shape_init(
     sh: &SiftF1GWalkShapeC,
-    index: *mut c_void,
+    index: *mut HostRel,
 ) -> Result<Option<(*const SiftSrcLayoutC, c_int, i16, u32)>, SiftError> {
     let lead = unsafe { &*sh.key.add(sh.lead as usize) };
     let text = lead.typid == TEXTOID && sh.collid != 0;
@@ -495,12 +495,11 @@ unsafe extern "C" fn gw_eval_qual(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let p = unsafe { &*hp.cast::<WalkHost>() };
-    let mut r = SiftF1APgReq::sub(0)
-        .i(1, 2)
-        .i(2, 1)
-        .p(0, p.quals)
-        .p(1, p.econtext)
-        .p(2, if !sp.is_null() { sp } else { p.slot });
+    let mut r = SiftF1APgReq::sub(0).i(1, 2).i(2, 1).ptrs((
+        p.quals,
+        p.econtext,
+        if !sp.is_null() { sp } else { p.slot },
+    ));
     let res = unsafe { f1a2_try(2, &mut r) };
     if res.is_ok() {
         unsafe { *pass = r.b[0] };
@@ -652,9 +651,7 @@ impl WalkHost {
             return Ok(false);
         }
         let mut rf = SiftF1APgReq::sub(9)
-            .p(0, self.fetch)
-            .p(1, self.snapshot)
-            .p(2, slot)
+            .ptrs((self.fetch, self.snapshot, slot))
             .u(0, blk)
             .u(1, u32::from(t.ip_posid));
         unsafe { call3(20, &mut rf)? };

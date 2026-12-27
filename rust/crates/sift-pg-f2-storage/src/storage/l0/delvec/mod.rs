@@ -34,7 +34,7 @@ pub use write::*;
 
 use core::ffi::{c_char, c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 
@@ -244,7 +244,7 @@ pub struct CDvAppend {
     pub cov_bytes: u32,
 }
 
-pub type CDvWriteFn = unsafe extern "C" fn(rel: *mut c_void, q: *const CDvQPage, nq: c_int);
+pub type CDvWriteFn = unsafe extern "C" fn(rel: *mut HostRel, q: *const CDvQPage, nq: c_int);
 
 const _: () = assert!(core::mem::size_of::<CDvHeaderData>() == 72);
 const _: () = assert!(core::mem::size_of::<CDvCoverage>() == 16);
@@ -262,17 +262,17 @@ const _: () = assert!(core::mem::size_of::<CDvDeltaChunkHdr32>() == 20);
 #[inline]
 pub(crate) unsafe fn desc_u16_mut(d: *mut CPartDesc, off: usize) -> *mut u16 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.cast::<u8>().add(off).cast::<u16>() }
+    unsafe { d.byte_add(off).cast::<u16>() }
 }
 #[inline]
 pub(crate) unsafe fn desc_u32_mut(d: *mut CPartDesc, off: usize) -> *mut u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.cast::<u8>().add(off).cast::<u32>() }
+    unsafe { d.byte_add(off).cast::<u32>() }
 }
 #[inline]
 pub(crate) unsafe fn desc_u64_mut(d: *mut CPartDesc, off: usize) -> *mut u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.cast::<u8>().add(off).cast::<u64>() }
+    unsafe { d.byte_add(off).cast::<u64>() }
 }
 
 pub const DESC_PART_GEN_OFF: usize = 0;
@@ -301,7 +301,7 @@ pub use crate::f2::storage::abi::consts::{
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDvWalk {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub desc: *const CPartDesc,
     pub granule_rows: *const u16,
     pub bytes: *const c_char,
@@ -516,7 +516,7 @@ pub use crate::f2::storage::l0::ops::href::{
 
 /// Pure-Rust replacement for `sift_r3_dv_read_page_lsn_try`.
 pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     dv_gen: u64,
     out_data: *mut u8,
@@ -567,7 +567,7 @@ pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
 
 /// Pure-Rust replacement for `sift_r3_dv_read_page_try`.
 pub(crate) unsafe fn sift_r3_dv_read_page_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     dv_gen: u64,
     out_data: *mut u8,
@@ -581,7 +581,7 @@ pub(crate) unsafe fn sift_r3_dv_read_page_try(
 
 /// Pure-Rust replacement for `sift_r3_dv_stream_untailed_try`.
 pub(crate) unsafe fn sift_r3_dv_stream_untailed_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     dv_blk: u32,
     len_out: *mut u32,
     untailed_out: *mut bool,

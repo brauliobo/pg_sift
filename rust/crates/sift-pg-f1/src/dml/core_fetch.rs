@@ -38,7 +38,7 @@ use crate::table::common::{
 use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, heap_freetuple, tbl_q, tbl_q_cstr};
 
 pub(crate) fn write_overflow_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     gen_id: u64,
     mtup: *mut c_void,
@@ -47,7 +47,7 @@ pub(crate) fn write_overflow_rs(
     let (mut npg, mut wide) = (0u32, false);
     sift_rs_f1_plan_overflow(t_len, OVF_PAYLOAD, wbuf_vcap_rs(st), &mut npg, &mut wide);
     if wide && !f1_opt_bool_rs(st_opts(st), SIFT_TBL_OPT_WIDE_ROWS) {
-        let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
+        let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
         let lkb = f1_opt_int_rs(st_opts(st), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
         return Err(raise_pg_err(
             TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
@@ -124,7 +124,7 @@ pub(crate) fn write_overflow_rs(
 }
 
 pub(crate) fn rec_tuple_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     rec: *const CSiftTblRec,
     gen_id: u64,
     key: u64,
@@ -190,7 +190,7 @@ pub(crate) fn rowver_init(rv: &mut CSiftTblRowVer, tid: CItemPointerData, rec: &
 }
 
 pub(crate) fn rowver_tuple_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     rv: &mut CSiftTblRowVer,
     rec: *const CSiftTblRec,
     gen_id: u64,
@@ -198,7 +198,7 @@ pub(crate) fn rowver_tuple_rs(
 ) -> Result<(), SiftError> {
     let tup = rec_tuple_rs(rel, rec, gen_id, rv.key)?;
     rv.tuple = tup;
-    let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
+    let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
     let mut ip = CItemPointerData::default();
     unsafe {
         sift_key_to_tid(tid_key(tid), &mut ip);
@@ -222,7 +222,7 @@ pub(crate) fn store_tuple_free_rs(slot: *mut c_void, tup: *mut c_void) -> Result
 }
 
 pub(crate) fn fetch_row_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     tid: CItemPointerData,
     rv: &mut CSiftTblRowVer,
@@ -282,7 +282,7 @@ pub(crate) fn fetch_row_impl(
 }
 
 pub(crate) fn fetch_row_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     tid: CItemPointerData,
     rv: &mut CSiftTblRowVer,
@@ -291,7 +291,7 @@ pub(crate) fn fetch_row_rs(
 }
 
 pub(crate) fn fetch_lazy_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     tid: CItemPointerData,
     rv: &mut CSiftTblRowVer,
@@ -300,13 +300,13 @@ pub(crate) fn fetch_lazy_rs(
 }
 
 pub(crate) fn fetch_tuple_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     tid: CItemPointerData,
     rv: &mut CSiftTblRowVer,
 ) -> Result<(), SiftError> {
     if rv.tuple.is_null() && !fetch_row_impl(rel, st, tid, rv, false)? {
-        let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
+        let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
         return Err(raise_pg_err(
             TABLE_ERR_SERIALIZATION_FAILURE,
             &format!(
@@ -323,7 +323,7 @@ pub(crate) fn fetch_tuple_rs(
 
 pub(crate) fn slot_locate_rs(
     sl: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     tid: CItemPointerData,
 ) -> Result<bool, SiftError> {
@@ -335,7 +335,7 @@ pub(crate) fn slot_locate_rs(
 }
 
 pub(crate) fn read_wbuf_page_copy_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     blk: u32,
     gen_id: u64,
     dst: *mut u8,
@@ -345,7 +345,7 @@ pub(crate) fn read_wbuf_page_copy_rs(
         unsafe { sift_store_check_page(rel, b, u32::from(SIFT_PT_WBUFDATA), gen_id) };
         let pg = crate::table::f2::pg::buffer_page(b)?.page as *const u8;
         unsafe { ptr::copy_nonoverlapping(pg, dst, BLCKSZ) };
-        let fl: u16 = unsafe { rd_at(dst.cast(), SIFT_PAGE_DATA_OFFSET + 6) };
+        let fl: u16 = unsafe { rd_at(dst, SIFT_PAGE_DATA_OFFSET + 6) };
         Ok((fl & SIFT_TBL_PAGE_OVFDATA) == 0)
     })();
     unsafe { UnlockReleaseBuffer(b) };
@@ -353,18 +353,18 @@ pub(crate) fn read_wbuf_page_copy_rs(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_refresh(rel: *mut c_void, st: *mut c_void) {
+pub unsafe extern "C" fn sift_tbl_refresh(rel: *mut sift_abi::HostRel, st: *mut c_void) {
     unsafe { tbl_pg_void(rel, || refresh_rs(rel, st)) };
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_refresh_full(rel: *mut c_void, st: *mut c_void) {
+pub unsafe extern "C" fn sift_tbl_refresh_full(rel: *mut sift_abi::HostRel, st: *mut c_void) {
     unsafe { tbl_pg_void(rel, || refresh_full_rs(rel, st)) };
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_wbuf_page(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     seg: *mut CSiftTblSeg,
     idx: u32,
 ) -> u32 {
@@ -372,6 +372,6 @@ pub unsafe extern "C" fn sift_tbl_wbuf_page(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_nvblocks(rel: *mut c_void) -> u64 {
+pub unsafe extern "C" fn sift_tbl_nvblocks(rel: *mut sift_abi::HostRel) -> u64 {
     unsafe { tbl_pg_val(rel, || nvblocks_rs(rel)) }
 }

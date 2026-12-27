@@ -328,8 +328,7 @@ unsafe extern "C" fn eval_step_cb(
                     in_v[i] = CSiftVec {
                         data: e
                             .data
-                            .cast::<u8>()
-                            .add(at as usize * sift_gather_width(e.r#type))
+                            .byte_add(at as usize * sift_gather_width(e.r#type))
                             .cast(),
                         valid: e.valid.add((at / 64) as usize),
                         sel: ptr::null_mut(),
@@ -364,8 +363,7 @@ unsafe extern "C" fn eval_step_cb(
                     ee.r#in[v] = *e;
                     ee.r#in[v].data = e
                         .data
-                        .cast::<u8>()
-                        .add(at as usize * sift_gather_width(e.r#type))
+                        .byte_add(at as usize * sift_gather_width(e.r#type))
                         .cast();
                     ee.r#in[v].valid = if e.valid.is_null() {
                         ptr::null_mut()

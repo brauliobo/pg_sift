@@ -3,10 +3,10 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_SUM_DISTINCT};
 use sift_abi::format::{SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_LIST};
 use sift_abi::pg::BLCKSZ;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::preagg::cost_model::{
     MapCostShareIn, PriceCubeBaseIn, ScaledCubeStats, compute_map_cost_shares,
     price_matched_cube_base, scale_preagg_cube_stats, stored_equiv_rows_calc,
@@ -138,7 +138,7 @@ unsafe fn refuse_cand(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn price_matched_cube(
-    index: *mut c_void,
+    index: *mut HostRel,
     facts: &PreaggCostMemo,
     def: &CSiftPreaggIndexSpec,
     scaled: &[CSiftPreaggCubeStats; SIFT_PREAGG_MAX_CUBES],
@@ -265,7 +265,7 @@ struct PreaggCostWork {
     can_prune: bool,
 }
 
-unsafe fn init_work(index: *mut c_void, rows: f64, err: *mut SiftErrBuf) -> PreaggCostWork {
+unsafe fn init_work(index: *mut HostRel, rows: f64, err: *mut SiftErrBuf) -> PreaggCostWork {
     // SAFETY: guarded rel info.
     let ri = unsafe { pg_rel_info(index, false, err) };
     PreaggCostWork {
@@ -303,8 +303,8 @@ unsafe fn init_work(index: *mut c_void, rows: f64, err: *mut SiftErrBuf) -> Prea
 }
 
 unsafe fn load_ready_scaled(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     base: *mut c_void,
     w: &mut PreaggCostWork,
     selectivity: f64,
@@ -328,8 +328,8 @@ unsafe fn load_ready_scaled(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn prepare_and_match(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     base: *mut c_void,
     spec: *const CSiftAggSpec,
     selectivity: f64,
@@ -343,7 +343,7 @@ unsafe fn prepare_and_match(
 ) -> Option<PreaggCostMemo> {
     // SAFETY: guarded PG calls.
     unsafe {
-        let store = store_open_inner(base, err);
+        let store = store_open_inner(base.cast(), err);
         return_on_error!(err, None);
         let def = catalog_definition(heap, index, base, store, &mut w.local, &mut w.covered, err);
         return_on_error!(err, None);
@@ -459,9 +459,9 @@ unsafe fn prepare_and_match(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn derived_preagg_list_cost_inner(
     root: *mut c_void,
-    rel: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    rel: *mut sift_abi::HostRel,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     base: *mut c_void,
     spec: *const CSiftAggSpec,
     groups: f64,
@@ -516,8 +516,8 @@ pub(crate) unsafe fn derived_preagg_list_cost_inner(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn derived_preagg_cost_inner(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     base: *mut c_void,
     spec: *const CSiftAggSpec,
     groups: f64,
@@ -700,8 +700,8 @@ unsafe fn map_has_lookup_dim(spec: *const CSiftAggSpec) -> bool {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn derived_map_preagg_cost_inner(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     base: *mut c_void,
     spec: *const CSiftAggSpec,
     groups: f64,
@@ -744,7 +744,7 @@ pub(crate) unsafe fn derived_map_preagg_cost_inner(
         let mut base_keys: *const u16 = ptr::null();
         sift_pg_pp_rel_schema(
             if (*spec).is_table {
-                base
+                base.cast()
             } else {
                 ptr::null_mut()
             },
@@ -756,7 +756,7 @@ pub(crate) unsafe fn derived_map_preagg_cost_inner(
             ptr::null_mut(),
             err,
         );
-        let bi = pg_rel_info(base, false, err);
+        let bi = pg_rel_info(base.cast(), false, err);
         let ri = pg_rel_info(index, false, err);
         return_on_error!(err, w.cost);
         let natt = bi.natts;

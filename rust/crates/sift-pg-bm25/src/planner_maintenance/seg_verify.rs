@@ -213,7 +213,7 @@ fn verify_disjoint_pair(
 }
 
 pub(crate) fn verify_step_segment(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     snap: *const c_void,
     entry_ptr: *const SiftSegEntry,
     cxt: *mut c_void,
@@ -469,7 +469,7 @@ pub(crate) unsafe fn bm25_heap_check_doc_cb(
 }
 
 pub(crate) fn verify_step_heap(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     snap: *const c_void,
     snapshot: *mut c_void,
     cxt: *mut c_void,
@@ -647,7 +647,10 @@ pub(crate) fn bm25_check(
     Ok(())
 }
 
-pub(crate) fn sql_sift_verify(fcinfo: *mut c_void, out: *mut u64) -> Result<(), SiftError> {
+pub(crate) fn sql_sift_verify(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    out: *mut u64,
+) -> Result<(), SiftError> {
     let r = host::verify_args(fcinfo)?;
     if r.columnar {
         unsafe { *out = r.result };
@@ -657,7 +660,7 @@ pub(crate) fn sql_sift_verify(fcinfo: *mut c_void, out: *mut u64) -> Result<(), 
 }
 
 pub(crate) fn sql_test_wbuf_legacy_summary(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut u64,
 ) -> Result<(), SiftError> {
     let beg = sql_workers::sql_open(

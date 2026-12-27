@@ -6,7 +6,7 @@ use core::mem::zeroed;
 use core::ptr;
 
 use sift_abi::format::{SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_compact::visit::CompactVisit;
 use sift_f2_compact::xform_draft_ops::{
     draft_from_legacy_slng, encode_corr_section_wire, should_skip_noop_drafts,
@@ -68,13 +68,13 @@ use crate::f2::consts::SIFT_SCOPE_LINEAGE_ORD;
 use crate::f2::storage::abi::consts::SIFT_SCOPEREF_LINEAGE;
 
 #[inline]
-unsafe fn sift_manifest_new_gen(rel: *mut c_void, count: u32) -> u64 {
+unsafe fn sift_manifest_new_gen(rel: *mut HostRel, count: u32) -> u64 {
     unsafe { crate::f2::storage::compact::exec_core::adopt_api::sift_manifest_new_gen(rel, count) }
 }
 
 #[inline]
 unsafe fn sift_f2s_write_sections(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     scope_ord: c_int,
     secs: *const CCrcSecInput,
     nsec: c_int,
@@ -95,13 +95,13 @@ unsafe fn sift_f2s_write_sections(
     }
 }
 
-fn manifest_new_gen(rel: *mut c_void) -> Result<u64, SiftError> {
+fn manifest_new_gen(rel: *mut HostRel) -> Result<u64, SiftError> {
     // SAFETY: allocates manifest gen under `pg_try`.
     unsafe { pg_try(move || sift_manifest_new_gen(rel, 1)) }
 }
 
 fn write_lineage_sections(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     secs: &[CCrcSecInput],
     meta_gen: u64,
     nrows: u32,
@@ -127,7 +127,7 @@ fn write_lineage_sections(
 }
 
 fn part_open_and_blocks(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     header_blk: u32,
     meta_gen: u64,
 ) -> Result<(*mut c_void, *mut CExtent, c_int), SiftError> {
@@ -189,7 +189,7 @@ fn make_sec_in(tag: u16, flags: u16, data: *const c_void, len: u64) -> CCrcSecIn
 }
 
 fn write_one_event_part(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: &CSiftTransformDraft,
     gen_val: u64,
     seq: u64,
@@ -233,7 +233,7 @@ fn write_one_event_part(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_root_merged_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     next_seq: u64,
     retired_seq: u64,
     prev_dir: &[CSiftTransformDirEntry],
@@ -343,7 +343,7 @@ pub(crate) unsafe fn sift_rs_xform_encode_inline_full(
 /// # Safety
 /// `drafts` holds `ndrafts` entries; `prep_out` writable.
 pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     drafts: *const CSiftTransformDraft,
     ndrafts: c_int,
     has_consumers: bool,
@@ -665,7 +665,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
 /// # Safety
 /// `prep` may be null.
 pub(crate) unsafe fn sift_rs_xform_finish_prepared(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     prep: *mut CSiftTransformPrepared,
     commit: bool,
 ) -> Result<(), SiftError> {

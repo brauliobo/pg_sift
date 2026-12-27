@@ -365,7 +365,7 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
                 let mut v = *st_in.ev.add(e);
                 if !v.data.is_null() {
                     let w = sift_gather_width(v.r#type);
-                    v.data = v.data.cast::<u8>().add((base as usize) * w).cast();
+                    v.data = v.data.byte_add((base as usize) * w).cast();
                 }
                 if !v.valid.is_null() {
                     v.valid = v.valid.add((base / 64) as usize);

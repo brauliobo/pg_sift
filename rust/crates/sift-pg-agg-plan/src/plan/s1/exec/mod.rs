@@ -620,9 +620,7 @@ const AGG_MODE_FIELDS: [u16; 4] = [
 ];
 
 fn scan_state(io: &mut S1Io, kind: i64) -> Result<u64, SiftError> {
-    let args = SiftApArgs::default()
-        .with_p(&[u2p(io.a[0])])
-        .with_i(&[kind]);
+    let args = SiftApArgs::default().ptrs((u2p(io.a[0]),)).with_i(&[kind]);
     let r = op_e(operations::star_exec, 2, args)?;
     io.out[1..].copy_from_slice(&[p2u(r.p[0]), p2u(r.p[1]), p2u(r.p[2])]);
     Ok(r.u[0])

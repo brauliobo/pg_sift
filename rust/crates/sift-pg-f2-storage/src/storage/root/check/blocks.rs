@@ -2,7 +2,7 @@
 
 use core::ffi::{CStr, c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::manifest::core_io_ops::sift_f2_block_label;
@@ -16,7 +16,7 @@ use super::prims::{
 };
 
 struct BlocksLockGuard {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     held: bool,
 }
 
@@ -68,7 +68,7 @@ fn block_label(kind: i32) -> &'static str {
     unsafe { CStr::from_ptr(ptr) }.to_str().unwrap_or("block")
 }
 
-unsafe fn check_blocks_impl(rel: *mut c_void) -> Result<(), SiftError> {
+unsafe fn check_blocks_impl(rel: *mut HostRel) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     let mut held = false;
     let mut skip: c_int = 0;
@@ -190,7 +190,7 @@ unsafe fn check_blocks_impl(rel: *mut c_void) -> Result<(), SiftError> {
 /// # Safety
 /// `rel` must be a valid open PostgreSQL `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_check_blocks(rel: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_check_blocks(rel: *mut HostRel) {
     // SAFETY: `pg_rs_call` drops all Rust locals before any PG error raise.
     unsafe {
         pg_rs_call(rel, |eb| run_ffi(eb, || check_blocks_impl(rel)));

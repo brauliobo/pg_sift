@@ -4,7 +4,7 @@ use super::*;
 use sift_pg_base::pg::frame::pg_result_out;
 
 pub(crate) fn pend_del_stamp_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     head: u32,
     scope: c_int,
@@ -80,7 +80,7 @@ pub unsafe extern "C" fn sift_pdel_idx_release(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_pend_del_release_until(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     head: u32,
     stop: u32,
@@ -230,7 +230,7 @@ pub unsafe fn sift_r3_pend_del_unpair(
 /// Caller upholds C-ABI invariants for `sift_pend_del_read`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pend_del_read(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: u64,
     p_2: u32,
     p_3: *mut c_int,
@@ -260,7 +260,7 @@ pub unsafe extern "C" fn sift_pend_del_read(
 }
 
 pub unsafe extern "C" fn sift_r3_pend_del_read_chain(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     head: u32,
     settled: *mut u32,
@@ -298,7 +298,7 @@ pub unsafe extern "C" fn sift_r3_pend_del_read_chain(
 }
 
 pub unsafe fn sift_r3_pend_del_trim_settled(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u32,
     head: u32,
     released: *mut *mut u32,
@@ -311,7 +311,7 @@ pub unsafe fn sift_r3_pend_del_trim_settled(
 }
 
 pub unsafe fn sift_r3_pend_del_tail_suffix(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     s: &CPendDelSnap,
     prefix: *const CPendDelRec,
@@ -412,7 +412,7 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_pend_del_stamp(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     head: u32,
     scope: c_int,
@@ -428,7 +428,7 @@ pub unsafe fn sift_r3_pend_del_stamp(
 }
 
 pub unsafe fn sift_r3_pend_del_settleable(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     pages: *const u32,
     npages: c_int,
@@ -481,7 +481,7 @@ pub unsafe fn sift_r3_pend_del_settleable(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_pend_del_passthrough(
     op: c_int,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     a0: u64,
     a1: *const c_void,
     a2: *const c_void,

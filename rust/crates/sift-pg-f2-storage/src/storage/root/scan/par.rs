@@ -5,8 +5,8 @@ use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::SIFT_PARTDIR_MAX_LEVEL;
 use sift_f2_wire::page::BLCKSZ;
 
@@ -42,7 +42,7 @@ pub unsafe extern "C" fn sift_f2_stream_ref(stream: *mut c_void, r: *const c_voi
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_stream_parts_matching(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *mut c_void,
     bytes: usize,
     emit: *const c_void,
@@ -68,7 +68,7 @@ pub unsafe fn sift_f2_stream_parts_matching(
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stream_parts(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *mut c_void,
     bytes: usize,
     emit: *const c_void,

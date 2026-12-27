@@ -1,6 +1,6 @@
 use core::ffi::{c_char, c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::cost_est::NativeOrderCol;
 
 use crate::f2::storage::abi::base::{CGranuleDesc, CVariantExcSummary};
@@ -17,7 +17,7 @@ use crate::f2::storage::root::plan::cost_host::cost_gather_rust;
 use crate::f2::storage::root::plan::order::{CAutoCandInfo, CSiftColSample, SampleVisitFn};
 
 pub(super) unsafe fn sift_f2s3_choices_rel_info_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     is_index: bool,
     ncols_out: &mut c_int,
     nblocks_out: &mut u32,
@@ -28,7 +28,7 @@ pub(super) unsafe fn sift_f2s3_choices_rel_info_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
+            let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel.cast())?;
             let mut refs = core::ptr::null_mut();
             let mut nt: c_int = 0;
             crate::f2::manifest::aux::sift_rs_tierdir_read(rel.cast(), &m, &mut refs, &mut nt)?;
@@ -51,7 +51,7 @@ pub(super) unsafe fn sift_f2s3_choices_rel_info_try(
 }
 
 pub(super) unsafe fn sift_f2s3_choices_l0_has_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     has_out: &mut bool,
     err: *mut SiftErrBuf,
@@ -60,7 +60,7 @@ pub(super) unsafe fn sift_f2s3_choices_l0_has_try(
         crate::guard::run_ffi(err, || {
             let e = &*entry.cast::<sift_f2_manifest::wire::SiftPartitionEntry>();
             let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
-            crate::f2::manifest::mf_rt_tail::part_tail_read_inner(rel, e, &mut tv)?;
+            crate::f2::manifest::mf_rt_tail::part_tail_read_inner(rel.cast(), e, &mut tv)?;
             *has_out = tv.l0_head != sift_abi::pg::INVALID_BLOCK_NUMBER;
             Ok(())
         })
@@ -68,7 +68,7 @@ pub(super) unsafe fn sift_f2s3_choices_l0_has_try(
 }
 
 pub(super) unsafe fn sift_f2s3_choices_read_gran_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     g: u32,
     gd: *mut CGranuleDesc,
@@ -78,7 +78,7 @@ pub(super) unsafe fn sift_f2s3_choices_read_gran_try(
     unsafe {
         crate::guard::run_ffi(err, || {
             crate::f2::storage::root::check::prims::read_open_granule_inner(
-                rel,
+                rel.cast(),
                 part,
                 g,
                 core::ptr::null(),
@@ -90,7 +90,7 @@ pub(super) unsafe fn sift_f2s3_choices_read_gran_try(
 }
 
 pub(super) unsafe fn sift_f2s3_choices_col_label_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     col: c_int,
     buf: *mut c_char,
     cap: usize,
@@ -113,8 +113,8 @@ pub(super) unsafe fn sift_f2s3_choices_put_row_try(
 }
 
 pub(super) unsafe fn sift_f2s3_cluster_collect_try(
-    index: *mut c_void,
-    cb: unsafe extern "C" fn(*mut c_void, u64, *const CSiftPartDesc, c_int, *mut c_void) -> bool,
+    index: *mut HostRel,
+    cb: unsafe extern "C" fn(*mut HostRel, u64, *const CSiftPartDesc, c_int, *mut c_void) -> bool,
     arg: *mut c_void,
     ncols_out: *mut c_int,
     err: *mut SiftErrBuf,
@@ -129,7 +129,7 @@ pub(super) unsafe fn sift_f2s3_cluster_collect_try(
                 true,
                 |e, _tail, parts| {
                     Ok(cb(
-                        index,
+                        index.cast(),
                         e.part_id,
                         parts.as_ptr().cast(),
                         parts.len() as c_int,
@@ -143,7 +143,7 @@ pub(super) unsafe fn sift_f2s3_cluster_collect_try(
 }
 
 pub(super) unsafe fn sift_f2s3_cluster_pin_zones_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     desc: *const CSiftPartDesc,
     part_id: u32,
     col: c_int,
@@ -183,7 +183,7 @@ pub(super) unsafe fn sift_f2s3_cluster_pin_unhold(pin: *mut CSiftF2PartPin) {
 
 pub(super) unsafe fn sift_f2s3_cluster_emit_row_try(
     rsi: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     col: c_int,
     units: i64,
     za: *mut CClusterZone,
@@ -196,7 +196,7 @@ pub(super) unsafe fn sift_f2s3_cluster_emit_row_try(
     unsafe {
         leaf::f2r_emit_cluster(
             rsi,
-            index,
+            index.cast(),
             col,
             units,
             za.cast(),
@@ -210,8 +210,8 @@ pub(super) unsafe fn sift_f2s3_cluster_emit_row_try(
 }
 
 pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     pass_kind: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -224,7 +224,7 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
             crate::guard::host_try(|eb| {
                 leaf::f2r_parents(
                     heap,
-                    index,
+                    index.cast(),
                     tbls.as_mut_ptr(),
                     idxs.as_mut_ptr(),
                     atts.as_mut_ptr(),
@@ -242,21 +242,26 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
                 let wanted_res = if pass_kind == 2 {
                     Ok(!track_on)
                 } else {
-                    crate::f2::storage::root::journal::ops::journal_ready_inner(parent, pindex)
-                        .map(|r| !r)
+                    crate::f2::storage::root::journal::ops::journal_ready_inner(
+                        parent.cast(),
+                        pindex.cast(),
+                    )
+                    .map(|r| !r)
                 };
                 let wanted = match wanted_res {
                     Ok(w) => w,
                     Err(e) => {
-                        leaf::f2r_close_parent(parent, pindex, true);
+                        leaf::f2r_close_parent(parent.cast(), pindex, true);
                         return Err(e);
                     }
                 };
                 if pass_kind == 1 && wanted {
-                    let pname =
-                        crate::f2::storage::root::journal::prims::rel_or_att_name(pindex, 0)?;
+                    let pname = crate::f2::storage::root::journal::prims::rel_or_att_name(
+                        pindex.cast(),
+                        0,
+                    )?;
 
-                    leaf::f2r_close_parent(parent, pindex, true);
+                    leaf::f2r_close_parent(parent.cast(), pindex, true);
                     return Err(crate::f2::storage::root::host::pg_sqlstate_err(
                         *b"55000",
                         format!("parent index \"{pname}\" has no current key journal"),
@@ -269,11 +274,12 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
                     if wanted && (pass_kind == 0 || pass_kind == 3) {
                         let mut lk = false;
                         crate::guard::host_try(|eb| {
-                            leaf::f2r_lock_parent(parent, pass_kind == 3, &mut lk, eb)
+                            leaf::f2r_lock_parent(parent.cast(), pass_kind == 3, &mut lk, eb)
                         })?;
                         if !lk {
                             let tname = crate::f2::storage::root::journal::prims::rel_or_att_name(
-                                parent, 0,
+                                parent.cast(),
+                                0,
                             )?;
                             return Err(crate::f2::storage::root::host::pg_sqlstate_err(
                                 *b"55P03",
@@ -288,7 +294,7 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
                         let mut ac = core::ptr::null_mut();
                         crate::guard::host_try(|eb| {
                             leaf::f2r_parent_index(
-                                parent,
+                                parent.cast(),
                                 idxs[i],
                                 atts[i],
                                 pass_kind == 2,
@@ -301,11 +307,13 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
                             let r = (|| {
                                 crate::guard::host_try(|eb| {
                                     crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_install_try(
-                                        parent, pi, false, eb,
+                                        parent.cast(), pi.cast(), false, eb,
                                     )
                                 })?;
                                 crate::f2::storage::root::journal::ops::journal_enable_inner(
-                                    parent, pi, atts[i],
+                                    parent.cast(),
+                                    pi.cast(),
+                                    atts[i],
                                 )
                             })();
 
@@ -316,7 +324,7 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
                     Ok(())
                 })();
 
-                leaf::f2r_close_parent(parent, core::ptr::null_mut(), false);
+                leaf::f2r_close_parent(parent.cast(), core::ptr::null_mut(), false);
                 step_res?;
             }
             Ok(())
@@ -325,35 +333,35 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
 }
 
 pub(super) unsafe fn sift_f2s3_connect_resolve_prelude_try(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     is_ric_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c = false;
-    let st = unsafe { leaf::f2r_route_parents(heap, index, &mut c, err) };
+    let st = unsafe { leaf::f2r_route_parents(heap, index.cast(), &mut c, err) };
     *is_ric_out = c;
     st
 }
 
 pub(super) unsafe fn sift_f2s3_connect_resolve_finish_try(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { leaf::f2r_resolve(heap, index, err) }
+    unsafe { leaf::f2r_resolve(heap, index.cast(), err) }
 }
 
 pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     is_ric_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             let mut c = leaf::RootJournalInfo::default();
-            crate::guard::host_try(|eb| leaf::f2r_journal_info(heap, index, &mut c, eb))?;
+            crate::guard::host_try(|eb| leaf::f2r_journal_info(heap, index.cast(), &mut c, eb))?;
             let idx_oid = c.index_oid;
             let hoid = c.heap_oid;
             let track_on = c.tracking;
@@ -363,7 +371,9 @@ pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
             for pass in 0..2 {
                 if pass == 1 {
                     let mut sc = 0;
-                    crate::guard::host_try(|eb| leaf::f2r_swap_origin(heap, index, &mut sc, eb))?;
+                    crate::guard::host_try(|eb| {
+                        leaf::f2r_swap_origin(heap, index.cast(), &mut sc, eb)
+                    })?;
                     origin = sc;
                     if origin == 0 {
                         break;
@@ -382,9 +392,10 @@ pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
                         leaf::f2r_try_index_open(origin, true, &mut oc, eb)
                     })?;
                     if !oc.is_null() {
-                        let r = crate::f2::storage::root::journal::identity::peek_bound_att(oc);
+                        let r =
+                            crate::f2::storage::root::journal::identity::peek_bound_att(oc.cast());
 
-                        leaf::f2r_index_close(oc, true);
+                        leaf::f2r_index_close(oc.cast(), true);
                         bound = r?;
                     }
                 }
@@ -409,13 +420,13 @@ pub(super) unsafe fn sift_f2s3_cost_gather_try(
     path: *mut c_void,
     inp_out: *mut CAmCostPgInput,
     in_arg_out: *mut CScatteredInArg,
-    rel_out: *mut *mut c_void,
+    rel_out: *mut *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { cost_gather_rust(root, path, inp_out, in_arg_out, rel_out, err) }
 }
 
-pub(super) unsafe fn sift_f2s3_cost_finish_close(rel: *mut c_void) {
+pub(super) unsafe fn sift_f2s3_cost_finish_close(rel: *mut sift_abi::HostRel) {
     crate::f2::storage::meta::plan::sift_meta_plan_cache_end_glob(true);
     if !rel.is_null() {
         unsafe { leaf::f2r_index_close(rel, false) };
@@ -423,7 +434,7 @@ pub(super) unsafe fn sift_f2s3_cost_finish_close(rel: *mut c_void) {
 }
 
 pub(super) unsafe fn sift_f2s3_cost_count_parts_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     ents_out: *mut *mut CSiftPartitionEntry,
     nents_out: &mut c_int,
     fallback_stats: &mut CPlanPartStats,
@@ -442,11 +453,13 @@ pub(super) unsafe fn sift_f2s3_cost_count_parts_try(
             let mut ents = core::ptr::null_mut();
             let mut nents: c_int = 0;
             let _ = crate::f2::storage::root::rel::meta_ops::read_meta_inline_inner(
-                rel, &mut ents, &mut nents,
+                rel.cast(),
+                &mut ents,
+                &mut nents,
             )?;
             if nents <= 0 || ents.is_null() {
-                let guard = StructReadGuard::begin(rel)?;
-                let walk = open_walk_from_read(rel, guard.as_ref())?;
+                let guard = StructReadGuard::begin(rel.cast())?;
+                let walk = open_walk_from_read(rel.cast(), guard.as_ref())?;
                 let st = &mut *fallback_stats;
                 let r = walk_entries_inner(&walk, |e| {
                     let l1 = if (e.flags & SIFT_PARTENTRY_L1_SUMMARY) != 0 {
@@ -493,7 +506,7 @@ pub(super) unsafe fn sift_f2s3_cost_visit() {
 }
 
 pub(super) unsafe fn sift_f2s3_cost_native_order_cols_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     cols_out: *mut NativeOrderCol,
     n_out: &mut c_int,
     eligible_out: &mut bool,
@@ -526,7 +539,7 @@ pub(super) unsafe fn sift_f2s3_cost_def_fields(
 }
 
 pub(super) unsafe fn sift_f2s3_order_visit_stored_try(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     sample: *const CSiftColSample,
     visit: SampleVisitFn,
     arg: *mut c_void,
@@ -536,7 +549,7 @@ pub(super) unsafe fn sift_f2s3_order_visit_stored_try(
 }
 
 pub(super) unsafe fn sift_f2s3_order_visit_range_try(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     snap: *mut c_void,
     slot: *mut c_void,
     start: u32,
@@ -570,7 +583,7 @@ pub(super) unsafe fn sift_f2s3_order_visit_range_try(
 }
 
 pub(super) unsafe fn sift_f2s3_order_scan_ctx_try(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     open: bool,
     snap_inout: *mut *mut c_void,
     slot_inout: *mut *mut c_void,
@@ -590,7 +603,7 @@ pub(super) unsafe fn sift_f2s3_order_scan_ctx_try(
 }
 
 pub(super) unsafe fn sift_f2s3_order_collect_try(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     sample: *mut CSiftColSample,
     budget: usize,
     err: *mut SiftErrBuf,
@@ -599,36 +612,36 @@ pub(super) unsafe fn sift_f2s3_order_collect_try(
 }
 
 pub(super) unsafe fn sift_f2s3_order_auto_prelude_try(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     sample: *const CSiftColSample,
     need_sample_out: &mut bool,
     paths_pending_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c = leaf::RootAutoPaths::default();
-    let st = unsafe { leaf::f2r_auto_paths(heap, index, sample, &mut c, err) };
+    let st = unsafe { leaf::f2r_auto_paths(heap, index.cast(), sample, &mut c, err) };
     *need_sample_out = c.pending;
     *paths_pending_out = c.paths_pending;
     st
 }
 
 pub(super) unsafe fn sift_f2s3_order_cands_try(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     out: *mut CAutoCandInfo,
     max_out: c_int,
     n_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c = 0;
-    let st = unsafe { leaf::f2r_candidates(heap, index, out.cast(), max_out, &mut c, err) };
+    let st = unsafe { leaf::f2r_candidates(heap, index.cast(), out.cast(), max_out, &mut c, err) };
     *n_out = c;
     st
 }
 
 pub(super) unsafe fn sift_f2s3_order_sample_vals_try(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     sample: *const CSiftColSample,
     hatts: *const i16,
     ncands: c_int,
@@ -641,11 +654,11 @@ pub(super) unsafe fn sift_f2s3_order_sample_vals_try(
 }
 
 pub(super) unsafe fn sift_f2s3_order_set_picked_try(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     entity_hatt: i16,
     time_hatt: i16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { leaf::f2r_set_key_order(heap, index, entity_hatt, time_hatt, err) }
+    unsafe { leaf::f2r_set_key_order(heap, index.cast(), entity_hatt, time_hatt, err) }
 }

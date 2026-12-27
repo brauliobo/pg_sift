@@ -114,7 +114,7 @@ unsafe fn sr_walk_range(
         cur: sr.cur,
     };
     let mut ba_ret: u64 = 0;
-    let ba_p0: *mut c_void = sr.index;
+    let ba_p0: *mut c_void = sr.index.cast();
     let ba_p1: *mut c_void = sr.bas;
     let ba_p2: *mut c_void = sr_range_cb as *mut c_void;
     let ba_p3: *mut c_void = (&raw mut st_r).cast();
@@ -175,7 +175,7 @@ pub(super) unsafe fn wt_begin(
             err
         ));
         let wt = &mut *pa_ret.cast_ptr::<CSiftWriteTarget>();
-        wt.index = index;
+        wt.index = index.cast();
         wt.mode = mode;
         if mode != 1 {
             // BULK (0), INIT (2), or LAYOUT (3)
@@ -242,7 +242,7 @@ pub(super) unsafe fn wt_shared_take(
         let mut ba_ret: u64 = 0;
 
         st_try!(pg::sift_crt_pg_reserve_below(
-            wt.index,
+            wt.index.cast(),
             a_u0,
             a_u1,
             0,
@@ -254,7 +254,7 @@ pub(super) unsafe fn wt_shared_take(
         let (start, got) = (ba_ret as u32, ba_u3 as u32);
         let owner = wt.index;
         st_try!(wt_push_extent(
-            owner,
+            owner.cast(),
             &mut wt.taken,
             &mut wt.ntaken,
             &mut wt.maxtaken,
@@ -285,7 +285,7 @@ pub(super) unsafe fn wt_reserve_below(
         let mut ba_ret: u64 = 0;
 
         st_try!(pg::sift_crt_pg_reserve_below(
-            wt.index,
+            wt.index.cast(),
             a_u0,
             a_u1,
             a_u2,
@@ -361,7 +361,7 @@ pub(super) unsafe fn wt_log_batch(
             let mut na_ret: u64 = 0;
 
             st_try!(pg::sift_crt_pg_new_locked(
-                wt.index,
+                wt.index.cast(),
                 u64::from(blknos[i]),
                 &mut na_ret,
                 err
@@ -371,7 +371,7 @@ pub(super) unsafe fn wt_log_batch(
         }
 
         let st = pg::sift_crt_pg_log_pages(
-            wt.index,
+            wt.index.cast(),
             bufs.as_mut_ptr().cast(),
             srcs.as_mut_ptr().cast(),
             n as i64,
@@ -446,7 +446,7 @@ pub(super) unsafe fn wt_finish_layout(a_p0: *mut c_void, err: *mut SiftErrBuf) -
         wt_fill_layout_pages(wt, meta_pg.0.as_mut_ptr(), dir_pg.0.as_mut_ptr());
 
         pg::sift_crt_pg_reserve_blocks(
-            wt.index,
+            wt.index.cast(),
             meta_pg.0.as_mut_ptr().cast(),
             dir_pg.0.as_mut_ptr().cast(),
             err,
@@ -529,7 +529,7 @@ pub(super) unsafe fn wt_store_update_rel(
         };
         if n_e > 0 && !ptr_e.is_null() {
             st_try!(pg::sift_crt_pg_store_release(
-                wt.index,
+                wt.index.cast(),
                 ptr_e,
                 i64::from(n_e),
                 err
@@ -582,7 +582,7 @@ pub(super) unsafe fn sr_stream_begin(
         let old_cx = pg::sift_crt_pg_switch_context(sr.mcxt) as usize as *mut c_void;
 
         let mut ba_ret: u64 = 0;
-        let ba_p0: *mut c_void = sr.index;
+        let ba_p0: *mut c_void = sr.index.cast();
         let ba_p1: *mut c_void = sr.bas;
         let ba_p2: *mut c_void = sr_stream_cb as *mut c_void;
         let ba_p3: *mut c_void = (sr as *mut CSiftStreamReader).cast();
@@ -771,7 +771,7 @@ pub(super) unsafe fn sr_multi_wave(
 }
 
 unsafe fn prefetch_block(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     blk: u32,
     reads: &mut u64,
     err: *mut SiftErrBuf,

@@ -17,10 +17,10 @@ use crate::crt::progress_ops::{
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 pub(crate) unsafe fn sift_crt_progress_rows(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: phase visit + SRF init + visit rows.
@@ -28,7 +28,7 @@ pub(crate) unsafe fn sift_crt_progress_rows(
     let mut rsi: *mut c_void = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut rsi, |result| {
-            pg::sift_crt_pg_init_srf(fcinfo, result, err)
+            pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
         })
     });
     let mut ctx = LegacyCtx {
@@ -54,7 +54,7 @@ pub(crate) unsafe fn sift_crt_test_progress_frames(
     out_rejected: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut rel: *mut c_void = ptr::null_mut();
+    let mut rel: *mut HostRel = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut rel, |result| {
             pg::sift_crt_pg_progress_open(u64::from(relid), result, err)
@@ -154,7 +154,7 @@ pub(crate) unsafe fn sift_crt_test_progress_frames(
     })();
     // SAFETY: closes relation with AccessShareLock.
     unsafe {
-        super::leaf_q::prog_close_rel(rel);
+        super::leaf_q::prog_close_rel(rel.cast());
     }
     st
 }

@@ -17,7 +17,7 @@ use core::num::NonZeroU32;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_quarantine::QUAR_ENTRIES;
 use sift_shm::RelFileLocator;
 
@@ -181,7 +181,11 @@ unsafe extern "C" {
     pub fn RelationIdGetRelation(relid: u32) -> *mut c_void;
     pub fn unpack_sql_state(sqlerrcode: c_int) -> *const c_char;
     pub fn LocalExecuteInvalidationMessage(msg: *mut c_void);
-    pub fn sift_result_row(fcinfo: *mut c_void, vals: *mut u64, nulls: *mut bool) -> u64;
+    pub fn sift_result_row(
+        fcinfo: *mut sift_abi::HostCallInfo,
+        vals: *mut u64,
+        nulls: *mut bool,
+    ) -> u64;
 }
 
 #[inline]
@@ -421,20 +425,20 @@ pub fn quar_host_has_top_xid() -> bool {
     unsafe { GetTopTransactionIdIfAny() != 0 }
 }
 
-pub unsafe fn quar_host_worker_subject(index: *mut c_void) -> *const c_char {
-    unsafe { sift_worker_subject(index) }
+pub unsafe fn quar_host_worker_subject(index: *mut HostRel) -> *const c_char {
+    unsafe { sift_worker_subject(index.cast()) }
 }
 
-pub unsafe fn rel_fields(index: *mut c_void) -> SiftCorePgReq {
+pub unsafe fn rel_fields(index: *mut HostRel) -> SiftCorePgReq {
     let mut r = SiftCorePgReq::default();
     let mut eb = SiftErrBuf::zeroed();
-    r.p[0] = index;
+    r.p[0] = index.cast();
     let _ = unsafe { core_op_err(72, &mut r, &mut eb) };
     r
 }
 
 pub unsafe fn quar_host_rel_info(
-    index: *mut c_void,
+    index: *mut HostRel,
     key_out: *mut CQuarKey,
     oid_out: *mut u32,
     is_temp_out: *mut bool,
@@ -468,7 +472,7 @@ pub unsafe fn quar_host_env(
 }
 
 pub unsafe fn sift_quar_is_sift_index(rel: *mut c_void) -> bool {
-    let r = unsafe { rel_fields(rel) };
+    let r = unsafe { rel_fields(rel.cast()) };
     if r.i32s[0] != i32::from(b'i') {
         return false;
     }
@@ -539,14 +543,14 @@ pub unsafe fn quar_host_spill_live_try(
 }
 
 pub unsafe fn quar_host_peek_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     status_out: *mut u32,
     flags_out: *mut u32,
     on_write_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftCorePgReq::default();
-    r.p[0] = index;
+    r.p[0] = index.cast();
     let st = unsafe { core_op_err(76, &mut r, err) };
     if st == SiftStatus::Ok {
         unsafe {

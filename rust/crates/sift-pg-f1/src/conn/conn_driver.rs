@@ -9,7 +9,7 @@ use std::ffi::CString;
 
 use sift_abi::col::{SIFT_COLD_FOUND, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_BOOL};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::SiftConnStampC;
@@ -49,23 +49,19 @@ fn cstr(p: *const c_char) -> &'static str {
     }
 }
 
-fn conn_specs(index: *mut c_void) -> Result<*mut SiftConnSpecsC, SiftError> {
+fn conn_specs(index: *mut HostRel) -> Result<*mut SiftConnSpecsC, SiftError> {
     let mut c = CpgCall::default().p(0, index);
     unsafe { cn_op(0, &mut c) }?;
     Ok(c.p[1].cast())
 }
 
 fn connect_each(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     specs: *mut SiftConnSpecsC,
     start: bool,
 ) -> Result<(), SiftError> {
-    let mut c = CpgCall::default()
-        .p(0, heap)
-        .p(1, index)
-        .p(2, specs.cast())
-        .b(0, start);
+    let mut c = CpgCall::default().ptrs((heap, index, specs)).b(0, start);
     unsafe { cn_op(1, &mut c) }?;
     let n = c.i[0].max(0) as usize;
     let tables = unsafe { crate::guard::opt_slice(c.p[3].cast::<u32>(), n) }.to_vec();
@@ -103,14 +99,14 @@ fn connect_each(
 /// All pointers must be valid.
 pub unsafe fn sift_rs_conn_lifecycle(
     mode: c_int,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
 ) -> Result<(), SiftError> {
     let mut h = heap;
     if mode == 2 {
         let mut o = CpgCall::default().p(0, index);
         unsafe { cn_op(4, &mut o) }?;
-        h = o.p[1];
+        h = o.p[1].cast();
     }
     let step = (|| -> Result<(), SiftError> {
         if mode == 0 || mode == 2 {
@@ -144,7 +140,7 @@ pub unsafe fn sift_rs_conn_lifecycle(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_conn_leaves(
-    index: *mut c_void,
+    index: *mut HostRel,
     defs: *mut SiftColDef,
     mut n: c_int,
     max: c_int,
@@ -172,7 +168,7 @@ pub unsafe fn sift_rs_conn_leaves(
     let mut nc: c_int = 0;
     for ci in 0..(sn.max(0) as usize) {
         let sp = unsafe { &*(*specs).c[ci] };
-        let mut q = CpgCall::default().p(0, index).p(1, sp.fk.cast());
+        let mut q = CpgCall::default().ptrs((index, sp.fk));
         unsafe { cn_op(6, &mut q) }?;
         let fk = q.i[0] as i16;
         if fk == 0 {
@@ -218,8 +214,8 @@ pub unsafe fn sift_rs_conn_leaves(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_conn_find(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     fk: i16,
     parent_relid: u32,
     parent_key: i16,
@@ -236,9 +232,7 @@ pub unsafe fn sift_rs_conn_find(
     for ci in 0..sn {
         let sp = unsafe { (*specs).c[ci] };
         let mut q = CpgCall::default()
-            .p(0, heap)
-            .p(1, index)
-            .p(2, sp.cast())
+            .ptrs((heap, index, sp))
             .i(0, i64::from(fk))
             .u(0, u64::from(parent_relid))
             .i(1, i64::from(parent_key));
@@ -262,8 +256,8 @@ pub unsafe fn sift_rs_conn_find(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe fn sift_rs_conn_auto(heap: *mut c_void, index: *mut c_void) -> Result<(), SiftError> {
-    let mut init = CpgCall::default().p(0, heap).p(1, index);
+pub unsafe fn sift_rs_conn_auto(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
+    let mut init = CpgCall::default().ptrs((heap, index));
     unsafe { cn_op(8, &mut init) }?;
     if !init.b[0] {
         return Ok(());
@@ -277,7 +271,7 @@ pub unsafe fn sift_rs_conn_auto(heap: *mut c_void, index: *mut c_void) -> Result
         if n == SIFT_CONN_MAX_CONNECTIONS {
             break;
         }
-        let mut one = CpgCall::default().p(0, heap).p(1, index).p(2, fk);
+        let mut one = CpgCall::default().ptrs((heap, index, fk));
         unsafe { cn_op(9, &mut one) }?;
         let fkatt = one.i[0] as i16;
         if used.contains(&fkatt) {
@@ -285,9 +279,7 @@ pub unsafe fn sift_rs_conn_auto(heap: *mut c_void, index: *mut c_void) -> Result
         }
         if !one.b[0] {
             let mut logc = CpgCall::default()
-                .p(0, index)
-                .p(1, one.p[3])
-                .p(2, one.p[4])
+                .ptrs((index, one.p[3], one.p[4]))
                 .b(0, one.b[1]);
             unsafe { cn_op(10, &mut logc) }?;
             continue;
@@ -299,17 +291,13 @@ pub unsafe fn sift_rs_conn_auto(heap: *mut c_void, index: *mut c_void) -> Result
         text.push_str(cstr(one.p[5].cast()));
         n += 1;
         let mut say = CpgCall::default()
-            .p(0, index)
-            .p(1, one.p[3])
-            .p(2, one.p[4])
+            .ptrs((index, one.p[3], one.p[4]))
             .b(0, true);
         unsafe { cn_op(11, &mut say) }?;
     }
     if n > 0 {
         let full = CString::new(format!("auto: {text}")).unwrap_or_default();
-        let mut set = CpgCall::default()
-            .p(0, index)
-            .p(1, full.as_ptr().cast_mut().cast());
+        let mut set = CpgCall::default().ptrs((index, full.as_ptr().cast_mut()));
         unsafe { cn_op(12, &mut set) }?;
     }
     Ok(())
@@ -320,8 +308,8 @@ pub unsafe fn sift_rs_conn_auto(heap: *mut c_void, index: *mut c_void) -> Result
 /// # Safety
 /// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_conn_enable(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     read_after: bool,
     tag_att: i16,
     out_lineage: *mut u64,
@@ -329,8 +317,7 @@ pub unsafe extern "C" fn sift_rs_conn_enable(
 ) -> SiftStatus {
     ffi_guard!(eb, {
         let mut chk = CpgCall::default()
-            .p(0, heap)
-            .p(1, index)
+            .ptrs((heap, index))
             .i(0, i64::from(tag_att));
         unsafe { cn_op(13, &mut chk) }?;
         if chk.b[0] {
@@ -344,8 +331,7 @@ pub unsafe extern "C" fn sift_rs_conn_enable(
             }
         }
         let mut mk = CpgCall::default()
-            .p(0, heap)
-            .p(1, index)
+            .ptrs((heap, index))
             .b(0, read_after)
             .i(0, i64::from(tag_att));
         unsafe { cn_op(14, &mut mk) }?;
@@ -354,7 +340,7 @@ pub unsafe extern "C" fn sift_rs_conn_enable(
     })
 }
 
-fn with_conn_dir<F>(index: *mut c_void, mut f: F) -> Result<(), SiftError>
+fn with_conn_dir<F>(index: *mut HostRel, mut f: F) -> Result<(), SiftError>
 where
     F: FnMut(*const SiftSegEntry, usize, u32) -> Result<(), SiftError>,
 {
@@ -375,7 +361,7 @@ where
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe fn sift_rs_conn_horizon(index: *mut c_void, out_hz: *mut u32) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_conn_horizon(index: *mut HostRel, out_hz: *mut u32) -> Result<(), SiftError> {
     let mut hz = 0u32;
     with_conn_dir(index, |segs, nsegs, inserted| {
         hz = inserted;
@@ -398,8 +384,8 @@ pub unsafe fn sift_rs_conn_horizon(index: *mut c_void, out_hz: *mut u32) -> Resu
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_conn_fill_srf(
-    index: *mut c_void,
-    fcinfo: *mut c_void,
+    index: *mut HostRel,
+    fcinfo: *mut sift_abi::HostCallInfo,
 ) -> Result<(), SiftError> {
     let mut init = CpgCall::default().p(0, fcinfo);
     unsafe { cn_op(17, &mut init) }?;
@@ -468,8 +454,8 @@ pub unsafe fn sift_rs_conn_fill_one(
     ffi_guard!(eb, {
         let why: c_int = host_out(0, |output, err| unsafe {
             sift_rs_conn_take(
-                parent,
-                pindex,
+                parent.cast(),
+                pindex.cast(),
                 snap,
                 stamp_out,
                 ptr::null_mut(),
@@ -482,10 +468,8 @@ pub unsafe fn sift_rs_conn_fill_one(
         }
         if !no_horizon {
             let mut hz = 0u32;
-            unsafe { sift_rs_conn_horizon(pindex, &mut hz) }?;
-            let mut sh = CpgCall::default()
-                .p(0, stamp_out.cast())
-                .u(0, u64::from(hz));
+            unsafe { sift_rs_conn_horizon(pindex.cast(), &mut hz) }?;
+            let mut sh = CpgCall::default().p(0, stamp_out).u(0, u64::from(hz));
             unsafe { cn_op(20, &mut sh) }?;
         }
         let mut ks: *mut c_void = ptr::null_mut();
@@ -534,7 +518,7 @@ pub unsafe fn sift_rs_conn_stale_check(
             let mut one = false;
             unsafe {
                 sift_rs_conn_stale_one(
-                    *heaps.add(i),
+                    (*heaps.add(i)).cast(),
                     *pindexes.add(i),
                     snap,
                     *lineages.add(i),
@@ -566,7 +550,7 @@ pub fn sift_rs_conn_fill_stamp_finalize(mut st: SiftConnStampC, orphans: bool) -
 /// # Safety
 /// `index`, `stamp`, `out_rows`, and `eb` must be valid.
 pub unsafe extern "C" fn sift_rs_conn_inserted_rows(
-    index: *mut c_void,
+    index: *mut HostRel,
     stamp: *const SiftConnStampC,
     out_rows: *mut u64,
     eb: *mut SiftErrBuf,

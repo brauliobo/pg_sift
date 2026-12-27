@@ -80,31 +80,40 @@ unsafe extern "C" {
     pub(crate) fn contain_leaked_vars(clause: *mut c_void) -> bool;
     pub(crate) fn restriction_is_securely_promotable(
         restrictinfo: *mut c_void,
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRelOptInfo,
     ) -> bool;
     pub(crate) fn adjust_appendrel_attrs_multilevel(
-        root: *mut c_void,
+        root: *mut sift_abi::HostPlannerInfo,
         node: *mut c_void,
         childrel: *mut c_void,
         parentrel: *mut c_void,
     ) -> *mut c_void;
-    pub(crate) fn pull_varnos(root: *mut c_void, node: *mut c_void) -> *mut c_void;
+    pub(crate) fn pull_varnos(
+        root: *mut sift_abi::HostPlannerInfo,
+        node: *mut c_void,
+    ) -> *mut c_void;
     pub fn clauselist_selectivity(
-        root: *mut c_void,
+        root: *mut sift_abi::HostPlannerInfo,
         clauses: *mut c_void,
         var_relid: c_int,
         jointype: c_int,
         sjinfo: *mut c_void,
     ) -> f64;
-    pub(crate) fn estimate_array_length(root: *mut c_void, arrayexpr: *mut c_void) -> f64;
+    pub(crate) fn estimate_array_length(
+        root: *mut sift_abi::HostPlannerInfo,
+        arrayexpr: *mut c_void,
+    ) -> f64;
     pub(crate) fn clamp_row_est(nrows: f64) -> f64;
     pub(crate) fn extract_actual_clauses(
         restrictinfo_list: *mut c_void,
         pseudoconstant: bool,
     ) -> *mut c_void;
-    pub(crate) fn add_partial_path(parent_rel: *mut c_void, new_path: *mut c_void);
+    pub(crate) fn add_partial_path(
+        parent_rel: *mut sift_abi::HostRelOptInfo,
+        new_path: *mut c_void,
+    );
     pub fn compute_parallel_worker(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRelOptInfo,
         heap_pages: f64,
         index_pages: f64,
         max_workers: c_int,
@@ -141,7 +150,7 @@ unsafe extern "C" {
     ) -> *mut c_void;
     pub(crate) fn set_opfuncid(opexpr: *mut c_void);
     pub(crate) fn clause_selectivity(
-        root: *mut c_void,
+        root: *mut sift_abi::HostPlannerInfo,
         clause: *mut c_void,
         var_relid: c_int,
         jointype: c_int,
@@ -162,11 +171,11 @@ unsafe extern "C" {
     );
 
     /* Storage / Relations / Locks / Xact / Memory / Sort */
-    pub fn BuildIndexInfo(index: *mut c_void) -> *mut c_void;
-    pub fn RelationGetNumberOfBlocksInFork(rel: *mut c_void, fork: c_int) -> u32;
+    pub fn BuildIndexInfo(index: *mut sift_abi::HostRel) -> *mut c_void;
+    pub fn RelationGetNumberOfBlocksInFork(rel: *mut sift_abi::HostRel, fork: c_int) -> u32;
     pub fn create_empty_pathtarget() -> *mut c_void;
     pub fn add_column_to_pathtarget(target: *mut c_void, expr: *mut c_void, sortgroupref: u32);
-    pub fn set_pathtarget_cost_width(root: *mut c_void, target: *mut c_void);
+    pub fn set_pathtarget_cost_width(root: *mut sift_abi::HostPlannerInfo, target: *mut c_void);
     pub(crate) fn mark_partial_aggref(agg: *mut c_void, aggsplit: c_int);
     pub(crate) fn construct_array(
         elems: *mut usize,
@@ -188,10 +197,15 @@ unsafe extern "C" {
         key3: usize,
     ) -> *mut c_void;
     pub(crate) fn ReleaseSysCache(tuple: *mut c_void);
-    pub(crate) fn LockTuple(relation: *mut c_void, tid: *mut c_void, lockmode: c_int);
-    pub(crate) fn UnlockTuple(relation: *mut c_void, tid: *mut c_void, lockmode: c_int);
+    pub(crate) fn LockTuple(relation: *mut sift_abi::HostRel, tid: *mut c_void, lockmode: c_int);
+    pub(crate) fn UnlockTuple(relation: *mut sift_abi::HostRel, tid: *mut c_void, lockmode: c_int);
     pub(crate) fn SpeculativeInsertionWait(xid: u32, token: u32);
-    pub(crate) fn XactLockTableWait(xid: u32, rel: *mut c_void, ctid: *mut c_void, oper: c_int);
+    pub(crate) fn XactLockTableWait(
+        xid: u32,
+        rel: *mut sift_abi::HostRel,
+        ctid: *mut c_void,
+        oper: c_int,
+    );
     pub(crate) fn getTypeOutputInfo(typid: u32, typ_output: *mut u32, typ_is_varlena: *mut bool);
     pub fn fmgr_info_cxt(function_id: u32, finfo: *mut c_void, mcxt: *mut c_void);
     pub(crate) fn OutputFunctionCall(flinfo: *mut c_void, val: usize) -> *mut c_char;
@@ -213,7 +227,7 @@ unsafe extern "C" {
         numparents: *mut *mut c_void,
     ) -> *mut c_void;
     pub(crate) fn pull_vars_of_level(node: *mut c_void, levelsup: c_int) -> *mut c_void;
-    pub fn try_index_open(relation_id: u32, lockmode: c_int) -> *mut c_void;
+    pub fn try_index_open(relation_id: u32, lockmode: c_int) -> *mut sift_abi::HostRel;
     pub fn CreateExecutorState() -> *mut c_void;
     pub fn ExplainPropertyFloat(
         qlabel: *const c_char,
@@ -277,8 +291,8 @@ unsafe extern "C" {
     ) -> *mut c_void;
     pub fn tuplesort_performsort(state: *mut c_void);
     pub fn tuplesort_end(state: *mut c_void);
-    pub fn InitMaterializedSRF(fcinfo: *mut c_void, flags: u32);
-    pub fn PredicateLockRelation(rel: *mut c_void, snap: *mut c_void);
+    pub fn InitMaterializedSRF(fcinfo: *mut sift_abi::HostCallInfo, flags: u32);
+    pub fn PredicateLockRelation(rel: *mut sift_abi::HostRel, snap: *mut c_void);
     pub fn GetActiveSnapshot() -> *mut c_void;
     pub(crate) fn GetTransactionSnapshot() -> *mut c_void;
     pub(crate) fn PushActiveSnapshot(snap: *mut c_void);
@@ -291,7 +305,7 @@ unsafe extern "C" {
     );
     pub(crate) fn cstring_to_text(s: *const c_char) -> *mut c_void;
     pub(crate) fn compute_bitmap_pages(
-        root: *mut c_void,
+        root: *mut sift_abi::HostPlannerInfo,
         baserel: *mut c_void,
         bitmapqual: *mut c_void,
         loop_count: f64,
@@ -305,9 +319,9 @@ unsafe extern "C" {
     pub(crate) fn sift_attr_datum(typid: u32, d: usize) -> i64;
     pub(crate) fn bm25a_rel_must_exist(relid: u32) -> u32;
     pub(crate) fn bm25a_relid_is_sift_table(relid: u32) -> bool;
-    pub(crate) fn sift_maint_after_seal(index: *mut c_void, async_ok: bool);
-    pub(crate) fn sift_maint_self_promote(index: *mut c_void);
-    pub(crate) fn sift_maint_make_room(index: *mut c_void) -> bool;
+    pub(crate) fn sift_maint_after_seal(index: *mut sift_abi::HostRel, async_ok: bool);
+    pub(crate) fn sift_maint_self_promote(index: *mut sift_abi::HostRel);
+    pub(crate) fn sift_maint_make_room(index: *mut sift_abi::HostRel) -> bool;
 }
 
 /* ---- Typed thin wrappers over canonical `agg_pwt_ffi::pg_sys` / `pg::externs` ---- */

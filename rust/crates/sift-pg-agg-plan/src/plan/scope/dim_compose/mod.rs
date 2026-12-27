@@ -735,7 +735,7 @@ pub fn add_dim_rel(
 }
 
 pub fn dim_compose_setup(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     in_rel: *mut c_void,
     rtis_out: *mut *mut c_int,
     nr_out: *mut c_int,

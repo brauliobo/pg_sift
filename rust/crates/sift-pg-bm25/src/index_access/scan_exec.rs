@@ -6,7 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::eval::{sift_plan_set_attrs, sift_plan_set_filter, sift_plan_stats, sift_state_close};
 use crate::eval_abi::{
@@ -60,8 +60,8 @@ pub(crate) struct CScanHead {
     pub it: *mut CSiftMatchIter,
     pub ktie_in: *mut CSiftHitSpill,
     pub kties: *mut CSiftHitSpill,
-    pub heap: *mut c_void,
-    pub index: *mut c_void,
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
     pub heapslot: *mut c_void,
     pub kcache_rs: *mut c_void,
     pub cxt: *mut c_void,
@@ -113,7 +113,7 @@ unsafe extern "C" {
 
 #[inline]
 unsafe fn csc_op20(sub: i64, fill: impl FnOnce(&mut Bm25aCall)) -> Bm25aCall {
-    let mut a = Bm25aCall::new([]).ints([sub]);
+    let mut a = Bm25aCall::new(()).ints([sub]);
     fill(&mut a);
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `bm25a_leaf_cscan(20, ...)` is a `SIFT_HOST_TRY`-guarded leaf.
@@ -450,7 +450,7 @@ pub(crate) unsafe fn cscan_iter_next_rs(
                 } else {
                     if pm.blk.wrapping_sub(h.ahead_blk) > PREFETCH_GAP {
                         let _ = csc_op20(5, |a| {
-                            a.p[0] = h.heap;
+                            a.p[0] = h.heap.cast();
                             a.i[1] = 1;
                             a.u[0] = u64::from(pm.blk);
                         });
@@ -688,7 +688,7 @@ pub(crate) unsafe fn cscan_keyed_op_rs(
                 }
             });
         }
-        let mut a = Bm25aCall::new([pg_handles, round_cx, pa, pb, mask.cast_mut().cast()]);
+        let mut a = Bm25aCall::new((pg_handles, round_cx, pa, pb, mask.cast_mut()));
         a.i[0] = i64::from(op);
         a.u[0] = *tid_io;
         a.u[1] = held as u64;

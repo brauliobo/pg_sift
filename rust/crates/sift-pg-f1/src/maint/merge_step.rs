@@ -3,13 +3,13 @@
 
 use crate::common::host_out;
 use crate::pg::mcxt::host_mcxt_delete;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::Ordering;
 
 use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_CPOINT_BUILD_ROWS, SIFT_SEG_IMMUTABLE};
@@ -40,7 +40,7 @@ use sift_pg_core::sys::root::range::SiftBound;
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_merge_switch_idx(
-    index: *mut c_void,
+    index: *mut HostRel,
     in_segs: *const SiftSegEntry,
     n: c_int,
     out_segs: *const SiftSegEntry,
@@ -62,7 +62,7 @@ pub unsafe fn sift_rs_col_merge_switch_idx(
 /// # Safety
 /// `index`, `out_res` must be valid.
 pub unsafe fn sift_rs_maint_merge_next(
-    index: *mut c_void,
+    index: *mut HostRel,
     force: bool,
     goal: c_int,
     out_res: *mut c_int,
@@ -240,8 +240,7 @@ pub unsafe fn sift_rs_maint_merge_next(
                                 )
                             } {
                                 let mut pc = CpgCall::default()
-                                    .p(0, index)
-                                    .p(1, sel.as_mut_ptr().cast())
+                                    .ptrs((index, sel.as_mut_ptr()))
                                     .i(0, i64::from(n))
                                     .i(1, i64::from(wk2))
                                     .i(2, i64::from(ns))
@@ -326,7 +325,7 @@ pub unsafe fn sift_rs_maint_merge_next(
 /// # Safety
 /// `index`, `out_prog`, `eb` must be valid.
 pub unsafe fn sift_rs_maint_scope_merge_step(
-    index: *mut c_void,
+    index: *mut HostRel,
     force: bool,
     out_prog: &mut bool,
     eb: *mut SiftErrBuf,

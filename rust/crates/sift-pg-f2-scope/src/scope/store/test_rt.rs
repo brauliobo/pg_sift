@@ -418,8 +418,8 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
         let mut parts: CManifestRead = unsafe { core::mem::zeroed() };
         // SAFETY: opens manifest range, store, and fills scope config options.
         unsafe {
-            pg_rs_call(storage.base, |eb| {
-                sift_pg_manifest_read_range(storage.base, &mut parts, eb)
+            pg_rs_call(storage.base.cast(), |eb| {
+                sift_pg_manifest_read_range(storage.base.cast(), &mut parts, eb)
             });
         }
         let (store, mut cfg) = unsafe { open_store_and_cfg(&storage, options_ptr) };
@@ -529,20 +529,20 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
         let (store, mut cfg) = unsafe { open_store_and_cfg(&storage, options_ptr) };
         // SAFETY: hydrates plan cache for `storage.base`.
         unsafe {
-            pg_rs_call(storage.base, |eb| {
-                sift_pg_w4_plan_cache_get(storage.base, &mut plan, eb)
+            pg_rs_call(storage.base.cast(), |eb| {
+                sift_pg_w4_plan_cache_get(storage.base.cast(), &mut plan, eb)
             });
-            pg_rs_call(storage.base, |eb| {
-                sift_pg_w6a_plan_ensure_hydrated(storage.base, &mut plan, eb)
+            pg_rs_call(storage.base.cast(), |eb| {
+                sift_pg_w6a_plan_ensure_hydrated(storage.base.cast(), &mut plan, eb)
             });
         }
         unsafe {
             sift_f2s_cfg_rings_of(&mut cfg, store.cast(), &meta);
             sift_f2s_dims_of(&mut cfg, store.cast(), &meta);
             let p_raw = sift_f2s_parts_new(
-                storage.base,
+                storage.base.cast(),
                 store.cast(),
-                fact,
+                fact.cast(),
                 &cfg,
                 snap,
                 pairs.cast(),
@@ -787,8 +787,8 @@ unsafe fn open_store_and_cfg(
     // SAFETY: opens F2 store and populates `CScopeCfgFull` via `sift_f2s_cfg_options`.
     let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
     unsafe {
-        pg_rs_call(storage.base, |eb| {
-            sift_pg_f2_store_open(storage.base, &mut store, eb)
+        pg_rs_call(storage.base.cast(), |eb| {
+            sift_pg_f2_store_open(storage.base.cast(), &mut store, eb)
         });
         let _ = sift_f2s_cfg_options(
             storage.base,
@@ -798,7 +798,7 @@ unsafe fn open_store_and_cfg(
             (&raw mut cfg).cast(),
             false,
         );
-        cfg.summary = sift_pg_rel_locator(storage.summaries);
+        cfg.summary = sift_pg_rel_locator(storage.summaries.cast());
     }
     (store, cfg)
 }

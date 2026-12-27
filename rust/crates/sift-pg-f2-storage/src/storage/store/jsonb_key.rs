@@ -24,13 +24,13 @@ pub(crate) fn jpath_key_bytes(key: &JpathKey) -> &[u8] {
     }
 }
 
-fn jpath_shm_get(rel: *mut c_void) -> Result<*mut JpathShm, SiftError> {
+fn jpath_shm_get(rel: *mut sift_abi::HostRel) -> Result<*mut JpathShm, SiftError> {
     let op_shm = super::op_spec::jpath_shm(rel, size_of::<JpathShm>())?;
     Ok(op_shm.cast())
 }
 
 pub(crate) fn jpath_shm_lookup(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     key: &JpathKey,
 ) -> Result<Option<bool>, SiftError> {
     let shm = jpath_shm_get(rel)?;
@@ -61,7 +61,7 @@ pub(crate) fn jpath_shm_lookup(
 }
 
 pub(crate) fn jpath_shm_store(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     key: &JpathKey,
     covered: bool,
 ) -> Result<(), SiftError> {
@@ -115,7 +115,7 @@ pub(crate) fn jpath_shm_store(
 }
 
 pub(crate) fn plan_unhydrated_tail_hash(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     plan: &CPlanSnapshot,
 ) -> Result<Option<(u64, bool)>, SiftError> {
     let info_recovery = unsafe { super::types::sift_store_recovery() };
@@ -175,7 +175,7 @@ pub(crate) fn extract_bms(bms: *const c_void) -> Result<(Vec<i32>, bool), SiftEr
 }
 
 pub(crate) fn jpath_make_key(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     is_table: bool,
     store: *const CSiftF2Store,
     plan: &CPlanSnapshot,

@@ -10,8 +10,8 @@ use crate::root::format_ux::sift_fmt_count;
 use crate::root::format_ux::sift_fmt_duration;
 use crate::shm::shm_manifest_epoch::sift_shm_manifest_invalidate;
 use core::cell::RefCell;
-use core::ffi::{c_char, c_void};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use core::ffi::c_char;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::{
     CRelFileLocator, copy_cstr, cstr_or_empty, set_err, sift_r3_host_now_us, sift_r3_host_rel_name,
@@ -70,7 +70,7 @@ fn fmt_dur(us: i64) -> String {
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_warn_due(index: *mut c_void, kind: i32) -> bool {
+pub unsafe fn sift_warn_due(index: *mut sift_abi::HostRel, kind: i32) -> bool {
     let k = kind as usize;
     if k >= SIFT_WARN_KINDS {
         return true;
@@ -98,7 +98,7 @@ pub unsafe fn sift_warn_due(index: *mut c_void, kind: i32) -> bool {
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_log_maint(
-    index: *mut c_void,
+    index: *mut HostRel,
     what: *const c_char,
     start: i64,
     docs: i64,
@@ -140,7 +140,7 @@ pub unsafe extern "C" fn sift_log_maint(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_log_stall(index: *mut c_void, start: i64) {
+pub unsafe extern "C" fn sift_log_stall(index: *mut HostRel, start: i64) {
     // SAFETY: reads GUC and timestamp.
     let (min_ms, now) = unsafe { (sift_r3_host_ops_log_min_duration(), sift_r3_host_now_us()) };
     let ms = (now - start) / 1000;

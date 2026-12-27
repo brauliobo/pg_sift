@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_DIRTY, SIFT_SEG_KEYED};
@@ -25,7 +25,7 @@ struct ProbeDead {
 #[repr(C)]
 #[derive(Debug)]
 pub struct SegmentHeapProbe {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     seg: *mut SiftColSegmentC,
     dead: *mut ProbeDead,
     nblocks: u32,
@@ -139,7 +139,7 @@ pub(crate) unsafe fn probe_open_impl(
     let gr = unsafe { &mut *g };
     // SAFETY: `seg` is valid and properly aligned per caller contract.
     let s = unsafe { &*seg };
-    let mut rel: *mut c_void = ptr::null_mut();
+    let mut rel: *mut HostRel = ptr::null_mut();
     // SAFETY: opens heap relation by Oid.
     let nblocks = host_out(0u32, |output, err| unsafe {
         sift_r3_probe_open_rel(gr.hrel, &mut rel, output, err)

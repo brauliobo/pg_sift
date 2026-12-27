@@ -265,9 +265,9 @@ pub unsafe extern "C" fn sift_agg_distinct_on(
     rs_out(|| distinct_on_res(p, d))
 }
 
-fn reads_owned_table(root: *mut c_void, nrels: i32) -> Result<bool, SiftError> {
+fn reads_owned_table(root: *mut sift_abi::HostPlannerInfo, nrels: i32) -> Result<bool, SiftError> {
     for i in 1..nrels {
-        let a = crate::plan::node::ca_call(32, 1, i, root, ptr::null_mut())?;
+        let a = crate::plan::node::ca_call(32, 1, i, root.cast(), ptr::null_mut())?;
         if a.b[1] {
             return Ok(true);
         }
@@ -304,7 +304,7 @@ fn worker_bound(
 }
 
 fn make_first_path(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     q: *mut c_void,
     child: *mut c_void,
@@ -336,7 +336,7 @@ fn make_first_path(
 
     let mut ea = CoreAArgs::default();
     ea.w[0] = 4;
-    ea.p[0] = root;
+    ea.p[0] = root.cast();
     ea.p[1] = key_exprs;
     ea.f[0] = ca.f[0];
     ca_op(32, &mut ea)?;
@@ -378,7 +378,7 @@ fn make_first_path(
     let packed = keys_pack(&keys)?;
     let mut ma = CoreAArgs::default();
     ma.w[0] = 5;
-    ma.p[0] = root;
+    ma.p[0] = root.cast();
     ma.p[1] = rel;
     ma.p[2] = child;
     ma.p[4] = packed;
@@ -397,10 +397,10 @@ fn make_first_path(
 /// `root`, `input_rel`, and `output_rel` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_first_upper_paths(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     stage: u32,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     _extra: *mut c_void,
 ) {
     rs_void(|| {
@@ -413,8 +413,8 @@ pub unsafe extern "C" fn sift_agg_first_upper_paths(
         }
         let mut a = CoreAArgs::default();
         a.w[0] = 0;
-        a.p[0] = root;
-        a.p[4] = input_rel;
+        a.p[0] = root.cast();
+        a.p[4] = input_rel.cast();
         ca_op(32, &mut a)?;
         let q = a.p[1];
         let fl = pg_op(21, q as usize as u64, 0, 9)?;
@@ -423,7 +423,7 @@ pub unsafe extern "C" fn sift_agg_first_upper_paths(
         }
         let bound = worker_bound(q, a.p[6], a.p[7])?;
         if !a.p[2].is_null() {
-            let _ = make_first_path(root, output_rel, q, a.p[2], bound, false, true)?;
+            let _ = make_first_path(root, output_rel.cast(), q, a.p[2], bound, false, true)?;
         }
         if !a.p[3].is_null() {
             let partial = a.p[3];
@@ -431,31 +431,39 @@ pub unsafe extern "C" fn sift_agg_first_upper_paths(
             if pa.b[0] {
                 if bound > 0 {
                     if let Some((local, lrows, pworkers)) =
-                        make_first_path(root, input_rel, q, partial, bound, true, false)?
+                        make_first_path(root, input_rel.cast(), q, partial, bound, true, false)?
                     {
                         let rows = lrows * f64::from(pworkers + i32::from(gucs.b[2]));
                         let mut ga = CoreAArgs::default();
                         ga.w[0] = 6;
-                        ga.p[0] = root;
-                        ga.p[1] = input_rel;
+                        ga.p[0] = root.cast();
+                        ga.p[1] = input_rel.cast();
                         ga.p[2] = local;
                         ga.f[0] = rows;
                         ga.b[0] = true;
                         ca_op(32, &mut ga)?;
-                        let _ = make_first_path(root, output_rel, q, ga.p[3], bound, false, true)?;
+                        let _ = make_first_path(
+                            root,
+                            output_rel.cast(),
+                            q,
+                            ga.p[3],
+                            bound,
+                            false,
+                            true,
+                        )?;
                     }
                 }
                 let mut ga = CoreAArgs::default();
                 ga.w[0] = 6;
-                ga.p[0] = root;
-                ga.p[1] = input_rel;
+                ga.p[0] = root.cast();
+                ga.p[1] = input_rel.cast();
                 ga.p[2] = partial;
                 ca_op(32, &mut ga)?;
-                let _ = make_first_path(root, output_rel, q, ga.p[3], bound, false, true)?;
+                let _ = make_first_path(root, output_rel.cast(), q, ga.p[3], bound, false, true)?;
             }
         }
         if !a.p[5].is_null() {
-            let _ = make_first_path(root, output_rel, q, a.p[5], bound, false, true)?;
+            let _ = make_first_path(root, output_rel.cast(), q, a.p[5], bound, false, true)?;
         }
         Ok(())
     });

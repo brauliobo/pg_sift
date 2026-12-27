@@ -14,7 +14,7 @@ use core::{ptr, slice};
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_check_interrupts;
@@ -106,7 +106,7 @@ unsafe fn sift_r3_vac_vm_dirty_collect_try(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn sift_r3_vac_open_part_masks_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const c_void,
     d: *const c_void,
     part_p: *mut *mut c_void,
@@ -171,7 +171,7 @@ unsafe fn sift_r3_vac_part_desc_info(d: *const c_void, pg: &mut u64, dv: &mut u3
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn sift_r3_vac_tid_hash_setup_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     nrows: u64,
     out_se_off: *mut u64,
@@ -197,7 +197,7 @@ unsafe fn sift_r3_vac_tid_hash_setup_try(
 }
 
 unsafe fn sift_r3_vac_part_read_ranges_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     ranges: *const CSiftByteRange,
     n: c_int,
@@ -218,7 +218,7 @@ unsafe fn sift_r3_vac_part_read_ranges_try(
 }
 
 unsafe fn sift_r3_vac_part_read_tids_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     dir: *const CSiftGranuleDesc,
     g: u32,
@@ -501,7 +501,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vac_sparse_remaps(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const c_void,
     d: *const c_void,
     rm: *const CSiftCdRemapMap,
@@ -535,7 +535,7 @@ pub unsafe extern "C" fn sift_vac_sparse_remaps(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_vac_sparse_remaps(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const c_void,
     d: *const c_void,
     rm: *const CSiftCdRemapMap,
@@ -621,7 +621,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_remaps(
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vac_sparse_probe_hash(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     d: *const c_void,
     dir: *const CSiftGranuleDesc,
@@ -655,7 +655,7 @@ pub unsafe extern "C" fn sift_vac_sparse_probe_hash(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     d: *const c_void,
     dir: *const CSiftGranuleDesc,

@@ -32,7 +32,7 @@ use core::ffi::{c_int, c_void};
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::l0::delvec::CChainStamp;
@@ -182,7 +182,7 @@ pub use crate::f2::storage::build::hooks::sift_f2d_page_seal_used as sift_r3_del
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
 #[inline]
-pub unsafe fn sift_r3_del_part_lock_held(rel: *mut c_void, part_id: u64) -> bool {
+pub unsafe fn sift_r3_del_part_lock_held(rel: *mut HostRel, part_id: u64) -> bool {
     unsafe { crate::host::sift_part_lock_mode_held(rel, part_id as u32, 20986, 7) }
 }
 
@@ -202,7 +202,7 @@ pub unsafe extern "C" fn sift_pd_apply(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_pend_del_chain_ready_at(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
     tv: *const CPartTailViewBuf,
     head_page: *const u8,
@@ -231,7 +231,7 @@ pub unsafe fn sift_pend_del_chain_ready_at(
 }
 
 pub unsafe fn sift_pend_del_worker_ready(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
     urgent: bool,
 ) -> bool {
@@ -251,7 +251,7 @@ pub unsafe fn sift_pend_del_worker_ready(
 }
 
 pub(crate) unsafe fn sift_l0_slab_due(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const CPartitionEntryBuf,
     horizon: u64,
 ) -> CSlabDue {
@@ -264,7 +264,7 @@ pub(crate) unsafe fn sift_l0_slab_due(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pend_del_read_live(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     head: u32,
     n: *mut c_int,
@@ -292,7 +292,7 @@ pub unsafe extern "C" fn sift_pend_del_read_live(
 }
 
 pub unsafe extern "C" fn sift_pend_del_stamp(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     head: u32,
     scope: c_int,
@@ -305,7 +305,7 @@ pub unsafe extern "C" fn sift_pend_del_stamp(
 }
 
 pub unsafe extern "C" fn sift_del_bulk(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     recs_in: *const CPendDelRec,
@@ -315,7 +315,7 @@ pub unsafe extern "C" fn sift_del_bulk(
 ) -> c_int {
     unsafe {
         delete::sift_del_bulk_range(
-            rel,
+            rel.cast(),
             part_id,
             key_lo,
             core::ptr::null(),
@@ -331,7 +331,7 @@ pub unsafe extern "C" fn sift_del_bulk(
 
 /// Pure-Rust replacement for `sift_r3_del_l0_slab_flush_available_try`.
 pub(crate) unsafe fn sift_r3_del_l0_slab_flush_available_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -349,7 +349,7 @@ pub(crate) unsafe fn sift_r3_del_l0_slab_flush_available_try(
 
 /// Pure-Rust replacement for `sift_r3_del_pd_stamp_unsettled_try`.
 pub(crate) unsafe fn sift_r3_del_pd_stamp_unsettled_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     head: u32,
     out: *mut CChainStamp,
@@ -362,7 +362,7 @@ pub(crate) unsafe fn sift_r3_del_pd_stamp_unsettled_try(
 /// Pure-Rust replacement for `sift_r3_del_bulk_try`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_del_bulk_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
@@ -381,7 +381,7 @@ pub(crate) unsafe fn sift_r3_del_bulk_try(
 
 /// Pure-Rust replacement for `sift_r3_del_l0_slab_flush_at_try`.
 pub(crate) unsafe fn sift_r3_del_l0_slab_flush_at_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     spec: *const c_void,
@@ -405,7 +405,7 @@ pub(crate) unsafe fn sift_r3_del_l0_slab_flush_at_try(
 
 /// Pure-Rust replacement for `sift_r3_del_next_forced_blocker_try`.
 pub(crate) unsafe fn sift_r3_del_next_forced_blocker_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: *mut u64,
     key_lo: *mut u8,
     blocked_slab: *mut u32,

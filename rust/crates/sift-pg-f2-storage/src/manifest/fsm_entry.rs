@@ -5,7 +5,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
 use crate::f2::manifest::fsm_check::{
@@ -39,7 +38,9 @@ use sift_pg_base::pg::frame::pg_rs_call;
 /// # Safety
 /// `rel` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_quarantine_peek(rel: *mut c_void) -> CSiftFsmQuarantinePeek {
+pub unsafe extern "C" fn sift_fsm_quarantine_peek(
+    rel: *mut sift_abi::HostRel,
+) -> CSiftFsmQuarantinePeek {
     let mut p = CSiftFsmQuarantinePeek::default();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe { pg_result(rel, || sift_rs_fsm_quarantine_peek(rel, &mut p)) };
@@ -52,7 +53,7 @@ pub unsafe extern "C" fn sift_fsm_quarantine_peek(rel: *mut c_void) -> CSiftFsmQ
 /// `rel` and `p` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_reclaim_blocker(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     p: *const CSiftFsmQuarantinePeek,
 ) -> *const c_char {
     let mut s = c"none".as_ptr();
@@ -66,7 +67,7 @@ pub unsafe extern "C" fn sift_fsm_reclaim_blocker(
 /// # Safety
 /// `rel` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_tail_blocker(rel: *mut c_void) -> c_int {
+pub unsafe extern "C" fn sift_fsm_tail_blocker(rel: *mut sift_abi::HostRel) -> c_int {
     let mut b: c_int = 0;
     // SAFETY: delegates through `pg_rs_call`.
     unsafe { pg_result(rel, || sift_rs_fsm_tail_blocker(rel, &mut b)) };
@@ -78,7 +79,10 @@ pub unsafe extern "C" fn sift_fsm_tail_blocker(rel: *mut c_void) -> c_int {
 /// # Safety
 /// `rel` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_shrink_block(rel: *mut c_void, shrink_blocked: u16) -> c_int {
+pub unsafe extern "C" fn sift_fsm_shrink_block(
+    rel: *mut sift_abi::HostRel,
+    shrink_blocked: u16,
+) -> c_int {
     let mut b: c_int = 0;
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
@@ -96,7 +100,7 @@ pub unsafe extern "C" fn sift_fsm_shrink_block(rel: *mut c_void, shrink_blocked:
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_uncommitted_guard_alloc_meta(
     g: *mut CSiftUncommittedGuard,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
 ) -> u32 {
     let mut b = INVALID_BLOCK_NUMBER;
     // SAFETY: delegates through `pg_rs_call`.
@@ -164,7 +168,7 @@ pub unsafe fn sift_uncommitted_guard_transfer(
 ///
 /// # Safety
 /// `rel` must be valid.
-pub unsafe fn sift_fsm_move_meta_below(rel: *mut c_void, cut: u32, pages: u32) -> bool {
+pub unsafe fn sift_fsm_move_meta_below(rel: *mut sift_abi::HostRel, cut: u32, pages: u32) -> bool {
     let mut ok = false;
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
@@ -179,7 +183,7 @@ pub unsafe fn sift_fsm_move_meta_below(rel: *mut c_void, cut: u32, pages: u32) -
 ///
 /// # Safety
 /// `rel` must be valid.
-pub unsafe fn sift_fsm_slab_room_below(rel: *mut c_void, from: u32) -> bool {
+pub unsafe fn sift_fsm_slab_room_below(rel: *mut sift_abi::HostRel, from: u32) -> bool {
     let mut ok = false;
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
@@ -217,7 +221,7 @@ pub unsafe extern "C" fn sift_fsm_rehome_list_page(
 ///
 /// # Safety
 /// `rel` must be valid.
-pub unsafe fn sift_fsm_rehome_lists(rel: *mut c_void, from: u32) -> u32 {
+pub unsafe fn sift_fsm_rehome_lists(rel: *mut sift_abi::HostRel, from: u32) -> u32 {
     let mut m = 0u32;
     // SAFETY: delegates through `pg_rs_call`.
     unsafe { pg_rs_call(rel, |eb| sift_rs_fsm_rehome_lists(rel, from, &mut m, eb)) };
@@ -230,7 +234,7 @@ pub unsafe fn sift_fsm_rehome_lists(rel: *mut c_void, from: u32) -> u32 {
 /// `rel` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_tail_coarse(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     hw: u32,
     nblocks: u32,
 ) -> CSiftTailCoarse {
@@ -238,7 +242,7 @@ pub unsafe extern "C" fn sift_fsm_tail_coarse(
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
         pg_rs_call(rel, |eb| {
-            sift_rs_fsm_tail_coarse(rel.cast::<HostRel>(), hw, nblocks, &mut c, eb)
+            sift_rs_fsm_tail_coarse(rel, hw, nblocks, &mut c, eb)
         })
     };
     c
@@ -250,7 +254,7 @@ pub unsafe extern "C" fn sift_fsm_tail_coarse(
 /// `rel` and `matured` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_suffix_blocks(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     nblocks: u32,
     matured: *mut u64,
 ) -> u64 {
@@ -269,7 +273,10 @@ pub unsafe extern "C" fn sift_fsm_suffix_blocks(
 /// # Safety
 /// `rel` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_tail_pending_meta_blocks(rel: *mut c_void, end: u32) -> u64 {
+pub unsafe extern "C" fn sift_fsm_tail_pending_meta_blocks(
+    rel: *mut sift_abi::HostRel,
+    end: u32,
+) -> u64 {
     let mut b = 0u64;
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
@@ -284,7 +291,10 @@ pub unsafe extern "C" fn sift_fsm_tail_pending_meta_blocks(rel: *mut c_void, end
 ///
 /// # Safety
 /// `rel` must be valid.
-pub unsafe fn sift_fsm_tail_shrink(rel: *mut c_void, relocated: bool) -> CSiftTailShrinkResult {
+pub unsafe fn sift_fsm_tail_shrink(
+    rel: *mut sift_abi::HostRel,
+    relocated: bool,
+) -> CSiftTailShrinkResult {
     let mut r = CSiftTailShrinkResult::default();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
@@ -299,14 +309,10 @@ pub unsafe fn sift_fsm_tail_shrink(rel: *mut c_void, relocated: bool) -> CSiftTa
 ///
 /// # Safety
 /// `rel` must be valid.
-pub unsafe fn sift_fsm_is_meta_block(rel: *mut c_void, blk: u32) -> bool {
+pub unsafe fn sift_fsm_is_meta_block(rel: *mut sift_abi::HostRel, blk: u32) -> bool {
     let mut out = false;
     // SAFETY: delegates through `pg_rs_call`.
-    unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_fsm_is_meta_block(rel.cast::<HostRel>(), blk, &mut out, eb)
-        })
-    };
+    unsafe { pg_rs_call(rel, |eb| sift_rs_fsm_is_meta_block(rel, blk, &mut out, eb)) };
     out
 }
 
@@ -314,12 +320,12 @@ pub unsafe fn sift_fsm_is_meta_block(rel: *mut c_void, blk: u32) -> bool {
 ///
 /// # Safety
 /// `rel` must be valid.
-pub unsafe fn sift_fsm_slab_rehome_start(rel: *mut c_void, end: u32) -> u32 {
+pub unsafe fn sift_fsm_slab_rehome_start(rel: *mut sift_abi::HostRel, end: u32) -> u32 {
     let mut out = INVALID_BLOCK_NUMBER;
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
         pg_rs_call(rel, |eb| {
-            sift_rs_fsm_slab_rehome_start(rel.cast::<HostRel>(), end, &mut out, eb)
+            sift_rs_fsm_slab_rehome_start(rel, end, &mut out, eb)
         })
     };
     out
@@ -329,12 +335,12 @@ pub unsafe fn sift_fsm_slab_rehome_start(rel: *mut c_void, end: u32) -> u32 {
 ///
 /// # Safety
 /// `rel` must be valid.
-pub unsafe fn sift_fsm_meta_used_from(rel: *mut c_void, from: u32) -> u32 {
+pub unsafe fn sift_fsm_meta_used_from(rel: *mut sift_abi::HostRel, from: u32) -> u32 {
     let mut out = 0u32;
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
         pg_rs_call(rel, |eb| {
-            sift_rs_fsm_meta_used_from(rel.cast::<HostRel>(), from, &mut out, eb)
+            sift_rs_fsm_meta_used_from(rel, from, &mut out, eb)
         })
     };
     out
@@ -344,12 +350,16 @@ pub unsafe fn sift_fsm_meta_used_from(rel: *mut c_void, from: u32) -> u32 {
 ///
 /// # Safety
 /// `rel` must be valid.
-pub unsafe fn sift_fsm_meta_short_below(rel: *mut c_void, from: u32, for_move: bool) -> u32 {
+pub unsafe fn sift_fsm_meta_short_below(
+    rel: *mut sift_abi::HostRel,
+    from: u32,
+    for_move: bool,
+) -> u32 {
     let mut out = 0u32;
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
         pg_rs_call(rel, |eb| {
-            sift_rs_fsm_meta_short_below(rel.cast::<HostRel>(), from, for_move, &mut out, eb)
+            sift_rs_fsm_meta_short_below(rel, from, for_move, &mut out, eb)
         })
     };
     out
@@ -359,14 +369,10 @@ pub unsafe fn sift_fsm_meta_short_below(rel: *mut c_void, from: u32, for_move: b
 ///
 /// # Safety
 /// `rel` must be valid.
-pub unsafe extern "C" fn sift_fsm_stats_fast(rel: *mut c_void) -> CSiftFsmStats {
+pub unsafe extern "C" fn sift_fsm_stats_fast(rel: *mut sift_abi::HostRel) -> CSiftFsmStats {
     let mut st = CSiftFsmStats::default();
     // SAFETY: delegates through `pg_rs_call`.
-    unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_fsm_stats_fast(rel.cast::<HostRel>(), &mut st, eb)
-        })
-    };
+    unsafe { pg_rs_call(rel, |eb| sift_rs_fsm_stats_fast(rel, &mut st, eb)) };
     st
 }
 
@@ -375,7 +381,7 @@ pub unsafe extern "C" fn sift_fsm_stats_fast(rel: *mut c_void) -> CSiftFsmStats 
 /// # Safety
 /// `rel` and optional `has_end_slab` must be valid.
 pub(crate) unsafe fn sift_fsm_tail_blocks_and_slab(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     hw: u32,
     nblocks: u32,
     has_end_slab: *mut bool,
@@ -384,13 +390,7 @@ pub(crate) unsafe fn sift_fsm_tail_blocks_and_slab(
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
         pg_result(rel, || {
-            sift_rs_fsm_tail_blocks_and_slab(
-                rel.cast::<HostRel>(),
-                hw,
-                nblocks,
-                has_end_slab,
-                &mut out,
-            )
+            sift_rs_fsm_tail_blocks_and_slab(rel, hw, nblocks, has_end_slab, &mut out)
         })
     };
     out
@@ -401,7 +401,11 @@ pub(crate) unsafe fn sift_fsm_tail_blocks_and_slab(
 /// # Safety
 /// `rel` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_tail_blocks_fast(rel: *mut c_void, hw: u32, nblocks: u32) -> u64 {
+pub unsafe extern "C" fn sift_fsm_tail_blocks_fast(
+    rel: *mut sift_abi::HostRel,
+    hw: u32,
+    nblocks: u32,
+) -> u64 {
     // SAFETY: forwards with null `has_end_slab`.
     unsafe { sift_fsm_tail_blocks_and_slab(rel, hw, nblocks, ptr::null_mut()) }
 }
@@ -410,7 +414,11 @@ pub unsafe extern "C" fn sift_fsm_tail_blocks_fast(rel: *mut c_void, hw: u32, nb
 ///
 /// # Safety
 /// `rel` must be valid.
-pub unsafe fn sift_fsm_effective_high_water(rel: *mut c_void, hw: u32, nblocks: u32) -> u32 {
+pub unsafe fn sift_fsm_effective_high_water(
+    rel: *mut sift_abi::HostRel,
+    hw: u32,
+    nblocks: u32,
+) -> u32 {
     if hw <= nblocks {
         return hw;
     }
@@ -418,7 +426,7 @@ pub unsafe fn sift_fsm_effective_high_water(rel: *mut c_void, hw: u32, nblocks: 
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
         pg_rs_call(rel, |eb| {
-            sift_rs_fsm_effective_high_water(rel.cast::<HostRel>(), hw, nblocks, &mut out, eb)
+            sift_rs_fsm_effective_high_water(rel, hw, nblocks, &mut out, eb)
         })
     };
     out
@@ -428,13 +436,9 @@ pub unsafe fn sift_fsm_effective_high_water(rel: *mut c_void, hw: u32, nblocks: 
 ///
 /// # Safety
 /// `rel` must be valid.
-pub unsafe extern "C" fn sift_fsm_reusable_blocks(rel: *mut c_void) -> u64 {
+pub unsafe extern "C" fn sift_fsm_reusable_blocks(rel: *mut sift_abi::HostRel) -> u64 {
     let mut out = 0u64;
     // SAFETY: delegates through `pg_rs_call`.
-    unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_fsm_reusable_blocks(rel.cast::<HostRel>(), &mut out, eb)
-        })
-    };
+    unsafe { pg_rs_call(rel, |eb| sift_rs_fsm_reusable_blocks(rel, &mut out, eb)) };
     out
 }

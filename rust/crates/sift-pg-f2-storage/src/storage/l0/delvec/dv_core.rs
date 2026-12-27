@@ -3,7 +3,7 @@
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::delvec_algo::dv_gran_merge_union;
 use sift_host::SiftError;
 
@@ -185,7 +185,7 @@ pub(super) fn dv_row_seen(
 }
 
 pub(crate) fn read_stream_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     desc: *const CPartDesc,
     len_out: &mut u32,
 ) -> Result<*mut c_char, SiftError> {
@@ -384,7 +384,7 @@ pub(super) fn gran_unabort(
 
 pub(crate) fn dv_walk_begin_impl(
     w: &mut CDvWalk,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     desc: *const CPartDesc,
     granule_rows: *const u16,
 ) -> Result<(), SiftError> {
@@ -541,7 +541,7 @@ pub(crate) fn dv_walk_next_impl(w: &mut CDvWalk, g: &mut CDvGran) -> Result<bool
 }
 
 pub(crate) fn dv_extents_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const CPartDesc,
     out: *mut *mut CExtent,
 ) -> Result<c_int, SiftError> {
@@ -609,7 +609,7 @@ pub(crate) fn dv_extents_impl(
 }
 
 pub(crate) fn dv_read_stream_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     desc: *const CPartDesc,
     granule_rows: *const u16,
     stream_len: *mut u32,

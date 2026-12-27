@@ -74,7 +74,7 @@ pub use crate::f2::storage::l0::ops::pg_href_io::CSiftXlog;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CFsmCtx {
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub buf0: i32,
     pub exclusive: bool,
     pub standby_horizon: u64,
@@ -115,7 +115,7 @@ impl Default for CFsmCtx {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftFsmSlabDir {
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub x: *mut CSiftXlog,
     pub n: u32,
     pub slab: *mut *mut SiftFsmSlab,
@@ -192,7 +192,7 @@ pub struct PgBuf {
 }
 
 impl PgBuf {
-    pub fn read(rel: *mut c_void, blk: u32, lockmode: c_int) -> Result<Self, SiftError> {
+    pub fn read(rel: *mut sift_abi::HostRel, blk: u32, lockmode: c_int) -> Result<Self, SiftError> {
         let mut buf = INVALID_BUFFER;
         let mut page = ptr::null_mut();
         host_try(|eb| {
@@ -202,7 +202,7 @@ impl PgBuf {
         Ok(Self { buf, page })
     }
 
-    pub fn new_blk(rel: *mut c_void, blk: u32) -> Result<Self, SiftError> {
+    pub fn new_blk(rel: *mut sift_abi::HostRel, blk: u32) -> Result<Self, SiftError> {
         let mut buf = INVALID_BUFFER;
         let mut page = ptr::null_mut();
         host_try(|eb| {
@@ -212,7 +212,7 @@ impl PgBuf {
         Ok(Self { buf, page })
     }
 
-    pub fn lock_meta(rel: *mut c_void, lockmode: c_int) -> Result<Self, SiftError> {
+    pub fn lock_meta(rel: *mut sift_abi::HostRel, lockmode: c_int) -> Result<Self, SiftError> {
         let mut buf = INVALID_BUFFER;
         let mut page = ptr::null_mut();
         host_try(|eb| {
@@ -246,7 +246,7 @@ pub struct PgXlog {
 }
 
 impl PgXlog {
-    pub fn start(rel: *mut c_void, keep_buf: i32) -> Result<Self, SiftError> {
+    pub fn start(rel: *mut sift_abi::HostRel, keep_buf: i32) -> Result<Self, SiftError> {
         let mut raw = CSiftXlog::default();
         host_try(|eb| {
             // SAFETY: PG leaf hook uses `SIFT_HOST_TRY`.
@@ -311,7 +311,7 @@ impl Drop for PgXlog {
     }
 }
 
-pub fn rel_nblocks(rel: *mut c_void) -> Result<u32, SiftError> {
+pub fn rel_nblocks(rel: *mut sift_abi::HostRel) -> Result<u32, SiftError> {
     let mut n = 0u32;
     // SAFETY: PG leaf hook uses `SIFT_HOST_TRY`.
     unsafe { sift_f2_pg_rel_nblocks_try(rel, &mut n) }?;
@@ -334,7 +334,10 @@ pub fn pg_check_interrupts() -> Result<(), SiftError> {
 /// Runs a fallible Rust closure inside a PG `SiftFfiFrame`, raising any `SiftError`
 /// via `sift_pg_raise_status` only after all Rust locals have been dropped.
 #[inline]
-pub fn pg_call_res<T: Default, F: FnOnce() -> Result<T, SiftError>>(rel: *mut c_void, f: F) -> T {
+pub fn pg_call_res<T: Default, F: FnOnce() -> Result<T, SiftError>>(
+    rel: *mut sift_abi::HostRel,
+    f: F,
+) -> T {
     let mut out = T::default();
     let f_cell = core::cell::Cell::new(Some(f));
     let out_ref = &mut out;

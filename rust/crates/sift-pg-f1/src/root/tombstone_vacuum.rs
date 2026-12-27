@@ -45,11 +45,7 @@ pub(super) unsafe fn drop_dv_cb_rs(
 ) -> Result<bool, SiftError> {
     // SAFETY: `rs_ctx` is `*mut VacDropCtx`.
     let d = unsafe { &mut *(rs_ctx.cast::<VacDropCtx>()) };
-    let mut r = SiftF1APgReq::sub(8)
-        .i(2, 2)
-        .p(0, d.settle)
-        .p(1, slots)
-        .u(0, n);
+    let mut r = SiftF1APgReq::sub(8).i(2, 2).ptrs((d.settle, slots)).u(0, n);
     // SAFETY: calls `sift_col_dv_settled`.
     unsafe { call3(17, &mut r)? };
     if r.b[0] {
@@ -59,7 +55,7 @@ pub(super) unsafe fn drop_dv_cb_rs(
 }
 
 unsafe fn journal_horizon_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     keys_cover: bool,
     lineage: u64,
     frozen: u32,
@@ -123,8 +119,7 @@ unsafe fn journal_horizon_rs(
                     }
                     let mut st = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
                     let mut r_f2 = SiftF1APgReq::sub(6)
-                        .p(0, u)
-                        .p(1, st.as_mut_ptr().cast())
+                        .ptrs((u, st.as_mut_ptr()))
                         .i(2, s)
                         .b(1, true);
                     unsafe { call3(17, &mut r_f2)? };
@@ -142,15 +137,13 @@ unsafe fn journal_horizon_rs(
             } else if kind == 1 {
                 let mut st = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
                 let (dir, _, _, _, _, _, _, _, meta_p) =
-                    unsafe { dir_read_snap(u, 0, false, false)? };
+                    unsafe { dir_read_snap(u.cast(), 0, false, false)? };
                 for s in 0..nscopes {
                     if !ok {
                         break;
                     }
                     let mut r_fl = SiftF1APgReq::sub(6)
-                        .p(0, u)
-                        .p(1, st.as_mut_ptr().cast())
-                        .p(2, meta_p.cast_mut())
+                        .ptrs((u, st.as_mut_ptr(), meta_p.cast_mut()))
                         .i(2, s)
                         .b(2, true);
                     unsafe { call3(17, &mut r_fl)? };
@@ -191,7 +184,7 @@ unsafe fn journal_horizon_rs(
 }
 
 pub(crate) unsafe fn tl_vacuum_exec_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     log: *mut c_void,
     cb: *const c_void,
     cb_state: *mut c_void,
@@ -208,15 +201,12 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
 
     if keys_cover && lineage != 0 {
         let mut wbuf = [0u64; 32];
-        let mut r_kb = SiftF1APgReq::sub(7)
-            .i(2, 0)
-            .p(0, wbuf.as_mut_ptr().cast())
-            .p(1, log);
+        let mut r_kb = SiftF1APgReq::sub(7).i(2, 0).ptrs((wbuf.as_mut_ptr(), log));
         unsafe { call3(17, &mut r_kb)? };
         let mut old = false;
         let scan_res = (|| -> Result<(), SiftError> {
             while !old {
-                let mut r_kn = SiftF1APgReq::sub(7).i(2, 1).p(0, wbuf.as_mut_ptr().cast());
+                let mut r_kn = SiftF1APgReq::sub(7).i(2, 1).p(0, wbuf.as_mut_ptr());
                 unsafe { call3(17, &mut r_kn)? };
                 if r_kn.p[1].is_null() {
                     break;
@@ -232,7 +222,7 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
             }
             Ok(())
         })();
-        let mut r_ke = SiftF1APgReq::sub(7).i(2, 2).p(0, wbuf.as_mut_ptr().cast());
+        let mut r_ke = SiftF1APgReq::sub(7).i(2, 2).p(0, wbuf.as_mut_ptr());
         unsafe { call3_infallible(17, &mut r_ke) };
         scan_res?;
         if old {
@@ -242,8 +232,7 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
                 trim
             };
             let mut r_sk = SiftF1APgReq::sub(3)
-                .p(0, index)
-                .p(1, log)
+                .ptrs((index, log))
                 .u(0, new_trim)
                 .b(0, true);
             unsafe { call3(17, &mut r_sk)? };
@@ -252,9 +241,7 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
 
     let mut r_df = SiftF1APgReq::sub(8)
         .i(2, 0)
-        .p(0, index)
-        .p(1, log)
-        .p(2, stats)
+        .ptrs((index, log, stats))
         .u(0, frozen);
     unsafe { call3(17, &mut r_df)? };
     let settle = if dvecs > 0 {
@@ -277,7 +264,7 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
         unsafe { begin_vacuum_scan(log, &mut ebuf, 3)? };
         let each_res = (|| -> Result<(), SiftError> {
             while d.changed == 0 {
-                let mut r_en = SiftF1APgReq::sub(7).i(2, 4).p(0, ebuf.as_mut_ptr().cast());
+                let mut r_en = SiftF1APgReq::sub(7).i(2, 4).p(0, ebuf.as_mut_ptr());
                 unsafe { call3(17, &mut r_en)? };
                 if r_en.p[1].is_null() {
                     break;
@@ -298,8 +285,7 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
                     {
                         let mut r_cb = SiftF1APgReq::sub(8)
                             .i(2, 6)
-                            .p(0, cb.cast_mut())
-                            .p(1, cb_state)
+                            .ptrs((cb.cast_mut(), cb_state))
                             .u64v(0, t.key);
                         unsafe { call3(17, &mut r_cb)? };
                         r_cb.b[0]
@@ -313,7 +299,7 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
             }
             Ok(())
         })();
-        let mut r_ee = SiftF1APgReq::sub(7).i(2, 5).p(0, ebuf.as_mut_ptr().cast());
+        let mut r_ee = SiftF1APgReq::sub(7).i(2, 5).p(0, ebuf.as_mut_ptr());
         unsafe { call3_infallible(17, &mut r_ee) };
         each_res?;
 
@@ -325,8 +311,7 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
                 while d.changed == 0 {
                     let mut r_wn = SiftF1APgReq::sub(7)
                         .i(2, 7)
-                        .p(0, wbuf.as_mut_ptr().cast())
-                        .p(1, rbuf.as_mut_ptr().cast());
+                        .ptrs((wbuf.as_mut_ptr(), rbuf.as_mut_ptr()));
                     unsafe { call3(17, &mut r_wn)? };
                     if r_wn.p[2].is_null() {
                         break;
@@ -338,19 +323,19 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
                 }
                 Ok(())
             })();
-            let mut r_we = SiftF1APgReq::sub(7).i(2, 8).p(0, wbuf.as_mut_ptr().cast());
+            let mut r_we = SiftF1APgReq::sub(7).i(2, 8).p(0, wbuf.as_mut_ptr());
             unsafe { call3_infallible(17, &mut r_we) };
             walk_res?;
         }
 
         if d.changed != 0 {
-            let mut r_rw = SiftF1APgReq::sub(7)
-                .i(2, 9)
-                .p(0, index)
-                .p(1, log)
-                .p(2, cb.cast_mut())
-                .p(3, cb_state)
-                .p(4, (&raw mut d).cast());
+            let mut r_rw = SiftF1APgReq::sub(7).i(2, 9).ptrs((
+                index,
+                log,
+                cb.cast_mut(),
+                cb_state,
+                &raw mut d,
+            ));
             unsafe { call3(17, &mut r_rw)? };
         }
         Ok(())
@@ -370,15 +355,15 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
         witness: [0, 0],
     };
     if should_freeze_chan_impl(&chan, frozen) {
-        let mut r_sc = SiftF1APgReq::sub(3).p(0, index).p(1, log);
+        let mut r_sc = SiftF1APgReq::sub(3).ptrs((index, log));
         unsafe { call3(17, &mut r_sc)? };
     }
     Ok(())
 }
 
 pub(crate) unsafe fn sup_prep_rs(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut sift_abi::HostRel,
+    heap: *mut sift_abi::HostRel,
     isnull: *const bool,
     new_blk: u32,
     new_off: u16,
@@ -456,7 +441,7 @@ unsafe fn find_replaced_rs(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn tomb_replaced_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     slot: *mut c_void,
     hatt: i16,
     coll: u32,
@@ -496,8 +481,8 @@ unsafe fn tomb_replaced_rs(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sup_probe_rs(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut sift_abi::HostRel,
+    heap: *mut sift_abi::HostRel,
     uoid: u32,
     is_heap_am: bool,
     attno: c_int,
@@ -568,7 +553,7 @@ pub(crate) unsafe fn sup_probe_rs(
                             )?
                         }
                     } else {
-                        let mut r_fh = SiftF1APgReq::sub(1).p(0, scan).p(1, slot).b(2, true);
+                        let mut r_fh = SiftF1APgReq::sub(1).ptrs((scan, slot)).b(2, true);
                         unsafe { call3(20, &mut r_fh)? };
                         r_fh.b[0]
                     };
@@ -595,11 +580,7 @@ pub(crate) unsafe fn sup_probe_rs(
             unsafe { call3_infallible(8, &mut r_cl) };
             scan_res?;
         } else {
-            let mut r_bs = SiftF1APgReq::sub(4)
-                .p(0, heap)
-                .p(1, index)
-                .p(2, snap)
-                .i(2, 1);
+            let mut r_bs = SiftF1APgReq::sub(4).ptrs((heap, index, snap)).i(2, 1);
             unsafe { call3(20, &mut r_bs)? };
             let scan = r_bs.p[3];
             let mut cands: Vec<(u32, u16)> = Vec::new();
@@ -639,9 +620,7 @@ pub(crate) unsafe fn sup_probe_rs(
                             continue;
                         }
                         let mut r_ft = SiftF1APgReq::sub(9)
-                            .p(0, fetch)
-                            .p(1, snap)
-                            .p(2, slot)
+                            .ptrs((fetch, snap, slot))
                             .u(0, eblk)
                             .u(1, u32::from(eoff));
                         unsafe { call3(20, &mut r_ft)? };
@@ -685,9 +664,6 @@ unsafe fn begin_vacuum_scan(
     ebuf: &mut [u64; 32],
     op: i32,
 ) -> Result<(), SiftError> {
-    let mut r_eb = SiftF1APgReq::sub(7)
-        .i(2, op)
-        .p(0, ebuf.as_mut_ptr().cast())
-        .p(1, log);
+    let mut r_eb = SiftF1APgReq::sub(7).i(2, op).ptrs((ebuf.as_mut_ptr(), log));
     unsafe { call3(17, &mut r_eb) }
 }

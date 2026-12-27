@@ -1,7 +1,7 @@
 //! PostgreSQL custom scan, score fallback and facet calls.
 
 use core::ffi::{c_int, c_void};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::eval_abi::CSiftGroupCounts;
@@ -49,14 +49,14 @@ pub(crate) unsafe fn bm25a_cscan_begin_leaf_try(
     limit_n_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::new([
+    let mut a = Bm25aCall::new((
         node,
         estate,
-        info_out.cast(),
-        cols_out.cast(),
-        limit_vals_out.cast(),
-        limit_nulls_out.cast(),
-    ]);
+        info_out,
+        cols_out,
+        limit_vals_out,
+        limit_nulls_out,
+    ));
     a.i[0] = i64::from(eflags);
     a.i[1] = i64::from(cols_cap);
     let st = unsafe { bm25a_leaf_cscan(0, &mut a, err) };
@@ -69,7 +69,7 @@ pub(crate) unsafe fn bm25a_cscan_begin_leaf_try(
     st
 }
 pub(crate) unsafe fn bm25a_cscan_rescan_leaf(pg_handles: *mut c_void, node: *mut c_void) {
-    let a = Bm25aCall::new([pg_handles, node]);
+    let a = Bm25aCall::new((pg_handles, node));
     unsafe { a.invoke_infallible(bm25a_leaf_cscan, 2) };
 }
 pub(crate) unsafe fn bm25a_cscan_fill_slot_try(
@@ -78,7 +78,7 @@ pub(crate) unsafe fn bm25a_cscan_fill_slot_try(
     max_score: f32,
 ) -> Result<*mut c_void, SiftError> {
     let a = unsafe {
-        Bm25aCall::new([pg_handles])
+        Bm25aCall::new((pg_handles,))
             .floats([f64::from(score), f64::from(max_score)])
             .invoke(bm25a_leaf_cscan, 5)
     }?;
@@ -92,7 +92,7 @@ pub(crate) unsafe fn bm25a_cscan_count_slot_try(
     scalar_n: i64,
 ) -> Result<*mut c_void, SiftError> {
     let a = unsafe {
-        Bm25aCall::new([pg_handles, gcounts.cast_mut().cast()])
+        Bm25aCall::new((pg_handles, gcounts.cast_mut()))
             .flags([grouped])
             .ints([i64::from(idx), scalar_n])
             .invoke(bm25a_leaf_cscan, 14)
@@ -100,11 +100,11 @@ pub(crate) unsafe fn bm25a_cscan_count_slot_try(
     Ok(a.p[2])
 }
 pub(crate) unsafe fn bm25a_cscan_count_tuples(pg_handles: *mut c_void, n: i64) {
-    let a = Bm25aCall::new([pg_handles]).ints([n]);
+    let a = Bm25aCall::new((pg_handles,)).ints([n]);
     unsafe { a.invoke_infallible(bm25a_leaf_cscan, 15) };
 }
 pub(crate) unsafe fn bm25a_cscan_epq_fetch_try(pg_handles: *mut c_void) -> Result<bool, SiftError> {
-    let a = unsafe { Bm25aCall::new([pg_handles]).invoke(bm25a_leaf_cscan, 16) }?;
+    let a = unsafe { Bm25aCall::new((pg_handles,)).invoke(bm25a_leaf_cscan, 16) }?;
     Ok(a.b[0])
 }
 pub(crate) unsafe fn bm25a_cscan_attr_append(
@@ -113,7 +113,7 @@ pub(crate) unsafe fn bm25a_cscan_attr_append(
     set: *mut i64,
     nset: c_int,
 ) {
-    let a = Bm25aCall::new([pg_handles, set.cast()]).ints([i64::from(col), i64::from(nset)]);
+    let a = Bm25aCall::new((pg_handles, set)).ints([i64::from(col), i64::from(nset)]);
     unsafe { a.invoke_infallible(bm25a_leaf_fb, 20) };
 }
 pub(crate) unsafe fn bm25a_cscan_rank_next_k(k: i64) -> i64 {
@@ -124,8 +124,8 @@ pub(crate) unsafe fn bm25a_cscan_keyed_row_bytes(nkeys: c_int) -> usize {
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_fb_plan_leaf_try(
-    root: *mut c_void,
-    rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
     best: *mut c_void,
     tlist: *mut c_void,
     clauses: *mut c_void,
@@ -136,16 +136,7 @@ pub(crate) unsafe fn bm25a_fb_plan_leaf_try(
     cap: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::new([
-        root,
-        rel,
-        best,
-        tlist,
-        clauses,
-        levels.cast(),
-        pseudo.cast(),
-        rscore.cast(),
-    ]);
+    let mut a = Bm25aCall::new((root, rel, best, tlist, clauses, levels, pseudo, rscore));
     a.i[0] = i64::from(cap);
     let st = unsafe { bm25a_leaf_fb(27, &mut a, err) };
     if st == SiftStatus::Ok {
@@ -155,8 +146,8 @@ pub(crate) unsafe fn bm25a_fb_plan_leaf_try(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_fb_publish_leaf_try(
-    root: *mut c_void,
-    rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
     seq_total_out: &mut f64,
     rel_tuples_out: &mut f64,
     rel_rows_out: &mut f64,
@@ -170,8 +161,8 @@ pub(crate) unsafe fn bm25a_fb_publish_leaf_try(
             29,
             err,
             |a| {
-                a.p[0] = root;
-                a.p[1] = rel;
+                a.p[0] = root.cast();
+                a.p[1] = rel.cast();
             },
             |a| {
                 *seq_total_out = a.f[0];
@@ -184,12 +175,12 @@ pub(crate) unsafe fn bm25a_fb_publish_leaf_try(
     }
 }
 pub(crate) unsafe fn bm25a_fb_publish_finish_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     startup: f64,
     total: f64,
 ) -> Result<(), SiftError> {
     unsafe {
-        Bm25aCall::new([rel])
+        Bm25aCall::new((rel,))
             .floats([startup, total])
             .invoke(bm25a_leaf_fb, 30)
     }?;

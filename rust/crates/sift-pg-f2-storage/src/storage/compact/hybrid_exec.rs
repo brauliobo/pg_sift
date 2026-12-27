@@ -5,7 +5,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_compact::hybrid::{HybClassItem, hyb_class_close};
 use sift_f2_compact::hybrid_codecs::sort_hyb_class_order;
 use sift_f2_compact::hybrid_ops::{
@@ -64,7 +64,7 @@ fn hyb_class_helper(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_rs_hyb_classify_granules(
     hx_opaque: *const c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     in_parts: *const CSiftHybridIn,
     ngens: c_int,
     dom: c_int,

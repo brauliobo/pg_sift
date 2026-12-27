@@ -6,9 +6,9 @@ use crate::f2::storage::abi::base::{CGranuleDesc, CPartDesc};
 use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_free};
 use crate::f2::storage::l0::delvec::dv_core::dv_read_stream_impl;
 use crate::f2::storage::l0::delvec::v2_append::dv_v2_dirty_granules_impl;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
@@ -138,11 +138,11 @@ pub unsafe fn sift_r3_dvd_deserialize_packed(
     for (g, grow_slot) in grows.iter_mut().enumerate().take(ng) {
         if !packed && !bare {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            *grow_slot = unsafe { *dir.cast::<u8>().add(g * 64 + 12).cast::<u16>() };
+            *grow_slot = unsafe { *dir.byte_add(g * 64 + 12).cast::<u16>() };
         }
         let dir_nr = if !dir.is_null() {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *dir.cast::<u8>().add(g * 64 + 12).cast::<u16>() }
+            unsafe { *dir.byte_add(g * 64 + 12).cast::<u16>() }
         } else {
             *grow_slot
         };
@@ -178,7 +178,7 @@ pub unsafe fn sift_r3_dvd_deserialize_packed(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_stamp(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     dv_blk: u32,
     out: *mut CChainStamp,
 ) -> Result<(), sift_host::SiftError> {
@@ -191,7 +191,7 @@ pub unsafe fn sift_r3_dv_stamp(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_part_ndead(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const CPartDesc,
     out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -211,7 +211,7 @@ pub unsafe fn sift_r3_dv_part_ndead(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_dv_refresh_desc(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *mut CPartDesc,
     out_len: *mut u32,
     err: *mut SiftErrBuf,
@@ -249,7 +249,7 @@ pub unsafe extern "C" fn sift_r3_dv_refresh_desc(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_dirty_granules(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const CPartDesc,
     granule_rows: *const u16,
     ngranules: u32,
@@ -394,7 +394,7 @@ pub unsafe fn sift_r3_dv_dirty_granules(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_consolidate(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     out_total: *mut c_int,

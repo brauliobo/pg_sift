@@ -416,7 +416,10 @@ pub unsafe extern "C" fn sift_agg_collapse_offset_sums(expr: *mut c_void) -> *mu
     u2p(unsafe { run_pg(p2u(expr), || collapse_offset_sums_impl(p2u(expr))) })
 }
 
-pub unsafe fn sift_agg_count_counts_rows(root: *mut c_void, a: *const c_void) -> bool {
+pub unsafe fn sift_agg_count_counts_rows(
+    root: *mut sift_abi::HostPlannerInfo,
+    a: *const c_void,
+) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || count_counts_rows_impl(p2u(root), p2u(a))) }
 }
@@ -429,7 +432,10 @@ pub unsafe extern "C" fn sift_agg_distinct_key_of_row(
     unsafe { run_pg(false, || distinct_key_of_row_impl(p2u(a), p2u(rel))) }
 }
 
-pub unsafe fn sift_agg_count_present_vars(root: *mut c_void, a: *const c_void) -> *mut c_void {
+pub unsafe fn sift_agg_count_present_vars(
+    root: *mut sift_abi::HostPlannerInfo,
+    a: *const c_void,
+) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || count_present_vars_impl(p2u(root), p2u(a))) })
 }

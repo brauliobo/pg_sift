@@ -10,7 +10,7 @@ fn anchor_sane(a: &CSiftColDeltaAnchor) -> bool {
 }
 
 pub unsafe fn vm_cd_newest_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: *const c_void,
     out_nw: *mut u64,
     out_ok: *mut bool,
@@ -112,7 +112,7 @@ pub fn maint_step_info(cap: u64, act: &mut bool, sp: &mut bool, bytes: &mut u64)
 }
 
 pub unsafe fn vm_fold_col_deltas_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     out_err: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let (oldest_xid, _) = crate::pg_leaf::vm_call_u64_b(
@@ -173,7 +173,7 @@ pub unsafe fn vm_fold_col_deltas_try(
             let mut left = u64::MAX;
             unsafe {
                 sift_r3_vac_compact_chunks_try(
-                    rel,
+                    rel.cast(),
                     store.cast(),
                     ep.cast(),
                     parts.as_ptr().cast(),
@@ -218,7 +218,7 @@ pub unsafe fn vm_fold_col_deltas_try(
 /* ---- VM Sweep Host Context & IO (replaces sift_r3_vm_io_try) ---- */
 
 struct VmHostCtx {
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut CSiftF2Store,
     entries: Vec<CSiftPartitionEntry>,
     cur_parts: Vec<CSiftPartDesc>,
@@ -234,7 +234,7 @@ pub unsafe fn vm_ctx_end(vp: *mut c_void) {
 }
 
 pub unsafe fn vm_io_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     vp: *mut c_void,
     op: c_int,
     io_p: *mut CVmIo,

@@ -2,10 +2,9 @@
 //! slab reclaim execution (`core/f2/fsm/slab.c`, `core/f2/fsm/struct_queue.c`, and
 //! slab_reclaim exec hooks from `core/f2/fsm/pg_ext.c`).
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 
-use sift_abi::HostRel;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_f2_fsm::wire::{
     SIFT_FSM_META_SLAB, SIFT_FSM_POOL_SPAN, SIFT_FSM_SLAB_FIRST, SIFT_FSM_SLABS_OFF,
@@ -172,9 +171,9 @@ fn claim_slab_record(c: &mut CFsmCtx, split: bool) -> Result<u32, SiftError> {
     Ok(emptied_out)
 }
 
-pub(crate) fn stats_fast_inner(rel: *mut c_void) -> Result<CSiftFsmStats, SiftError> {
+pub(crate) fn stats_fast_inner(rel: *mut sift_abi::HostRel) -> Result<CSiftFsmStats, SiftError> {
     let mut st = CSiftFsmStats::default();
-    host_try(|eb| unsafe { sift_rs_fsm_stats_fast(rel.cast::<HostRel>(), &mut st, eb) })?;
+    host_try(|eb| unsafe { sift_rs_fsm_stats_fast(rel, &mut st, eb) })?;
     Ok(st)
 }
 
@@ -232,10 +231,10 @@ pub(crate) unsafe fn adopt_slabs_inner(
 ///
 /// # Safety
 /// `rel` must be valid.
-pub unsafe fn sift_fsm_meta_has_spare(rel: *mut c_void) -> bool {
+pub unsafe fn sift_fsm_meta_has_spare(rel: *mut sift_abi::HostRel) -> bool {
     pg_call_res(rel, || {
         let mut spare = false;
-        unsafe { sift_rs_fsm_meta_has_spare(rel.cast::<HostRel>(), &mut spare) }?;
+        unsafe { sift_rs_fsm_meta_has_spare(rel, &mut spare) }?;
         Ok(spare)
     })
 }
@@ -284,7 +283,7 @@ pub(crate) fn slab_meta_take_inner(c: &CFsmCtx) -> Result<u32, SiftError> {
 }
 
 pub(crate) unsafe fn slab_take_window_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     x: *mut CSiftXlog,
     root: *mut u8,
     n: c_int,
@@ -312,7 +311,7 @@ pub(crate) unsafe fn slab_take_window_inner(
 /// # Safety
 /// `rel`, `x`, `root`, `lo`, and `mask` must be valid.
 pub(crate) unsafe fn sift_fsm_slab_take_window(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     x: *mut CSiftXlog,
     root: *mut u8,
     n: c_int,
@@ -325,7 +324,7 @@ pub(crate) unsafe fn sift_fsm_slab_take_window(
 }
 
 pub(crate) fn alloc_meta_batch_inner(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     out: &mut [u32; SIFT_FSM_POOL_SPAN as usize],
     pool_lost: bool,
 ) -> Result<i32, SiftError> {
@@ -372,7 +371,10 @@ pub(crate) fn alloc_meta_batch_inner(
     Ok(got as i32)
 }
 
-pub(crate) fn free_meta_batch_inner(rel: *mut c_void, blks: &[u32]) -> Result<(), SiftError> {
+pub(crate) fn free_meta_batch_inner(
+    rel: *mut sift_abi::HostRel,
+    blks: &[u32],
+) -> Result<(), SiftError> {
     if blks.is_empty() {
         return Ok(());
     }

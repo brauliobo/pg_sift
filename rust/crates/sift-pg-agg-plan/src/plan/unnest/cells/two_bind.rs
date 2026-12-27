@@ -206,7 +206,7 @@ fn key_param(
 
 fn collect_key_qual(
     out: &mut CSiftTwoDeadLookupPlan,
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     join: *mut c_void,
     qual: *const c_void,
     rti: u32,
@@ -221,7 +221,7 @@ fn collect_key_qual(
         let jps = node_inspect_hint(join, 2)?;
         node_inspect_hint(jps.ptrs[0], 1)?.ptrs[2]
     };
-    let root_tlist = node_inspect_hint(node_inspect_hint(root, 2)?.ptrs[0], 1)?.ptrs[0];
+    let root_tlist = node_inspect_hint(node_inspect_hint(root.cast(), 2)?.ptrs[0], 1)?.ptrs[0];
     for side in 0..2 {
         let v = node_inspect(strip_relabel_const(list_nth(op.ptrs[0], side)?)?)?;
         let Some(nlp) = key_param(nest_params, list_nth(op.ptrs[0], 1 - side)?)? else {
@@ -242,7 +242,7 @@ fn collect_key_qual(
         }
         for i in 0..list_len(root_tlist)? {
             let te = node_inspect(list_nth(root_tlist, i)?)?;
-            let Some(key) = lookup_var(root, join, te.i32s[0])? else {
+            let Some(key) = lookup_var(root.cast(), join, te.i32s[0])? else {
                 continue;
             };
             if key.i32s[0] != OUTER_VAR || key.i32s[1] != pval.i32s[1] {
@@ -409,7 +409,7 @@ fn inspect_dead_dim_plan(
             } else {
                 qual
             };
-            if !collect_key_qual(out, dim_ps, join, q, scanrelid)?
+            if !collect_key_qual(out, dim_ps.cast(), join, q, scanrelid)?
                 && !collect_static_qual(out, q, scanrelid)?
             {
                 return Ok(false);

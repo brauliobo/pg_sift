@@ -15,7 +15,7 @@ use sift_abi::agg::SIFT_CELL_STR;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, SIFT_PART_EXT_SLAB};
 use sift_abi::pg::FROZEN_XID;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_shm::RelFileLocator;
 
@@ -103,7 +103,7 @@ struct CSiftTblBulkState {
 use crate::pg_leaf::cd_exec::CSiftColDeltaPlan;
 
 pub unsafe fn dml_rel_ctx(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     relid: *mut u32,
     sub: &mut u32,
     is_temp: &mut bool,
@@ -150,9 +150,9 @@ fn bi_rbytes(s: &CSiftF2Store) -> u64 {
     sift_batch_row_bytes(s.ncols, ns, 24)
 }
 
-fn cur_xid_sub(rel: *mut c_void) -> Result<(u32, u32, bool), SiftError> {
+fn cur_xid_sub(rel: *mut HostRel) -> Result<(u32, u32, bool), SiftError> {
     let mut io = CSiftF2PgIo {
-        p0: rel,
+        p0: rel.cast(),
         ..Default::default()
     };
     d_op(3, &mut io)?;
@@ -182,7 +182,7 @@ fn alloc_cx(cx: *mut c_void, bytes: usize, zero: bool) -> Result<*mut c_void, Si
 }
 
 pub unsafe fn bi_stage_bulk_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store_p: *mut c_void,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
@@ -199,7 +199,7 @@ pub unsafe fn bi_stage_bulk_try(
 }
 
 pub unsafe fn bi_bulk_insert_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store_p: *mut c_void,
     slots: *mut *mut c_void,
     n: c_int,
@@ -322,7 +322,7 @@ pub unsafe fn bi_bulk_insert_try(
 }
 
 fn dml_tid_refill(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     p: &mut CSiftTblTidPool,
     vb: u64,
     mn: u64,
@@ -356,7 +356,7 @@ fn dml_tid_refill(
         unsafe { sift_tbl_vm_recycle_confirm(&sloc, tok) };
     }
     let mut io = CSiftF2PgIo {
-        p0: rel,
+        p0: rel.cast(),
         u0: vb,
         u1: mn,
         ..Default::default()
@@ -373,7 +373,7 @@ fn dml_tid_refill(
 }
 
 pub unsafe fn dml_tid_next_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     tid_p: *mut c_void,
     ep: u64,
@@ -421,7 +421,7 @@ pub unsafe fn dml_tid_next_try(
 }
 
 pub unsafe fn dml_tid_ensure_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     nr: u64,
     ep: u64,
@@ -452,7 +452,7 @@ pub unsafe fn dml_tid_ensure_try(
 }
 
 pub unsafe fn dml_publish_staged_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
     tid: u64,
     by_p: *const c_void,
@@ -473,7 +473,7 @@ pub unsafe fn dml_publish_staged_try(
     Ok(())
 }
 
-pub unsafe fn dml_finish_bulk_try(rel: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub unsafe fn dml_finish_bulk_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     host_try(|eb| unsafe { sift_r3_stage_flush_with_deletes(rel, eb) })?;
     host_try(|eb| unsafe { sift_r3_stage_discard(rel, eb) })?;
     let s = store_open_impl(rel)?;
@@ -485,7 +485,7 @@ pub unsafe fn dml_finish_bulk_try(rel: *mut c_void) -> Result<(), sift_host::Sif
 
 pub unsafe fn dml_bulk_begin_try(
     b_p: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
     let s = store_open_impl(rel)?;
     let mut ts = ptr::null_mut();
@@ -509,7 +509,7 @@ pub unsafe fn dml_bulk_end_try(b_p: *mut c_void) -> Result<(), sift_host::SiftEr
 }
 
 fn dml_stage_ver(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store_p: *mut c_void,
     sl: *mut c_void,
     xm: u32,
@@ -605,7 +605,7 @@ fn dml_key_slot(
     })
 }
 
-fn dml_cc_fails(rel: *mut c_void, tid: *mut c_void, cc: *mut c_void) -> Result<bool, SiftError> {
+fn dml_cc_fails(rel: *mut HostRel, tid: *mut c_void, cc: *mut c_void) -> Result<bool, SiftError> {
     let mut mv = CSiftF2PgIo {
         p1: cc,
         ..Default::default()
@@ -615,7 +615,7 @@ fn dml_cc_fails(rel: *mut c_void, tid: *mut c_void, cc: *mut c_void) -> Result<b
         return Ok(false);
     }
     let mut sl_io = CSiftF2PgIo {
-        p0: rel,
+        p0: rel.cast(),
         b0: false,
         ..Default::default()
     };
@@ -657,7 +657,7 @@ impl Drop for RowScopeGuard {
 }
 
 pub unsafe fn dml_tuple_insert_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     sl: *mut c_void,
     cid: u32,
     opts: c_int,
@@ -683,7 +683,7 @@ pub unsafe fn dml_tuple_insert_try(
         d_op(
             6,
             &mut CSiftF2PgIo {
-                p0: rel,
+                p0: rel.cast(),
                 p1: sl,
                 a: SIFT_TBL_OP_INSERT,
                 ..Default::default()
@@ -693,7 +693,7 @@ pub unsafe fn dml_tuple_insert_try(
     d_op(
         4,
         &mut CSiftF2PgIo {
-            p0: rel,
+            p0: rel.cast(),
             a: 0,
             u0: 1,
             ..Default::default()
@@ -703,7 +703,7 @@ pub unsafe fn dml_tuple_insert_try(
 }
 
 pub unsafe fn dml_multi_insert_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     sl: *mut *mut c_void,
     n: c_int,
     cid: u32,
@@ -771,7 +771,7 @@ pub unsafe fn dml_multi_insert_try(
                 d_op(
                     6,
                     &mut CSiftF2PgIo {
-                        p0: rel,
+                        p0: rel.cast(),
                         p1: slot,
                         a: SIFT_TBL_OP_INSERT,
                         ..Default::default()
@@ -784,7 +784,7 @@ pub unsafe fn dml_multi_insert_try(
     d_op(
         4,
         &mut CSiftF2PgIo {
-            p0: rel,
+            p0: rel.cast(),
             a: 0,
             u0: n as u64,
             ..Default::default()

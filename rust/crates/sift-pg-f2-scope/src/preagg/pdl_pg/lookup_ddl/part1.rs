@@ -3,13 +3,13 @@
 use super::*;
 
 pub(super) fn find_journal(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     ref_key: i16,
     ddl: bool,
     status: &mut c_int,
 ) -> Result<*mut c_void, SiftError> {
-    let heap_oid = rel_oid(heap);
-    let il = sift_pdl_pg_relation_get_index_list(heap)?;
+    let heap_oid = rel_oid(heap.cast());
+    let il = sift_pdl_pg_relation_get_index_list(heap.cast())?;
     let oids = il;
     let mut candidate = 0u32;
     let mut found = ptr::null_mut();
@@ -26,10 +26,18 @@ pub(super) fn find_journal(
         if j.is_null() {
             continue;
         }
-        if journal_index_rs(j, heap_oid)? && !unsafe { crate::host::sift_index_quarantined(j) } {
+        if journal_index_rs(j.cast(), heap_oid)?
+            && !unsafe { crate::host::sift_index_quarantined(j.cast()) }
+        {
             let mut jid = CPdlJournalIdentity::default();
-            sift_pdl_pg_f2_journal_resolve(i64::from(ref_key), heap, j, (&raw mut jid).cast(), 1)?;
-            let rdy = sift_pdl_pg_f2_journal_ready(heap, j)?;
+            sift_pdl_pg_f2_journal_resolve(
+                i64::from(ref_key),
+                heap.cast(),
+                j,
+                (&raw mut jid).cast(),
+                1,
+            )?;
+            let rdy = sift_pdl_pg_f2_journal_ready(heap.cast(), j)?;
             if rdy != 0 {
                 if jid.status == PDL_JID_OK {
                     if ddl {
@@ -46,13 +54,15 @@ pub(super) fn find_journal(
                         let mut jid2 = CPdlJournalIdentity::default();
                         sift_pdl_pg_f2_journal_resolve(
                             i64::from(ref_key),
-                            heap,
+                            heap.cast(),
                             j,
                             (&raw mut jid2).cast(),
                             1,
                         )?;
-                        let rdy2 = sift_pdl_pg_f2_journal_ready(heap, j)?;
-                        if !journal_index_rs(j, heap_oid)? || rdy2 == 0 || jid2.status != PDL_JID_OK
+                        let rdy2 = sift_pdl_pg_f2_journal_ready(heap.cast(), j)?;
+                        if !journal_index_rs(j.cast(), heap_oid)?
+                            || rdy2 == 0
+                            || jid2.status != PDL_JID_OK
                         {
                             ereport_err(
                                 PDL_ERR_OBJ_NOT_IN_STATE,
@@ -96,11 +106,11 @@ pub(super) fn find_journal(
         sift_pdl_pg_lock_relation_oid(u64::from(heap_oid), PDL_SHARE_LOCK)?;
         found = sift_pdl_pg_try_index_open(u64::from(candidate), PDL_SHARE_UPDATE_EXCL_LOCK)?;
         if !found.is_null()
-            && journal_index_rs(found, heap_oid)?
-            && !unsafe { crate::host::sift_index_quarantined(found) }
+            && journal_index_rs(found.cast(), heap_oid)?
+            && !unsafe { crate::host::sift_index_quarantined(found.cast()) }
         {
-            sift_pdl_pg_f2_track_install(heap, found, 0)?;
-            sift_pdl_pg_f2_journal_enable(i64::from(ref_key), heap, found)?;
+            sift_pdl_pg_f2_track_install(heap.cast(), found, 0)?;
+            sift_pdl_pg_f2_journal_enable(i64::from(ref_key), heap.cast(), found)?;
         } else if !found.is_null() {
             sift_pdl_pg_index_close(found, PDL_SHARE_UPDATE_EXCL_LOCK)?;
             found = ptr::null_mut();
@@ -111,7 +121,10 @@ pub(super) fn find_journal(
         if ambiguous {
             ereport_err(
                 PDL_ERR_AMBIGUOUS_COL,
-                &format!("list_lookup: {} has ambiguous journal key", rel_name(heap)),
+                &format!(
+                    "list_lookup: {} has ambiguous journal key",
+                    rel_name(heap.cast())
+                ),
                 None,
                 Some(
                     "Set track_changes on the sift_col index to the unique integer key column or add a primary key.",
@@ -129,7 +142,7 @@ pub(super) fn find_journal(
                 None,
                 Some(&format!(
                     "Create another sift_col index on {} or use a matching key.",
-                    rel_name(heap)
+                    rel_name(heap.cast())
                 )),
             )?;
         }
@@ -138,12 +151,12 @@ pub(super) fn find_journal(
 }
 
 pub(super) fn resolve_col(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     col: *const c_char,
     integer: bool,
     ddl: bool,
 ) -> Result<i16, SiftError> {
-    let an = sift_pdl_pg_attname_att_num(rel, col.cast_mut().cast())?;
+    let an = sift_pdl_pg_attname_att_num(rel.cast(), col.cast_mut().cast())?;
     let att = an as i16;
     if att <= 0 {
         if ddl {
@@ -151,7 +164,7 @@ pub(super) fn resolve_col(
                 PDL_ERR_UNDEF_COL,
                 &format!(
                     "list_lookup: column {}.{} does not exist",
-                    rel_name(rel),
+                    rel_name(rel.cast()),
                     unsafe { cstr_to_str(col) }
                 ),
                 None,
@@ -160,7 +173,7 @@ pub(super) fn resolve_col(
         }
         return Ok(0);
     }
-    let raw_ty = sift_pdl_atttype(rel, (att - 1) as usize);
+    let raw_ty = sift_pdl_atttype(rel.cast(), (att - 1) as usize);
     let bt = sift_pdl_pg_get_base_type(raw_ty)?;
     let ty = bt as u32;
     let bad_ty = if integer {
@@ -179,7 +192,7 @@ pub(super) fn resolve_col(
                 PDL_ERR_DATATYPE_MISMATCH,
                 &format!(
                     "list_lookup: {}.{} must be an existing {kind} column",
-                    rel_name(rel),
+                    rel_name(rel.cast()),
                     unsafe { cstr_to_str(col) }
                 ),
                 None,
@@ -189,7 +202,7 @@ pub(super) fn resolve_col(
         return Ok(0);
     }
     if !integer {
-        let co = sift_pdl_pg_attcollation(i64::from(att), rel)?;
+        let co = sift_pdl_pg_attcollation(i64::from(att), rel.cast())?;
         let det = sift_pdl_pg_get_collation_isdeterministic(co)?;
         if det == 0 {
             if ddl {
@@ -197,7 +210,7 @@ pub(super) fn resolve_col(
                     PDL_ERR_FEATURE_NOT_SUPPORTED,
                     &format!(
                         "list_lookup column {}.{} must have deterministic collation",
-                        rel_name(rel),
+                        rel_name(rel.cast()),
                         unsafe { cstr_to_str(col) }
                     ),
                     None,
@@ -385,8 +398,8 @@ pub(crate) fn list_lookup_resolve_rs(
         return bad_leaf();
     }
     let wait_lock = ddl || (sift_pdl_parallel_worker() != 0 && !journals.is_null());
-    let fact_oid = rel_indrelid(index);
-    let owner_oid = sift_pdl_owner(index);
+    let fact_oid = rel_indrelid(index.cast());
+    let owner_oid = sift_pdl_owner(index.cast());
     for i in 0..2 {
         let mut st = PDL_LOOKUP_BIND;
         r.heap[i] = open_lookup_heap(
@@ -435,9 +448,9 @@ pub(crate) fn list_lookup_resolve_rs(
             return Ok(PDL_LOOKUP_BIND);
         }
     }
-    r.entity_pk = resolve_col(r.heap[0], d.entity_pk, true, ddl)?;
-    r.entity_attr = resolve_col(r.heap[0], d.entity_attr, false, ddl)?;
-    r.lk_attr = resolve_col(r.heap[1], d.lk_attr, false, ddl)?;
+    r.entity_pk = resolve_col(r.heap[0].cast(), d.entity_pk, true, ddl)?;
+    r.entity_attr = resolve_col(r.heap[0].cast(), d.entity_attr, false, ddl)?;
+    r.lk_attr = resolve_col(r.heap[1].cast(), d.lk_attr, false, ddl)?;
     if r.entity_pk == 0 || r.entity_attr == 0 || r.lk_attr == 0 {
         return Ok(PDL_LOOKUP_BIND);
     }
@@ -456,13 +469,13 @@ pub(crate) fn list_lookup_resolve_rs(
     }
     for i in 0..2 {
         if !d.key[i].is_null() {
-            r.key[i] = resolve_col(r.heap[1], d.key[i], false, ddl)?;
+            r.key[i] = resolve_col(r.heap[1].cast(), d.key[i], false, ddl)?;
             if r.key[i] == 0 {
                 return Ok(PDL_LOOKUP_BIND);
             }
         }
         if !d.out[i].is_null() {
-            r.out[i] = resolve_col(r.heap[1], d.out[i], false, ddl)?;
+            r.out[i] = resolve_col(r.heap[1].cast(), d.out[i], false, ddl)?;
             if r.out[i] == 0 {
                 return Ok(PDL_LOOKUP_BIND);
             }
@@ -470,7 +483,7 @@ pub(crate) fn list_lookup_resolve_rs(
     }
     if ddl {
         if !d.where_sql.is_null() {
-            let op = sift_pdl_pg_prepare_where(index, r.heap[1], d.where_sql.cast(), 1)?;
+            let op = sift_pdl_pg_prepare_where(index.cast(), r.heap[1], d.where_sql.cast(), 1)?;
             r.qual = op.0;
             r.where_columns = op.1;
         }
@@ -493,7 +506,7 @@ pub(crate) fn list_lookup_resolve_rs(
             rel
         } else {
             find_journal(
-                r.heap[i],
+                r.heap[i].cast(),
                 if i == 0 { r.entity_pk } else { 0 },
                 ddl,
                 &mut st,
@@ -530,12 +543,14 @@ pub unsafe extern "C" fn sift_rs_pdl_validate_list_lookup(value: *const c_char) 
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_list_lookup_option(index: *mut c_void) -> *const c_char {
-    list_lookup_option_ptr(index)
+pub unsafe extern "C" fn sift_list_lookup_option(index: *mut sift_abi::HostRel) -> *const c_char {
+    list_lookup_option_ptr(index.cast())
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_list_lookup_source(index: *mut c_void) -> CListLookupSource {
+pub unsafe extern "C" fn sift_list_lookup_source(
+    index: *mut sift_abi::HostRel,
+) -> CListLookupSource {
     let mut out = CListLookupSource {
         index: ptr::null_mut(),
         base: ptr::null_mut(),

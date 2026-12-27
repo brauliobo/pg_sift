@@ -372,9 +372,9 @@ unsafe fn call_sp(entry: u32, a: [u64; 6], i0: i64) -> u64 {
 }
 
 pub unsafe extern "C" fn sift_agg_star_upper_paths(
-    root: *mut c_void,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut c_void,
     group_exprs: *mut c_void,
     charge: *mut f64,
@@ -385,9 +385,9 @@ pub unsafe extern "C" fn sift_agg_star_upper_paths(
         call_sp(
             170,
             [
-                p2u(root),
-                p2u(input_rel),
-                p2u(output_rel),
+                p2u(root.cast()),
+                p2u(input_rel.cast()),
+                p2u(output_rel.cast()),
                 p2u(extra),
                 p2u(group_exprs),
                 p2u(charge.cast()),
@@ -398,9 +398,9 @@ pub unsafe extern "C" fn sift_agg_star_upper_paths(
 }
 
 pub unsafe extern "C" fn sift_agg_star_rows_paths(
-    root: *mut c_void,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     k: u32,
     cut: *mut c_void,
 ) {
@@ -408,7 +408,14 @@ pub unsafe extern "C" fn sift_agg_star_rows_paths(
     let _ = unsafe {
         call_sp(
             171,
-            [p2u(root), p2u(input_rel), p2u(output_rel), p2u(cut), 0, 0],
+            [
+                p2u(root.cast()),
+                p2u(input_rel.cast()),
+                p2u(output_rel.cast()),
+                p2u(cut),
+                0,
+                0,
+            ],
             i64::from(k),
         )
     };

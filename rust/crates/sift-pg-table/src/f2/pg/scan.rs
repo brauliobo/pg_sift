@@ -1,7 +1,7 @@
 use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
 unsafe extern "C" {
     pub fn sift_table_pg_build_callback(
-        in_relation: *mut c_void,
+        in_relation: *mut sift_abi::HostRel,
         in_info: *mut c_void,
         estate: *mut c_void,
         exprcontext: *mut c_void,
@@ -13,7 +13,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_end_executor(
-        in_snapshot: *mut c_void,
+        in_snapshot: *mut sift_abi::HostSnap,
         in_slot: *mut c_void,
         estate: *mut c_void,
         in_info: *mut c_void,
@@ -21,7 +21,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_prepare_executor(
-        in_relation: *mut c_void,
+        in_relation: *mut sift_abi::HostRel,
         in_info: *mut c_void,
         out_estate: *mut *mut c_void,
         out_context: *mut *mut c_void,
@@ -29,21 +29,21 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_validate_version(
-        in_relation: *mut c_void,
-        in_relation2: *mut c_void,
+        in_relation: *mut sift_abi::HostRel,
+        in_relation2: *mut sift_abi::HostRel,
         in_info: *mut c_void,
         estate: *mut c_void,
         exprcontext: *mut c_void,
         in_slot: *mut c_void,
-        in_snapshot: *mut c_void,
+        in_snapshot: *mut sift_abi::HostSnap,
         validateindexstate: *mut c_void,
         in_amount: i64,
         in_amount2: i64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_validate_tuple(
-        in_relation: *mut c_void,
-        in_relation2: *mut c_void,
+        in_relation: *mut sift_abi::HostRel,
+        in_relation2: *mut sift_abi::HostRel,
         in_info: *mut c_void,
         estate: *mut c_void,
         exprcontext: *mut c_void,
@@ -58,15 +58,15 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_vacuum_indexes(
-        in_relation: *mut c_void,
+        in_relation: *mut sift_abi::HostRel,
         out_count: *mut i32,
         out_indexes: *mut *mut c_void,
         out_stats: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_bulk_delete(
-        in_relation: *mut c_void,
-        in_relation2: *mut c_void,
+        in_relation: *mut sift_abi::HostRel,
+        in_relation2: *mut sift_abi::HostRel,
         indexbulkdeleteresult: *mut c_void,
         bufferaccessstrategy: *mut c_void,
         indexbulkdeletecallback: *mut c_void,
@@ -75,8 +75,8 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_cleanup_indexes(
-        in_relation: *mut c_void,
-        in_relation2: *mut c_void,
+        in_relation: *mut sift_abi::HostRel,
+        in_relation2: *mut sift_abi::HostRel,
         indexbulkdeleteresult: *mut c_void,
         bufferaccessstrategy: *mut c_void,
         in_count: f64,
@@ -84,7 +84,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_vacuum_cutoffs(
-        in_relation: *mut c_void,
+        in_relation: *mut sift_abi::HostRel,
         vacuumparams: *mut c_void,
         out_xmin: *mut u32,
         out_oldest: *mut u32,
@@ -94,7 +94,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_vacuum_relation(
-        in_relation: *mut c_void,
+        in_relation: *mut sift_abi::HostRel,
         in_bool: bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -104,14 +104,14 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_cluster_sort(
-        in_relation: *mut c_void,
-        in_relation2: *mut c_void,
+        in_relation: *mut sift_abi::HostRel,
+        in_relation2: *mut sift_abi::HostRel,
         out_sort: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_begin_scan(
-        in_relation: *mut c_void,
-        in_snapshot: *mut c_void,
+        in_relation: *mut sift_abi::HostRel,
+        in_snapshot: *mut sift_abi::HostSnap,
         in_bool: bool,
         out_scan: *mut *mut c_void,
         err: *mut SiftErrBuf,
@@ -133,8 +133,8 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub fn sift_table_pg_end_sort(in_sort: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_table_pg_begin_index_scan(
-        in_relation: *mut c_void,
-        in_relation2: *mut c_void,
+        in_relation: *mut sift_abi::HostRel,
+        in_relation2: *mut sift_abi::HostRel,
         out_scan: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -184,8 +184,8 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_root_sort(
-        in_relation: *mut c_void,
-        in_snapshot: *mut c_void,
+        in_relation: *mut sift_abi::HostRel,
+        in_snapshot: *mut sift_abi::HostSnap,
         out_sort: *mut *mut c_void,
         out_input: *mut *mut c_void,
         out_output: *mut *mut c_void,
@@ -207,7 +207,10 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_end_bitmap(in_scan: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_table_pg_init_parallel(tblparallel: *mut c_void, in_relation: *mut c_void);
+    pub fn sift_table_pg_init_parallel(
+        tblparallel: *mut c_void,
+        in_relation: *mut sift_abi::HostRel,
+    );
     pub fn sift_table_pg_sample_block(
         samplescanstate: *mut c_void,
         in_block: u32,
@@ -237,7 +240,7 @@ unsafe extern "C" {
 }
 
 pg_call!(build_callback(
-    in_relation: *mut c_void,
+    in_relation: *mut sift_abi::HostRel,
     in_info: *mut c_void,
     estate: *mut c_void,
     exprcontext: *mut c_void,
@@ -248,14 +251,14 @@ pg_call!(build_callback(
     in_bool: bool
 ) => sift_table_pg_build_callback);
 pg_call!(end_executor(
-    in_snapshot: *mut c_void,
+    in_snapshot: *mut sift_abi::HostSnap,
     in_slot: *mut c_void,
     estate: *mut c_void,
     in_info: *mut c_void,
     in_bool: bool
 ) => sift_table_pg_end_executor);
 pg_call!(prepare_executor(
-    in_relation: *mut c_void,
+    in_relation: *mut sift_abi::HostRel,
     in_info: *mut c_void
 ) -> PrepareExecutor {
     estate: *mut c_void,
@@ -263,20 +266,20 @@ pg_call!(prepare_executor(
     slot: *mut c_void
 } => sift_table_pg_prepare_executor);
 pg_call!(validate_version(
-    in_relation: *mut c_void,
-    in_relation2: *mut c_void,
+    in_relation: *mut sift_abi::HostRel,
+    in_relation2: *mut sift_abi::HostRel,
     in_info: *mut c_void,
     estate: *mut c_void,
     exprcontext: *mut c_void,
     in_slot: *mut c_void,
-    in_snapshot: *mut c_void,
+    in_snapshot: *mut sift_abi::HostSnap,
     validateindexstate: *mut c_void,
     in_amount: i64,
     in_amount2: i64
 ) => sift_table_pg_validate_version);
 pg_call!(validate_tuple(
-    in_relation: *mut c_void,
-    in_relation2: *mut c_void,
+    in_relation: *mut sift_abi::HostRel,
+    in_relation2: *mut sift_abi::HostRel,
     in_info: *mut c_void,
     estate: *mut c_void,
     exprcontext: *mut c_void,
@@ -286,15 +289,15 @@ pg_call!(validate_tuple(
 ) => sift_table_pg_validate_tuple);
 pg_call!(index_attrs(in_info: *mut c_void) -> *mut c_void => sift_table_pg_index_attrs);
 pg_call!(vacuum_indexes(
-    in_relation: *mut c_void
+    in_relation: *mut sift_abi::HostRel
 ) -> VacuumIndexes {
     count: i32,
     indexes: *mut c_void,
     stats: *mut c_void
 } => sift_table_pg_vacuum_indexes);
 pg_call!(bulk_delete(
-    in_relation: *mut c_void,
-    in_relation2: *mut c_void,
+    in_relation: *mut sift_abi::HostRel,
+    in_relation2: *mut sift_abi::HostRel,
     indexbulkdeleteresult: *mut c_void,
     bufferaccessstrategy: *mut c_void,
     indexbulkdeletecallback: *mut c_void,
@@ -302,15 +305,15 @@ pg_call!(bulk_delete(
     in_number: i32
 ) => sift_table_pg_bulk_delete);
 pg_call!(cleanup_indexes(
-    in_relation: *mut c_void,
-    in_relation2: *mut c_void,
+    in_relation: *mut sift_abi::HostRel,
+    in_relation2: *mut sift_abi::HostRel,
     indexbulkdeleteresult: *mut c_void,
     bufferaccessstrategy: *mut c_void,
     in_count: f64,
     in_number: i32
 ) => sift_table_pg_cleanup_indexes);
 pg_call!(vacuum_cutoffs(
-    in_relation: *mut c_void,
+    in_relation: *mut sift_abi::HostRel,
     vacuumparams: *mut c_void
 ) -> VacuumCutoffs {
     xmin: u32,
@@ -319,15 +322,15 @@ pg_call!(vacuum_cutoffs(
     truncate: bool,
     level: i32
 } => sift_table_pg_vacuum_cutoffs);
-pg_call!(vacuum_relation(in_relation: *mut c_void, in_bool: bool) => sift_table_pg_vacuum_relation);
+pg_call!(vacuum_relation(in_relation: *mut sift_abi::HostRel, in_bool: bool) => sift_table_pg_vacuum_relation);
 pg_call!(reloptions(in_oid: u32) -> *mut c_void => sift_table_pg_reloptions);
 pg_call!(cluster_sort(
-    in_relation: *mut c_void,
-    in_relation2: *mut c_void
+    in_relation: *mut sift_abi::HostRel,
+    in_relation2: *mut sift_abi::HostRel
 ) -> *mut c_void => sift_table_pg_cluster_sort);
 pg_call!(begin_scan(
-    in_relation: *mut c_void,
-    in_snapshot: *mut c_void,
+    in_relation: *mut sift_abi::HostRel,
+    in_snapshot: *mut sift_abi::HostSnap,
     in_bool: bool
 ) -> *mut c_void => sift_table_pg_begin_scan);
 pg_call!(put_tuple(in_sort: *mut c_void, in_tuple: *mut c_void) => sift_table_pg_put_tuple);
@@ -335,8 +338,8 @@ pg_call!(finish_scan(in_scan: *mut c_void, in_sort: *mut c_void) => sift_table_p
 pg_call!(get_tuple(in_sort: *mut c_void) -> *mut c_void => sift_table_pg_get_tuple);
 pg_call!(end_sort(in_sort: *mut c_void) => sift_table_pg_end_sort);
 pg_call!(begin_index_scan(
-    in_relation: *mut c_void,
-    in_relation2: *mut c_void
+    in_relation: *mut sift_abi::HostRel,
+    in_relation2: *mut sift_abi::HostRel
 ) -> *mut c_void => sift_table_pg_begin_index_scan);
 pg_call!(next_tid(indexscandesc: *mut c_void) -> NextTid { ok: bool, key: u64 } => sift_table_pg_next_tid);
 pg_call!(end_index_scan(indexscandesc: *mut c_void) => sift_table_pg_end_index_scan);
@@ -361,8 +364,8 @@ pg_call!(validation_next(
     validateindexstate: *mut c_void
 ) -> ValidationNext { ok: bool, key: u64 } => sift_table_pg_validation_next);
 pg_call!(root_sort(
-    in_relation: *mut c_void,
-    in_snapshot: *mut c_void
+    in_relation: *mut sift_abi::HostRel,
+    in_snapshot: *mut sift_abi::HostSnap
 ) -> RootSort {
     sort: *mut c_void,
     input: *mut c_void,
@@ -376,7 +379,10 @@ pg_call!(next_root(
 ) -> NextRoot { ok: bool, root: i64, own: i64 } => sift_table_pg_next_root);
 pg_call!(end_bitmap(in_scan: *mut c_void) => sift_table_pg_end_bitmap);
 #[inline]
-pub fn init_parallel(tblparallel: *mut c_void, in_relation: *mut c_void) -> Result<(), SiftError> {
+pub fn init_parallel(
+    tblparallel: *mut c_void,
+    in_relation: *mut sift_abi::HostRel,
+) -> Result<(), SiftError> {
     unsafe { sift_table_pg_init_parallel(tblparallel, in_relation) };
     Ok(())
 }

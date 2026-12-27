@@ -33,7 +33,7 @@ pub unsafe fn sift_uniq_shm_reserve(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_unique_order_matches`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_unique_order_matches(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     f: *const c_void,
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
@@ -47,8 +47,8 @@ pub unsafe extern "C" fn sift_f2_unique_order_matches(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_unique_order_begin`.
 pub unsafe fn sift_f2_unique_order_begin(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     f: *const c_void,
 ) -> *mut CUniqueOrdered {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
@@ -75,8 +75,8 @@ pub unsafe extern "C" fn sift_f2_unique_order_visit(u: *mut CUniqueOrdered, cur:
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_unique_insert`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_unique_insert(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut sift_abi::HostRel,
+    heap: *mut sift_abi::HostRel,
     values: *mut usize,
     isnull: *mut bool,
     heap_tid: *mut CItemPointerData,
@@ -95,8 +95,8 @@ pub unsafe extern "C" fn sift_f2_unique_insert(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_unique_build_begin`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_unique_build_begin(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     nparticipants: c_int,
     sort: *mut c_void,
 ) -> *mut c_void {
@@ -145,7 +145,7 @@ pub unsafe fn sift_f2_unique_lookup(
     let index = unsafe { *scan.cast::<*mut c_void>().add(1) };
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_result_out(index, false, |ok| {
+        pg_result_out(index.cast(), false, |ok| {
             sift_r3_f2_unique_lookup(scan, cx, out, ok)
         })
     }

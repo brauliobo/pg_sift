@@ -7,7 +7,7 @@ use core::fmt::Write;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_table_am::wal::{
     SIFT_TBL_CHANGE_HDR_SIZE, SIFT_TBL_LOG_MAX_BYTES, TblChangeHeader, TblWalOp,
@@ -164,7 +164,7 @@ pub unsafe fn sift_rs_tbl_wal_check_size(
     })
 }
 
-fn decoded_impl(rel: *mut c_void) -> Result<bool, SiftError> {
+fn decoded_impl(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     let chk = crate::f2::pg::publication(rel)?;
     let logical_perm = chk.ok;
     let published = chk.published;
@@ -185,7 +185,7 @@ fn decoded_impl(rel: *mut c_void) -> Result<bool, SiftError> {
 }
 
 fn log_key_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     op: c_int,
     newrow: *mut c_void,
     key: *mut c_void,
@@ -193,7 +193,7 @@ fn log_key_impl(
     let newlen = tbl_q(Q_WAL_NEWLEN, newrow, ptr::null(), 0);
     let oldlen = tbl_q(Q_WAL_OLDLEN, key, ptr::null(), 0);
     // SAFETY: reads relation name from `Relation`.
-    let name = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
+    let name = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
     check_size_impl(name, newlen, oldlen)?;
     let info = sift_rs_tbl_wal_info_byte(op);
     crate::f2::pg::log_change(rel, newrow, key, info)?;
@@ -216,7 +216,7 @@ pub extern "C" fn sift_tbl_rmgr_active() -> bool {
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-pub unsafe fn sift_tbl_published(rel: *mut c_void) -> bool {
+pub unsafe fn sift_tbl_published(rel: *mut HostRel) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_val(rel, || {
@@ -230,18 +230,18 @@ pub unsafe fn sift_tbl_published(rel: *mut c_void) -> bool {
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-pub unsafe fn sift_tbl_decoded(rel: *mut c_void) -> bool {
+pub unsafe fn sift_tbl_decoded(rel: *mut HostRel) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { tbl_pg_val(rel, || decoded_impl(rel)) }
 }
 
-pub unsafe fn check_publication_res(rel: *mut c_void) -> Result<bool, SiftError> {
+pub unsafe fn check_publication_res(rel: *mut HostRel) -> Result<bool, SiftError> {
     unsafe {
         if !decoded_impl(rel)? {
             return Ok(false);
         }
         if !RMGR_REGISTERED.load(Ordering::Relaxed) {
-            let name = cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0));
+            let name = cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0));
             return Err(raise_pg_err(
                 TABLE_ERR_FEATURE_NOT_SUPPORTED,
                 &format!(
@@ -264,7 +264,7 @@ pub unsafe fn check_publication_res(rel: *mut c_void) -> Result<bool, SiftError>
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_check_publication(rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_tbl_check_publication(rel: *mut HostRel) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { tbl_pg_val(rel, || check_publication_res(rel)) }
 }
@@ -275,7 +275,7 @@ pub unsafe extern "C" fn sift_tbl_check_publication(rel: *mut c_void) -> bool {
 /// `rel`, optional `newrow`, and optional `key` must be valid PG pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_log_key(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     op: c_int,
     newrow: *mut c_void,
     key: *mut c_void,
@@ -289,7 +289,7 @@ pub unsafe extern "C" fn sift_tbl_log_key(
 /// # Safety
 /// `rel`, optional `newrow`, and optional `old` must be valid PG pointers.
 pub unsafe fn sift_tbl_log_change(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     op: c_int,
     newrow: *mut c_void,
     old: *mut c_void,

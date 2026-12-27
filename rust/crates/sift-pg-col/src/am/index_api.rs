@@ -21,7 +21,7 @@ use crate::host::types::{CColKeys, CSiftConnParent, CSiftConnSpec, CSiftConnSpec
 
 use crate::scope::journal::SiftConnStampC;
 use crate::{pg_rs_call, pg_rs_call_out};
-use sift_abi::SiftStatus;
+use sift_abi::{HostRel, SiftStatus};
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{SiftColPred, SiftColValue};
 
@@ -32,7 +32,7 @@ pub unsafe extern "C" fn sift_col_am_oid() -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_is_index(idx: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_col_is_index(idx: *mut HostRel) -> bool {
     let info = unsafe { cm_rel_info(idx) };
     info.is_col
 }
@@ -48,7 +48,7 @@ pub unsafe extern "C" fn sift_col_is_index_oid(oid: u32) -> bool {
             if st != SiftStatus::Ok || oc_res.is_null() {
                 return st;
             }
-            let rinfo = cm_rel_info(oc_res);
+            let rinfo = cm_rel_info(oc_res.cast());
             *out = rinfo.am != rinfo.sift_am && rinfo.is_col;
             oc_oc = oc_res;
             access::sift_cm_close_relation(oc_oc, eb)
@@ -57,7 +57,7 @@ pub unsafe extern "C" fn sift_col_is_index_oid(oid: u32) -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_rel(idx: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_col_rel(idx: *mut HostRel) -> *mut c_void {
     let info = unsafe { cm_rel_info(idx) };
     if !info.cache.is_null() {
         return info.cache;
@@ -68,17 +68,17 @@ pub unsafe extern "C" fn sift_col_rel(idx: *mut c_void) -> *mut c_void {
         })
     };
 
-    unsafe { access::sift_cm_set_cache(idx, r) };
+    unsafe { access::sift_cm_set_cache(idx.cast(), r) };
     r
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_rel_built(idx: *mut c_void) -> *const c_void {
+pub unsafe extern "C" fn sift_col_rel_built(idx: *mut HostRel) -> *const c_void {
     unsafe { cm_rel_info(idx) }.cache
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_ops(idx: *mut c_void) -> *const c_void {
+pub unsafe extern "C" fn sift_col_ops(idx: *mut HostRel) -> *const c_void {
     let info = unsafe { cm_rel_info(idx) };
     if !info.cache.is_null() {
         return unsafe { *(info.cache.cast::<*const c_void>()) };
@@ -95,7 +95,7 @@ pub unsafe extern "C" fn sift_col_ops(idx: *mut c_void) -> *const c_void {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_format_major(idx: *mut c_void) -> u16 {
+pub unsafe extern "C" fn sift_col_format_major(idx: *mut HostRel) -> u16 {
     let ops = unsafe { sift_col_ops(idx) };
 
     let format_flags = unsafe { access::sift_cm_format_flags(ops as *mut c_void) };
@@ -111,7 +111,7 @@ pub unsafe extern "C" fn sift_col_index_oid_engine(oid: u32) -> u16 {
     }
 }
 pub unsafe fn sift_col_rekey(
-    idx: *mut c_void,
+    idx: *mut HostRel,
     attno: c_int,
     from: *const c_char,
     to: *const c_char,
@@ -138,7 +138,7 @@ pub unsafe extern "C" fn sift_col_index_stale(oid: u32) -> bool {
                         return st;
                     }
 
-                    access::sift_cm_set_cache(idx, rel);
+                    access::sift_cm_set_cache(idx.cast(), rel);
                 }
                 *out = (*(rel.cast::<CSiftColRel>())).stale;
             }
@@ -150,13 +150,13 @@ pub unsafe extern "C" fn sift_col_index_stale(oid: u32) -> bool {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_rel_file_view(
-    idx: *mut c_void,
+    idx: *mut HostRel,
     loc: *const c_void,
 ) -> *mut c_void {
     unsafe {
         pg_rs_call_out(idx, ptr::null_mut(), |out, eb| {
             let mut c_res: *mut c_void = ptr::null_mut();
-            let st = access::sift_cm_file_view(idx, loc as *mut c_void, &mut c_res, eb);
+            let st = access::sift_cm_file_view(idx.cast(), loc as *mut c_void, &mut c_res, eb);
             if st == SiftStatus::Ok {
                 *out = c_res;
             }
@@ -186,7 +186,7 @@ pub unsafe extern "C" fn sift_col_rel_rowcxt(r_ptr: *mut c_void) -> *mut c_void 
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_rel_private(idx: *mut c_void, cx: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_col_rel_private(idx: *mut HostRel, cx: *mut c_void) -> *mut c_void {
     let r = unsafe {
         pg_rs_call_out(idx, ptr::null_mut(), |out, eb| {
             sift_rs_col_build_rel(idx, cx.cast(), out, eb)
@@ -196,7 +196,7 @@ pub unsafe extern "C" fn sift_col_rel_private(idx: *mut c_void, cx: *mut c_void)
     unsafe {
         crate::pg_prim::sift_col_test_inval(idx);
     }
-    r
+    r.cast()
 }
 
 #[unsafe(no_mangle)]
@@ -225,11 +225,11 @@ pub unsafe extern "C" fn sift_col_peer_close(p: *mut c_void) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_index_defs(idx: *mut c_void) -> *const CSiftColIndexMeta {
+pub unsafe extern "C" fn sift_col_index_defs(idx: *mut HostRel) -> *const CSiftColIndexMeta {
     let r = unsafe { &mut *(sift_col_rel(idx).cast::<CSiftColRel>()) };
     let info = unsafe { cm_rel_info(idx) };
 
-    let pq_b0 = unsafe { access::sift_cm_partial(idx) };
+    let pq_b0 = unsafe { access::sift_cm_partial(idx.cast()) };
     r.meta.valid = info.valid && info.ready_and_live;
     r.meta.partial = pq_b0;
     &r.meta
@@ -237,7 +237,7 @@ pub unsafe extern "C" fn sift_col_index_defs(idx: *mut c_void) -> *const CSiftCo
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_leaf_name(
-    idx: *mut c_void,
+    idx: *mut HostRel,
     def: *const SiftColDef,
 ) -> *const c_char {
     let d = unsafe { &*def };
@@ -250,7 +250,7 @@ pub unsafe extern "C" fn sift_col_leaf_name(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_att_expr(idx: *mut c_void, attno: c_int) -> *mut c_void {
+pub unsafe extern "C" fn sift_col_att_expr(idx: *mut HostRel, attno: c_int) -> *mut c_void {
     let info = unsafe { cm_rel_info(idx) };
     let indkeys = info.keys;
     let ha = unsafe { *indkeys.add((attno - 1) as usize) };
@@ -280,7 +280,7 @@ pub unsafe extern "C" fn sift_col_att_expr(idx: *mut c_void, attno: c_int) -> *m
             }
         }
         c_b0 = false;
-        c_idx = idx;
+        c_idx = idx.cast();
         c_i1 = k;
     }
     unsafe {
@@ -312,7 +312,7 @@ pub unsafe extern "C" fn sift_col_plan_cache_memo(epoch: *mut u64) -> *mut c_voi
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_plan_rel(idx: *mut c_void) -> *const c_void {
+pub unsafe extern "C" fn sift_col_plan_rel(idx: *mut HostRel) -> *const c_void {
     unsafe {
         pg_rs_call_out(idx, ptr::null(), |out, eb| {
             sift_rs_col_plan_rel(idx, out, eb)
@@ -391,45 +391,45 @@ pub unsafe extern "C" fn scan_preds(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_jrnl_on(idx: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_jrnl_on(idx: *mut HostRel) -> bool {
     unsafe { pg_rs_call_out(idx, false, |out, eb| sift_rs_jrnl_on(idx, out, eb)) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_jrnl_covers_rows(h: *mut c_void, idx: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_jrnl_covers_rows(h: *mut c_void, idx: *mut HostRel) -> bool {
     unsafe {
         pg_rs_call_out(idx, false, |out, eb| {
-            sift_rs_jrnl_covers_rows(h, idx, out, eb)
+            sift_rs_jrnl_covers_rows(h.cast(), idx, out, eb)
         })
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_jrnl_take(
     h: *mut c_void,
-    idx: *mut c_void,
+    idx: *mut HostRel,
     s: *mut c_void,
     st: *mut SiftConnStampC,
 ) -> c_int {
     unsafe {
         pg_rs_call_out(idx, 0, |out, eb| {
-            sift_rs_jrnl_take(h, idx, s, st.cast(), out, eb)
+            sift_rs_jrnl_take(h.cast(), idx, s, st.cast(), out, eb)
         })
     }
 }
 pub unsafe extern "C" fn sift_jrnl_vouches(
     h: *mut c_void,
-    idx: *mut c_void,
+    idx: *mut HostRel,
     st: *const SiftConnStampC,
     s: *mut c_void,
 ) -> c_int {
     unsafe {
         pg_rs_call_out(idx, 0, |out, eb| {
-            sift_rs_jrnl_vouches(h, idx, st.cast(), s, out, eb)
+            sift_rs_jrnl_vouches(h.cast(), idx, st.cast(), s, out, eb)
         })
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_journal_read_stamp(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *const SiftConnStampC,
     s: *mut c_void,
 ) -> SiftConnStampC {
@@ -441,19 +441,19 @@ pub unsafe extern "C" fn sift_scope_journal_read_stamp(
 }
 pub unsafe extern "C" fn sift_jrnl_inserted_rows(
     h: *mut c_void,
-    idx: *mut c_void,
+    idx: *mut HostRel,
     st: *const SiftConnStampC,
     s: *mut c_void,
 ) -> u64 {
     unsafe {
         pg_rs_call_out(idx, 0, |out, eb| {
-            sift_rs_jrnl_inserted_rows(h, idx, st.cast(), s, out, eb)
+            sift_rs_jrnl_inserted_rows(h.cast(), idx, st.cast(), s, out, eb)
         })
     }
 }
 pub unsafe extern "C" fn sift_jrnl_changed(
     h: *mut c_void,
-    idx: *mut c_void,
+    idx: *mut HostRel,
     st: *const SiftConnStampC,
     s: *mut c_void,
     cap: u32,
@@ -462,46 +462,46 @@ pub unsafe extern "C" fn sift_jrnl_changed(
 ) -> c_int {
     unsafe {
         pg_rs_call_out(idx, 0, |out, eb| {
-            sift_rs_jrnl_changed(h, idx, st.cast(), s, cap, hr, keys, out, eb)
+            sift_rs_jrnl_changed(h.cast(), idx, st.cast(), s, cap, hr, keys, out, eb)
         })
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_jrnl_unchanged(
     h: *mut c_void,
-    idx: *mut c_void,
+    idx: *mut HostRel,
     st: *const SiftConnStampC,
     s: *mut c_void,
 ) -> bool {
     unsafe {
         pg_rs_call_out(idx, false, |out, eb| {
-            sift_rs_jrnl_unchanged(h, idx, st.cast(), s, out, eb)
+            sift_rs_jrnl_unchanged(h.cast(), idx, st.cast(), s, out, eb)
         })
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_parents(
     h: *mut c_void,
-    idx: *mut c_void,
+    idx: *mut HostRel,
     sp: *const CSiftConnSpecs,
     out_arr: *mut CSiftConnParent,
 ) -> c_int {
     unsafe {
         pg_rs_call_out(idx, 0, |out, eb| {
-            sift_rs_conn_parents(h, idx, sp, out_arr, out, eb)
+            sift_rs_conn_parents(h.cast(), idx, sp, out_arr, out, eb)
         })
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_route_serving(
     h: *mut c_void,
-    idx: *mut c_void,
+    idx: *mut HostRel,
     s: *const CSiftConnSpec,
     p: *mut *mut c_void,
 ) -> u32 {
     unsafe {
         pg_rs_call_out(idx, 0, |out, eb| {
-            sift_rs_conn_route_serving(h, idx, s, p, out, eb)
+            sift_rs_conn_route_serving(h.cast(), idx, s, p, out, eb)
         })
     }
 }

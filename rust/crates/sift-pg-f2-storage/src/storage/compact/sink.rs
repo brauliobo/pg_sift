@@ -8,7 +8,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_compact::compact_exec::compute_granule_ends;
 use sift_f2_compact::sink::SettledRows;
 use sift_f2_compact::write_outputs::OnlinePlan;
@@ -69,7 +69,7 @@ pub(crate) struct CSiftCompactRowFilter {
     pub(crate) row0: u32,
     pub(crate) hc: *mut c_void,
     pub(crate) res: *mut CSiftCompactResult,
-    pub(crate) rel: *mut c_void,
+    pub(crate) rel: *mut HostRel,
     pub(crate) wide: *mut SiftExtVec,
     pub(crate) fold_buf: *mut CSiftLineageFoldBuf,
     pub(crate) keep_dead: bool,
@@ -82,7 +82,7 @@ const _: () = assert!(size_of::<CSiftCompactRowFilter>() == 80);
 
 /// Pure Rust state for one compaction job (`write_outputs` / `compact_online`).
 pub(crate) struct CompactJobState {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub part_id: u64,
     pub ins: *mut CSiftCompactIn,
     pub ngens: c_int,
@@ -189,23 +189,26 @@ pub use crate::f2::storage::compact::exec_core::hybrid_emit_api::sift_manifest_n
 pub use crate::f2::storage::compact::exec_core::drop_api::sift_manifest_read_parts;
 
 #[inline]
-pub unsafe fn sift_part_granule_dir(rel: *mut c_void, part: *const CSiftPart) -> *mut CGranuleDesc {
-    (unsafe { crate::host::sift_part_granule_dir(rel, part.cast()) }).cast()
+pub unsafe fn sift_part_granule_dir(
+    rel: *mut HostRel,
+    part: *const CSiftPart,
+) -> *mut CGranuleDesc {
+    (unsafe { crate::host::sift_part_granule_dir(rel.cast(), part.cast()) }).cast()
 }
 
 #[inline]
 pub(crate) unsafe fn sift_part_codec_dicts(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
 ) -> *const c_void {
-    unsafe { crate::host::sift_part_codec_dicts(rel, part.cast()) }
+    unsafe { crate::host::sift_part_codec_dicts(rel.cast(), part.cast()) }
 }
 
 pub use crate::f2::storage::compact::exec_core::hybrid_dict_api::sift_part_read_granule_into;
 
 #[inline]
 pub(crate) unsafe fn sift_granule_open_part(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     rec: *const c_char,
     len: u32,
@@ -219,7 +222,7 @@ pub(crate) use crate::f2::storage::compact::exec_core::hybrid_init_api::sift_par
 
 #[inline]
 pub(crate) unsafe fn sift_part_write_rows(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     part_gen: u64,
     level: u16,
@@ -236,7 +239,7 @@ pub(crate) unsafe fn sift_part_write_rows(
 
 #[inline]
 pub unsafe fn sift_derived_list_prepare(
-    rel: *mut c_void,
+    rel: *mut HostRel,
 ) -> crate::f2::storage::compact::exec_core::pg_try::CDerivedBuildViewBuf {
     {
         let _r = unsafe { crate::host::sift_derived_list_prepare(rel) };
@@ -253,7 +256,7 @@ pub use crate::f2::storage::compact::exec_core::batch_api::sift_f2s_bridge_begin
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub unsafe fn sift_f2s_lineage_attach_run(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     draft: *mut CSiftTransformDraft,
     inputs: *const c_char,
@@ -308,7 +311,7 @@ pub(crate) use crate::f2::storage::compact::exec_core::pg_leaves::{
 impl CompactJobState {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         part_id: u64,
         ins: *mut CSiftCompactIn,
         ngens: c_int,
@@ -404,7 +407,8 @@ impl CompactJobState {
             if (*c).part.is_null() {
                 pg_try_void(move || {
                     let mut cx_raw: *mut c_void = ptr::null_mut();
-                    (*c).part = sift_compact_open_input(rel, d.cast(), part_id, &mut cx_raw).cast();
+                    (*c).part =
+                        sift_compact_open_input(rel.cast(), d.cast(), part_id, &mut cx_raw).cast();
                     (*c).cx = cx_raw.cast();
                 })?;
             }
@@ -417,7 +421,7 @@ impl CompactJobState {
             return false;
         }
         // SAFETY: `SiftDerivedListBuildView.snapshot` is at offset 8.
-        let snap = unsafe { *self.derived.cast::<u8>().add(8).cast::<*mut c_void>() };
+        let snap = unsafe { *self.derived.byte_add(8).cast::<*mut c_void>() };
         !snap.is_null()
     }
 

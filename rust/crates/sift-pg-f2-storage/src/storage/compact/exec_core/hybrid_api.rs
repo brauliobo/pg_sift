@@ -131,10 +131,13 @@ unsafe fn decode_rewrites(
                     ptr::null(),
                 );
                 sift_f2d_mcxt_switch(old);
-                if !h.draft.is_null() && inp.d.level > 0 && sift_col_lineage_write_allowed(h.rel) {
+                if !h.draft.is_null()
+                    && inp.d.level > 0
+                    && sift_col_lineage_write_allowed(h.rel.cast())
+                {
                     it.src_nrows = (*one).n as u32;
                     it.src_col_digests =
-                        sift_col_digest_rowbuf(h.rel, one.cast(), h.spec.cast()).cast();
+                        sift_col_digest_rowbuf(h.rel.cast(), one.cast(), h.spec.cast()).cast();
                 }
                 let settled_ptr = inp.dead.settled.cast::<*const u64>();
                 sift_corr_row_capture_dead(
@@ -436,7 +439,7 @@ unsafe fn interleave_side(
             (*res).aborted_dropped,
             cross_granule,
         )?;
-        if !h.draft.is_null() && sift_col_lineage_write_allowed(h.rel) {
+        if !h.draft.is_null() && sift_col_lineage_write_allowed(h.rel.cast()) {
             pg_try_void(move || {
                 sift_hybrid_match_col_lineage(
                     hx.cast(),
@@ -457,7 +460,7 @@ unsafe fn interleave_side(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_hybrid_write`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_compact_hybrid_write(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u64,
     at: *const *const CSiftPartDesc,
     parts_in: *const *mut CSiftPart,
@@ -612,7 +615,7 @@ pub unsafe fn sift_compact_hybrid_write(
             }
             let mut corr_buf: CCorrRowBuf = zeroed();
             let corr_ptr = &raw mut corr_buf;
-            if let Err(e) = pg_try_void(move || sift_corr_row_init(corr_ptr, rel, hcx)) {
+            if let Err(e) = pg_try_void(move || sift_corr_row_init(corr_ptr, rel.cast(), hcx)) {
                 cleanup_hcx(Some(&he));
                 return Err(e);
             }

@@ -7,7 +7,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::deadkeys::{
     sift_bm25_row_max_bound, sift_rs_deadkeys_apply_bounds, sift_rs_deadkeys_bytes,
@@ -49,7 +49,7 @@ use crate::host_ops::stats::update_merge_work;
  * ========================================================================= */
 
 unsafe fn merge_mostly_dead(
-    index: *mut c_void,
+    index: *mut HostRel,
     e: *const SiftSegEntry,
     dead_pct: c_int,
     out: &mut bool,
@@ -162,7 +162,7 @@ pub unsafe fn sift_merge_replace(
 }
 
 unsafe fn merge_pick_dead_inner(
-    index: *mut c_void,
+    index: *mut HostRel,
     pol: *const SiftMergePolicy,
     q: *mut SiftMergeQueue,
     sel: *mut SiftSegEntry,
@@ -205,7 +205,7 @@ unsafe fn merge_pick_dead_inner(
 /// `index`, `pol`, `snap`, and `sel` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_merge_pick_dead(
-    index: *mut c_void,
+    index: *mut HostRel,
     pol: *const SiftMergePolicy,
     snap: *const c_void,
     sel: *mut SiftSegEntry,
@@ -236,7 +236,7 @@ pub unsafe extern "C" fn sift_merge_pick_dead(
 /// `index`, `pol`, `snap`, and `sel` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_merge_pick(
-    index: *mut c_void,
+    index: *mut HostRel,
     pol: *const SiftMergePolicy,
     snap: *const c_void,
     force: bool,

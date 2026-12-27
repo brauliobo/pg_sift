@@ -15,7 +15,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::parallel_streams::active_elem_span;
 use sift_vec::VEC_WORDS;
 
@@ -699,7 +699,7 @@ pub(crate) unsafe fn unnest_pull_begin_inner(
     };
     u.ps.gran_arg = map;
     // SAFETY: direct Rust `sift_r3_rs_pull_begin`.
-    unsafe { sift_r3_rs_pull_begin(u.host, snap, &u.ps, &mut u.pull, err) }
+    unsafe { sift_r3_rs_pull_begin(u.host.cast(), snap, &u.ps, &mut u.pull, err) }
 }
 
 /// # Safety
@@ -730,8 +730,8 @@ pub unsafe extern "C" fn sift_rs_unnest_open_run(
     spec: *const c_void,
     g: *mut c_void,
     rows: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: i32,
     snap: *mut c_void,
@@ -767,8 +767,8 @@ unsafe fn open_run_with_router(
     spec: *const c_void,
     g: *mut c_void,
     rows: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: i32,
     snap: *mut c_void,
@@ -808,8 +808,8 @@ pub unsafe fn sift_rs_agg_unnest_scan_rows(
     rows: *mut c_void,
     totals: *mut c_void,
     star: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: i32,
     snap: *mut c_void,
@@ -828,7 +828,7 @@ pub unsafe fn sift_rs_agg_unnest_scan_rows(
     };
     let mut st = SiftStatus::Ok;
     if active {
-        st = unsafe { sift_r3_rs_pull_begin(u.host, snap, &u.ps, &mut u.pull, err) };
+        st = unsafe { sift_r3_rs_pull_begin(u.host.cast(), snap, &u.ps, &mut u.pull, err) };
         while st == SiftStatus::Ok {
             let mut b: *const CSiftF2ExtBatch = ptr::null();
             st = unsafe { sift_r3_rs_pull_next(u.pull, &mut b, err) };
@@ -855,8 +855,8 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run(
     u_ptr: *mut c_void,
     spec_p: *const c_void,
     g: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: i32,
     snap: *mut c_void,

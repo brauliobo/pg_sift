@@ -10,7 +10,7 @@ use crate::index_access::ranges_exec::{
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::SiftStatus;
+use sift_abi::{HostRel, SiftStatus};
 use sift_bm25::merge_policy::{RunLimits, RunMetric};
 use sift_host::SiftError;
 
@@ -57,8 +57,8 @@ unsafe extern "C" fn unique_part_add_cb(
 
 pub(crate) fn build_unique_partition(
     shared: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     partition: c_int,
 ) -> Result<(), SiftError> {
     let mut sinfo = Bm25aSharedInfo::default();

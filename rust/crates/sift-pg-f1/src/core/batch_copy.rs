@@ -264,8 +264,7 @@ pub unsafe extern "C" fn sift_cbatch_row(b: *const SiftColBatchC, r: u32, row: *
             // SAFETY: `cur_blk_v` was allocated after `ElemBlockHeader`.
             let hdr = unsafe {
                 &*(cur_blk_v
-                    .cast::<u8>()
-                    .sub(size_of::<ElemBlockHeader>())
+                    .byte_sub(size_of::<ElemBlockHeader>())
                     .cast::<ElemBlockHeader>())
             };
             hdr.cap < total
@@ -273,14 +272,7 @@ pub unsafe extern "C" fn sift_cbatch_row(b: *const SiftColBatchC, r: u32, row: *
     if need_alloc {
         if !cur_blk_v.is_null() {
             // SAFETY: frees previous ElemBlock.
-            unsafe {
-                host_free(
-                    cur_blk_v
-                        .cast::<u8>()
-                        .sub(size_of::<ElemBlockHeader>())
-                        .cast(),
-                )
-            };
+            unsafe { host_free(cur_blk_v.byte_sub(size_of::<ElemBlockHeader>()).cast()) };
         }
         let cap = total.max(16);
         let bytes = size_of::<ElemBlockHeader>() + cap * size_of::<SiftColValueC>();
@@ -343,7 +335,7 @@ pub unsafe extern "C" fn sift_cbatch_row_free(row: *mut SiftColRowC) {
     let blk_v = unsafe { *rr.elem.add(ncols) };
     if !blk_v.is_null() {
         // SAFETY: frees ElemBlock starting at header.
-        unsafe { host_free(blk_v.cast::<u8>().sub(size_of::<ElemBlockHeader>()).cast()) };
+        unsafe { host_free(blk_v.byte_sub(size_of::<ElemBlockHeader>()).cast()) };
     }
     // SAFETY: frees `rr.elem` and `rr.val`.
     unsafe {
@@ -415,7 +407,7 @@ fn copy_str_rows(
     let dict_bytes_lim = SIFT_COL_DICT_MAX_BYTES as u64;
     for i in 0..(n as usize) {
         // SAFETY: `rref + i * stride` is valid.
-        let rr = unsafe { &*(rref.cast::<u8>().add(i * stride).cast::<SiftColRowRefC>()) };
+        let rr = unsafe { &*(rref.byte_add(i * stride).cast::<SiftColRowRefC>()) };
         // SAFETY: `rr.b` is valid.
         let src = unsafe { &*rr.b };
         // SAFETY: `id < ncols`.
@@ -517,7 +509,7 @@ fn batch_copy_rows_inner(
     batch_reserve_rows_inner(dst, n);
     for i in 0..(n as usize) {
         // SAFETY: `rref + i * stride` is valid.
-        let rr = unsafe { &*(rref.cast::<u8>().add(i * stride).cast::<SiftColRowRefC>()) };
+        let rr = unsafe { &*(rref.byte_add(i * stride).cast::<SiftColRowRefC>()) };
         // SAFETY: `rr.b` and `rr.row` are valid; `base + i < dst.rowcap`.
         unsafe { *dst.keys.add((base as usize) + i) = *(*rr.b).keys.add(rr.row as usize) };
     }
@@ -555,7 +547,7 @@ fn batch_copy_rows_inner(
             vals_reserve_inner(mcxt, dv, n);
             for i in 0..(n as usize) {
                 // SAFETY: `rref + i * stride` is valid.
-                let rr = unsafe { &*(rref.cast::<u8>().add(i * stride).cast::<SiftColRowRefC>()) };
+                let rr = unsafe { &*(rref.byte_add(i * stride).cast::<SiftColRowRefC>()) };
                 // SAFETY: `rr.b` is valid and `id < ncols`.
                 let sv = unsafe { &*(*rr.b).col.add(id) };
                 let r = rr.row;
@@ -604,7 +596,7 @@ fn batch_copy_rows_inner(
             };
             for i in 0..(n as usize) {
                 // SAFETY: `rref + i * stride` is valid.
-                let rr = unsafe { &*(rref.cast::<u8>().add(i * stride).cast::<SiftColRowRefC>()) };
+                let rr = unsafe { &*(rref.byte_add(i * stride).cast::<SiftColRowRefC>()) };
                 // SAFETY: `rr.b` is valid.
                 let src = unsafe { &*rr.b };
                 let r = rr.row;
@@ -641,7 +633,7 @@ fn batch_copy_rows_inner(
     }
     for i in 0..(n as usize) {
         // SAFETY: `rref + i * stride` is valid.
-        let rr = unsafe { &*(rref.cast::<u8>().add(i * stride).cast::<SiftColRowRefC>()) };
+        let rr = unsafe { &*(rref.byte_add(i * stride).cast::<SiftColRowRefC>()) };
         // SAFETY: `rr.b` is valid.
         let src = unsafe { &*rr.b };
         let xmin = if src.hasver {

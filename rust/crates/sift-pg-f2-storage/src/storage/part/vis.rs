@@ -3,7 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{
     CDv, CGranuleDesc, CPartDesc, CPendDelRec, CRowVer, CVisStats, INVALID_BLOCK_NUMBER,
@@ -221,7 +221,7 @@ pub unsafe fn sift_part_seal_due(d: *const CPartDesc, horizon: u64) -> bool {
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_inserts_visible`.
 pub unsafe fn sift_rs_part_inserts_visible(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     snap: *const c_void,
     out_vis: *mut bool,
@@ -292,7 +292,7 @@ pub unsafe fn sift_rs_part_inserts_visible(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_part_try_seal`.
 pub unsafe fn sift_rs_part_try_seal(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     d: *mut CPartDesc,
     hc: *mut c_void,
@@ -369,7 +369,7 @@ pub unsafe fn sift_rs_part_try_seal(
 }
 
 unsafe fn open_part_and_gdir(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d: *const CPartDesc,
     part_id: u32,
 ) -> Result<(*mut c_void, *mut CGranuleDesc, u32), sift_host::SiftError> {
@@ -392,7 +392,7 @@ unsafe fn open_part_and_gdir(
 /// Caller upholds the pointer contract of `sift_part_count_visible`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_count_visible(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     d_in: *const CPartDesc,
     part_id: u32,
     pend: *const CPendDelRec,
@@ -503,7 +503,7 @@ pub unsafe fn sift_rs_part_count_visible(
 && unsafe {
 sift_f2d_pdel_idx_may_hit(
 px,
-tix.cast::<u8>().add((g as usize) * TID_INDEX_ENTRY_SIZE).cast::<c_void>(),
+tix.byte_add((g as usize) * TID_INDEX_ENTRY_SIZE).cast::<c_void>(),
 )
 };
         let dv_xid = if dg.is_null() {

@@ -36,13 +36,13 @@ pub(crate) unsafe fn rescan_one_body(relid: u32, err: *mut SiftErrBuf) -> SiftSt
             }
             err_st => err_st,
         };
-        super::pg_syms::relation_close(rel, ACCESS_SHARE_LOCK);
+        super::pg_syms::relation_close(rel.cast(), ACCESS_SHARE_LOCK);
         st
     }
 }
 
 unsafe fn verify_read_checked_page(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     seg: &crate::crt::verify::CSegEntry,
     ptype: i32,
     buf: &mut [u8; SIFT_PAGE_PAYLOAD],
@@ -81,7 +81,7 @@ pub(crate) unsafe fn scan_pg_class(
             let st = pg::sift_crt_pg_scan_next(scan, row_buf.as_mut_ptr().cast(), &mut na_ret, err);
             if st != SiftStatus::Ok {
                 let _ = pg::sift_crt_pg_scan_end(scan, err);
-                table_close(pg_class, ACCESS_SHARE_LOCK);
+                table_close(pg_class.cast(), ACCESS_SHARE_LOCK);
                 return st;
             }
             if na_ret == 0 {
@@ -89,13 +89,13 @@ pub(crate) unsafe fn scan_pg_class(
             }
             if let Err(st2) = on_row(&row_buf) {
                 let _ = pg::sift_crt_pg_scan_end(scan, err);
-                table_close(pg_class, ACCESS_SHARE_LOCK);
+                table_close(pg_class.cast(), ACCESS_SHARE_LOCK);
                 return st2;
             }
         }
 
         st_try!(pg::sift_crt_pg_scan_end(scan, err));
-        table_close(pg_class, ACCESS_SHARE_LOCK);
+        table_close(pg_class.cast(), ACCESS_SHARE_LOCK);
         SiftStatus::Ok
     }
 }
@@ -185,17 +185,17 @@ pub(super) unsafe fn explain_index_stats(
         let st = if am == cat.am {
             pg::sift_crt_pg_bm25_stats(sa_p0, sa_p1, err)
         } else if am == cat.col_am {
-            if super::io_meta::sift_meta_is_f2(idx) {
+            if super::io_meta::sift_meta_is_f2(idx.cast()) {
                 pg::sift_crt_pg_f2_stats(sa_p0, sa_p1, err)
             } else {
                 pg::sift_crt_pg_col_stats(sa_p0, sa_p1, err)
             }
         } else {
             *out_ret = 0;
-            index_close(idx, ACCESS_SHARE_LOCK);
+            index_close(idx.cast(), ACCESS_SHARE_LOCK);
             return SiftStatus::Ok;
         };
-        index_close(idx, ACCESS_SHARE_LOCK);
+        index_close(idx.cast(), ACCESS_SHARE_LOCK);
         if st == SiftStatus::Ok {
             *out_ret = 1;
         }
@@ -229,7 +229,7 @@ pub(super) unsafe fn verify_seg_ext(
     unsafe {
         let seg = &*a_p1.cast::<crate::crt::verify::CSegEntry>();
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
-        let used = match verify_read_checked_page(a_p0, seg, 3, &mut page_buf, err) {
+        let used = match verify_read_checked_page(a_p0.cast(), seg, 3, &mut page_buf, err) {
             Ok(u) => u,
             Err(st) => return st,
         };
@@ -277,7 +277,7 @@ pub(super) unsafe fn verify_wbuf_lanes(
     unsafe {
         let seg = &*a_p1.cast::<crate::crt::verify::CSegEntry>();
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
-        let used = match verify_read_checked_page(a_p0, seg, 6, &mut page_buf, err) {
+        let used = match verify_read_checked_page(a_p0.cast(), seg, 6, &mut page_buf, err) {
             Ok(u) => u,
             Err(st) => return st,
         };
@@ -312,7 +312,7 @@ pub(super) unsafe fn verify_wbuf_next(
     unsafe {
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
         st_try!(pg::sift_crt_pg_read_page(
-            a_p0,
+            a_p0.cast(),
             page_buf.as_mut_ptr(),
             a_u0 as u32,
             a_u1,
@@ -342,11 +342,12 @@ pub(super) unsafe fn meta_peek_blk0(
             };
             return SiftStatus::Ok;
         }
-        let held = sift_pg_f2_storage::manifest::legacy_fsm::mf_rt_read::sift_struct_read_meta(rel);
+        let held =
+            sift_pg_f2_storage::manifest::legacy_fsm::mf_rt_read::sift_struct_read_meta(rel.cast());
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
         let (mut is_new, mut valid, mut kind, mut used) = (false, false, 0, 0);
         st_try!(pg::sift_crt_pg_peek_meta(
-            rel,
+            rel.cast(),
             held,
             page_buf.as_mut_ptr(),
             &mut is_new,

@@ -14,7 +14,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
 use sift_shm::RelFileLocator;
@@ -157,7 +157,7 @@ unsafe fn stamp_of_page(page: *const u8, blk: u32) -> CPageStamp {
 }
 
 struct PendingProbe {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u32,
     rs: *mut c_void,
     nresult: c_int,
@@ -219,6 +219,21 @@ unsafe extern "C" fn drop_cd_log_cb(arg: *mut c_void) {
 }
 
 /* ---- Direct C-ABI exports called by table_row_bridge.c (outside our slice) ---- */
+
+fn report_chain_corruption(
+    rel: *mut HostRel,
+    message: &core::ffi::CStr,
+) -> Result<(), sift_host::SiftError> {
+    cd_op(
+        2,
+        &mut CSiftF2PgIo {
+            p0: rel.cast(),
+            a: 6,
+            cp0: message.as_ptr().cast(),
+            ..Default::default()
+        },
+    )
+}
 
 unsafe fn pd_next_impl(p: &mut PendingProbe) -> c_int {
     let _ = cd_op(
@@ -442,7 +457,7 @@ unsafe fn make_unkept_cx(
 }
 
 unsafe fn pin_key_base(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     uc: *mut bool,
     rh: *mut u32,
@@ -486,7 +501,7 @@ pub unsafe fn cc_adopt_cached(cx: *mut c_void) {
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cc_rel_info(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const c_void,
     loc_out: &mut RelFileLocator,
     rh_out: *mut u32,
@@ -527,7 +542,7 @@ pub unsafe fn cc_rel_info(
 }
 
 pub unsafe fn cc_read_pd_head_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const c_void,
     ver: u64,
     out: *mut u32,
@@ -546,7 +561,7 @@ pub unsafe fn cc_read_pd_head_try(
 }
 
 pub unsafe fn cc_stamp_read_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     out: *mut CPageStamp,
 ) -> Result<(), sift_host::SiftError> {
@@ -563,7 +578,7 @@ pub unsafe fn cc_stamp_read_try(
     Ok(())
 }
 
-pub unsafe fn cc_pd_set_probe_rel(log: *mut c_void, rel: *mut c_void) {
+pub unsafe fn cc_pd_set_probe_rel(log: *mut c_void, rel: *mut HostRel) {
     let l = unsafe { &mut *log.cast::<PendDelLogRs>() };
     if let Some(p) = l.probe.as_mut() {
         p.rel = rel;
@@ -572,7 +587,7 @@ pub unsafe fn cc_pd_set_probe_rel(log: *mut c_void, rel: *mut c_void) {
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cc_pd_load_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const c_void,
     head: u32,
     cx_out: *mut *mut c_void,
@@ -655,16 +670,7 @@ pub unsafe fn cc_pd_load_try(
                         blk
                     ))
                     .unwrap_or_default();
-                    cd_op(
-                        2,
-                        &mut CSiftF2PgIo {
-                            p0: rel,
-                            a: 6,
-                            b: 0,
-                            cp0: msg.as_ptr().cast(),
-                            ..Default::default()
-                        },
-                    )?;
+                    report_chain_corruption(rel, &msg)?;
                 }
                 if npages == 0 {
                     reverse = (flags & SIFT_PEND_DEL_REV) != 0;
@@ -850,7 +856,7 @@ unsafe extern "C" fn cc_cd_idx_pg_cb(
 }
 
 pub unsafe fn cc_cd_follow_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const c_void,
     tv: *const c_void,
     cx: *mut c_void,

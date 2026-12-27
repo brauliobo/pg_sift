@@ -236,7 +236,7 @@ pub unsafe fn sift_r3_f2_build_stage_begin(
             let mut st = ptr::null_mut();
             check_host(
                 sift_r3_bs_stage_begin_try(
-                    b.index(),
+                    b.index().cast(),
                     b.f(),
                     *b.splits(),
                     *b.ranges(),
@@ -442,7 +442,7 @@ pub unsafe fn sift_r3_f2_build_fuse_begin(bs: *mut c_void, err: *mut SiftErrBuf)
         let mut eb = SiftErrBuf::zeroed();
         let mut can = false;
         check_host(
-            sift_r3_bs_fuse_can_begin_try(b.index(), &mut can, &mut eb),
+            sift_r3_bs_fuse_can_begin_try(b.index().cast(), &mut can, &mut eb),
             &eb,
         )?;
         if can {
@@ -450,8 +450,8 @@ pub unsafe fn sift_r3_f2_build_fuse_begin(bs: *mut c_void, err: *mut SiftErrBuf)
             let npart = (*b.nparticipants()).max(1);
             check_host(
                 sift_r3_bs_fuse_begin_try(
-                    b.heap(),
-                    b.index(),
+                    b.heap().cast(),
+                    b.index().cast(),
                     *b.ranges(),
                     npart,
                     &mut fz,
@@ -510,7 +510,15 @@ pub unsafe fn sift_r3_f2_build_fuse_attach(
         let mut eb = SiftErrBuf::zeroed();
         let mut fz = ptr::null_mut();
         check_host(
-            sift_r3_bs_fuse_attach_try(b.heap(), b.index(), at, fs, who, &mut fz, &mut eb),
+            sift_r3_bs_fuse_attach_try(
+                b.heap().cast(),
+                b.index().cast(),
+                at,
+                fs,
+                who,
+                &mut fz,
+                &mut eb,
+            ),
             &eb,
         )?;
         *b.fuse() = fz;
@@ -594,7 +602,7 @@ pub unsafe fn sift_r3_f2_build_abort_ranged(bs: *mut c_void, err: *mut SiftErrBu
             if (*out).has_part {
                 let pid = (*(*b.splits()).add(r)).id;
                 part_stream_release_parts_impl(
-                    b.index(),
+                    b.index().cast(),
                     pid,
                     range_parts(out, dsa),
                     (*out).nparts,
@@ -641,7 +649,7 @@ pub unsafe fn sift_r3_f2_build_commit_ranged(
         }
         let mut eb = SiftErrBuf::zeroed();
         if nedits > 0 {
-            let st = sift_r3_bs_manifest_commit_many_try(b.index(), edits, nedits, &mut eb);
+            let st = sift_r3_bs_manifest_commit_many_try(b.index().cast(), edits, nedits, &mut eb);
             if st != SiftStatus::Ok {
                 scope_free(edits.cast());
                 return Err(err_from_buf(st, &eb));
@@ -661,7 +669,7 @@ pub unsafe fn sift_r3_f2_build_commit_ranged(
                 };
                 check_host(
                     sift_r3_bs_del_route_try(
-                        b.index(),
+                        b.index().cast(),
                         sp.id,
                         sp.lo.as_ptr(),
                         recs,
@@ -674,7 +682,10 @@ pub unsafe fn sift_r3_f2_build_commit_ranged(
             }
             range_free(out, dsa)?;
         }
-        check_host(sift_r3_bs_shred_reset_keys_try(b.index(), &mut eb), &eb)?;
+        check_host(
+            sift_r3_bs_shred_reset_keys_try(b.index().cast(), &mut eb),
+            &eb,
+        )?;
         *out_any = nedits > 0;
         Ok(())
     })

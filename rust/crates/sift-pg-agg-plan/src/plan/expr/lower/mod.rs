@@ -14,7 +14,7 @@ pub mod string_lowering;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::agg_root::agg_vec_type_decode;
 use sift_agg_vexpr::vexpr_plan::{
     SAGG_C_DATUM, SAGG_C_TEXT, SIFT_AGG_SCALE_DATUM, SVEC_DATUM, SVEC_STRVIEW, cmp_op_of,
@@ -536,8 +536,8 @@ pub unsafe extern "C" fn sift_agg_input_init_info(inp: *mut CSiftAggInput, ix: *
 /// # Safety
 /// `inp` and `index` must be valid PG pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_input_init_rel(inp: *mut CSiftAggInput, index: *mut c_void) {
-    unsafe { input_init_mode(inp, index, 1) };
+pub unsafe extern "C" fn sift_agg_input_init_rel(inp: *mut CSiftAggInput, index: *mut HostRel) {
+    unsafe { input_init_mode(inp, index.cast(), 1) };
 }
 
 /// Initializes `SiftAggInput` from table `Relation` (`sift_agg_input_init_table`).

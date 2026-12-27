@@ -51,7 +51,7 @@ pub fn sift_conn_probe_cheaper(rows: u64, parent_rows: f64) -> bool {
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_conn_stale_one(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     pindex: *mut c_void,
     snap: *mut c_void,
     now_lineage: u64,
@@ -75,7 +75,7 @@ pub unsafe fn sift_rs_conn_stale_one(
     let why = unsafe {
         conn_changed_impl(
             heap,
-            pindex,
+            pindex.cast(),
             &sr,
             snap,
             limit.max(1.0) as u32,
@@ -110,7 +110,7 @@ pub unsafe fn sift_rs_conn_stale_one(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_conn_found_proof(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     c: c_int,
     oldest: *mut SiftConnStampC,
     clean: *mut bool,

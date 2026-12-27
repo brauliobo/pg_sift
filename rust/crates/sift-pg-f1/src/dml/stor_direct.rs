@@ -53,7 +53,7 @@ use crate::table::common::pg_alloc_in;
 
 use crate::track::track::sift_rs_col_track_rechain;
 
-pub fn direct_stor_op(rel: *mut c_void) -> Result<u16, SiftError> {
+pub fn direct_stor_op(rel: *mut sift_abi::HostRel) -> Result<u16, SiftError> {
     host_out(0, |out, err| unsafe {
         sift_rs_r3_meta_resolve_major(rel, out, err)
     })
@@ -66,7 +66,7 @@ pub fn reset_segment(relation: *mut c_void, segment: *mut c_void) -> Result<(), 
     unsafe {
         let seg = segment.cast::<CSiftTblSeg>();
         (*seg).npages = 0;
-        wbuf_page_rs(relation, seg, 0).map(|_| {})
+        wbuf_page_rs(relation.cast(), seg, 0).map(|_| {})
     }
 }
 
@@ -86,7 +86,7 @@ pub fn check_step(
 }
 
 pub fn extension_lock(relation: *mut c_void) -> Result<(), SiftError> {
-    unsafe { host_try(|eb| sift_rs_r3_extension_lock(relation, eb)) }
+    unsafe { host_try(|eb| sift_rs_r3_extension_lock(relation.cast(), eb)) }
 }
 
 pub fn colw_begin(
@@ -139,7 +139,7 @@ pub fn cseg_open(
         } else {
             context
         };
-        cseg_open_impl(relation, entry.cast(), cx.cast()).map(|segment| segment.cast())
+        cseg_open_impl(relation.cast(), entry.cast(), cx.cast()).map(|segment| segment.cast())
     }
 }
 
@@ -169,7 +169,7 @@ pub fn cseg_verify(seg: *mut c_void) -> Result<u64, SiftError> {
 }
 
 pub fn col_open_table(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     schema: *mut c_void,
     dir: *mut c_void,
     layouts: *mut c_void,
@@ -570,7 +570,7 @@ pub fn col_track_rechain(relid: u64) -> Result<(), SiftError> {
 }
 
 pub fn col_key_attr(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     attno: i16,
     schema: *const c_void,
     column: *const c_void,

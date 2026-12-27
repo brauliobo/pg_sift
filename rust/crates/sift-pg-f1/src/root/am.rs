@@ -116,7 +116,7 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
         unsafe { call3(8, &mut r_op)? };
         let idx = r_op.p[0];
         let qres = {
-            let mut r_q = SiftF1APgReq::sub(1).p(0, idx).p(1, idx).i(2, 0);
+            let mut r_q = SiftF1APgReq::sub(1).ptrs((idx, idx)).i(2, 0);
             unsafe { call3(15, &mut r_q) }.map(|()| r_q.b[0])
         };
         let mut r_cl = SiftF1APgReq::sub(5).p(0, idx).i(2, NO_LOCK);
@@ -287,11 +287,11 @@ fn ends_rows_impl(heapoid: u32) -> Result<bool, SiftError> {
 }
 
 unsafe fn aminsert_impl(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     values: *mut usize,
     isnull: *mut bool,
     heap_tid: *mut c_void,
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
 ) -> Result<(), SiftError> {
     let (seen, stmts, updates, blind, blind_copy) = {
         let b = unsafe { &*BATCH.0.get() };
@@ -443,11 +443,11 @@ pub unsafe extern "C" fn sift_col_updates_supersede() -> bool {
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_aminsert(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     values: *mut usize,
     isnull: *mut bool,
     heap_tid: *mut c_void,
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     _check_unique: c_int,
     _index_unchanged: bool,
     _index_info: *mut c_void,

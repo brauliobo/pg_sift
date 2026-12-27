@@ -6,7 +6,7 @@ use crate::scope::store::Phase;
 use core::ffi::c_void;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePartMapEntryC, sift_f2a_scope_part_at};
@@ -70,7 +70,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_attach_lazy_run(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_refresh_parts_run(
     h: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     cfg: *const c_void,
     sn: *mut c_void,
@@ -100,7 +100,7 @@ pub(crate) unsafe fn sift_f2b_hook_refresh_parts_run(
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn refresh_parts_in_cx(
     h: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     st: *mut c_void,
     cfg: *const c_void,
     sn: *mut c_void,
@@ -124,7 +124,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
     let scap = (mr_parts + old.hdr.nparts + nadded) as i32;
     let mut p_ptr: *mut c_void = ptr::null_mut();
     crate::try_status!(unsafe {
-        sift_pg_scan_parts_new(rel, st, h, cfg, sn, pm, scap, &mut p_ptr, err)
+        sift_pg_scan_parts_new(rel, st, h.cast(), cfg, sn, pm, scap, &mut p_ptr, err)
     });
     let iv3 = is_native_v3(old);
     let mut named = CGenMap {

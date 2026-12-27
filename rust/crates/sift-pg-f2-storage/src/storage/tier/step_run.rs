@@ -32,7 +32,7 @@ use crate::f2::storage::tier::step::{
 };
 use crate::f2::storage::tier::sweep::{CTierSweepGate, CTierSweepTally, sift_tier_named};
 
-fn tier_readers_active(rel: *mut c_void) -> Result<bool, SiftError> {
+fn tier_readers_active(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     let mut op = CTierPgOp {
         rel,
         ..Default::default()
@@ -64,7 +64,7 @@ fn delete_due(s: &Step) -> Result<(), SiftError> {
                 ..Default::default()
             };
             tier_op(11, &mut lop)?;
-            let _plg = TierPartLockGuard(s.rel, e0.part_id);
+            let _plg = TierPartLockGuard(s.rel.cast(), e0.part_id);
             let mut cop = CTierPgOp {
                 rel: s.rel,
                 u0: e0.part_id,
@@ -228,7 +228,7 @@ fn sweep_store(
 }
 
 pub(crate) unsafe fn tier_reclaim_impl(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pol: *const CSiftTierPolicy,
 ) -> Result<c_int, SiftError> {
     let pr = unsafe { *pol };
@@ -348,7 +348,7 @@ fn tier_step(s: &Step, t: &mut TierRun) -> Result<bool, SiftError> {
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_tier_maintain`.
 pub unsafe fn sift_f2_tier_maintain(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *mut CSiftF2Store,
     horizon: u64,
     keep_dead: bool,
@@ -436,10 +436,10 @@ pub unsafe fn sift_f2_tier_maintain(
                     struct MaintLockGuard(*mut c_void);
                     impl Drop for MaintLockGuard {
                         fn drop(&mut self) {
-                            unlock_op(self.0, 3, 0);
+                            unlock_op(self.0.cast(), 3, 0);
                         }
                     }
-                    let _mlg = MaintLockGuard(rel);
+                    let _mlg = MaintLockGuard(rel.cast());
                     tier_step(&s, &mut t)?
                 };
                 if complete {

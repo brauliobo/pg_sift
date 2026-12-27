@@ -5,7 +5,7 @@
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::host::p_bms_free;
 use crate::host::p_bms_members;
@@ -87,7 +87,7 @@ pub(super) struct JournalCtx {
 
 pub(super) struct ProberState {
     pub(super) scan: [u64; 10], // SiftIxScan (80 bytes)
-    pub(super) rel: *mut c_void,
+    pub(super) rel: *mut HostRel,
     pub(super) ix: *mut c_void,
     pub(super) snap: *mut c_void,
     pub(super) a: AttrMeta,
@@ -100,7 +100,7 @@ pub(super) struct ProberState {
     pub(super) visits: u64,
 }
 
-pub(super) unsafe fn rel_attr_meta(rel: *mut c_void, attnum: i16) -> AttrMeta {
+pub(super) unsafe fn rel_attr_meta(rel: *mut sift_abi::HostRel, attnum: i16) -> AttrMeta {
     let mut attr = AttrMeta {
         attnum,
         typid: 0,
@@ -137,7 +137,7 @@ pub(crate) unsafe fn sift_pg_w5b_bms_to_bloom(attrs: *mut c_void) -> u64 {
 /// Callback invoked from `sift_manifest_walk_partitions` (`f2_scope_pg_access.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const CSiftPartitionEntry,
     tail: *const CSiftPartTailView,
     version: u64,
@@ -152,7 +152,7 @@ pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
                 let mut prune: crate::shared::CSiftColDeltaPrune = core::mem::zeroed();
                 prune.attnum_bloom = bloom;
                 ok = crate::host::sift_col_delta_read_captured_chain(
-                    rel,
+                    rel.cast(),
                     entry.cast(),
                     tail.cast(),
                     version,
@@ -190,7 +190,7 @@ pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
 }
 
 pub(crate) unsafe fn sift_pg_w5b_deltas_clear_ex(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     version: u64,
     mut bloom: u64,
     gated: bool,
@@ -204,7 +204,7 @@ pub(crate) unsafe fn sift_pg_w5b_deltas_clear_ex(
     let mut a_u4: u64 = 0;
     let st = unsafe {
         super::pg_access::sift_f2s_pg_struct_read_begin(
-            rel,
+            rel.cast(),
             core::ptr::null_mut(),
             (&raw mut bloom).cast(),
             1,
@@ -269,7 +269,7 @@ pub(super) unsafe fn lock_inputs_vec(
             super::pg_storage::sift_f2s_pg_relation_get_index_list(rel, &raw mut la_p1, err)
         };
         if st2 != SiftStatus::Ok {
-            unsafe { sift_pg_w4_rel_close_nolock(rel) };
+            unsafe { sift_pg_w4_rel_close_nolock(rel.cast()) };
             return Err(st2);
         }
         let children = la_p1;
@@ -282,7 +282,7 @@ pub(super) unsafe fn lock_inputs_vec(
             };
             if st3 != SiftStatus::Ok {
                 p_list_free(children as usize as u64);
-                unsafe { sift_pg_w4_rel_close_nolock(rel) };
+                unsafe { sift_pg_w4_rel_close_nolock(rel.cast()) };
                 return Err(st3);
             }
             if da_u2 == 0 {
@@ -290,7 +290,7 @@ pub(super) unsafe fn lock_inputs_vec(
             }
         }
         p_list_free(children as usize as u64);
-        unsafe { sift_pg_w4_rel_close_nolock(rel) };
+        unsafe { sift_pg_w4_rel_close_nolock(rel.cast()) };
     }
     indexes.sort_unstable();
     for &oid in &indexes {
@@ -326,7 +326,7 @@ pub(super) unsafe fn push_input_table(
 }
 
 pub(super) unsafe fn lock_scope_tables_inner(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ord: i32,
     locks: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -335,7 +335,7 @@ pub(super) unsafe fn lock_scope_tables_inner(
         ({
             let mut result_p1: *mut c_void = core::ptr::null_mut();
             super::pg_reads::sift_f2s_pg_scope_specs_w6a_validate_index_shape(
-                rel,
+                rel.cast(),
                 &raw mut result_p1,
             )
         }) as usize as *const ScopeSpecsPrefix
@@ -346,7 +346,7 @@ pub(super) unsafe fn lock_scope_tables_inner(
     let s = unsafe { &*(*specs).s[ord as usize] };
     let mut fa_u1: u64 = 0;
     crate::check_status(unsafe {
-        super::pg_storage::sift_f2s_pg_scope_fact_oid(rel, &raw mut fa_u1, err)
+        super::pg_storage::sift_f2s_pg_scope_fact_oid(rel.cast(), &raw mut fa_u1, err)
     })?;
     let fact = fa_u1 as u32;
     let mut tables = vec![fact];
@@ -363,7 +363,7 @@ pub(super) unsafe fn lock_scope_tables_inner(
 }
 
 pub(crate) unsafe fn sift_pg_w5b_scope_tables_lock_nowait(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ord: i32,
     locks: *mut *mut c_void,
     locked_out: *mut bool,
@@ -379,8 +379,8 @@ pub(crate) unsafe fn sift_pg_w5b_scope_tables_lock_nowait(
 }
 
 pub(crate) unsafe fn sift_pg_w5b_derived_lock_inputs(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     locks: *mut *mut c_void,
     locked_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -392,7 +392,7 @@ pub(crate) unsafe fn sift_pg_w5b_derived_lock_inputs(
     let mut ba_u2: u64 = 0;
     crate::try_status!(unsafe {
         super::pg_storage::sift_f2s_pg_derived_base_oid(
-            heap,
+            heap.cast(),
             u64::from(sift_pg_rel_oid(index)),
             &raw mut ba_u2,
             err,
@@ -429,7 +429,7 @@ pub(crate) unsafe fn sift_pg_w5b_derived_lock_inputs(
     if ra_u2 as u32 == preagg_am {
         let mut la_p1: *mut c_void = core::ptr::null_mut();
         crate::try_status!(unsafe {
-            super::pg_storage::sift_f2s_pg_list_lookup_option(index, &raw mut la_p1, err)
+            super::pg_storage::sift_f2s_pg_list_lookup_option(index.cast(), &raw mut la_p1, err)
         });
         if !la_p1.is_null() {
             let d = unsafe { &*la_p1.cast::<ListLookupDeclPrefix>() };
@@ -467,7 +467,7 @@ pub(crate) unsafe fn sift_pg_w5b_scope_tables_unlock(locks: *mut c_void) {
 /* ---- Pair Types / Keymap Open / Build Pairs Leads / Covering Key Index ---- */
 
 pub(crate) unsafe fn sift_pg_w5b_check_pair_types(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     member: i16,
     key: i16,
     what: *const c_char,
@@ -484,21 +484,21 @@ pub(crate) unsafe fn sift_pg_w5b_check_pair_types(
 }
 
 pub(crate) unsafe fn sift_pg_key_map_open_rel(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     ix: *mut c_void,
     spec: *const c_void,
     write: bool,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sub = if heap == ix { 13 } else { 12 };
+    let sub = if heap == ix.cast() { 13 } else { 12 };
     unsafe {
         super::pg_open_keymap_rel(sub, heap, ix, spec, true, write, out, ptr::null_mut(), err)
     }
 }
 
 pub(crate) unsafe fn sift_pg_build_pairs_leads(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     ix: *mut c_void,
     sc_ptr: *const CScopeCfgFull,
     leads_out: *mut bool,
@@ -516,7 +516,7 @@ pub(crate) unsafe fn sift_pg_build_pairs_leads(
     };
     let spec_full = unsafe { &*sc.spec.cast::<ScopeSpecFull>() };
     let mem_map = unsafe { super::super::mem_replace::sift_f2s_mem_map(sc.mem.cast()) };
-    let tm = unsafe { rel_attr_meta(rel, m) }.typid;
+    let tm = unsafe { rel_attr_meta(rel.cast(), m) }.typid;
     let mut ka_p1: *mut c_void = core::ptr::null_mut();
     let _ = unsafe { super::pg_reads::sift_f2s_pg_rel_indkey_find(bix, &raw mut ka_p1) };
     let ind0 = unsafe { *ka_p1.cast::<i16>() };
@@ -528,14 +528,14 @@ pub(crate) unsafe fn sift_pg_build_pairs_leads(
             && super::super::pairs_probe::sift_f2s_int_type(tm)
             && ind0 == m;
         *reltuples_out = f64::from_bits(rta_u2);
-        sift_pg_w4_index_close_nolock(bix);
-        sift_pg_w4_table_close_nolock(rel);
+        sift_pg_w4_index_close_nolock(bix.cast());
+        sift_pg_w4_table_close_nolock(rel.cast());
     }
     SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_pg_w5b_key_index(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     btree: u32,
     key_att: i16,
     cover_att: i16,
@@ -543,7 +543,7 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let key = unsafe { rel_attr_meta(rel, key_att) };
-    let mut def: *mut c_void = ptr::null_mut();
+    let mut def: *mut HostRel = ptr::null_mut();
     crate::try_status!(unsafe { sift_pg_w6b_index_open_share(btree, &mut def, err) });
     let mut sk = [0u64; 9];
 
@@ -558,7 +558,7 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
         )
     };
     if st_sk != SiftStatus::Ok {
-        unsafe { sift_pg_w6b_index_close_share(def) };
+        unsafe { sift_pg_w6b_index_close_share(def.cast()) };
         return st_sk;
     }
     let mut fna_u1: u64 = 0;
@@ -618,28 +618,28 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
 
     let mut found: *mut c_void = ptr::null_mut();
     let mut best: *mut c_void = ptr::null_mut();
-    match check_leads(def, err) {
-        Ok(true) => match covers(def, err) {
-            Ok(true) => best = def,
-            Ok(false) => found = def,
+    match check_leads(def.cast(), err) {
+        Ok(true) => match covers(def.cast(), err) {
+            Ok(true) => best = def.cast(),
+            Ok(false) => found = def.cast(),
             Err(e) => {
-                unsafe { sift_pg_w6b_index_close_share(def) };
+                unsafe { sift_pg_w6b_index_close_share(def.cast()) };
                 return e;
             }
         },
         Ok(false) => {}
         Err(e) => {
-            unsafe { sift_pg_w6b_index_close_share(def) };
+            unsafe { sift_pg_w6b_index_close_share(def.cast()) };
             return e;
         }
     }
     if best.is_null() {
         let mut la_p1: *mut c_void = core::ptr::null_mut();
         let st_l = unsafe {
-            super::pg_storage::sift_f2s_pg_relation_get_index_list(rel, &raw mut la_p1, err)
+            super::pg_storage::sift_f2s_pg_relation_get_index_list(rel.cast(), &raw mut la_p1, err)
         };
         if st_l != SiftStatus::Ok {
-            unsafe { sift_pg_w6b_index_close_share(def) };
+            unsafe { sift_pg_w6b_index_close_share(def.cast()) };
             return st_l;
         }
         let oids = la_p1;
@@ -649,28 +649,28 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
             if oid == btree {
                 continue;
             }
-            let mut ix: *mut c_void = ptr::null_mut();
+            let mut ix: *mut HostRel = ptr::null_mut();
             let st_o = unsafe { sift_pg_w6b_index_open_share(oid, &mut ix, err) };
             if st_o != SiftStatus::Ok {
                 p_list_free(oids as usize as u64);
-                if !found.is_null() && found != def {
-                    unsafe { sift_pg_w6b_index_close_share(found) };
+                if !found.is_null() && found != def.cast() {
+                    unsafe { sift_pg_w6b_index_close_share(found.cast()) };
                 }
-                unsafe { sift_pg_w6b_index_close_share(def) };
+                unsafe { sift_pg_w6b_index_close_share(def.cast()) };
                 return st_o;
             }
             let fail_close = |ix: *mut c_void, found: *mut c_void| {
-                unsafe { sift_pg_w6b_index_close_share(ix) };
+                unsafe { sift_pg_w6b_index_close_share(ix.cast()) };
                 p_list_free(oids as usize as u64);
-                if !found.is_null() && found != def {
-                    unsafe { sift_pg_w6b_index_close_share(found) };
+                if !found.is_null() && found != def.cast() {
+                    unsafe { sift_pg_w6b_index_close_share(found.cast()) };
                 }
-                unsafe { sift_pg_w6b_index_close_share(def) };
+                unsafe { sift_pg_w6b_index_close_share(def.cast()) };
             };
-            let leads = match check_leads(ix, err) {
+            let leads = match check_leads(ix.cast(), err) {
                 Ok(v) => v,
                 Err(e) => {
-                    fail_close(ix, found);
+                    fail_close(ix.cast(), found);
                     return e;
                 }
             };
@@ -681,9 +681,9 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
                         crate::check_status(super::pg_storage::sift_f2s_pg_f2s_pred_with_nonnull(
                             i64::from(key.attnum),
                             i64::from(cover_att),
-                            rel,
-                            ix,
-                            def,
+                            rel.cast(),
+                            ix.cast(),
+                            def.cast(),
                             &raw mut result_u1,
                             err,
                         ))
@@ -692,40 +692,40 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
                 } {
                     Ok(a) => a,
                     Err(st) => {
-                        fail_close(ix, found);
+                        fail_close(ix.cast(), found);
                         return st;
                     }
                 };
                 if pa != 0 {
-                    let is_cov = match covers(ix, err) {
+                    let is_cov = match covers(ix.cast(), err) {
                         Ok(v) => v,
                         Err(e) => {
-                            fail_close(ix, found);
+                            fail_close(ix.cast(), found);
                             return e;
                         }
                     };
                     if is_cov {
-                        best = ix;
+                        best = ix.cast();
                         break;
                     }
                     if found.is_null() {
-                        found = ix;
+                        found = ix.cast();
                         continue;
                     }
                 }
             }
-            unsafe { sift_pg_w6b_index_close_share(ix) };
+            unsafe { sift_pg_w6b_index_close_share(ix.cast()) };
         }
         p_list_free(oids as usize as u64);
     }
     if !best.is_null() {
-        if !found.is_null() && found != def {
-            unsafe { sift_pg_w6b_index_close_share(found) };
+        if !found.is_null() && found != def.cast() {
+            unsafe { sift_pg_w6b_index_close_share(found.cast()) };
         }
         found = best;
     }
-    if found != def {
-        unsafe { sift_pg_w6b_index_close_share(def) };
+    if found != def.cast() {
+        unsafe { sift_pg_w6b_index_close_share(def.cast()) };
     }
     unsafe { *ix_out = found };
     SiftStatus::Ok
@@ -734,27 +734,34 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
 /* ---- IxScan & Prober Helpers ---- */
 
 pub(super) unsafe fn open_pair_rel_and_bt(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     ix: *mut c_void,
     spec: *const CScopeKeyDecl,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, *mut c_void, i16, i16), SiftStatus> {
-    let mut rel: *mut c_void = ptr::null_mut();
+    let mut rel: *mut HostRel = ptr::null_mut();
     let mut att_a = 0i16;
     let mut att_b = 0i16;
     let mut bt = 0u32;
     crate::check_status(unsafe {
         sift_pg_w5b_rel_index(
-            heap, ix, spec, &mut rel, &mut att_a, &mut att_b, &mut bt, err,
+            heap,
+            ix.cast(),
+            spec,
+            &mut rel,
+            &mut att_a,
+            &mut att_b,
+            &mut bt,
+            err,
         )
     })?;
-    let mut bix: *mut c_void = ptr::null_mut();
+    let mut bix: *mut HostRel = ptr::null_mut();
     let st2 = unsafe { sift_pg_w6b_index_open_share(bt, &mut bix, err) };
     if st2 != SiftStatus::Ok {
         unsafe { sift_pg_w4_table_close_nolock(rel) };
         return Err(st2);
     }
-    Ok((rel, bix, att_a, att_b))
+    Ok((rel.cast(), bix.cast(), att_a, att_b))
 }
 
 pub(super) unsafe fn ixscan_key_datum(

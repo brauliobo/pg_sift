@@ -8,7 +8,7 @@ use core::ptr;
 
 use crate::common::{err_failed, err_status, finish_out};
 use crate::source::pred::CColView;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::f2_proj::{CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT};
 
 // Verified offsets in `SiftAggProjHost` (sizeof == 96) and `SiftStoreScan` (sizeof == 4528).
@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_host_scan_rest(
             break 'body false;
         }
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `rd`.
-        let heap: *mut c_void = unsafe { rd(h, OFF_H_HEAP) };
+        let heap: *mut HostRel = unsafe { rd(h, OFF_H_HEAP) };
         if !heap.is_null() {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_pg_host_scan_rest_col`.
             unsafe {
@@ -184,7 +184,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2_store_par_stream(
 /// # Safety
 /// All pointer arguments must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_r3_rs_f2_store_compile_quals(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     quals: *const c_void,
     jsonqual: *mut c_void,
@@ -204,7 +204,7 @@ pub unsafe extern "C" fn sift_r3_rs_f2_store_compile_quals(
 /// # Safety
 /// `rel`, `store`, `q`, `econtext`, `err` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_r3_rs_f2_store_bind_quals(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     q: *mut CSiftStoreQuals,
     econtext: *mut c_void,

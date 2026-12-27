@@ -220,7 +220,7 @@ use crate::host::sift_preagg_v2_begin;
 
 #[inline]
 unsafe fn sift_part_read_section(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     tag: u16,
     len: *mut u64,
@@ -878,7 +878,7 @@ pub unsafe fn sift_rs_lookup_raw_decode_api(
 /// # Safety
 /// `rel`, `part`, and `cx` must be valid.
 pub unsafe fn sift_lookup_raw_open(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     cx: *mut c_void,
 ) -> *mut CLookupRawCubePart {

@@ -11,10 +11,10 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 
-use sift_abi::HostMemCtx;
 use sift_abi::col::SIFT_COLK_GROUP;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::pg::BLCKSZ;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::bm25::SiftSegEntry;
@@ -77,7 +77,7 @@ pub struct SiftIndexStatsC {
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_maint_stats_scan(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     segs: *const SiftSegEntry,
     nsegs: c_int,
@@ -111,7 +111,7 @@ pub(crate) unsafe fn sift_rs_maint_stats_scan(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
-    index: *mut c_void,
+    index: *mut HostRel,
     scx: *mut HostMemCtx,
     segs: *const SiftSegEntry,
     ord: *const c_int,
@@ -142,7 +142,7 @@ pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_repair_scan(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     segs: *const SiftSegEntry,
     nsegs: c_int,
@@ -190,7 +190,7 @@ pub(crate) unsafe fn sift_rs_maint_repair_scan(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_index_info_scan(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     segs: *const SiftSegEntry,
     nsegs: c_int,
@@ -253,7 +253,7 @@ pub(crate) unsafe fn sift_rs_maint_index_info_scan(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_leaves_scan(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     sc: *const SiftColSchema,
     segs: *const SiftSegEntry,
@@ -313,7 +313,7 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_maint_buf_rows(
-    index: *mut c_void,
+    index: *mut HostRel,
     segs: *const SiftSegEntry,
     nsegs: c_int,
     buf_out: &mut u64,
@@ -339,7 +339,7 @@ pub(crate) unsafe fn sift_rs_maint_buf_rows(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_segments_sql(
     rsi: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     segs: *const SiftSegEntry,
     nsegs: c_int,

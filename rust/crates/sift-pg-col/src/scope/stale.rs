@@ -28,8 +28,8 @@ struct StaleScopeEntry {
 }
 
 struct ScopeStaleState {
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut sift_abi::HostRel,
+    heap: *mut sift_abi::HostRel,
     snap: *mut c_void,
     priced: i8,
     floored: i8,
@@ -48,7 +48,7 @@ unsafe extern "C" fn drop_stale_state(p: *mut c_void) {
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_scope_stale_begin(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     mcxt: *mut HostMemCtx,
     out_st: *mut *mut c_void,
 ) -> Result<(), SiftError> {
@@ -57,7 +57,13 @@ pub unsafe fn sift_rs_scope_stale_begin(
     let mut oc_heap: *mut c_void = Default::default();
     let mut oc_snapshot: *mut c_void = Default::default();
     crate::guard::host_try(|eb| unsafe {
-        super::host_b2::stale_open(index, &mut oc_count, &mut oc_heap, &mut oc_snapshot, eb)
+        super::host_b2::stale_open(
+            index.cast(),
+            &mut oc_count,
+            &mut oc_heap,
+            &mut oc_snapshot,
+            eb,
+        )
     })?;
     let n = oc_count as usize;
     if n == 0 {
@@ -76,13 +82,13 @@ pub unsafe fn sift_rs_scope_stale_begin(
             vouches = why == SIFT_CONN_OK;
             let mut rc0_rows: f64 = Default::default();
             crate::guard::host_try(|eb| unsafe {
-                super::ffi::sift_sc_rows(j.rel[0], &mut rc0_rows, eb)
+                super::ffi::sift_sc_rows(j.rel[0].cast(), &mut rc0_rows, eb)
             })?;
             let mut rsum = rc0_rows;
             if j.n > 1 {
                 let mut rc2_rows: f64 = Default::default();
                 crate::guard::host_try(|eb| unsafe {
-                    super::ffi::sift_sc_rows(j.rel[2], &mut rc2_rows, eb)
+                    super::ffi::sift_sc_rows(j.rel[2].cast(), &mut rc2_rows, eb)
                 })?;
                 rsum += rc2_rows;
             }
@@ -97,7 +103,7 @@ pub unsafe fn sift_rs_scope_stale_begin(
     }
     let raw = Box::into_raw(Box::new(ScopeStaleState {
         index,
-        heap,
+        heap: heap.cast(),
         snap,
         priced: 0,
         floored: 0,
@@ -123,7 +129,7 @@ fn compute_refresh_balance(st: &ScopeStaleState) -> Result<(u64, f64), SiftError
     let mut dc_columns: f64 = Default::default();
     crate::guard::host_try(|eb| unsafe {
         super::host_b2::dir_summary(
-            st.index,
+            st.index.cast(),
             st.entries.len() as i64,
             vouch_mask,
             &mut dc_paid,
@@ -174,7 +180,7 @@ pub unsafe fn sift_rs_scope_floor_stale(
         let mut dc_stored: bool = Default::default();
         crate::guard::host_try(|eb| unsafe {
             super::host_b2::dir_summary(
-                st.index,
+                st.index.cast(),
                 st.entries.len() as i64,
                 0,
                 &mut Default::default(),
@@ -200,7 +206,7 @@ pub unsafe fn sift_rs_scope_floor_stale(
                 let mut stamp = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
                 crate::guard::host_try(|eb| unsafe {
                     super::host_b2::scope_floor_get(
-                        st.index,
+                        st.index.cast(),
                         stamp.as_mut_ptr().cast(),
                         i as i64,
                         eb,
@@ -272,7 +278,9 @@ pub unsafe fn sift_rs_scope_stale_end(st_p: *mut c_void) -> Result<(), SiftError
     }
     let mut st = unsafe { Box::from_raw(st_p.cast::<ScopeStaleState>()) };
     unsafe { sift_cpg_mcxt_disarm_drop(st.drop_slot) };
-    crate::guard::host_try(|eb| unsafe { super::host_b2::stale_close(st.heap, st.snap, eb) })?;
+    crate::guard::host_try(|eb| unsafe {
+        super::host_b2::stale_close(st.heap.cast(), st.snap, eb)
+    })?;
     for e in &mut st.entries {
         e.j.close()?;
     }

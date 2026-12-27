@@ -52,7 +52,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_op(
             cr.u[1] = bud;
             cr.u[2] = q.2;
             cr.u[3] = q.3;
-            cr.u[4] = u64::from(unsafe { sift_cpg_rel_oid(index) });
+            cr.u[4] = u64::from(unsafe { sift_cpg_rel_oid(index.cast()) });
             cr.u[5] = q.7 as u64;
             cr.i[0] = cut0;
             cr.i[1] = nscope;
@@ -67,8 +67,9 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_op(
         2 => {
             let (mut snap, mut segs, mut nsegs) = (ptr::null_mut(), ptr::null_mut(), 0);
             if cr.b[0] {
-                let st =
-                    unsafe { sift_rs_col_dir_read(cr.p[0], 0, false, ptr::null(), &mut snap, eb) };
+                let st = unsafe {
+                    sift_rs_col_dir_read(cr.p[0].cast(), 0, false, ptr::null(), &mut snap, eb)
+                };
                 if st != SiftStatus::Ok {
                     return st;
                 }
@@ -77,7 +78,13 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_op(
                 let (mut ver, mut meta) = (0u64, ptr::null_mut());
                 crate::try_status!(unsafe {
                     sift_cpg_dir_read(
-                        cr.p[0], &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta, eb,
+                        cr.p[0].cast(),
+                        &mut snap,
+                        &mut segs,
+                        &mut nsegs,
+                        &mut ver,
+                        &mut meta,
+                        eb,
                     )
                 });
             }
@@ -101,7 +108,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_op(
         4 => {
             let mut v = ptr::null_mut();
             crate::try_status!(unsafe {
-                view_open_rs(cr.p[0], cr.p[1], cr.p[2].cast(), &mut v, eb)
+                view_open_rs(cr.p[0].cast(), cr.p[1], cr.p[2].cast(), &mut v, eb)
             });
             cr.p[0] = v.cast();
             cr.u[0] = unsafe { pg::cseg_dir_units(cr.p[1]) };
@@ -211,18 +218,18 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_op(
         }
         14 => {
             if cr.b[0] {
-                unsafe { sift_rs_col_redecide_busy(cr.p[0], &mut cr.b[0], eb) }
+                unsafe { sift_rs_col_redecide_busy(cr.p[0].cast(), &mut cr.b[0], eb) }
             } else {
-                unsafe { sift_rs_col_auto_redecide(cr.p[0], eb) }
+                unsafe { sift_rs_col_auto_redecide(cr.p[0].cast(), eb) }
             }
         }
         15 => {
             if cr.b[0] {
-                unsafe { sift_rs_col_auto_keys_report(cr.p[0], eb) }
+                unsafe { sift_rs_col_auto_keys_report(cr.p[0].cast(), eb) }
             } else {
                 unsafe {
                     sift_rs_col_auto_keys_merge(
-                        cr.p[0],
+                        cr.p[0].cast(),
                         cr.p[1].cast(),
                         cr.i[0] as c_int,
                         &mut cr.b[0],
@@ -234,7 +241,13 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_op(
         17 => {
             let mut rec = false;
             crate::try_status!(unsafe {
-                sift_rs_colk_recorded(cr.p[0], cr.p[1].cast(), cr.i[0] as c_int, &mut rec, eb)
+                sift_rs_colk_recorded(
+                    cr.p[0].cast(),
+                    cr.p[1].cast(),
+                    cr.i[0] as c_int,
+                    &mut rec,
+                    eb,
+                )
             });
             cr.b[1] = rec;
             if rec {

@@ -10,7 +10,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_XID;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_codec::f8_key;
 use sift_host::SiftError;
 
@@ -387,7 +387,7 @@ pub extern "C" fn sift_rs_test_wbuf_set_small(small: bool) {
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_test_wbuf_append(
-    index: *mut c_void,
+    index: *mut HostRel,
     sc: *const SiftColSchema,
     seed: u64,
     first: i64,
@@ -435,7 +435,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_append(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_test_wbuf_special(
-    index: *mut c_void,
+    index: *mut HostRel,
     sc: *const SiftColSchema,
     is_long: bool,
     seed: u64,
@@ -484,7 +484,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_special(
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_test_wbuf_rows(
     rsinfo: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     sc: *const SiftColSchema,
     mcxt: *mut HostMemCtx,
     segs: *const SiftSegEntryC,
@@ -533,7 +533,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_rows(
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_test_wbuf_batches(
     rsinfo: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     sc: *const SiftColSchema,
     mcxt: *mut HostMemCtx,
     segs: *const SiftSegEntryC,
@@ -624,7 +624,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_batches(
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_test_wbuf_keyed(
     rsinfo: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     sc: *const SiftColSchema,
     mcxt: *mut HostMemCtx,
     segs: *const SiftSegEntryC,
@@ -703,7 +703,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_keyed(
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_test_wbuf_inspect(
     rsinfo: *mut c_void,
-    index: *mut c_void,
+    index: *mut HostRel,
     sc: *const SiftColSchema,
     segs: *const SiftSegEntryC,
     nsegs: c_int,
@@ -811,7 +811,7 @@ unsafe extern "C" fn dead_every_cb(tid: *mut CItemPointerData, state: *mut c_voi
 /// # Safety
 /// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_test_wbuf_delete(
-    index: *mut c_void,
+    index: *mut HostRel,
     segs: *const SiftSegEntryC,
     nsegs: c_int,
     modulus: i32,

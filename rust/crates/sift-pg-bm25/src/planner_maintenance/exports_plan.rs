@@ -41,7 +41,7 @@ pub struct CSiftMemTrackerHead {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CBm25VerifyWrap {
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
     pub snap: *mut c_void,
     pub seg: *const SiftSegEntry,
     pub cxt: *mut c_void,
@@ -71,7 +71,10 @@ pub unsafe fn sift_key_is_whole(
 /// # Safety
 /// `index` and `expr` must be valid PG planner nodes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_index_matches_key(index: *mut c_void, expr: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_index_matches_key(
+    index: *mut sift_abi::HostIndexOptInfo,
+    expr: *mut c_void,
+) -> bool {
     unsafe {
         call_val(ptr::null_mut(), false, || {
             plan_match::index_matches_key(index, expr)
@@ -84,7 +87,7 @@ pub unsafe extern "C" fn sift_index_matches_key(index: *mut c_void, expr: *mut c
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_match_clause(
     clause: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostIndexOptInfo,
     query: *mut *mut c_void,
 ) -> bool {
     unsafe {
@@ -124,7 +127,10 @@ pub unsafe extern "C" fn sift_is_score_expr(
 /// # Safety
 /// `root` and `rel` must be valid PG planner pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rel_secured(root: *mut c_void, rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn rel_secured(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+) -> bool {
     unsafe {
         call_val(ptr::null_mut(), false, || {
             plan_match::rel_secured(root, rel)
@@ -135,7 +141,10 @@ pub unsafe extern "C" fn rel_secured(root: *mut c_void, rel: *mut c_void) -> boo
 /// # Safety
 /// `root` and `rel` must be valid PG planner pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn score_exprs(root: *mut c_void, rel: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn score_exprs(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+) -> *mut c_void {
     unsafe {
         call_val(ptr::null_mut(), ptr::null_mut(), || {
             plan_match::score_exprs(root, rel)
@@ -170,15 +179,15 @@ pub unsafe extern "C" fn reads_score_of(node: *mut c_void, relid: u32) -> bool {
 
 /// # Safety
 /// `rel` must be a valid PG `RelOptInfo*`.
-pub unsafe extern "C" fn is_partition(rel: *mut c_void) -> bool {
+pub unsafe extern "C" fn is_partition(rel: *mut sift_abi::HostRelOptInfo) -> bool {
     unsafe { call_val(ptr::null_mut(), false, || plan_match::is_partition(rel)) }
 }
 
 /// # Safety
 /// `root`, `rel`, and `pk` must be valid pointers.
 pub unsafe extern "C" fn sorted_by_score(
-    root: *mut c_void,
-    rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
     pk: *mut *mut c_void,
 ) -> bool {
     unsafe {
@@ -195,7 +204,7 @@ pub unsafe extern "C" fn sorted_by_score(
 
 /// # Safety
 /// `root` must be a valid PG `PlannerInfo*`.
-pub unsafe extern "C" fn scan_limit(root: *mut c_void, ranked: bool) -> i64 {
+pub unsafe extern "C" fn scan_limit(root: *mut sift_abi::HostPlannerInfo, ranked: bool) -> i64 {
     unsafe { call_val(ptr::null_mut(), 0, || plan_match::scan_limit(root, ranked)) }
 }
 
@@ -203,7 +212,7 @@ pub unsafe extern "C" fn scan_limit(root: *mut c_void, ranked: bool) -> i64 {
 /// Arguments must follow PostgreSQL `amcostestimate` contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_amcostestimate(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     path: *mut c_void,
     loop_count: f64,
     st: *mut f64,
@@ -223,7 +232,10 @@ pub unsafe extern "C" fn sift_amcostestimate(
 /// # Safety
 /// `index` and `queries` must be valid PG planner pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dict_cost(index: *mut c_void, queries: *mut c_void) -> f64 {
+pub unsafe extern "C" fn sift_dict_cost(
+    index: *mut sift_abi::HostIndexOptInfo,
+    queries: *mut c_void,
+) -> f64 {
     unsafe {
         call_val(ptr::null_mut(), 0.0, || {
             plan_path::dict_cost(index, queries)
@@ -234,7 +246,7 @@ pub unsafe extern "C" fn sift_dict_cost(index: *mut c_void, queries: *mut c_void
 /// # Safety
 /// `index`, `queries`, and output pointers must be valid.
 pub unsafe extern "C" fn sift_query_estimate(
-    index: *mut c_void,
+    index: *mut sift_abi::HostIndexOptInfo,
     queries: *mut c_void,
     docs: *mut f64,
     postings: *mut f64,
@@ -258,8 +270,8 @@ pub unsafe extern "C" fn sift_query_estimate(
 /// `root`, `rel`, and `tlist` must be valid PG planner pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn score_outputs(
-    root: *mut c_void,
-    rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
     tlist: *mut c_void,
 ) -> *mut c_void {
     unsafe {
@@ -273,8 +285,8 @@ pub unsafe extern "C" fn score_outputs(
 /// `CustomPathMethods.PlanCustomPath` callback for ranked/unranked scan.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bm25_plan_scan_cb(
-    root: *mut c_void,
-    rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
     best_path: *mut c_void,
     tlist: *mut c_void,
     clauses: *mut c_void,
@@ -291,7 +303,7 @@ pub unsafe extern "C" fn bm25_plan_scan_cb(
 /// `CustomPathMethods.PlanCustomPath` callback for count scan.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bm25_plan_count_cb(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     _rel: *mut c_void,
     best_path: *mut c_void,
     tlist: *mut c_void,
@@ -325,25 +337,25 @@ pub unsafe extern "C" fn sift_finish_plan(stmt: *mut c_void, scans: bool) {
 /// `index`, `snap`, and `st` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bm25_stats_snap(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     snap: *const c_void,
     st: *mut CSiftIndexStats,
 ) {
-    unsafe { call_void(index, || seg_sql::bm25_stats_snap(index, snap, st)) };
+    unsafe { call_void(index.cast(), || seg_sql::bm25_stats_snap(index, snap, st)) };
 }
 
 /// # Safety
 /// `index` and `st` must be valid pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bm25_stats(index: *mut c_void, st: *mut CSiftIndexStats) {
-    unsafe { call_void(index, || seg_sql::bm25_stats(index, st)) };
+pub unsafe extern "C" fn sift_bm25_stats(index: *mut sift_abi::HostRel, st: *mut CSiftIndexStats) {
+    unsafe { call_void(index.cast(), || seg_sql::bm25_stats(index, st)) };
 }
 
 /// # Safety
 /// `index` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maintenance_busy(index: *mut c_void) -> bool {
-    unsafe { call_val(index, false, || seg_sql::maintenance_busy(index)) }
+pub unsafe extern "C" fn sift_maintenance_busy(index: *mut sift_abi::HostRel) -> bool {
+    unsafe { call_val(index.cast(), false, || seg_sql::maintenance_busy(index)) }
 }
 
 /// # Safety
@@ -363,7 +375,7 @@ pub unsafe extern "C" fn sift_bm25_check(ck: *mut c_void, indexoid: u32, heapall
 pub unsafe extern "C" fn bm25_v_step_seg(arg: *mut c_void) {
     unsafe {
         let bv = &*arg.cast::<CBm25VerifyWrap>();
-        call_void(bv.index, || {
+        call_void(bv.index.cast(), || {
             seg_sql::verify_step_segment(bv.index, bv.snap, bv.seg, bv.cxt, bv.rs_vctx)
         });
     }
@@ -375,8 +387,8 @@ pub unsafe extern "C" fn bm25_v_step_seg(arg: *mut c_void) {
 pub unsafe extern "C" fn bm25_v_step_totals(arg: *mut c_void) {
     unsafe {
         let bv = &*arg.cast::<CBm25VerifyWrap>();
-        call_void(bv.index, || {
-            seg_sql::verify_step_totals(bv.index, bv.snap, bv.rs_vctx)
+        call_void(bv.index.cast(), || {
+            seg_sql::verify_step_totals(bv.index.cast(), bv.snap, bv.rs_vctx)
         });
     }
 }
@@ -387,7 +399,7 @@ pub unsafe extern "C" fn bm25_v_step_totals(arg: *mut c_void) {
 pub unsafe extern "C" fn bm25_v_step_heap(arg: *mut c_void) {
     unsafe {
         let bv = &*arg.cast::<CBm25VerifyWrap>();
-        call_void(bv.index, || {
+        call_void(bv.index.cast(), || {
             seg_sql::verify_step_heap(bv.index, bv.snap, bv.snapshot, bv.cxt, bv.rs_vctx)
         });
     }

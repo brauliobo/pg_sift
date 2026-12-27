@@ -110,26 +110,26 @@ unsafe extern "C" {
     pub fn FunctionCall1Coll(finfo: *mut c_void, coll: u32, a: u64) -> u64;
     pub fn FunctionCall2Coll(finfo: *mut c_void, coll: u32, a: u64, b: u64) -> u64;
     pub fn DirectFunctionCall1Coll(
-        func: unsafe extern "C" fn(*mut c_void) -> u64,
+        func: unsafe extern "C" fn(*mut sift_abi::HostCallInfo) -> u64,
         coll: u32,
         a: u64,
     ) -> u64;
     pub fn DirectFunctionCall2Coll(
-        func: unsafe extern "C" fn(*mut c_void) -> u64,
+        func: unsafe extern "C" fn(*mut sift_abi::HostCallInfo) -> u64,
         coll: u32,
         a: u64,
         b: u64,
     ) -> u64;
     pub fn int64_to_numeric(v: i64) -> *mut c_void;
-    pub fn int8_numeric(fcinfo: *mut c_void) -> u64;
-    pub fn numeric_scale(fcinfo: *mut c_void) -> u64;
-    pub fn numeric_mul(fcinfo: *mut c_void) -> u64;
-    pub fn numeric_lt(fcinfo: *mut c_void) -> u64;
-    pub fn numeric_abs(fcinfo: *mut c_void) -> u64;
-    pub fn numeric_int8(fcinfo: *mut c_void) -> u64;
-    pub fn numeric_div(fcinfo: *mut c_void) -> u64;
-    pub fn numeric_round(fcinfo: *mut c_void) -> u64;
-    pub fn numeric_sqrt(fcinfo: *mut c_void) -> u64;
+    pub fn int8_numeric(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn numeric_scale(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn numeric_mul(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn numeric_lt(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn numeric_abs(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn numeric_int8(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn numeric_div(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn numeric_round(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn numeric_sqrt(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
     pub fn numeric_is_nan(num: *mut c_void) -> bool;
     pub fn numeric_is_inf(num: *mut c_void) -> bool;
     pub fn varstr_cmp(

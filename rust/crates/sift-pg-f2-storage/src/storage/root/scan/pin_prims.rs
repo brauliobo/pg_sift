@@ -1,6 +1,6 @@
 use core::ffi::{c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::granule::CGranuleView;
 use crate::f2::storage::abi::structs::CSiftF2PartPin;
@@ -10,7 +10,7 @@ use crate::f2::storage::root::scan::pin_win::CPinSlot;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     schema: *const c_void,
     pin: *mut CSiftF2PartPin,
     pp: *const c_void,
@@ -57,7 +57,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
     cx: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     schema: *const c_void,
     _host: *const c_void,
     pin: *const CSiftF2PartPin,
@@ -84,7 +84,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
             )?;
             let ntp = usize::try_from(ntpreds).unwrap_or(0);
             for k in 0..ntp {
-                let col = *tpreds.cast::<u8>().add(k * 32).cast::<c_int>();
+                let col = *tpreds.byte_add(k * 32).cast::<c_int>();
                 if crate::f2::storage::part::pin_scan::sift_f2_exc_has(exc, nexc, g, col) {
                     *ok_out = false;
                     return Ok(());
@@ -96,7 +96,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
                     cx,
                     rel,
                     schema.cast_mut(),
-                    pin.cast_mut().cast(),
+                    pin.cast_mut(),
                     tpreds.cast_mut(),
                     if last_same { last_cf } else { tcf }.cast_mut(),
                     tcf_ok,
@@ -118,7 +118,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
     cx: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *mut c_void,
     c_part: *const c_void,
     g: u32,
@@ -210,7 +210,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
 }
 
 pub(super) unsafe fn sift_f2s3_pin_win_read_tids_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     c_part: *const c_void,
     g: u32,
     tids_out: *mut u64,
@@ -354,7 +354,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s3_pin_win_replay_try(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         snap: *mut c_void,
         scan: *mut c_void,
         replay: *const c_void,
@@ -365,7 +365,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s3_pin_win_drain_batch_try(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         snap: *mut c_void,
         scan: *mut c_void,
         replay: *const c_void,
@@ -421,9 +421,9 @@ unsafe extern "C" {
     ) -> SiftStatus;
     fn f2e_pin_predicates(
         cx: *mut c_void,
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         schema: *mut c_void,
-        pin: *mut c_void,
+        pin: *mut CSiftF2PartPin,
         preds: *mut c_void,
         filters: *mut c_void,
         valid: *const bool,

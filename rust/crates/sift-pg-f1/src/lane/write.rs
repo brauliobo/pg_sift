@@ -10,7 +10,7 @@ use crate::lane::ops::{
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
 fn lock_active_read_dir(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     snap_out: &mut *mut CSiftDirSnapshot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -23,7 +23,7 @@ fn lock_active_read_dir(
 }
 
 fn publish_wbuf_swap(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     snap: *mut CSiftDirSnapshot,
     hdrsize: usize,
     format: u16,
@@ -55,7 +55,7 @@ fn publish_wbuf_swap(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1lt_seal_open_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     rotate: bool,
     force: bool,
     hdrsize: usize,
@@ -88,10 +88,11 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
         let should_seal = if rotate {
             true
         } else if force || unsafe { sift_lane_npages(&hdr) } >= limit {
-            let mut a = SiftF1PgArgs::sub(5)
-                .p(0, has_records.cast_mut())
-                .p(1, index)
-                .p(2, ptr::from_ref(&act).cast_mut().cast());
+            let mut a = SiftF1PgArgs::sub(5).ptrs((
+                has_records.cast_mut(),
+                index,
+                ptr::from_ref(&act).cast_mut(),
+            ));
             let st = pg_op(12, &mut a, err);
             if !st.is_ok() {
                 unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
@@ -164,7 +165,7 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1lt_lane_refresh_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     hash: u32,
     what: *const c_char,
     hdrsize: usize,
@@ -262,7 +263,7 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
         // SAFETY: `s2` is valid.
         unsafe { sift_dir_free(s2) };
         if !room {
-            let mut ma = SiftF1PgArgs::sub(6).p(0, make_room.cast_mut()).p(1, index);
+            let mut ma = SiftF1PgArgs::sub(6).ptrs((make_room.cast_mut(), index));
             crate::try_status!(pg_op(12, &mut ma, err));
             if !ma.b[0] {
                 let mut s3 = ptr::null_mut();
@@ -317,7 +318,7 @@ pub(crate) fn open_tail_page(buf: i32, generation: u64) -> bool {
 }
 
 pub(crate) unsafe fn lane_lock_tail_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     generation: u64,
     tail: *const u32,
     nlanes: i32,
@@ -417,7 +418,7 @@ pub(crate) unsafe fn lane_lock_tail_rs(
 }
 
 unsafe fn alloc_lane_page_and_hdr(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     generation: u64,
     hdr_blk: u32,
     cond_lock: bool,
@@ -455,7 +456,7 @@ unsafe fn alloc_lane_page_and_hdr(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn lane_grow_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     generation: u64,
     hdr_blk: u32,
     lane: i32,
@@ -488,7 +489,7 @@ pub(crate) unsafe fn lane_grow_rs(
     }
     let mut a = SiftF1PgArgs {
         p: [
-            index,
+            index.cast(),
             fill.cast_mut(),
             arg,
             ptr::null_mut(),
@@ -516,7 +517,7 @@ pub(crate) unsafe fn lane_grow_rs(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn lane_link_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     generation: u64,
     hdr_blk: u32,
     lane: i32,
@@ -574,11 +575,7 @@ pub(crate) unsafe fn lane_link_rs(
         sift_lane_init_page(np, hdrsize);
     }
     if !fill.is_null() {
-        let mut fa = SiftF1PgArgs::sub(7)
-            .p(0, fill.cast_mut())
-            .p(1, cp.cast())
-            .p(2, np.cast())
-            .p(3, arg);
+        let mut fa = SiftF1PgArgs::sub(7).ptrs((fill.cast_mut(), cp, np, arg));
         let st = pg_op(12, &mut fa, err);
         if !st.is_ok() {
             unsafe {
@@ -648,7 +645,11 @@ pub(crate) unsafe fn lane_link_rs(
 /* ---- Direct C-ABI exports (via `pg_rs_call`) ---- */
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_lane_read_locked(index: *mut c_void, blk: u32, mode: c_int) -> i32 {
+pub unsafe extern "C" fn sift_lane_read_locked(
+    index: *mut sift_abi::HostRel,
+    blk: u32,
+    mode: c_int,
+) -> i32 {
     let mut buf = INVALID_BUFFER;
     let mut page = ptr::null_mut();
     // SAFETY: `pg_rs_call` raises on error after Rust drops locals.
@@ -662,7 +663,7 @@ pub unsafe extern "C" fn sift_lane_read_locked(index: *mut c_void, blk: u32, mod
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lane_read_header(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     e: *const CSiftSegEntry,
     hdr: *mut CSiftWbufHeaderData,
 ) {
@@ -676,7 +677,10 @@ pub unsafe extern "C" fn sift_lane_read_header(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_lane_alter_refuse(index: *mut c_void, what: *const c_char) {
+pub unsafe extern "C" fn sift_lane_alter_refuse(
+    index: *mut sift_abi::HostRel,
+    what: *const c_char,
+) {
     // SAFETY: `pg_rs_call` raises unconditionally.
     unsafe {
         pg_rs_call(index, |eb| {
@@ -702,7 +706,7 @@ pub unsafe extern "C" fn sift_lane_alter_refuse(index: *mut c_void, what: *const
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lane_lock_tail(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     generation: u64,
     tail: *const u32,
     nlanes: c_int,
@@ -719,7 +723,7 @@ pub unsafe extern "C" fn sift_lane_lock_tail(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_lane_grow(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     generation: u64,
     hdr_blk: u32,
     lane: c_int,
@@ -742,7 +746,7 @@ pub unsafe extern "C" fn sift_lane_grow(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_lane_link(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     generation: u64,
     hdr_blk: u32,
     lane: c_int,
@@ -764,7 +768,7 @@ pub unsafe extern "C" fn sift_lane_link(
 }
 
 pub(crate) unsafe fn f1lt_lane_blocks_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     entry: *const CSiftSegEntry,
     n_out: *mut c_int,
     blks_out: *mut *mut u32,
@@ -782,9 +786,7 @@ pub(crate) unsafe fn f1lt_lane_verify_cb_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF1PgArgs::sub(1)
-        .p(0, check.cast_mut())
-        .p(1, arg)
-        .p(2, page.cast())
+        .ptrs((check.cast_mut(), arg, page))
         .n(1, blk);
     pg_op(12, &mut a, err)
 }

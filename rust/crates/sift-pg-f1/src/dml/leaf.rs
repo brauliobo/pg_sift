@@ -176,7 +176,7 @@ pub struct CSiftTblLayout {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSealWriter {
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub l: *const CSiftTblLayout,
     pub policy: *const c_void,
     pub cxt: *mut c_void,
@@ -295,10 +295,10 @@ pub(crate) fn t1_xid_is_current(xid: u32) -> bool {
     ) != 0
 }
 #[inline]
-pub(crate) fn t1_xid_removable(rel: *mut c_void, xid: u32) -> bool {
+pub(crate) fn t1_xid_removable(rel: *mut sift_abi::HostRel, xid: u32) -> bool {
     crate::table::f2::leaf::tbl_q(
         Q_F1_XID_OP,
-        rel,
+        rel.cast(),
         core::ptr::null(),
         (i64::from(xid) << 4) | 7,
     ) != 0
@@ -349,8 +349,8 @@ pub(crate) fn t1_snap_set_dirty(snap: *mut c_void, xmin: u32, xmax: u32, spec_to
     );
 }
 #[inline]
-pub(crate) fn t1_serial_conflict_out(rel: *mut c_void, xid: u32, snap: *mut c_void) {
-    let _ = crate::table::f2::leaf::tbl_q(Q_F1_SERIAL_CONFLICT, rel, snap, i64::from(xid));
+pub(crate) fn t1_serial_conflict_out(rel: *mut sift_abi::HostRel, xid: u32, snap: *mut c_void) {
+    let _ = crate::table::f2::leaf::tbl_q(Q_F1_SERIAL_CONFLICT, rel.cast(), snap, i64::from(xid));
 }
 #[inline]
 pub(crate) unsafe fn t1_rel_id_tomb_gen(
@@ -375,7 +375,7 @@ pub(crate) fn t1_invariant_fail(msg: *const c_char) -> ! {
 }
 #[inline]
 pub(crate) fn t1_xact_wait_try(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     xid: u32,
     err: *mut sift_abi::SiftErrBuf,
 ) -> sift_abi::SiftStatus {

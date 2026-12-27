@@ -168,12 +168,11 @@ unsafe fn cal_key_open_impl(
             return Ok(ptr::null_mut());
         }
         let mut it: SiftAggPgItemC = unsafe { MaybeUninit::zeroed().assume_init() };
-        let mut ri = SiftF1APgReq::sub(1)
-            .i(1, 1)
-            .i(2, 0)
-            .p(0, spec_p.cast_mut().cast())
-            .p(1, d.cast_mut().cast())
-            .p(2, ptr::from_mut(&mut it).cast());
+        let mut ri = SiftF1APgReq::sub(1).i(1, 1).i(2, 0).ptrs((
+            spec_p.cast_mut(),
+            d.cast_mut(),
+            ptr::from_mut(&mut it),
+        ));
         unsafe { f1a2_try(3, &mut ri)? };
         let lp = if it.nin == 1 && it.col[0].src == SAGG_SRC_ATTR {
             unsafe { sift_f1_att_leaf(lay, it.col[0].attno) }
@@ -195,10 +194,7 @@ unsafe fn cal_key_open_impl(
         let mut rx = SiftF1APgReq::sub(1)
             .i(1, 1)
             .i(2, 2)
-            .p(0, cx.cast())
-            .p(1, spec_p.cast_mut().cast())
-            .p(2, d.cast_mut().cast())
-            .p(3, ptr::from_mut(&mut it).cast())
+            .ptrs((cx, spec_p.cast_mut(), d.cast_mut(), ptr::from_mut(&mut it)))
             .u(0, it.col[0].typid)
             .i(3, it.col[0].scale);
         unsafe { f1a2_try(3, &mut rx)? };
@@ -219,8 +215,7 @@ unsafe fn cal_key_open_impl(
                 let mut rdb = SiftF1APgReq::sub(1)
                     .i(1, 1)
                     .i(2, 7)
-                    .p(0, bin.cast_mut().cast())
-                    .p(1, (*k).bin.as_mut_ptr().cast())
+                    .ptrs((bin.cast_mut(), (*k).bin.as_mut_ptr()))
                     .b(0, true);
                 f1a2_try(3, &mut rdb)?;
             }
@@ -230,8 +225,7 @@ unsafe fn cal_key_open_impl(
             let mut rvo = SiftF1APgReq::sub(1)
                 .i(1, 1)
                 .i(2, 7)
-                .p(0, ptr::addr_of_mut!((*k).out).cast())
-                .p(1, cx.cast());
+                .ptrs((ptr::addr_of_mut!((*k).out), cx));
             f1a2_try(3, &mut rvo)?;
             *leaf_out = (*l).id;
         }
@@ -297,20 +291,24 @@ pub(crate) unsafe fn sift_cpg_f1_cal_key_vec(
         let mut rd = SiftF1APgReq::sub(1)
             .i(1, 1)
             .i(2, 6)
-            .p(0, k.x)
-            .p(1, inp.as_ptr().cast_mut().cast())
-            .p(2, ptr::from_ref(&bs).cast_mut().cast())
-            .p(3, ptr::addr_of_mut!(k.out).cast())
+            .ptrs((
+                k.x,
+                inp.as_ptr().cast_mut(),
+                ptr::from_ref(&bs).cast_mut(),
+                ptr::addr_of_mut!(k.out),
+            ))
             .b(0, true);
         unsafe { f1a2_try(3, &mut rd)? };
     } else {
         let mut rdb = SiftF1APgReq::sub(1)
             .i(1, 1)
             .i(2, 7)
-            .p(0, k.bin.as_mut_ptr().cast())
-            .p(1, ptr::from_ref(&bs).cast_mut().cast())
-            .p(2, ptr::from_ref(&in_v).cast_mut().cast())
-            .p(3, k.out.data)
+            .ptrs((
+                k.bin.as_mut_ptr(),
+                ptr::from_ref(&bs).cast_mut(),
+                ptr::from_ref(&in_v).cast_mut(),
+                k.out.data,
+            ))
             .b(1, true);
         unsafe { f1a2_try(3, &mut rdb)? };
         k.out.valid = k.valid;
@@ -347,9 +345,7 @@ unsafe fn cal_test_at(t: &SiftF1CalTestC, v: i64, isnull: bool) -> Result<bool, 
     let mut re = SiftF1APgReq::sub(1)
         .i(1, 1)
         .i(2, 6)
-        .p(0, t.x)
-        .p(1, inp.as_ptr().cast_mut().cast())
-        .p(2, ptr::from_ref(&bs).cast_mut().cast())
+        .ptrs((t.x, inp.as_ptr().cast_mut(), ptr::from_ref(&bs).cast_mut()))
         .b(0, false);
     unsafe { f1a2_try(3, &mut re)? };
     let mut rb = SiftF1APgReq::sub(1).i(1, 1).i(2, 8).p(0, t.x);
@@ -418,8 +414,7 @@ unsafe extern "C" fn ph_varstr_cmp(
 ) -> c_int {
     let mut r = SiftF1APgReq::sub(0)
         .i(1, 6)
-        .p(0, a.cast_mut().cast())
-        .p(1, b.cast_mut().cast())
+        .ptrs((a.cast_mut(), b.cast_mut()))
         .i(2, al)
         .i(3, bl)
         .u(0, coll);

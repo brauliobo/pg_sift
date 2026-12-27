@@ -60,7 +60,7 @@ fn shm_life() -> u32 {
 }
 
 #[inline]
-fn rel_name_str(rel: *mut c_void) -> &'static str {
+fn rel_name_str(rel: *mut sift_abi::HostRel) -> &'static str {
     // SAFETY: `sift_f2_pg_rel_name` returns a valid NUL-terminated relation name string.
     let p = unsafe { sift_f2_pg_rel_name(rel) };
     if p.is_null() {
@@ -130,7 +130,7 @@ unsafe extern "C" fn note_orphans_rs_cb(loc: *const CRsRelLocator) {
 /// # Safety
 /// `rel` may be null or a valid PG `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_track_alloc(rel: *mut c_void) {
+pub unsafe extern "C" fn sift_fsm_track_alloc(rel: *mut sift_abi::HostRel) {
     if rel.is_null() {
         return;
     }
@@ -182,7 +182,7 @@ fn orphan_hint_clear(loc: CRelFileLocator, snap: OrphanHintSnapshot) {
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-pub(crate) unsafe extern "C" fn sift_fsm_sweep_due(rel: *mut c_void) -> bool {
+pub(crate) unsafe extern "C" fn sift_fsm_sweep_due(rel: *mut sift_abi::HostRel) -> bool {
     pg_call_res(rel, || {
         // SAFETY: `rel` is a valid PG `Relation`.
         let loc = unsafe { *sift_f2_pg_rel_locator(rel) };
@@ -206,7 +206,7 @@ pub(crate) unsafe extern "C" fn sift_fsm_sweep_due(rel: *mut c_void) -> bool {
     })
 }
 
-fn lock_and_check_root(rel: *mut c_void, lockmode: i32) -> Result<PgBuf, SiftError> {
+fn lock_and_check_root(rel: *mut sift_abi::HostRel, lockmode: i32) -> Result<PgBuf, SiftError> {
     let buf = PgBuf::read(rel, SIFT_FSM_BLKNO, lockmode)?;
     host_try(|eb| {
         // SAFETY: validates FSM root page header/type under `SIFT_HOST_TRY`.
@@ -220,7 +220,7 @@ fn lock_and_check_root(rel: *mut c_void, lockmode: i32) -> Result<PgBuf, SiftErr
     Ok(buf)
 }
 
-fn mark_swept_inner(rel: *mut c_void) -> Result<(), SiftError> {
+fn mark_swept_inner(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     let _buf0 = PgBuf::lock_meta(rel, BUFFER_LOCK_EXCLUSIVE)?;
     let mut x = PgXlog::start(rel, INVALID_BUFFER)?;
     let root_buf = lock_and_check_root(rel, BUFFER_LOCK_EXCLUSIVE)?;
@@ -243,7 +243,7 @@ fn mark_swept_inner(rel: *mut c_void) -> Result<(), SiftError> {
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_mark_clean_init(rel: *mut c_void) {
+pub unsafe extern "C" fn sift_fsm_mark_clean_init(rel: *mut sift_abi::HostRel) {
     // SAFETY: checks recovery state.
     if unsafe { sift_f2_pg_recovery() } {
         return;
@@ -301,7 +301,7 @@ unsafe extern "C" fn sweep_emit_cb(
     s.held.push((start, nblocks));
 }
 
-fn run_sweep_walk(rel: *mut c_void) -> Result<SweepPass, SiftError> {
+fn run_sweep_walk(rel: *mut sift_abi::HostRel) -> Result<SweepPass, SiftError> {
     // SAFETY: reads relation locator and block count.
     let file = unsafe { *sift_f2_pg_rel_locator(rel) };
     let nblocks = rel_nblocks(rel)?;
@@ -398,7 +398,7 @@ fn run_sweep_walk(rel: *mut c_void) -> Result<SweepPass, SiftError> {
     Ok(pass)
 }
 
-fn sweep_locked_inner(rel: *mut c_void) -> Result<u64, SiftError> {
+fn sweep_locked_inner(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
     // SAFETY: reads relation locator.
     let loc = unsafe { *sift_f2_pg_rel_locator(rel) };
     let hint_snap = orphan_hint_read(loc);
@@ -499,7 +499,7 @@ pub(crate) extern "C" fn sift_fsm_names_all_extents(_rel: *mut c_void) -> bool {
     true
 }
 
-pub(crate) fn sweep_orphans_inner(rel: *mut c_void) -> Result<u64, SiftError> {
+pub(crate) fn sweep_orphans_inner(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
     if !unsafe { sift_f2_pg_rel_can_sweep(rel) } {
         return Ok(0);
     }
@@ -510,7 +510,7 @@ pub(crate) fn sweep_orphans_inner(rel: *mut c_void) -> Result<u64, SiftError> {
         return Ok(0);
     }
     struct SweepLockGuard {
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         had_rel: bool,
     }
     impl Drop for SweepLockGuard {
@@ -544,7 +544,7 @@ pub(crate) fn sweep_orphans_inner(rel: *mut c_void) -> Result<u64, SiftError> {
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_sweep_orphans(rel: *mut c_void) -> u64 {
+pub unsafe extern "C" fn sift_fsm_sweep_orphans(rel: *mut sift_abi::HostRel) -> u64 {
     if !unsafe { sift_f2_pg_rel_can_sweep(rel) } {
         return 0;
     }

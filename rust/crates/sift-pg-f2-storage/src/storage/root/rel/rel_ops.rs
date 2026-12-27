@@ -5,7 +5,7 @@ use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::common::{
@@ -46,7 +46,7 @@ pub extern "C" fn sift_f2_max_leaves() -> c_int {
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_init_rel`.
 pub unsafe extern "C" fn sift_f2_init_rel(
-    index: *mut c_void,
+    index: *mut HostRel,
     r: *mut c_void,
     _defs: *const c_void,
     names: *mut *mut c_char,
@@ -151,7 +151,7 @@ pub unsafe extern "C" fn sift_f2s3_relops_subxact_cb_rs(
 /// # Safety
 /// `index` must be a valid open PostgreSQL `Relation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_schema_hash_forget(index: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_schema_hash_forget(index: *mut HostRel) {
     let mut relid = 0u32;
     let mut subid = 0u32;
     // SAFETY: reads relation OID and current subxid.
@@ -165,7 +165,7 @@ pub unsafe extern "C" fn sift_f2_schema_hash_forget(index: *mut c_void) {
     });
 }
 
-unsafe fn defer_schema_hash(index: *mut c_void, hash: u32) -> Result<(), SiftError> {
+unsafe fn defer_schema_hash(index: *mut HostRel, hash: u32) -> Result<(), SiftError> {
     let mut relid = 0u32;
     let mut subid = 0u32;
     let mut eb = SiftErrBuf::zeroed();
@@ -187,7 +187,7 @@ unsafe fn defer_schema_hash(index: *mut c_void, hash: u32) -> Result<(), SiftErr
 /// # Safety
 /// `index`, `hash`, and `flags` must be valid.
 pub unsafe extern "C" fn sift_f2_stored_layout(
-    index: *mut c_void,
+    index: *mut HostRel,
     hash: *mut u32,
     flags: *mut u32,
 ) -> bool {
@@ -236,7 +236,7 @@ pub unsafe extern "C" fn sift_f2_stored_layout(
 /// # Safety
 /// `index`, `schema`, `from`, and `to` must be valid.
 pub unsafe extern "C" fn sift_f2_rekey_layout(
-    index: *mut c_void,
+    index: *mut HostRel,
     schema: *const c_void,
     hash: u32,
     attno: c_int,
@@ -276,7 +276,7 @@ pub unsafe extern "C" fn sift_f2_rekey_layout(
 
 /// # Safety
 /// `index` must be a valid open PostgreSQL `Relation`.
-pub unsafe extern "C" fn sift_f2_take_leaves(index: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_f2_take_leaves(index: *mut HostRel) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
@@ -307,7 +307,7 @@ pub unsafe extern "C" fn sift_f2_take_leaves(index: *mut c_void) -> bool {
 
 /// # Safety
 /// `index` must be a valid open PostgreSQL `Relation`.
-pub unsafe extern "C" fn sift_f2_alter_check(index: *mut c_void, before: usize) {
+pub unsafe extern "C" fn sift_f2_alter_check(index: *mut HostRel, before: usize) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call(index, |eb| {

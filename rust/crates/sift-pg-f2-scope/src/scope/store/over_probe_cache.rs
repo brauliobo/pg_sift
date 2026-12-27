@@ -6,7 +6,7 @@ use core::{ptr, slice};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use super::caches::{
     CGonePartsKey, CProbeEnv, CSiftScopeSpan, CacheCounts, CacheKind, GONE_SLOTS,
@@ -653,7 +653,7 @@ pub extern "C" fn sift_rs_f2b_probe_cache_inval(hash: u32) {
 /// # Safety
 /// All pointers must satisfy the C signature contract.
 pub(crate) unsafe fn sift_rs_f2b_probe_cache_get(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ix: *mut c_void,
     a_att: i16,
     b_att: i16,
@@ -729,7 +729,7 @@ pub(crate) unsafe fn sift_rs_f2b_probe_cache_get(
 /// # Safety
 /// `rel`, `ix`, `snap`, and `vals` (`n` entries) must be valid.
 pub(crate) unsafe fn sift_f2s_probe_cache_put(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ix: *mut c_void,
     a_att: i16,
     b_att: i16,

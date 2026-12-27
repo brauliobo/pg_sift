@@ -3,7 +3,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::abi::pg_sys::dsm_find_mapping;
 use sift_shm::dsmreg::{
     DSM_DIR_ENTRIES, DSM_DIR_WARM_DSA, DSM_DYN_MAX, DSM_HANDLE_INVALID, DsmDir, DsmDirEnt,
@@ -58,23 +58,23 @@ use crate::f1::root::am::sift_col_writing;
 
 /* ---- Visibility host helpers (replaces src/host_pg/core_vis_pg.c) ---- */
 
-pub(crate) unsafe fn vis_host_relid(heap: *mut c_void) -> u32 {
+pub(crate) unsafe fn vis_host_relid(heap: *mut HostRel) -> u32 {
     let mut r = SiftCorePgReq::default();
     let mut eb = SiftErrBuf::zeroed();
     r.i32s[0] = 0;
-    r.p[0] = heap;
+    r.p[0] = heap.cast();
     let _ = unsafe { core_op_err(50, &mut r, &mut eb) };
     r.u32s[0]
 }
 
 pub(crate) unsafe fn vis_host_nblocks(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftCorePgReq::default();
     r.i32s[0] = 1;
-    r.p[0] = heap;
+    r.p[0] = heap.cast();
     let st = unsafe { core_op_err(50, &mut r, err) };
     if st == SiftStatus::Ok {
         unsafe { *out = r.u32s[0] };
@@ -83,13 +83,13 @@ pub(crate) unsafe fn vis_host_nblocks(
 }
 
 pub(crate) unsafe fn vis_host_vm_nblocks(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftCorePgReq::default();
     r.i32s[0] = 2;
-    r.p[0] = heap;
+    r.p[0] = heap.cast();
     let st = unsafe { core_op_err(50, &mut r, err) };
     if st == SiftStatus::Ok {
         unsafe { *out = r.u32s[0] };
@@ -98,7 +98,7 @@ pub(crate) unsafe fn vis_host_vm_nblocks(
 }
 
 pub(crate) unsafe fn vis_host_read_vm_buf(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     mapblk: u32,
     out_buf: *mut i32,
     out_contents: *mut *const u8,
@@ -110,7 +110,7 @@ pub(crate) unsafe fn vis_host_read_vm_buf(
     }
     let mut r = SiftCorePgReq::default();
     r.b[0] = true;
-    r.p[0] = heap;
+    r.p[0] = heap.cast();
     r.u32s[0] = mapblk;
     let st = unsafe { core_op_err(51, &mut r, err) };
     if st == SiftStatus::Ok {
@@ -146,7 +146,7 @@ pub(crate) unsafe fn vis_host_buf_contents(buf: i32) -> *const u8 {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn vis_host_begin(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     snapshot: *mut c_void,
     out_use_vm: *mut bool,
     out_mcxt: *mut *mut c_void,
@@ -156,7 +156,7 @@ pub(crate) unsafe fn vis_host_begin(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftCorePgReq::default();
-    r.p[0] = heap;
+    r.p[0] = heap.cast();
     r.p[1] = snapshot;
     let st = unsafe { core_op_err(53, &mut r, err) };
     if st == SiftStatus::Ok {
@@ -186,14 +186,14 @@ pub(crate) unsafe fn vis_host_fetch_end(fetch: *mut c_void) {
 }
 
 pub(crate) unsafe fn vis_host_dir_check(
-    index: *mut c_void,
+    index: *mut HostRel,
     dirbuf_inout: *mut i32,
     dir_version: u32,
     out_moved: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftCorePgReq::default();
-    r.p[0] = index;
+    r.p[0] = index.cast();
     r.i32s[0] = unsafe { *dirbuf_inout };
     r.u32s[0] = dir_version;
     let st = unsafe { core_op_err(54, &mut r, err) };

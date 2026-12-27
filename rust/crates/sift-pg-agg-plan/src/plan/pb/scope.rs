@@ -141,7 +141,7 @@ pub fn scope_compile_bin_band_rs(p: *mut c_void, g: *mut c_void) -> Result<bool,
         backend::win_scope::op_scope,
         SiftPbLeafArgs::default()
             .with_u(&[4])
-            .with_p(&[p, vals, g, masks.as_ptr().cast_mut().cast()])
+            .ptrs((p, vals, g, masks.as_ptr().cast_mut()))
             .with_i(&[nbands as i64, if map_mode { -1 } else { i64::from(meas) }]),
     )?;
     Ok(true)
@@ -192,7 +192,7 @@ pub(super) fn scope_compile_member_rollup_rs(
 // ============================================================================
 
 pub fn scope_shape_why_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rels: *mut c_void,
 ) -> Result<*const c_char, SiftError> {
     super::rollup_markers::scope_shape_why_rs(root, rels)
@@ -299,13 +299,13 @@ fn scope_float_nan_walk(
             let arg = st.left;
             if !arg.is_null() && node_tag(arg) == TAG_VAR {
                 let vi = query::var_info(arg);
-                let pi = query::planner_info(root.cast_mut());
+                let pi = query::planner_info(root.cast_mut().cast());
                 if vi.levelsup == 0
                     && vi.varno > 0
                     && (vi.varno as i64) < pi.array_size
                     && vi.attno > 0
                 {
-                    let rta = query::planner_rt(root.cast_mut(), vi.varno);
+                    let rta = query::planner_rt(root.cast_mut().cast(), vi.varno);
                     if !rta.is_null() {
                         let rti = query::rte_info(rta);
                         if rti.kind == RTE_RELATION {

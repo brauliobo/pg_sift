@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 
 use sift_abi::format::SIFT_GRANULE_ROWS;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
 use crate::f2::storage::granule::filter::sift_granule_filter_compressed_live_a;
@@ -69,7 +69,7 @@ pub unsafe fn sift_pin_win_replay(w: *mut PinWin, jobno: u32) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_json(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *mut c_void,
     leaves: *const c_int,
     nleaves: c_int,
@@ -234,7 +234,7 @@ pub unsafe extern "C" fn sift_pin_slot_filter_a(
         }
         let mut mask = [0u64; SIFT_PIN_ACTIVE_WORDS];
         let mut res: c_int = 0;
-        let cf_k = unsafe { cf_base.cast::<u8>().add(k * cf_stride).cast() };
+        let cf_k = unsafe { cf_base.byte_add(k * cf_stride).cast() };
         let ok = unsafe {
             sift_granule_filter_compressed_live_a(
                 a.cast(),

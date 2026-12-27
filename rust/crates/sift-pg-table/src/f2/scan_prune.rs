@@ -3,7 +3,7 @@
 
 use core::ffi::c_void;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::ffi_guard;
 
@@ -54,7 +54,7 @@ pub unsafe fn sift_rs_tbl_f2_prune_slab(p: *const c_void, tv: *const c_void) -> 
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_prune_granule(
     p: *const c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     pin: *mut c_void,
     g: u32,

@@ -44,7 +44,7 @@ pub use xlog::*;
 
 use core::ffi::{c_char, c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 pub const SIFT_BOUND_TID_MAX: u64 = 0x0000_FFFF_FFFF_FFFF;
 
@@ -148,121 +148,121 @@ pub fn st_cx(st: *const c_void) -> *mut c_void {
 #[inline]
 pub fn st_spec(st: *const c_void) -> *const c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(24).cast() }
+    unsafe { st.byte_add(24).cast() }
 }
 #[inline]
 pub fn st_routing_mut(st: *mut c_void) -> *mut c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(200).cast() }
+    unsafe { st.byte_add(200).cast() }
 }
 #[inline]
 pub fn st_updates_slot(st: *mut c_void) -> *mut *mut c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(400).cast() }
+    unsafe { st.byte_add(400).cast() }
 }
 #[inline]
 pub fn st_parts_slot(st: *mut c_void) -> *mut *mut CStagePart {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(408).cast() }
+    unsafe { st.byte_add(408).cast() }
 }
 #[inline]
 pub fn st_nparts_mut(st: *mut c_void) -> *mut c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(416).cast() }
+    unsafe { st.byte_add(416).cast() }
 }
 #[inline]
 pub fn st_cap_parts_mut(st: *mut c_void) -> *mut c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(420).cast() }
+    unsafe { st.byte_add(420).cast() }
 }
 #[inline]
 pub fn st_part_htab_slot(st: *mut c_void) -> *mut *mut u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(424).cast() }
+    unsafe { st.byte_add(424).cast() }
 }
 #[inline]
 pub fn st_part_htab_mask_mut(st: *mut c_void) -> *mut u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(432).cast() }
+    unsafe { st.byte_add(432).cast() }
 }
 #[inline]
 pub fn st_ndropped_mut(st: *mut c_void) -> *mut c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(456).cast() }
+    unsafe { st.byte_add(456).cast() }
 }
 #[inline]
 pub fn st_dels(st: *const c_void) -> *mut CStageDel {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *st.cast::<u8>().add(504).cast() }
+    unsafe { *st.byte_add(504).cast() }
 }
 #[inline]
 pub fn st_ndels_mut(st: *mut c_void) -> *mut c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(512).cast() }
+    unsafe { st.byte_add(512).cast() }
 }
 #[inline]
 pub fn st_del_htab_slot(st: *mut c_void) -> *mut *mut u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(520).cast() }
+    unsafe { st.byte_add(520).cast() }
 }
 #[inline]
 pub fn st_del_htab_cap_mut(st: *mut c_void) -> *mut u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(528).cast() }
+    unsafe { st.byte_add(528).cast() }
 }
 #[inline]
 pub fn st_dels_disordered_mut(st: *mut c_void) -> *mut bool {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(532).cast() }
+    unsafe { st.byte_add(532).cast() }
 }
 #[inline]
 pub fn st_row_source(st: *const c_void) -> c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *st.cast::<u8>().add(600).cast() }
+    unsafe { *st.byte_add(600).cast() }
 }
 #[inline]
 pub fn st_sub_max_mut(st: *mut c_void) -> *mut u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.cast::<u8>().add(604).cast() }
+    unsafe { st.byte_add(604).cast() }
 }
 
 // Verified SiftRowBuf accessors.
 #[inline]
 pub(crate) fn rb_n(rb: *const c_void) -> c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *rb.cast::<u8>().add(16).cast() }
+    unsafe { *rb.byte_add(16).cast() }
 }
 #[inline]
 pub(crate) fn rb_tid(rb: *const c_void) -> *const u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *rb.cast::<u8>().add(24).cast() }
+    unsafe { *rb.byte_add(24).cast() }
 }
 #[inline]
 pub(crate) fn rb_mem_bytes(rb: *const c_void) -> usize {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *rb.cast::<u8>().add(200).cast() }
+    unsafe { *rb.byte_add(200).cast() }
 }
 
 // Verified SiftPartSpec accessors (sizeof == 176).
 #[inline]
 pub(crate) fn spec_ncols(s: *const c_void) -> c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *s.cast::<u8>().add(0).cast() }
+    unsafe { *s.byte_add(0).cast() }
 }
 #[inline]
 pub(crate) fn spec_kinds(s: *const c_void) -> *const c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *s.cast::<u8>().add(8).cast() }
+    unsafe { *s.byte_add(8).cast() }
 }
 #[inline]
 pub(crate) fn spec_nsort(s: *const c_void) -> c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *s.cast::<u8>().add(16).cast() }
+    unsafe { *s.byte_add(16).cast() }
 }
 #[inline]
 pub(crate) fn spec_time_cols(s: *const c_void) -> [c_int; 2] {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *s.cast::<u8>().add(92).cast() }
+    unsafe { *s.byte_add(92).cast() }
 }
 
 // Verified SiftCell accessors (sizeof == 56).
@@ -328,18 +328,18 @@ pub unsafe fn sift_r3_l0_rowbuf_drop_if_try(
 }
 pub use crate::f2::storage::codec::p1::sift_r3_p1_mem_release_os as sift_r3_l0_mem_release_os;
 #[inline]
-pub unsafe fn sift_r3_l0_part_lock_release(rel: *mut c_void, part_id: u64, kind: c_int) {
+pub unsafe fn sift_r3_l0_part_lock_release(rel: *mut HostRel, part_id: u64, kind: c_int) {
     let plk = if kind == 0 { 20986 } else { 20987 };
     unsafe { crate::host::sift_part_lock_release(rel, part_id as u32, plk, 7) };
 }
 #[inline]
-pub unsafe fn sift_r3_l0_part_lock_held(rel: *mut c_void, part_id: u64, kind: c_int) -> bool {
+pub unsafe fn sift_r3_l0_part_lock_held(rel: *mut HostRel, part_id: u64, kind: c_int) -> bool {
     let plk = if kind == 0 { 20986 } else { 20987 };
     unsafe { crate::host::sift_part_lock_mode_held(rel, part_id as u32, plk, 7) }
 }
 #[inline]
 pub unsafe fn sift_r3_l0_manifest_find_key_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     key_lo: *const u8,
     entry_buf: *mut c_void,
     err: *mut SiftErrBuf,
@@ -385,7 +385,7 @@ unsafe extern "C" {
 }
 
 #[inline]
-pub unsafe fn sift_r3_l0_fsm_note_orphans(rel: *mut c_void) {
+pub unsafe fn sift_r3_l0_fsm_note_orphans(rel: *mut HostRel) {
     let loc = unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_rel_locator(rel) };
     unsafe {
         crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans(core::ptr::from_ref(&loc).cast())
@@ -407,7 +407,7 @@ pub(crate) unsafe fn sift_r3_l0_bound_set_tid(buf: *mut u8, tid: u64) {
 
 /// Pure-Rust replacement for `sift_r3_l0_hot_is_dir_try`.
 pub(crate) unsafe fn sift_r3_l0_hot_is_dir_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blk: u32,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -473,7 +473,7 @@ pub(crate) unsafe fn sift_r3_l0_hot_page_info(
 
 /// Pure-Rust replacement for `sift_r3_l0_slab_is_href_try`.
 pub(crate) unsafe fn sift_r3_l0_slab_is_href_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     head: u32,
     out: *mut bool,
@@ -496,7 +496,7 @@ pub(crate) unsafe fn sift_r3_l0_slab_is_href_try(
 /// Pure-Rust replacement for `sift_r3_l0_slab_flush_cold_try`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     spec: *const c_void,
@@ -565,7 +565,7 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
 
 /// Pure-Rust replacement for `sift_r3_l0_hot_test_draining_try`.
 pub(crate) unsafe fn sift_r3_l0_hot_test_draining_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
     anchor: u32,
     out: *mut u32,
@@ -575,11 +575,7 @@ pub(crate) unsafe fn sift_r3_l0_hot_test_draining_try(
     // SAFETY: initializes `SiftHrefIo` and reads directory header via Rust `sift_r3_l0_dir_read`.
     unsafe {
         href_fetch::sift_r3_l0h_href_io_init(hbuf.as_mut_ptr().cast(), rel, part_id as u32);
-        let io_ptr = hbuf
-            .as_ptr()
-            .cast::<u8>()
-            .add(552)
-            .cast::<shard_dir::CL0PageIO>();
+        let io_ptr = hbuf.as_ptr().byte_add(552).cast::<shard_dir::CL0PageIO>();
         let mut dir = crate::f2::storage::l0::uniq::CL0ShardDirData::default();
         let st = shard_dir::sift_r3_l0_dir_read(io_ptr, anchor, &mut dir, err);
         if st == SiftStatus::Ok {

@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 use std::collections::HashMap;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::io_ops::{bm25_budget_check, host_phase_visit, pg_analyzer_cfg_from_index};
 use super::{
@@ -154,11 +154,11 @@ pub(crate) unsafe fn eval_dir_bytes(dir: *const c_void) -> usize {
 #[cfg(not(feature = "host-pg"))]
 unsafe extern "C" {
     #[link_name = "sift_dir_read"]
-    fn embed_dir_read(index: *mut c_void) -> *mut c_void;
+    fn embed_dir_read(index: *mut HostRel) -> *mut c_void;
     #[link_name = "sift_dir_copy"]
     fn embed_dir_copy(snap: *const c_void) -> *mut c_void;
     #[link_name = "sift_dir_read_memo"]
-    fn embed_dir_read_memo(index: *mut c_void) -> *mut c_void;
+    fn embed_dir_read_memo(index: *mut HostRel) -> *mut c_void;
     #[link_name = "sift_sr_prefetch_multi"]
     fn embed_sr_prefetch_multi(ranges: *const EvalMultiRange, n: c_int) -> u64;
     #[link_name = "sift_vis_sb_mask"]
@@ -169,7 +169,7 @@ unsafe extern "C" {
 
 #[inline]
 pub(crate) unsafe fn eval_dir_read(
-    index: *mut c_void,
+    index: *mut HostRel,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -197,8 +197,8 @@ pub(crate) unsafe fn eval_dir_k1_b(dir: *const c_void, k1: *mut f32, b: *mut f32
 }
 
 #[inline]
-pub(crate) unsafe fn eval_index_k1_b(index: *mut c_void, k1: *mut f32, b: *mut f32) {
-    let c = unsafe { call_op_ok(36, 2, |c| c.p[0] = index) };
+pub(crate) unsafe fn eval_index_k1_b(index: *mut HostRel, k1: *mut f32, b: *mut f32) {
+    let c = unsafe { call_op_ok(36, 2, |c| c.p[0] = index.cast()) };
     unsafe {
         *k1 = c.f[0] as f32;
         *b = c.f[1] as f32;
@@ -211,7 +211,7 @@ pub(crate) unsafe fn eval_query_leaves_err(max_leaves: c_int, err: *mut SiftErrB
 }
 
 pub(crate) unsafe fn eval_state_open_dir_raw(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut c_void,
     dir: *const c_void,
     out: *mut *mut CSiftIndexState,
@@ -261,7 +261,7 @@ pub(crate) unsafe fn eval_state_open_dir_raw(
             36,
             6,
             |c| {
-                c.p[0] = index;
+                c.p[0] = index.cast();
                 c.p[1] = (*s).dir;
                 c.u[0] = u64::from(cfg.hash);
             },
@@ -498,7 +498,7 @@ pub(crate) unsafe fn eval_wbuf_has_field_totals(entry: *const SiftSegEntry) -> b
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn eval_wbuf_open(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntry,
     mcxt: *mut c_void,
     filter: Option<unsafe extern "C" fn(*mut c_void, *const u64, c_int) -> bool>,

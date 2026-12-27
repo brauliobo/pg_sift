@@ -33,7 +33,7 @@ unsafe extern "C" {
     pub(super) fn sift_cfstr_memo_open(cx: *mut c_void);
 
     pub(super) fn sift_f2_filter_chunks(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         s: *mut c_void,
         g: u32,
         lg: *mut c_void,
@@ -64,24 +64,26 @@ unsafe fn UnlockReleaseBuffer(buf: c_int) {
 
 #[inline]
 pub(super) unsafe fn sift_part_read_nonnull_rows(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     gdesc: *const CGranuleDesc,
     col: c_int,
     out: *mut u16,
     cap: u16,
 ) -> u16 {
-    unsafe { crate::host::sift_part_read_nonnull_rows(rel, part, gdesc.cast(), col, out, cap) }
+    unsafe {
+        crate::host::sift_part_read_nonnull_rows(rel.cast(), part, gdesc.cast(), col, out, cap)
+    }
 }
 
 #[inline]
 pub unsafe fn sift_part_dict_load(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     col: c_int,
     kind: c_int,
 ) -> *const CSiftPartDict {
-    (unsafe { crate::host::sift_part_dict_load(rel, part, col, kind) }).cast()
+    (unsafe { crate::host::sift_part_dict_load(rel.cast(), part, col, kind) }).cast()
 }
 
 #[inline]
@@ -101,28 +103,28 @@ pub(crate) unsafe fn sift_fsst_pred_prepare(fsst: *const c_void, p: *const c_voi
 
 #[inline]
 pub(super) unsafe fn sift_lazy_granule_load(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     lg: *mut c_void,
     chunks: *const c_int,
     n: c_int,
 ) -> u64 {
-    unsafe { crate::host::sift_lazy_granule_load(rel, lg, chunks, n) }
+    unsafe { crate::host::sift_lazy_granule_load(rel.cast(), lg, chunks, n) }
 }
 
 #[inline]
 pub(super) unsafe fn sift_lazy_granule_open_desc(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     g: u32,
     gd: *const CGranuleDesc,
     lg: *mut c_void,
 ) {
-    unsafe { crate::host::sift_lazy_granule_open_desc(rel, part, g, gd.cast(), lg) };
+    unsafe { crate::host::sift_lazy_granule_open_desc(rel.cast(), part, g, gd.cast(), lg) };
 }
 
 #[inline]
 pub(super) unsafe fn sift_granule_open_part(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     rec: *const c_char,
     len: u32,
@@ -137,7 +139,7 @@ pub(super) unsafe fn sift_granule_open_part(
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub(super) unsafe fn sift_f2_prefetch_window(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     pin: *mut c_void,
     pp: *const c_void,
@@ -191,7 +193,7 @@ pub(super) unsafe fn sift_f2_call_part_sink(
 
 #[inline]
 pub(super) unsafe fn sift_f2_scan_point(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *const c_void,
     schema: *const c_void,
     pin: *mut c_void,
@@ -203,7 +205,7 @@ pub(super) unsafe fn sift_f2_scan_point(
 
 #[inline]
 pub(super) unsafe fn sift_f2_part_dicts_answer(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     e: *const c_void,
     has_col_delta: bool,
@@ -217,7 +219,7 @@ pub(super) unsafe fn sift_f2_part_dicts_answer(
 
 #[inline]
 pub(super) unsafe fn sift_f2_zones_answer(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     pin: *mut c_void,
     e: *const c_void,
@@ -233,7 +235,7 @@ pub(super) unsafe fn sift_f2_zones_answer(
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub(super) unsafe fn sift_f2_scan_pinned_frontier(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     schema: *const c_void,
     pin: *mut c_void,
@@ -271,7 +273,7 @@ pub(super) unsafe fn sift_f2_pin_unhold(pin: *mut c_void) {
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub(super) unsafe fn sift_f2_walk_units_frontier(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     plan: *const c_void,
     snap: *mut c_void,
@@ -292,7 +294,7 @@ pub(super) unsafe fn sift_granule_tids_head(v: *const c_void, w: c_int, out: *mu
 
 #[inline]
 pub(super) unsafe fn sift_f2_scan_stride_mask(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     pp: *const c_void,
     g: u32,
@@ -304,22 +306,22 @@ pub(super) unsafe fn sift_f2_scan_stride_mask(
 
 #[inline]
 pub(super) unsafe fn sift_part_read_gdesc(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     g: u32,
 ) -> CGranuleDesc {
     {
-        let _r = unsafe { crate::host::sift_part_read_gdesc(rel, part, g) };
+        let _r = unsafe { crate::host::sift_part_read_gdesc(rel.cast(), part, g) };
         unsafe { core::ptr::read((&raw const _r).cast()) }
     }
 }
 
 #[inline]
 pub(super) unsafe fn sift_part_granule_dir(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
 ) -> *mut CGranuleDesc {
-    (unsafe { crate::host::sift_part_granule_dir(rel, part) }).cast()
+    (unsafe { crate::host::sift_part_granule_dir(rel.cast(), part) }).cast()
 }
 
 #[inline]
@@ -344,7 +346,7 @@ pub(super) unsafe fn sift_f2_deferred_leaf_zone(
 
 #[inline]
 pub(super) unsafe fn sift_f2_scan_stride_begin(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     s: *const c_void,
     pin: *mut c_void,
     pp: *mut c_void,
@@ -354,12 +356,12 @@ pub(super) unsafe fn sift_f2_scan_stride_begin(
 
 #[inline]
 pub(super) unsafe fn sift_part_read_tstride(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     g: u32,
     n: *mut c_int,
 ) -> *mut c_void {
-    unsafe { crate::host::sift_part_read_tstride(rel, part, g, n) }
+    unsafe { crate::host::sift_part_read_tstride(rel.cast(), part, g, n) }
 }
 
 pub(crate) unsafe fn scan_pg_gran_stat(s: *mut c_void, field: c_int, add: u64) {
@@ -388,7 +390,7 @@ pub(crate) unsafe fn scan_pg_gran_stat(s: *mut c_void, field: c_int, add: u64) {
     if let Some(byte_off) = off {
         // SAFETY: `info.grans` is a valid `SiftF2GranCounts` (200 bytes).
         unsafe {
-            let ptr = info.grans.cast::<u8>().add(byte_off).cast::<u64>();
+            let ptr = info.grans.byte_add(byte_off).cast::<u64>();
             *ptr = (*ptr).wrapping_add(add);
         }
     }

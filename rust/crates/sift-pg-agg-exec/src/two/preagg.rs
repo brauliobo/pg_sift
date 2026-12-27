@@ -78,14 +78,14 @@ unsafe fn preagg_arm_plan(
     }
     let mut pio = CTgvIo::default()
         .integers(&[8, i64::from(arm_idx), i64::from(id_attno)])
-        .pointers(&[
+        .ptrs((
             st_ptr,
             estate,
             subplan,
             custom_scan,
             spine_cell_keys,
             spine_join_keys,
-        ])
+        ))
         .unsigned(&[plan_ptr as usize as u64]);
     unsafe { two_call(TWO_OP_EXTPLAN, &mut pio, eb) }?;
     let [eligible_value, ..] = pio.b;
@@ -247,7 +247,7 @@ pub unsafe fn two_run_preagg(
     }
     let plan_at = |a: c_int| -> *mut c_void {
         // SAFETY: `plans_raw` covers `narms * plan_sz` bytes.
-        unsafe { plans_raw.cast::<u8>().add((a as usize) * plan_sz).cast() }
+        unsafe { plans_raw.byte_add((a as usize) * plan_sz).cast() }
     };
     let arm_id_attnos = st.arm_id_attnos;
     let st_arms = st.arms;
@@ -317,7 +317,7 @@ pub unsafe fn two_run_preagg(
         }? {
             return Ok(false);
         }
-        let mut rio = CTgvIo::default().integers(&[10]).pointers(&[plan_at(a)]);
+        let mut rio = CTgvIo::default().integers(&[10]).ptrs((plan_at(a),));
         unsafe { two_call(TWO_OP_EXTPLAN, &mut rio, eb_i) }?;
         let [rewrite_id, ..] = rio.u;
         Ok(rewrite_id == 0)
@@ -349,7 +349,7 @@ pub unsafe fn two_run_preagg(
                 if !unsafe { pg_bms_is_member(a, eligible) } {
                     continue;
                 }
-                let mut rio = CTgvIo::default().integers(&[10]).pointers(&[plan_at(a)]);
+                let mut rio = CTgvIo::default().integers(&[10]).ptrs((plan_at(a),));
                 unsafe { two_call(TWO_OP_EXTPLAN, &mut rio, eb) }?;
                 let [rewrite_id, ..] = rio.u;
                 if rewrite_id == 0 {
@@ -377,7 +377,7 @@ pub unsafe fn two_run_preagg(
     let mut rem_ids: *mut c_void = ptr::null_mut();
     let mut bailed = false;
 
-    let mut cio = CTgvIo::default().integers(&[0]).pointers(&[st_ptr]);
+    let mut cio = CTgvIo::default().integers(&[0]).ptrs((st_ptr,));
     unsafe { two_call(TWO_OP_STATE_CSS, &mut cio, eb) }?;
     let [_, custom_plans, descriptor, ..] = cio.p;
     let custom_ps = custom_plans;
@@ -407,7 +407,7 @@ pub unsafe fn two_run_preagg(
                 if !unique_spine {
                     for a in 0..narms {
                         if unsafe { pg_bms_is_member(a, eligible) } {
-                            let mut rio = CTgvIo::default().integers(&[10]).pointers(&[plan_at(a)]);
+                            let mut rio = CTgvIo::default().integers(&[10]).ptrs((plan_at(a),));
                             unsafe { two_call(TWO_OP_EXTPLAN, &mut rio, eb) }?;
                             let [rewrite_id, ..] = rio.u;
                             if rewrite_id != 0
@@ -451,12 +451,12 @@ pub unsafe fn two_run_preagg(
                 }?;
                 let mut pio = CTgvIo::default()
                     .integers(&[11, i64::from(pair_sub_ecol)])
-                    .pointers(&[
+                    .ptrs((
                         ists[pair_a0 as usize],
                         plan_at(pair_a0),
                         plan_at(pair_a1),
-                        st.gcx.cast(),
-                    ])
+                        st.gcx,
+                    ))
                     .flags(&[rok]);
                 unsafe { two_call(TWO_OP_EXTPLAN, &mut pio, eb) }?;
             }
@@ -528,13 +528,13 @@ pub unsafe fn two_run_preagg(
                 }
                 let mut bio = CTgvIo::default()
                     .integers(&[12, i64::from(a)])
-                    .pointers(&[
+                    .ptrs((
                         st_ptr,
                         ists[a as usize],
                         plan_at(a),
-                        (&raw mut data_bailed).cast(),
-                        hash.cast(),
-                    ])
+                        (&raw mut data_bailed),
+                        hash,
+                    ))
                     .flags(&[run_preagg]);
                 unsafe { two_call(TWO_OP_EXTPLAN, &mut bio, eb) }?;
                 if run_preagg {
@@ -549,7 +549,7 @@ pub unsafe fn two_run_preagg(
                     |f: *mut TwoFold, eb_in: *mut SiftErrBuf| -> Result<bool, SiftStatus> {
                         let mut bnc = CTgvIo::default()
                             .integers(&[13])
-                            .pointers(&[plan_at(a)])
+                            .ptrs((plan_at(a),))
                             .flags(&[dec.bail_no_cube]);
                         unsafe { two_call(TWO_OP_EXTPLAN, &mut bnc, eb_in) }?;
                         unsafe {
@@ -573,13 +573,9 @@ pub unsafe fn two_run_preagg(
                         if fold.is_null() {
                             fold = unsafe { two_open_fold_inner(st_ptr, eb) }?;
                         }
-                        let mut r0 = CTgvIo::default()
-                            .integers(&[10])
-                            .pointers(&[plan_at(pair_a0)]);
+                        let mut r0 = CTgvIo::default().integers(&[10]).ptrs((plan_at(pair_a0),));
                         unsafe { two_call(TWO_OP_EXTPLAN, &mut r0, eb) }?;
-                        let mut r1 = CTgvIo::default()
-                            .integers(&[10])
-                            .pointers(&[plan_at(pair_a1)]);
+                        let mut r1 = CTgvIo::default().integers(&[10]).ptrs((plan_at(pair_a1),));
                         unsafe { two_call(TWO_OP_EXTPLAN, &mut r1, eb) }?;
                         unsafe {
                             let [left_id, ..] = r0.u;
@@ -602,7 +598,7 @@ pub unsafe fn two_run_preagg(
                 } else if dec.mode == 3 {
                     let mut m3 = CTgvIo::default()
                         .integers(&[22])
-                        .pointers(&[st_ptr, plan_at(a), scan_desc])
+                        .ptrs((st_ptr, plan_at(a), scan_desc))
                         .flags(&[st.ndims == 1 && dk0 == TWO_DIM_SPINE_LEFT, dec.bail_no_cube]);
                     unsafe { two_call(TWO_OP_EXEC, &mut m3, eb) }?;
                     let [_, _, _, spec_ptr, fold_ptr, ..] = m3.p;

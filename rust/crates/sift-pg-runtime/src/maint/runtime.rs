@@ -123,10 +123,7 @@ pub extern "C" fn sift_maint_table() -> *mut c_void {
     let mut tbl = ptr::null_mut();
     pg_call(|| {
         let mut a = super::maint_args(
-            &[
-                core::ptr::null_mut(),
-                c"sift_maint".as_ptr().cast_mut().cast(),
-            ],
+            (ptr::null_mut::<c_void>(), c"sift_maint".as_ptr().cast_mut()),
             &[],
             &[0],
         );
@@ -236,7 +233,7 @@ pub unsafe extern "C" fn sift_maint_check_async(
 ) -> bool {
     let mut ok = false;
     pg_call(|| {
-        let mut a = super::maint_args(&[], &[21, 0, core::mem::size_of::<c_int>() as u64], &[2]);
+        let mut a = super::maint_args((), &[21, 0, core::mem::size_of::<c_int>() as u64], &[2]);
         leaf_op(4, &mut a)?;
         let p = a.u[1] as usize as *mut c_int;
         if !p.is_null() {
@@ -293,7 +290,7 @@ pub(super) fn reload_config() -> bool {
         return false;
     }
     pg_call(|| {
-        let mut a = super::maint_args(&[], &[0, 0], &[8]);
+        let mut a = super::maint_args((), &[0, 0], &[8]);
         leaf_op(3, &mut a)
     });
     true
@@ -533,7 +530,7 @@ pub fn sift_maint_blocker_reason() -> *const c_char {
     let mut reset_off = false;
     if !lreg && !m.is_null() {
         pg_call(|| {
-            let mut a = super::maint_args(&[], &[22], &[2]);
+            let mut a = super::maint_args((), &[22], &[2]);
             leaf_op(4, &mut a)?;
             reset_off = a.u[1] != 0;
             Ok(())

@@ -74,13 +74,18 @@ unsafe fn run_upper_arms_rs(
     ex: *mut c_void,
 ) {
     unsafe {
-        if sift_query_touches_sift(r) {
-            let _ = super::plan::count_upper_paths(r, i64::from(st), in_rel, out_rel);
-            sift_agg_upper_paths(r, st as u32, in_rel, out_rel, ex);
-            sift_agg_live_upper_paths(r, st, in_rel, out_rel, ex);
+        if sift_query_touches_sift(r.cast()) {
+            let _ = super::plan::count_upper_paths(
+                r.cast(),
+                i64::from(st),
+                in_rel.cast(),
+                out_rel.cast(),
+            );
+            sift_agg_upper_paths(r.cast(), st as u32, in_rel.cast(), out_rel.cast(), ex);
+            sift_agg_live_upper_paths(r.cast(), st, in_rel.cast(), out_rel.cast(), ex);
         }
         if st == pg_layout().upperrel_group_agg {
-            sift_agg_live_outer_paths(r, st, in_rel, out_rel, ex);
+            sift_agg_live_outer_paths(r.cast(), st, in_rel.cast(), out_rel.cast(), ex);
         }
     }
 }
@@ -111,10 +116,10 @@ pub unsafe extern "C" fn sift_maint_worker_failed(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bm25_v_step_store_rs(bv_raw: *mut c_void) {
     crate::index_access::pg_call(ptr::null_mut(), || {
-        let idx = unsafe { *bv_raw.cast::<*mut c_void>() };
+        let idx = unsafe { *bv_raw.cast::<*mut sift_abi::HostRel>() };
         pg_try(|| unsafe {
-            crate::bm25_host::sift_store_verify(idx);
-            let snap = crate::bm25_host::sift_dir_read(idx);
+            crate::bm25_host::sift_store_verify(idx.cast());
+            let snap = crate::bm25_host::sift_dir_read(idx.cast());
             *bv_raw.cast::<*mut c_void>().add(1) = snap.cast();
             let mut cfg = SiftAnalyzerConfig::zeroed();
             crate::pg_misc_api::sift_analyzer_config_from_index(idx, &mut cfg);
@@ -336,7 +341,7 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
                 sift_agg_refuse_leave_level(prev_level);
                 return true;
             }
-            if sift_query_touches_sift(r) {
+            if sift_query_touches_sift(r.cast()) {
                 run_upper_arms_rs(r, st, in_rel, out_rel, ex);
             } else {
                 if st == pg_layout().upperrel_group_agg && is_base_rel {
@@ -349,14 +354,14 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
                     );
                 }
                 if st == pg_layout().upperrel_group_agg {
-                    sift_agg_live_outer_paths(r, st, in_rel, out_rel, ex);
+                    sift_agg_live_outer_paths(r.cast(), st, in_rel.cast(), out_rel.cast(), ex);
                 }
             }
             sift_agg_refuse_leave_level(prev_level);
             false
         })?;
         if !done {
-            super::plan::upper_paths_post(r, i64::from(st), in_rel, out_rel)?;
+            super::plan::upper_paths_post(r.cast(), i64::from(st), in_rel.cast(), out_rel.cast())?;
         }
         Ok(())
     });

@@ -6,7 +6,7 @@ use crate::guard::{host_try, opt_slice};
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_keystore::{
     SIFT_KEYSTORE_FORMAT_MINOR, SIFT_KEYSTORE_MAX_CODES, SIFT_KEYSTORE_META_FLAG, VRUN_MAX_BYTES,
     VRUN_MERGE_ABOVE, VRUN_MERGE_WIDTH, VRunHead,
@@ -496,7 +496,7 @@ pub unsafe extern "C" fn sift_rs_ks_intern(
 /// # Safety
 /// `old` is readable for `nold`; `ext_out` has room for `nold * (SIFT_MAX_EXTENTS + 1)`.
 pub unsafe extern "C" fn sift_rs_ks_collect_old_extents(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     old: *const CSiftSegEntry,
     nold: c_int,
     ext_out: *mut CSiftExtent,

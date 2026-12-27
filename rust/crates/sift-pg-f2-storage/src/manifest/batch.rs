@@ -18,7 +18,7 @@ use super::mf_io::{sift_mf_pg_take_preferred_page_try, write_image_inner};
 
 struct ManifestBatchHandle {
     state: ManifestBatchState,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     pending: u32,
     committed: *mut bool,
     owned: *mut c_void,
@@ -60,7 +60,7 @@ impl ManifestBatchHandle {
 /// # Safety
 /// `rel`, `before`, and `anchor` must be valid pointers.
 pub unsafe fn sift_rs_mf_batch_new(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     before: *const SiftPartitionEntry,
     version: u64,
     key_sig: u32,
@@ -160,7 +160,7 @@ pub unsafe fn sift_rs_mf_batch_flush_final(
 /// `ptr` is a live `ManifestBatchHandle`; non-null output pointers are writable.
 pub unsafe fn sift_rs_mf_batch_state(
     ptr: *const c_void,
-    out_rel: *mut *mut c_void,
+    out_rel: *mut *mut sift_abi::HostRel,
     out_pending: *mut u32,
     out_committed: *mut *mut bool,
     out_owned: *mut *mut c_void,

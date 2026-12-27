@@ -270,7 +270,7 @@ pub struct CTidHashBuild {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CPartRowsWriter {
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRel,
     pub part_id: u32,
     pub part_gen: u64,
     pub level: u16,
@@ -566,7 +566,8 @@ pub struct CGranuleSummaryState {
 #[derive(Copy, Clone, Debug)]
 pub struct CPartAdmission {
     pub started: i64,
-    pub before_write: Option<unsafe extern "C" fn(*mut c_void, u64, *mut c_void) -> bool>,
+    pub before_write:
+        Option<unsafe extern "C" fn(*mut sift_abi::HostRel, u64, *mut c_void) -> bool>,
     pub arg: *mut c_void,
 }
 

@@ -86,7 +86,7 @@ pub(crate) unsafe fn sift_agg_cells_attr_input_ok(col: *const CSiftAggCol) -> bo
 
 #[inline]
 pub(crate) unsafe fn sift_preagg_part_open(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const sift_pg_f2_storage::storage::abi::structs::CSiftPart,
 ) -> *const c_void {
     unsafe {
@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_preagg_bind_save_layout(
 
 #[inline]
 pub(crate) unsafe fn sift_part_open_desc(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     d: *const sift_pg_f2_storage::storage::abi::SiftPartDesc,
     part_id: u32,
 ) -> *mut sift_pg_f2_storage::storage::abi::structs::CSiftPart {

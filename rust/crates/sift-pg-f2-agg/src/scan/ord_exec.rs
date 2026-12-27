@@ -140,12 +140,12 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
     let rows_base = unsafe { rd_off::<*mut u8>(c, OFF_C_ROWS) };
     let recheck_all = unsafe { rd_off::<bool>(s, OFF_S_RECHECK_ALL) };
     let nkey = unsafe { rd_off::<c_int>(os, OFF_OS_NKEY) }.max(0) as usize;
-    let key_leaf = unsafe { os.cast::<u8>().add(OFF_OS_KEY_LEAF).cast::<c_int>() };
+    let key_leaf = unsafe { os.byte_add(OFF_OS_KEY_LEAF).cast::<c_int>() };
     let nrowcmp = unsafe { rd_off::<c_int>(s, OFF_S_NROWCMP) }.max(0) as usize;
     let nret = unsafe { rd_off::<c_int>(s, OFF_S_NRET) }.max(0) as usize;
-    let ret_leaf = unsafe { s.cast::<u8>().add(OFF_S_RET_LEAF).cast::<c_int>() };
-    let ret_att = unsafe { s.cast::<u8>().add(OFF_S_RET_ATT).cast::<c_int>() };
-    let ret_slot = unsafe { os.cast::<u8>().add(OFF_OS_RET_SLOT).cast::<c_int>() };
+    let ret_leaf = unsafe { s.byte_add(OFF_S_RET_LEAF).cast::<c_int>() };
+    let ret_att = unsafe { s.byte_add(OFF_S_RET_ATT).cast::<c_int>() };
+    let ret_slot = unsafe { os.byte_add(OFF_OS_RET_SLOT).cast::<c_int>() };
     let schema = unsafe { &*rd_off::<*const CSiftColSchema>(os, OFF_OS_SCHEMA) };
     let itupdesc = unsafe { rd_off::<*const c_void>(s, OFF_S_ITUPDESC) };
     let words = (b.n.max(0) as usize).div_ceil(64);
@@ -178,8 +178,8 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
                     break;
                 }
                 let rb = unsafe { s.cast::<u8>().add(OFF_S_ROWCMP + j * ROW_BOUND_SIZE) };
-                let rb_op = unsafe { rd_off::<u32>(rb.cast(), 0) };
-                let rb_n = unsafe { rd_off::<c_int>(rb.cast(), 4) }.max(0) as usize;
+                let rb_op = unsafe { rd_off::<u32>(rb, 0) };
+                let rb_n = unsafe { rd_off::<c_int>(rb, 4) }.max(0) as usize;
                 let mut cmp = 0i32;
                 for k in 0..rb_n {
                     if cmp != 0 {
@@ -189,7 +189,7 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
                         acc = false;
                         break;
                     }
-                    let rv = unsafe { rd_off::<i64>(rb.add(8 + k * 40 + 8).cast(), 0) };
+                    let rv = unsafe { rd_off::<i64>(rb.add(8 + k * 40 + 8), 0) };
                     cmp = if o.key[k] < rv {
                         -1
                     } else if o.key[k] > rv {
@@ -327,7 +327,7 @@ pub(crate) unsafe fn ord_cur_load_impl(
                     wr_off(
                         s,
                         OFF_S_SINK_LEAVES,
-                        os.cast::<u8>().add(OFF_OS_ALL_LEAVES).cast::<c_int>(),
+                        os.byte_add(OFF_OS_ALL_LEAVES).cast::<c_int>(),
                     );
                     wr_off(
                         s,
@@ -335,11 +335,11 @@ pub(crate) unsafe fn ord_cur_load_impl(
                         rd_off::<c_int>(os, OFF_OS_NALL_LEAVES),
                     );
                 }
-                sift_f2as_pg_ord_scan_slab(rel, s, f, schema, e, l0_head, px, snap, err);
+                sift_f2as_pg_ord_scan_slab(rel.cast(), s, f, schema, e, l0_head, px, snap, err);
                 wr_off(
                     s,
                     OFF_S_SINK_LEAVES,
-                    os.cast::<u8>().add(OFF_OS_LEAVES).cast::<c_int>(),
+                    os.byte_add(OFF_OS_LEAVES).cast::<c_int>(),
                 );
                 wr_off(s, OFF_S_NSINK_LEAVES, rd_off::<c_int>(os, OFF_OS_NLEAVES));
                 wr_off(c, OFF_C_SLAB_SORTING, false);
@@ -351,7 +351,9 @@ pub(crate) unsafe fn ord_cur_load_impl(
                 }
             }
         } else {
-            unsafe { sift_f2as_pg_ord_scan_slab(rel, s, f, schema, e, l0_head, px, snap, err) };
+            unsafe {
+                sift_f2as_pg_ord_scan_slab(rel.cast(), s, f, schema, e, l0_head, px, snap, err)
+            };
             if !err_failed(err) && sort_ptr.is_null() {
                 let nr = unsafe { rd_off::<c_int>(c, OFF_C_NROWS) };
                 if nr > 1 {
@@ -366,10 +368,24 @@ pub(crate) unsafe fn ord_cur_load_impl(
         let tv = unsafe { rd_off::<*const c_void>(c, OFF_C_TV) };
         let mver = unsafe { rd_off::<u64>(c, OFF_C_MANIFEST_VER) };
         let g = unsafe { ord_cur_granule(c, gi) };
-        unsafe { rescan_granule_impl(rel, s, rc, schema.cast(), pin, tv, mver, g, px, snap, err) };
+        unsafe {
+            rescan_granule_impl(
+                rel.cast(),
+                s,
+                rc,
+                schema.cast(),
+                pin,
+                tv,
+                mver,
+                g,
+                px,
+                snap,
+                err,
+            )
+        };
     } else {
         let g = unsafe { ord_cur_granule(c, gi) };
-        let pp = unsafe { c.cast::<u8>().add(OFF_C_PCX_PP).cast::<c_void>() };
+        let pp = unsafe { c.byte_add(OFF_C_PCX_PP).cast::<c_void>() };
         unsafe {
             wr_off(s, OFF_S_CANDS, rd_off::<*const c_void>(c, OFF_C_CANDS));
             wr_off(s, OFF_S_ROWWIN_LO, lo);
@@ -378,7 +394,7 @@ pub(crate) unsafe fn ord_cur_load_impl(
             wr_off(s, OFF_S_ROWWIN_FWD, fwd);
             wr_off(s, OFF_S_ROWWIN_END, if fwd { hi } else { lo });
             sift_f2as_pg_frontier_scan_span(
-                rel,
+                rel.cast(),
                 s,
                 schema.cast(),
                 pin,
@@ -492,7 +508,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
     let list = unsafe { &*rd_off::<*const CSiftPlanPartList>(plan, OFF_PLAN_PARTLISTS).add(iu) };
     let tv = unsafe { rd_off::<*const CSiftPartTailView>(plan, OFF_PLAN_TAILS).add(iu) };
     let mver = unsafe { rd_off::<u64>(plan, OFF_PLAN_MVER) };
-    let keys = unsafe { s.cast::<u8>().add(OFF_S_KEYS).cast::<c_void>() };
+    let keys = unsafe { s.byte_add(OFF_S_KEYS).cast::<c_void>() };
     if !unsafe { sift_f2_entry_overlaps(e.cast(), keys.cast()) } {
         return;
     }
@@ -501,7 +517,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
     } else {
         0
     };
-    let time_ptr = unsafe { s.cast::<u8>().add(OFF_S_TIME).cast::<CF2TimeWin>() };
+    let time_ptr = unsafe { s.byte_add(OFF_S_TIME).cast::<CF2TimeWin>() };
     let win = unsafe { sift_f2_time_window_clean_flags(cd_flags, time_ptr) };
     let in_window = unsafe {
         sift_pg_f2_storage::storage::part::prune::sift_f2_entry_meets_time(e.cast(), &win)
@@ -526,14 +542,21 @@ pub(crate) unsafe fn ord_part_cursors_impl(
     }
     let survey = unsafe { rd_off::<bool>(s, OFF_S_SURVEY) };
     let want_slab =
-        first == 0 && !survey && unsafe { sift_f2as_pg_slab_wanted(rel, s, e, tv, err) };
+        first == 0 && !survey && unsafe { sift_f2as_pg_slab_wanted(rel.cast(), s, e, tv, err) };
     if err_failed(err) {
         unsafe { sift_r3_pg_mcxt_switch(old) };
         return;
     }
     if in_window || want_slab {
         let px = unsafe {
-            sift_f2as_pg_pending_head(rel, (*e).part_id, (*tv).pd_head, snap, staged_px, err)
+            sift_f2as_pg_pending_head(
+                rel.cast(),
+                (*e).part_id,
+                (*tv).pd_head,
+                snap,
+                staged_px,
+                err,
+            )
         };
         if err_failed(err) {
             unsafe { sift_r3_pg_mcxt_switch(old) };
@@ -575,8 +598,9 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                 wr_off(c, OFF_C_MANIFEST_VER, mver);
                 wr_off(os, OFF_OS_NCUR, ncur + 1);
             }
-            let pin =
-                unsafe { sift_f2as_pg_pin_open(rel, d, (*e).part_id as u32, true, false, err) };
+            let pin = unsafe {
+                sift_f2as_pg_pin_open(rel.cast(), d, (*e).part_id as u32, true, false, err)
+            };
             if err_failed(err) || pin.is_null() {
                 break;
             }
@@ -587,7 +611,9 @@ pub(crate) unsafe fn ord_part_cursors_impl(
             let cached = nspans > 0
                 && win_rows >= u64::from(unsafe { (*d).nrows })
                 && !rc.is_null()
-                && unsafe { rescan_part_ok_impl(rel, e.cast(), tv.cast(), mver, pin.cast(), err) };
+                && unsafe {
+                    rescan_part_ok_impl(rel.cast(), e.cast(), tv.cast(), mver, pin.cast(), err)
+                };
             if err_failed(err) {
                 break;
             }
@@ -633,7 +659,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
             if ngran == 0 {
                 unsafe {
                     sift_f2as_pg_pin_slot_detach(
-                        c.cast::<u8>().add(OFF_C_PIN_SLOT).cast(),
+                        c.byte_add(OFF_C_PIN_SLOT).cast(),
                         rd_off::<*mut c_void>(c, OFF_C_PIN),
                     );
                     wr_off(os, OFF_OS_NCUR, ncur);
@@ -663,9 +689,9 @@ pub(crate) unsafe fn ord_begin_init_impl(
         unsafe { sift_r3_pg_mcxt_switch(old) };
         return ptr::null_mut();
     }
-    let f = unsafe { sift_f2as_pg_f2_rel(rel, err) };
+    let f = unsafe { sift_f2as_pg_f2_rel(rel.cast(), err) };
     let cr = if !err_failed(err) {
-        unsafe { sift_f2as_pg_col_rel(rel, false, ptr::null_mut(), err) }
+        unsafe { sift_f2as_pg_col_rel(rel.cast(), false, ptr::null_mut(), err) }
     } else {
         ptr::null()
     };
@@ -709,15 +735,15 @@ pub(crate) unsafe fn ord_begin_init_impl(
         wr_off(os, OFF_OS_PCX, pcx);
         wr_off(os, OFF_OS_ROWCX, rowcx);
     }
-    let leaves = unsafe { os.cast::<u8>().add(OFF_OS_LEAVES).cast::<c_int>() };
-    let nleaves = unsafe { os.cast::<u8>().add(OFF_OS_NLEAVES).cast::<c_int>() };
-    let all_leaves = unsafe { os.cast::<u8>().add(OFF_OS_ALL_LEAVES).cast::<c_int>() };
-    let nall_leaves = unsafe { os.cast::<u8>().add(OFF_OS_NALL_LEAVES).cast::<c_int>() };
-    let byref_leaves = unsafe { os.cast::<u8>().add(OFF_OS_BYREF_LEAVES).cast::<c_int>() };
-    let nbyref_leaves = unsafe { os.cast::<u8>().add(OFF_OS_NBYREF_LEAVES).cast::<c_int>() };
-    let kl_arr = unsafe { os.cast::<u8>().add(OFF_OS_KEY_LEAF).cast::<c_int>() };
-    let desc_arr = unsafe { os.cast::<u8>().add(OFF_OS_DESC).cast::<bool>() };
-    let nf_arr = unsafe { os.cast::<u8>().add(OFF_OS_NULLS_FIRST).cast::<bool>() };
+    let leaves = unsafe { os.byte_add(OFF_OS_LEAVES).cast::<c_int>() };
+    let nleaves = unsafe { os.byte_add(OFF_OS_NLEAVES).cast::<c_int>() };
+    let all_leaves = unsafe { os.byte_add(OFF_OS_ALL_LEAVES).cast::<c_int>() };
+    let nall_leaves = unsafe { os.byte_add(OFF_OS_NALL_LEAVES).cast::<c_int>() };
+    let byref_leaves = unsafe { os.byte_add(OFF_OS_BYREF_LEAVES).cast::<c_int>() };
+    let nbyref_leaves = unsafe { os.byte_add(OFF_OS_NBYREF_LEAVES).cast::<c_int>() };
+    let kl_arr = unsafe { os.byte_add(OFF_OS_KEY_LEAF).cast::<c_int>() };
+    let desc_arr = unsafe { os.byte_add(OFF_OS_DESC).cast::<bool>() };
+    let nf_arr = unsafe { os.byte_add(OFF_OS_NULLS_FIRST).cast::<bool>() };
     for k in 0..nkey.max(0) as usize {
         let kl = c_int::from(unsafe { (*f).key_cols[k] });
         let sf = u32::from(unsafe { (*f).spec.sort_flags[k] });
@@ -731,9 +757,9 @@ pub(crate) unsafe fn ord_begin_init_impl(
     }
     let nret = unsafe { rd_off::<c_int>(s, OFF_S_NRET) }.max(0) as usize;
     let itupdesc = unsafe { rd_off::<*const c_void>(s, OFF_S_ITUPDESC) };
-    let ret_att = unsafe { s.cast::<u8>().add(OFF_S_RET_ATT).cast::<c_int>() };
-    let ret_leaf = unsafe { s.cast::<u8>().add(OFF_S_RET_LEAF).cast::<c_int>() };
-    let ret_slot = unsafe { os.cast::<u8>().add(OFF_OS_RET_SLOT).cast::<c_int>() };
+    let ret_att = unsafe { s.byte_add(OFF_S_RET_ATT).cast::<c_int>() };
+    let ret_leaf = unsafe { s.byte_add(OFF_S_RET_LEAF).cast::<c_int>() };
+    let ret_slot = unsafe { os.byte_add(OFF_OS_RET_SLOT).cast::<c_int>() };
     let mut itup_ok = true;
     let mut nret_byval = 0i32;
     for (j, &att) in unsafe { sift_pg_base::guard::opt_slice(ret_att, nret) }
@@ -789,7 +815,14 @@ pub(crate) unsafe fn ord_begin_init_impl(
     } else {
         let mut staged_px = ptr::null();
         unsafe {
-            sift_f2as_pg_stage_plan_init(rel, snap, scx, &mut staged_px, ptr::null_mut(), err);
+            sift_f2as_pg_stage_plan_init(
+                rel.cast(),
+                snap,
+                scx,
+                &mut staged_px,
+                ptr::null_mut(),
+                err,
+            );
         }
         if err_failed(err) {
             unsafe { sift_r3_pg_mcxt_switch(old) };
@@ -810,7 +843,7 @@ pub(crate) unsafe fn ord_begin_init_impl(
         }
         let mut plo = 0i32;
         let mut phi = -1i32;
-        let plan = unsafe { sift_f2as_pg_scan_plan_get(rel, s, &mut plo, &mut phi, err) };
+        let plan = unsafe { sift_f2as_pg_scan_plan_get(rel.cast(), s, &mut plo, &mut phi, err) };
         if err_failed(err) {
             unsafe { sift_r3_pg_mcxt_switch(old) };
             return ptr::null_mut();

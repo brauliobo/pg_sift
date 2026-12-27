@@ -5,7 +5,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::probe_write::{GranuleScanRunC, PendDelRecC, ProbeDeadHitC};
 use sift_host::SiftError;
 
@@ -34,7 +34,7 @@ pub(super) use crate::host::CIndexBulkDeleteResult;
 
 #[repr(C)]
 struct WrApplyCtx {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec: *const c_void,
     stats: *mut c_void,
     slots: Vec<CSiftPartitionEntry>,
@@ -55,7 +55,7 @@ unsafe extern "C" fn wr_apply_probe_cb(arg: *mut c_void, hits: *const ProbeDeadH
             &mut eb,
         );
         if st != SiftStatus::Ok {
-            crate::f2::storage::abi::sift_pg_raise_status(ctx.rel, st, &eb);
+            crate::f2::storage::abi::sift_pg_raise_status(ctx.rel.cast(), st, &eb);
         }
     }
 }
@@ -64,7 +64,7 @@ struct WrDeadBuf {
     recs: Vec<PendDelRecC>,
     probe_tids: Vec<u64>,
     max: usize,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const CSiftPartitionEntry,
     spec: *const c_void,
     stats: *mut CIndexBulkDeleteResult,
@@ -220,8 +220,8 @@ impl Drop for ProbeEnvGuard {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn wr_probe_index_parts_rs(
-    rel: *mut c_void,
-    heap: *mut c_void,
+    rel: *mut HostRel,
+    heap: *mut HostRel,
     stats_raw: *mut c_void,
     cb: *const c_void,
     cb_state: *mut c_void,
@@ -522,7 +522,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn wr_offer_part_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     d: *const CSiftPartDesc,
     cb: *const c_void,
@@ -809,7 +809,7 @@ pub(super) use super::bulkdel_host::wr_ambulkdelete_rs;
 
 unsafe extern "C" {
     fn f2e_vac_hash(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         part: *mut c_void,
         desc: *mut c_void,
         dir: *mut c_void,
@@ -827,7 +827,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn f2e_vac_sparse(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         entry: *mut c_void,
         desc: *mut c_void,
         remap: *mut c_void,
@@ -842,15 +842,15 @@ unsafe extern "C" {
     ) -> SiftStatus;
     fn f2e_vac_progress(scanned: u64);
     fn f2e_vac_remap(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         entry: *mut c_void,
         version: u64,
         remap: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn f2e_vac_prepare(
-        rel: *mut c_void,
-        heap: *mut c_void,
+        rel: *mut sift_abi::HostRel,
+        heap: *mut sift_abi::HostRel,
         callback: *mut c_void,
         arg: *mut c_void,
         validate: bool,

@@ -11,7 +11,7 @@ use crate::host::sift_part_read_section;
 use crate::f2::preagg::api::cd_stamp::sift_part_open_desc;
 #[inline]
 unsafe fn sift_part_write(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_in: *const CPartIn,
 ) -> crate::shared::SiftPartDesc {
     unsafe {
@@ -178,7 +178,7 @@ unsafe extern "C" fn contrib_remap_code(arg: *const c_void, leaf: u16, code: u32
 }
 
 unsafe fn extract_part_key_bounds(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     pa: *const CPreaggPart,
     lo: *mut SiftPreaggKeyBoundC,
     hi: *mut SiftPreaggKeyBoundC,
@@ -203,8 +203,7 @@ unsafe fn extract_part_key_bounds(
         let first = &*gran.cells.cast::<crate::shared::SiftPreaggGroupHdr>();
         let last = &*gran
             .cells
-            .cast::<u8>()
-            .add(((gran.ncells - 1) as usize) * csz)
+            .byte_add(((gran.ncells - 1) as usize) * csz)
             .cast::<crate::shared::SiftPreaggGroupHdr>();
         (*lo).dim_null_mask = u32::from(first.dim_null_mask);
         (*lo).ndims = u32::from(cd.ndims);
@@ -218,7 +217,7 @@ unsafe fn extract_part_key_bounds(
 }
 
 unsafe fn merge_contrib_parts(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     si: &CContribSpecInfo,
     src_parts: *const *const c_void,
     nm: c_int,
@@ -327,7 +326,7 @@ unsafe fn merge_contrib_parts(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn build_contrib_node(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     si: &CContribSpecInfo,
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,

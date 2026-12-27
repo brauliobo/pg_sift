@@ -24,8 +24,8 @@ pub(super) unsafe fn check_unique(
         sort.n_participants = nparticipants;
         let mut u = ptr::null_mut();
         sift_r3_bld_unique_begin_try(
-            b.heap(),
-            b.index(),
+            b.heap().cast(),
+            b.index().cast(),
             1,
             (sort as *mut CSortCoordinateData).cast(),
             &mut u,
@@ -72,7 +72,7 @@ pub(super) unsafe fn leader_end(
 }
 
 pub unsafe fn sift_r3_f2_build_workers(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     info: *mut c_void,
     out: &mut c_int,
     err: *mut SiftErrBuf,
@@ -94,8 +94,8 @@ pub unsafe fn sift_r3_f2_build_workers(
 }
 
 pub unsafe fn sift_r3_f2_build_par(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     info: *mut c_void,
     leader: *mut c_void,
     res: *mut CIndexBuildResult,
@@ -163,7 +163,7 @@ pub unsafe fn sift_r3_f2_build_par(
                 if lay.staged {
                     let seg = sift_r3_par_pcxt_seg((*ldr).pcxt);
                     sift_r3_par_dsa_attach_in_place_try(
-                        sh_ptr.cast::<u8>().add(lay.dsa_offset).cast(),
+                        sh_ptr.byte_add(lay.dsa_offset).cast(),
                         seg,
                         &mut dsa,
                     )?;
@@ -234,10 +234,7 @@ pub unsafe fn sift_r3_f2_build_par(
                     sift_r3_par_barrier_finish(&mut phase);
                     stage_merge_and_note_tiny(sh, leader)?;
                     if !fz.is_null() {
-                        let splits = sh_ptr
-                            .cast::<u8>()
-                            .add(sh.range_offset)
-                            .cast::<CBuildRange>();
+                        let splits = sh_ptr.byte_add(sh.range_offset).cast::<CBuildRange>();
                         sift_r3_par_fuse_par_leader_try(
                             fz,
                             sh.fileset.as_mut_ptr(),
@@ -447,17 +444,14 @@ pub unsafe fn sift_r3_f2_build_worker(
 
         let body = (|| -> Result<(), SiftError> {
             if ranged {
-                let splits = sh_ptr
-                    .cast::<u8>()
-                    .add(sh.range_offset)
-                    .cast::<CBuildRange>();
+                let splits = sh_ptr.byte_add(sh.range_offset).cast::<CBuildRange>();
                 sift_r3_f2_build_use_ranges(bs, splits, sh.range_count);
                 sift_r3_f2_build_use_range_out(bs, range_out_of(sh_ptr));
                 sift_r3_f2_build_share(bs, ptr::null_mut(), &mut sh.gens, ptr::null_mut());
                 sift_r3_par_fileset_attach_try(sh.fileset.as_mut_ptr(), seg)?;
                 sift_r3_par_tranche_register(sh.dsa_tranche, true);
                 sift_r3_par_dsa_attach_in_place_try(
-                    sh_ptr.cast::<u8>().add(sh.dsa_offset).cast(),
+                    sh_ptr.byte_add(sh.dsa_offset).cast(),
                     seg,
                     &mut dsa,
                 )?;
@@ -486,7 +480,7 @@ pub unsafe fn sift_r3_f2_build_worker(
                 sift_r3_f2_build_share(bs, hand, &mut sh.gens, sh.commit_lock.as_mut_ptr().cast());
             }
             if sh.sort_offset != 0 {
-                sort.sharedsort = sh_ptr.cast::<u8>().add(sh.sort_offset).cast();
+                sort.sharedsort = sh_ptr.byte_add(sh.sort_offset).cast();
                 sift_r3_par_tuplesort_attach_try(sort.sharedsort, seg)?;
             }
             sift_r3_par_barrier_join(&mut phase, sh.phase.as_mut_ptr(), ptr::null_mut());

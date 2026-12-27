@@ -4,7 +4,7 @@ use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::bm::{SIFT_PAGE_PAYLOAD, SIFT_SEC_POSTINGS, SIFT_SEG_DIRTY, SIFT_SEG_IMMUTABLE};
 use crate::bm25::SiftSegEntry;
@@ -55,7 +55,7 @@ pub unsafe fn sift_rs_seg_read(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_cseg_open(
-    index: *mut c_void,
+    index: *mut HostRel,
     entry: *const SiftSegEntry,
     mcxt: *mut HostMemCtx,
     out: *mut *mut SiftColSegmentC,
@@ -260,7 +260,7 @@ pub unsafe fn sift_col_dir_family(snap: *mut c_void, scope: bool) {
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_dir_read(
-    index: *mut c_void,
+    index: *mut HostRel,
     kind: c_int,
     scope: bool,
     keys: *const c_void,
@@ -274,7 +274,7 @@ pub unsafe fn sift_rs_col_dir_read(
         })?;
         if kind != 2 {
             // SAFETY: retires stale dictionary cache entries for full reads.
-            unsafe { sift_cdict_retire(index, snap) };
+            unsafe { sift_cdict_retire(index.cast(), snap) };
         }
         // SAFETY: filters family.
         unsafe { sift_col_dir_family(snap, scope) };
@@ -287,7 +287,7 @@ pub unsafe fn sift_rs_col_dir_read(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_dir_read_families(
-    index: *mut c_void,
+    index: *mut HostRel,
     entity: *mut *mut c_void,
     scope: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
@@ -298,7 +298,7 @@ pub unsafe fn sift_rs_col_dir_read_families(
         unsafe { sift_r3_dir_read(index, 1, ptr::null(), &mut ent, eb) }
     })?;
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_retire`.
-    unsafe { sift_cdict_retire(index, ent) };
+    unsafe { sift_cdict_retire(index.cast(), ent) };
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_dir_copy`.
     crate::guard::host_try(|eb| unsafe { sift_r3_dir_copy(ent, &mut scp, eb) })?;
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_col_dir_family`.

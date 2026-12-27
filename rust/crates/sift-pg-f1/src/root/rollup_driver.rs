@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::bm25::SiftSegEntry;
@@ -29,14 +29,14 @@ fn pop_req(db: u32, index: u32) -> Result<Option<RollupReqC>, SiftError> {
     let mut c = CpgCall::default()
         .u(0, u64::from(db))
         .u(1, u64::from(index))
-        .p(0, ptr::from_mut(&mut r).cast());
+        .p(0, ptr::from_mut(&mut r));
     ru_op(1, &mut c)?;
     Ok(c.b[0].then_some(r))
 }
 
 fn finish_req(r: &RollupReqC, done: bool, newgen: u64) -> Result<(), SiftError> {
     let mut c = CpgCall::default()
-        .p(0, ptr::from_ref(r).cast_mut().cast())
+        .p(0, ptr::from_ref(r).cast_mut())
         .b(0, done)
         .u(0, newgen);
     ru_op(2, &mut c)
@@ -50,7 +50,7 @@ fn remember_done(index: u32, seg_gen: u64, hash: u32) -> Result<(), SiftError> {
     ru_op(3, &mut c)
 }
 
-fn refresh_segment(index: *mut c_void, rgen: u64) -> Result<u64, SiftError> {
+fn refresh_segment(index: *mut HostRel, rgen: u64) -> Result<u64, SiftError> {
     let mut c = CpgCall::default().p(0, index);
     ru_op(7, &mut c)?;
     let (schema, policy, pagg, snap, segs_ptr, nsegs, minor) = (
@@ -70,12 +70,7 @@ fn refresh_segment(index: *mut c_void, rgen: u64) -> Result<u64, SiftError> {
             if s.seg_gen == rgen && s.kind == SIFT_SEG_IMMUTABLE {
                 let mut entry = *s;
                 let mut m = CpgCall::default()
-                    .p(0, index)
-                    .p(1, schema)
-                    .p(2, policy)
-                    .p(3, pagg)
-                    .p(4, ptr::from_mut(&mut entry).cast())
-                    .p(5, snap)
+                    .ptrs((index, schema, policy, pagg, ptr::from_mut(&mut entry), snap))
                     .i(0, minor);
                 ru_op(8, &mut m)?;
                 seg_gen = m.u[0];
@@ -84,7 +79,7 @@ fn refresh_segment(index: *mut c_void, rgen: u64) -> Result<u64, SiftError> {
         }
         Ok(())
     })();
-    let mut u = CpgCall::default().p(0, index).p(1, snap);
+    let mut u = CpgCall::default().ptrs((index, snap));
     let unl = ru_op(9, &mut u);
     res?;
     unl?;
@@ -110,14 +105,13 @@ pub unsafe extern "C" fn sift_rs_rollup_tx_body(
         let mut c = CpgCall::default()
             .u(0, u64::from(r.index))
             .u(1, u64::from(r.hash))
-            .p(0, name_slot.cast())
-            .p(1, rcx);
+            .ptrs((name_slot, rcx));
         ru_op(5, &mut c)?;
         let (index, eligible, start) = (c.p[2], c.b[0], c.i[0]);
         let mut seg_gen = 0u64;
         let mut ok = false;
         if eligible {
-            seg_gen = refresh_segment(index, r.seg_gen)?;
+            seg_gen = refresh_segment(index.cast(), r.seg_gen)?;
             ok = seg_gen != 0;
         }
         let mut fin = CpgCall::default().p(0, index).b(0, ok).i(0, start);
@@ -143,7 +137,7 @@ pub unsafe fn sift_rs_col_rollup_worker_main() -> Result<(), SiftError> {
     }
     let db = init.u[0] as u32;
     while let Some(req) = pop_req(db, 0)? {
-        let mut run = CpgCall::default().p(0, ptr::from_ref(&req).cast_mut().cast());
+        let mut run = CpgCall::default().p(0, ptr::from_ref(&req).cast_mut());
         ru_op(4, &mut run)?;
         if run.b[1] {
             finish_req(&req, false, 0)?;
@@ -166,7 +160,7 @@ pub unsafe extern "C" fn sift_rs_col_rollup_refresh(
 ) -> SiftStatus {
     ffi_guard!(eb, {
         let mut op = CpgCall::default()
-            .p(0, c"sift.col_rollup_refresh()".as_ptr().cast_mut().cast())
+            .p(0, c"sift.col_rollup_refresh()".as_ptr().cast_mut())
             .u(0, u64::from(index_oid));
         ru_op(10, &mut op)?;
         let (index, db, relid) = (op.p[1], op.u[1] as u32, op.u[3] as u32);
@@ -175,7 +169,7 @@ pub unsafe extern "C" fn sift_rs_col_rollup_refresh(
             let mut h = CpgCall::default().p(0, index);
             ru_op(15, &mut h)?;
             let seg_gen = if (h.u[0] as u32) == r.hash {
-                refresh_segment(index, r.seg_gen)?
+                refresh_segment(index.cast(), r.seg_gen)?
             } else {
                 0
             };
@@ -206,7 +200,7 @@ pub unsafe fn sift_rs_col_f1_refresh(
 ) -> SiftStatus {
     ffi_guard!(eb, {
         let mut op = CpgCall::default()
-            .p(0, c"sift.col_refresh()".as_ptr().cast_mut().cast())
+            .p(0, c"sift.col_refresh()".as_ptr().cast_mut())
             .u(0, u64::from(index_oid))
             .i(0, i64::from(limit))
             .b(0, true);
@@ -225,7 +219,7 @@ pub unsafe fn sift_rs_col_f1_refresh(
         let mut n: c_int = 0;
         let st_res = unsafe {
             sift_rs_col_rollup_stale_segs(
-                index,
+                index.cast(),
                 pagg,
                 segs,
                 nsegs as c_int,
@@ -244,7 +238,7 @@ pub unsafe fn sift_rs_col_f1_refresh(
         let mut done = 0i32;
         while visited < n && done < limit {
             ru_op(14, &mut CpgCall::default())?;
-            let seg_gen = refresh_segment(index, gens[visited as usize])?;
+            let seg_gen = refresh_segment(index.cast(), gens[visited as usize])?;
             if seg_gen != 0 {
                 remember_done(relid, seg_gen, hash)?;
                 done += 1;
@@ -264,7 +258,7 @@ pub unsafe fn sift_rs_col_f1_refresh(
 /// # Safety
 /// All pointers must be valid per C-ABI contract.
 pub unsafe fn sift_rs_col_caps_entry(
-    index: *mut c_void,
+    index: *mut HostRel,
     label_fn: LeafLabelFn,
     add_fn: ChoiceFn,
     ctx: *mut c_void,

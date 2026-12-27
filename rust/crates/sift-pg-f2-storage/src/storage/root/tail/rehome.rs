@@ -2,7 +2,7 @@ use core::ffi::{CStr, c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::tail_pass::rehome::{self, Collected, Counters, Host, Lock, Meta, Space, Stats};
 use sift_host::SiftError;
 
@@ -35,7 +35,7 @@ use crate::abi::SIFT_BUDGET_MAINT_MEM;
 use crate::f2::consts::SIFT_BLCKSZ;
 
 struct RehomeHost {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     locator: CRelFileLocator,
     pass: *mut c_void,
     window: *mut c_void,
@@ -47,7 +47,7 @@ struct RehomeHost {
 }
 
 impl RehomeHost {
-    unsafe fn new(rel: *mut c_void, pass: *mut c_void) -> Self {
+    unsafe fn new(rel: *mut HostRel, pass: *mut c_void) -> Self {
         Self {
             rel,
             // SAFETY: all POD structs.
@@ -448,7 +448,7 @@ impl Host for RehomeHost {
     }
 }
 
-pub(super) unsafe fn run_rehome_impl(rel: *mut c_void) -> Result<(bool, bool), SiftError> {
+pub(super) unsafe fn run_rehome_impl(rel: *mut HostRel) -> Result<(bool, bool), SiftError> {
     // SAFETY: testing phase counter (`rehome_run_visits`).
     unsafe { sift_f2s3_tail_visit(7) };
     let pass = unsafe { sift_f2s3_tail_mcxt_current() };
@@ -462,7 +462,7 @@ pub(super) unsafe fn run_rehome_impl(rel: *mut c_void) -> Result<(bool, bool), S
 
 /// # Safety
 /// `rel` and `meta` must be valid.
-pub unsafe fn sift_f2_reclaimable_blocks(rel: *mut c_void, meta: *const c_void, top: u32) -> u64 {
+pub unsafe fn sift_f2_reclaimable_blocks(rel: *mut HostRel, meta: *const c_void, top: u32) -> u64 {
     // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(rel, 0u64, |out, eb| {
@@ -479,7 +479,7 @@ pub unsafe fn sift_f2_reclaimable_blocks(rel: *mut c_void, meta: *const c_void, 
 
 /// # Safety
 /// `rel` must be a valid open PostgreSQL `Relation`.
-pub unsafe fn sift_f2_tail_rehome_settled(rel: *mut c_void) -> bool {
+pub unsafe fn sift_f2_tail_rehome_settled(rel: *mut HostRel) -> bool {
     // SAFETY: `sift_rehome_stats.reason` is null or a static C string.
     let reason = unsafe { (*sift_f2s3_tail_stats_ptr()).reason };
     if reason.is_null() {

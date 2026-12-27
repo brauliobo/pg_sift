@@ -10,7 +10,7 @@ use crate::scope::store::Phase;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::cfg_hooks::sift_rs_f2b_cfg_is_mem_leaf;
 use super::cfg_rt::col_meta;
@@ -96,8 +96,8 @@ pub(crate) unsafe fn sift_f2b_hook_mem_log_cache(_n: u32, _lookups: u32, _hits: 
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_mem_open_init(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     store_ptr: *const CF2Store,
     sc_ptr: *const CScopeCfgFull,
     write: bool,
@@ -371,7 +371,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
         } else {
             0
         };
-        let cd_flags = unsafe { *(p.tails.add(k as usize).cast::<u8>().add(76).cast::<u16>()) };
+        let cd_flags = unsafe { *(p.tails.add(k as usize).byte_add(76).cast::<u16>()) };
         let td = sc.time_leaf >= 0
             && if !unsafe { super::cfg_structs::sift_pg_rel_is_index(p.rel) } {
                 (cd_flags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1)) != 0
@@ -445,7 +445,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
                             want.as_mut_ptr(),
                         );
                     }
-                    let npatches = *(map.cast::<u8>().add(64).cast::<u32>());
+                    let npatches = *(map.byte_add(64).cast::<u32>());
                     let alloc_n =
                         u64::from(npatches).min(rem).max(1) as usize * core::mem::size_of::<u64>();
                     let mut rp: *mut c_void = ptr::null_mut();

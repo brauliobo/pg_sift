@@ -1,7 +1,7 @@
 //! Live C-ABI cutover for `src/col/f1/wbuf/arena.c`.
 
 use core::cell::RefCell;
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 

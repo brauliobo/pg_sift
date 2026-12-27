@@ -3,7 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{CRelFileLocator, pg_free};
 use crate::f2::storage::common::pg_rs_call;
@@ -62,11 +62,11 @@ unsafe fn enough_groups(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2s3_ord_withhold_rs(root: *mut c_void, rel: *mut c_void) {
+pub unsafe extern "C" fn sift_f2s3_ord_withhold_rs(root: *mut c_void, rel: *mut sift_abi::HostRel) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let mut bc = leaf::RootPlannerIndexes::default();
-            let st = leaf::f2r_planner_indexes(root, rel, &mut bc, eb);
+            let st = leaf::f2r_planner_indexes(root, rel.cast(), &mut bc, eb);
             if st != SiftStatus::Ok {
                 return st;
             }
@@ -91,11 +91,11 @@ pub unsafe extern "C" fn sift_f2s3_ord_withhold_rs(root: *mut c_void, rel: *mut 
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2s3_ord_pathlist_rs(root: *mut c_void, rel: *mut c_void) {
+pub unsafe extern "C" fn sift_f2s3_ord_pathlist_rs(root: *mut c_void, rel: *mut sift_abi::HostRel) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let mut c = leaf::RootOrderedPaths::default();
-            let st = leaf::f2r_ordered_paths(rel, &mut c, eb);
+            let st = leaf::f2r_ordered_paths(rel.cast(), &mut c, eb);
             if st != SiftStatus::Ok {
                 return st;
             }
@@ -120,7 +120,8 @@ pub unsafe extern "C" fn sift_f2s3_ord_pathlist_rs(root: *mut c_void, rel: *mut 
                     let mut ok = true;
                     for comp in 0..ncomp {
                         let mut cc = leaf::RootCompareTypes::default();
-                        let st = leaf::f2r_compare_types(root, rel, p, ri, comp, &mut cc, eb);
+                        let st =
+                            leaf::f2r_compare_types(root, rel.cast(), p, ri, comp, &mut cc, eb);
                         if st != SiftStatus::Ok {
                             out_st = st;
                             break 'outer;
@@ -162,7 +163,7 @@ pub unsafe extern "C" fn sift_f2s3_ord_pathlist_rs(root: *mut c_void, rel: *mut 
             }
             if out_st == SiftStatus::Ok {
                 for np in added {
-                    let st = leaf::f2r_add_path(rel, np, eb);
+                    let st = leaf::f2r_add_path(rel.cast(), np, eb);
                     if st != SiftStatus::Ok {
                         return st;
                     }
@@ -178,7 +179,7 @@ pub(super) unsafe fn cost_gather_rust(
     path: *mut c_void,
     inp: *mut CAmCostPgInput,
     sin: *mut CScatteredInArg,
-    rel_out: *mut *mut c_void,
+    rel_out: *mut *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -191,9 +192,9 @@ pub(super) unsafe fn cost_gather_rust(
             return st;
         }
         let irel = c0.irel;
-        *rel_out = irel;
+        *rel_out = irel.cast();
         crate::f2::storage::meta::plan::sift_meta_plan_cache_begin_glob(c0.glob);
-        let meta = crate::f2::storage::root::cache::sift_f2_manifest_meta_plan(irel);
+        let meta = crate::f2::storage::root::cache::sift_f2_manifest_meta_plan(irel.cast());
         let index_ncols = c0.ncols;
         let nkey = c0.nkeys;
         let lead_col = c0.lead_col;
@@ -220,7 +221,8 @@ pub(super) unsafe fn cost_gather_rust(
         let f_mark = c0.f_mark;
         let rel_tuples = c0.rel_tuples.max(1.0);
         let loc = core::ptr::read(
-            crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(irel).cast::<CRelFileLocator>(),
+            crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(irel.cast())
+                .cast::<CRelFileLocator>(),
         );
 
         let lead_corr = if has_pathkeys && has_sortopfamily {

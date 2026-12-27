@@ -456,14 +456,7 @@ unsafe fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), 
     let off = unsafe { sift_sw_tell(w.sw) };
     crate::guard::host_try(|eb| {
         // SAFETY: pointers and bounds validated by segment writer invariants.
-        unsafe {
-            sift_r3_sw_write(
-                w.sw,
-                w.buf.data.cast::<u8>().add(start).cast(),
-                unit_len,
-                eb,
-            )
-        }
+        unsafe { sift_r3_sw_write(w.sw, w.buf.data.byte_add(start).cast(), unit_len, eb) }
     })?;
     // SAFETY: `w.nsb < w.capsb`.
     unsafe {

@@ -98,8 +98,8 @@ pub(super) const SIFT_PAYLOAD_BLOCK: u64 = 8160;
 pub(super) use crate::f2::scope::common::SIFT_CONN_OK;
 
 pub(crate) type ScopeBuilderFn = unsafe extern "C" fn(
-    *mut c_void,
-    *mut c_void,
+    *mut sift_abi::HostRel,
+    *mut sift_abi::HostRel,
     *mut CF2Store,
     *const CScopeCfgFull,
     *const CManifestRead,
@@ -119,7 +119,7 @@ pub(super) struct CScopeSecInput {
 
 #[repr(C)]
 pub(super) struct CScopeCopy {
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part: *const c_void,
     sec: *const CSiftSecDirEntry,
     crc: u32,
@@ -133,7 +133,10 @@ pub struct CEntHome {
 }
 
 #[inline]
-pub(crate) unsafe fn use_l1_meas_only(rel: *mut c_void, shape: &SiftScopeShapeC) -> bool {
+pub(crate) unsafe fn use_l1_meas_only(
+    rel: *mut sift_abi::HostRel,
+    shape: &SiftScopeShapeC,
+) -> bool {
     (unsafe { sift_pg_w6b_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_1 as i32 })
         && (shape.ndims > 0 || shape.nrollups > 0 || shape.ndsets > 0)
 }
@@ -159,7 +162,7 @@ pub(crate) unsafe fn sift_f2s_build_mem(cfg_ptr: *const CScopeCfgFull) -> u64 {
 
 /// Replaces `sift_f2s_spec_init` (`src/col/f2/scope/build.c`).
 pub(crate) unsafe fn sift_f2s_spec_init(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store_ptr: *const CF2Store,
     sc_ptr: *const CScopeCfgFull,
     snap: *mut c_void,
@@ -205,7 +208,7 @@ pub(crate) unsafe fn sift_f2s_spec_init(
             })
         };
         if why != SIFT_CONN_OK {
-            let xmin = unsafe { *(snap.cast::<u8>().add(4).cast::<u32>()) };
+            let xmin = unsafe { *(snap.byte_add(4).cast::<u32>()) };
             for s in &mut stamp[..nj] {
                 let lineage = u64::from_ne_bytes(s[0..8].try_into().unwrap_or([0; 8]));
                 if lineage == 0 {
@@ -224,7 +227,7 @@ pub(crate) unsafe fn sift_f2s_spec_init(
     if sc.shape.ndsets > 0 {
         spec.flags |= SIFT_SMETA_DSETS;
     }
-    if !sc.spec.is_null() && unsafe { sift_pg_pairs_multiset(rel, sc.spec.cast()) } {
+    if !sc.spec.is_null() && unsafe { sift_pg_pairs_multiset(rel.cast(), sc.spec.cast()) } {
         spec.flags |= SIFT_SMETA_MULTISET;
     }
 }
@@ -505,11 +508,14 @@ pub(super) unsafe fn f2s_clustering(scan: &mut CScopeCursor, pm: *const SiftScop
 }
 
 /// Replaces `sift_f2s_prepare_table_build` (`src/col/f2/scope/build.c`).
-pub(crate) unsafe fn sift_f2s_prepare_table_build(heap: *mut c_void, index: *mut c_void) {
+pub(crate) unsafe fn sift_f2s_prepare_table_build(
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+) {
     let mut store: *mut c_void = ptr::null_mut();
     let storage = CScopeStorageFull {
-        base: heap,
-        summaries: index,
+        base: heap.cast(),
+        summaries: index.cast(),
         summary_gen: 0,
         build: ptr::null_mut(),
         publication_cost: 0,
@@ -527,8 +533,8 @@ pub(crate) unsafe fn sift_f2s_prepare_table_build(heap: *mut c_void, index: *mut
 
 /// Replaces `sift_f2s_input_buildable` (`src/col/f2/scope/build.c`).
 pub(crate) unsafe extern "C" fn sift_f2s_input_buildable(
-    heap: *mut c_void,
-    rel: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    rel: *mut sift_abi::HostRel,
     store: *mut c_void,
     cfg_ptr: *const CScopeCfgFull,
     mr_ptr: *const CManifestRead,
@@ -546,7 +552,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_input_buildable(
             return false;
         }
         for i in 0..mr.n.max(0) as usize {
-            if unsafe { sift_pg_w5b_part_l0_head(rel, mr.entries.cast::<u8>().add(i * 192).cast()) }
+            if unsafe { sift_pg_w5b_part_l0_head(rel, mr.entries.byte_add(i * 192).cast()) }
                 != INVALID_BLOCK_NUMBER
             {
                 return false;
@@ -597,8 +603,8 @@ pub(crate) unsafe extern "C" fn sift_f2s_input_buildable(
 
 /// Replaces `sift_f2s_buildable` (`src/col/f2/scope/build.c`).
 pub(crate) unsafe fn sift_f2s_buildable(
-    heap: *mut c_void,
-    rel: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    rel: *mut sift_abi::HostRel,
     store: *mut c_void,
     cfg: *const CScopeCfgFull,
     mr: *const CManifestRead,
@@ -764,6 +770,6 @@ unsafe extern "C" fn copy_handoff(
     if sec.read as *const () as usize != sift_handoff_read as *const () as usize {
         return false;
     }
-    let lz4 = unsafe { sec.arg.cast::<u8>().add(16).cast::<c_void>() };
+    let lz4 = unsafe { sec.arg.byte_add(16).cast::<c_void>() };
     unsafe { sift_scpool_copy_blocks(arg, lz4, sec.off + off, len) }
 }

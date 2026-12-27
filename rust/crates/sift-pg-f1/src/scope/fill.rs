@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 use std::collections::HashMap;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_SCOPE_JOURNALS, SIFT_SCOPE_MAX, SiftConnStampC};
@@ -26,7 +26,7 @@ pub use sift_pg_col::host::types::SiftScopeFillHeadC;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct ScopeSrcC {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub btree: u32,
     pub a: i16,
     pub b: i16,
@@ -426,7 +426,7 @@ pub extern "C" fn sift_scope_stamp_older(a: SiftConnStampC, b: SiftConnStampC) -
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_scope_fill_begin(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     rows: u64,
     out: *mut *mut SiftScopeFillHeadC,
@@ -520,7 +520,7 @@ pub unsafe fn sift_rs_scope_fill_begin(
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_rs_scope_fill_begin_rel(
     mcxt: *mut HostMemCtx,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     btree: u32,
     member: i16,
     key: i16,
@@ -582,7 +582,7 @@ pub unsafe extern "C" fn sift_rs_scope_fill_begin_rel(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_scope_fill_carry(
-    index: *mut c_void,
+    index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     stamps: *const [SiftConnStampC; SIFT_SCOPE_JOURNALS],
     out: *mut *mut SiftScopeFillHeadC,

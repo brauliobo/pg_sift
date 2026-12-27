@@ -7,7 +7,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_keystore::VRunHead;
 use sift_keystore::run_ops::{
     build_word_slots, collect_epoch_runs, find_run_for_code, probe_word_slots, vrun_head_matches,
@@ -67,7 +67,7 @@ pub(crate) unsafe fn sift_ks_mcxt_delete(cx: *mut HostMemCtx) {
     let _ = unsafe { sift_host_pg_mcxt_delete(cx, eb.as_mut_ptr()) };
 }
 
-pub(crate) fn rel_name(rel: *mut c_void) -> String {
+pub(crate) fn rel_name(rel: *mut HostRel) -> String {
     let mut oid = 0u32;
     let mut file = 0u32;
     let mut buf = [0u8; 128];
@@ -77,7 +77,7 @@ pub(crate) fn rel_name(rel: *mut c_void) -> String {
     String::from_utf8_lossy(&buf[..end]).into_owned()
 }
 
-fn rel_key(rel: *mut c_void, epoch: u64, generation: u64) -> RunKey {
+fn rel_key(rel: *mut HostRel, epoch: u64, generation: u64) -> RunKey {
     let mut oid = 0u32;
     let mut file = 0u32;
     let mut buf = [0u8; 1];
@@ -91,12 +91,12 @@ fn rel_key(rel: *mut c_void, epoch: u64, generation: u64) -> RunKey {
     }
 }
 
-pub(crate) fn ks_corrupt(rel: *mut c_void, what: &str) -> sift_host::SiftError {
+pub(crate) fn ks_corrupt(rel: *mut HostRel, what: &str) -> sift_host::SiftError {
     corrupt_other_err(format!("scope key store \"{}\": {what}", rel_name(rel)))
 }
 
 pub(crate) fn dir_runs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     segs: &[CSiftSegEntry],
     epoch: u64,
 ) -> Result<Vec<CSiftSegEntry>, sift_host::SiftError> {
@@ -234,7 +234,7 @@ pub unsafe extern "C" fn sift_rs_ks_open_epoch(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        let mut rel: *mut c_void = ptr::null_mut();
+        let mut rel: *mut HostRel = ptr::null_mut();
         // SAFETY: opens relation and creates view MemoryContext under SIFT_HOST_TRY.
         let view_cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
             sift_ks_open_rel_try(store, lock, &mut rel, output, err)

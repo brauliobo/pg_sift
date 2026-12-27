@@ -89,7 +89,7 @@ unsafe fn run_fuse_entry(
 /// # Safety
 /// `root`, `spec`, and `date_range_raises` satisfy C-ABI contracts.
 pub unsafe extern "C" fn sift_agg_fuse_plan_ok(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     spec: *const CSiftAggSpec,
     date_range_raises: *mut bool,
 ) -> bool {
@@ -108,7 +108,7 @@ pub unsafe extern "C" fn sift_agg_fuse_plan_ok(
                 false,
                 false,
                 spec,
-                root.cast_const(),
+                root.cast_const().cast(),
                 ptr::null(),
                 &cx,
                 &mut ok,

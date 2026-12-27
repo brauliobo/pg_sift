@@ -9,7 +9,7 @@ use core::ptr;
 use sift_abi::agg::SIFT_CELL_STR;
 use sift_abi::ffi::CSiftColDef;
 use sift_abi::pg::{DATEOID, FLOAT4OID, JSONBOID, USECS_PER_DAY, UUIDOID};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::am::router::sift_tbl_forget_catalogs;
@@ -107,7 +107,7 @@ fn leaf_is_path(s: &CSiftF2Store, leaf: usize) -> bool {
     !s.path_def.is_null() && !unsafe { (*s.path_def.add(leaf)).path }.is_null()
 }
 
-fn ddl_define_from(rel: *mut c_void, st_p: *mut c_void, prid: u32) -> Result<(), SiftError> {
+fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<(), SiftError> {
     let st = unsafe { &mut *st_p.cast::<CSiftF2Store>() };
     let cx = st.cx.cast::<c_void>();
     let natts = unsafe { def_natts(rel) };
@@ -157,7 +157,7 @@ fn ddl_define_from(rel: *mut c_void, st_p: *mut c_void, prid: u32) -> Result<(),
     for a in 1..=natts {
         unsafe { *st.att_first.add(a as usize) = -1 };
         let mut io = CSiftF2PgIo {
-            p0: rel,
+            p0: rel.cast(),
             a: a as u32,
             ..Default::default()
         };
@@ -230,7 +230,7 @@ fn ddl_define_from(rel: *mut c_void, st_p: *mut c_void, prid: u32) -> Result<(),
             break;
         }
         let mut io = CSiftF2PgIo {
-            p0: rel,
+            p0: rel.cast(),
             a: a as u32,
             ..Default::default()
         };
@@ -248,7 +248,7 @@ fn ddl_define_from(rel: *mut c_void, st_p: *mut c_void, prid: u32) -> Result<(),
             c_op(
                 42,
                 &mut CSiftF2PgIo {
-                    p0: rel,
+                    p0: rel.cast(),
                     p1: st_p,
                     a: 0,
                     ..Default::default()
@@ -259,7 +259,7 @@ fn ddl_define_from(rel: *mut c_void, st_p: *mut c_void, prid: u32) -> Result<(),
     c_op(
         42,
         &mut CSiftF2PgIo {
-            p0: rel,
+            p0: rel.cast(),
             p1: st_p,
             a: 1,
             ..Default::default()
@@ -277,7 +277,7 @@ fn ddl_define_from(rel: *mut c_void, st_p: *mut c_void, prid: u32) -> Result<(),
         .enumerate()
     {
         let mut io = CSiftF2PgIo {
-            p0: rel,
+            p0: rel.cast(),
             a: attno as u32,
             ..Default::default()
         };
@@ -307,7 +307,7 @@ fn ddl_define_from(rel: *mut c_void, st_p: *mut c_void, prid: u32) -> Result<(),
     c_op(
         42,
         &mut CSiftF2PgIo {
-            p0: rel,
+            p0: rel.cast(),
             p1: st_p,
             a: 2,
             ..Default::default()
@@ -339,7 +339,7 @@ fn ddl_define_from(rel: *mut c_void, st_p: *mut c_void, prid: u32) -> Result<(),
     c_op(
         33,
         &mut CSiftF2PgIo {
-            p0: rel,
+            p0: rel.cast(),
             p1: st_p,
             ..Default::default()
         },
@@ -348,7 +348,7 @@ fn ddl_define_from(rel: *mut c_void, st_p: *mut c_void, prid: u32) -> Result<(),
 }
 
 pub unsafe fn ddl_define_leaves_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let fr = unsafe { sift_tbl_rewrite_source(rel) };
@@ -363,8 +363,8 @@ pub unsafe fn ddl_define_leaves_try(
         c_op(34, &mut io)?;
         let o = io.p1;
         let res = (|| -> Result<(), SiftError> {
-            let s_o = store_open_impl(o)?;
-            unsafe { crate::pg_leaf::ddl::ddl_adopt_layout_try(rel, store, s_o.cast()) }?;
+            let s_o = store_open_impl(o.cast())?;
+            unsafe { crate::pg_leaf::ddl::ddl_adopt_layout_try(rel.cast(), store, s_o.cast()) }?;
             Ok(())
         })();
         let _ = c_op(
@@ -391,7 +391,7 @@ pub unsafe fn ddl_adopt_layout_try(
     to.opts.sketches = strdup_cx(cx, fr.opts.sketches)?;
     to.opts.compression = strdup_cx(cx, fr.opts.compression)?;
     to.opts.skip_index = strdup_cx(cx, fr.opts.skip_index)?;
-    ddl_define_from(tr, to_p, fr.relid)?;
+    ddl_define_from(tr.cast(), to_p, fr.relid)?;
     to.nkey = 0;
     for k in 0..fr.nkey.max(0) as usize {
         let src_att = unsafe { *fr.leaf_attno.add(usize::from(fr.key_cols[k])) } as usize;
@@ -411,7 +411,7 @@ pub unsafe fn ddl_adopt_layout_try(
 
 pub unsafe fn ddl_build_col_map_try(
     s_p: *const c_void,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     cx: *mut c_void,
     out: *mut *mut c_void,
@@ -505,7 +505,7 @@ pub unsafe fn ddl_build_col_map_try(
             }
             if pe[c].phys_col < 0 {
                 let mut mio = CSiftF2PgIo {
-                    p0: rel,
+                    p0: rel.cast(),
                     p1: cx,
                     p2: unsafe { m.missing_cell.add(c) }.cast(),
                     cp0: s_p,
@@ -529,7 +529,7 @@ pub unsafe fn ddl_build_col_map_try(
     })
 }
 
-pub unsafe fn ddl_flush_all_slabs_try(rel: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub unsafe fn ddl_flush_all_slabs_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     host_try(|eb| unsafe { sift_r3_stage_flush(rel, eb) })?;
     let mut pk = crate::am::ops_upgrade::CR3MetaPeek::default();
     unsafe { upg_peek_try(rel, &mut pk) }?;
@@ -566,7 +566,7 @@ pub unsafe fn ddl_flush_all_slabs_try(rel: *mut c_void) -> Result<(), sift_host:
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn ddl_before_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     stmt: *mut c_void,
     ek: &mut c_int,
     co: *mut *const c_char,
@@ -592,7 +592,7 @@ pub unsafe fn ddl_before_try(
     let mut idx = 0u32;
     loop {
         let mut cio = CSiftF2PgIo {
-            p0: rel,
+            p0: rel.cast(),
             p1: stmt,
             a: idx,
             ..Default::default()
@@ -619,7 +619,7 @@ pub unsafe fn ddl_before_try(
         } else if sub == DDL_AT_DROP_CONSTRAINT {
             if unsafe { sift_ttl_policy_of(rel, &mut ttl) } {
                 let mut nio = CSiftF2PgIo {
-                    p0: rel,
+                    p0: rel.cast(),
                     cp0: ttl.col.cast(),
                     ..Default::default()
                 };
@@ -658,7 +658,7 @@ pub unsafe fn ddl_before_try(
             fence = true;
         } else if sub == AT_ALTER_COLUMN_TYPE {
             let mut tio = CSiftF2PgIo {
-                p0: rel,
+                p0: rel.cast(),
                 p1: cio.p2,
                 cp0: cname.cast(),
                 ..Default::default()
@@ -720,7 +720,7 @@ pub unsafe fn ddl_before_try(
         c_op(
             40,
             &mut CSiftF2PgIo {
-                p0: rel,
+                p0: rel.cast(),
                 ..Default::default()
             },
         )?;
@@ -734,9 +734,12 @@ pub unsafe fn ddl_before_try(
     Ok(())
 }
 
-pub unsafe fn ddl_after_try(rel: *mut c_void, pt: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub unsafe fn ddl_after_try(
+    rel: *mut HostRel,
+    pt: *mut c_void,
+) -> Result<(), sift_host::SiftError> {
     let mut io = CSiftF2PgIo {
-        p0: rel,
+        p0: rel.cast(),
         p1: pt,
         ..Default::default()
     };

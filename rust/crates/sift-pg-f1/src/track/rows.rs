@@ -2,10 +2,9 @@
 
 use crate::common::host_out;
 use core::cell::UnsafeCell;
-use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::common::check_host_st;
@@ -104,9 +103,10 @@ fn track_row_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
     }
     let idx_oid = m.index;
     // SAFETY: opens index relation with RowExclusiveLock.
-    let index: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+    let index: *mut HostRel = host_out(ptr::null_mut(), |output, err| unsafe {
         sift_r3_trk_index_open(idx_oid, ROW_EXCLUSIVE_LOCK, output, err)
-    })?;
+    })?
+    .cast();
 
     let body_res: Result<(), SiftError> = (|| {
         // SAFETY: `index` is open.
@@ -172,11 +172,12 @@ pub unsafe extern "C" fn sift_rs_col_f1_track_old_rows(
         }
 
         // SAFETY: opens index with RowExclusiveLock.
-        let index: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+        let index: *mut HostRel = host_out(ptr::null_mut(), |output, err| unsafe {
             sift_r3_trk_index_open(indexoid, ROW_EXCLUSIVE_LOCK, output, err)
-        })?;
+        })?
+        .cast();
 
-        let mut heap: *mut c_void = ptr::null_mut();
+        let mut heap: *mut HostRel = ptr::null_mut();
         let mut opened_heap = false;
         let body_res: Result<(), SiftError> = (|| {
             // SAFETY: `index` is open.
@@ -184,7 +185,7 @@ pub unsafe extern "C" fn sift_rs_col_f1_track_old_rows(
                 return Ok(());
             }
             if heapoid == ev.tg_relid {
-                heap = ev.tg_relation;
+                heap = ev.tg_relation.cast();
             } else {
                 crate::guard::host_try(|heb6| {
                     // SAFETY: opens heap with RowExclusiveLock.

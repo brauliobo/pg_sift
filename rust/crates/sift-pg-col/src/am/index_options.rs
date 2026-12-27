@@ -23,7 +23,7 @@ use crate::host::types::{CDefPair, CReloptDesc, CSiftKeyOrderItem, SiftColSchema
 
 use crate::track::swap::sift_rs_col_swap_origin;
 use sift_abi::col::SIFT_COLT_OTHER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::codec_policy::sift_cc_policy_validate_list;
 use sift_pg_core::kll::SiftKllSpecCol as CSiftKllSpecCol;
@@ -394,14 +394,14 @@ pub unsafe fn sift_r3_opt_untransform_try(
 }
 
 pub unsafe fn sift_r3_opt_rel_stored_relopts_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     out_datum: &mut usize,
     out_isnull: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_b0: bool = false;
     let mut c_u0: u64 = 0;
-    let st = unsafe { access::sift_cm_relation_options(index, &mut c_b0, &mut c_u0, err) };
+    let st = unsafe { access::sift_cm_relation_options(index.cast(), &mut c_b0, &mut c_u0, err) };
     if st == SiftStatus::Ok {
         *out_isnull = c_b0;
         *out_datum = c_u0 as usize;
@@ -410,12 +410,12 @@ pub unsafe fn sift_r3_opt_rel_stored_relopts_try(
 }
 
 pub unsafe fn sift_r3_opt_is_build_fresh_try(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     out_fresh: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if unsafe { access::sift_cm_reindexing(index) } {
+    if unsafe { access::sift_cm_reindexing(index.cast()) } {
         unsafe { *out_fresh = false };
         return SiftStatus::Ok;
     }

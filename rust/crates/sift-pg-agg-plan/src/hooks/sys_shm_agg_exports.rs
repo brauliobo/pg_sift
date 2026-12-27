@@ -30,15 +30,15 @@ crate::agg_plan_hooks! {
     [] safe fn join_seed_resid(p: u64, sh: u64) -> Result<bool, sift_host::SiftError>;
     [] safe fn join_std_ec_ops(ec: u64) -> Result<bool, sift_host::SiftError>;
     [] safe fn note_try_fact();
-    [unsafe extern "C" ] unsafe fn sift_agg_dim_dense_bytes(root: *mut core::ffi::c_void, rel: *const core::ffi::c_void, mode: u32, nkeys: core::ffi::c_int, dvar: *const core::ffi::c_void, ftype: u32, budget: u64, span_out: *mut f64, sparse_out: *mut bool) -> f64;
-    [unsafe extern "C" ] unsafe fn sift_agg_dim_rel_readable_lim(root: *mut core::ffi::c_void, rel: *mut core::ffi::c_void, limited: *mut bool) -> bool;
+    [unsafe extern "C" ] unsafe fn sift_agg_dim_dense_bytes(root: *mut sift_abi::HostPlannerInfo, rel: *const core::ffi::c_void, mode: u32, nkeys: core::ffi::c_int, dvar: *const core::ffi::c_void, ftype: u32, budget: u64, span_out: *mut f64, sparse_out: *mut bool) -> f64;
+    [unsafe extern "C" ] unsafe fn sift_agg_dim_rel_readable_lim(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, limited: *mut bool) -> bool;
     [extern "C" ] safe fn sift_agg_ec_equates(ec: *const core::ffi::c_void) -> bool;
     [extern "C" ] safe fn sift_agg_in_target(rel: *const core::ffi::c_void, v: *const core::ffi::c_void) -> bool;
     [extern "C" ] safe fn sift_agg_join_add_result(p: *mut core::ffi::c_void, topk: u32, extra: *mut core::ffi::c_void, group_exprs: *mut core::ffi::c_void, children: *mut core::ffi::c_void, startup: f64, total: f64, input_rows: f64);
     [extern "C" ] safe fn sift_agg_join_charge_and_lift(fact: *const core::ffi::c_void, out_rel: *mut core::ffi::c_void, guess: f64, skew: f64, input_rows: f64, charge: *mut f64) -> f64;
     [extern "C" ] safe fn sift_agg_join_cut_rels(r: *mut core::ffi::c_void, o: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
-    [unsafe extern "C" ] unsafe fn sift_agg_join_dim_guards(root: *mut core::ffi::c_void, out_rel: *mut core::ffi::c_void, dim_rels: *mut core::ffi::c_void, dims: *const core::ffi::c_void, nd: core::ffi::c_int, nmain: core::ffi::c_int, guards: *mut u32, any_row_guards: *mut u32) -> bool;
-    [extern "C" ] safe fn sift_agg_join_first_quals(root: *mut core::ffi::c_void, fact: *const core::ffi::c_void) -> *mut core::ffi::c_void;
+    [unsafe extern "C" ] unsafe fn sift_agg_join_dim_guards(root: *mut sift_abi::HostPlannerInfo, out_rel: *mut core::ffi::c_void, dim_rels: *mut core::ffi::c_void, dims: *const core::ffi::c_void, nd: core::ffi::c_int, nmain: core::ffi::c_int, guards: *mut u32, any_row_guards: *mut u32) -> bool;
+    [extern "C" ] safe fn sift_agg_join_first_quals(root: *mut sift_abi::HostPlannerInfo, fact: *const core::ffi::c_void) -> *mut core::ffi::c_void;
     [extern "C" ] safe fn sift_agg_join_has_custom_path(p: *const core::ffi::c_void) -> bool;
     [extern "C" ] safe fn sift_agg_join_is_sip_path(p: *const core::ffi::c_void) -> bool;
     [unsafe extern "C" ] unsafe fn sift_agg_join_key_op(ri: *const core::ffi::c_void, null_safe: *mut bool) -> *const core::ffi::c_void;
@@ -54,9 +54,9 @@ crate::agg_plan_hooks! {
     [extern "C" ] safe fn sift_agg_key_types_agree(f: u32, d: u32, c: u32) -> bool;
     [extern "C" ] safe fn sift_agg_pair_expr(p: *mut core::ffi::c_void, e: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
     [extern "C" ] safe fn sift_agg_placeholder_is_expr(r: *mut core::ffi::c_void, v: *mut core::ffi::c_void) -> bool;
-    [extern "C" ] safe fn sift_agg_rels_have_index(root: *mut core::ffi::c_void, relids: *mut core::ffi::c_void) -> bool;
+    [extern "C" ] safe fn sift_agg_rels_have_index(root: *mut sift_abi::HostPlannerInfo, relids: *mut core::ffi::c_void) -> bool;
     [extern "C" ] safe fn sift_agg_spec_ext(p: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
     [extern "C" ] safe fn sift_agg_std_ec_ops(ec: *const core::ffi::c_void) -> bool;
-    [extern "C" ] safe fn sift_query_touches_sift(root: *mut core::ffi::c_void) -> bool;
+    [extern "C" ] safe fn sift_query_touches_sift(root: *mut sift_abi::HostPlannerInfo) -> bool;
     [] safe fn target_has(target: u64, v: u64) -> Result<bool, sift_host::SiftError>;
 }

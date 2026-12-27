@@ -5,7 +5,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::fmt::Write;
 use core::ptr;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::root::choices_cube_exports::{sift_rs_ch_kind_bit, sift_rs_ch_order_minor};
@@ -92,19 +92,22 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_find_msg_row(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_rs_ch_derive_order_arrays(
     mcxt: *mut HostMemCtx,
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     defs: *const SiftColDef,
     ncols: c_int,
     ls: *const SiftColLeafStatsC,
     al: bool,
     ga: bool,
     gl_raw: *const c_char,
-    leaf_name_cb: unsafe extern "C" fn(index: *mut c_void, def: *const SiftColDef) -> *const c_char,
-    chunks_cb: unsafe extern "C" fn(index: *mut c_void, col: c_int, flags: u32, any: bool) -> u64,
+    leaf_name_cb: unsafe extern "C" fn(
+        index: *mut HostRel,
+        def: *const SiftColDef,
+    ) -> *const c_char,
+    chunks_cb: unsafe extern "C" fn(index: *mut HostRel, col: c_int, flags: u32, any: bool) -> u64,
     group_reason_cb: unsafe extern "C" fn(
-        heap: *mut c_void,
-        index: *mut c_void,
+        heap: *mut HostRel,
+        index: *mut HostRel,
         col: *const c_char,
     ) -> *const c_char,
     out_val: *mut *mut c_char,
@@ -192,13 +195,16 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_derive_order_arrays(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_rs_ch_derive_order_layout(
     mcxt: *mut HostMemCtx,
-    index: *mut c_void,
+    index: *mut HostRel,
     defs: *const SiftColDef,
     ncols: c_int,
     ls: *const SiftColLeafStatsC,
     explicit_opt: bool,
-    leaf_name_cb: unsafe extern "C" fn(index: *mut c_void, def: *const SiftColDef) -> *const c_char,
-    chunks_cb: unsafe extern "C" fn(index: *mut c_void, col: c_int, flags: u32, any: bool) -> u64,
+    leaf_name_cb: unsafe extern "C" fn(
+        index: *mut HostRel,
+        def: *const SiftColDef,
+    ) -> *const c_char,
+    chunks_cb: unsafe extern "C" fn(index: *mut HostRel, col: c_int, flags: u32, any: bool) -> u64,
     out_val: *mut *mut c_char,
     out_cost: *mut *mut c_char,
     out_minor: *mut c_int,

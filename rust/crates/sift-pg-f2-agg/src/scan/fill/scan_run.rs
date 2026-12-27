@@ -4,7 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::scan::scan_plan::{
     SC_CUBES, SC_PAR, SC_PIN, SC_PREAGG, SC_STAT, agg_scan_shortcuts,
 };
@@ -67,8 +67,8 @@ unsafe fn par_pin_win(which: c_int, ptr_a: *mut c_void, err: *mut SiftErrBuf) ->
 #[allow(clippy::too_many_arguments)]
 unsafe fn scan_pass(
     s: *mut CAggScan,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
     snap: *mut c_void,
@@ -86,8 +86,8 @@ unsafe fn scan_pass(
         } else {
             sift_pg_scan_setup_op(
                 5,
-                heap,
-                index,
+                heap.cast(),
+                index.cast(),
                 snap,
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -99,7 +99,14 @@ unsafe fn scan_pass(
             return;
         }
         let mut nzones: c_int = 0;
-        let zones = zone_tests_impl((*s).spec, index, (*s).star, &mut nzones, (*s).stats, err);
+        let zones = zone_tests_impl(
+            (*s).spec,
+            index.cast(),
+            (*s).star,
+            &mut nzones,
+            (*s).stats,
+            err,
+        );
         return_on_error!(err);
         let mut nleaves: c_int = 0;
         let leaves = sift_f2_agg_scan_leaves(s.cast(), &mut nleaves);
@@ -253,8 +260,8 @@ unsafe fn scan_pass(
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn scan_run(
     s: *mut CAggScan,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
     snap: *mut c_void,
@@ -284,7 +291,7 @@ pub(super) unsafe fn scan_run(
             && spec.ext.is_null()
             && spec.vqual.is_null()
             && sift_agg_spec_count_only((*s).spec);
-        (*s).host = index;
+        (*s).host = index.cast();
         let mut meta = CF2ScanRelMeta::default();
         if !sift_pg_scan_rel_meta(index, false, &mut meta, err) || err_failed(err) {
             return;
@@ -343,7 +350,7 @@ pub(super) unsafe fn scan_run(
         sift_pg_scan_exec_op(
             1,
             ptr::addr_of_mut!((*s).vet).cast(),
-            heap,
+            heap.cast(),
             snap,
             (*s).stats.cast(),
             ptr::null_mut(),
@@ -351,7 +358,7 @@ pub(super) unsafe fn scan_run(
             err,
         );
         return_on_error!(err);
-        (*s).rows_rel = heap;
+        (*s).rows_rel = heap.cast();
         (*s).rows_snap = snap;
         let cur_cx = mcxt_cur();
         sift_agg_vis_init(ptr::addr_of_mut!((*s).vis).cast(), cur_cx.cast());
@@ -409,8 +416,8 @@ pub(super) unsafe fn scan_run(
         sift_pg_scan_exec_op(
             8,
             (*s).preagg,
-            heap,
-            index,
+            heap.cast(),
+            index.cast(),
             ptr::null_mut(),
             ptr::null_mut(),
             0,
@@ -523,7 +530,7 @@ pub(super) unsafe fn scan_run(
             (*s).spec.cast(),
             ptr::null(),
             (*s).preagg,
-            index,
+            index.cast(),
             (((*(*s).stats).grans.saturating_sub((*s).grans0)) as usize) as *mut c_void,
             c_int::from(((*s).shortcuts & SC_CUBES) != 0),
             err,

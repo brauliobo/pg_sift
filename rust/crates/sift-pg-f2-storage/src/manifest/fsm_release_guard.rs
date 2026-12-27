@@ -4,12 +4,12 @@
 //! wrappers, and unified `SiftUncommittedGuard` tracking for write-then-commit
 //! paths.
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_EXT_REMOTE;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_fsm::coalesce::release_guard_check_unheld;
 use sift_f2_fsm::wire::SiftFsmExtent;
 use sift_host::{BlockNo, ExtentRange, SiftError};
@@ -46,7 +46,7 @@ const _: () = assert!(size_of::<CSiftUncommittedPart>() == 320);
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftUncommittedGuard {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub cx: *mut HostMemCtx,
     pub ext: *mut CSiftExtent,
     pub next: c_int,
@@ -78,7 +78,7 @@ use super::fm_leaf::{
 /// # Safety
 /// `rel`, `root`, `ext` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_fsm_release_guard(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     root: *const u8,
     ext: *const CSiftExtent,
     n: c_int,
@@ -130,7 +130,7 @@ pub unsafe fn sift_rs_fsm_release_guard(
 /// # Safety
 /// `rel` and `ext` must be valid or null.
 pub unsafe extern "C" fn sift_fsm_release_quiet(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ext: *const CSiftExtent,
     n: c_int,
     safexid: u64,
@@ -157,7 +157,7 @@ pub unsafe extern "C" fn sift_fsm_release_quiet(
 /// `rel` and `blocks` must be valid or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_release_blocks_quiet(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blocks: *const u32,
     mut n: c_int,
 ) {
@@ -170,7 +170,7 @@ pub unsafe extern "C" fn sift_fsm_release_blocks_quiet(
 /// # Safety
 /// `rel` must be valid or null.
 pub unsafe fn sift_fsm_release_part_quiet(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     header_blk: u32,
     part_gen: u64,
     part_id: u32,
@@ -189,7 +189,7 @@ pub unsafe fn sift_fsm_release_part_quiet(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_uncommitted_guard_init(
     g: *mut CSiftUncommittedGuard,
-    rel: *mut c_void,
+    rel: *mut HostRel,
 ) {
     // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
     unsafe { ptr::write_bytes(g, 0, 1) };
@@ -269,7 +269,7 @@ unsafe fn reserve_parts(g: &mut CSiftUncommittedGuard, n: c_int) -> Result<(), S
 /// `rel` and `out_blk` must be valid; `g` and `err` valid or null.
 pub unsafe fn sift_rs_uncommitted_guard_alloc_meta(
     g: *mut CSiftUncommittedGuard,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     out_blk: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

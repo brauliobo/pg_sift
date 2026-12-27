@@ -5,7 +5,7 @@ use core::{ptr, slice};
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_compact::digest::CompactLineageGran;
 use sift_f2_wire::transform_log::SiftTransformState;
 
@@ -198,7 +198,7 @@ unsafe fn digest_one_col(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_col_lineage_write_allowed`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_col_lineage_write_allowed`.
-pub unsafe fn sift_col_lineage_write_allowed(p_0: *mut c_void) -> bool {
+pub unsafe fn sift_col_lineage_write_allowed(p_0: *mut sift_abi::HostRel) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(p_0, false, |out| {
@@ -208,7 +208,7 @@ pub unsafe fn sift_col_lineage_write_allowed(p_0: *mut c_void) -> bool {
 }
 
 pub unsafe fn sift_rs_col_lineage_write_allowed(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: checks global toggle and relation format minor version.
@@ -232,7 +232,7 @@ pub unsafe fn sift_rs_col_lineage_write_allowed(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_col_digest_cols`.
 pub unsafe fn sift_col_digest_cols(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: *const u8,
     p_2: c_int,
     p_3: c_int,
@@ -246,7 +246,7 @@ pub unsafe fn sift_col_digest_cols(
 }
 
 pub unsafe fn sift_rs_col_digest_cols(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     cols: *const u8,
     ncols: c_int,
     nrows: c_int,
@@ -300,7 +300,7 @@ pub unsafe fn sift_rs_col_digest_cols(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_col_digest_rowbuf`.
 pub unsafe fn sift_col_digest_rowbuf(
-    p_0: *mut c_void,
+    p_0: *mut sift_abi::HostRel,
     p_1: *mut c_void,
     p_2: *const c_void,
 ) -> *mut CTransformColDigest {
@@ -313,7 +313,7 @@ pub unsafe fn sift_col_digest_rowbuf(
 }
 
 pub unsafe fn sift_rs_col_digest_rowbuf(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     rb: *mut c_void,
     spec: *const c_void,
     out_ptr: *mut *mut CTransformColDigest,

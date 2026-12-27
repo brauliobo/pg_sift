@@ -37,7 +37,7 @@ const SIFT_OPEN_F2_PART_OPS: f64 = 1000.0;
 const SIFT_SCOPE_PAGE_OPS: f64 = 200.0;
 
 pub unsafe fn two_row_id(sub: *mut c_void, eb: *mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
-    let mut io = CTgvIo::default().integers(&[14]).pointers(&[sub]);
+    let mut io = CTgvIo::default().integers(&[14]).ptrs((sub,));
     unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
     let [_, row_id, ..] = io.p;
     Ok(row_id)
@@ -160,9 +160,7 @@ unsafe fn arm_id_attno(
         return Ok(0);
     }
     let id_expr = list_nth_ptr(a.id, 0);
-    let mut io = CTgvIo::default()
-        .integers(&[15])
-        .pointers(&[a.sub, id_expr]);
+    let mut io = CTgvIo::default().integers(&[15]).ptrs((a.sub, id_expr));
     unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
     let [non_nullable, ..] = io.b;
     if !non_nullable {
@@ -220,7 +218,7 @@ pub unsafe fn two_disjoint_arms(
         }
         let ke =
             unsafe { pg_strip_relabel(list_nth_ptr(t.inputs, c_int::from(ok.attno) - 1), eb) }?;
-        let mut vio = CTgvIo::default().integers(&[6]).pointers(&[ke.cast_mut()]);
+        let mut vio = CTgvIo::default().integers(&[6]).ptrs((ke.cast_mut(),));
         unsafe { two_call(TWO_OP_NODE, &mut vio, eb) }?;
         let [is_variable, ..] = vio.b;
         if !is_variable {
@@ -270,11 +268,11 @@ pub unsafe fn two_disjoint_arms(
             let arm = unsafe { &*t.arm.add(a as usize) };
             for i in 0..nvalid {
                 let e = list_nth_ptr(arm.cols, c_int::from(key_att[i]) - 1);
-                let mut fio = CTgvIo::default().integers(&[16]).pointers(&[
+                let mut fio = CTgvIo::default().integers(&[16]).ptrs((
                     arm.sub,
                     e,
-                    (&raw mut cells[(a as usize) * nvalid + i]).cast(),
-                ]);
+                    (&raw mut cells[(a as usize) * nvalid + i]),
+                ));
                 let st = unsafe { two_call(TWO_OP_PLAN, &mut fio, eb) };
                 if let Err(s) = st {
                     for p in detoast {
@@ -396,7 +394,7 @@ pub unsafe fn two_find_per_gran_pair(
     for k in 0..nk {
         let mut io = CTgvIo::default()
             .integers(&[0, i64::from(x0), i64::from(x1), k as i64])
-            .pointers(&[plans.cast_mut()]);
+            .ptrs((plans.cast_mut(),));
         unsafe { two_call(TWO_OP_EXTPLAN, &mut io, eb) }?;
         let [left_kind, right_kind, ..] = io.u;
         k0_kinds[k] = left_kind as u8;

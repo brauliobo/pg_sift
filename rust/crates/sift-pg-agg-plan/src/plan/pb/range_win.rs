@@ -98,7 +98,7 @@ fn range_join_periods_rs(a: &mut SiftPbLeafArgs) -> Result<bool, SiftError> {
     let relid = ri.relid as u32;
     let rli = query::rel_lists(rel);
     let joininfo = rli.joins;
-    let pi = query::planner_info(root);
+    let pi = query::planner_info(root.cast());
     let nrels = pi.array_size as u32;
 
     let mut window_days = 0.0f64;
@@ -127,7 +127,7 @@ fn range_join_periods_rs(a: &mut SiftPbLeafArgs) -> Result<bool, SiftError> {
                 continue;
             }
             if let Some((col, other)) = range_join_clause_vars(cl, relid) {
-                if let Some(ranges) = range_join_dim_range_consts(root, other)? {
+                if let Some(ranges) = range_join_dim_range_consts(root.cast(), other)? {
                     let cvi = query::var_info(col.cast_mut());
                     for k in 0..list_len(ranges) {
                         let dv = pb_op1(
@@ -178,10 +178,10 @@ fn range_join_periods_rs(a: &mut SiftPbLeafArgs) -> Result<bool, SiftError> {
             let hvi = query::var_info(hi_var.cast_mut());
             let vn = lvi.varno as u32;
             if vn == hvi.varno as u32 && vn > 0 && vn < nrels {
-                let rta = query::planner_rt(root, vn as u64);
+                let rta = query::planner_rt(root.cast(), vn as u64);
                 if let (Some(los), Some(his)) = (
-                    range_join_list_vals(root, rta, lvi.attno as i32, false)?,
-                    range_join_list_vals(root, rta, hvi.attno as i32, false)?,
+                    range_join_list_vals(root.cast(), rta, lvi.attno as i32, false)?,
+                    range_join_list_vals(root.cast(), rta, hvi.attno as i32, false)?,
                 ) {
                     let nl = list_len(los);
                     if nl > 0 && nl == list_len(his) {
@@ -519,14 +519,14 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
     Ok(s)
 }
 
-pub fn scope_read_indexes_rs(heap: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn scope_read_indexes_rs(heap: *mut sift_abi::HostRel) -> Result<*mut c_void, SiftError> {
     let cat = query::catalog_oids();
     if cat.col_am == 0 && cat.scope_am == 0 {
         return Ok(ptr::null_mut());
     }
     let mut a = SiftPbLeafArgs::default();
     a.u[0] = 11; // RelationGetIndexList + filter col_am/scope_am + indisvalid && indislive
-    a.p[0] = heap;
+    a.p[0] = heap.cast();
     a.u[1] = cat.col_am;
     a.u[2] = cat.scope_am;
     backend::win_scope::range_win::op_range_win(&mut a)?;

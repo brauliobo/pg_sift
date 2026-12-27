@@ -5,12 +5,11 @@ use crate::guard::opt_slice;
 #[cfg(feature = "testing")]
 use crate::store::shims::{sift_f1c_test_is_bgworker, sift_f1c_test_sigkill};
 use crate::store::store::rel_name;
-use core::ffi::c_void;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::collections::HashSet;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 
 use crate::common::{invariant_err, limit_err};
@@ -72,7 +71,7 @@ unsafe extern "C" {
 /// `segs` must be readable for `nsegs` elements when `nsegs > 0`; `err` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_check_dir_result(
-    index: *mut c_void,
+    index: *mut HostRel,
     before_magic: u32,
     before_hwm: u32,
     before_fl_head: u32,

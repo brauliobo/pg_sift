@@ -4,7 +4,7 @@ use super::*;
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn rollup_partials_into(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     spec: *const CPreaggIndexSpec,
     dicts: *const *const SiftDictEnc,
     ng: u32,
@@ -39,8 +39,8 @@ unsafe fn rollup_partials_into(
 /// All pointers must be valid for the duration of the PG call.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_build_cube_exec(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     desc: *const SiftPartDesc,
     part_id: u32,
@@ -58,7 +58,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
         let dir = sift_part_granule_dir(base_rel, part.cast());
         let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
         let remap = match (*(*(*base).store).host).build_col_remap {
-            Some(f) => f((*base).store, base_rel, part, outer),
+            Some(f) => f((*base).store, base_rel.cast(), part, outer),
             None => ptr::null_mut(),
         };
         let has_lookup = !(*spec).lookup.decl.is_null();
@@ -108,7 +108,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
         let mut prior_dv: *const CDv = ptr::null();
 
         input.cd_map = sift_preagg_cd_load_part(
-            base_rel,
+            base_rel.cast(),
             (*build).plan,
             part_id,
             (*desc).part_gen,

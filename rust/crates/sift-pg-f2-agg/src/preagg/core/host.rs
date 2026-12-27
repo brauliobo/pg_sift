@@ -16,7 +16,7 @@ pub(crate) use crate::leaf::ops::{
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 
 use super::abi::{
     CPgEnvState, CPgNodeView, CPgPlanRelInfo, CPgRelInfo, CSiftDerivedBase, CSiftF2StoreView,
@@ -199,7 +199,7 @@ pub(crate) unsafe fn sift_preagg_plan_is_month_only(def: *const c_void) -> bool 
 
 #[inline]
 pub(crate) unsafe fn sift_pg_pp_rel_schema(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     sc_out: *mut *const SiftColSchema,
     first_out: *mut *const c_int,
@@ -210,7 +210,7 @@ pub(crate) unsafe fn sift_pg_pp_rel_schema(
 ) {
     // SAFETY: delegates to guarded C leaves (`op=15` for table store, `rel_op(10)` for col index).
     unsafe {
-        if heap == base {
+        if heap == base.cast() {
             let mut st: *mut CSiftF2StoreView = ptr::null_mut();
             sift_pg_pp_call_c(
                 15,
@@ -244,7 +244,7 @@ pub(crate) unsafe fn sift_pg_pp_rel_schema(
             sift_pg_pp_rel_op(
                 11,
                 0,
-                base,
+                base.cast(),
                 0,
                 ptrs.as_mut_ptr().cast(),
                 ints.as_mut_ptr().cast(),
@@ -272,8 +272,8 @@ pub(crate) unsafe fn sift_pg_pp_rel_schema(
 #[inline]
 pub(crate) unsafe fn sift_pg_pp_derived_op(
     op: c_int,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     base: *mut c_void,
     store: *mut c_void,
     b_io: *mut CSiftDerivedBase,
@@ -289,8 +289,8 @@ pub(crate) unsafe fn sift_pg_pp_derived_op(
             0 => {
                 sift_pg_pp_call_c(
                     45,
-                    heap,
-                    index,
+                    heap.cast(),
+                    index.cast(),
                     base,
                     b_io.cast(),
                     store as usize as u64,
@@ -299,16 +299,25 @@ pub(crate) unsafe fn sift_pg_pp_derived_op(
                 );
             }
             1 => {
-                sift_pg_pp_call_c(46, heap, index, base, b_io.cast(), 0, 0, err);
+                sift_pg_pp_call_c(46, heap.cast(), index.cast(), base, b_io.cast(), 0, 0, err);
             }
             2 => {
-                sift_pg_pp_call_c(47, heap, index, b_io.cast(), spec_out.cast(), 0, 0, err);
+                sift_pg_pp_call_c(
+                    47,
+                    heap.cast(),
+                    index.cast(),
+                    b_io.cast(),
+                    spec_out.cast(),
+                    0,
+                    0,
+                    err,
+                );
             }
             3 => {
                 sift_pg_pp_call_c(
                     48,
                     b_io.cast(),
-                    index,
+                    index.cast(),
                     ptr::null_mut(),
                     hdr_out.cast(),
                     0,
@@ -319,7 +328,7 @@ pub(crate) unsafe fn sift_pg_pp_derived_op(
             4 => {
                 sift_pg_pp_call_c(
                     49,
-                    heap,
+                    heap.cast(),
                     oid_out.cast(),
                     ptr::null_mut(),
                     ptr::null_mut(),
@@ -331,7 +340,7 @@ pub(crate) unsafe fn sift_pg_pp_derived_op(
             5 => {
                 sift_pg_pp_call_c(
                     50,
-                    index,
+                    index.cast(),
                     gran_out.cast(),
                     ptr::null_mut(),
                     ptr::null_mut(),
@@ -343,7 +352,7 @@ pub(crate) unsafe fn sift_pg_pp_derived_op(
             _ => {
                 sift_pg_pp_call_c(
                     51,
-                    index,
+                    index.cast(),
                     b_io.cast(),
                     hdr_out.cast(),
                     ptr::null_mut(),
@@ -456,7 +465,7 @@ pub(crate) unsafe fn sift_f2agg_mcxt_create(
 /// Runs `f` inside a PG FFI frame and raises any captured PG error after Rust drops finish.
 #[inline]
 pub(crate) unsafe fn run_pg_ret<T, F: FnOnce(*mut SiftErrBuf) -> T>(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     default: T,
     f: F,
 ) -> T {
@@ -481,7 +490,7 @@ pub(crate) fn pg_env() -> CPgEnvState {
 
 #[inline]
 pub(crate) unsafe fn pg_rel_info(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     read_nblocks: bool,
     err: *mut SiftErrBuf,
 ) -> CPgRelInfo {
@@ -514,7 +523,7 @@ pub(crate) unsafe fn pg_rel_oid(rel: *const c_void) -> u32 {
     }
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: reads `RelationGetRelid`.
-    unsafe { pg_rel_info(rel.cast_mut(), false, &mut eb).oid }
+    unsafe { pg_rel_info(rel.cast_mut().cast(), false, &mut eb).oid }
 }
 
 #[inline]
@@ -564,7 +573,7 @@ pub(crate) unsafe fn pg_list_append_oid(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     // SAFETY: guarded lappend_oid.
-    let args = F2AggLeafArgs::default().ws_arr([6, oid]).ps([l]);
+    let args = F2AggLeafArgs::default().ws_arr([6, oid]).ptrs((l,));
     let (status, result) = unsafe { args.run_a(A_LIST_OP, err) };
     if status.is_ok() { result.p[0] } else { l }
 }
@@ -602,7 +611,7 @@ pub(crate) unsafe fn pg_mcxt_create_exact(
     // SAFETY: guarded exact AllocSet creation.
     unsafe {
         F2AggLeafArgs::ws(1, 0)
-            .ps([parent, name.cast_mut().cast()])
+            .ptrs((parent, name.cast_mut()))
             .ptr_a(A_MCXT_CREATE, err)
     }
 }
@@ -642,7 +651,7 @@ pub(crate) unsafe fn pg_pred_implied(
 #[inline]
 pub(crate) unsafe fn pg_plan_rel_info(
     root: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     err: *mut SiftErrBuf,
 ) -> CPgPlanRelInfo {
     let mut o = CPgPlanRelInfo {
@@ -664,7 +673,7 @@ pub(crate) unsafe fn pg_plan_rel_info(
         sift_pg_pp_plan_op(
             0,
             root,
-            rel,
+            rel.cast(),
             ptr::addr_of_mut!(o).cast(),
             ptr::null_mut(),
             ptr::null_mut(),
@@ -798,13 +807,13 @@ pub(crate) unsafe fn refuse_preagg_cand(
 #[inline]
 pub(crate) unsafe fn spec_range_days_inner(
     root: *mut c_void,
-    rel: *mut c_void,
-    heap: *mut c_void,
+    rel: *mut sift_abi::HostRel,
+    heap: *mut HostRel,
     base: *mut c_void,
     spec: *const c_void,
     err: *mut SiftErrBuf,
 ) -> (bool, [f64; 3]) {
-    let args = [heap, base, spec.cast_mut()];
+    let args = [heap, base.cast(), spec.cast_mut().cast()];
     let mut ok = false;
     let mut days = [0.0f64; 3];
     // SAFETY: guarded `sift_agg_spec_range_days`.
@@ -812,7 +821,7 @@ pub(crate) unsafe fn spec_range_days_inner(
         sift_pg_pp_plan_op(
             6,
             root,
-            rel,
+            rel.cast(),
             args.as_ptr().cast_mut().cast(),
             ptr::addr_of_mut!(ok).cast(),
             days.as_mut_ptr().cast(),
@@ -826,13 +835,13 @@ pub(crate) unsafe fn spec_range_days_inner(
 
 /// Shared guarded `sift_f2_store_open` call.
 #[inline]
-pub(crate) unsafe fn store_open_inner(rel: *mut c_void, err: *mut SiftErrBuf) -> *mut c_void {
+pub(crate) unsafe fn store_open_inner(rel: *mut HostRel, err: *mut SiftErrBuf) -> *mut c_void {
     let mut st: *mut c_void = ptr::null_mut();
     // SAFETY: guarded `sift_f2_store_open`.
     unsafe {
         sift_pg_pp_call_c(
             15,
-            rel,
+            rel.cast(),
             ptr::addr_of_mut!(st).cast(),
             ptr::null_mut(),
             ptr::null_mut(),
@@ -847,16 +856,16 @@ pub(crate) unsafe fn store_open_inner(rel: *mut c_void, err: *mut SiftErrBuf) ->
 /// Shared check that `base` is either `heap` or a valid, ready, non-stale column index.
 #[inline]
 pub(crate) unsafe fn rel_base_ok(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     base: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    if base == heap {
+    if base == heap.cast() {
         return true;
     }
     // SAFETY: guarded `pg_rel_info` and `sift_pg_pp_rel_schema`.
     unsafe {
-        let bi = pg_rel_info(base, false, err);
+        let bi = pg_rel_info(base.cast(), false, err);
         return_on_error!(err, false);
         let mut sc: *const SiftColSchema = ptr::null();
         let mut stale = false;
@@ -877,7 +886,7 @@ pub(crate) unsafe fn rel_base_ok(
 /// Shared guarded `sift_plan_cache_get*` / `sift_f2_slab_view` call.
 #[inline]
 pub(crate) unsafe fn pg_plan_cache_get(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *mut c_void,
     plan_only: bool,
     slab_view: bool,
@@ -888,7 +897,7 @@ pub(crate) unsafe fn pg_plan_cache_get(
     unsafe {
         sift_pg_pp_call_c(
             23,
-            rel,
+            rel.cast(),
             snap,
             ptr::addr_of_mut!(bp).cast(),
             ptr::null_mut(),

@@ -11,7 +11,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::format::SIFT_PDIM_DICT32;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_preagg::wire::{
     SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_NULL_GROUPS, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES,
 };
@@ -48,7 +48,7 @@ use crate::host::host_try_unit;
 
 #[inline]
 unsafe fn sift_part_read_section(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     tag: u16,
     len_out: *mut u64,
@@ -59,7 +59,7 @@ unsafe fn sift_part_read_section(
 
 #[inline]
 unsafe fn sift_r3_part_read_section_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     tag: u16,
     len_out: *mut u64,
@@ -380,7 +380,7 @@ pub(crate) unsafe fn sift_rs_preagg_v2_put_granule_cells(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_preagg_v2_join`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_v2_join(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     src: *const *mut c_void,
     n: c_int,
     dir: *mut CGranuleDesc,
@@ -401,12 +401,7 @@ pub unsafe fn sift_rs_preagg_v2_join(
         let mut ng = 0u32;
         for &p in parts {
             // SAFETY: `p` is a valid `SiftPart`.
-            let png = unsafe {
-                p.cast::<u8>()
-                    .add(OFF_PART_HDR_NGRANULES)
-                    .cast::<u32>()
-                    .read()
-            };
+            let png = unsafe { p.byte_add(OFF_PART_HDR_NGRANULES).cast::<u32>().read() };
             ng = ng.saturating_add(png);
         }
 

@@ -8,7 +8,7 @@ pub(crate) use self::refresh::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::CPartDesc;
@@ -236,8 +236,8 @@ fn parse_filter_sec(buf: *const c_void, len: u64) -> Option<(CUniqFilterHdr, *co
 #[allow(clippy::too_many_arguments)]
 fn cover(
     f: &mut PartsFilter,
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     partition_id: u64,
     partition: c_int,
     part_idx: c_int,

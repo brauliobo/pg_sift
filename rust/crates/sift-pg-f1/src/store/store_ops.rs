@@ -195,7 +195,7 @@ pub(crate) unsafe fn copy_meta_into(snap: &mut CSiftDirSnapshot, mpage: *const u
 }
 
 fn lock_checked_special<F>(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     blk: u32,
     ptype: u32,
     mode: i32,
@@ -221,7 +221,7 @@ where
 }
 
 pub fn lock_meta_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     mode: i32,
     buf_out: &mut i32,
     err: *mut SiftErrBuf,
@@ -249,7 +249,7 @@ pub fn lock_meta_rs(
 }
 
 pub(crate) fn lock_dir_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     mode: i32,
     buf_out: &mut i32,
     err: *mut SiftErrBuf,
@@ -266,7 +266,7 @@ pub(crate) fn lock_dir_rs(
 }
 
 pub(crate) fn lock_dir_alone_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     mode: i32,
     buf_out: &mut i32,
     err: *mut SiftErrBuf,
@@ -306,7 +306,11 @@ pub(crate) fn lock_dir_alone_rs(
     lock_dir_rs(index, mode, buf_out, err)
 }
 
-fn promote_corrupt_index(index: *mut c_void, st: SiftStatus, err: *mut SiftErrBuf) -> SiftStatus {
+fn promote_corrupt_index(
+    index: *mut sift_abi::HostRel,
+    st: SiftStatus,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     if st != SiftStatus::ErrCorruptIndex || err.is_null() {
         return st;
     }
@@ -329,7 +333,7 @@ fn promote_corrupt_index(index: *mut c_void, st: SiftStatus, err: *mut SiftErrBu
 }
 
 pub fn dir_read_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     with_meta: bool,
     keys: *const c_void,
     snap_out: &mut *mut CSiftDirSnapshot,
@@ -461,7 +465,7 @@ pub fn dir_read_rs(
 }
 
 pub(crate) fn dir_reload_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     slot: *mut *mut c_void,
     cxt: *mut c_void,
     err: *mut SiftErrBuf,
@@ -513,7 +517,7 @@ pub(crate) fn dir_reload_rs(
 }
 
 pub fn meta_update_rs(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     fn_cb: unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool,
     arg: *mut c_void,
     err: *mut SiftErrBuf,
@@ -571,7 +575,7 @@ pub fn meta_update_rs(
     st
 }
 
-pub(crate) fn inval_mapping_rs(index: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn inval_mapping_rs(index: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> SiftStatus {
     let mut a = SiftF1PgArgs::default().p(0, index).n(0, 7).b(1, true);
     pg_op(4, &mut a, err)
 }

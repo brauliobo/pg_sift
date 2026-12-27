@@ -286,8 +286,8 @@ pub struct CScopeLayoutDim {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF2ScopeFuse {
-    pub heap: *mut c_void,
-    pub index: *mut c_void,
+    pub heap: *mut sift_abi::HostRel,
+    pub index: *mut sift_abi::HostRel,
     pub h: *mut CFuseHdr,
     pub owned: *mut *mut SiftScopePairMapC,
     pub nowned: i32,

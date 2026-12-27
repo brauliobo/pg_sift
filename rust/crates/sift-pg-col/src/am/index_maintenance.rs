@@ -251,7 +251,7 @@ pub unsafe fn sift_r3_lock_prelock_parent_try(
         Ok(_) => return SiftStatus::Ok,
         Err(st) => return st,
     };
-    let pinfo = unsafe { cm_rel_info(parent) };
+    let pinfo = unsafe { cm_rel_info(parent.cast()) };
     if pinfo.plain_heap {
         let op_q_format_flags = unsafe { access::sift_cm_format_flags(ops as *mut c_void) };
         let major = op_q_format_flags.major as u16;
@@ -260,23 +260,29 @@ pub unsafe fn sift_r3_lock_prelock_parent_try(
             crate::host::table::sift_rs_conn_serving_index(parent, att, major, &mut pidx, err)
         };
         if st != SiftStatus::Ok {
-            unsafe { sift_cpg_rel_close(parent, ACCESS_SHARE_LOCK) };
+            unsafe { sift_cpg_rel_close(parent.cast(), ACCESS_SHARE_LOCK) };
             return st;
         }
         if pidx != 0 {
             let mut idx = ptr::null_mut();
             let st = unsafe { sift_cpg_index_open(pidx, ACCESS_SHARE_LOCK, &mut idx, err) };
             if st != SiftStatus::Ok {
-                unsafe { sift_cpg_rel_close(parent, ACCESS_SHARE_LOCK) };
+                unsafe { sift_cpg_rel_close(parent.cast(), ACCESS_SHARE_LOCK) };
                 return st;
             }
             let mut rc_res: bool = false;
             let st = unsafe {
-                access::sift_cm_journal_ready(ops as *mut c_void, parent, idx, &mut rc_res, err)
+                access::sift_cm_journal_ready(
+                    ops as *mut c_void,
+                    parent,
+                    idx.cast(),
+                    &mut rc_res,
+                    err,
+                )
             };
             unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
             let close_err = |st: SiftStatus| {
-                unsafe { sift_cpg_rel_close(parent, ACCESS_SHARE_LOCK) };
+                unsafe { sift_cpg_rel_close(parent.cast(), ACCESS_SHARE_LOCK) };
                 st
             };
             if st != SiftStatus::Ok {
@@ -308,7 +314,7 @@ pub unsafe fn sift_r3_lock_prelock_parent_try(
             }
         }
     }
-    unsafe { sift_cpg_rel_close(parent, ACCESS_SHARE_LOCK) };
+    unsafe { sift_cpg_rel_close(parent.cast(), ACCESS_SHARE_LOCK) };
     SiftStatus::Ok
 }
 
@@ -374,8 +380,11 @@ pub unsafe fn sift_r3_lock_get_conflicts_try(
     SiftStatus::Ok
 }
 
-pub unsafe fn sift_r3_lock_evtrig_parsetree(fcinfo: *mut c_void, out_ok: *mut bool) -> *mut c_void {
-    let trigger_info = unsafe { access::sift_cm_trigger_info(fcinfo) };
+pub unsafe fn sift_r3_lock_evtrig_parsetree(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    out_ok: *mut bool,
+) -> *mut c_void {
+    let trigger_info = unsafe { access::sift_cm_trigger_info(fcinfo.cast()) };
     unsafe { *out_ok = trigger_info.event_trigger };
     trigger_info.statement
 }
@@ -383,13 +392,14 @@ pub unsafe fn sift_r3_lock_evtrig_parsetree(fcinfo: *mut c_void, out_ok: *mut bo
 // ---- col_am_conn.rs host helpers ----
 
 pub unsafe fn cm_peek_format(
-    idx: *mut c_void,
+    idx: *mut sift_abi::HostRel,
     err: *mut SiftErrBuf,
 ) -> Result<(u64, u16, u64), SiftStatus> {
     let mut c_u0: u64 = 0;
     let mut c_u1: u64 = 0;
     let mut c_u2: u64 = 0;
-    let st = unsafe { access::sift_cm_peek_format(idx, &mut c_u0, &mut c_u1, &mut c_u2, err) };
+    let st =
+        unsafe { access::sift_cm_peek_format(idx.cast(), &mut c_u0, &mut c_u1, &mut c_u2, err) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
@@ -398,11 +408,11 @@ pub unsafe fn cm_peek_format(
 
 unsafe extern "C" {
     pub fn sift_r3_col_aminsert_run_try(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         values: *mut c_void,
         isnull: *mut bool,
         heap_tid: *mut c_void,
-        heap: *mut c_void,
+        heap: *mut sift_abi::HostRel,
         check_unique: c_int,
         index_unchanged: bool,
         index_info: *mut c_void,
@@ -424,7 +434,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_col_ambeginscan_run_try(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         nkeys: c_int,
         norderbys: c_int,
         quar_flag: u32,
@@ -432,7 +442,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_col_amcanreturn_run_try(
-        index: *mut c_void,
+        index: *mut sift_abi::HostRel,
         attno: c_int,
         out: *mut bool,
         err: *mut SiftErrBuf,

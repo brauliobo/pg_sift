@@ -2,7 +2,7 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::key_journal::dirty::{
     DirtyCollector, JournalMapSpec, MAP_SPECS_MAX, MapSpecMemo, MapSpecSet, capture_map_mode,
     classify_map_edit, make_kind, spec_key_mask,
@@ -33,7 +33,7 @@ thread_local! {
 }
 
 unsafe fn tuple_map_hash(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     tup: *mut c_void,
     spec: *const JournalMapSpec,
 ) -> Result<(i64, bool), SiftError> {
@@ -59,7 +59,7 @@ unsafe fn tuple_map_hash(
     Ok((h, has))
 }
 
-unsafe fn map_specs(heap: *mut c_void, index_oid: u32) -> Result<MapSpecSet, SiftError> {
+unsafe fn map_specs(heap: *mut HostRel, index_oid: u32) -> Result<MapSpecSet, SiftError> {
     unsafe { sift_f2s3_jrnl_visit(17, 1) };
     let mut eb = SiftErrBuf::zeroed();
     let mut gen_val = 0u64;
@@ -122,7 +122,7 @@ unsafe fn map_specs(heap: *mut c_void, index_oid: u32) -> Result<MapSpecSet, Sif
 }
 
 unsafe fn capture_maps(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     index_oid: u32,
     old: *mut c_void,
     repl: *mut c_void,
@@ -196,7 +196,7 @@ unsafe fn capture_maps(
 pub(crate) unsafe fn journal_ended_inner(
     index_oid: u32,
     att: i16,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     old: *mut c_void,
     replacement: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -306,8 +306,8 @@ pub(crate) unsafe fn journal_ended_inner(
 /// `index`, `heap`, `values`, `isnull`, and `heap_tid` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_added(
-    index: *mut c_void,
-    heap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     values: *const c_void,
     isnull: *const bool,
     heap_tid: *const c_void,
@@ -500,8 +500,8 @@ pub unsafe extern "C" fn sift_f2_journal_added(
 /// `heap`, `index`, `stamp`, `snap`, and `out` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_dirty(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     stamp: *const CConnStamp,
     snap: *mut c_void,
     attrs: u64,

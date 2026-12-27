@@ -83,6 +83,10 @@ macro_rules! opaque_handle {
 
 opaque_handle!(
     HostRel,
+    HostCallInfo,
+    HostPlannerInfo,
+    HostRelOptInfo,
+    HostIndexOptInfo,
     HostMemCtx,
     HostMemTracker,
     HostXlog,

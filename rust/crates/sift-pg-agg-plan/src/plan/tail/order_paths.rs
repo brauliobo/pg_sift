@@ -460,13 +460,13 @@ pub fn order_paths_impl(root: u64, out_rel: u64) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub unsafe fn sift_agg_order_paths(root: *mut c_void, out: *mut c_void) {
+pub unsafe fn sift_agg_order_paths(root: *mut sift_abi::HostPlannerInfo, out: *mut c_void) {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg((), || order_paths_impl(p2u(root), p2u(out))) };
 }
 
 pub unsafe extern "C" fn sift_agg_order_push_paths(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     out_rel: *mut c_void,
     cp: *const c_void,
 ) {
@@ -481,7 +481,7 @@ pub unsafe extern "C" fn sift_agg_order_push_paths(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pl_rest_order_pathlist(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     rti: u32,
     rte: *mut c_void,

@@ -27,7 +27,7 @@ pub unsafe fn vac_io_try(
                     if !found || vs.entry.nparts == 0 {
                         io.i0 = 0;
                     } else if (vs.entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0
-                        || unsafe { sift_f2s_lineage_has_consumers(vs.rel) }
+                        || unsafe { sift_f2s_lineage_has_consumers(vs.rel.cast()) }
                         || (vs.entry.total_dead > 0 && unsafe { sift_f2s_bridge_needed(vs.rel) })
                     {
                         io.i0 = 1;
@@ -320,7 +320,7 @@ pub unsafe fn vac_io_try(
                 11 => {
                     host_try(|eb| unsafe { sift_f2_pg_vac_delay_point_try(eb) })?;
                     let mut pio = CSiftF2PgIo {
-                        p0: sc.rel,
+                        p0: sc.rel.cast(),
                         ..Default::default()
                     };
                     let _ = d2_op(11, &mut pio);
@@ -329,7 +329,7 @@ pub unsafe fn vac_io_try(
                 12 => {
                     io.i0 = c_int::from(unsafe {
                         sift_vac_stage(
-                            sc.rel,
+                            sc.rel.cast(),
                             sc.st.cast(),
                             &sc.cand,
                             CFullTransactionId { value: sc.old },
@@ -361,7 +361,7 @@ pub unsafe fn vac_io_try(
                     )
                 },
                 15 => vc_cmp_planned(
-                    sc.rel,
+                    sc.rel.cast(),
                     sc.st,
                     &sc.cand,
                     ptr::null(),
@@ -451,7 +451,7 @@ pub unsafe fn vac_io_try(
                     }
                     if io.b0 {
                         let mut pio = CSiftF2PgIo {
-                            p0: sc.rel,
+                            p0: sc.rel.cast(),
                             ..Default::default()
                         };
                         let _ = d2_op(11, &mut pio);
@@ -474,7 +474,7 @@ pub unsafe fn vac_io_try(
                     if ng > 0 {
                         unsafe {
                             vac_compact_chunks_try(
-                                sc.rel,
+                                sc.rel.cast(),
                                 sc.st.cast(),
                                 ptr::from_ref(&sc.entry).cast(),
                                 sc.pts.as_ptr().cast(),
@@ -488,7 +488,7 @@ pub unsafe fn vac_io_try(
                         }?;
                     }
                     vc_cmp_planned(
-                        sc.rel,
+                        sc.rel.cast(),
                         sc.st,
                         &sc.entry,
                         sc.pts.as_ptr(),

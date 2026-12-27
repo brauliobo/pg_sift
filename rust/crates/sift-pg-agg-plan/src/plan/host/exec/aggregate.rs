@@ -682,7 +682,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 };
                 let _ = pg_leaf::switch(old);
                 *a = SiftApArgs::default()
-                    .with_p(&[unsafe { tail.add(len as usize) }.cast()])
+                    .ptrs((unsafe { tail.add(len as usize) },))
                     .with_u(&[v]);
             }
             Ok(true)

@@ -48,9 +48,9 @@ host_group! { agg: AggHost {
         why: *mut *const c_char
     ) -> bool;
     #[cfg(feature = "host-pg")]
-    raw_c sift_index_quarantined(index: *mut c_void) -> bool;
+    raw_c sift_index_quarantined(index: *mut sift_abi::HostRel) -> bool;
     #[cfg(feature = "host-pg")]
-    raw_c sift_quarantine_skips(index: *mut c_void, kind: u32) -> bool;
+    raw_c sift_quarantine_skips(index: *mut sift_abi::HostRel, kind: u32) -> bool;
     #[cfg(feature = "host-pg")]
     raw_c sift_member_hash(typid: u32, d: usize) -> u64;
 } }

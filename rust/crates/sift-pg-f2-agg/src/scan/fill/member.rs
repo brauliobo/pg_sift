@@ -148,7 +148,9 @@ pub(crate) unsafe fn member_new_impl(
     // SAFETY: caller guarantees valid scan/col pointers.
     unsafe {
         let mut meta = CF2ScanRelMeta::default();
-        if !sift_pg_scan_rel_meta((*s).host, (*s).is_table, &mut meta, err) || err_failed(err) {
+        if !sift_pg_scan_rel_meta((*s).host.cast(), (*s).is_table, &mut meta, err)
+            || err_failed(err)
+        {
             return ptr::null_mut();
         }
         let m =

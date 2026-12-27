@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::probe_write::{
     PendDelRecC, ProbeDeadHitC, ProbeEntryC, probe_same_tid_end, probe_stream_next_span,
 };
@@ -78,7 +78,7 @@ pub(crate) unsafe fn sift_f2s3_probe_stats_rs(reset: bool, out: *mut CProbeStats
 
 #[derive(Debug)]
 pub struct HeapVisibilityProbe {
-    pub heap: *mut c_void,
+    pub heap: *mut HostRel,
     pub sift_table: bool,
     pub oldest: u32,
     pub vm_heap_blocks: u32,
@@ -174,7 +174,7 @@ impl HeapVisibilityProbe {
     }
 
     pub unsafe fn new(
-        heap: *mut c_void,
+        heap: *mut HostRel,
         skip_visible: bool,
         apply: DeadBatchFn,
         apply_arg: *mut c_void,
@@ -557,7 +557,7 @@ impl HeapVisibilityProbe {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_heap_probe_ended(
-    heap: *mut c_void,
+    heap: *mut HostRel,
     tid: u64,
     xmin: *mut u32,
     cmin: *mut u32,
@@ -572,7 +572,7 @@ pub unsafe extern "C" fn sift_heap_probe_ended(
 
 unsafe extern "C" {
     fn f2e_probe_next(
-        heap: *mut c_void,
+        heap: *mut sift_abi::HostRel,
         state: *mut HpStreamStateC,
         stream: *mut c_void,
         strategy: *mut c_void,
@@ -591,7 +591,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     fn f2e_probe_close(stream: *mut c_void, strategy: *mut c_void);
     fn f2e_probe_open(
-        heap: *mut c_void,
+        heap: *mut sift_abi::HostRel,
         state: *mut HpStreamStateC,
         boundary: i32,
         stream: *mut *mut c_void,

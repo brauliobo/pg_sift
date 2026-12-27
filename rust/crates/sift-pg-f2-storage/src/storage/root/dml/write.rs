@@ -8,7 +8,7 @@ use core::ptr;
 
 use sift_abi::format::SIFT_PART_FLAG_BUILT;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::probe_write::{
     GranuleScanRunC, PendDelRecC, ProbeDeadHitC, cic_should_defer_slabs, plan_granule_scan_runs,
     should_probe_part, sort_and_group_probe_hits,
@@ -134,7 +134,7 @@ pub(crate) unsafe fn sift_f2s3_write_plan_gran_runs_rs(
 }
 
 pub(crate) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec: *const c_void,
     stats: *mut c_void,
     slots: *const CSiftPartitionEntry,
@@ -207,11 +207,11 @@ use super::dml_prims::{
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_aminsert(
-    index: *mut c_void,
+    index: *mut HostRel,
     values: *mut c_void,
     isnull: *mut bool,
     heap_tid: *mut c_void,
-    heap: *mut c_void,
+    heap: *mut HostRel,
     check_unique: c_int,
     index_unchanged: bool,
     index_info: *mut c_void,
@@ -235,7 +235,7 @@ pub unsafe extern "C" fn sift_f2_aminsert(
 }
 
 unsafe fn try_settled_manifest_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec: *const c_void,
     budget: u64,
     out: *mut CSiftManifestRead,
@@ -340,7 +340,7 @@ unsafe fn try_settled_manifest_impl(
 }
 
 pub unsafe fn sift_f2_try_settled_manifest(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec: *const c_void,
     budget: u64,
     out: *mut CSiftManifestRead,
@@ -355,7 +355,10 @@ pub unsafe fn sift_f2_try_settled_manifest(
     }
 }
 
-pub unsafe fn sift_f2_settled_manifest(rel: *mut c_void, spec: *const c_void) -> CSiftManifestRead {
+pub unsafe fn sift_f2_settled_manifest(
+    rel: *mut HostRel,
+    spec: *const c_void,
+) -> CSiftManifestRead {
     let mut mr: CSiftManifestRead = unsafe { zeroed() };
     unsafe {
         let _ = sift_f2_try_settled_manifest(rel, spec, u64::MAX, &mut mr);
@@ -364,8 +367,8 @@ pub unsafe fn sift_f2_settled_manifest(rel: *mut c_void, spec: *const c_void) ->
 }
 
 pub(crate) unsafe fn track_probe_heap_try(
-    rel: *mut c_void,
-    heap: *mut c_void,
+    rel: *mut HostRel,
+    heap: *mut HostRel,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

@@ -184,7 +184,7 @@ pub(crate) unsafe fn sift_f2s_added_part_cached(
     }
     let a_sc = unsafe { &*(*a_ptr).sc };
     unsafe {
-        crate::pg_result(p.rel, || {
+        crate::pg_result(p.rel.cast(), || {
             sift_rs_f2b_rowset_copy_cached_part(
                 a_ptr.cast(),
                 c.cast(),
@@ -397,7 +397,7 @@ pub(super) unsafe fn cache_slab_entry(
     let mut has_t = false;
     if rb.n > 0 {
         unsafe {
-            crate::pg_result(p.rel, || {
+            crate::pg_result(p.rel.cast(), || {
                 sift_rs_f2b_slab_entry_alloc(
                     (&raw mut val).cast(),
                     rb.n as u32,
@@ -411,9 +411,9 @@ pub(super) unsafe fn cache_slab_entry(
         if !sc.mem.is_null() {
             unsafe { sift_f2s_mem_hold(sc.mem.cast()) };
         }
-        let rb_xmin = unsafe { *rb_ptr.cast::<u8>().add(32).cast::<*const u32>() };
-        let rb_cmin = unsafe { *rb_ptr.cast::<u8>().add(40).cast::<*const u32>() };
-        let rb_tid = unsafe { *rb_ptr.cast::<u8>().add(24).cast::<*const u64>() };
+        let rb_xmin = unsafe { *rb_ptr.byte_add(32).cast::<*const u32>() };
+        let rb_cmin = unsafe { *rb_ptr.byte_add(40).cast::<*const u32>() };
+        let rb_tid = unsafe { *rb_ptr.byte_add(24).cast::<*const u64>() };
         let xc = unsafe { parts_field::<c_void>(p_ptr, OFF_PARTS_XC) };
         let float_mm = CSiftMeasMask {
             w: sc.shape.float_meas.w,
@@ -639,7 +639,7 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
                                 });
                             }
                             let (cidx, before) = (a.ncslabs, a.n);
-                            crate::pg_result(p.rel, || {
+                            crate::pg_result(p.rel.cast(), || {
                                 sift_rs_f2b_rowset_append_cached_slab(
                                     (*a_ptr).cast(),
                                     cached.cast(),

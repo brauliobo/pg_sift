@@ -16,7 +16,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::f2_check::{PartKeyChecker, PartKeyErr};
 use sift_host::SiftError;
 
@@ -128,7 +128,7 @@ impl Drop for McxtDeleteGuard {
 }
 
 pub(crate) struct HeapCloseGuard {
-    pub(crate) heap: *mut c_void,
+    pub(crate) heap: *mut HostRel,
     pub(crate) snap: *mut c_void,
     pub(crate) moves: *mut c_void,
 }
@@ -153,7 +153,7 @@ pub(crate) unsafe fn create_mcxt(name: &CStr) -> Result<McxtDeleteGuard, SiftErr
 }
 
 unsafe fn read_section_try(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     tag: u16,
 ) -> Result<(*mut c_void, u64), SiftError> {
@@ -170,7 +170,7 @@ unsafe fn read_section_try(
 }
 
 unsafe fn section_of_size(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     tag: u16,
     size: u64,
@@ -213,7 +213,7 @@ fn cstr_to_string(p: *const c_char) -> String {
 }
 
 unsafe fn build_part_spec(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec: &CSiftPartSpec,
     part: &CSiftPart,
     sort_cols: &mut [u16; SIFT_KEY_ORDER_MAX],
@@ -293,7 +293,7 @@ unsafe fn build_part_spec(
 }
 
 unsafe fn check_sketches(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec: &CSiftPartSpec,
     part: &CSiftPart,
     d: &CSiftPartDesc,
@@ -339,7 +339,7 @@ unsafe fn check_sketches(
     Ok(())
 }
 
-unsafe fn check_dyn_jsonb(rel: *mut c_void, part: &CSiftPart) -> Result<(), SiftError> {
+unsafe fn check_dyn_jsonb(rel: *mut HostRel, part: &CSiftPart) -> Result<(), SiftError> {
     let (buf, len) = unsafe { read_section_try(rel, part, SEC_DYN_JSONB)? };
     // SAFETY: `CDynStats` is POD.
     let mut dst: CDynStats = unsafe { zeroed() };
@@ -368,7 +368,7 @@ unsafe fn check_dyn_jsonb(rel: *mut c_void, part: &CSiftPart) -> Result<(), Sift
 }
 
 unsafe fn check_sections(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     spec: &CSiftPartSpec,
     d: &CSiftPartDesc,
     part: &CSiftPart,
@@ -480,7 +480,7 @@ unsafe fn check_sections(
 }
 
 pub(crate) unsafe fn check_part_impl(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     current: &CSiftPartSpec,
     e: &CSiftPartitionEntry,
     d: &CSiftPartDesc,
@@ -705,7 +705,7 @@ pub(crate) unsafe fn check_part_impl(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_check_part`.
 pub unsafe fn sift_f2_check_part(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     current: *const CSiftPartSpec,
     e: *const CSiftPartitionEntry,
     d: *const CSiftPartDesc,

@@ -207,8 +207,8 @@ unsafe fn init_dhash_ctrl(ctrl: *mut c_void, tranche: c_int, key_sz: u32, val_sz
         // `o[1]` is `&ctrl->dsa.lock`! And `ctrl->tranche`, `ctrl->key_size`, `ctrl->val_size` are fields before `dsa`.
         // Wait: `SiftShmDHashCtrl` has `{ int tranche; uint32 key_size; uint32 val_size; ... }` -> verify!
         *ctrl.cast::<c_int>() = tranche;
-        *ctrl.cast::<u8>().add(4).cast::<u32>() = key_sz;
-        *ctrl.cast::<u8>().add(8).cast::<u32>() = val_sz;
+        *ctrl.byte_add(4).cast::<u32>() = key_sz;
+        *ctrl.byte_add(8).cast::<u32>() = val_sz;
         LWLockInitialize(o[1], tranche);
         for s in 0..SIFT_DHASH_SHARDS {
             let sh = ctrl
@@ -318,7 +318,7 @@ pub(crate) unsafe fn relid_relam(relid: u32) -> u32 {
         }
         let am = o[2] as u32;
         let rel = o[4] as usize as *mut c_void;
-        super::pg_syms::RelationClose(rel);
+        super::pg_syms::RelationClose(rel.cast());
         am
     }
 }

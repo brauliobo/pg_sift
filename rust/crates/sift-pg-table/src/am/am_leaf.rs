@@ -39,10 +39,10 @@ pub fn read_option_rows_rs(
         return Ok(());
     }
     let cfg = crate::f2::pg::open_table(cid, ACCESS_SHARE_LOCK)?;
-    let scan = crate::f2::pg::config_scan(cfg, relid, missing_ok)?;
+    let scan = crate::f2::pg::config_scan(cfg.cast(), relid, missing_ok)?;
     let mut res = Ok(());
     loop {
-        match crate::f2::pg::config_next(cfg, scan) {
+        match crate::f2::pg::config_next(cfg.cast(), scan) {
             Ok(step) => {
                 if step.tuple.is_null() {
                     break;
@@ -59,7 +59,7 @@ pub fn read_option_rows_rs(
         }
     }
     let _ = crate::f2::pg::end_scan(scan);
-    let _ = crate::f2::pg::close_table(cfg, ACCESS_SHARE_LOCK);
+    let _ = crate::f2::pg::close_table(cfg.cast(), ACCESS_SHARE_LOCK);
     res
 }
 
@@ -157,11 +157,11 @@ pub unsafe extern "C" fn sift_rs_tbl_slot_values_free(
 }
 
 fn identity_of_vals_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     values: *mut u64,
     isnull: *mut bool,
 ) -> Result<*mut c_void, SiftError> {
-    let a = crate::f2::tuple_ops::replica_identity(rel)?;
+    let a = crate::f2::tuple_ops::replica_identity(rel.cast())?;
     let repl = a.identity;
     let natts = a.natts as usize;
     let bms = a.attrs;
@@ -170,7 +170,7 @@ fn identity_of_vals_rs(
     }
     if repl == REPLICA_IDENTITY_FULL {
         let h = crate::f2::pg::form_tuple(
-            crate::f2::leaf_fast::relation_desc(rel),
+            crate::f2::leaf_fast::relation_desc(rel.cast()),
             values.cast(),
             isnull.cast(),
         )?;
@@ -194,7 +194,7 @@ fn identity_of_vals_rs(
         return Ok(ptr::null_mut());
     }
     let h = crate::f2::pg::form_tuple(
-        crate::f2::leaf_fast::relation_desc(rel),
+        crate::f2::leaf_fast::relation_desc(rel.cast()),
         values.cast(),
         keyed.as_mut_ptr().cast(),
     )?;
@@ -203,7 +203,7 @@ fn identity_of_vals_rs(
 
 /// Forms replica identity key tuple from either a slot (`from_slot = true`) or `HeapTuple`.
 pub fn identity_tuple_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     src: *mut c_void,
     from_slot: bool,
 ) -> Result<(*mut c_void, bool), SiftError> {
@@ -212,7 +212,7 @@ pub fn identity_tuple_rs(
         let h = identity_of_vals_rs(rel, a.values.cast(), a.nulls.cast())?;
         return Ok((h, !h.is_null()));
     }
-    let a = crate::f2::tuple_ops::replica_identity(rel)?;
+    let a = crate::f2::tuple_ops::replica_identity(rel.cast())?;
     let repl = a.identity;
     let natts = a.natts as usize;
     if !a.attrs.is_null() {
@@ -227,7 +227,7 @@ pub fn identity_tuple_rs(
     let mut vals = vec![0u64; natts];
     let mut isnull = vec![false; natts];
     crate::f2::pg::deform_tuple(
-        crate::f2::leaf_fast::relation_desc(rel),
+        crate::f2::leaf_fast::relation_desc(rel.cast()),
         src,
         vals.as_mut_ptr().cast(),
         isnull.as_mut_ptr().cast(),
@@ -238,14 +238,17 @@ pub fn identity_tuple_rs(
 
 /// Direct C-ABI entrypoint `sift_tbl_slot_old_key` (called by `table_f2_dml_pg.c`).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_slot_old_key(rel: *mut c_void, old: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_tbl_slot_old_key(
+    rel: *mut sift_abi::HostRel,
+    old: *mut c_void,
+) -> *mut c_void {
     // SAFETY: forms replica identity key tuple inside `SiftFfiFrame`.
     unsafe { tbl_pg_ptr(rel, || Ok(identity_tuple_rs(rel, old, true)?.0)) }
 }
 
 /// Rust helper for `sift_tbl_detoast_slot_tuple`.
 pub fn detoast_slot_tuple_rs(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     slot: *mut c_void,
 ) -> Result<(*mut c_void, bool), SiftError> {
     let base_a = crate::f2::pg::slot_attrs(slot)?;
@@ -267,7 +270,7 @@ pub fn detoast_slot_tuple_rs(
 /// Direct C-ABI entrypoint `sift_tbl_detoast_slot_tuple` (called by `table_f2_dml_pg.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_detoast_slot_tuple(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     slot: *mut c_void,
     should_free: *mut bool,
 ) -> *mut c_void {
@@ -283,7 +286,7 @@ pub unsafe extern "C" fn sift_tbl_detoast_slot_tuple(
 
 /// Direct Rust implementation behind `PG_FUNCTION_INFO_V1(sift_table_paths_trg)`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_paths_trg_rs(fcinfo: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_tbl_paths_trg_rs(fcinfo: *mut sift_abi::HostCallInfo) -> *mut c_void {
     // SAFETY: extracts trigger OIDs via leaf op and notifies path change in Rust.
     unsafe {
         let mut old_id: u32 = INVALID_OID;
@@ -321,7 +324,9 @@ pub unsafe extern "C" fn sift_tblref_in_rs(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_table_option_values_trg_rs(fcinfo: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_table_option_values_trg_rs(
+    fcinfo: *mut sift_abi::HostCallInfo,
+) -> *mut c_void {
     unsafe {
         tbl_pg_ptr(ptr::null_mut(), || {
             let a = crate::f2::pg::read_trigger(fcinfo, true)?;
@@ -340,7 +345,7 @@ pub unsafe extern "C" fn sift_table_option_values_trg_rs(fcinfo: *mut c_void) ->
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_table_options_rs(fcinfo: *mut c_void, relid: u32) {
+pub unsafe extern "C" fn sift_table_options_rs(fcinfo: *mut sift_abi::HostCallInfo, relid: u32) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let (rel, _, _) = opt_rel_open(relid, None, ACCESS_SHARE_LOCK as i64)?;
@@ -359,7 +364,7 @@ pub unsafe extern "C" fn sift_table_options_rs(fcinfo: *mut c_void, relid: u32) 
                         (&raw mut setting).cast(),
                     )?;
                     crate::f2::tuple_ops::put_option(
-                        fcinfo,
+                        fcinfo.cast(),
                         stored.cast(),
                         def,
                         setting.cast_mut().cast(),
@@ -368,7 +373,7 @@ pub unsafe extern "C" fn sift_table_options_rs(fcinfo: *mut c_void, relid: u32) 
                 }
                 Ok(())
             })();
-            let _ = crate::f2::pg::close_relation(rel, ACCESS_SHARE_LOCK);
+            let _ = crate::f2::pg::close_relation(rel.cast(), ACCESS_SHARE_LOCK);
             res
         });
     }

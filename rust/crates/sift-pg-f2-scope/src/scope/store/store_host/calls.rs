@@ -19,7 +19,7 @@ pub(crate) unsafe fn sift_maint_step_bytes() -> u64 {
 
 #[inline]
 pub(super) unsafe fn sift_part_tail_read(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     e: *const c_void,
     out: *mut crate::shared::CSiftPartTailView,
 ) {
@@ -40,7 +40,7 @@ pub unsafe fn sift_derived_record(
 pub(crate) use crate::f2::scope::store::pg_leaf::sift_f2_step_budget;
 
 #[inline]
-pub(super) unsafe fn sift_meta_resolve_minor(rel: *mut c_void) -> u16 {
+pub(super) unsafe fn sift_meta_resolve_minor(rel: *mut sift_abi::HostRel) -> u16 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_meta_resolve_minor(rel) }
 }

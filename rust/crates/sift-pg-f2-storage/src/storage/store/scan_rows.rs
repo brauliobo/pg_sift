@@ -1,4 +1,4 @@
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use std::time::Instant;
@@ -156,7 +156,7 @@ impl RowEval for StoreRowHost {
         let pr = unsafe { o.preds.add(pred) };
         let col = unsafe { (*pr).col as usize };
         let cdef = unsafe { (*(*s.store).schema).cols.add(col).cast() };
-        let pset = unsafe { s.psets.cast::<u8>().add(pred * SIFT_PRED_SET_BYTES).cast() };
+        let pset = unsafe { s.psets.byte_add(pred * SIFT_PRED_SET_BYTES).cast() };
         let view = unsafe { r.views.add(col).cast() };
         let mut no = 0u64;
         let mut maybe = 0u64;
@@ -346,7 +346,7 @@ pub unsafe fn sift_store_partition_in_window(
 /// `rel`, `schema`, `pin`, `dyn_preds` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2_dyn_prune_granule(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     schema: *const CSiftColSchema,
     pin: *mut CSiftF2PartPin,
     dyn_preds: *const CSiftDynPred,

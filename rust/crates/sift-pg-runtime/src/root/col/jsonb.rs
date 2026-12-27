@@ -809,7 +809,7 @@ pub unsafe fn sift_rs_col_shred_index_paths(
     natts_out: *mut c_int,
 ) -> *const c_char {
     // SAFETY: reads paths reloption from `index`.
-    let paths = unsafe { sift_col_options_paths(index.cast_mut()) };
+    let paths = unsafe { sift_col_options_paths(index.cast_mut().cast()) };
     if paths.is_null() {
         return ptr::null();
     }

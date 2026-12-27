@@ -14,10 +14,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
         2 => {
             unsafe {
                 slot_unpack_tid(io.p1, io.u0);
-                *io.p1
-                    .cast::<u8>()
-                    .add(pg_layout().slot_table_oid)
-                    .cast::<u32>() = io.a;
+                *io.p1.byte_add(pg_layout().slot_table_oid).cast::<u32>() = io.a;
             }
             Ok(())
         }
@@ -36,7 +33,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
         }
         5 => {
             let mut ctx = VbChunkCtx {
-                rel: io.p0,
+                rel: io.p0.cast(),
                 exhausted: false,
                 err: None,
             };
@@ -121,19 +118,13 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             Ok(())
         }
         14 if io.a == 0 => {
-            io.p2 = unsafe {
-                *io.p1
-                    .cast::<u8>()
-                    .add(pg_layout().f2_scan_rs)
-                    .cast::<*mut c_void>()
-            };
+            io.p2 = unsafe { *io.p1.byte_add(pg_layout().f2_scan_rs).cast::<*mut c_void>() };
             Ok(())
         }
         14 if io.a == 1 => {
             unsafe {
                 *io.p1
-                    .cast::<u8>()
-                    .add(pg_layout().scan_snapshot)
+                    .byte_add(pg_layout().scan_snapshot)
                     .cast::<*mut c_void>() = io.p2
             };
             Ok(())
@@ -262,7 +253,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             Ok(())
         }
         22 => {
-            io.b0 = unsafe { sift_struct_epoch_hold(io.p0, io.p1) };
+            io.b0 = unsafe { sift_struct_epoch_hold(io.p0.cast(), io.p1) };
             Ok(())
         }
         23 if io.a == 1 => {
@@ -283,7 +274,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
 /// `rel`, then room for the rest of C's `SiftTblFetchHeader`, which the table dispatch fills.
 #[repr(C)]
 struct F2FetchShell {
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     header_room: [usize; 2],
     rs: *mut c_void,
 }
@@ -316,20 +307,12 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
         }
         2 if io.a == 0 => {
             unsafe {
-                *io.p1
-                    .cast::<u8>()
-                    .add(pg_layout().slot_f2_rs)
-                    .cast::<*mut c_void>() = io.p2;
+                *io.p1.byte_add(pg_layout().slot_f2_rs).cast::<*mut c_void>() = io.p2;
             }
             Ok(())
         }
         2 if io.a == 3 => {
-            unsafe {
-                *io.p1
-                    .cast::<u8>()
-                    .add(pg_layout().slot_nvalid)
-                    .cast::<i16>() = io.b as i16
-            };
+            unsafe { *io.p1.byte_add(pg_layout().slot_nvalid).cast::<i16>() = io.b as i16 };
             Ok(())
         }
         2 if io.a == 4 => {
@@ -343,7 +326,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
         }
         3 if io.b == 0 => {
             let att = resolve_att(io)?;
-            let attlen = unsafe { *att.cast::<u8>().add(pg_layout().att_len).cast::<i16>() };
+            let attlen = unsafe { *att.byte_add(pg_layout().att_len).cast::<i16>() };
             if attlen == -1 {
                 let mut d = 0u64;
                 host_try(|eb| unsafe { sift_r3_rs_num64_datum(io.i0, io.c as u8, &mut d, eb) })?;
@@ -360,7 +343,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
         }
         3 if io.b == 1 => {
             let att = resolve_att(io)?;
-            let attlen = unsafe { *att.cast::<u8>().add(pg_layout().att_len).cast::<i16>() };
+            let attlen = unsafe { *att.byte_add(pg_layout().att_len).cast::<i16>() };
             if attlen == 4 {
                 let dv = f64::from_bits(io.u0);
                 io.u0 = u64::from((dv as f32).to_bits());
@@ -492,7 +475,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             }
             let shell = raw.cast::<F2FetchShell>();
             unsafe {
-                (*shell).rel = io.p0;
+                (*shell).rel = io.p0.cast();
                 (*shell).rs = io.p3;
             }
             io.p1 = raw.cast();
@@ -587,7 +570,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
         15 => {
             let kind = io.a;
             let val = io.u0;
-            col_meta_update_raw(io.p0, |m| {
+            col_meta_update_raw(io.p0.cast(), |m| {
                 if kind == 0 && m.oldest_active_xid == val {
                     return false;
                 }
@@ -601,7 +584,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
         }
         18 => match io.a {
             0 => {
-                unsafe { sift_f2_vacuum_progress_begin(io.p0) };
+                unsafe { sift_f2_vacuum_progress_begin(io.p0.cast()) };
                 Ok(())
             }
             2 => {

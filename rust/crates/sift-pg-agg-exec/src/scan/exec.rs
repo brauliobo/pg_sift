@@ -152,7 +152,17 @@ unsafe fn agg_scan_source_inner(
             eff_spec = copy;
         }
         if !unnest && zone_is_null {
-            unsafe { open_scan_run_inner(eff_spec, group, ops, estate, heap, index, stats) }
+            unsafe {
+                open_scan_run_inner(
+                    eff_spec,
+                    group,
+                    ops,
+                    estate,
+                    heap.cast(),
+                    index.cast(),
+                    stats,
+                )
+            }
         } else {
             let mut sa = SiftCoreBArgs {
                 p0: st,

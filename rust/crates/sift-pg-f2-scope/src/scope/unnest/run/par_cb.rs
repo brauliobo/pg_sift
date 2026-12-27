@@ -213,7 +213,9 @@ pub(crate) unsafe fn par_redo(u: &mut CUnRun, err: *mut SiftErrBuf) -> SiftStatu
     crate::try_status!(unsafe { sift_r3_rs_pull_end(u.pull, err) });
     unsafe { dict_reset_inner(u) };
     u.mat_gen = 0;
-    crate::try_status!(unsafe { sift_r3_rs_pull_begin(u.host, u.snap, &u.ps, &mut u.pull, err) });
+    crate::try_status!(unsafe {
+        sift_r3_rs_pull_begin(u.host.cast(), u.snap, &u.ps, &mut u.pull, err)
+    });
     u.seen = u.pulled;
     u.pulled = 0;
     SiftStatus::Ok

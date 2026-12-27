@@ -7,7 +7,7 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_host::SiftError;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 
 use crate::bm25_host::{sift_sw_begin_emit, sift_sw_begin_spool};
@@ -125,7 +125,7 @@ pub(crate) unsafe fn rng_field(
     sub: i64,
     fill: impl FnOnce(&mut Bm25aCall),
 ) -> Bm25aCall {
-    let mut a = Bm25aCall::new([sh]).ints([sub]);
+    let mut a = Bm25aCall::new((sh,)).ints([sub]);
     fill(&mut a);
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `bm25a_leaf_ranges(11, ...)` is a `SIFT_HOST_TRY`-guarded leaf.
@@ -164,7 +164,7 @@ pub(crate) unsafe fn sh_ptrs(
 
 #[inline]
 unsafe fn mq_op(sub: i64, fill: impl FnOnce(&mut Bm25aCall)) -> Bm25aCall {
-    let mut a = Bm25aCall::new([]).ints([sub]);
+    let mut a = Bm25aCall::new(()).ints([sub]);
     fill(&mut a);
     let mut eb = SiftErrBuf::zeroed();
     let mut out_p = ptr::null_mut();
@@ -298,7 +298,7 @@ unsafe fn rclose_ent(sh: *mut c_void, g: c_int, i: c_int, ent: *mut c_void) {
 
 unsafe fn rwrite_terms(
     sh: *mut c_void,
-    idx: *mut c_void,
+    idx: *mut HostRel,
     i: c_int,
     rw: *mut CSiftSegmentWriter,
     budget: usize,
@@ -415,7 +415,7 @@ unsafe fn rwrite_terms(
 
 pub(crate) unsafe fn ranges_write_one_rs(
     sh: *mut c_void,
-    idx: *mut c_void,
+    idx: *mut HostRel,
     g: c_int,
     i: c_int,
     budget: usize,
@@ -540,7 +540,7 @@ pub(crate) unsafe fn ranges_write_fst_rs(sh: *mut c_void, g: c_int) -> Result<()
 
 pub(crate) unsafe fn ranges_stream_worker_rs(
     sh: *mut c_void,
-    idx: *mut c_void,
+    idx: *mut HostRel,
     seg: *mut c_void,
 ) -> Result<(), SiftError> {
     // SAFETY: streams resident ranges over `shm_mq` inside `SIFT_HOST_TRY`.
@@ -783,7 +783,7 @@ pub(crate) unsafe fn ranges_prepare_write_rs(
 pub(crate) unsafe fn ranges_exec_write_rs(
     sh: *mut c_void,
     pcxt: *mut c_void,
-    idx: *mut c_void,
+    idx: *mut HostRel,
     wt: *mut c_void,
     runs: *mut *mut c_void,
     nruns: c_int,

@@ -48,7 +48,7 @@ const LAT_PLAN_HOST_TAG_DISTINCT_EXPR: i32 = 28;
 use super::lat_plan::*;
 use crate::abi::consts::{RELKIND_MATVIEW, RELKIND_RELATION, RTE_RELATION};
 struct IleLatHost {
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     home: *mut c_void,
     map: *const u32,
     lateral: *mut c_void,
@@ -389,8 +389,8 @@ impl LatPlanHost for IleLatHost {
         let sb = if !any_v && !jb && mode == (SAGG_J_LEFT_EQUI as i32) {
             pg_op(8, ptr_u64(subq), 0, 0)? != 0
                 // SAFETY: calls our own `agg_planned_dim_may_raise`.
-                || unsafe { agg_planned_dim_may_raise(self.home, subq) }
-                || (!subroot.is_null() && planned_query_may_raise_impl(subroot)?)
+                || unsafe { agg_planned_dim_may_raise(self.home.cast(), subq) }
+                || (!subroot.is_null() && planned_query_may_raise_impl(subroot.cast())?)
         } else {
             false
         };
@@ -862,7 +862,7 @@ impl LatPlanHost for IleLatHost {
     fn unkeyed_raises(&mut self) -> Result<bool, SiftError> {
         let rel = self.used_dim(false).rel;
         let subroot = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(rel), 22])?[2]);
-        Ok(!subroot.is_null() && planned_query_may_raise_impl(subroot)?)
+        Ok(!subroot.is_null() && planned_query_may_raise_impl(subroot.cast())?)
     }
 
     fn gate_roles(&mut self, probed: bool) -> Result<(bool, bool, Vec<bool>, Vec<i32>), SiftError> {
@@ -941,7 +941,7 @@ impl LatPlanHost for IleLatHost {
 }
 
 pub fn lateral_join_dim_impl(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     home: *mut c_void,
     map: *const u32,
     lateral: *mut c_void,

@@ -9,7 +9,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use sift_abi::agg::SIFT_VEC_LEN;
 use sift_abi::ffi::CSiftGranuleDesc;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::scope::CSiftKeyDict;
@@ -46,7 +46,7 @@ pub(super) fn all_rows_sel(n: u16) -> CSiftBatchSel {
 // ---- preagg_elem, preagg_elem_where, preagg_count, scan_chunk_filter, scan_zones ----
 
 pub(crate) unsafe fn sift_f2e_pg_part_dict_load(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     leaf: c_int,
     kind: u32,
@@ -55,7 +55,7 @@ pub(crate) unsafe fn sift_f2e_pg_part_dict_load(
     let mut a = F2AggLeafArgs::default()
         .ws_arr([5, kind])
         .ss_arr([leaf])
-        .ps([rel, part.cast_mut()]);
+        .ptrs((rel, part.cast_mut()));
     if unsafe { call_b(102, &mut a, err) } != SiftStatus::Ok {
         return ptr::null();
     }
@@ -71,11 +71,11 @@ pub(crate) unsafe fn sift_f2e_pg_gran_hdr_chunk_no_overflow(
 ) -> bool {
     let mut hdr = unsafe { *hdr_io };
     if hdr.is_null() {
-        let mut oa = F2AggLeafArgs::ws(4, 1).ps([o.cast_mut().cast()]);
+        let mut oa = F2AggLeafArgs::ws(4, 1).ptrs((o.cast_mut(),));
         unsafe { call_b(106, &mut oa, err) };
         let mut op = F2AggLeafArgs::default()
             .ws_arr([12, oa.w[0]])
-            .ps([oa.p[0], oa.p[1], oa.p[2]]);
+            .ptrs((oa.p[0], oa.p[1], oa.p[2]));
         if unsafe { call_b(102, &mut op, err) } != SiftStatus::Ok {
             return false;
         }
@@ -88,12 +88,12 @@ pub(crate) unsafe fn sift_f2e_pg_gran_hdr_chunk_no_overflow(
     let mut ov = F2AggLeafArgs::default()
         .ws_arr([2])
         .ss_arr([1, phys])
-        .ps([hdr.cast_mut()]);
+        .ptrs((hdr.cast_mut(),));
     unsafe { call_b(105, &mut ov, err) == SiftStatus::Ok && !ov.b[0] }
 }
 
 pub(crate) unsafe fn sift_f2e_pg_part_gran_nrows(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part: *const c_void,
     dir_io: *mut *const c_void,
     g: u32,
@@ -101,7 +101,7 @@ pub(crate) unsafe fn sift_f2e_pg_part_gran_nrows(
 ) -> u32 {
     let mut dir = unsafe { *dir_io };
     if dir.is_null() {
-        let mut a = F2AggLeafArgs::ws(3, 0).ps([rel, part.cast_mut()]);
+        let mut a = F2AggLeafArgs::ws(3, 0).ptrs((rel, part.cast_mut()));
         if unsafe { call_b(102, &mut a, err) } != SiftStatus::Ok || a.p[0].is_null() {
             return 0;
         }
@@ -117,11 +117,11 @@ pub(crate) unsafe fn sift_f2e_pg_elem_eval_one(
     keep: *mut u64,
     err: *mut SiftErrBuf,
 ) {
-    let mut a = F2AggLeafArgs::default().ws_arr([1, 1]).ss_arr([1]).ps([
-        eev,
-        ev1.cast_mut().cast(),
-        keep.cast(),
-    ]);
+    let mut a =
+        F2AggLeafArgs::default()
+            .ws_arr([1, 1])
+            .ss_arr([1])
+            .ptrs((eev, ev1.cast_mut(), keep));
     if unsafe { call_b(104, &mut a, err) } != SiftStatus::Ok {
         unsafe { *keep = 0 };
     }
@@ -134,7 +134,7 @@ pub(crate) unsafe fn sift_f2e_pg_group_merge_count(
 ) {
     let mut acc: CAggAcc = unsafe { zeroed() };
     acc.n = i64::from(count);
-    let mut a = F2AggLeafArgs::default().ps([group, (&raw mut acc).cast()]);
+    let mut a = F2AggLeafArgs::default().ptrs((group, &raw mut acc));
     unsafe { call_b(104, &mut a, err) };
 }
 
@@ -147,7 +147,7 @@ pub(crate) unsafe fn sift_f2e_pg_decode_keyp(
     let mut a = F2AggLeafArgs::default()
         .ws_arr([17])
         .ss_arr([0, col, n])
-        .ps([v.cast_mut()]);
+        .ptrs((v.cast_mut(),));
     if unsafe { call_b(102, &mut a, err) } != SiftStatus::Ok {
         return ptr::null();
     }
@@ -170,12 +170,7 @@ pub(crate) unsafe fn sift_f2e_pg_decode_view(
         .ws_arr([17])
         .ss_arr([1, col, n, nrows])
         .bs_arr([as_dict])
-        .ps([
-            def.cast_mut().cast(),
-            v.cast_mut(),
-            rows.cast_mut().cast(),
-            out.cast(),
-        ]);
+        .ptrs((def.cast_mut(), v.cast_mut(), rows.cast_mut(), out));
     unsafe { call_b(102, &mut a, err) };
 }
 
@@ -188,13 +183,13 @@ pub(crate) unsafe fn sift_f2e_pg_decode_payloads(
     let mut a = F2AggLeafArgs::default()
         .ws_arr([17])
         .ss_arr([2, leaf])
-        .ps([v.cast_mut(), cv.cast()]);
+        .ptrs((v.cast_mut(), cv));
     unsafe { call_b(102, &mut a, err) };
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_pin_range_zone(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     g: u32,
     leaf: c_int,
@@ -207,7 +202,7 @@ pub(crate) unsafe fn sift_f2e_pg_pin_range_zone(
     let mut a = F2AggLeafArgs::default()
         .ws_arr([7, g, range_type])
         .ss_arr([leaf])
-        .ps([rel, pin]);
+        .ptrs((rel, pin));
     if unsafe { call_b(102, &mut a, err) } != SiftStatus::Ok || !a.b[0] {
         return false;
     }
@@ -222,12 +217,12 @@ pub(crate) unsafe fn sift_f2e_pg_pin_range_zone(
 }
 
 pub(crate) unsafe fn sift_f2e_pg_pin_zones(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pin: *mut c_void,
     leaf: c_int,
     err: *mut SiftErrBuf,
 ) -> *const SiftZone {
-    let mut a = F2AggLeafArgs::ws(6, leaf).ps([rel, pin]);
+    let mut a = F2AggLeafArgs::ws(6, leaf).ptrs((rel, pin));
     if unsafe { call_b(102, &mut a, err) } != SiftStatus::Ok {
         return ptr::null();
     }
@@ -245,13 +240,13 @@ pub(crate) unsafe fn sift_f2e_pg_topk_mem_new(err: *mut SiftErrBuf) -> *mut c_vo
 }
 
 pub(crate) unsafe fn sift_f2e_pg_topk_mem_end(mem: *mut c_void) {
-    let _a = unsafe { F2AggLeafArgs::ws(9, 0).ps([mem]).qa(A_MEM_TRACKER) };
+    let _a = unsafe { F2AggLeafArgs::ws(9, 0).ptrs((mem,)).qa(A_MEM_TRACKER) };
 }
 
 pub(crate) unsafe fn sift_f2e_pg_topk_mem_would_exceed(mem: *mut c_void, extra: usize) -> bool {
     let a = unsafe {
         F2AggLeafArgs::ws(2, 0)
-            .ps([mem])
+            .ptrs((mem,))
             .us_arr([extra as u64])
             .qa(A_MEM_TRACKER)
     };
@@ -263,7 +258,7 @@ pub(crate) unsafe fn sift_f2e_pg_topk_mem_alloc(
     bytes: usize,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let mut a = F2AggLeafArgs::ws(3, 0).ps([mem]).us_arr([bytes as u64]);
+    let mut a = F2AggLeafArgs::ws(3, 0).ptrs((mem,)).us_arr([bytes as u64]);
     if unsafe { call_a(A_MEM_TRACKER, &mut a, err) } != SiftStatus::Ok {
         return ptr::null_mut();
     }
@@ -273,7 +268,7 @@ pub(crate) unsafe fn sift_f2e_pg_topk_mem_alloc(
 pub(crate) unsafe fn sift_f2e_pg_topk_mem_pressure(mem: *mut c_void, exact: bool) -> u32 {
     let a = unsafe {
         F2AggLeafArgs::ws(4, 0)
-            .ps([mem])
+            .ptrs((mem,))
             .bs_arr([exact])
             .qa(A_MEM_TRACKER)
     };
@@ -357,14 +352,14 @@ pub(crate) unsafe fn sift_f2e_pg_granule_cell_inputs(
         } else if key.attno > 0 {
             let mut ix_a = F2AggLeafArgs::ws(15, 0)
                 .bs_arr([false, true])
-                .ps([ptr::null_mut(), ix_p.cast_mut()]);
+                .ptrs((ptr::null_mut::<core::ffi::c_void>(), ix_p.cast_mut()));
             unsafe { call_b(101, &mut ix_a, err) };
             let keys: *const i16 = ix_a.p[0].cast();
             let ncols_ix = ix_a.s[2];
             for c in 0..ncols_ix {
                 if i32::from(unsafe { *keys.add(c as usize) }) == i32::from(key.attno) {
                     let mut cl = F2AggLeafArgs::ws(15, 0)
-                        .ps([ptr::null_mut(), ix_p.cast_mut()])
+                        .ptrs((ptr::null_mut::<core::ffi::c_void>(), ix_p.cast_mut()))
                         .ss_arr([c]);
                     if unsafe { call_b(101, &mut cl, err) } != SiftStatus::Ok {
                         *n_out = 0;
@@ -376,11 +371,11 @@ pub(crate) unsafe fn sift_f2e_pg_granule_cell_inputs(
             }
         }
         if leaf >= 0 && (leaf as u32) < v.ncols {
-            let mut ca = F2AggLeafArgs::default().ws_arr([15, leaf as u32]).ps([
-                ptr::null_mut(),
+            let mut ca = F2AggLeafArgs::default().ws_arr([15, leaf as u32]).ptrs((
+                ptr::null_mut::<core::ffi::c_void>(),
                 ix_p.cast_mut(),
                 view_p.cast_mut(),
-            ]);
+            ));
             if unsafe { call_b(101, &mut ca, err) } != SiftStatus::Ok {
                 nk = 0;
                 break;
@@ -482,7 +477,7 @@ pub(crate) unsafe fn sift_f2e_pg_soa_build_read_spec_masks(
             let sd = unsafe {
                 F2AggLeafArgs::default()
                     .ss_arr([8, d])
-                    .ps([pa.cast_mut(), pb.cast_mut()])
+                    .ptrs((pa.cast_mut(), pb.cast_mut()))
                     .qb(106)
             };
             let skd: *const c_int = sd.p[0].cast();
@@ -499,7 +494,7 @@ pub(crate) unsafe fn sift_f2e_pg_soa_build_read_spec_masks(
         let aj = unsafe {
             F2AggLeafArgs::default()
                 .ss_arr([3, j])
-                .ps([pa.cast_mut(), pb.cast_mut()])
+                .ptrs((pa.cast_mut(), pb.cast_mut()))
                 .qb(106)
         };
         let src = aj.w[1];
@@ -531,7 +526,7 @@ pub(crate) unsafe fn sift_f2e_pg_soa_fold_prepare(
     out: &mut CSoaFoldView,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a0 = F2AggLeafArgs::default().ps([pa, pb.cast_mut()]);
+    let mut a0 = F2AggLeafArgs::default().ptrs((pa, pb.cast_mut()));
     unsafe { call_b(106, &mut a0, err) };
     let naggs = a0.s[0];
     let nkeys = a0.s[1];
@@ -549,9 +544,10 @@ pub(crate) unsafe fn sift_f2e_pg_soa_fold_prepare(
     } {
         return false;
     }
-    let mut a1 = F2AggLeafArgs::ws(0, 1).ps([ptr::null_mut(), pb.cast_mut()]);
+    let mut a1 =
+        F2AggLeafArgs::ws(0, 1).ptrs((ptr::null_mut::<core::ffi::c_void>(), pb.cast_mut()));
     unsafe { call_b(106, &mut a1, err) };
-    let mut a2 = F2AggLeafArgs::ws(0, 2).ps([pa]);
+    let mut a2 = F2AggLeafArgs::ws(0, 2).ptrs((pa,));
     unsafe { call_b(106, &mut a2, err) };
     let bin_out: *const *mut i64 = a2.p[8].cast();
     for i in 0..(nkeys as usize).min(SIFT_AGG_MAX_KEYS) {
@@ -589,11 +585,12 @@ pub(crate) unsafe fn sift_f2e_pg_soa_finish_batch(
     used_dict32: bool,
     err: *mut SiftErrBuf,
 ) {
-    let mut a0 = F2AggLeafArgs::default().ps([pa, pb.cast_mut()]);
+    let mut a0 = F2AggLeafArgs::default().ptrs((pa, pb.cast_mut()));
     unsafe { call_b(106, &mut a0, err) };
-    let mut a1 = F2AggLeafArgs::ws(0, 1).ps([ptr::null_mut(), pb.cast_mut()]);
+    let mut a1 =
+        F2AggLeafArgs::ws(0, 1).ptrs((ptr::null_mut::<core::ffi::c_void>(), pb.cast_mut()));
     unsafe { call_b(106, &mut a1, err) };
-    let mut a2 = F2AggLeafArgs::ws(0, 2).ps([pa]);
+    let mut a2 = F2AggLeafArgs::ws(0, 2).ptrs((pa,));
     unsafe { call_b(106, &mut a2, err) };
     let nkeys = a0.s[1];
     let key_dim: *const c_int = a1.p[0].cast();
@@ -604,7 +601,7 @@ pub(crate) unsafe fn sift_f2e_pg_soa_finish_batch(
             let mut ba = F2AggLeafArgs::default()
                 .ws_arr([4])
                 .ss_arr([4, i as c_int])
-                .ps([pa, pb.cast_mut(), unsafe { kb_vec.add(i) }.cast()]);
+                .ptrs((pa, pb.cast_mut(), unsafe { kb_vec.add(i) }));
             if unsafe { call_b(104, &mut ba, err) } != SiftStatus::Ok {
                 return;
             }
@@ -613,11 +610,11 @@ pub(crate) unsafe fn sift_f2e_pg_soa_finish_batch(
     if used_dict32 {
         let _st = unsafe { F2AggLeafArgs::ws(5, 0).us_arr([1]).qa(A_STAT_PHASE) };
     }
-    let mut ct = F2AggLeafArgs::ws(0, 7).ws_arr([0, u32::from(nout)]).ps([
+    let mut ct = F2AggLeafArgs::ws(0, 7).ws_arr([0, u32::from(nout)]).ptrs((
         a0.p[1],
         pb.cast_mut(),
         a2.p[2],
-        acc.cast_mut().cast(),
-    ]);
+        acc.cast_mut(),
+    ));
     unsafe { call_b(104, &mut ct, err) };
 }

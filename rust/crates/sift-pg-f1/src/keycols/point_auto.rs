@@ -9,14 +9,14 @@ use crate::keycols::{
     sift_r3_kc_leaf_name,
 };
 use crate::table::host_helpers::host_alloc;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 pub(crate) unsafe fn auto_point_impl(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
 ) -> Result<(), SiftError> {
     if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
         < i32::from(SIFT_COL_FORMAT_PRESENCE)
@@ -131,8 +131,8 @@ pub(crate) unsafe fn auto_point_impl(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_group_reason(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     name: *const c_char,
     out: *mut *const c_char,
     err: *mut SiftErrBuf,
@@ -186,8 +186,8 @@ pub unsafe fn sift_rs_col_group_reason(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_gorder(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     layout: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -200,8 +200,8 @@ pub unsafe fn sift_rs_col_auto_gorder(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_point(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `auto_point_impl`.
@@ -211,8 +211,8 @@ pub unsafe fn sift_rs_col_auto_point(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_build_gap(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     out: *mut u32,
 ) -> Result<(), SiftError> {
     let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;

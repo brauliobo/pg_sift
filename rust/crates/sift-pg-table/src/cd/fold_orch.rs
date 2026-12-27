@@ -6,7 +6,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::cd::api::sift_col_delta_sorted_gens;
 use crate::cd::api_io::CSiftColDeltaDiskReader;
@@ -47,7 +47,7 @@ const SIFT_FOLD_PAGE_ITEMS: usize = 255;
 #[repr(C)]
 #[derive(Debug)]
 pub struct Trail {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub part_id: u64,
     pub disk: CSiftColDeltaDiskReader,
     pub reader: CSiftColDeltaPageReader,
@@ -85,7 +85,7 @@ unsafe extern "C" fn dummy_read(_: *mut c_void, _: u32, _: *mut c_char) -> *cons
 
 #[derive(Debug)]
 pub struct FoldState {
-    pub rel: *mut c_void,
+    pub rel: *mut HostRel,
     pub store: *mut c_void,
     pub hc: *mut c_void,
     pub hz: CSiftColDeltaHorizon,
@@ -160,7 +160,7 @@ pub unsafe fn trail_free(t: &mut Trail) {
 
 unsafe fn trail_finish(
     t: &mut Trail,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pid: u64,
     a: CSiftColDeltaAnchor,
     pre: Option<&Trail>,
@@ -224,7 +224,7 @@ unsafe fn trail_finish(
 
 pub unsafe fn trail_open_anchor(
     t: &mut Trail,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pid: u64,
     a: CSiftColDeltaAnchor,
     pre: Option<&Trail>,
@@ -248,7 +248,7 @@ pub unsafe fn trail_open_anchor(
 
 pub unsafe fn trail_open(
     t: &mut Trail,
-    rel: *mut c_void,
+    rel: *mut HostRel,
     entry: *const c_void,
     pre: Option<&Trail>,
 ) -> bool {
@@ -342,7 +342,7 @@ unsafe extern "C" fn fo_open_hook_cb(
 /* ---- `SiftCompactFold` vtable callbacks exported directly from Rust ---- */
 
 pub unsafe extern "C" fn sift_tbl_cd_fo_open(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     e: *const c_void,
     parts: *const c_void,
     np: c_int,

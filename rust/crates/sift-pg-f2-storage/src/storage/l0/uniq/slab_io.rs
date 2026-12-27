@@ -6,7 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use std::collections::HashSet;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_wire::{
     L0SlabPageHeader, SIFT_L0_HEAPREF_CAP, SIFT_L0_SHARD_ABS_MAX, SIFT_L0_SHARD_DIR_MAGIC,
     SIFT_L0_SHARD_DIR_SIZE, SIFT_L0_SLAB_HDR_SIZE, SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_MAGIC,
@@ -42,7 +42,7 @@ impl Drop for UniqRowBufGuard {
 /// Pure-Rust replacement for `sift_r3_uniq_chain_stamp_try`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     part_id: u64,
     tail: u32,
     href: *mut bool,
@@ -113,7 +113,7 @@ pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
 /// Pure-Rust replacement for `sift_r3_uniq_read_href_page_try`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_uniq_read_href_page_try(
-    index: *mut c_void,
+    index: *mut HostRel,
     part_id: u64,
     blk: u32,
     pgen_out: *mut u64,
@@ -157,8 +157,8 @@ pub(crate) unsafe fn sift_r3_uniq_read_href_page_try(
 /// Pure-Rust replacement for `sift_r3_uniq_refresh_batches_try`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
-    index: *mut c_void,
-    _heap: *mut c_void,
+    index: *mut HostRel,
+    _heap: *mut sift_abi::HostRel,
     part_id: u64,
     tail: u32,
     rev: bool,
@@ -249,7 +249,7 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
                 // SAFETY: validates batch offset via Rust `sift_r3_l0_page_batch_at`.
                 unsafe {
                     sift_r3_l0_page_batch_at(
-                        index,
+                        index.cast(),
                         blk,
                         c_int::from(i),
                         pay_ptr,
@@ -274,7 +274,7 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
                     return Err(err_from_buf(rc2, &eb));
                 }
                 // SAFETY: `bptr` is validated; `bytes` field is at offset 4.
-                let bbytes = unsafe { *bptr.cast::<u8>().add(4).cast::<u32>() };
+                let bbytes = unsafe { *bptr.byte_add(4).cast::<u32>() };
                 off = off.saturating_add(bbytes);
             }
             if matched {

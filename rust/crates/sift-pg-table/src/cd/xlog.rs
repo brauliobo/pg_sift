@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 use std::ffi::CString;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaEntryHdr};
 use crate::common::{err_from_buf, pg_alloc_in};
@@ -90,7 +90,7 @@ use crate::pg_leaf::cd_disk::{cdxl_damage_try, cdxl_part_gen_at};
 
 unsafe extern "C" {
     fn sift_r3_cdxl_append_try(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         buf: c_int,
         dbuf: c_int,
         b: *const CSiftColDeltaBatch,
@@ -112,7 +112,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_r3_cdxl_cddir_append_try(
-        rel: *mut c_void,
+        rel: *mut HostRel,
         dbuf: c_int,
         tbuf: c_int,
         rec: *const CSiftXlCddirAppend,
@@ -147,7 +147,7 @@ fn raise_damage(msg: &str) -> sift_host::SiftError {
 /// # Safety
 /// `rel`, `b`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_col_delta_xlog_append(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     buf: c_int,
     dbuf: c_int,
     b_ptr: *const CSiftColDeltaBatch,
@@ -307,7 +307,7 @@ pub unsafe extern "C" fn sift_col_delta_append_desc(buf: *mut c_void, r: *mut c_
 /// All pointers must match `sift_cddir_xlog_append` ABI.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cddir_xlog_append(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     dbuf: c_int,
     tbuf: c_int,
     rec: *const CSiftXlCddirAppend,

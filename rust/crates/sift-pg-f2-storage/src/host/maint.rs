@@ -11,7 +11,7 @@ c_safe fn sift_f2_pace_pay();
 c_safe fn sift_f2_pace_reset();
 c_safe fn sift_f2_step_budget() -> u64;
 c_safe fn sift_maint_standby_blocks_tail() -> bool;
-c_unsafe fn sift_standby_safe_horizon(index: *mut c_void, urgent_freeze: bool) -> u64;
+c_unsafe fn sift_standby_safe_horizon(index: *mut sift_abi::HostRel, urgent_freeze: bool) -> u64;
 rs_safe fn sift_maint_worker_budget_bytes(nparticipants: c_int, noperators: c_int) -> usize;
 rs_safe fn sift_pacer_defer(tier: u32, rel: u32) -> bool;
 c_safe fn sift_pacer_note_lock_yield(rel: u32);
@@ -23,7 +23,7 @@ c_safe fn sift_maint_here_available() -> bool;
 rs_safe fn sift_maint_last_run(rel: u32, kind: u32) -> i64;
 c_safe fn sift_maint_note_tail_deferred(db: u32);
 rs_safe fn sift_maint_objects(bytes: u64);
-rs_unsafe fn sift_maint_page_write_cost(rel: *mut c_void, pages: u64) -> u64;
+rs_unsafe fn sift_maint_page_write_cost(rel: *mut sift_abi::HostRel, pages: u64) -> u64;
 rs_unsafe fn sift_maint_set_cursor(claim: *const CMaintClaim, cursor: *const CMaintCursor);
 rs_safe fn sift_maint_skip(why: u32);
 rs_safe fn sift_maint_skip_until(why: u32, horizon: u64);
@@ -49,7 +49,7 @@ rs_unsafe fn sift_maint_rel_vacuum_compacted(relid: u32, parts: *const c_void);
 c_unsafe fn sift_maint_rel_vacuum_end(relid: u32, succeeded: bool, keep_hold: bool);
 c_unsafe fn sift_vacuum_owes(
     info: *mut CIndexVacuumInfo,
-    space: unsafe extern "C" fn(*mut c_void, *const c_void, c_int),
+    space: unsafe extern "C" fn(*mut sift_abi::HostRel, *const c_void, c_int),
     arg: *const c_void,
 ) -> bool;
 c_safe fn sift_vacuum_rewrite_budget(aggressive: bool) -> u64;

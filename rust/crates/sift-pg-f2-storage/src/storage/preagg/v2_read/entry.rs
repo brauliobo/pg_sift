@@ -11,7 +11,7 @@ use crate::ffi_guard;
 use crate::host::SiftPreaggGranNulls;
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_preagg::wire::{SIFT_PAG_HAS_DIM_NULLS, SIFT_PCUBE_ROLLUP_ELIDED, SIFT_PDIST_PATCHED};
 
 /* ---- SIFT_RS_CALL Entrypoints ---- */
@@ -19,7 +19,7 @@ use sift_f2_preagg::wire::{SIFT_PAG_HAS_DIM_NULLS, SIFT_PCUBE_ROLLUP_ELIDED, SIF
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_preagg_gran_nulls_read`.
 pub unsafe fn sift_rs_preagg_gran_nulls_read(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pp: *const CPreaggPart,
     cube: c_int,
     g: u32,
@@ -53,7 +53,7 @@ pub unsafe fn sift_rs_preagg_gran_nulls_read(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_preagg_gran_read_*`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_gran_read(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pp: *const CPreaggPart,
     cube: c_int,
     g: u32,
@@ -76,7 +76,7 @@ pub unsafe fn sift_rs_preagg_gran_read(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_preagg_gran_wire_len`.
 pub unsafe fn sift_rs_preagg_gran_wire_len(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pp: *const CPreaggPart,
     cube: c_int,
     g: u32,
@@ -105,7 +105,7 @@ pub unsafe fn sift_rs_preagg_gran_wire_len(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_preagg_cube_skipped_grans`.
 pub unsafe fn sift_rs_preagg_cube_skipped_grans(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pp: *const CPreaggPart,
     cube: c_int,
     out_cnt: *mut u32,
@@ -134,7 +134,7 @@ pub unsafe fn sift_rs_preagg_cube_skipped_grans(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_preagg_dist_span_read`.
 pub unsafe fn sift_rs_preagg_dist_span_read(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     pp: *const CPreaggPart,
     off: u64,
     len: u64,
@@ -153,7 +153,7 @@ pub unsafe fn sift_rs_preagg_dist_span_read(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_preagg_gran_dist_batch_read`.
 pub unsafe fn sift_rs_preagg_gran_dist_batch_read(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     gran: *const CPreaggGran,
     refs: *const *const SiftPreaggDistRef,
     n: c_int,

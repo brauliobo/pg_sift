@@ -9,7 +9,7 @@ use core::ptr;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::pack_open::CSiftManifestScopeRef;
 use super::{host_palloc, host_pfree};
@@ -109,7 +109,7 @@ pub(crate) unsafe fn sift_rs_f2b_storage_open(
     let summaries = unsafe { (*storage).summaries };
     crate::guard::host_try(|eb| {
         // SAFETY: opens scope ref into `meta`.
-        unsafe { sift_f2b_hook_storage_open_ref(summaries, sref, meta, flags, eb) }
+        unsafe { sift_f2b_hook_storage_open_ref(summaries.cast(), sref, meta, flags, eb) }
     })?;
     *ok_out = true;
     Ok(())
@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_rs_f2b_storage_publish(
     // SAFETY: `storage` is valid.
     let summaries = unsafe { (*storage).summaries };
     // SAFETY: commits 1 scope ref via CAS.
-    unsafe { sift_rs_f2b_commit_scopes_cas(summaries, sref, expected, 1, ok_out, err) }
+    unsafe { sift_rs_f2b_commit_scopes_cas(summaries.cast(), sref, expected, 1, ok_out, err) }
 }
 
 pub(crate) use super::storage_rt::sift_f2b_hook_write_sections_run as sift_rs_f2b_write_sections;
@@ -140,7 +140,7 @@ pub(crate) use super::storage_rt::sift_f2b_hook_write_sections_run as sift_rs_f2
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_expect_refs(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     nscope: i32,
     out: *mut *mut CSiftManifestScopeRef,
 ) -> Result<(), sift_host::SiftError> {
@@ -176,7 +176,7 @@ pub(crate) unsafe fn sift_rs_f2b_expect_refs(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_commit_scopes(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     refs: *mut CSiftManifestScopeRef,
     nrefs: i32,
     committed: *mut bool,
@@ -198,7 +198,7 @@ pub(crate) unsafe fn sift_rs_f2b_commit_scopes(
 /// # Safety
 /// `rel` must be valid (`refs` may be null when `nrefs <= 0`).
 pub unsafe extern "C" fn sift_f2s_release_made_quiet(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     refs: *mut CSiftManifestScopeRef,
     nrefs: i32,
 ) {
@@ -214,7 +214,7 @@ pub unsafe extern "C" fn sift_f2s_release_made_quiet(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_commit_scopes_cas(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     refs: *mut CSiftManifestScopeRef,
     expect: *const CSiftManifestScopeRef,
     nrefs: i32,
@@ -316,7 +316,7 @@ fn readiness_memo_eval(
 /// # Safety
 /// `rel`, `status_out` must be valid pointers (`snap` may be null).
 pub(crate) unsafe fn sift_rs_f2b_readiness_memo(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     snap: *mut c_void,
     status_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
@@ -326,7 +326,7 @@ pub(crate) unsafe fn sift_rs_f2b_readiness_memo(
     // SAFETY: checks isolation and snapshot type.
     unsafe {
         sift_f2b_hook_readiness_env(
-            rel,
+            rel.cast(),
             ptr::null_mut(),
             snap,
             &mut is_ser,
@@ -345,7 +345,7 @@ pub(crate) unsafe fn sift_rs_f2b_readiness_memo(
     } else if snap.is_null() || !is_mvcc {
         SIFT_SCOPE_SNAPSHOT
     } else {
-        readiness_memo_eval(rel, ptr::null_mut(), snap)?
+        readiness_memo_eval(rel.cast(), ptr::null_mut(), snap)?
     };
     *status_out = status;
     Ok(())
@@ -362,7 +362,7 @@ pub(crate) unsafe fn sift_rs_f2b_derived_readiness(
     status_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
     let mut base_status = SIFT_SCOPE_READY;
-    unsafe { sift_f2b_hook_base_readiness(base, snap, &mut base_status) }?;
+    unsafe { sift_f2b_hook_base_readiness(base.cast(), snap, &mut base_status) }?;
     let status = if base_status != SIFT_SCOPE_READY {
         base_status
     } else {

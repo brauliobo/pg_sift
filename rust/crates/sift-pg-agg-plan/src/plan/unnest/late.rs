@@ -396,7 +396,7 @@ pub unsafe fn late_probe_plan_inner(
         let mut tr = SiftUnPgReq::default();
         tr.p[0] = reltarget;
         let exprs = plan_op(38, tr)?.p[0];
-        let parse = root_info(*pv.root)?.p[0];
+        let parse = root_info((*pv.root).cast())?.p[0];
         let having_q = node_inspect(parse)?.ptrs[3];
         let mut hr = SiftUnPgReq::default();
         hr.p[0] = having_q;
@@ -442,7 +442,7 @@ pub unsafe fn late_where_plan_inner(p: *mut c_void) -> Result<*mut c_void, SiftE
             foreign: false,
             elem_read: false,
         };
-        let ordered = quals_in_order_inner(*pv.root, elem_info.p[3])?;
+        let ordered = quals_in_order_inner((*pv.root).cast(), elem_info.p[3])?;
         let mut wh = ptr::null_mut();
         for i in 0..list_len(ordered)? {
             let ri = node_inspect(list_nth(ordered, i)?)?;

@@ -45,7 +45,10 @@ const ALLOCSET_SMALL_INIT: usize = 1024;
 const ALLOCSET_SMALL_MAX: usize = 8192;
 const BAS_BULKREAD: c_int = 1;
 
-unsafe fn open_bm25_rel_rs(relid: u32, col_fn: *const c_char) -> Result<*mut c_void, SiftError> {
+unsafe fn open_bm25_rel_rs(
+    relid: u32,
+    col_fn: *const c_char,
+) -> Result<*mut sift_abi::HostRel, SiftError> {
     let mut info = Bm25aIndexInfo::default();
     let idx = pg_try(|| unsafe { index_open(sift_rel_must_exist(relid), ACCESS_SHARE_LOCK) })?;
     // SAFETY: `idx` is an open valid `Relation`.
@@ -105,7 +108,7 @@ fn ereport_bad_rel(rname: *const c_char, suffix: &str) -> Result<(), SiftError> 
     host_status!(bm25a_ereport_try, 6, msg.as_ptr(), ptr::null(), ptr::null())
 }
 
-unsafe fn worker_open_rs(relid: u32) -> Result<*mut c_void, SiftError> {
+unsafe fn worker_open_rs(relid: u32) -> Result<*mut sift_abi::HostRel, SiftError> {
     let idx = pg_try(|| unsafe {
         sift_inspect_expect(relid, ptr::null(), ptr::null());
         try_relation_open(relid, ACCESS_SHARE_LOCK)
@@ -167,7 +170,7 @@ pub(super) struct BeginStep {
     pub context: *mut c_void,
     pub previous: *mut c_void,
     pub tracker: *mut c_void,
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
 }
 pub(super) fn begin_step(oid: u64, block: u64) -> Result<BeginStep, SiftError> {
     pg_try(|| unsafe {
@@ -203,7 +206,7 @@ pub(super) fn begin_step(oid: u64, block: u64) -> Result<BeginStep, SiftError> {
 
 pub(super) struct OpenStep {
     pub valid: bool,
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
 }
 pub(super) fn open_step(oid: u64) -> Result<OpenStep, SiftError> {
     pg_try(|| unsafe {
@@ -328,7 +331,7 @@ pub(super) struct BeginPromotion {
     pub budget: u64,
 }
 pub(super) fn begin_promotion(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     writer: *mut c_void,
     entry: *mut c_void,
 ) -> Result<BeginPromotion, SiftError> {
@@ -372,7 +375,7 @@ pub(super) struct BeginMerge {
     pub docs: *mut c_void,
 }
 pub(super) fn begin_merge(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     writer: *mut c_void,
     entries: *mut c_void,
     count: i64,
@@ -414,7 +417,7 @@ pub(super) fn begin_merge(
 pub(super) struct SqlOpen {
     pub recovery: bool,
 
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
     pub snap: *mut c_void,
     pub context: *mut c_void,
     pub minor: u64,
@@ -427,7 +430,7 @@ pub(super) struct SqlOpen {
     pub length: u64,
 }
 pub(super) fn sql_open(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     column: *mut c_void,
     init: bool,
     free: bool,
@@ -485,7 +488,7 @@ pub(super) struct WorkerDirSql {
     pub failures: u64,
 }
 pub(super) fn worker_dir_sql(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     history: bool,
 ) -> Result<WorkerDirSql, SiftError> {
     let mut result: WorkerDirSql = Default::default();
@@ -578,7 +581,7 @@ pub(super) fn verify_run(
 }
 
 pub(super) fn verify_heap(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     snapshot: *mut c_void,
     row_context: *mut c_void,
     state: *mut c_void,
@@ -599,10 +602,10 @@ pub(super) fn verify_heap(
 pub(super) struct TestUpgrade {
     pub upgraded: bool,
 
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostRel,
 }
 #[cfg(feature = "testing")]
-pub(super) fn test_upgrade(fcinfo: *mut c_void) -> Result<TestUpgrade, SiftError> {
+pub(super) fn test_upgrade(fcinfo: *mut sift_abi::HostCallInfo) -> Result<TestUpgrade, SiftError> {
     let oid = host::first_arg(fcinfo) as u32;
     let idx = pg_try(|| unsafe { index_open(sift_rel_must_exist(oid), ROW_EXCLUSIVE_LOCK) })?;
     let mut info = Bm25aIndexInfo::default();

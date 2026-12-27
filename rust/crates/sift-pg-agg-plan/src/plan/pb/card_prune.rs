@@ -52,7 +52,7 @@ fn zero_card_est() -> SiftCardEst {
 }
 
 fn pg_counted(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *const c_void,
     cq: &CardQueryBuf,
     est: &SiftCardEst,
@@ -65,7 +65,7 @@ fn pg_counted(
         }
         let mut sa = SiftPbLeafArgs::default();
         sa.u[0] = 0; // check MCV match for eq[i]
-        sa.p[0] = root;
+        sa.p[0] = root.cast();
         sa.p[1] = cq.eq[i].cast_mut();
         sa.u[1] = relid;
         backend::core_ops::tail::stats(&mut sa)?;
@@ -77,7 +77,7 @@ fn pg_counted(
 }
 
 fn card_rel_apply(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     view: *const SiftCardStatsView,
     cq: &mut CardQueryBuf,
@@ -98,7 +98,7 @@ fn card_rel_apply(
     let rest_sel = if !cq.rest.is_null() {
         let mut sa = SiftPbLeafArgs::default();
         sa.u[0] = 1; // clauselist_selectivity(root, cq.rest, 0, JOIN_INNER, NULL)
-        sa.p[0] = root;
+        sa.p[0] = root.cast();
         sa.p[1] = cq.rest;
         sa.i[0] = 0;
         backend::core_ops::tail::selectivity(&mut sa)?;
@@ -127,7 +127,7 @@ fn card_rel_apply(
 }
 
 pub(super) fn card_rel_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     ix: *const c_void,
     view: *const SiftCardStatsView,
@@ -199,7 +199,7 @@ fn or_clause_kept(
 }
 
 pub fn card_prune_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     ix: *const c_void,
     view: *const SiftCardStatsView,
@@ -286,7 +286,7 @@ pub fn card_prune_rs(
 }
 
 pub fn card_shape_prune_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     ix: *const c_void,
     view: *const SiftCardStatsView,
@@ -331,7 +331,7 @@ pub fn card_shape_prune_rs(
             }
         }
         if let Some(ov) = matched_ov {
-            let sa = pb_op2(backend::core_ops::tail::selectivity, 4, root, ri)?;
+            let sa = pb_op2(backend::core_ops::tail::selectivity, 4, root.cast(), ri)?;
             // SAFETY: `view` was verified non-null when `matched_ov` was set.
             let tg = unsafe { (*view).total_granules } as f64;
             share *= card_shape_prune_factor(sa.d[0], ov, tg);
@@ -343,7 +343,7 @@ pub fn card_shape_prune_rs(
 }
 
 pub fn card_undecided_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     ix: *const c_void,
     view: *const SiftCardStatsView,
@@ -392,7 +392,7 @@ pub fn card_undecided_rs(
     Ok(Some(keep))
 }
 
-fn card_apply_rel(root: *mut c_void, rel: *mut c_void) -> Result<(), SiftError> {
+fn card_apply_rel(root: *mut sift_abi::HostPlannerInfo, rel: *mut c_void) -> Result<(), SiftError> {
     let gf = query::guc_flags();
     let enable_agg = (gf.flags & (1 << 0)) != 0;
     let enable_col = (gf.flags & (1 << 6)) != 0;
@@ -439,7 +439,7 @@ fn card_apply_rel(root: *mut c_void, rel: *mut c_void) -> Result<(), SiftError> 
 }
 
 pub(super) fn rel_paths_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     rti: u32,
     rte: *mut c_void,
@@ -450,7 +450,7 @@ pub(super) fn rel_paths_rs(
     }
     card_apply_rel(root, rel)?;
     range_join_rows_rs(root, rel)?;
-    backend::sift_range::index_paths::add_relation_paths(root, rel, rte, rti as u64)?;
+    backend::sift_range::index_paths::add_relation_paths(root.cast(), rel, rte, rti as u64)?;
     Ok(())
 }
 

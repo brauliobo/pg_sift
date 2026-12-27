@@ -322,7 +322,9 @@ fn morsel_part(
             pe.as_mut_ptr().cast(),
             u64::from(cd_off),
         )?;
-        super::op_dispatch_scan::release_pending(m.px, unsafe { (*s).staged_px.cast_mut() })?;
+        super::op_dispatch_scan::release_pending(m.px.cast(), unsafe {
+            (*s).staged_px.cast_mut()
+        })?;
         // SAFETY: parallel_entry initialized `pe` and `tv`.
         m.e = unsafe { pe.assume_init() };
         let tv_val = unsafe { tv.assume_init() };
@@ -369,7 +371,8 @@ fn morsel_end(s: *mut CSiftStoreScan) {
     if !m.part.is_null() {
         part_close(m.part);
     }
-    let _ = super::op_dispatch_scan::release_pending(m.px, unsafe { (*s).staged_px.cast_mut() });
+    let _ =
+        super::op_dispatch_scan::release_pending(m.px.cast(), unsafe { (*s).staged_px.cast_mut() });
     // SAFETY: zero-clearing `CMorselPart`.
     unsafe { ptr::write_bytes(m as *mut CMorselPart, 0, 1) };
 }
@@ -435,7 +438,7 @@ pub unsafe extern "C" fn sift_store_granule_answered(p: *mut CSiftStorePart, g: 
 /// # Safety
 /// `rel`, `store`, `pin`, `preds` must be valid.
 pub unsafe fn sift_f2_store_zones_exclude(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     store: *const CSiftF2Store,
     pin: *mut CSiftF2PartPin,
     preds: *const CColPred,
@@ -466,7 +469,7 @@ pub unsafe fn sift_f2_store_zones_exclude(
             } else {
                 // `SiftPredSet` stride is handled via `sift_f2_zone_verdict` only when psets non-null;
                 // use C sizeof(SiftPredSet) = 48 (verified in `scan_ffi`).
-                unsafe { psets.cast::<u8>().add(k * SIFT_PRED_SET_BYTES).cast() }
+                unsafe { psets.byte_add(k * SIFT_PRED_SET_BYTES).cast() }
             };
             let z = unsafe { zbase.add(g as usize) };
             let zv = unsafe {

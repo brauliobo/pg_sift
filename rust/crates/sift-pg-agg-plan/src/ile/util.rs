@@ -140,10 +140,10 @@ pub unsafe extern "C" fn sift_agg_force_price(p: *mut c_void) {
 }
 
 pub unsafe extern "C" fn sift_agg_live_upper_paths(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     stage: c_int,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut c_void,
 ) {
     ile_pg_entry!((), {
@@ -166,10 +166,10 @@ pub unsafe extern "C" fn sift_agg_live_upper_paths(
 }
 
 pub unsafe extern "C" fn sift_agg_live_outer_paths(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     stage: c_int,
-    input_rel: *mut c_void,
-    output_rel: *mut c_void,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut c_void,
 ) {
     ile_pg_entry!((), {

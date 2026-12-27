@@ -41,11 +41,7 @@ impl F2AggLeafArgs {
         a.s[0] = s0;
         a
     }
-    #[inline]
-    pub fn ps<const N: usize>(mut self, ps: [*mut c_void; N]) -> Self {
-        self.p[..N].copy_from_slice(&ps);
-        self
-    }
+    sift_pg_base::frame_pointers!();
     #[inline]
     pub fn ws_arr<const N: usize>(mut self, ws: [u32; N]) -> Self {
         self.w[..N].copy_from_slice(&ws);
@@ -192,7 +188,7 @@ pub unsafe fn pg_slot_getattr(
         F2AggLeafArgs::default()
             .ws_arr([2])
             .ss_arr([7, att])
-            .ps([slot])
+            .ptrs((slot,))
             .run_c(201, err)
     };
     (st, r.u[0], r.b[0])
@@ -253,7 +249,7 @@ pub unsafe fn pg_bind_single_pred(
         F2AggLeafArgs::default()
             .ws_arr([1])
             .ss_arr([2, 0, 0])
-            .ps([cl_buf.as_mut_ptr().cast()])
+            .ptrs((cl_buf.as_mut_ptr(),))
             .run_b(106, err)
     };
     (pi.s[0] == 1).then_some(pi)

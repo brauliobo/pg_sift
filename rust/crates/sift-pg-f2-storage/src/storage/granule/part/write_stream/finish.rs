@@ -828,7 +828,7 @@ pub(crate) fn part_rows_writer_finish_impl(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_rows_writer_open(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     part_id: u32,
     part_gen: u64,
     level: u16,

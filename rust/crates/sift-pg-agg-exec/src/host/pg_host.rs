@@ -78,7 +78,7 @@ pub unsafe fn mcxt_pfree(ptr: *mut c_void) {
 #[inline]
 pub unsafe fn mcxt_reset(cx: *mut c_void) {
     if !cx.is_null() {
-        let mut io = CTgvIo::default().pointers(&[cx]);
+        let mut io = CTgvIo::default().ptrs((cx,));
         let _ = unsafe { sift_tgv_order_op(25, &mut io, ptr::null_mut()) };
     }
 }
@@ -86,7 +86,7 @@ pub unsafe fn mcxt_reset(cx: *mut c_void) {
 #[inline]
 pub unsafe fn mcxt_delete(cx: *mut c_void) {
     if !cx.is_null() {
-        let mut io = CTgvIo::default().pointers(&[cx]);
+        let mut io = CTgvIo::default().ptrs((cx,));
         let _ = unsafe { sift_tgv_order_op(26, &mut io, ptr::null_mut()) };
     }
 }
@@ -107,7 +107,7 @@ pub unsafe fn ord_work_mem_bytes() -> usize {
 
 #[inline]
 pub unsafe fn ord_buffile_tell(f: *mut HostBufFile, fileno: *mut c_int, offset: *mut i64) {
-    let mut io = CTgvIo::default().pointers(&[f.cast::<c_void>()]);
+    let mut io = CTgvIo::default().ptrs((f,));
     // SAFETY: `ORD_BUFFILE_TELL` calls `BufFileTell`.
     let _ = unsafe { sift_tgv_order_op(ORD_BUFFILE_TELL, &mut io, ptr::null_mut()) };
     // SAFETY: output pointers are writable.
@@ -124,7 +124,7 @@ pub unsafe fn ord_buffile_create(
     out: *mut *mut HostBufFile,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut io = CTgvIo::default().pointers(&[cx]);
+    let mut io = CTgvIo::default().ptrs((cx,));
     // SAFETY: `ORD_BUFFILE_CREATE` runs under `SIFT_HOST_TRY`.
     let st = unsafe { sift_tgv_order_op(ORD_BUFFILE_CREATE, &mut io, err) };
     if st == SiftStatus::Ok {

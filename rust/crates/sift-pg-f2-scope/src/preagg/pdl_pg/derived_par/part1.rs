@@ -3,8 +3,8 @@
 use super::*;
 
 pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     spec: *const CPreaggIndexSpec,
     previous: *const SiftDerivedLedger,
@@ -16,8 +16,8 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
     pg_call_val(|| {
-        let heapoid = rel_oid(heap);
-        let indexoid = rel_oid(index);
+        let heapoid = rel_oid(heap.cast());
+        let indexoid = rel_oid(index.cast());
         let lookup_view = unsafe { (*build).lookup_view };
         let view_bytes = unsafe { sift_derived_list_view_pack_size(lookup_view.cast()) };
         let mut record_cap = 0u32;
@@ -89,7 +89,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                     (*sh).has_files = false;
                     sift_rs_derived_par_init_shared(
                         sh,
-                        rel_oid((*base).rel),
+                        rel_oid((*base).rel.cast()),
                         n,
                         0,
                         (*split).ndirty,
@@ -150,7 +150,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                         // SIFT_TEST_PHASE_DERIVED_COLLECT
                         sift_pdl_pg_test_phase_wait(141)?;
                     }
-                    let pid = derived_part_id_rs(index);
+                    let pid = derived_part_id_rs(index.cast());
                     let st2 = unsafe {
                         crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
                             sift_rs_derived_par_collect_shared(
@@ -315,15 +315,15 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(seg: *mut c_void, toc: *
         let restored = wf[5] != 0;
         let (heap, rel, base) = worker_open_base(
             w_buf,
-            wf[2] as *mut c_void,
-            index,
+            wf[2] as *mut sift_abi::HostRel,
+            index.cast(),
             unsafe { (*w).refresh_heap },
             unsafe { (*w).base },
         )?;
         sift_pdl_pg_shared_file_set_attach(unsafe { (&raw mut (*w).files).cast() }, seg)?;
         unsafe {
-            (*p).heap = heap;
-            (*p).index = index;
+            (*p).heap = heap.cast();
+            (*p).index = index.cast();
             (*p).base = &base;
             (*p).window = w;
             (*p).arena = arena;
@@ -339,7 +339,7 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(seg: *mut c_void, toc: *
                 core::ptr::null_mut(),
             )?;
             let ops = derived_ops_rs(index)?;
-            let spec = call_ops_prepare(ops, heap, index, &base, false)?;
+            let spec = call_ops_prepare(ops, heap.cast(), index.cast(), &base, false)?;
             if spec.is_null() {
                 ereport_err(
                     PDL_ERR_OBJ_NOT_IN_STATE,

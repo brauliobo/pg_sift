@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::{SIFT_PARTLIST_CAP, SIFT_SCOPEDIR_CAP};
 use sift_f2_part::SIFT_EXTLIST_CAP;
 use sift_f2_wire::tail_plan::{Pick, Span};
@@ -46,13 +46,13 @@ impl Drop for MetaMoveGuard {
     fn drop(&mut self) {
         // SAFETY: restores previous `meta_move_rel`.
         unsafe {
-            let _ = sift_fsm_meta_move_set(self.0);
+            let _ = sift_fsm_meta_move_set(self.0.cast());
         }
     }
 }
 
 struct PartCompactLockGuard {
-    rel: *mut c_void,
+    rel: *mut HostRel,
     part_id: u64,
 }
 
@@ -88,7 +88,7 @@ impl Default for TailDvMove {
 }
 
 unsafe fn find_part(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     it: &CTailItem,
 ) -> Result<Option<(CSiftPartitionEntry, CSiftPartDesc)>, SiftError> {
     // SAFETY: `it.entry` is valid for `TAIL_PART`.
@@ -129,7 +129,7 @@ unsafe fn find_part(
     Ok(found.map(|d| (entry, d)))
 }
 
-unsafe fn dv_stamp_try(rel: *mut c_void, blk: u32) -> Result<CChainStamp, SiftError> {
+unsafe fn dv_stamp_try(rel: *mut HostRel, blk: u32) -> Result<CChainStamp, SiftError> {
     // SAFETY: `CChainStamp` is POD.
     let mut stamp: CChainStamp = unsafe { zeroed() };
     // SAFETY: `sift_r3_dv_stamp` returns `SiftStatus` without longjmping.
@@ -138,7 +138,7 @@ unsafe fn dv_stamp_try(rel: *mut c_void, blk: u32) -> Result<CChainStamp, SiftEr
 }
 
 unsafe fn alloc_pieces(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     want: u64,
     cut: u32,
     whole: Option<&Pick>,
@@ -189,7 +189,7 @@ unsafe fn alloc_pieces(
     Ok(usize::try_from(n).unwrap_or(0))
 }
 
-unsafe fn release_extents(rel: *mut c_void, exts: &[CExtent]) -> Result<(), SiftError> {
+unsafe fn release_extents(rel: *mut HostRel, exts: &[CExtent]) -> Result<(), SiftError> {
     if exts.is_empty() {
         return Ok(());
     }
@@ -201,7 +201,7 @@ unsafe fn release_extents(rel: *mut c_void, exts: &[CExtent]) -> Result<(), Sift
 }
 
 unsafe fn check_meta_room_or_release(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     below: u32,
     pages: u32,
     to: &[CExtent],
@@ -215,7 +215,7 @@ unsafe fn check_meta_room_or_release(
 }
 
 unsafe fn alloc_below_extents(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     blocks: u64,
     below: u32,
     ext: &mut [CExtent],
@@ -239,7 +239,7 @@ unsafe fn alloc_below_extents(
 }
 
 unsafe fn move_dv(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     planned: &CSiftPartDesc,
     cut: u32,
 ) -> Result<Option<TailDvMove>, SiftError> {
@@ -308,7 +308,7 @@ unsafe fn move_dv(
 }
 
 unsafe fn publish_move(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     it: &CTailItem,
     planned: &CSiftPartDesc,
     mv: &CPartMove,
@@ -390,7 +390,7 @@ unsafe fn publish_move(
 }
 
 unsafe fn move_pieces_locked(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     it: &CTailItem,
     cut: u32,
     whole: Option<&Pick>,
@@ -505,7 +505,7 @@ unsafe fn move_pieces_locked(
 }
 
 unsafe fn move_scope(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     kind: u32,
     it: &CTailItem,
     part: &CTailPart,
@@ -623,7 +623,7 @@ unsafe fn move_scope(
 
 /// Copies pieces at or above `cut` below it without re-encoding.
 pub(super) unsafe fn tail_move_pieces(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     kind: u32,
     it: &CTailItem,
     part: &CTailPart,
@@ -661,7 +661,7 @@ pub(super) unsafe fn tail_move_pieces(
 /// Rewrites one holder into preferred extents below `pick.below_part` or `pick.below_cut`.
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn tail_move_below(
-    rel: *mut c_void,
+    rel: *mut HostRel,
     store: *const c_void,
     span: &Span,
     it: &CTailItem,
@@ -715,7 +715,7 @@ pub(super) unsafe fn tail_move_below(
 
 unsafe extern "C" {
     fn sift_tail_transform_move_event(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         slot: u32,
         generation: u64,
         header: u32,
@@ -726,7 +726,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_tail_f2_scope_move_chunk(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         ord: c_int,
         slot: u32,
         generation: u64,
@@ -740,7 +740,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_tail_f2_scope_move_tail(
-        rel: *mut c_void,
+        rel: *mut sift_abi::HostRel,
         ord: c_int,
         generation: u64,
         header: u32,

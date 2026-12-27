@@ -338,7 +338,7 @@ pub(crate) unsafe fn sift_pg_pred_init(
         Err(st) => return st,
     };
 
-    let natts = unsafe { super::pg_reads::sift_f2s_pg_rel_natts(p.heap) as usize };
+    let natts = unsafe { super::pg_reads::sift_f2s_pg_rel_natts(p.heap.cast()) as usize };
     let leaves = unsafe {
         crate::f2::scope::store::common::host_alloc_cur((natts + 1) * size_of::<i32>(), true, err)
     }
@@ -397,7 +397,7 @@ pub(crate) unsafe fn sift_pg_pred_init(
     if !is_nt {
         let mut td_q_p1: *mut c_void = core::ptr::null_mut();
         let ds = unsafe {
-            super::pg_reads::sift_f2s_pg_tuple_desc(p.heap, &raw mut td_q_p1) as usize
+            super::pg_reads::sift_f2s_pg_tuple_desc(p.heap.cast(), &raw mut td_q_p1) as usize
                 as *mut c_void
         };
         let mut ei_p2: *mut c_void = core::ptr::null_mut();

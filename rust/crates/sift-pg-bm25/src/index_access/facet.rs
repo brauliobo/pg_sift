@@ -14,7 +14,7 @@ use crate::index_access::facet_exec::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_bm25::facet_driver::{FacetChunkState, LiveView, ViewRef, merge_facet_dicts};
 use sift_bm25::facet_logic::{forward_dict_threshold, qsb_lower_bound};
@@ -67,7 +67,7 @@ pub(crate) struct FacetRlsState<
 
 impl<F: FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>> FacetRlsState<F> {
     pub(crate) fn open(
-        heap: *mut c_void,
+        heap: *mut HostRel,
         snap: *mut c_void,
         mcxt: *mut c_void,
         emit: F,
@@ -214,8 +214,8 @@ struct FacetSession {
     mcxt: *mut c_void,
     chunkcx: *mut c_void,
     tmpcx: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     findex: *mut c_void,
     rsinfo: *mut c_void,
     fc: FacetChunkState,
@@ -694,7 +694,7 @@ impl FacetSession {
     }
 }
 
-fn facet_counts_impl(fcinfo: *mut c_void) -> Result<(), SiftError> {
+fn facet_counts_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     unsafe { facet_srf_init_rs(fcinfo) }?;
     let mut args = Bm25aFuncArgs::default();
     unsafe { bm25a_fcinfo_inspect(fcinfo, &mut args) };
@@ -771,8 +771,8 @@ fn facet_counts_impl(fcinfo: *mut c_void) -> Result<(), SiftError> {
             mcxt,
             chunkcx,
             tmpcx,
-            heap,
-            index,
+            heap: heap,
+            index: index,
             findex,
             rsinfo: args.rsinfo,
             fc: FacetChunkState::default(),
@@ -791,7 +791,7 @@ fn facet_counts_impl(fcinfo: *mut c_void) -> Result<(), SiftError> {
 
     unsafe {
         bm25a_table_close(heap, true);
-        bm25a_index_close(findex, true);
+        bm25a_index_close(findex.cast(), true);
         bm25a_index_close(index, true);
     }
     unsafe { bm25a_mcxt_delete(mcxt) };
@@ -800,7 +800,7 @@ fn facet_counts_impl(fcinfo: *mut c_void) -> Result<(), SiftError> {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_facet_counts(
-    fcinfo: *mut c_void,
+    fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     status_from_err(err, || facet_counts_impl(fcinfo))

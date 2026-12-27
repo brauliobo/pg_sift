@@ -116,7 +116,7 @@ const _: () = assert!(size_of::<CLookupPlanCtx>() == 48);
 
 #[inline]
 pub unsafe fn sift_part_open_desc(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRel,
     desc: *const SiftPartDesc,
     part_id: u32,
 ) -> *mut CSiftPart {
@@ -273,7 +273,7 @@ unsafe fn hdr_of_part_mut(dlp: *mut SiftDerivedListPart) -> *mut CDerivedListHdr
 }
 
 unsafe fn verify_first_payload_identity(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     view: *const CDerivedListBuildView,
     budget: *mut SiftPlanBudget,
@@ -321,7 +321,7 @@ unsafe fn verify_first_payload_identity(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_lookup_plan_ctx_init(
     lctx: *mut CLookupPlanCtx,
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     spec: *const c_void,
     ledger: *const SiftDerivedLedger,
     view: *mut CDerivedListBuildView,
@@ -342,7 +342,7 @@ pub unsafe fn sift_lookup_plan_ctx_init(
         }
         let synth = make_stamp_part(
             &(*view).header,
-            index,
+            index.cast(),
             (*view).where_str,
             &(*ledger).certified_lookup[0],
             &(*ledger).certified_lookup[1],
@@ -461,7 +461,7 @@ use range::plan_payload_range;
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn route_range_pruned(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     lctx: *mut CLookupPlanCtx,
     ledger: *const SiftDerivedLedger,
     rec: *const SiftDerivedRecord,
@@ -489,7 +489,7 @@ unsafe fn route_range_pruned(
         if ((*rec).link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS)) != 0 {
             let synth = make_stamp_part(
                 &(*view).header,
-                index,
+                index.cast(),
                 (*view).where_str,
                 &(*rec).lookup_stamp[0],
                 &(*rec).lookup_stamp[1],
@@ -538,7 +538,7 @@ unsafe extern "C" fn pcache_reset_cb(arg: *mut c_void) {
 /// All pointers must be valid per C contract.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_lookup_plan_part(
-    index: *mut c_void,
+    index: *mut sift_abi::HostRel,
     base: *const c_void,
     spec: *const c_void,
     source: *const SiftDerivedSourcePart,

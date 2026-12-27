@@ -150,7 +150,7 @@ pub(crate) unsafe fn exc_entries(h: *const CExcHeader) -> *const CVariantExcEntr
         8
     };
     // SAFETY: caller guarantees exception block fits in chunk.
-    unsafe { h.cast::<u8>().add(off).cast::<CVariantExcEntry>() }
+    unsafe { h.byte_add(off).cast::<CVariantExcEntry>() }
 }
 
 pub use crate::host::{
