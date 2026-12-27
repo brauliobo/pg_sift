@@ -1,27 +1,14 @@
 //! Split companion module for `core_f1_tomb_ops.rs`.
 
-#[allow(unused_imports)]
 use crate::tomb::ops::prelude::*;
-#[allow(unused_imports)]
 use crate::tomb::ops::read_tomb_head;
-#[allow(unused_imports)]
 use crate::tomb::ops::{
-    CSiftPairJrnlDirPage, CSiftTombAppend, CSiftTombHdr, CSiftTombPage, JournalPageSlot, MinorArg,
-    SIFT_F2_FMT_2_4, SIFT_FORMAT_MINOR_PJDIR_CRC, SIFT_PJDIR_MAGIC, SIFT_PJDIR_V2_MAGIC,
-    SIFT_PJDIR_V2_VERSION, SIFT_PJDIR_VERSION, SIFT_TBL_SEG_TOMB, SIFT_TOMB_DIR_LANE,
-    SIFT_TOMB_HDR_NOKEYS, SIFT_TOMB_HDR_OFF, SIFT_TOMB_HDR_SIZE, SIFT_TOMB_JOURNAL_FIRST,
-    SIFT_TOMB_MAGIC, SIFT_TOMB_PAGE_INIT, SiftJournalPages, TombSwap, f1lt_hotm_enter_rs,
-    f1lt_hotm_spill_rs, f1lt_jdir_read_page_rs, f1lt_journal_test_note, f1lt_read_tomb_hdr_rs,
-    f1lt_read_tomb_page_rs, f1lt_srun_add_rs, f1lt_srun_cur_chunk_rs, f1lt_srun_cur_init_rs,
-    f1lt_srun_cur_next_rs, f1lt_srun_cur_peek_rs, f1lt_srun_cur_seek_rs, f1lt_srun_range_rs,
-    f1lt_tomb_corrupt_cstr, f1lt_tomb_table_count_rs, jdir_put_summary_rs, jdir_validate_buf_rs,
-    jpages_store_rs, pjdir_ents_ptr, pjdir_geom, pjdir_page_ptr, pjdir_query, pjdir_seal,
-    stamp_minor_cb, store_meta_minor_rs, store_meta_upgrade_minor_rs, tomb_corrupt_rs,
-    tomb_ents_ptr, tomb_hdr_ptr, tomb_jdir_init_page_rs, tomb_page_ptr,
+    CSiftTombAppend, SIFT_F2_FMT_2_4, SIFT_FORMAT_MINOR_PJDIR_CRC, SIFT_TOMB_DIR_LANE,
+    SIFT_TOMB_HDR_OFF, SIFT_TOMB_HDR_SIZE, SIFT_TOMB_JOURNAL_FIRST, SIFT_TOMB_MAGIC,
+    SIFT_TOMB_PAGE_INIT, TombSwap, jdir_put_summary_rs, jdir_validate_buf_rs, jpages_store_rs,
+    pjdir_query, store_meta_minor_rs, store_meta_upgrade_minor_rs, tomb_corrupt_rs, tomb_ents_ptr,
+    tomb_hdr_ptr, tomb_jdir_init_page_rs, tomb_page_ptr,
 };
-#[cfg(feature = "testing")]
-#[allow(unused_imports)]
-use crate::tomb::ops::{J_PAGES_READ, J_PAGES_SKIPPED, J_RECORDS_READ};
 
 fn read_jdir_locked(
     rel: *mut c_void,
@@ -345,11 +332,11 @@ pub(crate) unsafe fn tomb_append_seg_rs(
             count: 0,
         };
         crate::try_status!(unsafe { tomb_prep_rs(rel, log, e, tail, ents, n, &mut ap, err) });
-        let mut a = SiftF1PgArgs::default();
-        a.p[0] = rel;
-        a.p[1] = ptr::from_mut(&mut ap).cast();
-        a.p[2] = ents.cast_mut().cast();
-        a.n[0] = 10;
+        let mut a = SiftF1PgArgs::default()
+            .p(0, rel)
+            .p(1, ptr::from_mut(&mut ap).cast())
+            .p(2, ents.cast_mut().cast())
+            .n(0, 10);
         let st = pg_op(4, &mut a, err);
         tail = buf_page_info(ap.tail).blk;
         unsafe {
@@ -384,9 +371,7 @@ pub(crate) unsafe fn f1tw_prepare_dv2_rs(
     }
     #[cfg(feature = "testing")]
     {
-        let mut ta = SiftF1PgArgs::default();
-        ta.n[0] = 2;
-        ta.n[1] = 0;
+        let mut ta = SiftF1PgArgs::sub(2).n(1, 0);
         crate::try_status!(pg_op(16, &mut ta, err));
     }
     SiftStatus::Ok
@@ -411,13 +396,12 @@ pub(crate) unsafe fn f1tw_rewrite_keep_rs(
     out_keep: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF1PgArgs::default();
-    a.n[0] = 8;
-    a.n[1] = nrec;
-    a.p[0] = keep as *mut c_void;
-    a.p[1] = keep_dv.map_or(ptr::null_mut(), |f| f as *mut c_void);
-    a.p[2] = ent.cast();
-    a.p[3] = arg;
+    let mut a = SiftF1PgArgs::sub(8)
+        .n(1, nrec)
+        .p(0, keep as *mut c_void)
+        .p(1, keep_dv.map_or(ptr::null_mut(), |f| f as *mut c_void))
+        .p(2, ent.cast())
+        .p(3, arg);
     let st = pg_op(12, &mut a, err);
     if st.is_ok() {
         unsafe { *out_keep = a.b[0] };
@@ -813,15 +797,12 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
     #[cfg(feature = "testing")]
     {
         let elapsed = unsafe { crate::store::host::GetCurrentTimestamp() } - hold_start;
-        let mut la = SiftF1PgArgs::default();
-        la.n[0] = 3;
-        la.i[0] = elapsed;
-        la.n[1] = ntail;
-        la.u[0] = final_kept;
+        let mut la = SiftF1PgArgs::sub(3)
+            .i(0, elapsed)
+            .n(1, ntail)
+            .u(0, final_kept);
         let _ = pg_op(16, &mut la, err);
-        let mut wa = SiftF1PgArgs::default();
-        wa.n[0] = 2;
-        wa.n[1] = 1;
+        let mut wa = SiftF1PgArgs::sub(2).n(1, 1);
         crate::try_status!(pg_op(16, &mut wa, err));
     }
     SiftStatus::Ok

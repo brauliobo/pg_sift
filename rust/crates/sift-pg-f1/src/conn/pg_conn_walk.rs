@@ -5,6 +5,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_col_api::ConnWhy;
+use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -70,98 +71,88 @@ pub(crate) unsafe fn sift_r3_conn_journal_info(
     snap_xmin_out: *mut u32,
     next_xid_out: *mut u32,
     log_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let im = unsafe { rel_meta_info(index)? };
-        let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
-        unsafe { sift_errctx_push(&mut ctx, im.oid) };
-        let inner = (|| -> Result<(), SiftError> {
-            let mut rsi = SiftF1APgReq::sub(1).i(1, 2).i(2, 5).p(0, snap);
-            unsafe { f1a2_try(1, &mut rsi)? };
-            let (snap_xmin, is_mvcc, is_ser) = (rsi.u32s[0], rsi.b[0], rsi.b[1]);
-            let next_xid = unsafe { xid_op(3)? };
+) -> Result<(), SiftError> {
+    let im = unsafe { rel_meta_info(index)? };
+    let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
+    unsafe { sift_errctx_push(&mut ctx, im.oid) };
+    let inner = (|| -> Result<(), SiftError> {
+        let mut rsi = SiftF1APgReq::sub(1).i(1, 2).i(2, 5).p(0, snap);
+        unsafe { f1a2_try(1, &mut rsi)? };
+        let (snap_xmin, is_mvcc, is_ser) = (rsi.u32s[0], rsi.b[0], rsi.b[1]);
+        let next_xid = unsafe { xid_op(3)? };
+        unsafe {
+            *why_out = SIFT_CONN_OK;
+            *lineage_out = 0;
+            *trim_out = 0;
+            *tagatt_out = 0;
+            *snap_xmin_out = snap_xmin;
+            *next_xid_out = next_xid;
+            *log_out = ptr::null_mut();
+        }
+        if !is_mvcc || is_ser || snap_xmin < 3 {
+            unsafe { *why_out = ConnWhy::Snapshot as c_int };
+            return Ok(());
+        }
+        let log_p = if unsafe { sift_col_track_on(index) } {
+            col_log_impl(index, false)?
+        } else {
+            ptr::null_mut()
+        };
+        if log_p.is_null() {
+            unsafe { *why_out = SIFT_CONN_NO_JOURNAL };
+            return Ok(());
+        }
+        let log = unsafe { &*log_p.cast::<CSiftTombLog>() };
+        if !log.keys_cover || log.keys.lineage == 0 {
+            unsafe { *why_out = SIFT_CONN_NO_JOURNAL };
+            return Ok(());
+        }
+        let mut ok_log = false;
+        let mut eb2 = SiftErrBuf::zeroed();
+        check_host_st(
+            unsafe { sift_rs_col_track_ok_log(index, heap, snap, log_p, &mut ok_log, &mut eb2) },
+            &eb2,
+        )?;
+        if !ok_log {
+            unsafe { *why_out = ConnWhy::NotComplete as c_int };
+        } else {
             unsafe {
-                *why_out = SIFT_CONN_OK;
-                *lineage_out = 0;
-                *trim_out = 0;
-                *tagatt_out = 0;
-                *snap_xmin_out = snap_xmin;
-                *next_xid_out = next_xid;
-                *log_out = ptr::null_mut();
+                *lineage_out = log.keys.lineage;
+                *trim_out = log.keys.trim;
+                *tagatt_out = (log.keys.flags >> SIFT_TOMB_KEYS_TAGATT_SHIFT) as i16;
+                *log_out = log_p;
             }
-            if !is_mvcc || is_ser || snap_xmin < 3 {
-                unsafe { *why_out = ConnWhy::Snapshot as c_int };
-                return Ok(());
-            }
-            let log_p = if unsafe { sift_col_track_on(index) } {
-                col_log_impl(index, false)?
-            } else {
-                ptr::null_mut()
-            };
-            if log_p.is_null() {
-                unsafe { *why_out = SIFT_CONN_NO_JOURNAL };
-                return Ok(());
-            }
-            let log = unsafe { &*log_p.cast::<CSiftTombLog>() };
-            if !log.keys_cover || log.keys.lineage == 0 {
-                unsafe { *why_out = SIFT_CONN_NO_JOURNAL };
-                return Ok(());
-            }
-            let mut ok_log = false;
-            let mut eb2 = SiftErrBuf::zeroed();
-            check_host_st(
-                unsafe {
-                    sift_rs_col_track_ok_log(index, heap, snap, log_p, &mut ok_log, &mut eb2)
-                },
-                &eb2,
-            )?;
-            if !ok_log {
-                unsafe { *why_out = ConnWhy::NotComplete as c_int };
-            } else {
-                unsafe {
-                    *lineage_out = log.keys.lineage;
-                    *trim_out = log.keys.trim;
-                    *tagatt_out = (log.keys.flags >> SIFT_TOMB_KEYS_TAGATT_SHIFT) as i16;
-                    *log_out = log_p;
-                }
-            }
-            Ok(())
-        })();
-        unsafe { sift_errctx_pop(&mut ctx) };
-        inner
+        }
+        Ok(())
     })();
-    status_from_res(res, err)
+    unsafe { sift_errctx_pop(&mut ctx) };
+    inner
 }
 
 pub(crate) unsafe fn sift_r3_conn_gen_of(
     index: *mut c_void,
     gen_out: *mut SiftConnGenC,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let im = unsafe { rel_meta_info(index)? };
-        let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
-        unsafe { sift_errctx_push(&mut ctx, im.oid) };
-        let inner = (|| -> Result<(), SiftError> {
-            tombs_flush_impl()?;
-            let (k, n, cov) = unsafe { super::pg_conn_ops::peek_keys(index)? };
-            unsafe {
-                *gen_out = SiftConnGenC {
-                    lineage: k.lineage,
-                    records: n,
-                    trim: k.trim,
-                    _pad: 0,
-                };
-                *ok_out = cov && k.lineage != 0;
-            }
-            Ok(())
-        })();
-        unsafe { sift_errctx_pop(&mut ctx) };
-        inner
+) -> Result<(), SiftError> {
+    let im = unsafe { rel_meta_info(index)? };
+    let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
+    unsafe { sift_errctx_push(&mut ctx, im.oid) };
+    let inner = (|| -> Result<(), SiftError> {
+        tombs_flush_impl()?;
+        let (k, n, cov) = unsafe { super::pg_conn_ops::peek_keys(index)? };
+        unsafe {
+            *gen_out = SiftConnGenC {
+                lineage: k.lineage,
+                records: n,
+                trim: k.trim,
+                _pad: 0,
+            };
+            *ok_out = cov && k.lineage != 0;
+        }
+        Ok(())
     })();
-    status_from_res(res, err)
+    unsafe { sift_errctx_pop(&mut ctx) };
+    inner
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -173,119 +164,111 @@ pub(crate) unsafe fn sift_r3_conn_walk_begin(
     tags: *const SiftConnTagsC,
     tagatt: i16,
     walk_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let im = unsafe { rel_meta_info(index)? };
-        let walkcx = unsafe { mcxt_create(cur_mcxt(), c"sift key journal walk", true)? };
-        let mut h = Box::new(ConnWalkHandle {
-            cx: walkcx,
-            relid: im.oid,
-            walk: unsafe { core::mem::zeroed() },
-            pages: ptr::null_mut(),
-            mt: SiftMemTrackerC::default(),
-            i: 0,
-        });
-        let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
-        unsafe { sift_errctx_push(&mut ctx, im.oid) };
-        let inner = (|| -> Result<(), SiftError> {
-            unsafe { pg_mem_init_sub(&mut h.mt, c"col_conn_changed", walkcx, 32 * 1024)? };
-            let mut eb2 = SiftErrBuf::zeroed();
-            if !tags.is_null() || adds {
-                let page_tags = if !tags.is_null() {
-                    let t = unsafe { &*tags };
-                    if t.fill.is_none() && !t.all && t.att == tagatt {
-                        t.page_tags.as_ptr()
-                    } else {
-                        ptr::null()
-                    }
+) -> Result<(), SiftError> {
+    let im = unsafe { rel_meta_info(index)? };
+    let walkcx = unsafe { mcxt_create(cur_mcxt(), c"sift key journal walk", true)? };
+    let mut h = Box::new(ConnWalkHandle {
+        cx: walkcx,
+        relid: im.oid,
+        walk: unsafe { core::mem::zeroed() },
+        pages: ptr::null_mut(),
+        mt: SiftMemTrackerC::default(),
+        i: 0,
+    });
+    let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
+    unsafe { sift_errctx_push(&mut ctx, im.oid) };
+    let inner = (|| -> Result<(), SiftError> {
+        unsafe { pg_mem_init_sub(&mut h.mt, c"col_conn_changed", walkcx, 32 * 1024)? };
+        let mut eb2 = SiftErrBuf::zeroed();
+        if !tags.is_null() || adds {
+            let page_tags = if !tags.is_null() {
+                let t = unsafe { &*tags };
+                if t.fill.is_none() && !t.all && t.att == tagatt {
+                    t.page_tags.as_ptr()
                 } else {
                     ptr::null()
-                };
-                check_host_st(
-                    unsafe {
-                        sift_rs_f1_journal_begin(
-                            index,
-                            log.cast(),
-                            xmin,
-                            page_tags,
-                            walkcx.cast(),
-                            &mut h.pages,
-                            &mut eb2,
-                        )
-                    },
-                    &eb2,
-                )?;
+                }
             } else {
-                let full_log = col_log_impl(index, true)?;
-                check_host_st(
-                    unsafe {
-                        sift_rs_f1_tomb_key_begin(
-                            &mut h.walk,
-                            full_log.cast(),
-                            SIFT_TOMB_KEYS_KEY,
-                            walkcx.cast(),
-                            &mut eb2,
-                        )
-                    },
-                    &eb2,
-                )?;
-            }
-            Ok(())
-        })();
-        unsafe { sift_errctx_pop(&mut ctx) };
-        if let Err(e) = inner {
-            unsafe { mcxt_delete(walkcx) };
-            return Err(e);
+                ptr::null()
+            };
+            check_host_st(
+                unsafe {
+                    sift_rs_f1_journal_begin(
+                        index,
+                        log.cast(),
+                        xmin,
+                        page_tags,
+                        walkcx.cast(),
+                        &mut h.pages,
+                        &mut eb2,
+                    )
+                },
+                &eb2,
+            )?;
+        } else {
+            let full_log = col_log_impl(index, true)?;
+            check_host_st(
+                unsafe {
+                    sift_rs_f1_tomb_key_begin(
+                        &mut h.walk,
+                        full_log.cast(),
+                        SIFT_TOMB_KEYS_KEY,
+                        walkcx.cast(),
+                        &mut eb2,
+                    )
+                },
+                &eb2,
+            )?;
         }
-        unsafe { *walk_out = Box::into_raw(h).cast() };
         Ok(())
     })();
-    status_from_res(res, err)
+    unsafe { sift_errctx_pop(&mut ctx) };
+    if let Err(e) = inner {
+        unsafe { mcxt_delete(walkcx) };
+        return Err(e);
+    }
+    unsafe { *walk_out = Box::into_raw(h).cast() };
+    Ok(())
 }
 
 pub(crate) unsafe fn sift_r3_conn_walk_next(
     walk: *mut c_void,
     rec_out: *mut ConnTombRecC,
     has_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let h = unsafe { &mut *walk.cast::<ConnWalkHandle>() };
-        let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
-        unsafe { sift_errctx_push(&mut ctx, h.relid) };
-        let mut rec_p: *const CSiftTomb = ptr::null();
-        let mut eb2 = SiftErrBuf::zeroed();
-        let st = if !h.pages.is_null() {
-            unsafe { sift_rs_f1_journal_next(h.pages, &mut rec_p, &mut eb2) }
-        } else {
-            unsafe { sift_rs_f1_tomb_key_next(&mut h.walk, &mut rec_p, &mut eb2) }
-        };
-        unsafe { sift_errctx_pop(&mut ctx) };
-        check_host_st(st, &eb2)?;
-        if rec_p.is_null() {
-            unsafe { *has_out = false };
-        } else {
-            let idx = h.i;
-            h.i += 1;
-            if (idx & 1023) == 0 {
-                unsafe { pg_mem_assert_within(&mut h.mt)? };
-            }
-            let r = unsafe { &*rec_p };
-            unsafe {
-                *rec_out = ConnTombRecC {
-                    succ: r.succ,
-                    xid: r.xid,
-                    flags: r.flags,
-                    kind: r.kind as u8,
-                    _pad: 0,
-                };
-                *has_out = true;
-            }
+) -> Result<(), SiftError> {
+    let h = unsafe { &mut *walk.cast::<ConnWalkHandle>() };
+    let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
+    unsafe { sift_errctx_push(&mut ctx, h.relid) };
+    let mut rec_p: *const CSiftTomb = ptr::null();
+    let mut eb2 = SiftErrBuf::zeroed();
+    let st = if !h.pages.is_null() {
+        unsafe { sift_rs_f1_journal_next(h.pages, &mut rec_p, &mut eb2) }
+    } else {
+        unsafe { sift_rs_f1_tomb_key_next(&mut h.walk, &mut rec_p, &mut eb2) }
+    };
+    unsafe { sift_errctx_pop(&mut ctx) };
+    check_host_st(st, &eb2)?;
+    if rec_p.is_null() {
+        unsafe { *has_out = false };
+    } else {
+        let idx = h.i;
+        h.i += 1;
+        if (idx & 1023) == 0 {
+            unsafe { pg_mem_assert_within(&mut h.mt)? };
         }
-        Ok(())
-    })();
-    status_from_res(res, err)
+        let r = unsafe { &*rec_p };
+        unsafe {
+            *rec_out = ConnTombRecC {
+                succ: r.succ,
+                xid: r.xid,
+                flags: r.flags,
+                kind: r.kind as u8,
+                _pad: 0,
+            };
+            *has_out = true;
+        }
+    }
+    Ok(())
 }
 
 pub(crate) unsafe fn sift_r3_conn_walk_end(walk: *mut c_void, _err: *mut SiftErrBuf) -> SiftStatus {
@@ -340,28 +323,24 @@ pub(crate) unsafe fn sift_r3_conn_wbuf_rows(
     e: *const SiftSegEntry,
     is_wbuf_out: *mut bool,
     rows_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let mut rwb = SiftF1APgReq::sub(10).p(1, e.cast_mut().cast());
-        unsafe { call3_infallible(0, &mut rwb) };
-        let is_wb = rwb.b[0];
-        let mut rows = 0u64;
-        if is_wb {
-            let mut pages = 0u64;
-            let mut eb2 = SiftErrBuf::zeroed();
-            check_host_st(
-                unsafe { sift_rs_cwbuf_summary(index, e.cast(), &mut rows, &mut pages, &mut eb2) },
-                &eb2,
-            )?;
-        }
-        unsafe {
-            *is_wbuf_out = is_wb;
-            *rows_out = rows;
-        }
-        Ok(())
-    })();
-    status_from_res(res, err)
+) -> Result<(), SiftError> {
+    let mut rwb = SiftF1APgReq::sub(10).p(1, e.cast_mut().cast());
+    unsafe { call3_infallible(0, &mut rwb) };
+    let is_wb = rwb.b[0];
+    let mut rows = 0u64;
+    if is_wb {
+        let mut pages = 0u64;
+        let mut eb2 = SiftErrBuf::zeroed();
+        check_host_st(
+            unsafe { sift_rs_cwbuf_summary(index, e.cast(), &mut rows, &mut pages, &mut eb2) },
+            &eb2,
+        )?;
+    }
+    unsafe {
+        *is_wbuf_out = is_wb;
+        *rows_out = rows;
+    }
+    Ok(())
 }
 
 pub(crate) unsafe fn sift_r3_conn_stamp_inserted_since(
@@ -417,13 +396,11 @@ pub unsafe extern "C" fn sift_conn_inserted_rows(
     index: *mut c_void,
     stamp: *const SiftConnStampC,
 ) -> u64 {
-    let mut out = 0u64;
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_conn_inserted_rows(index, stamp, &mut out, eb)
-        });
+        pg_rs_call_out(index, 0u64, |out, eb| {
+            sift_rs_conn_inserted_rows(index, stamp, out, eb)
+        })
     }
-    out
 }
 
 #[unsafe(no_mangle)]
@@ -452,13 +429,11 @@ pub unsafe extern "C" fn sift_conn_leaves(
     found: *mut c_int,
     nconn: *mut c_int,
 ) -> c_int {
-    let mut out = n;
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_conn_leaves(index, defs, n, max, found, nconn, &mut out, eb)
-        });
+        pg_rs_call_out(index, n, |out, eb| {
+            sift_rs_conn_leaves(index, defs, n, max, found, nconn, out, eb)
+        })
     }
-    out
 }
 
 pub unsafe fn sift_conn_find(
@@ -470,9 +445,8 @@ pub unsafe fn sift_conn_find(
     found: *mut c_int,
     parent_index: *mut u32,
 ) -> c_int {
-    let mut out = -1;
     unsafe {
-        pg_rs_call(index, |eb| {
+        pg_rs_call_out(index, -1, |out, eb| {
             sift_rs_conn_find(
                 heap,
                 index,
@@ -481,12 +455,11 @@ pub unsafe fn sift_conn_find(
                 parent_key,
                 found,
                 parent_index,
-                &mut out,
+                out,
                 eb,
             )
-        });
+        })
     }
-    out
 }
 
 #[unsafe(no_mangle)]
@@ -501,20 +474,16 @@ pub unsafe extern "C" fn sift_conn_enable(
     read_after: bool,
     tag_att: i16,
 ) -> u64 {
-    let mut out = 0u64;
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_conn_enable(heap, index, read_after, tag_att, &mut out, eb)
-        });
+        pg_rs_call_out(index, 0u64, |out, eb| {
+            sift_rs_conn_enable(heap, index, read_after, tag_att, out, eb)
+        })
     }
-    out
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_horizon(index: *mut c_void) -> u32 {
-    let mut out = 0u32;
-    unsafe { pg_rs_call(index, |eb| sift_rs_conn_horizon(index, &mut out, eb)) };
-    out
+    unsafe { pg_rs_call_out(index, 0u32, |out, eb| sift_rs_conn_horizon(index, out, eb)) }
 }
 
 #[unsafe(no_mangle)]
@@ -524,13 +493,11 @@ pub unsafe extern "C" fn sift_conn_tags(
     nkeys: u32,
     km: *mut c_void,
 ) -> *mut SiftConnTagsC {
-    let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_conn_tags(att, keys, nkeys, km, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+            sift_rs_conn_tags(att, keys, nkeys, km, out, eb)
+        })
     }
-    out
 }
 
 #[unsafe(no_mangle)]
@@ -541,19 +508,19 @@ pub unsafe extern "C" fn sift_conn_take(
     stamp: *mut SiftConnStampC,
     gen_out: *mut SiftConnGenC,
 ) -> c_int {
-    let mut out = 0;
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_conn_take(heap, index, resolve, stamp, gen_out, &mut out, eb)
-        });
+        pg_rs_call_out(index, 0, |out, eb| {
+            sift_rs_conn_take(heap, index, resolve, stamp, gen_out, out, eb)
+        })
     }
-    out
 }
 
 pub unsafe fn sift_conn_gen(index: *mut c_void, gen_out: *mut SiftConnGenC) -> bool {
-    let mut out = false;
-    unsafe { pg_rs_call(index, |eb| sift_rs_conn_gen(index, gen_out, &mut out, eb)) };
-    out
+    unsafe {
+        pg_rs_call_out(index, false, |out, eb| {
+            sift_rs_conn_gen(index, gen_out, out, eb)
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -563,13 +530,11 @@ pub unsafe extern "C" fn sift_conn_vouches(
     stamp: *const SiftConnStampC,
     snap: *mut c_void,
 ) -> c_int {
-    let mut out = 0;
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_conn_vouches(heap, index, stamp, snap, &mut out, eb)
-        });
+        pg_rs_call_out(index, 0, |out, eb| {
+            sift_rs_conn_vouches(heap, index, stamp, snap, out, eb)
+        })
     }
-    out
 }
 
 #[unsafe(no_mangle)]
@@ -584,15 +549,11 @@ pub unsafe extern "C" fn sift_conn_changed_by(
     tags: *mut SiftConnTagsC,
     out: *mut SiftConnKeysC,
 ) -> c_int {
-    let mut res = 0;
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_conn_changed(
-                heap, index, stamp, snap, cap, adds, 0, tags, out, &mut res, eb,
-            )
-        });
+        pg_rs_call_out(index, 0, |res, eb| {
+            sift_rs_conn_changed(heap, index, stamp, snap, cap, adds, 0, tags, out, res, eb)
+        })
     }
-    res
 }
 
 #[unsafe(no_mangle)]
@@ -605,9 +566,8 @@ pub unsafe extern "C" fn sift_conn_changed(
     heap_rows: bool,
     out: *mut SiftConnKeysC,
 ) -> c_int {
-    let mut res = 0;
     unsafe {
-        pg_rs_call(index, |eb| {
+        pg_rs_call_out(index, 0, |res, eb| {
             sift_rs_conn_changed(
                 heap,
                 index,
@@ -618,12 +578,11 @@ pub unsafe extern "C" fn sift_conn_changed(
                 i32::from(heap_rows),
                 ptr::null_mut(),
                 out,
-                &mut res,
+                res,
                 eb,
             )
-        });
+        })
     }
-    res
 }
 
 /* ---- Vtable entrypoints wired into `f1_pg_parallel_build.c` ops tables ---- */
@@ -691,13 +650,11 @@ pub unsafe extern "C" fn sift_rs_f1_cops_proof(
     oldest: *mut SiftConnStampC,
     clean: *mut bool,
 ) -> *const c_char {
-    let mut out = ptr::null();
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_conn_found_proof(index, c, oldest, clean, &mut out, eb)
-        });
+        pg_rs_call_out(index, ptr::null(), |out, eb| {
+            sift_rs_conn_found_proof(index, c, oldest, clean, out, eb)
+        })
     }
-    out
 }
 
 #[unsafe(no_mangle)]

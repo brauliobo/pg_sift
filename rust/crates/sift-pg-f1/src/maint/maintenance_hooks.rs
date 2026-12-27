@@ -182,9 +182,7 @@ pub(crate) unsafe fn maint_adopt_switch_rs(
             }
         }
         if !found {
-            let mut ec = CpgCall::default();
-            ec.i[0] = 1;
-            ec.u[0] = g;
+            let mut ec = CpgCall::default().i(0, 1).u(0, g);
             return unsafe { b2_op(161, &mut ec, eb) };
         }
     }
@@ -244,15 +242,18 @@ pub(crate) unsafe fn maint_refill_switch_rs(
             rf.nneu
         ))
         .unwrap_or_default();
-        let mut ec = CpgCall::default();
-        ec.i[0] = 0;
-        ec.i[1] = 0x0200_0054;
-        ec.i[2] = 21;
-        ec.p[0] = msg.as_ptr().cast_mut().cast();
-        ec.p[2] = c"Merge the segments first (sift.col_merge())."
-            .as_ptr()
-            .cast_mut()
-            .cast();
+        let mut ec = CpgCall::default()
+            .i(0, 0)
+            .i(1, 0x0200_0054)
+            .i(2, 21)
+            .p(0, msg.as_ptr().cast_mut().cast())
+            .p(
+                2,
+                c"Merge the segments first (sift.col_merge())."
+                    .as_ptr()
+                    .cast_mut()
+                    .cast(),
+            );
         return unsafe { b2_op(161, &mut ec, eb) };
     }
     unsafe {
@@ -289,9 +290,7 @@ pub(crate) unsafe fn maint_set_roots_rs(dir: *mut c_void, arg: *mut c_void) -> S
 pub(crate) unsafe fn maint_use_partitions_rs(snap: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
     let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs(snap, &mut nsegs) };
-    let mut qc = CpgCall::default();
-    qc.i[4] = 1;
-    qc.i[5] = 1;
+    let mut qc = CpgCall::default().i(4, 1).i(5, 1);
     let budget = unsafe { b2_q(22, &mut qc) } as usize;
     let cap = qc.u[1];
     let lim = qc.i[0] as c_int;
@@ -559,9 +558,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_mnt_pagg_rewrite_cb(
 }
 
 pub(crate) unsafe extern "C" fn sift_cpg_mnt_repair_gate_cb(g: c_int) {
-    let mut c = CpgCall::default();
-    c.i[1] = 0;
-    c.i[2] = i64::from(g);
+    let mut c = CpgCall::default().i(1, 0).i(2, i64::from(g));
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe { b2_op(116, &mut c, &mut eb) };
 }
@@ -643,8 +640,7 @@ pub(super) unsafe fn rebaseline_step_rs(
                 unsafe { *name = dup.u[0] as usize as *const c_char };
                 let ready = qc.b[0]
                     && unsafe {
-                        let mut q1 = CpgCall::default();
-                        q1.p[0] = index;
+                        let mut q1 = CpgCall::default().p(0, index);
                         b2_q(5, &mut q1) != 0
                             && b2_q(4, &mut q1) != 0
                             && sift_cpg_rel_indrelid(index) == heapoid
@@ -704,9 +700,7 @@ pub(super) unsafe fn rebaseline_step_rs(
                         }
                     }
                     if done {
-                        let mut wc = CpgCall::default();
-                        wc.p[0] = index;
-                        wc.i[1] = 3; // SIFT_JOB_TRACK
+                        let mut wc = CpgCall::default().p(0, index).i(1, 3); // SIFT_JOB_TRACK
                         wc.i[2] = start;
                         let _ = unsafe { b2_op(48, &mut wc, eb) };
                     }

@@ -4,6 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -802,14 +803,12 @@ pub unsafe extern "C" fn sift_col_ambeginscan(
     nkeys: c_int,
     norderbys: c_int,
 ) -> *mut c_void {
-    let mut out = ptr::null_mut();
     // SAFETY: `pg_rs_call` drops locals before any PG error raise.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_ambeginscan(index, nkeys, norderbys, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+            sift_rs_col_ambeginscan(index, nkeys, norderbys, out, eb)
+        })
     }
-    out
 }
 
 /// Public C entrypoint `sift_col_amrescan`.
@@ -850,14 +849,12 @@ pub unsafe extern "C" fn sift_col_amendscan(scan: *mut c_void) {
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_amcanreturn(index: *mut c_void, attno: c_int) -> bool {
-    let mut out = false;
     // SAFETY: `pg_rs_call` drops locals before any PG error raise.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_amcanreturn(index, attno, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_col_amcanreturn(index, attno, out, eb)
+        })
     }
-    out
 }
 
 /// Public C entrypoint `sift_col_ammarkpos`.

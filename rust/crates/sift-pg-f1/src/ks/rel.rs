@@ -3,6 +3,7 @@
 //! Owns `sift_drop_stats`, the bounded external-merge `DropSet` spill/sort engine,
 //! subtransaction/transaction lifecycle state, and store catalog orchestration.
 
+use crate::common::host_out;
 use crate::guard::host_try;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
@@ -531,10 +532,9 @@ pub unsafe extern "C" fn sift_rs_ks_finish_drops(
 pub unsafe extern "C" fn sift_rs_ks_drop_unused(err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         let mut heaps_ptr: *mut u32 = ptr::null_mut();
-        let mut nheaps: usize = 0;
         // SAFETY: scans pg_depend for keystore tables under SIFT_HOST_TRY.
-        host_try(|eb| unsafe {
-            sift_ks_collect_all_drop_heaps_try(&mut heaps_ptr, &mut nheaps, eb)
+        let nheaps: usize = host_out(0, |output, err| unsafe {
+            sift_ks_collect_all_drop_heaps_try(&mut heaps_ptr, output, err)
         })?;
         if nheaps == 0 || heaps_ptr.is_null() {
             return Ok(());

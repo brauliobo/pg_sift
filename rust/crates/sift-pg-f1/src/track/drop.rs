@@ -1,5 +1,6 @@
 //! Format 1 trigger drop & orphan-cleanup orchestration (`src/col/f1/track/drop.c` cutover).
 
+use crate::common::host_out;
 use core::cell::UnsafeCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -68,10 +69,9 @@ pub fn clean_orphans_impl(heapoid: u32) -> Result<bool, SiftError> {
         return Ok(true);
     }
     let mut arr: *mut TrackTriggerC = ptr::null_mut();
-    let mut n: c_int = 0;
-    crate::guard::host_try(|eb2| {
-        // SAFETY: lists orphaned triggers for `heapoid`.
-        unsafe { sift_r3_drop_list_orphans(funcoid, heapoid, &mut arr, &mut n, eb2) }
+    // SAFETY: lists orphaned triggers for `heapoid`.
+    let n: c_int = host_out(0, |output, err| unsafe {
+        sift_r3_drop_list_orphans(funcoid, heapoid, &mut arr, output, err)
     })?;
     if n <= 0 || arr.is_null() {
         // SAFETY: safe to free null or empty array.
@@ -86,19 +86,16 @@ pub fn clean_orphans_impl(heapoid: u32) -> Result<bool, SiftError> {
     // SAFETY: frees list returned by `sift_r3_drop_list_orphans`.
     unsafe { crate::c_host::sift_host_free(arr.cast()) };
 
-    let mut clean = false;
-    crate::guard::host_try(|eb3| {
-        // SAFETY: attempts conditional lock + orphan trigger drop.
-        unsafe {
-            sift_r3_drop_clean_heap_orphans(
-                heapoid,
-                funcoid,
-                oids.as_ptr(),
-                oids.len() as c_int,
-                &mut clean,
-                eb3,
-            )
-        }
+    // SAFETY: attempts conditional lock + orphan trigger drop.
+    let clean = host_out(false, |output, err| unsafe {
+        sift_r3_drop_clean_heap_orphans(
+            heapoid,
+            funcoid,
+            oids.as_ptr(),
+            oids.len() as c_int,
+            output,
+            err,
+        )
     })?;
     if !clean {
         crate::guard::host_try(|eb4| {
@@ -119,10 +116,9 @@ unsafe fn take_triggers(arr: *mut TrackTriggerC, n: c_int) -> Vec<TrackTriggerC>
 
 fn remove_orphans_impl(funcoid: u32) -> Result<(), SiftError> {
     let mut arr: *mut TrackTriggerC = ptr::null_mut();
-    let mut n: c_int = 0;
-    crate::guard::host_try(|eb| {
-        // SAFETY: lists all orphaned triggers in database.
-        unsafe { sift_r3_drop_list_orphans(funcoid, INVALID_OID, &mut arr, &mut n, eb) }
+    // SAFETY: lists all orphaned triggers in database.
+    let n: c_int = host_out(0, |output, err| unsafe {
+        sift_r3_drop_list_orphans(funcoid, INVALID_OID, &mut arr, output, err)
     })?;
     // SAFETY: `arr` has `n` valid entries allocated by `sift_r3_drop_list_orphans`.
     let list = unsafe { take_triggers(arr, n) };
@@ -130,9 +126,8 @@ fn remove_orphans_impl(funcoid: u32) -> Result<(), SiftError> {
     // SAFETY: read-only catalog write check.
     if !unsafe { sift_catalog_write_ok() } {
         if !list.is_empty() {
-            let mut xid = INVALID_XID;
             // SAFETY: gets top transaction id.
-            crate::guard::host_try(|eb2| unsafe { sift_r3_drop_top_xid(&mut xid, eb2) })?;
+            let xid = unsafe { sift_r3_drop_top_xid() }?;
             // SAFETY: asks orphan worker to wait on `xid`.
             crate::guard::host_try(|eb3| unsafe { sift_r3_drop_ask_orphans(xid, eb3) })?;
         }
@@ -140,10 +135,9 @@ fn remove_orphans_impl(funcoid: u32) -> Result<(), SiftError> {
     }
     let mut later = false;
     for t in &list {
-        let mut locked = false;
-        crate::guard::host_try(|eb2| {
-            // SAFETY: conditionally locks table and deletes trigger if still orphan.
-            unsafe { sift_r3_drop_cond_lock_delete(t.relid, t.oid, funcoid, &mut locked, eb2) }
+        // SAFETY: conditionally locks table and deletes trigger if still orphan.
+        let locked = host_out(false, |output, err| unsafe {
+            sift_r3_drop_cond_lock_delete(t.relid, t.oid, funcoid, output, err)
         })?;
         if !locked {
             later = true;
@@ -152,9 +146,8 @@ fn remove_orphans_impl(funcoid: u32) -> Result<(), SiftError> {
     // SAFETY: CommandCounterIncrement.
     crate::guard::host_try(|eb_cci| unsafe { sift_r3_drop_cci(eb_cci) })?;
     if later {
-        let mut xid = INVALID_XID;
         // SAFETY: gets top transaction id.
-        crate::guard::host_try(|eb2| unsafe { sift_r3_drop_top_xid(&mut xid, eb2) })?;
+        let xid = unsafe { sift_r3_drop_top_xid() }?;
         // SAFETY: asks orphan worker.
         crate::guard::host_try(|eb3| unsafe { sift_r3_drop_ask_orphans(xid, eb3) })?;
     }
@@ -253,25 +246,17 @@ pub unsafe extern "C" fn sift_rs_col_track_gone_xact(
             return Ok(());
         }
         if oid_is_valid(st.concurrent_index) {
-            let mut exists = false;
-            crate::guard::host_try(|heb| {
-                // SAFETY: checks RELOID syscache.
-                unsafe { sift_r3_drop_rel_exists(st.concurrent_index, &mut exists, heb) }
-            })?;
+            // SAFETY: checks RELOID syscache.
+            let exists = unsafe { sift_r3_drop_rel_exists(st.concurrent_index) }?;
             if !exists {
-                crate::guard::host_try(|heb2| {
-                    // SAFETY: touches xact and notes keystore drop for `concurrent_heap`.
-                    unsafe { sift_r3_drop_finish_concurrent(st.concurrent_heap, heb2) }
-                })?;
+                // SAFETY: touches xact and notes keystore drop for `concurrent_heap`.
+                unsafe { sift_r3_drop_finish_concurrent(st.concurrent_heap) }?;
                 st.concurrent_index = INVALID_OID;
                 st.concurrent_heap = INVALID_OID;
             }
         }
-        let mut deleted = false;
-        crate::guard::host_try(|heb| {
-            // SAFETY: finishes pending keystore drops.
-            unsafe { sift_r3_drop_finish_keystore(&mut deleted, heb) }
-        })?;
+        // SAFETY: finishes pending keystore drops.
+        let deleted = unsafe { sift_r3_drop_finish_keystore() }?;
         // SAFETY: reads top xid if any.
         let loading = st.loaded_stmt != 0 && xid_is_valid(unsafe { sift_r3_drop_top_xid_if_any() });
         let mut funcoid = INVALID_OID;
@@ -286,10 +271,9 @@ pub unsafe extern "C" fn sift_rs_col_track_gone_xact(
         }
         if !deleted {
             let mut arr: *mut TrackTriggerC = ptr::null_mut();
-            let mut n: c_int = 0;
-            crate::guard::host_try(|heb3| {
-                // SAFETY: checks if any orphan triggers exist.
-                unsafe { sift_r3_drop_list_orphans(funcoid, INVALID_OID, &mut arr, &mut n, heb3) }
+            // SAFETY: checks if any orphan triggers exist.
+            let n: c_int = host_out(0, |output, err| unsafe {
+                sift_r3_drop_list_orphans(funcoid, INVALID_OID, &mut arr, output, err)
             })?;
             // SAFETY: frees list.
             unsafe { crate::c_host::sift_host_free(arr.cast()) };
@@ -297,11 +281,8 @@ pub unsafe extern "C" fn sift_rs_col_track_gone_xact(
                 return Ok(());
             }
         }
-        let mut skip = false;
-        crate::guard::host_try(|heb4| {
-            // SAFETY: testing drop gate + mutant check.
-            unsafe { sift_r3_drop_test_gate_and_mutant(&mut skip, heb4) }
-        })?;
+        // SAFETY: testing drop gate + mutant check.
+        let skip = unsafe { sift_r3_drop_test_gate_and_mutant() }?;
         if skip {
             return Ok(());
         }
@@ -316,10 +297,9 @@ pub unsafe extern "C" fn sift_rs_col_track_gone_xact(
 pub unsafe fn sift_rs_col_track_init(eb: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(eb, {
         let mut in_xact = false;
-        let mut stmt_ts = 0i64;
-        crate::guard::host_try(|heb| {
-            // SAFETY: registers xact callback and reads statement start ts.
-            unsafe { sift_r3_drop_init_callbacks(&mut in_xact, &mut stmt_ts, heb) }
+        // SAFETY: registers xact callback and reads statement start ts.
+        let stmt_ts = host_out(0i64, |output, err| unsafe {
+            sift_r3_drop_init_callbacks(&mut in_xact, output, err)
         })?;
         if in_xact {
             // SAFETY: single-threaded backend state.
@@ -336,10 +316,9 @@ pub unsafe fn sift_rs_col_track_orphans_main(xid: u32, eb: *mut SiftErrBuf) -> S
     crate::ffi_guard!(eb, {
         let mut run = false;
         let mut funcoid = INVALID_OID;
-        let mut slot: *mut c_void = ptr::null_mut();
-        crate::guard::host_try(|heb| {
-            // SAFETY: acquires worker advisory lock, registers exit handler & shm slot.
-            unsafe { sift_r3_drop_worker_enter(xid, &mut run, &mut funcoid, &mut slot, heb) }
+        // SAFETY: acquires worker advisory lock, registers exit handler & shm slot.
+        let slot: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_r3_drop_worker_enter(xid, &mut run, &mut funcoid, output, err)
         })?;
         if !run {
             return Ok(());
@@ -399,10 +378,9 @@ pub unsafe fn sift_rs_col_track_orphans_main(xid: u32, eb: *mut SiftErrBuf) -> S
 
                 // One pass over orphan triggers.
                 let mut arr: *mut TrackTriggerC = ptr::null_mut();
-                let mut n: c_int = 0;
-                crate::guard::host_try(|eb_l| {
-                    // SAFETY: lists orphans in its own transaction.
-                    unsafe { sift_r3_drop_worker_list_orphans_tx(funcoid, &mut arr, &mut n, eb_l) }
+                // SAFETY: lists orphans in its own transaction.
+                let n: c_int = host_out(0, |output, err| unsafe {
+                    sift_r3_drop_worker_list_orphans_tx(funcoid, &mut arr, output, err)
                 })?;
                 // SAFETY: `arr` has `n` valid entries allocated by `sift_r3_drop_worker_list_orphans_tx`.
                 let orphans = unsafe { take_triggers(arr, n) };
@@ -413,13 +391,8 @@ pub unsafe fn sift_rs_col_track_orphans_main(xid: u32, eb: *mut SiftErrBuf) -> S
                     if busy.contains(&t.relid) {
                         continue;
                     }
-                    let mut done = false;
-                    crate::guard::host_try(|eb_d| {
-                        // SAFETY: drops one orphan trigger under lock_timeout.
-                        unsafe {
-                            sift_r3_drop_worker_drop_one(t.oid, t.relid, funcoid, &mut done, eb_d)
-                        }
-                    })?;
+                    // SAFETY: drops one orphan trigger under lock_timeout.
+                    let done = unsafe { sift_r3_drop_worker_drop_one(t.oid, t.relid, funcoid) }?;
                     if !done {
                         busy.insert(t.relid);
                         all = false;
@@ -430,20 +403,17 @@ pub unsafe fn sift_rs_col_track_orphans_main(xid: u32, eb: *mut SiftErrBuf) -> S
                 let now = unsafe { sift_r3_trk_now_us() };
                 if !slot.is_null() {
                     let mut done = false;
-                    let mut rerun = false;
-                    crate::guard::host_try(|eb_k| {
-                        // SAFETY: checks shm seq under spinlock and clears slot when finished.
-                        unsafe {
-                            sift_r3_drop_worker_check_done(
-                                slot,
-                                seen_seq,
-                                all,
-                                now >= deadline,
-                                &mut done,
-                                &mut rerun,
-                                eb_k,
-                            )
-                        }
+                    // SAFETY: checks shm seq under spinlock and clears slot when finished.
+                    let rerun = host_out(false, |output, err| unsafe {
+                        sift_r3_drop_worker_check_done(
+                            slot,
+                            seen_seq,
+                            all,
+                            now >= deadline,
+                            &mut done,
+                            output,
+                            err,
+                        )
                     })?;
                     if done {
                         break;
@@ -457,7 +427,7 @@ pub unsafe fn sift_rs_col_track_orphans_main(xid: u32, eb: *mut SiftErrBuf) -> S
                     break;
                 }
                 // SAFETY: sleeps on latch for `nap_ms`.
-                crate::guard::host_try(|eb_n| unsafe { sift_r3_drop_worker_nap(nap_ms, eb_n) })?;
+                unsafe { sift_r3_drop_worker_nap(nap_ms) }?;
                 nap_ms = (nap_ms * 2).min(ORPHAN_NAP_CAP_MS);
             }
             Ok(())

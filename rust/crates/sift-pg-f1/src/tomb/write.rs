@@ -2,6 +2,7 @@
 //! and tombstone rewrite orchestration in `src/core/f1/tomb/{hdr.c, write.c}`, backed by
 //! `sift-maint::tomb_ops`.
 
+use crate::common::host_out;
 use crate::store::shims::{
     sift_f1lt_visit_journal_summary, sift_f1tw_lock_try, sift_f1tw_prepare_dv2_try,
     sift_f1tw_rewrite_alloc_hdr_try, sift_f1tw_rewrite_drain_and_publish_try,
@@ -165,11 +166,13 @@ fn rewrite_dv_inner(
         host_try(|eb| unsafe { sift_rs_f1_tomb_sync(rel, t, *dir_slot, true, eb) })?;
         host_try(|eb| unsafe { sift_rs_f1_tomb_flatten(t, eb) })?;
 
-        let mut generation = 0u64;
-        host_try(|eb| unsafe { sift_rs_f1_store_new_gen(rel, &mut generation, eb) })?;
+        let generation = host_out(0u64, |output, err| unsafe {
+            sift_rs_f1_store_new_gen(rel, output, err)
+        })?;
         let has_lineage = unsafe { (*t).keys.lineage != 0 };
-        let mut dv2 = false;
-        host_try(|eb| unsafe { sift_f1tw_prepare_dv2_try(rel, has_lineage, &mut dv2, eb) })?;
+        let dv2 = host_out(false, |output, err| unsafe {
+            sift_f1tw_prepare_dv2_try(rel, has_lineage, output, err)
+        })?;
 
         let mut st = CRewriteState {
             hb: INVALID_BUFFER,
@@ -196,9 +199,8 @@ fn rewrite_dv_inner(
         let mut rec = [CSiftTomb::default(); SIFT_TOMB_CAP];
         let mut page_ents = Vec::<CSiftTomb>::with_capacity(SIFT_TOMB_CAP);
         let mut nrec = 0u32;
-        let mut ent: *mut CSiftTomb = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_rs_f1_tomb_walk_next_rec(&mut wk, rec.as_mut_ptr(), &mut nrec, &mut ent, eb)
+        let mut ent: *mut CSiftTomb = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_rs_f1_tomb_walk_next_rec(&mut wk, rec.as_mut_ptr(), &mut nrec, output, err)
         })?;
 
         let mut kept = 0u64;
@@ -248,16 +250,14 @@ fn rewrite_dv_inner(
         }
         drop(_we);
 
-        let mut fresh = CSiftSegEntry::default();
-        host_try(|eb| unsafe {
-            sift_f1tw_rewrite_finish_hdr_try(
-                rel, t, &old, generation, kept, &mut st, &mut fresh, eb,
-            )
+        let fresh = host_out(CSiftSegEntry::default(), |output, err| unsafe {
+            sift_f1tw_rewrite_finish_hdr_try(rel, t, &old, generation, kept, &mut st, output, err)
         })?;
 
         let mut nb2: c_int = 0;
-        let mut bl: *mut u32 = ptr::null_mut();
-        host_try(|eb| unsafe { sift_rs_f1_lane_blocks(rel, &old, &mut nb2, &mut bl, eb) })?;
+        let bl: *mut u32 = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_rs_f1_lane_blocks(rel, &old, &mut nb2, output, err)
+        })?;
         let last_seen = unsafe { (*t).last };
         if last_seen == INVALID_BLOCK_NUMBER {
             nb2 = 0;
@@ -268,9 +268,8 @@ fn rewrite_dv_inner(
             }
         }
         let mut nbuilt: c_int = 0;
-        let mut built: *mut CSiftExtent = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_rs_f1_blocks_to_extents(bl, nb2, old.header_blk, &mut nbuilt, &mut built, eb)
+        let built: *mut CSiftExtent = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_rs_f1_blocks_to_extents(bl, nb2, old.header_blk, &mut nbuilt, output, err)
         })?;
         struct BuiltDrop(*mut CSiftExtent);
         impl Drop for BuiltDrop {

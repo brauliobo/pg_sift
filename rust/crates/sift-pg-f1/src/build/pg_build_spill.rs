@@ -13,7 +13,7 @@ use sift_host::SiftError;
 
 use crate::abi::bm::SiftMemTrackerC;
 use crate::abi::pg_req::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, SiftF1APgReq};
-use crate::amscan::pg_ops::{call1, call1_infallible, status_from_res};
+use crate::amscan::pg_ops::{call1, call1_infallible};
 use crate::bm25::SiftSegEntry;
 use crate::build::open_orch::{
     sift_rs_colb_key_leaf, sift_rs_colb_key_of, sift_rs_colb_make_room, sift_rs_colb_open_allowed,
@@ -750,37 +750,33 @@ pub(crate) unsafe fn sift_r3_ch_scope_report(
     entries: u64,
     before: u64,
     added: u64,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let cr = if r_p.is_null() {
-            unsafe { col_rel_info(index, ptr::null_mut())? }
-        } else {
-            unsafe { col_rel_info(index, ptr::null_mut())? }
-        };
-        let sl = unsafe { *cr.scope_leaf.add(s as usize) };
-        let path_c = unsafe { CStr::from_ptr((*(*cr.schema).cols.add(sl as usize)).path) };
-        let path_s = path_c.to_str().unwrap_or("");
-        let stripped = path_s.strip_suffix("#scope").unwrap_or(path_s);
-        let cwhat = crate::root::pg_callbacks::cstr_of(stripped);
-        let mut rsp = SiftF1APgReq::sub(0).i(1, 5).p(0, index).i(2, s);
-        unsafe { call1(2, &mut rsp)? };
-        let limit = rsp.f64s[0];
-        let mut eb2 = SiftErrBuf::zeroed();
-        let st = unsafe {
-            sift_rs_colb_scope_report_msg(
-                cwhat.as_ptr(),
-                limit,
-                rows,
-                entries,
-                before,
-                added,
-                &mut eb2,
-            )
-        };
-        check_host_st(st, &eb2)
-    })();
-    status_from_res(res, eb)
+) -> Result<(), SiftError> {
+    let cr = if r_p.is_null() {
+        unsafe { col_rel_info(index, ptr::null_mut())? }
+    } else {
+        unsafe { col_rel_info(index, ptr::null_mut())? }
+    };
+    let sl = unsafe { *cr.scope_leaf.add(s as usize) };
+    let path_c = unsafe { CStr::from_ptr((*(*cr.schema).cols.add(sl as usize)).path) };
+    let path_s = path_c.to_str().unwrap_or("");
+    let stripped = path_s.strip_suffix("#scope").unwrap_or(path_s);
+    let cwhat = crate::root::pg_callbacks::cstr_of(stripped);
+    let mut rsp = SiftF1APgReq::sub(0).i(1, 5).p(0, index).i(2, s);
+    unsafe { call1(2, &mut rsp)? };
+    let limit = rsp.f64s[0];
+    let mut eb2 = SiftErrBuf::zeroed();
+    let st = unsafe {
+        sift_rs_colb_scope_report_msg(
+            cwhat.as_ptr(),
+            limit,
+            rows,
+            entries,
+            before,
+            added,
+            &mut eb2,
+        )
+    };
+    check_host_st(st, &eb2)
 }
 
 pub(super) unsafe fn segs_sum(segs: *const SiftSegEntry, n: c_int, bytes: bool) -> u64 {

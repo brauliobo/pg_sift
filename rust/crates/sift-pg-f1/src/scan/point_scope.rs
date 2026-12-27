@@ -1,6 +1,6 @@
 //! Live C-ABI cutover for `src/col/f1/scan/{point.c,scope.c}`.
 
-use crate::guard::host_try;
+use crate::common::host_out;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::col::{
@@ -149,9 +149,9 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
             let mut r = 0u64;
             let mut t: *mut CItemPointerData = ptr::null_mut();
             // SAFETY: invokes `sift_rs_cwbuf_lookup`.
-            host_try(|eb| unsafe {
-                sift_rs_cwbuf_lookup(index, seg, schema, p, src_mcxt, &mut m, &mut r, &mut t, eb)
-            })?;
+            unsafe {
+                sift_rs_cwbuf_lookup(index, seg, schema, p, src_mcxt, &mut m, &mut r, &mut t)
+            }?;
             rows += r;
             if m > 0 {
                 // SAFETY: `t` holds `m` valid `CItemPointerData` entries.
@@ -165,9 +165,10 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
             return Ok(());
         }
         if !all.is_empty() {
-            let mut nblocks: u32 = 0;
             // SAFETY: queries heap relation blocks via `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe { r3_c_rel_nblocks_try(heap, &mut nblocks, eb) })?;
+            let nblocks: u32 = host_out(0, |output, err| unsafe {
+                r3_c_rel_nblocks_try(heap, output, err)
+            })?;
             all.retain(|tid| {
                 let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
                 blk < nblocks
@@ -359,69 +360,63 @@ pub unsafe fn sift_rs_col_point_sel(
 pub(crate) unsafe fn sift_rs_col_point_narrow(
     unit: *const SiftColUnitC,
     sel: *mut SiftColSelC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `unit` and `unit.priv_ptr` are valid.
-        let cu = unsafe { &*((*unit).priv_ptr as *const ColUnitC) };
-        if cu.prow.is_null() && cu.ptid.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `sel` and `cu.src` are valid.
-        let (sel_ref, arena) = unsafe { (&mut *sel, (*(cu.src as *const SiftColSourceC)).arena) };
-        let nw = sel_ref.nwords as usize;
-        // SAFETY: allocates zeroed bitmap in `arena`.
-        let keep = unsafe { pg_alloc(arena, nw * size_of::<u64>(), 8, true)? } as *mut u64;
-        if !cu.prow.is_null() {
-            // SAFETY: `cu.seg` points to a valid `SiftColSegment`.
-            let base = unsafe {
-                let sbdir = (*(cu.seg as *const SiftColSegmentC)).sbdir;
-                (*sbdir.add(cu.u as usize)).rank_base
-            };
-            for k in 0..(cu.nprow as usize) {
-                // SAFETY: `cu.prow[k]` is valid.
-                let r = (u64::from(unsafe { *cu.prow.add(k) }).wrapping_sub(base)) as u32;
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `bit_test`.
-                if r < sel_ref.n && unsafe { bit_test(sel_ref.bits, r) } {
-                    // SAFETY: `r < sel_ref.n`.
-                    unsafe { bit_set(keep, r) };
-                }
-            }
-        } else {
-            let mut rows = vec![0u32; (cu.nptid as usize).max(1)];
-            let mut n = 0u32;
-            crate::guard::host_try(|eb| {
-                // SAFETY: resolves TIDs to row ordinals via `SIFT_HOST_TRY`.
-                unsafe {
-                    r3_c_cunit_find_rows_try(
-                        &cu.v,
-                        cu.sb,
-                        cu.ptid,
-                        cu.nptid,
-                        rows.as_mut_ptr(),
-                        &mut n,
-                        eb,
-                    )
-                }
-            })?;
-            for &row in rows.iter().take(n as usize) {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `bit_test`.
-                if row < sel_ref.n && unsafe { bit_test(sel_ref.bits, row) } {
-                    // SAFETY: `row < sel_ref.n`.
-                    unsafe { bit_set(keep, row) };
-                }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `unit` and `unit.priv_ptr` are valid.
+    let cu = unsafe { &*((*unit).priv_ptr as *const ColUnitC) };
+    if cu.prow.is_null() && cu.ptid.is_null() {
+        return Ok(());
+    }
+    // SAFETY: `sel` and `cu.src` are valid.
+    let (sel_ref, arena) = unsafe { (&mut *sel, (*(cu.src as *const SiftColSourceC)).arena) };
+    let nw = sel_ref.nwords as usize;
+    // SAFETY: allocates zeroed bitmap in `arena`.
+    let keep = unsafe { pg_alloc(arena, nw * size_of::<u64>(), 8, true)? } as *mut u64;
+    if !cu.prow.is_null() {
+        // SAFETY: `cu.seg` points to a valid `SiftColSegment`.
+        let base = unsafe {
+            let sbdir = (*(cu.seg as *const SiftColSegmentC)).sbdir;
+            (*sbdir.add(cu.u as usize)).rank_base
+        };
+        for k in 0..(cu.nprow as usize) {
+            // SAFETY: `cu.prow[k]` is valid.
+            let r = (u64::from(unsafe { *cu.prow.add(k) }).wrapping_sub(base)) as u32;
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `bit_test`.
+            if r < sel_ref.n && unsafe { bit_test(sel_ref.bits, r) } {
+                // SAFETY: `r < sel_ref.n`.
+                unsafe { bit_set(keep, r) };
             }
         }
-        // SAFETY: copies narrowed bits, recounts, and updates counters.
-        unsafe {
-            ptr::copy_nonoverlapping(keep, sel_ref.bits, nw);
-            let cnt = sift_col_sel_count(sel);
-            let sp = cu.src as *mut SiftColSourceC;
-            (*sp).cnt.point_units += 1;
-            (*sp).cnt.point_rows += u64::from(cnt);
+    } else {
+        let mut rows = vec![0u32; (cu.nptid as usize).max(1)];
+        // SAFETY: resolves TIDs to row ordinals via `SIFT_HOST_TRY`.
+        let n = host_out(0u32, |output, err| unsafe {
+            r3_c_cunit_find_rows_try(
+                &cu.v,
+                cu.sb,
+                cu.ptid,
+                cu.nptid,
+                rows.as_mut_ptr(),
+                output,
+                err,
+            )
+        })?;
+        for &row in rows.iter().take(n as usize) {
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `bit_test`.
+            if row < sel_ref.n && unsafe { bit_test(sel_ref.bits, row) } {
+                // SAFETY: `row < sel_ref.n`.
+                unsafe { bit_set(keep, row) };
+            }
         }
-        Ok(())
-    })
+    }
+    // SAFETY: copies narrowed bits, recounts, and updates counters.
+    unsafe {
+        ptr::copy_nonoverlapping(keep, sel_ref.bits, nw);
+        let cnt = sift_col_sel_count(sel);
+        let sp = cu.src as *mut SiftColSourceC;
+        (*sp).cnt.point_units += 1;
+        (*sp).cnt.point_rows += u64::from(cnt);
+    }
+    Ok(())
 }
 
 // ---- scope.c ----

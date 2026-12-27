@@ -87,8 +87,6 @@ pub unsafe fn sift_rs_scope_report(
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
         // SAFETY: checks multiplicity limit and emits scope build NOTICE.
-        crate::guard::host_try(|heb| unsafe {
-            sift_r3_ch_scope_report(index, r, s, rows, entries, before, added, heb)
-        })
+        unsafe { sift_r3_ch_scope_report(index, r, s, rows, entries, before, added) }
     })
 }

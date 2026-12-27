@@ -1,6 +1,5 @@
 //! Live C-ABI cutover for `src/col/f1/wbuf/arena.c`.
 
-use crate::guard::host_try;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
@@ -133,9 +132,8 @@ unsafe fn arena_get() -> Result<*mut ArenaC, SiftError> {
     if !cached.is_null() {
         return Ok(cached);
     }
-    let mut ptr_out: *mut c_void = ptr::null_mut();
     // SAFETY: attaches/initializes shared arena DSM via `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { r3_b_arena_get_try(&mut ptr_out, eb) })?;
+    let ptr_out = unsafe { r3_b_arena_get_try() }?;
     let a = ptr_out as *mut ArenaC;
     if !a.is_null() {
         ALOCAL.with(|c| c.borrow_mut().arena = a);
@@ -148,9 +146,8 @@ unsafe fn seg_map(idx: c_int) -> Result<*mut u8, SiftError> {
     if !cur.is_null() {
         return Ok(cur);
     }
-    let mut ptr_out: *mut u8 = ptr::null_mut();
     // SAFETY: maps shared DSM segment via `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { r3_b_arena_seg_map_try(idx, &mut ptr_out, eb) })?;
+    let ptr_out = unsafe { r3_b_arena_seg_map_try(idx) }?;
     if !ptr_out.is_null() {
         ALOCAL.with(|c| c.borrow_mut().segmem[idx as usize] = ptr_out);
     }

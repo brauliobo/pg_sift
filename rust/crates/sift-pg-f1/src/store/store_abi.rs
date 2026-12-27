@@ -1,29 +1,16 @@
 //! Split companion module for `core_f1_store_ops.rs`.
 
-#[allow(unused_imports)]
 use crate::store::directory_exports::sift_dir_free;
-#[allow(unused_imports)]
-use crate::store::fl_ops::{
-    f1c_apply_free_page, f1c_extend_rs, f1c_lock_meta_rs, f1c_meta_hwm_head, f1c_take_free_rs,
-    freelist_walk_rs, store_free_below_rs, store_free_profile_rs, store_free_stats_rs,
-    store_removable_rs,
-};
-#[allow(unused_imports)]
+use crate::store::fl_ops::freelist_walk_rs;
 use crate::store::store_ops::prelude::*;
-#[allow(unused_imports)]
 use crate::store::store_ops::{
-    CSiftDirChange, CSiftDirParts, CSiftDirSnapshot, MAX_LOCKED_ALLOCATION_BLOCKS,
-    SIFT_BM25_SEGFMT_MAX, SIFT_COL_FORMAT_MAX_READ, SIFT_COL_FORMAT_WBUFKEY,
-    SIFT_COL_FORMAT_WIDE_ROWS, SIFT_DIR_CHAINED, SIFT_DIR_CHAINED_USED, SIFT_FORMAT_MINOR_BASE,
-    SIFT_FORMAT_MINOR_DIRCHAIN, SIFT_FORMAT_MINOR_VERS, SIFT_FORMAT_MINOR_WBUFKEY,
-    SIFT_FREELIST_CAP, SIFT_META_BASE_SIZE, SIFT_META_FORMAT_SIZE, SIFT_META_OFF_ANALYZER_HASH,
-    SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_FLAGS, SIFT_META_OFF_HWM, SIFT_META_OFF_MAGIC,
-    SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN, SIFT_META_SIZE, SIFT_SEG_VERS, copy_meta_into,
-    dir_is_chained, dir_ptr, dir_read_rs, dir_reload_rs, dir_used, fl_used, inval_mapping_rs,
-    lock_dir_alone_rs, lock_dir_rs, lock_meta_rs, meta_extended, meta_ptr, meta_update_rs,
+    CSiftDirChange, CSiftDirSnapshot, MAX_LOCKED_ALLOCATION_BLOCKS, SIFT_FREELIST_CAP,
+    SIFT_META_OFF_ANALYZER_HASH, SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_FLAGS, SIFT_META_OFF_HWM,
+    SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN, dir_is_chained, dir_ptr, dir_read_rs, fl_used,
+    lock_dir_alone_rs, lock_meta_rs, meta_ptr, meta_update_rs,
 };
-#[allow(unused_imports)]
 use crate::store::store_upd_ops::{dir_update_rs, store_update_rs};
+use sift_pg_base::pg::frame::pg_rs_call_out;
 
 pub(crate) unsafe fn f1c_init_new_pages_rs(
     index: *mut c_void,
@@ -574,9 +561,11 @@ pub(crate) unsafe fn f1c_new_gen_rs(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lock_meta(index: *mut c_void, mode: c_int) -> i32 {
-    let mut b = INVALID_BUFFER;
-    unsafe { pg_rs_call(index, |eb| lock_meta_rs(index, mode, &mut b, eb)) };
-    b
+    unsafe {
+        pg_rs_call_out(index, INVALID_BUFFER, |b, eb| {
+            lock_meta_rs(index, mode, b, eb)
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -598,13 +587,11 @@ pub unsafe extern "C" fn sift_dir_version(index: *mut c_void) -> u32 {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_read(index: *mut c_void) -> *mut CSiftDirSnapshot {
-    let mut s = ptr::null_mut();
     unsafe {
-        pg_rs_call(index, |eb| {
-            dir_read_rs(index, true, ptr::null(), &mut s, eb)
+        pg_rs_call_out(index, ptr::null_mut(), |s, eb| {
+            dir_read_rs(index, true, ptr::null(), s, eb)
         })
-    };
-    s
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -612,16 +599,20 @@ pub unsafe extern "C" fn sift_dir_read_range(
     index: *mut c_void,
     keys: *const c_void,
 ) -> *mut CSiftDirSnapshot {
-    let mut s = ptr::null_mut();
-    unsafe { pg_rs_call(index, |eb| dir_read_rs(index, true, keys, &mut s, eb)) };
-    s
+    unsafe {
+        pg_rs_call_out(index, ptr::null_mut(), |s, eb| {
+            dir_read_rs(index, true, keys, s, eb)
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_read_segs(index: *mut c_void) -> *mut CSiftDirSnapshot {
-    let mut s = ptr::null_mut();
-    unsafe { pg_rs_call(index, |eb| dir_read_segs_rs(index, &mut s, eb)) };
-    s
+    unsafe {
+        pg_rs_call_out(index, ptr::null_mut(), |s, eb| {
+            dir_read_segs_rs(index, s, eb)
+        })
+    }
 }
 
 #[unsafe(no_mangle)]

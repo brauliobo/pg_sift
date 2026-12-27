@@ -1,5 +1,7 @@
 //! Format 1 per-unit dead-row TID cache (`src/col/f1/seg/dead.c` cutover).
 
+use crate::common::host_out;
+use crate::seg::seg_core::cseg_live_impl;
 use core::mem::size_of;
 use core::ptr;
 use std::collections::{BTreeMap, HashMap};
@@ -9,7 +11,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::core::SiftCUnitViewC;
-use crate::seg::{SiftColSegmentC, sift_r3_cseg_live, sift_r3_unit_dirty};
+use crate::seg::{SiftColSegmentC, sift_r3_unit_dirty};
 use crate::table::host_helpers::host_alloc;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -126,9 +128,8 @@ unsafe fn dead_put(key: DeadUnitKey, stamp: u32, dead: &[u64]) -> Result<(), Sif
             (c.cxt, old)
         } else {
             drop(guard);
-            let mut cxt: *mut HostMemCtx = ptr::null_mut();
             // SAFETY: creates cache context and registers cache kind.
-            crate::guard::host_try(|eb| unsafe { sift_r3_dead_cache_init(&mut cxt, eb) })?;
+            let cxt = unsafe { sift_r3_dead_cache_init() }?;
             let mut g2 = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
             let c = g2.get_or_insert_with(|| DeadCache {
                 cxt,
@@ -152,10 +153,9 @@ unsafe fn dead_put(key: DeadUnitKey, stamp: u32, dead: &[u64]) -> Result<(), Sif
         return Ok(());
     }
     let mut cx: *mut HostMemCtx = ptr::null_mut();
-    let mut dst: *mut u64 = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: allocates entry context and buffer under `parent_cx`.
-        unsafe { sift_r3_dead_entry_alloc(parent_cx, dead.len() as u32, &mut cx, &mut dst, eb) }
+    // SAFETY: allocates entry context and buffer under `parent_cx`.
+    let dst: *mut u64 = host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_r3_dead_entry_alloc(parent_cx, dead.len() as u32, &mut cx, output, err)
     })?;
     if !dead.is_empty() {
         // SAFETY: `dst` has room for `dead.len()` u64s.
@@ -180,9 +180,8 @@ unsafe fn dead_put(key: DeadUnitKey, stamp: u32, dead: &[u64]) -> Result<(), Sif
 }
 
 pub(crate) unsafe fn cseg_dead_fits_impl(seg: *mut SiftColSegmentC) -> Result<bool, SiftError> {
-    let mut ndead = 0u64;
     // SAFETY: reads segment dead count.
-    crate::guard::host_try(|eb| unsafe { sift_r3_live_ndead(seg, &mut ndead, eb) })?;
+    let ndead = unsafe { sift_r3_live_ndead(seg) }?;
     // SAFETY: reads PG `work_mem` GUC.
     let work_mem_kb = unsafe { sift_r3_work_mem_kb() };
     Ok(ndead.saturating_mul(size_of::<u64>() as u64) <= work_mem_kb.saturating_mul(1024))
@@ -200,19 +199,15 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
     ndead: *mut u32,
     room: *mut u32,
 ) -> Result<bool, SiftError> {
-    let mut dirty = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: checks whether unit `u` is dirty.
-        unsafe { sift_r3_unit_dirty(seg, u, &mut dirty, eb) }
+    // SAFETY: checks whether unit `u` is dirty.
+    let dirty = host_out(false, |output, err| unsafe {
+        sift_r3_unit_dirty(seg, u, output, err)
     })?;
     if !dirty {
         return Ok(true);
     }
-    let mut ndead_seg = 0u64;
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads segment dead count.
-        unsafe { sift_r3_live_ndead(seg, &mut ndead_seg, eb) }
-    })?;
+    // SAFETY: reads segment dead count.
+    let ndead_seg = unsafe { sift_r3_live_ndead(seg) }?;
     let stamp = ndead_seg as u32;
     let mut db = 0u32;
     let mut rel = 0u32;
@@ -250,10 +245,9 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
     } else {
         // SAFETY: `SiftCUnitViewC` is a plain C struct initialized by `sift_r3_cseg_unit_view`.
         let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
-        let mut ok = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads unit view.
-            unsafe { sift_r3_cseg_unit_view(seg, u, &mut v, &mut ok, eb) }
+        // SAFETY: reads unit view.
+        let ok = host_out(false, |output, err| unsafe {
+            sift_r3_cseg_unit_view(seg, u, &mut v, output, err)
         })?;
         if !ok {
             return Ok(false);
@@ -262,10 +256,8 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
         let n = unsafe { (*(*seg).sbdir.add(u as usize)).nrows };
         let nw = crate::seg::net::col_nwords(n).max(8);
         let mut live = vec![0u64; nw];
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads liveness bitmap for unit `u`.
-            unsafe { sift_r3_cseg_live(seg, u, live.as_mut_ptr(), eb) }
-        })?;
+        // SAFETY: reads liveness bitmap for unit `u`.
+        unsafe { cseg_live_impl(seg, u, live.as_mut_ptr()) }?;
         let mut ords = Vec::new();
         let full_words = (n as usize) / 64;
         let rem = (n as usize) % 64;

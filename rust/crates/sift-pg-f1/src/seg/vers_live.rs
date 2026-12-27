@@ -2,6 +2,8 @@
 //! shared-keystore dict ref (`dict_ref.c`), dict block cache (`dictkeep.c`),
 //! and testing span hooks (`test.c`).
 
+use crate::common::host_out;
+use crate::seg::seg_core::seg_read_impl;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -22,7 +24,6 @@ use crate::seg::{
     SiftLiveAuditC, SiftLiveUnitC, ckeyed_get, seg_corrupt, seg_sec_ref, sift_colz_decompress,
     sift_r3_keystore_close, sift_r3_keystore_open_epoch, sift_r3_keystore_string,
     sift_r3_live_audit, sift_r3_live_corrupt_report, sift_r3_live_repair, sift_r3_seg_dict_look,
-    sift_r3_seg_read,
 };
 use crate::table::col::api::SIFT_COLS_STR;
 use crate::table::col::dict::{
@@ -95,18 +96,15 @@ pub(crate) unsafe fn vers_units_impl(
     }
     // SAFETY: allocates unit directory in `s.mcxt` and reads it.
     let vu: *mut VersUnitC = unsafe { host_alloc(s.mcxt, dirsz.max(1), 8, false) }.cast();
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads `dirsz` bytes into `vu`.
-        unsafe {
-            sift_r3_seg_read(
-                seg,
-                at + (size_of::<VersHeaderC>() as u64),
-                dirsz,
-                vu.cast(),
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: reads `dirsz` bytes into `vu`.
+    unsafe {
+        seg_read_impl(
+            seg,
+            at + (size_of::<VersHeaderC>() as u64),
+            dirsz,
+            vu.cast(),
+        )
+    }?;
     for u in 0..s.nsb {
         // SAFETY: `u < s.nsb`.
         let v = unsafe { &*vu.add(u as usize) };
@@ -242,12 +240,8 @@ pub unsafe fn sift_rs_cseg_ver_unit(
                 let mut buf = vec![0u8; total];
                 // SAFETY: reads version vector bytes from stream.
                 let vblob_at = unsafe { (*s.priv_ptr).vblob_at };
-                crate::guard::host_try(|eb| {
-                    // SAFETY: `buf` has `total` writable bytes.
-                    unsafe {
-                        sift_r3_seg_read(seg, vblob_at + vu.off, total, buf.as_mut_ptr().cast(), eb)
-                    }
-                })?;
+                // SAFETY: `buf` has `total` writable bytes.
+                unsafe { seg_read_impl(seg, vblob_at + vu.off, total, buf.as_mut_ptr().cast()) }?;
                 // SAFETY: `sift_cver_decode` is a Rust FFI helper.
                 let ok_x = unsafe { sift_cver_decode(buf.as_ptr(), vu.xlen as usize, n, xmin) };
                 // SAFETY: `vu.xlen + vu.clen == buf.len()`.
@@ -295,92 +289,71 @@ unsafe fn seg_live_units(seg: &SiftColSegmentC) -> Vec<SiftLiveUnitC> {
     out
 }
 
-/// FFI entrypoint for `sift_cseg_live_audit`.
-///
 /// # Safety
 /// `seg`, `a`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_live_audit(
     seg: *mut SiftColSegmentC,
     a: *mut SiftLiveAuditC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid.
-        let units = unsafe { seg_live_units(&*seg) };
-        crate::guard::host_try(|eb| {
-            // SAFETY: invokes `sift_live_audit` under `SIFT_HOST_TRY`.
-            unsafe { sift_r3_live_audit(seg, units.as_ptr(), units.len() as u32, a, eb) }
-        })
+) -> Result<(), SiftError> {
+    // SAFETY: `seg` is valid.
+    let units = unsafe { seg_live_units(&*seg) };
+    crate::guard::host_try(|eb| {
+        // SAFETY: invokes `sift_live_audit` under `SIFT_HOST_TRY`.
+        unsafe { sift_r3_live_audit(seg, units.as_ptr(), units.len() as u32, a, eb) }
     })
 }
 
-/// FFI entrypoint for `sift_cseg_live_repair`.
-///
 /// # Safety
 /// `seg`, `a`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_live_repair(
     seg: *mut SiftColSegmentC,
     a: *mut SiftLiveAuditC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid.
-        let units = unsafe { seg_live_units(&*seg) };
-        crate::guard::host_try(|eb| {
-            // SAFETY: invokes `sift_live_repair` under `SIFT_HOST_TRY`.
-            unsafe { sift_r3_live_repair(seg, units.as_ptr(), units.len() as u32, a, eb) }
-        })
+) -> Result<(), SiftError> {
+    // SAFETY: `seg` is valid.
+    let units = unsafe { seg_live_units(&*seg) };
+    crate::guard::host_try(|eb| {
+        // SAFETY: invokes `sift_live_repair` under `SIFT_HOST_TRY`.
+        unsafe { sift_r3_live_repair(seg, units.as_ptr(), units.len() as u32, a, eb) }
     })
 }
 
-/// FFI entrypoint for `sift_cseg_live_verify`.
-///
 /// # Safety
 /// `seg` and `err` must be valid pointers.
-pub unsafe fn sift_rs_cseg_live_verify(
-    seg: *mut SiftColSegmentC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut a = SiftLiveAuditC::default();
-        // SAFETY: `seg` is valid.
-        let units = unsafe { seg_live_units(&*seg) };
-        crate::guard::host_try(|eb| {
-            // SAFETY: invokes `sift_live_audit` under `SIFT_HOST_TRY`.
-            unsafe { sift_r3_live_audit(seg, units.as_ptr(), units.len() as u32, &mut a, eb) }
-        })?;
-        let msg = if a.pages_damaged > 0 {
-            Some(format!(
-                "{} liveness pages, the first block {}, have a header or a special space (type, flags, reserved, generation) that is not that of a liveness page of the segment.\0",
-                a.pages_damaged, a.first_damaged
-            ))
-        } else if a.units_lost > 0 {
-            Some(format!(
-                "{} units have a cleared liveness bit and no dirty bit: a scan reads their rows as live.\0",
-                a.units_lost
-            ))
-        } else if a.ndead_header != a.cleared {
-            Some(format!(
-                "The liveness header counts {} dead rows, the liveness bits {}.\0",
-                a.ndead_header, a.cleared
-            ))
-        } else {
-            None
-        };
-        if let Some(m) = msg {
-            crate::guard::host_try(|eb| {
-                // SAFETY: raises `LIVE_CORRUPT` via `SIFT_HOST_TRY` so exact hint/detail is preserved.
-                unsafe { sift_r3_live_corrupt_report(seg, m.as_ptr().cast(), eb) }
-            })?;
-        }
-        Ok(())
-    })
+pub unsafe fn sift_rs_cseg_live_verify(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
+    let mut a = SiftLiveAuditC::default();
+    // SAFETY: `seg` is valid.
+    let units = unsafe { seg_live_units(&*seg) };
+    crate::guard::host_try(|eb| {
+        // SAFETY: invokes `sift_live_audit` under `SIFT_HOST_TRY`.
+        unsafe { sift_r3_live_audit(seg, units.as_ptr(), units.len() as u32, &mut a, eb) }
+    })?;
+    let msg = if a.pages_damaged > 0 {
+        Some(format!(
+            "{} liveness pages, the first block {}, have a header or a special space (type, flags, reserved, generation) that is not that of a liveness page of the segment.\0",
+            a.pages_damaged, a.first_damaged
+        ))
+    } else if a.units_lost > 0 {
+        Some(format!(
+            "{} units have a cleared liveness bit and no dirty bit: a scan reads their rows as live.\0",
+            a.units_lost
+        ))
+    } else if a.ndead_header != a.cleared {
+        Some(format!(
+            "The liveness header counts {} dead rows, the liveness bits {}.\0",
+            a.ndead_header, a.cleared
+        ))
+    } else {
+        None
+    };
+    if let Some(m) = msg {
+        // SAFETY: raises `LIVE_CORRUPT` via `SIFT_HOST_TRY` so exact hint/detail is preserved.
+        unsafe { sift_r3_live_corrupt_report(seg, m.as_ptr().cast()) }?;
+    }
+    Ok(())
 }
 
 /* ---------- dict_ref.c ---------- */
 
-/// FFI entrypoint for `seg_dict_ref_load`.
-///
 /// # Safety
 /// `seg`, `mcxt`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_seg_dict_ref_load(
@@ -390,103 +363,91 @@ pub unsafe fn sift_rs_seg_dict_ref_load(
     len: u64,
     mcxt: *mut HostMemCtx,
     out: *mut *mut SiftCDictC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut head = [0u32; 5];
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads 20-byte `DICT_REF` header.
-            unsafe {
-                sift_r3_seg_read(seg, at, size_of::<[u32; 5]>(), head.as_mut_ptr().cast(), eb)
-            }
-        })?;
-        let nbytes = sift_f1_store::dict::perm_bytes(head[1], head[2]) as u64;
-        if head[1] == 0
-            || head[2] < 1
-            || head[2] > 32
-            || head[3] == 0
-            || (size_of::<[u32; 5]>() as u64) + nbytes > len
-        {
-            return Err(seg_corrupt(format!(
-                "The dictionary of leaf {col} is malformed."
-            )));
-        }
-        let mut packed = vec![0u8; (nbytes as usize) + size_of::<u64>()];
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads `nbytes` of packed store codes.
-            unsafe {
-                sift_r3_seg_read(
-                    seg,
-                    at + (size_of::<[u32; 5]>() as u64),
-                    nbytes as usize,
-                    packed.as_mut_ptr().cast(),
-                    eb,
-                )
-            }
-        })?;
+) -> Result<(), SiftError> {
+    let mut head = [0u32; 5];
+    // SAFETY: reads 20-byte `DICT_REF` header.
+    unsafe { seg_read_impl(seg, at, size_of::<[u32; 5]>(), head.as_mut_ptr().cast()) }?;
+    let nbytes = sift_f1_store::dict::perm_bytes(head[1], head[2]) as u64;
+    if head[1] == 0
+        || head[2] < 1
+        || head[2] > 32
+        || head[3] == 0
+        || (size_of::<[u32; 5]>() as u64) + nbytes > len
+    {
+        return Err(seg_corrupt(format!(
+            "The dictionary of leaf {col} is malformed."
+        )));
+    }
+    let mut packed = vec![0u8; (nbytes as usize) + size_of::<u64>()];
+    // SAFETY: reads `nbytes` of packed store codes.
+    unsafe {
+        seg_read_impl(
+            seg,
+            at + (size_of::<[u32; 5]>() as u64),
+            nbytes as usize,
+            packed.as_mut_ptr().cast(),
+        )
+    }?;
 
-        let mut ks = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: opens keystore epoch under `SIFT_HOST_TRY`.
-            unsafe { sift_r3_keystore_open_epoch(head[3], head[4], &mut ks, eb) }
-        })?;
+    // SAFETY: opens keystore epoch under `SIFT_HOST_TRY`.
+    let ks = host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_r3_keystore_open_epoch(head[3], head[4], output, err)
+    })?;
 
-        // SAFETY: allocates plain dictionary in `mcxt`.
-        let d = unsafe { sift_cdict_plain_begin(mcxt, head[1]) };
-        let mut all: Vec<u8> = Vec::new();
-        let read_res = (|| -> Result<(), SiftError> {
-            for i in 0..head[1] {
-                let code = ckeyed_get(&packed, (i as usize) * (head[2] as usize), head[2]);
-                let mut slen = 0u32;
-                let mut sptr = ptr::null();
-                crate::guard::host_try(|eb| {
-                    // SAFETY: looks up string in keystore under `SIFT_HOST_TRY`.
-                    unsafe { sift_r3_keystore_string(ks, code, &mut slen, &mut sptr, eb) }
-                })?;
-                if (all.len() as u64) + u64::from(slen) > MAX_ALLOC_SIZE as u64 {
-                    return Err(seg_corrupt(format!(
-                        "The dictionary of leaf {col} is malformed."
-                    )));
-                }
-                // SAFETY: `(*d).off` has `head[1] + 1` entries.
-                unsafe { *(*d).off.add(i as usize) = all.len() as u32 };
-                if slen > 0 {
-                    // SAFETY: `sptr` is readable for `slen` bytes.
-                    let slice =
-                        unsafe { core::slice::from_raw_parts(sptr.cast::<u8>(), slen as usize) };
-                    all.extend_from_slice(slice);
-                }
+    // SAFETY: allocates plain dictionary in `mcxt`.
+    let d = unsafe { sift_cdict_plain_begin(mcxt, head[1]) };
+    let mut all: Vec<u8> = Vec::new();
+    let read_res = (|| -> Result<(), SiftError> {
+        for i in 0..head[1] {
+            let code = ckeyed_get(&packed, (i as usize) * (head[2] as usize), head[2]);
+            let mut slen = 0u32;
+            // SAFETY: looks up string in keystore under `SIFT_HOST_TRY`.
+            let sptr = host_out(ptr::null(), |output, err| unsafe {
+                sift_r3_keystore_string(ks, code, &mut slen, output, err)
+            })?;
+            if (all.len() as u64) + u64::from(slen) > MAX_ALLOC_SIZE as u64 {
+                return Err(seg_corrupt(format!(
+                    "The dictionary of leaf {col} is malformed."
+                )));
             }
-            Ok(())
-        })();
-        let mut eb2 = SiftErrBuf::zeroed();
-        // SAFETY: always closes keystore even on error.
-        let close_st = unsafe { sift_r3_keystore_close(ks, &mut eb2) };
-        read_res?;
-        check_host_st(close_st, &eb2)?;
-
-        // SAFETY: finalizes plain dictionary offsets and bytes.
-        unsafe { *(*d).off.add(head[1] as usize) = all.len() as u32 };
-        // SAFETY: `sift_cdict_plain_bytes` allocates byte buffer in `mcxt`.
-        if !unsafe { sift_cdict_plain_bytes(d, mcxt, all.len() as u64) } {
-            return Err(seg_corrupt(format!(
-                "The dictionary of leaf {col} is malformed."
-            )));
+            // SAFETY: `(*d).off` has `head[1] + 1` entries.
+            unsafe { *(*d).off.add(i as usize) = all.len() as u32 };
+            if slen > 0 {
+                // SAFETY: `sptr` is readable for `slen` bytes.
+                let slice =
+                    unsafe { core::slice::from_raw_parts(sptr.cast::<u8>(), slen as usize) };
+                all.extend_from_slice(slice);
+            }
         }
-        if !all.is_empty() {
-            // SAFETY: `(*d).bytes` has `all.len()` writable bytes.
-            unsafe { ptr::copy_nonoverlapping(all.as_ptr(), (*d).bytes.cast::<u8>(), all.len()) };
-        }
-        // SAFETY: validates plain dictionary.
-        if !unsafe { sift_cdict_plain_valid(d) } {
-            return Err(seg_corrupt(format!(
-                "The dictionary of leaf {col} is malformed."
-            )));
-        }
-        // SAFETY: `out` is valid.
-        unsafe { *out = d };
         Ok(())
-    })
+    })();
+    let mut eb2 = SiftErrBuf::zeroed();
+    // SAFETY: always closes keystore even on error.
+    let close_st = unsafe { sift_r3_keystore_close(ks, &mut eb2) };
+    read_res?;
+    check_host_st(close_st, &eb2)?;
+
+    // SAFETY: finalizes plain dictionary offsets and bytes.
+    unsafe { *(*d).off.add(head[1] as usize) = all.len() as u32 };
+    // SAFETY: `sift_cdict_plain_bytes` allocates byte buffer in `mcxt`.
+    if !unsafe { sift_cdict_plain_bytes(d, mcxt, all.len() as u64) } {
+        return Err(seg_corrupt(format!(
+            "The dictionary of leaf {col} is malformed."
+        )));
+    }
+    if !all.is_empty() {
+        // SAFETY: `(*d).bytes` has `all.len()` writable bytes.
+        unsafe { ptr::copy_nonoverlapping(all.as_ptr(), (*d).bytes.cast::<u8>(), all.len()) };
+    }
+    // SAFETY: validates plain dictionary.
+    if !unsafe { sift_cdict_plain_valid(d) } {
+        return Err(seg_corrupt(format!(
+            "The dictionary of leaf {col} is malformed."
+        )));
+    }
+    // SAFETY: `out` is valid.
+    unsafe { *out = d };
+    Ok(())
 }
 
 /* ---------- dictkeep.c ---------- */
@@ -511,18 +472,15 @@ unsafe fn look_boff(l: &mut DictLookC, b: u32) -> Result<[u32; 2], SiftError> {
             }
             .cast();
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads `k` offsets into `l.boffw`.
-            unsafe {
-                sift_r3_seg_read(
-                    l.seg,
-                    l.boff_at + u64::from(b) * (size_of::<u32>() as u64),
-                    (k as usize) * size_of::<u32>(),
-                    l.boffw.cast(),
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: reads `k` offsets into `l.boffw`.
+        unsafe {
+            seg_read_impl(
+                l.seg,
+                l.boff_at + u64::from(b) * (size_of::<u32>() as u64),
+                (k as usize) * size_of::<u32>(),
+                l.boffw.cast(),
+            )
+        }?;
         l.boffw_b0 = b;
         l.boffw_n = k;
     }
@@ -547,18 +505,15 @@ pub(crate) unsafe fn look_load_impl(l: &mut DictLookC, b: u32) -> Result<(), Sif
         )));
     }
     let blen = (o[1] - o[0]) as usize;
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads compressed block into `l.blkz`.
-        unsafe {
-            sift_r3_seg_read(
-                l.seg,
-                l.blk_at + u64::from(o[0]),
-                blen,
-                l.blkz.as_mut_ptr().cast(),
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: reads compressed block into `l.blkz`.
+    unsafe {
+        seg_read_impl(
+            l.seg,
+            l.blk_at + u64::from(o[0]),
+            blen,
+            l.blkz.as_mut_ptr().cast(),
+        )
+    }?;
     let rawlen = u32::from(l.blkz[2]) | (u32::from(l.blkz[3]) << 8);
     if (rawlen as usize) > DICT_BLOCK_RAW_MAX {
         return Err(seg_corrupt(format!(
@@ -582,21 +537,18 @@ pub(crate) unsafe fn look_load_impl(l: &mut DictLookC, b: u32) -> Result<(), Sif
             l.col
         )));
     } else {
-        let mut ok = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks codec availability and decompresses under `SIFT_HOST_TRY`.
-            unsafe {
-                sift_colz_decompress(
-                    alg,
-                    c"dictionary block".as_ptr(),
-                    l.blkz.as_ptr().add(DICT_BLOCK_HEAD),
-                    blen - DICT_BLOCK_HEAD,
-                    l.blkraw.as_mut_ptr(),
-                    rawlen as usize,
-                    &mut ok,
-                    eb,
-                )
-            }
+        // SAFETY: checks codec availability and decompresses under `SIFT_HOST_TRY`.
+        let ok = host_out(false, |output, err| unsafe {
+            sift_colz_decompress(
+                alg,
+                c"dictionary block".as_ptr(),
+                l.blkz.as_ptr().add(DICT_BLOCK_HEAD),
+                blen - DICT_BLOCK_HEAD,
+                l.blkraw.as_mut_ptr(),
+                rawlen as usize,
+                output,
+                err,
+            )
         })?;
         if !ok {
             return Err(seg_corrupt(format!(
@@ -651,81 +603,73 @@ pub(crate) unsafe fn look_load_impl(l: &mut DictLookC, b: u32) -> Result<(), Sif
     Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_look_block`.
-///
 /// # Safety
 /// `l` and `err` must be valid pointers.
-pub unsafe fn sift_rs_cseg_look_block(
-    l: *mut DictLookC,
-    b: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `l`.
-        let l = unsafe { &mut *l };
-        let cnt = ((DICT_BLOCK as u32).min(l.n - b * (DICT_BLOCK as u32))) as usize;
-        if !l.kept.is_null() {
-            for i in 0..LOOK_KEEP {
-                // SAFETY: `l.kept` has `LOOK_KEEP` entries.
-                let k = unsafe { &*l.kept.add(i) };
-                if k.b1 == b + 1 {
-                    l.blkoff[..=cnt].copy_from_slice(&k.off[..=cnt]);
-                    let rlen = usize::from(k.off[cnt]);
-                    // SAFETY: `k.raw` has at least `rlen` bytes.
-                    let src = unsafe { core::slice::from_raw_parts(k.raw, rlen) };
-                    l.blkraw[..rlen].copy_from_slice(src);
-                    l.blkno = b;
-                    return Ok(());
-                }
+pub unsafe fn sift_rs_cseg_look_block(l: *mut DictLookC, b: u32) -> Result<(), SiftError> {
+    // SAFETY: caller guarantees valid `l`.
+    let l = unsafe { &mut *l };
+    let cnt = ((DICT_BLOCK as u32).min(l.n - b * (DICT_BLOCK as u32))) as usize;
+    if !l.kept.is_null() {
+        for i in 0..LOOK_KEEP {
+            // SAFETY: `l.kept` has `LOOK_KEEP` entries.
+            let k = unsafe { &*l.kept.add(i) };
+            if k.b1 == b + 1 {
+                l.blkoff[..=cnt].copy_from_slice(&k.off[..=cnt]);
+                let rlen = usize::from(k.off[cnt]);
+                // SAFETY: `k.raw` has at least `rlen` bytes.
+                let src = unsafe { core::slice::from_raw_parts(k.raw, rlen) };
+                l.blkraw[..rlen].copy_from_slice(src);
+                l.blkno = b;
+                return Ok(());
             }
         }
-        // SAFETY: `l` is valid.
-        unsafe { look_load_impl(l, b) }?;
-        if l.blkz[0] == 0 {
-            return Ok(());
+    }
+    // SAFETY: `l` is valid.
+    unsafe { look_load_impl(l, b) }?;
+    if l.blkz[0] == 0 {
+        return Ok(());
+    }
+    #[cfg(feature = "testing")]
+    // SAFETY: testing counter updated single-threaded per backend.
+    unsafe {
+        crate::seg::sift_cseg_dict_blocks += 1;
+    }
+    if l.kept.is_null() {
+        // SAFETY: allocates `LOOK_KEEP` ring slots in `l.seg.mcxt`.
+        l.kept = unsafe {
+            host_alloc(
+                (*l.seg).mcxt,
+                LOOK_KEEP * size_of::<LookKeptC>(),
+                align_of::<LookKeptC>(),
+                true,
+            )
         }
-        #[cfg(feature = "testing")]
-        // SAFETY: testing counter updated single-threaded per backend.
-        unsafe {
-            crate::seg::sift_cseg_dict_blocks += 1;
-        }
-        if l.kept.is_null() {
-            // SAFETY: allocates `LOOK_KEEP` ring slots in `l.seg.mcxt`.
-            l.kept = unsafe {
-                host_alloc(
-                    (*l.seg).mcxt,
-                    LOOK_KEEP * size_of::<LookKeptC>(),
-                    align_of::<LookKeptC>(),
-                    true,
-                )
+        .cast();
+    }
+    let slot = (l.kept_ring as usize) % LOOK_KEEP;
+    l.kept_ring = l.kept_ring.wrapping_add(1);
+    // SAFETY: `slot < LOOK_KEEP`.
+    let k = unsafe { &mut *l.kept.add(slot) };
+    let need = usize::from(l.blkoff[cnt]);
+    if (k.cap as usize) < need {
+        // SAFETY: allocates or grows `k.raw` in `l.seg.mcxt`.
+        k.raw = unsafe {
+            if k.raw.is_null() {
+                host_alloc((*l.seg).mcxt, need.max(1), 1, false)
+            } else {
+                host_realloc(k.raw.cast(), need.max(1))
             }
-            .cast();
         }
-        let slot = (l.kept_ring as usize) % LOOK_KEEP;
-        l.kept_ring = l.kept_ring.wrapping_add(1);
-        // SAFETY: `slot < LOOK_KEEP`.
-        let k = unsafe { &mut *l.kept.add(slot) };
-        let need = usize::from(l.blkoff[cnt]);
-        if (k.cap as usize) < need {
-            // SAFETY: allocates or grows `k.raw` in `l.seg.mcxt`.
-            k.raw = unsafe {
-                if k.raw.is_null() {
-                    host_alloc((*l.seg).mcxt, need.max(1), 1, false)
-                } else {
-                    host_realloc(k.raw.cast(), need.max(1))
-                }
-            }
-            .cast();
-            k.cap = need as u32;
-        }
-        k.off[..=cnt].copy_from_slice(&l.blkoff[..=cnt]);
-        if need > 0 {
-            // SAFETY: `k.raw` has `need` writable bytes.
-            unsafe { ptr::copy_nonoverlapping(l.blkraw.as_ptr(), k.raw, need) };
-        }
-        k.b1 = b + 1;
-        Ok(())
-    })
+        .cast();
+        k.cap = need as u32;
+    }
+    k.off[..=cnt].copy_from_slice(&l.blkoff[..=cnt]);
+    if need > 0 {
+        // SAFETY: `k.raw` has `need` writable bytes.
+        unsafe { ptr::copy_nonoverlapping(l.blkraw.as_ptr(), k.raw, need) };
+    }
+    k.b1 = b + 1;
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_dict_inplace`.
@@ -760,10 +704,8 @@ pub unsafe extern "C" fn sift_rs_cseg_dict_inplace(
         // SAFETY: `dslot` is valid.
         if unsafe { (*dslot).is_null() } {
             let mut look = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                // SAFETY: calls `seg_dict_look` under `SIFT_HOST_TRY`.
-                unsafe { sift_r3_seg_dict_look(seg, col, &mut look, eb) }
-            })?;
+            // SAFETY: calls `seg_dict_look` under `SIFT_HOST_TRY`.
+            unsafe { sift_r3_seg_dict_look(seg, col, &mut look) }?;
             // SAFETY: `look` is null or valid `DictLookC`.
             ans = !look.is_null() && unsafe { (*look).blocked };
         }

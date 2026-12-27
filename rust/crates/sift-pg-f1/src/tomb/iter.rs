@@ -1,5 +1,6 @@
 //! Live C-ABI cutover for tombstone log iterators (`sift_tomb_{key,walk,each}_*`, `sift_dv_next`).
 
+use crate::common::host_out;
 use crate::tomb::tomb::CSiftTomb;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -155,10 +156,9 @@ unsafe fn tomb_key_next_inner(w: &mut CSiftTombKeyWalk) -> Result<*const CSiftTo
     loop {
         if w.stage < nruns {
             loop {
-                let mut rp: *const c_void = ptr::null();
-                host_try(|eb| {
-                    // SAFETY: peeks cursor.
-                    unsafe { sift_f1lt_srun_cur_peek_try(&mut w.cur, &mut rp, eb) }
+                // SAFETY: peeks cursor.
+                let rp: *const c_void = host_out(ptr::null(), |output, err| unsafe {
+                    sift_f1lt_srun_cur_peek_try(&mut w.cur, output, err)
                 })?;
                 if rp.is_null() {
                     break;
@@ -237,10 +237,9 @@ pub unsafe extern "C" fn sift_tomb_key_end(w: *mut CSiftTombKeyWalk) {
 }
 
 unsafe fn walk_head_key(cur: *mut CTombSortRunCur, r: u32) -> Result<u64, SiftError> {
-    let mut rp: *const c_void = ptr::null();
-    host_try(|eb| {
-        // SAFETY: peeks run cursor `r`.
-        unsafe { sift_f1lt_srun_cur_peek_try(cur.add(r as usize), &mut rp, eb) }
+    // SAFETY: peeks run cursor `r`.
+    let rp: *const c_void = host_out(ptr::null(), |output, err| unsafe {
+        sift_f1lt_srun_cur_peek_try(cur.add(r as usize), output, err)
     })?;
     // SAFETY: heap only holds non-empty cursors.
     Ok(unsafe { (*rp.cast::<CSiftTomb>()).key })
@@ -302,10 +301,9 @@ pub(crate) unsafe fn sift_rs_f1_tomb_walk_begin(
                     )
                 }
             })?;
-            let mut rp: *const c_void = ptr::null();
-            host_try(|eb| {
-                // SAFETY: peeks run `r`.
-                unsafe { sift_f1lt_srun_cur_peek_try(cur.add(r as usize), &mut rp, eb) }
+            // SAFETY: peeks run `r`.
+            let rp: *const c_void = host_out(ptr::null(), |output, err| unsafe {
+                sift_f1lt_srun_cur_peek_try(cur.add(r as usize), output, err)
             })?;
             if !rp.is_null() {
                 // SAFETY: `rp` points to a `CSiftTomb`.
@@ -353,10 +351,9 @@ unsafe fn tomb_walk_next_inner(w: &mut CSiftTombWalk) -> Result<*mut CSiftTomb, 
         return Ok(ptr::null_mut());
     }
     let from_u = from as u32;
-    let mut rp: *const c_void = ptr::null();
-    host_try(|eb| {
-        // SAFETY: peeks cursor `from_u`.
-        unsafe { sift_f1lt_srun_cur_peek_try(w.cur.add(from_u as usize), &mut rp, eb) }
+    // SAFETY: peeks cursor `from_u`.
+    let rp: *const c_void = host_out(ptr::null(), |output, err| unsafe {
+        sift_f1lt_srun_cur_peek_try(w.cur.add(from_u as usize), output, err)
     })?;
     // SAFETY: `rp` is non-null for active heap element.
     w.copy = unsafe { *rp.cast::<CSiftTomb>() };
@@ -364,10 +361,9 @@ unsafe fn tomb_walk_next_inner(w: &mut CSiftTombWalk) -> Result<*mut CSiftTomb, 
         // SAFETY: advances cursor `from_u`.
         unsafe { sift_f1lt_srun_cur_next_try(w.cur.add(from_u as usize), eb) }
     })?;
-    let mut next_rp: *const c_void = ptr::null();
-    host_try(|eb| {
-        // SAFETY: checks if cursor `from_u` still has entries.
-        unsafe { sift_f1lt_srun_cur_peek_try(w.cur.add(from_u as usize), &mut next_rp, eb) }
+    // SAFETY: checks if cursor `from_u` still has entries.
+    let next_rp: *const c_void = host_out(ptr::null(), |output, err| unsafe {
+        sift_f1lt_srun_cur_peek_try(w.cur.add(from_u as usize), output, err)
     })?;
     if next_rp.is_null() {
         w.nheap -= 1;

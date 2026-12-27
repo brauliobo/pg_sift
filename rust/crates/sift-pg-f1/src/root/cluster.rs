@@ -1,10 +1,11 @@
 //! Format 1 zone clustering & key_cut advice (`src/col/f1/cluster.c` cutover).
 
+use crate::common::host_out;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_COLK_SCALAR, SIFT_SEG_IMMUTABLE};
@@ -41,10 +42,9 @@ fn leaf_clustering_impl(
         // SAFETY: `sbdir` has `nsb` entries.
         let sbdir = unsafe { (*seg).sbdir };
         for u in 0..nsb {
-            let mut z = SiftCZoneC::default();
-            crate::guard::host_try(|eb_z| {
-                // SAFETY: `seg` is valid and `u < nsb`.
-                unsafe { sift_rs_cseg_zone(seg, c, u, &mut z, eb_z) }
+            // SAFETY: `seg` is valid and `u < nsb`.
+            let z = host_out(SiftCZoneC::default(), |output, err| unsafe {
+                sift_rs_cseg_zone(seg, c, u, output, err)
             })?;
             if (z.flags & SIFT_COLZ_OVERFLOW) != 0 {
                 nbad += 1;
@@ -121,20 +121,17 @@ unsafe fn col_zone_point_impl(
 ///
 /// # Safety
 /// `segs_ptr`, `point_out`, `ok_out`, `eb` must be valid per the C-ABI contract.
-pub(crate) unsafe extern "C" fn sift_rs_col_zone_point(
+pub(crate) unsafe fn sift_rs_col_zone_point(
     segs_ptr: *const *mut SiftColSegmentC,
     nseg: c_int,
     c: c_int,
     units: i64,
     point_out: *mut f64,
     ok_out: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let ok = unsafe { col_zone_point_impl(segs_ptr, nseg, c, units, point_out)? };
-        unsafe { *ok_out = ok };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let ok = unsafe { col_zone_point_impl(segs_ptr, nseg, c, units, point_out)? };
+    unsafe { *ok_out = ok };
+    Ok(())
 }
 
 /// # Safety

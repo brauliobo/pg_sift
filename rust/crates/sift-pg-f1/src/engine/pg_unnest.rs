@@ -1,9 +1,10 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 LATERAL unnest state, column mapping,
-//! trampolines, and `sift_cpg_un_op` dispatch (`src/host_pg/f1_pg_parallel_build.c` op 2/3).
+//! and trampolines (`src/host_pg/f1_pg_parallel_build.c` op 2/3).
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -16,9 +17,6 @@ use crate::abi::src::{SiftAggInColC, SiftAggInputC, SiftVecC};
 pub(super) use crate::abi::ws::SIFT_AGG_MAX_COLS;
 use crate::abi::ws::{SiftF1ElemBatchC, SiftF1ElemSpecC, SiftF1RangeC, SiftF1ScanC, SiftSrcUnitC};
 use crate::amscan::pg_ops::{call1_infallible, status_from_res};
-use crate::col::pg_prim::CpgCall;
-use crate::engine::pg_unnest_batch::un_op_batch;
-use crate::engine::pg_unnest_open::un_op_open;
 use crate::engine::preagg_orch::AggAccC;
 use crate::engine::unnest_driver::{sift_rs_f1_un_cnt_offer, sift_rs_f1_un_cube_offer};
 pub(super) use crate::engine::{
@@ -447,43 +445,37 @@ pub(crate) unsafe fn sift_cpg_un_cube_emit(
     keep: *mut u64,
     acc: *const AggAccC,
     n: u32,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    status_from_res(
-        (|| -> Result<(), SiftError> {
-            let u = unsafe { &mut *u_p.cast::<UnRun>() };
-            unsafe { ptr::write_bytes(keep, 0, SIFT_VEC_WORDS + 1) };
-            if !u.eev.is_null() {
-                let mut re = SiftF1APgReq::sub(1)
-                    .i(1, 2)
-                    .i(2, 6)
-                    .p(0, u.eev)
-                    .p(1, ev.cast())
-                    .u(0, n)
-                    .p(2, ptr::null_mut())
-                    .p(3, keep.cast())
-                    .b(1, true);
-                unsafe { f1a2_try(3, &mut re)? };
-            } else {
-                for i in 0..n as usize {
-                    unsafe { *keep.add(i >> 6) |= 1u64 << (i & 63) };
-                }
-            }
-            for e in 0..nel as usize {
-                unsafe { (*ev.add(e)).len = n as u16 };
-            }
-            let mut rem = SiftF1APgReq::sub(1)
-                .i(1, 2)
-                .i(2, 5)
-                .p(0, ptr::addr_of_mut!(u.em).cast())
-                .p(1, ev.cast())
-                .p(2, keep.cast())
-                .p(3, acc.cast_mut().cast())
-                .u(0, n);
-            unsafe { f1a2_try(3, &mut rem) }
-        })(),
-        eb,
-    )
+) -> Result<(), SiftError> {
+    let u = unsafe { &mut *u_p.cast::<UnRun>() };
+    unsafe { ptr::write_bytes(keep, 0, SIFT_VEC_WORDS + 1) };
+    if !u.eev.is_null() {
+        let mut re = SiftF1APgReq::sub(1)
+            .i(1, 2)
+            .i(2, 6)
+            .p(0, u.eev)
+            .p(1, ev.cast())
+            .u(0, n)
+            .p(2, ptr::null_mut())
+            .p(3, keep.cast())
+            .b(1, true);
+        unsafe { f1a2_try(3, &mut re)? };
+    } else {
+        for i in 0..n as usize {
+            unsafe { *keep.add(i >> 6) |= 1u64 << (i & 63) };
+        }
+    }
+    for e in 0..nel as usize {
+        unsafe { (*ev.add(e)).len = n as u16 };
+    }
+    let mut rem = SiftF1APgReq::sub(1)
+        .i(1, 2)
+        .i(2, 5)
+        .p(0, ptr::addr_of_mut!(u.em).cast())
+        .p(1, ev.cast())
+        .p(2, keep.cast())
+        .p(3, acc.cast_mut().cast())
+        .u(0, n);
+    unsafe { f1a2_try(3, &mut rem) }
 }
 
 pub(crate) unsafe fn sift_cpg_f1rd_seg_elem_count(
@@ -531,13 +523,11 @@ pub(super) unsafe extern "C" fn un_cube_offer_tramp(
     src: *mut c_void,
     u: *const SiftSrcUnitC,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_un_cube_offer(arg, rd, src, u, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_un_cube_offer(arg, rd, src, u, out, eb)
+        })
     }
-    out
 }
 
 pub(super) unsafe extern "C" fn un_cnt_offer_tramp(
@@ -546,23 +536,9 @@ pub(super) unsafe extern "C" fn un_cnt_offer_tramp(
     src: *mut c_void,
     u: *const SiftSrcUnitC,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_un_cnt_offer(arg, rd, src, u, &mut out, eb)
-        });
-    }
-    out
-}
-
-pub(crate) unsafe extern "C" fn sift_cpg_un_op(
-    op: c_int,
-    c: *mut CpgCall,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    if op >= 10 {
-        unsafe { un_op_batch(op, c, eb) }
-    } else {
-        unsafe { un_op_open(op, c, eb) }
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_un_cnt_offer(arg, rd, src, u, out, eb)
+        })
     }
 }

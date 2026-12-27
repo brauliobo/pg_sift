@@ -49,43 +49,40 @@ pub(crate) unsafe fn sift_rs_colb_ranges_cut(
     sample: *const i64,
     nsample: u32,
     out_ok: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let nr_u = nr.max(1) as usize;
-        // SAFETY: allocates range bound and single-flag arrays in `cx`.
-        let (bp, sp) = unsafe { alloc_range_arrays(cx, nr_u)? };
-        // SAFETY: `sample` has `nsample` sorted entries.
-        // SAFETY: caller guarantees `sample` holds `nsample as usize` readable elements when non-null.
-        let s_slice = unsafe { crate::guard::opt_slice(sample, nsample as usize) };
-        let mut n = 0usize;
-        if !s_slice.is_empty() && nr_u > 1 {
-            for i in 0..(nr_u - 1) {
-                let idx =
-                    ((i as u64 + 1) * (nsample as u64) / (nr_u as u64)).saturating_sub(1) as usize;
-                let q = s_slice[idx.min(s_slice.len() - 1)];
-                // SAFETY: `bp.add` is valid and within bounds per caller contract.
-                if n == 0 || q > unsafe { *bp.add(n - 1) } {
-                    // SAFETY: `n < nr_u`.
-                    unsafe { *bp.add(n) = q };
-                    n += 1;
-                }
+) -> Result<(), sift_host::SiftError> {
+    let nr_u = nr.max(1) as usize;
+    // SAFETY: allocates range bound and single-flag arrays in `cx`.
+    let (bp, sp) = unsafe { alloc_range_arrays(cx, nr_u)? };
+    // SAFETY: `sample` has `nsample` sorted entries.
+    // SAFETY: caller guarantees `sample` holds `nsample as usize` readable elements when non-null.
+    let s_slice = unsafe { crate::guard::opt_slice(sample, nsample as usize) };
+    let mut n = 0usize;
+    if !s_slice.is_empty() && nr_u > 1 {
+        for i in 0..(nr_u - 1) {
+            let idx =
+                ((i as u64 + 1) * (nsample as u64) / (nr_u as u64)).saturating_sub(1) as usize;
+            let q = s_slice[idx.min(s_slice.len() - 1)];
+            // SAFETY: `bp.add` is valid and within bounds per caller contract.
+            if n == 0 || q > unsafe { *bp.add(n - 1) } {
+                // SAFETY: `n < nr_u`.
+                unsafe { *bp.add(n) = q };
+                n += 1;
             }
         }
-        n += 1;
-        // SAFETY: `g` and `out_ok` are valid.
-        unsafe {
-            *g = ColRangesC {
-                n: n as c_int,
-                leaf,
-                def,
-                bound: bp,
-                single: sp,
-            };
-            *out_ok = n >= 3;
-        }
-        Ok(())
-    })
+    }
+    n += 1;
+    // SAFETY: `g` and `out_ok` are valid.
+    unsafe {
+        *g = ColRangesC {
+            n: n as c_int,
+            leaf,
+            def,
+            bound: bp,
+            single: sp,
+        };
+        *out_ok = n >= 3;
+    }
+    Ok(())
 }
 
 unsafe fn alloc_range_arrays(
@@ -119,100 +116,97 @@ pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
     heavy_rows: u64,
     max_single: c_int,
     out_nsingle: *mut c_int,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: caller guarantees `ksample` holds `nksample as usize` readable elements when non-null.
-        let samples = unsafe { crate::guard::opt_slice(ksample, nksample as usize) };
-        let per_key = (entries as f64) / f64::from(nksample.max(1));
-        let min_count = ((heavy_rows as f64) / per_key.max(1e-9)).ceil().max(3.0) as u32;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees `ksample` holds `nksample as usize` readable elements when non-null.
+    let samples = unsafe { crate::guard::opt_slice(ksample, nksample as usize) };
+    let per_key = (entries as f64) / f64::from(nksample.max(1));
+    let min_count = ((heavy_rows as f64) / per_key.max(1e-9)).ceil().max(3.0) as u32;
 
-        let mut runs: Vec<KeyRun> = Vec::new();
-        let mut i = 0usize;
-        while i < samples.len() {
-            let mut j = i;
-            let k = samples[i];
-            while j < samples.len() && samples[j] == k {
-                j += 1;
-            }
-            runs.push(KeyRun {
-                key: k,
-                count: (j - i) as u32,
-            });
-            i = j;
+    let mut runs: Vec<KeyRun> = Vec::new();
+    let mut i = 0usize;
+    while i < samples.len() {
+        let mut j = i;
+        let k = samples[i];
+        while j < samples.len() && samples[j] == k {
+            j += 1;
         }
+        runs.push(KeyRun {
+            key: k,
+            count: (j - i) as u32,
+        });
+        i = j;
+    }
 
-        runs.sort_unstable_by(|a, b| b.count.cmp(&a.count).then_with(|| a.key.cmp(&b.key)));
-        let max_s = max_single.max(0) as usize;
-        let mut nsingle = 0usize;
-        while nsingle < runs.len()
-            && nsingle < max_s
-            && runs[nsingle].count >= min_count
-            && runs[nsingle].key > i64::MIN
-        {
-            nsingle += 1;
+    runs.sort_unstable_by(|a, b| b.count.cmp(&a.count).then_with(|| a.key.cmp(&b.key)));
+    let max_s = max_single.max(0) as usize;
+    let mut nsingle = 0usize;
+    while nsingle < runs.len()
+        && nsingle < max_s
+        && runs[nsingle].count >= min_count
+        && runs[nsingle].key > i64::MIN
+    {
+        nsingle += 1;
+    }
+    let mut tail: u64 = 0;
+    for r in &runs[nsingle..] {
+        tail += u64::from(r.count);
+    }
+    runs[..nsingle].sort_unstable_by_key(|r| r.key);
+    runs[nsingle..].sort_unstable_by_key(|r| r.key);
+
+    let cap = (nr.max(1) as usize) + 2 * nsingle + 2;
+    // SAFETY: allocates range bound and single-flag arrays in `cx`.
+    let (bp, sp) = unsafe { alloc_range_arrays(cx, cap)? };
+    let mut n = 0usize;
+
+    let mut bound_add = |val: i64, is_single: bool| {
+        // SAFETY: `n < cap`.
+        if n > 0 && val <= unsafe { *bp.add(n - 1) } {
+            return;
         }
-        let mut tail: u64 = 0;
-        for r in &runs[nsingle..] {
-            tail += u64::from(r.count);
-        }
-        runs[..nsingle].sort_unstable_by_key(|r| r.key);
-        runs[nsingle..].sort_unstable_by_key(|r| r.key);
-
-        let cap = (nr.max(1) as usize) + 2 * nsingle + 2;
-        // SAFETY: allocates range bound and single-flag arrays in `cx`.
-        let (bp, sp) = unsafe { alloc_range_arrays(cx, cap)? };
-        let mut n = 0usize;
-
-        let mut bound_add = |val: i64, is_single: bool| {
-            // SAFETY: `n < cap`.
-            if n > 0 && val <= unsafe { *bp.add(n - 1) } {
-                return;
-            }
-            // SAFETY: `n < cap`.
-            unsafe {
-                *bp.add(n) = val;
-                *sp.add(n) = is_single;
-            }
-            n += 1;
-        };
-
-        let denom = (nr - 2 * (nsingle as c_int)).max(1) as f64;
-        let target = (tail as f64) / denom;
-        let mut h = 0usize;
-        let mut taken = 0u64;
-        let mut emitted = 0usize;
-        let nrun = runs.len();
-        for idx in nsingle..=nrun {
-            while h < nsingle && (idx == nrun || runs[h].key < runs[idx].key) {
-                bound_add(runs[h].key - 1, false);
-                bound_add(runs[h].key, true);
-                h += 1;
-            }
-            if idx == nrun {
-                break;
-            }
-            taken += u64::from(runs[idx].count);
-            if (taken as f64) >= target * ((emitted + 1) as f64) {
-                bound_add(runs[idx].key, false);
-                emitted += 1;
-            }
+        // SAFETY: `n < cap`.
+        unsafe {
+            *bp.add(n) = val;
+            *sp.add(n) = is_single;
         }
         n += 1;
+    };
 
-        // SAFETY: `g` and `out_nsingle` are valid.
-        unsafe {
-            *g = ColRangesC {
-                n: n as c_int,
-                leaf,
-                def,
-                bound: bp,
-                single: sp,
-            };
-            *out_nsingle = nsingle as c_int;
+    let denom = (nr - 2 * (nsingle as c_int)).max(1) as f64;
+    let target = (tail as f64) / denom;
+    let mut h = 0usize;
+    let mut taken = 0u64;
+    let mut emitted = 0usize;
+    let nrun = runs.len();
+    for idx in nsingle..=nrun {
+        while h < nsingle && (idx == nrun || runs[h].key < runs[idx].key) {
+            bound_add(runs[h].key - 1, false);
+            bound_add(runs[h].key, true);
+            h += 1;
         }
-        Ok(())
-    })
+        if idx == nrun {
+            break;
+        }
+        taken += u64::from(runs[idx].count);
+        if (taken as f64) >= target * ((emitted + 1) as f64) {
+            bound_add(runs[idx].key, false);
+            emitted += 1;
+        }
+    }
+    n += 1;
+
+    // SAFETY: `g` and `out_nsingle` are valid.
+    unsafe {
+        *g = ColRangesC {
+            n: n as c_int,
+            leaf,
+            def,
+            bound: bp,
+            single: sp,
+        };
+        *out_nsingle = nsingle as c_int;
+    }
+    Ok(())
 }
 
 /// Sorts segments by `(sb_lo, seg_gen)` and publishes them to the directory.
@@ -238,9 +232,7 @@ pub unsafe fn sift_rs_colb_publish(
                 .then_with(|| a.seg_gen.cmp(&b.seg_gen))
         });
         // SAFETY: sets `SIFT_SEG_ROOTS_NOW`, optional xstamp, and updates directory.
-        crate::guard::host_try(|heb| unsafe {
-            sift_r3_bld_publish_dir(index, segs, nsegs, stamped, heb)
-        })
+        unsafe { sift_r3_bld_publish_dir(index, segs, nsegs, stamped) }
     })
 }
 
@@ -253,7 +245,7 @@ pub unsafe fn sift_rs_colb_init_meta(
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
         // SAFETY: initializes metapage on `index`.
-        crate::guard::host_try(|heb| unsafe { sift_r3_bld_init_meta(index, is_empty, heb) })
+        unsafe { sift_r3_bld_init_meta(index, is_empty) }
     })
 }
 

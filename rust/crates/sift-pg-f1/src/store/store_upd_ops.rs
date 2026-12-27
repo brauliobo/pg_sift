@@ -1,36 +1,13 @@
 //! Split companion module for `core_f1_store_ops.rs`.
 
-#[allow(unused_imports)]
-use crate::store::directory_exports::{
-    invalidate_mapping, sift_dir_alloc, sift_dir_copy, sift_dir_free, sift_dir_pin,
-    sift_dir_version_peek, sift_freelist_walk, sift_meta_update, sift_store_free_below,
-    sift_store_free_profile, sift_store_free_stats, sift_store_meta_flags,
-    sift_store_meta_has_flag, sift_store_removable, sift_store_space_exclusive,
-    sift_wal_flush_inserted,
-};
-#[allow(unused_imports)]
-use crate::store::store_abi::{
-    F21Arg, dir_read_segs_rs, f1c_bound_of, f1c_dir_has_page_rs, f1c_err_format_newer_rs,
-    f1c_err_live_corrupt_rs, f1c_err_no_free_below_rs, f1c_fl_walk_rs, f1c_init_new_pages_rs,
-    f1c_live_rewrite_page_rs, f1c_meta_peek_rs, f1c_meta_set_fl_hwm_rs,
-    f1c_meta_upgrade_bm25_f21_rs, f1c_new_gen_rs, f1c_ref_span_rs, f1c_rekey_layout_rs,
-    f1c_write_fl_chain_rs, f1c_write_new_pages_rs, lock_meta, rekey_cb, sift_dir_read,
-    sift_dir_read_range, sift_dir_read_segs, sift_dir_update, sift_dir_version, stamp_f21_cb,
-    store_update,
-};
-#[allow(unused_imports)]
 use crate::store::store_ops::prelude::*;
-#[allow(unused_imports)]
 use crate::store::store_ops::{
-    CSiftDirChange, CSiftDirParts, CSiftDirSnapshot, MAX_LOCKED_ALLOCATION_BLOCKS,
-    SIFT_BM25_SEGFMT_MAX, SIFT_COL_FORMAT_MAX_READ, SIFT_COL_FORMAT_WBUFKEY,
-    SIFT_COL_FORMAT_WIDE_ROWS, SIFT_DIR_CHAINED, SIFT_DIR_CHAINED_USED, SIFT_FORMAT_MINOR_BASE,
-    SIFT_FORMAT_MINOR_DIRCHAIN, SIFT_FORMAT_MINOR_VERS, SIFT_FORMAT_MINOR_WBUFKEY,
-    SIFT_FREELIST_CAP, SIFT_META_BASE_SIZE, SIFT_META_FORMAT_SIZE, SIFT_META_OFF_ANALYZER_HASH,
-    SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_FLAGS, SIFT_META_OFF_HWM, SIFT_META_OFF_MAGIC,
-    SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN, SIFT_META_SIZE, SIFT_SEG_VERS, copy_meta_into,
-    dir_is_chained, dir_ptr, dir_read_rs, dir_reload_rs, dir_used, fl_used, inval_mapping_rs,
-    lock_dir_alone_rs, lock_dir_rs, lock_meta_rs, meta_extended, meta_ptr, meta_update_rs,
+    CSiftDirChange, CSiftDirParts, SIFT_BM25_SEGFMT_MAX, SIFT_COL_FORMAT_MAX_READ,
+    SIFT_COL_FORMAT_WBUFKEY, SIFT_COL_FORMAT_WIDE_ROWS, SIFT_DIR_CHAINED, SIFT_DIR_CHAINED_USED,
+    SIFT_FORMAT_MINOR_BASE, SIFT_FORMAT_MINOR_DIRCHAIN, SIFT_FORMAT_MINOR_VERS,
+    SIFT_FORMAT_MINOR_WBUFKEY, SIFT_META_BASE_SIZE, SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_HWM,
+    SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN, SIFT_META_SIZE, SIFT_SEG_VERS, dir_is_chained,
+    dir_ptr, dir_used, inval_mapping_rs, lock_dir_rs, lock_meta_rs, meta_extended, meta_ptr,
 };
 
 fn meta_check_fields(m: &[u8; SIFT_META_SIZE]) -> (u32, u32, u32, u64) {
@@ -57,8 +34,7 @@ pub fn store_update_rs(
             Ok(v) => v,
             Err(st) => return st,
         };
-    let mut ba = SiftF1PgArgs::default();
-    ba.n[0] = 2;
+    let mut ba = SiftF1PgArgs::sub(2);
     pg_query(7, &mut ba);
     let peek_chained = unsafe { dir_is_chained(dir_ptr(pin_p)) };
     unsafe { crate::store::host::ReleaseBuffer(pin) };
@@ -73,19 +49,15 @@ pub fn store_update_rs(
     let xid_ok = !in_vac && (top_fxid != 0 || !in_par);
     let mut safexid = 0u64;
     if pending && xid_ok {
-        let mut xa = SiftF1PgArgs::default();
-        xa.n[0] = 14;
+        let mut xa = SiftF1PgArgs::sub(14);
         crate::try_status!(pg_op(5, &mut xa, err));
         safexid = xa.u[0];
     }
-    let mut ga = SiftF1PgArgs::default();
-    ga.n[0] = 1;
-    ga.b[0] = pending;
+    let mut ga = SiftF1PgArgs::sub(1).b(0, pending);
     crate::try_status!(pg_op(16, &mut ga, err));
     #[cfg(feature = "testing")]
     {
-        let mut da = SiftF1PgArgs::default();
-        da.n[0] = 4;
+        let mut da = SiftF1PgArgs::sub(4);
         crate::try_status!(pg_op(16, &mut da, err));
     }
     let mut mb = INVALID_BUFFER;
@@ -100,9 +72,7 @@ pub fn store_update_rs(
     }
     #[cfg(feature = "testing")]
     {
-        let mut da = SiftF1PgArgs::default();
-        da.n[0] = 5;
-        da.b[0] = false;
+        let mut da = SiftF1PgArgs::sub(5).b(0, false);
         let st = pg_op(16, &mut da, err);
         if !st.is_ok() {
             if publish {
@@ -295,10 +265,9 @@ pub fn store_update_rs(
             }
         }
         if chg.fn_cb.is_some() {
-            let mut ma = SiftF1PgArgs::default();
-            ma.n[0] = 11;
-            ma.p[0] = ptr::from_mut(&mut parts).cast();
-            ma.p[1] = ptr::from_ref(chg).cast_mut().cast();
+            let mut ma = SiftF1PgArgs::sub(11)
+                .p(0, ptr::from_mut(&mut parts).cast())
+                .p(1, ptr::from_ref(chg).cast_mut().cast());
             ma.p[2] = unsafe { meta_ptr(mp) }.cast();
             ma.p[3] = edir.cast();
             ma.p[4] = xp.cast();
@@ -625,8 +594,7 @@ pub fn store_update_rs(
     unsafe { apply_free(meta_ptr(mp).cast(), fp.cast(), &plan) };
     let hold_inval = publish && sp_excl && chg.nrelease > 0;
     if hold_inval {
-        let mut ha = SiftF1PgArgs::default();
-        ha.n[0] = 0;
+        let mut ha = SiftF1PgArgs::sub(0);
         pg_query(7, &mut ha);
     }
     let st = xlog_finish(&mut xs, err);
@@ -635,8 +603,7 @@ pub fn store_update_rs(
     }
     if !st.is_ok() {
         if hold_inval {
-            let mut ra = SiftF1PgArgs::default();
-            ra.n[0] = 1;
+            let mut ra = SiftF1PgArgs::sub(1);
             pg_query(7, &mut ra);
         }
         if plan.flbuf != INVALID_BUFFER {
@@ -650,9 +617,7 @@ pub fn store_update_rs(
     }
     #[cfg(feature = "testing")]
     {
-        let mut da = SiftF1PgArgs::default();
-        da.n[0] = 5;
-        da.b[0] = true;
+        let mut da = SiftF1PgArgs::sub(5).b(0, true);
         let _ = pg_op(16, &mut da, err);
     }
     if !published.is_null() {
@@ -671,15 +636,12 @@ pub fn store_update_rs(
     unsafe { UnlockReleaseBuffer(mb) };
     if hold_inval {
         let _ = inval_mapping_rs(index, err);
-        let mut ra = SiftF1PgArgs::default();
-        ra.n[0] = 1;
+        let mut ra = SiftF1PgArgs::sub(1);
         pg_query(7, &mut ra);
     }
     #[cfg(feature = "testing")]
     {
-        let mut da = SiftF1PgArgs::default();
-        da.n[0] = 7;
-        da.b[0] = publish;
+        let mut da = SiftF1PgArgs::sub(7).b(0, publish);
         crate::try_status!(pg_op(16, &mut da, err));
     }
     SiftStatus::Ok

@@ -1,6 +1,8 @@
 //! `SIFT_TESTING` query parser and unit-scan SQL helpers
 //! (replaces `src/col/f1/test/query.c` parsing/scan loops + `sift_test_col_pagg_fold` + `sift_test_col_zone_flags`).
 
+use crate::common::host_out;
+use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -11,7 +13,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::ws::{SiftColSelC, SiftColUnitC, SiftColZoneC};
-use crate::col::pg_prim::{sift_cpg_srf_put, sift_cpg_tid_datum, sift_host_pg_mcxt_reset};
+use crate::col::pg_prim::{sift_cpg_srf_put, sift_cpg_tid_datum};
 use crate::core::SiftCZoneC;
 use crate::core::ctest::SiftColPredC;
 use crate::ffi_guard;
@@ -49,8 +51,9 @@ fn qt_put<const N: usize>(
 }
 
 fn qt_put_tid(rsi: *mut c_void, blk: u32, off: u16, sb: i32) -> Result<(), SiftError> {
-    let mut td = 0usize;
-    host_try(|eb| unsafe { sift_cpg_tid_datum(blk, off, &mut td, eb) })?;
+    let td = host_out(0usize, |output, err| unsafe {
+        sift_cpg_tid_datum(blk, off, output, err)
+    })?;
     qt_put(rsi, [td, sb as u32 as usize], [false, false])
 }
 
@@ -268,8 +271,9 @@ fn next_unit(
     cbs: &QueryTestCbs,
 ) -> Result<bool, SiftError> {
     host_try(|eb| unsafe { (cbs.check_holdoff)(false, eb) })?;
-    let mut more = false;
-    host_try(|eb| unsafe { sift_rs_col_next(src, unit, &mut more, eb) })?;
+    let more = host_out(false, |output, err| unsafe {
+        sift_rs_col_next(src, unit, output, err)
+    })?;
     host_try(|eb| unsafe { (cbs.check_holdoff)(true, eb) })?;
     Ok(more)
 }
@@ -285,16 +289,16 @@ fn select_unit(
 ) -> Result<bool, SiftError> {
     host_try(|eb| unsafe { sift_rs_col_sel_all(unit, sel, eb) })?;
     let mut used = false;
-    let mut ok = false;
-    host_try(|eb| unsafe {
-        sift_rs_col_filter_points(unit, top, ntop, sel, &mut used, &mut ok, eb)
+    let ok = host_out(false, |output, err| unsafe {
+        sift_rs_col_filter_points(unit, top, ntop, sel, &mut used, output, err)
     })?;
     if !ok {
         return Ok(false);
     }
     for g in 0..(ngrp.max(0) as usize) {
-        let mut gok = false;
-        host_try(|eb| unsafe { sift_rs_col_filter_group(unit, grp.add(g), sel, &mut gok, eb) })?;
+        let gok = host_out(false, |output, err| unsafe {
+            sift_rs_col_filter_group(unit, grp.add(g), sel, output, err)
+        })?;
         if !gok {
             return Ok(false);
         }
@@ -302,9 +306,9 @@ fn select_unit(
     if (flags & TEST_NOVET) != 0 {
         return Ok(true);
     }
-    let mut vok = false;
-    host_try(|eb| unsafe { sift_rs_col_vet(unit, sel, &mut vok, eb) })?;
-    Ok(vok)
+    host_out(false, |output, err| unsafe {
+        sift_rs_col_vet(unit, sel, output, err)
+    })
 }
 
 /// Rust implementation of `sift_test_col_tids` scan loop.
@@ -347,9 +351,8 @@ pub unsafe extern "C" fn sift_rs_test_col_tids(
         if (flags & TEST_POINT_LAZY) != 0 {
             let mut lazy = vec![0u64; chunk as usize];
             loop {
-                let mut m: u32 = 0;
-                host_try(|eb| unsafe {
-                    sift_rs_col_point_next(src, lazy.as_mut_ptr(), chunk, &mut m, eb)
+                let m: u32 = host_out(0, |output, err| unsafe {
+                    sift_rs_col_point_next(src, lazy.as_mut_ptr(), chunk, output, err)
                 })?;
                 if m == 0 {
                     break;
@@ -398,8 +401,9 @@ pub unsafe extern "C" fn sift_rs_test_col_zones(
         while next_unit(src, &mut unit, cb)? {
             let mut z: SiftColZoneC = unsafe { MaybeUninit::zeroed().assume_init() };
             host_try(|eb| unsafe { sift_rs_col_zone(&unit, leaf, &mut z, eb) })?;
-            let mut exact = false;
-            host_try(|eb| unsafe { sift_rs_col_unit_allvisible(&unit, &mut exact, eb) })?;
+            let exact = host_out(false, |output, err| unsafe {
+                sift_rs_col_unit_allvisible(&unit, output, err)
+            })?;
             qt_put(
                 rsi,
                 [
@@ -519,22 +523,13 @@ pub unsafe extern "C" fn sift_rs_test_col_pagg_fold(
         let mut unit: SiftColUnitC = unsafe { MaybeUninit::zeroed().assume_init() };
         while next_unit(src, &mut unit, cb)? {
             units += 1;
-            host_try(|eb| unsafe { sift_host_pg_mcxt_reset(unitcx, eb) })?;
+            unsafe { host_mcxt_reset(unitcx) }?;
             let mut d: SiftCHistDimC = unsafe { MaybeUninit::zeroed().assume_init() };
             let mut dict: SiftColDictC = unsafe { MaybeUninit::zeroed().assume_init() };
             let mut ok = false;
-            host_try(|eb| unsafe {
-                sift_rs_col_unit_hist(
-                    &unit,
-                    dim,
-                    unitcx,
-                    ptr::null(),
-                    &mut d,
-                    &mut dict,
-                    &mut ok,
-                    eb,
-                )
-            })?;
+            unsafe {
+                sift_rs_col_unit_hist(&unit, dim, unitcx, ptr::null(), &mut d, &mut dict, &mut ok)
+            }?;
             if !ok {
                 continue;
             }

@@ -1,5 +1,7 @@
 //! Format 1 key-cut merge stream eligibility probe (`src/col/f1/order/streams.c` cutover).
 
+use crate::common::host_out;
+use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use std::sync::Mutex;
@@ -9,7 +11,7 @@ use sift_host::SiftError;
 
 use crate::abi::bm::{
     SIFT_COL_CUT_MAX, SIFT_COL_FORMAT_KEYED, SIFT_SEG_BYKEY, SIFT_SEG_BYTID, SIFT_SEG_KEYED,
-    sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_reset,
+    sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete,
 };
 use crate::bm25::SiftSegEntry;
 use crate::core::SIFT_SB_PAGES;
@@ -319,9 +321,7 @@ pub unsafe fn sift_rs_colk_streams(
                             };
                             probe_remember(file, sr.entry.seg_gen, leaf_sl, ord);
                             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_reset`.
-                            crate::guard::host_try(|eb| unsafe {
-                                sift_r3_mcxt_reset(probe_cx, eb)
-                            })?;
+                            unsafe { host_mcxt_reset(probe_cx) }?;
                             ord
                         }
                     }
@@ -359,18 +359,14 @@ pub unsafe fn sift_rs_colk_recorded(
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         let mut cut = [0; SIFT_COL_CUT_MAX];
-        let mut ncut: c_int = 0;
         let mut eb = SiftErrBuf::zeroed();
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_ord_index_cut`.
-            unsafe { sift_r3_ord_index_cut(index, cut.as_mut_ptr(), &mut ncut, eb) }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_ord_index_cut`.
+        let ncut = unsafe { sift_r3_ord_index_cut(index, cut.as_mut_ptr()) }?;
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_current`.
         let cur = unsafe { sift_r3_mcxt_current() };
-        let mut cx: *mut HostMemCtx = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_create`.
-            unsafe { sift_r3_mcxt_create(cur, c"sift_col merge cut".as_ptr(), true, &mut cx, eb) }
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_create`.
+        let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_r3_mcxt_create(cur, c"sift_col merge cut".as_ptr(), true, output, err)
         })?;
         let res = (|| -> Result<bool, SiftError> {
             let cut_sl = &cut[..(ncut as usize)];

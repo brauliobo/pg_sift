@@ -413,59 +413,51 @@ pub(crate) unsafe fn sift_r3_bld_publish_dir(
     segs: *mut SiftSegEntry,
     nsegs: c_int,
     stamped: bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let no_roots = unsafe { crate::col::shred::abi::sift_test_no_roots };
-        let roots_flag = if no_roots { 0 } else { SIFT_SEG_ROOTS };
+) -> Result<(), SiftError> {
+    let no_roots = unsafe { crate::col::shred::abi::sift_test_no_roots };
+    let roots_flag = if no_roots { 0 } else { SIFT_SEG_ROOTS };
+    for i in 0..nsegs as usize {
+        // SAFETY: `i < nsegs`.
+        unsafe { (*segs.add(i)).flags |= roots_flag };
+    }
+    if stamped {
+        let next = unsafe { xid_op(3)? };
         for i in 0..nsegs as usize {
-            // SAFETY: `i < nsegs`.
-            unsafe { (*segs.add(i)).flags |= roots_flag };
+            let mut rx = SiftF1APgReq::sub(1)
+                .i(1, 6)
+                .p(0, unsafe { segs.add(i).cast() })
+                .u(0, next);
+            unsafe { call1(3, &mut rx)? };
         }
-        if stamped {
-            let next = unsafe { xid_op(3)? };
-            for i in 0..nsegs as usize {
-                let mut rx = SiftF1APgReq::sub(1)
-                    .i(1, 6)
-                    .p(0, unsafe { segs.add(i).cast() })
-                    .u(0, next);
-                unsafe { call1(3, &mut rx)? };
-            }
-        }
-        let mut rp = SiftF1APgReq::sub(0)
-            .i(1, 2)
-            .p(0, index)
-            .p(1, segs.cast())
-            .i(2, nsegs);
-        // SAFETY: publishes segments via `sift_dir_update`.
-        unsafe { call1(2, &mut rp) }
-    })();
-    status_from_res(res, eb)
+    }
+    let mut rp = SiftF1APgReq::sub(0)
+        .i(1, 2)
+        .p(0, index)
+        .p(1, segs.cast())
+        .i(2, nsegs);
+    // SAFETY: publishes segments via `sift_dir_update`.
+    unsafe { call1(2, &mut rp) }
 }
 
 pub(crate) unsafe fn sift_r3_bld_init_meta(
     index: *mut c_void,
     is_empty: bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let wt = unsafe {
-            pg_wt_begin(
-                index,
-                if is_empty {
-                    SIFT_WRITE_INIT
-                } else {
-                    SIFT_WRITE_BULK
-                },
-            )?
-        };
-        let cr = unsafe { col_rel_info(index, ptr::null_mut())? };
-        let hash = unsafe { (*cr.schema).hash };
-        let mut rm = SiftF1APgReq::sub(0).i(1, 1).i(2, 2).p(0, wt).u(0, hash);
-        unsafe { call1(2, &mut rm)? };
-        unsafe { pg_wt_finish(wt) }
-    })();
-    status_from_res(res, eb)
+) -> Result<(), SiftError> {
+    let wt = unsafe {
+        pg_wt_begin(
+            index,
+            if is_empty {
+                SIFT_WRITE_INIT
+            } else {
+                SIFT_WRITE_BULK
+            },
+        )?
+    };
+    let cr = unsafe { col_rel_info(index, ptr::null_mut())? };
+    let hash = unsafe { (*cr.schema).hash };
+    let mut rm = SiftF1APgReq::sub(0).i(1, 1).i(2, 2).p(0, wt).u(0, hash);
+    unsafe { call1(2, &mut rm)? };
+    unsafe { pg_wt_finish(wt) }
 }
 
 pub(crate) unsafe fn sift_r3_bld_segs_bound(index: *mut c_void, nsbs: u32) -> c_int {

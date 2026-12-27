@@ -1,6 +1,10 @@
 //! Rust orchestration for Format 1 index build page flush, scope report, from-index wbuf
 //! conversion, and spill start (`f1_pg_build.c` / `f1_pg_build_btree.c`).
 
+use crate::common::host_out;
+use crate::leaf::helpers::create_context;
+use crate::pg::mcxt::host_mcxt_delete;
+use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -20,10 +24,9 @@ use crate::build::orch::{sift_rs_colb_spill_batch, sift_rs_colb_spill_row_bytes}
 use crate::build::ranges::{sift_rs_bld_count_text, sift_rs_colb_ranges_cut};
 use crate::build::run::sift_rs_colb_budget;
 use crate::col::pg_prim::{
-    sift_cpg_check_interrupts, sift_cpg_ereport_msg, sift_cpg_mcxt_create,
-    sift_cpg_mcxt_mem_alloc_rec, sift_cpg_mcxt_switch, sift_cpg_mem_assert, sift_cpg_palloc,
-    sift_cpg_pfree, sift_cpg_store_imm_extents, sift_cpg_store_new_gen, sift_cpg_strinfo_init,
-    sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
+    sift_cpg_check_interrupts, sift_cpg_ereport_msg, sift_cpg_mcxt_mem_alloc_rec,
+    sift_cpg_mcxt_switch, sift_cpg_mem_assert, sift_cpg_palloc, sift_cpg_pfree,
+    sift_cpg_store_imm_extents, sift_cpg_store_new_gen, sift_cpg_strinfo_init,
 };
 use crate::core::SiftColBatchC;
 use crate::core::batch::{
@@ -101,11 +104,11 @@ pub unsafe fn sift_rs_colb_scope_say_rollup(
             .map(|r| r.trim_start_matches(' '))
             .unwrap_or(opt_s);
         let mut bytes = 0.0f64;
-        host_try(|eb| unsafe {
+        unsafe {
             crate::build::orch::sift_rs_colb_scope_rollup_bytes(
-                index, mcxt, segs, nsegs, &mut bytes, eb,
+                index, mcxt, segs, nsegs, &mut bytes,
             )
-        })?;
+        }?;
         if bytes == 0.0 {
             return Ok(());
         }
@@ -174,7 +177,7 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_flush_page(
             }
             host_try(|eb| unsafe { sift_rs_cbatch_add_ver(b, row, 0, 0, eb) })?;
         }
-        host_try(|eb| unsafe { sift_host_pg_mcxt_reset(pagecxt, eb) })?;
+        unsafe { host_mcxt_reset(pagecxt) }?;
         host_try(|eb| unsafe { sift_cpg_check_interrupts(eb) })?;
         Ok(())
     })
@@ -309,22 +312,13 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
         let mut rel: Vec<SiftExtent> = Vec::new();
         let b1 = unsafe { sift_rs_colb_budget(1) };
         for i in 0..(nbuffers.max(0) as usize) {
-            let mut run = ptr::null_mut();
-            host_try(|eb| unsafe {
-                sift_cpg_mcxt_create(
-                    cx,
-                    c"sift_col from-index buffer".as_ptr(),
-                    false,
-                    &mut run,
-                    eb,
-                )
-            })?;
+            let run = unsafe { create_context(cx, c"sift_col from-index buffer", false) }?;
             let step = (|| -> Result<(), SiftError> {
                 let mut xw = [0u32; 4];
                 let mut nb: c_int = 0;
                 let mut bs: *mut *mut SiftColBatchC = ptr::null_mut();
                 let be = unsafe { buffers.add(i) };
-                host_try(|eb| unsafe {
+                unsafe {
                     sift_rs_cwbuf_batches(
                         view,
                         be.cast(),
@@ -333,9 +327,8 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                         &mut nb,
                         xw.as_mut_ptr().cast(),
                         &mut bs,
-                        eb,
                     )
-                })?;
+                }?;
                 if nb > 0 {
                     let mut fmt = sift_col_format_minor.load(Ordering::Relaxed);
                     let mut br = 0u64;
@@ -346,14 +339,15 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                             fmt = fmt.min(SIFT_COL_FORMAT_TAGS);
                         }
                     }
-                    let mut seg_gen = 0u64;
-                    host_try(|eb| unsafe { sift_cpg_store_new_gen(index, &mut seg_gen, eb) })?;
-                    let mut w = ptr::null_mut();
-                    host_try(|eb| unsafe {
-                        sift_rs_colw_begin(wt, seg_gen, sc, pol.cast(), fmt, run, b1, &mut w, eb)
+                    let seg_gen = host_out(0u64, |output, err| unsafe {
+                        sift_cpg_store_new_gen(index, output, err)
                     })?;
-                    let mut fl = ptr::null_mut();
-                    host_try(|eb| unsafe { fill_begin_cb(index, run, br, &mut fl, eb) })?;
+                    let w = host_out(ptr::null_mut(), |output, err| unsafe {
+                        sift_rs_colw_begin(wt, seg_gen, sc, pol.cast(), fmt, run, b1, output, err)
+                    })?;
+                    let fl = host_out(ptr::null_mut(), |output, err| unsafe {
+                        fill_begin_cb(index, run, br, output, err)
+                    })?;
                     if !fl.is_null() {
                         host_try(|eb| unsafe { sift_rs_colw_set_fill(w, fl.cast(), eb) })?;
                     }
@@ -362,8 +356,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                     if key_cut {
                         let aim = unsafe { run_rows_cb(index, bs, nb) };
                         host_try(|eb| unsafe { sift_rs_colw_set_keyed(w, aim, cut, ncut, eb) })?;
-                        let mut wr = 0i32;
-                        host_try(|eb| unsafe {
+                        host_out(0i32, |output, err| unsafe {
                             sift_rs_colk_write(
                                 w.cast(),
                                 bs,
@@ -374,8 +367,8 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                                 sift_colk_unit_rows(aim),
                                 run,
                                 0,
-                                &mut wr,
-                                eb,
+                                output,
+                                err,
                             )
                         })?;
                     } else {
@@ -393,9 +386,8 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                         unsafe { set_xstamp_cb(dst, xw.as_ptr().cast()) };
                     }
                     let mut k: c_int = 0;
-                    let mut exts = ptr::null_mut();
-                    host_try(|eb| unsafe {
-                        sift_cpg_store_imm_extents(index, dst, &mut k, &mut exts, eb)
+                    let exts = host_out(ptr::null_mut(), |output, err| unsafe {
+                        sift_cpg_store_imm_extents(index, dst, &mut k, output, err)
                     })?;
                     if k > 0 {
                         rel.extend_from_slice(unsafe {
@@ -406,7 +398,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                 }
                 Ok(())
             })();
-            let del = host_try(|eb| unsafe { sift_host_pg_mcxt_delete(run, eb) });
+            let del = unsafe { host_mcxt_delete(run) };
             step?;
             del?;
         }
@@ -511,16 +503,7 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_spill_start_run(
                 let aim = unsafe { run_rows_cb(index, held, nheld) };
                 unsafe { *spill_aim_io = aim };
                 let urows = sift_colk_unit_rows(aim);
-                let mut ocx = ptr::null_mut();
-                host_try(|eb| unsafe {
-                    sift_cpg_mcxt_create(
-                        cxt,
-                        c"sift_col build open unit probe".as_ptr(),
-                        true,
-                        &mut ocx,
-                        eb,
-                    )
-                })?;
+                let ocx = unsafe { create_context(cxt, c"sift_col build open unit probe", true) }?;
                 let x = unsafe { sift_cbatch_create(ocx, sc) };
                 unsafe {
                     (*x).keyed = true;
@@ -548,19 +531,19 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_spill_start_run(
                 let raw_u = (unsafe { sift_cpg_mcxt_mem_alloc_rec(ocx, true) } as f64)
                     * f64::from(urows)
                     / f64::from(unsafe { (*x).nrows }.max(1));
-                let del = host_try(|eb| unsafe { sift_host_pg_mcxt_delete(ocx, eb) });
+                let del = unsafe { host_mcxt_delete(ocx) };
                 probe_err?;
                 del?;
                 let pk_u = spill_row_bytes(SIFT_ROWFILE_BLOCK_MAX)? * f64::from(urows)
                     + (SIFT_ROWFILE_BLOCK_MAX as f64);
                 let nr_open = (((budget / 4) as f64) / raw_u).max(1.0) as c_int;
                 let mut op = ptr::null_mut();
-                host_try(|eb| unsafe {
+                unsafe {
                     sift_rs_colb_open_plan(
                         cxt, sc, budget, entries, ksample, nksample, leaf, urows, raw_u, pk_u,
-                        nr_open, &mut op, eb,
+                        nr_open, &mut op,
                     )
-                })?;
+                }?;
                 if !op.is_null() {
                     if !forced {
                         let allow = (if lim < 0.0 { rm } else { lim })
@@ -605,7 +588,7 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_spill_start_run(
         let nr = nr_raw.min(512);
         let mut ok_cut = false;
         let def_ptr = unsafe { (*sc).cols.add(leaf as usize) }.cast();
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_colb_ranges_cut(
                 cxt,
                 g_out,
@@ -615,9 +598,8 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_spill_start_run(
                 ksample,
                 nksample,
                 &mut ok_cut,
-                eb,
             )
-        })?;
+        }?;
         if !ok_cut {
             return Ok(());
         }
@@ -698,13 +680,9 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_spill_start_run(
             *spill_run_rows_out = run_rows;
             *spill_aim_io = run_rows_cb(index, held, nheld);
         }
-        let mut scx = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_cpg_mcxt_create(cxt, c"sift_col build spool".as_ptr(), true, &mut scx, eb)
-        })?;
-        let mut rows_p = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_cpg_palloc(cxt, gn * size_of::<u64>(), true, &mut rows_p, eb)
+        let scx = unsafe { create_context(cxt, c"sift_col build spool", true) }?;
+        let rows_p = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_cpg_palloc(cxt, gn * size_of::<u64>(), true, output, err)
         })?;
         let mut chunks_p = ptr::null_mut();
         let mut files_p = ptr::null_mut();
@@ -721,16 +699,15 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_spill_start_run(
                 host_try(|eb| unsafe { sift_cpg_strinfo_init(scratch_out.cast(), eb) })?;
                 let fp = files_p.cast::<*mut c_void>();
                 for i in 0..gn {
-                    let mut rf = ptr::null_mut();
-                    host_try(|eb| unsafe {
+                    let rf = host_out(ptr::null_mut(), |output, err| unsafe {
                         sift_rs_rowfile_create(
                             sc,
                             scratch_out,
                             SIFT_ROWS_FILE,
                             block,
                             false,
-                            &mut rf,
-                            eb,
+                            output,
+                            err,
                         )
                     })?;
                     unsafe { *fp.add(i) = rf };
@@ -762,7 +739,7 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_spill_start_run(
             }
             unsafe { sift_cbatch_release(ba) };
         }
-        host_try(|eb| unsafe { sift_host_pg_mcxt_reset(heldcxt, eb) })?;
+        unsafe { host_mcxt_reset(heldcxt) }?;
         #[cfg(feature = "testing")]
         unsafe {
             sift_test_col_spool_est_bytes = need.min(c_int::MAX as f64) as c_int;

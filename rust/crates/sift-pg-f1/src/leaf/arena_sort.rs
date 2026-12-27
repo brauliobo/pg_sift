@@ -1,46 +1,28 @@
-#![allow(unused_imports, dead_code)]
 //! Rust orchestration for Format 1 write-buffer PG hooks (`r3_b_*`, replacing `f1_pg_wbuf.c`).
-#![allow(unused_imports, dead_code)]
 
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
+use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
-    CpgCall, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_mcxt_create, sift_cpg_now_ts,
-    sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_close, sift_cpg_rel_indrelid,
+    CpgCall, sift_cpg_dir_free, sift_cpg_mcxt_create, sift_cpg_now_ts, sift_cpg_palloc,
+    sift_cpg_pfree, sift_cpg_rel_close,
 };
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
-use crate::lane::lane::{
-    sift_lane_npages, sift_rs_f1_lane_blocks, sift_rs_f1_lane_refresh, sift_rs_f1_lane_verify,
-};
-use crate::lane::write::sift_lane_read_header;
+use crate::lane::lane::{sift_lane_npages, sift_rs_f1_lane_blocks, sift_rs_f1_lane_verify};
 use crate::leaf::maintenance_callbacks::{b2_op, b2_q};
 use crate::leaf::rollup_callbacks::{b3_op, b3_q, b3_spin};
-use crate::leaf::segment_callbacks::{b1_op, sift_r3_dir_segs_raw_ptr};
-use crate::table::col::api::{SiftColDef, SiftColSchema};
-use crate::table::col::dict::SiftColValueC;
-use crate::tomb::journal::{
-    sift_rs_f1_lane_bulkdelete, sift_rs_f1_lane_iter_init, sift_rs_f1_lane_iter_next,
-};
+use crate::table::col::api::SiftColSchema;
+use crate::tomb::journal::sift_rs_f1_lane_bulkdelete;
 use crate::wbuf::SiftSegEntryC;
-use crate::wbuf::arena::{
-    ARENA_PAGE, ARENA_SEG_PAGES, ARENA_SLOTS, ArenaC, sift_rs_wbuf_arena_full,
-    sift_rs_wbuf_arena_put,
-};
-use crate::wbuf::core_wbuf::{sift_rs_cwbuf_invalidate_plans, sift_rs_wbuf_encode_row};
+use crate::wbuf::arena::{ARENA_PAGE, ARENA_SEG_PAGES, ArenaC, sift_rs_wbuf_arena_full};
 use crate::wbuf::lookup::{
     sift_rs_wbuf_collect_rows, sift_rs_wbuf_flag_row, sift_rs_wbuf_verify_page,
-};
-use crate::wbuf::{
-    ARENA_GONE, RefRowC, SIFT_COL_FORMAT_REFBUF, SIFT_COLR_CONT, SiftCWbufHintC, SiftCWbufReaderC,
-    SiftLaneIterC, WbufKeyC, wbuf_hs, wbuf_room,
 };
 
 use crate::leaf::write_buffer_hooks::*;
@@ -50,9 +32,7 @@ pub(crate) unsafe fn r3_b_tuplesort_begin_try(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 0;
-    c.i[1] = i64::from(budget_kb);
+    let mut c = CpgCall::default().i(0, 0).i(1, i64::from(budget_kb));
     let st = unsafe { b3_op(125, &mut c, err) };
     if st == SiftStatus::Ok {
         unsafe { *out = c.u[0] as usize as *mut c_void };
@@ -64,21 +44,18 @@ pub(crate) unsafe fn r3_b_tuplesort_put_try(
     ts: *mut c_void,
     rec: *const u8,
     len: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 1;
-    c.p[0] = ts;
-    c.p[1] = rec.cast_mut().cast();
-    c.u[0] = len as u64;
-    unsafe { b3_op(125, &mut c, err) }
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b3_op, 125,
+        i[0] = 1,
+        p[0] = ts,
+        p[1] = rec.cast_mut().cast(),
+        u[0] = len as u64
+    )
+    .map(|_| ())
 }
 
-pub(crate) unsafe fn r3_b_tuplesort_sort_try(ts: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 2;
-    c.p[0] = ts;
-    unsafe { b3_op(125, &mut c, err) }
+pub(crate) unsafe fn r3_b_tuplesort_sort_try(ts: *mut c_void) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b3_op, 125, i[0] = 2, p[0] = ts).map(|_| ())
 }
 
 pub(crate) unsafe fn r3_b_tuplesort_get_try(
@@ -88,9 +65,7 @@ pub(crate) unsafe fn r3_b_tuplesort_get_try(
     got_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 3;
-    c.p[0] = ts;
+    let mut c = CpgCall::default().i(0, 3).p(0, ts);
     let st = unsafe { b3_op(125, &mut c, err) };
     if st == SiftStatus::Ok {
         let got = c.u[0] != 0;
@@ -107,18 +82,12 @@ pub(crate) unsafe fn r3_b_tuplesort_get_try(
 
 pub(crate) unsafe fn r3_b_tuplesort_rescan_try(
     ts: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 4;
-    c.p[0] = ts;
-    unsafe { b3_op(125, &mut c, err) }
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b3_op, 125, i[0] = 4, p[0] = ts).map(|_| ())
 }
 
 pub(crate) unsafe fn r3_b_tuplesort_end_try(ts: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 5;
-    c.p[0] = ts;
+    let mut c = CpgCall::default().i(0, 5).p(0, ts);
     unsafe { b3_op(125, &mut c, err) }
 }
 
@@ -128,10 +97,10 @@ pub(crate) unsafe fn r3_b_cbatch_create_try(
     out: *mut *mut SiftColBatchC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 0;
-    c.p[0] = cx.cast();
-    c.p[1] = schema.cast_mut().cast();
+    let mut c = CpgCall::default()
+        .i(0, 0)
+        .p(0, cx.cast())
+        .p(1, schema.cast_mut().cast());
     let st = unsafe { b3_op(126, &mut c, err) };
     if st == SiftStatus::Ok {
         unsafe { *out = c.u[0] as usize as *mut SiftColBatchC };
@@ -142,13 +111,8 @@ pub(crate) unsafe fn r3_b_cbatch_create_try(
 pub(crate) unsafe fn r3_b_cbatch_reset_try(
     b: *mut SiftColBatchC,
     sb: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 1;
-    c.p[0] = b.cast();
-    c.u[0] = u64::from(sb);
-    unsafe { b3_op(126, &mut c, err) }
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b3_op, 126, i[0] = 1, p[0] = b.cast(), u[0] = u64::from(sb)).map(|_| ())
 }
 
 pub(crate) unsafe fn r3_b_cbatch_add_try(
@@ -156,10 +120,10 @@ pub(crate) unsafe fn r3_b_cbatch_add_try(
     row: *const SiftColRowC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 2;
-    c.p[0] = b.cast();
-    c.p[1] = row.cast_mut().cast();
+    let mut c = CpgCall::default()
+        .i(0, 2)
+        .p(0, b.cast())
+        .p(1, row.cast_mut().cast());
     unsafe { b3_op(126, &mut c, err) }
 }
 
@@ -167,14 +131,14 @@ pub(crate) unsafe fn r3_b_cbatch_mark_dead_try(
     b: *mut SiftColBatchC,
     keys: *const u64,
     n: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 3;
-    c.p[0] = b.cast();
-    c.p[1] = keys.cast_mut().cast();
-    c.i[1] = i64::from(n);
-    unsafe { b3_op(126, &mut c, err) }
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b3_op, 126,
+        i[0] = 3,
+        p[0] = b.cast(),
+        p[1] = keys.cast_mut().cast(),
+        i[1] = i64::from(n)
+    )
+    .map(|_| ())
 }
 
 pub(crate) unsafe fn r3_b_cache_create_context_try(
@@ -182,9 +146,7 @@ pub(crate) unsafe fn r3_b_cache_create_context_try(
     out: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 12;
-    c.p[0] = name.cast_mut().cast();
+    let mut c = CpgCall::default().i(0, 12).p(0, name.cast_mut().cast());
     let st = unsafe { b3_op(95, &mut c, err) };
     if st == SiftStatus::Ok {
         unsafe { *out = c.u[0] as usize as *mut HostMemCtx };
@@ -194,23 +156,18 @@ pub(crate) unsafe fn r3_b_cache_create_context_try(
 
 #[inline]
 pub(crate) unsafe extern "C" fn r3_b_cache_register_lookup() {
-    let mut q = CpgCall::default();
-    q.i[0] = 16;
-    q.i[1] = 1;
+    let mut q = CpgCall::default().i(0, 16).i(1, 1);
     unsafe { b3_q(17, &mut q) };
 }
 
 #[inline]
 pub(crate) unsafe extern "C" fn r3_b_cache_register_sets() {
-    let mut q = CpgCall::default();
-    q.i[0] = 16;
-    q.i[1] = 2;
+    let mut q = CpgCall::default().i(0, 16).i(1, 2);
     unsafe { b3_q(17, &mut q) };
 }
 
 pub(crate) unsafe fn r3_b_cache_commit_try(out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 5;
+    let mut c = CpgCall::default().i(0, 5);
     let st = unsafe { b3_op(126, &mut c, err) };
     if st == SiftStatus::Ok {
         unsafe { *out = c.u[0] != 0 };
@@ -229,16 +186,9 @@ pub(crate) unsafe fn r3_b_allocset_cache_try(
 
 pub(crate) unsafe fn r3_b_gen_context_create_try(
     _name: *const c_char,
-    out: *mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 7;
-    let st = unsafe { b3_op(126, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.u[0] as usize as *mut HostMemCtx };
-    }
-    st
+) -> Result<*mut HostMemCtx, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b3_op, 126, i[0] = 7)?;
+    Ok(c.u[0] as usize as *mut HostMemCtx)
 }
 
 #[inline]
@@ -397,46 +347,28 @@ pub(crate) unsafe fn r3_b_historic_snapshot_active() -> bool {
 pub(crate) unsafe fn r3_b_relid_by_filenumber_try(
     spc: u32,
     relnum: u32,
-    out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 0;
-    c.u[0] = u64::from(spc);
-    c.u[1] = u64::from(relnum);
-    let st = unsafe { b3_op(127, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.u[0] as u32 };
-    }
-    st
+) -> Result<u32, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b3_op, 127, i[0] = 0, u[0] = u64::from(spc), u[1] = u64::from(relnum))?;
+    Ok(c.u[0] as u32)
 }
 
-pub(crate) unsafe fn r3_b_reloid_exists_try(
-    oid: u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.u[0] = u64::from(oid);
-    let st = unsafe { b2_op(147, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.u[0] != 0 };
-    }
-    st
+pub(crate) unsafe fn r3_b_reloid_exists_try(oid: u32) -> Result<bool, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b2_op, 147, u[0] = u64::from(oid))?;
+    Ok(c.u[0] != 0)
 }
 
 pub(crate) unsafe fn r3_b_pend_check_slots_try(
     index: *mut c_void,
     rows: *const u8,
     total: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 9;
-    c.p[0] = index;
-    c.p[1] = rows.cast_mut().cast();
-    c.u[0] = total as u64;
-    unsafe { b3_op(126, &mut c, err) }
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b3_op, 126,
+        i[0] = 9,
+        p[0] = index,
+        p[1] = rows.cast_mut().cast(),
+        u[0] = total as u64
+    )
+    .map(|_| ())
 }
 
 pub(crate) unsafe fn r3_b_seal_limit_try(
@@ -486,14 +418,14 @@ pub(crate) unsafe fn r3_b_lane_seal_try(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 10;
-    c.p[0] = index;
-    c.b[0] = force;
-    c.b[1] = quarter;
-    c.u[0] = hs as u64;
-    c.u[1] = u64::from(format);
-    c.u[2] = u64::from(limit);
+    let mut c = CpgCall::default()
+        .i(0, 10)
+        .p(0, index)
+        .b(0, force)
+        .b(1, quarter)
+        .u(0, hs as u64)
+        .u(1, u64::from(format))
+        .u(2, u64::from(limit));
     let st = unsafe { b3_op(123, &mut c, err) };
     if st == SiftStatus::Ok {
         unsafe { *out = c.u[0] };
@@ -508,11 +440,11 @@ pub(crate) unsafe fn r3_b_lane_rotate_try(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 11;
-    c.p[0] = index;
-    c.u[0] = hs as u64;
-    c.u[1] = u64::from(format);
+    let mut c = CpgCall::default()
+        .i(0, 11)
+        .p(0, index)
+        .u(0, hs as u64)
+        .u(1, u64::from(format));
     let st = unsafe { b3_op(123, &mut c, err) };
     if st == SiftStatus::Ok {
         unsafe { *out = c.u[0] };
@@ -530,9 +462,7 @@ pub(crate) unsafe fn r3_b_lane_flag_sealed_try(
 
 #[inline]
 pub(crate) unsafe fn r3_b_page_lsn(page: *const u8) -> u64 {
-    let mut q = CpgCall::default();
-    q.i[0] = 16;
-    q.p[0] = page.cast_mut().cast();
+    let mut q = CpgCall::default().i(0, 16).p(0, page.cast_mut().cast());
     unsafe { b3_q(18, &mut q) }
 }
 
@@ -541,47 +471,27 @@ pub(crate) unsafe fn r3_b_read_wbuf_page_try(
     blk: u32,
     seg_gen: u64,
     page_copy: *mut u8,
-    lsn_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 13;
-    c.p[0] = index;
-    c.p[1] = page_copy.cast();
-    c.u[0] = u64::from(blk);
-    c.u[1] = seg_gen;
-    let st = unsafe { b3_op(123, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *lsn_out = c.u[2] };
-    }
-    st
+) -> Result<u64, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b3_op, 123,
+        i[0] = 13,
+        p[0] = index,
+        p[1] = page_copy.cast(),
+        u[0] = u64::from(blk),
+        u[1] = seg_gen)?;
+    Ok(c.u[2])
 }
 
-pub(crate) unsafe fn r3_b_arena_get_try(out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 2;
-    c.u[0] = size_of::<ArenaC>() as u64;
-    let st = unsafe { b3_op(127, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.u[0] as usize as *mut c_void };
-    }
-    st
+pub(crate) unsafe fn r3_b_arena_get_try() -> Result<*mut c_void, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b3_op, 127, i[0] = 2, u[0] = size_of::<ArenaC>() as u64)?;
+    Ok(c.u[0] as usize as *mut c_void)
 }
 
-pub(crate) unsafe fn r3_b_arena_seg_map_try(
-    idx: c_int,
-    out: *mut *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 3;
-    c.i[1] = i64::from(idx);
-    c.u[0] = (ARENA_SEG_PAGES * ARENA_PAGE) as u64;
-    let st = unsafe { b3_op(127, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.u[0] as usize as *mut u8 };
-    }
-    st
+pub(crate) unsafe fn r3_b_arena_seg_map_try(idx: c_int) -> Result<*mut u8, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b3_op, 127,
+        i[0] = 3,
+        i[1] = i64::from(idx),
+        u[0] = (ARENA_SEG_PAGES * ARENA_PAGE) as u64)?;
+    Ok(c.u[0] as usize as *mut u8)
 }
 
 pub(crate) unsafe fn r3_b_arena_seg_unmap(idx: c_int) {
@@ -606,9 +516,7 @@ pub(crate) unsafe fn r3_b_arena_cv_prepare(a: *mut c_void) {
 }
 
 pub(crate) unsafe fn r3_b_arena_cv_sleep_try(a: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 4;
-    c.p[0] = a;
+    let mut c = CpgCall::default().i(0, 4).p(0, a);
     unsafe { b3_op(127, &mut c, err) }
 }
 
@@ -625,8 +533,7 @@ pub(crate) unsafe fn r3_b_arena_cv_broadcast(a: *mut c_void) {
 
 #[inline]
 pub(crate) unsafe fn r3_b_arena_register_exit() {
-    let mut q = CpgCall::default();
-    q.i[0] = 20;
+    let mut q = CpgCall::default().i(0, 20);
     unsafe { b3_q(18, &mut q) };
 }
 
@@ -659,8 +566,7 @@ pub(crate) unsafe fn r3_b_ts_diff_exceeds(start: i64, stop: i64, ms: i64) -> boo
 }
 
 pub(crate) unsafe fn r3_b_shm_log_grow_refused() {
-    let mut c = CpgCall::default();
-    c.i[0] = 7;
+    let mut c = CpgCall::default().i(0, 7);
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe { b3_op(127, &mut c, &mut eb) };
 }
@@ -672,10 +578,10 @@ pub(crate) unsafe fn r3_b_arena_slot_alive_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 5;
-    c.u[0] = u64::from(indexoid);
-    c.u[1] = u64::from(relnum);
+    let mut c = CpgCall::default()
+        .i(0, 5)
+        .u(0, u64::from(indexoid))
+        .u(1, u64::from(relnum));
     let st = unsafe { b3_op(127, &mut c, err) };
     if st != SiftStatus::Ok {
         return st;
@@ -713,9 +619,7 @@ pub(crate) unsafe fn r3_b_db_exists_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 13;
-    c.u[0] = u64::from(db);
+    let mut c = CpgCall::default().i(0, 13).u(0, u64::from(db));
     let st = unsafe { b3_op(95, &mut c, err) };
     if st == SiftStatus::Ok {
         unsafe { *out = c.u[0] != 0 };
@@ -723,16 +627,12 @@ pub(crate) unsafe fn r3_b_db_exists_try(
     st
 }
 
-pub(crate) unsafe fn r3_b_arena_gc_seal_try(indexoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 6;
-    c.u[0] = u64::from(indexoid);
-    unsafe { b3_op(127, &mut c, err) }
+pub(crate) unsafe fn r3_b_arena_gc_seal_try(indexoid: u32) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b3_op, 127, i[0] = 6, u[0] = u64::from(indexoid)).map(|_| ())
 }
 
 #[inline]
 pub(crate) unsafe fn r3_b_written_ring_slot() -> u32 {
-    let mut q = CpgCall::default();
-    q.i[0] = 21;
+    let mut q = CpgCall::default().i(0, 21);
     unsafe { b3_q(18, &mut q) as u32 }
 }

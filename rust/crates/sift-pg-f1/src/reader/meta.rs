@@ -1,5 +1,6 @@
 //! Live C-ABI cutover for `src/col/f1/reader_meta.c`.
 
+use crate::common::host_out;
 use crate::guard::host_try;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -110,18 +111,8 @@ unsafe fn path_below(
             || ch == b'#'
         {
             if !cur.is_empty() {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: `cur` bytes are valid; appends a PG String node.
-                    unsafe {
-                        r3_a_list_append_str_try(
-                            keys,
-                            cur.as_ptr().cast(),
-                            cur.len(),
-                            &mut keys,
-                            eb,
-                        )
-                    }
-                })?;
+                // SAFETY: `cur` bytes are valid; appends a PG String node.
+                keys = unsafe { r3_a_list_append_str_try(keys, cur.as_ptr().cast(), cur.len()) }?;
                 cur.clear();
             }
             if ch == b'[' || ch == b'#' {
@@ -136,10 +127,8 @@ unsafe fn path_below(
         }
     }
     if !cur.is_empty() {
-        crate::guard::host_try(|eb| {
-            // SAFETY: `cur` bytes are valid; appends a PG String node.
-            unsafe { r3_a_list_append_str_try(keys, cur.as_ptr().cast(), cur.len(), &mut keys, eb) }
-        })?;
+        // SAFETY: `cur` bytes are valid; appends a PG String node.
+        keys = unsafe { r3_a_list_append_str_try(keys, cur.as_ptr().cast(), cur.len()) }?;
     }
     Ok(keys)
 }
@@ -206,11 +195,8 @@ pub(crate) unsafe fn src_def_leaf_impl(
     l.typid = if unsafe { leaf_hidden(def) } {
         0
     } else {
-        let mut t = 0u32;
-        crate::guard::host_try(|eb| {
-            // SAFETY: `desc`, `def`, `t`, `eb` are valid.
-            unsafe { r3_a_def_typid_try(desc, def, &mut t, eb) }
-        })?;
+        // SAFETY: `desc`, `def`, `t` are valid.
+        let t = unsafe { r3_a_def_typid_try(desc, def) }?;
         t
     };
     // SAFETY: `def` is valid.
@@ -228,11 +214,8 @@ pub(crate) unsafe fn src_def_leaf_impl(
     l.shape = unsafe { r3_a_def_shape(def) };
     // SAFETY: `def` is valid.
     l.wtypid = if unsafe { r3_a_def_lane_tested(def) } {
-        let mut t = 0u32;
-        crate::guard::host_try(|eb| {
-            // SAFETY: `desc`, `def`, `t`, `eb` are valid.
-            unsafe { r3_a_def_typid_try(desc, def, &mut t, eb) }
-        })?;
+        // SAFETY: `desc`, `def`, `t` are valid.
+        let t = unsafe { r3_a_def_typid_try(desc, def) }?;
         t
     } else {
         0
@@ -268,19 +251,14 @@ pub(crate) unsafe fn src_def_leaf_impl(
             // SAFETY: `def.path` and `att_ptr` are valid C strings.
             l.path = unsafe { path_below(def.path, att_ptr)? };
         } else if (def.flags & SIFT_COLD_SCOPE) != 0 {
-            let mut list: *mut c_void = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                // SAFETY: appends a single String node.
-                unsafe {
-                    r3_a_list_append_str_try(
-                        list,
-                        path_bytes.as_ptr().cast(),
-                        path_bytes.len(),
-                        &mut list,
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: appends a single String node.
+            let list = unsafe {
+                r3_a_list_append_str_try(
+                    ptr::null_mut(),
+                    path_bytes.as_ptr().cast(),
+                    path_bytes.len(),
+                )
+            }?;
             l.path = list;
         }
         if is_map {
@@ -327,20 +305,17 @@ pub(crate) unsafe fn sift_rs_src_def_leaf(
 unsafe fn idx_layout_build(index: *mut c_void) -> Result<*mut SiftSrcLayoutC, SiftError> {
     let (mut heapoid, mut natts, mut ncols): (u32, c_int, c_int) = (0, 0, 0);
     let mut cols: *const SiftColDef = ptr::null();
-    let mut tupdesc: *const c_void = ptr::null();
-    crate::guard::host_try(|eb| {
-        // SAFETY: `index` is a valid PG Relation.
-        unsafe {
-            r3_a_index_meta_copy_try(
-                index,
-                &mut heapoid,
-                &mut natts,
-                &mut ncols,
-                &mut cols,
-                &mut tupdesc,
-                eb,
-            )
-        }
+    // SAFETY: `index` is a valid PG Relation.
+    let tupdesc: *const c_void = host_out(ptr::null(), |output, err| unsafe {
+        r3_a_index_meta_copy_try(
+            index,
+            &mut heapoid,
+            &mut natts,
+            &mut ncols,
+            &mut cols,
+            output,
+            err,
+        )
     })?;
     // SAFETY: allocates in `CurrentMemoryContext`.
     let lay =
@@ -353,9 +328,8 @@ unsafe fn idx_layout_build(index: *mut c_void) -> Result<*mut SiftSrcLayoutC, Si
         (*lay).natts = natts;
         let mut attexprs: *mut c_void = ptr::null_mut();
         for a in 1..=natts {
-            let mut expr: *mut c_void = ptr::null_mut();
-            host_try(|eb| r3_a_col_att_expr_try(index, a, &mut expr, eb))?;
-            host_try(|eb| r3_a_list_append_ptr_try(attexprs, expr, &mut attexprs, eb))?;
+            let expr = r3_a_col_att_expr_try(index, a)?;
+            attexprs = r3_a_list_append_ptr_try(attexprs, expr)?;
         }
         (*lay).attexprs = attexprs;
         (*lay).nleaves = ncols;

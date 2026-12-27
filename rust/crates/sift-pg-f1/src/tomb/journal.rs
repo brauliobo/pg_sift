@@ -1,6 +1,7 @@
 //! Live C-ABI cutover for pair-journal directory walk, journal validation, and lane
 //! iterator / bulkdelete operations (`src/core/f1/lane_tomb_pg*.c`), backed by `sift-maint::tomb_ops`.
 
+use crate::common::host_out;
 use crate::store::shims::{
     sift_f1lt_check_interrupts_try, sift_f1lt_copy_data_page_try, sift_f1lt_jdir_read_page_try,
     sift_f1lt_journal_test_note, sift_f1lt_lane_blocks_try, sift_f1lt_lane_bulkdelete_page_try,
@@ -194,9 +195,10 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin(
                 host_try(|eb| sift_f1lt_check_interrupts_try(eb))?;
                 vis = vis.saturating_add(1);
                 if vis > 4096 {
-                    let mut nblks = 0u32;
                     // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-                    host_try(|eb| unsafe { sift_f1lt_rel_nblocks_try(rel, &mut nblks, eb) })?;
+                    let nblks = host_out(0u32, |output, err| unsafe {
+                        sift_f1lt_rel_nblocks_try(rel, output, err)
+                    })?;
                     if chain_step_is_cycle(vis, nblks, 4096) {
                         return Err(tomb_corrupt(
                             rel,
@@ -204,21 +206,18 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin(
                         ));
                     }
                 }
-                let mut snap = CPjdirPageSnapshot::default();
-                host_try(|eb| {
-                    // SAFETY: reads validated pjdir page entries from `pg.dir_pos..nrecs`.
-                    unsafe {
-                        sift_f1lt_jdir_read_page_try(
-                            rel,
-                            t.generation,
-                            blk,
-                            pg.dir_pos,
-                            tmp_ents.as_mut_ptr(),
-                            tmp_ents.len() as u16,
-                            &mut snap,
-                            eb,
-                        )
-                    }
+                // SAFETY: reads validated pjdir page entries from `pg.dir_pos..nrecs`.
+                let snap = host_out(CPjdirPageSnapshot::default(), |output, err| unsafe {
+                    sift_f1lt_jdir_read_page_try(
+                        rel,
+                        t.generation,
+                        blk,
+                        pg.dir_pos,
+                        tmp_ents.as_mut_ptr(),
+                        tmp_ents.len() as u16,
+                        output,
+                        err,
+                    )
                 })?;
                 let count = snap.nrecs.saturating_sub(pg.dir_pos) as usize;
                 for item in tmp_ents.iter().take(count) {
@@ -288,9 +287,10 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
             let bad_ord = if w.block == INVALID_BLOCK_NUMBER {
                 true
             } else if w.ordinal > 4096 {
-                let mut nblks = 0u32;
                 // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-                host_try(|eb| unsafe { sift_f1lt_rel_nblocks_try(w.rel, &mut nblks, eb) })?;
+                let nblks = host_out(0u32, |output, err| unsafe {
+                    sift_f1lt_rel_nblocks_try(w.rel, output, err)
+                })?;
                 chain_step_is_cycle(w.ordinal, nblks, 4096)
             } else {
                 false
@@ -306,21 +306,18 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
             let mut sum = slot.sum;
             if !have && w.dir_blk != INVALID_BLOCK_NUMBER {
                 let mut single = CPairJournalPageSummaryV1::default();
-                let mut snap = CPjdirPageSnapshot::default();
-                host_try(|eb| {
-                    // SAFETY: reads 1 entry at `w.dir_pos` from `w.dir_blk`.
-                    unsafe {
-                        sift_f1lt_jdir_read_page_try(
-                            w.rel,
-                            w.generation,
-                            w.dir_blk,
-                            w.dir_pos,
-                            &mut single,
-                            1,
-                            &mut snap,
-                            eb,
-                        )
-                    }
+                // SAFETY: reads 1 entry at `w.dir_pos` from `w.dir_blk`.
+                let snap = host_out(CPjdirPageSnapshot::default(), |output, err| unsafe {
+                    sift_f1lt_jdir_read_page_try(
+                        w.rel,
+                        w.generation,
+                        w.dir_blk,
+                        w.dir_pos,
+                        &mut single,
+                        1,
+                        output,
+                        err,
+                    )
                 })?;
                 if w.dir_pos >= snap.nrecs {
                     w.dir_blk = snap.next;
@@ -401,9 +398,10 @@ pub(crate) unsafe fn sift_rs_f1_lane_iter_init(
     ffi_guard!(err, {
         // SAFETY: `it` is valid.
         let iter = unsafe { it.as_mut() }.ok_or_else(|| invariant_err("null lane iter"))?;
-        let mut hdr = CSiftWbufHeaderData::default();
         // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-        host_try(|eb| unsafe { sift_f1lt_read_wbuf_hdr_try(index, entry, &mut hdr, eb) })?;
+        let hdr = host_out(CSiftWbufHeaderData::default(), |output, err| unsafe {
+            sift_f1lt_read_wbuf_hdr_try(index, entry, output, err)
+        })?;
         *iter = CSiftLaneIter {
             index,
             entry,
@@ -506,10 +504,9 @@ pub(crate) unsafe fn sift_rs_f1_lane_bulkdelete(
         // SAFETY: `entry` is valid.
         let seg = unsafe { entry.as_ref() }.ok_or_else(|| invariant_err("null seg entry"))?;
         let mut nb: c_int = 0;
-        let mut blks_ptr: *mut u32 = ptr::null_mut();
         // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-        host_try(|eb| unsafe {
-            sift_f1lt_lane_blocks_try(index, entry, &mut nb, &mut blks_ptr, eb)
+        let blks_ptr: *mut u32 = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_f1lt_lane_blocks_try(index, entry, &mut nb, output, err)
         })?;
         let cap = (SIFT_PAGE_PAYLOAD / minrec.max(1)).max(1);
         let mut offs = vec![0usize; cap];

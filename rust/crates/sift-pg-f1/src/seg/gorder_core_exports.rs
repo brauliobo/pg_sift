@@ -28,24 +28,19 @@ pub unsafe extern "C" fn sift_rs_cseg_gorder_slot(
     })
 }
 
-/// FFI entrypoint for `seg_gord_probe_ok`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_seg_gord_probe_ok(
+pub unsafe fn sift_rs_seg_gord_probe_ok(
     seg: *mut SiftColSegmentC,
     g: *mut GOrdLeafC,
     col: c_int,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_probe_ok_impl`.
-        let ok = unsafe { seg_gord_probe_ok_impl(seg, g, col)? };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = ok };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_probe_ok_impl`.
+    let ok = unsafe { seg_gord_probe_ok_impl(seg, g, col)? };
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = ok };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_gorder`.
@@ -157,26 +152,21 @@ pub(crate) unsafe fn sift_rs_cseg_gorder_fill(
     })
 }
 
-/// FFI entrypoint for `sift_cseg_gorder_chunk`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_cseg_gorder_chunk(
+pub(crate) unsafe fn sift_rs_cseg_gorder_chunk(
     seg: *mut SiftColSegmentC,
     col: c_int,
     c: u32,
     key: *mut i64,
     addr: *mut u64,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_gorder_head_impl`.
-        let n = unsafe { cseg_gorder_head_impl(seg, col, c, u32::MAX, key, addr)? };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = n };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_gorder_head_impl`.
+    let n = unsafe { cseg_gorder_head_impl(seg, col, c, u32::MAX, key, addr)? };
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = n };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_gorder_group`.
@@ -248,23 +238,18 @@ pub unsafe extern "C" fn sift_rs_cseg_gorder_ngroups(
     })
 }
 
-/// FFI entrypoint for `seg_gord_grp_read`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_seg_gord_grp_read(
+pub unsafe fn sift_rs_seg_gord_grp_read(
     seg: *mut SiftColSegmentC,
     g: *mut GOrdLeafC,
     col: c_int,
     i: u32,
     n: u32,
     out: *mut SiftCGOrdGrpC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_grp_read_impl`.
-        unsafe { seg_gord_grp_read_impl(seg, g, col, i, n, out) }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_grp_read_impl`.
+    unsafe { seg_gord_grp_read_impl(seg, g, col, i, n, out) }
 }
 
 /// FFI entrypoint for `sift_cseg_gorder_group_at`.

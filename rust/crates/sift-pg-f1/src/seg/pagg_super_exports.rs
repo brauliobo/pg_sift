@@ -1,6 +1,7 @@
 //! Format 1 segment superunits, key groups, page masks, and superblock spans — FFI entrypoints
 //! (`seg/pagg.c` part 2 FFI).
 
+use crate::seg::seg_core::seg_read_impl;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -17,7 +18,7 @@ use crate::seg::pagg_super::{
     super_dset_mask_impl, super_has_rollup_impl, super_header, super_leaf_ok, super_pm_off,
     super_range_impl, super_sets_part, unit_pagemasks_impl,
 };
-use crate::seg::{SiftColSegmentC, seg_corrupt, seg_sec_ref, sift_r3_seg_read};
+use crate::seg::{SiftColSegmentC, seg_corrupt, seg_sec_ref};
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR};
 use crate::table::host_helpers::host_alloc;
 
@@ -326,10 +327,8 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_super_agg(
                 + super_pm_off(hr)
                 + u64::from(s.nsb) * (SIFT_PAGEMASK_WORDS as u64) * 8
                 + slot * (bytes as u64);
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads `bytes` into `blk`.
-                unsafe { sift_r3_seg_read(seg, off, bytes, blk.cast(), eb) }
-            })?;
+            // SAFETY: reads `bytes` into `blk`.
+            unsafe { seg_read_impl(seg, off, bytes, blk.cast()) }?;
             for i in 0..nsu {
                 // SAFETY: `i < nsu`.
                 let l = unsafe { &*blk.add(i) };
@@ -570,66 +569,56 @@ pub unsafe extern "C" fn sift_rs_cseg_super_has_rollup(
     })
 }
 
-/// FFI entrypoint for `sift_cseg_super_sets_count`.
-///
 /// # Safety
 /// `seg`, `groups`, `units`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_super_sets_count(
+pub unsafe fn sift_rs_cseg_super_sets_count(
     seg: *mut SiftColSegmentC,
     groups: *mut u32,
     units: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut g = 0u32;
-        let mut u = 0u32;
-        // SAFETY: counts groups with sets.
-        let nsu = unsafe { cseg_super_count_impl(seg)? };
-        for k in 0..nsu {
-            // SAFETY: checks group `k`.
-            if unsafe { super_dset_mask_impl(seg, k)? } != 0 {
-                g += 1;
-                // SAFETY: `pv.sgn` has `nsu` entries for keyed superunits.
-                u += unsafe { *(*(*seg).priv_ptr).sgn.add(k as usize) };
-            }
+) -> Result<(), sift_host::SiftError> {
+    let mut g = 0u32;
+    let mut u = 0u32;
+    // SAFETY: counts groups with sets.
+    let nsu = unsafe { cseg_super_count_impl(seg)? };
+    for k in 0..nsu {
+        // SAFETY: checks group `k`.
+        if unsafe { super_dset_mask_impl(seg, k)? } != 0 {
+            g += 1;
+            // SAFETY: `pv.sgn` has `nsu` entries for keyed superunits.
+            u += unsafe { *(*(*seg).priv_ptr).sgn.add(k as usize) };
         }
-        // SAFETY: writes outputs.
-        unsafe {
-            *groups = g;
-            *units = u;
-        }
-        Ok(())
-    })
+    }
+    // SAFETY: writes outputs.
+    unsafe {
+        *groups = g;
+        *units = u;
+    }
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_super_rollups`.
-///
 /// # Safety
 /// `seg`, `groups`, `units`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_super_rollups(
+pub unsafe fn sift_rs_cseg_super_rollups(
     seg: *mut SiftColSegmentC,
     groups: *mut u32,
     units: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut g = 0u32;
-        let mut u = 0u32;
-        // SAFETY: counts groups with rollups.
-        let nsu = unsafe { cseg_super_count_impl(seg)? };
-        for k in 0..nsu {
-            // SAFETY: checks group `k`.
-            if unsafe { super_has_rollup_impl(seg, k)? } {
-                g += 1;
-                // SAFETY: `pv.sgn` has `nsu` entries for keyed superunits.
-                u += unsafe { *(*(*seg).priv_ptr).sgn.add(k as usize) };
-            }
+) -> Result<(), sift_host::SiftError> {
+    let mut g = 0u32;
+    let mut u = 0u32;
+    // SAFETY: counts groups with rollups.
+    let nsu = unsafe { cseg_super_count_impl(seg)? };
+    for k in 0..nsu {
+        // SAFETY: checks group `k`.
+        if unsafe { super_has_rollup_impl(seg, k)? } {
+            g += 1;
+            // SAFETY: `pv.sgn` has `nsu` entries for keyed superunits.
+            u += unsafe { *(*(*seg).priv_ptr).sgn.add(k as usize) };
         }
-        // SAFETY: writes outputs.
-        unsafe {
-            *groups = g;
-            *units = u;
-        }
-        Ok(())
-    })
+    }
+    // SAFETY: writes outputs.
+    unsafe {
+        *groups = g;
+        *units = u;
+    }
+    Ok(())
 }

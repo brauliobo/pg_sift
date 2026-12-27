@@ -743,29 +743,26 @@ pub(crate) unsafe fn sift_rs_f1_scan_next_ver(
     scan: *mut c_void,
     rv_out: *mut CSiftTblRowVer,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `rs` is a valid `F1ScanEngine`.
-        let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
-        let mut host = PgF1ScanHost {
-            scan,
-            slot: ptr::null_mut(),
-            extra: ptr::null_mut(),
-        };
-        let res = eng.next_version(&mut host)?;
-        if let Some(rv) = res {
-            // SAFETY: caller provides writable `rv_out` and `found_out`.
-            unsafe {
-                *rv_out = rv_to_c(&rv);
-                *found_out = true;
-            }
-        } else {
-            // SAFETY: caller provides writable `found_out`.
-            unsafe { *found_out = false };
+) -> Result<(), SiftError> {
+    // SAFETY: `rs` is a valid `F1ScanEngine`.
+    let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
+    let mut host = PgF1ScanHost {
+        scan,
+        slot: ptr::null_mut(),
+        extra: ptr::null_mut(),
+    };
+    let res = eng.next_version(&mut host)?;
+    if let Some(rv) = res {
+        // SAFETY: caller provides writable `rv_out` and `found_out`.
+        unsafe {
+            *rv_out = rv_to_c(&rv);
+            *found_out = true;
         }
-        Ok(())
-    })
+    } else {
+        // SAFETY: caller provides writable `found_out`.
+        unsafe { *found_out = false };
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -776,21 +773,18 @@ pub(crate) unsafe fn sift_rs_f1_scan_getnextslot(
     slot: *mut c_void,
     fwd: bool,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `rs` is a valid `F1ScanEngine`.
-        let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
-        let mut host = PgF1ScanHost {
-            scan,
-            slot,
-            extra: ptr::null_mut(),
-        };
-        let found = eng.getnextslot(&mut host, fwd)?;
-        // SAFETY: caller provides writable `found_out`.
-        unsafe { *found_out = found };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `rs` is a valid `F1ScanEngine`.
+    let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
+    let mut host = PgF1ScanHost {
+        scan,
+        slot,
+        extra: ptr::null_mut(),
+    };
+    let found = eng.getnextslot(&mut host, fwd)?;
+    // SAFETY: caller provides writable `found_out`.
+    unsafe { *found_out = found };
+    Ok(())
 }
 
 /// # Safety
@@ -833,21 +827,18 @@ pub(crate) unsafe fn sift_rs_f1_scan_bitmap_emit(
     slot: *mut c_void,
     no_visible: bool,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `rs` is a valid `F1ScanEngine`.
-        let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
-        let mut host = PgF1ScanHost {
-            scan,
-            slot,
-            extra: ptr::null_mut(),
-        };
-        let found = eng.bitmap_emit(&mut host, no_visible)?;
-        // SAFETY: caller provides writable `found_out`.
-        unsafe { *found_out = found };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `rs` is a valid `F1ScanEngine`.
+    let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
+    let mut host = PgF1ScanHost {
+        scan,
+        slot,
+        extra: ptr::null_mut(),
+    };
+    let found = eng.bitmap_emit(&mut host, no_visible)?;
+    // SAFETY: caller provides writable `found_out`.
+    unsafe { *found_out = found };
+    Ok(())
 }
 
 /// # Safety

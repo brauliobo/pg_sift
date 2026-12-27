@@ -1,5 +1,6 @@
 //! Format 1 byte accounting (`src/col/f1/acct.c` cutover).
 
+use crate::common::host_out;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
@@ -106,10 +107,8 @@ fn add_segment(
 
     for (c, dict_c) in dicts.iter_mut().enumerate().take(ncols) {
         let mut stored: u64 = 0;
-        crate::guard::host_try(|eb_s| {
-            // SAFETY: `seg` is valid and `c < ncols`.
-            unsafe { sift_rs_cseg_dict_stored(seg, c as c_int, &mut stored, eb_s) }
-        })?;
+        // SAFETY: `seg` is valid and `c < ncols`.
+        unsafe { sift_rs_cseg_dict_stored(seg, c as c_int, &mut stored) }?;
         *dict_c += stored as i64;
         dict_total += stored as i64;
     }
@@ -128,26 +127,16 @@ fn add_segment(
         // SAFETY: `seg` is valid for all segment accounting helpers.
         unsafe { sift_rs_cseg_preagg_bytes(seg, &mut preagg_u, eb_s) }
     })?;
-    crate::guard::host_try(|eb_s| {
-        // SAFETY: `seg` is valid.
-        unsafe { sift_rs_cseg_point_bytes(seg, &mut point_u, eb_s) }
-    })?;
-    crate::guard::host_try(|eb_s| {
-        // SAFETY: `seg` is valid.
-        unsafe { sift_rs_cseg_gorder_bytes(seg, &mut gorder_u, eb_s) }
-    })?;
-    crate::guard::host_try(|eb_s| {
-        // SAFETY: `seg` is valid.
-        unsafe { sift_rs_cseg_set_bytes(seg, &mut sets_u, eb_s) }
-    })?;
-    crate::guard::host_try(|eb_s| {
-        // SAFETY: `seg` is valid.
-        unsafe { sift_rs_cseg_run_bytes(seg, &mut runs_u, eb_s) }
-    })?;
-    crate::guard::host_try(|eb_s| {
-        // SAFETY: `seg` is valid.
-        unsafe { sift_rs_cseg_hll_bytes(seg, &mut hlls_u, eb_s) }
-    })?;
+    // SAFETY: `seg` is valid.
+    unsafe { sift_rs_cseg_point_bytes(seg, &mut point_u) }?;
+    // SAFETY: `seg` is valid.
+    unsafe { sift_rs_cseg_gorder_bytes(seg, &mut gorder_u) }?;
+    // SAFETY: `seg` is valid.
+    unsafe { sift_rs_cseg_set_bytes(seg, &mut sets_u) }?;
+    // SAFETY: `seg` is valid.
+    unsafe { sift_rs_cseg_run_bytes(seg, &mut runs_u) }?;
+    // SAFETY: `seg` is valid.
+    unsafe { sift_rs_cseg_hll_bytes(seg, &mut hlls_u) }?;
     let (preagg_b, point_b, gorder_b, sets_b, runs_b, hlls_b) = (
         preagg_u as i64,
         point_u as i64,
@@ -157,10 +146,9 @@ fn add_segment(
         hlls_u as i64,
     );
     let mut net_at: u64 = 0;
-    let mut net_pages: u32 = 0;
-    crate::guard::host_try(|eb_s| {
-        // SAFETY: `seg` is valid.
-        unsafe { sift_rs_cseg_net_pages(seg, &mut net_at, &mut net_pages, eb_s) }
+    // SAFETY: `seg` is valid.
+    let net_pages: u32 = host_out(0, |output, err| unsafe {
+        sift_rs_cseg_net_pages(seg, &mut net_at, output, err)
     })?;
 
     s.preagg += preagg_b;

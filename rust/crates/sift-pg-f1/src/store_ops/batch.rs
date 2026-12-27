@@ -64,7 +64,7 @@ unsafe fn types_pass(sp: *mut SiftF1SrcC) -> Result<bool, SiftError> {
         let is_key = unsafe { (*tt).key };
         let mut ok = false;
         let st = if is_key {
-            // SAFETY: `s`, `tt`, `bits`, `eb` are valid.
+            // SAFETY: `s`, `tt`, `bits` are valid.
             unsafe { r3_a_src_filter_key_try(s, tt, bits, &mut ok, &mut eb) }
         } else {
             // SAFETY: `lay.leaf[tt.leaf]` is valid.
@@ -109,20 +109,14 @@ unsafe fn unit_next(sp: *mut SiftF1SrcC) -> Result<bool, SiftError> {
     loop {
         // SAFETY: resets per-unit MemoryContext.
         unsafe { sift_r3_mcxt_reset(unit_cx) };
-        let mut has_next = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: advances delta reader via `SIFT_HOST_TRY`.
-            unsafe { r3_a_delta_next_try(s, &mut has_next, eb) }
-        })?;
+        // SAFETY: advances delta reader via `SIFT_HOST_TRY`.
+        let has_next = unsafe { r3_a_delta_next_try(s) }?;
         if !has_next {
             return Ok(false);
         }
         if !cube.is_null() {
-            let mut handled = false;
-            crate::guard::host_try(|eb| {
-                // SAFETY: offers unit to cube sink via `SIFT_HOST_TRY`.
-                unsafe { r3_a_cube_offer_try(cube, rd, src, unit_ptr, &mut handled, eb) }
-            })?;
+            // SAFETY: offers unit to cube sink via `SIFT_HOST_TRY`.
+            let handled = unsafe { r3_a_cube_offer_try(cube, rd, src, unit_ptr) }?;
             if handled {
                 continue;
             }
@@ -130,31 +124,20 @@ unsafe fn unit_next(sp: *mut SiftF1SrcC) -> Result<bool, SiftError> {
         // SAFETY: reads `s->unit`.
         let unit = unsafe { *unit_ptr };
         if unit.nsu > 0 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: splits superunit via `SIFT_HOST_TRY`.
-                unsafe { r3_a_rd_split_try(rd, src, unit_ptr, eb) }
-            })?;
+            // SAFETY: splits superunit via `SIFT_HOST_TRY`.
+            unsafe { r3_a_rd_split_try(rd, src, unit_ptr) }?;
             continue;
         }
-        let mut bridge_ok = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks bridge unit pruning via `SIFT_HOST_TRY`.
-            unsafe { r3_a_src_bridge_unit_try(s, &mut bridge_ok, eb) }
-        })?;
+        // SAFETY: checks bridge unit pruning via `SIFT_HOST_TRY`.
+        let bridge_ok = unsafe { r3_a_src_bridge_unit_try(s) }?;
         if !bridge_ok {
             continue;
         }
         let nw = (unit.nrow as usize).div_ceil(64);
-        let mut bits: *mut u64 = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads delta liveness bits via `SIFT_HOST_TRY`.
-            unsafe { r3_a_delta_changes_try(s, unit.sb, &mut bits, eb) }
-        })?;
-        let mut vet_unit = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks `rd->vet_needed` via `SIFT_HOST_TRY`.
-            unsafe { r3_a_rd_vet_needed_try(rd, src, unit_ptr, &mut vet_unit, eb) }
-        })?;
+        // SAFETY: reads delta liveness bits via `SIFT_HOST_TRY`.
+        let bits = unsafe { r3_a_delta_changes_try(s, unit.sb) }?;
+        // SAFETY: checks `rd->vet_needed` via `SIFT_HOST_TRY`.
+        let vet_unit = unsafe { r3_a_rd_vet_needed_try(rd, src, unit_ptr) }?;
         // SAFETY: `sp` points to a valid `SiftF1Src`.
         unsafe {
             (*sp).bits = bits;
@@ -164,11 +147,8 @@ unsafe fn unit_next(sp: *mut SiftF1SrcC) -> Result<bool, SiftError> {
         if !unsafe { types_pass(sp)? } {
             continue;
         }
-        let mut text_ok = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: applies text filter via `SIFT_HOST_TRY`.
-            unsafe { r3_a_src_text_pass_try(s, &mut text_ok, eb) }
-        })?;
+        // SAFETY: applies text filter via `SIFT_HOST_TRY`.
+        let text_ok = unsafe { r3_a_src_text_pass_try(s) }?;
         if !text_ok {
             continue;
         }
@@ -187,15 +167,11 @@ unsafe fn unit_next(sp: *mut SiftF1SrcC) -> Result<bool, SiftError> {
             // SAFETY: `i < ncols <= SIFT_AGG_MAX_COLS`.
             let jk = unsafe { (*sp).jkind[i] };
             if jk == SIFT_F1_JSON_TYPE {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: reads JSON types via `SIFT_HOST_TRY`.
-                    unsafe { r3_a_src_read_types_try(s, i as c_int, eb) }
-                })?;
+                // SAFETY: reads JSON types via `SIFT_HOST_TRY`.
+                unsafe { r3_a_src_read_types_try(s, i as c_int) }?;
             } else if jk == SIFT_F1_JSON_PRESENT {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: reads JSON presence via `SIFT_HOST_TRY`.
-                    unsafe { r3_a_src_read_presence_try(s, i as c_int, eb) }
-                })?;
+                // SAFETY: reads JSON presence via `SIFT_HOST_TRY`.
+                unsafe { r3_a_src_read_presence_try(s, i as c_int) }?;
             }
         }
         // SAFETY: updates `units_read` and `rows_read`.
@@ -280,11 +256,8 @@ pub(crate) unsafe fn srcdict_lookup(
         }
     }
     let mut l = 0u32;
-    let mut ptr_out = ptr::null();
-    // SAFETY: `dict`, `buf`, `eb` are valid.
-    host_try(|eb| unsafe {
-        r3_a_srcdict_get_try(dict, code, &mut l, buf.as_mut_ptr(), &mut ptr_out, eb)
-    })?;
+    // SAFETY: `dict`, `buf` are valid.
+    let ptr_out = unsafe { r3_a_srcdict_get_try(dict, code, &mut l, buf.as_mut_ptr()) }?;
     Ok((ptr_out, l))
 }
 
@@ -292,7 +265,7 @@ unsafe fn src_vet_batch(base: *mut c_void, out: *mut SiftAggBatchC) -> Result<bo
     let sp = base.cast::<SiftF1SrcC>();
     let mut ok = false;
     // SAFETY: calls `sift_rs_f1_src_vet` directly in Rust (zero C roundtrip).
-    host_try(|eb| unsafe {
+    unsafe {
         crate::engine::misc_driver::sift_rs_f1_src_vet(
             base,
             c_int::from((*out).n),
@@ -302,9 +275,8 @@ unsafe fn src_vet_batch(base: *mut c_void, out: *mut SiftAggBatchC) -> Result<bo
             (*out).mask,
             (*sp).mask.as_mut_ptr(),
             &mut ok,
-            eb,
         )
-    })?;
+    }?;
     unsafe { (*out).mask = (*sp).mask.as_ptr() };
     Ok(ok)
 }
@@ -333,17 +305,11 @@ unsafe fn code_datum(
         }
         return Ok(dst as usize);
     }
-    let mut base_typid = 0u32;
-    crate::guard::host_try(|eb| {
-        // SAFETY: queries `getBaseType` via `SIFT_HOST_TRY`.
-        unsafe { r3_a_get_base_type_try(typid, &mut base_typid, eb) }
-    })?;
+    // SAFETY: queries `getBaseType` via `SIFT_HOST_TRY`.
+    let base_typid = unsafe { r3_a_get_base_type_try(typid) }?;
     if base_typid != NAMEOID {
-        let mut out = 0usize;
-        crate::guard::host_try(|eb| {
-            // SAFETY: allocates PG text datum via `SIFT_HOST_TRY`.
-            unsafe { r3_a_cstring_to_text_datum_try(p, len, &mut out, eb) }
-        })?;
+        // SAFETY: allocates PG text datum via `SIFT_HOST_TRY`.
+        let out = unsafe { r3_a_cstring_to_text_datum_try(p, len) }?;
         return Ok(out);
     }
     // SAFETY: allocates `NameData` in `batch_cx`.
@@ -380,11 +346,8 @@ unsafe fn datum_of(
             // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
             unsafe { src_int(v.data, l.vtype, r) }
         };
-        let mut out = 0usize;
-        crate::guard::host_try(|eb| {
-            // SAFETY: constructs PG Numeric datum via `SIFT_HOST_TRY`.
-            unsafe { r3_a_numeric_datum_try(l.scale, val, is_nan, &mut out, eb) }
-        })?;
+        // SAFETY: constructs PG Numeric datum via `SIFT_HOST_TRY`.
+        let out = unsafe { r3_a_numeric_datum_try(l.scale, val, is_nan) }?;
         return Ok(out);
     }
     match typid {
@@ -423,11 +386,8 @@ unsafe fn datum_of(
             Ok(unsafe { r3_a_f8_datum(f) })
         }
         _ => {
-            let mut tt: c_char = 0;
-            crate::guard::host_try(|eb| {
-                // SAFETY: queries `get_typtype` via `SIFT_HOST_TRY`.
-                unsafe { r3_a_get_typtype_try(typid, &mut tt, eb) }
-            })?;
+            // SAFETY: queries `get_typtype` via `SIFT_HOST_TRY`.
+            let tt = unsafe { r3_a_get_typtype_try(typid) }?;
             // SAFETY: `v.data` covers `r`.
             let iv = unsafe { src_int(v.data, l.vtype, r) };
             if tt == PG_ENUM_TYPE_KIND {
@@ -453,10 +413,8 @@ unsafe fn put_col(sp: *mut SiftF1SrcC, i: usize, r: u32, n: usize) -> Result<(),
         )
     };
     if jkind == SIFT_F1_JSON_NUM_MATCH {
-        crate::guard::host_try(|eb| {
-            // SAFETY: delegates num_match via `SIFT_HOST_TRY`.
-            unsafe { r3_a_src_put_num_match_try(s, i as c_int, r, n as c_int, eb) }
-        })?;
+        // SAFETY: delegates num_match via `SIFT_HOST_TRY`.
+        unsafe { r3_a_src_put_num_match_try(s, i as c_int, r, n as c_int) }?;
         return Ok(());
     }
     // SAFETY: `read_slot` indexes `sp->read_vec` and `l_ptr` is non-null.
@@ -476,11 +434,8 @@ unsafe fn put_col(sp: *mut SiftF1SrcC, i: usize, r: u32, n: usize) -> Result<(),
         && !nan;
 
     if nan && !(l.typid == NUMERICOID && l.kind == SCL_SCALAR) {
-        let mut attname: *mut c_char = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: queries `get_attname` via `SIFT_HOST_TRY`.
-            unsafe { r3_a_get_attname_try(indexoid, l.attno as i16, &mut attname, eb) }
-        })?;
+        // SAFETY: queries `get_attname` via `SIFT_HOST_TRY`.
+        let attname = unsafe { r3_a_get_attname_try(indexoid, l.attno as i16) }?;
         // SAFETY: `attname` is NUL-terminated.
         let nm = unsafe { CStr::from_ptr(attname).to_string_lossy() };
         return Err(unsupported_err(
@@ -661,10 +616,8 @@ unsafe fn batch_fill(sp: *mut SiftF1SrcC) -> Result<usize, SiftError> {
         let cap = SIFT_VEC_LEN - n;
         // SAFETY: extracts up to `cap` ordinals into `sp->ords`.
         let k = unsafe { unit_take(sp, cap) };
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads TIDs for the `k` ordinals.
-            unsafe { r3_a_rd_tids_try(rd, src, unit_ptr, ords, k as c_int, tids, eb) }
-        })?;
+        // SAFETY: reads TIDs for the `k` ordinals.
+        unsafe { r3_a_rd_tids_try(rd, src, unit_ptr, ords, k as c_int, tids) }?;
         for j in 0..k {
             // SAFETY: `ords[j]` is valid.
             let ord = unsafe { (*sp).ords[j] };
@@ -849,17 +802,12 @@ pub unsafe extern "C" fn sift_rs_f1_next(
                 if vet_from >= 0 && !unsafe { src_vet_batch(base, out)? } {
                     continue;
                 }
-                crate::guard::host_try(|eb| {
-                    // SAFETY: fills jsonb docs via `SIFT_HOST_TRY`.
-                    unsafe { r3_a_src_fill_docs_try(base, out, eb) }
-                })?;
+                // SAFETY: fills jsonb docs via `SIFT_HOST_TRY`.
+                unsafe { r3_a_src_fill_docs_try(base, out) }?;
             }
             if !quals.is_null() {
-                let mut kept: c_int = 0;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: covers & evaluates vexpr quals via `SIFT_HOST_TRY`.
-                    unsafe { r3_a_vexpr_filter_try(base, out, &mut kept, eb) }
-                })?;
+                // SAFETY: covers & evaluates vexpr quals via `SIFT_HOST_TRY`.
+                let kept = unsafe { r3_a_vexpr_filter_try(base, out) }?;
                 if kept == 0 {
                     continue;
                 }
@@ -867,11 +815,8 @@ pub unsafe extern "C" fn sift_rs_f1_next(
                 unsafe { (*out).mask = mask_ptr };
             }
             if tid_range {
-                let mut ok = false;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: narrows batch by TID range via `SIFT_HOST_TRY`.
-                    unsafe { r3_a_src_tid_narrow_try(base, out, &mut ok, eb) }
-                })?;
+                // SAFETY: narrows batch by TID range via `SIFT_HOST_TRY`.
+                let ok = unsafe { r3_a_src_tid_narrow_try(base, out) }?;
                 if !ok {
                     continue;
                 }
@@ -880,14 +825,13 @@ pub unsafe extern "C" fn sift_rs_f1_next(
             if !docs_before_quals && vet_from >= 0 && !unsafe { src_vet_batch(base, out)? } {
                 continue;
             }
-            host_try(|eb| unsafe {
+            unsafe {
                 crate::engine::misc_driver::sift_rs_f1_src_fill_heap(
                     base,
                     out.cast(),
                     !docs_before_quals,
-                    eb,
                 )
-            })?;
+            }?;
             // SAFETY: fills shredded array elements.
             unsafe { f1_src_fill_elems_impl(base, &*out)? };
             // SAFETY: `got_out` is valid.
@@ -942,10 +886,7 @@ pub(crate) unsafe fn sift_rs_f1_granules(
             o.reread += (*sp).rows_reread;
             ((*sp).rd, (*sp).src)
         };
-        crate::guard::host_try(|eb| {
-            // SAFETY: calls `rd->pruned` via `SIFT_HOST_TRY`.
-            unsafe { r3_a_rd_pruned_try(rd, src, out, eb) }
-        })?;
-        Ok(())
+        // SAFETY: calls `rd->pruned` via `SIFT_HOST_TRY`.
+        unsafe { r3_a_rd_pruned_try(rd, src, out) }
     })
 }

@@ -1,6 +1,8 @@
 //! Rust test harness replacing `src/col/f1/test/set_damage.c`.
 
-use core::ffi::{c_int, c_void};
+use crate::common::host_out;
+use crate::seg::seg_core::cseg_unit_impl;
+use core::ffi::c_int;
 use core::mem::MaybeUninit;
 use core::ptr;
 
@@ -13,7 +15,6 @@ use crate::core::{SiftCChunkC, SiftCUnitViewC};
 use crate::ffi_guard;
 use crate::guard::host_try;
 use crate::seg::SiftColSegmentC;
-use crate::seg::seg_core_exports::sift_rs_cseg_unit;
 use crate::seg::seg_test::{
     sift_rs_cseg_test_ktab_span, sift_rs_cseg_test_point_span, sift_rs_cseg_test_run_span,
     sift_rs_cseg_test_set_span, sift_rs_cseg_test_super_span,
@@ -44,9 +45,8 @@ unsafe fn parse_seg_unit_view(
     // SAFETY: reads segment schema and unit record.
     let (sc, ncols) = unsafe { ((*seg).schema, (*(*seg).schema).ncols as usize) };
     let mut rlen = 0u32;
-    let mut rec = ptr::null();
     // SAFETY: reads stored unit bytes.
-    host_try(|eb| unsafe { sift_rs_cseg_unit(seg, u, &mut rlen, &mut rec, eb) })?;
+    let rec = unsafe { cseg_unit_impl(seg, u, &mut rlen) }?;
     let mut uv = MaybeUninit::<SiftCUnitViewC>::zeroed();
     // SAFETY: parses unit view.
     if !unsafe { sift_cunit_parse(rec, rlen, sc.cast(), uv.as_mut_ptr()) } {
@@ -64,10 +64,9 @@ unsafe fn decode_unit_chunk_keys(
     c: usize,
 ) -> Result<(SiftCChunkC, Vec<i64>), SiftError> {
     let mut ch = MaybeUninit::<SiftCChunkC>::zeroed();
-    let mut has_ch = false;
     // SAFETY: extracts chunk for column `c`.
-    host_try(|eb| unsafe {
-        sift_rs_cunit_chunk(uv, c as c_int, ch.as_mut_ptr(), &mut has_ch, eb)
+    let has_ch = host_out(false, |output, err| unsafe {
+        sift_rs_cunit_chunk(uv, c as c_int, ch.as_mut_ptr(), output, err)
     })?;
     if !has_ch {
         return Err(SiftError::Invariant {
@@ -104,9 +103,7 @@ pub unsafe extern "C" fn sift_rs_test_unit_set_damage(
             let mut len = 0u32;
             let mut blob = ptr::null();
             // SAFETY: reads set summary blob for `(c, u)`.
-            host_try(|eb| unsafe {
-                sift_rs_cseg_set(seg, c as c_int, u, &mut len, &mut blob, eb)
-            })?;
+            unsafe { sift_rs_cseg_set(seg, c as c_int, u, &mut len, &mut blob) }?;
             if blob.is_null() {
                 continue;
             }
@@ -268,10 +265,9 @@ pub unsafe extern "C" fn sift_rs_test_unit_run_damage(
             }
             let mut r = MaybeUninit::<SiftCRunC>::zeroed();
             let mut at = 0u64;
-            let mut has_r = false;
             // SAFETY: reads sorted run descriptor for `(c, u)`.
-            host_try(|eb| unsafe {
-                sift_rs_cseg_run(seg, c as c_int, u, r.as_mut_ptr(), &mut at, &mut has_r, eb)
+            let has_r = host_out(false, |output, err| unsafe {
+                sift_rs_cseg_run(seg, c as c_int, u, r.as_mut_ptr(), &mut at, output, err)
             })?;
             if !has_r {
                 continue;
@@ -286,7 +282,7 @@ pub unsafe extern "C" fn sift_rs_test_unit_run_damage(
             let mut copy = vec![0u8; len_u];
             let mut ords = vec![0u32; r.n as usize + 1];
             // SAFETY: reads raw run blob bytes.
-            host_try(|eb| unsafe { sift_rs_cseg_run_blob(seg, at, &r, orig.as_mut_ptr(), eb) })?;
+            unsafe { sift_rs_cseg_run_blob(seg, at, &r, orig.as_mut_ptr()) }?;
             // SAFETY: decodes chunk keys and unit addresses.
             let (ch, keys) = unsafe { decode_unit_chunk_keys(&uv, c)? };
             let mut addr = vec![0u64; ch.n as usize];
@@ -409,6 +405,3 @@ pub unsafe extern "C" fn sift_rs_test_seg_span(
         }
     }
 }
-
-#[allow(dead_code)]
-fn _unused_c_void(_: *mut c_void) {}

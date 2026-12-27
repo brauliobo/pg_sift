@@ -4,6 +4,7 @@
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -107,9 +108,7 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(
                             "the net pre-aggregates need {ne} extents, the header holds 500"
                         ))
                         .unwrap_or_default();
-                        let mut ec = CpgCall::default();
-                        ec.i[0] = 0;
-                        ec.i[1] = pg_sqlstate(b"54000"); // ERRCODE_PROGRAM_LIMIT_EXCEEDED
+                        let mut ec = CpgCall::default().i(0, 0).i(1, pg_sqlstate(b"54000")); // ERRCODE_PROGRAM_LIMIT_EXCEEDED
                         ec.i[2] = 21; // ERROR
                         ec.p[0] = msg.as_ptr().cast_mut().cast();
                         ec.p[2] = c"Merge the segments first (sift.col_merge) so that the segment is written in fewer extents."
@@ -271,8 +270,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_wbuf(
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(index, |eb| {
-            let mut tc = CpgCall::default();
-            tc.i[1] = 11;
+            let mut tc = CpgCall::default().i(1, 11);
             let s = b2_op(116, &mut tc, eb);
             if s != SiftStatus::Ok || tc.u[0] != 0 {
                 return s;
@@ -302,8 +300,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(index, |eb| {
-            let mut tc = CpgCall::default();
-            tc.i[1] = 11;
+            let mut tc = CpgCall::default().i(1, 11);
             let s = b2_op(116, &mut tc, eb);
             if s != SiftStatus::Ok || tc.u[0] != 0 {
                 return s;
@@ -341,14 +338,12 @@ pub unsafe extern "C" fn sift_rs_b2_mops_promote_next(
     _prop: bool,
     _busy: *mut u64,
 ) -> c_int {
-    let mut o = 0;
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::maint::ops::sift_rs_maint_promote_next(index, &mut o, eb)
-        });
+        pg_rs_call_out(index, 0, |o, eb| {
+            crate::maint::ops::sift_rs_maint_promote_next(index, o, eb)
+        })
     }
-    o
 }
 
 #[unsafe(no_mangle)]
@@ -359,14 +354,12 @@ pub unsafe extern "C" fn sift_rs_b2_mops_merge_next(
     _prop: bool,
     _busy: *mut u64,
 ) -> c_int {
-    let mut o = 0;
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::maint::merge_step::sift_rs_maint_merge_next(index, force, goal, &mut o, eb)
-        });
+        pg_rs_call_out(index, 0, |o, eb| {
+            crate::maint::merge_step::sift_rs_maint_merge_next(index, force, goal, o, eb)
+        })
     }
-    o
 }
 
 #[unsafe(no_mangle)]
@@ -430,14 +423,12 @@ pub unsafe extern "C" fn sift_rs_b2_mops_relocated(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_mops_rewrite_due(index: *mut c_void) -> *const c_char {
-    let mut o = ptr::null();
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::maint::merge_driver::sift_rs_maint_rewrite_due_idx(index, &mut o, eb)
-        });
+        pg_rs_call_out(index, ptr::null(), |o, eb| {
+            crate::maint::merge_driver::sift_rs_maint_rewrite_due_idx(index, o, eb)
+        })
     }
-    o
 }
 
 #[unsafe(no_mangle)]
@@ -493,8 +484,7 @@ pub unsafe extern "C" fn sift_rs_col_stamps_sql(
     // SAFETY: initializes materialized SRF.
     crate::try_status!(unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, err) });
     let relid = unsafe { sift_cpg_arg_oid(fcinfo, 0) };
-    let mut oc = CpgCall::default();
-    oc.u[0] = u64::from(relid);
+    let mut oc = CpgCall::default().u(0, u64::from(relid));
     // SAFETY: opens inspectable index via `sift_f1b2_op` case 92.
     let st = unsafe { b2_op(92, &mut oc, err) };
     if st != SiftStatus::Ok {

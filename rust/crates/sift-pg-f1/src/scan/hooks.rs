@@ -31,15 +31,7 @@ pub(crate) use crate::leaf::scope_pairs::{
     r3_c_scope_columns_try, r3_c_scope_groups_try, r3_c_scope_key_pairs_try, r3_c_scope_members_try,
 };
 
-/// Direct Rust calls replacing former `src/col/f1/scan/pg.c` pure C bounces.
-///
-/// # Safety
-/// Callers uphold the underlying `sift-ffi` function pointer contracts.
-#[inline]
-pub unsafe fn r3_c_col_marks_note(index: *mut c_void, hfgen: u64, cost: u64) {
-    // SAFETY: caller upholds `sift_col_marks_note` contract.
-    unsafe { crate::host::sift_col_marks_note(index, hfgen, cost) }
-}
+pub(crate) use crate::host::sift_col_marks_note as r3_c_col_marks_note;
 /// # Safety
 /// Caller upholds `sift_key_range_equal` pointer contracts.
 #[inline]

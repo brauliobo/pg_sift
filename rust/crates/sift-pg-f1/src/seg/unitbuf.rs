@@ -143,9 +143,8 @@ pub(crate) unsafe fn cseg_unit_room_impl(
             pool.cx.is_null()
         };
         if need_init {
-            let mut cx: *mut HostMemCtx = ptr::null_mut();
             // SAFETY: initializes spare context and registers cache kind.
-            crate::guard::host_try(|eb| unsafe { sift_r3_unit_cache_init(&mut cx, eb) })?;
+            let cx = unsafe { sift_r3_unit_cache_init() }?;
             let mut pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
             pool.cx = cx;
         }

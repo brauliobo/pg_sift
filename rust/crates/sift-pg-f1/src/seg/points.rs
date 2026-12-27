@@ -567,11 +567,9 @@ pub(crate) unsafe fn point_tids_impl(
 
 /* ---------- FFI entrypoints ---------- */
 
-/// FFI entrypoint for `seg_point_list_read`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_seg_point_list_read(
+pub unsafe fn sift_rs_seg_point_list_read(
     seg: *mut SiftColSegmentC,
     col: c_int,
     pl: *const PointLeafC,
@@ -581,67 +579,50 @@ pub unsafe extern "C" fn sift_rs_seg_point_list_read(
     cnt: *mut u32,
     nwords: *mut u32,
     out: *mut *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut c = 0u32;
-        let mut nw = 0u32;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_point_list_read_vec`.
-        let vec = unsafe {
-            seg_point_list_read_vec(seg, col, &*pl, off, max, room, &mut c, Some(&mut nw))?
-        };
-        // SAFETY: Source and destination buffers are valid, non-overlapping, and sized for the copy.
-        unsafe {
-            *cnt = c;
-            if !nwords.is_null() {
-                *nwords = nw;
-            }
-            if let Some(v) = vec {
-                let cx = sift_r3_mcxt_current();
-                let dst: *mut u64 =
-                    host_alloc(cx, v.len().max(1) * size_of::<u64>(), 8, false).cast();
-                ptr::copy_nonoverlapping(v.as_ptr(), dst, v.len());
-                *out = dst;
-            } else {
-                *out = ptr::null_mut();
-            }
+) -> Result<(), SiftError> {
+    let mut c = 0u32;
+    let mut nw = 0u32;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_point_list_read_vec`.
+    let vec =
+        unsafe { seg_point_list_read_vec(seg, col, &*pl, off, max, room, &mut c, Some(&mut nw))? };
+    // SAFETY: Source and destination buffers are valid, non-overlapping, and sized for the copy.
+    unsafe {
+        *cnt = c;
+        if !nwords.is_null() {
+            *nwords = nw;
         }
-        Ok(())
-    })
+        if let Some(v) = vec {
+            let cx = sift_r3_mcxt_current();
+            let dst: *mut u64 = host_alloc(cx, v.len().max(1) * size_of::<u64>(), 8, false).cast();
+            ptr::copy_nonoverlapping(v.as_ptr(), dst, v.len());
+            *out = dst;
+        } else {
+            *out = ptr::null_mut();
+        }
+    }
+    Ok(())
 }
 
-/// FFI entrypoint for `seg_point_list_count`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_seg_point_list_count(
+pub unsafe fn sift_rs_seg_point_list_count(
     seg: *mut SiftColSegmentC,
     col: c_int,
     pl: *const PointLeafC,
     off: u32,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_point_list_count_impl`.
-        let c = unsafe { seg_point_list_count_impl(seg, col, &*pl, off)? };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = c };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_point_list_count_impl`.
+    let c = unsafe { seg_point_list_count_impl(seg, col, &*pl, off)? };
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = c };
+    Ok(())
 }
 
-/// FFI entrypoint for `seg_tid_slot_read`.
-///
 /// # Safety
-/// `a` and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_seg_tid_slot_read(
-    a: *mut TidAccC,
-    slot: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_tid_slot_read_impl`.
-    crate::ffi_guard!(err, { unsafe { seg_tid_slot_read_impl(&mut *a, slot) } })
+/// `a` must be valid.
+pub unsafe fn sift_rs_seg_tid_slot_read(a: *mut TidAccC, slot: u64) -> Result<(), SiftError> {
+    unsafe { seg_tid_slot_read_impl(&mut *a, slot) }
 }
 
 /// FFI entrypoint for `sift_cseg_point_rows`.
@@ -826,8 +807,6 @@ pub unsafe fn sift_rs_cseg_point_ndense(
     unsafe { point_leaf_field(seg, col, out, err, |pl| pl.ndense) }
 }
 
-/// FFI entrypoint for `sift_cseg_point_has`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_point_has(
@@ -837,86 +816,83 @@ pub unsafe fn sift_rs_cseg_point_has(
     row: u32,
     dense_out: *mut bool,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: resolves non-TID point leaf for `col`.
-        let Some(pl) = (unsafe { row_point_leaf(seg, col)? }) else {
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = false };
-            return Ok(());
-        };
-        let mut found = false;
-        let mut dense = false;
-        let base = pl.at + u64::from(pl.nslots) * 8;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `point_probe`, `if`.
-        unsafe {
-            point_probe(seg, col, pl, key, |slot, _pos| {
-                let payload = slot as u32;
-                if payload == SIFT_CPOINT_DENSE as u32 {
-                    found = true;
-                    dense = true;
-                    return Ok(());
+) -> Result<(), SiftError> {
+    // SAFETY: resolves non-TID point leaf for `col`.
+    let Some(pl) = (unsafe { row_point_leaf(seg, col)? }) else {
+        // SAFETY: `out` is valid and within bounds per caller contract.
+        unsafe { *out = false };
+        return Ok(());
+    };
+    let mut found = false;
+    let mut dense = false;
+    let base = pl.at + u64::from(pl.nslots) * 8;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `point_probe`, `if`.
+    unsafe {
+        point_probe(seg, col, pl, key, |slot, _pos| {
+            let payload = slot as u32;
+            if payload == SIFT_CPOINT_DENSE as u32 {
+                found = true;
+                dense = true;
+                return Ok(());
+            }
+            if (payload & SIFT_CPOINT_LIST as u32) == 0 {
+                found |= payload == row;
+                return Ok(());
+            }
+            let off = payload & !SIFT_CPOINT_LIST as u32;
+            if pl.zrows {
+                let mut cnt = 0u32;
+                let code = seg_point_list_read_vec(
+                    seg,
+                    col,
+                    pl,
+                    off,
+                    SIFT_CPOINT_SEG_ROWS - 1,
+                    u32::MAX,
+                    &mut cnt,
+                    None,
+                )?
+                .unwrap_or_default();
+                found |= code.binary_search(&u64::from(row)).is_ok();
+                return Ok(());
+            }
+            let cnt = seg_point_list_count_impl(seg, col, pl, off)?;
+            let mut lo = 0u32;
+            let mut hi = cnt;
+            while lo < hi {
+                let mid = lo + (hi - lo) / 2;
+                let mut v = 0u32;
+                seg_read_impl(
+                    seg,
+                    base + u64::from(off + 1 + mid) * 4,
+                    4,
+                    (&mut v as *mut u32).cast(),
+                )?;
+                if v < row {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
                 }
-                if (payload & SIFT_CPOINT_LIST as u32) == 0 {
-                    found |= payload == row;
-                    return Ok(());
-                }
-                let off = payload & !SIFT_CPOINT_LIST as u32;
-                if pl.zrows {
-                    let mut cnt = 0u32;
-                    let code = seg_point_list_read_vec(
-                        seg,
-                        col,
-                        pl,
-                        off,
-                        SIFT_CPOINT_SEG_ROWS - 1,
-                        u32::MAX,
-                        &mut cnt,
-                        None,
-                    )?
-                    .unwrap_or_default();
-                    found |= code.binary_search(&u64::from(row)).is_ok();
-                    return Ok(());
-                }
-                let cnt = seg_point_list_count_impl(seg, col, pl, off)?;
-                let mut lo = 0u32;
-                let mut hi = cnt;
-                while lo < hi {
-                    let mid = lo + (hi - lo) / 2;
-                    let mut v = 0u32;
-                    seg_read_impl(
-                        seg,
-                        base + u64::from(off + 1 + mid) * 4,
-                        4,
-                        (&mut v as *mut u32).cast(),
-                    )?;
-                    if v < row {
-                        lo = mid + 1;
-                    } else {
-                        hi = mid;
-                    }
-                }
-                if lo < cnt {
-                    let mut v = 0u32;
-                    seg_read_impl(
-                        seg,
-                        base + u64::from(off + 1 + lo) * 4,
-                        4,
-                        (&mut v as *mut u32).cast(),
-                    )?;
-                    found |= v == row;
-                }
-                Ok(())
-            })?
-        };
-        // SAFETY: `dense_out` is valid and within bounds per caller contract.
-        unsafe {
-            *dense_out = dense;
-            *out = found;
-        }
-        Ok(())
-    })
+            }
+            if lo < cnt {
+                let mut v = 0u32;
+                seg_read_impl(
+                    seg,
+                    base + u64::from(off + 1 + lo) * 4,
+                    4,
+                    (&mut v as *mut u32).cast(),
+                )?;
+                found |= v == row;
+            }
+            Ok(())
+        })?
+    };
+    // SAFETY: `dense_out` is valid and within bounds per caller contract.
+    unsafe {
+        *dense_out = dense;
+        *out = found;
+    }
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_point_is_tid`.

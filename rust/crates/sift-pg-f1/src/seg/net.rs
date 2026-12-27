@@ -1,5 +1,8 @@
 //! Format 1 net pre-aggregates sidecar for dirty units (`seg/net.c` cutover).
 
+use crate::common::host_out;
+use crate::seg::seg_core::cseg_live_impl;
+use crate::seg::seg_core::seg_read_impl;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -18,8 +21,8 @@ use crate::pagg::types::{SiftCAggC, SiftCLeafAggC};
 use crate::seg::{
     SEGMENT_PAGE_PAYLOAD_BYTES, SIFT_COL_PAD, SIFT_SEG_NET, SiftColSegmentC, payload_bytes,
     seg_corrupt, sift_r3_cchunk_decode, sift_r3_cseg_agg, sift_r3_cseg_cube, sift_r3_cseg_ecube,
-    sift_r3_cseg_live, sift_r3_cseg_unit, sift_r3_cseg_xcube, sift_r3_cunit_chunk,
-    sift_r3_seg_read, sift_r3_unit_dirty,
+    sift_r3_cseg_unit, sift_r3_cseg_xcube, sift_r3_cunit_chunk, sift_r3_seg_read,
+    sift_r3_unit_dirty,
 };
 use crate::table::col::api::SIFT_COLS_VAR;
 use crate::table::col::gorder::StringInfoDataC;
@@ -115,18 +118,15 @@ pub(crate) unsafe fn seg_net(seg: *mut SiftColSegmentC) -> Result<*mut SegNetC, 
                 )));
             }
             let mut trailer = [0u64; 2];
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads 16-byte trailer at end of stream.
-                unsafe {
-                    sift_r3_seg_read(
-                        seg,
-                        size - NET_TRAILER,
-                        NET_TRAILER as usize,
-                        trailer.as_mut_ptr().cast(),
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: reads 16-byte trailer at end of stream.
+            unsafe {
+                seg_read_impl(
+                    seg,
+                    size - NET_TRAILER,
+                    NET_TRAILER as usize,
+                    trailer.as_mut_ptr().cast(),
+                )
+            }?;
             // SAFETY: allocates `SegNetC` in `s.mcxt`.
             let n: *mut SegNetC =
                 unsafe { host_alloc(s.mcxt, size_of::<SegNetC>(), 8, true) }.cast();
@@ -142,18 +142,15 @@ pub(crate) unsafe fn seg_net(seg: *mut SiftColSegmentC) -> Result<*mut SegNetC, 
                     trailer[0], trailer[1]
                 )));
             }
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads `NetHeaderC`.
-                unsafe {
-                    sift_r3_seg_read(
-                        seg,
-                        nr.at,
-                        size_of::<NetHeaderC>(),
-                        (&mut nr.h as *mut NetHeaderC).cast(),
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: reads `NetHeaderC`.
+            unsafe {
+                seg_read_impl(
+                    seg,
+                    nr.at,
+                    size_of::<NetHeaderC>(),
+                    (&mut nr.h as *mut NetHeaderC).cast(),
+                )
+            }?;
             // SAFETY: `s.schema` is valid.
             let ncols = unsafe { (*s.schema).ncols as u32 };
             if nr.h.magic != NET_MAGIC
@@ -184,12 +181,8 @@ pub(crate) unsafe fn seg_net(seg: *mut SiftColSegmentC) -> Result<*mut SegNetC, 
                 )
                 .cast();
             }
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads unit records.
-                unsafe {
-                    sift_r3_seg_read(seg, nr.at + nr.h.units_off, units_bytes, nr.unit.cast(), eb)
-                }
-            })?;
+            // SAFETY: reads unit records.
+            unsafe { seg_read_impl(seg, nr.at + nr.h.units_off, units_bytes, nr.unit.cast()) }?;
             for u in 0..s.nsb {
                 // SAFETY: `u < s.nsb`.
                 let nu = unsafe { &*nr.unit.add(u as usize) };
@@ -210,18 +203,15 @@ pub(crate) unsafe fn live_dead_impl(
     u: u32,
     live: *mut u64,
 ) -> Result<u32, SiftError> {
-    let mut dirty = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: checks whether unit `u` is dirty.
-        unsafe { sift_r3_unit_dirty(seg, u, &mut dirty, eb) }
+    // SAFETY: checks whether unit `u` is dirty.
+    let dirty = host_out(false, |output, err| unsafe {
+        sift_r3_unit_dirty(seg, u, output, err)
     })?;
     if !dirty {
         return Ok(0);
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads live bitmap for unit `u`.
-        unsafe { sift_r3_cseg_live(seg, u, live, eb) }
-    })?;
+    // SAFETY: reads live bitmap for unit `u`.
+    unsafe { cseg_live_impl(seg, u, live) }?;
     // SAFETY: `seg.sbdir[u]` is valid.
     let n = unsafe { (*(*seg).sbdir.add(u as usize)).nrows };
     let nw = col_nwords(n);
@@ -302,10 +292,8 @@ pub(crate) unsafe fn net_agg_impl(
         let blk: *mut NetAggC = unsafe { host_alloc((*seg).mcxt, bytes.max(1), 8, false) }.cast();
         // SAFETY: reads `bytes` from sidecar.
         let off = unsafe { (*n).at + (*n).h.agg_off } + (c as u64) * (bytes as u64);
-        crate::guard::host_try(|eb| {
-            // SAFETY: `blk` has `bytes` writable bytes.
-            unsafe { sift_r3_seg_read(seg, off, bytes, blk.cast(), eb) }
-        })?;
+        // SAFETY: `blk` has `bytes` writable bytes.
+        unsafe { seg_read_impl(seg, off, bytes, blk.cast()) }?;
         // SAFETY: caches `blk`.
         unsafe { *slot = blk };
     }
@@ -447,10 +435,9 @@ pub(crate) unsafe fn net_unit(
         let def = unsafe { &*sc.cols.add(c) };
         // SAFETY: zero-init `SiftCChunkC`.
         let mut ch: SiftCChunkC = unsafe { core::mem::zeroed() };
-        let mut ok_ch = false;
-        crate::guard::host_try(|err| {
-            // SAFETY: parses chunk `c`.
-            unsafe { sift_r3_cunit_chunk(&v, c as c_int, &mut ch, &mut ok_ch, err) }
+        // SAFETY: parses chunk `c`.
+        let ok_ch = host_out(false, |output, err| unsafe {
+            sift_r3_cunit_chunk(&v, c as c_int, &mut ch, output, err)
         })?;
         let absent = !ok_ch;
         if absent {
@@ -515,10 +502,9 @@ pub(crate) unsafe fn net_unit(
             lo: 0,
             hi: 0,
         };
-        let mut orig = SiftCAggC::default();
-        crate::guard::host_try(|err| {
-            // SAFETY: reads original unit aggregate.
-            unsafe { sift_r3_cseg_agg(seg, c as c_int, u, &mut orig, err) }
+        // SAFETY: reads original unit aggregate.
+        let orig = host_out(SiftCAggC::default(), |output, err| unsafe {
+            sift_r3_cseg_agg(seg, c as c_int, u, output, err)
         })?;
         if !ready {
             agg[c] = SiftCAggC {

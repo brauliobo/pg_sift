@@ -1,33 +1,20 @@
-#![allow(unused_imports, dead_code)]
 use super::pg_ops::*;
+use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::abi::bm::{
-    SIFT_CONN_MAX_CONNECTIONS, SIFT_SCOPE_JOURNALS, SiftColFillC, SiftConnStampC,
-};
-use crate::bm25::SiftSegEntry;
+use crate::abi::bm::{SiftColFillC, SiftConnStampC};
 use crate::col::pg_prim::{CpgCall, sift_cpg_palloc};
 use crate::core::SiftColBatchC;
-use crate::leaf::segment_callbacks::{
-    b1_op, b1_q, maintenance_work_mem, pg_prng_seed, pg_prng_uint64_range,
-};
-use crate::scope::SiftScopeStampsC;
-use crate::scope::fill::{ScopeSrcC, SiftScopeFillHeadC};
+use crate::leaf::segment_callbacks::{b1_op, b1_q};
 use crate::seg::SiftColSegmentC;
-use crate::store::store_ops::{CSiftDirSnapshot, dir_read_rs};
 use sift_pg_base::pg::frame::pg_rs_call;
-
-use sift_abi::pg::{INT2OID, INT4OID, TEXTOID, UUIDOID};
 
 pub(crate) type SiftConnKeyFn = unsafe extern "C" fn(*mut c_void, i64, i64);
 use crate::conn::pg_probe::SiftConnProbeFn;
-
-use super::pg_probe::*;
 
 // =========================================================================
 // Scope PG hooks (replacing `sift_r3_scope_*` in `f1_pg_scope.c`)
@@ -36,7 +23,7 @@ use super::pg_probe::*;
 use super::pg_probe::{
     conn_probe_begin_on_rs, conn_probe_close_rs, conn_probe_codec_rs, conn_probe_key_rs,
     conn_probe_keys_rs, conn_probe_open_rs, conn_probe_reads_rs, conn_scan_pairs_rs,
-    conn_slot_code_rs, conn_slot_word_rs,
+    conn_slot_word_rs,
 };
 
 pub(crate) unsafe fn conn_fill_batch_rs(
@@ -430,14 +417,12 @@ pub(crate) unsafe fn conn_stale_end_rs(s: *mut SiftConnStaleC, err: *mut SiftErr
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_slot_word(slot: *mut c_void, att: i16, w: *mut i64) -> bool {
-    let mut ok = false;
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            conn_slot_word_rs(slot, att, w, &mut ok, eb)
+        pg_rs_call_out(ptr::null_mut(), false, |ok, eb| {
+            conn_slot_word_rs(slot, att, w, ok, eb)
         })
-    };
-    ok
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -471,10 +456,7 @@ pub unsafe fn sift_conn_probe_begin(
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(parent, |eb| {
-            let mut uc = CpgCall::default();
-            uc.i[0] = 2;
-            uc.i[1] = i64::from(key);
-            uc.p[0] = parent;
+            let mut uc = CpgCall::default().i(0, 2).i(1, i64::from(key)).p(0, parent);
             crate::try_status!(b1_op(69, &mut uc, eb));
             conn_probe_begin_on_rs(cx, parent, uc.u[0] as u32, key, snap, &mut out, eb)
         });
@@ -490,14 +472,12 @@ pub unsafe extern "C" fn sift_conn_probe_begin_on(
     key: i16,
     snap: *mut c_void,
 ) -> *mut SiftConnProbeC {
-    let mut out = ptr::null_mut();
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(parent, |eb| {
-            conn_probe_begin_on_rs(cx, parent, btree, key, snap, &mut out, eb)
+        pg_rs_call_out(parent, ptr::null_mut(), |out, eb| {
+            conn_probe_begin_on_rs(cx, parent, btree, key, snap, out, eb)
         })
-    };
-    out
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -576,10 +556,12 @@ pub unsafe fn sift_conn_probe_batch(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_rows_of(rel: *mut c_void) -> f64 {
-    let mut out = 0.0f64;
     // SAFETY: zero live Drops across `pg_rs_call`.
-    unsafe { pg_rs_call(rel, |eb| sift_r3_scope_parent_rows(rel, &mut out, eb)) };
-    out
+    unsafe {
+        pg_rs_call_out(rel, 0.0f64, |out, eb| {
+            sift_r3_scope_parent_rows(rel, out, eb)
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -588,14 +570,12 @@ pub unsafe extern "C" fn sift_conn_fill_begin(
     mcxt: *mut HostMemCtx,
     rows: u64,
 ) -> *mut SiftColFillC {
-    let mut out = ptr::null_mut();
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            conn_fill_begin_rs(index, mcxt, rows, &mut out, eb)
+        pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
+            conn_fill_begin_rs(index, mcxt, rows, out, eb)
         })
-    };
-    out
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -613,10 +593,7 @@ pub unsafe extern "C" fn sift_conn_pred_begin(pr: *mut c_void, btree: u32) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut c = CpgCall::default();
-            c.i[0] = 0;
-            c.p[0] = pr;
-            c.u[0] = u64::from(btree);
+            let mut c = CpgCall::default().i(0, 0).p(0, pr).u(0, u64::from(btree));
             b1_op(68, &mut c, eb)
         });
     }
@@ -628,10 +605,7 @@ pub unsafe extern "C" fn sift_conn_pred_test(pr: *const c_void, slot: *mut c_voi
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut c = CpgCall::default();
-            c.i[0] = 1;
-            c.p[0] = pr.cast_mut();
-            c.p[1] = slot;
+            let mut c = CpgCall::default().i(0, 1).p(0, pr.cast_mut()).p(1, slot);
             let st = b1_op(68, &mut c, eb);
             ok = c.u[0] != 0;
             st
@@ -645,9 +619,7 @@ pub unsafe extern "C" fn sift_conn_pred_end(pr: *mut c_void) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut c = CpgCall::default();
-            c.i[0] = 2;
-            c.p[0] = pr;
+            let mut c = CpgCall::default().i(0, 2).p(0, pr);
             b1_op(68, &mut c, eb)
         });
     }

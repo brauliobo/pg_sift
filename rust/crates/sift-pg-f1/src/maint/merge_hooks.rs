@@ -222,8 +222,7 @@ pub(super) unsafe fn view_open_rs(
         let _ = unsafe { conn_stale_end_rs(conn, &mut eb2) };
     }
     if !scope.is_null() {
-        let mut ec = CpgCall::default();
-        ec.p[0] = scope;
+        let mut ec = CpgCall::default().p(0, scope);
         let mut eb2 = SiftErrBuf::zeroed();
         let _ = unsafe { b2_op(86, &mut ec, &mut eb2) };
     }
@@ -257,8 +256,7 @@ pub(crate) unsafe fn maint_buffer_request_rs(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let env = crate::f1_cpg_q!(b2_q, 19);
-    let mut q = CpgCall::default();
-    q.p[0] = index;
+    let mut q = CpgCall::default().p(0, index);
     if !env.b[2] || unsafe { b2_q(1, &mut q) != 0 || b2_q(3, &mut q) != 0 } {
         return SiftStatus::Ok;
     }
@@ -267,9 +265,7 @@ pub(crate) unsafe fn maint_buffer_request_rs(
     if st != SiftStatus::Ok || !due {
         return st;
     }
-    let mut rc = CpgCall::default();
-    rc.p[0] = index;
-    rc.i[1] = 3; // SIFT_WK_COL_READ_PROMOTE
+    let mut rc = CpgCall::default().p(0, index).i(1, 3); // SIFT_WK_COL_READ_PROMOTE
     unsafe { b2_op(39, &mut rc, eb) }
 }
 
@@ -278,10 +274,10 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_same_leaves_cb(
     b: *const SiftColSchema,
     idx: *mut c_void,
 ) -> bool {
-    let mut c = CpgCall::default();
-    c.p[0] = a.cast_mut().cast();
-    c.p[1] = b.cast_mut().cast();
-    c.p[2] = idx;
+    let mut c = CpgCall::default()
+        .p(0, a.cast_mut().cast())
+        .p(1, b.cast_mut().cast())
+        .p(2, idx);
     let mut eb = SiftErrBuf::zeroed();
     unsafe { b2_op(100, &mut c, &mut eb) == SiftStatus::Ok && c.u[0] != 0 }
 }
@@ -291,10 +287,10 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_wbuf_decoded_cb(
     meta: *const c_void,
     seg_gen: u64,
 ) -> u64 {
-    let mut c = CpgCall::default();
-    c.p[0] = idx;
-    c.p[1] = meta.cast_mut();
-    c.u[0] = seg_gen;
+    let mut c = CpgCall::default()
+        .p(0, idx)
+        .p(1, meta.cast_mut())
+        .u(0, seg_gen);
     let mut eb = SiftErrBuf::zeroed();
     if unsafe { b2_op(101, &mut c, &mut eb) == SiftStatus::Ok } {
         c.u[0]
@@ -316,10 +312,10 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_same_tier_cb(
     e: *const SiftSegEntry,
     k: c_int,
 ) -> bool {
-    let mut c = CpgCall::default();
-    c.p[0] = pol.cast_mut();
-    c.p[1] = e.cast_mut().cast();
-    c.i[1] = i64::from(k);
+    let mut c = CpgCall::default()
+        .p(0, pol.cast_mut())
+        .p(1, e.cast_mut().cast())
+        .i(1, i64::from(k));
     let mut eb = SiftErrBuf::zeroed();
     unsafe { b2_op(98, &mut c, &mut eb) == SiftStatus::Ok && c.u[0] != 0 }
 }

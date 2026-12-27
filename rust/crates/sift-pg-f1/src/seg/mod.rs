@@ -31,6 +31,7 @@ pub mod prune;
 pub mod seg_core;
 pub mod seg_core_exports;
 pub mod seg_points_read;
+#[cfg(feature = "testing")]
 pub mod seg_test;
 pub mod sets;
 pub mod sets_exports;
@@ -46,6 +47,8 @@ pub mod zone_prune;
 
 pub use hooks::*;
 
+use crate::seg::seg_core::cseg_close_impl;
+use crate::seg::seg_core::cseg_open_impl;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 
@@ -395,12 +398,9 @@ pub(crate) unsafe fn with_open_seg<F>(
 where
     F: FnOnce(*mut SiftColSegmentC) -> Result<(), SiftError>,
 {
-    let mut seg: *mut SiftColSegmentC = core::ptr::null_mut();
-    crate::guard::host_try(|eb| unsafe {
-        seg_core_exports::sift_rs_cseg_open(index, e, mcxt, &mut seg, eb)
-    })?;
+    let seg = unsafe { cseg_open_impl(index, e, mcxt) }?;
     let step = f(seg);
-    let cl = crate::guard::host_try(|eb| unsafe { seg_core_exports::sift_rs_cseg_close(seg, eb) });
+    let cl = unsafe { cseg_close_impl(seg) };
     step?;
     cl
 }

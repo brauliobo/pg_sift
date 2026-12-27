@@ -45,7 +45,6 @@ use crate::dml::scan::{
 use crate::dml::scan_reader::{sift_rs_f1_offmask_andnot_count, sift_rs_f1_offmask_popcount};
 use crate::dml::table::CSiftTblVerPage;
 use crate::dml::vac_exec::{auto_defrag_tick_rs, scan_note_rs};
-use crate::guard::host_try;
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::store::types::CSiftSegEntry;
 use crate::table::common::{
@@ -565,9 +564,9 @@ pub(crate) fn scan_next_stored_rs(
     unsafe { sift_errctx_push(errctx.as_mut_ptr().cast(), relid) };
     let mut found = false;
     let res: Result<(), SiftError> = (|| {
-        host_try(|eb| unsafe {
-            sift_rs_f1_scan_next_ver(rs, scan, (rv as *mut CSiftTblRowVer).cast(), &mut found, eb)
-        })?;
+        unsafe {
+            sift_rs_f1_scan_next_ver(rs, scan, (rv as *mut CSiftTblRowVer).cast(), &mut found)
+        }?;
         if found {
             let in_groups = unsafe { sift_rs_f1_scan_in_groups(rs) };
             rv.tuple = scan_version_tuple_rs(rel, scan, in_groups, rv)?;
@@ -688,16 +687,15 @@ pub(crate) fn fetch_visible_rs(
     };
     let _ = f1_xact(7, &[rel, snap], &[], 0)?;
     let mut found = false;
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_f1_fetch_visible(
             (&raw mut fctx).cast(),
             tid_key(tid),
             chain,
             &mut found,
             all_dead,
-            eb,
         )
-    })?;
+    }?;
     Ok(found)
 }
 

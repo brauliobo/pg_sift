@@ -1,5 +1,6 @@
 //! Live C-ABI cutover for `src/col/f1/reader.c`.
 
+use crate::common::host_out;
 use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -193,7 +194,7 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
         rref.snapshot = snapshot;
         let flags = SIFT_COLO_NOACL | SIFT_COLO_POINTS | SIFT_COLO_POINT_ROWS;
         crate::guard::host_try(|eb| {
-            // SAFETY: `heap`, `index`, `snapshot`, `mcxt`, `rref.cs`, `eb` are valid.
+            // SAFETY: `heap`, `index`, `snapshot`, `mcxt`, `rref.cs` are valid.
             unsafe {
                 r3_a_col_open_try(
                     heap,
@@ -209,7 +210,7 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
             }
         })?;
         crate::guard::host_try(|eb| {
-            // SAFETY: `index`, `rref.cs`, `eb` are valid.
+            // SAFETY: `index`, `rref.cs` are valid.
             unsafe { r3_a_col_scan_note_try(index, rref.cs, eb) }
         })?;
         // SAFETY: `index` is valid.
@@ -296,11 +297,8 @@ pub unsafe fn sift_rs_f1_idx_close(impl_ptr: *mut c_void, err: *mut SiftErrBuf) 
             // SAFETY: `r.cs` is valid.
             unsafe { r3_a_col_close_try(r.cs, eb) }
         })?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: `indexoid` is valid.
-            unsafe { r3_a_col_maint_tick_try(indexoid, dirty_rows as i64, eb) }
-        })?;
-        Ok(())
+        // SAFETY: `indexoid` is valid.
+        unsafe { r3_a_col_maint_tick_try(indexoid, dirty_rows as i64) }
     })
 }
 
@@ -321,24 +319,13 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_begin(
         let r = unsafe { &mut *(impl_ptr as *mut SiftF1IdxC) };
         // SAFETY: zero-init predicate array.
         let mut preds: [SiftColPredC; SIFT_SRCZONE_MAX] = unsafe { core::mem::zeroed() };
-        let mut n: c_int = 0;
-        crate::guard::host_try(|eb| {
-            // SAFETY: `r.zones`, `r.cxt`, `prune`, `preds`, `n`, `eb` are valid.
-            unsafe {
-                r3_a_srczone_preds_try(
-                    &mut r.zones,
-                    r.cxt,
-                    prune,
-                    nprune,
-                    preds.as_mut_ptr(),
-                    &mut n,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: `r.zones`, `r.cxt`, `prune`, `preds`, `n` are valid.
+        let n = unsafe {
+            r3_a_srczone_preds_try(&mut r.zones, r.cxt, prune, nprune, preds.as_mut_ptr())
+        }?;
         if r.elems.is_null() {
             crate::guard::host_try(|eb| {
-                // SAFETY: `r.cs`, `preds`, `r.zones.zone`, `eb` are valid.
+                // SAFETY: `r.cs`, `preds`, `r.zones.zone` are valid.
                 unsafe {
                     r3_a_col_begin_zones_try(
                         r.cs,
@@ -406,10 +393,9 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_next(
         let r = unsafe { &mut *(impl_ptr as *mut SiftF1IdxC) };
         r.sel.compact = false;
         let nrow: u32 = loop {
-            let mut got = false;
-            crate::guard::host_try(|eb| {
-                // SAFETY: `r.cs`, `r.unit`, `got`, `eb` are valid.
-                unsafe { r3_a_col_next_try(r.cs, &mut r.unit, &mut got, eb) }
+            // SAFETY: `r.cs`, `r.unit`, `got` are valid.
+            let got = host_out(false, |output, err| unsafe {
+                r3_a_col_next_try(r.cs, &mut r.unit, output, err)
             })?;
             if !got {
                 // SAFETY: `out` is valid.
@@ -520,13 +506,13 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_tids(
                     *slot = *r.sel.idx.add(row);
                 }
             }
-            // SAFETY: `r.unit`, `ords`, `tids`, `eb` are valid.
+            // SAFETY: `r.unit`, `ords`, `tids` are valid.
             host_try(|eb| unsafe {
                 r3_a_col_row_tids_try(&r.unit, ords.as_ptr(), cnt as u32, tids, eb)
             })?;
         } else {
             crate::guard::host_try(|eb| {
-                // SAFETY: `r.unit`, `rows`, `tids`, `eb` are valid.
+                // SAFETY: `r.unit`, `rows`, `tids` are valid.
                 unsafe { r3_a_col_row_tids_try(&r.unit, rows, cnt as u32, tids, eb) }
             })?;
         }

@@ -1,6 +1,7 @@
 //! Exported C-ABI entrypoints for `src/core/f1/freelist/alloc.c` (deleted),
 //! backed by `core_freelist` and `sift-f1-store`.
 
+use crate::common::host_out;
 use core::cell::Cell;
 use core::ffi::c_void;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
@@ -103,12 +104,9 @@ pub(crate) fn with_locked_meta<T>(
 ) -> Result<T, sift_host::SiftError> {
     let mut metabuf = INVALID_BUFFER;
     let mut hwm = 0u32;
-    let mut fl_head = 0u32;
-    crate::guard::host_try(|eb| {
-        // SAFETY: locks metapage under SIFT_HOST_TRY.
-        unsafe {
-            sift_f1c_lock_meta_try(index, lock_mode, &mut metabuf, &mut hwm, &mut fl_head, eb)
-        }
+    // SAFETY: locks metapage under SIFT_HOST_TRY.
+    let fl_head = host_out(0u32, |output, err| unsafe {
+        sift_f1c_lock_meta_try(index, lock_mode, &mut metabuf, &mut hwm, output, err)
     })?;
     let res = f(metabuf, hwm, fl_head);
     sift_f1c_unlock_release_buf(metabuf);
@@ -252,10 +250,9 @@ pub(crate) unsafe fn sift_rs_f1_store_tail_blocks(
                 hwm
             })
         })?;
-        let mut nblocks = 0u32;
-        crate::guard::host_try(|eb2| {
-            // SAFETY: queries relation block count under SIFT_HOST_TRY.
-            unsafe { sift_f1c_rel_nblocks_try(index, &mut nblocks, eb2) }
+        // SAFETY: queries relation block count under SIFT_HOST_TRY.
+        let nblocks = host_out(0u32, |output, err| unsafe {
+            sift_f1c_rel_nblocks_try(index, output, err)
         })?;
         // SAFETY: `tail_out` is writable.
         unsafe { *tail_out = nblocks.saturating_sub(tail) };
@@ -284,10 +281,9 @@ pub(crate) unsafe fn sift_rs_f1_store_truncate(
         if newhwm == INVALID_BLOCK_NUMBER {
             newhwm = hwm;
         }
-        let mut nblocks = 0u32;
-        crate::guard::host_try(|eb2| {
-            // SAFETY: queries relation block count under SIFT_HOST_TRY.
-            unsafe { sift_f1c_rel_nblocks_try(index, &mut nblocks, eb2) }
+        // SAFETY: queries relation block count under SIFT_HOST_TRY.
+        let nblocks = host_out(0u32, |output, err| unsafe {
+            sift_f1c_rel_nblocks_try(index, output, err)
         })?;
         if nblocks <= newhwm {
             // SAFETY: `freed_out` is writable.

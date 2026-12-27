@@ -1,6 +1,8 @@
 //! Format 1 maintenance driver (`maint/{adopt,dvfold,net,vacuum,scope}.c` cutover)
 //! plus FFI entrypoints delegating SQL/worker/promote/roots to `sql_worker.rs`.
 
+use crate::common::host_out;
+use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -10,7 +12,7 @@ use sift_col_am::range::SiftBound;
 use sift_host::SiftError;
 
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::{CpgCall, sift_cpg_mcxt_switch, sift_host_pg_mcxt_delete};
+use crate::col::pg_prim::{CpgCall, sift_cpg_mcxt_switch};
 use crate::guard::host_try;
 use crate::maint::dv_net_orch::{
     sift_rs_dv_rekey_plan, sift_rs_dv_settle_fold_rec, sift_rs_dv_settle_rec_keys,
@@ -91,8 +93,7 @@ fn dv_rekey_impl(
     };
     bu.sort_unstable_by_key(|m| (m.seg_gen, m.unit));
 
-    let mut bc = CpgCall::default();
-    bc.p[0] = index;
+    let mut bc = CpgCall::default().p(0, index);
     mnt_op(MNT_OP_DV_REKEY_BEGIN, &mut bc)?;
     if !bc.b[0] {
         return Ok(());
@@ -102,9 +103,7 @@ fn dv_rekey_impl(
     let mut keys_buf: Vec<u64> = Vec::new();
     let loop_res = (|| -> Result<(), SiftError> {
         loop {
-            let mut nc = CpgCall::default();
-            nc.p[0] = state;
-            nc.b[0] = false;
+            let mut nc = CpgCall::default().p(0, state).b(0, false);
             mnt_op(MNT_OP_DV_WALK_NEXT, &mut nc)?;
             if !nc.b[0] {
                 break;
@@ -132,8 +131,7 @@ fn dv_rekey_impl(
             if plan == 0 || nc.b[1] {
                 continue;
             }
-            let mut live = false;
-            host_try(|eb| unsafe {
+            let live = host_out(false, |output, err| unsafe {
                 sift_rs_dv_settle_rec_live(
                     settle_rs,
                     seg_gen,
@@ -143,27 +141,26 @@ fn dv_rekey_impl(
                     sift_cpg_mnt_dv_or_bits_cb,
                     rec_ptr,
                     ptr::null_mut(),
-                    &mut live,
-                    eb,
+                    output,
+                    err,
                 )
             })?;
             if !live {
                 continue;
             }
             if plan == 2 {
-                let mut ec = CpgCall::default();
-                ec.p[0] = state;
-                ec.u[0] = g2;
-                ec.u[1] = u64::from(u2);
-                ec.b[0] = true;
+                let mut ec = CpgCall::default()
+                    .p(0, state)
+                    .u(0, g2)
+                    .u(1, u64::from(u2))
+                    .b(0, true);
                 mnt_op(MNT_OP_DV_REKEY_EMIT, &mut ec)?;
             } else {
                 let need = (count as usize).max(1);
                 if keys_buf.len() < need {
                     keys_buf.resize(need, 0);
                 }
-                let mut nm = 0u32;
-                host_try(|eb| unsafe {
+                let nm = host_out(0u32, |output, err| unsafe {
                     sift_rs_dv_settle_rec_keys(
                         settle_rs,
                         seg_gen,
@@ -175,22 +172,21 @@ fn dv_rekey_impl(
                         sift_cpg_mnt_dv_rows_cb,
                         rec_ptr,
                         keys_buf.as_mut_ptr(),
-                        &mut nm,
-                        eb,
+                        output,
+                        err,
                     )
                 })?;
-                let mut ec = CpgCall::default();
-                ec.p[0] = state;
-                ec.p[1] = keys_buf.as_ptr().cast_mut().cast();
-                ec.u[0] = u64::from(nm);
-                ec.b[0] = false;
+                let mut ec = CpgCall::default()
+                    .p(0, state)
+                    .p(1, keys_buf.as_ptr().cast_mut().cast())
+                    .u(0, u64::from(nm))
+                    .b(0, false);
                 mnt_op(MNT_OP_DV_REKEY_EMIT, &mut ec)?;
             }
         }
         Ok(())
     })();
-    let mut end_c = CpgCall::default();
-    end_c.p[0] = state;
+    let mut end_c = CpgCall::default().p(0, state);
     let end_res = mnt_op(MNT_OP_DV_REKEY_END, &mut end_c);
     loop_res?;
     end_res
@@ -202,26 +198,24 @@ pub(crate) fn dv_fold_exec_impl(
     hz: u32,
     newest: u32,
 ) -> Result<u64, SiftError> {
-    let mut bc = CpgCall::default();
-    bc.p[0] = index;
-    bc.p[1] = log;
-    bc.u[0] = u64::from(hz);
-    bc.u[1] = u64::from(newest);
+    let mut bc = CpgCall::default()
+        .p(0, index)
+        .p(1, log)
+        .u(0, u64::from(hz))
+        .u(1, u64::from(newest));
     mnt_op(MNT_OP_DV_FOLD_BEGIN, &mut bc)?;
     let state = bc.p[2];
     let settle_rs = bc.p[3];
     let mut cl = 0u64;
     let loop_res = (|| -> Result<(), SiftError> {
         loop {
-            let mut nc = CpgCall::default();
-            nc.p[0] = state;
-            nc.b[0] = true;
+            let mut nc = CpgCall::default().p(0, state).b(0, true);
             mnt_op(MNT_OP_DV_WALK_NEXT, &mut nc)?;
             if !nc.b[0] {
                 break;
             }
             let mut cl_one = 0u64;
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_dv_settle_fold_rec(
                     settle_rs,
                     nc.u[0],
@@ -232,16 +226,13 @@ pub(crate) fn dv_fold_exec_impl(
                     sift_cpg_mnt_dv_rows_cb,
                     nc.p[1],
                     &mut cl_one,
-                    eb,
                 )
-            })?;
+            }?;
             cl += cl_one;
         }
         Ok(())
     })();
-    let mut ec = CpgCall::default();
-    ec.p[0] = state;
-    ec.u[0] = cl;
+    let mut ec = CpgCall::default().p(0, state).u(0, cl);
     let end_res = mnt_op(MNT_OP_DV_FOLD_END, &mut ec);
     loop_res?;
     end_res?;
@@ -256,10 +247,10 @@ pub unsafe extern "C" fn sift_rs_col_adopt_partitions(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        let mut c = CpgCall::default();
-        c.p[0] = index;
-        c.u[0] = u64::from(ADOPT_TRIED_INDEX.load(Ordering::Relaxed));
-        c.u[1] = ADOPT_TRIED_VER.load(Ordering::Relaxed);
+        let mut c = CpgCall::default()
+            .p(0, index)
+            .u(0, u64::from(ADOPT_TRIED_INDEX.load(Ordering::Relaxed)))
+            .u(1, ADOPT_TRIED_VER.load(Ordering::Relaxed));
         mnt_op(MNT_OP_ADOPT_PREP, &mut c)?;
         let mut adopted = false;
         let cx = c.p[4].cast::<HostMemCtx>();
@@ -271,7 +262,7 @@ pub unsafe extern "C" fn sift_rs_col_adopt_partitions(
                 let mut idx: Vec<c_int> = vec![0; (nsegs.max(1)) as usize];
                 let mut los = vec![SiftBound::default(); (nsegs.max(1)) as usize];
                 let mut np: c_int = 0;
-                host_try(|heb| unsafe {
+                unsafe {
                     sift_rs_maint_adopt_scan(
                         index,
                         scx,
@@ -281,18 +272,17 @@ pub unsafe extern "C" fn sift_rs_col_adopt_partitions(
                         idx.as_mut_ptr(),
                         los.as_mut_ptr(),
                         &mut np,
-                        heb,
                     )
-                })?;
+                }?;
                 ADOPT_TRIED_INDEX.store(c.u[0] as u32, Ordering::Relaxed);
                 ADOPT_TRIED_VER.store(c.u[1], Ordering::Relaxed);
                 if np >= 2 {
-                    let mut cc = CpgCall::default();
-                    cc.p[0] = index;
-                    cc.p[1] = c.p[2];
-                    cc.p[2] = idx.as_mut_ptr().cast();
-                    cc.p[3] = los.as_mut_ptr().cast();
-                    cc.i[0] = i64::from(np);
+                    let mut cc = CpgCall::default()
+                        .p(0, index)
+                        .p(1, c.p[2])
+                        .p(2, idx.as_mut_ptr().cast())
+                        .p(3, los.as_mut_ptr().cast())
+                        .i(0, i64::from(np));
                     mnt_op(MNT_OP_ADOPT_COMMIT, &mut cc)?;
                     adopted = true;
                 }
@@ -300,10 +290,10 @@ pub unsafe extern "C" fn sift_rs_col_adopt_partitions(
             Ok(())
         })();
         if !scx.is_null() {
-            let _ = host_try(|heb| unsafe { sift_host_pg_mcxt_delete(scx, heb) });
+            let _ = unsafe { host_mcxt_delete(scx) };
         }
         unsafe { sift_cpg_mcxt_switch(old_cx) };
-        let _ = host_try(|heb| unsafe { sift_host_pg_mcxt_delete(cx, heb) });
+        let _ = unsafe { host_mcxt_delete(cx) };
         res?;
         unsafe { *out_ok = adopted };
         Ok(())
@@ -430,15 +420,14 @@ pub unsafe fn sift_rs_maint_relocated(
 /// `index`, `eb` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_maint_net_refresh(index: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        let mut bc = CpgCall::default();
-        bc.p[0] = index;
+        let mut bc = CpgCall::default().p(0, index);
         mnt_op(MNT_OP_NET_BEGIN, &mut bc)?;
         if !bc.b[0] {
             return Ok(());
         }
         let scx = bc.p[0].cast::<HostMemCtx>();
         let snap = bc.p[2];
-        let res = host_try(|heb| unsafe {
+        let res = unsafe {
             sift_rs_maint_net_refresh_scan(
                 index,
                 scx,
@@ -446,12 +435,10 @@ pub unsafe fn sift_rs_maint_net_refresh(index: *mut c_void, eb: *mut SiftErrBuf)
                 bc.i[0] as c_int,
                 sift_cpg_mnt_net_write_cb,
                 sift_cpg_mnt_mcxt_switch_cb,
-                heb,
             )
-        });
-        let _ = host_try(|heb| unsafe { sift_host_pg_mcxt_delete(scx, heb) });
-        let mut fc = CpgCall::default();
-        fc.p[0] = snap;
+        };
+        let _ = unsafe { host_mcxt_delete(scx) };
+        let mut fc = CpgCall::default().p(0, snap);
         let _ = mnt_op(MNT_OP_DIR_FREE, &mut fc);
         res
     })
@@ -465,15 +452,13 @@ pub unsafe fn sift_rs_maint_reap_overflow(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        let mut bc = CpgCall::default();
-        bc.p[0] = index;
-        bc.p[1] = heap;
+        let mut bc = CpgCall::default().p(0, index).p(1, heap);
         mnt_op(MNT_OP_REAP_BEGIN, &mut bc)?;
         if !bc.b[0] {
             return Ok(());
         }
         let state = bc.p[4];
-        let res = host_try(|heb| unsafe {
+        let res = unsafe {
             sift_rs_maint_reap_overflow_scan(
                 index,
                 bc.p[0].cast::<HostMemCtx>(),
@@ -482,11 +467,9 @@ pub unsafe fn sift_rs_maint_reap_overflow(
                 bc.i[0] as c_int,
                 bc.p[3],
                 state,
-                heb,
             )
-        });
-        let mut ec = CpgCall::default();
-        ec.p[0] = state;
+        };
+        let mut ec = CpgCall::default().p(0, state);
         let end_res = mnt_op(MNT_OP_REAP_END, &mut ec);
         res?;
         end_res
@@ -524,8 +507,7 @@ pub unsafe fn sift_rs_scope_stamp_concurrent(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        let mut c = CpgCall::default();
-        c.p[0] = index;
+        let mut c = CpgCall::default().p(0, index);
         mnt_op(MNT_OP_SCOPE_STAMP_CONC, &mut c)
     })
 }

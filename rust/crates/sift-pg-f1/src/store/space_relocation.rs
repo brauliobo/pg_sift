@@ -59,43 +59,21 @@ pub(crate) mod prelude {
     pub(crate) use sift_pg_base::pg::frame::pg_rs_call;
     pub(crate) use sift_pg_core::sys::root::format_ux::sift_fmt_bytes;
 }
-#[allow(unused_imports)]
 use self::prelude::*;
-#[allow(unused_imports)]
-pub(crate) use crate::store::inspect_maint::{
-    insp_fill_f1_rs, insp_long_words_rs, insp_maint_dir_rs, insp_maint_tbl_rs, insp_prog_rs,
-    insp_q_mark_rs, stamp_q_cb,
-};
-#[allow(unused_imports)]
-pub(crate) use crate::store::inspect_maint::{
-    sift_cut_say_relocated, sift_cut_say_skipped, sift_cut_say_truncated,
-};
-#[allow(unused_imports)]
 pub use crate::store::space_steps::f1s_run_move_step_rs;
 pub(crate) use crate::store::space_steps::{
     f1s_run_chain_step_rs, f1s_run_shift_step_rs, f1s_run_shrink_step_rs, f1s_test_space_error_rs,
     space_step_cb_dispatch,
 };
-#[allow(unused_imports)]
-pub(crate) use crate::store::space_steps::{
-    run_step_pg_op, space_chain_rs, space_move_rs, space_shift_rs, space_shrink_rs,
-    wt_publish_switch,
-};
 
-#[allow(unused_imports)]
 pub(crate) use crate::store::inspect_ops::{
     f1i_verify_run_rs, f1s_orphan_sweep_rs, insp_cb_dispatch,
-};
-#[allow(unused_imports)]
-pub(crate) use crate::store::inspect_ops::{
-    insp_parts_col_rs, insp_parts_tbl_rs, insp_seg_f1_rs, insp_space_dir_rs, insp_space_tbl_rs,
-    part_begin, part_emit, part_set, status_put,
 };
 
 pub(crate) const CUT_LOCK_WAIT_MS: i32 = 250;
 pub(crate) const CUT_LOCK_NAP_MS: i32 = 5;
-pub(crate) use sift_pg_base::abi::consts::QUANTITY_BUFFER_BYTES;
 pub(crate) use crate::abi::consts_shared::SIFT_SHRINK_OPEN;
+pub(crate) use sift_pg_base::abi::consts::QUANTITY_BUFFER_BYTES;
 pub(crate) const SHRINK_BLOCKED_BY_STANDBY: u16 = 1;
 pub(crate) use crate::consts::SHRINK_BLOCKED_BY_LOCK;
 pub(crate) const SIFT_SHRINK_SNAPSHOT: u16 = 3;
@@ -371,14 +349,10 @@ pub(crate) unsafe fn f1s_remap_page_rs(
             let hd = &mut *lane_head_ptr(raw_page);
             hd.next = sift_store_relocated_block(hd.next, map.cast());
             if (hd.flags & SIFT_WBUFPAGE_PJDIR) != 0 {
-                let mut qa = SiftF1PgArgs::default();
-                qa.n[0] = 21;
-                qa.p[0] = raw_page.cast();
+                let mut qa = SiftF1PgArgs::sub(21).p(0, raw_page.cast());
                 pg_query(7, &mut qa);
                 let v2 = qa.b[0];
-                let mut ga = SiftF1PgArgs::default();
-                ga.n[0] = 23;
-                ga.b[0] = v2;
+                let mut ga = SiftF1PgArgs::sub(23).b(0, v2);
                 pg_query(7, &mut ga);
                 let init_b = ga.n[1] as usize;
                 let ents = raw_page
@@ -390,18 +364,15 @@ pub(crate) unsafe fn f1s_remap_page_rs(
                     e.block = sift_store_relocated_block(e.block, map.cast());
                     e.next = sift_store_relocated_block(e.next, map.cast());
                 }
-                let mut sa = SiftF1PgArgs::default();
-                sa.n[0] = 22;
-                sa.p[0] = raw_page.cast();
+                let mut sa = SiftF1PgArgs::sub(22).p(0, raw_page.cast());
                 pg_query(7, &mut sa);
             }
         }
         if call_cb && !reloc_cb.is_null() {
-            let mut a = SiftF1PgArgs::default();
-            a.n[0] = 9;
-            a.p[0] = reloc_cb.cast_mut();
-            a.p[1] = raw_page.cast();
-            a.p[2] = map.cast_mut();
+            let mut a = SiftF1PgArgs::sub(9)
+                .p(0, reloc_cb.cast_mut())
+                .p(1, raw_page.cast())
+                .p(2, map.cast_mut());
             return pg_op(12, &mut a, err);
         }
     }
@@ -572,10 +543,7 @@ pub(crate) fn cut_lock_try_rs(
     };
     let mut waited = 0i32;
     loop {
-        let mut la = SiftF1PgArgs::default();
-        la.n[0] = 2;
-        la.p[0] = rel;
-        la.i[0] = mode;
+        let mut la = SiftF1PgArgs::sub(2).p(0, rel).i(0, mode);
         crate::try_status!(pg_op(5, &mut la, err));
         if la.b[1] {
             *got_out = true;
@@ -590,9 +558,7 @@ pub(crate) fn cut_lock_try_rs(
             return SiftStatus::Ok;
         }
         crate::try_status!(check_interrupts(err));
-        let mut wa = SiftF1PgArgs::default();
-        wa.n[0] = 4;
-        wa.i[0] = i64::from(CUT_LOCK_NAP_MS);
+        let mut wa = SiftF1PgArgs::sub(4).i(0, i64::from(CUT_LOCK_NAP_MS));
         crate::try_status!(pg_op(5, &mut wa, err));
         waited += CUT_LOCK_NAP_MS;
     }

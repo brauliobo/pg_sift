@@ -7,6 +7,7 @@ pub mod pg_sample;
 pub mod point_auto;
 pub mod report;
 
+use crate::common::host_out;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
@@ -107,15 +108,11 @@ pub(crate) unsafe fn set_opt(
     if let Some(v) = val {
         let mut bytes = v.as_bytes().to_vec();
         bytes.push(0);
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_set_option`.
-            unsafe { sift_r3_kc_set_option(index, name.as_ptr(), bytes.as_ptr().cast(), eb) }
-        })
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_set_option`.
+        unsafe { sift_r3_kc_set_option(index, name.as_ptr(), bytes.as_ptr().cast()) }
     } else {
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_set_option`, `null`.
-            unsafe { sift_r3_kc_set_option(index, name.as_ptr(), ptr::null(), eb) }
-        })
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_set_option`, `null`.
+        unsafe { sift_r3_kc_set_option(index, name.as_ptr(), ptr::null()) }
     }
 }
 
@@ -123,11 +120,8 @@ pub(crate) unsafe fn get_opt_string(
     index: *mut c_void,
     which: c_int,
 ) -> Result<Option<String>, SiftError> {
-    let mut p: *const c_char = ptr::null();
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_opt_str`.
-        unsafe { sift_r3_kc_opt_str(index, which, &mut p, eb) }
-    })?;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_opt_str`.
+    let p = unsafe { sift_r3_kc_opt_str(index, which) }?;
     if p.is_null() {
         Ok(None)
     } else {
@@ -141,11 +135,8 @@ pub(crate) unsafe fn is_entity_impl(
     hatt: i16,
     name: &str,
 ) -> Result<bool, SiftError> {
-    let mut fk = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_is_fk`.
-        unsafe { sift_r3_kc_is_fk(heap, hatt, &mut fk, eb) }
-    })?;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_is_fk`.
+    let fk = unsafe { sift_r3_kc_is_fk(heap, hatt) }?;
     Ok(fk || (name.len() > 3 && name.ends_with("_id")))
 }
 
@@ -182,11 +173,8 @@ pub(crate) unsafe fn point_key_impl(
     if nd < POINT_AUTO_UNIQUE * rows {
         return Ok(None);
     }
-    let mut uniq = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_is_unique`.
-        unsafe { sift_r3_kc_is_unique(heap, hatt, &mut uniq, eb) }
-    })?;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_is_unique`.
+    let uniq = unsafe { sift_r3_kc_is_unique(heap, hatt) }?;
     if uniq {
         return Ok(None);
     }
@@ -254,11 +242,8 @@ pub(crate) unsafe fn key_attr_impl(
     if name.contains(',') || !unsafe { is_entity_impl(heap, hatt, name)? } {
         return Ok(false);
     }
-    let mut uniq = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_is_unique`.
-        unsafe { sift_r3_kc_is_unique(heap, hatt, &mut uniq, eb) }
-    })?;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_is_unique`.
+    let uniq = unsafe { sift_r3_kc_is_unique(heap, hatt) }?;
     Ok(!uniq)
 }
 
@@ -334,16 +319,10 @@ pub(crate) unsafe fn scope_key_impl(
     {
         return Ok(None);
     }
-    let mut is_fk = false;
-    let mut is_uniq = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_is_fk`.
-        unsafe { sift_r3_kc_is_fk(heap, hatt, &mut is_fk, eb) }
-    })?;
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_is_unique`.
-        unsafe { sift_r3_kc_is_unique(heap, hatt, &mut is_uniq, eb) }
-    })?;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_is_fk`.
+    let is_fk = unsafe { sift_r3_kc_is_fk(heap, hatt) }?;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_is_unique`.
+    let is_uniq = unsafe { sift_r3_kc_is_unique(heap, hatt) }?;
     if is_fk || is_uniq {
         return Ok(None);
     }
@@ -401,11 +380,8 @@ unsafe fn unique_needs_list(
     if hatt == 0 || !unsafe { sift_cset_pres_leaf_ok(rel.schema, d) } {
         return Ok(false);
     }
-    let mut uniq = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_is_unique`.
-        unsafe { sift_r3_kc_is_unique(heap, hatt, &mut uniq, eb) }
-    })?;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_is_unique`.
+    let uniq = unsafe { sift_r3_kc_is_unique(heap, hatt) }?;
     if !uniq {
         return Ok(false);
     }
@@ -417,10 +393,9 @@ unsafe fn unique_needs_list(
     if rel.key_cut {
         return Ok(true);
     }
-    let mut follows = true;
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_unique_corr`.
-        unsafe { sift_r3_kc_unique_corr(heap, hatt, &mut follows, eb) }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_unique_corr`.
+    let follows = host_out(true, |output, err| unsafe {
+        sift_r3_kc_unique_corr(heap, hatt, output, err)
     })?;
     Ok(!follows)
 }
@@ -594,11 +569,8 @@ pub unsafe fn sift_rs_col_redecide_busy(
             unsafe { *out = false };
             return Ok(());
         }
-        let mut locked = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_try_lock_heap`.
-            unsafe { sift_r3_kc_try_lock_heap(index, &mut locked, eb) }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_try_lock_heap`.
+        let locked = unsafe { sift_r3_kc_try_lock_heap(index) }?;
         // SAFETY: `out` is valid and within bounds per caller contract.
         unsafe { *out = !locked };
         Ok(())
@@ -617,20 +589,16 @@ pub unsafe fn sift_rs_col_auto_redecide(index: *mut c_void, err: *mut SiftErrBuf
         {
             return Ok(());
         }
-        let mut locked = false;
         let mut eb = SiftErrBuf::zeroed();
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_try_lock_heap`.
-            unsafe { sift_r3_kc_try_lock_heap(index, &mut locked, eb) }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_try_lock_heap`.
+        let locked = unsafe { sift_r3_kc_try_lock_heap(index) }?;
         if !locked {
             return Ok(());
         }
         let mut heap: *mut c_void = ptr::null_mut();
-        let mut pushed = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_open_heap`.
-            unsafe { sift_r3_kc_open_heap(index, true, &mut heap, &mut pushed, eb) }
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_open_heap`.
+        let pushed = host_out(false, |output, err| unsafe {
+            sift_r3_kc_open_heap(index, true, &mut heap, output, err)
         })?;
         let res = (|| -> Result<(), SiftError> {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `get_opt_string`.
@@ -655,10 +623,8 @@ pub unsafe fn sift_rs_col_auto_redecide(index: *mut c_void, err: *mut SiftErrBuf
             if let Some(trimmed) = what.strip_suffix("; ") {
                 let mut bytes = trimmed.as_bytes().to_vec();
                 bytes.push(0);
-                crate::guard::host_try(|eb| {
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_redecide_notice`.
-                    unsafe { sift_r3_kc_redecide_notice(index, bytes.as_ptr().cast(), eb) }
-                })?;
+                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_redecide_notice`.
+                unsafe { sift_r3_kc_redecide_notice(index, bytes.as_ptr().cast()) }?;
             }
             Ok(())
         })();

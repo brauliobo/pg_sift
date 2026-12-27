@@ -1,32 +1,16 @@
 //! Split companion module for `core_f1_tomb_ops.rs`.
 
 use crate::tomb::ops::prelude::*;
-#[allow(unused_imports)]
 use crate::tomb::ops::read_tomb_head;
-#[allow(unused_imports)]
 use crate::tomb::ops::{
-    CSiftPairJrnlDirPage, CSiftTombAppend, CSiftTombHdr, CSiftTombPage, JournalPageSlot, MinorArg,
-    SIFT_F2_FMT_2_4, SIFT_FORMAT_MINOR_PJDIR_CRC, SIFT_PJDIR_MAGIC, SIFT_PJDIR_V2_MAGIC,
-    SIFT_PJDIR_V2_VERSION, SIFT_PJDIR_VERSION, SIFT_TBL_SEG_TOMB, SIFT_TOMB_DIR_LANE,
-    SIFT_TOMB_HDR_NOKEYS, SIFT_TOMB_HDR_OFF, SIFT_TOMB_HDR_SIZE, SIFT_TOMB_JOURNAL_FIRST,
-    SIFT_TOMB_MAGIC, SIFT_TOMB_PAGE_INIT, SiftJournalPages, TombSwap, f1lt_hotm_enter_rs,
-    f1lt_hotm_spill_rs, f1lt_jdir_read_page_rs, f1lt_journal_test_note, f1lt_read_tomb_hdr_rs,
-    f1lt_read_tomb_page_rs, f1lt_srun_add_rs, f1lt_srun_cur_chunk_rs, f1lt_srun_cur_init_rs,
-    f1lt_srun_cur_next_rs, f1lt_srun_cur_peek_rs, f1lt_srun_cur_seek_rs, f1lt_srun_range_rs,
-    f1lt_tomb_corrupt_cstr, f1lt_tomb_table_count_rs, jdir_put_summary_rs, jdir_validate_buf_rs,
-    jpages_store_rs, pjdir_ents_ptr, pjdir_geom, pjdir_page_ptr, pjdir_query, pjdir_seal,
-    stamp_minor_cb, store_meta_minor_rs, store_meta_upgrade_minor_rs, tomb_corrupt_rs,
+    CSiftTombAppend, SIFT_TBL_SEG_TOMB, SIFT_TOMB_HDR_OFF, SIFT_TOMB_HDR_SIZE, SIFT_TOMB_MAGIC,
+    SIFT_TOMB_PAGE_INIT, f1lt_read_tomb_page_rs, f1lt_tomb_table_count_rs, tomb_corrupt_rs,
     tomb_ents_ptr, tomb_hdr_ptr, tomb_jdir_init_page_rs, tomb_page_ptr,
 };
-#[cfg(feature = "testing")]
-#[allow(unused_imports)]
-use crate::tomb::ops::{J_PAGES_READ, J_PAGES_SKIPPED, J_RECORDS_READ};
-#[allow(unused_imports)]
 use crate::tomb::rewrite::{
-    f1tw_prepare_dv2_rs, f1tw_rewrite_alloc_hdr_rs, f1tw_rewrite_drain_and_publish_rs,
-    f1tw_rewrite_finish_hdr_rs, f1tw_rewrite_flush_page_rs, f1tw_rewrite_keep_rs, swap_tomb_cb,
     tomb_append_seg_rs, tomb_jdir_append_rs, tomb_lock_seg_rs, tomb_prep_rs,
 };
+use sift_pg_base::pg::frame::pg_rs_call_out;
 
 pub unsafe fn tomb_table_count(
     rel: *mut c_void,
@@ -34,13 +18,11 @@ pub unsafe fn tomb_table_count(
     t: *const CSiftTombLog,
     n: *mut u64,
 ) -> bool {
-    let mut ok = false;
     unsafe {
-        pg_rs_call(rel, |eb| {
-            f1lt_tomb_table_count_rs(rel, e, t, n, &mut ok, eb)
+        pg_rs_call_out(rel, false, |ok, eb| {
+            f1lt_tomb_table_count_rs(rel, e, t, n, ok, eb)
         })
-    };
-    ok
+    }
 }
 
 pub unsafe fn tomb_read_page(
@@ -101,9 +83,7 @@ pub unsafe extern "C" fn sift_tomb_init(
             size_of::<CHotLink>() as u32,
         );
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut a = SiftF1PgArgs::default();
-            a.n[0] = 3;
-            a.p[0] = t.cast();
+            let mut a = SiftF1PgArgs::sub(3).p(0, t.cast());
             pg_op(10, &mut a, eb)
         });
     }
@@ -331,13 +311,11 @@ pub unsafe fn sift_tomb_peek_keys(
     k: *mut CSiftTombKeys,
     nentries: *mut u64,
 ) -> bool {
-    let mut cov = false;
     unsafe {
-        pg_rs_call(rel, |eb| {
-            tomb_peek_keys_rs(rel, dir, k, nentries, &mut cov, eb)
+        pg_rs_call_out(rel, false, |cov, eb| {
+            tomb_peek_keys_rs(rel, dir, k, nentries, cov, eb)
         })
-    };
-    cov
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -442,8 +420,7 @@ pub unsafe extern "C" fn sift_tomb_edit(
 
 #[inline]
 pub(crate) fn size_of_page_edit() -> usize {
-    let mut a = SiftF1PgArgs::default();
-    a.n[0] = 24;
+    let mut a = SiftF1PgArgs::sub(24);
     pg_query(7, &mut a);
     a.u[0] as usize
 }

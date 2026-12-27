@@ -1,38 +1,17 @@
 //! Split companion module for `core_f1_store_abi.rs`.
 
-#[allow(unused_imports)]
 use crate::store::fl_ops::{
-    f1c_apply_free_page, f1c_extend_rs, f1c_lock_meta_rs, f1c_meta_hwm_head, f1c_take_free_rs,
     freelist_walk_rs, store_free_below_rs, store_free_profile_rs, store_free_stats_rs,
     store_removable_rs,
 };
-#[allow(unused_imports)]
 use crate::store::store_ops::prelude::*;
-#[allow(unused_imports)]
 use crate::store::store_ops::{
-    CSiftDirChange, CSiftDirParts, CSiftDirSnapshot, MAX_LOCKED_ALLOCATION_BLOCKS,
-    SIFT_BM25_SEGFMT_MAX, SIFT_COL_FORMAT_MAX_READ, SIFT_COL_FORMAT_WBUFKEY,
-    SIFT_COL_FORMAT_WIDE_ROWS, SIFT_DIR_CHAINED, SIFT_DIR_CHAINED_USED, SIFT_FORMAT_MINOR_BASE,
-    SIFT_FORMAT_MINOR_DIRCHAIN, SIFT_FORMAT_MINOR_VERS, SIFT_FORMAT_MINOR_WBUFKEY,
-    SIFT_FREELIST_CAP, SIFT_META_BASE_SIZE, SIFT_META_FORMAT_SIZE, SIFT_META_OFF_ANALYZER_HASH,
-    SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_FLAGS, SIFT_META_OFF_HWM, SIFT_META_OFF_MAGIC,
-    SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN, SIFT_META_SIZE, SIFT_SEG_VERS, copy_meta_into,
-    dir_is_chained, dir_ptr, dir_read_rs, dir_reload_rs, dir_used, fl_used, inval_mapping_rs,
-    lock_dir_alone_rs, lock_dir_rs, lock_meta_rs, meta_extended, meta_ptr, meta_update_rs,
+    CSiftDirChange, CSiftDirSnapshot, SIFT_META_OFF_FLAGS, SIFT_META_OFF_MAGIC, dir_ptr,
+    inval_mapping_rs, lock_meta_rs, meta_ptr, meta_update_rs,
 };
-#[allow(unused_imports)]
-use crate::store::store_upd_ops::{dir_update_rs, store_update_rs};
+use sift_pg_base::pg::frame::pg_rs_call_out;
 
-#[allow(unused_imports)]
-use crate::store::store_abi::{
-    F21Arg, dir_read_segs_rs, f1c_bound_of, f1c_dir_has_page_rs, f1c_err_format_newer_rs,
-    f1c_err_live_corrupt_rs, f1c_err_no_free_below_rs, f1c_fl_walk_rs, f1c_init_new_pages_rs,
-    f1c_live_rewrite_page_rs, f1c_meta_peek_rs, f1c_meta_set_fl_hwm_rs,
-    f1c_meta_upgrade_bm25_f21_rs, f1c_new_gen_rs, f1c_ref_span_rs, f1c_rekey_layout_rs,
-    f1c_write_fl_chain_rs, f1c_write_new_pages_rs, lock_meta, rekey_cb, sift_dir_read,
-    sift_dir_read_range, sift_dir_read_segs, sift_dir_update, sift_dir_version, stamp_f21_cb,
-    store_update,
-};
+use crate::store::store_abi::store_update;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_publish(
@@ -55,8 +34,7 @@ pub unsafe extern "C" fn sift_meta_update(
 pub unsafe fn sift_wal_flush_inserted() {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut a = SiftF1PgArgs::default();
-            a.n[0] = 5;
+            let mut a = SiftF1PgArgs::sub(5);
             pg_op(4, &mut a, eb)
         });
     }
@@ -118,8 +96,7 @@ pub unsafe extern "C" fn sift_dir_pin(index: *mut c_void) -> i32 {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_version_peek(dirbuf: i32) -> u32 {
-    let mut ba = SiftF1PgArgs::default();
-    ba.n[0] = 2;
+    let mut ba = SiftF1PgArgs::sub(2);
     pg_query(7, &mut ba);
     unsafe { ptr::read_volatile(dir_ptr(buf_page_info(dirbuf).page).cast::<u32>()) }
 }
@@ -240,10 +217,7 @@ pub unsafe extern "C" fn sift_freelist_walk(
                 index,
                 metabuf,
                 |blk, exts, ebuf| {
-                    let mut a = SiftF1PgArgs::default();
-                    a.n[0] = 12;
-                    a.n[1] = blk;
-                    a.p[0] = visit.cast_mut();
+                    let mut a = SiftF1PgArgs::sub(12).n(1, blk).p(0, visit.cast_mut());
                     // Reconstruct a minimal pointer to the on-page `SiftFreeListData`: `exts` sits 8 bytes after it.
                     let fl_ptr = if exts.is_empty() {
                         buf_page_info(metabuf).page.cast() // safe fallback only when n==0; construct stack dummy
@@ -268,19 +242,19 @@ pub unsafe extern "C" fn sift_freelist_walk(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_free_stats(index: *mut c_void) -> CFreeStats {
-    let mut out = CFreeStats::default();
-    unsafe { pg_rs_call(index, |eb| store_free_stats_rs(index, &mut out, eb)) };
-    out
+    unsafe {
+        pg_rs_call_out(index, CFreeStats::default(), |out, eb| {
+            store_free_stats_rs(index, out, eb)
+        })
+    }
 }
 
 pub unsafe fn sift_store_free_below(index: *mut c_void, limit: u32, min_run: u32) -> i64 {
-    let mut out = 0i64;
     unsafe {
-        pg_rs_call(index, |eb| {
-            store_free_below_rs(index, limit, min_run, &mut out, eb)
+        pg_rs_call_out(index, 0i64, |out, eb| {
+            store_free_below_rs(index, limit, min_run, out, eb)
         })
-    };
-    out
+    }
 }
 
 pub unsafe fn sift_store_space_exclusive(index: *mut c_void, on: bool) {
@@ -297,13 +271,11 @@ pub unsafe extern "C" fn sift_store_removable(index: *mut c_void, xid: u64) -> b
 }
 
 pub unsafe fn sift_store_free_profile(index: *mut c_void, min_run: u32) -> *mut c_void {
-    let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(index, |eb| {
-            store_free_profile_rs(index, min_run, &mut out, eb)
+        pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
+            store_free_profile_rs(index, min_run, out, eb)
         })
-    };
-    out
+    }
 }
 
 #[cfg(feature = "testing")]
@@ -345,14 +317,10 @@ pub(crate) fn f1c_test_sigkill_rs(kind: i32, msg_kind: i32, arg0: i32, _arg1: i3
             None,
             &mut eb,
         );
-        let mut qa = SiftF1PgArgs::default();
-        qa.n[0] = 12;
+        let mut qa = SiftF1PgArgs::sub(12);
         pg_query(7, &mut qa);
         if qa.b[2] {
-            let mut fa = SiftF1PgArgs::default();
-            fa.n[0] = 5;
-            fa.b[0] = true;
-            fa.u[0] = qa.u[0];
+            let mut fa = SiftF1PgArgs::sub(5).b(0, true).u(0, qa.u[0]);
             let _ = pg_op(4, &mut fa, &mut eb);
         }
         if kind == 1 {

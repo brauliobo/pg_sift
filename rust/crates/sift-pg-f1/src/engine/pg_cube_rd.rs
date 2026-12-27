@@ -4,7 +4,6 @@
 use core::ffi::{c_int, c_void};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
 
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::abi::src::SiftVecC;
@@ -309,17 +308,11 @@ pub(crate) unsafe fn sift_cpg_f1_sink_offer(
 pub(crate) unsafe fn sift_cpg_f1_pre_stats_ratio(
     index: *mut c_void,
     ratio: *mut f64,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    status_from_res(
-        (|| -> Result<(), SiftError> {
-            let pre_p = unsafe { col_pre_stats_impl(index, false)? };
-            let pre = unsafe { &*pre_p.cast::<crate::root::relation_access::SiftColPreStatsC>() };
-            unsafe { *ratio = (pre.rows / pre.units.max(1.0)).min(1.0) };
-            Ok(())
-        })(),
-        eb,
-    )
+) -> Result<(), sift_host::SiftError> {
+    let pre_p = unsafe { col_pre_stats_impl(index, false)? };
+    let pre = unsafe { &*pre_p.cast::<crate::root::relation_access::SiftColPreStatsC>() };
+    unsafe { *ratio = (pre.rows / pre.units.max(1.0)).min(1.0) };
+    Ok(())
 }
 
 pub(crate) unsafe fn sift_cpg_f1_leaf_typid_text(

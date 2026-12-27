@@ -1,5 +1,6 @@
 //! Output segment writer and TID-merge input helpers for `maint/merge_exec.rs`.
 
+use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -16,7 +17,6 @@ use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
     CpgCall, cpg_call, sift_cpg_check_interrupts, sift_cpg_ereport_msg, sift_cpg_mcxt_create,
     sift_cpg_mcxt_switch, sift_cpg_wt_begin, sift_cpg_wt_expect, sift_cpg_wt_finish,
-    sift_host_pg_mcxt_delete,
 };
 use crate::core::SiftColBatchC;
 use crate::core::batch::{SiftColRowRefC, sift_cbatch_reset};
@@ -122,8 +122,7 @@ pub(crate) fn out_begin(o: &mut MergeOutRs) -> Result<(), SiftError> {
     if !o.build {
         unsafe { sift_cpg_wt_expect(o.wt, o.expect) };
     }
-    let mut pc = CpgCall::default();
-    pc.p[0] = o.wt;
+    let mut pc = CpgCall::default().p(0, o.wt);
     cpg_call(sift_cpg_mrg_exec_op, 5, &mut pc)?;
     let w = begin_colw_with_fill(
         o.index,
@@ -138,12 +137,12 @@ pub(crate) fn out_begin(o: &mut MergeOutRs) -> Result<(), SiftError> {
     unsafe { sift_colw_set_index_rows(w, o.index_rows) };
     let rem =
         o.live_rows.saturating_sub(o.rows_done) / ((o.parts - o.neu.len() as c_int).max(1) as u64);
-    let mut fc = CpgCall::default();
-    fc.p[0] = o.index;
-    fc.p[1] = o.pcx.cast();
-    fc.p[2] = o.carry.as_mut_ptr().cast();
-    fc.u[0] = rem;
-    fc.i[0] = i64::from(o.nconn);
+    let mut fc = CpgCall::default()
+        .p(0, o.index)
+        .p(1, o.pcx.cast())
+        .p(2, o.carry.as_mut_ptr().cast())
+        .u(0, rem)
+        .i(0, i64::from(o.nconn));
     fc.b[0] = unsafe { (*o.schema).scoped };
     cpg_call(sift_cpg_mrg_exec_op, 6, &mut fc)?;
     o.fill = fc.p[3];
@@ -184,8 +183,7 @@ pub(crate) fn out_finish(o: &mut MergeOutRs) -> Result<(), SiftError> {
     let mut e = SiftSegEntry::default();
     let fr = (|| -> Result<(), SiftError> {
         host_try(|eb| unsafe { sift_rs_colw_finish(o.w, &mut e, eb) })?;
-        let mut fc = CpgCall::default();
-        fc.p[0] = o.fill;
+        let mut fc = CpgCall::default().p(0, o.fill);
         cpg_call(sift_cpg_mrg_exec_op, 7, &mut fc)?;
         if o.roots {
             e.flags |= SIFT_SEG_ROOTS;
@@ -202,7 +200,7 @@ pub(crate) fn out_finish(o: &mut MergeOutRs) -> Result<(), SiftError> {
     o.neu.push(e);
     o.lo.push(lo_packed);
     o.w = ptr::null_mut();
-    host_try(|eb| unsafe { sift_host_pg_mcxt_delete(o.pcx, eb) })
+    unsafe { host_mcxt_delete(o.pcx) }
 }
 
 fn out_next(
@@ -212,8 +210,7 @@ fn out_next(
 ) -> Result<*mut ColSegWriter, SiftError> {
     #[cfg(feature = "testing")]
     {
-        let mut ic = CpgCall::default();
-        ic.p[0] = o.index;
+        let mut ic = CpgCall::default().p(0, o.index);
         cpg_call(sift_cpg_mrg_exec_op, 8, &mut ic)?;
     }
     if w.is_null() {
@@ -239,8 +236,7 @@ fn out_next(
         out_finish(o)?;
         #[cfg(feature = "testing")]
         if crate::maint::sift_test_col_merge_panic.load(Ordering::Relaxed) {
-            let mut pc = CpgCall::default();
-            pc.i[0] = 1;
+            let mut pc = CpgCall::default().i(0, 1);
             cpg_call(sift_cpg_mrg_exec_op, 9, &mut pc)?;
         }
     }
@@ -284,7 +280,7 @@ impl<'a> TidMergeRs<'a> {
                 return Ok(u32::MAX);
             }
             if t.buf.is_null() {
-                host_try(|eb| unsafe { sift_rs_mw_take(t.win, &mut t.buf, eb) })?;
+                unsafe { sift_rs_mw_take(t.win, &mut t.buf) }?;
             }
             unsafe {
                 sift_cbatch_reset(t.buf, 0);
@@ -322,7 +318,7 @@ impl<'a> TidInputs for TidMergeRs<'a> {
 
     fn take(&mut self, i: usize, sb: u32) -> Result<(), SiftError> {
         let mut b = ptr::null_mut();
-        host_try(|eb| unsafe { sift_rs_mw_take(self.win, &mut b, eb) })?;
+        unsafe { sift_rs_mw_take(self.win, &mut b) }?;
         if !self.tin[i].seg.is_null() {
             if self.tin[i].last != u32::MAX && sb <= self.tin[i].last {
                 return Err(SiftError::corrupt_index(format!(
@@ -368,7 +364,7 @@ impl<'a> TidInputs for TidMergeRs<'a> {
             }
         }
         if unsafe { (*b).nrows } > 0 {
-            host_try(|eb| unsafe { sift_rs_mw_add(self.win, b, sb, eb) })
+            unsafe { sift_rs_mw_add(self.win, b, sb) }
         } else {
             unsafe { sift_rs_mw_discard(self.win, b) };
             Ok(())
@@ -376,12 +372,10 @@ impl<'a> TidInputs for TidMergeRs<'a> {
     }
 
     fn emit(&mut self, sb: u32) -> Result<(), SiftError> {
-        let mut ac = CpgCall::default();
-        ac.p[0] = self.inputs_mt;
-        ac.p[1] = self.window_mt;
+        let mut ac = CpgCall::default().p(0, self.inputs_mt).p(1, self.window_mt);
         cpg_call(sift_cpg_mrg_exec_op, 10, &mut ac)?;
         let mut rows = ptr::null_mut();
-        host_try(|eb| unsafe { sift_rs_mw_rows(self.win, sb, &mut rows, eb) })?;
+        unsafe { sift_rs_mw_rows(self.win, sb, &mut rows) }?;
         if !rows.is_null() {
             self.o.held = unsafe { sift_rs_mw_peak(self.win) };
             if self.o.w.is_null() {

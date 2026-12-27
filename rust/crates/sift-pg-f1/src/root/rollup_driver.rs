@@ -11,7 +11,6 @@ use sift_host::SiftError;
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{CpgCall, cpg_call};
 use crate::ffi_guard;
-use crate::guard::host_try;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::c_logic_exports::RollupReqC;
 use crate::root::rollup_orch::{
@@ -27,33 +26,32 @@ fn ru_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
 
 fn pop_req(db: u32, index: u32) -> Result<Option<RollupReqC>, SiftError> {
     let mut r = RollupReqC::default();
-    let mut c = CpgCall::default();
-    c.u[0] = u64::from(db);
-    c.u[1] = u64::from(index);
-    c.p[0] = ptr::from_mut(&mut r).cast();
+    let mut c = CpgCall::default()
+        .u(0, u64::from(db))
+        .u(1, u64::from(index))
+        .p(0, ptr::from_mut(&mut r).cast());
     ru_op(1, &mut c)?;
     Ok(c.b[0].then_some(r))
 }
 
 fn finish_req(r: &RollupReqC, done: bool, newgen: u64) -> Result<(), SiftError> {
-    let mut c = CpgCall::default();
-    c.p[0] = ptr::from_ref(r).cast_mut().cast();
-    c.b[0] = done;
-    c.u[0] = newgen;
+    let mut c = CpgCall::default()
+        .p(0, ptr::from_ref(r).cast_mut().cast())
+        .b(0, done)
+        .u(0, newgen);
     ru_op(2, &mut c)
 }
 
 fn remember_done(index: u32, seg_gen: u64, hash: u32) -> Result<(), SiftError> {
-    let mut c = CpgCall::default();
-    c.u[0] = u64::from(index);
-    c.u[1] = seg_gen;
-    c.u[2] = u64::from(hash);
+    let mut c = CpgCall::default()
+        .u(0, u64::from(index))
+        .u(1, seg_gen)
+        .u(2, u64::from(hash));
     ru_op(3, &mut c)
 }
 
 fn refresh_segment(index: *mut c_void, rgen: u64) -> Result<u64, SiftError> {
-    let mut c = CpgCall::default();
-    c.p[0] = index;
+    let mut c = CpgCall::default().p(0, index);
     ru_op(7, &mut c)?;
     let (schema, policy, pagg, snap, segs_ptr, nsegs, minor) = (
         c.p[1],
@@ -71,14 +69,14 @@ fn refresh_segment(index: *mut c_void, rgen: u64) -> Result<u64, SiftError> {
         for s in segs {
             if s.seg_gen == rgen && s.kind == SIFT_SEG_IMMUTABLE {
                 let mut entry = *s;
-                let mut m = CpgCall::default();
-                m.p[0] = index;
-                m.p[1] = schema;
-                m.p[2] = policy;
-                m.p[3] = pagg;
-                m.p[4] = ptr::from_mut(&mut entry).cast();
-                m.p[5] = snap;
-                m.i[0] = minor;
+                let mut m = CpgCall::default()
+                    .p(0, index)
+                    .p(1, schema)
+                    .p(2, policy)
+                    .p(3, pagg)
+                    .p(4, ptr::from_mut(&mut entry).cast())
+                    .p(5, snap)
+                    .i(0, minor);
                 ru_op(8, &mut m)?;
                 seg_gen = m.u[0];
                 break;
@@ -86,9 +84,7 @@ fn refresh_segment(index: *mut c_void, rgen: u64) -> Result<u64, SiftError> {
         }
         Ok(())
     })();
-    let mut u = CpgCall::default();
-    u.p[0] = index;
-    u.p[1] = snap;
+    let mut u = CpgCall::default().p(0, index).p(1, snap);
     let unl = ru_op(9, &mut u);
     res?;
     unl?;
@@ -111,11 +107,11 @@ pub unsafe extern "C" fn sift_rs_rollup_tx_body(
     ffi_guard!(eb, {
         // SAFETY: `req` is valid for this request.
         let r = unsafe { &*req };
-        let mut c = CpgCall::default();
-        c.u[0] = u64::from(r.index);
-        c.u[1] = u64::from(r.hash);
-        c.p[0] = name_slot.cast();
-        c.p[1] = rcx;
+        let mut c = CpgCall::default()
+            .u(0, u64::from(r.index))
+            .u(1, u64::from(r.hash))
+            .p(0, name_slot.cast())
+            .p(1, rcx);
         ru_op(5, &mut c)?;
         let (index, eligible, start) = (c.p[2], c.b[0], c.i[0]);
         let mut seg_gen = 0u64;
@@ -124,10 +120,7 @@ pub unsafe extern "C" fn sift_rs_rollup_tx_body(
             seg_gen = refresh_segment(index, r.seg_gen)?;
             ok = seg_gen != 0;
         }
-        let mut fin = CpgCall::default();
-        fin.p[0] = index;
-        fin.b[0] = ok;
-        fin.i[0] = start;
+        let mut fin = CpgCall::default().p(0, index).b(0, ok).i(0, start);
         ru_op(6, &mut fin)?;
         // SAFETY: output pointers are writable.
         unsafe {
@@ -151,8 +144,7 @@ pub unsafe fn sift_rs_col_rollup_worker_main(eb: *mut SiftErrBuf) -> SiftStatus 
         }
         let db = init.u[0] as u32;
         while let Some(req) = pop_req(db, 0)? {
-            let mut run = CpgCall::default();
-            run.p[0] = ptr::from_ref(&req).cast_mut().cast();
+            let mut run = CpgCall::default().p(0, ptr::from_ref(&req).cast_mut().cast());
             ru_op(4, &mut run)?;
             if run.b[1] {
                 finish_req(&req, false, 0)?;
@@ -175,15 +167,14 @@ pub unsafe extern "C" fn sift_rs_col_rollup_refresh(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(eb, {
-        let mut op = CpgCall::default();
-        op.p[0] = c"sift.col_rollup_refresh()".as_ptr().cast_mut().cast();
-        op.u[0] = u64::from(index_oid);
+        let mut op = CpgCall::default()
+            .p(0, c"sift.col_rollup_refresh()".as_ptr().cast_mut().cast())
+            .u(0, u64::from(index_oid));
         ru_op(10, &mut op)?;
         let (index, db, relid) = (op.p[1], op.u[1] as u32, op.u[3] as u32);
         let mut n = 0i32;
         while let Some(r) = pop_req(db, relid)? {
-            let mut h = CpgCall::default();
-            h.p[0] = index;
+            let mut h = CpgCall::default().p(0, index);
             ru_op(15, &mut h)?;
             let seg_gen = if (h.u[0] as u32) == r.hash {
                 refresh_segment(index, r.seg_gen)?
@@ -195,9 +186,7 @@ pub unsafe extern "C" fn sift_rs_col_rollup_refresh(
                 n += 1;
             }
         }
-        let mut cl = CpgCall::default();
-        cl.p[0] = index;
-        cl.b[0] = false;
+        let mut cl = CpgCall::default().p(0, index).b(0, false);
         ru_op(11, &mut cl)?;
         // SAFETY: `out_n` is writable.
         unsafe { *out_n = n };
@@ -218,16 +207,14 @@ pub unsafe fn sift_rs_col_f1_refresh(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(eb, {
-        let mut op = CpgCall::default();
-        op.p[0] = c"sift.col_refresh()".as_ptr().cast_mut().cast();
-        op.u[0] = u64::from(index_oid);
-        op.i[0] = i64::from(limit);
-        op.b[0] = true;
+        let mut op = CpgCall::default()
+            .p(0, c"sift.col_refresh()".as_ptr().cast_mut().cast())
+            .u(0, u64::from(index_oid))
+            .i(0, i64::from(limit))
+            .b(0, true);
         ru_op(10, &mut op)?;
         let (index, hash, relid) = (op.p[1], op.u[2] as u32, op.u[3] as u32);
-        let mut snap_op = CpgCall::default();
-        snap_op.p[0] = index;
-        snap_op.b[0] = false;
+        let mut snap_op = CpgCall::default().p(0, index).b(0, false);
         ru_op(12, &mut snap_op)?;
         let (snap, segs, nsegs, pagg, minor) = (
             snap_op.p[1],
@@ -238,7 +225,7 @@ pub unsafe fn sift_rs_col_f1_refresh(
         );
         let mut gens = vec![0u64; nsegs.max(1)];
         let mut n: c_int = 0;
-        let st_res = host_try(|eb2| unsafe {
+        let st_res = unsafe {
             sift_rs_col_rollup_stale_segs(
                 index,
                 pagg,
@@ -249,11 +236,9 @@ pub unsafe fn sift_rs_col_f1_refresh(
                 is_done_fn,
                 gens.as_mut_ptr(),
                 &mut n,
-                eb2,
             )
-        });
-        let mut fr = CpgCall::default();
-        fr.p[0] = snap;
+        };
+        let mut fr = CpgCall::default().p(0, snap);
         let fr_res = ru_op(13, &mut fr);
         st_res?;
         fr_res?;
@@ -268,9 +253,7 @@ pub unsafe fn sift_rs_col_f1_refresh(
             }
             visited += 1;
         }
-        let mut cl = CpgCall::default();
-        cl.p[0] = index;
-        cl.b[0] = true;
+        let mut cl = CpgCall::default().p(0, index).b(0, true);
         ru_op(11, &mut cl)?;
         // SAFETY: output pointers are writable.
         unsafe {
@@ -293,9 +276,7 @@ pub unsafe fn sift_rs_col_caps_entry(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(eb, {
-        let mut snap_op = CpgCall::default();
-        snap_op.p[0] = index;
-        snap_op.b[0] = true;
+        let mut snap_op = CpgCall::default().p(0, index).b(0, true);
         ru_op(12, &mut snap_op)?;
         let (snap, segs, nsegs, schema, pagg, minor) = (
             snap_op.p[1],
@@ -305,13 +286,12 @@ pub unsafe fn sift_rs_col_caps_entry(
             snap_op.p[4].cast::<SiftCPaggSpecC>(),
             snap_op.i[1] as c_int,
         );
-        let res = host_try(|eb2| unsafe {
+        let res = unsafe {
             sift_rs_col_caps_run(
-                index, schema, pagg, segs, nsegs, minor, label_fn, add_fn, ctx, eb2,
+                index, schema, pagg, segs, nsegs, minor, label_fn, add_fn, ctx,
             )
-        });
-        let mut fr = CpgCall::default();
-        fr.p[0] = snap;
+        };
+        let mut fr = CpgCall::default().p(0, snap);
         let fr_res = ru_op(13, &mut fr);
         res?;
         fr_res

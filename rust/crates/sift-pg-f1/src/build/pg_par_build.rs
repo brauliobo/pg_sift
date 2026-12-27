@@ -14,7 +14,7 @@ use crate::abi::bm::SiftMemTrackerC;
 #[cfg(feature = "testing")]
 use crate::abi::pg_req::ERRCODE_INTERNAL_ERROR;
 use crate::abi::pg_req::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, SiftF1APgReq, f1a2_try, pg_rs_call};
-use crate::amscan::pg_ops::{call1, call1_infallible, status_from_res};
+use crate::amscan::pg_ops::{call1, call1_infallible};
 use crate::bm25::SiftSegEntry;
 use crate::build::pg_btree_ops::{BtPlan, BtRange, colb_btree_scan};
 use crate::build::pg_build_ops::{
@@ -38,7 +38,6 @@ use crate::root::pg_callbacks::{
 };
 use crate::root::rowkey::sift_col_track_on;
 use crate::store::freelist_ops::sift_rs_f1_alloc_extent;
-use sift_abi::SiftStatus;
 
 const PAR_MAX_WORKERS: i64 = 15;
 const PAR_BUILD_ROWS: i64 = 150_000;
@@ -785,41 +784,37 @@ pub(crate) unsafe fn colb_btree_build_par(
 pub(crate) unsafe fn sift_r3_bld_btree_worker_exec(
     _seg: *mut c_void,
     toc: *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let mut rsz = SiftF1APgReq::sub(0).i(1, 7);
-        unsafe { f1a2_try(0, &mut rsz)? };
-        let mut wbuf = vec![0u8; rsz.u64s[3] as usize];
-        let mut rwb = SiftF1APgReq::sub(0)
+) -> Result<(), SiftError> {
+    let mut rsz = SiftF1APgReq::sub(0).i(1, 7);
+    unsafe { f1a2_try(0, &mut rsz)? };
+    let mut wbuf = vec![0u8; rsz.u64s[3] as usize];
+    let mut rwb = SiftF1APgReq::sub(0)
+        .i(1, 4)
+        .p(0, wbuf.as_mut_ptr().cast())
+        .p(1, toc)
+        .b(0, true);
+    unsafe { f1a2_try(0, &mut rwb)? };
+    let (sh, parts, heap, index, info, snap, wnum) = (
+        rwb.p[2],
+        rwb.p[3].cast::<u8>(),
+        rwb.p[4],
+        rwb.p[5],
+        rwb.p[6],
+        rwb.p[7],
+        rwb.i32s[2],
+    );
+    let mut rs = SiftF1APgReq::sub(0).i(1, 8).i(2, 2).p(0, sh);
+    unsafe { f1a2_try(0, &mut rs)? };
+    unsafe {
+        colp_gate_await(rs.p[3])?;
+        bt_participate(sh, parts, wnum, heap, index, info, snap)?;
+        let mut rwe = SiftF1APgReq::sub(0)
             .i(1, 4)
             .p(0, wbuf.as_mut_ptr().cast())
-            .p(1, toc)
-            .b(0, true);
-        unsafe { f1a2_try(0, &mut rwb)? };
-        let (sh, parts, heap, index, info, snap, wnum) = (
-            rwb.p[2],
-            rwb.p[3].cast::<u8>(),
-            rwb.p[4],
-            rwb.p[5],
-            rwb.p[6],
-            rwb.p[7],
-            rwb.i32s[2],
-        );
-        let mut rs = SiftF1APgReq::sub(0).i(1, 8).i(2, 2).p(0, sh);
-        unsafe { f1a2_try(0, &mut rs)? };
-        unsafe {
-            colp_gate_await(rs.p[3])?;
-            bt_participate(sh, parts, wnum, heap, index, info, snap)?;
-            let mut rwe = SiftF1APgReq::sub(0)
-                .i(1, 4)
-                .p(0, wbuf.as_mut_ptr().cast())
-                .b(0, false);
-            f1a2_try(0, &mut rwe)?;
-        }
-        Ok(())
-    })();
-    status_from_res(res, eb)
+            .b(0, false);
+        f1a2_try(0, &mut rwe)?;
+    }
+    Ok(())
 }
 
 unsafe fn run_worker(toc: *mut c_void, work: impl FnOnce(&SiftF1APgReq) -> Result<(), SiftError>) {

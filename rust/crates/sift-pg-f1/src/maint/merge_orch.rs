@@ -1,6 +1,13 @@
 //! Rust orchestration for Format 1 segment merge, promotion, scope refill, roll merge,
 //! view open, and merge-pick loops (`f1_pg_merge.c`, `f1_pg_merge_ext.c`, `f1_pg_maint.c`).
 
+use crate::common::host_out;
+use crate::leaf::helpers::create_context;
+use crate::pg::mcxt::host_mcxt_delete;
+use crate::pg::mcxt::host_mcxt_reset;
+use crate::seg::seg_core::cseg_open_impl;
+use crate::seg::seg_core_exports::cseg_live_rows;
+use crate::seg::zone_prune::cseg_kinds_exact_impl;
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -15,7 +22,6 @@ use crate::abi::bm::{SIFT_CPOINT_BUILD_ROWS, SIFT_SCOPE_JOURNALS, SIFT_SCOPE_MAX
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
     sift_cpg_mcxt_create, sift_cpg_mcxt_switch, sift_cpg_mem_assert, sift_cpg_store_new_gen,
-    sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
 };
 use crate::core::SiftColBatchC;
 use crate::core::batch::sift_cbatch_create;
@@ -38,8 +44,6 @@ use crate::root::verify_orch::SiftDirPartC;
 use crate::scope::fill::sift_scope_cut;
 use crate::scope::fill_expand::sift_rs_scope_fill_expand;
 use crate::seg::maint_exports::sift_rs_cseg_decode_unit;
-use crate::seg::seg_core_exports::{sift_rs_cseg_live_rows, sift_rs_cseg_open};
-use crate::seg::zone_prune::sift_rs_cseg_kinds_exact;
 use crate::seg::{SiftColSegmentC, with_open_seg};
 use crate::seg_write::begin::sift_rs_colw_begin;
 use crate::seg_write::finish::sift_rs_colw_finish;
@@ -234,7 +238,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_force_min_ok(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_maint_switch_bounds(
+pub(crate) unsafe fn sift_rs_maint_switch_bounds(
     index: *mut c_void,
     mcxt: *mut HostMemCtx,
     out: *const SiftSegEntry,
@@ -250,47 +254,44 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_switch_bounds(
         *mut bool,
         *mut SiftErrBuf,
     ) -> SiftStatus,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if pn <= 0 {
-            return Ok(());
+) -> Result<(), SiftError> {
+    if pn <= 0 {
+        return Ok(());
+    }
+    let mut em = MaybeUninit::<SiftBound>::zeroed();
+    unsafe { sift_bound_clear(em.as_mut_ptr()) };
+    let b0 = if lo0.is_null() { em.as_ptr() } else { lo0 };
+    unsafe { sift_bound_pack(b0, (*lo_out).as_mut_ptr()) };
+    let kn = if known.is_null() {
+        ptr::null()
+    } else {
+        unsafe { known.add(pf as usize) }
+    };
+    for j in 1..(pn as usize) {
+        if !kn.is_null() {
+            unsafe { *lo_out.add(j) = *kn.add(j) };
+            continue;
         }
-        let mut em = MaybeUninit::<SiftBound>::zeroed();
-        unsafe { sift_bound_clear(em.as_mut_ptr()) };
-        let b0 = if lo0.is_null() { em.as_ptr() } else { lo0 };
-        unsafe { sift_bound_pack(b0, (*lo_out).as_mut_ptr()) };
-        let kn = if known.is_null() {
-            ptr::null()
-        } else {
-            unsafe { known.add(pf as usize) }
-        };
-        for j in 1..(pn as usize) {
-            if !kn.is_null() {
-                unsafe { *lo_out.add(j) = *kn.add(j) };
-                continue;
-            }
-            let ent = unsafe { out.add(pf as usize + j) };
-            let mut b = MaybeUninit::<SiftBound>::zeroed();
-            let mut ok = false;
-            unsafe {
-                with_open_seg(index, ent, mcxt, |seg| {
-                    host_try(|eb| bound_cb(seg, false, b.as_mut_ptr(), &mut ok, eb))
-                })?;
-            }
-            if !ok {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Segment {} is a partition of the key and holds no row.",
-                        unsafe { (*ent).seg_gen }
-                    ),
-                    detail: String::new(),
-                });
-            }
-            unsafe { sift_bound_pack(b.as_ptr(), (*lo_out.add(j)).as_mut_ptr()) };
+        let ent = unsafe { out.add(pf as usize + j) };
+        let mut b = MaybeUninit::<SiftBound>::zeroed();
+        let mut ok = false;
+        unsafe {
+            with_open_seg(index, ent, mcxt, |seg| {
+                host_try(|eb| bound_cb(seg, false, b.as_mut_ptr(), &mut ok, eb))
+            })?;
         }
-        Ok(())
-    })
+        if !ok {
+            return Err(SiftError::CorruptIndex {
+                msg: format!(
+                    "Segment {} is a partition of the key and holds no row.",
+                    unsafe { (*ent).seg_gen }
+                ),
+                detail: String::new(),
+            });
+        }
+        unsafe { sift_bound_pack(b.as_ptr(), (*lo_out.add(j)).as_mut_ptr()) };
+    }
+    Ok(())
 }
 
 /// Rust implementation of `maint_roll_merge` (splits overlays around the rolled window).
@@ -318,83 +319,78 @@ pub(crate) unsafe fn sift_rs_maint_roll_merge(
     nout_out: *mut c_int,
     nlow_out: *mut c_int,
     nwin_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let rr = unsafe { &*rs };
-        let nu = n.max(0) as usize;
-        let mut over = Vec::with_capacity(nu);
-        for i in 0..nu {
-            if unsafe { *rr.bounded.add(i) } {
-                over.push(unsafe { *sel.add(i) });
-            }
+) -> Result<(), SiftError> {
+    let rr = unsafe { &*rs };
+    let nu = n.max(0) as usize;
+    let mut over = Vec::with_capacity(nu);
+    for i in 0..nu {
+        if unsafe { *rr.bounded.add(i) } {
+            over.push(unsafe { *sel.add(i) });
         }
-        let every = vec![true; nu.max(1)];
-        let mut nout = 0i32;
-        let mut rest = rr.win;
-        let run_rest = |r: &crate::maint::pick_orch::SiftColWindowFullC,
-                        nout: &mut i32|
-         -> Result<(), SiftError> {
-            let mut w = 0i32;
-            host_try(|eb| unsafe {
-                write_cb(
-                    index,
-                    over.as_ptr(),
-                    over.len() as c_int,
-                    (r as *const crate::maint::pick_orch::SiftColWindowFullC).cast(),
-                    0,
-                    1,
-                    out.add(*nout as usize),
-                    &mut w,
-                    eb,
-                )
-            })?;
-            *nout += w;
-            Ok(())
-        };
-        if rr.win.has_lo && !over.is_empty() {
-            rest.has_lo = false;
-            rest.has_hi = true;
-            rest.hi = rr.win.lo;
+    }
+    let every = vec![true; nu.max(1)];
+    let mut nout = 0i32;
+    let mut rest = rr.win;
+    let run_rest = |r: &crate::maint::pick_orch::SiftColWindowFullC,
+                    nout: &mut i32|
+     -> Result<(), SiftError> {
+        let w = host_out(0i32, |output, err| unsafe {
+            write_cb(
+                index,
+                over.as_ptr(),
+                over.len() as c_int,
+                (r as *const crate::maint::pick_orch::SiftColWindowFullC).cast(),
+                0,
+                1,
+                out.add(*nout as usize),
+                output,
+                err,
+            )
+        })?;
+        *nout += w;
+        Ok(())
+    };
+    if rr.win.has_lo && !over.is_empty() {
+        rest.has_lo = false;
+        rest.has_hi = true;
+        rest.hi = rr.win.lo;
+        rest.bounded = every.as_ptr();
+        run_rest(&rest, &mut nout)?;
+    }
+    let nlow = nout;
+    let nwin = host_out(0i32, |output, err| unsafe {
+        write_cb(
+            index,
+            sel,
+            n,
+            (&raw const rr.win).cast(),
+            rr.bytes,
+            rr.parts.max(1),
+            out.add(nout as usize),
+            output,
+            err,
+        )
+    })?;
+    nout += nwin;
+    if rr.win.has_hi && !over.is_empty() {
+        for g in 0..=(rr.nhigh.max(0) as usize) {
+            rest = rr.win;
+            rest.has_lo = true;
+            rest.lo = if g == 0 { rr.win.hi } else { rr.high[g - 1] };
+            rest.has_hi = g < rr.nhigh.max(0) as usize;
+            if rest.has_hi {
+                rest.hi = rr.high[g];
+            }
             rest.bounded = every.as_ptr();
             run_rest(&rest, &mut nout)?;
         }
-        let nlow = nout;
-        let mut nwin = 0i32;
-        host_try(|eb| unsafe {
-            write_cb(
-                index,
-                sel,
-                n,
-                (&raw const rr.win).cast(),
-                rr.bytes,
-                rr.parts.max(1),
-                out.add(nout as usize),
-                &mut nwin,
-                eb,
-            )
-        })?;
-        nout += nwin;
-        if rr.win.has_hi && !over.is_empty() {
-            for g in 0..=(rr.nhigh.max(0) as usize) {
-                rest = rr.win;
-                rest.has_lo = true;
-                rest.lo = if g == 0 { rr.win.hi } else { rr.high[g - 1] };
-                rest.has_hi = g < rr.nhigh.max(0) as usize;
-                if rest.has_hi {
-                    rest.hi = rr.high[g];
-                }
-                rest.bounded = every.as_ptr();
-                run_rest(&rest, &mut nout)?;
-            }
-        }
-        unsafe {
-            *nout_out = nout;
-            *nlow_out = nlow;
-            *nwin_out = nwin;
-        }
-        Ok(())
-    })
+    }
+    unsafe {
+        *nout_out = nout;
+        *nlow_out = nlow;
+        *nwin_out = nwin;
+    }
+    Ok(())
 }
 
 /// Rust implementation of `maint_view_open` segment opening, stale/overlay classification,
@@ -445,8 +441,7 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
             }
             let k = vr.n as usize;
             unsafe { *vr.imm.add(k) = *e };
-            let mut sp = ptr::null_mut();
-            host_try(|eb| unsafe { sift_rs_cseg_open(index, vr.imm.add(k), cx, &mut sp, eb) })?;
+            let sp = unsafe { cseg_open_impl(index, vr.imm.add(k), cx) }?;
             unsafe { *vr.seg.add(k) = sp };
             host_try(|eb| unsafe { spans_cb(sp, vr.span.add(k), eb) })?;
             unsafe {
@@ -477,15 +472,14 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
                 });
             }
             for i in 0..(vr.n as usize) {
-                host_try(|eb| unsafe {
+                unsafe {
                     sift_rs_maint_seg_key_range(
                         *vr.seg.add(i),
                         cut_leaf,
                         vr.klo.add(i),
                         vr.khi.add(i),
-                        eb,
                     )
-                })?;
+                }?;
             }
             vr.nkover += unsafe {
                 sift_rs_col_view_key_overlap(
@@ -509,7 +503,7 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_maint_merge_open_inputs(
+pub(crate) unsafe fn sift_rs_maint_merge_open_inputs(
     index: *mut c_void,
     from: *mut c_void,
     nfrom: c_int,
@@ -532,75 +526,66 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_merge_open_inputs(
     lb_out: *mut u64,
     lu_out: *mut u64,
     lr_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut exact = true;
-        let mut lb = 0u64;
-        let mut lu = 0u64;
-        let mut lr = 0u64;
-        for i in 0..(n.max(0) as usize) {
-            let mut in_cx = ptr::null_mut();
-            host_try(|eb| unsafe {
-                sift_cpg_mcxt_create(icx, c"sift_col merge input".as_ptr(), false, &mut in_cx, eb)
-            })?;
-            let src_rel = if !from.is_null() && (i as c_int) < nfrom {
-                from
-            } else {
-                index
-            };
-            let mut sp = ptr::null_mut();
-            let ent = unsafe { &*in_ents.add(i) };
-            host_try(|eb| unsafe { sift_rs_cseg_open(src_rel, ent, in_cx, &mut sp, eb) })?;
-            unsafe { *seg_out.add(i) = sp };
-            if !unsafe { same_leaves_cb((*sp).schema, schema, index) } {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Segment {} was written for another column layout.",
-                        ent.seg_gen
-                    ),
-                    detail: String::new(),
-                });
-            }
-            let mut ke = false;
-            host_try(|eb| unsafe { sift_rs_cseg_kinds_exact(sp, &mut ke, eb) })?;
-            exact &= ke;
-            let mut lrows = 0u64;
-            host_try(|eb| unsafe { sift_rs_cseg_live_rows(sp, &mut lrows, eb) })?;
-            let lv = if ent.ndocs > 0 {
-                (lrows as f64) / (ent.ndocs as f64)
-            } else {
-                0.0
-            };
-            let nsb = unsafe { (*sp).nsb } as usize;
-            let mut uu = 0u64;
-            for u in 0..nsb {
-                uu += u64::from(unsafe { (*(*sp).sbdir.add(u)).len });
-            }
-            lb += ((ent.bytes as f64) * lv) as u64;
-            lu += ((uu as f64) * lv) as u64;
-            lr += lrows;
-            host_try(|eb| unsafe { sift_cpg_mem_assert(c"col_merge".as_ptr(), cx, mb, eb) })?;
-            for k in 0..(nscope.max(0) as usize).min(SIFT_SCOPE_MAX) {
-                for j in 0..SIFT_SCOPE_JOURNALS {
-                    let s_st = unsafe { (*sp).scope[k][j] };
-                    let dst = unsafe { &mut (*carry.add(k))[j] };
-                    *dst = if i == 0 {
-                        s_st
-                    } else {
-                        unsafe { stamp_older_cb(*dst, s_st) }
-                    };
-                }
+) -> Result<(), SiftError> {
+    let mut exact = true;
+    let mut lb = 0u64;
+    let mut lu = 0u64;
+    let mut lr = 0u64;
+    for i in 0..(n.max(0) as usize) {
+        let in_cx = unsafe { create_context(icx, c"sift_col merge input", false) }?;
+        let src_rel = if !from.is_null() && (i as c_int) < nfrom {
+            from
+        } else {
+            index
+        };
+        let ent = unsafe { &*in_ents.add(i) };
+        let sp = unsafe { cseg_open_impl(src_rel, ent, in_cx) }?;
+        unsafe { *seg_out.add(i) = sp };
+        if !unsafe { same_leaves_cb((*sp).schema, schema, index) } {
+            return Err(SiftError::CorruptIndex {
+                msg: format!(
+                    "Segment {} was written for another column layout.",
+                    ent.seg_gen
+                ),
+                detail: String::new(),
+            });
+        }
+        let ke = unsafe { cseg_kinds_exact_impl(sp) }?;
+        exact &= ke;
+        let lrows = unsafe { cseg_live_rows(sp) }?;
+        let lv = if ent.ndocs > 0 {
+            (lrows as f64) / (ent.ndocs as f64)
+        } else {
+            0.0
+        };
+        let nsb = unsafe { (*sp).nsb } as usize;
+        let mut uu = 0u64;
+        for u in 0..nsb {
+            uu += u64::from(unsafe { (*(*sp).sbdir.add(u)).len });
+        }
+        lb += ((ent.bytes as f64) * lv) as u64;
+        lu += ((uu as f64) * lv) as u64;
+        lr += lrows;
+        host_try(|eb| unsafe { sift_cpg_mem_assert(c"col_merge".as_ptr(), cx, mb, eb) })?;
+        for k in 0..(nscope.max(0) as usize).min(SIFT_SCOPE_MAX) {
+            for j in 0..SIFT_SCOPE_JOURNALS {
+                let s_st = unsafe { (*sp).scope[k][j] };
+                let dst = unsafe { &mut (*carry.add(k))[j] };
+                *dst = if i == 0 {
+                    s_st
+                } else {
+                    unsafe { stamp_older_cb(*dst, s_st) }
+                };
             }
         }
-        unsafe {
-            *exact_out = exact;
-            *lb_out = lb;
-            *lu_out = lu;
-            *lr_out = lr;
-        }
-        Ok(())
-    })
+    }
+    unsafe {
+        *exact_out = exact;
+        *lb_out = lb;
+        *lu_out = lu;
+        *lr_out = lr;
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -614,8 +599,7 @@ pub(crate) fn begin_colw_gen(
     budget: usize,
     fill: *mut c_void,
 ) -> Result<*mut ColSegWriter, SiftError> {
-    let mut w = ptr::null_mut();
-    host_try(|eb| unsafe {
+    let w = host_out(ptr::null_mut(), |output, err| unsafe {
         sift_rs_colw_begin(
             wt,
             seg_gen,
@@ -624,8 +608,8 @@ pub(crate) fn begin_colw_gen(
             fmt,
             cx,
             budget,
-            &mut w,
-            eb,
+            output,
+            err,
         )
     })?;
     if !fill.is_null() {
@@ -645,8 +629,9 @@ pub(crate) fn begin_colw_with_fill(
     budget: usize,
     fill: *mut c_void,
 ) -> Result<*mut ColSegWriter, SiftError> {
-    let mut seg_gen = 0u64;
-    host_try(|eb| unsafe { sift_cpg_store_new_gen(index, &mut seg_gen, eb) })?;
+    let seg_gen = host_out(0u64, |output, err| unsafe {
+        sift_cpg_store_new_gen(index, output, err)
+    })?;
     begin_colw_gen(wt, seg_gen, schema, policy, fmt, cx, budget, fill)
 }
 
@@ -655,7 +640,7 @@ pub(crate) fn begin_colw_with_fill(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_maint_scope_run_write(
+pub(crate) unsafe fn sift_rs_maint_scope_run_write(
     index: *mut c_void,
     r: *const c_void,
     schema: *const SiftColSchema,
@@ -673,67 +658,64 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_scope_run_write(
     budget: usize,
     out: *mut SiftSegEntry,
     n_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let old = unsafe { sift_cpg_mcxt_switch(cx) };
-        let mut n = 0i32;
-        let step = (|| -> Result<(), SiftError> {
-            for s in 0..(nscope.max(0) as usize) {
-                let rb = unsafe { *rep.add(s) };
-                if unsafe { (*rb).nrows } == 0 {
-                    continue;
-                }
-                let mut pagg = unsafe { *pagg_base };
-                let mut cut = [0i32; SIFT_COL_CUT_MAX];
-                let nc = unsafe { sift_scope_cut(r, s as c_int, cut.as_mut_ptr()) };
-                pagg.lean = true;
-                unsafe { sift_cpagg_spec_keep(&mut pagg, schema, *scope_cols.add(s)) };
-                let w = begin_colw_with_fill(index, wt, schema, policy, fmt, cx, budget, fill)?;
-                unsafe { sift_colw_set_index_rows(w, idx_rows) };
-                host_try(|eb| unsafe { sift_rs_colw_set_preagg(w, &pagg, eb) })?;
-                host_try(|eb| unsafe { sift_rs_colw_set_keyed(w, aim, cut.as_ptr(), nc, eb) })?;
-                let mut wr = 0i32;
-                let arr = [rb];
-                host_try(|eb| unsafe {
-                    sift_rs_colk_write(
-                        w.cast(),
-                        arr.as_ptr(),
-                        1,
-                        schema,
-                        cut.as_ptr(),
-                        nc,
-                        sift_colk_unit_rows(aim),
-                        cx,
-                        0,
-                        &mut wr,
-                        eb,
-                    )
-                })?;
-                let dst = unsafe { out.add(n as usize) };
-                host_try(|eb| unsafe { sift_rs_colw_finish(w, dst, eb) })?;
-                unsafe {
-                    (*dst).flags |= SIFT_SEG_SCOPE;
-                    (*dst).pad = s as u32;
-                }
-                n += 1;
-            }
-            Ok(())
-        })();
-        unsafe { sift_cpg_mcxt_switch(old) };
-        step?;
-        host_try(|eb| unsafe { sift_host_pg_mcxt_reset(cx, eb) })?;
+) -> Result<(), SiftError> {
+    let old = unsafe { sift_cpg_mcxt_switch(cx) };
+    let mut n = 0i32;
+    let step = (|| -> Result<(), SiftError> {
         for s in 0..(nscope.max(0) as usize) {
-            let b = unsafe { sift_cbatch_create(cx, schema) };
-            unsafe {
-                (*b).keyed = true;
-                (*b).unsorted = true;
-                *rep.add(s) = b;
+            let rb = unsafe { *rep.add(s) };
+            if unsafe { (*rb).nrows } == 0 {
+                continue;
             }
+            let mut pagg = unsafe { *pagg_base };
+            let mut cut = [0i32; SIFT_COL_CUT_MAX];
+            let nc = unsafe { sift_scope_cut(r, s as c_int, cut.as_mut_ptr()) };
+            pagg.lean = true;
+            unsafe { sift_cpagg_spec_keep(&mut pagg, schema, *scope_cols.add(s)) };
+            let w = begin_colw_with_fill(index, wt, schema, policy, fmt, cx, budget, fill)?;
+            unsafe { sift_colw_set_index_rows(w, idx_rows) };
+            host_try(|eb| unsafe { sift_rs_colw_set_preagg(w, &pagg, eb) })?;
+            host_try(|eb| unsafe { sift_rs_colw_set_keyed(w, aim, cut.as_ptr(), nc, eb) })?;
+            let mut wr = 0i32;
+            let arr = [rb];
+            host_try(|eb| unsafe {
+                sift_rs_colk_write(
+                    w.cast(),
+                    arr.as_ptr(),
+                    1,
+                    schema,
+                    cut.as_ptr(),
+                    nc,
+                    sift_colk_unit_rows(aim),
+                    cx,
+                    0,
+                    &mut wr,
+                    eb,
+                )
+            })?;
+            let dst = unsafe { out.add(n as usize) };
+            host_try(|eb| unsafe { sift_rs_colw_finish(w, dst, eb) })?;
+            unsafe {
+                (*dst).flags |= SIFT_SEG_SCOPE;
+                (*dst).pad = s as u32;
+            }
+            n += 1;
         }
-        unsafe { *n_out = n };
         Ok(())
-    })
+    })();
+    unsafe { sift_cpg_mcxt_switch(old) };
+    step?;
+    unsafe { host_mcxt_reset(cx) }?;
+    for s in 0..(nscope.max(0) as usize) {
+        let b = unsafe { sift_cbatch_create(cx, schema) };
+        unsafe {
+            (*b).keyed = true;
+            (*b).unsorted = true;
+            *rep.add(s) = b;
+        }
+    }
+    unsafe { *n_out = n };
+    Ok(())
 }
 
 /// Rust implementation of the entity-segment decode & scope-sorter feeding loops in
@@ -742,7 +724,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_scope_run_write(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_maint_scope_refill_pass(
+pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
     index: *mut c_void,
     cx: *mut HostMemCtx,
     ucx: *mut HostMemCtx,
@@ -769,167 +751,160 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_scope_refill_pass(
     sample_next_cb: unsafe extern "C" fn(u64, u32) -> u64,
     counts_io: *mut u64,
     sampled_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut row_buf: *mut u32 = ptr::null_mut();
-        let mut key_buf: *mut i64 = ptr::null_mut();
-        let mut cap = 0u32;
-        let mut sampled = 0u64;
-        let ns = nscope.max(0) as usize;
-        let ne = nents.max(0) as usize;
-        let mut members = vec![ptr::null::<i64>(); ns.max(1)];
-        for i in 0..ne {
-            let take = if is_sample {
-                ((24i64 * (i as i64 + 1) / (ne as i64)) - (24i64 * (i as i64) / (ne as i64)))
-                    as usize
-            } else {
-                0
-            };
-            if is_sample && take == 0 {
-                continue;
-            }
-            let mut seg_cx = cx;
-            if !is_sample {
-                host_try(|eb| unsafe {
-                    sift_cpg_mcxt_create(
-                        cx,
-                        c"sift_col scope refill input".as_ptr(),
-                        false,
-                        &mut seg_cx,
-                        eb,
-                    )
-                })?;
-            }
-            let pass_res = unsafe {
-                with_open_seg(index, ents.add(i), seg_cx, |seg| {
-                    let nsb = (*seg).nsb;
-                    let mut last = u32::MAX;
-                    let iters = if is_sample { take } else { nsb as usize };
-                    for j in 0..iters {
-                        if is_sample && nsb == 0 {
-                            break;
-                        }
-                        let u = if is_sample {
-                            ((2 * j as u64 + 1) * u64::from(nsb) / (2 * take as u64)) as u32
-                        } else {
-                            j as u32
-                        };
-                        if is_sample && u == last {
-                            continue;
-                        }
-                        last = u;
-                        host_try(|eb| sift_host_pg_mcxt_reset(ucx, eb))?;
-                        let b = sift_cbatch_create(ucx, schema);
-                        sift_cpg_mcxt_switch(ucx);
-                        let dec = host_try(|eb| {
-                            sift_rs_cseg_decode_unit(
-                                seg,
-                                u,
-                                b,
-                                ptr::null(),
-                                ptr::null(),
-                                ptr::null_mut(),
-                                eb,
-                            )
-                        });
-                        sift_cpg_mcxt_switch(cx);
-                        dec?;
-                        for s in 0..ns {
-                            host_try(|eb| members_cb(sf, s as c_int, b, &mut members[s], eb))?;
-                        }
-                        if !is_sample {
-                            host_try(|eb| {
-                                sift_cpg_mem_assert(c"col_scope_refill".as_ptr(), cx, budget, eb)
-                            })?;
-                        }
-                        let nrows = (*b).nrows;
-                        let st = (nrows / 256).max(1);
-                        let mut fr = 0u32;
-                        while fr < nrows {
-                            let chunk = (fr + SCOPE_RUN_SLICE).min(nrows) - fr;
-                            for s in 0..ns {
-                                let fk = &*(*b).col.add(*fk_leaves.add(s) as usize);
-                                let nulls_p = if fk.nulls.is_null() {
-                                    ptr::null()
-                                } else {
-                                    fk.nulls.add((fr / 64) as usize)
-                                };
-                                let o2 = sift_cpg_mcxt_switch(slice_cx);
-                                let mut nn = 0u32;
-                                let ex = host_try(|eb| {
-                                    sift_rs_scope_fill_expand(
-                                        sf.cast(),
-                                        s as c_int,
-                                        members[s].add(fr as usize),
-                                        nulls_p,
-                                        chunk,
-                                        &mut row_buf,
-                                        &mut key_buf,
-                                        &mut cap,
-                                        &mut nn,
-                                        eb,
-                                    )
-                                });
-                                sift_cpg_mcxt_switch(o2);
-                                ex?;
-                                let sorter = *sorters.add(s);
-                                let sl = *scope_leaf.add(s);
-                                let scols = *scope_cols.add(s);
-                                if is_sample {
-                                    let mut e = 0u32;
-                                    while e < nn {
-                                        host_try(|eb| {
-                                            sift_rs_colsort_sample_put_scoped(
-                                                sorter,
-                                                b,
-                                                fr + *row_buf.add(e as usize),
-                                                sl,
-                                                *key_buf.add(e as usize),
-                                                scols,
-                                                eb,
-                                            )
-                                        })?;
-                                        e = sample_next_cb(u64::from(e), st) as u32;
-                                    }
-                                } else {
-                                    for e in 0..(nn as usize) {
-                                        host_try(|eb| {
-                                            sift_rs_colsort_put_scoped(
-                                                sorter,
-                                                b,
-                                                fr + *row_buf.add(e),
-                                                sl,
-                                                *key_buf.add(e),
-                                                scols,
-                                                eb,
-                                            )
-                                        })?;
-                                    }
-                                }
-                                *counts_io.add(s) += u64::from(nn);
-                            }
-                            if !is_sample && let Some(cb) = peak_cb {
-                                cb();
-                            }
-                            fr += SCOPE_RUN_SLICE;
-                        }
-                        sampled += u64::from(nrows);
+) -> Result<(), SiftError> {
+    let mut row_buf: *mut u32 = ptr::null_mut();
+    let mut key_buf: *mut i64 = ptr::null_mut();
+    let mut cap = 0u32;
+    let mut sampled = 0u64;
+    let ns = nscope.max(0) as usize;
+    let ne = nents.max(0) as usize;
+    let mut members = vec![ptr::null::<i64>(); ns.max(1)];
+    for i in 0..ne {
+        let take = if is_sample {
+            ((24i64 * (i as i64 + 1) / (ne as i64)) - (24i64 * (i as i64) / (ne as i64))) as usize
+        } else {
+            0
+        };
+        if is_sample && take == 0 {
+            continue;
+        }
+        let mut seg_cx = cx;
+        if !is_sample {
+            host_try(|eb| unsafe {
+                sift_cpg_mcxt_create(
+                    cx,
+                    c"sift_col scope refill input".as_ptr(),
+                    false,
+                    &mut seg_cx,
+                    eb,
+                )
+            })?;
+        }
+        let pass_res = unsafe {
+            with_open_seg(index, ents.add(i), seg_cx, |seg| {
+                let nsb = (*seg).nsb;
+                let mut last = u32::MAX;
+                let iters = if is_sample { take } else { nsb as usize };
+                for j in 0..iters {
+                    if is_sample && nsb == 0 {
+                        break;
                     }
-                    Ok(())
-                })
-            };
-            if !is_sample {
-                let del = host_try(|eb| unsafe { sift_host_pg_mcxt_delete(seg_cx, eb) });
-                pass_res?;
-                del?;
-            } else {
-                pass_res?;
-            }
+                    let u = if is_sample {
+                        ((2 * j as u64 + 1) * u64::from(nsb) / (2 * take as u64)) as u32
+                    } else {
+                        j as u32
+                    };
+                    if is_sample && u == last {
+                        continue;
+                    }
+                    last = u;
+                    host_mcxt_reset(ucx)?;
+                    let b = sift_cbatch_create(ucx, schema);
+                    sift_cpg_mcxt_switch(ucx);
+                    let dec = host_try(|eb| {
+                        sift_rs_cseg_decode_unit(
+                            seg,
+                            u,
+                            b,
+                            ptr::null(),
+                            ptr::null(),
+                            ptr::null_mut(),
+                            eb,
+                        )
+                    });
+                    sift_cpg_mcxt_switch(cx);
+                    dec?;
+                    for s in 0..ns {
+                        host_try(|eb| members_cb(sf, s as c_int, b, &mut members[s], eb))?;
+                    }
+                    if !is_sample {
+                        host_try(|eb| {
+                            sift_cpg_mem_assert(c"col_scope_refill".as_ptr(), cx, budget, eb)
+                        })?;
+                    }
+                    let nrows = (*b).nrows;
+                    let st = (nrows / 256).max(1);
+                    let mut fr = 0u32;
+                    while fr < nrows {
+                        let chunk = (fr + SCOPE_RUN_SLICE).min(nrows) - fr;
+                        for s in 0..ns {
+                            let fk = &*(*b).col.add(*fk_leaves.add(s) as usize);
+                            let nulls_p = if fk.nulls.is_null() {
+                                ptr::null()
+                            } else {
+                                fk.nulls.add((fr / 64) as usize)
+                            };
+                            let o2 = sift_cpg_mcxt_switch(slice_cx);
+                            let mut nn = 0u32;
+                            let ex = host_try(|eb| {
+                                sift_rs_scope_fill_expand(
+                                    sf.cast(),
+                                    s as c_int,
+                                    members[s].add(fr as usize),
+                                    nulls_p,
+                                    chunk,
+                                    &mut row_buf,
+                                    &mut key_buf,
+                                    &mut cap,
+                                    &mut nn,
+                                    eb,
+                                )
+                            });
+                            sift_cpg_mcxt_switch(o2);
+                            ex?;
+                            let sorter = *sorters.add(s);
+                            let sl = *scope_leaf.add(s);
+                            let scols = *scope_cols.add(s);
+                            if is_sample {
+                                let mut e = 0u32;
+                                while e < nn {
+                                    host_try(|eb| {
+                                        sift_rs_colsort_sample_put_scoped(
+                                            sorter,
+                                            b,
+                                            fr + *row_buf.add(e as usize),
+                                            sl,
+                                            *key_buf.add(e as usize),
+                                            scols,
+                                            eb,
+                                        )
+                                    })?;
+                                    e = sample_next_cb(u64::from(e), st) as u32;
+                                }
+                            } else {
+                                for e in 0..(nn as usize) {
+                                    sift_rs_colsort_put_scoped(
+                                        sorter,
+                                        b,
+                                        fr + *row_buf.add(e),
+                                        sl,
+                                        *key_buf.add(e),
+                                        scols,
+                                    )?;
+                                }
+                            }
+                            *counts_io.add(s) += u64::from(nn);
+                        }
+                        if !is_sample && let Some(cb) = peak_cb {
+                            cb();
+                        }
+                        fr += SCOPE_RUN_SLICE;
+                    }
+                    sampled += u64::from(nrows);
+                }
+                Ok(())
+            })
+        };
+        if !is_sample {
+            let del = unsafe { host_mcxt_delete(seg_cx) };
+            pass_res?;
+            del?;
+        } else {
+            pass_res?;
         }
-        if !sampled_out.is_null() {
-            unsafe { *sampled_out = sampled };
-        }
-        Ok(())
-    })
+    }
+    if !sampled_out.is_null() {
+        unsafe { *sampled_out = sampled };
+    }
+    Ok(())
 }

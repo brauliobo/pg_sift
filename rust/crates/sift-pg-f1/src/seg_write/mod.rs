@@ -743,8 +743,7 @@ pub unsafe fn sift_rs_colw_add(
             // SAFETY: wraps batch in found view, invokes fill callback, adds unit, releases view.
             let view = unsafe { sift_cfound_view(w.found, b) };
             // SAFETY: pointers and bounds validated by segment writer invariants.
-            let fill_res =
-                crate::guard::host_try(|eb| unsafe { sift_r3_fill_batch(w.fill, view, eb) });
+            let fill_res = unsafe { sift_r3_fill_batch(w.fill, view) };
             // SAFETY: pointers and bounds validated by segment writer invariants.
             let add_res = fill_res.and_then(|()| unsafe { colw_add_inner(w, &*view) });
             // SAFETY: pointers and bounds validated by segment writer invariants.

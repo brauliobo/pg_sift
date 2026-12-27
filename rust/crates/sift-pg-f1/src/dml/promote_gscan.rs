@@ -229,19 +229,16 @@ pub(crate) unsafe fn sift_rs_f1_promote_sealed(
     vacuum: bool,
     pressure: bool,
     promoted_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides `nsegs` readable entries.
-        let metas = dir_metas_from_c(unsafe { opt_slice(segs, nsegs.max(0) as usize) });
-        let mut host = PgAuxHost { ctx };
-        let n = run_promote_sealed(&mut host, &metas, oldest, vacuum, pressure)?;
-        if !promoted_out.is_null() {
-            // SAFETY: writable output.
-            unsafe { *promoted_out = n };
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides `nsegs` readable entries.
+    let metas = dir_metas_from_c(unsafe { opt_slice(segs, nsegs.max(0) as usize) });
+    let mut host = PgAuxHost { ctx };
+    let n = run_promote_sealed(&mut host, &metas, oldest, vacuum, pressure)?;
+    if !promoted_out.is_null() {
+        // SAFETY: writable output.
+        unsafe { *promoted_out = n };
+    }
+    Ok(())
 }
 
 /// Plans immutable segment indices sorted by `sb_lo` (`bulk_copy` / `verify` in `aux_pg.c`).

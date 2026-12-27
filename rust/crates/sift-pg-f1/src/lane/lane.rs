@@ -1,5 +1,6 @@
 //! Live C-ABI cutover for `src/core/f1/lane.c` (deleted), backed by `sift-f1-store`.
 
+use crate::common::host_out;
 use crate::store::shims::{
     sift_f1lt_check_interrupts_try, sift_f1lt_copy_data_page_try, sift_f1lt_flag_chains_try,
     sift_f1lt_lane_refresh_try, sift_f1lt_lane_verify_cb_try, sift_f1lt_read_next_blk_try,
@@ -274,10 +275,9 @@ fn lane_step(index: *mut c_void, generation: u64, steps: &mut u32) -> Result<(),
     crate::guard::host_try(|eb| sift_f1lt_check_interrupts_try(eb))?;
     *steps += 1;
     if *steps > 1024 {
-        let mut nb = 0u32;
-        crate::guard::host_try(|eb2| {
-            // SAFETY: queries relation block count under SIFT_HOST_TRY.
-            unsafe { sift_f1lt_rel_nblocks_try(index, &mut nb, eb2) }
+        // SAFETY: queries relation block count under SIFT_HOST_TRY.
+        let nb = host_out(0u32, |output, err| unsafe {
+            sift_f1lt_rel_nblocks_try(index, output, err)
         })?;
         if *steps > nb {
             return Err(corrupt_index_err(
@@ -301,10 +301,9 @@ pub(crate) unsafe fn sift_rs_f1_lane_blocks(
     ffi_guard!(err, {
         // SAFETY: `entry` is valid.
         let e = unsafe { &*entry };
-        let mut hdr = CSiftWbufHeaderData::default();
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads write buffer header under SIFT_HOST_TRY.
-            unsafe { sift_f1lt_read_wbuf_hdr_try(index, e, &mut hdr, eb) }
+        // SAFETY: reads write buffer header under SIFT_HOST_TRY.
+        let hdr = host_out(CSiftWbufHeaderData::default(), |output, err| unsafe {
+            sift_f1lt_read_wbuf_hdr_try(index, e, output, err)
         })?;
         let mut blks: Vec<u32> = Vec::with_capacity(64);
         let mut steps = 0u32;
@@ -351,10 +350,9 @@ pub(crate) unsafe fn sift_rs_f1_lane_verify(
     ffi_guard!(err, {
         // SAFETY: `entry` is valid.
         let e = unsafe { &*entry };
-        let mut hdr = CSiftWbufHeaderData::default();
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads write buffer header under SIFT_HOST_TRY.
-            unsafe { sift_f1lt_read_wbuf_hdr_try(index, e, &mut hdr, eb) }
+        // SAFETY: reads write buffer header under SIFT_HOST_TRY.
+        let hdr = host_out(CSiftWbufHeaderData::default(), |output, err| unsafe {
+            sift_f1lt_read_wbuf_hdr_try(index, e, output, err)
         })?;
         if hdr.generation != e.generation {
             return Err(corrupt_index_err(
@@ -366,10 +364,9 @@ pub(crate) unsafe fn sift_rs_f1_lane_verify(
             ));
         }
         let mut page = [0u8; SIFT_BLCKSZ];
-        let mut rel_nb = 0u32;
-        crate::guard::host_try(|eb_nb| {
-            // SAFETY: queries relation block count under SIFT_HOST_TRY.
-            unsafe { sift_f1lt_rel_nblocks_try(index, &mut rel_nb, eb_nb) }
+        // SAFETY: queries relation block count under SIFT_HOST_TRY.
+        let rel_nb = host_out(0u32, |output, err| unsafe {
+            sift_f1lt_rel_nblocks_try(index, output, err)
         })?;
         for l in 0..SIFT_LANES {
             let mut blk = hdr.lanes[l].head;

@@ -1,5 +1,7 @@
 //! Format 1 build-time key column merge, rewrite, and report entrypoints.
 
+use crate::common::host_out;
+use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -8,7 +10,7 @@ use sift_host::SiftError;
 
 use crate::abi::bm::{
     SIFT_COL_FORMAT_PRESENCE, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE,
-    sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_reset,
+    sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete,
 };
 use crate::bm25::SiftSegEntry;
 use crate::keycols::{
@@ -34,11 +36,8 @@ unsafe fn try_lock_for_report(index: *mut c_void) -> Result<bool, SiftError> {
     {
         return Ok(false);
     }
-    let mut locked = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_try_lock_heap`.
-        unsafe { sift_r3_kc_try_lock_heap(index, &mut locked, eb) }
-    })?;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_try_lock_heap`.
+    let locked = unsafe { sift_r3_kc_try_lock_heap(index) }?;
     Ok(locked)
 }
 
@@ -88,10 +87,8 @@ pub unsafe fn sift_rs_col_auto_keys_merge(
                 units += unsafe { (*seg).nsb };
                 // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
                 let mut census: SiftCPaggCensusC = unsafe { core::mem::zeroed() };
-                crate::guard::host_try(|eb| {
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_pre_census`.
-                    unsafe { sift_rs_cseg_pre_census(seg, rel.pagg, minor, 0, &mut census, eb) }
-                })?;
+                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_pre_census`.
+                unsafe { sift_rs_cseg_pre_census(seg, rel.pagg, minor, 0, &mut census) }?;
                 for d in 0..(pagg.ndims as usize) {
                     if !pagg.dim[d].cal {
                         cubed[pagg.dim[d].leaf as usize] += census.dim[d];
@@ -100,7 +97,7 @@ pub unsafe fn sift_rs_col_auto_keys_merge(
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_close_impl`.
                 unsafe { cseg_close_impl(seg)? };
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_reset`.
-                crate::guard::host_try(|eb| unsafe { sift_r3_mcxt_reset(cx, eb) })?;
+                unsafe { host_mcxt_reset(cx) }?;
             }
             Ok(())
         })();
@@ -108,10 +105,9 @@ pub unsafe fn sift_rs_col_auto_keys_merge(
         let _ = unsafe { sift_r3_mcxt_delete(cx, ptr::null_mut()) };
         scan_res?;
         let mut heap: *mut c_void = ptr::null_mut();
-        let mut pushed = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_open_heap`.
-            unsafe { sift_r3_kc_open_heap(index, false, &mut heap, &mut pushed, eb) }
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_open_heap`.
+        host_out(false, |output, err| unsafe {
+            sift_r3_kc_open_heap(index, false, &mut heap, output, err)
         })?;
         let mut list = String::new();
         let mut added = false;
@@ -193,12 +189,9 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
         );
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_current`.
         let cur = unsafe { sift_r3_mcxt_current() };
-        let mut cx: *mut HostMemCtx = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_create`.
-            unsafe {
-                sift_r3_mcxt_create(cur, c"sift_col rewrite keys".as_ptr(), false, &mut cx, eb)
-            }
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_create`.
+        let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_r3_mcxt_create(cur, c"sift_col rewrite keys".as_ptr(), false, output, err)
         })?;
         // SAFETY: `rel.schema` is valid and non-null per caller contract.
         let ncols = unsafe { (*rel.schema).ncols as usize };
@@ -215,10 +208,9 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
                         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cset_pres_leaf_ok`.
                         && unsafe { sift_cset_pres_leaf_ok(rel.schema, def) }
                     {
-                        let mut kinds = 0u32;
-                        crate::guard::host_try(|eb| {
-                            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_set_kinds`.
-                            unsafe { sift_rs_cseg_set_kinds(seg, l as c_int, &mut kinds, eb) }
+                        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_set_kinds`.
+                        let kinds = host_out(0u32, |output, err| unsafe {
+                            sift_rs_cseg_set_kinds(seg, l as c_int, output, err)
                         })?;
                         if kinds != 0 {
                             sr.set[l] = true;
@@ -231,7 +223,7 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_close_impl`.
                 unsafe { cseg_close_impl(seg)? };
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_reset`.
-                crate::guard::host_try(|eb| unsafe { sift_r3_mcxt_reset(cx, eb) })?;
+                unsafe { host_mcxt_reset(cx) }?;
             }
             Ok(())
         })();
@@ -240,10 +232,8 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
         scan_res?;
         if kept {
             sr.keyauto = true;
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_ktab_spec`.
-                unsafe { sift_r3_kc_ktab_spec(rel.schema, spec, eb) }
-            })?;
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_ktab_spec`.
+            unsafe { sift_r3_kc_ktab_spec(rel.schema, spec) }?;
         }
         Ok(())
     })
@@ -265,15 +255,13 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: *mut c_void, err: *mut SiftErr
         let spec = unsafe { &*rel.pagg };
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_current`.
         let cur = unsafe { sift_r3_mcxt_current() };
-        let mut cx: *mut HostMemCtx = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_create`.
-            unsafe { sift_r3_mcxt_create(cur, c"sift_col auto keys".as_ptr(), false, &mut cx, eb) }
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_create`.
+        let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_r3_mcxt_create(cur, c"sift_col auto keys".as_ptr(), false, output, err)
         })?;
-        let mut snap: *mut c_void = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_col_dir_read`, `null`.
-            unsafe { sift_rs_col_dir_read(index, 0, false, ptr::null(), &mut snap, eb) }
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_col_dir_read`, `null`.
+        let snap: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_rs_col_dir_read(index, 0, false, ptr::null(), output, err)
         })?;
         let mut nsegs: c_int = 0;
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_dir_segs`.
@@ -298,10 +286,8 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: *mut c_void, err: *mut SiftErr
                 units += nsb;
                 // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
                 let mut census: SiftCPaggCensusC = unsafe { core::mem::zeroed() };
-                crate::guard::host_try(|eb| {
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_pre_census`.
-                    unsafe { sift_rs_cseg_pre_census(seg, rel.pagg, minor, 0, &mut census, eb) }
-                })?;
+                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_pre_census`.
+                unsafe { sift_rs_cseg_pre_census(seg, rel.pagg, minor, 0, &mut census) }?;
                 for d in 0..(spec.ndims as usize) {
                     if !spec.dim[d].cal {
                         cubed[spec.dim[d].leaf as usize] += census.dim[d];
@@ -330,7 +316,7 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: *mut c_void, err: *mut SiftErr
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_close_impl`.
                 unsafe { cseg_close_impl(seg)? };
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_reset`.
-                crate::guard::host_try(|eb| unsafe { sift_r3_mcxt_reset(cx, eb) })?;
+                unsafe { host_mcxt_reset(cx) }?;
             }
             Ok(())
         })();

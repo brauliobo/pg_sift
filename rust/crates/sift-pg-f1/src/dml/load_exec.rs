@@ -30,10 +30,9 @@ use crate::dml::leaf::{
 };
 use crate::dml::load_ring::{
     CDirChange, CLoadRec, CLoadRun, CPublished, LoadRingLeader, SIFT_ACTIVE_LOCK_BLKNO,
-    SIFT_BUDGET_MAINT_MEM, SIFT_LOAD_LOCK_BLKNO, load_parallel_bytes_rs, load_pub_cb,
-    max_parallel_maintenance_workers, maxalign, par_run_groups_rs, reserve_vb_cb,
-    ring_publish_inline_rs, ring_reap_rs, ring_room_rs, ring_slot, ring_slot_rows, ring_start_rs,
-    ring_stop_drain_rs, worker_main_rs,
+    SIFT_BUDGET_MAINT_MEM, SIFT_LOAD_LOCK_BLKNO, load_parallel_bytes_rs, load_pub_cb, maxalign,
+    par_run_groups_rs, reserve_vb_cb, ring_publish_inline_rs, ring_reap_rs, ring_room_rs,
+    ring_slot, ring_slot_rows, ring_start_rs, ring_stop_drain_rs, worker_main_rs,
 };
 use crate::dml::maint_load::{sift_rs_f1_load_groups, sift_rs_f1_load_share_units};
 use crate::dml::maint_orch::settle_rs;
@@ -871,9 +870,4 @@ pub unsafe extern "C" fn sift_tbl_load_worker_rs(_seg: *mut c_void, toc: *mut c_
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_load_ring_worker_rs(_seg: *mut c_void, toc: *mut c_void) {
     unsafe { tbl_pg_void(ptr::null_mut(), || worker_main_rs(toc, true)) };
-}
-
-#[allow(dead_code)]
-fn _keep_w() {
-    let _ = unsafe { max_parallel_maintenance_workers };
 }

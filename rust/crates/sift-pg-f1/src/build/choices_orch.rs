@@ -5,10 +5,9 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::fmt::Write;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
-use crate::ffi_guard;
 use crate::root::choices_cube_exports::{sift_rs_ch_kind_bit, sift_rs_ch_order_minor};
 use crate::seg::SiftColLeafStatsC;
 use crate::table::col::api::SiftColDef;
@@ -290,7 +289,7 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_derive_key_overflow(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_ch_help_run(
+pub(crate) unsafe fn sift_rs_ch_help_run(
     rsi: *mut c_void,
     rows: *const SiftMsgRowC,
     nrows: c_int,
@@ -304,77 +303,73 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_help_run(
         limit: *mut bool,
     ) -> bool,
     put_row_cb: unsafe extern "C" fn(rsi: *mut c_void, cells: *const *const c_char, n: c_int),
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let want = cstr(slug);
-        let mut found = all;
-        for i in 0..(nrows.max(0) as usize) {
-            let r = unsafe { &*rows.add(i) };
-            if !all && cstr(r.id) != want {
+) -> Result<(), SiftError> {
+    let want = cstr(slug);
+    let mut found = all;
+    for i in 0..(nrows.max(0) as usize) {
+        let r = unsafe { &*rows.add(i) };
+        if !all && cstr(r.id) != want {
+            continue;
+        }
+        let off_s = cstr(r.off);
+        let off_replaced = if off_s.is_empty() {
+            String::new()
+        } else {
+            let mut tmp = off_s.replace("%s", "<index>");
+            tmp.push('\0');
+            tmp
+        };
+        let off_ptr = if off_replaced.is_empty() {
+            c"".as_ptr()
+        } else {
+            off_replaced.as_ptr().cast::<c_char>()
+        };
+        let cells = [
+            r.id, r.kind, r.level, r.message, r.detail, r.hint, r.decision, r.why, off_ptr, r.doc,
+        ];
+        found = true;
+        unsafe { put_row_cb(rsi, cells.as_ptr(), cells.len() as c_int) };
+    }
+    if !all {
+        let mut i: c_int = 1;
+        loop {
+            let (mut rslug, mut text, mut action) = (ptr::null(), ptr::null(), ptr::null());
+            let mut limit = false;
+            if !unsafe { refusal_cb(i, &mut rslug, &mut text, &mut action, &mut limit) } {
+                break;
+            }
+            i += 1;
+            if cstr(rslug) != want {
                 continue;
             }
-            let off_s = cstr(r.off);
-            let off_replaced = if off_s.is_empty() {
-                String::new()
+            let why = if limit {
+                c"The query has more of something than a fixed limit of the scan.".as_ptr()
             } else {
-                let mut tmp = off_s.replace("%s", "<index>");
-                tmp.push('\0');
-                tmp
-            };
-            let off_ptr = if off_replaced.is_empty() {
-                c"".as_ptr()
-            } else {
-                off_replaced.as_ptr().cast::<c_char>()
+                c"The scan does not answer this shape of query.".as_ptr()
             };
             let cells = [
-                r.id, r.kind, r.level, r.message, r.detail, r.hint, r.decision, r.why, off_ptr,
-                r.doc,
+                rslug,
+                c"refusal".as_ptr(),
+                c"".as_ptr(),
+                text,
+                c"".as_ptr(),
+                action,
+                c"".as_ptr(),
+                why,
+                c"".as_ptr(),
+                c"USAGE.md#why-a-query-kept-the-normal-plan".as_ptr(),
             ];
             found = true;
             unsafe { put_row_cb(rsi, cells.as_ptr(), cells.len() as c_int) };
         }
-        if !all {
-            let mut i: c_int = 1;
-            loop {
-                let (mut rslug, mut text, mut action) = (ptr::null(), ptr::null(), ptr::null());
-                let mut limit = false;
-                if !unsafe { refusal_cb(i, &mut rslug, &mut text, &mut action, &mut limit) } {
-                    break;
-                }
-                i += 1;
-                if cstr(rslug) != want {
-                    continue;
-                }
-                let why = if limit {
-                    c"The query has more of something than a fixed limit of the scan.".as_ptr()
-                } else {
-                    c"The scan does not answer this shape of query.".as_ptr()
-                };
-                let cells = [
-                    rslug,
-                    c"refusal".as_ptr(),
-                    c"".as_ptr(),
-                    text,
-                    c"".as_ptr(),
-                    action,
-                    c"".as_ptr(),
-                    why,
-                    c"".as_ptr(),
-                    c"USAGE.md#why-a-query-kept-the-normal-plan".as_ptr(),
-                ];
-                found = true;
-                unsafe { put_row_cb(rsi, cells.as_ptr(), cells.len() as c_int) };
-            }
-        }
-        if !found {
-            return Err(SiftError::InvalidParam {
-                msg: format!("no message, choice or refusal \"{want}\""),
-            });
-        }
-        let _ = sift_rs_ch_kind_bit;
-        Ok(())
-    })
+    }
+    if !found {
+        return Err(SiftError::InvalidParam {
+            msg: format!("no message, choice or refusal \"{want}\""),
+        });
+    }
+    let _ = sift_rs_ch_kind_bit;
+    Ok(())
 }
 
 fn scan_bytes_fmt(b: f64) -> String {

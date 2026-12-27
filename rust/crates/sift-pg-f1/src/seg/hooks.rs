@@ -19,7 +19,6 @@ pub(crate) use crate::seg::dict_exports::{
 };
 pub(crate) use crate::seg::gorder_core_exports::{
     sift_rs_cseg_gorder_chunk as sift_r3_cseg_gorder_chunk,
-    sift_rs_cseg_gorder_group_at as sift_r3_cseg_gorder_group_at,
     sift_rs_cseg_gorder_ngroups as sift_r3_cseg_gorder_ngroups,
     sift_rs_cseg_gorder_range as sift_r3_cseg_gorder_range,
     sift_rs_cseg_gorder_slot as sift_r3_cseg_gorder_slot,
@@ -47,8 +46,7 @@ pub(crate) use crate::seg::points::{
     sift_rs_seg_tid_slot_read as sift_r3_seg_tid_slot_read,
 };
 pub(crate) use crate::seg::seg_core_exports::{
-    sift_rs_cseg_live as sift_r3_cseg_live, sift_rs_cseg_unit as sift_r3_cseg_unit,
-    sift_rs_cseg_unit_fill as sift_r3_cseg_unit_fill,
+    sift_rs_cseg_unit as sift_r3_cseg_unit, sift_rs_cseg_unit_fill as sift_r3_cseg_unit_fill,
     sift_rs_cseg_unit_head as sift_r3_cseg_unit_head, sift_rs_seg_read as sift_r3_seg_read,
     sift_rs_seg_read_stream as sift_r3_seg_read_stream, sift_rs_unit_dirty as sift_r3_unit_dirty,
 };
@@ -104,15 +102,7 @@ pub(crate) unsafe fn seg_direct_status(seg: *const c_void, st: SiftStatus) -> Si
     st
 }
 
-/// Direct Rust call replacing former `seg/pg_hooks.c` bounce.
-///
-/// # Safety
-/// `seg` must be a valid `SiftColSegment` pointer.
-#[inline]
-pub unsafe fn sift_r3_cseg_unit_of_sb(seg: *const SiftColSegmentC, sb: u32) -> u32 {
-    // SAFETY: caller upholds `sift_cseg_unit_of_sb` contract.
-    unsafe { super::seg_core::sift_cseg_unit_of_sb(seg, sb) }
-}
+pub(crate) use super::seg_core::sift_cseg_unit_of_sb as sift_r3_cseg_unit_of_sb;
 
 /// # Safety
 /// Caller upholds `sift_rs_ks_open_epoch` pointer contracts.

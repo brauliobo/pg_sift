@@ -1,6 +1,8 @@
 //! Format 1 global order head, string, group, and seekable-chunk readers
 //! (`seg/gorder_head.c` + `seg/gorder_str.c` + `seg/gorder_group.c` + `seg/gorder_seek.c`).
 
+use crate::common::host_out;
+use crate::seg::seg_core::seg_read_impl;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
@@ -20,7 +22,7 @@ use crate::seg::{
     SiftCGOrdBufC, SiftCStrPosC, SiftColSegmentC, cgord_anchor_bytes, cgord_anchors,
     cgord_chunk_rows, ckeyed_get, head_cached, seg_corrupt, sift_r3_cseg_dict,
     sift_r3_cseg_dict_get, sift_r3_cseg_gorder_slot, sift_r3_seg_gord_probe_ok,
-    sift_r3_seg_points_read, sift_r3_seg_read, sift_r3_sr_point,
+    sift_r3_seg_points_read, sift_r3_sr_point,
 };
 use crate::table::col::dict_order::sift_cdict_str;
 use crate::table::col::gorder_dec::sift_cgord_decode;
@@ -51,10 +53,8 @@ pub(crate) unsafe fn seg_gord_present_impl(
     col: c_int,
 ) -> Result<bool, SiftError> {
     let mut pl = ptr::null();
-    crate::guard::host_try(|eb| {
-        // SAFETY: ensures point/order records are loaded.
-        unsafe { sift_r3_seg_points_read(seg, &mut pl, eb) }
-    })?;
+    // SAFETY: ensures point/order records are loaded.
+    unsafe { sift_r3_seg_points_read(seg, &mut pl) }?;
     // SAFETY: `seg.priv_ptr` is valid.
     let go = unsafe { (*(*seg).priv_ptr).go };
     // SAFETY: `col < 2 * ncols` when `go` is non-null.
@@ -92,27 +92,22 @@ pub(crate) unsafe fn seg_gord_leaf_impl(
             return Ok(Some(g));
         }
     }
-    let mut cx = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: creates child MemoryContext under `seg.mcxt`.
-        unsafe {
-            sift_r3_mcxt_create(
-                (*seg).mcxt,
-                c"sift cache segment order head".as_ptr(),
-                true,
-                &mut cx,
-                eb,
-            )
-        }
+    // SAFETY: creates child MemoryContext under `seg.mcxt`.
+    let cx = host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_r3_mcxt_create(
+            (*seg).mcxt,
+            c"sift cache segment order head".as_ptr(),
+            true,
+            output,
+            err,
+        )
     })?;
     // SAFETY: allocates 32-byte header buffer in `cx`.
     let raw: *mut u8 = unsafe { host_alloc(cx, SIFT_CGORD_HDR as usize, 8, false) }.cast();
     // SAFETY: marks point read and reads 32-byte header.
     unsafe { sift_r3_sr_point(seg) };
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads `SIFT_CGORD_HDR` bytes into `raw`.
-        unsafe { sift_r3_seg_read(seg, gr.at, SIFT_CGORD_HDR as usize, raw.cast(), eb) }
-    })?;
+    // SAFETY: reads `SIFT_CGORD_HDR` bytes into `raw`.
+    unsafe { seg_read_impl(seg, gr.at, SIFT_CGORD_HDR as usize, raw.cast()) }?;
     // SAFETY: zero-init `SiftCGOrdHdrC` and parse header.
     let mut h: SiftCGOrdHdrC = unsafe { core::mem::zeroed() };
     // SAFETY: `seg.schema` is valid.
@@ -166,10 +161,8 @@ pub(crate) unsafe fn seg_gord_dir_read_impl(
         hd.ents = unsafe { host_alloc(hd.cx, len.max(1), 8, false) }.cast();
         // SAFETY: marks point read.
         unsafe { sift_r3_sr_point(seg) };
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads `len` directory bytes.
-            unsafe { sift_r3_seg_read(seg, gr.at + SIFT_CGORD_HDR, len, hd.ents.cast(), eb) }
-        })?;
+        // SAFETY: reads `len` directory bytes.
+        unsafe { seg_read_impl(seg, gr.at + SIFT_CGORD_HDR, len, hd.ents.cast()) }?;
         if head_cached() {
             // SAFETY: updates cache budget accounting.
             unsafe { sift_cseg_gordh_grew(seg.cast(), col, len) };
@@ -203,18 +196,15 @@ pub(crate) unsafe fn seg_gord_dirent_impl(
     } else {
         // SAFETY: reads single directory entry.
         unsafe { sift_r3_sr_point(seg) };
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads `SIFT_CGORD_DIRENT` bytes into `one`.
-            unsafe {
-                sift_r3_seg_read(
-                    seg,
-                    gr.at + SIFT_CGORD_HDR + u64::from(c) * SIFT_CGORD_DIRENT,
-                    SIFT_CGORD_DIRENT as usize,
-                    one.as_mut_ptr().cast(),
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: reads `SIFT_CGORD_DIRENT` bytes into `one`.
+        unsafe {
+            seg_read_impl(
+                seg,
+                gr.at + SIFT_CGORD_HDR + u64::from(c) * SIFT_CGORD_DIRENT,
+                SIFT_CGORD_DIRENT as usize,
+                one.as_mut_ptr().cast(),
+            )
+        }?;
         one.as_ptr()
     };
     // SAFETY: zero-init `SiftCGOrdDirC` and decode entry.
@@ -276,10 +266,8 @@ pub(crate) unsafe fn seg_gord_strs_impl(
     let sec = gr.at + gr.bytes - u64::from(gr.hdr.strbytes);
     if gr.sbno == 0 && gr.nstr == 0 {
         let mut head = [0u8; 16];
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads 16-byte string section header.
-            unsafe { sift_r3_seg_read(seg, sec, 16, head.as_mut_ptr().cast(), eb) }
-        })?;
+        // SAFETY: reads 16-byte string section header.
+        unsafe { seg_read_impl(seg, sec, 16, head.as_mut_ptr().cast()) }?;
         let mut nblk = 0u32;
         // SAFETY: validates string section header.
         let ok = if gr.hdr.strperm {
@@ -312,10 +300,8 @@ pub(crate) unsafe fn seg_gord_perm_impl(
     let bit = u64::from(r) * u64::from(pbits);
     let nb = ((bit & 7) + u64::from(pbits)).div_ceil(8) as usize;
     let mut buf = [0u8; 8];
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads `nb <= 8` bytes into `buf`.
-        unsafe { sift_r3_seg_read(seg, base + 16 + bit / 8, nb, buf.as_mut_ptr().cast(), eb) }
-    })?;
+    // SAFETY: reads `nb <= 8` bytes into `buf`.
+    unsafe { seg_read_impl(seg, base + 16 + bit / 8, nb, buf.as_mut_ptr().cast()) }?;
     Ok(ckeyed_get(&buf[..nb], (bit & 7) as usize, pbits))
 }
 
@@ -380,12 +366,9 @@ pub(crate) unsafe fn cseg_gorder_str_impl(
         }
         // SAFETY: accounts dictionary block read cost.
         unsafe { sift_cseg_dict_spent(seg.cast(), col, DICT_ZSTD_COST + DICT_READ_COST) };
-        let mut out_ptr = ptr::null();
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads string in place via `sift_cseg_dict_get`.
-            unsafe {
-                sift_r3_cseg_dict_get(seg, col, code, len_out, gr.sblk.cast(), &mut out_ptr, eb)
-            }
+        // SAFETY: reads string in place via `sift_cseg_dict_get`.
+        let out_ptr = host_out(ptr::null(), |output, err| unsafe {
+            sift_r3_cseg_dict_get(seg, col, code, len_out, gr.sblk.cast(), output, err)
         })?;
         return Ok(out_ptr);
     }
@@ -393,18 +376,8 @@ pub(crate) unsafe fn cseg_gorder_str_impl(
     let blk_cap = (SIFT_CGORD_STR_BLK as usize) * (SIFT_CGORD_STR_MAX + 8);
     if gr.sbno != b {
         let mut off = [0u32; 2];
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads block offsets `[b, b + 1]`.
-            unsafe {
-                sift_r3_seg_read(
-                    seg,
-                    sec + 16 + u64::from(b) * 4,
-                    8,
-                    off.as_mut_ptr().cast(),
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: reads block offsets `[b, b + 1]`.
+        unsafe { seg_read_impl(seg, sec + 16 + u64::from(b) * 4, 8, off.as_mut_ptr().cast()) }?;
         if off[0] > off[1] || off[1] > gr.hdr.strbytes || ((off[1] - off[0]) as usize) > blk_cap {
             return Err(seg_corrupt(format!(
                 "The strings of the global order of leaf {col} have a malformed block {b}."
@@ -416,10 +389,8 @@ pub(crate) unsafe fn cseg_gorder_str_impl(
                 unsafe { host_alloc((*seg).mcxt, blk_cap + SIFT_CGORD_STR_MAX, 1, false) }.cast();
         }
         let blen = (off[1] - off[0]) as usize;
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads block bytes into `gr.sblk`.
-            unsafe { sift_r3_seg_read(seg, sec + u64::from(off[0]), blen, gr.sblk.cast(), eb) }
-        })?;
+        // SAFETY: reads block bytes into `gr.sblk`.
+        unsafe { seg_read_impl(seg, sec + u64::from(off[0]), blen, gr.sblk.cast()) }?;
         gr.sbno = b;
         gr.sblen = blen as u32;
         gr.spos = SiftCStrPosC::default();
@@ -465,10 +436,9 @@ pub(crate) unsafe fn gorder_group_view(
     col: c_int,
     gcol: c_int,
 ) -> Result<c_int, SiftError> {
-    let mut slot = -1;
-    crate::guard::host_try(|eb| {
-        // SAFETY: calls `sift_cseg_gorder_slot`.
-        unsafe { sift_r3_cseg_gorder_slot(seg, col, true, &mut slot, eb) }
+    // SAFETY: calls `sift_cseg_gorder_slot`.
+    let slot = host_out(-1, |output, err| unsafe {
+        sift_r3_cseg_gorder_slot(seg, col, true, output, err)
     })?;
     if slot < 0 {
         return Ok(-1);
@@ -483,10 +453,8 @@ pub(crate) unsafe fn gorder_group_view(
         return Ok(-1);
     }
     let mut ok = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: checks heap probe availability for compact blocks.
-        unsafe { sift_r3_seg_gord_probe_ok(seg, g, slot, &mut ok, eb) }
-    })?;
+    // SAFETY: checks heap probe availability for compact blocks.
+    unsafe { sift_r3_seg_gord_probe_ok(seg, g, slot, &mut ok) }?;
     Ok(if ok { slot } else { -1 })
 }
 
@@ -509,18 +477,15 @@ pub(crate) unsafe fn seek_load(
         // SAFETY: marks point read.
         unsafe { sift_r3_sr_point(seg) };
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads chunk bytes.
-        unsafe {
-            sift_r3_seg_read(
-                seg,
-                g.at + u64::from(d.off),
-                kl + al,
-                raw.as_mut_ptr().cast(),
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: reads chunk bytes.
+    unsafe {
+        seg_read_impl(
+            seg,
+            g.at + u64::from(d.off),
+            kl + al,
+            raw.as_mut_ptr().cast(),
+        )
+    }?;
     // SAFETY: opens positional or seekable chunk.
     let ok = if (d.pad & SIFT_CGORD_POS) != 0 {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_pos_open`.
@@ -596,10 +561,8 @@ unsafe fn plain_load(
     }
     // SAFETY: allocates raw chunk buffer in `seg.mcxt`.
     let raw: *mut u8 = unsafe { host_alloc((*seg).mcxt, kl + al + SIFT_COL_PAD, 8, false) }.cast();
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads chunk bytes.
-        unsafe { sift_r3_seg_read(seg, pgr.at + u64::from(d.off), kl + al, raw.cast(), eb) }
-    })?;
+    // SAFETY: reads chunk bytes.
+    unsafe { seg_read_impl(seg, pgr.at + u64::from(d.off), kl + al, raw.cast()) }?;
     if !pc.raw.is_null() {
         // SAFETY: frees previous cached raw buffer.
         unsafe { host_free(pc.raw.cast()) };

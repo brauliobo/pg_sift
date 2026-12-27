@@ -646,7 +646,7 @@ pub unsafe fn sift_cunit_find_rows(
 ///
 /// # Safety
 /// `v` must be valid with `kbody` present; `keys`, `rows`, `at` must cover `n` entries.
-pub unsafe extern "C" fn sift_rs_cunit_find_hits(
+pub unsafe fn sift_rs_cunit_find_hits(
     v: *const SiftCUnitViewC,
     sb: u32,
     keys: *const u64,
@@ -654,35 +654,32 @@ pub unsafe extern "C" fn sift_rs_cunit_find_hits(
     rows: *mut u32,
     at: *mut u64,
     found_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if v.is_null() || found_out.is_null() {
-            return Ok(());
-        }
-        if n == 0 || keys.is_null() || rows.is_null() || at.is_null() {
-            // SAFETY: `found_out` is writable.
-            unsafe { *found_out = 0 };
-            return Ok(());
-        }
-        // SAFETY: caller guarantees valid `v`, `keys[0..n]`, `rows[0..n]`, `at[0..n]`.
-        let vr = unsafe { &*v };
-        // SAFETY: `keys` has `n` readable entries.
-        let ks = unsafe { slice::from_raw_parts(keys, n as usize) };
-        // SAFETY: `rows` has `n` writable entries.
-        let rs = unsafe { slice::from_raw_parts_mut(rows, n as usize) };
-        // SAFETY: `at` has `n` writable entries.
-        let ats = unsafe { slice::from_raw_parts_mut(at, n as usize) };
-        let found = if vr.keyed {
-            // SAFETY: `v` is valid.
-            unsafe { find_keyed_inner(v.cast_mut(), ks, rs, ats)? }
-        } else {
-            find_rows_plain(vr, sb, ks, rs, Some(ats))
-        };
+) -> Result<(), SiftError> {
+    if v.is_null() || found_out.is_null() {
+        return Ok(());
+    }
+    if n == 0 || keys.is_null() || rows.is_null() || at.is_null() {
         // SAFETY: `found_out` is writable.
-        unsafe { *found_out = found };
-        Ok(())
-    })
+        unsafe { *found_out = 0 };
+        return Ok(());
+    }
+    // SAFETY: caller guarantees valid `v`, `keys[0..n]`, `rows[0..n]`, `at[0..n]`.
+    let vr = unsafe { &*v };
+    // SAFETY: `keys` has `n` readable entries.
+    let ks = unsafe { slice::from_raw_parts(keys, n as usize) };
+    // SAFETY: `rows` has `n` writable entries.
+    let rs = unsafe { slice::from_raw_parts_mut(rows, n as usize) };
+    // SAFETY: `at` has `n` writable entries.
+    let ats = unsafe { slice::from_raw_parts_mut(at, n as usize) };
+    let found = if vr.keyed {
+        // SAFETY: `v` is valid.
+        unsafe { find_keyed_inner(v.cast_mut(), ks, rs, ats)? }
+    } else {
+        find_rows_plain(vr, sb, ks, rs, Some(ats))
+    };
+    // SAFETY: `found_out` is writable.
+    unsafe { *found_out = found };
+    Ok(())
 }
 
 fn sparse_offset(bm: &[u8], mut i: u32) -> u32 {

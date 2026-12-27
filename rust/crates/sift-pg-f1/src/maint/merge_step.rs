@@ -1,6 +1,8 @@
 //! Rust driver for `maint_merge_next`, `sift_col_merge_switch`, and `maint_scope_merge_step`,
 //! split from `merge_driver.rs` to stay cleanly under the 1,000 LOC module limit.
 
+use crate::common::host_out;
+use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -12,8 +14,7 @@ use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_CPOINT_BUILD_ROWS, SIFT_SEG_IMMUTABLE};
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::{CpgCall, sift_cpg_mcxt_switch, sift_host_pg_mcxt_delete};
-use crate::guard::host_try;
+use crate::col::pg_prim::{CpgCall, sift_cpg_mcxt_switch};
 use crate::maint::merge_driver::{
     MERGE_GOAL_REWRITE, MRG_OP_AUTO_KEYS, MRG_OP_DIR_FREE, MRG_OP_REDECIDE,
     MRG_OP_SCOPE_REFILL_DUE, MRG_OP_STEP_BEGIN, MRG_OP_TRY_PAR_MERGE, ROLL_PIECES,
@@ -74,8 +75,9 @@ pub unsafe fn sift_rs_maint_merge_next(
             let step_cx = sc.p[0].cast::<HostMemCtx>();
             let old_cx = sc.p[1].cast::<HostMemCtx>();
             let step_res = (|| -> Result<(bool, c_int), SiftError> {
-                let mut adopted = false;
-                host_try(|heb| unsafe { sift_rs_col_adopt_partitions(index, &mut adopted, heb) })?;
+                host_out(false, |output, err| unsafe {
+                    sift_rs_col_adopt_partitions(index, output, err)
+                })?;
                 let env = read_env(index)?;
                 let (snap, segs, mut nsegs, _) = dir_read(index, false)?;
                 let mut sel = vec![SiftSegEntry::default(); (nsegs.max(1)) as usize];
@@ -84,10 +86,10 @@ pub unsafe fn sift_rs_maint_merge_next(
                 let mut paced = false;
                 let mut rs: RollStepC = unsafe { MaybeUninit::zeroed().assume_init() };
                 let nimm = unsafe { sift_rs_maint_merge_filter_snap(segs, &mut nsegs, force) };
-                let mut uc = CpgCall::default();
-                uc.p[0] = snap;
-                uc.i[0] = i64::from(nsegs);
-                uc.b[0] = true;
+                let mut uc = CpgCall::default()
+                    .p(0, snap)
+                    .i(0, i64::from(nsegs))
+                    .b(0, true);
                 mrg_op(MRG_OP_DIR_FREE, &mut uc)?;
                 let mut n = if goal == MERGE_GOAL_REWRITE {
                     pick_rewrite_impl(
@@ -133,17 +135,13 @@ pub unsafe fn sift_rs_maint_merge_next(
                     && !maint_after_build.load(Ordering::Relaxed)
                     && !maint_redecided.load(Ordering::Relaxed)
                 {
-                    let mut rc = CpgCall::default();
-                    rc.p[0] = index;
-                    rc.b[0] = true;
+                    let mut rc = CpgCall::default().p(0, index).b(0, true);
                     mrg_op(MRG_OP_REDECIDE, &mut rc)?;
                     if rc.b[0] {
                         skip_busy = true;
                     } else {
                         maint_redecided.store(true, Ordering::Relaxed);
-                        let mut rc2 = CpgCall::default();
-                        rc2.p[0] = index;
-                        rc2.b[0] = false;
+                        let mut rc2 = CpgCall::default().p(0, index).b(0, false);
                         mrg_op(MRG_OP_REDECIDE, &mut rc2)?;
                     }
                 }
@@ -152,8 +150,7 @@ pub unsafe fn sift_rs_maint_merge_next(
                 let mut res = SIFT_STEP_IDLE;
                 if !skip_busy {
                     if n > 0 {
-                        let mut ak = CpgCall::default();
-                        ak.p[0] = index;
+                        let mut ak = CpgCall::default().p(0, index);
                         if rs.on {
                             if rs.first {
                                 ak.p[1] = all.as_mut_ptr().cast();
@@ -172,9 +169,7 @@ pub unsafe fn sift_rs_maint_merge_next(
                             && n == nimm
                             && !maint_after_build.load(Ordering::Relaxed)
                         {
-                            let mut rc = CpgCall::default();
-                            rc.p[0] = index;
-                            rc.b[0] = false;
+                            let mut rc = CpgCall::default().p(0, index).b(0, false);
                             mrg_op(MRG_OP_REDECIDE, &mut rc)?;
                         }
                         if rs.on {
@@ -183,11 +178,10 @@ pub unsafe fn sift_rs_maint_merge_next(
                                 (rs.parts.max(0) as usize) + ROLL_PIECES + 2
                             ];
                             let (mut nout, mut nlow, mut nwin): (c_int, c_int, c_int) = (0, 0, 0);
-                            let mut tc = CpgCall::default();
-                            tc.b[0] = true;
+                            let mut tc = CpgCall::default().b(0, true);
                             mrg_op(MRG_OP_STEP_BEGIN, &mut tc)?;
                             let start = tc.i[0];
-                            host_try(|heb| unsafe {
+                            unsafe {
                                 sift_rs_maint_roll_merge(
                                     index,
                                     sel.as_ptr(),
@@ -198,9 +192,8 @@ pub unsafe fn sift_rs_maint_merge_next(
                                     &mut nout,
                                     &mut nlow,
                                     &mut nwin,
-                                    heb,
                                 )
-                            })?;
+                            }?;
                             let lo0 = if rs.win.has_lo {
                                 &rs.win.lo as *const SiftBound
                             } else {
@@ -250,13 +243,13 @@ pub unsafe fn sift_rs_maint_merge_next(
                                         &mut ns,
                                     )
                                 } {
-                                    let mut pc = CpgCall::default();
-                                    pc.p[0] = index;
-                                    pc.p[1] = sel.as_mut_ptr().cast();
-                                    pc.i[0] = i64::from(n);
-                                    pc.i[1] = i64::from(wk2);
-                                    pc.i[2] = i64::from(ns);
-                                    pc.b[0] = cut && n == nimm;
+                                    let mut pc = CpgCall::default()
+                                        .p(0, index)
+                                        .p(1, sel.as_mut_ptr().cast())
+                                        .i(0, i64::from(n))
+                                        .i(1, i64::from(wk2))
+                                        .i(2, i64::from(ns))
+                                        .b(0, cut && n == nimm);
                                     mrg_op(MRG_OP_TRY_PAR_MERGE, &mut pc)?;
                                     did_par = pc.b[0];
                                     if pc.b[1] {
@@ -278,9 +271,7 @@ pub unsafe fn sift_rs_maint_merge_next(
                             }
                         }
                         if keyed {
-                            let mut rk = CpgCall::default();
-                            rk.p[0] = index;
-                            rk.b[0] = true;
+                            let mut rk = CpgCall::default().p(0, index).b(0, true);
                             mrg_op(MRG_OP_AUTO_KEYS, &mut rk)?;
                         }
                     }
@@ -301,8 +292,7 @@ pub unsafe fn sift_rs_maint_merge_next(
                     } else {
                         let mut did_refill = false;
                         if goal == MERGE_GOAL_REWRITE {
-                            let mut srd = CpgCall::default();
-                            srd.p[0] = index;
+                            let mut srd = CpgCall::default().p(0, index);
                             mrg_op(MRG_OP_SCOPE_REFILL_DUE, &mut srd)?;
                             if srd.b[0] {
                                 did_refill = scope_refill_rs(index, false)?;
@@ -326,7 +316,7 @@ pub unsafe fn sift_rs_maint_merge_next(
                 Ok((again, res))
             })();
             unsafe { sift_cpg_mcxt_switch(old_cx) };
-            let _ = host_try(|heb| unsafe { sift_host_pg_mcxt_delete(step_cx, heb) });
+            let _ = unsafe { host_mcxt_delete(step_cx) };
             let (again, res) = step_res?;
             if !again {
                 unsafe { *out_res = res };

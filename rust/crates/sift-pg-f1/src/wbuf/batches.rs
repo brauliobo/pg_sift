@@ -1,5 +1,6 @@
 //! Live C-ABI cutover for `src/col/f1/wbuf/batches.c`.
 
+use crate::common::host_out;
 use crate::wbuf::core_wbuf::corrupt_index;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
@@ -345,13 +346,8 @@ unsafe fn fresh_read(
 ) -> Result<Fresh, SiftError> {
     // SAFETY: clears per-read xid cache.
     unsafe { r3_b_wbuf_xst_forget() };
-    let mut arena: *mut HostMemCtx = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: creates GenerationContext in CurrentMemoryContext.
-        unsafe {
-            r3_b_gen_context_create_try(c"sift col write buffer records".as_ptr(), &mut arena, eb)
-        }
-    })?;
+    // SAFETY: creates GenerationContext in CurrentMemoryContext.
+    let arena = unsafe { r3_b_gen_context_create_try(c"sift col write buffer records".as_ptr()) }?;
     let mut f = Fresh {
         arena,
         bytes: 0,
@@ -548,15 +544,12 @@ unsafe fn set_fill(
             }
             bp
         } else {
-            let mut bp: *mut SiftColBatchC = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                // SAFETY: creates batch in `s.cx`.
-                unsafe { r3_b_cbatch_create_try(s.cx, s.schema, &mut bp, eb) }
+            // SAFETY: creates batch in `s.cx`.
+            let bp: *mut SiftColBatchC = host_out(ptr::null_mut(), |output, err| unsafe {
+                r3_b_cbatch_create_try(s.cx, s.schema, output, err)
             })?;
-            crate::guard::host_try(|eb| {
-                // SAFETY: resets batch for `sb`.
-                unsafe { r3_b_cbatch_reset_try(bp, sb, eb) }
-            })?;
+            // SAFETY: resets batch for `sb`.
+            unsafe { r3_b_cbatch_reset_try(bp, sb) }?;
             if s.n == s.cap {
                 let new_cap = if s.cap > 0 { 2 * s.cap } else { 8 };
                 let bytes = (new_cap as usize) * size_of::<*mut SiftColBatchC>();

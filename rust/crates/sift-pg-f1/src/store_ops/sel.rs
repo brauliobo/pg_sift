@@ -1,5 +1,6 @@
 //! Live C-ABI cutover for `src/col/f1/src_sel.c`.
 
+use crate::common::host_out;
 use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -159,12 +160,13 @@ pub(crate) unsafe fn srcsel_unit_impl(
     cu: *const SiftColUnitC,
     nrow: *mut u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `cu`, `a.sel`, `eb` are valid.
+    // SAFETY: `cu`, `a.sel` are valid.
     host_try(|eb| unsafe { r3_a_col_sel_all_try(cu, &mut a.sel, eb) })?;
     a.nrow = a.sel.n;
-    let mut kept = false;
-    // SAFETY: `cu`, `a.keep`, `a.sel`, `kept`, `eb` are valid.
-    host_try(|eb| unsafe { r3_a_col_filter_tids_try(cu, a.keep, &mut a.sel, &mut kept, eb) })?;
+    // SAFETY: `cu`, `a.keep`, `a.sel`, `kept` are valid.
+    let kept = host_out(false, |output, err| unsafe {
+        r3_a_col_filter_tids_try(cu, a.keep, &mut a.sel, output, err)
+    })?;
     if !kept {
         a.units_skipped += 1;
         return Ok(false);
@@ -210,7 +212,7 @@ pub(crate) unsafe fn srcsel_read_impl(
         // SAFETY: `a.idx` holds `a.sel.count` ordinals.
         unsafe { r3_a_col_read_idx_try(cu, col, a.idx, a.sel.count, vec, &mut eb) }
     } else {
-        // SAFETY: `cu`, `vec`, `eb` are valid.
+        // SAFETY: `cu`, `vec` are valid.
         unsafe { r3_a_col_read_try(cu, col, ptr::null(), vec, &mut eb) }
     };
     if !st.is_ok() {
@@ -262,10 +264,10 @@ pub(crate) unsafe fn srcsel_live_impl(
         count: 0,
         bits: ptr::null_mut(),
     };
-    // SAFETY: `cu`, `all`, `eb` are valid.
+    // SAFETY: `cu`, `all` are valid.
     host_try(|eb| unsafe { r3_a_col_sel_all_try(cu, &mut all, eb) })?;
-    // SAFETY: `cu`, `all`, `eb` are valid.
-    host_try(|eb| unsafe { r3_a_col_point_narrow_try(cu, &mut all, eb) })?;
+    // SAFETY: `cu`, `all` are valid.
+    unsafe { r3_a_col_point_narrow_try(cu, &mut all) }?;
     // SAFETY: `all.bits` and `bits` hold `all.nwords` words.
     unsafe { ptr::copy_nonoverlapping(all.bits, bits, all.nwords as usize) };
     Ok(())
@@ -304,7 +306,7 @@ where
         bits: ptr::null_mut(),
     };
     if a.compact {
-        // SAFETY: `src`, `vs`, `eb` are valid.
+        // SAFETY: `src`, `vs` are valid.
         host_try(|eb| unsafe { r3_a_col_sel_alloc_try(src, a.nrow, &mut vs, eb) })?;
         for i in 0..(a.sel.count as usize) {
             // SAFETY: `bits`, `a.idx`, `vs.bits` are valid for the unit's rows.
@@ -336,7 +338,7 @@ where
         // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
         unsafe { (*cu).nrows }
     };
-    // SAFETY: `src`, `vs`, `eb` are valid.
+    // SAFETY: `src`, `vs` are valid.
     host_try(|eb| unsafe { r3_a_col_sel_alloc_try(src, n, &mut vs, eb) })?;
     // SAFETY: `bits` and `vs.bits` hold `vs.nwords` words.
     unsafe { ptr::copy_nonoverlapping(bits, vs.bits, vs.nwords as usize) };
@@ -349,9 +351,10 @@ where
 }
 
 pub(crate) unsafe fn srcsel_vet_needed_impl(cu: *const SiftColUnitC) -> Result<bool, SiftError> {
-    let mut av = false;
-    // SAFETY: `cu`, `av`, `eb` are valid.
-    host_try(|eb| unsafe { r3_a_col_unit_allvisible_try(cu, &mut av, eb) })?;
+    // SAFETY: `cu`, `av` are valid.
+    let av = host_out(false, |output, err| unsafe {
+        r3_a_col_unit_allvisible_try(cu, output, err)
+    })?;
     Ok(!av)
 }
 
@@ -603,7 +606,7 @@ pub(crate) unsafe fn srcsel_read_lane_impl(
             gctx: ptr::null(),
         },
     };
-    // SAFETY: `cu`, `buf`, `info`, `eb` are valid.
+    // SAFETY: `cu`, `buf`, `info` are valid.
     host_try(|eb| unsafe {
         r3_a_col_read_lane_try(
             cu,
@@ -619,7 +622,7 @@ pub(crate) unsafe fn srcsel_read_lane_impl(
     if info.ovf && !buf.ovf.is_null() {
         // SAFETY: zero-init `SiftColVecC` before `r3_a_col_read_try`.
         let mut v: SiftColVecC = unsafe { core::mem::zeroed() };
-        // SAFETY: `cu`, `v`, `eb` are valid.
+        // SAFETY: `cu`, `v` are valid.
         host_try(|eb| unsafe { r3_a_col_read_try(cu, col, ptr::null(), &mut v, eb) })?;
         let nw = col_nwords(info.n as usize);
         // SAFETY: `v.ovf` and `buf.ovf` hold `nw` words.
@@ -640,9 +643,10 @@ pub(crate) unsafe fn srcsel_read_lane_impl(
     vec.eoff = if a.compact {
         ptr::null()
     } else {
-        let mut eoff = ptr::null();
-        // SAFETY: `cu`, `eoff`, `eb` are valid.
-        host_try(|eb| unsafe { r3_a_col_group_offsets_try(cu, col, &mut eoff, eb) })?;
+        // SAFETY: `cu`, `eoff` are valid.
+        let eoff = host_out(ptr::null(), |output, err| unsafe {
+            r3_a_col_group_offsets_try(cu, col, output, err)
+        })?;
         eoff
     };
     // SAFETY: `buf.data`, `buf.isnull`, `vec` are valid.

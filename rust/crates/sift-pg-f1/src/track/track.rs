@@ -1,5 +1,6 @@
 //! Format 1 change-tracking lifecycle & completeness (`src/col/f1/track/track.c` cutover).
 
+use crate::common::host_out;
 use core::cell::UnsafeCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -122,18 +123,16 @@ fn trackable_impl(heap: *mut c_void, index: *mut c_void) -> Result<bool, SiftErr
     if !unsafe { sift_col_track_on(index) } {
         return Ok(false);
     }
-    let mut rk_ok = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: `heap` and `index` are valid.
-        unsafe { sift_r3_trk_check_rowkey_valid(heap, index, &mut rk_ok, eb) }
+    // SAFETY: `heap` and `index` are valid.
+    let rk_ok = host_out(false, |output, err| unsafe {
+        sift_r3_trk_check_rowkey_valid(heap, index, output, err)
     })?;
     if !rk_ok {
         return Ok(false);
     }
-    let mut why: *const c_char = ptr::null();
-    crate::guard::host_try(|eb2| {
-        // SAFETY: `heap` is valid.
-        unsafe { sift_r3_trk_track_deaf(heap, &mut why, eb2) }
+    // SAFETY: `heap` is valid.
+    let why: *const c_char = host_out(ptr::null(), |output, err| unsafe {
+        sift_r3_trk_track_deaf(heap, output, err)
     })?;
     Ok(why.is_null())
 }
@@ -146,10 +145,9 @@ fn log_needs_rebaseline(chan: &SiftTombChanC, witness: [u32; 2]) -> Result<bool,
         return Ok(true);
     }
     if xid_is_normal(chan.base_xid) {
-        let mut xst: c_int = 0;
-        crate::guard::host_try(|eb| {
-            // SAFETY: pure commit log lookup via host hook.
-            unsafe { sift_r3_trk_xid_state(chan.base_xid, &mut xst, eb) }
+        // SAFETY: pure commit log lookup via host hook.
+        let xst: c_int = host_out(0, |output, err| unsafe {
+            sift_r3_trk_xid_state(chan.base_xid, output, err)
         })?;
         if xst == SIFT_XID_ABORTED as i32 {
             return Ok(true);
@@ -213,10 +211,9 @@ pub(crate) fn track_check_impl(heap: *mut c_void, index: *mut c_void) -> Result<
     if !unsafe { sift_col_track_on(index) } {
         return Ok(());
     }
-    let mut why: *const c_char = ptr::null();
-    crate::guard::host_try(|eb| {
-        // SAFETY: `heap` is valid.
-        unsafe { sift_r3_trk_track_deaf(heap, &mut why, eb) }
+    // SAFETY: `heap` is valid.
+    let why: *const c_char = host_out(ptr::null(), |output, err| unsafe {
+        sift_r3_trk_track_deaf(heap, output, err)
     })?;
     if why.is_null() {
         return Ok(());
@@ -231,21 +228,20 @@ pub(crate) fn track_install_impl(
     concurrent: bool,
 ) -> Result<(), SiftError> {
     let mut log: *mut c_void = ptr::null_mut();
-    let mut cur_chan = SiftTombChanC::default();
-    crate::guard::host_try(|eb| {
-        // SAFETY: `index` is valid.
-        unsafe { sift_r3_trk_log_get(index, false, &mut log, &mut cur_chan, eb) }
+    // SAFETY: `index` is valid.
+    let mut cur_chan = host_out(SiftTombChanC::default(), |output, err| unsafe {
+        sift_r3_trk_log_get(index, false, &mut log, output, err)
     })?;
     if log.is_null() {
         // SAFETY: creates tombstone log segment on `index`.
-        crate::guard::host_try(|eb2| unsafe { sift_r3_trk_log_create(index, eb2) })?;
+        unsafe { sift_r3_trk_log_create(index) }?;
         crate::guard::host_try(|eb3| {
             // SAFETY: reloads log after creation.
             unsafe { sift_r3_trk_log_get(index, false, &mut log, &mut cur_chan, eb3) }
         })?;
     }
     // SAFETY: testing gate hold (no-op outside SIFT_TESTING).
-    crate::guard::host_try(|eb_g| unsafe { sift_r3_trk_test_hold_gate(0, eb_g) })?;
+    unsafe { sift_r3_trk_test_hold_gate(0) }?;
     if channel_as_asked(heap, index, log, &cur_chan)? {
         return Ok(());
     }
@@ -258,10 +254,9 @@ pub(crate) fn track_install_impl(
         })?;
     }
     if !(ok[0] && ok[1]) && (!concurrent || !reuse) {
-        let mut made = false;
-        crate::guard::host_try(|eb_i| {
-            // SAFETY: handles may_make + decided gate + NOTICE + trigger creation.
-            unsafe { sift_r3_trk_install_triggers(heap, index, concurrent, &mut made, eb_i) }
+        // SAFETY: handles may_make + decided gate + NOTICE + trigger creation.
+        let made = host_out(false, |output, err| unsafe {
+            sift_r3_trk_install_triggers(heap, index, concurrent, output, err)
         })?;
         if !made {
             crate::guard::host_try(|eb_q| {
@@ -359,10 +354,9 @@ pub unsafe fn sift_rs_col_track_rebaseline(
             return Ok(());
         }
         let mut log: *mut c_void = ptr::null_mut();
-        let mut cur_chan = SiftTombChanC::default();
-        crate::guard::host_try(|heb| {
-            // SAFETY: `index` is valid.
-            unsafe { sift_r3_trk_log_get(index, false, &mut log, &mut cur_chan, heb) }
+        // SAFETY: `index` is valid.
+        let cur_chan = host_out(SiftTombChanC::default(), |output, err| unsafe {
+            sift_r3_trk_log_get(index, false, &mut log, output, err)
         })?;
         if log.is_null() {
             return Ok(());
@@ -372,10 +366,9 @@ pub unsafe fn sift_rs_col_track_rebaseline(
         let orphans_clean = clean_orphans_impl(heapoid)?;
         let (ok, witness) = channel_read(heap, index)?;
         if !ok[0] || !ok[1] {
-            let mut needed = false;
-            crate::guard::host_try(|heb2| {
-                // SAFETY: checks whether missing triggers need async rearm.
-                unsafe { sift_r3_trk_rearm_if_missing(index, heap, &mut needed, heb2) }
+            // SAFETY: checks whether missing triggers need async rearm.
+            let needed = host_out(false, |output, err| unsafe {
+                sift_r3_trk_rearm_if_missing(index, heap, output, err)
             })?;
             if needed || !orphans_clean {
                 crate::guard::host_try(|heb3| {
@@ -415,10 +408,9 @@ pub unsafe fn sift_rs_col_track_rearmable(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        let mut ok = false;
-        crate::guard::host_try(|heb| {
-            // SAFETY: `index` and `heap` are valid.
-            unsafe { sift_r3_trk_rearmable(index, heap, &mut ok, heb) }
+        // SAFETY: `index` and `heap` are valid.
+        let ok = host_out(false, |output, err| unsafe {
+            sift_r3_trk_rearmable(index, heap, output, err)
         })?;
         // SAFETY: `out_ok` is non-null.
         unsafe { *out_ok = ok };
@@ -441,18 +433,16 @@ pub unsafe fn sift_rs_col_track_rearm(
         if unsafe { sift_r3_trk_recovery_in_progress() } || !trackable_impl(heap, index)? {
             return Ok(());
         }
-        let mut rearmable = false;
-        crate::guard::host_try(|heb| {
-            // SAFETY: `index` and `heap` are valid.
-            unsafe { sift_r3_trk_rearmable(index, heap, &mut rearmable, heb) }
+        // SAFETY: `index` and `heap` are valid.
+        let rearmable = host_out(false, |output, err| unsafe {
+            sift_r3_trk_rearmable(index, heap, output, err)
         })?;
         if !rearmable {
             return Ok(());
         }
-        let mut ok = false;
-        crate::guard::host_try(|heb2| {
-            // SAFETY: applies HearPlan.
-            unsafe { sift_r3_trk_rearm_apply(index, heap, &mut ok, heb2) }
+        // SAFETY: applies HearPlan.
+        let ok = host_out(false, |output, err| unsafe {
+            sift_r3_trk_rearm_apply(index, heap, output, err)
         })?;
         if ok {
             // SAFETY: `heap` is valid.
@@ -492,10 +482,9 @@ pub unsafe fn sift_rs_col_track_ask(
         g.asked_at = now;
 
         let mut log: *mut c_void = ptr::null_mut();
-        let mut cur_chan = SiftTombChanC::default();
-        crate::guard::host_try(|heb| {
-            // SAFETY: `index` is valid.
-            unsafe { sift_r3_trk_log_get(index, false, &mut log, &mut cur_chan, heb) }
+        // SAFETY: `index` is valid.
+        let cur_chan = host_out(SiftTombChanC::default(), |output, err| unsafe {
+            sift_r3_trk_log_get(index, false, &mut log, output, err)
         })?;
         if log.is_null() {
             return Ok(());
@@ -505,10 +494,9 @@ pub unsafe fn sift_rs_col_track_ask(
         let rearm = if due {
             true
         } else {
-            let mut r = false;
-            crate::guard::host_try(|heb2| {
-                // SAFETY: `index` and `heap` are valid.
-                unsafe { sift_r3_trk_rearmable(index, heap, &mut r, heb2) }
+            // SAFETY: `index` and `heap` are valid.
+            let r = host_out(false, |output, err| unsafe {
+                sift_r3_trk_rearmable(index, heap, output, err)
             })?;
             r
         };
@@ -548,13 +536,8 @@ pub unsafe fn sift_rs_col_f1_track_reconcile(
             reason: &'static core::ffi::CStr,
             f: impl FnOnce(*mut c_void) -> Result<T, SiftError>,
         ) -> Result<T, SiftError> {
-            let mut heap: *mut c_void = ptr::null_mut();
-            crate::guard::host_try(|heb| {
-                // SAFETY: opens heap with requested lock and static reason string.
-                unsafe {
-                    sift_r3_trk_open_heap_briefly(index, open_lock, reason.as_ptr(), &mut heap, heb)
-                }
-            })?;
+            // SAFETY: opens heap with requested lock and static reason string.
+            let heap = unsafe { sift_r3_trk_open_heap_briefly(index, open_lock, reason.as_ptr()) }?;
             let res = f(heap);
             let mut heb_c = SiftErrBuf::default();
             // SAFETY: closes heap opened above with caller's close lock mode.
@@ -563,10 +546,9 @@ pub unsafe fn sift_rs_col_f1_track_reconcile(
         }
         // SAFETY: `index` is valid.
         if unsafe { sift_col_track_on(index) } {
-            let mut nblocks = 0u32;
-            crate::guard::host_try(|heb| {
-                // SAFETY: `index` is valid.
-                unsafe { sift_r3_trk_rel_nblocks(index, &mut nblocks, heb) }
+            // SAFETY: `index` is valid.
+            let nblocks = host_out(0u32, |output, err| unsafe {
+                sift_r3_trk_rel_nblocks(index, output, err)
             })?;
             if nblocks == 0 {
                 return Ok(());
@@ -578,10 +560,9 @@ pub unsafe fn sift_rs_col_f1_track_reconcile(
                 c"read its track_changes triggers",
                 |heap| {
                     let mut log: *mut c_void = ptr::null_mut();
-                    let mut chan = SiftTombChanC::default();
-                    crate::guard::host_try(|heb3| {
-                        // SAFETY: `index` is valid.
-                        unsafe { sift_r3_trk_log_get(index, false, &mut log, &mut chan, heb3) }
+                    // SAFETY: `index` is valid.
+                    let chan = host_out(SiftTombChanC::default(), |output, err| unsafe {
+                        sift_r3_trk_log_get(index, false, &mut log, output, err)
                     })?;
                     channel_as_asked(heap, index, log, &chan)
                 },
@@ -608,10 +589,9 @@ pub unsafe fn sift_rs_col_f1_track_reconcile(
             }
             return Ok(());
         }
-        let mut has_any = false;
-        crate::guard::host_try(|heb| {
-            // SAFETY: checks whether any tracking triggers remain.
-            unsafe { sift_r3_trk_hear_has_any(index, &mut has_any, heb) }
+        // SAFETY: checks whether any tracking triggers remain.
+        let has_any = host_out(false, |output, err| unsafe {
+            sift_r3_trk_hear_has_any(index, output, err)
         })?;
         if !has_any {
             return Ok(());
@@ -673,22 +653,10 @@ pub(crate) fn track_ok_log_impl(
     // SAFETY: checks current transaction id.
     let own =
         chan.flags == SIFT_TOMB_CURRENT && unsafe { sift_r3_trk_xid_is_current(chan.base_xid) };
-    let mut snap_ok = false;
-    crate::guard::host_try(|heb| {
-        // SAFETY: evaluates snapshot MVCC + ends_rows + made_before + XidInMVCCSnapshot.
-        unsafe {
-            sift_r3_trk_snap_check(
-                idx_oid,
-                heap_oid,
-                snap,
-                chan.base_xid,
-                own,
-                &mut snap_ok,
-                heb,
-            )
-        }
-    })?;
-    Ok(snap_ok)
+    // SAFETY: evaluates snapshot MVCC + ends_rows + made_before + XidInMVCCSnapshot.
+    host_out(false, |output, err| unsafe {
+        sift_r3_trk_snap_check(idx_oid, heap_oid, snap, chan.base_xid, own, output, err)
+    })
 }
 
 /// # Safety
@@ -720,10 +688,9 @@ pub unsafe fn sift_rs_col_track_ok(
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
         let mut log: *mut c_void = ptr::null_mut();
-        let mut chan = SiftTombChanC::default();
-        crate::guard::host_try(|heb| {
-            // SAFETY: `index` is valid.
-            unsafe { sift_r3_trk_log_get(index, true, &mut log, &mut chan, heb) }
+        // SAFETY: `index` is valid.
+        host_out(SiftTombChanC::default(), |output, err| unsafe {
+            sift_r3_trk_log_get(index, true, &mut log, output, err)
         })?;
         let ok = track_ok_log_impl(index, heap, snap, log)?;
         // SAFETY: `out_ok` is non-null.
@@ -747,10 +714,9 @@ pub unsafe fn sift_rs_col_track_incomplete(
             return Ok(());
         }
         let mut log: *mut c_void = ptr::null_mut();
-        let mut chan = SiftTombChanC::default();
-        crate::guard::host_try(|heb| {
-            // SAFETY: `index` is valid.
-            unsafe { sift_r3_trk_log_get(index, true, &mut log, &mut chan, heb) }
+        // SAFETY: `index` is valid.
+        let chan = host_out(SiftTombChanC::default(), |output, err| unsafe {
+            sift_r3_trk_log_get(index, true, &mut log, output, err)
         })?;
         // SAFETY: `out_inc` is valid.
         unsafe { *out_inc = !log.is_null() && (chan.flags & SIFT_TOMB_COMPLETE) == 0 };

@@ -23,8 +23,8 @@ use crate::dml::c_prims::{
 use crate::dml::core_orch::tbl_rel_impl;
 use crate::dml::gscan_exec::schema_of_rs as gscan_schema_of_rs;
 use crate::dml::leaf::{
-    CSiftTblLayout, Q_F1_DIR_FIELDS, SIFT_COL_FORMAT_VERS, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE,
-    SIFT_SEG_VERS, SIFT_TBL_LOOKUP_PCT, SIFT_TBL_OPT_COMPRESSION, SIFT_TBL_OPT_DICT_LOOKUP,
+    CSiftTblLayout, SIFT_COL_FORMAT_VERS, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SEG_VERS,
+    SIFT_TBL_LOOKUP_PCT, SIFT_TBL_OPT_COMPRESSION, SIFT_TBL_OPT_DICT_LOOKUP,
     SIFT_TBL_OPT_KEY_TABLE,
 };
 use crate::host::sift_col_shred_leaf;
@@ -723,11 +723,6 @@ pub(crate) fn bulk_refusal_rs(rel: *mut c_void) -> Result<*const c_char, SiftErr
         4 => c"an index expression or predicate calls a function of the user".as_ptr(),
         _ => ptr::null(),
     })
-}
-
-#[allow(dead_code)]
-fn _keep_layout_refs() {
-    let _ = Q_F1_DIR_FIELDS;
 }
 
 unsafe fn shred_leaf_count(adapter: *const SiftColShredAdapter, attno: usize) -> usize {

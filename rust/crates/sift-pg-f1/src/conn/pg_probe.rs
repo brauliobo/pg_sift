@@ -1,4 +1,3 @@
-#![allow(unused_imports, dead_code)]
 //! Rust orchestration for Format 1 scope/conn PG hooks (`sift_conn_scan_pairs`,
 //! `sift_conn_probe_*`, `sift_conn_fill_*`, `sift_conn_stale_*`, `sift_r3_scope_*`)
 //! moved out of `f1_pg_scope.c`.
@@ -9,20 +8,8 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::abi::bm::{
-    SIFT_CONN_MAX_CONNECTIONS, SIFT_SCOPE_JOURNALS, SiftColFillC, SiftConnStampC,
-};
-use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{CpgCall, sift_cpg_palloc};
-use crate::core::SiftColBatchC;
-use crate::leaf::segment_callbacks::{
-    b1_op, b1_q, maintenance_work_mem, pg_prng_seed, pg_prng_uint64_range,
-};
-use crate::scope::SiftScopeStampsC;
-use crate::scope::fill::{ScopeSrcC, SiftScopeFillHeadC};
-use crate::seg::SiftColSegmentC;
-use crate::store::store_ops::{CSiftDirSnapshot, dir_read_rs};
-use sift_pg_base::pg::frame::pg_rs_call;
+use crate::leaf::segment_callbacks::b1_op;
 
 use sift_abi::pg::{INT2OID, INT4OID, TEXTOID, UUIDOID};
 const PROBE_IXSCAN_ROW: c_int = -1;
@@ -246,15 +233,11 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                         }
                     }
                 }
-                let mut ec = CpgCall::default();
-                ec.i[0] = 3;
-                ec.p[0] = ix.as_mut_ptr().cast();
+                let mut ec = CpgCall::default().i(0, 3).p(0, ix.as_mut_ptr().cast());
                 let mut eb2 = SiftErrBuf::zeroed();
                 let _ = unsafe { b1_op(67, &mut ec, &mut eb2) };
             }
-            let mut clc = CpgCall::default();
-            clc.i[0] = 3;
-            clc.p[0] = idx;
+            let mut clc = CpgCall::default().i(0, 3).p(0, idx);
             let mut eb2 = SiftErrBuf::zeroed();
             let _ = unsafe { b1_op(62, &mut clc, &mut eb2) };
         }
@@ -266,9 +249,7 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
             let scan = bc.u[0] as usize as *mut c_void;
             let (st, slc) = crate::f1_cpg_op!(b1_op, 60, err, i[0] = 2, p[1] = rel);
             if st != SiftStatus::Ok {
-                let mut ec = CpgCall::default();
-                ec.i[0] = 2;
-                ec.p[0] = scan;
+                let mut ec = CpgCall::default().i(0, 2).p(0, scan);
                 let mut eb2 = SiftErrBuf::zeroed();
                 let _ = unsafe { b1_op(19, &mut ec, &mut eb2) };
                 out_st = st;
@@ -291,9 +272,7 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                         break;
                     }
                 }
-                let mut ec = CpgCall::default();
-                ec.i[0] = 2;
-                ec.p[0] = scan;
+                let mut ec = CpgCall::default().i(0, 2).p(0, scan);
                 let mut eb2 = SiftErrBuf::zeroed();
                 let _ = unsafe { b1_op(19, &mut ec, &mut eb2) };
 
@@ -303,9 +282,7 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
     }
     for km in [km1, km2] {
         if !km.is_null() {
-            let mut kc = CpgCall::default();
-            kc.i[0] = 3;
-            kc.p[0] = km;
+            let mut kc = CpgCall::default().i(0, 3).p(0, km);
             let mut eb2 = SiftErrBuf::zeroed();
             let _ = unsafe { b1_op(64, &mut kc, &mut eb2) };
         }
@@ -455,10 +432,7 @@ unsafe fn scan_probe_keys(
     bind: impl FnOnce(&mut CpgCall),
 ) -> SiftStatus {
     let ix = unsafe { (&raw mut (*scan).ix).cast() };
-    let mut call = CpgCall::default();
-    call.i[0] = 5;
-    call.i[1] = i64::from(pr.pos);
-    call.p[0] = ix;
+    let mut call = CpgCall::default().i(0, 5).i(1, i64::from(pr.pos)).p(0, ix);
     if !pr.km.is_null() {
         let collation = crate::f1_cpg_try!(b1_op, 64, err, i[0] = 7, p[0] = pr.km);
         call.u[0] = collation.u[0];

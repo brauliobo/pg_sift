@@ -1,6 +1,7 @@
 //! Pure Rust replacements for `sift_f1_scan_io_try` + `sift_pg_f1_scan_host_op`
 //! — zero legacy `OP_F1_SCAN_EXEC` / `Q_F1_SCAN_FIELDS`.
 
+use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -42,7 +43,6 @@ use crate::dml::scan_reader::{
     sift_rs_f1_analyze_thin_mask, sift_rs_f1_build_verdict, sift_rs_f1_fetch_chain_dead,
     sift_rs_f1_scan_find_vblock_seg, sift_rs_f1_scan_resolve_ordinal,
 };
-use crate::guard::host_try;
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::pg::externs::XidInMVCCSnapshot;
 use crate::table::common::{R3_ERR_INTERNAL, pg_alloc_in, raise_pg_err};
@@ -674,8 +674,7 @@ pub(crate) fn scan_io_impl(
                 true
             };
             if have {
-                let mut v = 0;
-                host_try(|eb| unsafe {
+                let v = host_out(0, |output, err| unsafe {
                     sift_rs_f1_build_verdict(
                         bc.rel,
                         bc.st,
@@ -684,8 +683,8 @@ pub(crate) fn scan_io_impl(
                         bc.anyvisible,
                         bc.mvcc,
                         bc.snap,
-                        &mut v,
-                        eb,
+                        output,
+                        err,
                     )
                 })?;
                 if !io.b1 {

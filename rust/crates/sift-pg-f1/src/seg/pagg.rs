@@ -1,6 +1,7 @@
 //! Format 1 segment pre-aggregates reader (`seg/pagg.c` part 1: header, leaf sums,
 //! unit cubes/ecubes/xcubes/rollups, byte sizes).
 
+use crate::seg::seg_core::seg_read_impl;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -77,10 +78,8 @@ pub(crate) unsafe fn seg_pagg_header_impl(
     }
     // SAFETY: allocates `PaggHeader` in `s.mcxt`.
     let h: *mut PaggHeaderHeadC = unsafe { host_alloc(s.mcxt, hsz, 8, false) }.cast();
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads `hsz` bytes into `h`.
-        unsafe { sift_r3_seg_read(seg, sec.off + (end as u64), hsz, h.cast(), eb) }
-    })?;
+    // SAFETY: reads `hsz` bytes into `h`.
+    unsafe { seg_read_impl(seg, sec.off + (end as u64), hsz, h.cast()) }?;
     // SAFETY: `h` has `hsz` valid bytes.
     let hr = unsafe { &*h };
     if hr.magic != PAGG_MAGIC || hr.version != ver || hr.ncols != (ncols as u32) || hr.nsb != s.nsb
@@ -330,29 +329,22 @@ pub(crate) unsafe fn cseg_rollup_impl(
 
 /* ---------- FFI entrypoints ---------- */
 
-/// FFI entrypoint for `seg_pagg_header`.
-///
 /// # Safety
 /// `seg`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_seg_pagg_header(
+pub unsafe fn sift_rs_seg_pagg_header(
     seg: *mut SiftColSegmentC,
     out: *mut *const PaggHeaderHeadC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid.
-        let p = unsafe { seg_pagg_header_impl(seg)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = p };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `seg` is valid.
+    let p = unsafe { seg_pagg_header_impl(seg)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = p };
+    Ok(())
 }
 
-/// FFI entrypoint for `seg_unit_blob`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_seg_unit_blob(
+pub unsafe fn sift_rs_seg_unit_blob(
     seg: *mut SiftColSegmentC,
     n: u32,
     u: u32,
@@ -363,17 +355,13 @@ pub unsafe extern "C" fn sift_rs_seg_unit_blob(
     cap: *mut usize,
     len: *mut u32,
     out: *mut *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: delegates to `seg_unit_blob_part`.
-        let p = unsafe {
-            seg_unit_blob_part(seg, n, u, dir_off, bytes, dir, buf, cap, 0, u64::MAX, len)?
-        };
-        // SAFETY: `out` is valid.
-        unsafe { *out = p };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: delegates to `seg_unit_blob_part`.
+    let p =
+        unsafe { seg_unit_blob_part(seg, n, u, dir_off, bytes, dir, buf, cap, 0, u64::MAX, len)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = p };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_agg`.
@@ -431,10 +419,8 @@ pub unsafe extern "C" fn sift_rs_cseg_agg(
                 let off =
                     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_sec_ref`.
                     unsafe { seg_sec_ref(s, SIFT_SEC_DICTIDX).off } + (pv.pagg_end as u64) + loff;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: reads `sz` bytes into `blk`.
-                    unsafe { sift_r3_seg_read(seg, off, sz, blk.cast(), eb) }
-                })?;
+                // SAFETY: reads `sz` bytes into `blk`.
+                unsafe { seg_read_impl(seg, off, sz, blk.cast()) }?;
                 // SAFETY: caches `blk`.
                 unsafe { *pv.lagg.add(c) = blk };
                 b = blk;
@@ -509,10 +495,8 @@ pub(super) unsafe fn read_monotone_u64_dir(
     let dbytes = ((n as usize) + 1) * size_of::<u64>();
     // SAFETY: allocates directory in `mcxt`.
     let dptr: *mut u64 = unsafe { host_alloc(mcxt, dbytes, 8, false) }.cast();
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads directory from segment.
-        unsafe { sift_r3_seg_read(seg, at, dbytes, dptr.cast(), eb) }
-    })?;
+    // SAFETY: reads directory from segment.
+    unsafe { seg_read_impl(seg, at, dbytes, dptr.cast()) }?;
     for i in 0..n {
         // SAFETY: `i + 1 <= n`.
         let (d0, d1) = unsafe { (*dptr.add(i as usize), *dptr.add(i as usize + 1)) };
@@ -616,42 +600,37 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_rollup(
     })
 }
 
-/// FFI entrypoint for `sift_cseg_rollup_bytes`.
-///
 /// # Safety
 /// `seg`, `out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_rollup_bytes(
     seg: *mut SiftColSegmentC,
     sample: u32,
     out: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid.
-        let nsb = unsafe { (*seg).nsb };
-        let n = nsb.min(sample);
-        let mut bytes = 0.0f64;
-        // SAFETY: counts key-group rollup bytes.
-        let nsu = unsafe { cseg_super_count_impl(seg)? };
-        for k in 0..nsu {
-            let mut len = 0u32;
-            // SAFETY: reads group `k` rollup.
-            if !unsafe { cseg_super_rollup_impl(seg, k, &mut len)? }.is_null() {
-                bytes += f64::from(len);
-            }
+) -> Result<(), SiftError> {
+    // SAFETY: `seg` is valid.
+    let nsb = unsafe { (*seg).nsb };
+    let n = nsb.min(sample);
+    let mut bytes = 0.0f64;
+    // SAFETY: counts key-group rollup bytes.
+    let nsu = unsafe { cseg_super_count_impl(seg)? };
+    for k in 0..nsu {
+        let mut len = 0u32;
+        // SAFETY: reads group `k` rollup.
+        if !unsafe { cseg_super_rollup_impl(seg, k, &mut len)? }.is_null() {
+            bytes += f64::from(len);
         }
-        for i in 0..n {
-            let u = (u64::from(i) * u64::from(nsb) / u64::from(n)) as u32;
-            let mut len = 0u32;
-            // SAFETY: reads unit `u` row rollup.
-            if !unsafe { cseg_rollup_impl(seg, u, -1, &mut len)? }.is_null() {
-                bytes += f64::from(len) * f64::from(nsb) / f64::from(n);
-            }
+    }
+    for i in 0..n {
+        let u = (u64::from(i) * u64::from(nsb) / u64::from(n)) as u32;
+        let mut len = 0u32;
+        // SAFETY: reads unit `u` row rollup.
+        if !unsafe { cseg_rollup_impl(seg, u, -1, &mut len)? }.is_null() {
+            bytes += f64::from(len) * f64::from(nsb) / f64::from(n);
         }
-        // SAFETY: `out` is valid.
-        unsafe { *out = bytes };
-        Ok(())
-    })
+    }
+    // SAFETY: `out` is valid.
+    unsafe { *out = bytes };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_dim_cube`.
@@ -683,76 +662,61 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_dim_cube(
     })
 }
 
-/// FFI entrypoint for `sift_cseg_set_bytes`.
-///
 /// # Safety
 /// `seg`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_set_bytes(
     seg: *mut SiftColSegmentC,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: loads preagg header.
-        let h = unsafe { &*seg_pagg_header_impl(seg)? };
-        let b = if h.version > 2 {
-            // SAFETY: `version > 2` has slot `ncols + 3`.
-            unsafe { h.lagg_off((h.ncols as usize) + 3) }
-        } else {
-            0
-        };
-        // SAFETY: `out` is valid.
-        unsafe { *out = b };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: loads preagg header.
+    let h = unsafe { &*seg_pagg_header_impl(seg)? };
+    let b = if h.version > 2 {
+        // SAFETY: `version > 2` has slot `ncols + 3`.
+        unsafe { h.lagg_off((h.ncols as usize) + 3) }
+    } else {
+        0
+    };
+    // SAFETY: `out` is valid.
+    unsafe { *out = b };
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_run_bytes`.
-///
 /// # Safety
 /// `seg`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_run_bytes(
+pub unsafe fn sift_rs_cseg_run_bytes(
     seg: *mut SiftColSegmentC,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: loads preagg header.
-        let h = unsafe { &*seg_pagg_header_impl(seg)? };
-        let b = if h.version > 4 {
-            // SAFETY: `version > 4` has slot `ncols + 7`.
-            unsafe { h.lagg_off((h.ncols as usize) + 7) }
-        } else {
-            0
-        };
-        // SAFETY: `out` is valid.
-        unsafe { *out = b };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: loads preagg header.
+    let h = unsafe { &*seg_pagg_header_impl(seg)? };
+    let b = if h.version > 4 {
+        // SAFETY: `version > 4` has slot `ncols + 7`.
+        unsafe { h.lagg_off((h.ncols as usize) + 7) }
+    } else {
+        0
+    };
+    // SAFETY: `out` is valid.
+    unsafe { *out = b };
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_hll_bytes`.
-///
 /// # Safety
 /// `seg`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_hll_bytes(
+pub unsafe fn sift_rs_cseg_hll_bytes(
     seg: *mut SiftColSegmentC,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: loads preagg header.
-        let h = unsafe { &*seg_pagg_header_impl(seg)? };
-        let b = if h.version > 6 {
-            // SAFETY: `version > 6` has slot `ncols + 13`.
-            unsafe { h.lagg_off((h.ncols as usize) + 13) }
-        } else {
-            0
-        };
-        // SAFETY: `out` is valid.
-        unsafe { *out = b };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: loads preagg header.
+    let h = unsafe { &*seg_pagg_header_impl(seg)? };
+    let b = if h.version > 6 {
+        // SAFETY: `version > 6` has slot `ncols + 13`.
+        unsafe { h.lagg_off((h.ncols as usize) + 13) }
+    } else {
+        0
+    };
+    // SAFETY: `out` is valid.
+    unsafe { *out = b };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_preagg_bytes`.

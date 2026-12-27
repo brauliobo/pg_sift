@@ -3,6 +3,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_abi::HostMemCtx;
 
@@ -30,10 +31,9 @@ pub unsafe fn sift_colk_write(
     cx: *mut HostMemCtx,
     unit_base: u32,
 ) -> c_int {
-    let mut out = 0;
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
             crate::order::sift_rs_colk_write(
                 w.cast(),
                 in_b,
@@ -44,12 +44,11 @@ pub unsafe fn sift_colk_write(
                 unit_rows,
                 cx,
                 unit_base,
-                &mut out,
+                out,
                 eb,
             )
-        });
+        })
     }
-    out
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -134,14 +133,12 @@ pub unsafe fn sift_scope_fill_begin(
     mcxt: *mut HostMemCtx,
     rows: u64,
 ) -> *mut SiftScopeFillHeadC {
-    let mut out = ptr::null_mut();
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::scope::fill::sift_rs_scope_fill_begin(index, mcxt, rows, &mut out, eb)
-        });
+        pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
+            crate::scope::fill::sift_rs_scope_fill_begin(index, mcxt, rows, out, eb)
+        })
     }
-    out
 }
 
 pub unsafe fn sift_scope_fill_member(
@@ -150,14 +147,12 @@ pub unsafe fn sift_scope_fill_member(
     ty: u32,
     d: usize,
 ) -> i64 {
-    let mut out = 0i64;
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::scope::fill::sift_rs_scope_fill_member(f, scope, ty, d, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), 0i64, |out, eb| {
+            crate::scope::fill::sift_rs_scope_fill_member(f, scope, ty, d, out, eb)
+        })
     }
-    out
 }
 
 pub unsafe fn sift_scope_fill_members(
@@ -165,14 +160,12 @@ pub unsafe fn sift_scope_fill_members(
     scope: c_int,
     b: *const SiftColBatchC,
 ) -> *const i64 {
-    let mut out = ptr::null();
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::scope::fill::sift_rs_scope_fill_members(f, scope, b, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), ptr::null(), |out, eb| {
+            crate::scope::fill::sift_rs_scope_fill_members(f, scope, b, out, eb)
+        })
     }
-    out
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -186,16 +179,14 @@ pub unsafe fn sift_scope_fill_expand(
     key: *mut *mut i64,
     cap: *mut u32,
 ) -> u32 {
-    let mut out = 0u32;
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_rs_call_out(ptr::null_mut(), 0u32, |out, eb| {
             crate::scope::fill::sift_rs_scope_fill_expand(
-                f, scope, fk, nulls, nrows, row, key, cap, &mut out, eb,
+                f, scope, fk, nulls, nrows, row, key, cap, out, eb,
             )
-        });
+        })
     }
-    out
 }
 
 pub unsafe fn sift_scope_floor_after_build(index: *mut c_void) {
@@ -360,21 +351,19 @@ pub unsafe fn sift_cseg_unit_view(
 }
 
 unsafe fn col_dir_read_mode(index: *mut c_void, mode: c_int, scope: bool) -> *mut c_void {
-    let mut out = ptr::null_mut();
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
+        pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
             crate::seg::seg_core_exports::sift_rs_col_dir_read(
                 index,
                 mode,
                 scope,
                 ptr::null(),
-                &mut out,
+                out,
                 eb,
             )
-        });
+        })
     }
-    out
 }
 
 #[unsafe(no_mangle)]
@@ -475,11 +464,9 @@ pub unsafe fn sift_col_dir_read_range(
     scope: bool,
     keys: *const c_void,
 ) -> *mut c_void {
-    let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::seg::seg_core_exports::sift_rs_col_dir_read(index, 2, scope, keys, &mut out, eb)
-        });
+        pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
+            crate::seg::seg_core_exports::sift_rs_col_dir_read(index, 2, scope, keys, out, eb)
+        })
     }
-    out
 }

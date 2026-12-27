@@ -2,6 +2,7 @@
 
 use super::gorder_point::*;
 use crate::abi::bm::{SIFT_COL_FORMAT_PRESENCE, sift_r3_mcxt_current};
+use crate::common::host_out;
 use crate::keycols::{
     KeycolsRelInfoC, append_name, auto_list_body, cstr_to_str, get_opt_string, is_entity_impl,
     list_has_str, point_key_impl, set_opt, sift_col_format_minor, sift_r3_kc_heap_attno,
@@ -160,10 +161,9 @@ pub unsafe fn sift_rs_col_group_reason(
                 continue;
             }
             let mut bt_oid = 0u32;
-            let mut bt_name: *const c_char = ptr::null();
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_group_btree`.
-                unsafe { sift_r3_kc_group_btree(heap, index, hatt, &mut bt_oid, &mut bt_name, eb) }
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_group_btree`.
+            let bt_name: *const c_char = host_out(ptr::null(), |output, err| unsafe {
+                sift_r3_kc_group_btree(heap, index, hatt, &mut bt_oid, output, err)
             })?;
             if bt_oid != 0 {
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`.
@@ -238,11 +238,8 @@ pub unsafe fn sift_rs_col_build_gap(
             unsafe { *out = 0 };
             return Ok(());
         }
-        let mut tuples = 0.0f64;
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_heap_tuples_est`.
-            unsafe { sift_r3_kc_heap_tuples_est(heap, &mut tuples, eb) }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_heap_tuples_est`.
+        let tuples = unsafe { sift_r3_kc_heap_tuples_est(heap) }?;
         if tuples < 1.0 {
             // SAFETY: `out` is valid and within bounds per caller contract.
             unsafe { *out = 0 };

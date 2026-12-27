@@ -1,5 +1,10 @@
 //! Rust orchestration for Format 1 index build (`src/col/f1/build/{spill,run,from_index,choose,scope}.c`).
 
+use crate::common::host_out;
+use crate::pg::mcxt::host_mcxt_reset;
+use crate::seg::seg_core::cseg_close_impl;
+use crate::seg::seg_core::cseg_open_impl;
+use crate::seg::zone_prune::cseg_kinds_exact_impl;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -16,7 +21,6 @@ use sift_host::SiftError;
 use crate::bm25::SiftSegEntry;
 use crate::build::ColRangesC;
 use crate::build::ranges::sift_rs_colb_range_of_key;
-use crate::col::pg_prim::sift_host_pg_mcxt_reset;
 use crate::core::SiftColBatchC;
 use crate::core::batch::{SiftColRowC, SiftColRowRefC};
 use crate::core::batch_copy::{sift_cbatch_row, sift_cbatch_row_free, sift_rs_cbatch_add_ver};
@@ -33,10 +37,7 @@ use crate::root::rowfile::{
     sift_rs_rowfile_bytes, sift_rs_rowfile_close, sift_rs_rowfile_create, sift_rs_rowfile_get,
     sift_rs_rowfile_put, sift_rs_rowfile_seal,
 };
-use crate::seg::SiftColSegmentC;
 use crate::seg::pagg::sift_rs_cseg_rollup_bytes;
-use crate::seg::seg_core_exports::{sift_rs_cseg_close, sift_rs_cseg_open};
-use crate::seg::zone_prune::sift_rs_cseg_kinds_exact;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
 use crate::table::col::gorder::StringInfoDataC;
@@ -178,9 +179,8 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
     ffi_guard!(err, {
         let stride = (held_rows / 4096).max(1);
         let (mut seen, mut taken) = (0u64, 0u64);
-        let mut f: *mut c_void = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_rs_rowfile_create(sc, scratch, SIFT_ROWS_COUNT, block, false, &mut f, eb)
+        let f: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_rs_rowfile_create(sc, scratch, SIFT_ROWS_COUNT, block, false, output, err)
         })?;
         let mut row: SiftColRowC = unsafe { MaybeUninit::zeroed().assume_init() };
         let step = (|| -> Result<(), SiftError> {
@@ -253,12 +253,12 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_spill_batch(
                 }
                 let mut sp = unsafe { *chunks.add(i) };
                 if sp.is_null() {
-                    host_try(|eb| unsafe { sift_rs_chunkspool_create(scx, plan, &mut sp, eb) })?;
+                    unsafe { sift_rs_chunkspool_create(scx, plan, &mut sp) }?;
                     unsafe { *chunks.add(i) = sp };
                 }
-                host_try(|eb| unsafe {
-                    sift_rs_chunkspool_add_rows(sp, refs.as_ptr().add(start[i] as usize), cnt, eb)
-                })?;
+                unsafe {
+                    sift_rs_chunkspool_add_rows(sp, refs.as_ptr().add(start[i] as usize), cnt)
+                }?;
                 unsafe { *rows_cnt.add(i) += u64::from(cnt) };
             }
             return Ok(());
@@ -304,7 +304,7 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_spill_finish_drain(
             if has_plan {
                 let c = unsafe { *chunks.add(k) };
                 if !c.is_null() {
-                    host_try(|eb| unsafe { sift_rs_chunkspool_seal(c, eb) })?;
+                    unsafe { sift_rs_chunkspool_seal(c) }?;
                 }
             } else {
                 host_try(|eb| unsafe { sift_rs_rowfile_seal(*files.add(k), eb) })?;
@@ -343,9 +343,7 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_spill_finish_drain(
                         loop {
                             let mut got = false;
                             let b = unsafe { *batch_io };
-                            host_try(|eb| unsafe {
-                                sift_rs_chunkspool_read_into(c, b, &mut got, eb)
-                            })?;
+                            unsafe { sift_rs_chunkspool_read_into(c, b, &mut got) }?;
                             if !got {
                                 break;
                             }
@@ -353,7 +351,7 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_spill_finish_drain(
                                 host_try(|eb| unsafe { flush_run_cb(ctx, eb) })?;
                             }
                         }
-                        host_try(|eb| unsafe { sift_rs_chunkspool_close(c, eb) })?;
+                        unsafe { sift_rs_chunkspool_close(c) }?;
                     }
                 } else {
                     let f = unsafe { *files.add(k) };
@@ -375,7 +373,7 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_spill_finish_drain(
                         host_try(|eb| unsafe {
                             sift_rs_cbatch_add_ver(*batch_io, row, INVALID_XID, 0, eb)
                         })?;
-                        host_try(|eb| unsafe { sift_host_pg_mcxt_reset(rcx, eb) })?;
+                        unsafe { host_mcxt_reset(rcx) }?;
                         if u64::from(unsafe { (*(*batch_io)).nrows }) >= target {
                             host_try(|eb| unsafe { flush_run_cb(ctx, eb) })?;
                         }
@@ -400,27 +398,23 @@ pub(crate) unsafe fn sift_rs_colb_scope_rollup_bytes(
     segs: *const SiftSegEntry,
     nsegs: c_int,
     out_bytes: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut bytes = 0.0f64;
-        for i in 0..(nsegs.max(0) as usize) {
-            let e = unsafe { &*segs.add(i) };
-            if e.kind != SIFT_SEG_IMMUTABLE {
-                continue;
-            }
-            let mut seg: *mut SiftColSegmentC = ptr::null_mut();
-            host_try(|eb| unsafe { sift_rs_cseg_open(index, e, mcxt, &mut seg, eb) })?;
-            let mut rb = 0.0f64;
-            let r = host_try(|eb| unsafe { sift_rs_cseg_rollup_bytes(seg, 64, &mut rb, eb) });
-            let cl = host_try(|eb| unsafe { sift_rs_cseg_close(seg, eb) });
-            r?;
-            cl?;
-            bytes += rb;
+) -> Result<(), SiftError> {
+    let mut bytes = 0.0f64;
+    for i in 0..(nsegs.max(0) as usize) {
+        let e = unsafe { &*segs.add(i) };
+        if e.kind != SIFT_SEG_IMMUTABLE {
+            continue;
         }
-        unsafe { *out_bytes = bytes };
-        Ok(())
-    })
+        let seg = unsafe { cseg_open_impl(index, e, mcxt) }?;
+        let mut rb = 0.0f64;
+        let r = unsafe { sift_rs_cseg_rollup_bytes(seg, 64, &mut rb) };
+        let cl = unsafe { cseg_close_impl(seg) };
+        r?;
+        cl?;
+        bytes += rb;
+    }
+    unsafe { *out_bytes = bytes };
+    Ok(())
 }
 
 /// Rust implementation of `colb_old_open` segment/wbuf validation loop.
@@ -493,31 +487,29 @@ pub unsafe fn sift_rs_colb_old_check_segs(
                 why = c"the index has scope segments".as_ptr();
                 break;
             }
-            let mut seg: *mut SiftColSegmentC = ptr::null_mut();
-            host_try(|eb| unsafe { sift_rs_cseg_open(view, e, seg_cx, &mut seg, eb) })?;
+            let seg = unsafe { cseg_open_impl(view, e, seg_cx) }?;
             let mut exact = false;
             let r = (|| -> Result<(), SiftError> {
                 if !unsafe { same_leaves_cb((*seg).schema, sc, view) } {
                     why = c"the index has other column leaves".as_ptr();
                 } else {
-                    host_try(|eb| unsafe { sift_rs_cseg_kinds_exact(seg, &mut exact, eb) })?;
+                    exact = unsafe { cseg_kinds_exact_impl(seg) }?;
                     if !exact {
                         why = c"a segment does not keep the kinds of its values".as_ptr();
                     }
                 }
                 Ok(())
             })();
-            let cl = host_try(|eb| unsafe { sift_rs_cseg_close(seg, eb) });
+            let cl = unsafe { cseg_close_impl(seg) };
             r?;
             cl?;
-            host_try(|eb| unsafe { sift_host_pg_mcxt_reset(seg_cx, eb) })?;
+            unsafe { host_mcxt_reset(seg_cx) }?;
         }
         if why.is_null() && track {
             for i in 0..nbufs {
                 let e = unsafe { bufs_out.add(i) };
-                let mut ins = 0u64;
-                host_try(|eb| unsafe {
-                    sift_rs_cwbuf_inserted_since(view, e.cast(), sc, next_xid, &mut ins, eb)
+                let ins = host_out(0u64, |output, err| unsafe {
+                    sift_rs_cwbuf_inserted_since(view, e.cast(), sc, next_xid, output, err)
                 })?;
                 if ins > 0 {
                     why = c"a write buffer record does not say who inserted it".as_ptr();
@@ -533,17 +525,16 @@ pub unsafe fn sift_rs_colb_old_check_segs(
                 break;
             }
             let e = unsafe { &*in_out.add(i) };
-            let mut seg: *mut SiftColSegmentC = ptr::null_mut();
-            host_try(|eb| unsafe { sift_rs_cseg_open(view, e, seg_cx, &mut seg, eb) })?;
+            let seg = unsafe { cseg_open_impl(view, e, seg_cx) }?;
             let mut st = false;
             let mut loose = false;
             let r = host_try(|eb| unsafe {
                 sift_rs_colk_streams(&mut st, &seg, 1, cut, ncut, seg_cx, &mut loose, eb)
             });
-            let cl = host_try(|eb| unsafe { sift_rs_cseg_close(seg, eb) });
+            let cl = unsafe { cseg_close_impl(seg) };
             r?;
             cl?;
-            host_try(|eb| unsafe { sift_host_pg_mcxt_reset(seg_cx, eb) })?;
+            unsafe { host_mcxt_reset(seg_cx) }?;
             if loose || (key_cut && !st) {
                 why = c"the segments are cut by another key".as_ptr();
             }

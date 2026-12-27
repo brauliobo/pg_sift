@@ -1,5 +1,6 @@
 //! Format 1 dead-address batcher & deletion-vector writer (`src/col/f1/track/dv.c` cutover).
 
+use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -159,24 +160,21 @@ impl SiftColDeadRs {
         let mut snap: *mut c_void = ptr::null_mut();
         let mut partial = false;
         let mut segs: *mut TrackSegInfoC = ptr::null_mut();
-        let mut nsegs: c_int = 0;
-        crate::guard::host_try(|eb| {
-            // SAFETY: `self.index` is a valid Relation for the lifetime of `SiftColDeadRs`.
-            unsafe {
-                sift_r3_dv_dir_read(
-                    self.index,
-                    self.cut_leaf,
-                    self.cut_value,
-                    self.cut_null,
-                    self.cut_lo,
-                    self.cut_hi,
-                    &mut snap,
-                    &mut partial,
-                    &mut segs,
-                    &mut nsegs,
-                    eb,
-                )
-            }
+        // SAFETY: `self.index` is a valid Relation for the lifetime of `SiftColDeadRs`.
+        let nsegs: c_int = host_out(0, |output, err| unsafe {
+            sift_r3_dv_dir_read(
+                self.index,
+                self.cut_leaf,
+                self.cut_value,
+                self.cut_null,
+                self.cut_lo,
+                self.cut_hi,
+                &mut snap,
+                &mut partial,
+                &mut segs,
+                output,
+                err,
+            )
         })?;
         Ok((snap, partial, segs, nsegs.max(0) as usize))
     }
@@ -201,12 +199,8 @@ impl SiftColDeadRs {
                     seq: 0,
                 };
             }
-            crate::guard::host_try(|eb| {
-                // SAFETY: `self.index`, `self.log`, `buf` are valid.
-                unsafe {
-                    sift_r3_dv_append_many(self.index, self.log, buf.as_ptr(), k as c_int, eb)
-                }
-            })?;
+            // SAFETY: `self.index`, `self.log`, `buf` are valid.
+            unsafe { sift_r3_dv_append_many(self.index, self.log, buf.as_ptr(), k as c_int) }?;
             done += k;
         }
         Ok(())
@@ -234,18 +228,15 @@ impl SiftColDeadRs {
     }
 
     fn write_records(&self) -> Result<Option<Vec<u64>>, SiftError> {
-        let mut tmp_mcxt: *mut HostMemCtx = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: static NUL-terminated label string, child of `self.cxt`.
-            unsafe {
-                crate::abi::bm::sift_r3_mcxt_create(
-                    self.cxt,
-                    c"sift dead addresses lookup".as_ptr(),
-                    false,
-                    &mut tmp_mcxt,
-                    eb,
-                )
-            }
+        // SAFETY: static NUL-terminated label string, child of `self.cxt`.
+        let tmp_mcxt: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
+            crate::abi::bm::sift_r3_mcxt_create(
+                self.cxt,
+                c"sift dead addresses lookup".as_ptr(),
+                false,
+                output,
+                err,
+            )
         })?;
 
         let mut locked = false;
@@ -289,19 +280,10 @@ impl SiftColDeadRs {
             };
 
             if !has_scope {
-                let mut addr_idx: *mut c_void = ptr::null_mut();
-                crate::guard::host_try(|eb3| {
-                    // SAFETY: `keys` and `tmp_mcxt` are valid.
-                    unsafe {
-                        sift_r3_dv_addr_idx_make(
-                            keys.as_ptr(),
-                            keys.len() as u32,
-                            tmp_mcxt,
-                            &mut addr_idx,
-                            eb3,
-                        )
-                    }
-                })?;
+                // SAFETY: `keys` and `tmp_mcxt` are valid.
+                let addr_idx = unsafe {
+                    sift_r3_dv_addr_idx_make(keys.as_ptr(), keys.len() as u32, tmp_mcxt)
+                }?;
 
                 for s in seg_slice {
                     if s.kind != SIFT_SEG_IMMUTABLE {
@@ -347,18 +329,10 @@ impl SiftColDeadRs {
                         sift_r3_dv_stamp_format(self.index, self.log, SIFT_COL_FORMAT_TOMBDV, eb5)
                     }
                 })?;
-                crate::guard::host_try(|eb6| {
-                    // SAFETY: `found.slots` holds `found.nslots` valid `SiftTombC`.
-                    unsafe {
-                        sift_r3_dv_append_many(
-                            self.index,
-                            self.log,
-                            found.slots,
-                            found.nslots as c_int,
-                            eb6,
-                        )
-                    }
-                })?;
+                // SAFETY: `found.slots` holds `found.nslots` valid `SiftTombC`.
+                unsafe {
+                    sift_r3_dv_append_many(self.index, self.log, found.slots, found.nslots as c_int)
+                }?;
                 let mut rest = Vec::with_capacity(keys.len());
                 for (i, &k) in keys.iter().enumerate() {
                     if ((found.resolved[i / 64] >> (i % 64)) & 1) == 0 {
@@ -433,10 +407,9 @@ pub unsafe fn sift_rs_col_dead_begin(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        let mut init = DvCutInitC::default();
-        crate::guard::host_try(|heb| {
-            // SAFETY: `index` and `old_rel` are valid PG Relations.
-            unsafe { sift_r3_dv_init(index, old_rel, &mut init, heb) }
+        // SAFETY: `index` and `old_rel` are valid PG Relations.
+        let init = host_out(DvCutInitC::default(), |output, err| unsafe {
+            sift_r3_dv_init(index, old_rel, output, err)
         })?;
         let mut cxt: *mut HostMemCtx = ptr::null_mut();
         crate::guard::host_try(|heb| {
@@ -496,21 +469,18 @@ pub unsafe fn sift_rs_col_dead_note_row(
             return Ok(());
         }
         let mut isnull = false;
-        let mut val: i64 = 0;
-        crate::guard::host_try(|heb| {
-            // SAFETY: `old` is a valid TupleTableSlot and `cut_def_ptr` outlives `SiftColDeadRs`.
-            unsafe {
-                sift_r3_dv_slot_cut_val(
-                    old,
-                    upto,
-                    st.cut_att,
-                    st.cut_def_ptr,
-                    st.cut_name,
-                    &mut isnull,
-                    &mut val,
-                    heb,
-                )
-            }
+        // SAFETY: `old` is a valid TupleTableSlot and `cut_def_ptr` outlives `SiftColDeadRs`.
+        let val: i64 = host_out(0, |output, err| unsafe {
+            sift_r3_dv_slot_cut_val(
+                old,
+                upto,
+                st.cut_att,
+                st.cut_def_ptr,
+                st.cut_name,
+                &mut isnull,
+                output,
+                err,
+            )
         })?;
         if isnull {
             st.cut_null = true;

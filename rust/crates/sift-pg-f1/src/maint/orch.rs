@@ -1,6 +1,9 @@
 //! Rust maintenance orchestration for `MergeWindow`, `maint_seg_spans`,
 //! `r3_scope_chained`, `r3_clean_apart`, `maint_wbuf_read_due`, and `r3_adopt_scan`.
 
+use crate::pg::mcxt::host_mcxt_reset;
+use crate::seg::seg_core::cseg_close_impl;
+use crate::seg::seg_core::cseg_open_impl;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -11,14 +14,12 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::sift_host_pg_mcxt_reset;
 use crate::core::SiftColBatchC;
 use crate::core::batch::{
     sift_cbatch_bytes, sift_cbatch_create, sift_cbatch_release, sift_cbatch_reset,
 };
 use crate::core::batch_copy::sift_rs_cbatch_merge;
 use crate::core::batch_unit::sift_cbatch_reserve;
-use crate::ffi_guard;
 use crate::guard::host_try;
 use crate::maint::pick::{SbSpansC, SiftCSbSpanC, sift_rs_maint_spans_apart};
 use crate::maint::pick_orch::{RewriteViewC, sift_rs_maint_seg_key_range};
@@ -26,7 +27,6 @@ use crate::maint::{maint_part_kb, sift_rs_maint_is_partition};
 use crate::root::verify_orch::SiftDirPartC;
 use crate::seg::SiftColSegmentC;
 use crate::seg::net_exports::sift_rs_cseg_net_uncovered;
-use crate::seg::seg_core_exports::{sift_rs_cseg_close, sift_rs_cseg_open};
 use crate::table::col::api::SiftColSchema;
 use crate::table::host_helpers::host_alloc;
 use crate::wbuf::lookup::sift_rs_cwbuf_summary;
@@ -123,59 +123,50 @@ pub(crate) unsafe extern "C" fn sift_rs_mw_free(w: *mut c_void) {
 
 /// # Safety
 /// `w`, `out`, `err` must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_mw_take(
+pub(crate) unsafe fn sift_rs_mw_take(
     w: *mut c_void,
     out: *mut *mut SiftColBatchC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let wr = unsafe { &mut *w.cast::<MergeWindowRs>() };
-        let b = wr.take()?;
-        unsafe { *out = b };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let wr = unsafe { &mut *w.cast::<MergeWindowRs>() };
+    let b = wr.take()?;
+    unsafe { *out = b };
+    Ok(())
 }
 
 /// # Safety
 /// `w`, `b`, `err` must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_mw_add(
+pub(crate) unsafe fn sift_rs_mw_add(
     w: *mut c_void,
     b: *mut SiftColBatchC,
     sb: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let wr = unsafe { &mut *w.cast::<MergeWindowRs>() };
-        if wr.used.len() >= 2 && wr.bytes() + unsafe { sift_cbatch_bytes(b) } > wr.budget {
-            wr.fold(sb)?;
-        }
-        wr.used.push(b);
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let wr = unsafe { &mut *w.cast::<MergeWindowRs>() };
+    if wr.used.len() >= 2 && wr.bytes() + unsafe { sift_cbatch_bytes(b) } > wr.budget {
+        wr.fold(sb)?;
+    }
+    wr.used.push(b);
+    Ok(())
 }
 
 /// # Safety
 /// `w`, `out`, `err` must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_mw_rows(
+pub(crate) unsafe fn sift_rs_mw_rows(
     w: *mut c_void,
     sb: u32,
     out: *mut *mut SiftColBatchC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let wr = unsafe { &mut *w.cast::<MergeWindowRs>() };
-        if wr.used.len() > 1 {
-            wr.fold(sb)?;
+) -> Result<(), SiftError> {
+    let wr = unsafe { &mut *w.cast::<MergeWindowRs>() };
+    if wr.used.len() > 1 {
+        wr.fold(sb)?;
+    }
+    unsafe {
+        *out = if wr.used.len() == 1 {
+            wr.used[0]
+        } else {
+            ptr::null_mut()
         }
-        unsafe {
-            *out = if wr.used.len() == 1 {
-                wr.used[0]
-            } else {
-                ptr::null_mut()
-            }
-        };
-        Ok(())
-    })
+    };
+    Ok(())
 }
 
 /// # Safety
@@ -247,7 +238,7 @@ pub(crate) unsafe fn sift_rs_maint_keycut_spans(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_maint_scope_chained(
+pub(crate) unsafe fn sift_rs_maint_scope_chained(
     index: *mut c_void,
     scx: *mut HostMemCtx,
     sel: *const SiftSegEntry,
@@ -257,46 +248,40 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_scope_chained(
     rows_out: *mut u64,
     runs_out: *mut bool,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let nu = n.max(0) as usize;
-        let mut lo = vec![0i64; nu.max(1)];
-        let mut hi = vec![0i64; nu.max(1)];
-        let (mut bytes, mut rows) = (0u64, 0u64);
-        let mut ch = true;
-        for i in 0..nu {
-            let e = unsafe { &*sel.add(i) };
-            if (e.flags & SIFT_SEG_DIRTY) != 0 {
-                ch = false;
-                break;
-            }
-            bytes += e.bytes;
-            rows += e.ndocs;
-            let mut seg: *mut SiftColSegmentC = ptr::null_mut();
-            host_try(|eb| unsafe { sift_rs_cseg_open(index, e, scx, &mut seg, eb) })?;
-            let r = host_try(|eb| unsafe {
-                sift_rs_maint_seg_key_range(seg, leaf, &mut lo[i], &mut hi[i], eb)
-            });
-            let cl = host_try(|eb| unsafe { sift_rs_cseg_close(seg, eb) });
-            r?;
-            cl?;
-            host_try(|eb| unsafe { sift_host_pg_mcxt_reset(scx, eb) })?;
+) -> Result<(), SiftError> {
+    let nu = n.max(0) as usize;
+    let mut lo = vec![0i64; nu.max(1)];
+    let mut hi = vec![0i64; nu.max(1)];
+    let (mut bytes, mut rows) = (0u64, 0u64);
+    let mut ch = true;
+    for i in 0..nu {
+        let e = unsafe { &*sel.add(i) };
+        if (e.flags & SIFT_SEG_DIRTY) != 0 {
+            ch = false;
+            break;
         }
-        let mut runs = false;
-        if ch {
-            ch = unsafe {
-                crate::maint::merge::sift_rs_col_key_chain(lo.as_ptr(), hi.as_ptr(), n, &mut runs)
-            };
-        }
-        unsafe {
-            *bytes_out = bytes;
-            *rows_out = rows;
-            *runs_out = runs;
-            *ok_out = ch;
-        }
-        Ok(())
-    })
+        bytes += e.bytes;
+        rows += e.ndocs;
+        let seg = unsafe { cseg_open_impl(index, e, scx) }?;
+        let r = unsafe { sift_rs_maint_seg_key_range(seg, leaf, &mut lo[i], &mut hi[i]) };
+        let cl = unsafe { cseg_close_impl(seg) };
+        r?;
+        cl?;
+        unsafe { host_mcxt_reset(scx) }?;
+    }
+    let mut runs = false;
+    if ch {
+        ch = unsafe {
+            crate::maint::merge::sift_rs_col_key_chain(lo.as_ptr(), hi.as_ptr(), n, &mut runs)
+        };
+    }
+    unsafe {
+        *bytes_out = bytes;
+        *rows_out = rows;
+        *runs_out = runs;
+        *ok_out = ch;
+    }
+    Ok(())
 }
 
 /// Rust implementation of `maint_wbuf_read_due` loop.
@@ -304,7 +289,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_scope_chained(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_maint_wbuf_read_due(
+pub(crate) unsafe fn sift_rs_maint_wbuf_read_due(
     index: *mut c_void,
     meta: *const c_void,
     segs: *const SiftSegEntry,
@@ -312,31 +297,28 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_wbuf_read_due(
     least: f64,
     decoded_cb: unsafe extern "C" fn(index: *mut c_void, meta: *const c_void, seg_gen: u64) -> u64,
     due_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut due = false;
-        for i in 0..(nsegs.max(0) as usize) {
-            let e = unsafe { &*segs.add(i) };
-            if e.kind != SIFT_SEG_WBUF_OPEN {
-                continue;
-            }
-            let paid = (unsafe { decoded_cb(index, meta, e.seg_gen) } as f64) * 5900.0;
-            if paid < MAINT_HALF * 18600.0 * least {
-                continue;
-            }
-            let (mut nr, mut np) = (0u64, 0u64);
-            host_try(|eb| unsafe {
-                sift_rs_cwbuf_summary(index, e as *const _ as *const _, &mut nr, &mut np, eb)
-            })?;
-            if (nr as f64) >= least && paid >= MAINT_HALF * 18600.0 * (nr as f64) {
-                due = true;
-                break;
-            }
+) -> Result<(), SiftError> {
+    let mut due = false;
+    for i in 0..(nsegs.max(0) as usize) {
+        let e = unsafe { &*segs.add(i) };
+        if e.kind != SIFT_SEG_WBUF_OPEN {
+            continue;
         }
-        unsafe { *due_out = due };
-        Ok(())
-    })
+        let paid = (unsafe { decoded_cb(index, meta, e.seg_gen) } as f64) * 5900.0;
+        if paid < MAINT_HALF * 18600.0 * least {
+            continue;
+        }
+        let (mut nr, mut np) = (0u64, 0u64);
+        host_try(|eb| unsafe {
+            sift_rs_cwbuf_summary(index, e as *const _ as *const _, &mut nr, &mut np, eb)
+        })?;
+        if (nr as f64) >= least && paid >= MAINT_HALF * 18600.0 * (nr as f64) {
+            due = true;
+            break;
+        }
+    }
+    unsafe { *due_out = due };
+    Ok(())
 }
 
 /// Rust implementation of `r3_clean_apart` check.
@@ -344,7 +326,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_wbuf_read_due(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_maint_clean_apart(
+pub(crate) unsafe fn sift_rs_maint_clean_apart(
     index: *mut c_void,
     scx: *mut HostMemCtx,
     sel: *const SiftSegEntry,
@@ -352,49 +334,45 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_clean_apart(
     vac_cap: u64,
     spans_cb: unsafe extern "C" fn(seg: *mut SiftColSegmentC, out: *mut SbSpansC),
     out_apart: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let nu = n.max(0) as usize;
-        let mut bytes = 0u64;
-        for i in 0..nu {
-            let e = unsafe { &*sel.add(i) };
-            if (e.flags & (SIFT_SEG_DIRTY | SIFT_SEG_VERS)) != 0 {
-                unsafe { *out_apart = false };
-                return Ok(());
-            }
-            bytes += e.bytes;
-        }
-        if bytes <= vac_cap {
+) -> Result<(), SiftError> {
+    let nu = n.max(0) as usize;
+    let mut bytes = 0u64;
+    for i in 0..nu {
+        let e = unsafe { &*sel.add(i) };
+        if (e.flags & (SIFT_SEG_DIRTY | SIFT_SEG_VERS)) != 0 {
             unsafe { *out_apart = false };
             return Ok(());
         }
-        let mut segs: Vec<*mut SiftColSegmentC> = Vec::with_capacity(nu);
-        let mut sps: Vec<SbSpansC> = Vec::with_capacity(nu);
-        let step = (|| -> Result<bool, SiftError> {
-            for i in 0..nu {
-                let mut seg: *mut SiftColSegmentC = ptr::null_mut();
-                host_try(|eb| unsafe { sift_rs_cseg_open(index, sel.add(i), scx, &mut seg, eb) })?;
-                segs.push(seg);
-                let mut sp = SbSpansC {
-                    n: 0,
-                    _pad0: 0,
-                    r: ptr::null(),
-                    by_tid: false,
-                    _pad1: [0; 7],
-                };
-                unsafe { spans_cb(seg, &mut sp) };
-                sps.push(sp);
-            }
-            Ok(unsafe { sift_rs_maint_spans_apart(sps.as_ptr(), n, 1) })
-        })();
-        for seg in segs {
-            let _ = host_try(|eb| unsafe { sift_rs_cseg_close(seg, eb) });
+        bytes += e.bytes;
+    }
+    if bytes <= vac_cap {
+        unsafe { *out_apart = false };
+        return Ok(());
+    }
+    let mut segs: Vec<*mut SiftColSegmentC> = Vec::with_capacity(nu);
+    let mut sps: Vec<SbSpansC> = Vec::with_capacity(nu);
+    let step = (|| -> Result<bool, SiftError> {
+        for i in 0..nu {
+            let seg = unsafe { cseg_open_impl(index, sel.add(i), scx) }?;
+            segs.push(seg);
+            let mut sp = SbSpansC {
+                n: 0,
+                _pad0: 0,
+                r: ptr::null(),
+                by_tid: false,
+                _pad1: [0; 7],
+            };
+            unsafe { spans_cb(seg, &mut sp) };
+            sps.push(sp);
         }
-        let apart = step?;
-        unsafe { *out_apart = apart };
-        Ok(())
-    })
+        Ok(unsafe { sift_rs_maint_spans_apart(sps.as_ptr(), n, 1) })
+    })();
+    for seg in segs {
+        let _ = unsafe { cseg_close_impl(seg) };
+    }
+    let apart = step?;
+    unsafe { *out_apart = apart };
+    Ok(())
 }
 
 /// Rust implementation of `sift_r3_mnt_adopt_partitions` candidate scan & selection.
@@ -417,70 +395,66 @@ pub(crate) unsafe fn sift_rs_maint_adopt_scan(
     idx_out: *mut c_int,
     lo_out: *mut SiftBound,
     np_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let nu = nsegs.max(0) as usize;
-        let _ = maint_part_kb.load(Ordering::Relaxed);
-        let mut ranges: Vec<SiftRange> = Vec::with_capacity(nu);
-        let mut bytes: Vec<u64> = Vec::with_capacity(nu);
-        let mut idx: Vec<c_int> = Vec::with_capacity(nu);
-        for i in 0..nu {
-            let e = unsafe { &*segs.add(i) };
-            if e.kind != SIFT_SEG_IMMUTABLE
-                || (e.flags & SIFT_SEG_SCOPE) != 0
-                || (e.flags & SIFT_SEG_BYKEY) == 0
-                || !unsafe { sift_rs_maint_is_partition(e) }
-            {
-                continue;
-            }
-            let mut seg: *mut SiftColSegmentC = ptr::null_mut();
-            host_try(|eb| unsafe { sift_rs_cseg_open(index, e, scx, &mut seg, eb) })?;
-            let mut rg: SiftRange = unsafe { MaybeUninit::zeroed().assume_init() };
-            let mut ok1 = false;
-            let mut ok2 = false;
-            let step = (|| -> Result<bool, SiftError> {
-                host_try(|eb| unsafe { bound_cb(seg, false, &mut rg.lo, &mut ok1, eb) })?;
-                if !ok1 {
-                    return Ok(false);
-                }
-                host_try(|eb| unsafe { bound_cb(seg, true, &mut rg.hi, &mut ok2, eb) })?;
-                Ok(ok2)
-            })();
-            let cl = host_try(|eb| unsafe { sift_rs_cseg_close(seg, eb) });
-            let ok = step?;
-            cl?;
-            host_try(|eb| unsafe { sift_host_pg_mcxt_reset(scx, eb) })?;
-            if ok {
-                ranges.push(rg);
-                bytes.push(e.bytes);
-                idx.push(i as c_int);
-            }
+) -> Result<(), SiftError> {
+    let nu = nsegs.max(0) as usize;
+    let _ = maint_part_kb.load(Ordering::Relaxed);
+    let mut ranges: Vec<SiftRange> = Vec::with_capacity(nu);
+    let mut bytes: Vec<u64> = Vec::with_capacity(nu);
+    let mut idx: Vec<c_int> = Vec::with_capacity(nu);
+    for i in 0..nu {
+        let e = unsafe { &*segs.add(i) };
+        if e.kind != SIFT_SEG_IMMUTABLE
+            || (e.flags & SIFT_SEG_SCOPE) != 0
+            || (e.flags & SIFT_SEG_BYKEY) == 0
+            || !unsafe { sift_rs_maint_is_partition(e) }
+        {
+            continue;
         }
-        let nc = ranges.len();
-        let mut pick = vec![0u32; nc.max(1)];
-        let np = if nc > 0 {
-            unsafe {
-                sift_range_apart(
-                    ranges.as_ptr(),
-                    bytes.as_ptr(),
-                    nc as u32,
-                    pick.as_mut_ptr(),
-                )
+        let seg = unsafe { cseg_open_impl(index, e, scx) }?;
+        let mut rg: SiftRange = unsafe { MaybeUninit::zeroed().assume_init() };
+        let mut ok1 = false;
+        let mut ok2 = false;
+        let step = (|| -> Result<bool, SiftError> {
+            host_try(|eb| unsafe { bound_cb(seg, false, &mut rg.lo, &mut ok1, eb) })?;
+            if !ok1 {
+                return Ok(false);
             }
-        } else {
-            0
-        };
-        for k in 0..(np as usize) {
-            let p = pick[k] as usize;
-            unsafe {
-                *idx_out.add(k) = idx[p];
-                *lo_out.add(k) = ranges[p].lo;
-            }
+            host_try(|eb| unsafe { bound_cb(seg, true, &mut rg.hi, &mut ok2, eb) })?;
+            Ok(ok2)
+        })();
+        let cl = unsafe { cseg_close_impl(seg) };
+        let ok = step?;
+        cl?;
+        unsafe { host_mcxt_reset(scx) }?;
+        if ok {
+            ranges.push(rg);
+            bytes.push(e.bytes);
+            idx.push(i as c_int);
         }
-        unsafe { *np_out = np as c_int };
-        Ok(())
-    })
+    }
+    let nc = ranges.len();
+    let mut pick = vec![0u32; nc.max(1)];
+    let np = if nc > 0 {
+        unsafe {
+            sift_range_apart(
+                ranges.as_ptr(),
+                bytes.as_ptr(),
+                nc as u32,
+                pick.as_mut_ptr(),
+            )
+        }
+    } else {
+        0
+    };
+    for k in 0..(np as usize) {
+        let p = pick[k] as usize;
+        unsafe {
+            *idx_out.add(k) = idx[p];
+            *lo_out.add(k) = ranges[p].lo;
+        }
+    }
+    unsafe { *np_out = np as c_int };
+    Ok(())
 }
 
 /// Rust implementation of `maint_view_open` partition-to-segment matching loop.
@@ -632,7 +606,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_merge_par_plan(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_maint_rewrite_due_tally(
+pub(crate) unsafe fn sift_rs_maint_rewrite_due_tally(
     v: *const RewriteViewC,
     part: bool,
     key_cut: bool,
@@ -641,43 +615,40 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_rewrite_due_tally(
     dirty_out: *mut u64,
     over_listed_out: *mut u64,
     stale_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let vr = unsafe { &*v };
-        let (mut rows, mut listed, mut dirty, mut over_listed) = (0u64, 0u64, 0u64, 0u64);
-        let mut stale = false;
-        for i in 0..(vr.n.max(0) as usize) {
-            let e = unsafe { &*vr.imm.add(i) };
-            let seg = unsafe { *vr.seg.add(i) };
-            rows += e.ndocs;
-            let nsb = u64::from(unsafe { (*seg).nsb });
-            if (e.flags & SIFT_SEG_UNIT) == 0 {
-                listed += nsb;
-                stale |= unsafe { *vr.stale.add(i) };
-                if (e.flags & SIFT_SEG_DIRTY) != 0 {
-                    let mut unc = 0u32;
-                    host_try(|eb| unsafe { sift_rs_cseg_net_uncovered(seg, &mut unc, eb) })?;
-                    dirty += u64::from(unc);
-                }
-                let ok_part = if part && key_cut {
-                    unsafe { sift_rs_maint_is_partition(e) }
-                } else {
-                    !unsafe { *vr.over.add(i) } && !unsafe { *vr.kover.add(i) }
-                };
-                if !ok_part {
-                    over_listed += nsb;
-                }
+) -> Result<(), SiftError> {
+    let vr = unsafe { &*v };
+    let (mut rows, mut listed, mut dirty, mut over_listed) = (0u64, 0u64, 0u64, 0u64);
+    let mut stale = false;
+    for i in 0..(vr.n.max(0) as usize) {
+        let e = unsafe { &*vr.imm.add(i) };
+        let seg = unsafe { *vr.seg.add(i) };
+        rows += e.ndocs;
+        let nsb = u64::from(unsafe { (*seg).nsb });
+        if (e.flags & SIFT_SEG_UNIT) == 0 {
+            listed += nsb;
+            stale |= unsafe { *vr.stale.add(i) };
+            if (e.flags & SIFT_SEG_DIRTY) != 0 {
+                let mut unc = 0u32;
+                unsafe { sift_rs_cseg_net_uncovered(seg, &mut unc) }?;
+                dirty += u64::from(unc);
             }
-            host_try(|eb| unsafe { sift_rs_cseg_close(seg, eb) })?;
+            let ok_part = if part && key_cut {
+                unsafe { sift_rs_maint_is_partition(e) }
+            } else {
+                !unsafe { *vr.over.add(i) } && !unsafe { *vr.kover.add(i) }
+            };
+            if !ok_part {
+                over_listed += nsb;
+            }
         }
-        unsafe {
-            *rows_out = rows;
-            *listed_out = listed;
-            *dirty_out = dirty;
-            *over_listed_out = over_listed;
-            *stale_out = stale;
-        }
-        Ok(())
-    })
+        unsafe { cseg_close_impl(seg) }?;
+    }
+    unsafe {
+        *rows_out = rows;
+        *listed_out = listed;
+        *dirty_out = dirty;
+        *over_listed_out = over_listed;
+        *stale_out = stale;
+    }
+    Ok(())
 }

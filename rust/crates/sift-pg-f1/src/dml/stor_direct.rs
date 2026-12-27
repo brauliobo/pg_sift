@@ -2,6 +2,13 @@
 //! functions already living inside `sift-ffi`, eliminating ~190 lines of C bounce
 //! wrappers in `src/host_pg/table_f1_pg_slots.c`.
 
+use crate::common::host_out;
+use crate::seg::pagg::cseg_cube_impl;
+use crate::seg::seg_core::cseg_close_impl;
+use crate::seg::seg_core::cseg_live_impl;
+use crate::seg::seg_core::cseg_open_impl;
+use crate::seg::seg_core_exports::cseg_live_rows;
+use crate::seg::zone_prune::cseg_kinds_exact_impl;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -34,13 +41,10 @@ use crate::scan::source::ops::{
 };
 use crate::seg::maint_exports::{sift_rs_cseg_bulkdelete, sift_rs_cseg_decode_unit};
 use crate::seg::maint_verify::sift_rs_cseg_verify;
-use crate::seg::pagg::{sift_rs_cseg_cube, sift_rs_cseg_preagg_bytes};
-use crate::seg::seg_core_exports::{
-    sift_rs_cseg_close, sift_rs_cseg_live, sift_rs_cseg_live_rows, sift_rs_cseg_open,
-    sift_rs_cseg_page_rows, sift_rs_cseg_unit_keys,
-};
+use crate::seg::pagg::sift_rs_cseg_preagg_bytes;
+use crate::seg::seg_core_exports::{sift_rs_cseg_page_rows, sift_rs_cseg_unit_keys};
 use crate::seg::vers_live::{sift_rs_cseg_ver_range, sift_rs_cseg_ver_sum, sift_rs_cseg_ver_unit};
-use crate::seg::zone_prune::{sift_rs_cseg_kinds_exact, sift_rs_cseg_leaf_stats};
+use crate::seg::zone_prune::sift_rs_cseg_leaf_stats;
 use crate::seg_write::begin::sift_rs_colw_begin;
 use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::{sift_rs_colw_add, sift_rs_colw_set_preagg};
@@ -113,8 +117,7 @@ unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
         (|| -> Result<(), SiftError> {
             match a.i[0] {
                 3 => {
-                    let mut out = ptr::null_mut();
-                    host_try(|eb| {
+                    let out = host_out(ptr::null_mut(), |output, err| {
                         sift_rs_colw_begin(
                             a.p[0],
                             a.u[0],
@@ -123,8 +126,8 @@ unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                             a.i[1] as c_int,
                             a.p[3].cast(),
                             a.u[1] as usize,
-                            &mut out,
-                            eb,
+                            output,
+                            err,
                         )
                     })?;
                     a.u[0] = out as usize as u64;
@@ -139,14 +142,11 @@ unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                     } else {
                         a.p[2]
                     };
-                    let mut out = ptr::null_mut();
-                    host_try(|eb| {
-                        sift_rs_cseg_open(a.p[0], a.p[1].cast(), cx.cast(), &mut out, eb)
-                    })?;
+                    let out = cseg_open_impl(a.p[0], a.p[1].cast(), cx.cast())?;
                     a.u[0] = out as usize as u64;
                     Ok(())
                 }
-                11 => host_try(|eb| sift_rs_cseg_close(a.p[0].cast(), eb)),
+                11 => cseg_close_impl(a.p[0].cast()),
                 12 => host_try(|eb| {
                     sift_rs_cseg_ver_sum(a.p[0].cast(), a.u[0] as u32, a.p[1].cast(), eb)
                 }),
@@ -160,14 +160,14 @@ unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                     )
                 }),
                 14 => {
-                    let mut out = 0u64;
-                    host_try(|eb| sift_rs_cseg_verify(a.p[0].cast(), &mut out, eb))?;
+                    let out = host_out(0u64, |output, err| {
+                        sift_rs_cseg_verify(a.p[0].cast(), output, err)
+                    })?;
                     a.u[0] = out;
                     Ok(())
                 }
                 15 => {
-                    let mut out = ptr::null_mut();
-                    host_try(|eb| {
+                    let out = host_out(ptr::null_mut(), |output, err| {
                         sift_rs_col_open_table(
                             a.p[0],
                             a.p[1].cast(),
@@ -176,8 +176,8 @@ unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                             a.p[4].cast(),
                             a.u[0] as u32,
                             a.p[5].cast(),
-                            &mut out,
-                            eb,
+                            output,
+                            err,
                         )
                     })?;
                     a.u[0] = out as usize as u64;
@@ -197,8 +197,9 @@ unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                     )
                 }),
                 18 => {
-                    let mut ok = false;
-                    host_try(|eb| sift_rs_col_next(a.p[0], a.p[1].cast(), &mut ok, eb))?;
+                    let ok = host_out(false, |output, err| {
+                        sift_rs_col_next(a.p[0], a.p[1].cast(), output, err)
+                    })?;
                     a.u[0] = u64::from(ok);
                     Ok(())
                 }
@@ -207,8 +208,9 @@ unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                     host_try(|eb| sift_rs_col_tids(a.p[0].cast(), a.p[1].cast(), a.p[2].cast(), eb))
                 }
                 21 => {
-                    let mut out = ptr::null_mut();
-                    host_try(|eb| sift_rs_col_unit_index(a.p[0].cast(), &mut out, eb))?;
+                    let out = host_out(ptr::null_mut(), |output, err| {
+                        sift_rs_col_unit_index(a.p[0].cast(), output, err)
+                    })?;
                     a.u[0] = out as usize as u64;
                     Ok(())
                 }
@@ -227,9 +229,8 @@ unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                     Ok(())
                 }
                 23 => {
-                    let mut out = false;
-                    host_try(|eb| {
-                        sift_rs_col_leaf_windowed(a.p[0].cast(), a.i[1] as c_int, &mut out, eb)
+                    let out = host_out(false, |output, err| {
+                        sift_rs_col_leaf_windowed(a.p[0].cast(), a.i[1] as c_int, output, err)
                     })?;
                     a.u[0] = u64::from(out);
                     Ok(())
@@ -255,24 +256,22 @@ unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                     )
                 }),
                 26 => {
-                    let mut out = false;
-                    host_try(|eb| {
+                    let out = host_out(false, |output, err| {
                         sift_rs_col_unit_dict_match(
                             a.p[0].cast(),
                             a.i[1] as c_int,
                             a.u[0] as c_int,
                             a.p[1].cast(),
                             a.p[2].cast(),
-                            &mut out,
-                            eb,
+                            output,
+                            err,
                         )
                     })?;
                     a.u[0] = u64::from(out);
                     Ok(())
                 }
                 27 => {
-                    let mut out = false;
-                    host_try(|eb| {
+                    let out = host_out(false, |output, err| {
                         sift_rs_col_unit_filter_inline_text(
                             a.p[0].cast(),
                             a.i[1] as c_int,
@@ -280,8 +279,8 @@ unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                             a.p[1].cast(),
                             a.u[1] != 0,
                             a.p[2].cast(),
-                            &mut out,
-                            eb,
+                            output,
+                            err,
                         )
                     })?;
                     a.u[0] = u64::from(out);
@@ -321,8 +320,7 @@ unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                     sift_rs_srcsel_vet(a.p[0].cast(), a.p[1], a.p[2].cast(), a.p[3].cast(), eb)
                 }),
                 34 => {
-                    let mut out = false;
-                    host_try(|eb| {
+                    let out = host_out(false, |output, err| {
                         sift_rs_srcsel_filter_types(
                             a.p[0].cast(),
                             a.p[1],
@@ -332,8 +330,8 @@ unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                             a.u[1] != 0,
                             a.u[2] as u32,
                             a.p[3].cast(),
-                            &mut out,
-                            eb,
+                            output,
+                            err,
                         )
                     })?;
                     a.u[0] = u64::from(out);
@@ -349,39 +347,36 @@ unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                     )
                 }),
                 36 => {
-                    let mut out = false;
-                    host_try(|eb| {
+                    let out = host_out(false, |output, err| {
                         sift_rs_f1_unit_head(
                             a.p[0].cast(),
                             a.i[1] as c_int,
                             a.u[0] != 0,
                             a.u[1] as u32,
                             a.p[1].cast(),
-                            &mut out,
-                            eb,
+                            output,
+                            err,
                         )
                     })?;
                     a.u[0] = u64::from(out);
                     Ok(())
                 }
                 37 => {
-                    let mut out = false;
-                    host_try(|eb| {
+                    let out = host_out(false, |output, err| {
                         sift_rs_f1_unit_agg(
                             a.p[0].cast(),
                             a.i[1] as c_int,
                             a.p[1].cast(),
                             a.p[2].cast(),
-                            &mut out,
-                            eb,
+                            output,
+                            err,
                         )
                     })?;
                     a.u[0] = u64::from(out);
                     Ok(())
                 }
                 38 => {
-                    let mut out = false;
-                    host_try(|eb| {
+                    let out = host_out(false, |output, err| {
                         sift_rs_f1_unit_hist(
                             a.p[0].cast(),
                             a.i[1] as c_int,
@@ -392,16 +387,15 @@ unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                             a.p[5].cast(),
                             a.p[6].cast(),
                             a.p[7].cast(),
-                            &mut out,
-                            eb,
+                            output,
+                            err,
                         )
                     })?;
                     a.u[0] = u64::from(out);
                     Ok(())
                 }
                 39 => {
-                    let mut out = false;
-                    host_try(|eb| {
+                    let out = host_out(false, |output, err| {
                         sift_rs_f1_unit_rollup(
                             a.p[0].cast(),
                             a.i[1] as c_int,
@@ -411,53 +405,49 @@ unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                             a.p[4].cast(),
                             a.p[5].cast(),
                             a.p[6].cast(),
-                            &mut out,
-                            eb,
+                            output,
+                            err,
                         )
                     })?;
                     a.u[0] = u64::from(out);
                     Ok(())
                 }
                 40 => {
-                    let mut out = false;
-                    host_try(|eb| {
+                    let out = host_out(false, |output, err| {
                         sift_rs_f1_unit_presence(
                             a.p[0].cast(),
                             a.i[1] as c_int,
                             a.p[1].cast(),
                             a.p[2].cast(),
-                            &mut out,
-                            eb,
+                            output,
+                            err,
                         )
                     })?;
                     a.u[0] = u64::from(out);
                     Ok(())
                 }
                 41 => {
-                    let mut out = false;
-                    host_try(|eb| {
+                    let out = host_out(false, |output, err| {
                         sift_rs_f1_seg_hist(
                             a.p[0].cast(),
                             a.i[1] as c_int,
                             a.p[1].cast(),
                             a.p[2].cast(),
-                            &mut out,
-                            eb,
+                            output,
+                            err,
                         )
                     })?;
                     a.u[0] = u64::from(out);
                     Ok(())
                 }
                 42 => {
-                    let mut out = 0u64;
-                    host_try(|eb| sift_rs_cseg_live_rows(a.p[0].cast(), &mut out, eb))?;
+                    let out = cseg_live_rows(a.p[0].cast())?;
                     a.u[0] = out;
                     Ok(())
                 }
                 43 => {
-                    let mut out = 0i64;
-                    host_try(|eb| {
-                        sift_rs_cseg_bulkdelete(a.p[0].cast(), a.p[1], a.p[2], a.p[3], &mut out, eb)
+                    let out = host_out(0i64, |output, err| {
+                        sift_rs_cseg_bulkdelete(a.p[0].cast(), a.p[1], a.p[2], a.p[3], output, err)
                     })?;
                     a.u[0] = out as u64;
                     Ok(())
@@ -469,23 +459,20 @@ unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                     a.u[1] = u64::from(hi);
                     Ok(())
                 }
-                46 => host_try(|eb| {
-                    sift_rs_cseg_live(a.p[0].cast(), a.u[0] as u32, a.p[1].cast(), eb)
-                }),
+                46 => cseg_live_impl(a.p[0].cast(), a.u[0] as u32, a.p[1].cast()),
                 47 => host_try(|eb| {
                     sift_rs_cseg_unit_keys(a.p[0].cast(), a.u[0] as u32, a.p[1].cast(), eb)
                 }),
                 51 => host_try(|eb| sift_rs_col_track_rechain(a.u[0] as u32, eb)),
                 52 => {
-                    let mut out = false;
-                    host_try(|eb| {
+                    let out = host_out(false, |output, err| {
                         sift_rs_col_key_attr(
                             a.p[0],
                             a.i[1] as i16,
                             a.p[1].cast(),
                             a.p[2].cast(),
-                            &mut out,
-                            eb,
+                            output,
+                            err,
                         )
                     })?;
                     a.u[0] = u64::from(out);
@@ -493,17 +480,15 @@ unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                 }
                 53 => {
                     let mut len = 0u32;
-                    let mut out = ptr::null();
-                    host_try(|eb| {
-                        sift_rs_cseg_cube(a.p[0].cast(), a.u[0] as u32, &mut len, &mut out, eb)
-                    })?;
+                    let out = cseg_cube_impl(a.p[0].cast(), a.u[0] as u32, &mut len)?;
                     a.p[0] = out.cast_mut().cast();
                     a.u[0] = u64::from(len);
                     Ok(())
                 }
                 54 => {
-                    let mut out = 0u64;
-                    host_try(|eb| sift_rs_cseg_preagg_bytes(a.p[0].cast(), &mut out, eb))?;
+                    let out = host_out(0u64, |output, err| {
+                        sift_rs_cseg_preagg_bytes(a.p[0].cast(), output, err)
+                    })?;
                     a.u[0] = out;
                     Ok(())
                 }
@@ -511,24 +496,22 @@ unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                     let vp = a.p[1];
                     let first_p = ptr_at(vp, 16).cast::<u32>();
                     let om_p = ptr_at(vp, 24).cast::<u64>();
-                    let mut out = false;
-                    host_try(|eb| {
+                    let out = host_out(false, |output, err| {
                         sift_rs_cseg_page_rows(
                             a.p[0].cast(),
                             a.u[0] as u32,
                             a.u[1] as u32,
                             first_p,
                             om_p,
-                            &mut out,
-                            eb,
+                            output,
+                            err,
                         )
                     })?;
                     a.u[0] = u64::from(out);
                     Ok(())
                 }
                 57 => {
-                    let mut out = false;
-                    host_try(|eb| sift_rs_cseg_kinds_exact(a.p[0].cast(), &mut out, eb))?;
+                    let out = cseg_kinds_exact_impl(a.p[0].cast())?;
                     a.u[0] = u64::from(out);
                     Ok(())
                 }
@@ -548,17 +531,14 @@ unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                 }),
                 63 => {
                     let (mut pt, mut ok) = (0.0f64, false);
-                    host_try(|eb| {
-                        sift_rs_col_zone_point(
-                            a.p[0].cast(),
-                            a.i[1] as c_int,
-                            a.i[2] as c_int,
-                            a.u[0] as i64,
-                            &mut pt,
-                            &mut ok,
-                            eb,
-                        )
-                    })?;
+                    sift_rs_col_zone_point(
+                        a.p[0].cast(),
+                        a.i[1] as c_int,
+                        a.i[2] as c_int,
+                        a.u[0] as i64,
+                        &mut pt,
+                        &mut ok,
+                    )?;
                     a.u[0] = u64::from(ok);
                     a.u[1] = pt.to_bits();
                     Ok(())
@@ -616,30 +596,29 @@ unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                     )
                 }),
                 72 => {
-                    let mut out = ptr::null_mut();
-                    host_try(|eb| {
+                    let out = host_out(ptr::null_mut(), |output, err| {
                         sift_rs_srcsel_ords(
                             a.p[0].cast(),
                             a.p[1].cast(),
                             a.i[1] as c_int,
-                            &mut out,
-                            eb,
+                            output,
+                            err,
                         )
                     })?;
                     a.u[0] = out as usize as u64;
                     Ok(())
                 }
                 73 => {
-                    let mut out = 0u32;
-                    host_try(|eb| {
-                        sift_rs_col_lane_n(a.p[0].cast(), a.i[1] as c_int, &mut out, eb)
+                    let out = host_out(0u32, |output, err| {
+                        sift_rs_col_lane_n(a.p[0].cast(), a.i[1] as c_int, output, err)
                     })?;
                     a.u[0] = u64::from(out);
                     Ok(())
                 }
                 74 => {
-                    let mut out = false;
-                    host_try(|eb| sift_rs_srcsel_vet_needed(a.p[0].cast(), &mut out, eb))?;
+                    let out = host_out(false, |output, err| {
+                        sift_rs_srcsel_vet_needed(a.p[0].cast(), output, err)
+                    })?;
                     a.u[0] = u64::from(out);
                     Ok(())
                 }
@@ -659,8 +638,9 @@ unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                     Ok(())
                 }
                 75 => {
-                    let mut out = -1i32;
-                    host_try(|eb| sift_rs_f1_unit_rows(a.p[0].cast(), &mut out, eb))?;
+                    let out = host_out(-1i32, |output, err| {
+                        sift_rs_f1_unit_rows(a.p[0].cast(), output, err)
+                    })?;
                     a.u[0] = i64::from(out) as u64;
                     Ok(())
                 }

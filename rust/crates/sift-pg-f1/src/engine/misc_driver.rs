@@ -2,6 +2,10 @@
 //! `HybScan`, `HybFold`, `scope_key_members`, `SiftF1Src` heap/type/key/text/vet/bridge loops,
 //! and `SIFT_TESTING` SQL harnesses (`sift_test_f1_{ops,topn,unnest,match}`).
 
+use crate::common::host_out;
+use crate::leaf::helpers::create_context;
+use crate::pg::mcxt::host_mcxt_delete;
+use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -13,9 +17,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::src::SiftVecC;
-use crate::col::pg_prim::{
-    sift_cpg_mcxt_create, sift_cpg_mcxt_switch, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
-};
+use crate::col::pg_prim::{sift_cpg_mcxt_create, sift_cpg_mcxt_switch};
 use crate::engine::cube_abi::zero_vec;
 use crate::engine::misc_orch::{
     sift_rs_eng_hyb_fold_mask, sift_rs_eng_hyb_unpack_vec, sift_rs_eng_isnull_to_valid,
@@ -212,7 +214,7 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
                 col_leaf: [0; SIFT_AGG_MAX_COLS],
                 col_slot: [-1; SIFT_AGG_MAX_COLS],
             };
-            host_try(|heb| unsafe { sift_cpg_hyb_setup(s, cx, &mut setup, heb) })?;
+            unsafe { sift_cpg_hyb_setup(s, cx, &mut setup) }?;
             let ncols = setup.ncols.max(0) as usize;
             let nviews = setup.nviews.max(1) as usize;
             let mut live = [0u64; SIFT_VEC_WORDS];
@@ -234,16 +236,9 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
                     let mut mask: *const u64 = ptr::null();
                     let mut tag: *const u64 = ptr::null();
                     let mut cols: *const SiftVecC = ptr::null();
-                    let mut has_next = false;
-                    host_try(|heb| unsafe {
+                    let has_next = host_out(false, |output, err| unsafe {
                         sift_cpg_hyb_next(
-                            setup.src,
-                            &mut n,
-                            &mut mask,
-                            &mut tag,
-                            &mut cols,
-                            &mut has_next,
-                            heb,
+                            setup.src, &mut n, &mut mask, &mut tag, &mut cols, output, err,
                         )
                     })?;
                     if !has_next {
@@ -283,8 +278,7 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
                     };
                     if !setup.bridge.is_null() {
                         hb.score = score.as_ptr();
-                        let mut nk = 0i32;
-                        host_try(|heb| unsafe {
+                        let nk = host_out(0i32, |output, err| unsafe {
                             sift_cpg_hyb_bridge_probe(
                                 setup.bridge,
                                 tid,
@@ -292,8 +286,8 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
                                 n,
                                 kept.as_mut_ptr(),
                                 score.as_mut_ptr(),
-                                &mut nk,
-                                heb,
+                                output,
+                                err,
                             )
                         })?;
                         pass = nk > 0;
@@ -362,17 +356,16 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
                         hb.cols = views.as_ptr().cast();
                         host_try(|heb| unsafe { sift_cpg_hyb_call_sink(sink, arg, &hb, heb) })?;
                     }
-                    host_try(|heb| unsafe { sift_host_pg_mcxt_reset(batch_cx, heb) })?;
+                    unsafe { host_mcxt_reset(batch_cx) }?;
                     unsafe { sift_cpg_mcxt_switch(cx) };
                 }
                 Ok(())
             })();
-            let td =
-                host_try(|heb| unsafe { sift_cpg_hyb_teardown(setup.src, setup.rel_handle, heb) });
+            let td = unsafe { sift_cpg_hyb_teardown(setup.src, setup.rel_handle) };
             loop_res.and(td)
         })();
         unsafe { sift_cpg_mcxt_switch(old) };
-        let del = host_try(|heb| unsafe { sift_host_pg_mcxt_delete(cx, heb) });
+        let del = unsafe { host_mcxt_delete(cx) };
         res.and(del)
     })
 }
@@ -412,16 +405,7 @@ pub(crate) unsafe fn sift_rs_f1_hyb_fold_begin(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        let mut cx: *mut HostMemCtx = ptr::null_mut();
-        host_try(|heb| unsafe {
-            sift_cpg_mcxt_create(
-                ptr::null_mut(),
-                c"sift f1 hybrid fold".as_ptr(),
-                false,
-                &mut cx,
-                heb,
-            )
-        })?;
+        let cx = unsafe { create_context(ptr::null_mut(), c"sift f1 hybrid fold", false) }?;
         let old = unsafe { sift_cpg_mcxt_switch(cx) };
         let mut setup = HybFoldSetupC {
             fold: ptr::null_mut(),
@@ -434,9 +418,7 @@ pub(crate) unsafe fn sift_rs_f1_hyb_fold_begin(
             typid: [0; SIFT_AGG_MAX_COLS],
             pub_cols: [SiftAggFoldColC::default(); SIFT_AGG_MAX_COLS],
         };
-        let res = host_try(|heb| unsafe {
-            sift_cpg_hyb_fold_setup(spec, g, heap, index, stats, cx, &mut setup, heb)
-        });
+        let res = unsafe { sift_cpg_hyb_fold_setup(spec, g, heap, index, stats, cx, &mut setup) };
         unsafe { sift_cpg_mcxt_switch(old) };
         res?;
         let ncols = setup.ncols.max(0) as usize;
@@ -621,7 +603,7 @@ pub(crate) unsafe fn sift_rs_f1_hyb_fold_end(
             return Ok(());
         }
         let st = unsafe { Box::from_raw(state.cast::<HybFoldState>()) };
-        host_try(|heb| unsafe { sift_host_pg_mcxt_delete(st.cx, heb) })
+        unsafe { host_mcxt_delete(st.cx) }
     })
 }
 
@@ -650,9 +632,8 @@ pub unsafe extern "C" fn sift_rs_f1_scope_key_members(
         let nk = nkeys.max(0) as usize;
         let mut codes = Vec::with_capacity(nk.max(1));
         for i in 0..nk {
-            let mut c = 0i64;
-            host_try(|heb| unsafe {
-                sift_cpg_scope_key_code(key_type, *keys.add(i), &mut c, heb)
+            let c = host_out(0i64, |output, err| unsafe {
+                sift_cpg_scope_key_code(key_type, *keys.add(i), output, err)
             })?;
             codes.push(c);
         }
@@ -666,21 +647,18 @@ pub unsafe extern "C" fn sift_rs_f1_scope_key_members(
                 ptr::null()
             };
             let cn = if by_key { 1 } else { nkeys };
-            host_try(|heb| unsafe {
-                sift_cpg_scope_key_pairs(heap, rel, ord, snap, cptr, cn, &mut pairs, &mut n, heb)
-            })?;
+            unsafe {
+                sift_cpg_scope_key_pairs(heap, rel, ord, snap, cptr, cn, &mut pairs, &mut n)
+            }?;
             let mut mem_ptr: *mut usize = ptr::null_mut();
             let mut nk_ptr: *mut u32 = ptr::null_mut();
-            host_try(|heb| unsafe {
-                sift_cpg_scope_alloc_members(n, &mut mem_ptr, &mut nk_ptr, heb)
-            })?;
+            unsafe { sift_cpg_scope_alloc_members(n, &mut mem_ptr, &mut nk_ptr) }?;
             let mut out_n = 0u32;
             for i in 0..(n as usize) {
                 let p = unsafe { *pairs.add(i) };
                 if i == 0 || p.member != unsafe { (*pairs.add(i - 1)).member } {
-                    let mut d = 0usize;
-                    host_try(|heb| unsafe {
-                        sift_cpg_scope_key_datum(member_type, p.member, &mut d, heb)
+                    let d = host_out(0usize, |output, err| unsafe {
+                        sift_cpg_scope_key_datum(member_type, p.member, output, err)
                     })?;
                     unsafe {
                         *mem_ptr.add(out_n as usize) = d;
@@ -712,11 +690,8 @@ pub(crate) unsafe fn sift_rs_f1_src_fill_heap(
     s: *mut c_void,
     b: *mut c_void,
     docs: bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        host_try(|heb| unsafe { sift_cpg_src_fill_heap_rows(s, b, docs, heb) })
-    })
+) -> Result<(), SiftError> {
+    unsafe { sift_cpg_src_fill_heap_rows(s, b, docs) }
 }
 
 /// Rust implementation of `sift_f1_src_vet` bitmap scatter/gather.
@@ -733,46 +708,43 @@ pub(crate) unsafe fn sift_rs_f1_src_vet(
     b_mask: *const u64,
     s_mask: *mut u64,
     out_any: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let nu = n.max(0) as usize;
-        let words = (nu + 63) / 64;
-        if b_mask != s_mask.cast_const() {
-            for w in 0..words {
-                let mut m = u64::MAX;
-                if w + 1 == words && (nu & 63) != 0 {
-                    m = (1u64 << (nu & 63)) - 1;
-                }
-                if !b_mask.is_null() {
-                    m &= unsafe { *b_mask.add(w) };
-                }
-                unsafe { *s_mask.add(w) = m };
-            }
-        }
-        let uwords = crate::abi::ws::col_nwords(unit_nrow.max(0) as usize);
-        let mut bits = vec![0u64; uwords.max(1)];
-        let vf = vet_from.max(0) as usize;
-        for r in vf..nu {
-            if ((unsafe { *s_mask.add(r >> 6) } >> (r & 63)) & 1) != 0 {
-                let o = unsafe { *ords.add(r - vf) } as usize;
-                bits[o >> 6] |= 1u64 << (o & 63);
-            }
-        }
-        host_try(|heb| unsafe { sift_cpg_src_vet_call(s, bits.as_mut_ptr(), heb) })?;
-        for r in vf..nu {
-            let o = unsafe { *ords.add(r - vf) } as usize;
-            if ((bits[o >> 6] >> (o & 63)) & 1) == 0 {
-                unsafe { *s_mask.add(r >> 6) &= !(1u64 << (r & 63)) };
-            }
-        }
-        let mut left = 0u64;
+) -> Result<(), SiftError> {
+    let nu = n.max(0) as usize;
+    let words = (nu + 63) / 64;
+    if b_mask != s_mask.cast_const() {
         for w in 0..words {
-            left |= unsafe { *s_mask.add(w) };
+            let mut m = u64::MAX;
+            if w + 1 == words && (nu & 63) != 0 {
+                m = (1u64 << (nu & 63)) - 1;
+            }
+            if !b_mask.is_null() {
+                m &= unsafe { *b_mask.add(w) };
+            }
+            unsafe { *s_mask.add(w) = m };
         }
-        unsafe { *out_any = left != 0 };
-        Ok(())
-    })
+    }
+    let uwords = crate::abi::ws::col_nwords(unit_nrow.max(0) as usize);
+    let mut bits = vec![0u64; uwords.max(1)];
+    let vf = vet_from.max(0) as usize;
+    for r in vf..nu {
+        if ((unsafe { *s_mask.add(r >> 6) } >> (r & 63)) & 1) != 0 {
+            let o = unsafe { *ords.add(r - vf) } as usize;
+            bits[o >> 6] |= 1u64 << (o & 63);
+        }
+    }
+    host_try(|heb| unsafe { sift_cpg_src_vet_call(s, bits.as_mut_ptr(), heb) })?;
+    for r in vf..nu {
+        let o = unsafe { *ords.add(r - vf) } as usize;
+        if ((bits[o >> 6] >> (o & 63)) & 1) == 0 {
+            unsafe { *s_mask.add(r >> 6) &= !(1u64 << (r & 63)) };
+        }
+    }
+    let mut left = 0u64;
+    for w in 0..words {
+        left |= unsafe { *s_mask.add(w) };
+    }
+    unsafe { *out_any = left != 0 };
+    Ok(())
 }
 
 /// Rust implementation of `sift_f1_src_bridge_narrow`.
@@ -798,9 +770,8 @@ pub(crate) unsafe fn sift_rs_f1_src_bridge_narrow(
         if (nu & 63) != 0 && words > 0 {
             live[words - 1] = (1u64 << (nu & 63)) - 1;
         }
-        let mut kept = 0i32;
-        host_try(|heb| unsafe {
-            sift_cpg_src_bridge_probe(s, tag, live.as_ptr(), n, &mut kept, heb)
+        let kept = host_out(0i32, |output, err| unsafe {
+            sift_cpg_src_bridge_probe(s, tag, live.as_ptr(), n, output, err)
         })?;
         if kept > 0 && score_col >= 0 {
             for r in 0..nu {

@@ -1,6 +1,5 @@
 //! Live C-ABI cutover for `src/col/f1/src_wide.c`.
 
-use crate::guard::host_try;
 use core::ffi::{c_char, c_int};
 use core::{ptr, slice};
 use sift_abi::align::align8;
@@ -146,9 +145,8 @@ unsafe fn add_entry(
 }
 
 unsafe fn text_numeric(txt: *const c_char, out: &mut [u8]) -> Result<u32, SiftError> {
-    let mut len: u32 = 0;
     // SAFETY: `txt` is NUL-terminated; `out` has capacity `SIFT_NIMG_TEXT_MAX + 64`.
-    host_try(|eb| unsafe { r3_a_text_numeric_try(txt, out.as_mut_ptr(), &mut len, eb) })?;
+    let len = unsafe { r3_a_text_numeric_try(txt, out.as_mut_ptr()) }?;
     Ok(len)
 }
 
@@ -312,15 +310,14 @@ pub(crate) unsafe fn srcwide_build_impl(
                     unsafe { add_entry(w, k, at, sptr, slen)? }
                 } else if !nan && interval {
                     // SAFETY: `lanes[0..3].i` have `n` entries; `scratch` >= 16 bytes.
-                    host_try(|eb| unsafe {
+                    unsafe {
                         r3_a_lanes_interval_try(
                             *lanes[0].i.add(i),
                             *lanes[1].i.add(i),
                             *lanes[2].i.add(i),
                             scratch.as_mut_ptr(),
-                            eb,
                         )
-                    })?;
+                    }?;
                     // SAFETY: `scratch` holds 16-byte `Interval`.
                     unsafe { add_entry(w, k, at, scratch.as_ptr(), INTERVAL_BYTES)? }
                 } else {

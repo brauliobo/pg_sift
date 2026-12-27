@@ -1,6 +1,7 @@
 //! `SIFT_TESTING` SQL test orchestration for Format 1 write buffers
 //! (replaces `src/col/f1/wbuf_test.c` row generation, validation, and SRF loops).
 
+use crate::common::host_out;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -527,15 +528,13 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_rows(
                 continue;
             }
             let mut r: *mut SiftCWbufReaderC = ptr::null_mut();
-            host_try(|eb| unsafe { sift_rs_cwbuf_open(index, e, sc, mcxt, &mut r, eb) })?;
+            unsafe { sift_rs_cwbuf_open(index, e, sc, mcxt, &mut r) }?;
             let step = (|| -> Result<(), SiftError> {
                 loop {
                     let mut row = MaybeUninit::<SiftColRowC>::zeroed();
                     let mut deleted = false;
                     let mut more = false;
-                    host_try(|eb| unsafe {
-                        sift_rs_cwbuf_next(r, row.as_mut_ptr(), &mut deleted, &mut more, eb)
-                    })?;
+                    unsafe { sift_rs_cwbuf_next(r, row.as_mut_ptr(), &mut deleted, &mut more) }?;
                     if !more {
                         break;
                     }
@@ -585,7 +584,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_batches(
             let mut nb: c_int = 0;
             let mut bs = ptr::null_mut();
             if shared {
-                host_try(|eb| unsafe {
+                unsafe {
                     sift_rs_cwbuf_batches_shared(
                         index,
                         e,
@@ -596,13 +595,12 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_batches(
                         ptr::null_mut(),
                         ptr::null_mut(),
                         &mut bs,
-                        eb,
                     )
-                })?;
+                }?;
             } else {
-                host_try(|eb| unsafe {
-                    sift_rs_cwbuf_batches(index, e, sc, mcxt, &mut nb, ptr::null_mut(), &mut bs, eb)
-                })?;
+                unsafe {
+                    sift_rs_cwbuf_batches(index, e, sc, mcxt, &mut nb, ptr::null_mut(), &mut bs)
+                }?;
             }
             let mut prev_sb = 0u32;
             for k in 0..(nb.max(0) as usize) {
@@ -682,7 +680,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_keyed(
             let mut nb: c_int = 0;
             let mut partial = false;
             let mut bs = ptr::null_mut();
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_cwbuf_batches_keys(
                     index,
                     e,
@@ -695,9 +693,8 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_keyed(
                     ptr::null_mut(),
                     &mut partial,
                     &mut bs,
-                    eb,
                 )
-            })?;
+            }?;
             let mut row = MaybeUninit::<SiftColRowC>::zeroed();
             for k in 0..(nb.max(0) as usize) {
                 let b = unsafe { *bs.add(k) };
@@ -805,13 +802,12 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_inspect(
                 } else {
                     "immutable"
                 };
-                let mut kd = 0usize;
-                host_try(|eb| unsafe {
+                let kd = host_out(0usize, |output, err| unsafe {
                     sift_cpg_cstr_to_text(
                         kname.as_ptr().cast::<c_char>(),
                         kname.len() as c_int,
-                        &mut kd,
-                        eb,
+                        output,
+                        err,
                     )
                 })?;
                 wt_put(
@@ -860,16 +856,15 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_delete(
             if !is_wbuf(e) {
                 continue;
             }
-            let mut r: i64 = 0;
-            host_try(|eb| unsafe {
+            let r: i64 = host_out(0, |output, err| unsafe {
                 sift_rs_cwbuf_bulkdelete(
                     index,
                     e,
                     dead_every_cb,
                     (&mut m as *mut i32).cast(),
                     stats,
-                    &mut r,
-                    eb,
+                    output,
+                    err,
                 )
             })?;
             removed += r;

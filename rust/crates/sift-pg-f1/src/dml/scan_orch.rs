@@ -155,9 +155,7 @@ pub unsafe extern "C" fn sift_tbl_scan_getnextslot(
             };
             scan_host_op(1, &mut io)?;
             let mut found = false;
-            let res = host_try(|eb| {
-                sift_rs_f1_scan_getnextslot(rs, scan, slot, direction > 0, &mut found, eb)
-            });
+            let res = sift_rs_f1_scan_getnextslot(rs, scan, slot, direction > 0, &mut found);
             let mut pop = CF1ScanHostOp {
                 p0: io.p2,
                 ..Default::default()
@@ -274,7 +272,7 @@ pub unsafe extern "C" fn sift_tbl_tuple_get_latest_tid(
             };
             scan_host_op(6, &mut io)?;
             let mut out = io.u64_0;
-            host_try(|eb| sift_rs_f1_latest_tid(io.p1, out, &mut out, eb))?;
+            sift_rs_f1_latest_tid(io.p1, out, &mut out)?;
             let mut set_io = CF1ScanHostOp {
                 p0: tid.cast(),
                 p1: io.p1,

@@ -1,51 +1,16 @@
-#![allow(unused_imports, dead_code)]
 //! Rust orchestration for Format 1 change-tracking, DV batching, trigger rows,
 //! orphan worker/SHM, and direct C-ABI exports (replacing `f1_pg_track.c` and
 //! `f1_pg_track_drop.c`).
 
-use crate::leaf::helpers::cpg_out;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
-use std::ffi::CString;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::abi::bm::SiftMemTrackerC;
-use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::{
-    CpgCall, sift_cpg_arg_oid, sift_cpg_cur_cid, sift_cpg_cur_xid, sift_cpg_dir_free,
-    sift_cpg_index_close, sift_cpg_index_open, sift_cpg_lock_page, sift_cpg_mem_budget,
-    sift_cpg_now_ts, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_close, sift_cpg_rel_indrelid,
-    sift_cpg_rel_kind, sift_cpg_rel_name, sift_cpg_rel_nblocks, sift_cpg_rel_oid,
-    sift_cpg_rel_open, sift_cpg_result_row, sift_cpg_table_close, sift_cpg_table_open,
-    sift_cpg_tomb_append, sift_cpg_tomb_find_seg, sift_cpg_tomb_set_chan, sift_cpg_unlock_page,
-    sift_cpg_xid_state,
-};
-use crate::col::track::hear::{
-    sift_rs_col_hear_all_ok, sift_rs_col_hear_create, sift_rs_col_hear_drop_all,
-    sift_rs_col_hear_find, sift_rs_col_hear_plan, sift_rs_col_hear_read, sift_rs_col_hear_tables,
-    sift_rs_col_hear_witness,
-};
-use crate::col::track::swap::{
-    sift_rs_col_hear_apply, sift_rs_col_hear_defer_swap, sift_rs_col_hear_may_make,
-    sift_rs_col_hear_remove, sift_rs_col_swap_origin_evidence, sift_rs_col_track_deaf,
-    sift_rs_col_track_function, sift_rs_col_track_legacy_trigger_index,
-    sift_rs_col_track_trigger_index,
-};
-use crate::dml::tomb_dv::sift_dv_encode;
-use crate::leaf::maintenance_callbacks::{b2_op, b2_q, pg_sqlstate};
-use crate::leaf::segment_callbacks::{
-    sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub,
-};
-use crate::store::store::sift_rs_f1_dir_reload;
-use crate::store::store_ops::CSiftDirSnapshot;
-use crate::table::col_am::lock::sift_rs_col_drain_writers;
-use crate::track::dv::DvCutInitC;
-use crate::track::{
-    HearC, INVALID_OID, SIFT_TOMB_CURRENT, SIFT_TOMB_DELETE, SiftTombC, SiftTombChanC,
-    TrackSegInfoC, TrackTriggerC, oid_is_valid, xid_is_normal, xid_is_valid,
-};
-use sift_pg_base::pg::frame::pg_rs_call;
+use crate::col::pg_prim::{CpgCall, sift_cpg_now_ts};
+use crate::col::track::swap::{sift_rs_col_track_function, sift_rs_col_track_trigger_index};
+use crate::leaf::maintenance_callbacks::{b2_op, b2_q};
+use crate::track::{INVALID_OID, TrackTriggerC, oid_is_valid, xid_is_valid};
 
 use super::transaction_hooks::*;
 
@@ -156,8 +121,7 @@ pub(crate) unsafe fn sift_r3_drop_ask_orphans(xid: u32, eb: *mut SiftErrBuf) -> 
     }
     let shm = unsafe { orphan_shm_ptr() };
     if shm.is_null() {
-        let mut rc = CpgCall::default();
-        rc.u[0] = u64::from(xid);
+        let mut rc = CpgCall::default().u(0, u64::from(xid));
         return unsafe { b2_op(151, &mut rc, eb) };
     }
     let valid_xid = xid_is_valid(xid);
@@ -356,10 +320,9 @@ pub(crate) unsafe fn sift_r3_drop_cci(eb: *mut SiftErrBuf) -> SiftStatus {
     unsafe { b2_op(65, &mut c, eb) }
 }
 
-pub(crate) unsafe fn sift_r3_drop_top_xid(out_xid: *mut u32, eb: *mut SiftErrBuf) -> SiftStatus {
-    let call = crate::f1_cpg_op!(b2_op, 31, eb);
-    // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, out_xid, |c| c.u[0] as u32) }
+pub(crate) unsafe fn sift_r3_drop_top_xid() -> Result<u32, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b2_op, 31)?;
+    Ok(c.u[0] as u32)
 }
 
 #[inline]
@@ -376,44 +339,29 @@ pub(crate) unsafe fn sift_r3_drop_stmt_start_ts() -> i64 {
 
 #[inline]
 pub(crate) unsafe fn sift_r3_drop_xact_is_pre_end(event: c_int) -> bool {
-    let mut c = CpgCall::default();
-    c.i[0] = i64::from(event);
+    let mut c = CpgCall::default().i(0, i64::from(event));
     unsafe { b2_q(16, &mut c) != 0 }
 }
 
-pub(crate) unsafe fn sift_r3_drop_rel_exists(
-    oid: u32,
-    out_exists: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    let call = crate::f1_cpg_op!(b2_op, 147, eb, u[0] = u64::from(oid));
-    // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, out_exists, |c| c.u[0] != 0) }
+pub(crate) unsafe fn sift_r3_drop_rel_exists(oid: u32) -> Result<bool, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b2_op, 147, u[0] = u64::from(oid))?;
+    Ok(c.u[0] != 0)
 }
 
 pub(crate) unsafe fn sift_r3_drop_finish_concurrent(
     heapoid: u32,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::f1_cpg_op!(b2_op, 148, eb, u[0] = u64::from(heapoid)).0
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b2_op, 148, u[0] = u64::from(heapoid)).map(|_| ())
 }
 
-pub(crate) unsafe fn sift_r3_drop_finish_keystore(
-    out_deleted: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    let call = crate::f1_cpg_op!(b2_op, 149, eb);
-    // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, out_deleted, |c| c.u[0] != 0) }
+pub(crate) unsafe fn sift_r3_drop_finish_keystore() -> Result<bool, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b2_op, 149)?;
+    Ok(c.u[0] != 0)
 }
 
-pub(crate) unsafe fn sift_r3_drop_test_gate_and_mutant(
-    out_skip: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    let call = crate::f1_cpg_op!(b2_op, 116, eb, i[1] = 9);
-    // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, out_skip, |c| c.u[0] != 0) }
+pub(crate) unsafe fn sift_r3_drop_test_gate_and_mutant() -> Result<bool, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b2_op, 116, i[1] = 9)?;
+    Ok(c.u[0] != 0)
 }
 
 pub(crate) unsafe fn sift_r3_drop_init_callbacks(

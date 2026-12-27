@@ -389,6 +389,3 @@ pub(crate) fn t1_xact_wait_try(
         crate::table::f2::leaf::sift_tbl_leaf_op(crate::dml::c_prims::OP_F1_PG_XACT, &mut a, err)
     }
 }
-
-#[allow(dead_code)]
-fn _keep_c_char(_: *const c_char) {}

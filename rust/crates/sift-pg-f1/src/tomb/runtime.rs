@@ -1,5 +1,6 @@
 //! Live C-ABI cutover for tombstone log sync, merge, spill, and lookup (`tomb.c`).
 
+use crate::common::host_out;
 use crate::tomb::tomb::CSiftTomb;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -342,19 +343,17 @@ unsafe fn tomb_sync_hdr_inner(
         }
     } else {
         let mut n = 0u64;
-        let mut pub_ok = false;
-        host_try(|eb| {
-            // SAFETY: reads published count atomically when possible.
-            unsafe { sift_f1lt_tomb_table_count_try(rel, e_ptr, t, &mut n, &mut pub_ok, eb) }
+        // SAFETY: reads published count atomically when possible.
+        let pub_ok = host_out(false, |output, err| unsafe {
+            sift_f1lt_tomb_table_count_try(rel, e_ptr, t, &mut n, output, err)
         })?;
         if pub_ok {
             return Ok(Some((e_ptr, n, t.last, true)));
         }
     }
-    let mut info = CTombHdrInfo::default();
-    host_try(|eb| {
-        // SAFETY: reads tombstone header page.
-        unsafe { sift_f1lt_read_tomb_hdr_try(rel, e_ptr, &mut info, eb) }
+    // SAFETY: reads tombstone header page.
+    let info = host_out(CTombHdrInfo::default(), |output, err| unsafe {
+        sift_f1lt_read_tomb_hdr_try(rel, e_ptr, output, err)
     })?;
     t.published = info.nentries;
     t.head = info.head;
@@ -570,18 +569,9 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
         }
         let mut cap = ((n - log.synced).min(budget.chunk) as u32 + SIFT_TOMB_CAP as u32).max(64);
         let mut scope_ptr: *mut c_void = ptr::null_mut();
-        let mut batch_ptr: *mut CSiftTomb = ptr::null_mut();
-        host_try(|eb| {
-            // SAFETY: creates `tomb_sync_batch` memory scope and allocates initial `SiftTomb` buffer.
-            unsafe {
-                sift_f1lt_sync_batch_begin_try(
-                    budget.batch_budget,
-                    cap,
-                    &mut scope_ptr,
-                    &mut batch_ptr,
-                    eb,
-                )
-            }
+        // SAFETY: creates `tomb_sync_batch` memory scope and allocates initial `SiftTomb` buffer.
+        let mut batch_ptr: *mut CSiftTomb = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_f1lt_sync_batch_begin_try(budget.batch_budget, cap, &mut scope_ptr, output, err)
         })?;
         let _batch_guard = SyncBatchGuard(scope_ptr);
         let mut nb = 0u32;
@@ -613,10 +603,9 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
             })?;
             vis = vis.saturating_add(1);
             if vis > 4096 {
-                let mut nblks = 0u32;
-                host_try(|eb| {
-                    // SAFETY: queries relation block count.
-                    unsafe { sift_f1lt_rel_nblocks_try(rel, &mut nblks, eb) }
+                // SAFETY: queries relation block count.
+                let nblks = host_out(0u32, |output, err| unsafe {
+                    sift_f1lt_rel_nblocks_try(rel, output, err)
                 })?;
                 if chain_step_is_cycle(vis, nblks, 4096) {
                     return Err(tomb_corrupt(rel, "The tombstone pages form a loop."));

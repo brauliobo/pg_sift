@@ -1,5 +1,6 @@
 //! Live C-ABI cutover for `src/col/f1/wbuf/lookup.c`.
 
+use crate::common::host_out;
 use crate::wbuf::core_wbuf::corrupt_index;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
@@ -285,17 +286,14 @@ unsafe fn leaf_get(
     };
 
     let parent = LOOKUP_CACHE.with(|cell| cell.borrow().cxt);
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: creates child cache AllocSet via `SIFT_HOST_TRY`.
-        unsafe {
-            r3_b_allocset_cache_try(
-                parent,
-                c"sift cache write buffer leaf".as_ptr(),
-                &mut cx,
-                eb,
-            )
-        }
+    // SAFETY: creates child cache AllocSet via `SIFT_HOST_TRY`.
+    let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
+        r3_b_allocset_cache_try(
+            parent,
+            c"sift cache write buffer leaf".as_ptr(),
+            output,
+            err,
+        )
     })?;
     // SAFETY: allocates `WbufLeafC` in `cx`.
     let lf = unsafe { pg_alloc(cx, size_of::<WbufLeafC>(), 8, true)? } as *mut WbufLeafC;
@@ -424,93 +422,90 @@ pub unsafe fn sift_rs_cwbuf_lookup(
     n: *mut u32,
     rows: *mut u64,
     out: *mut *mut CItemPointerData,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `entry`, `pred`, `schema` are valid.
-        let (eref, pref, sref) = unsafe { (&*entry, &*pred, &*schema) };
-        // SAFETY: gets or creates cached lookup leaf.
-        let lf = unsafe { leaf_get(index, eref, pref.col)? };
-        // SAFETY: pins `lf` during fill & lookup.
-        unsafe {
-            (*lf).used = r3_b_cache_tick();
-            (*lf).pinned = true;
+) -> Result<(), SiftError> {
+    // SAFETY: `entry`, `pred`, `schema` are valid.
+    let (eref, pref, sref) = unsafe { (&*entry, &*pred, &*schema) };
+    // SAFETY: gets or creates cached lookup leaf.
+    let lf = unsafe { leaf_get(index, eref, pref.col)? };
+    // SAFETY: pins `lf` during fill & lookup.
+    unsafe {
+        (*lf).used = r3_b_cache_tick();
+        (*lf).pinned = true;
+    }
+    let res = (|| -> Result<*mut CItemPointerData, SiftError> {
+        // SAFETY: populates new records into `lf`.
+        unsafe { leaf_fill(&mut *lf, index, eref, schema)? };
+        // SAFETY: `lf` is valid.
+        let lfr = unsafe { &*lf };
+        // SAFETY: `rows` is valid.
+        unsafe { *rows = u64::from(lfr.n) + u64::from(lfr.nover) };
+        // SAFETY: `pref.col < sref.ncols`.
+        let is_str = unsafe { (*sref.cols.add(pref.col as usize)).store == SIFT_COLS_STR };
+        let mut tids = Vec::<CItemPointerData>::with_capacity((lfr.nover as usize) + 16);
+        for i in 0..(lfr.nover as usize) {
+            // SAFETY: `lfr.over` holds `lfr.nover` entries.
+            tids.push(unsafe { *lfr.over.add(i) });
         }
-        let res = (|| -> Result<*mut CItemPointerData, SiftError> {
-            // SAFETY: populates new records into `lf`.
-            unsafe { leaf_fill(&mut *lf, index, eref, schema)? };
-            // SAFETY: `lf` is valid.
-            let lfr = unsafe { &*lf };
-            // SAFETY: `rows` is valid.
-            unsafe { *rows = u64::from(lfr.n) + u64::from(lfr.nover) };
-            // SAFETY: `pref.col < sref.ncols`.
-            let is_str = unsafe { (*sref.cols.add(pref.col as usize)).store == SIFT_COLS_STR };
-            let mut tids = Vec::<CItemPointerData>::with_capacity((lfr.nover as usize) + 16);
-            for i in 0..(lfr.nover as usize) {
-                // SAFETY: `lfr.over` holds `lfr.nover` entries.
-                tids.push(unsafe { *lfr.over.add(i) });
-            }
-            if !lfr.bucket.is_null() {
-                let mask = lfr.nbuckets - 1;
-                for j in 0..(pref.nvals as usize) {
-                    // SAFETY: `pref.vals[j]` is valid.
-                    let h = unsafe { leaf_hash(is_str, &*pref.vals.add(j)) };
-                    // SAFETY: `h & mask < lfr.nbuckets`.
-                    let mut e = unsafe { *lfr.bucket.add(((h as u32) & mask) as usize) };
-                    while e != 0 {
-                        // SAFETY: `e - 1 < lfr.n`.
-                        let ent = unsafe { &*lfr.ent.add((e - 1) as usize) };
-                        if ent.h == h {
-                            tids.push(ent.tid);
-                        }
-                        e = ent.next;
+        if !lfr.bucket.is_null() {
+            let mask = lfr.nbuckets - 1;
+            for j in 0..(pref.nvals as usize) {
+                // SAFETY: `pref.vals[j]` is valid.
+                let h = unsafe { leaf_hash(is_str, &*pref.vals.add(j)) };
+                // SAFETY: `h & mask < lfr.nbuckets`.
+                let mut e = unsafe { *lfr.bucket.add(((h as u32) & mask) as usize) };
+                while e != 0 {
+                    // SAFETY: `e - 1 < lfr.n`.
+                    let ent = unsafe { &*lfr.ent.add((e - 1) as usize) };
+                    if ent.h == h {
+                        tids.push(ent.tid);
                     }
+                    e = ent.next;
                 }
-            }
-            if tids.len() > 1 {
-                tids.sort_by(|&a, &b| tid_cmp(a, b));
-                tids.dedup_by(|a, b| tid_cmp(*a, *b).is_eq());
-            }
-            let m = tids.len();
-            // SAFETY: allocates output TID array in `mcxt`.
-            let dst = unsafe { pg_alloc(mcxt, m.max(1) * size_of::<CItemPointerData>(), 8, false)? }
-                as *mut CItemPointerData;
-            if m > 0 {
-                // SAFETY: `dst` holds `m` entries.
-                unsafe { ptr::copy_nonoverlapping(tids.as_ptr(), dst, m) };
-            }
-            // SAFETY: `n` is valid.
-            unsafe { *n = m as u32 };
-            Ok(dst)
-        })();
-        match res {
-            Ok(dst) => {
-                // SAFETY: unpins `lf` and checks cache budget.
-                unsafe { (*lf).pinned = false };
-                let mut keep = true;
-                let mut eb = SiftErrBuf::zeroed();
-                // SAFETY: commits cache budget via `SIFT_HOST_TRY`.
-                let st = unsafe { r3_b_cache_commit_try(&mut keep, &mut eb) };
-                if !st.is_ok() {
-                    // SAFETY: frees `lf` on error.
-                    unsafe { leaf_free(lf) };
-                    return Err(err_from_buf(st, &eb));
-                }
-                if !keep {
-                    // SAFETY: evicts `lf` when over budget.
-                    unsafe { leaf_free(lf) };
-                }
-                // SAFETY: `out` is valid.
-                unsafe { *out = dst };
-                Ok(())
-            }
-            Err(e) => {
-                // SAFETY: drops half-filled `lf` on error.
-                unsafe { leaf_free(lf) };
-                Err(e)
             }
         }
-    })
+        if tids.len() > 1 {
+            tids.sort_by(|&a, &b| tid_cmp(a, b));
+            tids.dedup_by(|a, b| tid_cmp(*a, *b).is_eq());
+        }
+        let m = tids.len();
+        // SAFETY: allocates output TID array in `mcxt`.
+        let dst = unsafe { pg_alloc(mcxt, m.max(1) * size_of::<CItemPointerData>(), 8, false)? }
+            as *mut CItemPointerData;
+        if m > 0 {
+            // SAFETY: `dst` holds `m` entries.
+            unsafe { ptr::copy_nonoverlapping(tids.as_ptr(), dst, m) };
+        }
+        // SAFETY: `n` is valid.
+        unsafe { *n = m as u32 };
+        Ok(dst)
+    })();
+    match res {
+        Ok(dst) => {
+            // SAFETY: unpins `lf` and checks cache budget.
+            unsafe { (*lf).pinned = false };
+            let mut keep = true;
+            let mut eb = SiftErrBuf::zeroed();
+            // SAFETY: commits cache budget via `SIFT_HOST_TRY`.
+            let st = unsafe { r3_b_cache_commit_try(&mut keep, &mut eb) };
+            if !st.is_ok() {
+                // SAFETY: frees `lf` on error.
+                unsafe { leaf_free(lf) };
+                return Err(err_from_buf(st, &eb));
+            }
+            if !keep {
+                // SAFETY: evicts `lf` when over budget.
+                unsafe { leaf_free(lf) };
+            }
+            // SAFETY: `out` is valid.
+            unsafe { *out = dst };
+            Ok(())
+        }
+        Err(e) => {
+            // SAFETY: drops half-filled `lf` on error.
+            unsafe { leaf_free(lf) };
+            Err(e)
+        }
+    }
 }
 
 /// Callback invoked from `sift_lane_bulkdelete` via C trampoline to collect live records on a page.
@@ -636,10 +631,9 @@ pub unsafe extern "C" fn sift_rs_cwbuf_summary(
         unsafe { wbuf_flush_for_read_impl(index)? };
         // SAFETY: counts all rows in write buffer.
         let nr = unsafe { wbuf_count_rows_impl(index, &*entry, false)? };
-        let mut np: u64 = 0;
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads header page count via `SIFT_HOST_TRY`.
-            unsafe { r3_b_lane_npages_try(index, entry, &mut np, eb) }
+        // SAFETY: reads header page count via `SIFT_HOST_TRY`.
+        let np: u64 = host_out(0, |output, err| unsafe {
+            r3_b_lane_npages_try(index, entry, output, err)
         })?;
         // SAFETY: `nrows` and `npages` are valid.
         unsafe {

@@ -1,5 +1,5 @@
 //! `SIFT_HOST_TRY`-guarded PG leaf adapters for Format 1 connections:
-//! journal recording/creation, dependency/catalog queries, and `sift_cpg_conn_op`
+//! journal recording/creation, dependency/catalog queries, and `cn_op`
 //! (`src/host_pg/f1_pg_parallel_build.c` op 1 + `f1_pg_root_hooks.c`).
 
 use core::ffi::{CStr, c_char, c_void};

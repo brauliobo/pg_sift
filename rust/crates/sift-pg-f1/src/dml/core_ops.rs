@@ -14,7 +14,7 @@ use sift_host::SiftError;
 
 use crate::dml::c_prims::{
     UnlockReleaseBuffer, dir_off, f1_buf, f1_stor_a, f1_stor_b, f1_xact, ptr_at, rd_at, rel_off,
-    sift_dir_version, sift_key_from_tid, sift_key_to_tid, wr_at,
+    sift_dir_version, sift_key_from_tid, wr_at,
 };
 use crate::dml::core_orch::{sift_tbl_page_rec, tbl_rel_impl};
 #[cfg(feature = "testing")]
@@ -971,8 +971,3 @@ pub(crate) use crate::dml::core_fetch::{
     read_wbuf_page_copy_rs, rec_tuple_rs, rowver_init, rowver_tuple_rs, slot_locate_rs,
     store_tuple_free_rs, write_overflow_rs,
 };
-
-#[allow(dead_code)]
-fn _keep_core_refs() {
-    let _ = sift_key_to_tid as unsafe extern "C" fn(u64, *mut CItemPointerData);
-}

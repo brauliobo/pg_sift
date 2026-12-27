@@ -266,21 +266,18 @@ pub(crate) unsafe fn f1_elems_unit_impl(
     // SAFETY: `live` and `absent` hold `nw` words.
     unsafe { ptr::copy_nonoverlapping(live, absent, nw) };
     let mut known = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: `rd`, `src`, `unit`, `absent`, `known`, `eb` are valid.
-        unsafe {
-            r3_a_rd_filter_types_try(
-                rd,
-                src,
-                unit,
-                e.group_id,
-                SIFT_SRC_JT_NONE,
-                absent,
-                &mut known,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: `rd`, `src`, `unit`, `absent`, `known` are valid.
+    unsafe {
+        r3_a_rd_filter_types_try(
+            rd,
+            src,
+            unit,
+            e.group_id,
+            SIFT_SRC_JT_NONE,
+            absent,
+            &mut known,
+        )
+    }?;
     e.absent = if known { absent } else { ptr::null() };
     Ok(())
 }

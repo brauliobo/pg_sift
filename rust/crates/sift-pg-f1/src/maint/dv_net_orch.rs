@@ -1,8 +1,11 @@
 //! Rust orchestration for Format 1 DV settle/fold/rekey and net preagg sidecar maintenance
 //! (`maint/{dvfold,net}.c`).
 
+use crate::pg::mcxt::host_mcxt_reset;
+use crate::seg::seg_core::cseg_close_impl;
+use crate::seg::seg_core::cseg_live_impl;
+use crate::seg::seg_core::cseg_open_impl;
 use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
@@ -10,16 +13,13 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::sift_host_pg_mcxt_reset;
 use crate::ffi_guard;
 use crate::guard::host_try;
 use crate::maint::pick::{SiftDvMoveC, sift_rs_dv_rekey_target};
 use crate::seg::SiftColSegmentC;
 use crate::seg::maint_exports::{sift_rs_cseg_clear_rows, sift_rs_cseg_row_keys};
 use crate::seg::net_exports::{sift_rs_cseg_net_build, sift_rs_cseg_net_due};
-use crate::seg::seg_core_exports::{sift_rs_cseg_close, sift_rs_cseg_live, sift_rs_cseg_open};
 use crate::table::col::gorder::StringInfoDataC;
-use crate::track::SiftTombC;
 
 use crate::bm25::consts::SIFT_SEG_DIRTY;
 use crate::consts::SIFT_MAX_EXTENTS;
@@ -48,15 +48,12 @@ impl DvSettleRs {
         if !self.seg.is_null() {
             let old = self.seg;
             self.seg = ptr::null_mut();
-            host_try(|eb| unsafe { sift_rs_cseg_close(old, eb) })?;
+            unsafe { cseg_close_impl(old) }?;
         }
-        host_try(|eb| unsafe { sift_host_pg_mcxt_reset(self.segcx, eb) })?;
+        unsafe { host_mcxt_reset(self.segcx) }?;
         self.cur_gen = gen_id;
         if let Ok(pos) = self.segs.binary_search_by_key(&gen_id, |e| e.seg_gen) {
-            let mut seg: *mut SiftColSegmentC = ptr::null_mut();
-            host_try(|eb| unsafe {
-                sift_rs_cseg_open(self.index, &self.segs[pos], self.segcx, &mut seg, eb)
-            })?;
+            let seg = unsafe { cseg_open_impl(self.index, &self.segs[pos], self.segcx) }?;
             self.seg = seg;
         }
         Ok(self.seg)
@@ -66,7 +63,7 @@ impl DvSettleRs {
         if !self.seg.is_null() {
             let old = self.seg;
             self.seg = ptr::null_mut();
-            host_try(|eb| unsafe { sift_rs_cseg_close(old, eb) })?;
+            unsafe { cseg_close_impl(old) }?;
         }
         Ok(())
     }
@@ -155,7 +152,7 @@ pub unsafe fn sift_rs_dv_settle_rec_live(
         let nw = ((nrows as usize) + 63) / 64;
         st.mask[..nw].fill(0);
         unsafe { or_bits_cb(rec, st.mask.as_mut_ptr()) };
-        host_try(|eb| unsafe { sift_rs_cseg_live(seg, part, st.live.as_mut_ptr(), eb) })?;
+        unsafe { cseg_live_impl(seg, part, st.live.as_mut_ptr()) }?;
         let any = st.mask[..nw]
             .iter()
             .zip(st.live[..nw].iter())
@@ -227,9 +224,7 @@ pub unsafe fn sift_rs_dv_settle_rec_keys(
             n = nm;
         }
         if n > 0 {
-            host_try(|eb| unsafe {
-                sift_rs_cseg_row_keys(seg, part, st.rows.as_ptr(), n as u32, keys_out, eb)
-            })?;
+            unsafe { sift_rs_cseg_row_keys(seg, part, st.rows.as_ptr(), n as u32, keys_out) }?;
         }
         unsafe { *nkeys_out = n as u32 };
         Ok(())
@@ -241,7 +236,7 @@ pub unsafe fn sift_rs_dv_settle_rec_keys(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_dv_settle_fold_rec(
+pub(crate) unsafe fn sift_rs_dv_settle_fold_rec(
     st_p: *mut c_void,
     seg_gen: u64,
     part: u32,
@@ -251,22 +246,17 @@ pub(crate) unsafe extern "C" fn sift_rs_dv_settle_fold_rec(
     rows_cb: unsafe extern "C" fn(rec: *const c_void, rows: *mut u32),
     rec: *const c_void,
     cleared_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let st = unsafe { &mut *st_p.cast::<DvSettleRs>() };
-        let seg = st.open_part_rows(seg_gen, part, row_lo, span, rows_cb, rec)?;
-        if seg.is_null() {
-            unsafe { *cleared_out = 0 };
-            return Ok(());
-        }
-        let mut cl: i64 = 0;
-        host_try(|eb| unsafe {
-            sift_rs_cseg_clear_rows(seg, part, st.rows.as_ptr(), count, &mut cl, eb)
-        })?;
-        unsafe { *cleared_out = cl.max(0) as u64 };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let st = unsafe { &mut *st_p.cast::<DvSettleRs>() };
+    let seg = st.open_part_rows(seg_gen, part, row_lo, span, rows_cb, rec)?;
+    if seg.is_null() {
+        unsafe { *cleared_out = 0 };
+        return Ok(());
+    }
+    let mut cl: i64 = 0;
+    unsafe { sift_rs_cseg_clear_rows(seg, part, st.rows.as_ptr(), count, &mut cl) }?;
+    unsafe { *cleared_out = cl.max(0) as u64 };
+    Ok(())
 }
 
 /// Splits old extents at `keep_pages` and appends new extents for `sift_col_net_write`.
@@ -333,7 +323,7 @@ pub unsafe fn sift_rs_net_split_extents(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_maint_net_refresh_scan(
+pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
     index: *mut c_void,
     scx: *mut HostMemCtx,
     segs: *const SiftSegEntry,
@@ -345,52 +335,48 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_net_refresh_scan(
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
     switch_cb: unsafe extern "C" fn(cx: *mut HostMemCtx) -> *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let n = nsegs.max(0) as usize;
-        let mut largest = 0u64;
-        for i in 0..n {
-            let e = unsafe { &*segs.add(i) };
-            if e.kind == SIFT_SEG_IMMUTABLE {
-                largest = largest.max(e.ndocs);
-            }
+) -> Result<(), SiftError> {
+    let n = nsegs.max(0) as usize;
+    let mut largest = 0u64;
+    for i in 0..n {
+        let e = unsafe { &*segs.add(i) };
+        if e.kind == SIFT_SEG_IMMUTABLE {
+            largest = largest.max(e.ndocs);
         }
-        for i in 0..n {
-            let e = unsafe { &*segs.add(i) };
-            if e.kind != SIFT_SEG_IMMUTABLE
-                || (e.flags & SIFT_SEG_DIRTY) == 0
-                || e.ndocs.saturating_mul(2) < largest
-            {
-                continue;
-            }
-            let old = unsafe { switch_cb(scx) };
-            let step = (|| -> Result<(), SiftError> {
-                let mut seg: *mut SiftColSegmentC = ptr::null_mut();
-                host_try(|eb| unsafe { sift_rs_cseg_open(index, e, scx, &mut seg, eb) })?;
-                let mut due = false;
-                let mut net: *mut StringInfoDataC = ptr::null_mut();
-                let inner = (|| -> Result<(), SiftError> {
-                    host_try(|eb| unsafe { sift_rs_cseg_net_due(seg, &mut due, eb) })?;
-                    if due {
-                        host_try(|eb| unsafe { sift_rs_cseg_net_build(seg, &mut net, eb) })?;
-                    }
-                    Ok(())
-                })();
-                let cl = host_try(|eb| unsafe { sift_rs_cseg_close(seg, eb) });
-                inner?;
-                cl?;
-                if !net.is_null() {
-                    host_try(|eb| unsafe { write_cb(index, e, net, eb) })?;
+    }
+    for i in 0..n {
+        let e = unsafe { &*segs.add(i) };
+        if e.kind != SIFT_SEG_IMMUTABLE
+            || (e.flags & SIFT_SEG_DIRTY) == 0
+            || e.ndocs.saturating_mul(2) < largest
+        {
+            continue;
+        }
+        let old = unsafe { switch_cb(scx) };
+        let step = (|| -> Result<(), SiftError> {
+            let seg = unsafe { cseg_open_impl(index, e, scx) }?;
+            let mut due = false;
+            let mut net: *mut StringInfoDataC = ptr::null_mut();
+            let inner = (|| -> Result<(), SiftError> {
+                host_try(|eb| unsafe { sift_rs_cseg_net_due(seg, &mut due, eb) })?;
+                if due {
+                    host_try(|eb| unsafe { sift_rs_cseg_net_build(seg, &mut net, eb) })?;
                 }
                 Ok(())
             })();
-            let _ = unsafe { switch_cb(old) };
-            host_try(|eb| unsafe { sift_host_pg_mcxt_reset(scx, eb) })?;
-            step?;
-        }
-        Ok(())
-    })
+            let cl = unsafe { cseg_close_impl(seg) };
+            inner?;
+            cl?;
+            if !net.is_null() {
+                host_try(|eb| unsafe { write_cb(index, e, net, eb) })?;
+            }
+            Ok(())
+        })();
+        let _ = unsafe { switch_cb(old) };
+        unsafe { host_mcxt_reset(scx) }?;
+        step?;
+    }
+    Ok(())
 }
 
 /// Pure-Rust helper checking whether `gen` is in sorted `old_gens[..nold]` and looking up DV rekey target.
@@ -418,6 +404,3 @@ pub(crate) unsafe extern "C" fn sift_rs_dv_rekey_plan(
         1
     }
 }
-
-#[allow(dead_code)]
-fn _keep_types(_: MaybeUninit<SiftTombC>) {}

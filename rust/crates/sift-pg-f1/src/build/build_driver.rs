@@ -27,18 +27,10 @@ use crate::build::{
     sift_test_col_from_index_used, sift_test_col_pick_blocks, sift_test_col_pick_entries,
     sift_test_col_pick_random, sift_test_col_pick_reads, sift_test_col_pick_spool_bytes,
 };
-use crate::col::pg_prim::{CpgCall, cpg_call};
+use crate::col::pg_prim::CpgCall;
 
-use crate::build::btree_reuse::sift_cpg_bt_op;
-use crate::build::pg_build_run::sift_cpg_bld_op;
-
-fn bld_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
-    cpg_call(sift_cpg_bld_op, op, c)
-}
-
-fn bt_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
-    cpg_call(sift_cpg_bt_op, op, c)
-}
+use crate::build::btree_reuse::bt_op;
+use crate::build::pg_build_entry::bld_op;
 
 struct ChosenPlan {
     source: c_int,
@@ -69,13 +61,11 @@ fn choose_plan(
         sift_test_col_pick_random.store(0, Ordering::Relaxed);
         sift_test_col_pick_spool_bytes.store(0, Ordering::Relaxed);
     }
-    let mut init = CpgCall::default();
-    init.p[0] = heap;
-    init.p[1] = index;
-    init.p[2] = info;
-    init.b[0] =
-        sift_col_build_source.load(core::sync::atomic::Ordering::Relaxed) == SIFT_BUILD_SOURCE_HEAP;
-    bt_op(0, &mut init)?;
+    let mut init = CpgCall::default().p(0, heap).p(1, index).p(2, info).b(
+        0,
+        sift_col_build_source.load(core::sync::atomic::Ordering::Relaxed) == SIFT_BUILD_SOURCE_HEAP,
+    );
+    unsafe { bt_op(0, &mut init) }?;
     let (plan_cx, caller, bp, hblks, rows, sp_leaves, early_ret, key_cut) = (
         init.p[3].cast::<HostMemCtx>(),
         init.p[4].cast::<HostMemCtx>(),
@@ -104,11 +94,8 @@ fn choose_plan(
     let mut old_blocks = 0u32;
     let mut old_refusal: *const c_char = ptr::null();
     if !heap_only {
-        let mut o = CpgCall::default();
-        o.p[0] = heap;
-        o.p[1] = index;
-        o.p[2] = info;
-        bt_op(1, &mut o)?;
+        let mut o = CpgCall::default().p(0, heap).p(1, index).p(2, info);
+        unsafe { bt_op(1, &mut o) }?;
         plan.old = o.p[3];
         old_rows = o.u[0];
         old_blocks = o.u[1] as u32;
@@ -136,25 +123,24 @@ fn choose_plan(
     let (mut heap_us, mut heap_mb, mut room_mb) = (0.0, 0.0, 0.0);
 
     if key_cut && !bt_ban {
-        let mut bc = CpgCall::default();
-        bc.p[0] = heap;
-        bc.p[1] = index;
-        bc.p[2] = info;
-        bc.p[3] = caller.cast();
-        bc.u[0] = u64::from(hblks);
-        bc.u[1] = rows;
+        let mut bc = CpgCall::default()
+            .p(0, heap)
+            .p(1, index)
+            .p(2, info)
+            .p(3, caller.cast())
+            .u(0, u64::from(hblks))
+            .u(1, rows);
         bc.u[2] = unsafe { sift_rs_colb_budget(1) } as u64;
         bc.i[0] = i64::from(bp);
         bc.d[0] = old_us;
         bc.d[1] = heap_floor_us;
-        bt_op(2, &mut bc)?;
+        unsafe { bt_op(2, &mut bc) }?;
         btree = bc.p[4];
         plan.bt_owned = btree;
         btrees = bc.p[5].cast();
         if !btree.is_null() {
-            let mut bi = CpgCall::default();
-            bi.p[0] = btree;
-            bt_op(3, &mut bi)?;
+            let mut bi = CpgCall::default().p(0, btree);
+            unsafe { bt_op(3, &mut bi) }?;
             bt_name = bi.p[1].cast();
             bt_reads = f64::from_bits(bi.u[0]);
             bt_rand_reads = f64::from_bits(bi.u[1]);
@@ -215,31 +201,29 @@ fn choose_plan(
                 sp_leaves,
             )
         };
-        let mut say = CpgCall::default();
-        say.p[0] = index;
-        say.p[1] = det_s.cast();
-        say.p[2] = bt_name.cast_mut().cast();
-        say.i[0] = i64::from(plan.source);
-        say.b[0] = no_room;
+        let mut say = CpgCall::default()
+            .p(0, index)
+            .p(1, det_s.cast())
+            .p(2, bt_name.cast_mut().cast())
+            .i(0, i64::from(plan.source))
+            .b(0, no_room);
         say.d[0] = heap_mb;
         say.d[1] = room_mb;
-        bt_op(4, &mut say)?;
+        unsafe { bt_op(4, &mut say) }?;
     }
-    let mut fin = CpgCall::default();
-    fin.p[0] = caller.cast();
-    fin.p[1] = plan_cx.cast();
-    bt_op(5, &mut fin)?;
+    let mut fin = CpgCall::default().p(0, caller.cast()).p(1, plan_cx.cast());
+    unsafe { bt_op(5, &mut fin) }?;
     #[cfg(feature = "testing")]
     sift_test_col_build_source_used.store(plan.source, Ordering::Relaxed);
     Ok(plan)
 }
 
 fn close_plan(plan: &ChosenPlan) -> Result<(), SiftError> {
-    let mut c = CpgCall::default();
-    c.p[0] = plan.old;
-    c.p[1] = plan.cx.cast();
-    c.p[2] = plan.bt_owned;
-    bt_op(6, &mut c)
+    let mut c = CpgCall::default()
+        .p(0, plan.old)
+        .p(1, plan.cx.cast())
+        .p(2, plan.bt_owned);
+    unsafe { bt_op(6, &mut c) }
 }
 
 pub(crate) fn ambuild_impl(
@@ -247,11 +231,8 @@ pub(crate) fn ambuild_impl(
     index: *mut c_void,
     info: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let mut pre = CpgCall::default();
-    pre.p[0] = heap;
-    pre.p[1] = index;
-    pre.p[2] = info;
-    bld_op(0, &mut pre)?;
+    let mut pre = CpgCall::default().p(0, heap).p(1, index).p(2, info);
+    unsafe { bld_op(0, &mut pre) }?;
     let (heap_only, chosen, scoped, is_concurrent, journal_empty, par_workers) = (
         pre.b[0],
         pre.b[1],
@@ -264,36 +245,30 @@ pub(crate) fn ambuild_impl(
     let mut res: *mut c_void = ptr::null_mut();
     let run_res = (|| -> Result<(), SiftError> {
         if plan.source == COLB_OLD {
-            let mut ob = CpgCall::default();
-            ob.p[0] = heap;
-            ob.p[1] = index;
-            ob.p[2] = plan.old;
-            bt_op(7, &mut ob)?;
+            let mut ob = CpgCall::default().p(0, heap).p(1, index).p(2, plan.old);
+            unsafe { bt_op(7, &mut ob) }?;
             res = ob.p[3];
         } else if plan.source == COLB_BTREE && plan.participants > 1 {
-            let mut pb = CpgCall::default();
-            pb.p[0] = heap;
-            pb.p[1] = index;
-            pb.p[2] = info;
-            pb.p[3] = plan.btree;
-            pb.i[0] = i64::from(plan.participants - 1);
-            bt_op(8, &mut pb)?;
+            let mut pb = CpgCall::default()
+                .p(0, heap)
+                .p(1, index)
+                .p(2, info)
+                .p(3, plan.btree)
+                .i(0, i64::from(plan.participants - 1));
+            unsafe { bt_op(8, &mut pb) }?;
             res = pb.p[4];
         } else if plan.source == COLB_HEAP && par_workers > 0 && !journal_empty {
-            let mut p = CpgCall::default();
-            p.p[0] = heap;
-            p.p[1] = index;
-            p.p[2] = info;
-            bld_op(1, &mut p)?;
+            let mut p = CpgCall::default().p(0, heap).p(1, index).p(2, info);
+            unsafe { bld_op(1, &mut p) }?;
             res = p.p[3];
         }
         if res.is_null() {
-            let mut ser = CpgCall::default();
-            ser.p[0] = heap;
-            ser.p[1] = index;
-            ser.p[2] = info;
-            ser.p[3] = plan.btree;
-            bld_op(2, &mut ser)?;
+            let mut ser = CpgCall::default()
+                .p(0, heap)
+                .p(1, index)
+                .p(2, info)
+                .p(3, plan.btree);
+            unsafe { bld_op(2, &mut ser) }?;
             res = ser.p[4];
         }
         Ok(())
@@ -302,15 +277,18 @@ pub(crate) fn ambuild_impl(
     run_res?;
     cl?;
 
-    let mut post = CpgCall::default();
-    post.p[0] = heap;
-    post.p[1] = index;
-    post.p[2] = info;
-    post.b[0] = scoped;
-    post.b[1] = is_concurrent;
-    post.b[2] = chosen;
-    post.i[0] = i64::from(SIFT_CHOICE_AUTO | SIFT_CHOICE_ADVICE | SIFT_CHOICE_CAP);
-    post.i[1] = pre.i[1];
-    bld_op(3, &mut post)?;
+    let mut post = CpgCall::default()
+        .p(0, heap)
+        .p(1, index)
+        .p(2, info)
+        .b(0, scoped)
+        .b(1, is_concurrent)
+        .b(2, chosen)
+        .i(
+            0,
+            i64::from(SIFT_CHOICE_AUTO | SIFT_CHOICE_ADVICE | SIFT_CHOICE_CAP),
+        )
+        .i(1, pre.i[1]);
+    unsafe { bld_op(3, &mut post) }?;
     Ok(res)
 }

@@ -46,10 +46,8 @@ pub unsafe extern "C" fn sift_rs_scope_fill_expand(
             let mut cap = unsafe { *cap_io };
             if n == cap {
                 if cap >= max_entries {
-                    crate::guard::host_try(|peb| {
-                        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_refuse_entries`.
-                        unsafe { sift_r3_scope_refuse_entries(max_entries, peb) }
-                    })?;
+                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_refuse_entries`.
+                    unsafe { sift_r3_scope_refuse_entries(max_entries) }?;
                 }
                 cap = cap.saturating_mul(2).max(1024).min(max_entries);
                 let row_bytes = (cap as usize) * core::mem::size_of::<u32>();

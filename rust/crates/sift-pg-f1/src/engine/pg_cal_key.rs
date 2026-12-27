@@ -4,13 +4,13 @@ use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::abi::src::SiftVecC;
 use crate::abi::ws::SIFT_AGG_MAX_COLS;
-use crate::amscan::pg_ops::{call1_infallible, status_from_res};
+use crate::amscan::pg_ops::call1_infallible;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::engine::preagg_orch::{PredHostCbs, SiftF1PredC, SiftSrcHistC};
 use crate::engine::{
@@ -283,63 +283,57 @@ pub(crate) unsafe fn sift_cpg_f1_cal_key_vec(
     ck: *mut c_void,
     n: c_int,
     out: *mut *mut SiftVecC,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    status_from_res(
-        (|| -> Result<(), SiftError> {
-            let k = unsafe { &mut *ck.cast::<SiftF1CalKeyC>() };
-            let mut bs: CSiftBatchSel = unsafe { MaybeUninit::zeroed().assume_init() };
-            bs.n_raw = n as u16;
-            bs.n_active = n as u16;
-            bs.all_active = true;
-            for i in 0..n as usize {
-                bs.mask[i >> 6] |= 1u64 << (i & 63);
-            }
-            let in_v = calendar_input(k.in_buf.cast(), k.valid.as_mut_ptr(), n as u16);
-            let inp: [*const SiftVecC; 1] = [&in_v];
-            if !k.x.is_null() {
-                let mut rd = SiftF1APgReq::sub(1)
-                    .i(1, 1)
-                    .i(2, 6)
-                    .p(0, k.x)
-                    .p(1, inp.as_ptr().cast_mut().cast())
-                    .p(2, ptr::from_ref(&bs).cast_mut().cast())
-                    .p(3, ptr::addr_of_mut!(k.out).cast())
-                    .b(0, true);
-                unsafe { f1a2_try(3, &mut rd)? };
-            } else {
-                let mut rdb = SiftF1APgReq::sub(1)
-                    .i(1, 1)
-                    .i(2, 7)
-                    .p(0, k.bin.as_mut_ptr().cast())
-                    .p(1, ptr::from_ref(&bs).cast_mut().cast())
-                    .p(2, ptr::from_ref(&in_v).cast_mut().cast())
-                    .p(3, k.out.data)
-                    .b(1, true);
-                unsafe { f1a2_try(3, &mut rdb)? };
-                k.out.valid = k.valid;
-                k.out.vec = SiftVecC {
-                    data: k.out.data,
-                    valid: k.out.valid.as_mut_ptr(),
-                    sel: ptr::null_mut(),
-                    len: bs.n_raw,
-                    all_valid: false,
-                    dense: true,
-                    r#type: SVEC_I64 as c_int,
-                    scale: 0,
-                    dict: ptr::null(),
-                    nan: ptr::null(),
-                    typid: 0,
-                    typlen: 0,
-                    typbyval: false,
-                };
-            }
-            k.valid = [0; SIFT_VEC_WORDS];
-            unsafe { *out = ptr::addr_of_mut!(k.out.vec) };
-            Ok(())
-        })(),
-        eb,
-    )
+) -> Result<(), SiftError> {
+    let k = unsafe { &mut *ck.cast::<SiftF1CalKeyC>() };
+    let mut bs: CSiftBatchSel = unsafe { MaybeUninit::zeroed().assume_init() };
+    bs.n_raw = n as u16;
+    bs.n_active = n as u16;
+    bs.all_active = true;
+    for i in 0..n as usize {
+        bs.mask[i >> 6] |= 1u64 << (i & 63);
+    }
+    let in_v = calendar_input(k.in_buf.cast(), k.valid.as_mut_ptr(), n as u16);
+    let inp: [*const SiftVecC; 1] = [&in_v];
+    if !k.x.is_null() {
+        let mut rd = SiftF1APgReq::sub(1)
+            .i(1, 1)
+            .i(2, 6)
+            .p(0, k.x)
+            .p(1, inp.as_ptr().cast_mut().cast())
+            .p(2, ptr::from_ref(&bs).cast_mut().cast())
+            .p(3, ptr::addr_of_mut!(k.out).cast())
+            .b(0, true);
+        unsafe { f1a2_try(3, &mut rd)? };
+    } else {
+        let mut rdb = SiftF1APgReq::sub(1)
+            .i(1, 1)
+            .i(2, 7)
+            .p(0, k.bin.as_mut_ptr().cast())
+            .p(1, ptr::from_ref(&bs).cast_mut().cast())
+            .p(2, ptr::from_ref(&in_v).cast_mut().cast())
+            .p(3, k.out.data)
+            .b(1, true);
+        unsafe { f1a2_try(3, &mut rdb)? };
+        k.out.valid = k.valid;
+        k.out.vec = SiftVecC {
+            data: k.out.data,
+            valid: k.out.valid.as_mut_ptr(),
+            sel: ptr::null_mut(),
+            len: bs.n_raw,
+            all_valid: false,
+            dense: true,
+            r#type: SVEC_I64 as c_int,
+            scale: 0,
+            dict: ptr::null(),
+            nan: ptr::null(),
+            typid: 0,
+            typlen: 0,
+            typbyval: false,
+        };
+    }
+    k.valid = [0; SIFT_VEC_WORDS];
+    unsafe { *out = ptr::addr_of_mut!(k.out.vec) };
+    Ok(())
 }
 
 unsafe fn cal_test_at(t: &SiftF1CalTestC, v: i64, isnull: bool) -> Result<bool, SiftError> {

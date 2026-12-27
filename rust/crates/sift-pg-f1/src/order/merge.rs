@@ -1,10 +1,13 @@
 //! Format 1 key-cut streaming merge (`src/col/f1/order/order.c` part 2: `sift_colk_merge`).
 
+use crate::common::host_out;
+use crate::pg::mcxt::host_mcxt_reset;
+use crate::seg::seg_core_exports::cseg_live_rows;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::bm::{
@@ -25,7 +28,6 @@ use crate::order::{
 use crate::seg::SiftColSegmentC;
 use crate::seg::dict::cseg_dict_release_impl;
 use crate::seg::maint::decode_unit_impl;
-use crate::seg::seg_core_exports::sift_rs_cseg_live_rows;
 use crate::seg_write::ColSegWriter as SiftColSegWriterC;
 use crate::table::col::api::SiftColSchema;
 
@@ -146,11 +148,8 @@ impl MergeSrc {
                         && inp.bounded
                         && prev.is_none()
                     {
-                        let mut fu = 0u32;
-                        crate::guard::host_try(|eb| {
-                            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_ord_first_unit`.
-                            unsafe { sift_r3_ord_first_unit(&self.ctx, inp.seg, lo, &mut fu, eb) }
-                        })?;
+                        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_ord_first_unit`.
+                        let fu = unsafe { sift_r3_ord_first_unit(&self.ctx, inp.seg, lo) }?;
                         inp.next_unit = fu;
                     }
                     // SAFETY: `inp.seg` is valid and non-null per caller contract.
@@ -185,11 +184,8 @@ impl MergeSrc {
                         (*b).keyed = true;
                         (*b).unsorted = true;
                     }
-                    let mut live_rows = 0u64;
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_live_rows`.
-                        unsafe { sift_rs_cseg_live_rows(inp.seg, &mut live_rows, eb) }
-                    })?;
+                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_live_rows`.
+                    let live_rows = unsafe { cseg_live_rows(inp.seg) }?;
                     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cbatch_reserve`.
                     unsafe { sift_cbatch_reserve(b, live_rows as u32) };
                     // SAFETY: `inp.seg` is valid and non-null per caller contract.
@@ -213,15 +209,11 @@ impl MergeSrc {
                         // SAFETY: `one` is valid and non-null per caller contract.
                         let nr = unsafe { (*one).nrows };
                         for r in 0..nr {
-                            crate::guard::host_try(|eb| {
-                                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_ord_batch_add_from`.
-                                unsafe { sift_r3_ord_batch_add_from(b, one, r, eb) }
-                            })?;
+                            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_ord_batch_add_from`.
+                            unsafe { sift_r3_ord_batch_add_from(b, one, r) }?;
                         }
                         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_reset`.
-                        crate::guard::host_try(|eb| unsafe {
-                            sift_r3_mcxt_reset(self.scratch, eb)
-                        })?;
+                        unsafe { host_mcxt_reset(self.scratch) }?;
                     }
                     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_free`.
                     unsafe { crate::table::host_helpers::host_free(one.cast()) };
@@ -471,13 +463,8 @@ impl MergeSrc {
         if let Some(ref lo) = self.lo
             && self.inputs_vec[idx].bounded
         {
-            let mut fu = 0u32;
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_ord_first_unit`.
-                unsafe {
-                    sift_r3_ord_first_unit(&self.ctx, self.inputs_vec[idx].seg, lo, &mut fu, eb)
-                }
-            })?;
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_ord_first_unit`.
+            let fu = unsafe { sift_r3_ord_first_unit(&self.ctx, self.inputs_vec[idx].seg, lo) }?;
             self.inputs_vec[idx].next_unit = fu;
         }
         // SAFETY: `self.inputs_vec` is valid and within bounds per caller contract.
@@ -486,18 +473,15 @@ impl MergeSrc {
             return Ok(());
         }
         let mut head = BoundKeyC::default();
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_ord_unit_head`.
-            unsafe {
-                sift_r3_ord_unit_head(
-                    &self.ctx,
-                    self.inputs_vec[idx].seg,
-                    self.inputs_vec[idx].next_unit,
-                    &mut head,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_ord_unit_head`.
+        unsafe {
+            sift_r3_ord_unit_head(
+                &self.ctx,
+                self.inputs_vec[idx].seg,
+                self.inputs_vec[idx].next_unit,
+                &mut head,
+            )
+        }?;
         self.inputs_vec[idx].head = head;
         if let Some(ref hi) = self.hi
             && self.inputs_vec[idx].bounded
@@ -749,10 +733,9 @@ pub(crate) unsafe fn colk_merge_rs(
         }
         if nslices > 1 {
             let mut nb = 0u64;
-            let mut bk: *mut BoundKeyC = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_ord_slice_bounds`.
-                unsafe { sift_r3_ord_slice_bounds(&ctx, seg, n, &mut nb, &mut bk, eb) }
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_ord_slice_bounds`.
+            let bk: *mut BoundKeyC = host_out(ptr::null_mut(), |output, err| unsafe {
+                sift_r3_ord_slice_bounds(&ctx, seg, n, &mut nb, output, err)
             })?;
             if nb == 0 {
                 return Ok(0);
@@ -778,11 +761,8 @@ pub(crate) unsafe fn colk_merge_rs(
         for i in 0..n_usize {
             // SAFETY: `stream.add` is valid and within bounds per caller contract.
             if !unsafe { *stream.add(i) } {
-                let mut lr = 0u64;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_live_rows`.
-                    unsafe { sift_rs_cseg_live_rows(*seg.add(i), &mut lr, eb) }
-                })?;
+                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_live_rows`.
+                let lr = unsafe { cseg_live_rows(*seg.add(i)) }?;
                 loose += lr;
             }
         }
@@ -855,8 +835,6 @@ pub(crate) unsafe fn colk_merge_rs(
     res
 }
 
-/// FFI entrypoint for `sift_colk_merge` (null cutter callback).
-///
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
@@ -883,18 +861,15 @@ pub(crate) unsafe fn sift_rs_colk_merge(
     sorted: *mut c_void,
     inputs: *mut SiftMemTrackerC,
     out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let units = unsafe {
-            colk_merge_rs(
-                w, ent, seg, n, freeze, freeze_arg, schema, leaf, nleaf, unit_rows, memory_kb, cx,
-                None, cutarg, slice, nslices, unit_base, stream, win, sorted, inputs,
-            )?
-        };
-        unsafe { *out = units };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let units = unsafe {
+        colk_merge_rs(
+            w, ent, seg, n, freeze, freeze_arg, schema, leaf, nleaf, unit_rows, memory_kb, cx,
+            None, cutarg, slice, nslices, unit_base, stream, win, sorted, inputs,
+        )?
+    };
+    unsafe { *out = units };
+    Ok(())
 }
 
 #[inline]

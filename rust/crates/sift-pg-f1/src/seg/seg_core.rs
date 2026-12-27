@@ -1,6 +1,7 @@
 //! Format 1 column segment core reader (`src/col/f1/seg/seg.c` part 1:
 //! `seg_read`, `sift_cseg_open/close`, unit directory/read/view/plan, directory helpers, liveness).
 
+use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -104,10 +105,8 @@ pub(crate) unsafe fn seg_read_impl(
 ) -> Result<(), SiftError> {
     if head_cached() {
         let mut copied = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks header mirror cache first.
-            unsafe { sift_rs_seg_mirror_copy(seg, off, len, dst.cast(), &mut copied, eb) }
-        })?;
+        // SAFETY: checks header mirror cache first.
+        unsafe { sift_rs_seg_mirror_copy(seg, off, len, dst.cast(), &mut copied) }?;
         if copied {
             return Ok(());
         }
@@ -388,10 +387,8 @@ pub(crate) unsafe fn cseg_open_impl(
     if i32::from(er.format) < SIFT_COL_FORMAT_MIN_READ
         || i32::from(er.format) > SIFT_COL_FORMAT_MAX_READ
     {
-        crate::guard::host_try(|eb| {
-            // SAFETY: reports PG format mismatch error via `SIFT_HOST_TRY`.
-            unsafe { sift_r3_format_error(index, i32::from(er.format), eb) }
-        })?;
+        // SAFETY: reports PG format mismatch error via `SIFT_HOST_TRY`.
+        unsafe { sift_r3_format_error(index, i32::from(er.format)) }?;
     }
     // SAFETY: switches to `mcxt` for segment allocation and header read.
     let old = unsafe { sift_r3_mcxt_switch(mcxt) };
@@ -411,10 +408,9 @@ pub(crate) unsafe fn cseg_open_impl(
         sr.priv_ptr = pv;
 
         let mut used = 0u32;
-        let mut hdr: *mut SiftSegHeaderDataC = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads segment header page.
-            unsafe { sift_r3_seg_read_header_used(index, entry, &mut used, &mut hdr, eb) }
+        // SAFETY: reads segment header page.
+        let hdr: *mut SiftSegHeaderDataC = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_r3_seg_read_header_used(index, entry, &mut used, output, err)
         })?;
         sr.hdr = hdr;
         // SAFETY: `hdr` is valid and properly aligned per caller contract.
@@ -452,10 +448,8 @@ pub(crate) unsafe fn cseg_open_impl(
                 "Sections do not tile the {size}-byte stream."
             )));
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: attaches header mirror if present.
-            unsafe { sift_rs_seg_mirror_attach(seg, used as usize, eb) }
-        })?;
+        // SAFETY: attaches header mirror if present.
+        unsafe { sift_rs_seg_mirror_attach(seg, used as usize) }?;
 
         let mut head: *const SegHeadC = if head_cached() {
             // SAFETY: checks backend head cache.
@@ -464,18 +458,9 @@ pub(crate) unsafe fn cseg_open_impl(
             ptr::null()
         };
         if head.is_null() {
-            let mut cx: *mut HostMemCtx = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                // SAFETY: creates small context under `mcxt`.
-                unsafe {
-                    sift_r3_mcxt_create(
-                        mcxt,
-                        c"sift cache segment head".as_ptr(),
-                        true,
-                        &mut cx,
-                        eb,
-                    )
-                }
+            // SAFETY: creates small context under `mcxt`.
+            let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
+                sift_r3_mcxt_create(mcxt, c"sift cache segment head".as_ptr(), true, output, err)
             })?;
             // SAFETY: parses head into `cx`.
             let hd = unsafe { head_read(seg, cx)? };
@@ -524,7 +509,7 @@ pub(crate) unsafe fn cseg_open_impl(
             ));
         }
         // SAFETY: initializes `pv->live` and calls `sift_live_check`.
-        crate::guard::host_try(|eb| unsafe { sift_r3_live_init_check(seg, eb) })?;
+        unsafe { sift_r3_live_init_check(seg) }?;
         let nterms = h.nterms as usize;
         // SAFETY: allocates per-leaf lazy cache arrays in `mcxt`.
         unsafe {
@@ -543,7 +528,7 @@ pub(crate) unsafe fn cseg_open_impl(
 
 pub(crate) unsafe fn cseg_close_impl(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     // SAFETY: releases pinned live page buffer if valid.
-    crate::guard::host_try(|eb| unsafe { sift_r3_release_live_pin(seg, eb) })?;
+    unsafe { sift_r3_release_live_pin(seg) }?;
     // SAFETY: releases stream dictionary contexts.
     unsafe { cseg_dict_release_impl(seg)? };
     // SAFETY: releases stream reader buffer pin.
@@ -782,10 +767,9 @@ pub(crate) unsafe fn unit_stored_dirty(
     }
     // SAFETY: `s.sbdir.add` is valid and within bounds per caller contract.
     let idx = unsafe { (*s.sbdir.add(u as usize)).id } - sb_lo;
-    let mut b = 0u8;
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads dirty byte from LIVE page.
-        unsafe { sift_r3_live_byte_kept(seg, idx / 8, &mut b, eb) }
+    // SAFETY: reads dirty byte from LIVE page.
+    let b = host_out(0u8, |output, err| unsafe {
+        sift_r3_live_byte_kept(seg, idx / 8, output, err)
     })?;
     Ok(((b >> (idx % 8)) & 1) != 0)
 }
@@ -820,10 +804,8 @@ pub(crate) unsafe fn cseg_live_impl(
     let nw = crate::seg::net::col_nwords(n) as u32;
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `unit_stored_dirty`.
     if unsafe { unit_stored_dirty(seg, u)? } {
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads live bits from LIVE pages.
-            unsafe { sift_r3_live_bits(seg, r.rank_base, n, bits, nw, eb) }
-        })?;
+        // SAFETY: reads live bits from LIVE pages.
+        unsafe { sift_r3_live_bits(seg, r.rank_base, n, bits, nw) }?;
     } else {
         // SAFETY: `bits` has `nw` words.
         unsafe {

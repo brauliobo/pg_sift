@@ -1,6 +1,7 @@
 //! Format 1 segment superunits, key groups, page masks, and superblock spans
 //! (`seg/pagg.c` part 2 cutover).
 
+use crate::seg::seg_core::seg_read_impl;
 use core::mem::size_of;
 use core::ptr;
 
@@ -14,7 +15,7 @@ use crate::common::align8_u64;
 use crate::core::SIFT_PAGEMASK_WORDS;
 use crate::pagg::types::SiftCSuperLeafC;
 use crate::seg::pagg::{seg_pagg_header_impl, seg_unit_blob_part};
-use crate::seg::{SiftColSegmentC, seg_corrupt, seg_sec_ref, sift_r3_seg_read};
+use crate::seg::{SiftColSegmentC, seg_corrupt, seg_sec_ref};
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef};
 use crate::table::host_helpers::{host_alloc, host_free};
 
@@ -95,10 +96,8 @@ pub(crate) unsafe fn super_header(
         // SAFETY: allocates `SuperHeaderC` in `s.mcxt`.
         let h: *mut SuperHeaderC =
             unsafe { host_alloc(s.mcxt, size_of::<SuperHeaderC>(), 8, false) }.cast();
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads `SuperHeaderC`.
-            unsafe { sift_r3_seg_read(seg, base, size_of::<SuperHeaderC>(), h.cast(), eb) }
-        })?;
+        // SAFETY: reads `SuperHeaderC`.
+        unsafe { seg_read_impl(seg, base, size_of::<SuperHeaderC>(), h.cast()) }?;
         // SAFETY: `h` is valid.
         let hr = unsafe { &*h };
         let keyed = hr.magic == SUPER_KMAGIC;
@@ -153,18 +152,15 @@ pub(crate) unsafe fn super_header(
             let total_raw = bytes_g + 8 + nsu * 8;
             // SAFETY: allocates group metadata buffer in `s.mcxt`.
             let raw: *mut u8 = unsafe { host_alloc(s.mcxt, total_raw, 8, false) }.cast();
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads group arrays from stream.
-                unsafe {
-                    sift_r3_seg_read(
-                        seg,
-                        base + (size_of::<SuperHeaderC>() as u64),
-                        total_raw,
-                        raw.cast(),
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: reads group arrays from stream.
+            unsafe {
+                seg_read_impl(
+                    seg,
+                    base + (size_of::<SuperHeaderC>() as u64),
+                    total_raw,
+                    raw.cast(),
+                )
+            }?;
             // SAFETY: `raw + bytes_g` is 8-aligned (`nsu * 8`) and holds repeated fan `u64`.
             let rep_fan = unsafe { *raw.add(bytes_g).cast::<u64>() };
             if rep_fan != u64::from(hr.fan) {
@@ -490,15 +486,7 @@ pub(crate) unsafe fn unit_pagemasks_impl(
         + super_pm_off(hr)
         + u64::from(first) * (SIFT_PAGEMASK_WORDS as u64) * 8;
     // SAFETY: reads `n * SIFT_PAGEMASK_WORDS * 8` bytes into `pm`.
-    crate::guard::host_try(|eb| unsafe {
-        sift_r3_seg_read(
-            seg,
-            off,
-            (n as usize) * SIFT_PAGEMASK_WORDS * 8,
-            pm.cast(),
-            eb,
-        )
-    })
+    unsafe { seg_read_impl(seg, off, (n as usize) * SIFT_PAGEMASK_WORDS * 8, pm.cast()) }
 }
 
 pub(crate) unsafe fn super_at_impl(

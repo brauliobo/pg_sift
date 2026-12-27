@@ -1,4 +1,5 @@
 use super::*;
+use crate::common::host_out;
 
 /// C-ABI FFI entrypoint.
 ///
@@ -14,10 +15,9 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_read(
     ffi_guard!(err, {
         // SAFETY: `impl_ptr` and `vec` are valid.
         let r = unsafe { &mut *(impl_ptr as *mut SiftF1IdxC) };
-        let mut lane_n: u32 = 0;
-        crate::guard::host_try(|eb| {
-            // SAFETY: `r.unit`, `lane_n`, `eb` are valid.
-            unsafe { r3_a_col_lane_n_try(&r.unit, leaf, &mut lane_n, eb) }
+        // SAFETY: `r.unit`, `lane_n` are valid.
+        let lane_n: u32 = host_out(0, |output, err| unsafe {
+            r3_a_col_lane_n_try(&r.unit, leaf, output, err)
         })?;
         let idx = leaf as usize;
         // SAFETY: `r.buf[idx]` is valid.
@@ -146,21 +146,9 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_filter_text(
             unsafe { *out = false };
             return Ok(());
         }
-        let mut handled = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: `r.unit`, `c`, `bits`, `handled`, `eb` are valid.
-            unsafe {
-                r3_a_col_unit_filter_inline_text_try(
-                    &r.unit,
-                    leaf,
-                    op,
-                    c,
-                    negate,
-                    bits,
-                    &mut handled,
-                    eb,
-                )
-            }
+        // SAFETY: `r.unit`, `c`, `bits`, `handled` are valid.
+        let handled = host_out(false, |output, err| unsafe {
+            r3_a_col_unit_filter_inline_text_try(&r.unit, leaf, op, c, negate, bits, output, err)
         })?;
         if !handled {
             // SAFETY: `out` is valid.
@@ -251,7 +239,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_zone(
         // SAFETY: zero-init `SiftColZoneC`.
         let mut cz: SiftColZoneC = unsafe { core::mem::zeroed() };
         crate::guard::host_try(|eb| {
-            // SAFETY: `r.unit`, `cz`, `eb` are valid.
+            // SAFETY: `r.unit`, `cz` are valid.
             unsafe { r3_a_col_zone_try(&r.unit, leaf, &mut cz, eb) }
         })?;
         // SAFETY: `z` is valid writable memory.
@@ -424,11 +412,8 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_split(
     ffi_guard!(err, {
         // SAFETY: `impl_ptr` is valid.
         let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
-        crate::guard::host_try(|eb| {
-            // SAFETY: `r.cs`, `r.unit`, `eb` are valid.
-            unsafe { r3_a_col_unit_split_try(r.cs, &r.unit, eb) }
-        })?;
-        Ok(())
+        // SAFETY: `r.cs`, `r.unit` are valid.
+        unsafe { r3_a_col_unit_split_try(r.cs, &r.unit) }
     })
 }
 
@@ -444,12 +429,10 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_unit_except(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: caller provides valid pointers.
-            unsafe {
-                r3_a_col_unit_except_try(&(*(impl_ptr as *const SiftF1IdxC)).unit, leaf, out, eb)
-            }
-        })?;
+        // SAFETY: caller provides valid pointers.
+        unsafe {
+            r3_a_col_unit_except_try(&raw mut (*(impl_ptr as *mut SiftF1IdxC)).unit, leaf, out)
+        }?;
         Ok(())
     })
 }
@@ -466,17 +449,10 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_unit_keeps_except(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: caller provides valid pointers.
-            unsafe {
-                r3_a_col_unit_keeps_except_try(
-                    &(*(impl_ptr as *const SiftF1IdxC)).unit,
-                    leaf,
-                    out,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: caller provides valid pointers.
+        unsafe {
+            r3_a_col_unit_keeps_except_try(&(*(impl_ptr as *const SiftF1IdxC)).unit, leaf, out)
+        }?;
         Ok(())
     })
 }
@@ -519,18 +495,10 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_unit_hll(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: caller provides valid pointers.
-            unsafe {
-                r3_a_col_unit_hll_try(
-                    &(*(impl_ptr as *const SiftF1IdxC)).unit,
-                    leaf,
-                    blob,
-                    out,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: caller provides valid pointers.
+        unsafe {
+            r3_a_col_unit_hll_try(&(*(impl_ptr as *const SiftF1IdxC)).unit, leaf, blob, out)
+        }?;
         Ok(())
     })
 }
@@ -585,7 +553,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_seg_count(
             return Ok(());
         }
         crate::guard::host_try(|eb| {
-            // SAFETY: `r.unit`, `c`, `rows`, `out`, `eb` are valid.
+            // SAFETY: `r.unit`, `c`, `rows`, `out` are valid.
             unsafe { r3_a_col_unit_seg_count_try(&r.unit, leaf, op, c, rows, out, eb) }
         })?;
         Ok(())
@@ -613,7 +581,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_seg_elem_count(
             return Ok(());
         }
         crate::guard::host_try(|eb| {
-            // SAFETY: `r.unit`, `p`, `rows`, `out`, `eb` are valid.
+            // SAFETY: `r.unit`, `p`, `rows`, `out` are valid.
             unsafe { r3_a_col_unit_seg_elems_try(&r.unit, p, rows, out, eb) }
         })?;
         Ok(())
@@ -645,8 +613,10 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_seg_range_count(
             return Ok(());
         }
         crate::guard::host_try(|eb| {
-            // SAFETY: `r.unit`, `range`, `cx`, `rows`, `read`, `out`, `eb` are valid.
-            unsafe { r3_a_col_unit_seg_range_try(&r.unit, leaf, range, cx, rows, read, out, eb) }
+            // SAFETY: `r.unit`, `range`, `cx`, `rows`, `read`, `out` are valid.
+            unsafe {
+                r3_a_col_unit_seg_range_try(&r.unit, leaf, range.cast(), cx, rows, read, out, eb)
+            }
         })?;
         Ok(())
     })

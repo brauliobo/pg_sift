@@ -1,6 +1,5 @@
 //! Live C-ABI cutover for `src/col/f1/store_prune.c`.
 
-use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -88,11 +87,8 @@ unsafe fn set_entry(
     for i in 0..nranges {
         // SAFETY: zero-init `SiftSrcBoundC` array.
         let mut bd: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = unsafe { core::mem::zeroed() };
-        let mut nb: c_int = 0;
-        // SAFETY: `quals`, `bd`, `nb`, `eb` are valid.
-        host_try(|eb| unsafe {
-            r3_a_srcfold_range_try(quals, set, i, bd.as_mut_ptr(), &mut nb, eb)
-        })?;
+        // SAFETY: `quals`, `bd`, `nb` are valid.
+        let nb = unsafe { r3_a_srcfold_range_try(quals, set, i, bd.as_mut_ptr()) }?;
         // SAFETY: allocates in `CurrentMemoryContext`.
         let ands = unsafe {
             pg_alloc(
@@ -187,7 +183,7 @@ unsafe fn bind_bound(s: *mut SiftF1SrcC, scan: &SiftF1ScanC) {
         {
             // SAFETY: `s->src` is a valid `SiftF1Idx*`.
             unsafe {
-                r3_a_col_set_bound(sift_f1_idx_colsource((*s).src), l.id, scan.bound);
+                r3_a_col_set_bound(sift_f1_idx_colsource((*s).src), l.id, scan.bound.cast());
             }
             return;
         }
@@ -208,9 +204,8 @@ pub(crate) unsafe fn f1_src_prune_begin_impl(
             (*sp).r#in.is_table,
         )
     };
-    let mut nsb: u32 = 0;
-    // SAFETY: `rd`, `src`, `nsb`, `eb` are valid.
-    host_try(|eb| unsafe { r3_a_rd_nsb_try(rd, src, &mut nsb, eb) })?;
+    // SAFETY: `rd`, `src`, `nsb` are valid.
+    let nsb = unsafe { r3_a_rd_nsb_try(rd, src) }?;
     let cap = SIFT_SRC_MAX_BOUNDS + SIFT_SRC_MAX_SETS + (scan.nprunes.max(0) as usize);
     // SAFETY: allocates in `CurrentMemoryContext`.
     let prune =
@@ -222,8 +217,8 @@ pub(crate) unsafe fn f1_src_prune_begin_impl(
     let mut bound: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = unsafe { core::mem::zeroed() };
     let mut nb: c_int = 0;
     if !quals.is_null() {
-        // SAFETY: `quals`, `bound`, `nb`, `eb` are valid.
-        host_try(|eb| unsafe { r3_a_srcfold_bounds_try(quals, bound.as_mut_ptr(), &mut nb, eb) })?;
+        // SAFETY: `quals`, `bound`, `nb` are valid.
+        nb = unsafe { r3_a_srcfold_bounds_try(quals, bound.as_mut_ptr()) }?;
     }
     let mut np: c_int = 0;
     for b in bound.iter().take(nb.max(0) as usize) {
@@ -270,8 +265,8 @@ pub(crate) unsafe fn f1_src_prune_begin_impl(
         let r = unsafe { &*scan.range };
         (r.sb_lo, r.sb_hi.min(nsb))
     };
-    // SAFETY: `rd`, `src`, `prune`, `eb` are valid.
-    host_try(|eb| unsafe { r3_a_rd_begin_try(rd, src, sb_lo, sb_hi, prune, np, eb) })
+    // SAFETY: `rd`, `src`, `prune` are valid.
+    unsafe { r3_a_rd_begin_try(rd, src, sb_lo, sb_hi, prune, np) }
 }
 
 pub(crate) unsafe fn f1_source_range_impl(
@@ -298,22 +293,11 @@ pub(crate) unsafe fn f1_source_range_impl(
             "a Format 1 source of relation {indexoid} begins a range of another view or sink, or before its last range ended"
         )));
     }
-    let mut nsb: u32 = 0;
-    // SAFETY: `rd`, `src`, `nsb`, `eb` are valid.
-    host_try(|eb| unsafe { r3_a_rd_nsb_try(rd, src, &mut nsb, eb) })?;
-    // SAFETY: `rd`, `src`, `prune`, `eb` are valid.
+    // SAFETY: `rd`, `src`, `nsb` are valid.
+    let nsb = unsafe { r3_a_rd_nsb_try(rd, src) }?;
+    // SAFETY: `rd`, `src`, `prune` are valid.
     // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-    host_try(|eb| unsafe {
-        r3_a_rd_begin_try(
-            rd,
-            src,
-            range.sb_lo,
-            range.sb_hi.min(nsb),
-            prune,
-            nprune,
-            eb,
-        )
-    })
+    unsafe { r3_a_rd_begin_try(rd, src, range.sb_lo, range.sb_hi.min(nsb), prune, nprune) }
 }
 
 /// C-ABI FFI entrypoint.

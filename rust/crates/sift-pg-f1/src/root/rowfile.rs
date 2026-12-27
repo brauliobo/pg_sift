@@ -2,6 +2,7 @@
 //! `#![forbid(unsafe_code)]` `sift_f1_col::rowfile_driver`, `r3_col_ffi::compress`,
 //! `flip2_f1::rowpack`, and thin `col_pg_prim.c` BufFile/MemoryContext primitives.
 
+use crate::common::host_out;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -161,9 +162,10 @@ impl RowFileHost for PgRowFileHost {
     }
 
     fn file_rewind(&mut self) -> Result<(), SiftError> {
-        let mut rc = 0;
         // SAFETY: `self.file` is a valid PG `BufFile *`.
-        host_try(|eb| unsafe { sift_cpg_buffile_seek(self.file, 0, 0, SEEK_SET, &mut rc, eb) })?;
+        let rc = host_out(0, |output, err| unsafe {
+            sift_cpg_buffile_seek(self.file, 0, 0, SEEK_SET, output, err)
+        })?;
         if rc != 0 {
             return Err(SiftError::Invariant {
                 msg: "sift_col build: cannot rewind the file of a key range".into(),
@@ -173,16 +175,15 @@ impl RowFileHost for PgRowFileHost {
     }
 
     fn file_read_hdr(&mut self, hdr: &mut [u8; 8]) -> Result<bool, SiftError> {
-        let mut got = 0usize;
         // SAFETY: `self.file` is valid and `hdr` holds 8 writable bytes.
-        host_try(|eb| unsafe {
+        let got = host_out(0usize, |output, err| unsafe {
             sift_cpg_buffile_read_maybe_eof(
                 self.file,
                 hdr.as_mut_ptr().cast(),
                 8,
                 true,
-                &mut got,
-                eb,
+                output,
+                err,
             )
         })?;
         Ok(got != 0)

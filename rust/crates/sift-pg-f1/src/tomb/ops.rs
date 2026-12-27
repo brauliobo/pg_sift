@@ -56,26 +56,12 @@ pub(crate) mod prelude {
     };
     pub(crate) use sift_pg_base::pg::frame::pg_rs_call;
 }
-#[allow(unused_imports)]
 use self::prelude::*;
 
-#[allow(unused_imports)]
-pub(crate) use crate::tomb::page_access::{set_tomb_fmt_cb, size_of_page_edit};
-#[allow(unused_imports)]
-pub(crate) use crate::tomb::page_access::{
-    sift_tomb_append, sift_tomb_append_many, sift_tomb_edit, sift_tomb_entries, sift_tomb_init,
-    sift_tomb_new_segment, sift_tomb_peek_keys, sift_tomb_prepare_update, sift_tomb_release_update,
-    sift_tomb_set_chan, sift_tomb_set_format, sift_tomb_set_keys, tomb_journal_dir_append,
-    tomb_journal_dir_init_page, tomb_read_page, tomb_table_count,
-};
-#[allow(unused_imports)]
+pub(crate) use crate::tomb::page_access::sift_tomb_entries;
 pub(crate) use crate::tomb::rewrite::{
     f1tw_prepare_dv2_rs, f1tw_rewrite_alloc_hdr_rs, f1tw_rewrite_drain_and_publish_rs,
     f1tw_rewrite_finish_hdr_rs, f1tw_rewrite_flush_page_rs, f1tw_rewrite_keep_rs,
-};
-#[allow(unused_imports)]
-pub(crate) use crate::tomb::rewrite::{
-    swap_tomb_cb, tomb_append_seg_rs, tomb_jdir_append_rs, tomb_lock_seg_rs, tomb_prep_rs,
 };
 
 pub(crate) use sift_f1_store::tomb::SIFT_TOMB_DIR_LANE;
@@ -207,24 +193,18 @@ pub(crate) unsafe fn pjdir_page_ptr(page: *mut u8) -> *mut CSiftPairJrnlDirPage 
 }
 
 pub(crate) fn pjdir_query(page: *mut u8) -> (bool, bool, u16) {
-    let mut a = SiftF1PgArgs::default();
-    a.n[0] = 21;
-    a.p[0] = page.cast();
+    let mut a = SiftF1PgArgs::sub(21).p(0, page.cast());
     pg_query(7, &mut a);
     (a.b[0], a.b[1], a.n[1] as u16)
 }
 
 pub(crate) fn pjdir_seal(page: *mut u8) {
-    let mut a = SiftF1PgArgs::default();
-    a.n[0] = 22;
-    a.p[0] = page.cast();
+    let mut a = SiftF1PgArgs::sub(22).p(0, page.cast());
     pg_query(7, &mut a);
 }
 
 pub(crate) fn pjdir_geom(v2: bool) -> (usize, u16) {
-    let mut a = SiftF1PgArgs::default();
-    a.n[0] = 23;
-    a.b[0] = v2;
+    let mut a = SiftF1PgArgs::sub(23).b(0, v2);
     pg_query(7, &mut a);
     (a.n[1] as usize, a.n[2] as u16)
 }
@@ -422,12 +402,11 @@ pub(crate) unsafe fn f1lt_hotm_enter_rs(
     pred: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF1PgArgs::default();
-    a.n[0] = 0;
-    a.p[0] = hotm_slot.cast();
-    a.p[1] = cxt;
-    a.u[0] = succ;
-    a.u[1] = pred;
+    let mut a = SiftF1PgArgs::sub(0)
+        .p(0, hotm_slot.cast())
+        .p(1, cxt)
+        .u(0, succ)
+        .u(1, pred);
     pg_op(10, &mut a, err)
 }
 
@@ -436,8 +415,7 @@ pub(crate) unsafe fn f1lt_hotm_spill_rs(
     hotspilled: *mut CTombSortRunSet,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF1PgArgs::default();
-    a.n[0] = 1;
+    let mut a = SiftF1PgArgs::sub(1);
     // SAFETY: caller provides a valid pointer to non-null HTAB slot.
     a.p[0] = unsafe { *hotm_slot };
     crate::try_status!(pg_op(10, &mut a, err));
@@ -482,8 +460,7 @@ pub(crate) unsafe fn f1lt_tomb_table_count_rs(
         Ok(v) => v,
         Err(st) => return st,
     };
-    let mut ba = SiftF1PgArgs::default();
-    ba.n[0] = 2;
+    let mut ba = SiftF1PgArgs::sub(2);
     pg_query(7, &mut ba);
     let st = check_page_rs(rel, b, SIFT_PT_WBUFHEADER, seg.generation, err);
     if !st.is_ok() {

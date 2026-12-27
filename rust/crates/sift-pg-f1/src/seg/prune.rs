@@ -1,5 +1,7 @@
 //! Format 1 segment zone sampling and zone-based unit pruning (`seg/prune.c` + tail of `seg/zone.c`).
 
+use crate::common::host_out;
+use crate::seg::pagg::cseg_cube_impl;
 use core::ffi::c_int;
 use core::ptr;
 
@@ -27,7 +29,7 @@ use crate::seg::zone_prune::{
 };
 use crate::seg::{
     SIFT_COL_ZONE_SAMPLE, SiftColLeafStatsC, SiftColSegmentC, sift_r3_colk_zone_notnull,
-    sift_r3_colk_zone_range, sift_r3_colk_zone_set, sift_r3_cseg_cube, sift_r3_cseg_ecube,
+    sift_r3_colk_zone_range, sift_r3_colk_zone_set, sift_r3_cseg_ecube,
 };
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR};
 
@@ -105,134 +107,118 @@ unsafe fn sample_offer(zs: &mut SiftColZonesC) -> bool {
     true
 }
 
-/// FFI entrypoint for `sift_cseg_zone_sample`.
-///
 /// # Safety
 /// `seg`, `zs`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_zone_sample(
     seg: *mut SiftColSegmentC,
     zs: *mut SiftColZonesC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` and `zs` are valid.
-        let s = unsafe { &*seg };
-        // SAFETY: `zs` is valid and properly aligned per caller contract.
-        let zsr = unsafe { &mut *zs };
-        // SAFETY: `s.schema` is valid and non-null per caller contract.
-        let ncols = unsafe { (*s.schema).ncols as usize }.min(zsr.ncols as usize);
-        // SAFETY: loads optional `LstHeader` block.
-        let blk = unsafe { lst_block(seg) }?;
-        let mut smp = [ptr::null::<i64>(); SIFT_COL_MAX_COLS];
-        let mut fast = !blk.is_null();
-        for (c, slot) in smp.iter_mut().enumerate().take(ncols) {
-            // SAFETY: `zsr.lo` covers `zsr.ncols`.
-            if !unsafe { (*zsr.lo.add(c)).is_null() } && fast {
-                // SAFETY: `blk` is valid.
-                *slot = unsafe { lst_sample(blk, c) };
-                if slot.is_null() {
-                    fast = false;
-                }
+) -> Result<(), SiftError> {
+    // SAFETY: `seg` and `zs` are valid.
+    let s = unsafe { &*seg };
+    // SAFETY: `zs` is valid and properly aligned per caller contract.
+    let zsr = unsafe { &mut *zs };
+    // SAFETY: `s.schema` is valid and non-null per caller contract.
+    let ncols = unsafe { (*s.schema).ncols as usize }.min(zsr.ncols as usize);
+    // SAFETY: loads optional `LstHeader` block.
+    let blk = unsafe { lst_block(seg) }?;
+    let mut smp = [ptr::null::<i64>(); SIFT_COL_MAX_COLS];
+    let mut fast = !blk.is_null();
+    for (c, slot) in smp.iter_mut().enumerate().take(ncols) {
+        // SAFETY: `zsr.lo` covers `zsr.ncols`.
+        if !unsafe { (*zsr.lo.add(c)).is_null() } && fast {
+            // SAFETY: `blk` is valid.
+            *slot = unsafe { lst_sample(blk, c) };
+            if slot.is_null() {
+                fast = false;
             }
         }
-        if fast {
-            // SAFETY: `blk` starts with `LstHeaderC`.
-            let ns = unsafe { (*blk.cast::<LstHeaderC>()).nsample as usize };
-            for k in 0..ns {
-                // SAFETY: offers sample candidate.
-                if !unsafe { sample_offer(zsr) } {
-                    continue;
-                }
-                let dst = zsr.n as usize;
-                for (c, &sp) in smp.iter().enumerate().take(ncols) {
-                    if !sp.is_null() {
-                        // SAFETY: `sp` has `2 * ns` entries and `zsr.lo/hi[c]` have `SIFT_COL_ZONE_SAMPLE`.
-                        unsafe {
-                            *(*zsr.lo.add(c)).add(dst) = *sp.add(k);
-                            *(*zsr.hi.add(c)).add(dst) = *sp.add(ns + k);
-                        }
-                    }
-                }
-                zsr.n += 1;
-            }
-            zsr.units += u64::from(s.nsb);
-            return Ok(());
-        }
-        let mut z = [ptr::null::<ZoneArraysC>(); SIFT_COL_MAX_COLS];
-        for (c, slot) in z.iter_mut().enumerate().take(ncols) {
-            // SAFETY: `zsr.lo` covers `zsr.ncols`.
-            if !unsafe { (*zsr.lo.add(c)).is_null() } {
-                // SAFETY: loads zone arrays for leaf `c`.
-                *slot = unsafe { zone_arrays_impl(seg, c as c_int)? };
-            }
-        }
-        for u in 0..s.nsb {
+    }
+    if fast {
+        // SAFETY: `blk` starts with `LstHeaderC`.
+        let ns = unsafe { (*blk.cast::<LstHeaderC>()).nsample as usize };
+        for k in 0..ns {
             // SAFETY: offers sample candidate.
             if !unsafe { sample_offer(zsr) } {
                 continue;
             }
             let dst = zsr.n as usize;
-            for (c, &zp) in z.iter().enumerate().take(ncols) {
-                if !zp.is_null() {
-                    // SAFETY: `zp` is valid and `u < s.nsb`.
-                    let (lo, hi) = unsafe { sample_zone(&*zp, u) };
-                    // SAFETY: `dst < SIFT_COL_ZONE_SAMPLE`.
+            for (c, &sp) in smp.iter().enumerate().take(ncols) {
+                if !sp.is_null() {
+                    // SAFETY: `sp` has `2 * ns` entries and `zsr.lo/hi[c]` have `SIFT_COL_ZONE_SAMPLE`.
                     unsafe {
-                        *(*zsr.lo.add(c)).add(dst) = lo;
-                        *(*zsr.hi.add(c)).add(dst) = hi;
+                        *(*zsr.lo.add(c)).add(dst) = *sp.add(k);
+                        *(*zsr.hi.add(c)).add(dst) = *sp.add(ns + k);
                     }
                 }
             }
             zsr.n += 1;
         }
         zsr.units += u64::from(s.nsb);
-        Ok(())
-    })
+        return Ok(());
+    }
+    let mut z = [ptr::null::<ZoneArraysC>(); SIFT_COL_MAX_COLS];
+    for (c, slot) in z.iter_mut().enumerate().take(ncols) {
+        // SAFETY: `zsr.lo` covers `zsr.ncols`.
+        if !unsafe { (*zsr.lo.add(c)).is_null() } {
+            // SAFETY: loads zone arrays for leaf `c`.
+            *slot = unsafe { zone_arrays_impl(seg, c as c_int)? };
+        }
+    }
+    for u in 0..s.nsb {
+        // SAFETY: offers sample candidate.
+        if !unsafe { sample_offer(zsr) } {
+            continue;
+        }
+        let dst = zsr.n as usize;
+        for (c, &zp) in z.iter().enumerate().take(ncols) {
+            if !zp.is_null() {
+                // SAFETY: `zp` is valid and `u < s.nsb`.
+                let (lo, hi) = unsafe { sample_zone(&*zp, u) };
+                // SAFETY: `dst < SIFT_COL_ZONE_SAMPLE`.
+                unsafe {
+                    *(*zsr.lo.add(c)).add(dst) = lo;
+                    *(*zsr.hi.add(c)).add(dst) = hi;
+                }
+            }
+        }
+        zsr.n += 1;
+    }
+    zsr.units += u64::from(s.nsb);
+    Ok(())
 }
 
 /* ---------- prune.c ---------- */
 
-/// FFI entrypoint for `sift_cseg_preagg_units`.
-///
 /// # Safety
 /// `seg`, `out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_preagg_units(
     seg: *mut SiftColSegmentC,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid.
-        let nsb = unsafe { (*seg).nsb };
-        let mut n = 0u32;
-        for u in 0..nsb {
-            let mut len = 0u32;
-            let mut c = ptr::null();
-            crate::guard::host_try(|eb| {
-                // SAFETY: calls `sift_cseg_cube`.
-                unsafe { sift_r3_cseg_cube(seg, u, &mut len, &mut c, eb) }
-            })?;
-            if !c.is_null() {
-                n += 1;
-                continue;
-            }
-            let mut ec = ptr::null();
-            crate::guard::host_try(|eb| {
-                // SAFETY: calls `sift_cseg_ecube`.
-                unsafe { sift_r3_cseg_ecube(seg, u, &mut len, &mut ec, eb) }
-            })?;
-            if !ec.is_null() {
-                n += 1;
-            }
+) -> Result<(), SiftError> {
+    // SAFETY: `seg` is valid.
+    let nsb = unsafe { (*seg).nsb };
+    let mut n = 0u32;
+    for u in 0..nsb {
+        let mut len = 0u32;
+        // SAFETY: calls `sift_cseg_cube`.
+        let c = unsafe { cseg_cube_impl(seg, u, &mut len) }?;
+        if !c.is_null() {
+            n += 1;
+            continue;
         }
-        // SAFETY: `out` is valid.
-        unsafe { *out = n };
-        Ok(())
-    })
+        // SAFETY: calls `sift_cseg_ecube`.
+        let ec = host_out(ptr::null(), |output, err| unsafe {
+            sift_r3_cseg_ecube(seg, u, &mut len, output, err)
+        })?;
+        if !ec.is_null() {
+            n += 1;
+        }
+    }
+    // SAFETY: `out` is valid.
+    unsafe { *out = n };
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_pre_census`.
-///
 /// # Safety
 /// `seg`, `spec`, `c`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_pre_census(
@@ -241,50 +227,43 @@ pub(crate) unsafe fn sift_rs_cseg_pre_census(
     setting: c_int,
     sample: u32,
     c: *mut SiftCPaggCensusC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg`, `spec`, `c` are valid.
-        let s = unsafe { &*seg };
-        // SAFETY: `spec` is valid and properly aligned per caller contract.
-        let sp = unsafe { &*spec };
-        // SAFETY: checks whether kinds are exact.
-        let exact = unsafe { cseg_kinds_exact_impl(seg) }?;
-        let minmax =
-            sp.minmax && sp.ndims > 0 && setting >= i32::from(SIFT_COL_FORMAT_MINMAX) && exact;
-        let n = if sample > 0 { sample.min(s.nsb) } else { s.nsb };
-        // SAFETY: zeroes output census.
-        unsafe { ptr::write_bytes(c, 0, 1) };
-        for k in 0..n {
-            let u = (u64::from(k) * u64::from(s.nsb) / u64::from(n)) as u32;
-            let mut len = 0u32;
-            let mut elen = 0u32;
-            let mut cube = ptr::null();
-            let mut ecube = ptr::null();
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads unit cube and element cube.
-                unsafe { sift_r3_cseg_cube(seg, u, &mut len, &mut cube, eb) }
-            })?;
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads unit element cube.
-                unsafe { sift_r3_cseg_ecube(seg, u, &mut elen, &mut ecube, eb) }
-            })?;
-            // SAFETY: `sift_cpagg_census` is a Rust FFI helper.
-            unsafe {
-                sift_cpagg_census(
-                    s.schema,
-                    spec,
-                    minmax,
-                    cube,
-                    if cube.is_null() { 0 } else { len },
-                    ecube,
-                    if ecube.is_null() { 0 } else { elen },
-                    c,
-                );
-            }
+) -> Result<(), SiftError> {
+    // SAFETY: `seg`, `spec`, `c` are valid.
+    let s = unsafe { &*seg };
+    // SAFETY: `spec` is valid and properly aligned per caller contract.
+    let sp = unsafe { &*spec };
+    // SAFETY: checks whether kinds are exact.
+    let exact = unsafe { cseg_kinds_exact_impl(seg) }?;
+    let minmax = sp.minmax && sp.ndims > 0 && setting >= i32::from(SIFT_COL_FORMAT_MINMAX) && exact;
+    let n = if sample > 0 { sample.min(s.nsb) } else { s.nsb };
+    // SAFETY: zeroes output census.
+    unsafe { ptr::write_bytes(c, 0, 1) };
+    for k in 0..n {
+        let u = (u64::from(k) * u64::from(s.nsb) / u64::from(n)) as u32;
+        let mut len = 0u32;
+        let mut elen = 0u32;
+        let mut ecube = ptr::null();
+        // SAFETY: reads unit cube and element cube.
+        let cube = unsafe { cseg_cube_impl(seg, u, &mut len) }?;
+        crate::guard::host_try(|eb| {
+            // SAFETY: reads unit element cube.
+            unsafe { sift_r3_cseg_ecube(seg, u, &mut elen, &mut ecube, eb) }
+        })?;
+        // SAFETY: `sift_cpagg_census` is a Rust FFI helper.
+        unsafe {
+            sift_cpagg_census(
+                s.schema,
+                spec,
+                minmax,
+                cube,
+                if cube.is_null() { 0 } else { len },
+                ecube,
+                if ecube.is_null() { 0 } else { elen },
+                c,
+            );
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 unsafe fn leaf_fits(seg: *mut SiftColSegmentC, leaf: c_int, cap: u32) -> Result<bool, SiftError> {
@@ -306,8 +285,6 @@ unsafe fn leaf_fits(seg: *mut SiftColSegmentC, leaf: c_int, cap: u32) -> Result<
         && (ls.max as f64) - (ls.min as f64) + 1.0 <= f64::from(cap))
 }
 
-/// FFI entrypoint for `sift_cseg_pre_stale`.
-///
 /// # Safety
 /// `seg`, `spec`, `c`, `out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_pre_stale(
@@ -316,75 +293,72 @@ pub(crate) unsafe fn sift_rs_cseg_pre_stale(
     setting: c_int,
     c: *const SiftCPaggCensusC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg`, `spec`, and `c` are valid.
-        let s = unsafe { &*seg };
-        // SAFETY: `spec` is valid and properly aligned per caller contract.
-        let sp = unsafe { &*spec };
-        // SAFETY: `c` is valid and properly aligned per caller contract.
-        let cr = unsafe { &*c };
-        if cr.odd > 0 {
+) -> Result<(), SiftError> {
+    // SAFETY: `seg`, `spec`, and `c` are valid.
+    let s = unsafe { &*seg };
+    // SAFETY: `spec` is valid and properly aligned per caller contract.
+    let sp = unsafe { &*spec };
+    // SAFETY: `c` is valid and properly aligned per caller contract.
+    let cr = unsafe { &*c };
+    if cr.odd > 0 {
+        // SAFETY: `out` is valid.
+        unsafe { *out = true };
+        return Ok(());
+    }
+    if cr.units == 0 {
+        // SAFETY: `out` is valid.
+        unsafe { *out = false };
+        return Ok(());
+    }
+    for i in 0..(sp.ndims as usize) {
+        let cap = if sp.fixed {
+            sp.max_groups
+        } else {
+            sp.max_groups.min(32)
+        };
+        // SAFETY: checks whether dim fits.
+        if !sp.dim[i].cal
+                && cr.dim[i] == 0
+                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `leaf_fits`.
+                && unsafe { leaf_fits(seg, c_int::from(sp.dim[i].leaf), cap)? }
+        {
             // SAFETY: `out` is valid.
             unsafe { *out = true };
             return Ok(());
         }
-        if cr.units == 0 {
-            // SAFETY: `out` is valid.
-            unsafe { *out = false };
-            return Ok(());
-        }
-        for i in 0..(sp.ndims as usize) {
-            let cap = if sp.fixed {
-                sp.max_groups
-            } else {
-                sp.max_groups.min(32)
-            };
-            // SAFETY: checks whether dim fits.
-            if !sp.dim[i].cal
-                && cr.dim[i] == 0
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `leaf_fits`.
-                && unsafe { leaf_fits(seg, c_int::from(sp.dim[i].leaf), cap)? }
+    }
+    if setting >= PAGG_ECUBE_MINOR {
+        let rcap = f1_limit(c"rollup_tuples", SIFT_PAGG_ROLLUP_TUPLES as i64) as u32;
+        for r in 0..(sp.nrollups as usize) {
+            let rows = sp.rollup[r].list < 0;
+            // SAFETY: checks exact kinds when needed.
+            if rows
+                && (setting < i32::from(SIFT_COL_FORMAT_ROWS)
+                        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_kinds_exact_impl`.
+                        || !unsafe { cseg_kinds_exact_impl(seg)? })
             {
+                continue;
+            }
+            let mut fits = sp.rfixed || rows || i32::from(s.entry.format) < PAGG_ECUBE_MINOR;
+            if sp.rfixed || rows {
+                for d in 0..(sp.rollup[r].ndims as usize) {
+                    if !fits {
+                        break;
+                    }
+                    // SAFETY: checks whether rollup dim fits.
+                    fits = unsafe { leaf_fits(seg, c_int::from(sp.rollup[r].dim[d]), rcap)? };
+                }
+            }
+            if cr.roll[r] == 0 && fits {
                 // SAFETY: `out` is valid.
                 unsafe { *out = true };
                 return Ok(());
             }
         }
-        if setting >= PAGG_ECUBE_MINOR {
-            let rcap = f1_limit(c"rollup_tuples", SIFT_PAGG_ROLLUP_TUPLES as i64) as u32;
-            for r in 0..(sp.nrollups as usize) {
-                let rows = sp.rollup[r].list < 0;
-                // SAFETY: checks exact kinds when needed.
-                if rows
-                    && (setting < i32::from(SIFT_COL_FORMAT_ROWS)
-                        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_kinds_exact_impl`.
-                        || !unsafe { cseg_kinds_exact_impl(seg)? })
-                {
-                    continue;
-                }
-                let mut fits = sp.rfixed || rows || i32::from(s.entry.format) < PAGG_ECUBE_MINOR;
-                if sp.rfixed || rows {
-                    for d in 0..(sp.rollup[r].ndims as usize) {
-                        if !fits {
-                            break;
-                        }
-                        // SAFETY: checks whether rollup dim fits.
-                        fits = unsafe { leaf_fits(seg, c_int::from(sp.rollup[r].dim[d]), rcap)? };
-                    }
-                }
-                if cr.roll[r] == 0 && fits {
-                    // SAFETY: `out` is valid.
-                    unsafe { *out = true };
-                    return Ok(());
-                }
-            }
-        }
-        // SAFETY: `out` is valid.
-        unsafe { *out = false };
-        Ok(())
-    })
+    }
+    // SAFETY: `out` is valid.
+    unsafe { *out = false };
+    Ok(())
 }
 
 fn set_meets_i64(set: &[i64], lo: i64, hi: i64) -> bool {

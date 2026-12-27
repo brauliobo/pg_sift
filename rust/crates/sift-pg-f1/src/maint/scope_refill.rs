@@ -1,6 +1,9 @@
 //! Rust orchestration for `ScopeRun` and `maint_scope_refill` (demolished from
 //! `src/host_pg/f1_pg_merge.c` and `src/host_pg/f1_pg_maint_fold.c`).
 
+use crate::common::host_out;
+use crate::leaf::helpers::create_context;
+use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -15,7 +18,6 @@ use crate::col::pg_prim::{
     CpgCall, cpg_call, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_log_maint,
     sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_mem_budget,
     sift_cpg_now_ts, sift_cpg_rel_oid, sift_cpg_wt_begin, sift_cpg_wt_expect, sift_cpg_wt_finish,
-    sift_host_pg_mcxt_delete,
 };
 use crate::core::SiftColBatchC;
 use crate::core::batch::{SiftColRowRefC, sift_cbatch_create};
@@ -75,8 +77,9 @@ pub unsafe fn sift_rs_maint_scope_run_begin(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        let mut info = MergeRelInfoC::default();
-        host_try(|e| unsafe { sift_cpg_mrg_rel_info(index, parent, &mut info, e) })?;
+        let info = host_out(MergeRelInfoC::default(), |output, err| unsafe {
+            sift_cpg_mrg_rel_info(index, parent, output, err)
+        })?;
         let (mut cx, mut slice) = (ptr::null_mut(), ptr::null_mut());
         host_try(|e| unsafe {
             sift_cpg_mcxt_create(parent, c"sift_col scope run".as_ptr(), false, &mut cx, e)
@@ -120,8 +123,8 @@ pub unsafe fn sift_rs_maint_scope_run_end(run_p: *mut c_void, eb: *mut SiftErrBu
     crate::ffi_guard!(eb, {
         if !run_p.is_null() {
             let r = unsafe { Box::from_raw(run_p.cast::<ScopeRunRs>()) };
-            let r1 = host_try(|e| unsafe { sift_host_pg_mcxt_delete(r.cx, e) });
-            let r2 = host_try(|e| unsafe { sift_host_pg_mcxt_delete(r.slice, e) });
+            let r1 = unsafe { host_mcxt_delete(r.cx) };
+            let r2 = unsafe { host_mcxt_delete(r.slice) };
             r1.and(r2)?;
         }
         Ok(())
@@ -136,9 +139,8 @@ pub unsafe fn sift_rs_maint_scope_run_batch(
     crate::ffi_guard!(eb, {
         let r = unsafe { &mut *run_p.cast::<ScopeRunRs>() };
         for s in 0..(r.info.nscope.max(0) as usize) {
-            let mut m = ptr::null();
-            host_try(|e| unsafe {
-                sift_rs_scope_fill_members(r.sf.cast(), s as c_int, b, &mut m, e)
+            let m = host_out(ptr::null(), |output, err| unsafe {
+                sift_rs_scope_fill_members(r.sf.cast(), s as c_int, b, output, err)
             })?;
             r.members[s] = m;
         }
@@ -216,7 +218,7 @@ pub unsafe fn sift_rs_maint_scope_run_write_wrap(
     crate::ffi_guard!(eb, {
         let r = unsafe { &mut *run_p.cast::<ScopeRunRs>() };
         let bud = unsafe { sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, 1, 2) };
-        host_try(|e| unsafe {
+        unsafe {
             sift_rs_maint_scope_run_write(
                 r.index,
                 r.info.r,
@@ -235,9 +237,8 @@ pub unsafe fn sift_rs_maint_scope_run_write_wrap(
                 bud,
                 out,
                 n_out,
-                e,
             )
-        })
+        }
     })
 }
 
@@ -263,14 +264,15 @@ struct ScopeOutRs {
 }
 
 fn sout_finish(o: &mut ScopeOutRs) -> Result<(), SiftError> {
-    let mut e = SiftSegEntry::default();
-    host_try(|eb| unsafe { sift_rs_colw_finish(o.w, &mut e, eb) })?;
+    let mut e = host_out(SiftSegEntry::default(), |output, err| unsafe {
+        sift_rs_colw_finish(o.w, output, err)
+    })?;
     e.flags |= SIFT_SEG_SCOPE | if o.roots { SIFT_SEG_ROOTS } else { 0 };
     e.pad = o.scope as u32;
     o.out.push(e);
     host_try(|eb| unsafe { sift_cpg_wt_finish(o.wt, eb) })?;
     o.w = ptr::null_mut();
-    host_try(|eb| unsafe { sift_host_pg_mcxt_delete(o.pcx, eb) })
+    unsafe { host_mcxt_delete(o.pcx) }
 }
 
 fn sout_next_rs(
@@ -280,16 +282,7 @@ fn sout_next_rs(
 ) -> Result<*mut ColSegWriter, SiftError> {
     let o = unsafe { &mut *arg.cast::<ScopeOutRs>() };
     if w.is_null() {
-        let mut pcx = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_cpg_mcxt_create(
-                o.cx,
-                c"sift_col scope refill segment".as_ptr(),
-                false,
-                &mut pcx,
-                eb,
-            )
-        })?;
+        let pcx = unsafe { create_context(o.cx, c"sift_col scope refill segment", false) }?;
         o.pcx = pcx;
         host_try(|eb| unsafe { sift_cpg_wt_begin(o.index, SIFT_WRITE_SHARED, &mut o.wt, eb) })?;
         if let Some(last) = o.out.last() {
@@ -332,30 +325,13 @@ unsafe extern "C" fn sr_members_tramp(
 
 pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, SiftError> {
     let caller = unsafe { sift_cpg_mcxt_current() };
-    let mut cx = ptr::null_mut();
-    host_try(|eb| unsafe {
-        sift_cpg_mcxt_create(
-            caller,
-            c"sift_col scope refill".as_ptr(),
-            false,
-            &mut cx,
-            eb,
-        )
-    })?;
+    let cx = unsafe { create_context(caller, c"sift_col scope refill", false) }?;
     let old = unsafe { sift_cpg_mcxt_switch(cx) };
     let res = (|| -> Result<bool, SiftError> {
-        let mut info = MergeRelInfoC::default();
-        host_try(|eb| unsafe { sift_cpg_mrg_rel_info(index, cx, &mut info, eb) })?;
-        let mut ucx = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_cpg_mcxt_create(
-                cx,
-                c"sift_col scope refill unit".as_ptr(),
-                false,
-                &mut ucx,
-                eb,
-            )
+        let info = host_out(MergeRelInfoC::default(), |output, err| unsafe {
+            sift_cpg_mrg_rel_info(index, cx, output, err)
         })?;
+        let ucx = unsafe { create_context(cx, c"sift_col scope refill unit", false) }?;
         let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
             (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
         host_try(|eb| unsafe {
@@ -381,22 +357,10 @@ pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, 
             return Ok(false);
         }
         let start = unsafe { sift_cpg_now_ts() };
-        let mut fc = CpgCall::default();
-        fc.p[0] = index;
-        fc.p[1] = cx.cast();
-        fc.u[0] = rows;
+        let mut fc = CpgCall::default().p(0, index).p(1, cx.cast()).u(0, rows);
         cpg_call(sift_cpg_mrg_exec_op, 1, &mut fc)?;
         let (fill, sf) = (fc.p[2], fc.p[3]);
-        let mut slice_cx = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_cpg_mcxt_create(
-                cx,
-                c"sift_col scope run slice".as_ptr(),
-                false,
-                &mut slice_cx,
-                eb,
-            )
-        })?;
+        let slice_cx = unsafe { create_context(cx, c"sift_col scope run slice", false) }?;
         let mb = unsafe { sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, 1, 1) };
         let skb = (mb / 2 / 1024) as c_int;
         let ns = info.nscope.max(0) as usize;
@@ -404,10 +368,10 @@ pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, 
         let mut fk_l: [c_int; SIFT_SCOPE_MAX] = [0; SIFT_SCOPE_MAX];
         for s in 0..ns {
             let mut cut: [c_int; SIFT_COL_CUT_MAX] = [0; SIFT_COL_CUT_MAX];
-            let mut cc = CpgCall::default();
-            cc.p[0] = info.r.cast_mut();
-            cc.p[1] = cut.as_mut_ptr().cast();
-            cc.i[0] = s as i64;
+            let mut cc = CpgCall::default()
+                .p(0, info.r.cast_mut())
+                .p(1, cut.as_mut_ptr().cast())
+                .i(0, s as i64);
             cpg_call(sift_cpg_mrg_exec_op, 2, &mut cc)?;
             let ncut = cc.i[1] as c_int;
             host_try(|eb| unsafe {
@@ -426,7 +390,7 @@ pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, 
                         counts: &mut [u64; SIFT_SCOPE_MAX],
                         sampled_p: *mut u64|
          -> Result<(), SiftError> {
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_maint_scope_refill_pass(
                     index,
                     cx,
@@ -448,9 +412,8 @@ pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, 
                     sr_sample_next,
                     counts.as_mut_ptr(),
                     sampled_p,
-                    eb,
                 )
-            })
+            }
         };
         if sift_colsort_may_range(rows, skb / (ns as c_int)) {
             let mut entries = [0u64; SIFT_SCOPE_MAX];
@@ -465,7 +428,7 @@ pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, 
         }
         let mut count = [0u64; SIFT_SCOPE_MAX];
         run_pass(false, &mut count, ptr::null_mut())?;
-        host_try(|eb| unsafe { sift_host_pg_mcxt_delete(slice_cx, eb) })?;
+        unsafe { host_mcxt_delete(slice_cx) }?;
         #[allow(unused_mut)]
         let mut ob = merge_writer_budget(1);
         #[cfg(feature = "testing")]
@@ -479,29 +442,20 @@ pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, 
         let fmt = sift_col_format_minor.load(Ordering::Relaxed);
         let mut out_all = Vec::new();
         for s in 0..ns {
-            let mut mcx = ptr::null_mut();
-            host_try(|eb| unsafe {
-                sift_cpg_mcxt_create(
-                    cx,
-                    c"sift_col scope refill merge".as_ptr(),
-                    false,
-                    &mut mcx,
-                    eb,
-                )
-            })?;
+            let mcx = unsafe { create_context(cx, c"sift_col scope refill merge", false) }?;
             if count[s] == 0 {
                 host_try(|eb| unsafe { sift_rs_colsort_end(sorters[s], eb) })?;
-                host_try(|eb| unsafe { sift_host_pg_mcxt_delete(mcx, eb) })?;
+                unsafe { host_mcxt_delete(mcx) }?;
                 continue;
             }
             let mut pagg = unsafe { *info.pagg };
             pagg.lean = true;
             unsafe { sift_cpagg_spec_keep(&mut pagg, info.schema.cast(), info.scope_cols[s]) };
             let mut cut: [c_int; SIFT_COL_CUT_MAX] = [0; SIFT_COL_CUT_MAX];
-            let mut cc = CpgCall::default();
-            cc.p[0] = info.r.cast_mut();
-            cc.p[1] = cut.as_mut_ptr().cast();
-            cc.i[0] = s as i64;
+            let mut cc = CpgCall::default()
+                .p(0, info.r.cast_mut())
+                .p(1, cut.as_mut_ptr().cast())
+                .i(0, s as i64);
             cpg_call(sift_cpg_mrg_exec_op, 2, &mut cc)?;
             let ncut = cc.i[1] as c_int;
             host_try(|eb| unsafe { sift_rs_colsort_done(sorters[s], eb) })?;
@@ -556,7 +510,7 @@ pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, 
                 sout_finish(&mut o)?;
             }
             out_all.extend_from_slice(&o.out);
-            host_try(|eb| unsafe { sift_host_pg_mcxt_delete(mcx, eb) })?;
+            unsafe { host_mcxt_delete(mcx) }?;
         }
         if report {
             let eb_sum: u64 = ents.iter().map(|e| e.bytes).sum();
@@ -566,14 +520,14 @@ pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, 
                     .filter(|e| e.pad == s as u32)
                     .map(|e| e.bytes)
                     .sum();
-                let mut rc = CpgCall::default();
-                rc.p[0] = index;
-                rc.p[1] = info.r.cast_mut();
-                rc.i[0] = s as i64;
-                rc.u[0] = rows;
-                rc.u[1] = cnt;
-                rc.u[2] = eb_sum;
-                rc.u[3] = ab;
+                let mut rc = CpgCall::default()
+                    .p(0, index)
+                    .p(1, info.r.cast_mut())
+                    .i(0, s as i64)
+                    .u(0, rows)
+                    .u(1, cnt)
+                    .u(2, eb_sum)
+                    .u(3, ab);
                 cpg_call(sift_cpg_mrg_exec_op, 3, &mut rc)?;
             }
         }
@@ -628,7 +582,7 @@ pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, 
         Ok(true)
     })();
     unsafe { sift_cpg_mcxt_switch(old) };
-    let dr = host_try(|eb| unsafe { sift_host_pg_mcxt_delete(cx, eb) });
+    let dr = unsafe { host_mcxt_delete(cx) };
     res.and_then(|v| dr.map(|()| v))
 }
 

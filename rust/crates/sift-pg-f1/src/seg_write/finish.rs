@@ -1,6 +1,7 @@
 //! Segment writer finalization (`sift_colw_finish`) and header-page mirror
 //! assembly (`seg_write/mirror.c` + tail of `seg_write/seg_write.c`).
 
+use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -224,11 +225,8 @@ unsafe fn segw_scope_journals(w: &ColSegWriter, s: c_int) -> Result<c_int, SiftE
     if unsafe { (*w.fill).scope_journals.is_none() } {
         return Ok(1);
     }
-    let mut out = 1;
-    crate::guard::host_try(|eb| {
-        // SAFETY: invokes `fill->scope_journals` under `SIFT_HOST_TRY`.
-        unsafe { sift_r3_fill_scope_journals(w.fill, s, &mut out, eb) }
-    })?;
+    // SAFETY: invokes `fill->scope_journals` under `SIFT_HOST_TRY`.
+    let out = unsafe { sift_r3_fill_scope_journals(w.fill, s) }?;
     Ok(out)
 }
 
@@ -257,10 +255,8 @@ unsafe fn segw_put_stamps(w: &ColSegWriter, schema_buf: &mut Vec<u8>) -> Result<
     for i in 0..nconn {
         let mut st_val = SiftConnStampC::default();
         if !w.fill.is_null() {
-            crate::guard::host_try(|eb| {
-                // SAFETY: invokes `fill->stamp` under `SIFT_HOST_TRY`.
-                unsafe { sift_r3_fill_stamp(w.fill, i, &mut st_val, eb) }
-            })?;
+            // SAFETY: invokes `fill->stamp` under `SIFT_HOST_TRY`.
+            unsafe { sift_r3_fill_stamp(w.fill, i, &mut st_val) }?;
         }
         schema_buf.extend_from_slice(&st_val.lineage.to_ne_bytes());
         schema_buf.extend_from_slice(&st_val.xmin.to_ne_bytes());
@@ -275,10 +271,8 @@ unsafe fn segw_put_stamps(w: &ColSegWriter, schema_buf: &mut Vec<u8>) -> Result<
             let mut st_val = SiftConnStampC::default();
             // SAFETY: pointers and bounds validated by segment writer invariants.
             if !w.fill.is_null() && unsafe { (*w.fill).scope_stamp.is_some() } {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: invokes `fill->scope_stamp` under `SIFT_HOST_TRY`.
-                    unsafe { sift_r3_fill_scope_stamp(w.fill, s, j, &mut st_val, eb) }
-                })?;
+                // SAFETY: invokes `fill->scope_stamp` under `SIFT_HOST_TRY`.
+                unsafe { sift_r3_fill_scope_stamp(w.fill, s, j, &mut st_val) }?;
             }
             schema_buf.extend_from_slice(&st_val.lineage.to_ne_bytes());
             schema_buf.extend_from_slice(&st_val.xmin.to_ne_bytes());
@@ -633,10 +627,9 @@ pub unsafe fn sift_rs_colw_finish(
         }
 
         let mut nextents = 0i32;
-        let mut ext = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: finishes stream writer and gets extent list.
-            unsafe { sift_r3_sw_finish(w.sw, &mut nextents, &mut ext, eb) }
+        // SAFETY: finishes stream writer and gets extent list.
+        let ext = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_r3_sw_finish(w.sw, &mut nextents, output, err)
         })?;
 
         crate::guard::host_try(|eb| {
@@ -672,21 +665,9 @@ pub unsafe fn sift_rs_colw_finish(
             Some(ref v) => (v.as_ptr().cast::<c_void>(), v.len() as u32),
             None => (ptr::null(), 0u32),
         };
-        let mut header_blk = 0u32;
-        crate::guard::host_try(|eb| {
-            // SAFETY: writes segment header page with extents and mirror.
-            unsafe {
-                sift_r3_wt_write_seghdr(
-                    w.wt,
-                    &h,
-                    ext,
-                    nextents as u32,
-                    m_ptr,
-                    m_len,
-                    &mut header_blk,
-                    eb,
-                )
-            }
+        // SAFETY: writes segment header page with extents and mirror.
+        let header_blk = host_out(0u32, |output, err| unsafe {
+            sift_r3_wt_write_seghdr(w.wt, &h, ext, nextents as u32, m_ptr, m_len, output, err)
         })?;
 
         // SAFETY: populates output `SiftSegEntry`.

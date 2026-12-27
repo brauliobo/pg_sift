@@ -1,6 +1,7 @@
 //! Pure Rust Format 1 reader column-vector read, wide-dict interning (zero C `PG_TRY`),
 //! and visibility callbacks (`rdr_vis_sb_cb`, `rdr_vis_pg_cb`).
 
+use crate::common::host_out;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -24,7 +25,6 @@ use crate::dml::scan_reader::{
     sift_rs_f1_wide_dict_intern, sift_rs_f1_wide_dict_new, sift_rs_f1_wide_dict_view,
 };
 use crate::dml::seg_layout::{layout_of_rs, pagg_spec_rs};
-use crate::guard::host_try;
 use crate::pagg::reader_preagg::sift_src_preagg_spec;
 use crate::scan::unit::seg::sift_col_unit_stored;
 use crate::store_ops::sel::{sift_src_vtype_size, sift_srcsel_rows_left};
@@ -135,9 +135,8 @@ fn rdr_wide_read_rs(
             let det = f1_tup(15, &[desc], &[d], i64::from(attno), 0)?;
             let img = det.u[0] as usize as *const u8;
             let len = det.u[1] as u32;
-            let mut code = 0u32;
-            host_try(|eb| unsafe {
-                sift_rs_f1_wide_dict_intern(wd.0, img, len, attname, &mut code, eb)
+            let code = host_out(0u32, |output, err| unsafe {
+                sift_rs_f1_wide_dict_intern(wd.0, img, len, attname, output, err)
             })?;
             unsafe { *b_data.add(i) = code };
         }

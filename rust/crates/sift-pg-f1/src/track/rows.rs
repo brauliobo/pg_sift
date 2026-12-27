@@ -1,5 +1,6 @@
 //! Format 1 change-tracking trigger entrypoints (`src/col/f1/track/rows.c` cutover).
 
+use crate::common::host_out;
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::ptr;
@@ -54,10 +55,9 @@ fn lookup_trigger_index(tg_oid: u32) -> Result<(u32, [u32; 2], bool), SiftError>
     let mut idx = INVALID_OID;
     let mut h0 = 0u32;
     let mut h1 = 0u32;
-    let mut live = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: valid out-pointers for PG catalog lookup.
-        unsafe { sift_r3_rows_trigger_index(tg_oid, &mut idx, &mut h0, &mut h1, &mut live, eb) }
+    // SAFETY: valid out-pointers for PG catalog lookup.
+    let live = host_out(false, |output, err| unsafe {
+        sift_r3_rows_trigger_index(tg_oid, &mut idx, &mut h0, &mut h1, output, err)
     })?;
     Ok((idx, [h0, h1], live))
 }
@@ -103,10 +103,9 @@ fn track_row_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
         return Ok(());
     }
     let idx_oid = m.index;
-    let mut index: *mut c_void = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: opens index relation with RowExclusiveLock.
-        unsafe { sift_r3_trk_index_open(idx_oid, ROW_EXCLUSIVE_LOCK, &mut index, eb) }
+    // SAFETY: opens index relation with RowExclusiveLock.
+    let index: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_r3_trk_index_open(idx_oid, ROW_EXCLUSIVE_LOCK, output, err)
     })?;
 
     let body_res: Result<(), SiftError> = (|| {
@@ -114,21 +113,18 @@ fn track_row_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
         if unsafe { sift_r3_rows_quarantine_skips(index) } {
             return Ok(());
         }
-        crate::guard::host_try(|eb2| {
-            // SAFETY: `index`, `tg_relation`, `tg_trigtuple` are valid.
-            unsafe {
-                sift_r3_rows_finish_row_trigger(
-                    index,
-                    ev.tg_relation,
-                    ev.tg_trigtuple,
-                    ev.hot_new,
-                    ev.trig_is_heap_only,
-                    ev.trig_blk,
-                    ev.trig_off,
-                    eb2,
-                )
-            }
-        })
+        // SAFETY: `index`, `tg_relation`, `tg_trigtuple` are valid.
+        unsafe {
+            sift_r3_rows_finish_row_trigger(
+                index,
+                ev.tg_relation,
+                ev.tg_trigtuple,
+                ev.hot_new,
+                ev.trig_is_heap_only,
+                ev.trig_blk,
+                ev.trig_off,
+            )
+        }
     })();
 
     let mut eb_c = SiftErrBuf::default();
@@ -162,29 +158,22 @@ pub unsafe extern "C" fn sift_rs_col_f1_track_old_rows(
             // SAFETY: notifies orphan worker.
             crate::guard::host_try(|heb2| unsafe { sift_r3_rows_orphan_fired(heb2) })?;
         }
-        let mut is_live = false;
-        crate::guard::host_try(|heb3| {
-            // SAFETY: valid out pointer.
-            unsafe { sift_r3_rows_index_live(indexoid, &mut is_live, heb3) }
-        })?;
+        // SAFETY: valid out pointer.
+        let is_live = unsafe { sift_r3_rows_index_live(indexoid) }?;
         if !is_live {
             return Ok(());
         }
 
-        let mut heapoid = INVALID_OID;
-        crate::guard::host_try(|heb4| {
-            // SAFETY: valid out pointer.
-            unsafe { sift_r3_trk_index_get_relation(indexoid, &mut heapoid, heb4) }
-        })?;
+        // SAFETY: valid out pointer.
+        let heapoid = unsafe { sift_r3_trk_index_get_relation(indexoid) }?;
         // SAFETY: pure backend state query.
         if heapoid != ev.tg_relid && !unsafe { sift_col_ends_rows(heapoid) } {
             return Ok(());
         }
 
-        let mut index: *mut c_void = ptr::null_mut();
-        crate::guard::host_try(|heb5| {
-            // SAFETY: opens index with RowExclusiveLock.
-            unsafe { sift_r3_trk_index_open(indexoid, ROW_EXCLUSIVE_LOCK, &mut index, heb5) }
+        // SAFETY: opens index with RowExclusiveLock.
+        let index: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_r3_trk_index_open(indexoid, ROW_EXCLUSIVE_LOCK, output, err)
         })?;
 
         let mut heap: *mut c_void = ptr::null_mut();
@@ -203,36 +192,30 @@ pub unsafe extern "C" fn sift_rs_col_f1_track_old_rows(
                 })?;
                 opened_heap = true;
             }
-            let mut superseded = false;
-            crate::guard::host_try(|heb7| {
-                // SAFETY: `index`, `heap`, `ev.tg_relation` are valid open Relations.
-                unsafe {
-                    sift_r3_rows_stmt_superseded(
-                        index,
-                        heap,
-                        ev.tg_relation,
-                        ev.tg_updatedcols,
-                        ev.fired_by_update,
-                        &mut superseded,
-                        heb7,
-                    )
-                }
-            })?;
+            // SAFETY: `index`, `heap`, `ev.tg_relation` are valid open Relations.
+            let mut superseded = unsafe {
+                sift_r3_rows_stmt_superseded(
+                    index,
+                    heap,
+                    ev.tg_relation,
+                    ev.tg_updatedcols,
+                    ev.fired_by_update,
+                )
+            }?;
             // SAFETY: read-only testing flag helper.
             if unsafe { sift_r3_rows_test_no_supersede() } {
                 superseded = false;
             }
             // SAFETY: all relation/tuplestore pointers are valid.
-            crate::guard::host_try(|heb8| unsafe {
+            unsafe {
                 sift_r3_rows_track_old_keys(
                     index,
                     heap,
                     ev.tg_relation,
                     ev.tg_oldtable,
                     !superseded,
-                    heb8,
                 )
-            })
+            }
         })();
 
         if opened_heap {

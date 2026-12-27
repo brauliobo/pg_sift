@@ -2,6 +2,9 @@
 //! `unnest_run_arms`, `unnest_batch` helpers) replacing `f1_pg_eng_unnest_b.c` and
 //! non-PG-AST logic from `f1_pg_eng_unnest_a.c`.
 
+use crate::common::host_out;
+use crate::leaf::helpers::create_context;
+use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -11,7 +14,6 @@ use sift_host::SiftError;
 
 use crate::abi::src::SiftVecC;
 use crate::abi::ws::SiftSrcUnitC;
-use crate::col::pg_prim::{sift_cpg_mcxt_create, sift_host_pg_mcxt_reset};
 use crate::engine::cube_abi::{
     SiftF1UnitSinkC, copy_slice, register_box, sift_cpg_f1_agg_takes_cells, sift_cpg_f1_stats_add,
     sift_cpg_f1rd_unit_agg, sift_cpg_f1rd_unit_except, sift_cpg_f1rd_unit_rollup,
@@ -128,7 +130,7 @@ unsafe extern "C" fn un_cube_emit_cb(cp: *mut c_void, n: u32) {
         return;
     }
     let c = unsafe { &mut *ctx.c };
-    if let Err(err) = host_try(|eb| unsafe {
+    if let Err(err) = unsafe {
         sift_cpg_un_cube_emit(
             c.u,
             c.ev.as_mut_ptr(),
@@ -136,9 +138,8 @@ unsafe extern "C" fn un_cube_emit_cb(cp: *mut c_void, n: u32) {
             c.keep.as_mut_ptr(),
             c.acc.as_ptr(),
             n,
-            eb,
         )
-    }) {
+    } {
         ctx.err = Some(err);
     }
 }
@@ -154,9 +155,8 @@ impl UnCubeState {
         let mut cols_ok = true;
         for col in 0..self.nel {
             let mut z = zero_unit_agg();
-            let mut ok = false;
-            host_try(|eb| unsafe {
-                sift_cpg_f1rd_unit_agg(rd, src, unit, self.col_leaf[col], &mut z, &mut ok, eb)
+            let ok = host_out(false, |output, err| unsafe {
+                sift_cpg_f1rd_unit_agg(rd, src, unit, self.col_leaf[col], &mut z, output, err)
             })?;
             if !ok {
                 cols_ok = false;
@@ -168,13 +168,14 @@ impl UnCubeState {
             && unsafe { sift_cpg_f1_agg_takes_cells((*self.pipe).group) }
             && cols_ok;
         if done {
-            let mut nrows = -1;
-            host_try(|eb| unsafe { sift_cpg_f1rd_unit_rows(rd, src, unit, &mut nrows, eb) })?;
+            let nrows = host_out(-1, |output, err| unsafe {
+                sift_cpg_f1rd_unit_rows(rd, src, unit, output, err)
+            })?;
             done = nrows >= 0;
         }
         if done && !self.row_preds.is_empty() {
             let mut net = SIFT_F1_ZONE_READ;
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_f1_zone_tests_net(
                     self.row_preds.as_ptr(),
                     self.row_preds.len() as c_int,
@@ -182,23 +183,20 @@ impl UnCubeState {
                     src,
                     unit,
                     &mut net,
-                    eb,
                 )
-            })?;
+            }?;
             except = net;
             done = except != SIFT_F1_ZONE_READ;
         }
         if done && except >= 0 {
-            let mut ex_ok = false;
-            host_try(|eb| unsafe {
-                sift_cpg_f1rd_unit_except(rd, src, unit, except, &mut ex_ok, eb)
+            let ex_ok = host_out(false, |output, err| unsafe {
+                sift_cpg_f1rd_unit_except(rd, src, unit, except, output, err)
             })?;
             done = ex_ok;
         }
         if done {
             let mut r = zero_rollup();
-            let mut rok = false;
-            host_try(|eb| unsafe {
+            let rok = host_out(false, |output, err| unsafe {
                 sift_cpg_f1rd_unit_rollup(
                     rd,
                     src,
@@ -206,8 +204,8 @@ impl UnCubeState {
                     self.list,
                     ptr::null(),
                     &mut r,
-                    &mut rok,
-                    eb,
+                    output,
+                    err,
                 )
             })?;
             let bound = rok
@@ -230,7 +228,7 @@ impl UnCubeState {
             if !bound {
                 done = false;
             } else {
-                host_try(|eb| unsafe { sift_host_pg_mcxt_reset(self.cx, eb) })?;
+                unsafe { host_mcxt_reset(self.cx) }?;
                 let mut ev_data: [*mut c_void; SIFT_AGG_XELEM_COLS] =
                     [ptr::null_mut(); SIFT_AGG_XELEM_COLS];
                 let mut ev_valid: [*mut u64; SIFT_AGG_XELEM_COLS] =
@@ -279,15 +277,14 @@ impl UnCubeState {
                 }
             }
             if except >= 0 {
-                let mut dummy = false;
-                host_try(|eb| unsafe {
-                    sift_cpg_f1rd_unit_except(rd, src, unit, -1, &mut dummy, eb)
+                host_out(false, |output, err| unsafe {
+                    sift_cpg_f1rd_unit_except(rd, src, unit, -1, output, err)
                 })?;
             }
         }
         let mut ke = false;
         if !done && !self.row_preds.is_empty() {
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_f1_zone_tests_keep_except(
                     self.row_preds.as_ptr(),
                     self.row_preds.len() as c_int,
@@ -295,9 +292,8 @@ impl UnCubeState {
                     src,
                     unit,
                     &mut ke,
-                    eb,
                 )
-            })?;
+            }?;
         }
         unsafe { sift_cpg_f1_stats_add(self.stats, 0, u64::from(done), 0, 0, 0, u64::from(ke)) };
         Ok(done)
@@ -318,16 +314,7 @@ pub(crate) fn un_cube_create_impl(
     let nel = b.nel.max(0) as usize;
     let naggs = b.naggs.max(0) as usize;
     let nrow_preds = b.nrow_preds.max(0) as usize;
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
-    host_try(|heb| unsafe {
-        sift_cpg_mcxt_create(
-            parent_cx,
-            c"sift f1 unnest rollup".as_ptr(),
-            false,
-            &mut cx,
-            heb,
-        )
-    })?;
+    let cx = unsafe { create_context(parent_cx, c"sift f1 unnest rollup", false) }?;
     let mut ev_data = Vec::with_capacity(nel);
     let mut ev_valid = Vec::with_capacity(nel);
     let mut ev = [zero_vec(); SIFT_AGG_XELEM_COLS];

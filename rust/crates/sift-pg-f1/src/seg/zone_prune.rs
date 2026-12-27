@@ -1,6 +1,8 @@
 //! Format 1 segment zones, leaf statistics, and zone-based unit pruning
 //! (`seg/zone.c` + `seg/prune.c` cutover).
 
+use crate::common::host_out;
+use crate::seg::seg_core::seg_read_impl;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -26,7 +28,7 @@ use crate::seg::{
     LST_ANY_INL, LST_ANY_OVF, LST_HAS_JNULL, LST_HAS_OVF, LST_HAS_RANGE, LST_HAS_SUM, LST_NOKINDS,
     SIFT_COL_ZONE_SAMPLE, SIFT_CSET_HDR, SiftColLeafStatsC, SiftColSegmentC, head_cached,
     payload_bytes, seg_corrupt, seg_sec_ref, sift_r3_cseg_unit_fill, sift_r3_cseg_unit_head,
-    sift_r3_cunit_chunk, sift_r3_seg_points_read, sift_r3_seg_read,
+    sift_r3_cunit_chunk, sift_r3_seg_points_read,
 };
 use crate::table::col::api::{
     SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef,
@@ -314,10 +316,8 @@ pub(crate) unsafe fn zone_arrays_impl(
             unsafe { host_alloc(cx, size_of::<ZoneArraysC>(), 8, true) }.cast();
         // SAFETY: allocates raw zone block in `cx`.
         let blk: *mut u8 = unsafe { host_alloc(cx, sz.max(1), 8, false) }.cast();
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads `sz` bytes into `blk`.
-            unsafe { sift_r3_seg_read(seg, sec.off + off, sz, blk.cast(), eb) }
-        })?;
+        // SAFETY: reads `sz` bytes into `blk`.
+        unsafe { seg_read_impl(seg, sec.off + off, sz, blk.cast()) }?;
 
         let nsb = s.nsb as usize;
         // SAFETY: populates pointers into `blk`.
@@ -405,10 +405,8 @@ unsafe fn read_leaf_offset_table(
     label: &str,
 ) -> Result<[u64; SIFT_COL_MAX_COLS], SiftError> {
     let mut hdr = [0u32; 2];
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads 8-byte section header.
-        unsafe { sift_r3_seg_read(seg, sec_off, 8, hdr.as_mut_ptr().cast(), eb) }
-    })?;
+    // SAFETY: reads 8-byte section header.
+    unsafe { seg_read_impl(seg, sec_off, 8, hdr.as_mut_ptr().cast()) }?;
     if hdr[0] != magic || hdr[1] != (ncols as u32) {
         return Err(seg_corrupt(format!(
             "{label} section starts with 0x{:08x}, {} leaves.",
@@ -416,10 +414,8 @@ unsafe fn read_leaf_offset_table(
         )));
     }
     let mut tab = [0u64; SIFT_COL_MAX_COLS];
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads `ncols` offsets.
-        unsafe { sift_r3_seg_read(seg, sec_off + 8, ncols * 8, tab.as_mut_ptr().cast(), eb) }
-    })?;
+    // SAFETY: reads `ncols` offsets.
+    unsafe { seg_read_impl(seg, sec_off + 8, ncols * 8, tab.as_mut_ptr().cast()) }?;
     Ok(tab)
 }
 
@@ -437,10 +433,8 @@ unsafe fn dict_count(seg: *mut SiftColSegmentC, col: c_int) -> Result<u32, SiftE
         return Err(seg_corrupt(format!("Leaf {col} has no dictionary.")));
     }
     let mut n = 0u32;
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads dictionary entry count `n`.
-        unsafe { sift_r3_seg_read(seg, sec.off + off + 4, 4, (&mut n as *mut u32).cast(), eb) }
-    })?;
+    // SAFETY: reads dictionary entry count `n`.
+    unsafe { seg_read_impl(seg, sec.off + off + 4, 4, (&mut n as *mut u32).cast()) }?;
     Ok(n)
 }
 
@@ -519,10 +513,8 @@ unsafe fn sample_overflow(
         let mut len = 0u32;
         let mut avail = 0u32;
         let mut rec = ptr::null();
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads unit head.
-            unsafe { sift_r3_cseg_unit_head(seg, u, &mut len, &mut avail, &mut rec, eb) }
-        })?;
+        // SAFETY: reads unit head.
+        unsafe { sift_r3_cseg_unit_head(seg, u, &mut len, &mut avail, &mut rec) }?;
         // SAFETY: zero-init `SiftCUnitViewC`.
         let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
         // SAFETY: parses unit head.
@@ -542,10 +534,9 @@ unsafe fn sample_overflow(
         })?;
         // SAFETY: zero-init `SiftCChunkC`.
         let mut ch: SiftCChunkC = unsafe { core::mem::zeroed() };
-        let mut ok = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: parses chunk.
-            unsafe { sift_r3_cunit_chunk(&v, col, &mut ch, &mut ok, eb) }
+        // SAFETY: parses chunk.
+        let ok = host_out(false, |output, err| unsafe {
+            sift_r3_cunit_chunk(&v, col, &mut ch, output, err)
         })?;
         if !ok {
             continue;
@@ -603,10 +594,8 @@ pub(crate) unsafe fn lst_block(seg: *mut SiftColSegmentC) -> Result<*const u8, S
             }
             // SAFETY: allocates `blk` in `s.mcxt` and reads block.
             let blk: *mut u8 = unsafe { host_alloc(s.mcxt, h.len as usize, 8, false) }.cast();
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads `h.len` bytes into `blk`.
-                unsafe { sift_r3_seg_read(seg, at, h.len as usize, blk.cast(), eb) }
-            })?;
+            // SAFETY: reads `h.len` bytes into `blk`.
+            unsafe { seg_read_impl(seg, at, h.len as usize, blk.cast()) }?;
             pv.lst = blk;
         }
     }
@@ -634,84 +623,77 @@ pub(crate) unsafe fn lst_sample(blk: *const u8, col: usize) -> *const i64 {
     unsafe { blk.add(off as usize).cast::<i64>() }
 }
 
-/// FFI entrypoint for `sift_cseg_verify_lst`.
-///
 /// # Safety
 /// `seg` and `err` must be valid pointers.
-pub unsafe fn sift_rs_cseg_verify_lst(
-    seg: *mut SiftColSegmentC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: loads leaf statistics block.
-        let blk = unsafe { lst_block(seg) }?;
-        if blk.is_null() {
-            return Ok(());
+pub unsafe fn sift_rs_cseg_verify_lst(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
+    // SAFETY: loads leaf statistics block.
+    let blk = unsafe { lst_block(seg) }?;
+    if blk.is_null() {
+        return Ok(());
+    }
+    // SAFETY: `seg.schema` and `blk` are valid.
+    let s = unsafe { &*seg };
+    // SAFETY: `s.schema` is valid and non-null per caller contract.
+    let ncols = unsafe { (*s.schema).ncols as usize };
+    // SAFETY: `blk.cast` is valid and within bounds per caller contract.
+    let ns = unsafe { (*blk.cast::<LstHeaderC>()).nsample as usize };
+    for c in 0..ncols {
+        // SAFETY: `c < ncols`.
+        let def = unsafe { (*s.schema).cols.add(c) };
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `lst_leaf_ref`.
+        let have = unsafe { lst_leaf_ref(blk, c) };
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `lst_sample`.
+        let smp = unsafe { lst_sample(blk, c) };
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_lst_sampled`.
+        let sampled = unsafe { sift_lst_sampled(def) };
+        if sampled != (have.sample_off != 0) || (have.sample_off != 0 && smp.is_null()) {
+            let kind = if have.sample_off != 0 { "a" } else { "no" };
+            return Err(seg_corrupt(format!(
+                "The leaf statistics of leaf {c} have {kind} sample."
+            )));
         }
-        // SAFETY: `seg.schema` and `blk` are valid.
-        let s = unsafe { &*seg };
-        // SAFETY: `s.schema` is valid and non-null per caller contract.
-        let ncols = unsafe { (*s.schema).ncols as usize };
-        // SAFETY: `blk.cast` is valid and within bounds per caller contract.
-        let ns = unsafe { (*blk.cast::<LstHeaderC>()).nsample as usize };
-        for c in 0..ncols {
-            // SAFETY: `c < ncols`.
-            let def = unsafe { (*s.schema).cols.add(c) };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `lst_leaf_ref`.
-            let have = unsafe { lst_leaf_ref(blk, c) };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `lst_sample`.
-            let smp = unsafe { lst_sample(blk, c) };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_lst_sampled`.
-            let sampled = unsafe { sift_lst_sampled(def) };
-            if sampled != (have.sample_off != 0) || (have.sample_off != 0 && smp.is_null()) {
-                let kind = if have.sample_off != 0 { "a" } else { "no" };
-                return Err(seg_corrupt(format!(
-                    "The leaf statistics of leaf {c} have {kind} sample."
-                )));
-            }
-            let mut buf = if smp.is_null() {
-                Vec::new()
-            } else {
-                vec![0i64; 2 * ns]
-            };
-            let lo = if buf.is_empty() {
-                ptr::null_mut()
-            } else {
-                buf.as_mut_ptr()
-            };
-            let hi = if buf.is_empty() {
-                ptr::null_mut()
-            } else {
-                // SAFETY: `buf` has `2 * ns` elements.
-                unsafe { lo.add(ns) }
-            };
-            // SAFETY: loads zone arrays for leaf `c`.
-            let za = unsafe { zone_arrays_impl(seg, c as c_int)? };
-            let mut want = LstLeafC::default();
-            // SAFETY: recomputes leaf stats.
-            unsafe { sift_lst_leaf(def, i32::from(s.entry.format), s.nsb, za, &mut want, lo, hi) };
-            want.sample_off = have.sample_off;
-            // SAFETY: compares exact bytes of `LstLeafC` and samples.
-            let same_leaf = unsafe {
-                core::slice::from_raw_parts(
-                    (&want as *const LstLeafC).cast::<u8>(),
-                    size_of::<LstLeafC>(),
-                ) == core::slice::from_raw_parts(
-                    (have as *const LstLeafC).cast::<u8>(),
-                    size_of::<LstLeafC>(),
-                )
-            };
-            let same_smp = buf.is_empty()
+        let mut buf = if smp.is_null() {
+            Vec::new()
+        } else {
+            vec![0i64; 2 * ns]
+        };
+        let lo = if buf.is_empty() {
+            ptr::null_mut()
+        } else {
+            buf.as_mut_ptr()
+        };
+        let hi = if buf.is_empty() {
+            ptr::null_mut()
+        } else {
+            // SAFETY: `buf` has `2 * ns` elements.
+            unsafe { lo.add(ns) }
+        };
+        // SAFETY: loads zone arrays for leaf `c`.
+        let za = unsafe { zone_arrays_impl(seg, c as c_int)? };
+        let mut want = LstLeafC::default();
+        // SAFETY: recomputes leaf stats.
+        unsafe { sift_lst_leaf(def, i32::from(s.entry.format), s.nsb, za, &mut want, lo, hi) };
+        want.sample_off = have.sample_off;
+        // SAFETY: compares exact bytes of `LstLeafC` and samples.
+        let same_leaf = unsafe {
+            core::slice::from_raw_parts(
+                (&want as *const LstLeafC).cast::<u8>(),
+                size_of::<LstLeafC>(),
+            ) == core::slice::from_raw_parts(
+                (have as *const LstLeafC).cast::<u8>(),
+                size_of::<LstLeafC>(),
+            )
+        };
+        let same_smp = buf.is_empty()
                 // SAFETY: `smp` has `2 * ns` elements.
                 || unsafe { core::slice::from_raw_parts(smp, 2 * ns) } == buf.as_slice();
-            if !same_leaf || !same_smp {
-                return Err(seg_corrupt(format!(
-                    "The leaf statistics of leaf {c} differ from the zones of its units."
-                )));
-            }
+        if !same_leaf || !same_smp {
+            return Err(seg_corrupt(format!(
+                "The leaf statistics of leaf {c} differ from the zones of its units."
+            )));
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 pub(crate) unsafe fn cseg_leaf_stats_impl(
@@ -772,10 +754,8 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
         }
     }
     let mut pl = ptr::null();
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads point directory records.
-        unsafe { sift_r3_seg_points_read(seg, &mut pl, eb) }
-    })?;
+    // SAFETY: reads point directory records.
+    unsafe { sift_r3_seg_points_read(seg, &mut pl) }?;
     if !pl.is_null() {
         // SAFETY: `c < ncols`.
         let p = unsafe { &*pl.add(c) };

@@ -1,5 +1,6 @@
 //! Live C-ABI cutover for `src/core/f1/live/repair.c` (deleted), backed by `sift-f1-store`.
 
+use crate::common::host_out;
 use crate::guard::{host_try, opt_slice};
 use crate::store::shims::{sift_f1c_live_rewrite_page_try, sift_f1c_read_page_raw_try};
 use crate::store::store::rel_name;
@@ -338,9 +339,8 @@ pub unsafe fn sift_rs_f1_live_repair(
             } else {
                 (core::ptr::null(), 0)
             };
-            let mut written = false;
             // SAFETY: rewrites page if damaged or modified under SIFT_HOST_TRY.
-            host_try(|eb| unsafe {
+            let written = host_out(false, |output, err| unsafe {
                 sift_f1c_live_rewrite_page_try(
                     lv.index,
                     lv.first + i,
@@ -348,8 +348,8 @@ pub unsafe fn sift_rs_f1_live_repair(
                     nbytes,
                     h_ptr,
                     h_len,
-                    &mut written,
-                    eb,
+                    output,
+                    err,
                 )
             })?;
             if written {

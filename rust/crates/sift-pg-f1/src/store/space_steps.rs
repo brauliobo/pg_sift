@@ -1,37 +1,9 @@
 //! Split companion module for `core_f1_space_ops.rs`.
 
-#[allow(unused_imports)]
-use crate::store::inspect_maint::{
-    insp_long_words_rs, insp_maint_dir_rs, insp_maint_tbl_rs, insp_prog_rs, insp_q_mark_rs,
-    sift_cut_say_relocated, sift_cut_say_skipped, sift_cut_say_truncated, stamp_q_cb,
-};
-#[allow(unused_imports)]
-use crate::store::inspect_ops::{f1i_verify_run_rs, f1s_orphan_sweep_rs, insp_cb_dispatch};
-#[allow(unused_imports)]
-use crate::store::inspect_ops::{
-    insp_parts_col_rs, insp_parts_tbl_rs, insp_seg_f1_rs, insp_space_dir_rs, insp_space_tbl_rs,
-    part_begin, part_emit, part_set, status_put,
-};
-#[allow(unused_imports)]
 use crate::store::space_relocation::prelude::*;
-#[allow(unused_imports)]
 use crate::store::space_relocation::{
-    CApiSpace, CSiftF1VerifyOps, CSiftIndexStats, CSiftTblMaintain, CSpaceMove, CSpaceShift,
-    CUT_LOCK_NAP_MS, CUT_LOCK_WAIT_MS, InspectRelation, PC_BYTES, PC_DEAD_ROWS, PC_EXTENTS,
-    PC_GRANULES, PC_HAS_DV, PC_KIND, PC_LEVEL, PC_MAX_XID, PC_MIN_XID, PC_NCOLS, PC_PART_GEN,
-    PC_PREAGG_BYTES, PC_ROWS, PC_UNFROZEN, QUANTITY_BUFFER_BYTES, SHRINK_BLOCKED_BY_LOCK,
-    SHRINK_BLOCKED_BY_STANDBY, SIFT_API_BM25, SIFT_API_COL, SIFT_API_TABLE, SIFT_BUDGET_MAINT_MEM,
-    SIFT_CHAIN_BELOW_DEFER, SIFT_CHAIN_BELOW_FALLBACK, SIFT_CHECK_WHOLE, SIFT_JOB_PROMOTE,
-    SIFT_META_LONG_WORDS, SIFT_META_QUARANTINED, SIFT_SHRINK_OPEN, SIFT_SHRINK_SNAPSHOT,
-    SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF, SKIP_FALLBACK, SKIP_LOCK, SKIP_SNAPSHOT, SKIP_STANDBY,
-    ST_DATA_BYTES, ST_L0_PARTS, ST_L0_SLABS, ST_L1_PARTS, ST_LAST_MAINT_AT, ST_MAINT_DUE,
-    ST_META_BYTES, ST_NCOLS, ST_UTIL_PCT, STATUS_GRANULES_COLUMN, STATUS_MAINT_FAILURES_COLUMN,
-    STORE_JOB_MERGE, STORE_JOB_REWRITE, SegmentPartRow, ShrinkNote, SiftMaintSwitch, SpaceChainArg,
-    SpaceShrinkArg, StoreMaintenanceResult, StoreStatusRow, cut_lock_mode, cut_lock_try_rs,
-    cut_say_relocated_rs, cut_say_skipped_rs, cut_say_truncated_rs, f1s_cut_lock_rs,
-    f1s_lock_for_cut_rs, f1s_note_shrink_rs, f1s_online_fallback_possible,
-    f1s_read_checked_page_rs, f1s_remap_page_rs, fmt_bytes_str, sift_maint_switch_segments,
-    stamp_shrink_cb,
+    CSpaceMove, CSpaceShift, SIFT_CHAIN_BELOW_DEFER, SIFT_CHAIN_BELOW_FALLBACK, SiftMaintSwitch,
+    SpaceChainArg, SpaceShrinkArg, sift_maint_switch_segments,
 };
 
 pub unsafe fn space_step_cb_dispatch(
@@ -74,10 +46,9 @@ pub(crate) fn wt_publish_switch(
         extra: INVALID_BUFFER,
         ..CSiftDirChange::default()
     };
-    let mut pa = SiftF1PgArgs::default();
-    pa.n[0] = 10;
-    pa.p[0] = wt;
-    pa.p[1] = ptr::from_ref(&chg).cast_mut().cast();
+    let mut pa = SiftF1PgArgs::sub(10)
+        .p(0, wt)
+        .p(1, ptr::from_ref(&chg).cast_mut().cast());
     pg_op(5, &mut pa, err)
 }
 
@@ -112,11 +83,7 @@ pub(crate) unsafe fn space_move_rs(
     }
     mv.header = fresh.header_blk;
     if !ops.is_null() {
-        let mut ra = SiftF1PgArgs::default();
-        ra.n[0] = 18;
-        ra.n[1] = 0;
-        ra.p[0] = ops.cast_mut();
-        ra.p[1] = rel;
+        let mut ra = SiftF1PgArgs::sub(18).n(1, 0).p(0, ops.cast_mut()).p(1, rel);
         ra.u[0] = unsafe { (*mv.entry).generation };
         ra.u[1] = fresh.generation;
         ra.u[2] = mv.recut;
@@ -135,11 +102,7 @@ pub(crate) unsafe fn space_move_rs(
         err
     ));
     if !ops.is_null() {
-        let mut sa = SiftF1PgArgs::default();
-        sa.n[0] = 18;
-        sa.n[1] = 1;
-        sa.p[0] = ops.cast_mut();
-        sa.p[1] = rel;
+        let mut sa = SiftF1PgArgs::sub(18).n(1, 1).p(0, ops.cast_mut()).p(1, rel);
         crate::try_status!(pg_op(19, &mut sa, err));
     }
     let ndocs = unsafe { (*mv.entry).ndocs };
@@ -250,9 +213,7 @@ pub(crate) unsafe fn space_shrink_rs(
     if sh.written == 0 {
         return SiftStatus::Ok;
     }
-    let mut tp = SiftF1PgArgs::default();
-    tp.n[0] = 6;
-    tp.i[0] = 5;
+    let mut tp = SiftF1PgArgs::sub(6).i(0, 5);
     pg_query(7, &mut tp);
     let old_gen = unsafe { (*sh.entry).generation };
     crate::try_status!(wt_publish_switch(
@@ -285,10 +246,9 @@ pub(crate) unsafe fn space_chain_rs(
         extra: INVALID_BUFFER,
         ..CSiftDirChange::default()
     };
-    let mut pa = SiftF1PgArgs::default();
-    pa.n[0] = 10;
-    pa.p[0] = wt;
-    pa.p[1] = ptr::from_ref(&chg).cast_mut().cast();
+    let mut pa = SiftF1PgArgs::sub(10)
+        .p(0, wt)
+        .p(1, ptr::from_ref(&chg).cast_mut().cast());
     pg_op(5, &mut pa, err)
 }
 
@@ -438,8 +398,7 @@ pub unsafe fn f1s_run_chain_step_rs(
 }
 
 pub fn f1s_test_space_error_rs(old_hdr: u32, new_hdr: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut qa = SiftF1PgArgs::default();
-    qa.n[0] = 12;
+    let mut qa = SiftF1PgArgs::sub(12);
     pg_query(7, &mut qa);
     if qa.b[1] {
         let msg = format!(

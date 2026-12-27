@@ -1,43 +1,20 @@
-#![allow(unused_imports, dead_code)]
-use crate::abi::bm::{
-    SIFT_COL_CUT_MAX, SIFT_COLK_GROUP, SIFT_PAGE_PAYLOAD, SiftColFillC, SiftColFirstUnitFn,
-    SiftConnStampC, SiftMemTrackerC, SiftSegHeaderDataC,
-};
+use crate::abi::bm::{SIFT_COL_CUT_MAX, SIFT_COLK_GROUP};
 use crate::bm25::SiftSegEntry;
-use crate::col::compress::{sift_colz_available, sift_colz_decompress};
 use crate::col::pg_prim::CpgCall;
+use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
-use crate::core::batch_copy::{sift_rs_cbatch_add_scoped_rows, sift_rs_cbatch_add_ver};
+use crate::core::batch_copy::sift_rs_cbatch_add_ver;
 use crate::core::rowpack::{sift_colrow_pack, sift_colrow_unpack};
-use crate::core::unit_read::sift_rs_cunit_row_keys;
-use crate::core::{SiftCUnitViewC, SiftColBatchC};
-use crate::host::{
-    sift_rs_r3_sr_get, sift_rs_r3_sr_init, sift_rs_r3_sr_read_ranges, sift_sr_point,
-    sift_sr_release, sift_sr_unlock,
-};
-use crate::host::{sift_rs_r3_sw_finish, sift_rs_r3_sw_write};
-use crate::lane::live::{
-    CSiftLiveBridge, live_byte_kept_rs, live_byte_rs, live_clear_rs, live_start,
-    seg_read_header_used_rs,
-};
-use crate::lane::live_repair::{sift_rs_f1_live_audit, sift_rs_f1_live_repair};
 use crate::leaf::segment_callbacks::*;
 use crate::order::sort::SortKeysC;
-use crate::seg::seg_core::SiftSrRangeC;
-use crate::seg::{DictLookC, SiftColSegmentC, SiftLiveAuditC, SiftLiveUnitC};
-use crate::store::store_abi::dir_read_segs_rs;
-use crate::store::store_ops::{CSiftDirSnapshot, dir_read_rs};
 use crate::table::col::api::SiftColSchema;
-use crate::table::col::dict::{SiftCDictC, SiftColValueC};
+use crate::table::col::dict::SiftColValueC;
 use crate::table::col::gorder::StringInfoDataC;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::col::{SIFT_COLS_VAR, SIFT_COLTAG_UNKNOWN};
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::pg_rs_call;
-use sift_pg_base::pg::frame::{CSiftFfiFrame, sift_ffi_frame_pop, sift_ffi_frame_push};
-use sift_pg_core::sys::root::extent::SiftExtent;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 /// Reads the raw segment array pointer and count from an already-read `SiftDirSnapshot`.
 ///
@@ -65,32 +42,19 @@ pub(crate) unsafe fn sift_r3_sort_pg_begin(
     cx: *mut HostMemCtx,
     nleaf: c_int,
     work_kb: c_int,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 0;
-    c.i[1] = i64::from(nleaf);
-    c.i[2] = i64::from(work_kb);
-    c.p[0] = cx.cast();
-    // SAFETY: guarded in `sift_f1b1_op`.
-    let st = unsafe { b1_op(33, &mut c, err) };
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointer.
-        unsafe { *out = c.u[0] as usize as *mut c_void };
-    }
-    st
+) -> Result<*mut c_void, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b1_op, 33,
+        i[0] = 0,
+        i[1] = i64::from(nleaf),
+        i[2] = i64::from(work_kb),
+        p[0] = cx.cast())?;
+    Ok(c.u[0] as usize as *mut c_void)
 }
 
 pub(crate) unsafe fn sift_r3_sort_pg_ts_begin(
     pg_ts: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 1;
-    c.p[0] = pg_ts;
-    // SAFETY: guarded in `sift_f1b1_op`.
-    unsafe { b1_op(33, &mut c, err) }
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b1_op, 33, i[0] = 1, p[0] = pg_ts).map(|_| ())
 }
 
 pub(crate) unsafe fn sift_r3_sort_pg_ts_end(
@@ -98,10 +62,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_ts_end(
     count_stats: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 2;
-    c.p[0] = pg_ts;
-    c.b[0] = count_stats;
+    let mut c = CpgCall::default().i(0, 2).p(0, pg_ts).b(0, count_stats);
     // SAFETY: guarded in `sift_f1b1_op`.
     unsafe { b1_op(33, &mut c, err) }
 }
@@ -136,10 +97,10 @@ pub(crate) unsafe fn sift_r3_sort_pg_put_tuple(
 ) -> SiftStatus {
     // SAFETY: packs row into `buf` in Rust, then puts slot into PG tuplesort under `SIFT_HOST_TRY`.
     unsafe { pack_sort_row(schema, row, k, buf) };
-    let mut c = CpgCall::default();
-    c.i[0] = 3;
-    c.p[0] = pg_ts;
-    c.p[1] = k.cast_mut().cast();
+    let mut c = CpgCall::default()
+        .i(0, 3)
+        .p(0, pg_ts)
+        .p(1, k.cast_mut().cast());
     // SAFETY: `buf` is valid after `pack_sort_row`.
     c.p[2] = unsafe { (*buf).data.cast() };
     // SAFETY: guarded in `sift_f1b1_op`.
@@ -165,14 +126,8 @@ pub(crate) unsafe fn sift_r3_sort_pg_pack_len(
 pub(crate) unsafe fn sift_r3_sort_pg_perform(
     pg_ts: *mut c_void,
     rows: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 5;
-    c.p[0] = pg_ts;
-    c.u[0] = rows;
-    // SAFETY: guarded in `sift_f1b1_op`.
-    unsafe { b1_op(33, &mut c, err) }
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b1_op, 33, i[0] = 5, p[0] = pg_ts, u[0] = rows).map(|_| ())
 }
 
 pub(crate) unsafe fn sift_r3_sort_pg_next(
@@ -184,9 +139,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_next(
     got_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 6;
-    c.p[0] = pg_ts;
+    let mut c = CpgCall::default().i(0, 6).p(0, pg_ts);
     // SAFETY: guarded in `sift_f1b1_op`.
     crate::try_status!(unsafe { b1_op(33, &mut c, err) });
     let q = c.u[0] as usize as *const u8;
@@ -209,9 +162,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_next(
 }
 
 pub(crate) unsafe fn sift_r3_sort_pg_drop(pg_ts: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.i[0] = 7;
-    c.p[0] = pg_ts;
+    let mut c = CpgCall::default().i(0, 7).p(0, pg_ts);
     // SAFETY: guarded in `sift_f1b1_op`.
     unsafe { b1_op(33, &mut c, err) }
 }
@@ -219,13 +170,8 @@ pub(crate) unsafe fn sift_r3_sort_pg_drop(pg_ts: *mut c_void, err: *mut SiftErrB
 pub(crate) unsafe fn sift_r3_sort_spill_gate(
     rows: u64,
     nranges: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.u[0] = rows;
-    c.i[0] = i64::from(nranges);
-    // SAFETY: guarded in `sift_f1b1_op`.
-    unsafe { b1_op(34, &mut c, err) }
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b1_op, 34, u[0] = rows, i[0] = i64::from(nranges)).map(|_| ())
 }
 
 pub(crate) unsafe fn sift_r3_sort_read_keys(

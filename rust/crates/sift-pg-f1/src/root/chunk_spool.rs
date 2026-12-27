@@ -2,6 +2,10 @@
 //! backed by `#![forbid(unsafe_code)]` `sift_f1_col::spool_driver`, `flip2_f1`, `am_table_ffi`,
 //! `r3_col_ffi::compress`, and thin `col_pg_prim.c` BufFile/MemoryContext primitives.
 
+use crate::common::host_out;
+use crate::leaf::helpers::create_context;
+use crate::pg::mcxt::host_mcxt_delete;
+use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -18,7 +22,7 @@ use crate::col::pg_prim::{
     sift_cpg_buffile_seek, sift_cpg_buffile_tell, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
     sift_cpg_mcxt_disarm_drop, sift_cpg_mcxt_mem_alloc, sift_cpg_mcxt_register_drop,
     sift_cpg_mcxt_switch, sift_cpg_pfree, sift_cpg_strinfo_enlarge, sift_cpg_strinfo_init,
-    sift_host_pg_buffile_write, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
+    sift_host_pg_buffile_write, sift_host_pg_mcxt_reset,
 };
 use crate::core::batch::SiftColRowRefC;
 use crate::core::batch::{sift_cbatch_create, sift_cbatch_release, sift_cbatch_reset};
@@ -184,7 +188,7 @@ fn close_spool_inner(s: *mut SiftChunkSpoolRs) -> Result<(), SiftError> {
         host_try(|eb| unsafe { sift_cpg_buffile_close(file, eb) })?;
     }
     // SAFETY: deletes PG `MemoryContext`.
-    host_try(|eb| unsafe { sift_host_pg_mcxt_delete(cxt, eb) })
+    unsafe { host_mcxt_delete(cxt) }
 }
 
 struct SpoolIo<'a>(&'a mut SiftChunkSpoolRs);
@@ -412,16 +416,15 @@ impl ChunkSpoolIo for SpoolIo<'_> {
         let res = (|| -> Result<(), SiftError> {
             self.0.rd = vec![ptr::null_mut(); ncols];
             if has_dicts {
-                let mut rc = 0;
                 // SAFETY: seeks to dictionary offset.
-                host_try(|eb| unsafe {
+                let rc = host_out(0, |output, err| unsafe {
                     sift_cpg_buffile_seek(
                         self.0.file,
                         self.0.dict_fileno,
                         self.0.dict_off,
                         SEEK_SET,
-                        &mut rc,
-                        eb,
+                        output,
+                        err,
                     )
                 })?;
                 if rc != 0 {
@@ -475,10 +478,9 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                     self.0.rd[c] = d;
                 }
             }
-            let mut rc = 0;
             // SAFETY: rewinds spool file to start of chunks.
-            host_try(|eb| unsafe {
-                sift_cpg_buffile_seek(self.0.file, 0, 0, SEEK_SET, &mut rc, eb)
+            let rc = host_out(0, |output, err| unsafe {
+                sift_cpg_buffile_seek(self.0.file, 0, 0, SEEK_SET, output, err)
             })?;
             if rc != 0 {
                 return Err(SiftError::Invariant {
@@ -506,7 +508,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
         let p = unsafe { &mut *self.0.plan };
         let ncols = p.str_cols.len();
         // SAFETY: resets per-chunk temporary context.
-        host_try(|eb| unsafe { sift_host_pg_mcxt_reset(self.0.tmp, eb) })?;
+        unsafe { host_mcxt_reset(self.0.tmp) }?;
         let mut len = 0u32;
         // SAFETY: reads chunk byte length.
         host_try(|eb| unsafe {
@@ -676,11 +678,7 @@ pub unsafe fn sift_rs_chunkplan_make(
     ffi_guard!(err, {
         // SAFETY: reads `sc->ncols` and current context.
         let (ncols, caller) = unsafe { ((*sc).ncols as usize, sift_cpg_mcxt_current()) };
-        let mut tcx = ptr::null_mut();
-        // SAFETY: creates temporary context for plan probe.
-        host_try(|eb| unsafe {
-            sift_cpg_mcxt_create(caller, c"sift_col spool plan".as_ptr(), false, &mut tcx, eb)
-        })?;
+        let tcx = unsafe { create_context(caller, c"sift_col spool plan", false) }?;
         // SAFETY: creates probe batch to identify string columns.
         let shape = unsafe { sift_cbatch_create(tcx, sc) };
         let mut str_cols = vec![false; ncols];
@@ -753,7 +751,7 @@ pub unsafe fn sift_rs_chunkplan_make(
         );
         // SAFETY: restores `caller` context and deletes `tcx`.
         let _ = unsafe { sift_cpg_mcxt_switch(caller) };
-        let del_res = host_try(|eb| unsafe { sift_host_pg_mcxt_delete(tcx, eb) });
+        let del_res = unsafe { host_mcxt_delete(tcx) };
         let built = match built {
             Ok(v) => v,
             Err(e) => {
@@ -841,54 +839,43 @@ pub(crate) unsafe extern "C" fn sift_rs_chunkplan_layer(p: *const c_void) -> *co
 
 /// # Safety
 /// `parent`, `plan`, `out`, and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_chunkspool_create(
+pub(crate) unsafe fn sift_rs_chunkspool_create(
     parent: *mut HostMemCtx,
     plan: *mut c_void,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let sp = create_spool_inner(parent, plan.cast(), false)?;
-        // SAFETY: `out` is writable.
-        unsafe { *out = sp.cast() };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let sp = create_spool_inner(parent, plan.cast(), false)?;
+    // SAFETY: `out` is writable.
+    unsafe { *out = sp.cast() };
+    Ok(())
 }
 
 /// # Safety
 /// `s`, `rref`, and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_chunkspool_add_rows(
+pub(crate) unsafe fn sift_rs_chunkspool_add_rows(
     s: *mut c_void,
     rref: *const SiftColRowRefC,
     n: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `s` is a valid `SiftChunkSpoolRs`.
-        let sp = unsafe { &mut *s.cast::<SiftChunkSpoolRs>() };
-        sp.cur_ref = rref;
-        let mut st = core::mem::replace(&mut sp.state, ChunkSpoolState::new(1, 0));
-        let res = st.add_rows(&mut SpoolIo(sp), n);
-        sp.state = st;
-        sp.cur_ref = ptr::null();
-        res
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `s` is a valid `SiftChunkSpoolRs`.
+    let sp = unsafe { &mut *s.cast::<SiftChunkSpoolRs>() };
+    sp.cur_ref = rref;
+    let mut st = core::mem::replace(&mut sp.state, ChunkSpoolState::new(1, 0));
+    let res = st.add_rows(&mut SpoolIo(sp), n);
+    sp.state = st;
+    sp.cur_ref = ptr::null();
+    res
 }
 
 /// # Safety
 /// `s` and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_chunkspool_seal(
-    s: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `s` is a valid `SiftChunkSpoolRs`.
-        let sp = unsafe { &mut *s.cast::<SiftChunkSpoolRs>() };
-        let mut st = core::mem::replace(&mut sp.state, ChunkSpoolState::new(1, 0));
-        let res = st.seal(&mut SpoolIo(sp));
-        sp.state = st;
-        res
-    })
+pub(crate) unsafe fn sift_rs_chunkspool_seal(s: *mut c_void) -> Result<(), SiftError> {
+    // SAFETY: `s` is a valid `SiftChunkSpoolRs`.
+    let sp = unsafe { &mut *s.cast::<SiftChunkSpoolRs>() };
+    let mut st = core::mem::replace(&mut sp.state, ChunkSpoolState::new(1, 0));
+    let res = st.seal(&mut SpoolIo(sp));
+    sp.state = st;
+    res
 }
 
 /// # Safety
@@ -901,31 +888,25 @@ pub(crate) unsafe fn sift_rs_chunkspool_bytes(s: *const c_void) -> u64 {
 
 /// # Safety
 /// `s`, `dst`, `got_out`, and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_chunkspool_read_into(
+pub(crate) unsafe fn sift_rs_chunkspool_read_into(
     s: *mut c_void,
     dst: *mut SiftColBatchC,
     got_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `s` is a valid `SiftChunkSpoolRs`.
-        let sp = unsafe { &mut *s.cast::<SiftChunkSpoolRs>() };
-        sp.cur_dst = dst;
-        let mut st = core::mem::replace(&mut sp.state, ChunkSpoolState::new(1, 0));
-        let res = st.read_into(&mut SpoolIo(sp));
-        sp.state = st;
-        sp.cur_dst = ptr::null_mut();
-        // SAFETY: `got_out` is writable.
-        unsafe { *got_out = res? };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `s` is a valid `SiftChunkSpoolRs`.
+    let sp = unsafe { &mut *s.cast::<SiftChunkSpoolRs>() };
+    sp.cur_dst = dst;
+    let mut st = core::mem::replace(&mut sp.state, ChunkSpoolState::new(1, 0));
+    let res = st.read_into(&mut SpoolIo(sp));
+    sp.state = st;
+    sp.cur_dst = ptr::null_mut();
+    // SAFETY: `got_out` is writable.
+    unsafe { *got_out = res? };
+    Ok(())
 }
 
 /// # Safety
 /// `s` and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_chunkspool_close(
-    s: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, { close_spool_inner(s.cast()) })
+pub(crate) unsafe fn sift_rs_chunkspool_close(s: *mut c_void) -> Result<(), SiftError> {
+    close_spool_inner(s.cast())
 }

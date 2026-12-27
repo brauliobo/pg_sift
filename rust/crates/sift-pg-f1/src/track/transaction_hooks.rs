@@ -141,8 +141,7 @@ pub(crate) unsafe fn sift_r3_trk_stmt_cid(out: *mut u32, eb: *mut SiftErrBuf) ->
 
 #[inline]
 pub(crate) unsafe fn sift_r3_trk_xid_is_current(xid: u32) -> bool {
-    let mut c = CpgCall::default();
-    c.u[0] = u64::from(xid);
+    let mut c = CpgCall::default().u(0, u64::from(xid));
     unsafe { b2_q(9, &mut c) != 0 }
 }
 
@@ -165,8 +164,7 @@ pub(crate) unsafe fn sift_r3_trk_recovery_in_progress() -> bool {
 
 #[inline]
 pub(crate) unsafe fn sift_r3_trk_is_heap_am(rel: *mut c_void) -> bool {
-    let mut c = CpgCall::default();
-    c.p[0] = rel;
+    let mut c = CpgCall::default().p(0, rel);
     unsafe { b2_q(2, &mut c) != 0 }
 }
 
@@ -182,26 +180,21 @@ pub(crate) unsafe fn sift_r3_trk_rel_nblocks(
 
 #[inline]
 pub(crate) unsafe fn sift_r3_trk_index_is_valid(index: *mut c_void) -> bool {
-    let mut c = CpgCall::default();
-    c.p[0] = index;
+    let mut c = CpgCall::default().p(0, index);
     unsafe { b2_q(4, &mut c) != 0 }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_trk_index_ready(index: *mut c_void) -> bool {
-    let mut c = CpgCall::default();
-    c.p[0] = index;
+    let mut c = CpgCall::default().p(0, index);
     unsafe { b2_q(5, &mut c) != 0 }
 }
 
 pub(crate) unsafe fn sift_r3_trk_index_get_relation(
     indexoid: u32,
-    out: *mut u32,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    let call = crate::f1_cpg_op!(b2_op, 73, eb, u[0] = u64::from(indexoid), b[0] = false);
-    // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, out, |c| c.u[0] as u32) }
+) -> Result<u32, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b2_op, 73, u[0] = u64::from(indexoid), b[0] = false)?;
+    Ok(c.u[0] as u32)
 }
 
 #[inline]
@@ -217,8 +210,7 @@ pub(crate) unsafe fn sift_r3_trk_naptime_ms() -> i32 {
 
 #[inline]
 pub(crate) unsafe fn sift_r3_trk_async_maint_ok(index: *mut c_void) -> bool {
-    let mut c = CpgCall::default();
-    c.p[0] = index;
+    let mut c = CpgCall::default().p(0, index);
     unsafe { b2_q(8, &mut c) != 0 }
 }
 
@@ -263,8 +255,10 @@ pub(crate) unsafe fn sift_r3_trk_log_get(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn sift_r3_trk_log_create(index: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
-    crate::f1_cpg_op!(b2_op, 11, eb, p[0] = index).0
+pub(crate) unsafe fn sift_r3_trk_log_create(
+    index: *mut c_void,
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b2_op, 11, p[0] = index).map(|_| ())
 }
 
 #[inline]
@@ -350,8 +344,7 @@ pub(crate) unsafe fn sift_r3_trk_baseline(
         }
     }
     if vmbuf != 0 {
-        let mut rc = CpgCall::default();
-        rc.i[1] = vmbuf;
+        let mut rc = CpgCall::default().i(1, vmbuf);
         let mut eb2 = SiftErrBuf::zeroed();
         let _ = unsafe { b2_op(111, &mut rc, &mut eb2) };
     }
@@ -586,8 +579,7 @@ pub(crate) unsafe fn sift_r3_trk_rearm_if_missing(
     crate::try_status!(unsafe { sift_rs_col_hear_find(index, ctid, &mut trigs, eb) });
     let mut plan = HearPlanC::default();
     let st = unsafe { sift_rs_col_hear_plan(heap, index, trigs, (&raw mut plan).cast(), eb) };
-    let mut fc = CpgCall::default();
-    fc.p[0] = trigs;
+    let mut fc = CpgCall::default().p(0, trigs);
     let mut eb2 = SiftErrBuf::zeroed();
     let _ = unsafe { b2_op(127, &mut fc, &mut eb2) };
     if st == SiftStatus::Ok {

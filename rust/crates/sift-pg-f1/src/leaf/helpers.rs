@@ -1,5 +1,6 @@
 //! Shared helpers for Format 1 PG leaf adapters (`b1`/`b2`/`b3`/`conn`/`keycols`/`maint`/`track`).
 
+use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -30,6 +31,16 @@ macro_rules! f1_cpg_q {
 
 #[macro_export]
 macro_rules! f1_cpg_op {
+    (@request) => { $crate::col::pg_prim::CpgCall::default() };
+    (@request $($field:ident [$idx:expr] = $val:expr),+) => {{
+        let mut call = $crate::col::pg_prim::CpgCall::default();
+        $(call.$field[$idx] = $val;)+
+        call
+    }};
+    (@rust $func:expr, $op:expr $(, $field:ident [$idx:expr] = $val:expr)* $(,)?) => {{
+        let request = $crate::f1_cpg_op!(@request $($field[$idx] = $val),*);
+        $crate::common::host_out(request, |call, err| unsafe { ($func)($op, call, err) })
+    }};
     (@result $($args:tt)*) => {{
         let (status, call) = $crate::f1_cpg_op!($($args)*);
         if status == sift_abi::SiftStatus::Ok { Ok(call) } else { Err(status) }
@@ -38,8 +49,7 @@ macro_rules! f1_cpg_op {
         $crate::f1_cpg_op!(@invoke $op_fn, $op, [$err] $(, $field[$idx] = $val)*)
     }};
     (@invoke $func:expr, $op:expr, [$($err:expr)?] $(, $field:ident [$idx:expr] = $val:expr)*) => {{
-        let mut call = $crate::col::pg_prim::CpgCall::default();
-        $(call.$field[$idx] = $val;)*
+        let mut call = $crate::f1_cpg_op!(@request $($field[$idx] = $val),*);
         let result = unsafe { ($func)($op, &mut call $(, $err)?) };
         (result, call)
     }};
@@ -247,4 +257,15 @@ pub(crate) unsafe fn index_attribute(index: *mut c_void, position: i64) -> (u32,
 
 pub(crate) unsafe fn maintenance_index_info(index: *mut c_void) -> CpgCall {
     crate::f1_cpg_q!(b2_q, 22, p[0] = index)
+}
+
+pub(crate) unsafe fn create_context(
+    parent: *mut sift_abi::HostMemCtx,
+    name: &'static core::ffi::CStr,
+    small: bool,
+) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
+    // SAFETY: the name outlives the context and the caller supplies its parent.
+    host_out(ptr::null_mut(), |output, err| unsafe {
+        crate::col::pg_prim::sift_cpg_mcxt_create(parent, name.as_ptr(), small, output, err)
+    })
 }

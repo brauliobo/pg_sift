@@ -6,12 +6,12 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::amscan::cost_ranges::{CostPlanInC, CostQualC};
-use crate::amscan::pg_ops::{call1, call1_infallible, status_from_res};
+use crate::amscan::pg_ops::{call1, call1_infallible};
 use crate::col::scope::make::sift_rs_scope_journal_managed;
 use crate::common::check_host_st;
 use crate::host::sift_rs_col_is_scope_journal;
@@ -470,35 +470,31 @@ pub(crate) unsafe fn sift_cpg_amcost_range_sel(
     ris: *const *mut c_void,
     nris: c_int,
     out_sel: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let mut rp = SiftF1APgReq::sub(1).i(1, 1).p(0, path);
-        // SAFETY: reads `IndexPath.indexinfo`.
-        unsafe { call1_infallible(1, &mut rp) };
-        let mut rii = SiftF1APgReq::sub(1).i(1, 2).p(0, rp.p[1]);
-        unsafe { call1_infallible(1, &mut rii) };
-        let mut rrel = SiftF1APgReq::sub(1).i(1, 3).p(0, rii.p[1]);
-        unsafe { call1_infallible(1, &mut rrel) };
-        let mut lst = ptr::null_mut();
-        for i in 0..nris as usize {
-            // SAFETY: `i < nris`.
-            lst = unsafe { bms_op_ptr(4, lst, *ris.add(i), 0)? };
-        }
-        let mut rs = SiftF1APgReq::sub(0)
-            .i(1, 1)
-            .p(0, root)
-            .p(1, lst)
-            .u(0, rrel.u32s[0])
-            .b(0, true);
-        let sel_res = unsafe { call1(1, &mut rs) };
-        unsafe { list_free(lst) };
-        sel_res?;
-        // SAFETY: `out_sel` is writable.
-        unsafe { *out_sel = rs.f64s[0] };
-        Ok(())
-    })();
-    status_from_res(res, err)
+) -> Result<(), SiftError> {
+    let mut rp = SiftF1APgReq::sub(1).i(1, 1).p(0, path);
+    // SAFETY: reads `IndexPath.indexinfo`.
+    unsafe { call1_infallible(1, &mut rp) };
+    let mut rii = SiftF1APgReq::sub(1).i(1, 2).p(0, rp.p[1]);
+    unsafe { call1_infallible(1, &mut rii) };
+    let mut rrel = SiftF1APgReq::sub(1).i(1, 3).p(0, rii.p[1]);
+    unsafe { call1_infallible(1, &mut rrel) };
+    let mut lst = ptr::null_mut();
+    for i in 0..nris as usize {
+        // SAFETY: `i < nris`.
+        lst = unsafe { bms_op_ptr(4, lst, *ris.add(i), 0)? };
+    }
+    let mut rs = SiftF1APgReq::sub(0)
+        .i(1, 1)
+        .p(0, root)
+        .p(1, lst)
+        .u(0, rrel.u32s[0])
+        .b(0, true);
+    let sel_res = unsafe { call1(1, &mut rs) };
+    unsafe { list_free(lst) };
+    sel_res?;
+    // SAFETY: `out_sel` is writable.
+    unsafe { *out_sel = rs.f64s[0] };
+    Ok(())
 }
 
 pub(crate) unsafe fn sift_cpg_amcost_extract(
@@ -506,281 +502,276 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
     path: *mut c_void,
     loop_count: f64,
     out: *mut CostPlanInC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let env = unsafe { cost_env() };
-        let mut rp = SiftF1APgReq::sub(1).i(1, 1).p(0, path);
-        unsafe { call1_infallible(1, &mut rp) };
-        let mut rii = SiftF1APgReq::sub(1).i(1, 2).p(0, rp.p[1]);
-        unsafe { call1_infallible(1, &mut rii) };
-        let mut rrel = SiftF1APgReq::sub(1).i(1, 3).p(0, rii.p[1]);
-        unsafe { call1_infallible(1, &mut rrel) };
+) -> Result<(), SiftError> {
+    let env = unsafe { cost_env() };
+    let mut rp = SiftF1APgReq::sub(1).i(1, 1).p(0, path);
+    unsafe { call1_infallible(1, &mut rp) };
+    let mut rii = SiftF1APgReq::sub(1).i(1, 2).p(0, rp.p[1]);
+    unsafe { call1_infallible(1, &mut rii) };
+    let mut rrel = SiftF1APgReq::sub(1).i(1, 3).p(0, rii.p[1]);
+    unsafe { call1_infallible(1, &mut rrel) };
 
-        let indexoid = rii.u32s[0];
-        let irel = unsafe { index_open(indexoid, ACCESS_SHARE_LOCK)? };
-        let close_on_err = |irel: *mut c_void| {
-            let _ = unsafe { index_close(irel, ACCESS_SHARE_LOCK) };
-        };
+    let indexoid = rii.u32s[0];
+    let irel = unsafe { index_open(indexoid, ACCESS_SHARE_LOCK)? };
+    let close_on_err = |irel: *mut c_void| {
+        let _ = unsafe { index_close(irel, ACCESS_SHARE_LOCK) };
+    };
 
-        let mut rcr = SiftF1APgReq::sub(2).p(0, irel);
-        let cr_check = (|| -> Result<bool, SiftError> {
-            if unsafe { is_scope_journal_rel(irel)? } || unsafe { scope_journal_managed(indexoid)? }
-            {
-                return Ok(true);
-            }
-            unsafe { call3(5, &mut rcr)? };
-            Ok(rcr.b[4])
-        })();
-        match cr_check {
-            Err(e) => {
-                close_on_err(irel);
-                return Err(e);
-            }
-            Ok(true) => {
-                unsafe { index_close(irel, ACCESS_SHARE_LOCK)? };
-                // SAFETY: `out` is writable.
-                unsafe { (*out).skip_stale = true };
-                return Ok(());
-            }
-            Ok(false) => {}
+    let mut rcr = SiftF1APgReq::sub(2).p(0, irel);
+    let cr_check = (|| -> Result<bool, SiftError> {
+        if unsafe { is_scope_journal_rel(irel)? } || unsafe { scope_journal_managed(indexoid)? } {
+            return Ok(true);
         }
-
-        let mut irel_open = true;
-        let inner = (|| -> Result<(), SiftError> {
-            let mut rgc = SiftF1APgReq::sub(0)
-                .i(1, 0)
-                .p(0, root)
-                .p(1, path)
-                .f64v(0, loop_count);
-            unsafe { call1(1, &mut rgc)? };
-            let mut num_index_tuples = rgc.f64s[1];
-            let mut index_sel = rgc.f64s[2];
-            let num_sa_scans = rgc.f64s[3];
-
-            let mut handed = 0.0f64;
-            let mut eb = SiftErrBuf::zeroed();
-            let st = unsafe { sift_rs_col_handed_sel(root, path, false, &mut handed, &mut eb) };
-            check_host_st(st, &eb)?;
-            if index_sel > 0.0 {
-                num_index_tuples *= handed / index_sel;
-            }
-            index_sel = handed;
-
-            let scale = env.cpu_operator_cost / 0.0025 / SIFT_COST_COL_US_PER_UNIT;
+        unsafe { call3(5, &mut rcr)? };
+        Ok(rcr.b[4])
+    })();
+    match cr_check {
+        Err(e) => {
+            close_on_err(irel);
+            return Err(e);
+        }
+        Ok(true) => {
+            unsafe { index_close(irel, ACCESS_SHARE_LOCK)? };
             // SAFETY: `out` is writable.
-            let o = unsafe { &mut *out };
-            o.scale = scale;
-            o.num_index_tuples = num_index_tuples;
-            o.index_selectivity = index_sel;
-            o.num_sa_scans = num_sa_scans;
-            o.rel_pages = rrel.f64s[0];
-            o.rel_tuples = rrel.f64s[1];
-            o.index_pages = rii.f64s[0];
-            o.seq_page_cost = env.seq_page_cost;
-            o.cpu_tuple_cost = env.cpu_tuple_cost;
-            o.cpu_index_tuple_cost = env.cpu_index_tuple_cost;
-            o.nkeycolumns = rii.i32s[2];
-            o.is_index_scan = rp.b[0];
-            o.is_index_only = rp.b[1];
+            unsafe { (*out).skip_stale = true };
+            return Ok(());
+        }
+        Ok(false) => {}
+    }
 
-            let scandir = rp.i32s[3];
-            let pathkeys = rp.p[5];
-            if scandir != 0 && !pathkeys.is_null() {
-                let mut pair = false;
-                let mut te0_expr = ptr::null_mut();
-                if !rii.p[2].is_null() {
-                    let te0 = unsafe { list_nth_ptr(rii.p[2], 0) };
-                    let mut rte = SiftF1APgReq::sub(1).i(1, 5).i(2, 2).p(0, te0);
-                    unsafe { call1_infallible(1, &mut rte) };
-                    te0_expr = rte.p[1];
-                    if !rte.p[2].is_null() {
-                        let nm = unsafe { CStr::from_ptr(rte.p[2].cast()) };
-                        pair = nm.to_bytes() == b"sift_ordered_pair_scan";
-                    }
+    let mut irel_open = true;
+    let inner = (|| -> Result<(), SiftError> {
+        let mut rgc = SiftF1APgReq::sub(0)
+            .i(1, 0)
+            .p(0, root)
+            .p(1, path)
+            .f64v(0, loop_count);
+        unsafe { call1(1, &mut rgc)? };
+        let mut num_index_tuples = rgc.f64s[1];
+        let mut index_sel = rgc.f64s[2];
+        let num_sa_scans = rgc.f64s[3];
+
+        let mut handed = 0.0f64;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = unsafe { sift_rs_col_handed_sel(root, path, false, &mut handed, &mut eb) };
+        check_host_st(st, &eb)?;
+        if index_sel > 0.0 {
+            num_index_tuples *= handed / index_sel;
+        }
+        index_sel = handed;
+
+        let scale = env.cpu_operator_cost / 0.0025 / SIFT_COST_COL_US_PER_UNIT;
+        // SAFETY: `out` is writable.
+        let o = unsafe { &mut *out };
+        o.scale = scale;
+        o.num_index_tuples = num_index_tuples;
+        o.index_selectivity = index_sel;
+        o.num_sa_scans = num_sa_scans;
+        o.rel_pages = rrel.f64s[0];
+        o.rel_tuples = rrel.f64s[1];
+        o.index_pages = rii.f64s[0];
+        o.seq_page_cost = env.seq_page_cost;
+        o.cpu_tuple_cost = env.cpu_tuple_cost;
+        o.cpu_index_tuple_cost = env.cpu_index_tuple_cost;
+        o.nkeycolumns = rii.i32s[2];
+        o.is_index_scan = rp.b[0];
+        o.is_index_only = rp.b[1];
+
+        let scandir = rp.i32s[3];
+        let pathkeys = rp.p[5];
+        if scandir != 0 && !pathkeys.is_null() {
+            let mut pair = false;
+            let mut te0_expr = ptr::null_mut();
+            if !rii.p[2].is_null() {
+                let te0 = unsafe { list_nth_ptr(rii.p[2], 0) };
+                let mut rte = SiftF1APgReq::sub(1).i(1, 5).i(2, 2).p(0, te0);
+                unsafe { call1_infallible(1, &mut rte) };
+                te0_expr = rte.p[1];
+                if !rte.p[2].is_null() {
+                    let nm = unsafe { CStr::from_ptr(rte.p[2].cast()) };
+                    pair = nm.to_bytes() == b"sift_ordered_pair_scan";
                 }
-                let first_ptr = rcr.p[7].cast::<c_int>();
-                let leaf = unsafe { *first_ptr.add(1) };
-                let pagg = rcr.p[4].cast::<SiftCPaggSpecC>();
-                o.is_ordered = true;
-                o.ordered_whole = pair
-                    || (leaf >= 0
-                        && !pagg.is_null()
-                        && unsafe { (*pagg).glayout[leaf as usize] == F1_CGORD_OL_WHOLE });
-                o.ordered_groups = if pair && !rp.p[2].is_null() {
-                    1.0
-                } else if pair {
-                    let mut rng = SiftF1APgReq::sub(0)
-                        .i(1, 1)
-                        .p(0, root)
-                        .p(1, te0_expr)
-                        .f64v(1, rrel.f64s[1].max(1.0));
-                    unsafe { call1(1, &mut rng)? };
-                    rng.f64s[0].min(num_index_tuples)
-                } else {
-                    0.0
-                };
-                unsafe { index_close(irel, ACCESS_SHARE_LOCK)? };
-                irel_open = false;
-                return Ok(());
             }
-
-            let nk = rii.i32s[2] as usize;
-            let first_copy =
-                unsafe { palloc_cur((nk + 1) * size_of::<c_int>(), false)? }.cast::<c_int>();
-            // SAFETY: `rcr.p[7]` holds `cr->first` with `nk + 1` entries.
-            unsafe { ptr::copy_nonoverlapping(rcr.p[7].cast::<c_int>(), first_copy, nk + 1) };
-            o.first = first_copy;
-            o.nleaves = rcr.i32s[5];
-            let (ls0, z0, _, _) = leaf_cache_entry(irel, ptr::null())?;
-            o.ls = ls0;
-            o.z = z0.cast();
+            let first_ptr = rcr.p[7].cast::<c_int>();
+            let leaf = unsafe { *first_ptr.add(1) };
+            let pagg = rcr.p[4].cast::<SiftCPaggSpecC>();
+            o.is_ordered = true;
+            o.ordered_whole = pair
+                || (leaf >= 0
+                    && !pagg.is_null()
+                    && unsafe { (*pagg).glayout[leaf as usize] == F1_CGORD_OL_WHOLE });
+            o.ordered_groups = if pair && !rp.p[2].is_null() {
+                1.0
+            } else if pair {
+                let mut rng = SiftF1APgReq::sub(0)
+                    .i(1, 1)
+                    .p(0, root)
+                    .p(1, te0_expr)
+                    .f64v(1, rrel.f64s[1].max(1.0));
+                unsafe { call1(1, &mut rng)? };
+                rng.f64s[0].min(num_index_tuples)
+            } else {
+                0.0
+            };
             unsafe { index_close(irel, ACCESS_SHARE_LOCK)? };
             irel_open = false;
+            return Ok(());
+        }
 
-            o.ios_var_cols = if o.is_index_only {
-                unsafe { ios_var_columns(&rii, &rrel)? }
-            } else {
-                0
-            };
+        let nk = rii.i32s[2] as usize;
+        let first_copy =
+            unsafe { palloc_cur((nk + 1) * size_of::<c_int>(), false)? }.cast::<c_int>();
+        // SAFETY: `rcr.p[7]` holds `cr->first` with `nk + 1` entries.
+        unsafe { ptr::copy_nonoverlapping(rcr.p[7].cast::<c_int>(), first_copy, nk + 1) };
+        o.first = first_copy;
+        o.nleaves = rcr.i32s[5];
+        let (ls0, z0, _, _) = leaf_cache_entry(irel, ptr::null())?;
+        o.ls = ls0;
+        o.z = z0.cast();
+        unsafe { index_close(irel, ACCESS_SHARE_LOCK)? };
+        irel_open = false;
 
-            let mut rroot = SiftF1APgReq::sub(1).i(1, 4).p(0, root);
-            unsafe { call1_infallible(1, &mut rroot) };
-            let ic_list = rp.p[2];
-            let nic = unsafe { list_len(ic_list) };
-            if rroot.b[0] {
-                for i in 0..nic {
-                    let ic = unsafe { list_nth_ptr(ic_list, i) };
-                    let mut ric = SiftF1APgReq::sub(1).i(1, 5).i(2, 0).p(0, ic);
-                    unsafe { call1_infallible(1, &mut ric) };
-                    let nq = unsafe { list_len(ric.p[1]) };
-                    for j in 0..nq {
-                        let ri = unsafe { list_nth_ptr(ric.p[1], j) };
-                        let mut rri = SiftF1APgReq::sub(1).i(1, 5).i(2, 1).p(0, ri);
-                        unsafe { call1_infallible(1, &mut rri) };
-                        if unsafe { pg_bool_query(6, rri.p[1], root)? } {
-                            o.rescan = 0.9
-                                * (rrel.f64s[0] * env.seq_page_cost
-                                    + rrel.f64s[1] * env.cpu_tuple_cost);
-                        }
-                    }
-                }
-            }
+        o.ios_var_cols = if o.is_index_only {
+            unsafe { ios_var_columns(&rii, &rrel)? }
+        } else {
+            0
+        };
 
-            let mut total_q = 0usize;
+        let mut rroot = SiftF1APgReq::sub(1).i(1, 4).p(0, root);
+        unsafe { call1_infallible(1, &mut rroot) };
+        let ic_list = rp.p[2];
+        let nic = unsafe { list_len(ic_list) };
+        if rroot.b[0] {
             for i in 0..nic {
                 let ic = unsafe { list_nth_ptr(ic_list, i) };
                 let mut ric = SiftF1APgReq::sub(1).i(1, 5).i(2, 0).p(0, ic);
                 unsafe { call1_infallible(1, &mut ric) };
-                total_q += unsafe { list_len(ric.p[1]).max(0) as usize };
-            }
-            let qs = if total_q > 0 {
-                unsafe { palloc_cur(total_q * size_of::<CostQualC>(), true)? }.cast::<CostQualC>()
-            } else {
-                ptr::null_mut()
-            };
-            let opfams = rii.p[3].cast::<u32>();
-            let mut qi = 0usize;
-            for i in 0..nic {
-                let ic = unsafe { list_nth_ptr(ic_list, i) };
-                let mut ric = SiftF1APgReq::sub(1).i(1, 5).i(2, 0).p(0, ic);
-                unsafe { call1_infallible(1, &mut ric) };
-                let col = ric.i32s[3];
-                let leaf = unsafe { *first_copy.add((col + 1) as usize) };
-                let opf = unsafe { *opfams.add(col as usize) };
                 let nq = unsafe { list_len(ric.p[1]) };
                 for j in 0..nq {
                     let ri = unsafe { list_nth_ptr(ric.p[1], j) };
                     let mut rri = SiftF1APgReq::sub(1).i(1, 5).i(2, 1).p(0, ri);
                     unsafe { call1_infallible(1, &mut rri) };
-                    let cl = rri.p[1];
-                    let ci = unsafe { node_inspect(cl) };
-                    let tag = ci.i32s[2];
-                    let opno = if tag == TAG_OP_EXPR || tag == TAG_SAO_EXPR {
-                        ci.u32s[0]
-                    } else {
-                        0
-                    };
-                    // SAFETY: `qi < total_q`.
-                    let q = unsafe { &mut *qs.add(qi) };
-                    qi += 1;
-                    q.col = col;
-                    q.leaf = leaf;
-                    q.ri_ptr = ri;
-                    q.is_op = tag == TAG_OP_EXPR;
-                    q.is_sao = tag == TAG_SAO_EXPR;
-                    q.is_nulltest = tag == TAG_NULL_TEST;
-                    q.use_or = q.is_sao && ci.b[0];
-                    q.strategy = if opno != 0 {
-                        unsafe { pg_oid_query(6, opno, opf, 0, ptr::null_mut())? as c_int }
-                    } else {
-                        0
-                    };
-                    q.is_prefix = q.is_op && unsafe { prefix_clause(ci.p[1], q.strategy)? };
-                    let mut rcs = SiftF1APgReq::sub(0)
-                        .i(1, 1)
-                        .p(0, root)
-                        .p(1, ri)
-                        .u(0, rrel.u32s[0])
-                        .b(1, true);
-                    unsafe { call1(1, &mut rcs)? };
-                    q.sel = rcs.f64s[0];
-                    q.arr_len = if q.is_sao {
-                        let snd = unsafe { list_nth_ptr(ci.p[1], 1) };
-                        let mut ral = SiftF1APgReq::sub(0).i(1, 1).p(0, root).p(1, snd).b(2, true);
-                        unsafe { call1(1, &mut ral)? };
-                        ral.f64s[0]
-                    } else {
-                        1.0
-                    };
-                    if !o.z.is_null() {
-                        // SAFETY: `o.z` is a valid `SiftColZonesC`.
-                        let zref = unsafe { &*o.z };
-                        if leaf >= 0
-                            && leaf < zref.ncols
-                            && !unsafe { *zref.lo.add(leaf as usize) }.is_null()
+                    if unsafe { pg_bool_query(6, rri.p[1], root)? } {
+                        o.rescan = 0.9
+                            * (rrel.f64s[0] * env.seq_page_cost
+                                + rrel.f64s[1] * env.cpu_tuple_cost);
+                    }
+                }
+            }
+        }
+
+        let mut total_q = 0usize;
+        for i in 0..nic {
+            let ic = unsafe { list_nth_ptr(ic_list, i) };
+            let mut ric = SiftF1APgReq::sub(1).i(1, 5).i(2, 0).p(0, ic);
+            unsafe { call1_infallible(1, &mut ric) };
+            total_q += unsafe { list_len(ric.p[1]).max(0) as usize };
+        }
+        let qs = if total_q > 0 {
+            unsafe { palloc_cur(total_q * size_of::<CostQualC>(), true)? }.cast::<CostQualC>()
+        } else {
+            ptr::null_mut()
+        };
+        let opfams = rii.p[3].cast::<u32>();
+        let mut qi = 0usize;
+        for i in 0..nic {
+            let ic = unsafe { list_nth_ptr(ic_list, i) };
+            let mut ric = SiftF1APgReq::sub(1).i(1, 5).i(2, 0).p(0, ic);
+            unsafe { call1_infallible(1, &mut ric) };
+            let col = ric.i32s[3];
+            let leaf = unsafe { *first_copy.add((col + 1) as usize) };
+            let opf = unsafe { *opfams.add(col as usize) };
+            let nq = unsafe { list_len(ric.p[1]) };
+            for j in 0..nq {
+                let ri = unsafe { list_nth_ptr(ric.p[1], j) };
+                let mut rri = SiftF1APgReq::sub(1).i(1, 5).i(2, 1).p(0, ri);
+                unsafe { call1_infallible(1, &mut rri) };
+                let cl = rri.p[1];
+                let ci = unsafe { node_inspect(cl) };
+                let tag = ci.i32s[2];
+                let opno = if tag == TAG_OP_EXPR || tag == TAG_SAO_EXPR {
+                    ci.u32s[0]
+                } else {
+                    0
+                };
+                // SAFETY: `qi < total_q`.
+                let q = unsafe { &mut *qs.add(qi) };
+                qi += 1;
+                q.col = col;
+                q.leaf = leaf;
+                q.ri_ptr = ri;
+                q.is_op = tag == TAG_OP_EXPR;
+                q.is_sao = tag == TAG_SAO_EXPR;
+                q.is_nulltest = tag == TAG_NULL_TEST;
+                q.use_or = q.is_sao && ci.b[0];
+                q.strategy = if opno != 0 {
+                    unsafe { pg_oid_query(6, opno, opf, 0, ptr::null_mut())? as c_int }
+                } else {
+                    0
+                };
+                q.is_prefix = q.is_op && unsafe { prefix_clause(ci.p[1], q.strategy)? };
+                let mut rcs = SiftF1APgReq::sub(0)
+                    .i(1, 1)
+                    .p(0, root)
+                    .p(1, ri)
+                    .u(0, rrel.u32s[0])
+                    .b(1, true);
+                unsafe { call1(1, &mut rcs)? };
+                q.sel = rcs.f64s[0];
+                q.arr_len = if q.is_sao {
+                    let snd = unsafe { list_nth_ptr(ci.p[1], 1) };
+                    let mut ral = SiftF1APgReq::sub(0).i(1, 1).p(0, root).p(1, snd).b(2, true);
+                    unsafe { call1(1, &mut ral)? };
+                    ral.f64s[0]
+                } else {
+                    1.0
+                };
+                if !o.z.is_null() {
+                    // SAFETY: `o.z` is a valid `SiftColZonesC`.
+                    let zref = unsafe { &*o.z };
+                    if leaf >= 0
+                        && leaf < zref.ncols
+                        && !unsafe { *zref.lo.add(leaf as usize) }.is_null()
+                    {
+                        let mut set_p = ptr::null();
+                        q.has_range = unsafe {
+                            clause_range(
+                                root,
+                                opf,
+                                cl,
+                                &mut q.lo,
+                                &mut q.hi,
+                                &mut set_p,
+                                &mut q.nset,
+                            )?
+                        };
+                        q.set = set_p;
+                        if !q.has_range
+                            && q.is_op
+                            && unsafe { list_len(ci.p[1]) } == 2
+                            && q.strategy == BT_EQUAL
                         {
-                            let mut set_p = ptr::null();
-                            q.has_range = unsafe {
-                                clause_range(
-                                    root,
-                                    opf,
-                                    cl,
-                                    &mut q.lo,
-                                    &mut q.hi,
-                                    &mut set_p,
-                                    &mut q.nset,
-                                )?
-                            };
-                            q.set = set_p;
-                            if !q.has_range
-                                && q.is_op
-                                && unsafe { list_len(ci.p[1]) } == 2
-                                && q.strategy == BT_EQUAL
-                            {
-                                let a0 = unsafe { node_inspect(list_nth_ptr(ci.p[1], 0)) };
-                                let a1 = unsafe { node_inspect(list_nth_ptr(ci.p[1], 1)) };
-                                if a0.i32s[2] != TAG_CONST && a1.i32s[2] != TAG_CONST {
-                                    q.is_param_eq = true;
-                                }
+                            let a0 = unsafe { node_inspect(list_nth_ptr(ci.p[1], 0)) };
+                            let a1 = unsafe { node_inspect(list_nth_ptr(ci.p[1], 1)) };
+                            if a0.i32s[2] != TAG_CONST && a1.i32s[2] != TAG_CONST {
+                                q.is_param_eq = true;
                             }
                         }
                     }
                 }
             }
-            o.quals = qs;
-            o.nquals = qi as c_int;
-            Ok(())
-        })();
-        if let Err(e) = inner {
-            if irel_open {
-                close_on_err(irel);
-            }
-            return Err(e);
         }
+        o.quals = qs;
+        o.nquals = qi as c_int;
         Ok(())
     })();
-    status_from_res(res, err)
+    if let Err(e) = inner {
+        if irel_open {
+            close_on_err(irel);
+        }
+        return Err(e);
+    }
+    Ok(())
 }
 
 fn apply_bound(strat: i32, v: i64, lo: &mut i64, hi: &mut i64) {

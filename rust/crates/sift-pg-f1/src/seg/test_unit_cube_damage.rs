@@ -1,5 +1,10 @@
 //! Rust test harnesses replacing `src/col/f1/test/{unit_damage,cube_damage}.c`.
 
+use crate::common::host_out;
+use crate::leaf::helpers::create_context;
+use crate::pg::mcxt::host_mcxt_delete;
+use crate::seg::pagg::cseg_cube_impl;
+use crate::seg::seg_core::cseg_unit_impl;
 use core::ffi::{CStr, c_int};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -9,8 +14,8 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::col::pg_prim::{
-    sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_pfree,
-    sift_cpg_strinfo_init, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
+    sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_pfree, sift_cpg_strinfo_init,
+    sift_host_pg_mcxt_reset,
 };
 use crate::core::chunk::{sift_cchunk_parse, sift_rs_cchunk_strs};
 use crate::core::chunk_dec::sift_rs_cchunk_decode;
@@ -24,8 +29,7 @@ use crate::pagg::types::{
     SiftCHistC, SiftCPaggCensusC, SiftCPaggSpecC, SiftCRollupC, sift_cpagg_cal_key_ok,
 };
 use crate::seg::SiftColSegmentC;
-use crate::seg::pagg::{sift_rs_cseg_cube, sift_rs_cseg_ecube, sift_rs_cseg_rollup};
-use crate::seg::seg_core_exports::sift_rs_cseg_unit;
+use crate::seg::pagg::{sift_rs_cseg_ecube, sift_rs_cseg_rollup};
 use crate::table::col::api::{SiftColSchema, sift_cschema_parse, sift_cschema_serialize};
 use crate::table::col::gorder::StringInfoDataC;
 
@@ -190,7 +194,7 @@ pub unsafe extern "C" fn sift_rs_test_unit_cube_damage(
             host_try(|eb| unsafe { sift_rs_cseg_rollup(seg, u, -1, &mut len, &mut blob, eb) })?;
         } else {
             // SAFETY: reads cube blob.
-            host_try(|eb| unsafe { sift_rs_cseg_cube(seg, u, &mut len, &mut blob, eb) })?;
+            blob = unsafe { cseg_cube_impl(seg, u, &mut len) }?;
         }
         if blob.is_null() {
             return Ok(());
@@ -241,9 +245,10 @@ pub unsafe extern "C" fn sift_rs_test_unit_cube_damage(
             }
         } else {
             let mut elen = 0u32;
-            let mut ecube = ptr::null();
             // SAFETY: reads element cube blob.
-            host_try(|eb| unsafe { sift_rs_cseg_ecube(seg, u, &mut elen, &mut ecube, eb) })?;
+            let ecube = host_out(ptr::null(), |output, err| unsafe {
+                sift_rs_cseg_ecube(seg, u, &mut elen, output, err)
+            })?;
             // SAFETY: runs cube damage suite.
             unsafe { sift_test_cube_damage(sc.cast(), spec, blob, len, ecube, elen, cx, r) };
         }
@@ -514,10 +519,7 @@ pub unsafe extern "C" fn sift_rs_test_col_damage_step(
     ffi_guard!(err, {
         // SAFETY: gets current context and creates temporary damage context.
         let cur = unsafe { sift_cpg_mcxt_current() };
-        let mut cx = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_cpg_mcxt_create(cur, c"damage".as_ptr(), false, &mut cx, eb)
-        })?;
+        let cx = unsafe { create_context(cur, c"damage", false) }?;
         // SAFETY: reads incoming tally & flags.
         let mut t = [0i64; 7];
         unsafe { ptr::copy_nonoverlapping(tally_io, t.as_mut_ptr(), 7) };
@@ -547,9 +549,8 @@ pub unsafe extern "C" fn sift_rs_test_col_damage_step(
                 unsafe { sift_cpg_pfree(buf.data.cast()) };
             } else {
                 let mut rlen = 0u32;
-                let mut rec = ptr::null();
                 // SAFETY: reads stored unit record.
-                host_try(|eb| unsafe { sift_rs_cseg_unit(seg, u, &mut rlen, &mut rec, eb) })?;
+                let rec = unsafe { cseg_unit_impl(seg, u, &mut rlen) }?;
                 let rslice = unsafe { core::slice::from_raw_parts(rec, rlen as usize) };
                 if section == 0 {
                     damage_object(&mut d, rslice, ptr::null(), &mut t);
@@ -580,7 +581,7 @@ pub unsafe extern "C" fn sift_rs_test_col_damage_step(
             }
             Ok(())
         })();
-        let del_res = host_try(|eb| unsafe { sift_host_pg_mcxt_delete(cx, eb) });
+        let del_res = unsafe { host_mcxt_delete(cx) };
         res?;
         del_res?;
         // SAFETY: writes updated tally & flags back to caller.

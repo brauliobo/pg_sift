@@ -1,5 +1,6 @@
 //! Format 1 per-relation leaf statistics & zone cache (`src/col/f1/rel_cache.c` cutover).
 
+use crate::common::host_out;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -279,25 +280,20 @@ pub(super) fn fold_segments(
                     if is_pre {
                         let mut census: SiftCPaggCensusC = unsafe { core::mem::zeroed() };
                         let minor = sift_col_format_minor.load(Ordering::Relaxed);
-                        crate::guard::host_try(|eb_s| unsafe {
+                        unsafe {
                             sift_rs_cseg_pre_census(
                                 seg,
                                 spec,
                                 minor,
                                 census_limit.max(0) as u32,
                                 &mut census,
-                                eb_s,
                             )
-                        })?;
+                        }?;
                         let is_scope = (e.flags & SIFT_SEG_SCOPE) != 0;
                         let (mut rg, mut gu, mut sg, mut su) = (0u32, 0u32, 0u32, 0u32);
                         if is_scope {
-                            crate::guard::host_try(|eb_s| unsafe {
-                                sift_rs_cseg_super_rollups(seg, &mut rg, &mut gu, eb_s)
-                            })?;
-                            crate::guard::host_try(|eb_s| unsafe {
-                                sift_rs_cseg_super_sets_count(seg, &mut sg, &mut su, eb_s)
-                            })?;
+                            unsafe { sift_rs_cseg_super_rollups(seg, &mut rg, &mut gu) }?;
+                            unsafe { sift_rs_cseg_super_sets_count(seg, &mut sg, &mut su) }?;
                         }
                         let nsb = unsafe { (*seg).nsb };
                         unsafe {
@@ -312,9 +308,7 @@ pub(super) fn fold_segments(
                                 sift_rs_cseg_leaf_stats(seg, c, dst, eb_s)
                             })?;
                         }
-                        crate::guard::host_try(|eb_s| unsafe {
-                            sift_rs_cseg_zone_sample(seg, zs_out.cast(), eb_s)
-                        })?;
+                        unsafe { sift_rs_cseg_zone_sample(seg, zs_out.cast()) }?;
                     }
                     Ok(())
                 })();
@@ -516,9 +510,8 @@ pub(crate) fn leaf_cache_entry(
             * (ncols.max(0) as usize)
             * (size_of::<SiftColLeafStatsC>()
                 + SIFT_COL_ZONE_SAMPLE as usize * 2 * size_of::<i64>());
-        let mut _ok = false;
-        crate::guard::host_try(|eb_r| unsafe {
-            crate::host::sift_rs_r3_cache_room(est_bytes, &mut _ok, eb_r)
+        let _ok = host_out(false, |output, err| unsafe {
+            crate::host::sift_rs_r3_cache_room(est_bytes, output, err)
         })?;
         crate::guard::host_try(|eb_a| unsafe {
             crate::host::sift_rs_r3_cache_adopt_in(cx.cast(), ptr::null_mut(), eb_a)

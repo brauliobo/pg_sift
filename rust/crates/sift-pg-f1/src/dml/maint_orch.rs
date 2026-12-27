@@ -15,7 +15,6 @@ use super::core_orch::{
 use crate::dml::core_gscan::sift_rs_f1_load_reg_find;
 use crate::dml::mvcc::CSiftTblDel;
 use crate::dml::promote_gscan::{CF1DirSegMeta, sift_rs_f1_promote_sealed};
-use crate::guard::host_try;
 use crate::table::common::{R3_ERR_SERIALIZATION_FAILURE, raise_pg_err, tbl_pg_val, tbl_pg_void};
 
 #[repr(C)]
@@ -70,21 +69,9 @@ fn promote_sealed_impl(
     let nsegs = prep.i0;
     let pressure = prep.b0;
     let mut promoted: c_int = 0;
-    let res = host_try(|eb| {
-        // SAFETY: runs Rust promote-sealed engine over prepared host context and metas.
-        unsafe {
-            sift_rs_f1_promote_sealed(
-                pctx,
-                metas,
-                nsegs,
-                oldest,
-                vacuum,
-                pressure,
-                &mut promoted,
-                eb,
-            )
-        }
-    });
+    let res = unsafe {
+        sift_rs_f1_promote_sealed(pctx, metas, nsegs, oldest, vacuum, pressure, &mut promoted)
+    };
     let mut fin = CF1MaintOp {
         p0: rel,
         p1: st,

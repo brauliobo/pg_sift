@@ -1,7 +1,8 @@
 //! Live C-ABI cutover for `src/col/f1/store_ops.c` (metadata, schema, stats, open, close).
 
+use crate::common::host_out;
 use crate::guard::host_try;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::col::{
@@ -213,10 +214,9 @@ unsafe fn att_typid_impl(lay: &SiftSrcLayoutC, att: c_int) -> Result<u32, SiftEr
         return Ok(0);
     }
     let mut base = 0u32;
-    let mut typmod = -1i32;
-    crate::guard::host_try(|eb| {
-        // SAFETY: `e` is a valid PG Expr.
-        unsafe { r3_a_expr_type_try(e, &mut base, &mut typmod, eb) }
+    // SAFETY: `e` is a valid PG Expr.
+    host_out(-1i32, |output, err| unsafe {
+        r3_a_expr_type_try(e, &mut base, output, err)
     })?;
     Ok(base)
 }
@@ -273,11 +273,8 @@ unsafe fn datum_head(lay: &SiftSrcLayoutC, att: c_int) -> *const SiftSrcLeafC {
 }
 
 unsafe fn datum_by_value(l: &SiftSrcLeafC, typid: u32) -> Result<bool, SiftError> {
-    let mut base = 0u32;
-    crate::guard::host_try(|eb| {
-        // SAFETY: queries `getBaseType` via `SIFT_HOST_TRY`.
-        unsafe { r3_a_get_base_type_try(typid, &mut base, eb) }
-    })?;
+    // SAFETY: queries `getBaseType` via `SIFT_HOST_TRY`.
+    let base = unsafe { r3_a_get_base_type_try(typid) }?;
     if base == FLOAT4OID || base == FLOAT8OID {
         return Ok(l.vtype == SCV_F64);
     }
@@ -288,11 +285,8 @@ unsafe fn datum_by_value(l: &SiftSrcLeafC, typid: u32) -> Result<bool, SiftError
         return Ok(l.vtype == SCV_CODE);
     }
     if l.vtype == SCV_I32 {
-        let mut tt: c_char = 0;
-        crate::guard::host_try(|eb| {
-            // SAFETY: queries `get_typtype` via `SIFT_HOST_TRY`.
-            unsafe { r3_a_get_typtype_try(base, &mut tt, eb) }
-        })?;
+        // SAFETY: queries `get_typtype` via `SIFT_HOST_TRY`.
+        let tt = unsafe { r3_a_get_typtype_try(base) }?;
         if tt == PG_ENUM_TYPE_KIND {
             return Ok(true);
         }
@@ -351,10 +345,8 @@ fn with_f1_rel<T>(
         rel: ptr::null_mut(),
         heap: ptr::null_mut(),
     };
-    crate::guard::host_try(|eb| {
-        // SAFETY: opens F1 relation via `SIFT_HOST_TRY`.
-        unsafe { r3_a_f1_rel_open_try(relid, is_table, &mut r, eb) }
-    })?;
+    // SAFETY: opens F1 relation via `SIFT_HOST_TRY`.
+    unsafe { r3_a_f1_rel_open_try(relid, is_table, &mut r) }?;
     let res = f(&r);
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: always closes relation handle.
@@ -385,11 +377,8 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_schema(
     ffi_guard!(err, {
         with_f1_rel(relid, is_table, |r| {
             let rd = sift_f1_reader_of(is_table);
-            let mut lay_ptr: *const SiftSrcLayoutC = ptr::null();
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads layout via `SIFT_HOST_TRY`.
-                unsafe { r3_a_rd_layout_try(rd, r.rel, &mut lay_ptr, eb) }
-            })?;
+            // SAFETY: reads layout via `SIFT_HOST_TRY`.
+            let lay_ptr = unsafe { r3_a_rd_layout_try(rd, r.rel) }?;
             // SAFETY: `lay_ptr` is non-null.
             let lay = unsafe { &*lay_ptr };
             let natts = lay.natts as usize;
@@ -537,11 +526,8 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_schema(
                     SIFT_CELL_INT
                 };
                 if l.attno >= 1 && l.attno <= lay.natts && !l.scope {
-                    let mut nm: *mut c_char = ptr::null_mut();
                     // SAFETY: queries `get_attname` via `SIFT_HOST_TRY`.
-                    host_try(|eb| unsafe {
-                        r3_a_get_attname_try(relid, l.attno as i16, &mut nm, eb)
-                    })?;
+                    let nm = unsafe { r3_a_get_attname_try(relid, l.attno as i16) }?;
                     cd.name = nm;
                     let ai = l.attno as usize;
                     // SAFETY: `ai <= natts`.
@@ -561,11 +547,8 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_schema(
             for a in 1..=natts {
                 // SAFETY: `atts[a - 1]` is valid.
                 let typid = unsafe { (*atts.add(a - 1)).typid };
-                let mut fam = 0u32;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: queries default btree opfamily via `SIFT_HOST_TRY`.
-                    unsafe { r3_a_att_opfamily_try(typid, &mut fam, eb) }
-                })?;
+                // SAFETY: queries default btree opfamily via `SIFT_HOST_TRY`.
+                let fam = unsafe { r3_a_att_opfamily_try(typid) }?;
                 // SAFETY: `a <= natts`.
                 unsafe { *family.add(a) = fam };
             }
@@ -609,11 +592,10 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_stats(
             unsafe {
                 let mut st_src: SiftSrcStatsC = core::mem::zeroed();
                 let rd = sift_f1_reader_of(is_table);
-                host_try(|eb| r3_a_rd_stats_try(rd, r.rel, &mut st_src, eb))?;
+                r3_a_rd_stats_try(rd, r.rel, &mut st_src)?;
                 let reltuples = r3_a_rel_tuples(r.heap);
                 let stored_bytes = if is_table {
-                    let mut sz = 0u64;
-                    host_try(|eb| r3_a_table_relation_size_try(r.heap, &mut sz, eb))?;
+                    let sz = r3_a_table_relation_size_try(r.heap)?;
                     sz
                 } else {
                     st_src.bytes as u64
@@ -653,9 +635,8 @@ pub unsafe fn sift_rs_f1_leaf_holds(
     ffi_guard!(err, {
         let holds = with_f1_rel(relid, is_table, |r| {
             let rd = sift_f1_reader_of(is_table);
-            let mut lay_ptr: *const SiftSrcLayoutC = ptr::null();
             // SAFETY: reads layout via `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe { r3_a_rd_layout_try(rd, r.rel, &mut lay_ptr, eb) })?;
+            let lay_ptr = unsafe { r3_a_rd_layout_try(rd, r.rel) }?;
             // SAFETY: `lay_ptr` is valid.
             let lay = unsafe { &*lay_ptr };
             let doc_ok = (cls as u32) == SAGG_C_DATUM
@@ -690,7 +671,7 @@ pub unsafe fn sift_rs_f1_leaf_holds(
             // SAFETY: zero-init `SiftSrcStatsC`.
             let mut st_src: SiftSrcStatsC = unsafe { core::mem::zeroed() };
             // SAFETY: reads stats via `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe { r3_a_rd_stats_try(rd, r.rel, &mut st_src, eb) })?;
+            unsafe { r3_a_rd_stats_try(rd, r.rel, &mut st_src) }?;
             // SAFETY: `l.id` is a valid leaf index.
             Ok(!st_src.ovf[unsafe { (*l).id } as usize])
         })?;

@@ -1,6 +1,7 @@
 //! Online shrink execution and `SiftShrinkLayout` simulation (`src/core/f1/relocate.c`, deleted),
 //! backed by `core_relocate` and `sift-f1-store`.
 
+use crate::common::host_out;
 use core::ffi::c_void;
 use core::{ptr, slice};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -103,74 +104,64 @@ pub(crate) unsafe fn sift_rs_f1_shrink_layout(
     rel: *mut c_void,
     snap: *const c_void,
     out: *mut *mut RsShrinkLayout,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let (mut segs_ptr, mut nsegs) = (ptr::null(), 0i32);
-        let (mut chain_ptr, mut nchain) = (ptr::null(), 0i32);
-        // SAFETY: extracts segments and chain block array from `snap`.
-        unsafe {
-            sift_f1s_dir_snap_chain_segs(
-                snap,
-                &mut segs_ptr,
-                &mut nsegs,
-                &mut chain_ptr,
-                &mut nchain,
-            );
+) -> Result<(), sift_host::SiftError> {
+    let (mut segs_ptr, mut nsegs) = (ptr::null(), 0i32);
+    let (mut chain_ptr, mut nchain) = (ptr::null(), 0i32);
+    // SAFETY: extracts segments and chain block array from `snap`.
+    unsafe {
+        sift_f1s_dir_snap_chain_segs(snap, &mut segs_ptr, &mut nsegs, &mut chain_ptr, &mut nchain);
+    }
+    // SAFETY: caller guarantees `segs_ptr` holds `nsegs as usize` readable elements when non-null.
+    let segs_slice = unsafe { crate::guard::opt_slice(segs_ptr, nsegs as usize) };
+    let mut segs = Vec::new();
+    for s in segs_slice {
+        if s.kind != SiftSegKind::Immutable as u8 {
+            continue;
         }
-        // SAFETY: caller guarantees `segs_ptr` holds `nsegs as usize` readable elements when non-null.
-        let segs_slice = unsafe { crate::guard::opt_slice(segs_ptr, nsegs as usize) };
-        let mut segs = Vec::new();
-        for s in segs_slice {
-            if s.kind != SiftSegKind::Immutable as u8 {
-                continue;
-            }
-            let mut ext_p: *mut CSiftExtent = ptr::null_mut();
-            let mut n = 0i32;
-            crate::guard::host_try(|eb| {
-                // SAFETY: fetches extents of immutable segment under SIFT_HOST_TRY.
-                unsafe { sift_f1s_imm_extents_try(rel, s, &mut ext_p, &mut n, eb) }
-            })?;
-            let ext_vec = if n > 0 && !ext_p.is_null() {
-                // SAFETY: `ext_p` holds `n` entries.
-                let v = unsafe { slice::from_raw_parts(ext_p, n as usize) }.to_vec();
-                // SAFETY: frees PG-allocated extent array.
-                unsafe { crate::common::pg_free(ext_p.cast::<c_void>()) };
-                v
-            } else {
-                Vec::new()
-            };
-            let ndata = ext_vec.len()
-                - if ext_vec.last().is_some_and(|e| e.start == s.header_blk) {
-                    1
-                } else {
-                    2
-                };
-            let end = ext_vec
-                .iter()
-                .map(|e| e.start + e.nblocks)
-                .max()
-                .unwrap_or(0);
-            segs.push(ShrinkSeg {
-                ext: ext_vec,
-                ndata,
-                end,
-            });
-        }
-        segs.sort_unstable_by_key(|b| core::cmp::Reverse(b.end));
-        let chain = if nchain > 0 && !chain_ptr.is_null() {
-            // SAFETY: `chain_ptr` holds `nchain` block numbers.
-            unsafe { slice::from_raw_parts(chain_ptr, nchain as usize) }.to_vec()
+        let mut ext_p: *mut CSiftExtent = ptr::null_mut();
+        // SAFETY: fetches extents of immutable segment under SIFT_HOST_TRY.
+        let n = host_out(0i32, |output, err| unsafe {
+            sift_f1s_imm_extents_try(rel, s, &mut ext_p, output, err)
+        })?;
+        let ext_vec = if n > 0 && !ext_p.is_null() {
+            // SAFETY: `ext_p` holds `n` entries.
+            let v = unsafe { slice::from_raw_parts(ext_p, n as usize) }.to_vec();
+            // SAFETY: frees PG-allocated extent array.
+            unsafe { crate::common::pg_free(ext_p.cast::<c_void>()) };
+            v
         } else {
             Vec::new()
         };
-        let all_free = load_free_extents(rel)?;
-        let free: Vec<CSiftFreeExtent> = all_free.into_iter().filter(|e| e.safexid == 0).collect();
-        let boxed = Box::into_raw(Box::new(RsShrinkLayout { segs, chain, free }));
-        // SAFETY: `out` is writable.
-        unsafe { *out = boxed };
-        Ok(())
-    })
+        let ndata = ext_vec.len()
+            - if ext_vec.last().is_some_and(|e| e.start == s.header_blk) {
+                1
+            } else {
+                2
+            };
+        let end = ext_vec
+            .iter()
+            .map(|e| e.start + e.nblocks)
+            .max()
+            .unwrap_or(0);
+        segs.push(ShrinkSeg {
+            ext: ext_vec,
+            ndata,
+            end,
+        });
+    }
+    segs.sort_unstable_by_key(|b| core::cmp::Reverse(b.end));
+    let chain = if nchain > 0 && !chain_ptr.is_null() {
+        // SAFETY: `chain_ptr` holds `nchain` block numbers.
+        unsafe { slice::from_raw_parts(chain_ptr, nchain as usize) }.to_vec()
+    } else {
+        Vec::new()
+    };
+    let all_free = load_free_extents(rel)?;
+    let free: Vec<CSiftFreeExtent> = all_free.into_iter().filter(|e| e.safexid == 0).collect();
+    let boxed = Box::into_raw(Box::new(RsShrinkLayout { segs, chain, free }));
+    // SAFETY: `out` is writable.
+    unsafe { *out = boxed };
+    Ok(())
 }
 
 /// Direct C export: `sift_store_shrink_layout_free`.

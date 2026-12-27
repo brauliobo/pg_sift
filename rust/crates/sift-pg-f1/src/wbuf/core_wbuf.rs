@@ -1,5 +1,6 @@
 //! Live C-ABI cutover for `src/col/f1/wbuf/wbuf.c`.
 
+use crate::common::host_out;
 use crate::guard::host_try;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -550,28 +551,12 @@ pub(crate) unsafe fn wbuf_write_row_impl(
 ) -> Result<bool, SiftError> {
     // SAFETY: `index` is valid.
     let limit = unsafe { wbuf_limit_pages(index) };
-    let mut crossed = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: writes row pieces and unlocks buffer via `SIFT_HOST_TRY`.
-        unsafe {
-            r3_b_write_row_try(
-                index,
-                h,
-                lane,
-                cur_buf,
-                tid,
-                flags,
-                payload,
-                len,
-                key,
-                limit,
-                tail_out,
-                &mut crossed,
-                eb,
-            )
-        }
-    })?;
-    Ok(crossed)
+    // SAFETY: writes row pieces and unlocks buffer via `SIFT_HOST_TRY`.
+    host_out(false, |output, err| unsafe {
+        r3_b_write_row_try(
+            index, h, lane, cur_buf, tid, flags, payload, len, key, limit, tail_out, output, err,
+        )
+    })
 }
 
 pub(super) unsafe fn lock_lane_tail_ref(

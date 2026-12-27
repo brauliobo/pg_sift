@@ -7,13 +7,11 @@ pub use sift_pg_agg_exec::shared::f1_abi_ws::SIFT_AGG_MAX_MASKS;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::core::SiftCZoneC;
-use crate::core::ctest::{SiftCTestC, SiftColPredC};
-use crate::core::misc_state::SiftKeyRangeC;
+use crate::core::ctest::SiftCTestC;
 use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC, SiftSrcZoneTestsC};
 use crate::core::store_card::SiftSrcLayoutC;
-use crate::pagg::types::SiftCHistDimC;
 use crate::table::col::api::{SiftArrImg, SiftColDef, SiftColSchema};
-use crate::table::col::dict::{SiftColDictC, SiftColValueC};
+use crate::table::col::dict::SiftColDictC;
 
 pub use crate::consts::{SIFT_COL_IDXPAD, SIFT_SRC_PAD};
 pub const SIFT_NIMG_TEXT_MAX: usize = 147_458;

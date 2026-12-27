@@ -1,35 +1,15 @@
 //! Split companion module for `core_f1_space_ops.rs`.
 
-#[allow(unused_imports)]
 use crate::store::inspect_maint::{
     insp_fill_f1_rs, insp_long_words_rs, insp_maint_dir_rs, insp_maint_tbl_rs, insp_prog_rs,
     insp_q_mark_rs,
 };
-#[allow(unused_imports)]
 use crate::store::space_relocation::prelude::*;
-#[allow(unused_imports)]
 use crate::store::space_relocation::{
-    CApiSpace, CSiftF1VerifyOps, CSiftIndexStats, CSiftTblMaintain, CSpaceMove, CSpaceShift,
-    CUT_LOCK_NAP_MS, CUT_LOCK_WAIT_MS, InspectRelation, PC_BYTES, PC_DEAD_ROWS, PC_EXTENTS,
-    PC_GRANULES, PC_HAS_DV, PC_KIND, PC_LEVEL, PC_MAX_XID, PC_MIN_XID, PC_NCOLS, PC_PART_GEN,
-    PC_PREAGG_BYTES, PC_ROWS, PC_UNFROZEN, QUANTITY_BUFFER_BYTES, SHRINK_BLOCKED_BY_LOCK,
-    SHRINK_BLOCKED_BY_STANDBY, SIFT_API_BM25, SIFT_API_COL, SIFT_API_TABLE, SIFT_BUDGET_MAINT_MEM,
-    SIFT_CHAIN_BELOW_DEFER, SIFT_CHAIN_BELOW_FALLBACK, SIFT_CHECK_WHOLE, SIFT_JOB_PROMOTE,
-    SIFT_META_LONG_WORDS, SIFT_META_QUARANTINED, SIFT_SHRINK_OPEN, SIFT_SHRINK_SNAPSHOT,
-    SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF, SKIP_FALLBACK, SKIP_LOCK, SKIP_SNAPSHOT, SKIP_STANDBY,
-    ST_DATA_BYTES, ST_L0_PARTS, ST_L0_SLABS, ST_L1_PARTS, ST_LAST_MAINT_AT, ST_MAINT_DUE,
-    ST_META_BYTES, ST_NCOLS, ST_UTIL_PCT, STATUS_GRANULES_COLUMN, STATUS_MAINT_FAILURES_COLUMN,
-    STORE_JOB_MERGE, STORE_JOB_REWRITE, SegmentPartRow, ShrinkNote, SiftMaintSwitch, SpaceChainArg,
-    SpaceShrinkArg, StoreMaintenanceResult, StoreStatusRow, cut_lock_mode, cut_lock_try_rs,
-    cut_say_relocated_rs, cut_say_skipped_rs, cut_say_truncated_rs, f1s_cut_lock_rs,
-    f1s_lock_for_cut_rs, f1s_note_shrink_rs, f1s_online_fallback_possible,
-    f1s_read_checked_page_rs, f1s_remap_page_rs, fmt_bytes_str, stamp_shrink_cb,
-};
-#[allow(unused_imports)]
-use crate::store::space_steps::{
-    f1s_run_chain_step_rs, f1s_run_move_step_rs, f1s_run_shift_step_rs, f1s_run_shrink_step_rs,
-    f1s_test_space_error_rs, run_step_pg_op, space_chain_rs, space_move_rs, space_shift_rs,
-    space_shrink_rs, space_step_cb_dispatch, wt_publish_switch,
+    CApiSpace, CSiftF1VerifyOps, CSiftIndexStats, InspectRelation, PC_BYTES, PC_DEAD_ROWS,
+    PC_EXTENTS, PC_GRANULES, PC_HAS_DV, PC_KIND, PC_LEVEL, PC_MAX_XID, PC_MIN_XID, PC_PART_GEN,
+    PC_PREAGG_BYTES, PC_ROWS, PC_UNFROZEN, SIFT_API_BM25, SIFT_API_COL, SIFT_BUDGET_MAINT_MEM,
+    SIFT_CHECK_WHOLE, SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF, SegmentPartRow, StoreStatusRow,
 };
 
 pub(crate) unsafe fn f1s_orphan_sweep_rs(
@@ -40,9 +20,7 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
     let mut seen: *mut c_void = ptr::null_mut();
     let mut cand: *mut c_void = ptr::null_mut();
     crate::try_status!(unsafe { sift_rs_r3_store_orphans(index, &mut seen, &mut cand, err) });
-    let mut ea = SiftF1PgArgs::default();
-    ea.n[0] = 0;
-    ea.p[0] = cand;
+    let mut ea = SiftF1PgArgs::sub(0).p(0, cand);
     crate::try_status!(pg_op(17, &mut ea, err));
     if ea.b[0] {
         unsafe { *freed_out = 0 };
@@ -92,10 +70,7 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
         }
         return st;
     }
-    let mut da = SiftF1PgArgs::default();
-    da.n[0] = 1;
-    da.p[0] = cand;
-    da.p[1] = ref_bms;
+    let mut da = SiftF1PgArgs::sub(1).p(0, cand).p(1, ref_bms);
     let st = pg_op(17, &mut da, err);
     if !st.is_ok() {
         unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
@@ -155,9 +130,7 @@ pub(crate) unsafe fn f1i_verify_run_rs(
 ) -> SiftStatus {
     let ops = unsafe { &*(ops_ptr.cast::<CSiftF1VerifyOps>()) };
     let old_cx = current_mcxt();
-    let mut sa = SiftF1PgArgs::default();
-    sa.n[0] = 2;
-    sa.p[0] = ops.cxt_name.cast_mut().cast();
+    let mut sa = SiftF1PgArgs::sub(2).p(0, ops.cxt_name.cast_mut().cast());
     crate::try_status!(pg_op(17, &mut sa, err));
     let snapshot = sa.p[2];
     let cxt = sa.p[3];
@@ -181,19 +154,16 @@ pub(crate) unsafe fn f1i_verify_run_rs(
 
     let check_step =
         |tag: u64, fn_p: *const c_void, eb: *mut SiftErrBuf| -> Result<bool, SiftStatus> {
-            let mut a = SiftF1PgArgs::default();
-            a.n[0] = 3;
-            a.p[0] = ck;
-            a.p[1] = fn_p.cast_mut();
-            a.p[2] = ctx;
-            a.u[0] = tag;
+            let mut a = SiftF1PgArgs::sub(3)
+                .p(0, ck)
+                .p(1, fn_p.cast_mut())
+                .p(2, ctx)
+                .u(0, tag);
             let st = pg_op(17, &mut a, eb);
             if st.is_ok() { Ok(a.b[0]) } else { Err(st) }
         };
     let assert_mem = |mt_p: *mut c_void, eb: *mut SiftErrBuf| -> SiftStatus {
-        let mut a = SiftF1PgArgs::default();
-        a.n[0] = 9;
-        a.p[0] = mt_p;
+        let mut a = SiftF1PgArgs::sub(9).p(0, mt_p);
         pg_op(17, &mut a, eb)
     };
 
@@ -201,10 +171,9 @@ pub(crate) unsafe fn f1i_verify_run_rs(
         let listed = check_step(SIFT_CHECK_WHOLE, ops.step_store, err)?;
         let mut sound = listed;
         if listed && !ops.after_store.is_null() {
-            let mut a = SiftF1PgArgs::default();
-            a.n[0] = 4;
-            a.p[0] = ops.after_store.cast_mut();
-            a.p[1] = ctx;
+            let mut a = SiftF1PgArgs::sub(4)
+                .p(0, ops.after_store.cast_mut())
+                .p(1, ctx);
             let st = pg_op(17, &mut a, err);
             if !st.is_ok() {
                 return Err(st);
@@ -216,19 +185,14 @@ pub(crate) unsafe fn f1i_verify_run_rs(
                 let ep = unsafe { snap.segs_ptr().add(i) };
                 unsafe { *seg_p = ep };
                 let g = unsafe { (*ep).generation };
-                let mut ea = SiftF1PgArgs::default();
-                ea.n[0] = 6;
-                ea.p[0] = errctx;
-                ea.u[0] = g;
+                let mut ea = SiftF1PgArgs::sub(6).p(0, errctx).u(0, g);
                 let st = pg_op(17, &mut ea, err);
                 if !st.is_ok() {
                     return Err(st);
                 }
                 sound &= check_step(g, ops.step_segment, err)?;
                 if ops.seg_test_gate != 0 {
-                    let mut ga = SiftF1PgArgs::default();
-                    ga.n[0] = 8;
-                    ga.i[0] = i64::from(ops.seg_test_gate);
+                    let mut ga = SiftF1PgArgs::sub(8).i(0, i64::from(ops.seg_test_gate));
                     let st = pg_op(17, &mut ga, err);
                     if !st.is_ok() {
                         return Err(st);
@@ -240,9 +204,7 @@ pub(crate) unsafe fn f1i_verify_run_rs(
                 }
             }
         }
-        let mut wa = SiftF1PgArgs::default();
-        wa.n[0] = 7;
-        wa.p[0] = errctx;
+        let mut wa = SiftF1PgArgs::sub(7).p(0, errctx);
         let st = pg_op(17, &mut wa, err);
         if !st.is_ok() {
             return Err(st);
@@ -251,11 +213,10 @@ pub(crate) unsafe fn f1i_verify_run_rs(
             sound = check_step(SIFT_CHECK_WHOLE, ops.step_totals, err)?;
         }
         if sound && !ops.step_extra.is_null() {
-            let mut a = SiftF1PgArgs::default();
-            a.n[0] = 5;
-            a.p[0] = ops.step_extra.cast_mut();
-            a.p[1] = ck;
-            a.p[2] = ctx;
+            let mut a = SiftF1PgArgs::sub(5)
+                .p(0, ops.step_extra.cast_mut())
+                .p(1, ck)
+                .p(2, ctx);
             let st = pg_op(17, &mut a, err);
             if !st.is_ok() {
                 return Err(st);
@@ -271,10 +232,7 @@ pub(crate) unsafe fn f1i_verify_run_rs(
         }
         unsafe { sift_errctx_pop(errctx.cast()) };
         if !ops.cleanup.is_null() {
-            let mut a = SiftF1PgArgs::default();
-            a.n[0] = 4;
-            a.p[0] = ops.cleanup.cast_mut();
-            a.p[1] = ctx;
+            let mut a = SiftF1PgArgs::sub(4).p(0, ops.cleanup.cast_mut()).p(1, ctx);
             let st = pg_op(17, &mut a, err);
             if !st.is_ok() {
                 return Err(st);
@@ -308,9 +266,7 @@ pub(crate) fn part_begin(
 ) -> SiftStatus {
     row.v.fill(0);
     row.nulls.fill(true);
-    let mut a = SiftF1PgArgs::default();
-    a.n[0] = 0;
-    a.p[0] = kind.as_ptr().cast_mut().cast();
+    let mut a = SiftF1PgArgs::sub(0).p(0, kind.as_ptr().cast_mut().cast());
     let st = pg_op(19, &mut a, err);
     if st.is_ok() {
         part_set(row, PC_KIND, a.u[0]);
@@ -319,17 +275,13 @@ pub(crate) fn part_begin(
 }
 
 pub(crate) fn part_emit(row: &mut SegmentPartRow, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = SiftF1PgArgs::default();
-    a.n[0] = 1;
-    a.p[0] = ptr::from_mut(row).cast();
+    let mut a = SiftF1PgArgs::sub(1).p(0, ptr::from_mut(row).cast());
     pg_op(19, &mut a, err)
 }
 
 pub(crate) fn insp_seg_f1_rs(row: &mut SegmentPartRow, e: &CSiftSegEntry, seg: *mut c_void) {
     let dead = e.ndocs.saturating_sub(unsafe { sift_cseg_live_rows(seg) });
-    let mut qa = SiftF1PgArgs::default();
-    qa.n[0] = 15;
-    qa.p[0] = seg;
+    let mut qa = SiftF1PgArgs::sub(15).p(0, seg);
     pg_query(7, &mut qa);
     part_set(row, PC_PART_GEN, e.generation);
     part_set(row, PC_LEVEL, 1);
@@ -395,12 +347,11 @@ pub(crate) unsafe fn insp_space_dir_rs(
         return st;
     }
     let mut ist = CSiftIndexStats::default();
-    let mut sa = SiftF1PgArgs::default();
-    sa.n[0] = 6;
-    sa.p[0] = rel;
-    sa.p[1] = snap.cast();
-    sa.p[2] = ptr::from_mut(&mut ist).cast();
-    sa.b[0] = am == SIFT_API_BM25;
+    let mut sa = SiftF1PgArgs::sub(6)
+        .p(0, rel)
+        .p(1, snap.cast())
+        .p(2, ptr::from_mut(&mut ist).cast())
+        .b(0, am == SIFT_API_BM25);
     let st = pg_op(18, &mut sa, err);
     if !st.is_ok() {
         unsafe { sift_dir_free(snap) };
@@ -495,9 +446,7 @@ pub(crate) unsafe fn insp_space_tbl_rs(
     // `SIFT_TBL_NEXT_VBLOCK(&meta)` == `meta.sum_dl` (offset 40)
     let next_vb = dir.meta_u64(40);
     s.vblocks_left = i64::from(0xFFFF_FFFEu32) - next_vb as i64;
-    let mut ba = SiftF1PgArgs::default();
-    ba.n[0] = 7;
-    ba.p[0] = rel;
+    let mut ba = SiftF1PgArgs::sub(7).p(0, rel);
     pg_query(7, &mut ba);
     unsafe { sift_inspect_set_busy(s_ptr.cast(), ba.b[0]) };
     SiftStatus::Ok
@@ -532,10 +481,9 @@ pub(crate) unsafe fn insp_parts_col_rs(
             part_set(row, PC_PART_GEN, e.generation);
             part_set(row, PC_ROWS, unsafe { sift_tomb_entries(rel, snap) });
         } else {
-            let mut wa = SiftF1PgArgs::default();
-            wa.n[0] = 5;
-            wa.p[0] = rel;
-            wa.p[1] = ptr::from_ref(e).cast_mut().cast();
+            let mut wa = SiftF1PgArgs::sub(5)
+                .p(0, rel)
+                .p(1, ptr::from_ref(e).cast_mut().cast());
             crate::try_status!(pg_op(18, &mut wa, err));
             let kind = if e.kind == SiftSegKind::WbufOpen as u8 {
                 c"buffer"

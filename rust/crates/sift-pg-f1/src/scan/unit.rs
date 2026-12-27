@@ -1,6 +1,6 @@
 //! `src/col/f1/scan/unit.c` live Rust implementation.
 
-use crate::guard::host_try;
+use crate::common::host_out;
 use crate::scan::source::{src_field, src_field_mut};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -376,9 +376,9 @@ pub(crate) unsafe fn col_hf_deleted_impl(
 ) -> Result<bool, SiftError> {
     // SAFETY: Delegates to `r3_c_hf_deleted_pg_try`.
     unsafe {
-        let mut out = false;
-        host_try(|eb| r3_c_hf_deleted_pg_try(src, first, nblocks, mask, &mut out, eb))?;
-        Ok(out)
+        host_out(false, |output, err| {
+            r3_c_hf_deleted_pg_try(src, first, nblocks, mask, output, err)
+        })
     }
 }
 

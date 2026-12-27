@@ -4,7 +4,6 @@
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f1_store::unit_find::{
     FIND_ROWS_BISECT, fill_addr_idx_first, gallop_lower_bound, match_page_hits,
 };
@@ -12,7 +11,6 @@ use sift_host::SiftError;
 
 use crate::core::unit::{keyed_load_inner, keyed_page_offsets_inner, page_offsets_all_inner};
 use crate::core::{SiftAddrIdxC, SiftCUnitViewC};
-use crate::ffi_guard;
 use crate::table::host_helpers::host_alloc;
 
 const FIND_DENSE_KEYS: u64 = 3;
@@ -162,80 +160,77 @@ pub unsafe extern "C" fn sift_addr_idx_make(keys: *const u64, n: u32) -> *mut Si
 /// # Safety
 /// `v` and `idx` must be valid with `kbody` present; `rows` and `at` must hold `idx.n` elements;
 /// `found_out` must be writable; `err` must be null or writable.
-pub unsafe extern "C" fn sift_rs_cunit_find_addrs(
+pub unsafe fn sift_rs_cunit_find_addrs(
     v: *const SiftCUnitViewC,
     idx: *const SiftAddrIdxC,
     rows: *mut u32,
     at: *mut u64,
     found_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if v.is_null() || idx.is_null() || found_out.is_null() {
-            return Ok(());
-        }
-        // SAFETY: caller guarantees `idx` is valid.
-        let ir = unsafe { &*idx };
-        if ir.n == 0 || ir.keys.is_null() || ir.first.is_null() || rows.is_null() || at.is_null() {
-            // SAFETY: `found_out` is writable.
-            unsafe { *found_out = 0 };
-            return Ok(());
-        }
-        // SAFETY: `v` is valid.
-        unsafe { keyed_load_inner(v.cast_mut())? };
-        // SAFETY: `v` is valid and `blocks`/`rowstart` are populated.
-        let vr = unsafe { &*v };
-        let npages = vr.npages as usize;
-        if npages == 0 {
-            // SAFETY: `found_out` is writable.
-            unsafe { *found_out = 0 };
-            return Ok(());
-        }
-        // SAFETY: `blocks` holds `npages` entries; `rowstart` holds `npages + 1`.
-        let blocks = unsafe { slice::from_raw_parts(vr.blocks, npages) };
-        // SAFETY: `rowstart` holds `npages + 1` entries.
-        let rowstart = unsafe { slice::from_raw_parts(vr.rowstart, npages + 1) };
-        // SAFETY: `ir.keys` holds `ir.n` entries; `rows`/`at` hold `ir.n` writable entries.
-        let keys = unsafe { slice::from_raw_parts(ir.keys, ir.n as usize) };
-        // SAFETY: `rows` holds `ir.n` writable entries.
-        let rslice = unsafe { slice::from_raw_parts_mut(rows, ir.n as usize) };
-        // SAFETY: `at` holds `ir.n` writable entries.
-        let aslice = unsafe { slice::from_raw_parts_mut(at, ir.n as usize) };
-        let span = (u64::from(ir.blk1) - u64::from(ir.blk0) + 1) as usize;
-        // SAFETY: `ir.first` holds `span + 1` entries.
-        let first = unsafe { slice::from_raw_parts(ir.first, span + 1) };
-
-        let mut found = 0usize;
-        let mut decoded = 0u32;
-        let mut p = page_from_block(blocks, 0, ir.blk0);
-        while p < npages && blocks[p] <= ir.blk1 {
-            let blk = blocks[p];
-            let bi = (blk - ir.blk0) as usize;
-            let ks = first[bi] as usize;
-            let ke = first[bi + 1] as usize;
-            if ks != ke {
-                decoded += 1;
-                if decoded == FIND_PAGES_ONE_BY_ONE {
-                    // SAFETY: `v` is valid.
-                    unsafe { page_offsets_all_inner(v.cast_mut())? };
-                }
-                // SAFETY: `v` is valid and `p < npages`.
-                let ko = unsafe { keyed_page_offsets_inner(v.cast_mut(), p as u32)? };
-                found = match_page_hits(
-                    keys,
-                    (ks, ke),
-                    blk,
-                    ko,
-                    (rowstart[p] as usize, rowstart[p + 1] as usize),
-                    rslice,
-                    aslice,
-                    found,
-                );
-            }
-            p += 1;
-        }
+) -> Result<(), SiftError> {
+    if v.is_null() || idx.is_null() || found_out.is_null() {
+        return Ok(());
+    }
+    // SAFETY: caller guarantees `idx` is valid.
+    let ir = unsafe { &*idx };
+    if ir.n == 0 || ir.keys.is_null() || ir.first.is_null() || rows.is_null() || at.is_null() {
         // SAFETY: `found_out` is writable.
-        unsafe { *found_out = found as u32 };
-        Ok(())
-    })
+        unsafe { *found_out = 0 };
+        return Ok(());
+    }
+    // SAFETY: `v` is valid.
+    unsafe { keyed_load_inner(v.cast_mut())? };
+    // SAFETY: `v` is valid and `blocks`/`rowstart` are populated.
+    let vr = unsafe { &*v };
+    let npages = vr.npages as usize;
+    if npages == 0 {
+        // SAFETY: `found_out` is writable.
+        unsafe { *found_out = 0 };
+        return Ok(());
+    }
+    // SAFETY: `blocks` holds `npages` entries; `rowstart` holds `npages + 1`.
+    let blocks = unsafe { slice::from_raw_parts(vr.blocks, npages) };
+    // SAFETY: `rowstart` holds `npages + 1` entries.
+    let rowstart = unsafe { slice::from_raw_parts(vr.rowstart, npages + 1) };
+    // SAFETY: `ir.keys` holds `ir.n` entries; `rows`/`at` hold `ir.n` writable entries.
+    let keys = unsafe { slice::from_raw_parts(ir.keys, ir.n as usize) };
+    // SAFETY: `rows` holds `ir.n` writable entries.
+    let rslice = unsafe { slice::from_raw_parts_mut(rows, ir.n as usize) };
+    // SAFETY: `at` holds `ir.n` writable entries.
+    let aslice = unsafe { slice::from_raw_parts_mut(at, ir.n as usize) };
+    let span = (u64::from(ir.blk1) - u64::from(ir.blk0) + 1) as usize;
+    // SAFETY: `ir.first` holds `span + 1` entries.
+    let first = unsafe { slice::from_raw_parts(ir.first, span + 1) };
+
+    let mut found = 0usize;
+    let mut decoded = 0u32;
+    let mut p = page_from_block(blocks, 0, ir.blk0);
+    while p < npages && blocks[p] <= ir.blk1 {
+        let blk = blocks[p];
+        let bi = (blk - ir.blk0) as usize;
+        let ks = first[bi] as usize;
+        let ke = first[bi + 1] as usize;
+        if ks != ke {
+            decoded += 1;
+            if decoded == FIND_PAGES_ONE_BY_ONE {
+                // SAFETY: `v` is valid.
+                unsafe { page_offsets_all_inner(v.cast_mut())? };
+            }
+            // SAFETY: `v` is valid and `p < npages`.
+            let ko = unsafe { keyed_page_offsets_inner(v.cast_mut(), p as u32)? };
+            found = match_page_hits(
+                keys,
+                (ks, ke),
+                blk,
+                ko,
+                (rowstart[p] as usize, rowstart[p + 1] as usize),
+                rslice,
+                aslice,
+                found,
+            );
+        }
+        p += 1;
+    }
+    // SAFETY: `found_out` is writable.
+    unsafe { *found_out = found as u32 };
+    Ok(())
 }

@@ -1,5 +1,6 @@
 //! FFI entrypoints for Format 1 segment sets, HLL, key tables, and sorted runs (`seg/sets.c`).
 
+use crate::seg::seg_core::seg_read_impl;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -14,7 +15,7 @@ use crate::seg::sets::{
 };
 use crate::seg::{
     SIFT_CRUN_HDR, SIFT_CSET_PLIST_K, SIFT_CSET_PRES_K, SIFT_CSET_RUNS_K, SiftCHeadEntC,
-    SiftCPresenceC, SiftColSegmentC, seg_corrupt, sift_r3_seg_read,
+    SiftCPresenceC, SiftColSegmentC, seg_corrupt,
 };
 use crate::table::col::ktab::sift_ktab_decode;
 use crate::table::col::runs::{SiftCRunC, sift_crun_head_counts, sift_crun_total};
@@ -25,25 +26,20 @@ use sift_pg_core::sys::hll::sift_hll_check;
 
 /* ---------- FFI entrypoints for seg/sets.c ---------- */
 
-/// FFI entrypoint for `sift_cseg_set`.
-///
 /// # Safety
 /// `seg`, `len`, `out`, and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_cseg_set(
+pub(crate) unsafe fn sift_rs_cseg_set(
     seg: *mut SiftColSegmentC,
     col: c_int,
     u: u32,
     len: *mut u32,
     out: *mut *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` and `len` are valid.
-        let b = unsafe { cseg_set_impl(seg, col, u, &mut *len)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = b };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` and `len` are valid.
+    let b = unsafe { cseg_set_impl(seg, col, u, &mut *len)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = b };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_presence`.
@@ -184,10 +180,8 @@ pub unsafe extern "C" fn sift_rs_cseg_ktab(
         let pv = unsafe { &mut *s.priv_ptr };
         if pv.ktdim.is_null() {
             let mut buf = vec![0u8; len as usize];
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads key table bytes.
-                unsafe { sift_r3_seg_read(seg, off, len as usize, buf.as_mut_ptr().cast(), eb) }
-            })?;
+            // SAFETY: reads key table bytes.
+            unsafe { seg_read_impl(seg, off, len as usize, buf.as_mut_ptr().cast()) }?;
             // SAFETY: `s.schema` is valid.
             let ncols = unsafe { (*s.schema).ncols as usize };
             // SAFETY: allocates `dim[ncols]` in `s.mcxt`.
@@ -233,23 +227,18 @@ pub unsafe extern "C" fn sift_rs_cseg_ktab(
     })
 }
 
-/// FFI entrypoint for `sift_cseg_hll_kinds`.
-///
 /// # Safety
 /// `seg`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_hll_kinds(
+pub unsafe fn sift_rs_cseg_hll_kinds(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid.
-        let fl = unsafe { hll_leaf_impl(seg, col)? }.map_or(0, |r| r.flags);
-        // SAFETY: `out` is valid.
-        unsafe { *out = fl };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` is valid.
+    let fl = unsafe { hll_leaf_impl(seg, col)? }.map_or(0, |r| r.flags);
+    // SAFETY: `out` is valid.
+    unsafe { *out = fl };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_run`.
@@ -293,25 +282,18 @@ pub unsafe extern "C" fn sift_rs_cseg_set_kinds(
     })
 }
 
-/// FFI entrypoint for `sift_cseg_run_blob`.
-///
 /// # Safety
 /// `seg`, `r`, `dst`, and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_cseg_run_blob(
+pub(crate) unsafe fn sift_rs_cseg_run_blob(
     seg: *mut SiftColSegmentC,
     at: u64,
     r: *const SiftCRunC,
     dst: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `sift_crun_total` is a Rust FFI helper.
-        let len = unsafe { sift_crun_total(r) } as usize;
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads `len` bytes into `dst`.
-            unsafe { sift_r3_seg_read(seg, at, len, dst.cast(), eb) }
-        })
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `sift_crun_total` is a Rust FFI helper.
+    let len = unsafe { sift_crun_total(r) } as usize;
+    // SAFETY: reads `len` bytes into `dst`.
+    unsafe { seg_read_impl(seg, at, len, dst.cast()) }
 }
 
 /// FFI entrypoint for `sift_cseg_run_heads`.
@@ -334,15 +316,11 @@ pub unsafe extern "C" fn sift_rs_cseg_run_heads(
         unsafe { sift_crun_head_counts(rr.heads, rr.n, &mut nlo, &mut nhi) };
         let off = at + crun_bytes(rr.kind, rr.n);
         let len = ((nlo + nhi) as usize) * size_of::<SiftCHeadEntC>();
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads head entries into `out`.
-            unsafe { sift_r3_seg_read(seg, off, len, out.cast(), eb) }
-        })
+        // SAFETY: reads head entries into `out`.
+        unsafe { seg_read_impl(seg, off, len, out.cast()) }
     })
 }
 
-/// FFI entrypoint for `sift_cseg_run_bytes_read`.
-///
 /// # Safety
 /// `seg`, `r`, `dst`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_run_bytes_read(
@@ -352,18 +330,13 @@ pub(crate) unsafe fn sift_rs_cseg_run_bytes_read(
     pos: u32,
     cnt: u32,
     dst: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `r` is valid.
-        let w = u64::from(unsafe { (*r).width });
-        let off = at + (SIFT_CRUN_HDR as u64) + u64::from(pos) * w;
-        let len = (u64::from(cnt) * w) as usize;
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads `len` bytes into `dst`.
-            unsafe { sift_r3_seg_read(seg, off, len, dst.cast(), eb) }
-        })
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `r` is valid.
+    let w = u64::from(unsafe { (*r).width });
+    let off = at + (SIFT_CRUN_HDR as u64) + u64::from(pos) * w;
+    let len = (u64::from(cnt) * w) as usize;
+    // SAFETY: reads `len` bytes into `dst`.
+    unsafe { seg_read_impl(seg, off, len, dst.cast()) }
 }
 
 /// FFI entrypoint for `sift_cseg_prune_sets`.

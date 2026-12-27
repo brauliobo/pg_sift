@@ -67,25 +67,21 @@ pub(crate) unsafe fn sift_cpg_pagg_index_info(
     major_out: *mut u16,
     schema_out: *mut *const SiftColSchema,
     desc_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let mut rfm = SiftF1APgReq::sub(0).i(1, 1).i(2, 4).p(0, index);
-        unsafe { f1a2_try(1, &mut rfm)? };
-        let major = rfm.u32s[0] as u16;
-        unsafe { *major_out = major };
-        if major != 2 {
-            let mut rcr = SiftF1APgReq::sub(2).p(0, index);
-            unsafe { call3(5, &mut rcr)? };
-            unsafe {
-                *schema_out = rcr.p[3].cast();
-                // Pass `index` itself as opaque `desc` handle; `sift_cpg_pagg_attname` reads via `op 4`.
-                *desc_out = index;
-            }
+) -> Result<(), SiftError> {
+    let mut rfm = SiftF1APgReq::sub(0).i(1, 1).i(2, 4).p(0, index);
+    unsafe { f1a2_try(1, &mut rfm)? };
+    let major = rfm.u32s[0] as u16;
+    unsafe { *major_out = major };
+    if major != 2 {
+        let mut rcr = SiftF1APgReq::sub(2).p(0, index);
+        unsafe { call3(5, &mut rcr)? };
+        unsafe {
+            *schema_out = rcr.p[3].cast();
+            // Pass `index` itself as opaque `desc` handle; `sift_cpg_pagg_attname` reads via `op 4`.
+            *desc_out = index;
         }
-        Ok(())
-    })();
-    status_from_res(res, err)
+    }
+    Ok(())
 }
 
 pub(crate) unsafe fn sift_cpg_pagg_attname(desc: *mut c_void, attno: i16) -> *const c_char {
@@ -545,105 +541,101 @@ pub(crate) unsafe fn sift_r3_eng_range_count_begin(
     vcx: *mut c_void,
     vnext: *mut c_void,
     out_sink: *mut *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let a = unsafe { &*va.cast::<SiftSrcFoldArgsC>() };
-        let cx = vcx.cast::<HostMemCtx>();
-        unsafe { *out_sink = vnext };
-        let rd = unsafe { count_only_reader_impl(a, vscan.cast()) };
-        if rd.is_null() {
-            return Ok(());
-        }
-        let mut rcaps = SiftF1APgReq::sub(1).i(1, 1).i(2, 14).p(0, rd.cast_mut());
-        unsafe { f1a2_try(2, &mut rcaps)? };
-        if !rcaps.b[3] {
-            return Ok(());
-        }
-        let old = unsafe { mcxt_switch(cx) };
-        let mut rlay = SiftF1APgReq::sub(1)
-            .i(1, 0)
-            .i(2, 1)
-            .p(0, a.host)
-            .b(0, a.is_table);
-        let lay_res = unsafe { f1a2_try(2, &mut rlay) };
-        let spec = unsafe { &*a.spec.cast::<crate::abi::src::SiftAggSpecC>() };
-        let vqual = spec.vqual;
-        let quals = a.quals;
-        let n1 = unsafe { list_len(vqual) };
-        let n2 = unsafe { list_len(quals) };
-        let mut rc = Box::new(RangeCount {
-            sink: SiftF1UnitSinkC {
-                offer: None,
-                arg: ptr::null_mut(),
-            },
-            next: vnext.cast(),
-            group: a.group,
-            stats: a.stats,
-            cx,
-            leaf: -1,
-            range: SiftColRangeC {
-                is_str: false,
-                lo: i64::MIN,
-                hi: i64::MAX,
-                slo: ptr::null(),
-                shi: ptr::null(),
-                slolen: 0,
-                shilen: 0,
-                slo_excl: false,
-                shi_excl: false,
-                collid: 0,
-            },
-            segs: Vec::new(),
-        });
-        let bind_res = lay_res.and_then(|()| {
-            let lay = rlay.p[3].cast::<SiftSrcLayoutC>();
-            let mut bound = (n1 + n2) > 0;
-            for i in 0..n1 {
-                if !bound {
-                    break;
-                }
-                let t = unsafe { list_nth_ptr(vqual, i) };
-                bound = unsafe { rc_bind(&mut rc, a.host, lay, t)? };
+) -> Result<(), SiftError> {
+    let a = unsafe { &*va.cast::<SiftSrcFoldArgsC>() };
+    let cx = vcx.cast::<HostMemCtx>();
+    unsafe { *out_sink = vnext };
+    let rd = unsafe { count_only_reader_impl(a, vscan.cast()) };
+    if rd.is_null() {
+        return Ok(());
+    }
+    let mut rcaps = SiftF1APgReq::sub(1).i(1, 1).i(2, 14).p(0, rd.cast_mut());
+    unsafe { f1a2_try(2, &mut rcaps)? };
+    if !rcaps.b[3] {
+        return Ok(());
+    }
+    let old = unsafe { mcxt_switch(cx) };
+    let mut rlay = SiftF1APgReq::sub(1)
+        .i(1, 0)
+        .i(2, 1)
+        .p(0, a.host)
+        .b(0, a.is_table);
+    let lay_res = unsafe { f1a2_try(2, &mut rlay) };
+    let spec = unsafe { &*a.spec.cast::<crate::abi::src::SiftAggSpecC>() };
+    let vqual = spec.vqual;
+    let quals = a.quals;
+    let n1 = unsafe { list_len(vqual) };
+    let n2 = unsafe { list_len(quals) };
+    let mut rc = Box::new(RangeCount {
+        sink: SiftF1UnitSinkC {
+            offer: None,
+            arg: ptr::null_mut(),
+        },
+        next: vnext.cast(),
+        group: a.group,
+        stats: a.stats,
+        cx,
+        leaf: -1,
+        range: SiftColRangeC {
+            is_str: false,
+            lo: i64::MIN,
+            hi: i64::MAX,
+            slo: ptr::null(),
+            shi: ptr::null(),
+            slolen: 0,
+            shilen: 0,
+            slo_excl: false,
+            shi_excl: false,
+            collid: 0,
+        },
+        segs: Vec::new(),
+    });
+    let bind_res = lay_res.and_then(|()| {
+        let lay = rlay.p[3].cast::<SiftSrcLayoutC>();
+        let mut bound = (n1 + n2) > 0;
+        for i in 0..n1 {
+            if !bound {
+                break;
             }
-            for i in 0..n2 {
-                if !bound {
-                    break;
-                }
-                let t = unsafe { list_nth_ptr(quals, i) };
-                bound = unsafe { rc_bind(&mut rc, a.host, lay, t)? };
-            }
-            Ok(bound)
-        });
-        unsafe { mcxt_switch(old) };
-        if bind_res? {
-            let mut rt = SiftF1APgReq::sub(0).i(1, 7);
-            unsafe { f1a2_try(0, &mut rt)? };
-            let cb_tbl = rt.p[0].cast::<*mut c_void>();
-            let raw = Box::into_raw(rc);
-            unsafe {
-                let mut eb2 = SiftErrBuf::zeroed();
-                let mut slot = ptr::null_mut();
-                let st = crate::col::pg_prim::sift_cpg_mcxt_register_drop(
-                    cx,
-                    raw.cast(),
-                    drop_range_count,
-                    &mut slot,
-                    &mut eb2,
-                );
-                crate::common::check_host_st(st, &eb2)?;
-                // `f1a2_cb_table[1]` = `f1a2_rc_offer` (zero transmute: use `rc_offer_c_tramp`!).
-                let _ = cb_tbl;
-                (*raw).sink = SiftF1UnitSinkC {
-                    offer: Some(rc_offer_c_tramp),
-                    arg: raw.cast(),
-                };
-                *out_sink = ptr::addr_of_mut!((*raw).sink).cast();
-            }
+            let t = unsafe { list_nth_ptr(vqual, i) };
+            bound = unsafe { rc_bind(&mut rc, a.host, lay, t)? };
         }
-        Ok(())
-    })();
-    status_from_res(res, eb)
+        for i in 0..n2 {
+            if !bound {
+                break;
+            }
+            let t = unsafe { list_nth_ptr(quals, i) };
+            bound = unsafe { rc_bind(&mut rc, a.host, lay, t)? };
+        }
+        Ok(bound)
+    });
+    unsafe { mcxt_switch(old) };
+    if bind_res? {
+        let mut rt = SiftF1APgReq::sub(0).i(1, 7);
+        unsafe { f1a2_try(0, &mut rt)? };
+        let cb_tbl = rt.p[0].cast::<*mut c_void>();
+        let raw = Box::into_raw(rc);
+        unsafe {
+            let mut eb2 = SiftErrBuf::zeroed();
+            let mut slot = ptr::null_mut();
+            let st = crate::col::pg_prim::sift_cpg_mcxt_register_drop(
+                cx,
+                raw.cast(),
+                drop_range_count,
+                &mut slot,
+                &mut eb2,
+            );
+            crate::common::check_host_st(st, &eb2)?;
+            // `f1a2_cb_table[1]` = `f1a2_rc_offer` (zero transmute: use `rc_offer_c_tramp`!).
+            let _ = cb_tbl;
+            (*raw).sink = SiftF1UnitSinkC {
+                offer: Some(rc_offer_c_tramp),
+                arg: raw.cast(),
+            };
+            *out_sink = ptr::addr_of_mut!((*raw).sink).cast();
+        }
+    }
+    Ok(())
 }
 
 unsafe extern "C" fn rc_offer_c_tramp(

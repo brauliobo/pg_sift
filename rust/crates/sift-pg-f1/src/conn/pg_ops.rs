@@ -96,9 +96,7 @@ pub(crate) unsafe fn sift_r3_scope_cut_info(
     scope_leaf_out: *mut c_int,
     time_leaf_out: *mut c_int,
 ) {
-    let mut c = CpgCall::default();
-    c.p[0] = r.cast_mut();
-    c.i[0] = i64::from(scope);
+    let mut c = CpgCall::default().p(0, r.cast_mut()).i(0, i64::from(scope));
     // SAFETY: non-throwing accessor.
     let tl = unsafe { b1_q(11, &mut c) } as i64 as c_int;
     // SAFETY: valid out pointers.
@@ -144,8 +142,7 @@ pub(crate) unsafe fn sift_r3_scope_snap_end(snap: *mut c_void, err: *mut SiftErr
 
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_r3_scope_snap_xmin(snap: *mut c_void) -> u32 {
-    let mut c = CpgCall::default();
-    c.p[0] = snap;
+    let mut c = CpgCall::default().p(0, snap);
     // SAFETY: non-throwing snapshot field read.
     unsafe { b1_q(13, &mut c) as u32 }
 }
@@ -175,8 +172,7 @@ pub(crate) unsafe fn sift_r3_scope_open_all(
     let hc = crate::f1_cpg_try!(b1_op, 62, err, i[0] = 0, u[0] = u64::from(indrelid));
     let heap = hc.u[0] as usize as *mut c_void;
     let snap_xmin = {
-        let mut sc = CpgCall::default();
-        sc.p[0] = snap;
+        let mut sc = CpgCall::default().p(0, snap);
         // SAFETY: non-throwing snapshot xmin read.
         unsafe { b1_q(13, &mut sc) as u32 }
     };
@@ -259,17 +255,15 @@ pub(crate) unsafe fn sift_r3_scope_open_all(
             }
         }
     }
-    let mut cc = CpgCall::default();
-    cc.i[0] = 1;
-    cc.p[0] = heap;
+    let mut cc = CpgCall::default().i(0, 1).p(0, heap);
     let mut eb2 = SiftErrBuf::zeroed();
     // SAFETY: closes heap relation.
     let _ = unsafe { b1_op(62, &mut cc, &mut eb2) };
     out_st
 }
 
-pub(crate) unsafe fn sift_r3_scope_close_rel(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    crate::f1_cpg_op!(b1_op, 62, err, i[0] = 1, p[0] = rel).0
+pub(crate) unsafe fn sift_r3_scope_close_rel(rel: *mut c_void) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b1_op, 62, i[0] = 1, p[0] = rel).map(|_| ())
 }
 
 pub(crate) unsafe fn sift_r3_scope_carry_info(
@@ -304,9 +298,8 @@ pub(crate) unsafe fn sift_r3_scope_maint_work_mem_kb() -> usize {
 
 pub(crate) unsafe fn sift_r3_scope_refuse_entries(
     max_entries: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::f1_cpg_op!(b1_op, 63, err, i[0] = 0, u[0] = u64::from(max_entries)).0
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b1_op, 63, i[0] = 0, u[0] = u64::from(max_entries)).map(|_| ())
 }
 
 pub(crate) unsafe fn sift_r3_scope_scan_pairs(
@@ -328,9 +321,7 @@ pub(crate) unsafe fn sift_r3_scope_scan_pairs(
         return st;
     }
     if collect_km && !s.km.is_null() {
-        let mut kc = CpgCall::default();
-        kc.i[0] = 1;
-        kc.p[0] = s.km;
+        let mut kc = CpgCall::default().i(0, 1).p(0, s.km);
         return unsafe { b1_op(64, &mut kc, err) };
     }
     SiftStatus::Ok
@@ -494,19 +485,15 @@ pub(crate) unsafe fn sift_r3_scope_keymap_batch_codes(
     b: *const SiftColBatchC,
     fk_leaf: c_int,
     out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::f1_cpg_op!(
-        b1_op,
-        64,
-        err,
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b1_op, 64,
         i[0] = 5,
         i[1] = i64::from(fk_leaf),
         p[0] = kma,
         p[1] = b.cast_mut().cast(),
         p[2] = out.cast()
     )
-    .0
+    .map(|_| ())
 }
 
 pub(crate) unsafe fn sift_r3_meta_floor_get(
@@ -571,33 +558,17 @@ pub(crate) unsafe fn sift_r3_dir_segs_raw(
 pub(crate) unsafe fn sift_r3_scope_dir_update_lower(
     index: *mut c_void,
     mine: *const SiftScopeStampsC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::f1_cpg_op!(
-        b1_op,
-        65,
-        err,
-        i[0] = 1,
-        p[0] = index,
-        p[1] = mine.cast_mut().cast()
-    )
-    .0
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b1_op, 65, i[0] = 1, p[0] = index, p[1] = mine.cast_mut().cast())
+        .map(|_| ())
 }
 
 pub(crate) unsafe fn sift_r3_scope_dir_update_put(
     index: *mut c_void,
     fs: *const SiftScopeStampsC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::f1_cpg_op!(
-        b1_op,
-        65,
-        err,
-        i[0] = 2,
-        p[0] = index,
-        p[1] = fs.cast_mut().cast()
-    )
-    .0
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b1_op, 65, i[0] = 2, p[0] = index, p[1] = fs.cast_mut().cast())
+        .map(|_| ())
 }
 
 pub(crate) unsafe fn sift_r3_scope_precheck_info(
@@ -620,9 +591,8 @@ pub(crate) unsafe fn sift_r3_scope_precheck_info(
 
 pub(crate) unsafe fn sift_r3_scope_precheck_minor_err(
     index: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::f1_cpg_op!(b1_op, 63, err, i[0] = 1, p[0] = index).0
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b1_op, 63, i[0] = 1, p[0] = index).map(|_| ())
 }
 
 pub(crate) unsafe fn sift_r3_scope_sample_open(
@@ -759,9 +729,7 @@ pub(crate) unsafe fn sift_r3_scope_sample_run(
         }
         n += 1;
     }
-    let mut cc = CpgCall::default();
-    cc.i[0] = 2;
-    cc.p[0] = scan;
+    let mut cc = CpgCall::default().i(0, 2).p(0, scan);
     let mut eb2 = SiftErrBuf::zeroed();
     let _ = unsafe { b1_op(19, &mut cc, &mut eb2) };
     if out_st == SiftStatus::Ok {
@@ -782,12 +750,8 @@ pub(crate) unsafe fn sift_r3_scope_sample_check_refuse(
     n: c_int,
     run_blocks: u32,
     nblocks: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::f1_cpg_op!(
-        b1_op,
-        61,
-        err,
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b1_op, 61,
         i[0] = 6,
         i[1] = i64::from(scope),
         i[2] = i64::from(n),
@@ -799,7 +763,7 @@ pub(crate) unsafe fn sift_r3_scope_sample_check_refuse(
         u[2] = u64::from(run_blocks),
         u[3] = u64::from(nblocks)
     )
-    .0
+    .map(|_| ())
 }
 
 #[inline]

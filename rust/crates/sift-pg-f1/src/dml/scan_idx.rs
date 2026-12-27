@@ -122,9 +122,7 @@ pub unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
                 let mut errctx = [0u64; 25];
                 sift_errctx_push(errctx.as_mut_ptr().cast(), relid);
                 let mut found = false;
-                let em = host_try(|eb| {
-                    sift_rs_f1_scan_bitmap_emit(rs, scan, slot, no_vis, &mut found, eb)
-                });
+                let em = sift_rs_f1_scan_bitmap_emit(rs, scan, slot, no_vis, &mut found);
                 sift_errctx_pop(errctx.as_mut_ptr().cast());
                 em?;
                 if found {
@@ -208,22 +206,19 @@ pub unsafe extern "C" fn sift_tbl_index_delete_tuples(
             }
             let mut final_n: c_int = 0;
             let mut horizon: u32 = 0;
-            host_try(|eb| {
-                sift_rs_f1_index_delete_tuples(
-                    (&raw mut fctx).cast(),
-                    bottomup,
-                    bfree,
-                    if n > 0 {
-                        items.as_mut_ptr()
-                    } else {
-                        ptr::null_mut()
-                    },
-                    n as c_int,
-                    &mut final_n,
-                    &mut horizon,
-                    eb,
-                )
-            })?;
+            sift_rs_f1_index_delete_tuples(
+                (&raw mut fctx).cast(),
+                bottomup,
+                bfree,
+                if n > 0 {
+                    items.as_mut_ptr()
+                } else {
+                    ptr::null_mut()
+                },
+                n as c_int,
+                &mut final_n,
+                &mut horizon,
+            )?;
             let _ = f1_tup(
                 51,
                 &[
@@ -255,7 +250,7 @@ pub unsafe extern "C" fn sift_tbl_scan_analyze_next_block(
             if f1_buf(23, &[stream], &[], 0)?.u[0] == 0 {
                 return Ok(false);
             }
-            host_try(|eb| sift_rs_f1_scan_analyze_blk(rs, scan, eb))?;
+            sift_rs_f1_scan_analyze_blk(rs, scan)?;
             Ok(true)
         })
     }
@@ -316,9 +311,7 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
                 loop {
                     let mut rv = zero_row_ver();
                     let mut found = false;
-                    host_try(|eb| {
-                        sift_rs_f1_scan_next_ver(rs, scan, (&raw mut rv).cast(), &mut found, eb)
-                    })?;
+                    sift_rs_f1_scan_next_ver(rs, scan, (&raw mut rv).cast(), &mut found)?;
                     if !found {
                         break;
                     }
@@ -338,18 +331,15 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
                     };
                     let (mut chain, mut root, mut last, mut v, mut broken) =
                         (0, 0u64, 0u64, 0, false);
-                    host_try(|eb| {
-                        sift_rs_f1_build_chain(
-                            (&raw mut bc).cast(),
-                            rv.key,
-                            &mut chain,
-                            &mut root,
-                            &mut last,
-                            &mut v,
-                            &mut broken,
-                            eb,
-                        )
-                    })?;
+                    sift_rs_f1_build_chain(
+                        (&raw mut bc).cast(),
+                        rv.key,
+                        &mut chain,
+                        &mut root,
+                        &mut last,
+                        &mut v,
+                        &mut broken,
+                    )?;
                     if broken {
                         let _ = f1_tup(51, &[index_info], &[], 3, 0)?;
                     }

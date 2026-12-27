@@ -1,6 +1,6 @@
 //! Live C-ABI cutover for `src/col/f1/store_ops_zone.c`.
 
-use crate::guard::host_try;
+use crate::common::host_out;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::TEXTOID;
@@ -135,11 +135,8 @@ unsafe fn str_key(
     {
         return Ok(false);
     }
-    let mut is_det = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: checks collation determinism via `SIFT_HOST_TRY`.
-        unsafe { r3_a_collation_is_det_try(sk_collation, &mut is_det, eb) }
-    })?;
+    // SAFETY: checks collation determinism via `SIFT_HOST_TRY`.
+    let is_det = unsafe { r3_a_collation_is_det_try(sk_collation) }?;
     if !is_det {
         return Ok(false);
     }
@@ -150,9 +147,7 @@ unsafe fn str_key(
     if (sk_flags & SK_SEARCHARRAY as i32) != 0 {
         // SAFETY: deconstructs text[] datum via `SIFT_HOST_TRY`.
         // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        host_try(|eb| unsafe {
-            r3_a_deconstruct_text_array_try(sk_arg, &mut vals, &mut nulls, &mut n, eb)
-        })?;
+        unsafe { r3_a_deconstruct_text_array_try(sk_arg, &mut vals, &mut nulls, &mut n) }?;
     }
     // SAFETY: allocates in CurrentMemoryContext.
     let strs = unsafe {
@@ -173,10 +168,9 @@ unsafe fn str_key(
             continue;
         }
         let mut sptr: *const c_char = ptr::null();
-        let mut slen: u32 = 0;
-        crate::guard::host_try(|eb| {
-            // SAFETY: `vals[i]` is a valid text datum.
-            unsafe { r3_a_text_datum_slice_try(*vals.add(i), &mut sptr, &mut slen, eb) }
+        // SAFETY: `vals[i]` is a valid text datum.
+        let slen: u32 = host_out(0, |output, err| unsafe {
+            r3_a_text_datum_slice_try(*vals.add(i), &mut sptr, output, err)
         })?;
         let idx = out.nvals as usize;
         // SAFETY: `idx < n`.
@@ -213,11 +207,8 @@ pub(crate) unsafe fn f1_key_scan_impl(
     let mut scan: SiftF1ScanC = unsafe { core::mem::zeroed() };
     scan.prunes = prunes;
 
-    let mut lay: *const SiftSrcLayoutC = ptr::null();
-    crate::guard::host_try(|eb| {
-        // SAFETY: fetches layout for `index`.
-        unsafe { r3_a_rd_layout_try(r3_a_f1_idx_reader_ptr(), index, &mut lay, eb) }
-    })?;
+    // SAFETY: fetches layout for `index`.
+    let lay = unsafe { r3_a_rd_layout_try(r3_a_f1_idx_reader_ptr(), index) }?;
     // SAFETY: `index` is valid.
     let indexoid = unsafe { r3_a_rel_oid(index) };
 
@@ -247,16 +238,10 @@ pub(crate) unsafe fn f1_key_scan_impl(
                 rootless: false,
             };
         } else {
-            let mut name: *mut c_char = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                // SAFETY: converts text datum to cstring via `SIFT_HOST_TRY`.
-                unsafe { r3_a_text_datum_cstring_try(sk_arg, &mut name, eb) }
-            })?;
-            let mut leaf: c_int = -1;
+            // SAFETY: converts text datum to cstring via `SIFT_HOST_TRY`.
+            let name = unsafe { r3_a_text_datum_cstring_try(sk_arg) }?;
             // SAFETY: queries `f1_jsonb_ops.key_leaf` via `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe {
-                r3_a_jsonb_key_leaf_try(indexoid, sk_attno, name, &mut leaf, eb)
-            })?;
+            let leaf = unsafe { r3_a_jsonb_key_leaf_try(indexoid, sk_attno, name) }?;
             scan.types[scan.ntypes as usize] = SiftF1TypeTestC {
                 leaf,
                 types: SIFT_SRC_JT_ALL & !SIFT_SRC_JT_NONE,
@@ -273,19 +258,16 @@ pub(crate) unsafe fn f1_key_scan_impl(
         for i in 0..nprune {
             // SAFETY: `vqual` has at least `nprune` elements.
             let q = unsafe { r3_a_list_nth(vqual, i) };
-            let mut ok = false;
-            crate::guard::host_try(|eb| {
-                // SAFETY: `scan.prunes[scan.nprunes]` is within `cap`.
-                unsafe {
-                    r3_a_shape_qual_try(
-                        index,
-                        lay,
-                        q,
-                        scan.prunes.add(scan.nprunes as usize),
-                        &mut ok,
-                        eb,
-                    )
-                }
+            // SAFETY: `scan.prunes[scan.nprunes]` is within `cap`.
+            let ok = host_out(false, |output, err| unsafe {
+                r3_a_shape_qual_try(
+                    index,
+                    lay,
+                    q,
+                    scan.prunes.add(scan.nprunes as usize),
+                    output,
+                    err,
+                )
             })?;
             if ok {
                 scan.nprunes += 1;
@@ -328,20 +310,13 @@ pub(crate) unsafe fn f1_star_prunes_impl(
     let mut att: [c_int; MAX_ZONE_PUSHES] = [0; MAX_ZONE_PUSHES];
     // SAFETY: zero-init `SiftStarPushC` array.
     let mut push: [SiftStarPushC; MAX_ZONE_PUSHES] = unsafe { core::mem::zeroed() };
-    let mut np: c_int = 0;
     // SAFETY: queries star attr pushes via `SIFT_HOST_TRY`.
-    // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-    host_try(|eb| unsafe {
-        r3_a_star_attr_pushes_try(star, att.as_mut_ptr(), push.as_mut_ptr(), &mut np, eb)
-    })?;
+    let np = unsafe { r3_a_star_attr_pushes_try(star, att.as_mut_ptr(), push.as_mut_ptr()) }?;
     if np == 0 {
         return Ok(());
     }
-    let mut lay: *const SiftSrcLayoutC = ptr::null();
-    crate::guard::host_try(|eb| {
-        // SAFETY: fetches layout for `index`.
-        unsafe { r3_a_rd_layout_try(r3_a_f1_idx_reader_ptr(), index, &mut lay, eb) }
-    })?;
+    // SAFETY: fetches layout for `index`.
+    let lay = unsafe { r3_a_rd_layout_try(r3_a_f1_idx_reader_ptr(), index) }?;
     for i in 0..(np as usize) {
         let l = if att[i] > 0 {
             // SAFETY: `lay` is valid.
@@ -501,11 +476,8 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_zone_scan_run(
         let mut scan = unsafe { f1_key_scan_impl(index, keys, nkeys, spec)? };
         // SAFETY: adds star prunes.
         unsafe { f1_star_prunes_impl(index, star, &mut scan)? };
-        let mut quals: *mut c_void = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: builds scankey quals via `SIFT_HOST_TRY`.
-            unsafe { r3_a_zone_scankey_quals_try(index, keys, nkeys, &mut quals, eb) }
-        })?;
+        // SAFETY: builds scankey quals via `SIFT_HOST_TRY`.
+        let quals = unsafe { r3_a_zone_scankey_quals_try(index, keys, nkeys) }?;
         crate::guard::host_try(|eb| {
             // SAFETY: runs fold via `SIFT_HOST_TRY`.
             unsafe {
@@ -554,12 +526,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_zone_scan_arms(
             // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
             unsafe { core::mem::zeroed() }
         };
-        crate::guard::host_try(|eb| {
-            // SAFETY: delegates arms fold via `SIFT_HOST_TRY`.
-            unsafe {
-                r3_a_zone_scan_arms_try(cohort, arms, heap, index, keys, nkeys, snap, &scan, eb)
-            }
-        })?;
-        Ok(())
+        // SAFETY: delegates arms fold via `SIFT_HOST_TRY`.
+        unsafe { r3_a_zone_scan_arms_try(cohort, arms, heap, index, keys, nkeys, snap, &scan) }
     })
 }

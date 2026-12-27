@@ -1,5 +1,8 @@
 //! Format 1 spilling key-cut sorter (`src/col/f1/order/sort.c` cutover).
 
+use crate::common::host_out;
+use crate::pg::mcxt::host_mcxt_delete;
+use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -8,7 +11,7 @@ use sift_host::SiftError;
 
 use crate::abi::bm::{
     SIFT_COL_CUT_MAX, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete,
-    sift_r3_mcxt_reset, sift_r3_mcxt_switch, sift_r3_si_init,
+    sift_r3_mcxt_switch, sift_r3_si_init,
 };
 use crate::common::{check_host_st, zero_si};
 use crate::core::SiftColBatchC;
@@ -197,10 +200,8 @@ pub(crate) unsafe fn colsort_begin_impl(
                 sift_r3_mcxt_create(cx, c"sift_col merge sort row".as_ptr(), true, &mut rcx, eb)
             }
         })?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_sort_pg_begin`.
-            unsafe { sift_r3_sort_pg_begin(cx, nleaf, work_kb, &mut pg_ts, eb) }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_sort_pg_begin`.
+        pg_ts = unsafe { sift_r3_sort_pg_begin(cx, nleaf, work_kb) }?;
         let mut buf = zero_si();
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_si_init`.
         crate::guard::host_try(|eb| unsafe { sift_r3_si_init(cx, &mut buf, eb) })?;
@@ -304,20 +305,15 @@ pub(crate) unsafe fn colsort_done_impl(ptr: *mut c_void) -> Result<(), SiftError
                 unsafe { sift_r3_rowfile_seal(rf, rg.rows[i], eb) }
             })?;
         }
-        return crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_sort_spill_gate`.
-            unsafe { sift_r3_sort_spill_gate(s.rows, rg.files.len() as c_int, eb) }
-        });
+        return unsafe { sift_r3_sort_spill_gate(s.rows, rg.files.len() as c_int) };
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_sort_pg_perform`.
-        unsafe { sift_r3_sort_pg_perform(s.pg_ts, s.rows, eb) }
-    })
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_sort_pg_perform`.
+    unsafe { sift_r3_sort_pg_perform(s.pg_ts, s.rows) }
 }
 
 unsafe fn load_range(s: &mut SiftColSorterRust) -> Result<(), SiftError> {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_sort_pg_ts_begin`.
-    crate::guard::host_try(|eb| unsafe { sift_r3_sort_pg_ts_begin(s.pg_ts, eb) })?;
+    unsafe { sift_r3_sort_pg_ts_begin(s.pg_ts) }?;
     let (rf, nrows) = {
         let Some(rg) = s.ranges.as_mut() else {
             return Err(SiftError::InvalidParam {
@@ -365,7 +361,7 @@ unsafe fn load_range(s: &mut SiftColSorterRust) -> Result<(), SiftError> {
             unsafe { sift_r3_sort_pg_put_tuple(s.pg_ts, s.schema, &s.in_row, &k, &mut s.buf, eb) }
         })?;
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_reset`.
-        crate::guard::host_try(|eb| unsafe { sift_r3_mcxt_reset(s.rcx, eb) })?;
+        unsafe { host_mcxt_reset(s.rcx) }?;
     }
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_rowfile_close`.
     crate::guard::host_try(|eb| unsafe { sift_r3_rowfile_close(rf, eb) })?;
@@ -379,7 +375,7 @@ unsafe fn load_range(s: &mut SiftColSorterRust) -> Result<(), SiftError> {
         rg.next += 1;
     }
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_sort_pg_perform`.
-    crate::guard::host_try(|eb| unsafe { sift_r3_sort_pg_perform(s.pg_ts, 0, eb) })
+    unsafe { sift_r3_sort_pg_perform(s.pg_ts, 0) }
 }
 
 pub(crate) unsafe fn colsort_next_impl(
@@ -389,12 +385,9 @@ pub(crate) unsafe fn colsort_next_impl(
     // SAFETY: `ptr.cast` is valid and properly aligned per caller contract.
     let s = unsafe { &mut *ptr.cast::<SiftColSorterRust>() };
     loop {
-        let mut got = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_sort_pg_next`.
-            unsafe {
-                sift_r3_sort_pg_next(s.pg_ts, s.schema, s.rcx, &mut s.in_row, b, &mut got, eb)
-            }
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_sort_pg_next`.
+        let got = host_out(false, |output, err| unsafe {
+            sift_r3_sort_pg_next(s.pg_ts, s.schema, s.rcx, &mut s.in_row, b, output, err)
         })?;
         if got {
             return Ok(true);
@@ -433,7 +426,7 @@ pub(crate) unsafe fn colsort_end_impl(ptr: *mut c_void) -> Result<(), SiftError>
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_sort_pg_drop`.
     let _ = unsafe { sift_r3_sort_pg_drop(s.pg_ts, &mut eb) };
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_delete`.
-    crate::guard::host_try(|eb| unsafe { sift_r3_mcxt_delete(s.cx, eb) })
+    unsafe { host_mcxt_delete(s.cx) }
 }
 
 /* ---------- FFI entrypoints ---------- */
@@ -464,32 +457,27 @@ pub unsafe fn sift_rs_colsort_begin(
     })
 }
 
-/// FFI entrypoint for `sift_colsort_put` / `_put_scoped`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_colsort_put_scoped(
+pub(crate) unsafe fn sift_rs_colsort_put_scoped(
     s: *mut c_void,
     b: *const SiftColBatchC,
     r: u32,
     scope_leaf: c_int,
     key: i64,
     kept: *const bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `put_row`.
-        unsafe {
-            put_row(
-                &mut *s.cast::<SiftColSorterRust>(),
-                b,
-                r,
-                scope_leaf,
-                key,
-                kept,
-            )
-        }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `put_row`.
+    unsafe {
+        put_row(
+            &mut *s.cast::<SiftColSorterRust>(),
+            b,
+            r,
+            scope_leaf,
+            key,
+            kept,
+        )
+    }
 }
 
 /// FFI entrypoint for `sift_colsort_sample_put_scoped`.
@@ -565,20 +553,18 @@ pub unsafe fn sift_rs_colsort_sample_end(
                                 unsafe { sift_r3_si_init(s.cx, scratch.as_mut(), eb) }
                             })?;
                             for _ in 0..n_ranges {
-                                let mut rf: *mut c_void = ptr::null_mut();
-                                crate::guard::host_try(|eb| {
-                                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_rowfile_create`, `as_mut`.
-                                    unsafe {
+                                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_rowfile_create`, `as_mut`.
+                                let rf: *mut c_void =
+                                    host_out(ptr::null_mut(), |output, err| unsafe {
                                         sift_r3_rowfile_create(
                                             s.cx,
                                             s.schema,
                                             scratch.as_mut(),
                                             block,
-                                            &mut rf,
-                                            eb,
+                                            output,
+                                            err,
                                         )
-                                    }
-                                })?;
+                                    })?;
                                 files.push(rf);
                             }
                             Ok(())

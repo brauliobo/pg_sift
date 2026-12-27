@@ -1,66 +1,32 @@
-#![allow(unused_imports, dead_code)]
 //! Rust orchestration for Format 1 merge PG hooks (`sift_cpg_mrg_op`,
 //! `sift_cpg_mrg_exec_op`, `sift_cpg_mrg_rel_info`, `view_open`, `sift_cpg_mrg_*`)
 //! and direct C-ABI maint/merge exports moved out of `f1_pg_maint.c` and
 //! `f1_pg_maint_fold.c`.
 
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
-use core::sync::atomic::Ordering;
+use sift_pg_base::pg::frame::pg_rs_call_out;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::abi::bm::{SIFT_COL_CUT_MAX, SIFT_SCOPE_MAX};
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::{
-    CpgCall, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
-    sift_cpg_mcxt_switch, sift_cpg_mem_budget, sift_cpg_now_ts, sift_cpg_palloc, sift_cpg_rel_oid,
-};
-use crate::conn::pg_ops::{
-    conn_fill_begin_rs, conn_stale_begin_rs, conn_stale_end_rs, conn_stale_rs, sift_conn_fill_end,
-};
-use crate::keycols::report::{sift_rs_col_auto_keys_merge, sift_rs_col_auto_keys_report};
-use crate::keycols::{sift_rs_col_auto_redecide, sift_rs_col_redecide_busy};
+use crate::col::pg_prim::{CpgCall, sift_cpg_mem_budget};
 use crate::leaf::maintenance_callbacks::{b2_op, b2_q};
-use crate::leaf::segment_callbacks::{
-    sift_r3_dir_copy, sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub,
-};
 use crate::maint::fold::{sift_rs_col_dv_fold, sift_rs_col_fold_due};
-use crate::maint::maint_part_kb;
-use crate::maint::maintenance_hooks::{R3DirMutArg, R3RefillArg, maint_use_partitions_rs};
-use crate::maint::merge_driver::{
-    sift_rs_maint_mostly_dead_idx, sift_rs_maint_wbuf_read_due_idx,
-    sift_rs_maint_wbuf_share_due_idx,
-};
-use crate::maint::merge_exec::{MergeRelInfoC, MergeSliceC, sift_rs_maint_merge_segments};
-use crate::maint::merge_orch::sift_rs_maint_view_open_segs;
+use crate::maint::merge_driver::sift_rs_maint_wbuf_read_due_idx;
+use crate::maint::merge_exec::{MergeSliceC, sift_rs_maint_merge_segments};
 use crate::maint::merge_step::sift_rs_col_merge_switch_idx;
 use crate::maint::ops::{
     sift_rs_col_adopt_partitions, sift_rs_col_build_merge, sift_rs_col_f1_track_step,
     sift_rs_col_maint_sql, sift_rs_col_maint_worker, sift_rs_col_stats,
     sift_rs_scope_stamp_concurrent,
 };
-use crate::maint::orch::sift_rs_maint_keycut_spans;
-use crate::maint::pick::SbSpansC;
-use crate::maint::pick_orch::RewriteViewC;
-use crate::order::streams::sift_rs_colk_recorded;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::am::sift_col_format_minor;
-use crate::scope::SiftScopeStampsC;
-use crate::scope::fill::{
-    sift_rs_scope_fill_begin, sift_rs_scope_fill_carry, sift_scope_fill_hook,
-    sift_scope_fill_stamps,
-};
-use crate::seg::SiftColSegmentC;
-use crate::seg::pagg_super_exports::sift_rs_cseg_sb_spans;
-use crate::seg::seg_core_exports::sift_rs_col_dir_read;
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::arena::sift_rs_cwbuf_arena_asked_back;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_core::sys::root::range::SiftBound;
-
-use super::merge_hooks::*;
 
 // =========================================================================
 // Direct C-ABI exports (replacing C trampolines in `f1_pg_maint*.c`)
@@ -71,9 +37,9 @@ pub unsafe extern "C" fn sift_col_open_index(indexoid: u32, lock: c_int) -> *mut
     let mut out = ptr::null_mut();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut c = CpgCall::default();
-            c.u[0] = u64::from(indexoid);
-            c.i[1] = i64::from(lock);
+            let mut c = CpgCall::default()
+                .u(0, u64::from(indexoid))
+                .i(1, i64::from(lock));
             let s = b2_op(50, &mut c, eb);
             out = c.u[0] as usize as *mut c_void;
             s
@@ -87,9 +53,9 @@ pub unsafe extern "C" fn sift_col_open_inspect(relid: u32, bm25_use: *const c_ch
     let mut out = ptr::null_mut();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut c = CpgCall::default();
-            c.u[0] = u64::from(relid);
-            c.p[0] = bm25_use.cast_mut().cast();
+            let mut c = CpgCall::default()
+                .u(0, u64::from(relid))
+                .p(0, bm25_use.cast_mut().cast());
             let s = b2_op(92, &mut c, eb);
             out = c.u[0] as usize as *mut c_void;
             s
@@ -102,8 +68,7 @@ pub unsafe extern "C" fn sift_col_open_inspect(relid: u32, bm25_use: *const c_ch
 pub unsafe extern "C" fn sift_col_maint_after_seal(index: *mut c_void) {
     unsafe {
         pg_rs_call(index, |eb| {
-            let mut c = CpgCall::default();
-            c.p[0] = index;
+            let mut c = CpgCall::default().p(0, index);
             crate::try_status!(b2_op(52, &mut c, eb));
             let mut asked = false;
             let s = sift_rs_cwbuf_arena_asked_back(index, &mut asked, eb);
@@ -132,8 +97,7 @@ unsafe fn col_maint_tick_kind(
     let mut out = false;
     let tick = |eb| {
         let env = crate::f1_cpg_q!(b2_q, 19);
-        let mut q = CpgCall::default();
-        q.p[0] = index;
+        let mut q = CpgCall::default().p(0, index);
         if !env.b[2] || unsafe { b2_q(1, &mut q) != 0 || b2_q(3, &mut q) != 0 } {
             return SiftStatus::Ok;
         }
@@ -169,9 +133,7 @@ pub unsafe extern "C" fn sift_col_ambulkdelete(
             let index = *info.cast::<*mut c_void>();
             let report_progress = *info.cast::<u8>().add(17) != 0;
             if report_progress {
-                let mut rc = CpgCall::default();
-                rc.p[0] = index;
-                rc.b[0] = false;
+                let mut rc = CpgCall::default().p(0, index).b(0, false);
                 crate::try_status!(b2_op(117, &mut rc, eb));
                 if rc.i[1] > 0 {
                     let mut vc = CpgCall::default();
@@ -179,11 +141,11 @@ pub unsafe extern "C" fn sift_col_ambulkdelete(
                     crate::try_status!(sift_rs_scope_stamp_concurrent(index, eb));
                 }
             }
-            let mut bc = CpgCall::default();
-            bc.p[0] = info;
-            bc.p[1] = stats;
-            bc.p[2] = cb.cast_mut();
-            bc.p[3] = st;
+            let mut bc = CpgCall::default()
+                .p(0, info)
+                .p(1, stats)
+                .p(2, cb.cast_mut())
+                .p(3, st);
             let s = b2_op(54, &mut bc, eb);
             out = bc.u[0] as usize as *mut c_void;
             s
@@ -200,9 +162,7 @@ pub unsafe extern "C" fn sift_col_amvacuumcleanup(
     let mut out = ptr::null_mut();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut c = CpgCall::default();
-            c.p[0] = info;
-            c.p[1] = stats;
+            let mut c = CpgCall::default().p(0, info).p(1, stats);
             let s = b2_op(55, &mut c, eb);
             out = c.u[0] as usize as *mut c_void;
             s
@@ -212,13 +172,11 @@ pub unsafe extern "C" fn sift_col_amvacuumcleanup(
 }
 
 pub unsafe fn sift_col_adopt_partitions(index: *mut c_void) -> bool {
-    let mut o = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_adopt_partitions(index, &mut o, eb)
+        pg_rs_call_out(ptr::null_mut(), false, |o, eb| {
+            sift_rs_col_adopt_partitions(index, o, eb)
         })
-    };
-    o
+    }
 }
 
 pub unsafe fn sift_col_build_merge(index: *mut c_void, gap: u32, gapn: u32, workers: c_int) {
@@ -231,13 +189,11 @@ pub unsafe fn sift_col_build_merge(index: *mut c_void, gap: u32, gapn: u32, work
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_f1_track_step(index: *mut c_void) -> c_int {
-    let mut o = 0;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_f1_track_step(index, &mut o, eb)
+        pg_rs_call_out(ptr::null_mut(), 0, |o, eb| {
+            sift_rs_col_f1_track_step(index, o, eb)
         })
-    };
-    o
+    }
 }
 
 pub unsafe extern "C" fn sift_col_maint_worker_main(arg: usize) {
@@ -254,23 +210,19 @@ pub unsafe extern "C" fn sift_col_track_worker_main(arg: usize) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_dv_fold(index: *mut c_void, log: *mut c_void, hz: u32) -> u64 {
-    let mut o = 0u64;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_dv_fold(index, log, hz, &mut o, eb)
+        pg_rs_call_out(ptr::null_mut(), 0u64, |o, eb| {
+            sift_rs_col_dv_fold(index, log, hz, o, eb)
         })
-    };
-    o
+    }
 }
 
 unsafe fn maint_sql_call(w: c_int, fcinfo: *mut c_void) -> usize {
-    let mut d = 0usize;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_maint_sql(w, fcinfo, &mut d, eb)
+        pg_rs_call_out(ptr::null_mut(), 0usize, |d, eb| {
+            sift_rs_col_maint_sql(w, fcinfo, d, eb)
         })
-    };
-    d
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -318,13 +270,10 @@ pub unsafe extern "C" fn sift_col_stats(index: *mut c_void, st: *mut c_void) {
 pub unsafe extern "C" fn sift_col_scan_note(index: *mut c_void, src: *const c_void) {
     unsafe {
         pg_rs_call(index, |eb| {
-            let mut q = CpgCall::default();
-            q.p[0] = index;
+            let mut q = CpgCall::default().p(0, index);
             b2_q(22, &mut q);
             if q.b[0] && q.b[1] {
-                let mut c = CpgCall::default();
-                c.p[0] = index;
-                c.p[1] = src.cast_mut();
+                let mut c = CpgCall::default().p(0, index).p(1, src.cast_mut());
                 return b2_op(103, &mut c, eb);
             }
             SiftStatus::Ok
@@ -336,8 +285,7 @@ pub unsafe extern "C" fn sift_col_scan_note(index: *mut c_void, src: *const c_vo
 pub unsafe extern "C" fn sift_col_reads_flush(index: *mut c_void) {
     unsafe {
         pg_rs_call(index, |eb| {
-            let mut c = CpgCall::default();
-            c.p[0] = index;
+            let mut c = CpgCall::default().p(0, index);
             b2_op(104, &mut c, eb)
         });
     }
@@ -368,8 +316,7 @@ pub unsafe extern "C" fn sift_col_merge_segments(
 ) {
     unsafe {
         pg_rs_call(idx, |eb| {
-            let mut q = CpgCall::default();
-            q.p[0] = idx;
+            let mut q = CpgCall::default().p(0, idx);
             b2_q(22, &mut q);
             sift_rs_maint_merge_segments(
                 idx,

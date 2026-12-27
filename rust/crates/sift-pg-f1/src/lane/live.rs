@@ -32,7 +32,6 @@ pub(crate) mod prelude {
     };
     pub(crate) use sift_pg_base::pg::frame::pg_rs_call;
 }
-#[allow(unused_imports)]
 use self::prelude::*;
 
 pub use crate::lane::live2::{
@@ -485,11 +484,10 @@ pub(crate) struct LiveEmit {
 impl LiveEmit {
     pub(crate) fn flush(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
         page_set_used(self.page.as_mut_ptr(), self.used as u32);
-        let mut a = SiftF1PgArgs::default();
-        a.n[0] = 8;
-        a.p[0] = self.wt;
-        a.n[1] = self.first + self.next;
-        a.p[1] = self.page.as_mut_ptr().cast();
+        let mut a = SiftF1PgArgs::sub(8)
+            .p(0, self.wt)
+            .n(1, self.first + self.next)
+            .p(1, self.page.as_mut_ptr().cast());
         self.next += 1;
         self.used = 0;
         pg_op(5, &mut a, err)
@@ -736,10 +734,7 @@ pub unsafe extern "C" fn sift_live_write(
     let mut fst = INVALID_BLOCK_NUMBER;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut ra = SiftF1PgArgs::default();
-            ra.n[0] = 5;
-            ra.p[0] = wt;
-            ra.n[2] = np;
+            let mut ra = SiftF1PgArgs::sub(5).p(0, wt).n(2, np);
             crate::try_status!(pg_op(5, &mut ra, eb));
             fst = ra.n[1];
             *first = fst;
@@ -755,11 +750,10 @@ pub unsafe extern "C" fn sift_live_write(
                     &mut used,
                 );
                 page_set_used(page.as_mut_ptr(), used);
-                let mut pa = SiftF1PgArgs::default();
-                pa.n[0] = 8;
-                pa.p[0] = wt;
-                pa.n[1] = fst + i;
-                pa.p[1] = page.as_mut_ptr().cast();
+                let mut pa = SiftF1PgArgs::sub(8)
+                    .p(0, wt)
+                    .n(1, fst + i)
+                    .p(1, page.as_mut_ptr().cast());
                 crate::try_status!(pg_op(5, &mut pa, eb));
             }
             SiftStatus::Ok

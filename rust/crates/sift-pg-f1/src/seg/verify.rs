@@ -1,18 +1,17 @@
 //! Format 1 segment verification of point directories, global orders, header mirror,
 //! and superunits (`seg/verify.c` + `seg/verify_super.c` cutover).
 
+use crate::seg::seg_core::seg_read_impl;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::{
     MirrorHeaderC, MirrorRangeC, SEG_HDR_EXTENTS_OFF, SIFT_CGORD_HDR, SIFT_COL_FORMAT_EXACTSLOT,
     SIFT_CPOINT_TID_MAXOFF, SIFT_PAGE_PAYLOAD,
 };
-use crate::c_host::sift_host_check_interrupts;
 use crate::common::align8_u64;
 use crate::core::mirror::{seg_mirror_sum, sift_rs_mirror_find, sift_rs_mirror_validate};
 use crate::seg::gorder_sub::{
@@ -24,7 +23,7 @@ use crate::seg::{
     TidAccC, cgord_anchor_bytes, cgord_anchors, payload_bytes, seg_corrupt, seg_hdrlen,
     sift_r3_cseg_gorder_chunk, sift_r3_cseg_unit_of_sb, sift_r3_seg_gord_grp_read,
     sift_r3_seg_point_list_count, sift_r3_seg_point_list_read, sift_r3_seg_points_read,
-    sift_r3_seg_read, sift_r3_seg_read_stream, sift_r3_seg_tid_slot_read,
+    sift_r3_seg_read_stream, sift_r3_seg_tid_slot_read,
 };
 use crate::table::col::gorder_read::{
     SiftCGOrdGrpRunC, sift_cgord_groups_check, sift_cgord_groups_done,
@@ -159,10 +158,8 @@ unsafe fn verify_gorder(
             if r / 2 >= wat + wn {
                 wat = r / 2;
                 wn = VERIFY_GROUPS.min(gr.hdr.ngroups - wat);
-                crate::guard::host_try(|eb| {
-                    // SAFETY: reads group window.
-                    unsafe { sift_r3_seg_gord_grp_read(seg, g, col, wat, wn, win.as_mut_ptr(), eb) }
-                })?;
+                // SAFETY: reads group window.
+                unsafe { sift_r3_seg_gord_grp_read(seg, g, col, wat, wn, win.as_mut_ptr()) }?;
                 // SAFETY: `sift_cgord_groups_check` is a Rust FFI helper.
                 if !unsafe { sift_cgord_groups_check(&gr.hdr, &mut run, win.as_ptr(), wn) } {
                     return Err(seg_corrupt(format!(
@@ -182,20 +179,17 @@ unsafe fn verify_gorder(
             if chunk != have {
                 have = chunk;
                 let mut got = 0u32;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: decodes chunk `have`.
-                    unsafe {
-                        sift_r3_cseg_gorder_chunk(
-                            seg,
-                            col,
-                            have,
-                            key.as_mut_ptr(),
-                            addr.as_mut_ptr(),
-                            &mut got,
-                            eb,
-                        )
-                    }
-                })?;
+                // SAFETY: decodes chunk `have`.
+                unsafe {
+                    sift_r3_cseg_gorder_chunk(
+                        seg,
+                        col,
+                        have,
+                        key.as_mut_ptr(),
+                        addr.as_mut_ptr(),
+                        &mut got,
+                    )
+                }?;
             }
             let slot = (p % gr.hdr.crows) as usize;
             let k = key[slot];
@@ -226,7 +220,7 @@ unsafe fn verify_gorder(
             }
             if p.is_multiple_of(4096) {
                 // SAFETY: checks interrupts under `SIFT_HOST_TRY`.
-                crate::guard::host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
+                crate::pg::error::check_interrupts()?;
             }
         }
     }
@@ -258,7 +252,7 @@ unsafe fn verify_gorder(
             }
             if r.is_multiple_of(4096) {
                 // SAFETY: checks interrupts.
-                crate::guard::host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
+                crate::pg::error::check_interrupts()?;
             }
         }
     }
@@ -278,10 +272,8 @@ unsafe fn verify_packed(
     let mut starts = vec![0u32; (par.nbuckets as usize) + 1];
     let mut buf = vec![0u8; (usize::try_from(chunk).unwrap_or(4096) * (width as usize)) / 8 + 24];
 
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads bucket directory.
-        unsafe { sift_r3_seg_read(seg, pl.at, starts.len() * 4, starts.as_mut_ptr().cast(), eb) }
-    })?;
+    // SAFETY: reads bucket directory.
+    unsafe { seg_read_impl(seg, pl.at, starts.len() * 4, starts.as_mut_ptr().cast()) }?;
     if starts[0] != 0 || starts[par.nbuckets as usize] != pl.nslots {
         return Err(seg_corrupt(format!(
             "The packed point directory of leaf {c} starts at entry {} and ends at {} of {}.",
@@ -311,10 +303,8 @@ unsafe fn verify_packed(
         let last = (u64::from(e + m) * u64::from(width)).div_ceil(8);
         let span = (last - first) as usize;
         buf[..(span + 8)].fill(0);
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads packed entries chunk.
-            unsafe { sift_r3_seg_read(seg, pl.at + dir + first, span, buf.as_mut_ptr().cast(), eb) }
-        })?;
+        // SAFETY: reads packed entries chunk.
+        unsafe { seg_read_impl(seg, pl.at + dir + first, span, buf.as_mut_ptr().cast()) }?;
         for j in 0..m {
             let ej = e + j;
             let bit_at = u64::from(ej) * u64::from(width) - first * 8;
@@ -355,203 +345,177 @@ unsafe fn verify_packed(
             }
         }
         // SAFETY: checks interrupts.
-        crate::guard::host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
+        crate::pg::error::check_interrupts()?;
         e += chunk;
     }
     Ok(keys)
 }
 
-/// FFI entrypoint for `sift_cseg_verify_points`.
-///
 /// # Safety
 /// `seg` and `err` must be valid pointers.
-pub unsafe fn sift_rs_cseg_verify_points(
-    seg: *mut SiftColSegmentC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut pl = ptr::null();
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads point directory records.
-            unsafe { sift_r3_seg_points_read(seg, &mut pl, eb) }
-        })?;
-        // SAFETY: `seg` and `seg.schema` are valid.
-        let s = unsafe { &*seg };
-        // SAFETY: `s.schema` is valid and non-null per caller contract.
-        let ncols = unsafe { (*s.schema).ncols as usize };
-        let total = if s.nsb > 0 {
-            // SAFETY: `s.nsb - 1 < s.nsb`.
-            let last = unsafe { &*s.sbdir.add((s.nsb - 1) as usize) };
-            (last.rank_base as u32) + last.nrows
-        } else {
-            0
-        };
-        let mut win = [0u64; 1024];
-        let mut rows = [0u32; 1024];
-        if !pl.is_null() {
-            for c in 0..ncols {
-                // SAFETY: `c < ncols`.
-                let p = unsafe { &*pl.add(c) };
-                if p.nslots == 0 {
-                    continue;
-                }
-                if p.packed {
-                    // SAFETY: verifies packed table.
-                    if unsafe { verify_packed(seg, c as c_int, p, total)? } != p.nkeys {
-                        return Err(seg_corrupt(format!(
-                            "The packed point directory of leaf {c} has a different number of distinct keys than its record {}.",
-                            p.nkeys
-                        )));
-                    }
-                    continue;
-                }
-                if p.exact && s.entry.format < SIFT_COL_FORMAT_EXACTSLOT {
+pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
+    let mut pl = ptr::null();
+    // SAFETY: reads point directory records.
+    unsafe { sift_r3_seg_points_read(seg, &mut pl) }?;
+    // SAFETY: `seg` and `seg.schema` are valid.
+    let s = unsafe { &*seg };
+    // SAFETY: `s.schema` is valid and non-null per caller contract.
+    let ncols = unsafe { (*s.schema).ncols as usize };
+    let total = if s.nsb > 0 {
+        // SAFETY: `s.nsb - 1 < s.nsb`.
+        let last = unsafe { &*s.sbdir.add((s.nsb - 1) as usize) };
+        (last.rank_base as u32) + last.nrows
+    } else {
+        0
+    };
+    let mut win = [0u64; 1024];
+    let mut rows = [0u32; 1024];
+    if !pl.is_null() {
+        for c in 0..ncols {
+            // SAFETY: `c < ncols`.
+            let p = unsafe { &*pl.add(c) };
+            if p.nslots == 0 {
+                continue;
+            }
+            if p.packed {
+                // SAFETY: verifies packed table.
+                if unsafe { verify_packed(seg, c as c_int, p, total)? } != p.nkeys {
                     return Err(seg_corrupt(format!(
-                        "The point directory of leaf {c} has an exact slot count in a segment of column format 1.{}.",
-                        s.entry.format
+                        "The packed point directory of leaf {c} has a different number of distinct keys than its record {}.",
+                        p.nkeys
                     )));
                 }
-                // SAFETY: resets `ndense` counter on mutable point leaf record.
-                unsafe { (*pl.cast_mut().add(c)).ndense = 0 };
-                let lists = p.at + u64::from(p.nslots) * 8;
-                let mut listed = 0u64;
-                let mut words = 0u64;
-                let mut keys = 0u32;
-                let mut pos = 0u32;
-                while pos < p.nslots {
-                    let m = (win.len() as u32).min(p.nslots - pos);
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: reads slot window.
+                continue;
+            }
+            if p.exact && s.entry.format < SIFT_COL_FORMAT_EXACTSLOT {
+                return Err(seg_corrupt(format!(
+                    "The point directory of leaf {c} has an exact slot count in a segment of column format 1.{}.",
+                    s.entry.format
+                )));
+            }
+            // SAFETY: resets `ndense` counter on mutable point leaf record.
+            unsafe { (*pl.cast_mut().add(c)).ndense = 0 };
+            let lists = p.at + u64::from(p.nslots) * 8;
+            let mut listed = 0u64;
+            let mut words = 0u64;
+            let mut keys = 0u32;
+            let mut pos = 0u32;
+            while pos < p.nslots {
+                let m = (win.len() as u32).min(p.nslots - pos);
+                // SAFETY: reads slot window.
+                unsafe {
+                    seg_read_impl(
+                        seg,
+                        p.at + u64::from(pos) * 8,
+                        (m as usize) * 8,
+                        win.as_mut_ptr().cast(),
+                    )
+                }?;
+                for &slot in win.iter().take(m as usize) {
+                    if slot == SIFT_CPOINT_EMPTY {
+                        continue;
+                    }
+                    keys += 1;
+                    let payload = slot as u32;
+                    let mut cnt = 1u32;
+                    if p.tids {
+                        // SAFETY: zero-init `TidAccC`.
+                        let mut a: TidAccC = unsafe { core::mem::zeroed() };
+                        a.seg = seg;
+                        a.col = c as c_int;
+                        a.pl = p;
+                        // SAFETY: reads slot TIDs via `seg_tid_slot_read`.
+                        unsafe { sift_r3_seg_tid_slot_read(&mut a, slot) }?;
+                        for i in 1..(a.n as usize) {
+                            // SAFETY: `a.t` has `a.n` entries.
+                            if unsafe { *a.t.add(i) <= *a.t.add(i - 1) } {
+                                // SAFETY: frees `a.t`.
+                                unsafe { host_free(a.t.cast()) };
+                                return Err(seg_corrupt(format!(
+                                    "The point directory of leaf {c} lists an address twice or out of order."
+                                )));
+                            }
+                        }
+                        cnt = a.n;
+                        words += u64::from(a.words);
+                        // SAFETY: frees `a.t`.
+                        unsafe { host_free(a.t.cast()) };
+                    } else if (payload & SIFT_CPOINT_LIST as u32) != 0 && p.zrows {
+                        let mut nw = 0u32;
+                        let mut list_ptr = ptr::null_mut();
+                        // SAFETY: reads compressed row list.
                         unsafe {
-                            sift_r3_seg_read(
+                            sift_r3_seg_point_list_read(
                                 seg,
-                                p.at + u64::from(pos) * 8,
-                                (m as usize) * 8,
-                                win.as_mut_ptr().cast(),
-                                eb,
+                                c as c_int,
+                                p,
+                                payload & !SIFT_CPOINT_LIST as u32,
+                                u64::from(total - 1),
+                                u32::MAX,
+                                &mut cnt,
+                                &mut nw,
+                                &mut list_ptr,
                             )
-                        }
-                    })?;
-                    for &slot in win.iter().take(m as usize) {
-                        if slot == SIFT_CPOINT_EMPTY {
-                            continue;
-                        }
-                        keys += 1;
-                        let payload = slot as u32;
-                        let mut cnt = 1u32;
-                        if p.tids {
-                            // SAFETY: zero-init `TidAccC`.
-                            let mut a: TidAccC = unsafe { core::mem::zeroed() };
-                            a.seg = seg;
-                            a.col = c as c_int;
-                            a.pl = p;
-                            crate::guard::host_try(|eb| {
-                                // SAFETY: reads slot TIDs via `seg_tid_slot_read`.
-                                unsafe { sift_r3_seg_tid_slot_read(&mut a, slot, eb) }
-                            })?;
-                            for i in 1..(a.n as usize) {
-                                // SAFETY: `a.t` has `a.n` entries.
-                                if unsafe { *a.t.add(i) <= *a.t.add(i - 1) } {
-                                    // SAFETY: frees `a.t`.
-                                    unsafe { host_free(a.t.cast()) };
+                        }?;
+                        // SAFETY: frees `list_ptr`.
+                        unsafe { host_free(list_ptr.cast()) };
+                        words += u64::from(nw);
+                    } else if (payload & SIFT_CPOINT_LIST as u32) != 0 {
+                        let off = payload & !SIFT_CPOINT_LIST as u32;
+                        // SAFETY: reads row list count.
+                        unsafe { sift_r3_seg_point_list_count(seg, c as c_int, p, off, &mut cnt) }?;
+                        words += 1 + u64::from(cnt);
+                        let mut prev = 0u32;
+                        let mut i = 0u32;
+                        while i < cnt {
+                            let got = (rows.len() as u32).min(cnt - i);
+                            // SAFETY: reads `got` row ids.
+                            unsafe {
+                                seg_read_impl(
+                                    seg,
+                                    lists + u64::from(off + 1 + i) * 4,
+                                    (got as usize) * 4,
+                                    rows.as_mut_ptr().cast(),
+                                )
+                            }?;
+                            for (k, &rv) in rows.iter().enumerate().take(got as usize) {
+                                if rv >= total || (i + (k as u32) > 0 && rv <= prev) {
                                     return Err(seg_corrupt(format!(
-                                        "The point directory of leaf {c} lists an address twice or out of order."
+                                        "The point directory of leaf {c} lists row {rv} of {total} out of order."
                                     )));
                                 }
+                                prev = rv;
                             }
-                            cnt = a.n;
-                            words += u64::from(a.words);
-                            // SAFETY: frees `a.t`.
-                            unsafe { host_free(a.t.cast()) };
-                        } else if (payload & SIFT_CPOINT_LIST as u32) != 0 && p.zrows {
-                            let mut nw = 0u32;
-                            let mut list_ptr = ptr::null_mut();
-                            crate::guard::host_try(|eb| {
-                                // SAFETY: reads compressed row list.
-                                unsafe {
-                                    sift_r3_seg_point_list_read(
-                                        seg,
-                                        c as c_int,
-                                        p,
-                                        payload & !SIFT_CPOINT_LIST as u32,
-                                        u64::from(total - 1),
-                                        u32::MAX,
-                                        &mut cnt,
-                                        &mut nw,
-                                        &mut list_ptr,
-                                        eb,
-                                    )
-                                }
-                            })?;
-                            // SAFETY: frees `list_ptr`.
-                            unsafe { host_free(list_ptr.cast()) };
-                            words += u64::from(nw);
-                        } else if (payload & SIFT_CPOINT_LIST as u32) != 0 {
-                            let off = payload & !SIFT_CPOINT_LIST as u32;
-                            crate::guard::host_try(|eb| {
-                                // SAFETY: reads row list count.
-                                unsafe {
-                                    sift_r3_seg_point_list_count(
-                                        seg, c as c_int, p, off, &mut cnt, eb,
-                                    )
-                                }
-                            })?;
-                            words += 1 + u64::from(cnt);
-                            let mut prev = 0u32;
-                            let mut i = 0u32;
-                            while i < cnt {
-                                let got = (rows.len() as u32).min(cnt - i);
-                                crate::guard::host_try(|eb| {
-                                    // SAFETY: reads `got` row ids.
-                                    unsafe {
-                                        sift_r3_seg_read(
-                                            seg,
-                                            lists + u64::from(off + 1 + i) * 4,
-                                            (got as usize) * 4,
-                                            rows.as_mut_ptr().cast(),
-                                            eb,
-                                        )
-                                    }
-                                })?;
-                                for (k, &rv) in rows.iter().enumerate().take(got as usize) {
-                                    if rv >= total || (i + (k as u32) > 0 && rv <= prev) {
-                                        return Err(seg_corrupt(format!(
-                                            "The point directory of leaf {c} lists row {rv} of {total} out of order."
-                                        )));
-                                    }
-                                    prev = rv;
-                                }
-                                i += got;
-                            }
-                        } else if payload == SIFT_CPOINT_DENSE as u32 {
-                            cnt = 1;
-                            // SAFETY: increments `ndense` counter.
-                            unsafe { (*pl.cast_mut().add(c)).ndense += 1 };
-                        } else if payload >= total {
-                            return Err(seg_corrupt(format!(
-                                "The point directory of leaf {c} lists row {payload} of {total}."
-                            )));
+                            i += got;
                         }
-                        listed += u64::from(cnt);
+                    } else if payload == SIFT_CPOINT_DENSE as u32 {
+                        cnt = 1;
+                        // SAFETY: increments `ndense` counter.
+                        unsafe { (*pl.cast_mut().add(c)).ndense += 1 };
+                    } else if payload >= total {
+                        return Err(seg_corrupt(format!(
+                            "The point directory of leaf {c} lists row {payload} of {total}."
+                        )));
                     }
-                    // SAFETY: checks interrupts.
-                    crate::guard::host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
-                    pos += win.len() as u32;
+                    listed += u64::from(cnt);
                 }
-                if keys != p.nkeys || listed != u64::from(p.count) || words != u64::from(p.words) {
-                    return Err(seg_corrupt(format!(
-                        "The point directory of leaf {c} lists {keys} keys, {listed} rows and {words} words, its record {}, {} and {}.",
-                        p.nkeys, p.count, p.words
-                    )));
-                }
+                // SAFETY: checks interrupts.
+                crate::pg::error::check_interrupts()?;
+                pos += win.len() as u32;
+            }
+            if keys != p.nkeys || listed != u64::from(p.count) || words != u64::from(p.words) {
+                return Err(seg_corrupt(format!(
+                    "The point directory of leaf {c} lists {keys} keys, {listed} rows and {words} words, its record {}, {} and {}.",
+                    p.nkeys, p.count, p.words
+                )));
             }
         }
-        for c in 0..(2 * ncols) {
-            // SAFETY: verifies global order slot `c`.
-            unsafe { verify_gorder(seg, c as c_int, total)? };
-        }
-        Ok(())
-    })
+    }
+    for c in 0..(2 * ncols) {
+        // SAFETY: verifies global order slot `c`.
+        unsafe { verify_gorder(seg, c as c_int, total)? };
+    }
+    Ok(())
 }
 
 /* ---------- mirror helpers in verify.c ---------- */
@@ -604,58 +568,51 @@ unsafe fn mirror_check_sum(pv: &SegPrivC) -> Result<(), SiftError> {
     Ok(())
 }
 
-/// FFI entrypoint for `seg_mirror_attach`.
-///
 /// # Safety
 /// `seg` and `err` must be valid pointers.
 pub unsafe fn sift_rs_seg_mirror_attach(
     seg: *mut SiftColSegmentC,
     used: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg`, `seg.hdr`, `seg.priv_ptr` are valid.
-        let s = unsafe { &*seg };
-        // SAFETY: `s.priv_ptr` is valid and properly aligned per caller contract.
-        let pv = unsafe { &mut *s.priv_ptr };
-        // SAFETY: `s.hdr` is valid and properly aligned per caller contract.
-        let hlen = seg_hdrlen(unsafe { &*s.hdr });
-        // SAFETY: Caller guarantees raw pointer validity and FFI invariants.
-        let blk = unsafe { s.hdr.cast::<u8>().add(hlen) };
-        let room = used.saturating_sub(hlen);
-        let mut h = MirrorHeaderC::default();
-        let mut bad_idx = 0u32;
-        // SAFETY: `sift_rs_mirror_validate` is a Rust FFI helper.
-        let rc = unsafe {
-            sift_rs_mirror_validate(
-                blk,
-                room,
-                payload_bytes(s.sr.npages),
-                (&mut h as *mut MirrorHeaderC).cast(),
-                &mut bad_idx,
-            )
-        };
-        if rc == 0 {
-            return Ok(());
-        }
-        if rc == -1 {
-            return Err(seg_corrupt(format!(
-                "The mirror in the header page ({} bytes, {} ranges) is damaged.",
-                h.len, h.nranges
-            )));
-        }
-        if rc == -2 {
-            return Err(seg_corrupt(format!(
-                "Range {bad_idx} of the mirror in the header page lies outside the stream or the block."
-            )));
-        }
-        pv.mirror = blk;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `seg`, `seg.hdr`, `seg.priv_ptr` are valid.
+    let s = unsafe { &*seg };
+    // SAFETY: `s.priv_ptr` is valid and properly aligned per caller contract.
+    let pv = unsafe { &mut *s.priv_ptr };
+    // SAFETY: `s.hdr` is valid and properly aligned per caller contract.
+    let hlen = seg_hdrlen(unsafe { &*s.hdr });
+    // SAFETY: Caller guarantees raw pointer validity and FFI invariants.
+    let blk = unsafe { s.hdr.cast::<u8>().add(hlen) };
+    let room = used.saturating_sub(hlen);
+    let mut h = MirrorHeaderC::default();
+    let mut bad_idx = 0u32;
+    // SAFETY: `sift_rs_mirror_validate` is a Rust FFI helper.
+    let rc = unsafe {
+        sift_rs_mirror_validate(
+            blk,
+            room,
+            payload_bytes(s.sr.npages),
+            (&mut h as *mut MirrorHeaderC).cast(),
+            &mut bad_idx,
+        )
+    };
+    if rc == 0 {
+        return Ok(());
+    }
+    if rc == -1 {
+        return Err(seg_corrupt(format!(
+            "The mirror in the header page ({} bytes, {} ranges) is damaged.",
+            h.len, h.nranges
+        )));
+    }
+    if rc == -2 {
+        return Err(seg_corrupt(format!(
+            "Range {bad_idx} of the mirror in the header page lies outside the stream or the block."
+        )));
+    }
+    pv.mirror = blk;
+    Ok(())
 }
 
-/// FFI entrypoint for `seg_mirror_copy`.
-///
 /// # Safety
 /// `seg`, `dst`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_seg_mirror_copy(
@@ -664,78 +621,65 @@ pub unsafe fn sift_rs_seg_mirror_copy(
     len: usize,
     dst: *mut c_void,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` and `seg.priv_ptr` are valid.
-        let pv = unsafe { &mut *(*seg).priv_ptr };
-        let mut at = 0usize;
-        // SAFETY: `sift_rs_mirror_find` is a Rust FFI helper.
-        if pv.mirror.is_null() || !unsafe { sift_rs_mirror_find(pv.mirror, off, len, &mut at) } {
-            // SAFETY: `out` is valid.
-            unsafe { *out = false };
-            return Ok(());
+) -> Result<(), SiftError> {
+    // SAFETY: `seg` and `seg.priv_ptr` are valid.
+    let pv = unsafe { &mut *(*seg).priv_ptr };
+    let mut at = 0usize;
+    // SAFETY: `sift_rs_mirror_find` is a Rust FFI helper.
+    if pv.mirror.is_null() || !unsafe { sift_rs_mirror_find(pv.mirror, off, len, &mut at) } {
+        // SAFETY: `out` is valid.
+        unsafe { *out = false };
+        return Ok(());
+    }
+    if !pv.mirror_sound {
+        // SAFETY: verifies mirror checksum once.
+        unsafe { mirror_check_sum(pv)? };
+        pv.mirror_sound = true;
+        if !pv.head.is_null() {
+            // SAFETY: `pv.head` is valid.
+            unsafe { (*pv.head).mirror_sound = true };
         }
-        if !pv.mirror_sound {
-            // SAFETY: verifies mirror checksum once.
-            unsafe { mirror_check_sum(pv)? };
-            pv.mirror_sound = true;
-            if !pv.head.is_null() {
-                // SAFETY: `pv.head` is valid.
-                unsafe { (*pv.head).mirror_sound = true };
-            }
-        }
-        // SAFETY: `pv.mirror + at` and `dst` cover `len` bytes.
-        unsafe {
-            ptr::copy_nonoverlapping(pv.mirror.add(at), dst.cast::<u8>(), len);
-            *out = true;
-        }
-        Ok(())
-    })
+    }
+    // SAFETY: `pv.mirror + at` and `dst` cover `len` bytes.
+    unsafe {
+        ptr::copy_nonoverlapping(pv.mirror.add(at), dst.cast::<u8>(), len);
+        *out = true;
+    }
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_verify_mirror`.
-///
 /// # Safety
 /// `seg` and `err` must be valid pointers.
-pub unsafe fn sift_rs_cseg_verify_mirror(
-    seg: *mut SiftColSegmentC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` and `seg.priv_ptr` are valid.
-        let pv = unsafe { &*(*seg).priv_ptr };
-        if pv.mirror.is_null() {
-            return Ok(());
+pub unsafe fn sift_rs_cseg_verify_mirror(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
+    // SAFETY: `seg` and `seg.priv_ptr` are valid.
+    let pv = unsafe { &*(*seg).priv_ptr };
+    if pv.mirror.is_null() {
+        return Ok(());
+    }
+    // SAFETY: verifies checksum.
+    unsafe { mirror_check_sum(pv)? };
+    // SAFETY: `pv.mirror` is valid.
+    let nranges = unsafe { mirror_hdr(pv).nranges };
+    let mut buf: Vec<u8> = Vec::new();
+    for i in 0..nranges {
+        // SAFETY: `i < nranges`.
+        let r = unsafe { mirror_rng(pv, i) };
+        let rlen = r.len as usize;
+        if buf.len() < rlen {
+            buf.resize(rlen, 0);
         }
-        // SAFETY: verifies checksum.
-        unsafe { mirror_check_sum(pv)? };
-        // SAFETY: `pv.mirror` is valid.
-        let nranges = unsafe { mirror_hdr(pv).nranges };
-        let mut buf: Vec<u8> = Vec::new();
-        for i in 0..nranges {
-            // SAFETY: `i < nranges`.
-            let r = unsafe { mirror_rng(pv, i) };
-            let rlen = r.len as usize;
-            if buf.len() < rlen {
-                buf.resize(rlen, 0);
-            }
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads range directly from stream bypassing mirror.
-                unsafe { sift_r3_seg_read_stream(seg, r.off, rlen, buf.as_mut_ptr().cast(), eb) }
-            })?;
-            // SAFETY: compares mirror slice against stream slice.
-            let mir_slice =
-                unsafe { core::slice::from_raw_parts(pv.mirror.add(r.at as usize), rlen) };
-            if &buf[..rlen] != mir_slice {
-                return Err(seg_corrupt(format!(
-                    "The mirror of the header page differs from the stream at {} ({} bytes).",
-                    r.off, r.len
-                )));
-            }
+        // SAFETY: reads range directly from stream bypassing mirror.
+        unsafe { sift_r3_seg_read_stream(seg, r.off, rlen, buf.as_mut_ptr().cast()) }?;
+        // SAFETY: compares mirror slice against stream slice.
+        let mir_slice = unsafe { core::slice::from_raw_parts(pv.mirror.add(r.at as usize), rlen) };
+        if &buf[..rlen] != mir_slice {
+            return Err(seg_corrupt(format!(
+                "The mirror of the header page differs from the stream at {} ({} bytes).",
+                r.off, r.len
+            )));
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Direct pure C-ABI export for `sift_cseg_mirror_for`.

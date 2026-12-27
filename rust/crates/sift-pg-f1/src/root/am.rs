@@ -4,6 +4,7 @@ use core::cell::UnsafeCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicI32, AtomicU64};
+use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_host::SiftError;
 
@@ -424,13 +425,11 @@ pub(crate) unsafe fn sift_rs_col_ends_rows(
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe fn sift_col_ends_rows(heapoid: u32) -> bool {
-    let mut yes = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_ends_rows(heapoid, &mut yes, eb)
+        pg_rs_call_out(ptr::null_mut(), false, |yes, eb| {
+            sift_rs_col_ends_rows(heapoid, yes, eb)
         })
-    };
-    yes
+    }
 }
 
 /// # Safety

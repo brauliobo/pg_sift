@@ -4,6 +4,7 @@ use core::cell::UnsafeCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
+use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_host::SiftError;
 
@@ -425,13 +426,11 @@ pub(crate) unsafe fn sift_rs_col_repack_origin(
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe fn sift_col_repack_origin(rel: *mut c_void) -> u32 {
-    let mut oid = INVALID_OID;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_repack_origin(rel, &mut oid, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), INVALID_OID, |oid, eb| {
+            sift_rs_col_repack_origin(rel, oid, eb)
+        })
     }
-    oid
 }
 
 /// Public C entrypoint `sift_col_row_key_check`.

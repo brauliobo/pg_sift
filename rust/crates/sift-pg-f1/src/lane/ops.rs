@@ -37,17 +37,11 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::types::CSiftSegEntry;
     pub(crate) use sift_pg_base::pg::frame::pg_rs_call;
 }
-#[allow(unused_imports)]
 use self::prelude::*;
 
-#[allow(unused_imports)]
-pub(crate) use crate::lane::write::open_tail_page;
-#[allow(unused_imports)]
 pub(crate) use crate::lane::write::{
     f1lt_lane_blocks_rs, f1lt_lane_refresh_rs, f1lt_lane_verify_cb_rs, f1lt_seal_open_rs,
-    lane_flag_sealed_rs, lane_grow_rs, lane_link_rs, lane_lock_tail_rs, sift_lane_alter_refuse,
-    sift_lane_grow, sift_lane_link, sift_lane_lock_tail, sift_lane_read_header,
-    sift_lane_read_locked,
+    lane_grow_rs, lane_lock_tail_rs,
 };
 
 pub(crate) const SIFT_WARN_BUFFER_OPEN: u32 = 1;
@@ -234,11 +228,10 @@ pub(crate) unsafe fn f1lt_lane_iter_copy_rs(
             Ok(v) => v,
             Err(st) => return st,
         };
-        let mut a = SiftF1PgArgs::default();
-        a.n[0] = 0;
-        a.p[0] = skip_fn as *mut c_void;
-        a.p[1] = skip_arg;
-        a.p[2] = page.cast();
+        let mut a = SiftF1PgArgs::sub(0)
+            .p(0, skip_fn as *mut c_void)
+            .p(1, skip_arg)
+            .p(2, page.cast());
         let st = pg_op(12, &mut a, err);
         if !st.is_ok() {
             // SAFETY: `buf` is locked and pinned.
@@ -305,21 +298,18 @@ pub(crate) unsafe fn f1lt_lane_bulkdelete_page_rs(
     removed_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF1PgArgs::default();
-    a.n[0] = 2;
-    a.p[0] = collect as *mut c_void;
-    a.p[1] = arg;
-    a.p[2] = scratch.cast();
-    a.p[3] = offs.cast();
-    a.p[4] = tids.cast();
+    let mut a = SiftF1PgArgs::sub(2)
+        .p(0, collect as *mut c_void)
+        .p(1, arg)
+        .p(2, scratch.cast())
+        .p(3, offs.cast())
+        .p(4, tids.cast());
     crate::try_status!(pg_op(12, &mut a, err));
     let n = a.i[0] as usize;
     let mut ndead = 0usize;
     let mut live = 0i64;
     for k in 0..n {
-        let mut cba = SiftF1PgArgs::default();
-        cba.n[0] = 3;
-        cba.p[0] = cb as *mut c_void;
+        let mut cba = SiftF1PgArgs::sub(3).p(0, cb as *mut c_void);
         // SAFETY: `k < n`, within caller's `tids` buffer.
         cba.p[1] = unsafe { tids.add(k) }.cast();
         cba.p[2] = cbstate;
@@ -354,10 +344,9 @@ pub(crate) unsafe fn f1lt_lane_bulkdelete_page_rs(
             return st;
         }
         for k in 0..ndead {
-            let mut fa = SiftF1PgArgs::default();
-            fa.n[0] = 4;
-            fa.p[0] = flag as *mut c_void;
-            fa.p[1] = wp.cast();
+            let mut fa = SiftF1PgArgs::sub(4)
+                .p(0, flag as *mut c_void)
+                .p(1, wp.cast());
             // SAFETY: `k < ndead`.
             fa.u[0] = unsafe { *offs.add(k) } as u64;
             let st = pg_op(12, &mut fa, err);

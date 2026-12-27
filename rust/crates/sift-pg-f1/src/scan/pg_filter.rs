@@ -3,6 +3,7 @@
 //! `r3_c_unit_group_pg_try`, `r3_c_load_memory_pg_try`, `r3_c_load_stored_pg_try`,
 //! `r3_c_filter_tids_pg_try`, `r3_c_vet_pg_try`).
 
+use crate::common::host_out;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -80,8 +81,9 @@ pub(crate) unsafe fn r3_c_filter_inline_text_pg_try(
         let nw = chr.n.div_ceil(64) as usize;
         let cur = unsafe { sift_cpg_mcxt_current() };
         let mut off: *mut u32 = ptr::null_mut();
-        let mut bytes: *mut c_char = ptr::null_mut();
-        host_try(|eb| unsafe { sift_rs_cchunk_strs(ch, cur, &mut off, &mut bytes, eb) })?;
+        let bytes: *mut c_char = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_rs_cchunk_strs(ch, cur, &mut off, output, err)
+        })?;
         let mut nd = MaybeUninit::<SiftLikeNeedle>::zeroed();
         unsafe { sift_like_needle_borrow(nd.as_mut_ptr(), cr.v as *const u8, cr.len, false) };
         let nd = unsafe { nd.assume_init() };
@@ -238,8 +240,9 @@ pub(crate) unsafe fn r3_c_filter_run_window_try(
         if unsafe { (*(*schema).cols.add(col as usize)).store } != SIFT_COLS_INT {
             return Ok(());
         }
-        let mut z = SiftCZoneC::default();
-        host_try(|eb| unsafe { sift_rs_cseg_zone(cur.seg.cast(), col, cur.u, &mut z, eb) })?;
+        let z = host_out(SiftCZoneC::default(), |output, err| unsafe {
+            sift_rs_cseg_zone(cur.seg.cast(), col, cur.u, output, err)
+        })?;
         if (z.flags & SIFT_COLZ_INLINE) == 0
             && z.max > z.min
             && ((tr.hi.min(z.max) as f64) - (tr.lo.max(z.min) as f64)) * 4.0
@@ -250,16 +253,15 @@ pub(crate) unsafe fn r3_c_filter_run_window_try(
         if !cur.run.known || cur.run.col != col {
             cur.run.col = col;
             cur.run.known = true;
-            let mut found = false;
-            host_try(|eb| unsafe {
+            let found = host_out(false, |output, err| unsafe {
                 sift_rs_cseg_run(
                     cur.seg.cast(),
                     col,
                     cur.u,
                     cur.run.r_raw.as_mut_ptr().cast(),
                     &mut cur.run.at,
-                    &mut found,
-                    eb,
+                    output,
+                    err,
                 )
             })?;
             cur.run.found = found;
@@ -274,7 +276,7 @@ pub(crate) unsafe fn r3_c_filter_run_window_try(
         let mut buf: Vec<u8> = Vec::new();
         let ents = if rr.kind == SIFT_CRUN_ORD {
             buf.resize((rr.nvals as usize) * usize::from(rr.width) + 1, 0);
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_cseg_run_bytes_read(
                     cur.seg.cast(),
                     cur.run.at,
@@ -282,9 +284,8 @@ pub(crate) unsafe fn r3_c_filter_run_window_try(
                     0,
                     rr.nvals,
                     buf.as_mut_ptr(),
-                    eb,
                 )
-            })?;
+            }?;
             buf.as_ptr()
         } else {
             ptr::null()
@@ -393,9 +394,8 @@ pub(crate) unsafe fn r3_c_unit_group_pg_try(
         g.counts = unsafe { lead.add(1) };
         g.eoff = eoff_raw.cast::<u32>();
         let mut c = MaybeUninit::<SiftCChunkC>::zeroed();
-        let mut have = false;
-        host_try(|eb| unsafe {
-            sift_rs_unit_chunk_sel(cu, group, ptr::null(), 0, c.as_mut_ptr(), &mut have, eb)
+        let have = host_out(false, |output, err| unsafe {
+            sift_rs_unit_chunk_sel(cu, group, ptr::null(), 0, c.as_mut_ptr(), output, err)
         })?;
         let ch = unsafe { c.assume_init() };
         if !kept.is_null() && have && ch.n == n {
@@ -481,8 +481,9 @@ pub(crate) unsafe fn r3_c_load_stored_pg_try(
         cur.seg = seg.cast();
         cur.u = u;
         cur.sb = unsafe { (*(*seg).sbdir.add(u as usize)).id };
-        let mut ok = false;
-        host_try(|eb| unsafe { sift_rs_cseg_unit_view(seg, u, &mut cur.v, &mut ok, eb) })?;
+        let ok = host_out(false, |output, err| unsafe {
+            sift_rs_cseg_unit_view(seg, u, &mut cur.v, output, err)
+        })?;
         if !ok {
             return Err(SiftError::CorruptIndex {
                 msg: format!("Unit {u} of segment {} does not parse.", unsafe {
@@ -506,8 +507,9 @@ pub(crate) unsafe fn r3_c_load_stored_pg_try(
             let pw_p = unsafe { cs_ptr::<*mut bool>(src, CS_OFF_PLAN_WANT) };
             if unsafe { (*pw_p).is_null() } {
                 let mcxt = unsafe { *cs_ptr::<*mut HostMemCtx>(src, CS_OFF_MCXT) };
-                let mut p = ptr::null_mut();
-                host_try(|eb| unsafe { sift_cpg_palloc(mcxt, ncols.max(1), false, &mut p, eb) })?;
+                let p = host_out(ptr::null_mut(), |output, err| unsafe {
+                    sift_cpg_palloc(mcxt, ncols.max(1), false, output, err)
+                })?;
                 unsafe { *pw_p = p.cast() };
             }
             let ul = unsafe { *units_loaded };
@@ -516,15 +518,14 @@ pub(crate) unsafe fn r3_c_load_stored_pg_try(
                 unsafe { *pw.add(col) = *chunk_units.add(col) == ul };
             }
             let mut planned = 0u64;
-            host_try(|eb| unsafe {
-                sift_rs_cseg_unit_plan(seg, u, &cur.v, pw.cast(), next_kept, &mut planned, eb)
-            })?;
+            unsafe { sift_rs_cseg_unit_plan(seg, u, &cur.v, pw.cast(), next_kept, &mut planned) }?;
             unsafe { *plan_cold = planned > 0 };
         }
         unsafe { *units_loaded += 1 };
         let arena = unsafe { *cs_ptr::<*mut HostMemCtx>(src, CS_OFF_ARENA) };
-        let mut ld = ptr::null_mut();
-        host_try(|eb| unsafe { sift_cpg_palloc(arena, ncols.max(1), true, &mut ld, eb) })?;
+        let ld = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_cpg_palloc(arena, ncols.max(1), true, output, err)
+        })?;
         cur.loaded = ld.cast();
         Ok(())
     })
@@ -554,25 +555,23 @@ pub(crate) unsafe fn r3_c_load_memory_pg_try(
                     cursor: 0,
                 };
                 host_try(|eb| unsafe { sift_cpg_strinfo_init((&raw mut buf).cast(), eb) })?;
-                let mut im_raw = ptr::null_mut();
-                host_try(|eb| unsafe {
+                let im_raw = host_out(ptr::null_mut(), |output, err| unsafe {
                     sift_cpg_palloc(
                         ptr::null_mut(),
                         size_of::<SiftColImageC>(),
                         false,
-                        &mut im_raw,
-                        eb,
+                        output,
+                        err,
                     )
                 })?;
                 let ncols = unsafe { (*br.schema).ncols.max(0) as usize };
-                let mut zones_raw = ptr::null_mut();
-                host_try(|eb| unsafe {
+                let zones_raw = host_out(ptr::null_mut(), |output, err| unsafe {
                     sift_cpg_palloc(
                         ptr::null_mut(),
                         ncols.max(1) * size_of::<SiftCZoneC>(),
                         false,
-                        &mut zones_raw,
-                        eb,
+                        output,
+                        err,
                     )
                 })?;
                 #[cfg(feature = "testing")]
@@ -633,14 +632,13 @@ pub(crate) unsafe fn r3_c_load_memory_pg_try(
         if !cur.clean {
             let nw = cur.v.nrows.div_ceil(64) as usize;
             let alloc_nw = crate::abi::ws::col_nwords(cur.v.nrows as usize).max(1);
-            let mut live_raw = ptr::null_mut();
-            host_try(|eb| unsafe {
+            let live_raw = host_out(ptr::null_mut(), |output, err| unsafe {
                 sift_cpg_palloc(
                     ptr::null_mut(),
                     alloc_nw * size_of::<u64>(),
                     true,
-                    &mut live_raw,
-                    eb,
+                    output,
+                    err,
                 )
             })?;
             cur.live = live_raw.cast();

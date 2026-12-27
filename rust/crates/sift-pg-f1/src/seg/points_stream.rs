@@ -503,11 +503,9 @@ pub unsafe extern "C" fn sift_rs_cseg_point_stream_next(
     })
 }
 
-/// FFI entrypoint for `sift_cseg_point_check_tids`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_point_check_tids(
+pub unsafe fn sift_rs_cseg_point_check_tids(
     seg: *mut SiftColSegmentC,
     col: c_int,
     key: *const i64,
@@ -516,93 +514,90 @@ pub unsafe extern "C" fn sift_rs_cseg_point_check_tids(
     n: u32,
     listed: *mut u64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_points_read_impl`.
-        let pl_arr = unsafe { seg_points_read_impl(seg)? };
-        // SAFETY: `pl_arr.add` is valid and properly aligned per caller contract.
-        let pl = unsafe { &*pl_arr.add(col as usize) };
-        let mut e: Vec<(i64, u64)> = Vec::new();
-        for i in 0..(n as usize) {
-            // SAFETY: `nulls.add` is valid and within bounds per caller contract.
-            let is_null = !nulls.is_null() && unsafe { (*nulls.add(i / 64) >> (i % 64)) & 1 } != 0;
-            if !is_null {
-                // SAFETY: `key.add` is valid and within bounds per caller contract.
-                e.push(unsafe { (*key.add(i), *tid.add(i)) });
-            }
+) -> Result<(), SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_points_read_impl`.
+    let pl_arr = unsafe { seg_points_read_impl(seg)? };
+    // SAFETY: `pl_arr.add` is valid and properly aligned per caller contract.
+    let pl = unsafe { &*pl_arr.add(col as usize) };
+    let mut e: Vec<(i64, u64)> = Vec::new();
+    for i in 0..(n as usize) {
+        // SAFETY: `nulls.add` is valid and within bounds per caller contract.
+        let is_null = !nulls.is_null() && unsafe { (*nulls.add(i / 64) >> (i % 64)) & 1 } != 0;
+        if !is_null {
+            // SAFETY: `key.add` is valid and within bounds per caller contract.
+            e.push(unsafe { (*key.add(i), *tid.add(i)) });
         }
-        e.sort_unstable();
-        let mut ok = true;
-        let mut i = 0usize;
-        while i < e.len() && ok {
-            let k0 = e[i].0;
-            let mut j = i;
-            while j < e.len() && e[j].0 == k0 {
-                j += 1;
-            }
-            let mut a = TidAccC {
-                seg,
-                col,
-                _pad0: 0,
-                pl,
-                t: ptr::null_mut(),
-                n: 0,
-                cap: 0,
-                limit: 0,
-                over: false,
-                _pad1: [0; 3],
-                words: 0,
-                slots: 0,
-                last_sb: 0,
-                last_u: 0,
-                seen: false,
-                some: false,
-                _pad2: [0; 6],
-                keep: ptr::null(),
-                last_keep: 0,
-                _pad3: 0,
-                slot_seen: ptr::null_mut(),
-            };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `point_probe`, `seg_tid_slot_read_impl`.
-            unsafe {
-                point_probe(seg, col, pl, k0, |slot, _pos| {
-                    if !a.over {
-                        seg_tid_slot_read_impl(&mut a, slot)?;
-                    }
-                    Ok(())
-                })?
-            };
-            if a.n > 0 {
-                // SAFETY: `a.t` is valid and writable for the slice length.
-                let sl = unsafe { core::slice::from_raw_parts_mut(a.t, a.n as usize) };
-                sl.sort_unstable();
-                let mut idx = 0usize;
-                for &(_, want_tid) in &e[i..j] {
-                    while idx < sl.len() && sl[idx] < want_tid {
-                        idx += 1;
-                    }
-                    if idx >= sl.len() || sl[idx] != want_tid {
-                        ok = false;
-                        break;
-                    }
-                }
-            } else {
-                ok = false;
-            }
-            if !a.t.is_null() {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_free`.
-                unsafe { host_free(a.t.cast()) };
-            }
-            i = j;
+    }
+    e.sort_unstable();
+    let mut ok = true;
+    let mut i = 0usize;
+    while i < e.len() && ok {
+        let k0 = e[i].0;
+        let mut j = i;
+        while j < e.len() && e[j].0 == k0 {
+            j += 1;
         }
-        // SAFETY: `listed` is valid and within bounds per caller contract.
+        let mut a = TidAccC {
+            seg,
+            col,
+            _pad0: 0,
+            pl,
+            t: ptr::null_mut(),
+            n: 0,
+            cap: 0,
+            limit: 0,
+            over: false,
+            _pad1: [0; 3],
+            words: 0,
+            slots: 0,
+            last_sb: 0,
+            last_u: 0,
+            seen: false,
+            some: false,
+            _pad2: [0; 6],
+            keep: ptr::null(),
+            last_keep: 0,
+            _pad3: 0,
+            slot_seen: ptr::null_mut(),
+        };
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `point_probe`, `seg_tid_slot_read_impl`.
         unsafe {
-            *listed += e.len() as u64;
-            *out = ok;
+            point_probe(seg, col, pl, k0, |slot, _pos| {
+                if !a.over {
+                    seg_tid_slot_read_impl(&mut a, slot)?;
+                }
+                Ok(())
+            })?
+        };
+        if a.n > 0 {
+            // SAFETY: `a.t` is valid and writable for the slice length.
+            let sl = unsafe { core::slice::from_raw_parts_mut(a.t, a.n as usize) };
+            sl.sort_unstable();
+            let mut idx = 0usize;
+            for &(_, want_tid) in &e[i..j] {
+                while idx < sl.len() && sl[idx] < want_tid {
+                    idx += 1;
+                }
+                if idx >= sl.len() || sl[idx] != want_tid {
+                    ok = false;
+                    break;
+                }
+            }
+        } else {
+            ok = false;
         }
-        Ok(())
-    })
+        if !a.t.is_null() {
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_free`.
+            unsafe { host_free(a.t.cast()) };
+        }
+        i = j;
+    }
+    // SAFETY: `listed` is valid and within bounds per caller contract.
+    unsafe {
+        *listed += e.len() as u64;
+        *out = ok;
+    }
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_point_count`.

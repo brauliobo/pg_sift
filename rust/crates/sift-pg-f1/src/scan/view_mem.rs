@@ -1,5 +1,6 @@
 //! Live C-ABI cutover for `src/col/f1/scan/{view.c,memload.c,hfblocks.c,dvec.c}`.
 
+use crate::common::host_out;
 use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -97,9 +98,8 @@ pub(crate) unsafe fn scan_view_load_impl(
             let vh = view as *const ColViewHdrC;
             (*vh, vh.add(1).cast::<c_void>())
         };
-        let mut dir_copy: *mut c_void = ptr::null_mut();
         // SAFETY: copies `SiftDirSnapshot` via `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { r3_c_dir_copy_try(dir_src, &mut dir_copy, eb) })?;
+        let dir_copy = unsafe { r3_c_dir_copy_try(dir_src) }?;
         // SAFETY: `sp` points to a valid `SiftColSource`.
         unsafe {
             (*sp).dir = dir_copy.cast::<SiftDirSnapshotC>();
@@ -111,13 +111,15 @@ pub(crate) unsafe fn scan_view_load_impl(
     let (index, flags) = unsafe { ((*sp).index, (*sp).flags) };
     // SAFETY: flushes pending rows of this backend.
     let _ = unsafe { cwbuf_flush_impl(index)? };
-    let mut nblocks: u32 = 0;
     // SAFETY: reads heap block count via `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { r3_c_rel_nblocks_try(heap, &mut nblocks, eb) })?;
+    let nblocks: u32 = host_out(0, |output, err| unsafe {
+        r3_c_rel_nblocks_try(heap, output, err)
+    })?;
     let scope = (flags & crate::scan::SIFT_COLO_SCOPE) != 0;
-    let mut dir: *mut c_void = ptr::null_mut();
     // SAFETY: reads directory snapshot via `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { r3_c_dir_read_try(index, scope, keys, &mut dir, eb) })?;
+    let dir: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+        r3_c_dir_read_try(index, scope, keys, output, err)
+    })?;
     let heap_sbs = if nblocks == 0 {
         0
     } else {
@@ -243,7 +245,7 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
             ptr::null_mut()
         };
         // SAFETY: loads batches via Rust entrypoint.
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_cwbuf_batches_keys(
                 index,
                 seg,
@@ -256,9 +258,8 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
                 &mut stamp,
                 &mut seg_partial,
                 &mut bs,
-                eb,
             )
-        })?;
+        }?;
         partial |= seg_partial;
         let roots = (seg.flags & SIFT_SEG_ROOTS) != 0;
         for j in 0..(n.max(0) as usize) {
@@ -596,10 +597,9 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
             ptr::addr_of_mut!((*sp).hfmemo).cast::<c_void>(),
         )
     };
-    let mut ok = false;
     // SAFETY: queries `sift_tomb_deleted_offsets` via `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe {
-        r3_c_tomb_deleted_offsets_try(index, hflog, snap, blk, 4096, gone, memo, &mut ok, eb)
+    let ok = host_out(false, |output, err| unsafe {
+        r3_c_tomb_deleted_offsets_try(index, hflog, snap, blk, 4096, gone, memo, output, err)
     })?;
     if !b.is_null() {
         // SAFETY: caches result in `b`.

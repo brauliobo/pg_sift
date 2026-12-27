@@ -9,11 +9,10 @@ use sift_host::SiftError;
 
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::abi::ws::SiftF1RangeC;
-use crate::common::check_host_st;
+
 use crate::engine::pg_unnest::{UnRun, new_unrun_zeroed};
 use crate::engine::unnest_exec::{
-    sift_rs_f1_unnest_arms, sift_rs_f1_unnest_close, sift_rs_f1_unnest_open,
-    sift_rs_f1_unnest_read, sift_rs_f1_unnest_run,
+    sift_rs_f1_unnest_arms, sift_rs_f1_unnest_run, unnest_open_impl, unnest_read_impl,
 };
 use crate::r3_aex_ffi::agg_abi::CSiftAggPipe;
 use crate::root::pg_callbacks::{call3, cur_mcxt, mcxt_delete, mcxt_reset, mcxt_switch};
@@ -118,18 +117,16 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
                         cx,
                         morsel_cx: rmc.p[2].cast(),
                     });
-                    let mut eb2 = sift_abi::SiftErrBuf::zeroed();
-                    let st = sift_rs_f1_unnest_open(
-                        ptr::addr_of_mut!(p.u).cast(),
+                    unnest_open_impl(
+                        &mut p.u,
                         spec,
                         ptr::null_mut(),
                         heap,
                         index,
                         stats,
                         star,
-                        &mut eb2,
-                    );
-                    check_host_st(st, &eb2)?;
+                        false,
+                    )?;
                     p.u.star = ptr::null_mut();
                     Ok(Box::into_raw(p))
                 })();
@@ -185,20 +182,19 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_morsel(
                 };
                 let old = mcxt_switch(p.morsel_cx);
                 (*p.u.pipe.cast::<CSiftAggPipe>()).group = into;
-                let mut eb2 = sift_abi::SiftErrBuf::zeroed();
-                let st = sift_rs_f1_unnest_read(
-                    ptr::addr_of_mut!(p.u).cast(),
+
+                let result = unnest_read_impl(
+                    &mut p.u,
                     p.heap,
                     p.index,
                     ptr::null_mut(),
                     0,
                     p.snap,
                     ptr::from_ref(&range).cast(),
-                    &mut eb2,
                 );
                 mcxt_switch(old);
                 mcxt_reset(p.morsel_cx);
-                check_host_st(st, &eb2)
+                result
             })
         });
     }
@@ -210,10 +206,10 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_end(scan: *mut c_void) {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::ffi_guard!(eb, {
                 let mut p = Box::from_raw(scan.cast::<F1UnPar>());
-                let mut eb2 = sift_abi::SiftErrBuf::zeroed();
-                let st = sift_rs_f1_unnest_close(ptr::addr_of_mut!(p.u).cast(), &mut eb2);
+
+                let result = super::pg_unnest_open::close_run(&mut p.u);
                 mcxt_delete(p.cx);
-                check_host_st(st, &eb2)
+                result
             })
         });
     }

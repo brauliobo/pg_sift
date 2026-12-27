@@ -1,5 +1,6 @@
 //! Live C-ABI cutover for `src/col/f1/wbuf/read.c`.
 
+use crate::common::host_out;
 use crate::wbuf::core_wbuf::corrupt_index;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -10,15 +11,11 @@ use sift_abi::col::{
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 
 use sift_abi::HostMemCtx;
-#[cfg(feature = "testing")]
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::{pg_free, pg_realloc};
 use crate::core::batch::SiftColRowC;
-#[cfg(feature = "testing")]
-use crate::ffi_guard;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
 use crate::wbuf::core_wbuf::{wbuf_cursor_init, wbuf_cursor_set, wbuf_rec_at_impl};
@@ -124,15 +121,12 @@ pub(crate) unsafe fn sift_rs_cwbuf_open(
     schema: *const SiftColSchema,
     mcxt: *mut HostMemCtx,
     out: *mut *mut SiftCWbufReaderC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let r = unsafe { wbuf_open_impl(index, &*entry, schema, mcxt)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = r };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let r = unsafe { wbuf_open_impl(index, &*entry, schema, mcxt)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = r };
+    Ok(())
 }
 
 /// Direct infallible C-ABI export of `sift_cwbuf_close`.
@@ -178,10 +172,9 @@ pub(crate) unsafe fn wbuf_keys_plan_impl(r: &mut SiftCWbufReaderC) -> Result<(),
         r.it.nextblk = head;
         r.prev_spans = false;
         loop {
-            let mut has = false;
-            crate::guard::host_try(|eb| {
-                // SAFETY: steps lane iterator via `SIFT_HOST_TRY`.
-                unsafe { r3_b_lane_iter_next_try(&mut r.it, r.page, r.hs, &mut has, eb) }
+            // SAFETY: steps lane iterator via `SIFT_HOST_TRY`.
+            let has = host_out(false, |output, err| unsafe {
+                r3_b_lane_iter_next_try(&mut r.it, r.page, r.hs, output, err)
             })?;
             if !has {
                 break;
@@ -192,10 +185,9 @@ pub(crate) unsafe fn wbuf_keys_plan_impl(r: &mut SiftCWbufReaderC) -> Result<(),
 }
 
 unsafe fn advance_page(r: &mut SiftCWbufReaderC) -> Result<bool, SiftError> {
-    let mut has = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: advances lane iterator via `SIFT_HOST_TRY`.
-        unsafe { r3_b_lane_iter_next_try(&mut r.it, r.page, r.hs, &mut has, eb) }
+    // SAFETY: advances lane iterator via `SIFT_HOST_TRY`.
+    let has = host_out(false, |output, err| unsafe {
+        r3_b_lane_iter_next_try(&mut r.it, r.page, r.hs, output, err)
     })?;
     if !has {
         return Ok(false);
@@ -612,15 +604,12 @@ pub(crate) unsafe fn sift_rs_cwbuf_next(
     row: *mut SiftColRowC,
     deleted: *mut bool,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let got = unsafe { cwbuf_next_impl(&mut *r, &mut *row, &mut *deleted)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = got };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let got = unsafe { cwbuf_next_impl(&mut *r, &mut *row, &mut *deleted)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = got };
+    Ok(())
 }
 
 pub(crate) unsafe fn wbuf_read_lane_impl<F>(

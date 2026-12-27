@@ -1,6 +1,7 @@
 //! Format 1 segment global-order seeks, counts, TID extraction, and `before` bounds
 //! (`src/col/f1/seg/gorder.c` part 2).
 
+use crate::common::host_out;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -223,25 +224,22 @@ pub(crate) unsafe fn seg_gord_seek_impl(
     }
     if (d.pad & (SIFT_CGORD_SEEK | SIFT_CGORD_POS)) != 0 {
         let mut out_pos = 0u32;
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_seg_gord_seek_seek`.
-            unsafe {
-                sift_rs_seg_gord_seek_seek(
-                    seg,
-                    g,
-                    col,
-                    lo,
-                    &d,
-                    from,
-                    to_lim,
-                    key,
-                    after,
-                    memo,
-                    &mut out_pos,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_seg_gord_seek_seek`.
+        unsafe {
+            sift_rs_seg_gord_seek_seek(
+                seg,
+                g,
+                col,
+                lo,
+                &d,
+                from,
+                to_lim,
+                key,
+                after,
+                memo,
+                &mut out_pos,
+            )
+        }?;
         return Ok(out_pos);
     }
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_keys`.
@@ -327,23 +325,20 @@ pub(crate) unsafe fn seg_gord_addrs_impl(
         let from = a.max(c * crows);
         let to = b.min((c + 1) * crows);
         let mut plain_ok = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_seg_gord_plain_addrs`.
-            unsafe {
-                sift_rs_seg_gord_plain_addrs(
-                    seg,
-                    g,
-                    col,
-                    c,
-                    &d,
-                    memo,
-                    from - c * crows,
-                    to - c * crows,
-                    &mut plain_ok,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_seg_gord_plain_addrs`.
+        unsafe {
+            sift_rs_seg_gord_plain_addrs(
+                seg,
+                g,
+                col,
+                c,
+                &d,
+                memo,
+                from - c * crows,
+                to - c * crows,
+                &mut plain_ok,
+            )
+        }?;
         if !plain_ok {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_chunk_memo`.
             let _ = unsafe { gord_chunk_memo(seg, col, c, memo)? };
@@ -385,11 +380,9 @@ unsafe fn gord_chunk_keys(
 
 /* ---------- FFI entrypoints ---------- */
 
-/// FFI entrypoint for `seg_gord_seek`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_seg_gord_seek(
+pub unsafe fn sift_rs_seg_gord_seek(
     seg: *mut SiftColSegmentC,
     col: c_int,
     vs: u32,
@@ -398,15 +391,12 @@ pub unsafe extern "C" fn sift_rs_seg_gord_seek(
     after: bool,
     memo: *mut SiftCGOrdBufC,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_seek_impl`.
-        let p = unsafe { seg_gord_seek_impl(seg, col, vs, ve, key, after, &mut *memo)? };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = p };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_seek_impl`.
+    let p = unsafe { seg_gord_seek_impl(seg, col, vs, ve, key, after, &mut *memo)? };
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = p };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_gorder_seek`.
@@ -472,20 +462,18 @@ pub unsafe fn sift_rs_cseg_gorder_strkeys(
         let rlo = if lo.is_null() {
             0i64
         } else {
-            let mut r = 0u32;
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_gorder_strrank`.
-                unsafe { sift_rs_cseg_gorder_strrank(seg, col, lo, lolen, lo_excl, &mut r, eb) }
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_gorder_strrank`.
+            let r = host_out(0u32, |output, err| unsafe {
+                sift_rs_cseg_gorder_strrank(seg, col, lo, lolen, lo_excl, output, err)
             })?;
             i64::from(r)
         };
         let rhi = if hi.is_null() {
             i64::MAX
         } else {
-            let mut r = 0u32;
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_gorder_strrank`.
-                unsafe { sift_rs_cseg_gorder_strrank(seg, col, hi, hilen, !hi_excl, &mut r, eb) }
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_gorder_strrank`.
+            let r = host_out(0u32, |output, err| unsafe {
+                sift_rs_cseg_gorder_strrank(seg, col, hi, hilen, !hi_excl, output, err)
             })?;
             i64::from(r) - 1
         };
@@ -528,11 +516,9 @@ pub unsafe fn sift_rs_cseg_gorder_count(
     })
 }
 
-/// FFI entrypoint for `seg_gord_addrs`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_seg_gord_addrs(
+pub unsafe fn sift_rs_seg_gord_addrs(
     seg: *mut SiftColSegmentC,
     col: c_int,
     a: u32,
@@ -540,12 +526,9 @@ pub unsafe extern "C" fn sift_rs_seg_gord_addrs(
     memo: *mut SiftCGOrdBufC,
     t: *mut u64,
     n: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_addrs_impl`.
-        unsafe { seg_gord_addrs_impl(seg, col, a, b, &mut *memo, t, n) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_addrs_impl`.
+    unsafe { seg_gord_addrs_impl(seg, col, a, b, &mut *memo, t, n) }
 }
 
 /// FFI entrypoint for `sift_cseg_gorder_tids`.
@@ -693,10 +676,8 @@ pub unsafe fn sift_rs_cseg_gorder_each(
                 let _ = unsafe { gord_chunk_memo(seg, col, c, &mut memo)? };
                 for i in from..to {
                     let tid = memo.addr[(i - c * crows) as usize];
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: calls PG callback under `SIFT_HOST_TRY`.
-                        unsafe { sift_r3_call_tid_cb(fn_ptr, arg, tid, eb) }
-                    })?;
+                    // SAFETY: calls PG callback under `SIFT_HOST_TRY`.
+                    unsafe { sift_r3_call_tid_cb(fn_ptr, arg, tid) }?;
                 }
             }
         }
@@ -807,12 +788,8 @@ pub unsafe extern "C" fn sift_rs_cseg_gorder_before(
         let (pc, pp) = if (d.pad & SIFT_CGORD_SEEK) != 0 {
             let mv = cgord_chunk_rows(&gr.hdr, cs).min(gr.hdr.values - base);
             let mut sp = 0u32;
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_seg_gord_seek_before`.
-                unsafe {
-                    sift_rs_seg_gord_seek_before(seg, g, col, cs, mv, v, desc, mr, &mut sp, eb)
-                }
-            })?;
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_seg_gord_seek_before`.
+            unsafe { sift_rs_seg_gord_seek_before(seg, g, col, cs, mv, v, desc, mr, &mut sp) }?;
             let p = base + sp;
             (p, p)
         } else {

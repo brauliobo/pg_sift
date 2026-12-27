@@ -1,17 +1,12 @@
 //! Split companion module for `core_f1_live.rs`.
 
-#[allow(unused_imports)]
 use crate::lane::live::prelude::*;
-#[allow(unused_imports)]
 use crate::lane::live::{
     CSiftLive2Dead, CSiftLive2RegionRef, CSiftLiveBridge, LiveEdit, LiveEmit,
-    SIFT_LIVE2_BOUND_ENTRY_SIZE, SIFT_MAX_FIELDS, SIFT_SEG_DIRTY, SIFT_SEGHEADER_EXTENTS_OFF,
-    eb_msg, live_byte_kept_rs, live_byte_rs, live_clear_rs, live_copy_rs, live_set_dirty_cb,
-    live_start, live_written_bytes_rs, live2_bounds_header_rs, live2_bounds_off, live2_bytes,
+    SIFT_LIVE2_BOUND_ENTRY_SIZE, SIFT_MAX_FIELDS, eb_msg, live_byte_kept_rs, live_byte_rs,
+    live_clear_rs, live_copy_rs, live_start, live2_bounds_header_rs, live2_bounds_off, live2_bytes,
     live2_changed_pages_rs, live2_copy_into_edit, live2_dirty_start, live2_write_run_rs,
-    payload_bytes, payload_off, payload_page, payload_pages, seg_read_header_used_rs,
-    sift_dir_clear_order, sift_live_write, sift_seg_mark_dirty, sift_seg_read_header,
-    sift_seg_read_header_used,
+    payload_page, payload_pages,
 };
 
 #[unsafe(no_mangle)]
@@ -178,10 +173,7 @@ pub unsafe extern "C" fn sift_live2_write(
             };
             let np = payload_pages(total_bytes);
             *npages = np;
-            let mut ra = SiftF1PgArgs::default();
-            ra.n[0] = 5;
-            ra.p[0] = wt;
-            ra.n[2] = np;
+            let mut ra = SiftF1PgArgs::sub(5).p(0, wt).n(2, np);
             crate::try_status!(pg_op(5, &mut ra, eb));
             *first = ra.n[1];
             let mut em = LiveEmit {
@@ -200,20 +192,17 @@ pub unsafe extern "C" fn sift_live2_write(
             crate::try_status!(
                 em.emit_zeros(h.reg_off - size_of::<SiftLive2HeaderDataC>() as u64, eb)
             );
-            let mut rwa = SiftF1PgArgs::default();
-            rwa.n[0] = 15;
-            rwa.p[0] = regions;
+            let mut rwa = SiftF1PgArgs::sub(15).p(0, regions);
             crate::try_status!(pg_op(5, &mut rwa, eb));
             let mut rref = CSiftLive2RegionRef {
                 after: u32::MAX,
                 end: 0,
             };
             if refs > 0 {
-                let mut rda = SiftF1PgArgs::default();
-                rda.n[0] = 16;
-                rda.p[0] = regions;
-                rda.p[1] = ptr::from_mut(&mut rref).cast();
-                rda.u[0] = size_of::<CSiftLive2RegionRef>() as u64;
+                let mut rda = SiftF1PgArgs::sub(16)
+                    .p(0, regions)
+                    .p(1, ptr::from_mut(&mut rref).cast())
+                    .u(0, size_of::<CSiftLive2RegionRef>() as u64);
                 crate::try_status!(pg_op(5, &mut rda, eb));
                 refs -= 1;
             }
@@ -227,11 +216,10 @@ pub unsafe extern "C" fn sift_live2_write(
                         end = rref.end;
                         rref.after = u32::MAX;
                         if refs > 0 {
-                            let mut rda = SiftF1PgArgs::default();
-                            rda.n[0] = 16;
-                            rda.p[0] = regions;
-                            rda.p[1] = ptr::from_mut(&mut rref).cast();
-                            rda.u[0] = size_of::<CSiftLive2RegionRef>() as u64;
+                            let mut rda = SiftF1PgArgs::sub(16)
+                                .p(0, regions)
+                                .p(1, ptr::from_mut(&mut rref).cast())
+                                .u(0, size_of::<CSiftLive2RegionRef>() as u64);
                             crate::try_status!(pg_op(5, &mut rda, eb));
                             refs -= 1;
                         }
@@ -249,11 +237,10 @@ pub unsafe extern "C" fn sift_live2_write(
             let mut left = rowbytes;
             while left > 0 {
                 let n = (left as usize).min(SIFT_PAGE_PAYLOAD);
-                let mut rda = SiftF1PgArgs::default();
-                rda.n[0] = 16;
-                rda.p[0] = rows;
-                rda.p[1] = buf.as_mut_ptr().cast();
-                rda.u[0] = n as u64;
+                let mut rda = SiftF1PgArgs::sub(16)
+                    .p(0, rows)
+                    .p(1, buf.as_mut_ptr().cast())
+                    .u(0, n as u64);
                 crate::try_status!(pg_op(5, &mut rda, eb));
                 crate::try_status!(em.emit(&buf[..n], eb));
                 left -= n as u64;

@@ -1,5 +1,6 @@
 //! Format 1 scope fill (`src/col/f1/scope/fill.c` cutover).
 
+use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -234,10 +235,9 @@ unsafe fn probe_begin(
     out_att: i16,
     snap: *mut c_void,
 ) -> Result<ScopeProbe, SiftError> {
-    let mut probe: *mut c_void = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_probe_begin`.
-        unsafe { sift_r3_scope_probe_begin(cx, src, by, out_att, snap, &mut probe, eb) }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_probe_begin`.
+    let probe: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_r3_scope_probe_begin(cx, src, by, out_att, snap, output, err)
     })?;
     let km = if out_att == src.b {
         src.km
@@ -480,7 +480,7 @@ pub unsafe fn sift_rs_scope_fill_begin(
                 probing |= m.d.is_some();
                 for src in sslice {
                     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_close_rel`.
-                    crate::guard::host_try(|eb| unsafe { sift_r3_scope_close_rel(src.rel, eb) })?;
+                    unsafe { sift_r3_scope_close_rel(src.rel) }?;
                 }
                 maps.push(m);
             }
@@ -530,10 +530,9 @@ pub unsafe extern "C" fn sift_rs_scope_fill_begin_rel(
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         let mut snap: *mut c_void = ptr::null_mut();
-        let mut is_par = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_snap_begin`.
-            unsafe { sift_r3_scope_snap_begin(&mut snap, &mut is_par, eb) }
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_snap_begin`.
+        let is_par = host_out(false, |output, err| unsafe {
+            sift_r3_scope_snap_begin(&mut snap, output, err)
         })?;
         let src = ScopeSrcC {
             rel,
@@ -770,10 +769,8 @@ pub unsafe fn sift_rs_scope_fill_members(
         if m.ids.len() < nrows {
             m.ids.resize(nrows, 0);
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_keymap_batch_codes`.
-            unsafe { sift_r3_scope_keymap_batch_codes(m.kma, b, m.fk_leaf, m.ids.as_mut_ptr(), eb) }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_keymap_batch_codes`.
+        unsafe { sift_r3_scope_keymap_batch_codes(m.kma, b, m.fk_leaf, m.ids.as_mut_ptr()) }?;
         // SAFETY: `out` is valid and within bounds per caller contract.
         unsafe { *out = m.ids.as_ptr() };
         Ok(())

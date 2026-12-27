@@ -57,17 +57,9 @@ pub(crate) mod prelude {
     pub(crate) use sift_pg_base::pg::frame::pg_rs_call;
     pub(crate) use sift_pg_core::sys::root::range::{sift_bound_unpack, sift_range_span};
 }
-#[allow(unused_imports)]
 use self::prelude::*;
 #[cfg(feature = "testing")]
-#[allow(unused_imports)]
-pub(crate) use crate::store::directory_exports::{f1c_test_fault_error, libc_kill_self};
-#[cfg(feature = "testing")]
-#[allow(unused_imports)]
-pub(crate) use crate::store::directory_exports::{
-    f1c_test_sigkill_rs, sift_store_dir_test_books, sift_store_dir_test_chain_point,
-    sift_store_dir_test_leave, sift_store_dir_test_point,
-};
+pub(crate) use crate::store::directory_exports::f1c_test_sigkill_rs;
 pub(crate) use crate::store::directory_exports::{sift_dir_copy, sift_dir_version_peek};
 pub use crate::store::directory_exports::{
     sift_dir_free, sift_store_space_exclusive, sift_wal_flush_inserted,
@@ -78,18 +70,11 @@ pub(crate) use crate::store::fl_ops::{
 };
 pub use crate::store::fl_ops::{freelist_walk_rs, store_free_stats_rs};
 
-#[allow(unused_imports)]
-pub(crate) use crate::store::store_abi::{
-    F21Arg, dir_read_segs_rs, f1c_bound_of, rekey_cb, stamp_f21_cb,
-};
-#[allow(unused_imports)]
 pub(crate) use crate::store::store_abi::{
     f1c_dir_has_page_rs, f1c_err_format_newer_rs, f1c_err_live_corrupt_rs,
     f1c_err_no_free_below_rs, f1c_fl_walk_rs, f1c_init_new_pages_rs, f1c_live_rewrite_page_rs,
     f1c_meta_peek_rs, f1c_meta_set_fl_hwm_rs, f1c_meta_upgrade_bm25_f21_rs, f1c_new_gen_rs,
-    f1c_ref_span_rs, f1c_rekey_layout_rs, f1c_write_fl_chain_rs, f1c_write_new_pages_rs, lock_meta,
-    sift_dir_read, sift_dir_read_range, sift_dir_read_segs, sift_dir_update, sift_dir_version,
-    store_update,
+    f1c_ref_span_rs, f1c_rekey_layout_rs, f1c_write_fl_chain_rs, f1c_write_new_pages_rs,
 };
 pub use crate::store::store_upd_ops::dir_update_rs;
 
@@ -587,9 +572,6 @@ pub fn meta_update_rs(
 }
 
 pub(crate) fn inval_mapping_rs(index: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = SiftF1PgArgs::default();
-    a.p[0] = index;
-    a.n[0] = 7;
-    a.b[1] = true;
+    let mut a = SiftF1PgArgs::default().p(0, index).n(0, 7).b(1, true);
     pg_op(4, &mut a, err)
 }

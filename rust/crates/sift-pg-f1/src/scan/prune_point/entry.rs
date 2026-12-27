@@ -1,4 +1,5 @@
 use super::*;
+use crate::common::host_out;
 use crate::guard::host_try;
 
 #[allow(clippy::too_many_arguments)]
@@ -19,14 +20,11 @@ pub(crate) unsafe fn scan_prune_group_tids_impl(
     };
     let mut tids: *mut u64 = ptr::null_mut();
     let mut n: u32 = 0;
-    let mut ok = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: queries grouped gorder TIDs via `SIFT_HOST_TRY`.
-        unsafe {
-            r3_c_cseg_gorder_tids_group_try(
-                c.seg, col, gcol, group, lo, hi, limit, &mut tids, &mut n, &mut ok, eb,
-            )
-        }
+    // SAFETY: queries grouped gorder TIDs via `SIFT_HOST_TRY`.
+    let ok = host_out(false, |output, err| unsafe {
+        r3_c_cseg_gorder_tids_group_try(
+            c.seg, col, gcol, group, lo, hi, limit, &mut tids, &mut n, output, err,
+        )
     })?;
     if !ok {
         return Ok(false);
@@ -81,21 +79,18 @@ unsafe fn prune_keys(
     }
     let mut rows: *mut u32 = ptr::null_mut();
     let mut nrows: u32 = 0;
-    let mut found = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads row-rank point directory via `SIFT_HOST_TRY`.
-        unsafe {
-            r3_c_cseg_point_rows_try(
-                seg,
-                col,
-                keys.as_ptr(),
-                keys.len() as c_int,
-                &mut rows,
-                &mut nrows,
-                &mut found,
-                eb,
-            )
-        }
+    // SAFETY: reads row-rank point directory via `SIFT_HOST_TRY`.
+    let found = host_out(false, |output, err| unsafe {
+        r3_c_cseg_point_rows_try(
+            seg,
+            col,
+            keys.as_ptr(),
+            keys.len() as c_int,
+            &mut rows,
+            &mut nrows,
+            output,
+            err,
+        )
     })?;
     if !found {
         return Ok(false);
@@ -180,12 +175,9 @@ pub(crate) unsafe fn scan_prune_places_impl(
     }
     let mut from = 0u32;
     let mut to = 0u32;
-    let mut ok = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: queries dictionary place range via `SIFT_HOST_TRY`.
-        unsafe {
-            r3_c_cseg_dict_places_try(seg, col, p.op, p.vals, &mut from, &mut to, &mut ok, eb)
-        }
+    // SAFETY: queries dictionary place range via `SIFT_HOST_TRY`.
+    let ok = host_out(false, |output, err| unsafe {
+        r3_c_cseg_dict_places_try(seg, col, p.op, p.vals, &mut from, &mut to, output, err)
     })?;
     if !ok {
         return Ok(false);
@@ -206,10 +198,9 @@ pub(crate) unsafe fn scan_prune_places_impl(
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `keep_some`.
         && unsafe { keep_some(nsb, keep) }
     {
-        let mut ps: *mut c_void = ptr::null_mut();
         // SAFETY: opens lazy places stream via `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe {
-            r3_c_cseg_point_stream_open_places_try(seg, col, from, to, &mut ps, eb)
+        let ps: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+            r3_c_cseg_point_stream_open_places_try(seg, col, from, to, output, err)
         })?;
         if !ps.is_null() {
             c.ps = ps;
@@ -337,21 +328,9 @@ pub(crate) unsafe fn scan_point_count_impl(
     }
     let mut list: *mut u32 = ptr::null_mut();
     let mut n: u32 = 0;
-    let mut found = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads point rows for single key via `SIFT_HOST_TRY`.
-        unsafe {
-            r3_c_cseg_point_rows_try(
-                seg,
-                p.col,
-                keys.as_ptr(),
-                1,
-                &mut list,
-                &mut n,
-                &mut found,
-                eb,
-            )
-        }
+    // SAFETY: reads point rows for single key via `SIFT_HOST_TRY`.
+    let found = host_out(false, |output, err| unsafe {
+        r3_c_cseg_point_rows_try(seg, p.col, keys.as_ptr(), 1, &mut list, &mut n, output, err)
     })?;
     if found {
         // SAFETY: `rows` is valid and `list` is PG-allocated.

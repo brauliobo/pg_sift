@@ -1,17 +1,13 @@
 //! Split companion module for `core_f1_lane_ops.rs`.
 
-#[allow(unused_imports)]
 use crate::lane::ops::prelude::*;
-#[allow(unused_imports)]
 use crate::lane::ops::{
-    CSiftLanePageHead, CSiftWbufSummaryData, LaneSwapArg, SIFT_MAINT_ERRMSG_LEN,
-    SIFT_META_FAILURES_MASK, SIFT_META_OFF_ANALYZER_HASH, SIFT_META_OFF_FLAGS,
-    SIFT_META_OFF_MAINT_ERRMSG, SIFT_META_OFF_MAINT_FAILED_AT, SIFT_WARN_BUFFER_OPEN,
-    f1lt_flag_chains_rs, f1lt_lane_bulkdelete_page_rs, f1lt_lane_iter_copy_rs,
-    f1lt_read_next_blk_rs, find_kind, lane_copy_page_rs, lane_hdr_ptr, lane_head_ptr,
-    lane_read_header_rs, lane_read_locked_rs, lane_step_rs, last_failure_str, links_to_rs,
-    new_wbuf_seg_rs, open_first_cb, segs_have_layout, swap_active_cb,
+    LaneSwapArg, SIFT_META_OFF_ANALYZER_HASH, SIFT_WARN_BUFFER_OPEN, f1lt_flag_chains_rs,
+    find_kind, lane_hdr_ptr, lane_head_ptr, lane_read_header_rs, lane_read_locked_rs, lane_step_rs,
+    last_failure_str, links_to_rs, new_wbuf_seg_rs, open_first_cb, segs_have_layout,
+    swap_active_cb,
 };
+use sift_pg_base::pg::frame::pg_rs_call_out;
 
 fn lock_active_read_dir(
     index: *mut c_void,
@@ -92,11 +88,10 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
         let should_seal = if rotate {
             true
         } else if force || unsafe { sift_lane_npages(&hdr) } >= limit {
-            let mut a = SiftF1PgArgs::default();
-            a.n[0] = 5;
-            a.p[0] = has_records.cast_mut();
-            a.p[1] = index;
-            a.p[2] = ptr::from_ref(&act).cast_mut().cast();
+            let mut a = SiftF1PgArgs::sub(5)
+                .p(0, has_records.cast_mut())
+                .p(1, index)
+                .p(2, ptr::from_ref(&act).cast_mut().cast());
             let st = pg_op(12, &mut a, err);
             if !st.is_ok() {
                 unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
@@ -267,10 +262,7 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
         // SAFETY: `s2` is valid.
         unsafe { sift_dir_free(s2) };
         if !room {
-            let mut ma = SiftF1PgArgs::default();
-            ma.n[0] = 6;
-            ma.p[0] = make_room.cast_mut();
-            ma.p[1] = index;
+            let mut ma = SiftF1PgArgs::sub(6).p(0, make_room.cast_mut()).p(1, index);
             crate::try_status!(pg_op(12, &mut ma, err));
             if !ma.b[0] {
                 let mut s3 = ptr::null_mut();
@@ -582,12 +574,11 @@ pub(crate) unsafe fn lane_link_rs(
         sift_lane_init_page(np, hdrsize);
     }
     if !fill.is_null() {
-        let mut fa = SiftF1PgArgs::default();
-        fa.n[0] = 7;
-        fa.p[0] = fill.cast_mut();
-        fa.p[1] = cp.cast();
-        fa.p[2] = np.cast();
-        fa.p[3] = arg;
+        let mut fa = SiftF1PgArgs::sub(7)
+            .p(0, fill.cast_mut())
+            .p(1, cp.cast())
+            .p(2, np.cast())
+            .p(3, arg);
         let st = pg_op(12, &mut fa, err);
         if !st.is_ok() {
             unsafe {
@@ -717,14 +708,12 @@ pub unsafe extern "C" fn sift_lane_lock_tail(
     nlanes: c_int,
     lane: *mut c_int,
 ) -> i32 {
-    let mut out = INVALID_BUFFER;
     // SAFETY: `pg_rs_call` raises on error after Rust locals drop.
     unsafe {
-        pg_rs_call(index, |eb| {
-            lane_lock_tail_rs(index, generation, tail, nlanes, lane, &mut out, eb)
-        });
+        pg_rs_call_out(index, INVALID_BUFFER, |out, eb| {
+            lane_lock_tail_rs(index, generation, tail, nlanes, lane, out, eb)
+        })
     }
-    out
 }
 
 #[unsafe(no_mangle)]
@@ -741,17 +730,14 @@ pub unsafe extern "C" fn sift_lane_grow(
     arg: *mut c_void,
     crossed: *mut bool,
 ) -> i32 {
-    let mut out = INVALID_BUFFER;
     // SAFETY: `pg_rs_call` raises on error after Rust locals drop.
     unsafe {
-        pg_rs_call(index, |eb| {
+        pg_rs_call_out(index, INVALID_BUFFER, |out, eb| {
             lane_grow_rs(
-                index, generation, hdr_blk, lane, cur, hdrsize, limit, fill, arg, crossed,
-                &mut out, eb,
+                index, generation, hdr_blk, lane, cur, hdrsize, limit, fill, arg, crossed, out, eb,
             )
-        });
+        })
     }
-    out
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -767,17 +753,14 @@ pub unsafe extern "C" fn sift_lane_link(
     arg: *mut c_void,
     crossed: *mut bool,
 ) -> i32 {
-    let mut out = INVALID_BUFFER;
     // SAFETY: `pg_rs_call` raises on error after Rust locals drop.
     unsafe {
-        pg_rs_call(index, |eb| {
+        pg_rs_call_out(index, INVALID_BUFFER, |out, eb| {
             lane_link_rs(
-                index, generation, hdr_blk, lane, cur, hdrsize, limit, fill, arg, crossed,
-                &mut out, eb,
+                index, generation, hdr_blk, lane, cur, hdrsize, limit, fill, arg, crossed, out, eb,
             )
-        });
+        })
     }
-    out
 }
 
 pub(crate) unsafe fn f1lt_lane_blocks_rs(
@@ -798,21 +781,10 @@ pub(crate) unsafe fn f1lt_lane_verify_cb_rs(
     blk: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF1PgArgs::default();
-    a.n[0] = 1;
-    a.p[0] = check.cast_mut();
-    a.p[1] = arg;
-    a.p[2] = page.cast();
-    a.n[1] = blk;
+    let mut a = SiftF1PgArgs::sub(1)
+        .p(0, check.cast_mut())
+        .p(1, arg)
+        .p(2, page.cast())
+        .n(1, blk);
     pg_op(12, &mut a, err)
-}
-
-#[allow(dead_code)]
-pub(crate) fn lane_flag_sealed_rs(
-    index: *mut c_void,
-    entry: *const CSiftSegEntry,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: calls Rust `sift_rs_f1_lane_flag_chains` directly.
-    unsafe { sift_rs_f1_lane_flag_chains(index, entry, false, err) }
 }

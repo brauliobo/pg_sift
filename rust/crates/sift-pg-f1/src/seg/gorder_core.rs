@@ -345,10 +345,8 @@ pub(crate) unsafe fn cseg_gorder_head_impl(
     }
     if (d.pad & SIFT_CGORD_POS) != 0 {
         let mut out_n = 0u32;
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_seg_gord_pos_head`.
-            unsafe { sift_rs_seg_gord_pos_head(seg, g, col, c, &d, w, key, addr, &mut out_n, eb) }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_seg_gord_pos_head`.
+        unsafe { sift_rs_seg_gord_pos_head(seg, g, col, c, &d, w, key, addr, &mut out_n) }?;
         return Ok(out_n);
     }
     let klen8 = align8(d.klen as usize);
@@ -494,10 +492,7 @@ pub(crate) unsafe fn gord_fill_impl(
         return Ok(());
     }
     if (d.pad & (SIFT_CGORD_SEEK | SIFT_CGORD_POS)) != 0 {
-        return crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_seg_gord_seek_fill`.
-            unsafe { sift_rs_seg_gord_seek_fill(seg, g, col, c, &d, p, w, buf, eb) }
-        });
+        return unsafe { sift_rs_seg_gord_seek_fill(seg, g, col, c, &d, p, w, buf) };
     }
     if w == u32::MAX {
         buf.at = c * crows;

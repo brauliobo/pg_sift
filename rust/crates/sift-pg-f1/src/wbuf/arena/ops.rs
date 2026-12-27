@@ -596,7 +596,7 @@ pub unsafe extern "C" fn sift_rs_cwbuf_arena_gc(err: *mut SiftErrBuf) -> SiftSta
         }
         if own_slot >= 0 {
             // SAFETY: conditionally seals victim buffer via `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe { r3_b_arena_gc_seal_try(own_oid, eb) })?;
+            unsafe { r3_b_arena_gc_seal_try(own_oid) }?;
         }
         Ok(())
     })

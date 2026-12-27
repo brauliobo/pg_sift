@@ -1,7 +1,8 @@
 //! Format 1 build-time global-order and point-directory defaults
 //! (`src/col/f1/keycols/{gorder,point}.c` cutover).
 
-use core::ffi::{c_char, c_int, c_void};
+use crate::common::host_out;
+use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_host::SiftError;
@@ -264,11 +265,8 @@ pub(crate) unsafe fn auto_gorder_impl(
         if ((ties || nofit) && (text || !is_time || ndistinct < 2.0)) || (nofit && !leaf_ok) {
             continue;
         }
-        let mut nullfrac = 0.0f64;
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_col_nullfrac`.
-            unsafe { sift_r3_kc_col_nullfrac(heap, hatt, &mut nullfrac, eb) }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_col_nullfrac`.
+        let nullfrac = unsafe { sift_r3_kc_col_nullfrac(heap, hatt) }?;
         let mut gc = GordCand {
             leaf: c,
             time: is_time,
@@ -301,11 +299,8 @@ pub(crate) unsafe fn auto_gorder_impl(
                 gc.bytes =
                     4.4 + distinct * (f64::from(cdict_perm_bits(nd_u32)) / 8.0 + w_clamped * 0.1);
             }
-            let mut is_loc = false;
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_text_loc_cmp`.
-                unsafe { sift_r3_kc_text_loc_cmp(index, d.attno, &mut is_loc, eb) }
-            })?;
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_text_loc_cmp`.
+            let is_loc = unsafe { sift_r3_kc_text_loc_cmp(index, d.attno) }?;
             gc.write = (if is_loc {
                 GORD_TEXT_WRITE_LOC
             } else {
@@ -394,10 +389,9 @@ pub(crate) unsafe fn auto_gorder_impl(
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`, `sift_r3_kc_leaf_name`.
             let name = unsafe { cstr_to_str(sift_r3_kc_leaf_name(index, d.attno)) };
             let mut bt_oid = 0u32;
-            let mut bt_name: *const c_char = ptr::null();
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_group_btree`.
-                unsafe { sift_r3_kc_group_btree(heap, index, hatt, &mut bt_oid, &mut bt_name, eb) }
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_group_btree`.
+            host_out(ptr::null(), |output, err| unsafe {
+                sift_r3_kc_group_btree(heap, index, hatt, &mut bt_oid, output, err)
             })?;
             let asked = group_named(&gopt, name) || bt_oid != 0;
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `is_entity_impl`.

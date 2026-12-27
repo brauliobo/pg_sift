@@ -401,7 +401,7 @@ unsafe fn prune_preds(
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_colw_is_wide_pred`.
             if unsafe { sift_colw_is_wide_pred(def, pi) } {
                 // SAFETY: invokes `sift_rs_colw_prune`.
-                host_try(|eb| unsafe { sift_rs_colw_prune(seg, pi, keep, eb) })?;
+                unsafe { sift_rs_colw_prune(seg, pi, keep) }?;
                 continue;
             }
             if pass == 1

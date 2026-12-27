@@ -1,6 +1,7 @@
 //! Helper sinks and pre-aggregate helpers for Format 1 cube orchestration (`RollupState`,
 //! `KtabState`, `DictCountState`, `ZoneTests`, distinct merges, and coverage helpers).
 
+use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -81,11 +82,9 @@ impl SegCountState {
             if self.next.is_null() {
                 return Ok(false);
             }
-            let mut r = false;
-            host_try(|heb| unsafe {
-                sift_cpg_f1_sink_offer(self.next, rd, src, unit, &mut r, heb)
-            })?;
-            Ok(r)
+            host_out(false, |output, err| unsafe {
+                sift_cpg_f1_sink_offer(self.next, rd, src, unit, output, err)
+            })
         };
         if seg.is_null()
             || self.read.contains(&seg)
@@ -179,9 +178,8 @@ impl RollupState {
         unit: *const SiftSrcUnitC,
         h: &mut SiftSrcHistC,
     ) -> Result<bool, SiftError> {
-        let mut ok = false;
-        host_try(|eb| unsafe {
-            sift_cpg_f1rd_unit_rollup(rd, src, unit, -1, &self.need, &mut self.r, &mut ok, eb)
+        let ok = host_out(false, |output, err| unsafe {
+            sift_cpg_f1rd_unit_rollup(rd, src, unit, -1, &self.need, &mut self.r, output, err)
         })?;
         if !ok {
             return Ok(false);
@@ -533,9 +531,8 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_ktab_offer(
         }
         if !k.answered.contains(&seg) {
             let mut h = zero_hist();
-            let mut sh_ok = false;
-            host_try(|heb| unsafe {
-                sift_cpg_f1rd_seg_hist(rd, src, unit, k.leaf, &mut h, &mut sh_ok, heb)
+            let sh_ok = host_out(false, |output, err| unsafe {
+                sift_cpg_f1rd_seg_hist(rd, src, unit, k.leaf, &mut h, output, err)
             })?;
             let ok = if sh_ok {
                 unsafe { &mut *k.cube }.fold_seg_hist(&h)?
@@ -581,7 +578,7 @@ pub(crate) unsafe fn sift_rs_f1_dict_count_begin(
             offer_tramp: dummy_offer,
         };
         let mut ok = false;
-        host_try(|heb| unsafe { sift_cpg_f1_dc_extract(a, scan, cx, &mut bi, &mut ok, heb) })?;
+        unsafe { sift_cpg_f1_dc_extract(a, scan, cx, &mut bi, &mut ok) }?;
         if !ok || bi.op == SIFT_COLOP_CONTAINS as c_int {
             return Ok(());
         }
@@ -642,79 +639,72 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_dc_offer(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_f1_zone_tests_net(
+pub(crate) unsafe fn sift_rs_f1_zone_tests_net(
     preds: *const SiftF1PredC,
     npred: c_int,
     rd: *const c_void,
     src: *mut c_void,
     unit: *const SiftSrcUnitC,
     out_res: *mut c_int,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let n = npred.max(0) as usize;
-        let ps = if n > 0 {
-            unsafe { core::slice::from_raw_parts(preds, n) }
-        } else {
-            &[]
-        };
-        let kinds: Vec<c_int> = ps.iter().map(|p| p.kind).collect();
-        let leaves: Vec<c_int> = ps.iter().map(|p| p.leaf).collect();
-        let mut ctx = CubeVerdictCtx {
-            preds,
-            rd,
-            src,
-            unit,
-            err: None,
-        };
-        let res = unsafe {
-            sift_rs_eng_zone_tests_net(
-                kinds.as_ptr(),
-                leaves.as_ptr(),
-                npred,
-                Some(cube_zone_verdict_cb),
-                (&mut ctx as *mut CubeVerdictCtx).cast(),
-            )
-        };
-        if let Some(e) = ctx.err {
-            return Err(e);
-        }
-        unsafe { *out_res = res };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let n = npred.max(0) as usize;
+    let ps = if n > 0 {
+        unsafe { core::slice::from_raw_parts(preds, n) }
+    } else {
+        &[]
+    };
+    let kinds: Vec<c_int> = ps.iter().map(|p| p.kind).collect();
+    let leaves: Vec<c_int> = ps.iter().map(|p| p.leaf).collect();
+    let mut ctx = CubeVerdictCtx {
+        preds,
+        rd,
+        src,
+        unit,
+        err: None,
+    };
+    let res = unsafe {
+        sift_rs_eng_zone_tests_net(
+            kinds.as_ptr(),
+            leaves.as_ptr(),
+            npred,
+            Some(cube_zone_verdict_cb),
+            (&mut ctx as *mut CubeVerdictCtx).cast(),
+        )
+    };
+    if let Some(e) = ctx.err {
+        return Err(e);
+    }
+    unsafe { *out_res = res };
+    Ok(())
 }
 
 /// Evaluates `sift_f1_zone_tests_keep_except` directly in Rust.
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_f1_zone_tests_keep_except(
+pub(crate) unsafe fn sift_rs_f1_zone_tests_keep_except(
     preds: *const SiftF1PredC,
     npred: c_int,
     rd: *const c_void,
     src: *mut c_void,
     unit: *const SiftSrcUnitC,
     out_keep: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut keep = false;
-        for i in 0..(npred.max(0) as usize) {
-            let p = unsafe { &*preds.add(i) };
-            if p.kind == SF1P_NULL {
-                let mut k = false;
-                host_try(|heb| unsafe {
-                    sift_cpg_f1rd_unit_keeps_except(rd, src, unit, p.leaf, &mut k, heb)
-                })?;
-                if k {
-                    keep = true;
-                    break;
-                }
+) -> Result<(), SiftError> {
+    let mut keep = false;
+    for i in 0..(npred.max(0) as usize) {
+        let p = unsafe { &*preds.add(i) };
+        if p.kind == SF1P_NULL {
+            let k = host_out(false, |output, err| unsafe {
+                sift_cpg_f1rd_unit_keeps_except(rd, src, unit, p.leaf, output, err)
+            })?;
+            if k {
+                keep = true;
+                break;
             }
         }
-        unsafe { *out_keep = keep };
-        Ok(())
-    })
+    }
+    unsafe { *out_keep = keep };
+    Ok(())
 }
 
 /// Computes rollup coverage ratio for `sift_f1_rollup_coverage`.
@@ -771,7 +761,7 @@ pub(crate) unsafe fn sift_rs_f1_rollup_coverage(
             return Ok(());
         }
         let mut ratio = 0.0;
-        host_try(|heb| unsafe { sift_cpg_f1_pre_stats_ratio(index, &mut ratio, heb) })?;
+        unsafe { sift_cpg_f1_pre_stats_ratio(index, &mut ratio) }?;
         unsafe { *out_cov = ratio };
         Ok(())
     })

@@ -1,6 +1,8 @@
 //! Zones, pre-aggregates, superunits, and version sections for Format 1
 //! segment writer (`seg_write/summary.c` cutover).
 
+use crate::common::host_out;
+use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -13,8 +15,8 @@ use crate::abi::bm::{
     SIFT_COL_FORMAT_KEYGROUPS, SIFT_COL_FORMAT_KINDS, SIFT_SUPER_MAX_FAN, SUPER_KMAGIC,
     SUPER_MAGIC, SetsHeaderC, SetsLeafC, SiftSectionRefC, SuperHeaderC, VERS_MAGIC, VersHeaderC,
     VersUnitC, ZONES_MAGIC, ZoneArraysC, sift_lst_leaf, sift_lst_nsample, sift_lst_sampled,
-    sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_reset,
-    sift_r3_mcxt_switch, sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
+    sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_switch,
+    sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
 };
 use crate::common::{align8, check_host_st, zero_si};
 use crate::core::{
@@ -254,10 +256,9 @@ unsafe fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, S
         }
     }
     let mut eb = SiftErrBuf::zeroed();
-    let mut cx = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: creates scratch MemoryContext under `w.mcxt`.
-        unsafe { sift_r3_mcxt_create(w.mcxt, c"sift col superunits".as_ptr(), false, &mut cx, eb) }
+    // SAFETY: creates scratch MemoryContext under `w.mcxt`.
+    let cx = host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_r3_mcxt_create(w.mcxt, c"sift col superunits".as_ptr(), false, output, err)
     })?;
 
     let mut cdir = vec![0u64; (nsu as usize) + 1];
@@ -308,10 +309,7 @@ unsafe fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, S
             {
                 cubes.len = before;
             }
-            crate::guard::host_try(|eb| {
-                // SAFETY: resets scratch context after each group.
-                unsafe { sift_r3_mcxt_reset(cx, eb) }
-            })?;
+            unsafe { host_mcxt_reset(cx) }?;
         }
         Ok(())
     })();
@@ -459,8 +457,7 @@ unsafe fn write_blobs(
         }
     }
     // SAFETY: final 8-byte alignment.
-    unsafe { segw_sw_pad8(w.sw) }?;
-    Ok(())
+    unsafe { segw_sw_pad8(w.sw) }
 }
 
 unsafe fn write_pagg(w: &mut ColSegWriter) -> Result<(), SiftError> {
@@ -835,6 +832,5 @@ pub(crate) unsafe fn segw_write_vers(w: &ColSegWriter) -> Result<(), SiftError> 
         check_host_st(st, &eb)?;
     }
     // SAFETY: pads stream to 8 bytes.
-    unsafe { segw_sw_pad8(w.sw) }?;
-    Ok(())
+    unsafe { segw_sw_pad8(w.sw) }
 }

@@ -1,6 +1,6 @@
 //! Live C-ABI cutover for `src/col/f1/wbuf/pending.c`.
 
-use crate::guard::host_try;
+use crate::common::host_out;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -130,11 +130,8 @@ pub unsafe fn sift_rs_cwbuf_pending(
                 }
                 return Ok(());
             }
-            let mut file_oid = 0u32;
-            crate::guard::host_try(|eb| {
-                // SAFETY: maps relfilenumber to OID via `SIFT_HOST_TRY`.
-                unsafe { r3_b_relid_by_filenumber_try(spc, relnum, &mut file_oid, eb) }
-            })?;
+            // SAFETY: maps relfilenumber to OID via `SIFT_HOST_TRY`.
+            let file_oid = unsafe { r3_b_relid_by_filenumber_try(spc, relnum) }?;
             if file_oid != 0 {
                 // SAFETY: `index` and `out` are valid.
                 unsafe {
@@ -143,11 +140,8 @@ pub unsafe fn sift_rs_cwbuf_pending(
                 }
                 return Ok(());
             }
-            let mut exists = false;
-            crate::guard::host_try(|eb| {
-                // SAFETY: checks RELOID syscache via `SIFT_HOST_TRY`.
-                unsafe { r3_b_reloid_exists_try(oid, &mut exists, eb) }
-            })?;
+            // SAFETY: checks RELOID syscache via `SIFT_HOST_TRY`.
+            let exists = unsafe { r3_b_reloid_exists_try(oid) }?;
             if exists {
                 // SAFETY: `index` and `out` are valid.
                 unsafe {
@@ -184,11 +178,8 @@ unsafe fn pend_find(index: *mut c_void) -> Result<Option<usize>, SiftError> {
             (p.index, p.tablespace, p.loc.rel_number)
         });
         if slot_oid == oid {
-            let mut file_oid = 0u32;
-            crate::guard::host_try(|eb| {
-                // SAFETY: maps relfilenumber via `SIFT_HOST_TRY`.
-                unsafe { r3_b_relid_by_filenumber_try(slot_spc, slot_relnum, &mut file_oid, eb) }
-            })?;
+            // SAFETY: maps relfilenumber via `SIFT_HOST_TRY`.
+            let file_oid = unsafe { r3_b_relid_by_filenumber_try(slot_spc, slot_relnum) }?;
             if file_oid == 0 {
                 PEND.with(|cell| {
                     let mut st = cell.borrow_mut();
@@ -270,10 +261,8 @@ unsafe fn pend_flush_slot(index: *mut c_void, slot_idx: usize) -> Result<bool, S
         res
     });
 
-    crate::guard::host_try(|eb| {
-        // SAFETY: optional assert check of heap slots via `SIFT_HOST_TRY`.
-        unsafe { r3_b_pend_check_slots_try(index, rows.as_ptr(), rows.len(), eb) }
-    })?;
+    // SAFETY: optional assert check of heap slots via `SIFT_HOST_TRY`.
+    unsafe { r3_b_pend_check_slots_try(index, rows.as_ptr(), rows.len()) }?;
     // SAFETY: flags overflow/jnull bits on directory entry.
     unsafe { wbuf_flag_overflow_impl(index, &mut h, ovf, jnull)? };
 
@@ -402,26 +391,21 @@ unsafe fn pend_flush_slot(index: *mut c_void, slot_idx: usize) -> Result<bool, S
                 room -= recsize(r.len);
                 end += PEND_HEAD + r.stored;
             }
-            let mut tail: u32 = 0;
-            crate::guard::host_try(|eb| {
-                // SAFETY: writes batch to locked `tailbuf` as one generic WAL record via `SIFT_HOST_TRY`.
-                unsafe {
-                    r3_b_pend_write_batch_try(
-                        index,
-                        tailbuf,
-                        wbuf_hs(h.format),
-                        batch_tids.as_ptr(),
-                        batch_flags.as_ptr(),
-                        batch_pays.as_ptr(),
-                        batch_lens.as_ptr(),
-                        batch_keys.as_ptr(),
-                        has_keys,
-                        batch_tids.len() as c_int,
-                        &mut tail,
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: writes batch to locked `tailbuf` as one generic WAL record via `SIFT_HOST_TRY`.
+            let tail = unsafe {
+                r3_b_pend_write_batch_try(
+                    index,
+                    tailbuf,
+                    wbuf_hs(h.format),
+                    batch_tids.as_ptr(),
+                    batch_flags.as_ptr(),
+                    batch_pays.as_ptr(),
+                    batch_lens.as_ptr(),
+                    batch_keys.as_ptr(),
+                    has_keys,
+                    batch_tids.len() as c_int,
+                )
+            }?;
             h.tail[lane as usize] = tail;
             cur = end;
         }
@@ -622,10 +606,9 @@ pub(crate) unsafe fn wbuf_count_rows_impl(
     })?;
     let mut n: u64 = 0;
     while !first_only || n == 0 {
-        let mut has = false;
         // SAFETY: steps lane iterator via `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe {
-            r3_b_lane_iter_next_try(&mut it, page.as_mut_ptr(), hs, &mut has, eb)
+        let has = host_out(false, |output, err| unsafe {
+            r3_b_lane_iter_next_try(&mut it, page.as_mut_ptr(), hs, output, err)
         })?;
         if !has {
             break;
@@ -726,21 +709,18 @@ pub unsafe fn sift_rs_cwbuf_seal_vacuum(
         unsafe { wbuf_flush_for_read_impl(index)? };
         // SAFETY: `index` is valid.
         let lim = (unsafe { wbuf_limit_pages(index) } / 4).max((2 * SIFT_LANES) as u32);
-        let mut seg_gen: u64 = 0;
-        crate::guard::host_try(|eb| {
-            // SAFETY: seals lane by page threshold via `SIFT_HOST_TRY`.
-            unsafe {
-                r3_b_lane_seal_try(
-                    index,
-                    false,
-                    wbuf_hs(format),
-                    format,
-                    lim,
-                    false,
-                    &mut seg_gen,
-                    eb,
-                )
-            }
+        // SAFETY: seals lane by page threshold via `SIFT_HOST_TRY`.
+        let mut seg_gen: u64 = host_out(0, |output, err| unsafe {
+            r3_b_lane_seal_try(
+                index,
+                false,
+                wbuf_hs(format),
+                format,
+                lim,
+                false,
+                output,
+                err,
+            )
         })?;
         if seg_gen == 0 {
             crate::guard::host_try(|eb| {

@@ -419,97 +419,94 @@ pub unsafe fn sift_rs_col_zone_rows(
     desc: bool,
     want: u64,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `src` points to a valid `SiftColSource`.
-        let (cols, nseg, seg_arr, nmem, mem_arr) = unsafe {
-            let sp = &*(src as *const SiftColSourceC);
-            (
-                (*sp.schema).cols,
-                sp.nseg as usize,
-                sp.seg as *const ColCursorC,
-                sp.nmem as usize,
-                sp.mem,
-            )
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `src` points to a valid `SiftColSource`.
+    let (cols, nseg, seg_arr, nmem, mem_arr) = unsafe {
+        let sp = &*(src as *const SiftColSourceC);
+        (
+            (*sp.schema).cols,
+            sp.nseg as usize,
+            sp.seg as *const ColCursorC,
+            sp.nmem as usize,
+            sp.mem,
+        )
+    };
+    // SAFETY: `cols.add` is valid and within bounds per caller contract.
+    let ranked = unsafe { (*cols.add(col as usize)).store } == SIFT_COLS_INT;
+    let nt = ntests.max(0) as usize;
+    let mut zu = Vec::<(i64, i64, u32)>::new();
+    let mut rows: u64 = 0;
+    for i in 0..nseg {
+        // SAFETY: `seg_arr[i]` is valid.
+        let seg = unsafe { (*seg_arr.add(i)).seg };
+        // SAFETY: `seg` points to a valid `SiftColSegment`.
+        let (nsb, sbdir) = unsafe {
+            let sg = &*(seg as *const SiftColSegmentC);
+            (sg.nsb, sg.sbdir)
         };
-        // SAFETY: `cols.add` is valid and within bounds per caller contract.
-        let ranked = unsafe { (*cols.add(col as usize)).store } == SIFT_COLS_INT;
-        let nt = ntests.max(0) as usize;
-        let mut zu = Vec::<(i64, i64, u32)>::new();
-        let mut rows: u64 = 0;
-        for i in 0..nseg {
-            // SAFETY: `seg_arr[i]` is valid.
-            let seg = unsafe { (*seg_arr.add(i)).seg };
-            // SAFETY: `seg` points to a valid `SiftColSegment`.
-            let (nsb, sbdir) = unsafe {
-                let sg = &*(seg as *const SiftColSegmentC);
-                (sg.nsb, sg.sbdir)
-            };
-            for u in 0..nsb {
-                let mut kept = true;
-                for ti in 0..nt {
-                    // SAFETY: `tests[ti]` is valid.
-                    let tt = unsafe { &*tests.add(ti) };
-                    // SAFETY: `cols.add` is valid and within bounds per caller contract.
-                    if unsafe { (*cols.add(tt.col as usize)).store } != SIFT_COLS_INT {
-                        continue;
-                    }
-                    // SAFETY: zero-init `SiftCZoneC`.
-                    let mut z: SiftCZoneC = unsafe { core::mem::zeroed() };
-                    // SAFETY: queries zone via `SIFT_HOST_TRY`.
-                    host_try(|eb| unsafe { r3_a_cseg_zone_try(seg, tt.col, u, &mut z, eb) })?;
-                    let mut hit = tt.nvals == 0;
-                    for vi in 0..(tt.nvals.max(0) as usize) {
-                        if tt.vals[vi] >= z.min && tt.vals[vi] <= z.max {
-                            hit = true;
-                            break;
-                        }
-                    }
-                    if !(hit && z.min <= tt.hi && z.max >= tt.lo) {
-                        kept = false;
-                        break;
-                    }
-                }
-                if !kept {
+        for u in 0..nsb {
+            let mut kept = true;
+            for ti in 0..nt {
+                // SAFETY: `tests[ti]` is valid.
+                let tt = unsafe { &*tests.add(ti) };
+                // SAFETY: `cols.add` is valid and within bounds per caller contract.
+                if unsafe { (*cols.add(tt.col as usize)).store } != SIFT_COLS_INT {
                     continue;
                 }
                 // SAFETY: zero-init `SiftCZoneC`.
                 let mut z: SiftCZoneC = unsafe { core::mem::zeroed() };
-                // SAFETY: queries sort-column zone via `SIFT_HOST_TRY`.
-                host_try(|eb| unsafe { r3_a_cseg_zone_try(seg, col, u, &mut z, eb) })?;
-                // SAFETY: `u < nsb`.
-                let urows = unsafe { (*sbdir.add(u as usize)).nrows };
-                if z.nvals == 0 || !ranked {
-                    rows += u64::from(urows);
-                } else {
-                    let lo_v = if desc { !z.max } else { z.min };
-                    let hi_v = if desc { !z.min } else { z.max };
-                    zu.push((lo_v, hi_v, urows));
+                // SAFETY: queries zone via `SIFT_HOST_TRY`.
+                host_try(|eb| unsafe { r3_a_cseg_zone_try(seg, tt.col, u, &mut z, eb) })?;
+                let mut hit = tt.nvals == 0;
+                for vi in 0..(tt.nvals.max(0) as usize) {
+                    if tt.vals[vi] >= z.min && tt.vals[vi] <= z.max {
+                        hit = true;
+                        break;
+                    }
+                }
+                if !(hit && z.min <= tt.hi && z.max >= tt.lo) {
+                    kept = false;
+                    break;
                 }
             }
-        }
-        zu.sort_by_key(|&(_, hi_v, _)| hi_v);
-        let mut before: u64 = 0;
-        let mut cut = i64::MAX;
-        for &(_, hi_v, urows) in &zu {
-            if before >= want {
-                break;
+            if !kept {
+                continue;
             }
-            before += u64::from(urows);
-            cut = hi_v;
-        }
-        for &(lo_v, _, urows) in &zu {
-            if before < want || lo_v <= cut {
+            // SAFETY: zero-init `SiftCZoneC`.
+            let mut z: SiftCZoneC = unsafe { core::mem::zeroed() };
+            // SAFETY: queries sort-column zone via `SIFT_HOST_TRY`.
+            host_try(|eb| unsafe { r3_a_cseg_zone_try(seg, col, u, &mut z, eb) })?;
+            // SAFETY: `u < nsb`.
+            let urows = unsafe { (*sbdir.add(u as usize)).nrows };
+            if z.nvals == 0 || !ranked {
                 rows += u64::from(urows);
+            } else {
+                let lo_v = if desc { !z.max } else { z.min };
+                let hi_v = if desc { !z.min } else { z.max };
+                zu.push((lo_v, hi_v, urows));
             }
         }
-        for i in 0..nmem {
-            // SAFETY: `mem_arr[i].b` is valid.
-            rows += u64::from(unsafe { (*(*mem_arr.add(i)).b).nrows });
+    }
+    zu.sort_by_key(|&(_, hi_v, _)| hi_v);
+    let mut before: u64 = 0;
+    let mut cut = i64::MAX;
+    for &(_, hi_v, urows) in &zu {
+        if before >= want {
+            break;
         }
-        // SAFETY: `out` is valid.
-        unsafe { *out = rows };
-        Ok(())
-    })
+        before += u64::from(urows);
+        cut = hi_v;
+    }
+    for &(lo_v, _, urows) in &zu {
+        if before < want || lo_v <= cut {
+            rows += u64::from(urows);
+        }
+    }
+    for i in 0..nmem {
+        // SAFETY: `mem_arr[i].b` is valid.
+        rows += u64::from(unsafe { (*(*mem_arr.add(i)).b).nrows });
+    }
+    // SAFETY: `out` is valid.
+    unsafe { *out = rows };
+    Ok(())
 }

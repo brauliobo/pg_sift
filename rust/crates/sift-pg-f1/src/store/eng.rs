@@ -56,20 +56,10 @@ pub(crate) mod prelude {
     pub(crate) use sift_pg_core::sys::root::range::{SiftBound, sift_bound_cmp};
     pub(crate) use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_vec;
 }
-#[allow(unused_imports)]
 use self::prelude::*;
+use sift_pg_base::pg::frame::pg_rs_call_out;
 
-#[allow(unused_imports)]
-pub(crate) use crate::store::eng_tbl::pred_keys_cb;
-#[allow(unused_imports)]
-pub(crate) use crate::store::eng_tbl::{
-    sift_col_key_range, sift_col_key_range_by, sift_col_maint_tick, sift_col_track_made,
-    sift_col_track_made_before, sift_f1_card_leaf, sift_f1_card_view, sift_f1_idx_key_leaf,
-    sift_f1_idx_preagg, sift_f1_src_bridge_begin, sift_f1_src_bridge_narrow,
-    sift_f1_src_bridge_unit, sift_f1_src_vet, sift_rs_f1_pg_cb, sift_rs_f1_tbl_cost_cb,
-    sift_tbl_load_vblock_in, sift_tbl_lock_page, sift_tbl_net_refresh, sift_tbl_seg_load,
-    tbl_seg_load_rs, wbuf_xst_of,
-};
+pub(crate) use crate::store::eng_tbl::tbl_seg_load_rs;
 
 pub(crate) const F1_SLICE_POINTS: usize = 8;
 pub(crate) const SIFT_XSTAMP_OPEN_MAX: usize = 64;
@@ -275,13 +265,11 @@ pub unsafe fn sift_dirpart_arrange(
     n: c_int,
     parts: *mut *mut CSiftDirPart,
 ) -> c_int {
-    let mut ng = 0;
     unsafe {
-        pg_rs_call(index, |eb| {
-            dirpart_arrange_rs(index, e, segs, n, parts, &mut ng, eb)
+        pg_rs_call_out(index, 0, |ng, eb| {
+            dirpart_arrange_rs(index, e, segs, n, parts, ng, eb)
         })
-    };
-    ng
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -320,9 +308,7 @@ pub unsafe extern "C" fn sift_dir_parts_read(
 /* ---- 3. Key-cut order bounds & unit aim (`col/f1/order/bound.h`) ---- */
 
 pub(crate) fn cseg_meta_query(seg: *mut c_void) -> (*mut c_void, *mut c_int, u32, i32, usize) {
-    let mut a = SiftF1PgArgs::default();
-    a.n[0] = 15;
-    a.p[0] = seg;
+    let mut a = SiftF1PgArgs::sub(15).p(0, seg);
     pg_query(7, &mut a);
     (
         a.p[1],
@@ -340,12 +326,11 @@ pub(crate) fn cseg_zone_rs(
     z: &mut CSiftCZone,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF1PgArgs::default();
-    a.n[0] = 3;
-    a.p[0] = seg;
-    a.p[1] = ptr::from_mut(z).cast();
-    a.i[0] = i64::from(col);
-    a.n[1] = u;
+    let mut a = SiftF1PgArgs::sub(3)
+        .p(0, seg)
+        .p(1, ptr::from_mut(z).cast())
+        .i(0, i64::from(col))
+        .n(1, u);
     pg_op(18, &mut a, err)
 }
 
@@ -359,10 +344,9 @@ pub unsafe extern "C" fn sift_colk_segment_bound(
     let mut found = false;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut ca = SiftF1PgArgs::default();
-            ca.n[0] = 1;
-            ca.p[0] = current_mcxt();
-            ca.p[1] = c"sift_col segment bound".as_ptr().cast_mut().cast();
+            let mut ca = SiftF1PgArgs::sub(1)
+                .p(0, current_mcxt())
+                .p(1, c"sift_col segment bound".as_ptr().cast_mut().cast());
             crate::try_status!(pg_op(18, &mut ca, eb));
             let cx = ca.p[2];
             let mut ctx = OrderCtxC {
@@ -380,12 +364,11 @@ pub unsafe extern "C" fn sift_colk_segment_bound(
                     break;
                 }
                 let u = if last { nsb - 1 - i } else { i };
-                let mut da = SiftF1PgArgs::default();
-                da.n[0] = 2;
-                da.p[0] = seg;
-                da.p[1] = want.as_ptr().cast_mut().cast();
-                da.p[2] = b.cast();
-                da.n[1] = u;
+                let mut da = SiftF1PgArgs::sub(2)
+                    .p(0, seg)
+                    .p(1, want.as_ptr().cast_mut().cast())
+                    .p(2, b.cast())
+                    .n(1, u);
                 let st = pg_op(18, &mut da, eb);
                 if !st.is_ok() {
                     MemoryContextDelete(cx);
@@ -489,10 +472,7 @@ pub unsafe extern "C" fn sift_colk_slice_bounds(
                 let seg = *segs.add(i);
                 let (schema, _, nsb, _, _) = cseg_meta_query(seg);
                 for u in 0..nsb {
-                    let mut ra = SiftF1PgArgs::default();
-                    ra.n[0] = 16;
-                    ra.p[0] = seg;
-                    ra.n[2] = u;
+                    let mut ra = SiftF1PgArgs::sub(16).p(0, seg).n(2, u);
                     pg_query(7, &mut ra);
                     let rows = ra.n[1];
                     let b = &mut *bk.add(cnt);
@@ -511,11 +491,10 @@ pub unsafe extern "C" fn sift_colk_slice_bounds(
                         crate::try_status!(cseg_zone_rs(seg, col_idx, u, &mut z, eb));
                         b.nul[t] = z.nnull >= z.nvals;
                         if !b.nul[t] {
-                            let mut ka = SiftF1PgArgs::default();
-                            ka.n[0] = 17;
-                            ka.p[0] = schema;
-                            ka.n[1] = col_idx as u32;
-                            ka.i[1] = z.min;
+                            let mut ka = SiftF1PgArgs::sub(17)
+                                .p(0, schema)
+                                .n(1, col_idx as u32)
+                                .i(1, z.min);
                             pg_query(7, &mut ka);
                             b.k[t] = ka.i[0];
                             ka.i[1] = z.max;
@@ -592,11 +571,10 @@ pub unsafe extern "C" fn sift_colk_unit_head(
                 let col_idx = *(*ctx).leaf.add(t);
                 let mut z = CSiftCZone::default();
                 crate::try_status!(cseg_zone_rs(seg, col_idx, u, &mut z, eb));
-                let mut ka = SiftF1PgArgs::default();
-                ka.n[0] = 17;
-                ka.p[0] = schema;
-                ka.n[1] = col_idx as u32;
-                ka.i[1] = z.min;
+                let mut ka = SiftF1PgArgs::sub(17)
+                    .p(0, schema)
+                    .n(1, col_idx as u32)
+                    .i(1, z.min);
                 pg_query(7, &mut ka);
                 bounded = ka.n[2] as u8 != SIFT_COLS_STR
                     && (z.flags & (SIFT_COLZ_OVERFLOW | SIFT_COLZ_INLINE | SIFT_COLZ_NAN)) == 0;
@@ -622,9 +600,7 @@ pub unsafe extern "C" fn sift_colk_aim_rows(index: *mut c_void) -> u32 {
         let indrelid = rel_info(index).indrelid;
         unsafe {
             pg_rs_call(index, |eb| {
-                let mut sa = SiftF1PgArgs::default();
-                sa.n[0] = 0;
-                sa.n[1] = indrelid;
+                let mut sa = SiftF1PgArgs::sub(0).n(1, indrelid);
                 let st = pg_op(18, &mut sa, eb);
                 if st.is_ok() && sa.b[0] {
                     let relpages = sa.i[0] as i32;
@@ -650,9 +626,7 @@ pub unsafe extern "C" fn sift_colk_heap_sbs(index: *mut c_void) -> u64 {
     let mut sbs = 0u64;
     unsafe {
         pg_rs_call(index, |eb| {
-            let mut sa = SiftF1PgArgs::default();
-            sa.n[0] = 0;
-            sa.n[1] = indrelid;
+            let mut sa = SiftF1PgArgs::sub(0).n(1, indrelid);
             let st = pg_op(18, &mut sa, eb);
             if st.is_ok() && sa.b[0] {
                 sbs = (sa.i[0] as i32).max(0) as u64 / sb_pages;
@@ -704,10 +678,9 @@ pub unsafe extern "C" fn sift_col_unit_net_rows(unit: *const SiftColUnitC) -> c_
     let mut res = -1;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut a = SiftF1PgArgs::default();
-            a.n[0] = 11;
-            a.p[0] = unit.cast_mut().cast();
-            a.b[2] = false;
+            let mut a = SiftF1PgArgs::sub(11)
+                .p(0, unit.cast_mut().cast())
+                .b(2, false);
             let st = pg_op(19, &mut a, eb);
             if !st.is_ok() || a.b[0] {
                 return st;
@@ -732,9 +705,7 @@ pub unsafe fn sift_col_unit_net_dead(unit: *const SiftColUnitC) -> u32 {
     let mut nd = 0u32;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut a = SiftF1PgArgs::default();
-            a.n[0] = 11;
-            a.p[0] = unit.cast_mut().cast();
+            let mut a = SiftF1PgArgs::sub(11).p(0, unit.cast_mut().cast());
             let st = pg_op(19, &mut a, eb);
             if st.is_ok() {
                 nd = a.n[2];
@@ -757,19 +728,13 @@ pub unsafe extern "C" fn sift_f1_tbl_owns(relid: u32) -> bool {
             if !is_tbl {
                 return SiftStatus::Ok;
             }
-            let mut oa = SiftF1PgArgs::default();
-            oa.n[0] = 20;
-            oa.n[1] = relid;
-            oa.i[0] = STORE_ACCESS_SHARE_LOCK;
+            let mut oa = SiftF1PgArgs::sub(20)
+                .n(1, relid)
+                .i(0, STORE_ACCESS_SHARE_LOCK);
             crate::try_status!(pg_op(18, &mut oa, eb));
-            let mut ma = SiftF1PgArgs::default();
-            ma.n[0] = 22;
-            ma.p[0] = oa.p[1];
+            let mut ma = SiftF1PgArgs::sub(22).p(0, oa.p[1]);
             let st = pg_op(18, &mut ma, eb);
-            let mut ca = SiftF1PgArgs::default();
-            ca.n[0] = 21;
-            ca.p[0] = oa.p[1];
-            ca.i[0] = STORE_NO_LOCK;
+            let mut ca = SiftF1PgArgs::sub(21).p(0, oa.p[1]).i(0, STORE_NO_LOCK);
             let _ = pg_op(18, &mut ca, eb);
             if st.is_ok() {
                 owns = ma.n[1] == u32::from(SIFT_FORMAT_MAJOR);
@@ -798,10 +763,9 @@ pub unsafe extern "C" fn sift_f1_rel_open(relid: u32, is_table: bool) -> SiftF1R
             if is_table {
                 r.heap = r.rel;
             } else {
-                let mut ha = SiftF1PgArgs::default();
-                ha.n[0] = 20;
-                ha.n[1] = rel_info(r.rel).indrelid;
-                ha.i[0] = STORE_ACCESS_SHARE_LOCK;
+                let mut ha = SiftF1PgArgs::sub(20)
+                    .n(1, rel_info(r.rel).indrelid)
+                    .i(0, STORE_ACCESS_SHARE_LOCK);
                 crate::try_status!(pg_op(18, &mut ha, eb));
                 r.heap = ha.p[1];
             }
@@ -817,16 +781,10 @@ pub unsafe extern "C" fn sift_f1_rel_close(r: *const SiftF1RelC) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             if rr.heap != rr.rel {
-                let mut ca = SiftF1PgArgs::default();
-                ca.n[0] = 21;
-                ca.p[0] = rr.heap;
-                ca.i[0] = STORE_NO_LOCK;
+                let mut ca = SiftF1PgArgs::sub(21).p(0, rr.heap).i(0, STORE_NO_LOCK);
                 let _ = pg_op(18, &mut ca, eb);
             }
-            let mut ca = SiftF1PgArgs::default();
-            ca.n[0] = 21;
-            ca.p[0] = rr.rel;
-            ca.i[0] = STORE_NO_LOCK;
+            let mut ca = SiftF1PgArgs::sub(21).p(0, rr.rel).i(0, STORE_NO_LOCK);
             pg_op(18, &mut ca, eb)
         });
     }

@@ -7,7 +7,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::amscan::{r3_d_add_ordered_paths_pg_try, r3_d_scan_init_pg};
 use crate::core::store_card::SiftColZonesC;
-use crate::guard::host_try;
 use crate::seg::SiftColLeafStatsC;
 
 pub const COL_SCAN_FIXED: f64 = 24.0;
@@ -390,16 +389,15 @@ fn compute_point_kept(
             && (l.gord_rows > l.gord_grp_rows || gcover > 0.0)
         {
             let mut rsel = 1.0f64;
-            host_try(|heb| unsafe {
+            unsafe {
                 sift_cpg_amcost_range_sel(
                     root,
                     path,
                     ranges.as_ptr(),
                     ranges.len() as c_int,
                     &mut rsel,
-                    heb,
                 )
-            })?;
+            }?;
             let rows = rsel * inp.rel_tuples;
             let cover = ((l.gord_rows - l.gord_grp_rows) / inp.rel_tuples.max(1.0))
                 .min(1.0)
@@ -471,7 +469,7 @@ pub unsafe fn sift_rs_col_amcostestimate(
             first: ptr::null(),
             quals: ptr::null(),
         };
-        host_try(|heb| unsafe { sift_cpg_amcost_extract(root, path, loop_count, &mut inp, heb) })?;
+        unsafe { sift_cpg_amcost_extract(root, path, loop_count, &mut inp) }?;
         if inp.skip_stale {
             unsafe {
                 *startup = 1.0e10;

@@ -1,5 +1,6 @@
 //! Live C-ABI cutover for `src/col/f1/scan/prune_point.c`.
 
+use crate::common::host_out;
 use crate::wbuf::core_wbuf::corrupt_index;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
@@ -223,10 +224,9 @@ unsafe fn emit_tids(
         // SAFETY: checks `keep` and `dirty` when emitting.
         let clean =
             if emit && unsafe { bit_test(keep, u) } && !(c.others && run_len > SIFT_CTID_FILTER) {
-                let mut dirty = false;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: queries liveness via `SIFT_HOST_TRY`.
-                    unsafe { r3_c_cseg_dirty_try(seg, u, &mut dirty, eb) }
+                // SAFETY: queries liveness via `SIFT_HOST_TRY`.
+                let dirty = host_out(false, |output, err| unsafe {
+                    r3_c_cseg_dirty_try(seg, u, output, err)
                 })?;
                 !dirty
             } else {
@@ -315,10 +315,9 @@ unsafe fn prune_point_tids(
     }
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `keep_some`.
     if emit && (flags & SIFT_COLO_POINT_LAZY) != 0 && !c.others && unsafe { keep_some(nsb, keep) } {
-        let mut ps: *mut c_void = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: opens point stream via `SIFT_HOST_TRY`.
-            unsafe { r3_c_cseg_point_stream_open_try(seg, col, keys.as_ptr(), nkeys, &mut ps, eb) }
+        // SAFETY: opens point stream via `SIFT_HOST_TRY`.
+        let ps: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+            r3_c_cseg_point_stream_open_try(seg, col, keys.as_ptr(), nkeys, output, err)
         })?;
         if !ps.is_null() {
             c.ps = ps;
@@ -343,22 +342,19 @@ unsafe fn prune_point_tids(
         let res = (|| -> Result<Option<(*mut u64, u32)>, SiftError> {
             let mut tids_out: *mut u64 = ptr::null_mut();
             let mut n_out: u32 = 0;
-            let mut found = false;
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads point TIDs via `SIFT_HOST_TRY`.
-                unsafe {
-                    r3_c_cseg_point_tids_try(
-                        seg,
-                        col,
-                        keys.as_ptr(),
-                        nkeys,
-                        keep,
-                        &mut tids_out,
-                        &mut n_out,
-                        &mut found,
-                        eb,
-                    )
-                }
+            // SAFETY: reads point TIDs via `SIFT_HOST_TRY`.
+            let found = host_out(false, |output, err| unsafe {
+                r3_c_cseg_point_tids_try(
+                    seg,
+                    col,
+                    keys.as_ptr(),
+                    nkeys,
+                    keep,
+                    &mut tids_out,
+                    &mut n_out,
+                    output,
+                    err,
+                )
             })?;
             if !found {
                 return Ok(None);
@@ -543,8 +539,9 @@ pub(super) unsafe fn prune_gorder_tids_with(
     };
     let mut tids: *mut u64 = ptr::null_mut();
     let mut n: u32 = 0;
-    let mut ok = false;
-    crate::guard::host_try(|eb| primary(limit, &mut tids, &mut n, &mut ok, eb))?;
+    let mut ok = host_out(false, |output, err| {
+        primary(limit, &mut tids, &mut n, output, err)
+    })?;
     if !ok {
         crate::guard::host_try(|eb| fallback(limit, &mut tids, &mut n, &mut ok, eb))?;
     }

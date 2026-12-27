@@ -1,4 +1,3 @@
-#![allow(unused_imports, dead_code)]
 //! Rust orchestration for Format 1 maintenance ops (`sift_cpg_mnt_op`,
 //! `sift_cpg_mnt_*` callbacks, `sift_col_dv_settle_*`, `sift_col_net_write`,
 //! `r3_rebaseline_step`, `sift_rs_maint_worker_step`) moved out of `f1_pg_maint.c`
@@ -9,74 +8,48 @@ use core::mem::size_of;
 use core::ptr;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::abi::bm::{SIFT_SCOPE_MAX, SIFT_SEG_IMMUTABLE};
+use crate::abi::bm::SIFT_SCOPE_MAX;
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
-    CpgCall, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_index_close, sift_cpg_lock_page,
-    sift_cpg_log_maint, sift_cpg_maint_lock, sift_cpg_maint_unlock, sift_cpg_mcxt_create,
-    sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_mem_budget, sift_cpg_now_ts,
-    sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_close, sift_cpg_rel_indrelid,
-    sift_cpg_rel_nblocks, sift_cpg_rel_oid, sift_cpg_rel_open, sift_cpg_table_close,
-    sift_cpg_table_open, sift_cpg_wt_begin, sift_cpg_wt_finish, sift_cpg_xid_state,
-    sift_host_pg_mcxt_delete,
+    CpgCall, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_index_close, sift_cpg_log_maint,
+    sift_cpg_maint_lock, sift_cpg_maint_unlock, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
+    sift_cpg_mcxt_switch, sift_cpg_mem_budget, sift_cpg_now_ts, sift_cpg_palloc,
+    sift_cpg_rel_close, sift_cpg_rel_indrelid, sift_cpg_rel_nblocks, sift_cpg_rel_open,
+    sift_cpg_table_close, sift_cpg_table_open, sift_cpg_wt_begin, sift_cpg_wt_finish,
 };
-use crate::core::SiftColBatchC;
 use crate::core::batch::sift_cbatch_create;
-use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_chunk};
-use crate::core::xstamp::{SiftXStampC, SiftXWaitC};
-use crate::dml::tomb_dv::{sift_dv_decode, sift_dv_or_bits, sift_dv_rekey_slots, sift_dv_rows};
-use crate::keycols::report::sift_rs_col_pagg_rewrite;
 use crate::leaf::maintenance_callbacks::{b2_op, b2_q, seg_set_xstamp_entry, seg_xstamp_of_entry};
-use crate::leaf::segment_callbacks::{
-    sift_r3_dir_segs, sift_r3_dir_segs_raw_ptr, sift_r3_sw_begin, sift_r3_sw_finish,
-    sift_r3_sw_write, sift_r3_wt_write_seghdr,
-};
-use crate::maint::dv_net_orch::{
-    sift_rs_dv_settle_free, sift_rs_dv_settle_new, sift_rs_dv_settle_rec_keys,
-    sift_rs_dv_settle_rec_live, sift_rs_net_split_extents,
-};
-use crate::maint::fold::{sift_rs_col_fold_due, sift_rs_col_fold_marks};
+use crate::leaf::segment_callbacks::sift_r3_dir_segs;
 use crate::maint::inspect_orch::R3ExtRowC;
-use crate::maint::merge_driver::{
-    sift_rs_maint_rewrite_due_idx, sift_rs_maint_wbuf_read_due_idx,
-    sift_rs_maint_wbuf_share_due_idx,
-};
-use crate::maint::merge_step::{sift_rs_maint_merge_next, sift_rs_maint_scope_merge_step};
+use crate::maint::merge_driver::sift_rs_maint_rewrite_due_idx;
+use crate::maint::merge_step::sift_rs_maint_scope_merge_step;
 use crate::maint::scope_refill::{
     sift_rs_maint_scope_refill, sift_rs_maint_scope_run_add, sift_rs_maint_scope_run_batch,
     sift_rs_maint_scope_run_begin, sift_rs_maint_scope_run_end, sift_rs_maint_scope_run_write_wrap,
 };
 use crate::maint::sql_worker::PromotePrepC;
-use crate::maint::{maint_part_kb, sift_col_unit_floor};
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::am::sift_col_format_minor;
 use crate::scope::SiftScopeStampsC;
 use crate::scope::fill::sift_scope_fill_stamps;
 use crate::scope::floor_sample::sift_rs_scope_floor_lower;
-use crate::seg::SiftColSegmentC;
-use crate::seg::net_exports::{sift_rs_cseg_net_finish, sift_rs_cseg_net_pages};
 use crate::seg::seg_core_exports::sift_rs_col_dir_read;
 use crate::store::eng::{sift_xstamp_make, sift_xstamp_settle};
 use crate::table::col::api::SiftColSchema;
-use crate::table::col::gorder::StringInfoDataC;
-use crate::track::SiftTombC;
 use crate::track::drop::sift_rs_col_track_clean_orphans;
 use crate::track::track::{
     sift_rs_col_track_rearm, sift_rs_col_track_rearmable, sift_rs_col_track_rebaseline,
 };
 use crate::wbuf::arena::sift_rs_cwbuf_arena_drop;
 use crate::wbuf::lookup::{sift_rs_cwbuf_pages, sift_rs_cwbuf_summary};
-use crate::wbuf::pending::{sift_rs_cwbuf_flag_sealed, sift_rs_cwbuf_seal};
+use crate::wbuf::pending::sift_rs_cwbuf_flag_sealed;
 use crate::wbuf::stream::{
-    SiftCWbufStreamC, sift_cwbuf_stream_batches, sift_cwbuf_stream_rows,
-    sift_rs_cwbuf_stream_close, sift_rs_cwbuf_stream_next, sift_rs_cwbuf_stream_open,
-    sift_rs_cwbuf_stream_rewind,
+    sift_cwbuf_stream_batches, sift_cwbuf_stream_rows, sift_rs_cwbuf_stream_close,
+    sift_rs_cwbuf_stream_next, sift_rs_cwbuf_stream_open, sift_rs_cwbuf_stream_rewind,
 };
-use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_core::sys::root::extent::SiftExtent;
-use sift_pg_core::sys::root::range::{SiftBound, sift_bound_clear, sift_bound_pack};
 
 use super::maintenance_hooks::*;
 
@@ -345,8 +318,7 @@ pub(super) unsafe fn mnt_op_track_step(cr: &mut CpgCall, eb: *mut SiftErrBuf) ->
     let index = cr.p[0];
     let start = unsafe { sift_cpg_now_ts() };
     let mut step = 0i64; // SIFT_MSTEP_DONE
-    let mut q = CpgCall::default();
-    q.p[0] = index;
+    let mut q = CpgCall::default().p(0, index);
     let in_rec = unsafe { b2_q(1, &mut q) != 0 };
     unsafe { b2_q(21, &mut q) };
     let ready = q.b[0] && unsafe { b2_q(5, &mut q) != 0 && b2_q(4, &mut q) != 0 };
@@ -428,15 +400,14 @@ pub(super) unsafe fn mnt_op_worker_run(cr: &mut CpgCall, eb: *mut SiftErrBuf) ->
     let oid_s = CString::new(format!("{indexoid}")).unwrap_or_default();
     let mut name: *const c_char = oid_s.as_ptr();
     if kind == 2 {
-        let mut wc = CpgCall::default();
-        wc.p[1] = cx.cast();
-        wc.p[2] = (&raw mut name).cast();
-        wc.u[0] = u64::from(indexoid);
-        wc.i[1] = 2;
+        let mut wc = CpgCall::default()
+            .p(1, cx.cast())
+            .p(2, (&raw mut name).cast())
+            .u(0, u64::from(indexoid))
+            .i(1, 2);
         return unsafe { b2_op(69, &mut wc, eb) };
     }
-    let mut sc = CpgCall::default();
-    sc.u[0] = u64::from(indexoid);
+    let mut sc = CpgCall::default().u(0, u64::from(indexoid));
     sc.i[1] = if kind == 1 { 3 } else { 2 }; // SIFT_WK_COL_READ_PROMOTE / SIFT_WK_COL_MAINT
     let st = unsafe { b2_op(41, &mut sc, eb) };
     if st != SiftStatus::Ok || sc.u[0] == 0 {
@@ -452,9 +423,7 @@ pub(super) unsafe fn mnt_op_worker_run(cr: &mut CpgCall, eb: *mut SiftErrBuf) ->
         i[1] = i64::from(kind)
     );
     if wc.u[0] == 0 {
-        let mut stc = CpgCall::default();
-        stc.u[0] = u64::from(indexoid);
-        stc.i[1] = start;
+        let mut stc = CpgCall::default().u(0, u64::from(indexoid)).i(1, start);
         return unsafe { b2_op(42, &mut stc, eb) };
     }
     SiftStatus::Ok
@@ -534,8 +503,7 @@ pub(super) unsafe fn mnt_op_sql_worker(
                 let (_, rc) = crate::f1_cpg_op!(b2_op, 93, eb, p[0] = index);
                 let (_, tc) = crate::f1_cpg_op!(b2_op, 96, eb, p[0] = heap);
                 let env = crate::f1_cpg_q!(b2_q, 19);
-                let mut q = CpgCall::default();
-                q.p[0] = index;
+                let mut q = CpgCall::default().p(0, index);
                 cr.p[1] = rc.u[0] as usize as *mut c_void;
                 cr.u[0] = u64::from(heapoid);
                 let mq = crate::f1_cpg_q!(b2_q, 30, p[0] = meta);
@@ -616,8 +584,7 @@ pub(super) unsafe fn mnt_op_sql_worker(
                 let segs = unsafe { sift_r3_dir_segs(plain, &mut nsegs) };
                 let mut q = CpgCall::default();
                 let in_rec = unsafe { b2_q(1, &mut q) != 0 };
-                let mut bc = CpgCall::default();
-                bc.p[0] = index;
+                let mut bc = CpgCall::default().p(0, index);
                 let _ = if !in_rec {
                     unsafe { b2_op(46, &mut bc, eb) }
                 } else {

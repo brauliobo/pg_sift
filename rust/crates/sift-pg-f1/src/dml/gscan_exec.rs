@@ -2,7 +2,6 @@
 //! and `group_locate` / `group_fetch` (completely replacing `table_f1_gscan_pg.c`).
 
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::ffi::CItemPointerData;
@@ -974,8 +973,3 @@ use crate::abi::consts::{SIFT_BUDGET_WORK_MEM, SIFT_TBL_VER_ALL, SIFT_TBL_VER_NO
 pub(crate) use crate::dml::gscan_fetch::{
     fetch_trim_rs, group_fetch_rs, group_locate_rs, schema_of_rs,
 };
-
-#[allow(dead_code)]
-fn _keep_size() {
-    let _ = size_of::<VisArg>();
-}

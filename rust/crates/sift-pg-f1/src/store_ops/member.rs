@@ -1,6 +1,5 @@
 //! Live C-ABI cutover for `src/col/f1/store_ops_member.c`.
 
-use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::SIFT_VEC_WORDS;
@@ -262,11 +261,8 @@ pub unsafe extern "C" fn sift_rs_f1_member_value_leaf(
             {
                 continue;
             }
-            let mut eq = false;
-            crate::guard::host_try(|eb| {
-                // SAFETY: `path` and `l.path` are PG Lists.
-                unsafe { r3_a_list_path_prefix_eq_try(path, l.path, &mut eq, eb) }
-            })?;
+            // SAFETY: `path` and `l.path` are PG Lists.
+            let eq = unsafe { r3_a_list_path_prefix_eq_try(path, l.path) }?;
             if !eq {
                 continue;
             }
@@ -503,11 +499,8 @@ unsafe fn fetch_member_payload(
 ) -> Result<Option<(*const c_char, u32)>, SiftError> {
     let mut pay: *const c_char = ptr::null();
     let mut plen: u32 = 0;
-    let mut found = false;
-    // SAFETY: `doc`, `path`, `cx`, `eb` are valid.
-    host_try(|eb| unsafe {
-        r3_a_member_payload_try(doc, path, cx, &mut pay, &mut plen, &mut found, eb)
-    })?;
+    // SAFETY: `doc`, `path`, `cx` are valid.
+    let found = unsafe { r3_a_member_payload_try(doc, path, cx, &mut pay, &mut plen) }?;
     Ok(found.then_some((pay, plen)))
 }
 
@@ -554,22 +547,9 @@ pub unsafe extern "C" fn sift_rs_f1_member_doc(
             tlen: 0,
             value: 0,
         };
-        let mut x: c_int = 0;
-        crate::guard::host_try(|eb| {
-            // SAFETY: `pay`, `cx`, `v`, `x`, `eb` are valid.
-            unsafe {
-                r3_a_agg_json_exc_read_try(
-                    mr.typid,
-                    mr.jsonb_cast,
-                    pay,
-                    plen,
-                    cx,
-                    &mut v,
-                    &mut x,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: `pay`, `cx`, `v`, `x` are valid.
+        let x =
+            unsafe { r3_a_agg_json_exc_read_try(mr.typid, mr.jsonb_cast, pay, plen, cx, &mut v) }?;
         if x == JSON_EXTRACT_RAISES as c_int {
             // SAFETY: `raises` and `has_raises` are valid.
             unsafe {
@@ -613,9 +593,7 @@ pub unsafe extern "C" fn sift_rs_f1_member_raise(
         // SAFETY: `doc`, `mr.path`, `cx` are valid.
         if let Some((pay, plen)) = unsafe { fetch_member_payload(doc, mr.path, cx)? } {
             // SAFETY: raises via `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe {
-                r3_a_agg_json_exc_raise_try(mr.typid, mr.jsonb_cast, pay, plen, cx, eb)
-            })?;
+            unsafe { r3_a_agg_json_exc_raise_try(mr.typid, mr.jsonb_cast, pay, plen, cx) }?;
         }
         Ok(())
     })

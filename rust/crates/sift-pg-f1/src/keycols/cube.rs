@@ -1,6 +1,7 @@
 //! Format 1 build-time cube, array-element, array-length, and rows-rollup defaults
 //! (`src/col/f1/keycols/cube.c` cutover).
 
+use crate::common::host_out;
 use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -149,10 +150,9 @@ pub(crate) unsafe fn auto_array_specs_impl(
         return Ok(String::new());
     }
     let mut cands = [ArrCandResC::default(); ARR_MAX_CANDS];
-    let mut n: c_int = 0;
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_arr_sample`.
-        unsafe { sift_r3_kc_arr_sample(heap, index, sample, cands.as_mut_ptr(), &mut n, eb) }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_arr_sample`.
+    let n: c_int = host_out(0, |output, err| unsafe {
+        sift_r3_kc_arr_sample(heap, index, sample, cands.as_mut_ptr(), output, err)
     })?;
     if n == 0 {
         return Ok(String::new());
@@ -261,14 +261,10 @@ unsafe fn sample_cube_cands(
     heap: *mut c_void,
     cands: &mut [CubeCandC],
 ) -> Result<c_int, SiftError> {
-    let mut nst: c_int = 0;
-    crate::guard::host_try(|eb| {
-        // SAFETY: `heap` and `cands` are valid.
-        unsafe {
-            sift_r3_kc_cube_sample(heap, cands.as_mut_ptr(), cands.len() as c_int, &mut nst, eb)
-        }
-    })?;
-    Ok(nst)
+    // SAFETY: `heap` and `cands` are valid.
+    host_out(0, |output, err| unsafe {
+        sift_r3_kc_cube_sample(heap, cands.as_mut_ptr(), cands.len() as c_int, output, err)
+    })
 }
 
 /// FFI entrypoint for `sift_col_auto_arrlen`.
@@ -281,10 +277,9 @@ pub unsafe fn sift_rs_col_auto_arrlen(index: *mut c_void, err: *mut SiftErrBuf) 
         if unsafe { super::kc_opt_flags(index) }.arrlen != SIFT_COL_ARRLEN_AUTO {
             return Ok(());
         }
-        let mut has = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_arrlen_has_array`.
-            unsafe { sift_r3_kc_arrlen_has_array(index, &mut has, eb) }
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_arrlen_has_array`.
+        let has = host_out(false, |output, err| unsafe {
+            sift_r3_kc_arrlen_has_array(index, output, err)
         })?;
         if has {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_opt`.
@@ -415,11 +410,8 @@ pub unsafe fn sift_rs_col_auto_rows(
                 {
                     continue;
                 }
-                let mut uniq = false;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_is_unique`.
-                    unsafe { sift_r3_kc_is_unique(heap, hatt, &mut uniq, eb) }
-                })?;
+                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_is_unique`.
+                let uniq = unsafe { sift_r3_kc_is_unique(heap, hatt) }?;
                 if uniq
                     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `key_shaped_impl`.
                     || unsafe { key_shaped_impl(heap, index, rel.schema, d)? }
@@ -460,20 +452,17 @@ pub unsafe fn sift_rs_col_auto_paths(
             return Ok(());
         }
         let mut buf = vec![0u8; SIFT_SHRED_MAX_SPEC_BYTES + 1];
-        let mut blen = 0usize;
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_auto_paths_jsonb`.
-            unsafe {
-                sift_r3_kc_auto_paths_jsonb(
-                    heap,
-                    index,
-                    sample,
-                    buf.as_mut_ptr().cast(),
-                    SIFT_SHRED_MAX_SPEC_BYTES,
-                    &mut blen,
-                    eb,
-                )
-            }
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_auto_paths_jsonb`.
+        let blen = host_out(0usize, |output, err| unsafe {
+            sift_r3_kc_auto_paths_jsonb(
+                heap,
+                index,
+                sample,
+                buf.as_mut_ptr().cast(),
+                SIFT_SHRED_MAX_SPEC_BYTES,
+                output,
+                err,
+            )
         })?;
         let mut spec = String::from_utf8_lossy(&buf[..blen]).into_owned();
         if opt.is_empty() || opt.len() == 4 {

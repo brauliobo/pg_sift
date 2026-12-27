@@ -1,6 +1,5 @@
 //! Rust orchestration for Format 1 scan scope pair queries (`r3_c_scope_*_try`),
 //! moved out of `src/host_pg/f1_pg_scan.c`.
-#![allow(unused_imports, dead_code)]
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
@@ -19,8 +18,8 @@ use crate::conn::pg_ops::{
     conn_probe_codec_rs, conn_probe_key_rs, conn_probe_open_rs, conn_probe_reads_rs,
     conn_scan_pairs_rs, conn_slot_code_rs, sift_conn_rows_of,
 };
-use crate::leaf::maintenance_callbacks::{b2_op, b2_q, pg_sqlstate};
-use crate::leaf::rollup_callbacks::{b3_op, b3_q};
+use crate::leaf::maintenance_callbacks::{b2_op, b2_q};
+use crate::leaf::rollup_callbacks::b3_op;
 use crate::scan::point_scope::sift_scope_pairs_distinct;
 use crate::table::col::api::SiftColSchema;
 use sift_abi::ffi::CSiftScopePair;
@@ -29,18 +28,6 @@ use crate::abi::bm::SIFT_SCOPE_MAX;
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK, SIFT_COL_MAX_COLS};
 use crate::abi::consts_shared::ERRCODE_UNDEFINED_OBJECT;
 use sift_abi::col::SIFT_COLD_DERIVED;
-
-#[repr(C)]
-struct SiftScopeSpecC {
-    key_name: *mut c_char,
-    fk: *mut c_char,
-    rel: [u8; 40], // SiftScopeRel (5 pointers/fields — check via joined!)
-    joined: *mut c_void,
-    via: *mut c_void,
-    cols: *mut c_void,
-    max_multiplicity: f64,
-    text: *mut c_char,
-}
 
 #[repr(C)]
 struct SiftScopeSpecsC {
@@ -316,10 +303,10 @@ unsafe fn sc_key_pairs(
         let kname = unsafe { CStr::from_ptr(kn) }.to_string_lossy();
         let msg =
             CString::new(format!("index \"{rname}\" has no scope \"{kname}\"")).unwrap_or_default();
-        let mut ec = CpgCall::default();
-        ec.i[0] = 0;
-        ec.i[1] = i64::from(ERRCODE_UNDEFINED_OBJECT);
-        ec.i[2] = 21; // ERROR
+        let mut ec = CpgCall::default()
+            .i(0, 0)
+            .i(1, i64::from(ERRCODE_UNDEFINED_OBJECT))
+            .i(2, 21); // ERROR
         ec.p[0] = msg.as_ptr().cast_mut().cast();
         return Err(unsafe { b2_op(161, &mut ec, err) });
     }

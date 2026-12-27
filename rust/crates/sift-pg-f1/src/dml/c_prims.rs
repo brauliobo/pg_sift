@@ -1,6 +1,9 @@
 //! Shared flat Format 1 PG/C-storage leaf primitives (`op 300..304`),
 //! verified C-ABI field helpers, and direct Rust imports for all `f1_*_exec` modules.
 
+use crate::common::host_out;
+use crate::pg::mcxt::host_mcxt_delete;
+use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -11,10 +14,7 @@ use sift_host::SiftError;
 pub(crate) use crate::abi::sift_types::{CSiftColVerSum, CSiftTblScanState};
 use crate::guard::host_try;
 pub use crate::pg::externs::UnlockReleaseBuffer;
-pub(crate) use crate::pg::externs::{
-    MemoryContextMemAllocated, sift_host_pg_mcxt_create_small, sift_host_pg_mcxt_delete,
-    sift_host_pg_mcxt_reset,
-};
+pub(crate) use crate::pg::externs::{MemoryContextMemAllocated, sift_host_pg_mcxt_create_small};
 use crate::table::f2::leaf::{SiftTblLeafArgs, tbl_call};
 
 pub(crate) use sift_pg_table::types::OP_F1_PG_BUF;
@@ -82,9 +82,8 @@ pub(crate) fn mcxt_create_small(
     parent: *mut c_void,
     name: &core::ffi::CStr,
 ) -> Result<*mut c_void, SiftError> {
-    let mut out: *mut HostMemCtx = ptr::null_mut();
-    host_try(|eb| unsafe {
-        sift_host_pg_mcxt_create_small(parent.cast(), name.as_ptr(), &mut out, eb)
+    let out: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_host_pg_mcxt_create_small(parent.cast(), name.as_ptr(), output, err)
     })?;
     Ok(out.cast())
 }
@@ -96,12 +95,12 @@ pub(crate) fn mcxt_create_default(parent: *mut c_void) -> Result<*mut c_void, Si
 
 #[inline]
 pub(crate) fn mcxt_reset(cx: *mut c_void) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_host_pg_mcxt_reset(cx.cast(), eb) })
+    unsafe { host_mcxt_reset(cx.cast()) }
 }
 
 #[inline]
 pub fn mcxt_delete(cx: *mut c_void) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_host_pg_mcxt_delete(cx.cast(), eb) })
+    unsafe { host_mcxt_delete(cx.cast()) }
 }
 
 #[inline]

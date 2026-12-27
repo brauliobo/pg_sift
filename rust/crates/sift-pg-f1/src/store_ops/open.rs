@@ -1,4 +1,5 @@
 use super::*;
+use crate::common::host_out;
 use crate::guard::host_try;
 
 /// C-ABI FFI entrypoint.
@@ -10,15 +11,10 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_close(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: closes delta reader, PG resources, relation, and deletes context.
-            unsafe { r3_a_delta_close_try(base, eb) }
-        })?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: cleans up PG slots/estate/rels/cx via `SIFT_HOST_TRY`.
-            unsafe { r3_a_f1_close_pg_try(base, eb) }
-        })?;
-        Ok(())
+        // SAFETY: closes delta reader, PG resources, relation, and deletes context.
+        unsafe { r3_a_delta_close_try(base) }?;
+        // SAFETY: cleans up PG slots/estate/rels/cx via `SIFT_HOST_TRY`.
+        unsafe { r3_a_f1_close_pg_try(base) }
     })
 }
 
@@ -65,9 +61,7 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
         if !quals.is_null() && range.is_null() {
             // SAFETY: extracts bounds via `SIFT_HOST_TRY`.
             // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-            host_try(|eb| unsafe {
-                r3_a_srcfold_bounds_try(quals, bounds.as_mut_ptr(), &mut nbound, eb)
-            })?;
+            nbound = unsafe { r3_a_srcfold_bounds_try(quals, bounds.as_mut_ptr()) }?;
         }
         // SAFETY: zero-init `SiftKeyRangeC`.
         let mut keys: SiftKeyRangeC = unsafe { core::mem::zeroed() };
@@ -278,11 +272,8 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
             continue;
         }
         if (col_type as u32) == SVEC_DATUM {
-            let mut base_ty = 0u32;
-            crate::guard::host_try(|eb| {
-                // SAFETY: queries `getBaseType` via `SIFT_HOST_TRY`.
-                unsafe { r3_a_get_base_type_try(typid, &mut base_ty, eb) }
-            })?;
+            // SAFETY: queries `getBaseType` via `SIFT_HOST_TRY`.
+            let base_ty = unsafe { r3_a_get_base_type_try(typid) }?;
             if base_ty == JSONBOID {
                 // bind_doc
                 let holds = attno >= 1
@@ -298,10 +289,8 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                 }
                 let mut tl = 0i16;
                 let mut tbv = false;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: queries `get_typlenbyval` via `SIFT_HOST_TRY`.
-                    unsafe { r3_a_get_typlenbyval_try(JSONBOID, &mut tl, &mut tbv, eb) }
-                })?;
+                // SAFETY: queries `get_typlenbyval` via `SIFT_HOST_TRY`.
+                unsafe { r3_a_get_typlenbyval_try(JSONBOID, &mut tl, &mut tbv) }?;
                 // SAFETY: updates `in.col[i]`, `typlen`, `typbyval`, `doc_col`, `doc_att`.
                 unsafe {
                     (*sp).r#in.col[i].typid = JSONBOID;
@@ -342,7 +331,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                 // SAFETY: zero-init `SiftSrcStatsC`.
                 let mut st_src: SiftSrcStatsC = unsafe { core::mem::zeroed() };
                 // SAFETY: reads stats via `SIFT_HOST_TRY`.
-                host_try(|eb| unsafe { r3_a_rd_stats_try(rd, rels.rel, &mut st_src, eb) })?;
+                unsafe { r3_a_rd_stats_try(rd, rels.rel, &mut st_src) }?;
                 // SAFETY: writes `jrootless[i]`.
                 unsafe {
                     let lid = (*jl).id as usize;
@@ -381,10 +370,8 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
         };
         if l.is_null() {
             if attno_found(attno) >= 0 {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: resolves connected found leaf via `SIFT_HOST_TRY`.
-                    unsafe { r3_a_f1_found_leaf_try(rels.rel, lay, attno, &mut l, eb) }
-                })?;
+                // SAFETY: resolves connected found leaf via `SIFT_HOST_TRY`.
+                l = unsafe { r3_a_f1_found_leaf_try(rels.rel, lay, attno) }?;
             } else {
                 // SAFETY: resolves standard input leaf.
                 l = unsafe { input_leaf(sp, att, vec_class(col_type))? };
@@ -403,10 +390,8 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
             let t = unsafe { att_typid_impl(lay, attno)? };
             let mut tl = 0i16;
             let mut tbv = false;
-            crate::guard::host_try(|eb| {
-                // SAFETY: queries `get_typlenbyval` via `SIFT_HOST_TRY`.
-                unsafe { r3_a_get_typlenbyval_try(t, &mut tl, &mut tbv, eb) }
-            })?;
+            // SAFETY: queries `get_typlenbyval` via `SIFT_HOST_TRY`.
+            unsafe { r3_a_get_typlenbyval_try(t, &mut tl, &mut tbv) }?;
             // SAFETY: writes `in.col[i].typid`, `typlen[i]`, `typbyval[i]`.
             unsafe {
                 (*sp).r#in.col[i].typid = t;
@@ -525,10 +510,9 @@ pub(crate) unsafe fn f1_source_open_impl(
         // SAFETY: `scan_ptr` is non-null.
         unsafe { &*scan_ptr }
     };
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: creates child AllocSet under `parent`.
-        unsafe { r3_a_allocset_create(parent, c"sift f1 source".as_ptr(), &mut cx, eb) }
+    // SAFETY: creates child AllocSet under `parent`.
+    let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
+        r3_a_allocset_create(parent, c"sift f1 source".as_ptr(), output, err)
     })?;
     // SAFETY: allocates `SiftF1Src` zeroed in `cx`.
     let s = unsafe { pg_alloc(cx, size_of::<SiftF1SrcC>(), 8, true)? };
@@ -567,29 +551,26 @@ pub(crate) unsafe fn f1_source_open_impl(
             rel: ptr::null_mut(),
             heap: ptr::null_mut(),
         };
-        crate::guard::host_try(|eb| {
-            // SAFETY: opens F1 relation via `SIFT_HOST_TRY`.
-            unsafe { r3_a_f1_rel_open_try(indexoid, is_table, &mut rels, eb) }
-        })?;
+        // SAFETY: opens F1 relation via `SIFT_HOST_TRY`.
+        unsafe { r3_a_f1_rel_open_try(indexoid, is_table, &mut rels) }?;
         let rd = sift_f1_reader_of(is_table);
-        let mut lay: *const SiftSrcLayoutC = ptr::null();
         let target_rel = if is_table { rels.heap } else { rels.rel };
         // SAFETY: writes `rels` and `rd`, and fetches layout.
         unsafe {
             (*sp).rels = rels;
             (*sp).rd = rd;
-            host_try(|eb| r3_a_rd_layout_try(rd, target_rel, &mut lay, eb))?;
+            let lay = r3_a_rd_layout_try(rd, target_rel)?;
             (*sp).lay = lay;
         }
         // SAFETY: initializes bridge, binds columns/elems, dups quals, opens delta, binds PG state, prunes.
         unsafe {
-            host_try(|eb| r3_a_src_open_pre_try(s, scan.bridge, eb))?;
+            r3_a_src_open_pre_try(s, scan.bridge)?;
             bind_columns(sp)?;
             bind_elems(sp, scan.elem, scan.nelem)?;
-            host_try(|eb| r3_a_src_open_mid_try(s, quals, eb))?;
+            r3_a_src_open_mid_try(s, quals)?;
             (*sp).delta.snapshot = snap;
             (*sp).delta.source = s;
-            host_try(|eb| r3_a_delta_open_try(s, scan.range, eb))?;
+            r3_a_delta_open_try(s, scan.range)?;
             let view = if scan.range.is_null() {
                 ptr::null()
             } else {
@@ -600,7 +581,7 @@ pub(crate) unsafe fn f1_source_open_impl(
             if !scan.cube.is_null() {
                 r3_a_rd_super(rd, src, true);
             }
-            host_try(|eb| r3_a_src_open_post_try(s, scan, eb))?;
+            r3_a_src_open_post_try(s, scan)?;
             if !scan.keep.is_null() {
                 r3_a_rd_select(rd, src, scan.keep);
             }

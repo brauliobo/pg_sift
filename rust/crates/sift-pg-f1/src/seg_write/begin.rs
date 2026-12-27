@@ -1,5 +1,6 @@
 //! Segment writer initialization (`sift_colw_begin`).
 
+use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -49,18 +50,15 @@ pub unsafe fn sift_rs_colw_begin(
             return Err(invalid_err("sift_colw_begin: null argument"));
         }
         let mut eb = SiftErrBuf::zeroed();
-        let mut mcxt = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: creates writer MemoryContext under `parent`.
-            unsafe {
-                sift_r3_mcxt_create(
-                    parent,
-                    c"sift col segment writer".as_ptr(),
-                    true,
-                    &mut mcxt,
-                    eb,
-                )
-            }
+        // SAFETY: creates writer MemoryContext under `parent`.
+        let mcxt = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_r3_mcxt_create(
+                parent,
+                c"sift col segment writer".as_ptr(),
+                true,
+                output,
+                err,
+            )
         })?;
 
         // SAFETY: switches into `mcxt`, always restored before returning.
@@ -94,10 +92,9 @@ pub unsafe fn sift_rs_colw_begin(
                 })?;
             }
 
-            let mut sw = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                // SAFETY: starts stream writer.
-                unsafe { sift_r3_sw_begin(wt, seg_gen, &mut sw, eb) }
+            // SAFETY: starts stream writer.
+            let sw = host_out(ptr::null_mut(), |output, err| unsafe {
+                sift_r3_sw_begin(wt, seg_gen, output, err)
             })?;
 
             // SAFETY: allocates found view and per-column/unit buffers inside `mcxt` / `dcxt`.
@@ -165,10 +162,8 @@ pub unsafe fn sift_rs_colw_begin(
             unsafe { super::init_si_array(mcxt, &mut sis)? };
             let [vblob, cube, ecube, xcube, xecube, buf] = sis;
 
-            crate::guard::host_try(|eb| {
-                // SAFETY: rebases memory tracker after baseline allocation.
-                unsafe { sift_r3_mem_rebase(&mut tracker, eb) }
-            })?;
+            // SAFETY: rebases memory tracker after baseline allocation.
+            unsafe { sift_r3_mem_rebase(&mut tracker) }?;
 
             // SAFETY: zero-initialized `SiftCPaggSpecC` matches `palloc0(sizeof(SiftColSegWriter))`.
             let pagg: SiftCPaggSpecC = unsafe { core::mem::zeroed() };

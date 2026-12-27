@@ -8,7 +8,6 @@ use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_SEG_VERS, VU_FROZEN, VU_VEC};
-use crate::c_host::sift_host_check_interrupts;
 use crate::common::check_host_st;
 use crate::core::batch::{sift_cbatch_reset, sift_cbatch_set_ver};
 use crate::core::batch_unit::sift_rs_cunit_decode;
@@ -119,10 +118,8 @@ pub(crate) unsafe fn decode_unit_impl(
             }
         } else {
             let mut d: *mut SiftCDictC = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_dict_stream`.
-                unsafe { sift_rs_cseg_dict_stream(seg, c as c_int, &mut d, eb) }
-            })?;
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_dict_stream`.
+            unsafe { sift_rs_cseg_dict_stream(seg, c as c_int, &mut d) }?;
             *slot = d;
         }
     }
@@ -197,11 +194,8 @@ pub(crate) unsafe fn decode_unit_impl(
                 let mut x = xm[i as usize];
                 let c = cm[i as usize];
                 if x != 0 && !freeze.is_null() {
-                    let mut frz = false;
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_call_freeze_cb`.
-                        unsafe { sift_r3_call_freeze_cb(freeze, arg, x, c, &mut frz, eb) }
-                    })?;
+                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_call_freeze_cb`.
+                    let frz = unsafe { sift_r3_call_freeze_cb(freeze, arg, x, c) }?;
                     if frz {
                         x = 0;
                     }
@@ -305,26 +299,21 @@ pub(super) unsafe fn unit_live_rows(
     unsafe { ensure_keyed_body(seg, u, &mut *v)? };
     let mut nr = 0u32;
     if !idx.is_null() && vr.keyed {
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_find_addrs`.
-            unsafe { sift_rs_cunit_find_addrs(v, idx.cast(), rows, at, &mut nr, eb) }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_find_addrs`.
+        unsafe { sift_rs_cunit_find_addrs(v, idx.cast(), rows, at, &mut nr) }?;
     } else {
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_find_hits`.
-            unsafe {
-                sift_rs_cunit_find_hits(
-                    v,
-                    r.id,
-                    keys[lo..].as_ptr(),
-                    (hi - lo) as u32,
-                    rows,
-                    at,
-                    &mut nr,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_find_hits`.
+        unsafe {
+            sift_rs_cunit_find_hits(
+                v,
+                r.id,
+                keys[lo..].as_ptr(),
+                (hi - lo) as u32,
+                rows,
+                at,
+                &mut nr,
+            )
+        }?;
     }
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_live_impl`.
     unsafe { cseg_live_impl(seg, u, live)? };
@@ -426,8 +415,7 @@ pub(crate) unsafe fn verify_vers(seg: *mut SiftColSegmentC) -> Result<(), SiftEr
             hi = uhi;
         }
         any = true;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_host_check_interrupts`.
-        crate::guard::host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
+        crate::pg::error::check_interrupts()?;
     }
     if !any
         || lo != pv.vmin

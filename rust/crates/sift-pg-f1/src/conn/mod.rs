@@ -114,24 +114,21 @@ unsafe fn read_conn_journal_info(
         next_xid: 0,
         log: ptr::null_mut(),
     };
-    crate::guard::host_try(|eb| {
-        // SAFETY: caller guarantees valid pointers for `sift_r3_conn_journal_info`.
-        unsafe {
-            sift_r3_conn_journal_info(
-                heap,
-                index,
-                snap,
-                &mut info.why,
-                &mut info.lineage,
-                &mut info.trim,
-                &mut info.tagatt,
-                &mut info.snap_xmin,
-                &mut info.next_xid,
-                &mut info.log,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: caller guarantees valid pointers for `sift_r3_conn_journal_info`.
+    unsafe {
+        sift_r3_conn_journal_info(
+            heap,
+            index,
+            snap,
+            &mut info.why,
+            &mut info.lineage,
+            &mut info.trim,
+            &mut info.tagatt,
+            &mut info.snap_xmin,
+            &mut info.next_xid,
+            &mut info.log,
+        )
+    }?;
     Ok(info)
 }
 
@@ -190,12 +187,8 @@ pub(crate) unsafe fn conn_changed_impl(
     }
     let mut walk: *mut c_void = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_walk_begin`.
-        unsafe {
-            sift_r3_conn_walk_begin(index, log, stamp.xmin, adds, tags, tagatt, &mut walk, eb)
-        }
-    })?;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_walk_begin`.
+    unsafe { sift_r3_conn_walk_begin(index, log, stamp.xmin, adds, tags, tagatt, &mut walk) }?;
     let mut map: HashMap<i64, (bool, bool)> = HashMap::with_capacity(64);
     let mut nkept = 0u64;
     let mut last_xid = 0u32;
@@ -206,10 +199,8 @@ pub(crate) unsafe fn conn_changed_impl(
         loop {
             let mut rec = ConnTombRecC::default();
             let mut has = false;
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_walk_next`.
-                unsafe { sift_r3_conn_walk_next(walk, &mut rec, &mut has, eb) }
-            })?;
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_walk_next`.
+            unsafe { sift_r3_conn_walk_next(walk, &mut rec, &mut has) }?;
             if !has {
                 break;
             }
@@ -504,10 +495,8 @@ pub unsafe extern "C" fn sift_rs_conn_take(
         }
         if !gen_out.is_null() {
             let mut ok = false;
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_gen_of`.
-                unsafe { sift_r3_conn_gen_of(index, gen_out, &mut ok, eb) }
-            })?;
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_gen_of`.
+            unsafe { sift_r3_conn_gen_of(index, gen_out, &mut ok) }?;
         }
         // SAFETY: `out` is valid and within bounds per caller contract.
         unsafe { *out = SIFT_CONN_OK };
@@ -526,10 +515,8 @@ pub unsafe extern "C" fn sift_rs_conn_gen(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_gen_of`.
-            unsafe { sift_r3_conn_gen_of(index, gen_out, out, eb) }
-        })
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_gen_of`.
+        unsafe { sift_r3_conn_gen_of(index, gen_out, out) }
     })
 }
 

@@ -5,14 +5,14 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
+use sift_abi::SiftErrBuf;
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::abi::src::SiftF1SrcC;
 use crate::abi::ws::{SIFT_AGG_MAX_COLS, SiftAggBatchC};
-use crate::amscan::pg_ops::{call1, call1_infallible, status_from_res};
+use crate::amscan::pg_ops::{call1, call1_infallible};
 use crate::common::check_host_st;
 use crate::core::store_card::SiftSrcLeafC;
 use crate::engine::preagg_orch::SiftStrViewC;
@@ -642,150 +642,137 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
     vs: *mut c_void,
     vb: *mut c_void,
     docs: bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    status_from_res(
-        (|| -> Result<(), SiftError> {
-            let s = unsafe { &mut *vs.cast::<SiftF1SrcC>() };
-            let b = unsafe { &mut *vb.cast::<SiftAggBatchC>() };
-            s.reread.fill(0);
-            if docs {
-                unsafe { fill_docs_impl(s, b)? };
+) -> Result<(), SiftError> {
+    let s = unsafe { &mut *vs.cast::<SiftF1SrcC>() };
+    let b = unsafe { &mut *vb.cast::<SiftAggBatchC>() };
+    s.reread.fill(0);
+    if docs {
+        unsafe { fill_docs_impl(s, b)? };
+    }
+    let old = unsafe { mcxt_switch(s.batch_cx) };
+    let res1 = (|| -> Result<(), SiftError> {
+        let nc = s.r#in.ncols as usize;
+        let bn = b.n as usize;
+        for i in 0..nc {
+            if !s.has_unheld[i] {
+                continue;
             }
-            let old = unsafe { mcxt_switch(s.batch_cx) };
-            let res1 = (|| -> Result<(), SiftError> {
-                let nc = s.r#in.ncols as usize;
-                let bn = b.n as usize;
-                for i in 0..nc {
-                    if !s.has_unheld[i] {
-                        continue;
-                    }
-                    for r in 0..bn {
-                        if !unsafe { src_bit(s.unheld[i], r) }
-                            || (!b.mask.is_null() && !unsafe { src_bit(b.mask, r) })
-                        {
-                            continue;
-                        }
-                        s.reread[r >> 6] |= 1u64 << (r & 63);
-                        if s.jkind[i] == SIFT_F1_JSON_NUM_MATCH {
-                            let m = unsafe { exception_member(s, i, s.tag[r])? };
-                            if !m.is_null() {
-                                let mlen = unsafe { varlena_size(m) };
-                                let v = unsafe {
-                                    sift_f1_num_match_payload(
-                                        s.r#in.col[i].numeric_match,
-                                        m.cast(),
-                                        mlen,
-                                    )
-                                };
-                                unsafe {
-                                    *s.data[i].cast::<i64>().add(r) = v;
-                                    *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);
-                                }
-                            }
-                        } else if s.jkind[i] != SIFT_F1_JSON_VALUE {
-                            let mut d = 0usize;
-                            let mut isnull = false;
-                            let att = unsafe { (*s.col_leaf[i]).attno } as i16;
-                            let found = unsafe {
-                                src_fetch_via_base(s, s.tag[r], &att, 1, &mut d, &mut isnull)?
-                            };
-                            if !found || isnull {
-                                return Err(SiftError::Invariant {
-                                    msg: format!(
-                                        "row {} of relation {} has the NaN its leaf holds",
-                                        s.tag[r], s.r#in.indexoid
-                                    ),
-                                });
-                            }
-                            if s.r#in.col[i].r#type == SVEC_F64 as c_int {
-                                let fv = if unsafe { (*s.col_leaf[i]).typid } == FLOAT4OID {
-                                    f4_datum_wide(d as u64)
-                                } else {
-                                    f64::from_bits(d as u64)
-                                };
-                                unsafe { *s.data[i].cast::<f64>().add(r) = fv };
-                            } else {
-                                unsafe { *s.data[i].cast::<usize>().add(r) = d };
-                            }
-                        } else {
-                            let m = unsafe { exception_member(s, i, s.tag[r])? };
-                            if !m.is_null() {
-                                unsafe { put_exception(s, i, r, m)? };
-                            }
-                        }
-                    }
-                }
-                Ok(())
-            })();
-            unsafe { mcxt_switch(old) };
-            res1?;
-
-            let nc = s.r#in.ncols as usize;
-            let bn = b.n as usize;
-            let mut eb2 = SiftErrBuf::zeroed();
-            for i in 0..nc {
-                if s.col_mem[i].is_null() {
+            for r in 0..bn {
+                if !unsafe { src_bit(s.unheld[i], r) }
+                    || (!b.mask.is_null() && !unsafe { src_bit(b.mask, r) })
+                {
                     continue;
                 }
-                let poison = unsafe { sift_f1_member_poison(s.col_mem[i]) };
-                for r in 0..bn {
-                    if !unsafe { src_bit(poison, r) }
-                        || (!b.mask.is_null() && !unsafe { src_bit(b.mask, r) })
-                    {
-                        continue;
+                s.reread[r >> 6] |= 1u64 << (r & 63);
+                if s.jkind[i] == SIFT_F1_JSON_NUM_MATCH {
+                    let m = unsafe { exception_member(s, i, s.tag[r])? };
+                    if !m.is_null() {
+                        let mlen = unsafe { varlena_size(m) };
+                        let v = unsafe {
+                            sift_f1_num_match_payload(s.r#in.col[i].numeric_match, m.cast(), mlen)
+                        };
+                        unsafe {
+                            *s.data[i].cast::<i64>().add(r) = v;
+                            *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);
+                        }
                     }
-                    s.reread[r >> 6] |= 1u64 << (r & 63);
-                    let mut doc = 0usize;
+                } else if s.jkind[i] != SIFT_F1_JSON_VALUE {
+                    let mut d = 0usize;
                     let mut isnull = false;
-                    let tag = unsafe { *b.tag.add(r) };
-                    if !unsafe {
-                        src_fetch_doc_impl(s, tag, i32::from(s.mem_att[i]), &mut doc, &mut isnull)?
-                    } {
+                    let att = unsafe { (*s.col_leaf[i]).attno } as i16;
+                    let found =
+                        unsafe { src_fetch_via_base(s, s.tag[r], &att, 1, &mut d, &mut isnull)? };
+                    if !found || isnull {
                         return Err(SiftError::Invariant {
-                            msg:
-                                "a row the aggregate scan keeps is there when its document is read"
-                                    .into(),
+                            msg: format!(
+                                "row {} of relation {} has the NaN its leaf holds",
+                                s.tag[r], s.r#in.indexoid
+                            ),
                         });
                     }
-                    let mut ok_doc = false;
-                    if !isnull {
-                        let st = unsafe {
-                            sift_rs_f1_member_doc(
-                                s.col_mem[i],
-                                doc,
-                                s.batch_cx,
-                                s.data[i],
-                                r as u32,
-                                s.raises[i],
-                                &mut s.has_raises,
-                                &mut ok_doc,
-                                &mut eb2,
-                            )
-                        };
-                        check_host_st(st, &eb2)?;
-                    }
-                    unsafe {
-                        if ok_doc {
-                            *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);
+                    if s.r#in.col[i].r#type == SVEC_F64 as c_int {
+                        let fv = if unsafe { (*s.col_leaf[i]).typid } == FLOAT4OID {
+                            f4_datum_wide(d as u64)
                         } else {
-                            *s.valid[i].add(r >> 6) &= !(1u64 << (r & 63));
-                        }
+                            f64::from_bits(d as u64)
+                        };
+                        unsafe { *s.data[i].cast::<f64>().add(r) = fv };
+                    } else {
+                        unsafe { *s.data[i].cast::<usize>().add(r) = d };
+                    }
+                } else {
+                    let m = unsafe { exception_member(s, i, s.tag[r])? };
+                    if !m.is_null() {
+                        unsafe { put_exception(s, i, r, m)? };
                     }
                 }
             }
-            b.pad_40 = if s.has_raises {
-                s.raises.as_ptr() as usize as u64
-            } else {
-                0
-            };
-            for w in 0..nwords(c_int::from(b.n)) {
-                s.rows_reread += u64::from(s.reread[w].count_ones());
+        }
+        Ok(())
+    })();
+    unsafe { mcxt_switch(old) };
+    res1?;
+
+    let nc = s.r#in.ncols as usize;
+    let bn = b.n as usize;
+    let mut eb2 = SiftErrBuf::zeroed();
+    for i in 0..nc {
+        if s.col_mem[i].is_null() {
+            continue;
+        }
+        let poison = unsafe { sift_f1_member_poison(s.col_mem[i]) };
+        for r in 0..bn {
+            if !unsafe { src_bit(poison, r) }
+                || (!b.mask.is_null() && !unsafe { src_bit(b.mask, r) })
+            {
+                continue;
             }
-            Ok(())
-        })(),
-        eb,
-    )
+            s.reread[r >> 6] |= 1u64 << (r & 63);
+            let mut doc = 0usize;
+            let mut isnull = false;
+            let tag = unsafe { *b.tag.add(r) };
+            if !unsafe {
+                src_fetch_doc_impl(s, tag, i32::from(s.mem_att[i]), &mut doc, &mut isnull)?
+            } {
+                return Err(SiftError::Invariant {
+                    msg: "a row the aggregate scan keeps is there when its document is read".into(),
+                });
+            }
+            let mut ok_doc = false;
+            if !isnull {
+                let st = unsafe {
+                    sift_rs_f1_member_doc(
+                        s.col_mem[i],
+                        doc,
+                        s.batch_cx,
+                        s.data[i],
+                        r as u32,
+                        s.raises[i],
+                        &mut s.has_raises,
+                        &mut ok_doc,
+                        &mut eb2,
+                    )
+                };
+                check_host_st(st, &eb2)?;
+            }
+            unsafe {
+                if ok_doc {
+                    *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);
+                } else {
+                    *s.valid[i].add(r >> 6) &= !(1u64 << (r & 63));
+                }
+            }
+        }
+    }
+    b.pad_40 = if s.has_raises {
+        s.raises.as_ptr() as usize as u64
+    } else {
+        0
+    };
+    for w in 0..nwords(c_int::from(b.n)) {
+        s.rows_reread += u64::from(s.reread[w].count_ones());
+    }
+    Ok(())
 }
 
 pub(super) unsafe fn row_tids(

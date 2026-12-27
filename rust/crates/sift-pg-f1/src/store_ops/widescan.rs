@@ -1,5 +1,6 @@
 //! Live C-ABI cutover for `src/col/f1/widescan.c`.
 
+use crate::common::host_out;
 use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -102,7 +103,7 @@ unsafe fn sel_copy_impl(
     let s = unsafe { pg_alloc(ptr::null_mut(), size_of::<SiftColSelC>(), 8, false)? }
         as *mut SiftColSelC;
     crate::guard::host_try(|eb| {
-        // SAFETY: `unit`, `s`, `eb` are valid.
+        // SAFETY: `unit`, `s` are valid.
         unsafe { r3_a_col_sel_alloc_try((*unit).src, base.n, s, eb) }
     })?;
     // SAFETY: `s.bits` and `base.bits` hold `base.nwords` words.
@@ -161,10 +162,9 @@ unsafe fn lane_filter(
         collid: 0,
         exc_pass: false,
     };
-    let mut dummy = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: `unit`, `p`, `sel`, `eb` are valid.
-        unsafe { r3_a_col_filter_lane_try(unit, &p, sel, &mut dummy, eb) }
+    // SAFETY: `unit`, `p`, `sel` are valid.
+    host_out(false, |output, err| unsafe {
+        r3_a_col_filter_lane_try(unit, &p, sel, output, err)
     })?;
     Ok(())
 }
@@ -224,7 +224,7 @@ unsafe fn colw_ovf_rows_impl(
     // SAFETY: zero-init C struct.
     let mut z: SiftColZoneC = unsafe { core::mem::zeroed() };
     crate::guard::host_try(|eb| {
-        // SAFETY: `unit`, `z`, `eb` are valid.
+        // SAFETY: `unit`, `z` are valid.
         unsafe { r3_a_col_zone_try(unit, col, &mut z, eb) }
     })?;
     if !z.has_ovf {
@@ -233,7 +233,7 @@ unsafe fn colw_ovf_rows_impl(
     // SAFETY: zero-init C struct.
     let mut v: SiftColVecC = unsafe { core::mem::zeroed() };
     crate::guard::host_try(|eb| {
-        // SAFETY: `unit`, `v`, `eb` are valid.
+        // SAFETY: `unit`, `v` are valid.
         unsafe { r3_a_col_read_try(unit, col, ptr::null(), &mut v, eb) }
     })?;
     if !v.ovf.is_null() {
@@ -311,19 +311,15 @@ unsafe fn colw_apply(
             &nn
         }
         SIFT_COLW_SHAPE => {
-            let mut ok = false;
-            crate::guard::host_try(|eb| {
-                // SAFETY: `unit`, `t`, `sel`, `eb` are valid.
-                unsafe { r3_a_shape_apply_try(unit, t, sel, &mut ok, eb) }
-            })?;
+            // SAFETY: `unit`, `t`, `sel` are valid.
+            let ok = unsafe { r3_a_shape_apply_try(unit, t, sel) }?;
             return Ok(ok);
         }
         _ => &t.pred,
     };
-    let mut ok = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: `unit`, `p`, `sel`, `eb` are valid.
-        unsafe { r3_a_col_filter_try(unit, p, 1, sel, &mut ok, eb) }
+    // SAFETY: `unit`, `p`, `sel` are valid.
+    let ok = host_out(false, |output, err| unsafe {
+        r3_a_col_filter_try(unit, p, 1, sel, output, err)
     })?;
     if !ok {
         // SAFETY: `sel.bits` holds `nw` words.
@@ -348,10 +344,9 @@ unsafe fn colw_filter_impl(
     let col = p.col;
     let r: *mut SiftColSelC = match p.op as u32 {
         SIFT_COLOP_ISNULL | SIFT_COLOP_NOTNULL => {
-            let mut ok = false;
-            crate::guard::host_try(|eb| {
-                // SAFETY: `unit`, `p`, `sel`, `eb` are valid.
-                unsafe { r3_a_col_filter_lane_try(unit, p, sel, &mut ok, eb) }
+            // SAFETY: `unit`, `p`, `sel` are valid.
+            let ok = host_out(false, |output, err| unsafe {
+                r3_a_col_filter_lane_try(unit, p, sel, output, err)
             })?;
             return Ok(ok);
         }
@@ -442,20 +437,15 @@ pub unsafe fn sift_rs_colw_filter(
     })
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_colw_prune(
     seg: *mut c_void,
     p: *const SiftColPredC,
     keep: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        unsafe { colw_prune_impl(seg, &*p, keep) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    unsafe { colw_prune_impl(seg, &*p, keep) }
 }
 
 unsafe fn colw_prune_impl(
@@ -474,7 +464,7 @@ unsafe fn colw_prune_impl(
         // SAFETY: zero-init `SiftCTestC`.
         let mut t: SiftCTestC = unsafe { core::mem::zeroed() };
         crate::guard::host_try(|eb| {
-            // SAFETY: `schema.cols[p.col]`, `p`, `t`, `eb` are valid.
+            // SAFETY: `schema.cols[p.col]`, `p`, `t` are valid.
             unsafe {
                 r3_a_ctest_make_try(
                     (*schema).cols.add(p.col as usize),
@@ -486,7 +476,7 @@ unsafe fn colw_prune_impl(
             }
         })?;
         crate::guard::host_try(|eb| {
-            // SAFETY: `seg`, `t`, `keep`, `eb` are valid.
+            // SAFETY: `seg`, `t`, `keep` are valid.
             unsafe { r3_a_cseg_prune_try(seg, p.col, &t, keep, 0, nsb, eb) }
         })?;
         return Ok(());
@@ -498,7 +488,7 @@ unsafe fn colw_prune_impl(
         // SAFETY: `p.vals[0].v` holds `const SiftColWTest*`.
         let wt = unsafe { (*p.vals).v as *const SiftColWTestC };
         crate::guard::host_try(|eb| {
-            // SAFETY: `wt`, `alt`, `npred`, `nalt`, `eb` are valid.
+            // SAFETY: `wt`, `alt`, `npred`, `nalt` are valid.
             unsafe { r3_a_colw_alts_try(wt, alt.as_mut_ptr(), npred.as_mut_ptr(), &mut nalt, eb) }
         })?;
         let nwords = crate::abi::ws::col_nwords(nsb as usize);
@@ -513,7 +503,7 @@ unsafe fn colw_prune_impl(
                 // SAFETY: zero-init `SiftCTestC`.
                 let mut t: SiftCTestC = unsafe { core::mem::zeroed() };
                 crate::guard::host_try(|eb| {
-                    // SAFETY: `schema.cols[ap.col]`, `ap`, `t`, `eb` are valid.
+                    // SAFETY: `schema.cols[ap.col]`, `ap`, `t` are valid.
                     unsafe {
                         r3_a_ctest_make_try(
                             (*schema).cols.add(ap.col as usize),
@@ -524,7 +514,7 @@ unsafe fn colw_prune_impl(
                         )
                     }
                 })?;
-                // SAFETY: `seg`, `t`, `kept`, `eb` are valid.
+                // SAFETY: `seg`, `t`, `kept` are valid.
                 // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
                 host_try(|eb| unsafe {
                     r3_a_cseg_prune_try(seg, ap.col, &t, kept.as_mut_ptr(), 0, nsb, eb)
@@ -561,11 +551,11 @@ unsafe fn colw_prune_impl(
         // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
         let mut z1: SiftCZoneC = unsafe { core::mem::zeroed() };
         crate::guard::host_try(|eb| {
-            // SAFETY: `seg`, `z0`, `z1`, `eb` are valid.
+            // SAFETY: `seg`, `z0`, `z1` are valid.
             unsafe { r3_a_cseg_zone_try(seg, p.col, u, &mut z0, eb) }
         })?;
         crate::guard::host_try(|eb| {
-            // SAFETY: `seg`, `z1`, `eb` are valid.
+            // SAFETY: `seg`, `z1` are valid.
             unsafe { r3_a_cseg_zone_try(seg, p.col + 1, u, &mut z1, eb) }
         })?;
         let mut any = false;
@@ -621,10 +611,8 @@ unsafe fn exact_key(def: &SiftColDef, d: usize, v: &mut SiftColValueC) -> Result
         // SAFETY: zero-init `SiftColValueC` array.
         let mut lanes: [SiftColValueC; SIFT_COL_MAX_LANES as usize] =
             unsafe { core::mem::zeroed() };
-        crate::guard::host_try(|eb| {
-            // SAFETY: `def`, `lanes`, `eb` are valid.
-            unsafe { r3_a_datum_values_try(def, d, lanes.as_mut_ptr(), eb) }
-        })?;
+        // SAFETY: `def`, `lanes` are valid.
+        unsafe { r3_a_datum_values_try(def, d, lanes.as_mut_ptr()) }?;
         *v = lanes[0];
         return Ok(true);
     }
@@ -634,67 +622,35 @@ unsafe fn exact_key(def: &SiftColDef, d: usize, v: &mut SiftColValueC) -> Result
     }
     if def.col_type == SIFT_COLT_INTERVAL {
         let (mut l0, mut l1, mut l2) = (0i64, 0i64, 0i64);
-        crate::guard::host_try(|eb| {
-            // SAFETY: `d` is an Interval datum.
-            unsafe { r3_a_interval_lanes_try(d, &mut l0, &mut l1, &mut l2, eb) }
-        })?;
+        // SAFETY: `d` is an Interval datum.
+        unsafe { r3_a_interval_lanes_try(d, &mut l0, &mut l1, &mut l2) }?;
         v.v = l0 as usize;
         v.lo = l1;
         return Ok(true);
     }
     if def.store == SIFT_COLS_STR {
-        let mut img = ptr::null();
         let mut len = 0u32;
         let mut dscale = 0i32;
-        crate::guard::host_try(|eb| {
-            // SAFETY: `d` is a Numeric datum.
-            unsafe { r3_a_numeric_image_try(d, &mut len, &mut dscale, &mut img, eb) }
-        })?;
+        // SAFETY: `d` is a Numeric datum.
+        let img = unsafe { r3_a_numeric_image_try(d, &mut len, &mut dscale) }?;
         v.v = img as usize;
         v.len = len;
         return Ok(true);
     }
-    let mut cls = 0;
-    crate::guard::host_try(|eb| {
-        // SAFETY: `d` is a Numeric datum.
-        unsafe { r3_a_num_class_try(d, &mut cls, eb) }
-    })?;
+    // SAFETY: `d` is a Numeric datum.
+    let cls = unsafe { r3_a_num_class_try(d) }?;
     if cls != NC_FINITE {
         return Ok(false);
     }
-    let (mut d_hi, mut d_lo, mut d_st): (i64, i64, c_int) = (0, 0, 0);
-    crate::guard::host_try(|eb| {
-        // SAFETY: `d` is a Numeric datum.
-        unsafe {
-            r3_a_numeric_wide_key_try(
-                c_int::from(def.scale),
-                d,
-                SIFT_COL_ROUND_DOWN,
-                &mut d_hi,
-                &mut d_lo,
-                &mut d_st,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: `d` is a Numeric datum.
+    let (d_st, d_hi, d_lo) =
+        unsafe { r3_a_numeric_wide_key_try(c_int::from(def.scale), d, SIFT_COL_ROUND_DOWN)? };
     if d_st != 0 {
         return Ok(false);
     }
-    let (mut u_hi, mut u_lo, mut u_st): (i64, i64, c_int) = (0, 0, 0);
-    crate::guard::host_try(|eb| {
-        // SAFETY: `d` is a Numeric datum.
-        unsafe {
-            r3_a_numeric_wide_key_try(
-                c_int::from(def.scale),
-                d,
-                SIFT_COL_ROUND_UP,
-                &mut u_hi,
-                &mut u_lo,
-                &mut u_st,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: `d` is a Numeric datum.
+    let (u_st, u_hi, u_lo) =
+        unsafe { r3_a_numeric_wide_key_try(c_int::from(def.scale), d, SIFT_COL_ROUND_UP)? };
     v.v = d_hi as usize;
     v.lo = d_lo;
     Ok(u_st == 0 && d_hi == u_hi && d_lo == u_lo)
@@ -727,47 +683,20 @@ unsafe fn numeric_cmp_test(
     d: usize,
     mcxt: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    let mut cls = 0;
-    crate::guard::host_try(|eb| {
-        // SAFETY: `d` is a Numeric datum.
-        unsafe { r3_a_num_class_try(d, &mut cls, eb) }
-    })?;
+    // SAFETY: `d` is a Numeric datum.
+    let cls = unsafe { r3_a_num_class_try(d) }?;
     // SAFETY: `mcxt` is a valid PG MemoryContext.
     let v = unsafe { pg_alloc(mcxt, size_of::<SiftColValueC>(), 8, true)? } as *mut SiftColValueC;
     if cls != NC_FINITE {
         t.verdict = SPECIAL_VERDICT[(cls - NC_NAN) as usize][op as usize];
         return Ok(());
     }
-    let (mut fl_hi, mut fl_lo, mut sf): (i64, i64, c_int) = (0, 0, 0);
-    let (mut ce_hi, mut ce_lo, mut sc): (i64, i64, c_int) = (0, 0, 0);
-    crate::guard::host_try(|eb| {
-        // SAFETY: `d` is a Numeric datum.
-        unsafe {
-            r3_a_numeric_wide_key_try(
-                c_int::from(def.scale),
-                d,
-                SIFT_COL_ROUND_DOWN,
-                &mut fl_hi,
-                &mut fl_lo,
-                &mut sf,
-                eb,
-            )
-        }
-    })?;
-    crate::guard::host_try(|eb| {
-        // SAFETY: `d` is a Numeric datum.
-        unsafe {
-            r3_a_numeric_wide_key_try(
-                c_int::from(def.scale),
-                d,
-                SIFT_COL_ROUND_UP,
-                &mut ce_hi,
-                &mut ce_lo,
-                &mut sc,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: `d` is a Numeric datum.
+    let (sf, fl_hi, fl_lo) =
+        unsafe { r3_a_numeric_wide_key_try(c_int::from(def.scale), d, SIFT_COL_ROUND_DOWN)? };
+    // SAFETY: `d` is a Numeric datum.
+    let (sc, ce_hi, ce_lo) =
+        unsafe { r3_a_numeric_wide_key_try(c_int::from(def.scale), d, SIFT_COL_ROUND_UP)? };
     if op == 0 || op == 1 {
         // SAFETY: `v` was just allocated.
         unsafe {
@@ -847,11 +776,8 @@ unsafe fn list_test(
         // SAFETY: `vals[i]` is valid.
         let val = unsafe { *vals.add(i) };
         if numw {
-            let mut cls = 0;
-            crate::guard::host_try(|eb| {
-                // SAFETY: `val` is a Numeric datum.
-                unsafe { r3_a_num_class_try(val, &mut cls, eb) }
-            })?;
+            // SAFETY: `val` is a Numeric datum.
+            let cls = unsafe { r3_a_num_class_try(val) }?;
             nan |= cls == NC_NAN;
         }
         // SAFETY: `keys[n]` is within allocated `cap`.

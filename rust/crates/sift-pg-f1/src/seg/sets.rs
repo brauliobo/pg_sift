@@ -1,6 +1,8 @@
 //! Format 1 segment small-set summaries, presence, HLL sketches, key tables,
 //! and sorted runs (`seg/sets.c` cutover).
 
+use crate::common::host_out;
+use crate::seg::seg_core::seg_read_impl;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -108,18 +110,15 @@ unsafe fn blob_records(
         )));
     }
     let mut rec = vec![SetsLeafC::default(); sh.nleaves as usize];
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads `sh.nleaves` `SetsLeafC` records.
-        unsafe {
-            sift_r3_seg_read(
-                seg,
-                at + (size_of::<SetsHeaderC>() as u64),
-                (sh.nleaves as usize) * size_of::<SetsLeafC>(),
-                rec.as_mut_ptr().cast(),
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: reads `sh.nleaves` `SetsLeafC` records.
+    unsafe {
+        seg_read_impl(
+            seg,
+            at + (size_of::<SetsHeaderC>() as u64),
+            (sh.nleaves as usize) * size_of::<SetsLeafC>(),
+            rec.as_mut_ptr().cast(),
+        )
+    }?;
     let mut lowest = off
         + (size_of::<SetsHeaderC>() as u64)
         + u64::from(sh.nleaves) * (size_of::<SetsLeafC>() as u64);
@@ -184,10 +183,8 @@ pub(super) unsafe fn seg_read_struct<T: Default>(
     at: u64,
 ) -> Result<T, SiftError> {
     let mut val = T::default();
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads `size_of::<T>()` bytes into stack `val`.
-        unsafe { sift_r3_seg_read(seg, at, size_of::<T>(), (&mut val as *mut T).cast(), eb) }
-    })?;
+    // SAFETY: reads `size_of::<T>()` bytes into stack `val`.
+    unsafe { seg_read_impl(seg, at, size_of::<T>(), (&mut val as *mut T).cast()) }?;
     Ok(val)
 }
 
@@ -195,12 +192,10 @@ pub(super) unsafe fn create_small_mcxt(
     parent: *mut sift_abi::HostMemCtx,
     name: &'static core::ffi::CStr,
 ) -> Result<*mut sift_abi::HostMemCtx, SiftError> {
-    let mut cx = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: creates small child MemoryContext under `parent`.
-        unsafe { sift_r3_mcxt_create(parent, name.as_ptr(), true, &mut cx, eb) }
-    })?;
-    Ok(cx)
+    // SAFETY: creates small child MemoryContext under `parent`.
+    host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_r3_mcxt_create(parent, name.as_ptr(), true, output, err)
+    })
 }
 
 pub(super) unsafe fn pagg_sub_span(
@@ -215,10 +210,8 @@ pub(super) unsafe fn pagg_sub_span(
         return Ok(None);
     }
     let mut hptr = ptr::null();
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads preagg header.
-        unsafe { sift_r3_seg_pagg_header(seg, &mut hptr, eb) }
-    })?;
+    // SAFETY: reads preagg header.
+    unsafe { sift_r3_seg_pagg_header(seg, &mut hptr) }?;
     // SAFETY: `hptr` is valid.
     let h = unsafe { &*hptr };
     let ncols = h.ncols as usize;
@@ -256,14 +249,12 @@ pub(super) unsafe fn read_sets_unit_blob(
     // SAFETY: `seg` is valid.
     let nsb = unsafe { (*seg).nsb };
     let mut blob = ptr::null();
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads unit blob via `sift_r3_seg_unit_blob`.
-        unsafe {
-            sift_r3_seg_unit_blob(
-                seg, nsb, u, sl.dir_off, sl.bytes, dir_slot, buf, cap, len_out, &mut blob, eb,
-            )
-        }
-    })?;
+    // SAFETY: reads unit blob via `sift_r3_seg_unit_blob`.
+    unsafe {
+        sift_r3_seg_unit_blob(
+            seg, nsb, u, sl.dir_off, sl.bytes, dir_slot, buf, cap, len_out, &mut blob,
+        )
+    }?;
     // SAFETY: verifies directory end matches `sl.bytes`.
     let dir = unsafe { *dir_slot };
     if !dir.is_null() {
@@ -488,10 +479,8 @@ pub(crate) unsafe fn cseg_run_impl(
     }
     let mut hdr = [0u8; SIFT_CRUN_HDR as usize];
     let to_read = (SIFT_CRUN_HDR as u64).min(blen) as usize;
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads run header.
-        unsafe { sift_r3_seg_read(seg, at, to_read, hdr.as_mut_ptr().cast(), eb) }
-    })?;
+    // SAFETY: reads run header.
+    unsafe { seg_read_impl(seg, at, to_read, hdr.as_mut_ptr().cast()) }?;
     // SAFETY: `s.sbdir[u]` is valid and `sift_crun_head` is a Rust FFI helper.
     let nrows = unsafe { (*s.sbdir.add(u as usize)).nrows };
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_crun_head`.

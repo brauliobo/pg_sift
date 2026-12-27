@@ -169,131 +169,121 @@ pub unsafe fn sift_rs_look_match_blocks(
     })
 }
 
-/// FFI entrypoint for `sift_cseg_dict_verify_hash`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_dict_verify_hash(
+pub unsafe fn sift_rs_cseg_dict_verify_hash(
     seg: *mut SiftColSegmentC,
     col: c_int,
     d: *mut SiftCDictC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_dict_look_impl`.
-        let l = unsafe { seg_dict_look_impl(seg, col)? };
-        // SAFETY: `l` is valid and non-null per caller contract.
-        if l.is_null() || unsafe { (*l).hash_at } == 0 {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_dict_look_impl`.
+    let l = unsafe { seg_dict_look_impl(seg, col)? };
+    // SAFETY: `l` is valid and non-null per caller contract.
+    if l.is_null() || unsafe { (*l).hash_at } == 0 {
+        return Err(seg_corrupt(format!(
+            "The dictionary of leaf {col} has no hash."
+        )));
+    }
+    // SAFETY: `d` is valid and non-null per caller contract.
+    let n = unsafe { (*d).n };
+    let ns = cdict_hash_slots(n);
+    let cb = cdict_hash_cb(n);
+    let mut slot = vec![0u32; ns as usize];
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_impl`.
+    unsafe {
+        seg_read_impl(
+            seg,
+            (*l).hash_at,
+            (ns as usize) * 4,
+            slot.as_mut_ptr().cast(),
+        )?
+    };
+    let used = slot.iter().filter(|&&x| x != 0).count() as u32;
+    if used != n {
+        return Err(seg_corrupt(format!(
+            "The hash of the dictionary of leaf {col} holds {used} strings, the dictionary {n}."
+        )));
+    }
+    for c in 0..n {
+        let mut slen = 0u32;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_str`.
+        let s = unsafe { sift_cdict_str(d, c, &mut slen) };
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_hash`.
+        let h = unsafe { sift_cdict_hash(s, slen) };
+        let want = cdict_hash_slot(h, cb, c);
+        let mut i = cdict_hash_pos(h, ns);
+        while slot[i as usize] != 0 && slot[i as usize] != want {
+            i = if i + 1 == ns { 0 } else { i + 1 };
+        }
+        if slot[i as usize] == 0 {
             return Err(seg_corrupt(format!(
-                "The dictionary of leaf {col} has no hash."
+                "The hash of the dictionary of leaf {col} does not hold code {c}."
             )));
         }
-        // SAFETY: `d` is valid and non-null per caller contract.
-        let n = unsafe { (*d).n };
-        let ns = cdict_hash_slots(n);
-        let cb = cdict_hash_cb(n);
-        let mut slot = vec![0u32; ns as usize];
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_impl`.
-        unsafe {
-            seg_read_impl(
-                seg,
-                (*l).hash_at,
-                (ns as usize) * 4,
-                slot.as_mut_ptr().cast(),
-            )?
-        };
-        let used = slot.iter().filter(|&&x| x != 0).count() as u32;
-        if used != n {
-            return Err(seg_corrupt(format!(
-                "The hash of the dictionary of leaf {col} holds {used} strings, the dictionary {n}."
-            )));
-        }
-        for c in 0..n {
-            let mut slen = 0u32;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_str`.
-            let s = unsafe { sift_cdict_str(d, c, &mut slen) };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_hash`.
-            let h = unsafe { sift_cdict_hash(s, slen) };
-            let want = cdict_hash_slot(h, cb, c);
-            let mut i = cdict_hash_pos(h, ns);
-            while slot[i as usize] != 0 && slot[i as usize] != want {
-                i = if i + 1 == ns { 0 } else { i + 1 };
-            }
-            if slot[i as usize] == 0 {
-                return Err(seg_corrupt(format!(
-                    "The hash of the dictionary of leaf {col} does not hold code {c}."
-                )));
-            }
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_dict_count_check`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_dict_count_check(
+pub unsafe fn sift_rs_cseg_dict_count_check(
     seg: *mut SiftColSegmentC,
     col: c_int,
     rows: *const u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_dict_look_impl`.
-        let l = unsafe { &*seg_dict_look_impl(seg, col)? };
-        let nb = dict_count_nb(l.n);
-        let mut cum = 0u32;
-        let mut vals = [0u32; DICT_BLOCK];
-        let mut codes = [0u32; DICT_BLOCK];
-        for b in 0..nb {
-            let lo = b * (DICT_BLOCK as u32);
-            let k = (l.n - lo).min(DICT_BLOCK as u32);
-            let mut base = 0u32;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `count_block`.
-            unsafe { count_block(l, b, &mut base, &mut vals)? };
-            if base != cum {
-                return Err(seg_corrupt(format!(
-                    "The row counts of the dictionary of leaf {col} start block {b} at {base} rows, not the {cum} before it."
-                )));
-            }
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dict_perm_read_impl`.
-            unsafe { cseg_dict_perm_read_impl(l, lo, k, codes.as_mut_ptr())? };
-            for i in 0..(k as usize) {
-                let code = codes[i];
-                // SAFETY: `rows.add` is valid and within bounds per caller contract.
-                if code >= l.n || vals[i] != unsafe { *rows.add(code as usize) } {
-                    return Err(seg_corrupt(format!(
-                        "The row count of the string at place {} of the dictionary of leaf {col} is not the rows of its code.",
-                        lo + (i as u32)
-                    )));
-                }
-                cum += vals[i];
-            }
-            // SAFETY: checks interrupts.
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_host_check_interrupts`.
-                unsafe { sift_host_check_interrupts(eb) }
-            })?;
-        }
-        let mut last = [0u32; 2];
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_impl`.
-        unsafe {
-            seg_read_impl(
-                seg,
-                l.cum_at + u64::from(nb) * 8,
-                8,
-                last.as_mut_ptr().cast(),
-            )?
-        };
-        if last[0] != cum {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_dict_look_impl`.
+    let l = unsafe { &*seg_dict_look_impl(seg, col)? };
+    let nb = dict_count_nb(l.n);
+    let mut cum = 0u32;
+    let mut vals = [0u32; DICT_BLOCK];
+    let mut codes = [0u32; DICT_BLOCK];
+    for b in 0..nb {
+        let lo = b * (DICT_BLOCK as u32);
+        let k = (l.n - lo).min(DICT_BLOCK as u32);
+        let mut base = 0u32;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `count_block`.
+        unsafe { count_block(l, b, &mut base, &mut vals)? };
+        if base != cum {
             return Err(seg_corrupt(format!(
-                "The row counts of the dictionary of leaf {col} end at {} rows, not the {cum} they add up to.",
-                last[0]
+                "The row counts of the dictionary of leaf {col} start block {b} at {base} rows, not the {cum} before it."
             )));
         }
-        Ok(())
-    })
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dict_perm_read_impl`.
+        unsafe { cseg_dict_perm_read_impl(l, lo, k, codes.as_mut_ptr())? };
+        for i in 0..(k as usize) {
+            let code = codes[i];
+            // SAFETY: `rows.add` is valid and within bounds per caller contract.
+            if code >= l.n || vals[i] != unsafe { *rows.add(code as usize) } {
+                return Err(seg_corrupt(format!(
+                    "The row count of the string at place {} of the dictionary of leaf {col} is not the rows of its code.",
+                    lo + (i as u32)
+                )));
+            }
+            cum += vals[i];
+        }
+        // SAFETY: checks interrupts.
+        crate::guard::host_try(|eb| {
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_host_check_interrupts`.
+            unsafe { sift_host_check_interrupts(eb) }
+        })?;
+    }
+    let mut last = [0u32; 2];
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_impl`.
+    unsafe {
+        seg_read_impl(
+            seg,
+            l.cum_at + u64::from(nb) * 8,
+            8,
+            last.as_mut_ptr().cast(),
+        )?
+    };
+    if last[0] != cum {
+        return Err(seg_corrupt(format!(
+            "The row counts of the dictionary of leaf {col} end at {} rows, not the {cum} they add up to.",
+            last[0]
+        )));
+    }
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_dict_places`.
@@ -450,52 +440,44 @@ pub unsafe extern "C" fn sift_rs_cseg_dict_search(
     })
 }
 
-/// FFI entrypoint for `sift_cseg_dict_tsig_check`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_dict_tsig_check(
+pub unsafe fn sift_rs_cseg_dict_tsig_check(
     seg: *mut SiftColSegmentC,
     col: c_int,
     d: *const SiftCDictC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_dict_look_impl`.
-        let l = unsafe { seg_dict_look_impl(seg, col)? };
-        // SAFETY: `l` is valid and non-null per caller contract.
-        if l.is_null() || unsafe { (*l).sig_at } == 0 {
-            return Ok(());
-        }
-        // SAFETY: `l` is valid and properly aligned per caller contract.
-        let lr = unsafe { &*l };
-        // SAFETY: `seg` is valid and non-null per caller contract.
-        let fmt = unsafe { (*seg).entry.format };
-        if fmt < SIFT_COL_FORMAT_TSIG {
-            return Err(seg_corrupt(format!(
-                "The dictionary of leaf {col} has trigram signatures in a segment of column format 1.{fmt}."
-            )));
-        }
-        let bytes =
-            (lr.n.div_ceil(DICT_BLOCK as u32) as usize) * (((1u32 << lr.sig_lg) / 8) as usize);
-        let mut want = vec![0u8; bytes];
-        let mut have = vec![0u8; bytes];
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_tsig_fill`, `seg_read_impl`.
-        unsafe {
-            sift_cdict_tsig_fill(d, lr.sig_lg, want.as_mut_ptr());
-            seg_read_impl(seg, lr.sig_at, bytes, have.as_mut_ptr())?;
-        }
-        if want != have {
-            return Err(seg_corrupt(format!(
-                "The trigram signatures of the dictionary of leaf {col} are not those of its strings."
-            )));
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_dict_look_impl`.
+    let l = unsafe { seg_dict_look_impl(seg, col)? };
+    // SAFETY: `l` is valid and non-null per caller contract.
+    if l.is_null() || unsafe { (*l).sig_at } == 0 {
+        return Ok(());
+    }
+    // SAFETY: `l` is valid and properly aligned per caller contract.
+    let lr = unsafe { &*l };
+    // SAFETY: `seg` is valid and non-null per caller contract.
+    let fmt = unsafe { (*seg).entry.format };
+    if fmt < SIFT_COL_FORMAT_TSIG {
+        return Err(seg_corrupt(format!(
+            "The dictionary of leaf {col} has trigram signatures in a segment of column format 1.{fmt}."
+        )));
+    }
+    let bytes = (lr.n.div_ceil(DICT_BLOCK as u32) as usize) * (((1u32 << lr.sig_lg) / 8) as usize);
+    let mut want = vec![0u8; bytes];
+    let mut have = vec![0u8; bytes];
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_tsig_fill`, `seg_read_impl`.
+    unsafe {
+        sift_cdict_tsig_fill(d, lr.sig_lg, want.as_mut_ptr());
+        seg_read_impl(seg, lr.sig_at, bytes, have.as_mut_ptr())?;
+    }
+    if want != have {
+        return Err(seg_corrupt(format!(
+            "The trigram signatures of the dictionary of leaf {col} are not those of its strings."
+        )));
+    }
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_dict_tsig`.
-///
 /// # Safety
 /// All pointers must be valid.
 #[cfg(feature = "testing")]
@@ -507,53 +489,50 @@ pub(crate) unsafe fn sift_rs_cseg_dict_tsig(
     passed: *mut u32,
     total: *mut u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid and non-null per caller contract.
-        let l = if unsafe { (*(*(*seg).schema).cols.add(col as usize)).store } == SIFT_COLS_STR {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_dict_look_impl`.
-            unsafe { seg_dict_look_impl(seg, col)? }
-        } else {
-            ptr::null_mut()
-        };
-        // SAFETY: `l` is valid and non-null per caller contract.
-        if l.is_null() || unsafe { (*l).sig_at } == 0 {
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = false };
-            return Ok(());
-        }
-        // SAFETY: `l` is valid and non-null per caller contract.
-        let n = unsafe { (*l).n };
-        let mut lut = vec![0u64; crate::seg::net::col_nwords(n).max(8)];
-        let c = SiftColValueC {
-            v: needle as usize,
-            len,
-            lo: 0,
-            isnull: false,
-            overflow: false,
-            xp: ptr::null(),
-            xplen: 0,
-            tag: 0,
-        };
-        let mut p = 0u32;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_contains`.
-        let _ = unsafe {
-            look_contains(
-                l,
-                SIFT_COLOP_CONTAINS as c_int,
-                &c,
-                1,
-                lut.as_mut_ptr(),
-                &mut p,
-            )?
-        };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `div_ceil`.
-        unsafe {
-            *passed = p;
-            *total = n.div_ceil(DICT_BLOCK as u32);
-            *out = true;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` is valid and non-null per caller contract.
+    let l = if unsafe { (*(*(*seg).schema).cols.add(col as usize)).store } == SIFT_COLS_STR {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_dict_look_impl`.
+        unsafe { seg_dict_look_impl(seg, col)? }
+    } else {
+        ptr::null_mut()
+    };
+    // SAFETY: `l` is valid and non-null per caller contract.
+    if l.is_null() || unsafe { (*l).sig_at } == 0 {
+        // SAFETY: `out` is valid and within bounds per caller contract.
+        unsafe { *out = false };
+        return Ok(());
+    }
+    // SAFETY: `l` is valid and non-null per caller contract.
+    let n = unsafe { (*l).n };
+    let mut lut = vec![0u64; crate::seg::net::col_nwords(n).max(8)];
+    let c = SiftColValueC {
+        v: needle as usize,
+        len,
+        lo: 0,
+        isnull: false,
+        overflow: false,
+        xp: ptr::null(),
+        xplen: 0,
+        tag: 0,
+    };
+    let mut p = 0u32;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_contains`.
+    let _ = unsafe {
+        look_contains(
+            l,
+            SIFT_COLOP_CONTAINS as c_int,
+            &c,
+            1,
+            lut.as_mut_ptr(),
+            &mut p,
+        )?
+    };
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `div_ceil`.
+    unsafe {
+        *passed = p;
+        *total = n.div_ceil(DICT_BLOCK as u32);
+        *out = true;
+    }
+    Ok(())
 }

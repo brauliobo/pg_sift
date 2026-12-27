@@ -1,19 +1,14 @@
-#![allow(unused_imports, dead_code)]
 use super::pg_ops::*;
+use sift_pg_base::pg::frame::pg_rs_call_out;
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use std::ffi::CString;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::col::pg_prim::CpgCall;
-use crate::keycols::KeycolsRelInfoC;
 use crate::keycols::cube::{ArrCandResC, CubeCandC, RowsPairC};
-use crate::keycols::gorder_point::GORD_AUTO_ROWS;
 use crate::leaf::segment_callbacks::b1_op;
-use crate::table::col::api::{SiftColDef, SiftColSchema};
-use crate::table::col::gorder_meta::{sift_cgord_leaf_ok, sift_cgord_leaf_time};
 use sift_pg_base::pg::frame::pg_rs_call;
 
 const R3_CUBE_STRETCHES: usize = 8;
@@ -25,10 +20,7 @@ const R3_ROWS_SLOTS: usize = 4 * (R3_ROWS_CELLS_LIM as usize);
 const R3_ARR_SET_BITS: u32 = 19;
 const R3_ARR_SAMPLE_ROWS: usize = 4096;
 const R3_ARR_SAMPLE_ELEMS: u64 = 200_000;
-use sift_abi::pg::{
-    DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, TIMESTAMPOID,
-    TIMESTAMPTZOID,
-};
+use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 
 unsafe fn sample_row_mcxt(
     name: &'static core::ffi::CStr,
@@ -253,10 +245,7 @@ pub(crate) unsafe fn sift_r3_kc_rows_sample(
             }
             rows += 1;
         }
-        let mut cc = CpgCall::default();
-        cc.i[0] = 2;
-        cc.p[0] = scan;
-        cc.p[1] = slot;
+        let mut cc = CpgCall::default().i(0, 2).p(0, scan).p(1, slot);
         let mut eb2 = SiftErrBuf::zeroed();
         // SAFETY: closes scan and drops slot.
         let _ = unsafe { b1_op(19, &mut cc, &mut eb2) };
@@ -529,14 +518,12 @@ pub unsafe extern "C" fn keycols_col_stats(
     corr: *mut f64,
     width: *mut i32,
 ) -> bool {
-    let mut ok = false;
     // SAFETY: zero live Rust `Drop` values on stack across `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_kc_col_stats(heap, hatt, ndistinct, corr, width, &mut ok, eb)
+        pg_rs_call_out(ptr::null_mut(), false, |ok, eb| {
+            sift_r3_kc_col_stats(heap, hatt, ndistinct, corr, width, ok, eb)
         })
-    };
-    ok
+    }
 }
 
 pub unsafe fn sift_col_scope_key(
@@ -544,25 +531,21 @@ pub unsafe fn sift_col_scope_key(
     index: *mut c_void,
     build: bool,
 ) -> *const c_char {
-    let mut out = ptr::null();
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::keycols::sift_rs_col_scope_key(heap, index, build, &mut out, eb)
+        pg_rs_call_out(index, ptr::null(), |out, eb| {
+            crate::keycols::sift_rs_col_scope_key(heap, index, build, out, eb)
         })
-    };
-    out
+    }
 }
 
 pub unsafe fn sift_col_auto_keys(heap: *mut c_void, index: *mut c_void) -> bool {
-    let mut out = false;
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::keycols::sift_rs_col_auto_keys(heap, index, &mut out, eb)
+        pg_rs_call_out(index, false, |out, eb| {
+            crate::keycols::sift_rs_col_auto_keys(heap, index, out, eb)
         })
-    };
-    out
+    }
 }
 
 pub unsafe fn sift_col_auto_keys_report(index: *mut c_void) {
@@ -620,14 +603,12 @@ pub unsafe fn sift_col_group_reason(
     index: *mut c_void,
     name: *const c_char,
 ) -> *const c_char {
-    let mut out = ptr::null();
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::keycols::gorder_point::sift_rs_col_group_reason(heap, index, name, &mut out, eb)
+        pg_rs_call_out(index, ptr::null(), |out, eb| {
+            crate::keycols::gorder_point::sift_rs_col_group_reason(heap, index, name, out, eb)
         })
-    };
-    out
+    }
 }
 
 pub unsafe fn sift_col_auto_gorder(heap: *mut c_void, index: *mut c_void, layout: bool) {
@@ -649,12 +630,10 @@ pub unsafe fn sift_col_auto_point(heap: *mut c_void, index: *mut c_void) {
 }
 
 pub unsafe fn sift_col_build_gap(heap: *mut c_void, index: *mut c_void) -> u32 {
-    let mut out = 0u32;
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::keycols::point_auto::sift_rs_col_build_gap(heap, index, &mut out, eb)
+        pg_rs_call_out(index, 0u32, |out, eb| {
+            crate::keycols::point_auto::sift_rs_col_build_gap(heap, index, out, eb)
         })
-    };
-    out
+    }
 }

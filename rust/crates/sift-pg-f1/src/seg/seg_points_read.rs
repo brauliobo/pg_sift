@@ -1,10 +1,11 @@
 //! Format 1 segment point-directory & global-order footer parser
 //! (`src/col/f1/seg/seg.c` part 2: `seg_points_read`, `sift_cseg_point_bytes`, `sift_cseg_gorder_bytes`).
 
+use crate::common::host_out;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
 use crate::abi::bm::{
@@ -441,18 +442,15 @@ pub(crate) unsafe fn seg_points_read_impl(
     }
     pv.point_bytes = end - first - pv.gorder_bytes;
     if head_cached() {
-        let mut cx: *mut HostMemCtx = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: caches parsed `SegPts` in backend cache.
-            unsafe {
-                sift_r3_mcxt_create(
-                    s.mcxt,
-                    c"sift cache segment points".as_ptr(),
-                    true,
-                    &mut cx,
-                    eb,
-                )
-            }
+        // SAFETY: caches parsed `SegPts` in backend cache.
+        let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_r3_mcxt_create(
+                s.mcxt,
+                c"sift cache segment points".as_ptr(),
+                true,
+                output,
+                err,
+            )
         })?;
         // SAFETY: Source and destination buffers are valid, non-overlapping, and sized for the copy.
         unsafe {
@@ -481,56 +479,41 @@ pub(crate) unsafe fn seg_points_read_impl(
     Ok(pv.pt)
 }
 
-/// FFI entrypoint for `seg_points_read`.
-///
 /// # Safety
-/// `seg`, `out`, and `err` must be valid.
+/// `seg`, `out` must be valid.
 pub(crate) unsafe fn sift_rs_seg_points_read(
     seg: *mut SiftColSegmentC,
     out: *mut *const PointLeafC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_points_read_impl`.
-        let p = unsafe { seg_points_read_impl(seg)? };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = p };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_points_read_impl`.
+    let p = unsafe { seg_points_read_impl(seg)? };
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = p };
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_point_bytes`.
-///
 /// # Safety
-/// `seg`, `out`, and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_point_bytes(
+/// `seg`, `out` must be valid.
+pub unsafe fn sift_rs_cseg_point_bytes(
     seg: *mut SiftColSegmentC,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_points_read_impl`.
-        let _ = unsafe { seg_points_read_impl(seg)? };
-        // SAFETY: `seg` is valid and non-null per caller contract.
-        unsafe { *out = (*(*seg).priv_ptr).point_bytes };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_points_read_impl`.
+    let _ = unsafe { seg_points_read_impl(seg)? };
+    // SAFETY: `seg` is valid and non-null per caller contract.
+    unsafe { *out = (*(*seg).priv_ptr).point_bytes };
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_gorder_bytes`.
-///
 /// # Safety
-/// `seg`, `out`, and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_gorder_bytes(
+/// `seg`, `out` must be valid.
+pub unsafe fn sift_rs_cseg_gorder_bytes(
     seg: *mut SiftColSegmentC,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_points_read_impl`.
-        let _ = unsafe { seg_points_read_impl(seg)? };
-        // SAFETY: `seg` is valid and non-null per caller contract.
-        unsafe { *out = (*(*seg).priv_ptr).gorder_bytes };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_points_read_impl`.
+    let _ = unsafe { seg_points_read_impl(seg)? };
+    // SAFETY: `seg` is valid and non-null per caller contract.
+    unsafe { *out = (*(*seg).priv_ptr).gorder_bytes };
+    Ok(())
 }

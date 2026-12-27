@@ -1,5 +1,6 @@
 //! Live C-ABI cutover for tombstone visibility verdicts and deleted-block/offset scans.
 
+use crate::common::host_out;
 use crate::tomb::tomb::CSiftTomb;
 use core::ffi::{c_int, c_void};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -50,12 +51,10 @@ unsafe fn eval_tomb_verdict(snap: *const c_void, e: &CSiftTomb) -> Result<c_int,
 }
 
 unsafe fn xid_did_commit(xid: u32) -> Result<bool, SiftError> {
-    let mut committed = false;
-    host_try(|eb| {
-        // SAFETY: checks `TransactionIdDidCommit`.
-        unsafe { sift_f1lt_xid_did_commit_try(xid, &mut committed, eb) }
-    })?;
-    Ok(committed)
+    // SAFETY: checks `TransactionIdDidCommit`.
+    host_out(false, |output, err| unsafe {
+        sift_f1lt_xid_did_commit_try(xid, output, err)
+    })
 }
 
 unsafe fn eval_tomb_deletes(snap: *mut c_void, e: &CSiftTomb) -> Result<bool, SiftError> {
@@ -88,10 +87,9 @@ unsafe fn eval_tomb_deletes(snap: *mut c_void, e: &CSiftTomb) -> Result<bool, Si
             if is_cur || unsafe { xid_did_commit(e.xid)? } {
                 return Ok(true);
             }
-            let mut in_prog = false;
-            host_try(|eb| {
-                // SAFETY: checks TransactionIdIsInProgress.
-                unsafe { sift_f1lt_xid_in_progress_try(e.xid, &mut in_prog, eb) }
+            // SAFETY: checks TransactionIdIsInProgress.
+            let in_prog = host_out(false, |output, err| unsafe {
+                sift_f1lt_xid_in_progress_try(e.xid, output, err)
             })?;
             if in_prog {
                 sift_f1lt_snap_set_xmax(snap, e.xid);
@@ -106,12 +104,10 @@ unsafe fn eval_tomb_deletes(snap: *mut c_void, e: &CSiftTomb) -> Result<bool, Si
             if !xid_is_normal(e.xid) {
                 return Ok(true);
             }
-            let mut removable = false;
-            host_try(|eb| {
-                // SAFETY: checks GlobalVisTestIsRemovableXid.
-                unsafe { sift_f1lt_vis_removable_try(snap, e.xid, &mut removable, eb) }
-            })?;
-            Ok(removable)
+            // SAFETY: checks GlobalVisTestIsRemovableXid.
+            host_out(false, |output, err| unsafe {
+                sift_f1lt_vis_removable_try(snap, e.xid, output, err)
+            })
         }
         other => Err(invariant_err(format!("unsupported snapshot type {other}"))),
     }
@@ -220,10 +216,9 @@ pub(crate) unsafe fn sift_rs_f1_xid_state(
                 break;
             }
             if p == 0 {
-                let mut in_prog = false;
-                host_try(|eb| {
-                    // SAFETY: checks TransactionIdIsInProgress.
-                    unsafe { sift_f1lt_xid_in_progress_try(xid, &mut in_prog, eb) }
+                // SAFETY: checks TransactionIdIsInProgress.
+                let in_prog = host_out(false, |output, err| unsafe {
+                    sift_f1lt_xid_in_progress_try(xid, output, err)
                 })?;
                 if in_prog {
                     res = XID_OPEN;

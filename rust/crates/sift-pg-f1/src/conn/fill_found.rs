@@ -1,6 +1,7 @@
 //! Format 1 connection fill, staleness check, and aggregate found-proof
 //! (`src/col/f1/conn/{fill,found,journal_ops}.c` cutover).
 
+use crate::common::host_out;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -48,12 +49,10 @@ pub fn sift_conn_probe_cheaper(rows: u64, parent_rows: f64) -> bool {
     sift_conn_probe_cheaper_than(rows, parent_rows * FILL_SCAN_NS_PER_PARENT_ROW)
 }
 
-/// FFI entrypoint for `sift_conn_stale` inner check on one connection.
-///
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_conn_stale_one(
+pub unsafe fn sift_rs_conn_stale_one(
     heap: *mut c_void,
     pindex: *mut c_void,
     snap: *mut c_void,
@@ -62,55 +61,52 @@ pub unsafe extern "C" fn sift_rs_conn_stale_one(
     rows: f64,
     st: *const SiftConnStampC,
     stale_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `st` is valid and within bounds per caller contract.
-        let sr = unsafe { *st };
-        if sr.lineage != now_lineage {
-            // SAFETY: `stale_out` is valid and within bounds per caller contract.
-            unsafe { *stale_out = true };
-            return Ok(());
-        }
-        // SAFETY: `sift_col_connect_refresh_pct` is a single-threaded PostgreSQL backend global.
-        let pct = unsafe { sift_col_connect_refresh_pct };
-        let limit = rows * f64::from(pct) / 100.0;
-        let mut keys = SiftConnKeysC::default();
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `conn_changed_impl`, `null_mut`.
-        let why = unsafe {
-            conn_changed_impl(
-                heap,
-                pindex,
-                &sr,
-                snap,
-                limit.max(1.0) as u32,
-                false,
-                2,
-                ptr::null_mut(),
-                &mut keys,
-            )?
-        };
-        if why != SIFT_CONN_OK {
-            // SAFETY: `stale_out` is valid and within bounds per caller contract.
-            unsafe { *stale_out = true };
-            return Ok(());
-        }
-        let mut inserted = 0u64;
-        let ins = if (sr.reserved & SIFT_CONN_STAMP_CLEAN) == 0
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `st` is valid and within bounds per caller contract.
+    let sr = unsafe { *st };
+    if sr.lineage != now_lineage {
+        // SAFETY: `stale_out` is valid and within bounds per caller contract.
+        unsafe { *stale_out = true };
+        return Ok(());
+    }
+    // SAFETY: `sift_col_connect_refresh_pct` is a single-threaded PostgreSQL backend global.
+    let pct = unsafe { sift_col_connect_refresh_pct };
+    let limit = rows * f64::from(pct) / 100.0;
+    let mut keys = SiftConnKeysC::default();
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `conn_changed_impl`, `null_mut`.
+    let why = unsafe {
+        conn_changed_impl(
+            heap,
+            pindex,
+            &sr,
+            snap,
+            limit.max(1.0) as u32,
+            false,
+            2,
+            ptr::null_mut(),
+            &mut keys,
+        )?
+    };
+    if why != SIFT_CONN_OK {
+        // SAFETY: `stale_out` is valid and within bounds per caller contract.
+        unsafe { *stale_out = true };
+        return Ok(());
+    }
+    let mut inserted = 0u64;
+    let ins = if (sr.reserved & SIFT_CONN_STAMP_CLEAN) == 0
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_stamp_inserted_since`.
             && unsafe { sift_r3_conn_stamp_inserted_since(&sr, horizon, &mut inserted) }
-        {
-            inserted.saturating_sub(keys.nkept)
-        } else {
-            0
-        };
-        let changed = u64::from(keys.n) + ins;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_conn_keys_free`.
-        unsafe { sift_conn_keys_free(&mut keys) };
-        // SAFETY: `stale_out` is valid and within bounds per caller contract.
-        unsafe { *stale_out = (changed as f64) >= limit };
-        Ok(())
-    })
+    {
+        inserted.saturating_sub(keys.nkept)
+    } else {
+        0
+    };
+    let changed = u64::from(keys.n) + ins;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_conn_keys_free`.
+    unsafe { sift_conn_keys_free(&mut keys) };
+    // SAFETY: `stale_out` is valid and within bounds per caller contract.
+    unsafe { *stale_out = (changed as f64) >= limit };
+    Ok(())
 }
 
 /// FFI entrypoint for `found_proof` (`src/col/f1/conn/found.c`).
@@ -126,10 +122,9 @@ pub unsafe fn sift_rs_conn_found_proof(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        let mut dir: *mut c_void = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_col_dir_read`, `null`.
-            unsafe { sift_rs_col_dir_read(index, 0, false, ptr::null(), &mut dir, eb) }
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_col_dir_read`, `null`.
+        let dir: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_rs_col_dir_read(index, 0, false, ptr::null(), output, err)
         })?;
         // SAFETY: `oldest` is valid and within bounds per caller contract.
         unsafe {
@@ -143,10 +138,8 @@ pub unsafe fn sift_rs_conn_found_proof(
         for i in 0..n {
             let mut is_wbuf = false;
             let mut rows = 0u64;
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_wbuf_rows`.
-                unsafe { sift_r3_conn_wbuf_rows(index, segs.add(i), &mut is_wbuf, &mut rows, eb) }
-            })?;
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_wbuf_rows`.
+            unsafe { sift_r3_conn_wbuf_rows(index, segs.add(i), &mut is_wbuf, &mut rows) }?;
             if is_wbuf && rows > 0 {
                 // SAFETY: `why_out` is valid and within bounds per caller contract.
                 unsafe { *why_out = c"write buffer".as_ptr() };

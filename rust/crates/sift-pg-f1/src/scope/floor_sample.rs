@@ -1,6 +1,7 @@
 //! Format 1 scope metapage floor and precheck sampling
 //! (`src/col/f1/scope/{floor,sample}.c` cutover).
 
+use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -13,7 +14,6 @@ use crate::abi::bm::{
     sift_r3_mcxt_switch,
 };
 use crate::bm25::SiftSegEntry;
-use crate::c_host::sift_host_check_interrupts;
 use crate::scope::SiftScopeStampsC;
 use crate::scope::fill::{
     SiftScopeFillHeadC, sift_rs_scope_fill_begin, sift_rs_scope_fill_end,
@@ -142,10 +142,9 @@ pub unsafe fn sift_rs_scope_floor_lower(
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         let mut dir: *mut c_void = ptr::null_mut();
-        let mut meta: *const c_void = ptr::null();
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_dir_read_full`.
-            unsafe { sift_r3_dir_read_full(index, &mut dir, &mut meta, eb) }
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_dir_read_full`.
+        let meta: *const c_void = host_out(ptr::null(), |output, err| unsafe {
+            sift_r3_dir_read_full(index, &mut dir, output, err)
         })?;
         let mut nsegs: c_int = 0;
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_dir_segs`.
@@ -167,10 +166,8 @@ pub unsafe fn sift_rs_scope_floor_lower(
         // SAFETY: `dir` is a valid snapshot returned by `sift_r3_dir_read_full`.
         unsafe { crate::r3_aex_ffi::sift_dir_free(dir) };
         if change {
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_dir_update_lower`.
-                unsafe { sift_r3_scope_dir_update_lower(index, mine, eb) }
-            })?;
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_dir_update_lower`.
+            unsafe { sift_r3_scope_dir_update_lower(index, mine) }?;
         }
         Ok(())
     })
@@ -224,12 +221,10 @@ pub(crate) unsafe fn create_temp_mcxt(
 ) -> Result<*mut HostMemCtx, SiftError> {
     // SAFETY: creates a child AllocSet under CurrentMemoryContext.
     let cur = unsafe { sift_r3_mcxt_current() };
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: `cur` and `name` are valid.
-        unsafe { sift_r3_mcxt_create(cur, name.as_ptr(), false, &mut cx, eb) }
-    })?;
-    Ok(cx)
+    // SAFETY: `cur` and `name` are valid.
+    host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_r3_mcxt_create(cur, name.as_ptr(), false, output, err)
+    })
 }
 
 pub(crate) fn with_switched_mcxt<T>(
@@ -261,10 +256,9 @@ pub unsafe fn sift_rs_scope_floor_after_build(
     crate::ffi_guard!(err, {
         with_switched_mcxt(c"sift_col scope floor", |cx| {
             let mut dir: *mut c_void = ptr::null_mut();
-            let mut meta: *const c_void = ptr::null();
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_dir_read_full`.
-                unsafe { sift_r3_dir_read_full(index, &mut dir, &mut meta, eb) }
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_dir_read_full`.
+            host_out(ptr::null(), |output, err| unsafe {
+                sift_r3_dir_read_full(index, &mut dir, output, err)
             })?;
             let mut fs = SiftScopeStampsC::default();
             crate::guard::host_try(|eb| {
@@ -281,10 +275,9 @@ pub unsafe fn sift_rs_scope_floor_after_build(
                 unsafe { core::slice::from_raw_parts(segs_ptr, nsegs as usize) }
             };
             if !has_entities(segs) {
-                let mut f: *mut SiftScopeFillHeadC = ptr::null_mut();
-                crate::guard::host_try(|eb| {
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_scope_fill_begin`.
-                    unsafe { sift_rs_scope_fill_begin(index, cx, 0, &mut f, eb) }
+                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_scope_fill_begin`.
+                let f: *mut SiftScopeFillHeadC = host_out(ptr::null_mut(), |output, err| unsafe {
+                    sift_rs_scope_fill_begin(index, cx, 0, output, err)
                 })?;
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_scope_fill_stamps`.
                 unsafe { sift_scope_fill_stamps(f, &mut fs) };
@@ -318,10 +311,8 @@ pub unsafe fn sift_rs_scope_floor_after_build(
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_close_impl`.
                 unsafe { cseg_close_impl(seg)? };
             }
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_dir_update_put`.
-                unsafe { sift_r3_scope_dir_update_put(index, &fs, eb) }
-            })
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_dir_update_put`.
+            unsafe { sift_r3_scope_dir_update_put(index, &fs) }
         })
     })
 }
@@ -349,10 +340,8 @@ pub unsafe fn sift_rs_scope_precheck(
         if crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
             < i32::from(SIFT_COL_FORMAT_PRESENCE)
         {
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_precheck_minor_err`.
-                unsafe { sift_r3_scope_precheck_minor_err(index, eb) }
-            })?;
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_precheck_minor_err`.
+            unsafe { sift_r3_scope_precheck_minor_err(index) }?;
         }
         #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
         let mut min_blocks = SCOPE_SAMPLE_MIN_BLOCKS;
@@ -379,10 +368,9 @@ pub unsafe fn sift_rs_scope_precheck(
                 unsafe { sift_rs_scope_fill_begin(index, cx, sample_rows, &mut fill, eb) }
             })?;
             let mut snap: *mut c_void = ptr::null_mut();
-            let mut slot: *mut c_void = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_sample_open`.
-                unsafe { sift_r3_scope_sample_open(heap, &mut snap, &mut slot, eb) }
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_sample_open`.
+            let slot: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+                sift_r3_scope_sample_open(heap, &mut snap, output, err)
             })?;
             let mut fk: *mut i64 = ptr::null_mut();
             let mut nulls: *mut u64 = ptr::null_mut();
@@ -408,49 +396,42 @@ pub unsafe fn sift_rs_scope_precheck(
                                 u64::from(nblocks - SCOPE_SAMPLE_RUN_BLOCKS),
                             )
                         } as u32;
-                        let mut nrows = 0u32;
-                        crate::guard::host_try(|eb| {
-                            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_sample_run`.
-                            unsafe {
-                                sift_r3_scope_sample_run(
-                                    fill,
-                                    s as c_int,
-                                    heap,
-                                    index,
-                                    snap,
-                                    slot,
-                                    start,
-                                    SCOPE_SAMPLE_RUN_BLOCKS,
-                                    &mut fk,
-                                    &mut nulls,
-                                    &mut fkcap,
-                                    &mut nrows,
-                                    eb,
-                                )
-                            }
+                        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_sample_run`.
+                        let nrows = host_out(0u32, |output, err| unsafe {
+                            sift_r3_scope_sample_run(
+                                fill,
+                                s as c_int,
+                                heap,
+                                index,
+                                snap,
+                                slot,
+                                start,
+                                SCOPE_SAMPLE_RUN_BLOCKS,
+                                &mut fk,
+                                &mut nulls,
+                                &mut fkcap,
+                                output,
+                                err,
+                            )
                         })?;
-                        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_host_check_interrupts`.
-                        crate::guard::host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
+                        crate::pg::error::check_interrupts()?;
                         if nrows == 0 {
                             continue;
                         }
-                        let mut ent = 0u32;
-                        crate::guard::host_try(|eb| {
-                            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_scope_fill_expand`.
-                            unsafe {
-                                sift_rs_scope_fill_expand(
-                                    fill,
-                                    s as c_int,
-                                    fk,
-                                    nulls,
-                                    nrows,
-                                    &mut row,
-                                    &mut key,
-                                    &mut rowcap,
-                                    &mut ent,
-                                    eb,
-                                )
-                            }
+                        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_scope_fill_expand`.
+                        let ent = host_out(0u32, |output, err| unsafe {
+                            sift_rs_scope_fill_expand(
+                                fill,
+                                s as c_int,
+                                fk,
+                                nulls,
+                                nrows,
+                                &mut row,
+                                &mut key,
+                                &mut rowcap,
+                                output,
+                                err,
+                            )
                         })?;
                         runs[n] = (nrows, ent);
                         rows_sum += f64::from(nrows);
@@ -468,23 +449,20 @@ pub unsafe fn sift_rs_scope_precheck(
                     }
                     let nf = n as f64;
                     let se = (resid / (nf * (nf - 1.0))).sqrt() / (rows_sum / nf);
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_sample_check_refuse`.
-                        unsafe {
-                            sift_r3_scope_sample_check_refuse(
-                                index,
-                                s as c_int,
-                                ratio,
-                                se,
-                                SCOPE_SAMPLE_SIGMAS,
-                                rows_sum,
-                                n as c_int,
-                                SCOPE_SAMPLE_RUN_BLOCKS,
-                                nblocks,
-                                eb,
-                            )
-                        }
-                    })?;
+                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_sample_check_refuse`.
+                    unsafe {
+                        sift_r3_scope_sample_check_refuse(
+                            index,
+                            s as c_int,
+                            ratio,
+                            se,
+                            SCOPE_SAMPLE_SIGMAS,
+                            rows_sum,
+                            n as c_int,
+                            SCOPE_SAMPLE_RUN_BLOCKS,
+                            nblocks,
+                        )
+                    }?;
                 }
                 Ok(())
             })();

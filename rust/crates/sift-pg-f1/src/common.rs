@@ -237,12 +237,10 @@ pub fn allocset_create(
     parent: *mut HostMemCtx,
     name: &'static core::ffi::CStr,
 ) -> Result<*mut HostMemCtx, SiftError> {
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: creates a child AllocSet under `SIFT_HOST_TRY`.
-        unsafe { crate::abi::ws::r3_a_allocset_create(parent, name.as_ptr(), &mut cx, eb) }
-    })?;
-    Ok(cx)
+    // SAFETY: creates a child AllocSet under `SIFT_HOST_TRY`.
+    host_out(ptr::null_mut(), |output, err| unsafe {
+        crate::abi::ws::r3_a_allocset_create(parent, name.as_ptr(), output, err)
+    })
 }
 
 /// Allocates `count` items of type `T` via `scan::palloc_try`.
@@ -359,4 +357,13 @@ pub fn status_from_u32(v: u32) -> SiftStatus {
         7 => SiftStatus::ErrCanceled,
         _ => SiftStatus::ErrHostPropagate,
     }
+}
+
+#[cfg(feature = "host-pg")]
+pub(crate) fn host_out<T>(
+    mut output: T,
+    call: impl FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus,
+) -> Result<T, SiftError> {
+    crate::guard::host_try(|err| call(&mut output, err))?;
+    Ok(output)
 }

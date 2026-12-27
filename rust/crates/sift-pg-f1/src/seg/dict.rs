@@ -1,5 +1,6 @@
 //! Format 1 segment dictionary loader and lazy lookup setup (`src/col/f1/seg/dict.c` part 1).
 
+use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::{c_char, c_int};
 use core::mem::{offset_of, size_of};
 use core::ptr;
@@ -7,7 +8,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 
-use crate::abi::bm::{DICTS_MAGIC, SIFT_COL_MAX_COLS, SIFT_SEC_DICT, sift_r3_mcxt_delete};
+use crate::abi::bm::{DICTS_MAGIC, SIFT_COL_MAX_COLS, SIFT_SEC_DICT};
 use crate::host::{sift_cseg_bisect, sift_cseg_bisect_find};
 use crate::seg::seg_core::seg_read_impl;
 use crate::seg::seg_points_read::seg_points_read_impl;
@@ -149,10 +150,8 @@ pub(crate) unsafe fn dict_load_impl(
         unsafe { seg_read_impl(seg, at, 8, head.as_mut_ptr().cast())? };
         if head[0] == DICT_REF {
             let mut d: *mut SiftCDictC = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_seg_dict_ref_load`.
-                unsafe { sift_rs_seg_dict_ref_load(seg, col, at, len, mcxt, &mut d, eb) }
-            })?;
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_seg_dict_ref_load`.
+            unsafe { sift_rs_seg_dict_ref_load(seg, col, at, len, mcxt, &mut d) }?;
             return Ok(d);
         }
         if head[0] == DICT_PLAIN && (len - DICT_HEAD as u64) / 4 > u64::from(head[1]) {
@@ -222,11 +221,8 @@ pub(crate) unsafe fn cseg_dict_impl(
     let slot = unsafe { pv.dict.add(col as usize) };
     // SAFETY: `slot` is valid and non-null per caller contract.
     if unsafe { (*slot).is_null() } {
-        let mut d: *mut SiftCDictC = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: loads via backend dict cache using C trampoline `r3_dict_load`.
-            unsafe { sift_r3_dict_cached(seg, col, &mut d, eb) }
-        })?;
+        // SAFETY: loads via backend dict cache using C trampoline `r3_dict_load`.
+        let d = unsafe { sift_r3_dict_cached(seg, col) }?;
         // SAFETY: `slot` is valid and within bounds per caller contract.
         unsafe { *slot = d };
     }
@@ -246,7 +242,7 @@ pub(crate) unsafe fn cseg_dict_release_impl(seg: *mut SiftColSegmentC) -> Result
         let cx = unsafe { *pv.stream_cx.add(col) };
         if !cx.is_null() {
             // SAFETY: deletes stream dictionary memory context.
-            crate::guard::host_try(|eb| unsafe { sift_r3_mcxt_delete(cx, eb) })?;
+            unsafe { host_mcxt_delete(cx) }?;
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null_mut`.
             unsafe {
                 *pv.stream_cx.add(col) = ptr::null_mut();
@@ -278,7 +274,7 @@ pub(crate) unsafe fn look_code_str_impl(
         let i = (code % (DICT_BLOCK as u32)) as usize;
         if lr.blkno != blk {
             // SAFETY: decodes block `blk` into `l.blkraw/blkoff`.
-            crate::guard::host_try(|eb| unsafe { sift_rs_cseg_look_block(l, blk, eb) })?;
+            unsafe { sift_rs_cseg_look_block(l, blk) }?;
         }
         let s0 = usize::from(lr.blkoff[i]);
         let slen = usize::from(lr.blkoff[i + 1] - lr.blkoff[i]);

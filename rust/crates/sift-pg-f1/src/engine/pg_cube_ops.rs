@@ -5,13 +5,14 @@ use crate::engine::cube_abi::with_f1_rel;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_rs_call_out;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::abi::ws::{SiftF1ScanC, SiftSrcUnitC};
-use crate::amscan::pg_ops::{call1, call1_infallible, status_from_res};
+use crate::amscan::pg_ops::{call1, call1_infallible};
 use crate::common::check_host_st;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
 use crate::engine::cube_abi::{CubeBindInC, DcBindInC, SiftF1UnitSinkC};
@@ -67,13 +68,11 @@ unsafe extern "C" fn cube_offer_tramp(
     src: *mut c_void,
     u: *const SiftSrcUnitC,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_cube_offer(arg, rd, src, u, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_cube_offer(arg, rd, src, u, out, eb)
+        })
     }
-    out
 }
 
 unsafe extern "C" fn ktab_offer_tramp(
@@ -82,13 +81,11 @@ unsafe extern "C" fn ktab_offer_tramp(
     src: *mut c_void,
     u: *const SiftSrcUnitC,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_ktab_offer(arg, rd, src, u, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_ktab_offer(arg, rd, src, u, out, eb)
+        })
     }
-    out
 }
 
 unsafe extern "C" fn dc_offer_tramp(
@@ -97,13 +94,11 @@ unsafe extern "C" fn dc_offer_tramp(
     src: *mut c_void,
     u: *const SiftSrcUnitC,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_dc_offer(arg, rd, src, u, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_dc_offer(arg, rd, src, u, out, eb)
+        })
     }
-    out
 }
 
 fn cube_leaf_measure(l: *const SiftSrcLeafC, a: &CSiftAggCall) -> bool {
@@ -337,18 +332,11 @@ pub(crate) unsafe fn sift_cpg_f1_cube_extract(
     cx: *mut HostMemCtx,
     out: *mut CubeBindInC,
     ok_out: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    status_from_res(
-        (|| -> Result<(), SiftError> {
-            let ok = unsafe {
-                cube_extract_body(&*va.cast::<SiftSrcFoldArgsC>(), vscan.cast(), cx, &mut *out)?
-            };
-            unsafe { *ok_out = ok };
-            Ok(())
-        })(),
-        eb,
-    )
+) -> Result<(), SiftError> {
+    let ok =
+        unsafe { cube_extract_body(&*va.cast::<SiftSrcFoldArgsC>(), vscan.cast(), cx, &mut *out)? };
+    unsafe { *ok_out = ok };
+    Ok(())
 }
 
 unsafe fn dc_bind_one(
@@ -435,92 +423,86 @@ pub(crate) unsafe fn sift_cpg_f1_dc_extract(
     cx: *mut HostMemCtx,
     out: *mut DcBindInC,
     ok_out: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    status_from_res(
-        (|| -> Result<(), SiftError> {
-            let a = unsafe { &*va.cast::<SiftSrcFoldArgsC>() };
-            let out = unsafe { &mut *out };
-            let rd = unsafe { count_only_reader_impl(a, vscan.cast()) };
-            if rd.is_null() {
-                unsafe { *ok_out = false };
-                return Ok(());
+) -> Result<(), SiftError> {
+    let a = unsafe { &*va.cast::<SiftSrcFoldArgsC>() };
+    let out = unsafe { &mut *out };
+    let rd = unsafe { count_only_reader_impl(a, vscan.cast()) };
+    if rd.is_null() {
+        unsafe { *ok_out = false };
+        return Ok(());
+    }
+    let mut rcaps = SiftF1APgReq::sub(1).i(1, 1).i(2, 14).p(0, rd.cast_mut());
+    unsafe { f1a2_try(2, &mut rcaps)? };
+    if !rcaps.b[2] {
+        unsafe { *ok_out = false };
+        return Ok(());
+    }
+    let spec = unsafe { &*a.spec.cast::<CSiftAggSpec>() };
+    let n1 = unsafe { list_len(spec.vqual) } as usize;
+    let n2 = unsafe { list_len(a.quals) } as usize;
+    if n1 + n2 == 0 {
+        unsafe { *ok_out = false };
+        return Ok(());
+    }
+    let old = unsafe { mcxt_switch(cx) };
+    let res = (|| -> Result<bool, SiftError> {
+        let mut rlay = SiftF1APgReq::sub(1)
+            .i(1, 0)
+            .i(2, 1)
+            .p(0, a.host)
+            .b(0, a.is_table);
+        unsafe { f1a2_try(2, &mut rlay)? };
+        let lay = rlay.p[3].cast::<SiftSrcLayoutC>();
+        let mut bound = true;
+        for idx in 0..(n1 + n2) {
+            if !bound {
+                break;
             }
-            let mut rcaps = SiftF1APgReq::sub(1).i(1, 1).i(2, 14).p(0, rd.cast_mut());
-            unsafe { f1a2_try(2, &mut rcaps)? };
-            if !rcaps.b[2] {
-                unsafe { *ok_out = false };
-                return Ok(());
+            let t = if idx < n1 {
+                unsafe { list_nth_ptr(spec.vqual, idx as i32) }
+            } else {
+                unsafe { list_nth_ptr(a.quals, (idx - n1) as i32) }
+            };
+            if idx == 0 {
+                bound = unsafe {
+                    dc_bind_one(
+                        a.host,
+                        lay,
+                        t,
+                        &mut out.leaf,
+                        &mut out.op,
+                        &mut out.val_ptr,
+                        &mut out.val_len,
+                    )?
+                };
+            } else {
+                let (mut ol, mut oop, mut ovp, mut ovl) = (0, 0, ptr::null(), 0);
+                bound = unsafe {
+                    dc_bind_one(a.host, lay, t, &mut ol, &mut oop, &mut ovp, &mut ovl)?
+                        && sift_rs_eng_dc_implies(
+                            out.leaf,
+                            out.op,
+                            out.val_ptr,
+                            out.val_len,
+                            ol,
+                            oop,
+                            ovp,
+                            ovl,
+                        )
+                };
             }
-            let spec = unsafe { &*a.spec.cast::<CSiftAggSpec>() };
-            let n1 = unsafe { list_len(spec.vqual) } as usize;
-            let n2 = unsafe { list_len(a.quals) } as usize;
-            if n1 + n2 == 0 {
-                unsafe { *ok_out = false };
-                return Ok(());
-            }
-            let old = unsafe { mcxt_switch(cx) };
-            let res = (|| -> Result<bool, SiftError> {
-                let mut rlay = SiftF1APgReq::sub(1)
-                    .i(1, 0)
-                    .i(2, 1)
-                    .p(0, a.host)
-                    .b(0, a.is_table);
-                unsafe { f1a2_try(2, &mut rlay)? };
-                let lay = rlay.p[3].cast::<SiftSrcLayoutC>();
-                let mut bound = true;
-                for idx in 0..(n1 + n2) {
-                    if !bound {
-                        break;
-                    }
-                    let t = if idx < n1 {
-                        unsafe { list_nth_ptr(spec.vqual, idx as i32) }
-                    } else {
-                        unsafe { list_nth_ptr(a.quals, (idx - n1) as i32) }
-                    };
-                    if idx == 0 {
-                        bound = unsafe {
-                            dc_bind_one(
-                                a.host,
-                                lay,
-                                t,
-                                &mut out.leaf,
-                                &mut out.op,
-                                &mut out.val_ptr,
-                                &mut out.val_len,
-                            )?
-                        };
-                    } else {
-                        let (mut ol, mut oop, mut ovp, mut ovl) = (0, 0, ptr::null(), 0);
-                        bound = unsafe {
-                            dc_bind_one(a.host, lay, t, &mut ol, &mut oop, &mut ovp, &mut ovl)?
-                                && sift_rs_eng_dc_implies(
-                                    out.leaf,
-                                    out.op,
-                                    out.val_ptr,
-                                    out.val_len,
-                                    ol,
-                                    oop,
-                                    ovp,
-                                    ovl,
-                                )
-                        };
-                    }
-                }
-                Ok(bound)
-            })();
-            unsafe { mcxt_switch(old) };
-            let ok = res?;
-            if ok {
-                out.group = a.group;
-                out.stats = a.stats;
-                out.offer_tramp = dc_offer_tramp;
-            }
-            unsafe { *ok_out = ok };
-            Ok(())
-        })(),
-        eb,
-    )
+        }
+        Ok(bound)
+    })();
+    unsafe { mcxt_switch(old) };
+    let ok = res?;
+    if ok {
+        out.group = a.group;
+        out.stats = a.stats;
+        out.offer_tramp = dc_offer_tramp;
+    }
+    unsafe { *ok_out = ok };
+    Ok(())
 }
 
 /* ---- Public C sink constructors & `f1_preagg_ops` callbacks ---- */

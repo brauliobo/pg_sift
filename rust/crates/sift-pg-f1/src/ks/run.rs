@@ -1,6 +1,7 @@
 //! Live C-ABI cutover for `src/col/keystore/run.c` read/lookup/word-codes paths,
 //! backed by `sift-keystore`.
 
+use crate::common::host_out;
 use crate::guard::host_try;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
@@ -106,10 +107,10 @@ pub(crate) fn is_uninitialized(ks: &RsKeyStore) -> Result<bool, sift_host::SiftE
     if ks.total != 0 {
         return Ok(false);
     }
-    let mut uninit = false;
     // SAFETY: SIFT_HOST_TRY-guarded check.
-    host_try(|eb| unsafe { sift_ks_rel_uninitialized_try(ks.rel, &mut uninit, eb) })?;
-    Ok(uninit)
+    host_out(false, |output, err| unsafe {
+        sift_ks_rel_uninitialized_try(ks.rel, output, err)
+    })
 }
 
 pub(crate) fn refresh_view(ks: &mut RsKeyStore) -> Result<CDirSnapView, sift_host::SiftError> {
@@ -164,9 +165,8 @@ pub(crate) fn load_run(
         stored_order: false,
         nbytes: 0,
     };
-    let mut admitted = false;
     // SAFETY: reads and parses run stream under SIFT_HOST_TRY.
-    host_try(|eb| unsafe {
+    let admitted = host_out(false, |output, err| unsafe {
         sift_ks_read_run_try(
             ks.rel,
             e,
@@ -175,8 +175,8 @@ pub(crate) fn load_run(
             &mut cdict_hdr,
             &mut dict,
             &mut info,
-            &mut admitted,
-            eb,
+            output,
+            err,
         )
     })?;
     let head = VRunHead::decode(&vhead_bytes)
@@ -235,9 +235,10 @@ pub unsafe extern "C" fn sift_rs_ks_open_epoch(
 ) -> SiftStatus {
     ffi_guard!(err, {
         let mut rel: *mut c_void = ptr::null_mut();
-        let mut view_cx: *mut HostMemCtx = ptr::null_mut();
         // SAFETY: opens relation and creates view MemoryContext under SIFT_HOST_TRY.
-        host_try(|eb| unsafe { sift_ks_open_rel_try(store, lock, &mut rel, &mut view_cx, eb) })?;
+        let view_cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_ks_open_rel_try(store, lock, &mut rel, output, err)
+        })?;
         let ks = Box::into_raw(Box::new(RsKeyStore::new(rel, view_cx, epoch))).cast::<c_void>();
         let mut eb2 = SiftErrBuf::zeroed();
         // SAFETY: registers cleanup callback on `view_cx` so abort drops `RsKeyStore`.
@@ -457,13 +458,12 @@ pub unsafe extern "C" fn sift_rs_ks_word_codes(
                         let cap = *cap_ptr;
                         if nout == cap {
                             let new_cap = cap * 2;
-                            let mut new_buf: *mut c_void = ptr::null_mut();
-                            host_try(|eb| {
+                            let new_buf: *mut c_void = host_out(ptr::null_mut(), |output, err| {
                                 sift_ks_repalloc_try(
                                     (*out_ptr).cast::<c_void>(),
                                     (new_cap as usize) * size_of::<i64>(),
-                                    &mut new_buf,
-                                    eb,
+                                    output,
+                                    err,
                                 )
                             })?;
                             *out_ptr = new_buf.cast::<i64>();

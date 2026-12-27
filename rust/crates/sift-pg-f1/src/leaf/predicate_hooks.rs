@@ -1,10 +1,8 @@
 //! Rust PG leaf wrappers replacing `r3_a_*` from `f1_pg_store_ops.c`
 //! (part 2: member/elem, reader ops, par, zone, shape_qual, store_ops execution).
-#![allow(unused_imports, dead_code)]
 
 use crate::leaf::helpers::cpg_out;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::ffi::CItemPointerData;
@@ -12,21 +10,13 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::abi::src::SiftF1SrcC;
 use crate::abi::ws::{
-    SiftAggBatchC, SiftAggGranCountsC, SiftAggJsonValueC, SiftColWTestC, SiftF1RangeC, SiftF1RelC,
-    SiftF1ScanC, SiftF1TypeTestC, SiftSrcBoundC, SiftSrcUnitC, SiftSrcVecC, SiftSrcZoneC,
-    SiftStarPushC,
+    SiftAggGranCountsC, SiftAggJsonValueC, SiftF1ScanC, SiftSrcBoundC, SiftSrcUnitC, SiftSrcVecC,
+    SiftSrcZoneC,
 };
-use crate::col::pg_prim::{CpgCall, sift_cpg_mcxt_current, sift_cpg_palloc};
-use crate::core::ctest::SiftColPredC;
-use crate::core::misc_state::SiftKeyRangeC;
+use crate::col::pg_prim::CpgCall;
 use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC};
-use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
-use crate::leaf::reader_hooks::{
-    r3_a_colw_alts_try, r3_a_index_meta_copy_try, r3_a_list_append_ptr_try, r3_a_shape_test_try,
-};
+use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::leaf::rollup_callbacks::{b3_op, b3_q};
-use crate::leaf::segment_callbacks::b1_q;
-use crate::table::col::api::SiftColDef;
 
 pub(crate) use crate::abi::consts::{SCV_I32, SCV_I64};
 pub(crate) use sift_abi::col::{
@@ -86,12 +76,8 @@ pub(crate) unsafe fn r3_a_rd_begin_try(
     sb_hi: u32,
     prune: *const SiftSrcPruneC,
     nprune: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::f1_cpg_op!(
-        b3_op,
-        49,
-        err,
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b3_op, 49,
         i[0] = 4,
         p[0] = rd.cast_mut(),
         p[1] = src,
@@ -100,7 +86,7 @@ pub(crate) unsafe fn r3_a_rd_begin_try(
         p[2] = prune.cast_mut().cast(),
         i[1] = i64::from(nprune)
     )
-    .0
+    .map(|_| ())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -112,12 +98,8 @@ pub(crate) unsafe fn r3_a_rd_filter_types_try(
     types: u32,
     bits: *mut u64,
     known: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::f1_cpg_op!(
-        b3_op,
-        49,
-        err,
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b3_op, 49,
         i[0] = 14,
         p[0] = rd.cast_mut(),
         p[1] = src,
@@ -127,7 +109,7 @@ pub(crate) unsafe fn r3_a_rd_filter_types_try(
         p[3] = bits.cast(),
         p[4] = known.cast()
     )
-    .0
+    .map(|_| ())
 }
 
 #[inline]
@@ -154,31 +136,20 @@ pub(crate) unsafe fn r3_a_list_nth(l: *const c_void, i: c_int) -> *mut c_void {
 pub(crate) unsafe fn r3_a_list_path_prefix_eq_try(
     path: *const c_void,
     lpath: *const c_void,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let call = crate::f1_cpg_op!(
-        b3_op,
-        50,
-        err,
-        p[0] = path.cast_mut(),
-        p[1] = lpath.cast_mut()
-    );
-    // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, out, |c| c.u[0] != 0) }
+) -> Result<bool, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b3_op, 50, p[0] = path.cast_mut(), p[1] = lpath.cast_mut())?;
+    Ok(c.u[0] != 0)
 }
 
 #[inline]
 pub(crate) unsafe fn r3_a_list_last_str(path: *const c_void) -> *const c_char {
-    let mut q = CpgCall::default();
-    q.p[0] = path.cast_mut();
+    let mut q = CpgCall::default().p(0, path.cast_mut());
     unsafe { b3_q(8, &mut q) as usize as *const c_char }
 }
 
 #[inline]
 pub(crate) unsafe fn r3_a_const_val(c_ptr: *const c_void) -> usize {
-    let mut q = CpgCall::default();
-    q.p[0] = c_ptr.cast_mut();
+    let mut q = CpgCall::default().p(0, c_ptr.cast_mut());
     unsafe { b3_q(9, &mut q) as usize }
 }
 
@@ -199,21 +170,14 @@ pub(crate) unsafe fn r3_a_member_payload_try(
     cx: *mut HostMemCtx,
     pay: *mut *const c_char,
     plen: *mut u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let call = crate::f1_cpg_op!(
-        b3_op,
-        51,
-        err,
+) -> Result<bool, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b3_op, 51,
         u[0] = doc as u64,
         p[0] = path.cast_mut(),
         p[1] = cx.cast(),
         p[2] = pay.cast(),
-        p[3] = plen.cast()
-    );
-    // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, out, |c| c.u[0] != 0) }
+        p[3] = plen.cast())?;
+    Ok(c.u[0] != 0)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -224,23 +188,16 @@ pub(crate) unsafe fn r3_a_agg_json_exc_read_try(
     plen: u32,
     cx: *mut HostMemCtx,
     v: *mut SiftAggJsonValueC,
-    out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let call = crate::f1_cpg_op!(
-        b3_op,
-        52,
-        err,
+) -> Result<c_int, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b3_op, 52,
         b[0] = false,
         b[1] = jsonb_cast,
         u[0] = u64::from(typid),
         u[1] = u64::from(plen),
         p[0] = pay.cast_mut().cast(),
         p[1] = cx.cast(),
-        p[2] = v.cast()
-    );
-    // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, out, |c| c.u[0] as i64 as c_int) }
+        p[2] = v.cast())?;
+    Ok(c.u[0] as i64 as c_int)
 }
 
 pub(crate) unsafe fn r3_a_agg_json_exc_raise_try(
@@ -249,12 +206,8 @@ pub(crate) unsafe fn r3_a_agg_json_exc_raise_try(
     pay: *const c_char,
     plen: u32,
     cx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::f1_cpg_op!(
-        b3_op,
-        52,
-        err,
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b3_op, 52,
         b[0] = true,
         b[1] = jsonb_cast,
         u[0] = u64::from(typid),
@@ -262,20 +215,18 @@ pub(crate) unsafe fn r3_a_agg_json_exc_raise_try(
         p[0] = pay.cast_mut().cast(),
         p[1] = cx.cast()
     )
-    .0
+    .map(|_| ())
 }
 
 #[inline]
 pub(crate) unsafe fn r3_a_f1_idx_reader_ptr() -> *const c_void {
-    let mut q = CpgCall::default();
-    q.i[0] = 0;
+    let mut q = CpgCall::default().i(0, 0);
     unsafe { b3_q(10, &mut q) as usize as *const c_void }
 }
 
 #[inline]
 pub(crate) unsafe fn r3_a_f1_tbl_reader_ptr() -> *const c_void {
-    let mut q = CpgCall::default();
-    q.i[0] = 1;
+    let mut q = CpgCall::default().i(0, 1);
     unsafe { b3_q(10, &mut q) as usize as *const c_void }
 }
 
@@ -316,26 +267,16 @@ pub(crate) unsafe fn r3_a_rd_view_export_try(
     rd: *const c_void,
     src: *mut c_void,
     buf: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::f1_cpg_op!(
-        b3_op,
-        49,
-        err,
-        i[0] = 1,
-        p[0] = rd.cast_mut(),
-        p[1] = src,
-        p[2] = buf
-    )
-    .0
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b3_op, 49, i[0] = 1, p[0] = rd.cast_mut(), p[1] = src, p[2] = buf)
+        .map(|_| ())
 }
 
 pub(crate) unsafe fn r3_a_rd_close_try(
     rd: *const c_void,
     src: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::f1_cpg_op!(b3_op, 49, err, i[0] = 2, p[0] = rd.cast_mut(), p[1] = src).0
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b3_op, 49, i[0] = 2, p[0] = rd.cast_mut(), p[1] = src).map(|_| ())
 }
 
 #[inline]
@@ -348,20 +289,9 @@ pub(crate) unsafe fn r3_a_rd_next_try(
     rd: *const c_void,
     src: *mut c_void,
     unit: *mut SiftSrcUnitC,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let call = crate::f1_cpg_op!(
-        b3_op,
-        49,
-        err,
-        i[0] = 5,
-        p[0] = rd.cast_mut(),
-        p[1] = src,
-        p[2] = unit.cast()
-    );
-    // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, out, |c| c.u[0] != 0) }
+) -> Result<bool, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b3_op, 49, i[0] = 5, p[0] = rd.cast_mut(), p[1] = src, p[2] = unit.cast())?;
+    Ok(c.u[0] != 0)
 }
 
 pub(crate) unsafe fn r3_a_rd_zone_try(
@@ -401,48 +331,25 @@ unsafe fn rd_unit_leaf_op(
 pub(crate) unsafe fn r3_a_rd_layout_try(
     rd: *const c_void,
     rel: *mut c_void,
-    out: *mut *const SiftSrcLayoutC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let call = crate::f1_cpg_op!(b3_op, 49, err, i[0] = 7, p[0] = rd.cast_mut(), p[1] = rel);
-    // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, out, |c| c.u[0] as usize as *const SiftSrcLayoutC) }
+) -> Result<*const SiftSrcLayoutC, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b3_op, 49, i[0] = 7, p[0] = rd.cast_mut(), p[1] = rel)?;
+    Ok(c.u[0] as usize as *const SiftSrcLayoutC)
 }
 
 pub(crate) unsafe fn r3_a_rd_stats_try(
     rd: *const c_void,
     rel: *mut c_void,
     st_out: *mut SiftSrcStatsC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::f1_cpg_op!(
-        b3_op,
-        49,
-        err,
-        i[0] = 8,
-        p[0] = rd.cast_mut(),
-        p[1] = rel,
-        p[2] = st_out.cast()
-    )
-    .0
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b3_op, 49, i[0] = 8, p[0] = rd.cast_mut(), p[1] = rel, p[2] = st_out.cast()).map(|_| ())
 }
 
 pub(crate) unsafe fn r3_a_rd_pruned_try(
     rd: *const c_void,
     src: *mut c_void,
     out: *mut SiftAggGranCountsC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::f1_cpg_op!(
-        b3_op,
-        49,
-        err,
-        i[0] = 9,
-        p[0] = rd.cast_mut(),
-        p[1] = src,
-        p[2] = out.cast()
-    )
-    .0
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b3_op, 49, i[0] = 9, p[0] = rd.cast_mut(), p[1] = src, p[2] = out.cast()).map(|_| ())
 }
 
 #[inline]
@@ -457,38 +364,27 @@ pub(crate) unsafe fn r3_a_rd_split_try(
     rd: *const c_void,
     src: *mut c_void,
     unit: *const SiftSrcUnitC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::f1_cpg_op!(
-        b3_op,
-        49,
-        err,
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b3_op, 49,
         i[0] = 10,
         p[0] = rd.cast_mut(),
         p[1] = src,
         p[2] = unit.cast_mut().cast()
     )
-    .0
+    .map(|_| ())
 }
 
 pub(crate) unsafe fn r3_a_rd_vet_needed_try(
     rd: *const c_void,
     src: *mut c_void,
     unit: *const SiftSrcUnitC,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let call = crate::f1_cpg_op!(
-        b3_op,
-        49,
-        err,
+) -> Result<bool, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b3_op, 49,
         i[0] = 11,
         p[0] = rd.cast_mut(),
         p[1] = src,
-        p[2] = unit.cast_mut().cast()
-    );
-    // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, out, |c| c.u[0] != 0) }
+        p[2] = unit.cast_mut().cast())?;
+    Ok(c.u[0] != 0)
 }
 
 pub(crate) unsafe fn r3_a_rd_read_try(
@@ -510,12 +406,8 @@ pub(crate) unsafe fn r3_a_rd_tids_try(
     ords: *const u32,
     n: c_int,
     tids: *mut CItemPointerData,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::f1_cpg_op!(
-        b3_op,
-        49,
-        err,
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b3_op, 49,
         i[0] = 13,
         p[0] = rd.cast_mut(),
         p[1] = src,
@@ -524,7 +416,7 @@ pub(crate) unsafe fn r3_a_rd_tids_try(
         i[1] = i64::from(n),
         p[4] = tids.cast()
     )
-    .0
+    .map(|_| ())
 }
 
 #[inline]
@@ -547,9 +439,7 @@ pub(crate) unsafe fn r3_a_rd_elems(
 
 #[inline]
 pub(crate) unsafe fn r3_a_col_rel_first_att(index: *mut c_void, attno: i16) -> c_int {
-    let mut q = CpgCall::default();
-    q.p[0] = index;
-    q.i[0] = i64::from(attno);
+    let mut q = CpgCall::default().p(0, index).i(0, i64::from(attno));
     unsafe { b3_q(12, &mut q) as i64 as c_int }
 }
 
@@ -668,20 +558,13 @@ pub(crate) unsafe fn r3_a_zone_scankey_quals_try(
     index: *mut c_void,
     keys: *const c_void,
     nkeys: c_int,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let call = crate::f1_cpg_op!(
-        b3_op,
-        54,
-        err,
+) -> Result<*mut c_void, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b3_op, 54,
         i[0] = 2,
         p[0] = index,
         p[1] = keys.cast_mut(),
-        i[1] = i64::from(nkeys)
-    );
-    // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, out, |c| c.u[0] as usize as *mut c_void) }
+        i[1] = i64::from(nkeys))?;
+    Ok(c.u[0] as usize as *mut c_void)
 }
 
 #[inline]
@@ -707,12 +590,8 @@ pub(crate) unsafe fn r3_a_zone_scan_arms_try(
     nkeys: c_int,
     snap: *mut c_void,
     scan: *const SiftF1ScanC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::f1_cpg_op!(
-        b3_op,
-        54,
-        err,
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b3_op, 54,
         i[0] = 3,
         p[0] = cohort,
         p[1] = arms.cast_mut(),
@@ -723,17 +602,12 @@ pub(crate) unsafe fn r3_a_zone_scan_arms_try(
         p[4] = snap,
         p[5] = scan.cast_mut().cast()
     )
-    .0
+    .map(|_| ())
 }
 
-pub(crate) unsafe fn r3_a_collation_is_det_try(
-    collid: u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let call = crate::f1_cpg_op!(b3_op, 55, err, i[0] = 0, u[0] = u64::from(collid));
-    // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, out, |c| c.u[0] != 0) }
+pub(crate) unsafe fn r3_a_collation_is_det_try(collid: u32) -> Result<bool, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b3_op, 55, i[0] = 0, u[0] = u64::from(collid))?;
+    Ok(c.u[0] != 0)
 }
 
 pub(crate) unsafe fn r3_a_deconstruct_text_array_try(
@@ -741,19 +615,15 @@ pub(crate) unsafe fn r3_a_deconstruct_text_array_try(
     vals: *mut *mut usize,
     nulls: *mut *mut bool,
     n: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::f1_cpg_op!(
-        b3_op,
-        55,
-        err,
+) -> Result<(), sift_host::SiftError> {
+    crate::f1_cpg_op!(@rust b3_op, 55,
         i[0] = 1,
         u[0] = arg as u64,
         p[0] = vals.cast(),
         p[1] = nulls.cast(),
         p[2] = n.cast()
     )
-    .0
+    .map(|_| ())
 }
 
 pub(crate) unsafe fn r3_a_text_datum_slice_try(
@@ -774,32 +644,22 @@ pub(crate) unsafe fn r3_a_text_datum_slice_try(
 
 pub(crate) unsafe fn r3_a_text_datum_cstring_try(
     d: usize,
-    out: *mut *mut c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let call = crate::f1_cpg_op!(b3_op, 55, err, i[0] = 3, u[0] = d as u64);
-    // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, out, |c| c.u[0] as usize as *mut c_char) }
+) -> Result<*mut c_char, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b3_op, 55, i[0] = 3, u[0] = d as u64)?;
+    Ok(c.u[0] as usize as *mut c_char)
 }
 
 pub(crate) unsafe fn r3_a_jsonb_key_leaf_try(
     indexoid: u32,
     attno: i16,
     name: *mut c_char,
-    out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let call = crate::f1_cpg_op!(
-        b3_op,
-        55,
-        err,
+) -> Result<c_int, sift_host::SiftError> {
+    let c = crate::f1_cpg_op!(@rust b3_op, 55,
         i[0] = 4,
         u[0] = u64::from(indexoid),
         i[1] = i64::from(attno),
-        p[0] = name.cast()
-    );
-    // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, out, |c| c.u[0] as i64 as c_int) }
+        p[0] = name.cast())?;
+    Ok(c.u[0] as i64 as c_int)
 }
 
 pub(crate) use crate::leaf::expression_hooks::*;

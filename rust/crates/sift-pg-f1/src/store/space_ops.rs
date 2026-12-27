@@ -1,6 +1,7 @@
 //! Exported C-ABI entrypoints for `src/core/f1/space/{say,move,space}.c` (all 3 deleted),
 //! backed by `core_space` and `sift-f1-store::dir_substrate::space`.
 
+use crate::common::host_out;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr;
@@ -111,10 +112,9 @@ pub unsafe fn sift_rs_f1_maint_truncate(
             let _ = online_cut(index, elevel)?;
             return Ok(());
         }
-        let mut tail = 0u32;
-        crate::guard::host_try(|eb| {
-            // SAFETY: queries tail blocks.
-            unsafe { sift_f1s_store_tail_blocks_try(index, &mut tail, eb) }
+        // SAFETY: queries tail blocks.
+        let tail = host_out(0u32, |output, err| unsafe {
+            sift_f1s_store_tail_blocks_try(index, output, err)
         })?;
         let nb = rel_nblocks(index)?;
         if tail == 0 || (tail < TRUNCATE_MIN_BLOCKS && tail < nb / TRUNCATE_FRACTION) {
@@ -151,10 +151,8 @@ pub(crate) unsafe fn sift_rs_f1_shrink_target(
         let dir = crate::store::space::dir_read_snap(rel)?;
         let hwm = dir.hwm;
         let mut l: *mut RsShrinkLayout = ptr::null_mut();
-        crate::guard::host_try(|eb2| {
-            // SAFETY: computes shrink layout while `dir.snap` is alive.
-            unsafe { sift_rs_f1_shrink_layout(rel, dir.snap, &mut l, eb2) }
-        })?;
+        // SAFETY: computes shrink layout while `dir.snap` is alive.
+        unsafe { sift_rs_f1_shrink_layout(rel, dir.snap, &mut l) }?;
         drop(dir);
         let keep = shrink_fit(l, hwm);
         // SAFETY: computes movable blocks above `keep` and frees layout.
@@ -263,20 +261,9 @@ pub(crate) unsafe fn sift_rs_f1_maint_shrink(
                     break;
                 };
                 let mut done = false;
-                let mut written = 0u64;
-                crate::guard::host_try(|eb2| {
-                    // SAFETY: executes shrink step under SIFT_HOST_TRY.
-                    unsafe {
-                        sift_f1s_run_shrink_step_try(
-                            rel,
-                            e,
-                            keep,
-                            budget,
-                            &mut done,
-                            &mut written,
-                            eb2,
-                        )
-                    }
+                // SAFETY: executes shrink step under SIFT_HOST_TRY.
+                let written = host_out(0u64, |output, err| unsafe {
+                    sift_f1s_run_shrink_step_try(rel, e, keep, budget, &mut done, output, err)
                 })?;
                 if !done {
                     break;

@@ -397,6 +397,6 @@ pub unsafe extern "C" fn sift_rs_col_btree_worker(
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
         // SAFETY: runs parallel btree worker participant loop.
-        crate::guard::host_try(|heb| unsafe { sift_r3_bld_btree_worker_exec(seg, toc, heb) })
+        unsafe { sift_r3_bld_btree_worker_exec(seg, toc) }
     })
 }

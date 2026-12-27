@@ -20,8 +20,7 @@ use crate::build::choices_orch::{
 };
 use crate::build::ranges::sift_rs_col_volatile_name;
 use crate::build::{SIFT_CHOICE_ALL, SIFT_CHOICE_AUTO, SIFT_CHOICE_CAP};
-use crate::col::pg_prim::{CpgCall, cpg_call};
-use crate::guard::host_try;
+use crate::col::pg_prim::CpgCall;
 use crate::host::sift_agg_refusal_row;
 use crate::root::am::SIFT_COL_FORMAT_MINOR;
 use crate::root::choices_cube_exports::{
@@ -32,13 +31,8 @@ use crate::seg::SiftColLeafStatsC;
 use crate::table::col::api::SiftColDef;
 
 use crate::build::pg_choices_par::{
-    sift_cpg_ch_chunks, sift_cpg_ch_grp_reason, sift_cpg_ch_help_row, sift_cpg_ch_leaf_name,
-    sift_cpg_ch_op,
+    ch_op, sift_cpg_ch_chunks, sift_cpg_ch_grp_reason, sift_cpg_ch_help_row, sift_cpg_ch_leaf_name,
 };
-
-fn ch_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
-    cpg_call(sift_cpg_ch_op, op, c)
-}
 
 fn cstr_opt(p: *const c_char) -> &'static str {
     if p.is_null() {
@@ -115,19 +109,16 @@ impl DeriveState {
 
     fn stats(&mut self) -> Result<*const SiftColLeafStatsC, SiftError> {
         if self.ls.is_null() {
-            let mut c = CpgCall::default();
-            c.p[0] = self.index;
-            ch_op(1, &mut c)?;
+            let mut c = CpgCall::default().p(0, self.index);
+            unsafe { ch_op(1, &mut c) }?;
             self.ls = c.p[1].cast();
         }
         Ok(self.ls)
     }
 
     fn opt_str(&self, which: i64) -> Result<*const c_char, SiftError> {
-        let mut c = CpgCall::default();
-        c.p[0] = self.index;
-        c.i[0] = which;
-        ch_op(2, &mut c)?;
+        let mut c = CpgCall::default().p(0, self.index).i(0, which);
+        unsafe { ch_op(2, &mut c) }?;
         Ok(c.p[1].cast())
     }
 }
@@ -151,9 +142,8 @@ fn derive_all(
     index: *mut c_void,
     kinds: c_int,
 ) -> Result<(Vec<FoundItem>, c_int, *const c_char), SiftError> {
-    let mut init = CpgCall::default();
-    init.p[0] = index;
-    ch_op(0, &mut init)?;
+    let mut init = CpgCall::default().p(0, index);
+    unsafe { ch_op(0, &mut init) }?;
     let mut d = DeriveState {
         index,
         kinds,
@@ -171,11 +161,9 @@ fn derive_all(
     let ko = d.opt_str(0)?;
     if let Some(aa) = after_auto(ko) {
         let aas = cstr_opt(aa);
-        let mut sc = CpgCall::default();
-        sc.p[0] = heap;
-        sc.p[1] = index;
+        let mut sc = CpgCall::default().p(0, heap).p(1, index);
         let scs = if !heap.is_null() {
-            ch_op(3, &mut sc)?;
+            unsafe { ch_op(3, &mut sc) }?;
             cstr_opt(sc.p[2].cast())
         } else {
             ""
@@ -198,14 +186,12 @@ fn derive_all(
         }
     }
     // 2. array_lengths
-    let mut al_c = CpgCall::default();
-    al_c.p[0] = index;
-    ch_op(4, &mut al_c)?;
+    let mut al_c = CpgCall::default().p(0, index);
+    unsafe { ch_op(4, &mut al_c) }?;
     d.add_nonempty(c"array-lengths", al_c.p[1].cast())?;
     // 3. paths
-    let mut pa_c = CpgCall::default();
-    pa_c.p[0] = index;
-    ch_op(5, &mut pa_c)?;
+    let mut pa_c = CpgCall::default().p(0, index);
+    unsafe { ch_op(5, &mut pa_c) }?;
     if pa_c.b[0] {
         let paths = pa_c.p[1].cast::<c_char>();
         let (mut js_need, mut ar_need) = (0usize, 0usize);
@@ -250,9 +236,8 @@ fn derive_all(
         }
     }
     // 7. point_tid
-    let mut pt_c = CpgCall::default();
-    pt_c.p[0] = index;
-    ch_op(6, &mut pt_c)?;
+    let mut pt_c = CpgCall::default().p(0, index);
+    unsafe { ch_op(6, &mut pt_c) }?;
     let pt_opt = cstr_opt(pt_c.p[1].cast());
     if !pt_opt.is_empty() && pt_opt != "off" {
         let list = pt_c.p[2].cast::<c_char>();
@@ -279,9 +264,8 @@ fn derive_all(
         }
     }
     // 8-9. order_arrays & order_layout
-    let mut oa_c = CpgCall::default();
-    oa_c.p[0] = index;
-    ch_op(7, &mut oa_c)?;
+    let mut oa_c = CpgCall::default().p(0, index);
+    unsafe { ch_op(7, &mut oa_c) }?;
     let oa_opt = cstr_opt(oa_c.p[1].cast());
     let (al, ga, gl, explicit_layout) =
         (oa_c.b[0], oa_c.b[1], oa_c.p[2].cast::<c_char>(), oa_c.b[2]);
@@ -352,10 +336,8 @@ fn derive_all(
         }
     }
     // 10. track
-    let mut tr_c = CpgCall::default();
-    tr_c.p[0] = heap;
-    tr_c.p[1] = index;
-    ch_op(8, &mut tr_c)?;
+    let mut tr_c = CpgCall::default().p(0, heap).p(1, index);
+    unsafe { ch_op(8, &mut tr_c) }?;
     let rk_s = cstr_opt(tr_c.p[2].cast());
     if tr_c.b[0] {
         d.add(
@@ -379,9 +361,8 @@ fn derive_all(
     }
     // 11. key_cut_advice
     if !heap.is_null() {
-        let mut kc_c = CpgCall::default();
-        kc_c.p[0] = index;
-        ch_op(9, &mut kc_c)?;
+        let mut kc_c = CpgCall::default().p(0, index);
+        unsafe { ch_op(9, &mut kc_c) }?;
         if !kc_c.p[1].is_null() {
             d.add(
                 c"key-cut-advised",
@@ -410,15 +391,11 @@ fn derive_all(
     }
     // 13-14. foreign_keys & hot_updates
     if !heap.is_null() {
-        let mut fk_c = CpgCall::default();
-        fk_c.p[0] = heap;
-        fk_c.p[1] = index;
-        ch_op(10, &mut fk_c)?;
+        let mut fk_c = CpgCall::default().p(0, heap).p(1, index);
+        unsafe { ch_op(10, &mut fk_c) }?;
         d.add_nonempty(c"foreign-key-not-indexed", fk_c.p[2].cast())?;
-        let mut hu_c = CpgCall::default();
-        hu_c.p[0] = heap;
-        hu_c.p[1] = index;
-        ch_op(11, &mut hu_c)?;
+        let mut hu_c = CpgCall::default().p(0, heap).p(1, index);
+        unsafe { ch_op(11, &mut hu_c) }?;
         let nh = hu_c.i[0].max(0) as usize;
         let names = unsafe { crate::guard::opt_slice(hu_c.p[2].cast::<*const c_char>(), nh) };
         let mut cols = String::new();
@@ -436,16 +413,15 @@ fn derive_all(
     }
     // 15. caps
     if (d.kinds & SIFT_CHOICE_CAP) != 0 {
-        let mut cap_c = CpgCall::default();
-        cap_c.p[0] = index;
-        cap_c.p[1] = (caps_add_cb as *const ()).cast_mut().cast();
-        cap_c.p[2] = ptr::from_mut(&mut d).cast();
-        ch_op(12, &mut cap_c)?;
+        let mut cap_c = CpgCall::default()
+            .p(0, index)
+            .p(1, (caps_add_cb as *const ()).cast_mut().cast())
+            .p(2, ptr::from_mut(&mut d).cast());
+        unsafe { ch_op(12, &mut cap_c) }?;
     }
     // scope minor
-    let mut sm_c = CpgCall::default();
-    sm_c.p[0] = index;
-    ch_op(13, &mut sm_c)?;
+    let mut sm_c = CpgCall::default().p(0, index);
+    unsafe { ch_op(13, &mut sm_c) }?;
     if sm_c.b[0] {
         let m = if sm_c.b[1] {
             i32::from(SIFT_COL_FORMAT_SCOPEKEY)
@@ -467,17 +443,14 @@ pub(crate) fn choices_say_impl(
 ) -> Result<(), SiftError> {
     let (found, minor, minor_choice) = derive_all(heap, index, kinds)?;
     if build {
-        let mut sl = CpgCall::default();
-        sl.p[0] = heap;
-        sl.p[1] = index;
-        ch_op(14, &mut sl)?;
+        let mut sl = CpgCall::default().p(0, heap).p(1, index);
+        unsafe { ch_op(14, &mut sl) }?;
     }
     if found.is_empty() {
         return Ok(());
     }
-    let mut nm_c = CpgCall::default();
-    nm_c.p[0] = index;
-    ch_op(15, &mut nm_c)?;
+    let mut nm_c = CpgCall::default().p(0, index);
+    unsafe { ch_op(15, &mut nm_c) }?;
     let name = nm_c.p[1].cast::<c_char>();
     let has_scope = nm_c.b[0];
     let cur_minor = nm_c.i[0] as c_int;
@@ -524,12 +497,12 @@ pub(crate) fn choices_say_impl(
                 &mut dneed,
             );
         }
-        let mut say = CpgCall::default();
-        say.p[0] = index;
-        say.p[1] = name.cast();
-        say.p[2] = head.as_mut_ptr().cast();
-        say.p[3] = detail.as_mut_ptr().cast();
-        say.p[4] = minor_choice.cast_mut().cast();
+        let mut say = CpgCall::default()
+            .p(0, index)
+            .p(1, name.cast())
+            .p(2, head.as_mut_ptr().cast())
+            .p(3, detail.as_mut_ptr().cast())
+            .p(4, minor_choice.cast_mut().cast());
         say.p[5] = if minor > 0 {
             unsafe { sift_rs_bld_minor_lib(minor) }.cast_mut().cast()
         } else {
@@ -541,44 +514,42 @@ pub(crate) fn choices_say_impl(
         say.i[3] = i64::from(SIFT_COL_FORMAT_SCOPE);
         say.b[0] = build && has_scope;
         say.b[1] = (kinds & SIFT_CHOICE_AUTO) != 0;
-        ch_op(16, &mut say)?;
+        unsafe { ch_op(16, &mut say) }?;
     }
     Ok(())
 }
 
 pub(crate) fn index_choices_impl(fcinfo: *mut c_void) -> Result<(), SiftError> {
-    let mut op = CpgCall::default();
-    op.p[0] = fcinfo;
-    ch_op(18, &mut op)?;
+    let mut op = CpgCall::default().p(0, fcinfo);
+    unsafe { ch_op(18, &mut op) }?;
     let (index, heap, qname) = (op.p[1], op.p[2], op.p[3]);
     let res = (|| -> Result<(), SiftError> {
         let (found, _, _) = derive_all(heap, index, SIFT_CHOICE_ALL)?;
         for f in &found {
-            let mut put = CpgCall::default();
-            put.p[0] = fcinfo;
-            put.p[1] = f.row.cast_mut().cast();
-            put.p[2] = f.value.as_ptr().cast_mut().cast();
-            put.p[3] = f
-                .cost
-                .as_ref()
-                .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
-            put.p[4] = qname;
-            ch_op(19, &mut put)?;
+            let mut put = CpgCall::default()
+                .p(0, fcinfo)
+                .p(1, f.row.cast_mut().cast())
+                .p(2, f.value.as_ptr().cast_mut().cast())
+                .p(
+                    3,
+                    f.cost
+                        .as_ref()
+                        .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()),
+                )
+                .p(4, qname);
+            unsafe { ch_op(19, &mut put) }?;
         }
         Ok(())
     })();
-    let mut cl = CpgCall::default();
-    cl.p[0] = heap;
-    cl.p[1] = index;
-    let cl_res = ch_op(20, &mut cl);
+    let mut cl = CpgCall::default().p(0, heap).p(1, index);
+    let cl_res = unsafe { ch_op(20, &mut cl) };
     res?;
     cl_res
 }
 
 pub(crate) fn help_impl(fcinfo: *mut c_void) -> Result<(), SiftError> {
-    let mut h = CpgCall::default();
-    h.p[0] = fcinfo;
-    ch_op(21, &mut h)?;
+    let mut h = CpgCall::default().p(0, fcinfo);
+    unsafe { ch_op(21, &mut h) }?;
     let (rsi, rows_ptr, nrows, all, slug) = (
         h.p[1],
         h.p[2].cast::<SiftMsgRowC>(),
@@ -586,7 +557,7 @@ pub(crate) fn help_impl(fcinfo: *mut c_void) -> Result<(), SiftError> {
         h.b[0],
         h.p[3].cast::<c_char>(),
     );
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_ch_help_run(
             rsi,
             rows_ptr,
@@ -595,7 +566,6 @@ pub(crate) fn help_impl(fcinfo: *mut c_void) -> Result<(), SiftError> {
             slug,
             sift_agg_refusal_row,
             sift_cpg_ch_help_row,
-            eb,
         )
-    })
+    }
 }

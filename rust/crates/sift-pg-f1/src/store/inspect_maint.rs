@@ -1,38 +1,16 @@
 //! Split companion module for `core_f1_inspect_ops.rs`.
 
-#[allow(unused_imports)]
 use crate::store::space_relocation::prelude::*;
-#[allow(unused_imports)]
 use crate::store::space_relocation::{
-    CApiSpace, CSiftF1VerifyOps, CSiftIndexStats, CSiftTblMaintain, CSpaceMove, CSpaceShift,
-    CUT_LOCK_NAP_MS, CUT_LOCK_WAIT_MS, InspectRelation, PC_BYTES, PC_DEAD_ROWS, PC_EXTENTS,
-    PC_GRANULES, PC_HAS_DV, PC_KIND, PC_LEVEL, PC_MAX_XID, PC_MIN_XID, PC_NCOLS, PC_PART_GEN,
-    PC_PREAGG_BYTES, PC_ROWS, PC_UNFROZEN, QUANTITY_BUFFER_BYTES, SHRINK_BLOCKED_BY_LOCK,
-    SHRINK_BLOCKED_BY_STANDBY, SIFT_API_BM25, SIFT_API_COL, SIFT_API_TABLE, SIFT_BUDGET_MAINT_MEM,
-    SIFT_CHAIN_BELOW_DEFER, SIFT_CHAIN_BELOW_FALLBACK, SIFT_CHECK_WHOLE, SIFT_JOB_PROMOTE,
-    SIFT_META_LONG_WORDS, SIFT_META_QUARANTINED, SIFT_SHRINK_OPEN, SIFT_SHRINK_SNAPSHOT,
-    SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF, SKIP_FALLBACK, SKIP_LOCK, SKIP_SNAPSHOT, SKIP_STANDBY,
-    ST_DATA_BYTES, ST_L0_PARTS, ST_L0_SLABS, ST_L1_PARTS, ST_LAST_MAINT_AT, ST_MAINT_DUE,
-    ST_META_BYTES, ST_NCOLS, ST_UTIL_PCT, STATUS_GRANULES_COLUMN, STATUS_MAINT_FAILURES_COLUMN,
-    STORE_JOB_MERGE, STORE_JOB_REWRITE, SegmentPartRow, ShrinkNote, SiftMaintSwitch, SpaceChainArg,
-    SpaceShrinkArg, StoreMaintenanceResult, StoreStatusRow, cut_lock_mode, cut_lock_try_rs,
-    cut_say_relocated_rs, cut_say_skipped_rs, cut_say_truncated_rs, f1s_cut_lock_rs,
-    f1s_lock_for_cut_rs, f1s_note_shrink_rs, f1s_online_fallback_possible,
-    f1s_read_checked_page_rs, f1s_remap_page_rs, fmt_bytes_str, stamp_shrink_cb,
-};
-#[allow(unused_imports)]
-use crate::store::space_steps::{
-    f1s_run_chain_step_rs, f1s_run_move_step_rs, f1s_run_shift_step_rs, f1s_run_shrink_step_rs,
-    f1s_test_space_error_rs, run_step_pg_op, space_chain_rs, space_move_rs, space_shift_rs,
-    space_shrink_rs, space_step_cb_dispatch, wt_publish_switch,
+    CApiSpace, CSiftIndexStats, CSiftTblMaintain, InspectRelation, SIFT_API_BM25, SIFT_API_COL,
+    SIFT_API_TABLE, SIFT_JOB_PROMOTE, SIFT_META_LONG_WORDS, SIFT_META_QUARANTINED, ST_DATA_BYTES,
+    ST_L0_PARTS, ST_L0_SLABS, ST_L1_PARTS, ST_LAST_MAINT_AT, ST_MAINT_DUE, ST_META_BYTES,
+    ST_UTIL_PCT, STATUS_GRANULES_COLUMN, STATUS_MAINT_FAILURES_COLUMN, STORE_JOB_MERGE,
+    STORE_JOB_REWRITE, StoreMaintenanceResult, StoreStatusRow, cut_say_relocated_rs,
+    cut_say_skipped_rs, cut_say_truncated_rs,
 };
 
-#[allow(unused_imports)]
-use crate::store::inspect_ops::{
-    f1i_verify_run_rs, f1s_orphan_sweep_rs, insp_cb_dispatch, insp_parts_col_rs, insp_parts_tbl_rs,
-    insp_seg_f1_rs, insp_space_dir_rs, insp_space_tbl_rs, part_begin, part_emit, part_set,
-    status_put,
-};
+use crate::store::inspect_ops::status_put;
 
 pub(crate) unsafe fn insp_fill_f1_rs(
     row_p: *mut StoreStatusRow,
@@ -56,8 +34,7 @@ pub(crate) unsafe fn insp_fill_f1_rs(
         last_maint = sp.last_maint_at;
     } else {
         let dir = if table {
-            let mut da = SiftF1PgArgs::default();
-            da.n[0] = 19;
+            let mut da = SiftF1PgArgs::sub(19);
             da.p[0] = unsafe { sift_tbl_rel(rel) };
             pg_query(7, &mut da);
             da.p[1].cast::<CSiftDirSnapshot>()
@@ -97,12 +74,11 @@ pub(crate) unsafe fn insp_fill_f1_rs(
     };
     status_put(row, ST_DATA_BYTES, sp.bytes as u64);
     status_put(row, ST_META_BYTES, meta_b as u64);
-    let mut pa = SiftF1PgArgs::default();
-    pa.n[0] = 2;
-    pa.p[0] = row_p.cast();
-    pa.i[0] = ST_UTIL_PCT as i64;
-    pa.i[1] = used_b;
-    pa.i[2] = size;
+    let mut pa = SiftF1PgArgs::sub(2)
+        .p(0, row_p.cast())
+        .i(0, ST_UTIL_PCT as i64)
+        .i(1, used_b)
+        .i(2, size);
     crate::try_status!(pg_op(19, &mut pa, err));
     status_put(row, ST_L0_SLABS, sum.l0_open as u64);
     status_put(row, ST_L0_PARTS, sum.l0_sealed as u64);
@@ -111,9 +87,7 @@ pub(crate) unsafe fn insp_fill_f1_rs(
         status_put(row, STATUS_GRANULES_COLUMN, granules as u64);
     }
     if sum.l0_sealed > 0 {
-        let mut ta = SiftF1PgArgs::default();
-        ta.n[0] = 0;
-        ta.p[0] = c"slab_flush".as_ptr().cast_mut().cast();
+        let mut ta = SiftF1PgArgs::sub(0).p(0, c"slab_flush".as_ptr().cast_mut().cast());
         crate::try_status!(pg_op(19, &mut ta, err));
         status_put(row, ST_MAINT_DUE, ta.u[0]);
     }
@@ -136,10 +110,9 @@ pub(crate) unsafe fn insp_maint_dir_rs(
 ) -> SiftStatus {
     let (rel, am) = unsafe { ((*r).rel, (*r).am) };
     let ops = unsafe { sift_mops_of(rel) };
-    let mut oa = SiftF1PgArgs::default();
-    oa.n[0] = 3;
-    oa.p[0] = ops.cast_mut();
-    oa.n[2] = rel_info(rel).oid;
+    let mut oa = SiftF1PgArgs::sub(3)
+        .p(0, ops.cast_mut())
+        .n(2, rel_info(rel).oid);
     crate::try_status!(pg_op(19, &mut oa, err));
     let index = oa.p[2];
     let start = unsafe { GetCurrentTimestamp() };
@@ -148,27 +121,22 @@ pub(crate) unsafe fn insp_maint_dir_rs(
     let mut nb_before = 0u32;
     let st = rel_nblocks(index, &mut nb_before, err);
     if !st.is_ok() {
-        let mut ca = SiftF1PgArgs::default();
-        ca.n[0] = 13;
-        ca.p[0] = index;
-        ca.i[0] = PG_ROW_EXCLUSIVE_LOCK;
+        let mut ca = SiftF1PgArgs::sub(13)
+            .p(0, index)
+            .i(0, PG_ROW_EXCLUSIVE_LOCK);
         let _ = pg_op(18, &mut ca, err);
         return st;
     }
     res.blocks_before = i64::from(nb_before);
 
     let close_idx = |eb: *mut SiftErrBuf| {
-        let mut ca = SiftF1PgArgs::default();
-        ca.n[0] = 13;
-        ca.p[0] = index;
-        ca.i[0] = PG_ROW_EXCLUSIVE_LOCK;
+        let mut ca = SiftF1PgArgs::sub(13)
+            .p(0, index)
+            .i(0, PG_ROW_EXCLUSIVE_LOCK);
         let _ = pg_op(18, &mut ca, eb);
     };
 
-    let mut la = SiftF1PgArgs::default();
-    la.n[0] = 4;
-    la.p[1] = index;
-    la.b[0] = false;
+    let mut la = SiftF1PgArgs::sub(4).p(1, index).b(0, false);
     let st = pg_op(19, &mut la, err);
     if !st.is_ok() {
         close_idx(err);
@@ -179,11 +147,10 @@ pub(crate) unsafe fn insp_maint_dir_rs(
     } else {
         let mut before = CSiftIndexStats::default();
         let mut after = CSiftIndexStats::default();
-        let mut sa = SiftF1PgArgs::default();
-        sa.n[0] = 6;
-        sa.p[0] = index;
-        sa.p[2] = ptr::from_mut(&mut before).cast();
-        sa.b[1] = am == SIFT_API_BM25;
+        let mut sa = SiftF1PgArgs::sub(6)
+            .p(0, index)
+            .p(2, ptr::from_mut(&mut before).cast())
+            .b(1, am == SIFT_API_BM25);
         let fail_unlock = |err: *mut SiftErrBuf, st: SiftStatus| {
             unsafe { sift_maint_unlock(index) };
             close_idx(err);
@@ -194,10 +161,7 @@ pub(crate) unsafe fn insp_maint_dir_rs(
             return fail_unlock(err, st);
         }
 
-        let mut rda = SiftF1PgArgs::default();
-        rda.n[0] = 5;
-        rda.p[0] = ops.cast_mut();
-        rda.p[1] = index;
+        let mut rda = SiftF1PgArgs::sub(5).p(0, ops.cast_mut()).p(1, index);
         let st = pg_op(19, &mut rda, err);
         if !st.is_ok() {
             return fail_unlock(err, st);
@@ -211,10 +175,7 @@ pub(crate) unsafe fn insp_maint_dir_rs(
         } else {
             res.promoted = unsafe { promote_locked(ops.cast(), index, true, true) };
             loop {
-                let mut ma = SiftF1PgArgs::default();
-                ma.n[0] = 6;
-                ma.p[0] = ops.cast_mut();
-                ma.p[1] = index;
+                let mut ma = SiftF1PgArgs::sub(6).p(0, ops.cast_mut()).p(1, index);
                 let st = pg_op(19, &mut ma, err);
                 if !st.is_ok() {
                     unsafe { sift_maint_unlock(index) };
@@ -237,41 +198,33 @@ pub(crate) unsafe fn insp_maint_dir_rs(
                 job = STORE_JOB_MERGE as i32;
             }
         }
-        let mut la2 = SiftF1PgArgs::default();
-        la2.n[0] = 4;
-        la2.p[1] = index;
-        la2.b[0] = true;
+        let mut la2 = SiftF1PgArgs::sub(4).p(1, index).b(0, true);
         let st = pg_op(19, &mut la2, err);
         if !st.is_ok() {
             close_idx(err);
             return st;
         }
-        let mut rca = SiftF1PgArgs::default();
-        rca.n[0] = 7;
-        rca.p[0] = ops.cast_mut();
-        rca.p[1] = index;
+        let mut rca = SiftF1PgArgs::sub(7).p(0, ops.cast_mut()).p(1, index);
         let st = pg_op(19, &mut rca, err);
         unsafe { sift_maint_unlock(index) };
         if !st.is_ok() {
             close_idx(err);
             return st;
         }
-        let mut sa2 = SiftF1PgArgs::default();
-        sa2.n[0] = 6;
-        sa2.p[0] = index;
-        sa2.p[2] = ptr::from_mut(&mut after).cast();
-        sa2.b[1] = am == SIFT_API_BM25;
+        let mut sa2 = SiftF1PgArgs::sub(6)
+            .p(0, index)
+            .p(2, ptr::from_mut(&mut after).cast())
+            .b(1, am == SIFT_API_BM25);
         let st = pg_op(18, &mut sa2, err);
         if !st.is_ok() {
             close_idx(err);
             return st;
         }
         res.dead_rows = (before.dead_rows - after.dead_rows).max(0);
-        let mut wa = SiftF1PgArgs::default();
-        wa.n[0] = 8;
-        wa.p[1] = index;
-        wa.n[2] = job as u32;
-        wa.i[0] = start;
+        let mut wa = SiftF1PgArgs::sub(8)
+            .p(1, index)
+            .n(2, job as u32)
+            .i(0, start);
         let st = pg_op(19, &mut wa, err);
         if !st.is_ok() {
             close_idx(err);
@@ -316,12 +269,11 @@ pub(crate) unsafe fn insp_maint_tbl_rs(
     crate::try_status!(pg_op(5, &mut la, err));
     let mut t = CSiftTblMaintain::default();
     if la.b[1] {
-        let mut ma = SiftF1PgArgs::default();
-        ma.n[0] = 11;
-        ma.p[0] = rel;
-        ma.p[1] = ptr::from_mut(&mut t).cast();
-        ma.b[0] = false;
-        ma.b[1] = true;
+        let mut ma = SiftF1PgArgs::sub(11)
+            .p(0, rel)
+            .p(1, ptr::from_mut(&mut t).cast())
+            .b(0, false)
+            .b(1, true);
         let st = pg_op(18, &mut ma, err);
         unsafe { UnlockRelationOid(relid, PG_SHARE_UPDATE_EXCLUSIVE_LOCK as c_int) };
         if !st.is_ok() {

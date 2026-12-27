@@ -1,16 +1,16 @@
 //! Direct Rust C-ABI vtables (`sift_f1_idx_reader`, `sift_f1_par_ops`,
 //! `sift_f1_zone_ops`, `sift_f1_dict_ops`) and `sift_b3_*` vtable targets
 //! replacing `f1_pg_reader.c` and `f1_pg_store_ops.c` trampolines.
-#![allow(unused_imports, dead_code)]
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_abi::HostMemCtx;
 use sift_abi::ffi::CItemPointerData;
 
 use crate::abi::ws::{
-    SiftAggGranCountsC, SiftCHeadEntC, SiftF1ScanC, SiftParPlanC, SiftSrcHistC, SiftSrcPresenceC,
+    SiftAggGranCountsC, SiftCHeadEntC, SiftParPlanC, SiftSrcHistC, SiftSrcPresenceC,
     SiftSrcRollupC, SiftSrcRollupNeedC, SiftSrcUnitAggC, SiftSrcUnitC, SiftSrcVecC, SiftSrcZoneC,
     SiftStoreSchemaC, SiftStoreStatsC, SiftUnitZoneC,
 };
@@ -18,7 +18,6 @@ use crate::core::ctest::SiftColPredC;
 use crate::core::misc_state::SiftKeyRangeC;
 use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC};
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
-use crate::pagg::reader_preagg::SiftSrcPreaggC;
 use crate::reader::meta::{sift_rs_f1_idx_layout, sift_rs_f1_idx_stats};
 use crate::reader::ops::{
     sift_rs_f1_idx_dict_match, sift_rs_f1_idx_filter_text, sift_rs_f1_idx_filter_types,
@@ -44,8 +43,7 @@ use crate::store_ops::par::{
     sift_rs_f1_par_plan_cb, sift_rs_f1_par_unmatched, sift_rs_f1_par_zones,
 };
 use crate::store_ops::zone::{
-    sift_rs_f1_dict_has_dict32, sift_rs_f1_zone_bind_quals, sift_rs_f1_zone_compile_quals,
-    sift_rs_f1_zone_quals_keys, sift_rs_f1_zone_scan_arms, sift_rs_f1_zone_scan_run,
+    sift_rs_f1_zone_compile_quals, sift_rs_f1_zone_scan_arms, sift_rs_f1_zone_scan_run,
     sift_rs_f1_zone_scan_table,
 };
 use crate::store_ops::{
@@ -57,9 +55,11 @@ use sift_pg_base::pg::frame::pg_rs_call;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_idx_layout(index: *mut c_void) -> *mut SiftSrcLayoutC {
-    let mut out = ptr::null_mut();
-    unsafe { pg_rs_call(index, |eb| sift_rs_f1_idx_layout(index, &mut out, eb)) };
-    out
+    unsafe {
+        pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
+            sift_rs_f1_idx_layout(index, out, eb)
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -75,13 +75,11 @@ pub unsafe fn sift_f1_idx_open_keys(
     view: *const c_void,
     keys: *const SiftKeyRangeC,
 ) -> *mut c_void {
-    let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_f1_idx_open_keys(heap, index, snapshot, mcxt, view, keys, &mut out, eb)
-        });
+        pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
+            sift_rs_f1_idx_open_keys(heap, index, snapshot, mcxt, view, keys, out, eb)
+        })
     }
-    out
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_idx_open(
@@ -124,13 +122,11 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_next(
     impl_p: *mut c_void,
     unit: *mut SiftSrcUnitC,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_idx_next(impl_p, unit, &mut out, eb)
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_idx_next(impl_p, unit, out, eb)
         })
-    };
-    out
+    }
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_idx_zone(
@@ -162,13 +158,11 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_vet_needed(
     impl_p: *mut c_void,
     unit: *const SiftSrcUnitC,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_idx_vet_needed(impl_p, unit, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_idx_vet_needed(impl_p, unit, out, eb)
+        })
     }
-    out
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_idx_vet(
@@ -191,13 +185,11 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_filter_types(
     bits: *mut u64,
     known: *mut bool,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_idx_filter_types(impl_p, unit, leaf, types, bits, known, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_idx_filter_types(impl_p, unit, leaf, types, bits, known, out, eb)
+        })
     }
-    out
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_idx_read(
@@ -221,13 +213,11 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_dict_match(
     c: *const SiftColValueC,
     lut: *mut u64,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_idx_dict_match(impl_p, unit, leaf, op, c, lut, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_idx_dict_match(impl_p, unit, leaf, op, c, lut, out, eb)
+        })
     }
-    out
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -241,13 +231,11 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_filter_text(
     bits: *mut u64,
     left: *mut bool,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_idx_filter_text(impl_p, unit, leaf, op, c, negate, bits, left, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_idx_filter_text(impl_p, unit, leaf, op, c, negate, bits, left, out, eb)
+        })
     }
-    out
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_idx_tids(
@@ -272,26 +260,22 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_unit_head(
     want: u32,
     out_ent: *mut SiftCHeadEntC,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_idx_unit_head(impl_p, unit, leaf, desc, want, out_ent, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_idx_unit_head(impl_p, unit, leaf, desc, want, out_ent, out, eb)
+        })
     }
-    out
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_idx_unit_rows(
     impl_p: *mut c_void,
     unit: *const SiftSrcUnitC,
 ) -> c_int {
-    let mut out = -1;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_idx_unit_rows(impl_p, unit, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), -1, |out, eb| {
+            sift_rs_f1_idx_unit_rows(impl_p, unit, out, eb)
+        })
     }
-    out
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_idx_unit_agg(
@@ -300,13 +284,11 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_unit_agg(
     leaf: c_int,
     agg: *mut SiftSrcUnitAggC,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_idx_unit_agg(impl_p, unit, leaf, agg, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_idx_unit_agg(impl_p, unit, leaf, agg, out, eb)
+        })
     }
-    out
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_idx_unit_hist(
@@ -316,13 +298,11 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_unit_hist(
     need: *const SiftSrcRollupNeedC,
     h: *mut SiftSrcHistC,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_idx_unit_hist(impl_p, unit, dim, need, h, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_idx_unit_hist(impl_p, unit, dim, need, h, out, eb)
+        })
     }
-    out
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_idx_unit_rollup(
@@ -332,13 +312,11 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_unit_rollup(
     need: *const SiftSrcRollupNeedC,
     out_r: *mut SiftSrcRollupC,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_idx_unit_rollup(impl_p, unit, list, need, out_r, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_idx_unit_rollup(impl_p, unit, list, need, out_r, out, eb)
+        })
     }
-    out
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_idx_unit_presence(
@@ -347,13 +325,11 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_unit_presence(
     leaf: c_int,
     p: *mut SiftSrcPresenceC,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_idx_unit_presence(impl_p, unit, leaf, p, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_idx_unit_presence(impl_p, unit, leaf, p, out, eb)
+        })
     }
-    out
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_idx_split(impl_p: *mut c_void, unit: *const SiftSrcUnitC) {
@@ -365,13 +341,11 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_unit_except(
     unit: *const SiftSrcUnitC,
     leaf: c_int,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_idx_unit_except(impl_p, unit, leaf, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_idx_unit_except(impl_p, unit, leaf, out, eb)
+        })
     }
-    out
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_idx_unit_keeps_except(
@@ -379,13 +353,11 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_unit_keeps_except(
     unit: *const SiftSrcUnitC,
     leaf: c_int,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_idx_unit_keeps_except(impl_p, unit, leaf, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_idx_unit_keeps_except(impl_p, unit, leaf, out, eb)
+        })
     }
-    out
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_idx_unit_hll(
@@ -394,13 +366,11 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_unit_hll(
     leaf: c_int,
     blob: *mut *const u8,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_idx_unit_hll(impl_p, unit, leaf, blob, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_idx_unit_hll(impl_p, unit, leaf, blob, out, eb)
+        })
     }
-    out
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_idx_unit_bridge(
@@ -408,13 +378,11 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_unit_bridge(
     unit: *const SiftSrcUnitC,
     bridge: *const c_void,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_idx_unit_bridge(impl_p, unit, bridge, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_idx_unit_bridge(impl_p, unit, bridge, out, eb)
+        })
     }
-    out
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_idx_seg_count(
@@ -425,13 +393,11 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_seg_count(
     c: *const SiftColValueC,
     rows: *mut u64,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_idx_seg_count(impl_p, unit, leaf, op, c, rows, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_idx_seg_count(impl_p, unit, leaf, op, c, rows, out, eb)
+        })
     }
-    out
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_idx_seg_elem_count(
@@ -440,13 +406,11 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_seg_elem_count(
     p: *const SiftColPredC,
     rows: *mut u64,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_idx_seg_elem_count(impl_p, unit, p, rows, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_idx_seg_elem_count(impl_p, unit, p, rows, out, eb)
+        })
     }
-    out
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -459,9 +423,8 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_seg_range_count(
     rows: *mut u64,
     read: *mut *mut c_void,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
             sift_rs_f1_idx_seg_range_count(
                 impl_p,
                 unit,
@@ -470,12 +433,11 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_seg_range_count(
                 cx,
                 rows,
                 read,
-                &mut out,
+                out,
                 eb,
             )
-        });
+        })
     }
-    out
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_idx_seg_hist(
@@ -484,13 +446,11 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_seg_hist(
     dim: c_int,
     h: *mut SiftSrcHistC,
 ) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_idx_seg_hist(impl_p, unit, dim, h, &mut out, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_idx_seg_hist(impl_p, unit, dim, h, out, eb)
+        })
     }
-    out
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -508,9 +468,8 @@ pub(crate) unsafe extern "C" fn sift_b3_par_begin(
     emit: *const c_void,
     emit_arg: *mut c_void,
 ) -> *mut c_void {
-    let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(index, |eb| {
+        pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
             sift_rs_f1_par_begin(
                 spec,
                 heap,
@@ -523,12 +482,11 @@ pub(crate) unsafe extern "C" fn sift_b3_par_begin(
                 star,
                 emit,
                 emit_arg,
-                &mut out,
+                out,
                 eb,
             )
-        });
+        })
     }
-    out
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_par_plan(
@@ -579,13 +537,11 @@ pub(crate) unsafe extern "C" fn sift_b3_par_zones(
     attno: i16,
     out: *mut SiftUnitZoneC,
 ) -> bool {
-    let mut ok = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_par_zones(scan, plan, attno, out, &mut ok, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |ok, eb| {
+            sift_rs_f1_par_zones(scan, plan, attno, out, ok, eb)
+        })
     }
-    ok
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_zone_compile(
@@ -594,13 +550,11 @@ pub(crate) unsafe extern "C" fn sift_b3_zone_compile(
     jsonqual: *mut c_void,
     cx: *mut HostMemCtx,
 ) -> *mut c_void {
-    let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(heap, |eb| {
-            sift_rs_f1_zone_compile_quals(heap, indexqual, jsonqual, cx, &mut out, eb)
-        });
+        pg_rs_call_out(heap, ptr::null_mut(), |out, eb| {
+            sift_rs_f1_zone_compile_quals(heap, indexqual, jsonqual, cx, out, eb)
+        })
     }
-    out
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -681,13 +635,11 @@ pub unsafe extern "C" fn sift_b3_f1_close(base: *mut c_void) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_b3_f1_owns_rel(relid: u32, is_table: bool) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_owns_rel(relid, is_table, &mut out, eb)
+        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f1_owns_rel(relid, is_table, out, eb)
         })
-    };
-    out
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -696,13 +648,11 @@ pub unsafe extern "C" fn sift_b3_f1_schema(
     is_table: bool,
     out: *mut SiftStoreSchemaC,
 ) -> bool {
-    let mut ok = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_schema(relid, is_table, out, &mut ok, eb)
+        pg_rs_call_out(ptr::null_mut(), false, |ok, eb| {
+            sift_rs_f1_schema(relid, is_table, out, ok, eb)
         })
-    };
-    ok
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -711,13 +661,11 @@ pub unsafe extern "C" fn sift_b3_f1_stats(
     is_table: bool,
     out: *mut SiftStoreStatsC,
 ) -> bool {
-    let mut ok = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_stats(relid, is_table, out, &mut ok, eb)
+        pg_rs_call_out(ptr::null_mut(), false, |ok, eb| {
+            sift_rs_f1_stats(relid, is_table, out, ok, eb)
         })
-    };
-    ok
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -727,13 +675,11 @@ pub unsafe extern "C" fn sift_b3_f1_leaf_holds(
     att: c_int,
     cls: c_int,
 ) -> bool {
-    let mut ok = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_leaf_holds(relid, is_table, att, cls, &mut ok, eb)
-        });
+        pg_rs_call_out(ptr::null_mut(), false, |ok, eb| {
+            sift_rs_f1_leaf_holds(relid, is_table, att, cls, ok, eb)
+        })
     }
-    ok
 }
 
 /// C-ABI mirror of `SiftF1ReaderOps` (41 function pointers).

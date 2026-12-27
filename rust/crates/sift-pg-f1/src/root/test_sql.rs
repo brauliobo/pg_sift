@@ -1,6 +1,9 @@
 //! `SIFT_TESTING` segment, partition, scope, and tombstone-log SQL inspection helpers
 //! (replaces loops in `src/col/f1/test/{core,scope,tomblog}.c`).
 
+use crate::common::host_out;
+use crate::seg::seg_core::cseg_close_impl;
+use crate::seg::seg_core::cseg_open_impl;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -23,7 +26,6 @@ use crate::scan::r3_c_cseg_unit_of_block;
 use crate::seg::SiftColSegmentC;
 use crate::seg::dict_search_exports::{sift_rs_cseg_dict_count, sift_rs_cseg_dict_tsig};
 use crate::seg::gorder_core_exports::{sift_rs_cseg_gorder, sift_rs_cseg_gorder_chunk};
-use crate::seg::seg_core_exports::{sift_rs_cseg_close, sift_rs_cseg_open};
 use crate::seg::verify::sift_cseg_mirror_range;
 use crate::seg::zone_prune::sift_rs_cseg_zone;
 use crate::table::col::dict::SiftColValueC;
@@ -37,11 +39,9 @@ use crate::consts::{
 };
 
 fn cstr_datum(s: &str) -> Result<usize, SiftError> {
-    let mut d = 0usize;
-    host_try(|eb| unsafe {
-        sift_cpg_cstr_to_text(s.as_ptr().cast::<c_char>(), s.len() as c_int, &mut d, eb)
-    })?;
-    Ok(d)
+    host_out(0usize, |output, err| unsafe {
+        sift_cpg_cstr_to_text(s.as_ptr().cast::<c_char>(), s.len() as c_int, output, err)
+    })
 }
 
 fn put_row<const N: usize>(
@@ -61,10 +61,9 @@ fn with_open_seg<F>(
 where
     F: FnOnce(*mut SiftColSegmentC) -> Result<(), SiftError>,
 {
-    let mut seg: *mut SiftColSegmentC = ptr::null_mut();
-    host_try(|eb| unsafe { sift_rs_cseg_open(index, e, mcxt, &mut seg, eb) })?;
+    let seg = unsafe { cseg_open_impl(index, e, mcxt) }?;
     let res = f(seg);
-    let cl = host_try(|eb| unsafe { sift_rs_cseg_close(seg, eb) });
+    let cl = unsafe { cseg_close_impl(seg) };
     res?;
     cl
 }
@@ -151,9 +150,8 @@ pub unsafe fn sift_rs_test_seg_inspect(
                         )?;
                     }
                     1 => {
-                        let mut arr = 0usize;
-                        host_try(|eb| unsafe {
-                            sift_cpg_int4_array_datum(sg.cut.as_ptr(), sg.ncut, &mut arr, eb)
+                        let arr = host_out(0usize, |output, err| unsafe {
+                            sift_cpg_int4_array_datum(sg.cut.as_ptr(), sg.ncut, output, err)
                         })?;
                         put_row(
                             rsi,
@@ -188,7 +186,7 @@ pub unsafe fn sift_rs_test_seg_inspect(
                     }
                     3 => {
                         let (mut passed, mut total, mut signed_) = (0u32, 0u32, false);
-                        host_try(|eb| unsafe {
+                        unsafe {
                             sift_rs_cseg_dict_tsig(
                                 seg,
                                 leaf,
@@ -197,9 +195,8 @@ pub unsafe fn sift_rs_test_seg_inspect(
                                 &mut passed,
                                 &mut total,
                                 &mut signed_,
-                                eb,
                             )
-                        })?;
+                        }?;
                         put_row(
                             rsi,
                             [
@@ -261,7 +258,7 @@ pub unsafe fn sift_rs_test_seg_inspect(
                             let (mut c, mut base) = (0u32, 0u32);
                             while base < entries {
                                 let mut m = 0u32;
-                                host_try(|eb| unsafe {
+                                unsafe {
                                     sift_rs_cseg_gorder_chunk(
                                         seg,
                                         leaf,
@@ -269,18 +266,16 @@ pub unsafe fn sift_rs_test_seg_inspect(
                                         kv.as_mut_ptr(),
                                         av.as_mut_ptr(),
                                         &mut m,
-                                        eb,
                                     )
-                                })?;
+                                }?;
                                 for k in 0..(m as usize) {
                                     let pos = base + (k as u32);
-                                    let mut td = 0usize;
-                                    host_try(|eb| unsafe {
+                                    let td = host_out(0usize, |output, err| unsafe {
                                         sift_cpg_tid_datum(
                                             (av[k] >> 16) as u32,
                                             (av[k] & 0xFFFF) as u16,
-                                            &mut td,
-                                            eb,
+                                            output,
+                                            err,
                                         )
                                     })?;
                                     put_row(

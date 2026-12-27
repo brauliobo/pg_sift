@@ -1,5 +1,5 @@
 use super::*;
-use crate::guard::host_try;
+use crate::common::host_out;
 use sift_abi::ffi::CRelFileLocator;
 
 /// C-ABI FFI entrypoint for `sift_cwbuf_batches`.
@@ -7,7 +7,7 @@ use sift_abi::ffi::CRelFileLocator;
 /// # Safety
 /// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_cwbuf_batches(
+pub(crate) unsafe fn sift_rs_cwbuf_batches(
     index: *mut c_void,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
@@ -15,28 +15,25 @@ pub(crate) unsafe extern "C" fn sift_rs_cwbuf_batches(
     n: *mut c_int,
     stamp: *mut SiftXWaitC,
     out: *mut *mut *mut SiftColBatchC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut kr = KeyRead::default();
-        // SAFETY: caller provides valid pointers.
-        let b = unsafe {
-            batches_read(
-                index,
-                &*entry,
-                schema,
-                ptr::null(),
-                mcxt,
-                &mut *n,
-                stamp,
-                ptr::null_mut(),
-                &mut kr,
-            )?
-        };
-        // SAFETY: `out` is valid.
-        unsafe { *out = b };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut kr = KeyRead::default();
+    // SAFETY: caller provides valid pointers.
+    let b = unsafe {
+        batches_read(
+            index,
+            &*entry,
+            schema,
+            ptr::null(),
+            mcxt,
+            &mut *n,
+            stamp,
+            ptr::null_mut(),
+            &mut kr,
+        )?
+    };
+    // SAFETY: `out` is valid.
+    unsafe { *out = b };
+    Ok(())
 }
 
 /// MemoryContextCallback invoked when a scan context holding a shared `BatchSet` ends.
@@ -121,10 +118,9 @@ pub(crate) unsafe fn ensure_wbuf_cache_cxt(
     name: &'static core::ffi::CStr,
     register: unsafe extern "C" fn(),
 ) -> Result<*mut HostMemCtx, SiftError> {
-    let mut cxt: *mut HostMemCtx = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: creates PG cache context via `SIFT_HOST_TRY`.
-        unsafe { r3_b_cache_create_context_try(name.as_ptr(), &mut cxt, eb) }
+    // SAFETY: creates PG cache context via `SIFT_HOST_TRY`.
+    let cxt: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
+        r3_b_cache_create_context_try(name.as_ptr(), output, err)
     })?;
     // SAFETY: registers cache eviction callbacks.
     unsafe { register() };
@@ -145,17 +141,14 @@ unsafe fn set_new(
         };
         BCACHE.with(|c| c.borrow_mut().sets_cxt = cxt);
     }
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: creates child AllocSet under CurrentMemoryContext until filled.
-        unsafe {
-            r3_b_allocset_cache_try(
-                ptr::null_mut(),
-                c"sift cache write buffer batch set".as_ptr(),
-                &mut cx,
-                eb,
-            )
-        }
+    // SAFETY: creates child AllocSet under CurrentMemoryContext until filled.
+    let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
+        r3_b_allocset_cache_try(
+            ptr::null_mut(),
+            c"sift cache write buffer batch set".as_ptr(),
+            output,
+            err,
+        )
     })?;
     // SAFETY: allocates `BatchSetC` in `cx`.
     let s = unsafe { pg_alloc(cx, size_of::<BatchSetC>(), 8, true)? } as *mut BatchSetC;
@@ -276,11 +269,9 @@ unsafe fn set_settle(s: &mut BatchSetC, index: *mut c_void) -> Result<bool, Sift
         for i in 0..(sl.n as usize) {
             // SAFETY: `i < sl.n`.
             let st = unsafe { &mut *sl.p.add(i) };
-            let mut lsn: u64 = 0;
             // SAFETY: reads and checks page under SHARE lock via `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe {
-                r3_b_read_wbuf_page_try(index, st.blk, s.seg_gen, page.as_mut_ptr(), &mut lsn, eb)
-            })?;
+            let lsn =
+                unsafe { r3_b_read_wbuf_page_try(index, st.blk, s.seg_gen, page.as_mut_ptr()) }?;
             // SAFETY: checks page dead flags.
             let ok = if unsafe { stamp_same(index, hs, page.as_mut_ptr(), st)? } {
                 true
@@ -322,17 +313,10 @@ unsafe fn set_settle(s: &mut BatchSetC, index: *mut c_void) -> Result<bool, Sift
         // SAFETY: finds batch for `sb`.
         let (pos, found) = unsafe { set_find(s, sb) };
         if found {
-            crate::guard::host_try(|eb| {
-                // SAFETY: marks dead keys in batch via `SIFT_HOST_TRY`.
-                unsafe {
-                    r3_b_cbatch_mark_dead_try(
-                        *s.b.add(pos),
-                        dk.as_ptr().add(i),
-                        (j - i) as c_int,
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: marks dead keys in batch via `SIFT_HOST_TRY`.
+            unsafe {
+                r3_b_cbatch_mark_dead_try(*s.b.add(pos), dk.as_ptr().add(i), (j - i) as c_int)
+            }?;
         }
         i = j;
     }
@@ -607,7 +591,7 @@ unsafe fn cwbuf_batches_shared_impl(
 /// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 #[cfg(feature = "testing")]
-pub(crate) unsafe extern "C" fn sift_rs_cwbuf_batches_shared(
+pub(crate) unsafe fn sift_rs_cwbuf_batches_shared(
     index: *mut c_void,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
@@ -617,17 +601,14 @@ pub(crate) unsafe extern "C" fn sift_rs_cwbuf_batches_shared(
     tok: *mut SiftCWbufTokenC,
     stamp: *mut u32,
     out: *mut *mut *mut SiftColBatchC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let b = unsafe {
-            cwbuf_batches_shared_impl(index, &*entry, schema, dirver, mcxt, &mut *n, tok, stamp)?
-        };
-        // SAFETY: `out` is valid.
-        unsafe { *out = b };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let b = unsafe {
+        cwbuf_batches_shared_impl(index, &*entry, schema, dirver, mcxt, &mut *n, tok, stamp)?
+    };
+    // SAFETY: `out` is valid.
+    unsafe { *out = b };
+    Ok(())
 }
 
 /// C-ABI FFI entrypoint for `sift_cwbuf_batches_keys`.
@@ -635,7 +616,7 @@ pub(crate) unsafe extern "C" fn sift_rs_cwbuf_batches_shared(
 /// # Safety
 /// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_cwbuf_batches_keys(
+pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
     index: *mut c_void,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
@@ -647,18 +628,16 @@ pub(crate) unsafe extern "C" fn sift_rs_cwbuf_batches_keys(
     stamp: *mut u32,
     partial: *mut bool,
     out: *mut *mut *mut SiftColBatchC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `partial` and `entry` are valid.
-        unsafe { *partial = false };
-        // SAFETY: `entry` is valid and properly aligned per caller contract.
-        let eref = unsafe { &*entry };
-        let mut loc = CRelFileLocator::default();
-        // SAFETY: reads `index->rd_locator`.
-        unsafe { r3_b_rel_locator(index, &mut loc) };
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `partial` and `entry` are valid.
+    unsafe { *partial = false };
+    // SAFETY: `entry` is valid and properly aligned per caller contract.
+    let eref = unsafe { &*entry };
+    let mut loc = CRelFileLocator::default();
+    // SAFETY: reads `index->rd_locator`.
+    unsafe { r3_b_rel_locator(index, &mut loc) };
 
-        let mut read_whole = keys.is_null()
+    let mut read_whole = keys.is_null()
             || u16::from(eref.format) < SIFT_COL_FORMAT_WBUFKEY as u16
             // SAFETY: checks cached set.
             || !unsafe { set_kept_for(index, eref) }.is_null()
@@ -669,111 +648,106 @@ pub(crate) unsafe extern "C" fn sift_rs_cwbuf_batches_keys(
                     .any(|w| w.seg_gen == eref.r#gen && w.rel == loc.rel_number && w.db == loc.db_oid)
             });
 
-        if !read_whole {
-            let found_kr = BCACHE.with(|cell| {
-                let c = cell.borrow();
-                c.key_reads
-                    .iter()
-                    .find(|k| {
-                        k.seg_gen == eref.r#gen && k.rel == loc.rel_number && k.db == loc.db_oid
-                    })
-                    .copied()
-            });
-            if let Some(k) = found_kr {
-                read_whole = k.spent + k.last >= k.recs;
-            } else {
-                let tmp =
-                    crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer plan")?;
-                // SAFETY: switches into `tmp` and always restores/deletes.
-                let old = unsafe { sift_r3_mcxt_switch(tmp) };
-                let plan_res = (|| -> Result<bool, SiftError> {
-                    // SAFETY: opens reader in `tmp` and scans headers.
-                    let r = unsafe { wbuf_open_impl(index, eref, schema, tmp)? };
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `wbuf_reader_keys`, `wbuf_keys_plan_impl`.
-                    unsafe {
-                        wbuf_reader_keys(r, keys);
-                        wbuf_keys_plan_impl(&mut *r)?;
-                        Ok((*r).read_recs * 2 > (*r).page_recs)
-                    }
-                })();
-                // SAFETY: restores context and deletes `tmp`.
-                unsafe {
-                    sift_r3_mcxt_switch(old);
-                    sift_r3_mcxt_delete(tmp);
-                }
-                read_whole = plan_res?;
-            }
-        }
-
-        if read_whole {
-            // SAFETY: reads whole buffer into shared cache.
-            let b = unsafe {
-                cwbuf_batches_shared_impl(index, eref, schema, dirver, mcxt, &mut *n, tok, stamp)?
-            };
-            // SAFETY: `out` is valid.
-            unsafe { *out = b };
-            return Ok(());
-        }
-
-        // SAFETY: partial key-pruned read.
-        unsafe { *partial = true };
-        let mut kr = KeyRead::default();
-        // SAFETY: reads only matching pages into `mcxt`.
-        let b = unsafe {
-            batches_read(
-                index,
-                eref,
-                schema,
-                keys,
-                mcxt,
-                &mut *n,
-                ptr::null_mut(),
-                stamp,
-                &mut kr,
-            )?
-        };
-        // SAFETY: notes decoded rows.
-        unsafe { r3_b_cwbuf_decoded_note(index, eref.r#gen, kr.decoded) };
-        BCACHE.with(|cell| {
-            let mut c = cell.borrow_mut();
-            let idx = c
-                .key_reads
+    if !read_whole {
+        let found_kr = BCACHE.with(|cell| {
+            let c = cell.borrow();
+            c.key_reads
                 .iter()
-                .position(|k| {
-                    k.seg_gen == eref.r#gen && k.rel == loc.rel_number && k.db == loc.db_oid
-                })
-                .unwrap_or_else(|| {
-                    let mut best = 0usize;
-                    for i in 1..KEY_READS {
-                        if c.key_reads[i].used < c.key_reads[best].used {
-                            best = i;
-                        }
-                    }
-                    c.key_reads[best] = KeyReads {
-                        db: loc.db_oid,
-                        rel: loc.rel_number,
-                        seg_gen: eref.r#gen,
-                        spent: 0,
-                        last: 0,
-                        recs: 0,
-                        used: 0,
-                    };
-                    best
-                });
-            c.key_reads_clock += 1;
-            let clk = c.key_reads_clock;
-            let k = &mut c.key_reads[idx];
-            k.spent += kr.read_recs;
-            k.last = kr.read_recs;
-            k.recs = kr.page_recs;
-            k.used = clk;
+                .find(|k| k.seg_gen == eref.r#gen && k.rel == loc.rel_number && k.db == loc.db_oid)
+                .copied()
         });
-        if !tok.is_null() {
-            // SAFETY: `tok` is valid.
-            unsafe { *tok = SiftCWbufTokenC::default() };
+        if let Some(k) = found_kr {
+            read_whole = k.spent + k.last >= k.recs;
+        } else {
+            let tmp =
+                crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer plan")?;
+            // SAFETY: switches into `tmp` and always restores/deletes.
+            let old = unsafe { sift_r3_mcxt_switch(tmp) };
+            let plan_res = (|| -> Result<bool, SiftError> {
+                // SAFETY: opens reader in `tmp` and scans headers.
+                let r = unsafe { wbuf_open_impl(index, eref, schema, tmp)? };
+                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `wbuf_reader_keys`, `wbuf_keys_plan_impl`.
+                unsafe {
+                    wbuf_reader_keys(r, keys);
+                    wbuf_keys_plan_impl(&mut *r)?;
+                    Ok((*r).read_recs * 2 > (*r).page_recs)
+                }
+            })();
+            // SAFETY: restores context and deletes `tmp`.
+            unsafe {
+                sift_r3_mcxt_switch(old);
+                sift_r3_mcxt_delete(tmp);
+            }
+            read_whole = plan_res?;
         }
+    }
+
+    if read_whole {
+        // SAFETY: reads whole buffer into shared cache.
+        let b = unsafe {
+            cwbuf_batches_shared_impl(index, eref, schema, dirver, mcxt, &mut *n, tok, stamp)?
+        };
         // SAFETY: `out` is valid.
         unsafe { *out = b };
-        Ok(())
-    })
+        return Ok(());
+    }
+
+    // SAFETY: partial key-pruned read.
+    unsafe { *partial = true };
+    let mut kr = KeyRead::default();
+    // SAFETY: reads only matching pages into `mcxt`.
+    let b = unsafe {
+        batches_read(
+            index,
+            eref,
+            schema,
+            keys,
+            mcxt,
+            &mut *n,
+            ptr::null_mut(),
+            stamp,
+            &mut kr,
+        )?
+    };
+    // SAFETY: notes decoded rows.
+    unsafe { r3_b_cwbuf_decoded_note(index, eref.r#gen, kr.decoded) };
+    BCACHE.with(|cell| {
+        let mut c = cell.borrow_mut();
+        let idx = c
+            .key_reads
+            .iter()
+            .position(|k| k.seg_gen == eref.r#gen && k.rel == loc.rel_number && k.db == loc.db_oid)
+            .unwrap_or_else(|| {
+                let mut best = 0usize;
+                for i in 1..KEY_READS {
+                    if c.key_reads[i].used < c.key_reads[best].used {
+                        best = i;
+                    }
+                }
+                c.key_reads[best] = KeyReads {
+                    db: loc.db_oid,
+                    rel: loc.rel_number,
+                    seg_gen: eref.r#gen,
+                    spent: 0,
+                    last: 0,
+                    recs: 0,
+                    used: 0,
+                };
+                best
+            });
+        c.key_reads_clock += 1;
+        let clk = c.key_reads_clock;
+        let k = &mut c.key_reads[idx];
+        k.spent += kr.read_recs;
+        k.last = kr.read_recs;
+        k.recs = kr.page_recs;
+        k.used = clk;
+    });
+    if !tok.is_null() {
+        // SAFETY: `tok` is valid.
+        unsafe { *tok = SiftCWbufTokenC::default() };
+    }
+    // SAFETY: `out` is valid.
+    unsafe { *out = b };
+    Ok(())
 }

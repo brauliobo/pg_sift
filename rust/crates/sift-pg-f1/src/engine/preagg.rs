@@ -18,8 +18,6 @@ pub(crate) unsafe fn sift_rs_f1_range_count_begin(
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
         // SAFETY: constructs F1 range-count unit sink.
-        crate::guard::host_try(|heb| unsafe {
-            sift_r3_eng_range_count_begin(a, scan, cx, next, out_sink, heb)
-        })
+        unsafe { sift_r3_eng_range_count_begin(a, scan, cx, next, out_sink) }
     })
 }

@@ -1,5 +1,6 @@
 //! Format 1 column segment core FFI entrypoints (`src/col/f1/seg/seg.c` FFI).
 
+use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -22,21 +23,16 @@ use crate::table::host_helpers::host_free;
 
 /* ---------- FFI entrypoints ---------- */
 
-/// FFI entrypoint for `seg_read_stream`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_seg_read_stream(
+pub unsafe fn sift_rs_seg_read_stream(
     seg: *mut SiftColSegmentC,
     off: u64,
     len: usize,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_stream_impl`.
-        unsafe { seg_read_stream_impl(seg, off, len, dst.cast()) }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_stream_impl`.
+    unsafe { seg_read_stream_impl(seg, off, len, dst.cast()) }
 }
 
 /// FFI entrypoint for `seg_read`.
@@ -106,25 +102,20 @@ pub(crate) unsafe fn sift_rs_cseg_unit(
     })
 }
 
-/// FFI entrypoint for `sift_cseg_unit_head`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_cseg_unit_head(
+pub(crate) unsafe fn sift_rs_cseg_unit_head(
     seg: *mut SiftColSegmentC,
     u: u32,
     len: *mut u32,
     avail: *mut u32,
     out: *mut *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_unit_head_impl`.
-        let p = unsafe { cseg_unit_head_impl(seg, u, len, avail)? };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = p };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_unit_head_impl`.
+    let p = unsafe { cseg_unit_head_impl(seg, u, len, avail)? };
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = p };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_unit_fill`.
@@ -142,8 +133,6 @@ pub unsafe fn sift_rs_cseg_unit_fill(
     crate::ffi_guard!(err, { unsafe { cseg_unit_fill_impl(seg, u, off, len) } })
 }
 
-/// FFI entrypoint for `sift_cseg_unit_plan`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_cseg_unit_plan(
@@ -153,50 +142,44 @@ pub(crate) unsafe fn sift_rs_cseg_unit_plan(
     want: *const u8,
     next: u32,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg`, `seg.schema`, `v`, `want` are valid.
-        let s = unsafe { &*seg };
-        // SAFETY: `s.schema` is valid and non-null per caller contract.
-        let ncols = unsafe { (*s.schema).ncols as usize };
-        // SAFETY: `v` is valid and properly aligned per caller contract.
-        let vr = unsafe { &*v };
-        let base =
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg`, `seg.schema`, `v`, `want` are valid.
+    let s = unsafe { &*seg };
+    // SAFETY: `s.schema` is valid and non-null per caller contract.
+    let ncols = unsafe { (*s.schema).ncols as usize };
+    // SAFETY: `v` is valid and properly aligned per caller contract.
+    let vr = unsafe { &*v };
+    let base =
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_sec_ref`.
             unsafe { seg_sec_ref(s, SIFT_SEC_POSTINGS).off + (*s.sbdir.add(u as usize)).off };
-        let mut ranges: Vec<SiftSrRangeC> = Vec::with_capacity(ncols + 1);
-        for col in 0..ncols {
-            // SAFETY: `vr.chunk_len.add` is valid and within bounds per caller contract.
-            let clen = unsafe { *vr.chunk_len.add(col) };
-            // SAFETY: `want.add` is valid and within bounds per caller contract.
-            if unsafe { *want.add(col) } != 0 && clen > 0 {
-                // SAFETY: `vr.chunk_off.add` is valid and within bounds per caller contract.
-                let coff = unsafe { *vr.chunk_off.add(col) };
-                ranges.push(SiftSrRangeC {
-                    off: base + u64::from(coff),
-                    len: u64::from(clen),
-                });
-            }
+    let mut ranges: Vec<SiftSrRangeC> = Vec::with_capacity(ncols + 1);
+    for col in 0..ncols {
+        // SAFETY: `vr.chunk_len.add` is valid and within bounds per caller contract.
+        let clen = unsafe { *vr.chunk_len.add(col) };
+        // SAFETY: `want.add` is valid and within bounds per caller contract.
+        if unsafe { *want.add(col) } != 0 && clen > 0 {
+            // SAFETY: `vr.chunk_off.add` is valid and within bounds per caller contract.
+            let coff = unsafe { *vr.chunk_off.add(col) };
+            ranges.push(SiftSrRangeC {
+                off: base + u64::from(coff),
+                len: u64::from(clen),
+            });
         }
-        if next != u32::MAX {
-            let mut h = SiftSrRangeC::default();
-            // SAFETY: computes head span of `next`.
-            unsafe { sift_cseg_unit_head_span(seg, next, &mut h.off, &mut h.len) };
-            ranges.push(h);
-        }
-        ranges.sort_unstable_by_key(|r| r.off);
-        let mut reads = 0u64;
-        crate::guard::host_try(|eb| {
-            // SAFETY: executes combined prefetch/read plan.
-            unsafe {
-                sift_r3_sr_read_ranges(seg, ranges.as_ptr(), ranges.len() as c_int, &mut reads, eb)
-            }
-        })?;
-        // SAFETY: `out` is valid.
-        unsafe { *out = reads };
-        Ok(())
-    })
+    }
+    if next != u32::MAX {
+        let mut h = SiftSrRangeC::default();
+        // SAFETY: computes head span of `next`.
+        unsafe { sift_cseg_unit_head_span(seg, next, &mut h.off, &mut h.len) };
+        ranges.push(h);
+    }
+    ranges.sort_unstable_by_key(|r| r.off);
+    // SAFETY: executes combined prefetch/read plan.
+    let reads = host_out(0u64, |output, err| unsafe {
+        sift_r3_sr_read_ranges(seg, ranges.as_ptr(), ranges.len() as c_int, output, err)
+    })?;
+    // SAFETY: `out` is valid.
+    unsafe { *out = reads };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_unit_view`.
@@ -286,10 +269,9 @@ pub unsafe fn sift_rs_col_dir_read(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        let mut snap: *mut c_void = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads directory snapshot via PG store hook.
-            unsafe { sift_r3_dir_read(index, kind, keys, &mut snap, eb) }
+        // SAFETY: reads directory snapshot via PG store hook.
+        let snap: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_r3_dir_read(index, kind, keys, output, err)
         })?;
         if kind != 2 {
             // SAFETY: retires stale dictionary cache entries for full reads.
@@ -388,10 +370,9 @@ pub unsafe extern "C" fn sift_rs_cseg_dirty_any(
                 )));
             }
         }
-        let mut any = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: scans LIVE pages with one shared buffer handle.
-            unsafe { sift_r3_live_dirty_scan(seg, first, n, ptr::null_mut(), &mut any, eb) }
+        // SAFETY: scans LIVE pages with one shared buffer handle.
+        let any = host_out(false, |output, err| unsafe {
+            sift_r3_live_dirty_scan(seg, first, n, ptr::null_mut(), output, err)
         })?;
         // SAFETY: `out` is valid and within bounds per caller contract.
         unsafe { *out = any };
@@ -456,22 +437,27 @@ pub unsafe fn sift_rs_cseg_live_rows(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        // SAFETY: `seg` and `seg.hdr` are valid.
-        let s = unsafe { &*seg };
-        // SAFETY: `s.hdr` is valid and non-null per caller contract.
-        let ndocs = unsafe { (*s.hdr).ndocs };
-        let live = if (s.entry.flags & SIFT_SEG_DIRTY) == 0 {
-            ndocs
-        } else {
-            let mut ndead = 0u64;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_live_ndead`.
-            crate::guard::host_try(|eb| unsafe { sift_r3_live_ndead(seg, &mut ndead, eb) })?;
-            ndocs - ndead
-        };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = live };
+        // SAFETY: the caller supplies a live segment and writable output.
+        unsafe { *out = cseg_live_rows(seg)? };
         Ok(())
     })
+}
+
+pub(crate) unsafe fn cseg_live_rows(
+    seg: *mut SiftColSegmentC,
+) -> Result<u64, sift_host::SiftError> {
+    // SAFETY: `seg` and `seg.hdr` are valid.
+    let s = unsafe { &*seg };
+    // SAFETY: `s.hdr` is valid and non-null per caller contract.
+    let ndocs = unsafe { (*s.hdr).ndocs };
+    let live = if (s.entry.flags & SIFT_SEG_DIRTY) == 0 {
+        ndocs
+    } else {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_live_ndead`.
+        let ndead = unsafe { sift_r3_live_ndead(seg) }?;
+        ndocs - ndead
+    };
+    Ok(live)
 }
 
 /// FFI entrypoint for `sift_cseg_page_rows`.

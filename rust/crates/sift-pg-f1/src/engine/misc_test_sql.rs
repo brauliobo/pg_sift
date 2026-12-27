@@ -1,5 +1,6 @@
 //! Rust SQL test harnesses for Format 1 engine ().
 
+use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 #[cfg(feature = "testing")]
 use core::ptr;
@@ -82,9 +83,7 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
             match which {
                 0 => {
                     let mut info = TestF1OpsInfoC::default();
-                    host_try(|heb| unsafe {
-                        sift_cpg_test_f1_ops_info(relid, is_table, att, &mut info, heb)
-                    })?;
+                    unsafe { sift_cpg_test_f1_ops_info(relid, is_table, att, &mut info) }?;
                     let vals: [usize; 7] = [
                         usize::from(info.has_ops),
                         usize::from(info.sorted_by),
@@ -117,30 +116,31 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
                     } else {
                         0
                     };
-                    host_try(|heb| unsafe {
+                    unsafe {
                         sift_cpg_test_f1_topn_exec(
-                            fcinfo, relid, is_table, att, desc, nf, k, has_gt, gt, heb,
+                            fcinfo, relid, is_table, att, desc, nf, k, has_gt, gt,
                         )
-                    })?;
+                    }?;
                 }
                 2 => {
                     let group_att = unsafe { sift_cpg_arg_i32(fcinfo, 3) };
                     let left = unsafe { sift_cpg_arg_bool(fcinfo, 4) };
                     let recordset = unsafe { sift_cpg_arg_bool(fcinfo, 5) };
-                    host_try(|heb| unsafe {
+                    unsafe {
                         sift_cpg_test_f1_unnest_exec(
-                            fcinfo, relid, is_table, att, group_att, left, recordset, heb,
+                            fcinfo, relid, is_table, att, group_att, left, recordset,
                         )
-                    })?;
+                    }?;
                 }
                 _ => {
-                    let mut rsi: *mut c_void = ptr::null_mut();
-                    host_try(|heb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, heb) })?;
+                    let rsi: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+                        sift_cpg_srf_init(fcinfo, output, err)
+                    })?;
                     let mut blks: *mut u32 = ptr::null_mut();
                     let mut offs: *mut u16 = ptr::null_mut();
                     let mut nt = 0i32;
                     let mut filter: *mut c_void = ptr::null_mut();
-                    host_try(|heb| unsafe {
+                    unsafe {
                         sift_cpg_test_f1_match_extract_tids(
                             fcinfo,
                             relid,
@@ -149,9 +149,8 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
                             &mut offs,
                             &mut nt,
                             &mut filter,
-                            heb,
                         )
-                    })?;
+                    }?;
                     let n = nt.max(0) as usize;
                     let mut pairs: Vec<(u32, u16)> = (0..n)
                         .map(|i| unsafe { (*blks.add(i), *offs.add(i)) })
@@ -176,9 +175,7 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
                     if let Some(e) = actx.err {
                         return Err(e);
                     }
-                    host_try(|heb| unsafe {
-                        sift_cpg_test_f1_match_scan(rsi, relid, is_table, att, filter, heb)
-                    })?;
+                    unsafe { sift_cpg_test_f1_match_scan(rsi, relid, is_table, att, filter) }?;
                 }
             }
         }

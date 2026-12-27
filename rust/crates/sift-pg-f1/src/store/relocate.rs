@@ -1,5 +1,6 @@
 //! Live C-ABI cutover for `src/core/f1/relocate.c` (deleted), backed by `sift-f1-store`.
 
+use crate::common::host_out;
 use crate::guard::host_try;
 pub(crate) use crate::store::shims::{
     sift_f1s_check_interrupts_try, sift_f1s_dir_snap_chain_segs, sift_f1s_imm_extents_try,
@@ -266,10 +267,9 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
             unsafe { *written_out = 0 };
             return Ok(());
         };
-        let mut generation = 0u64;
-        crate::guard::host_try(|eb| {
-            // SAFETY: reserves fresh segment generation under SIFT_HOST_TRY.
-            unsafe { sift_f1s_new_gen_try(rel, &mut generation, eb) }
+        // SAFETY: reserves fresh segment generation under SIFT_HOST_TRY.
+        let generation = host_out(0u64, |output, err| unsafe {
+            sift_f1s_new_gen_try(rel, output, err)
         })?;
         set_space_limit(limit);
         let reserve_res: Result<(), SiftError> = (|| {

@@ -1,5 +1,6 @@
 //! Format 1 segment verification leaf helpers (set, run, hll, point checks).
 
+use crate::common::host_out;
 use crate::core::{SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM, SiftCZoneC};
 use crate::seg::dict::cseg_dict_impl;
 use crate::seg::points::{sift_rs_cseg_point_has, sift_rs_cseg_point_is_tid};
@@ -109,10 +110,8 @@ pub(super) unsafe fn verify_run(
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_crun_total`.
     let total = unsafe { sift_crun_total(&r) };
     let mut blob = vec![0u8; total as usize];
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_run_blob`.
-        unsafe { sift_rs_cseg_run_blob(seg, at, &r, blob.as_mut_ptr(), eb) }
-    })?;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_run_blob`.
+    unsafe { sift_rs_cseg_run_blob(seg, at, &r, blob.as_mut_ptr()) }?;
     // SAFETY: `seg` is valid and non-null per caller contract.
     let def = unsafe { (*(*seg).schema).cols.add(c as usize) };
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_crun_matches`.
@@ -131,10 +130,9 @@ pub(super) unsafe fn verify_hll(
     col: &SiftCPaggColC,
 ) -> Result<(), SiftError> {
     let mut len = 0u32;
-    let mut blob: *const u8 = ptr::null();
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_hll`.
-        unsafe { sift_rs_cseg_hll(seg, c, u, &mut len, &mut blob, eb) }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_hll`.
+    let blob: *const u8 = host_out(ptr::null(), |output, err| unsafe {
+        sift_rs_cseg_hll(seg, c, u, &mut len, output, err)
     })?;
     if blob.is_null() {
         return Ok(());
@@ -179,10 +177,8 @@ fn verify_point_entry(
 ) -> Result<(), SiftError> {
     let mut dense = false;
     let mut has = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: verifies point directory contains `(key, row)`.
-        unsafe { sift_rs_cseg_point_has(seg, c, key, row, &mut dense, &mut has, eb) }
-    })?;
+    // SAFETY: verifies point directory contains `(key, row)`.
+    unsafe { sift_rs_cseg_point_has(seg, c, key, row, &mut dense, &mut has) }?;
     if !has {
         return Err(seg_corrupt(format!(
             "The point directory of leaf {c} does not list row {row} of unit {u} under its key."
@@ -203,10 +199,9 @@ pub(super) unsafe fn verify_point(
     keys: *const u64,
     listed: &mut u64,
 ) -> Result<(), SiftError> {
-    let mut pcnt = 0u32;
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_point_count`.
-        unsafe { sift_rs_cseg_point_count(seg, c, &mut pcnt, eb) }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_point_count`.
+    let pcnt = host_out(0u32, |output, err| unsafe {
+        sift_rs_cseg_point_count(seg, c, output, err)
     })?;
     if pcnt == 0 {
         return Ok(());
@@ -226,21 +221,16 @@ pub(super) unsafe fn verify_point(
             }
         }
     }
-    let mut is_tid = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_point_is_tid`.
-        unsafe { sift_rs_cseg_point_is_tid(seg, c, &mut is_tid, eb) }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_point_is_tid`.
+    let is_tid = host_out(false, |output, err| unsafe {
+        sift_rs_cseg_point_is_tid(seg, c, output, err)
     })?;
     if is_tid {
         let mut ok = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_point_check_tids`.
-            unsafe {
-                sift_rs_cseg_point_check_tids(
-                    seg, c, col.key, col.nulls, keys, col.n, listed, &mut ok, eb,
-                )
-            }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_point_check_tids`.
+        unsafe {
+            sift_rs_cseg_point_check_tids(seg, c, col.key, col.nulls, keys, col.n, listed, &mut ok)
+        }?;
         if !ok {
             return Err(seg_corrupt(format!(
                 "The point directory of leaf {c} does not list the address of a row of unit {u} under its key."
@@ -317,10 +307,8 @@ pub(super) unsafe fn verify_point(
         let key = unsafe { *col.key.add(i as usize) };
         let mut dense = false;
         let mut has = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_point_has`.
-            unsafe { sift_rs_cseg_point_has(seg, c, key, base + i, &mut dense, &mut has, eb) }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_point_has`.
+        unsafe { sift_rs_cseg_point_has(seg, c, key, base + i, &mut dense, &mut has) }?;
         if !has {
             return Err(seg_corrupt(format!(
                 "The point directory of leaf {c} does not list row {} of unit {u} under its key.",

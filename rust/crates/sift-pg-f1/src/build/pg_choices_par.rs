@@ -10,7 +10,7 @@ use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
@@ -45,7 +45,7 @@ unsafe extern "C" {
     static sift_test_col_spool_est_bytes: core::sync::atomic::AtomicI32;
     static sift_test_col_spool_ranges: core::sync::atomic::AtomicI32;
 }
-use crate::amscan::pg_ops::{call1, call1_infallible, status_from_res};
+use crate::amscan::pg_ops::{call1, call1_infallible};
 
 unsafe fn ch_str_op(
     which: i32,
@@ -284,395 +284,384 @@ unsafe fn say_same_layout(heap: *mut c_void, index: *mut c_void) -> Result<(), S
     Ok(())
 }
 
-pub(crate) unsafe extern "C" fn sift_cpg_ch_op(
-    op: i32,
-    c: *mut CpgCall,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let c = unsafe { &mut *c };
-        match op {
-            0 => {
-                let mut rd = SiftF1APgReq::sub(4).p(0, c.p[0]);
-                unsafe { call3(5, &mut rd)? };
-                let mut rm = SiftF1APgReq::sub(1).i(1, 1);
-                unsafe { f1a2_try(0, &mut rm)? };
-                c.p[1] = unsafe { cur_mcxt() }.cast();
-                c.p[2] = rm.p[1];
-                c.i[0] = i64::from(rm.i32s[3]);
-                c.p[3] = rd.p[1];
-                c.i[1] = i64::from(rd.i32s[3]);
-            }
-            1 => {
-                let idx = c.p[0];
-                let mut rti = SiftF1APgReq::sub(0).i(1, 6).i(2, 5).p(0, idx);
-                unsafe { call1_infallible(0, &mut rti) };
-                let (ls, _, _, _) = leaf_cache_entry(idx, ptr::null())?;
-                c.p[1] = ls.cast_mut().cast();
-            }
-            2 => {
-                let w = match c.i[0] {
-                    0 => 2,
-                    1 => 10,
-                    2 => 6,
-                    _ => 8,
-                };
-                c.p[1] = unsafe { opt_str(c.p[0], w) }.cast_mut().cast();
-            }
-            3 => {
-                let mut out: *const c_char = ptr::null();
-                let mut eb2 = SiftErrBuf::zeroed();
-                check_host_st(
-                    unsafe { sift_rs_col_scope_key(c.p[0], c.p[1], false, &mut out, &mut eb2) },
-                    &eb2,
-                )?;
-                c.p[2] = out.cast_mut().cast();
-            }
-            4 => {
-                let idx = c.p[0];
-                c.p[1] = ptr::null_mut();
-                let mut ro = SiftF1APgReq::sub(0).p(0, idx);
-                unsafe { call3(5, &mut ro)? };
-                if ro.b[3] {
-                    let im = unsafe { rel_meta_info(idx)? };
-                    let mut nm = String::new();
-                    for i in 0..im.nkeyatts {
-                        let mut rtd = SiftF1APgReq::sub(i + 1).p(0, idx);
-                        unsafe { call3(4, &mut rtd)? };
-                        if unsafe { sift_flip7_types_is_array(rtd.u32s[0]) } {
-                            if !nm.is_empty() {
-                                nm.push_str(", ");
-                            }
-                            nm.push_str(
-                                unsafe { CStr::from_ptr(rtd.p[1].cast()) }
-                                    .to_str()
-                                    .unwrap_or(""),
-                            );
+pub(super) unsafe fn ch_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
+    match op {
+        0 => {
+            let mut rd = SiftF1APgReq::sub(4).p(0, c.p[0]);
+            unsafe { call3(5, &mut rd)? };
+            let mut rm = SiftF1APgReq::sub(1).i(1, 1);
+            unsafe { f1a2_try(0, &mut rm)? };
+            c.p[1] = unsafe { cur_mcxt() }.cast();
+            c.p[2] = rm.p[1];
+            c.i[0] = i64::from(rm.i32s[3]);
+            c.p[3] = rd.p[1];
+            c.i[1] = i64::from(rd.i32s[3]);
+        }
+        1 => {
+            let idx = c.p[0];
+            let mut rti = SiftF1APgReq::sub(0).i(1, 6).i(2, 5).p(0, idx);
+            unsafe { call1_infallible(0, &mut rti) };
+            let (ls, _, _, _) = leaf_cache_entry(idx, ptr::null())?;
+            c.p[1] = ls.cast_mut().cast();
+        }
+        2 => {
+            let w = match c.i[0] {
+                0 => 2,
+                1 => 10,
+                2 => 6,
+                _ => 8,
+            };
+            c.p[1] = unsafe { opt_str(c.p[0], w) }.cast_mut().cast();
+        }
+        3 => {
+            let mut out: *const c_char = ptr::null();
+            let mut eb2 = SiftErrBuf::zeroed();
+            check_host_st(
+                unsafe { sift_rs_col_scope_key(c.p[0], c.p[1], false, &mut out, &mut eb2) },
+                &eb2,
+            )?;
+            c.p[2] = out.cast_mut().cast();
+        }
+        4 => {
+            let idx = c.p[0];
+            c.p[1] = ptr::null_mut();
+            let mut ro = SiftF1APgReq::sub(0).p(0, idx);
+            unsafe { call3(5, &mut ro)? };
+            if ro.b[3] {
+                let im = unsafe { rel_meta_info(idx)? };
+                let mut nm = String::new();
+                for i in 0..im.nkeyatts {
+                    let mut rtd = SiftF1APgReq::sub(i + 1).p(0, idx);
+                    unsafe { call3(4, &mut rtd)? };
+                    if unsafe { sift_flip7_types_is_array(rtd.u32s[0]) } {
+                        if !nm.is_empty() {
+                            nm.push_str(", ");
                         }
-                    }
-                    if !nm.is_empty() {
-                        let cnm = cstr_of(&nm);
-                        c.p[1] = unsafe { pstrdup(cnm.as_ptr())? }.cast();
+                        nm.push_str(
+                            unsafe { CStr::from_ptr(rtd.p[1].cast()) }
+                                .to_str()
+                                .unwrap_or(""),
+                        );
                     }
                 }
-            }
-            5 => {
-                let idx = c.p[0];
-                let raw = unsafe { ch_str_op(3, idx, ptr::null_mut(), 0)? };
-                let is_auto = unsafe { sift_col_paths_auto(raw) }
-                    && !raw.is_null()
-                    && unsafe { CStr::from_ptr(raw).to_bytes().get(4) == Some(&b':') };
-                c.b[0] = is_auto;
-                if is_auto {
-                    c.p[1] = unsafe { ch_str_op(4, idx, ptr::null_mut(), 0)? }
-                        .cast_mut()
-                        .cast();
+                if !nm.is_empty() {
+                    let cnm = cstr_of(&nm);
+                    c.p[1] = unsafe { pstrdup(cnm.as_ptr())? }.cast();
                 }
             }
-            6 => {
-                let idx = c.p[0];
-                let opt = unsafe { opt_str(idx, 1) };
-                let mut al = false;
-                c.p[1] = opt.cast_mut().cast();
-                c.p[2] = unsafe { sift_cpagg_auto_list(opt, &mut al) }
+        }
+        5 => {
+            let idx = c.p[0];
+            let raw = unsafe { ch_str_op(3, idx, ptr::null_mut(), 0)? };
+            let is_auto = unsafe { sift_col_paths_auto(raw) }
+                && !raw.is_null()
+                && unsafe { CStr::from_ptr(raw).to_bytes().get(4) == Some(&b':') };
+            c.b[0] = is_auto;
+            if is_auto {
+                c.p[1] = unsafe { ch_str_op(4, idx, ptr::null_mut(), 0)? }
                     .cast_mut()
                     .cast();
-                c.p[3] = if row_key_on_impl(idx) {
-                    unsafe { opt_str(idx, 0) }.cast_mut().cast()
-                } else {
-                    ptr::null_mut()
-                };
-                c.b[0] = al;
-                let kc = unsafe { opt_str(idx, 5) };
-                c.b[1] = !kc.is_null() && unsafe { *kc != 0 };
             }
-            7 => {
-                let idx = c.p[0];
-                let opt = unsafe { opt_str(idx, 11) };
-                let mut al = false;
-                let mut ga = false;
-                let _ = unsafe { sift_cpagg_auto_list(opt, &mut al) };
-                let grp = unsafe { sift_cpagg_auto_list(opt_str(idx, 13), &mut ga) };
-                c.p[1] = opt.cast_mut().cast();
-                c.p[2] = unsafe { pstrdup(grp)? }.cast();
-                c.b[0] = al;
-                c.b[1] = ga;
-                let ol = unsafe { opt_str(idx, 12) };
-                c.b[2] = !ol.is_null() && unsafe { *ol != 0 };
+        }
+        6 => {
+            let idx = c.p[0];
+            let opt = unsafe { opt_str(idx, 1) };
+            let mut al = false;
+            c.p[1] = opt.cast_mut().cast();
+            c.p[2] = unsafe { sift_cpagg_auto_list(opt, &mut al) }
+                .cast_mut()
+                .cast();
+            c.p[3] = if row_key_on_impl(idx) {
+                unsafe { opt_str(idx, 0) }.cast_mut().cast()
+            } else {
+                ptr::null_mut()
+            };
+            c.b[0] = al;
+            let kc = unsafe { opt_str(idx, 5) };
+            c.b[1] = !kc.is_null() && unsafe { *kc != 0 };
+        }
+        7 => {
+            let idx = c.p[0];
+            let opt = unsafe { opt_str(idx, 11) };
+            let mut al = false;
+            let mut ga = false;
+            let _ = unsafe { sift_cpagg_auto_list(opt, &mut al) };
+            let grp = unsafe { sift_cpagg_auto_list(opt_str(idx, 13), &mut ga) };
+            c.p[1] = opt.cast_mut().cast();
+            c.p[2] = unsafe { pstrdup(grp)? }.cast();
+            c.b[0] = al;
+            c.b[1] = ga;
+            let ol = unsafe { opt_str(idx, 12) };
+            c.b[2] = !ol.is_null() && unsafe { *ol != 0 };
+        }
+        8 => {
+            let (heap, idx) = (c.p[0], c.p[1]);
+            let rk = unsafe { pstrdup(opt_str(idx, 0))? };
+            let on = unsafe { sift_col_track_on(idx) };
+            let ctid = on && unsafe { sift_col_track_ctid(idx) };
+            let mut inc = false;
+            if on {
+                let mut eb2 = SiftErrBuf::zeroed();
+                check_host_st(
+                    unsafe { sift_rs_col_track_incomplete(idx, &mut inc, &mut eb2) },
+                    &eb2,
+                )?;
             }
-            8 => {
-                let (heap, idx) = (c.p[0], c.p[1]);
-                let rk = unsafe { pstrdup(opt_str(idx, 0))? };
-                let on = unsafe { sift_col_track_on(idx) };
-                let ctid = on && unsafe { sift_col_track_ctid(idx) };
-                let mut inc = false;
-                if on {
-                    let mut eb2 = SiftErrBuf::zeroed();
-                    check_host_st(
-                        unsafe { sift_rs_col_track_incomplete(idx, &mut inc, &mut eb2) },
-                        &eb2,
-                    )?;
-                }
-                let why = if !on
-                    && !heap.is_null()
-                    && unsafe { CStr::from_ptr(rk).to_bytes() } == b"auto"
-                {
+            let why =
+                if !on && !heap.is_null() && unsafe { CStr::from_ptr(rk).to_bytes() } == b"auto" {
                     let mut pk = 0i16;
                     row_key_why_impl(heap, idx, &mut pk)?
                 } else {
                     ptr::null()
                 };
-                c.p[2] = rk.cast();
-                c.b[0] = on;
-                c.b[1] = ctid;
-                c.b[2] = inc;
-                c.p[3] = why.cast_mut().cast();
-            }
-            9 => {
-                c.p[1] = unsafe { col_key_cut_note_impl(c.p[0])? }.cast();
-            }
-            10 => {
-                let (heap, idx) = (c.p[0], c.p[1]);
-                let hm = unsafe { rel_meta_info(heap)? };
-                let im = unsafe { rel_meta_info(idx)? };
-                let mut rfk = SiftF1APgReq::sub(1).i(1, 5).u(0, hm.oid);
-                unsafe { f1a2_try(0, &mut rfk)? };
-                let mut fk = rfk.p[1];
-                for i in 0..im.natts as usize {
-                    let mut rdel = SiftF1APgReq::sub(3)
-                        .i(1, 1)
-                        .i(2, 1)
-                        .p(0, fk)
-                        .i(3, i32::from(unsafe { *im.indkey.add(i) }));
-                    unsafe { call1(1, &mut rdel)? };
-                    fk = rdel.p[2];
-                }
-                let mut nm = String::new();
-                let mut an = -1;
-                loop {
-                    let mut rnx = SiftF1APgReq::sub(3).i(1, 1).i(2, 8).p(0, fk).i(3, an);
-                    unsafe { call1_infallible(1, &mut rnx) };
-                    an = rnx.i32s[4];
-                    if an < 0 {
-                        break;
-                    }
-                    let mut ran = SiftF1APgReq::sub(1).u(0, hm.oid).i(2, an).b(0, false);
-                    unsafe { call3(2, &mut ran)? };
-                    let qn = unsafe { ch_str_op(1, ran.p[1], ptr::null_mut(), 0)? };
-                    if !nm.is_empty() {
-                        nm.push_str(", ");
-                    }
-                    nm.push_str(unsafe { CStr::from_ptr(qn) }.to_str().unwrap_or(""));
-                }
-                c.p[2] = if nm.is_empty() {
-                    ptr::null_mut()
-                } else {
-                    let cnm = cstr_of(&nm);
-                    unsafe { pstrdup(cnm.as_ptr())? }.cast()
-                };
-            }
-            11 => {
-                let (heap, idx) = (c.p[0], c.p[1]);
-                let hm = unsafe { rel_meta_info(heap)? };
-                let im = unsafe { rel_meta_info(idx)? };
-                let n = im.natts as usize;
-                let names = unsafe { palloc_cur(n.max(1) * size_of::<*const c_char>(), false)? }
-                    .cast::<*const c_char>();
-                for i in 0..n {
-                    let a = unsafe { *im.indkey.add(i) };
-                    let p = if a > 0 {
-                        let mut ran = SiftF1APgReq::sub(1)
-                            .u(0, hm.oid)
-                            .i(2, i32::from(a))
-                            .b(0, true);
-                        unsafe { call3(2, &mut ran)? };
-                        ran.p[1].cast()
-                    } else {
-                        ptr::null()
-                    };
-                    unsafe { *names.add(i) = p };
-                }
-                c.p[2] = names.cast();
-                c.i[0] = i64::from(im.natts);
-            }
-            12 => {
-                let mut rc = SiftF1APgReq::sub(1)
+            c.p[2] = rk.cast();
+            c.b[0] = on;
+            c.b[1] = ctid;
+            c.b[2] = inc;
+            c.p[3] = why.cast_mut().cast();
+        }
+        9 => {
+            c.p[1] = unsafe { col_key_cut_note_impl(c.p[0])? }.cast();
+        }
+        10 => {
+            let (heap, idx) = (c.p[0], c.p[1]);
+            let hm = unsafe { rel_meta_info(heap)? };
+            let im = unsafe { rel_meta_info(idx)? };
+            let mut rfk = SiftF1APgReq::sub(1).i(1, 5).u(0, hm.oid);
+            unsafe { f1a2_try(0, &mut rfk)? };
+            let mut fk = rfk.p[1];
+            for i in 0..im.natts as usize {
+                let mut rdel = SiftF1APgReq::sub(3)
                     .i(1, 1)
-                    .p(0, c.p[0])
-                    .p(2, c.p[1])
-                    .p(3, c.p[2])
-                    .b(0, true);
-                unsafe { f1a2_try(0, &mut rc)? };
+                    .i(2, 1)
+                    .p(0, fk)
+                    .i(3, i32::from(unsafe { *im.indkey.add(i) }));
+                unsafe { call1(1, &mut rdel)? };
+                fk = rdel.p[2];
             }
-            13 => {
-                let idx = c.p[0];
-                let mut rsp = SiftF1APgReq::sub(0).i(1, 0).i(2, 3).p(0, idx);
-                unsafe { call1(2, &mut rsp)? };
-                let has = !rsp.p[3].is_null();
-                let mut coded = false;
-                let mut two = false;
-                let mut eb2 = SiftErrBuf::zeroed();
-                if has {
+            let mut nm = String::new();
+            let mut an = -1;
+            loop {
+                let mut rnx = SiftF1APgReq::sub(3).i(1, 1).i(2, 8).p(0, fk).i(3, an);
+                unsafe { call1_infallible(1, &mut rnx) };
+                an = rnx.i32s[4];
+                if an < 0 {
+                    break;
+                }
+                let mut ran = SiftF1APgReq::sub(1).u(0, hm.oid).i(2, an).b(0, false);
+                unsafe { call3(2, &mut ran)? };
+                let qn = unsafe { ch_str_op(1, ran.p[1], ptr::null_mut(), 0)? };
+                if !nm.is_empty() {
+                    nm.push_str(", ");
+                }
+                nm.push_str(unsafe { CStr::from_ptr(qn) }.to_str().unwrap_or(""));
+            }
+            c.p[2] = if nm.is_empty() {
+                ptr::null_mut()
+            } else {
+                let cnm = cstr_of(&nm);
+                unsafe { pstrdup(cnm.as_ptr())? }.cast()
+            };
+        }
+        11 => {
+            let (heap, idx) = (c.p[0], c.p[1]);
+            let hm = unsafe { rel_meta_info(heap)? };
+            let im = unsafe { rel_meta_info(idx)? };
+            let n = im.natts as usize;
+            let names = unsafe { palloc_cur(n.max(1) * size_of::<*const c_char>(), false)? }
+                .cast::<*const c_char>();
+            for i in 0..n {
+                let a = unsafe { *im.indkey.add(i) };
+                let p = if a > 0 {
+                    let mut ran = SiftF1APgReq::sub(1)
+                        .u(0, hm.oid)
+                        .i(2, i32::from(a))
+                        .b(0, true);
+                    unsafe { call3(2, &mut ran)? };
+                    ran.p[1].cast()
+                } else {
+                    ptr::null()
+                };
+                unsafe { *names.add(i) = p };
+            }
+            c.p[2] = names.cast();
+            c.i[0] = i64::from(im.natts);
+        }
+        12 => {
+            let mut rc = SiftF1APgReq::sub(1)
+                .i(1, 1)
+                .p(0, c.p[0])
+                .p(2, c.p[1])
+                .p(3, c.p[2])
+                .b(0, true);
+            unsafe { f1a2_try(0, &mut rc)? };
+        }
+        13 => {
+            let idx = c.p[0];
+            let mut rsp = SiftF1APgReq::sub(0).i(1, 0).i(2, 3).p(0, idx);
+            unsafe { call1(2, &mut rsp)? };
+            let has = !rsp.p[3].is_null();
+            let mut coded = false;
+            let mut two = false;
+            let mut eb2 = SiftErrBuf::zeroed();
+            if has {
+                check_host_st(
+                    unsafe { sift_rs_scope_coded(idx, &mut coded, &mut eb2) },
+                    &eb2,
+                )?;
+                if !coded {
                     check_host_st(
-                        unsafe { sift_rs_scope_coded(idx, &mut coded, &mut eb2) },
+                        unsafe { sift_rs_scope_two_paths(idx, &mut two, &mut eb2) },
                         &eb2,
                     )?;
-                    if !coded {
-                        check_host_st(
-                            unsafe { sift_rs_scope_two_paths(idx, &mut two, &mut eb2) },
-                            &eb2,
-                        )?;
-                    }
                 }
-                c.b[0] = has;
-                c.b[1] = coded;
-                c.b[2] = two;
             }
-            14 => unsafe { say_same_layout(c.p[0], c.p[1])? },
-            15 => {
-                let idx = c.p[0];
-                let mut rsp = SiftF1APgReq::sub(0).i(1, 0).i(2, 3).p(0, idx);
-                unsafe { call1(2, &mut rsp)? };
-                c.p[1] = unsafe { col_final_name_impl(idx)? }.cast_mut().cast();
-                c.b[0] = !rsp.p[3].is_null();
-                c.i[0] = i64::from(
-                    crate::root::am::sift_col_format_minor
-                        .load(core::sync::atomic::Ordering::Relaxed),
-                );
+            c.b[0] = has;
+            c.b[1] = coded;
+            c.b[2] = two;
+        }
+        14 => unsafe { say_same_layout(c.p[0], c.p[1])? },
+        15 => {
+            let idx = c.p[0];
+            let mut rsp = SiftF1APgReq::sub(0).i(1, 0).i(2, 3).p(0, idx);
+            unsafe { call1(2, &mut rsp)? };
+            c.p[1] = unsafe { col_final_name_impl(idx)? }.cast_mut().cast();
+            c.b[0] = !rsp.p[3].is_null();
+            c.i[0] = i64::from(
+                crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed),
+            );
+        }
+        16 => {
+            let idx = c.p[0];
+            let s_of = |p: *mut c_void| {
+                if p.is_null() {
+                    ""
+                } else {
+                    unsafe { CStr::from_ptr(p.cast()) }.to_str().unwrap_or("")
+                }
+            };
+            let (name, head, detail, mc, lib) = (
+                s_of(c.p[1]),
+                s_of(c.p[2]),
+                s_of(c.p[3]),
+                s_of(c.p[4]),
+                s_of(c.p[5]),
+            );
+            let iref = unsafe { col_index_ref_impl(idx)? };
+            let qlit_c = unsafe { ch_str_op(2, iref.cast_mut().cast(), ptr::null_mut(), 0)? };
+            let qlit = unsafe { CStr::from_ptr(qlit_c) }.to_str().unwrap_or("");
+            let minor = c.i[0] as c_int;
+            unsafe {
+                pg_notice(
+                    &format!("sift_col index \"{name}\": {head}"),
+                    Some(detail),
+                    Some(&format!(
+                        "Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices({qlit});"
+                    )),
+                )?;
             }
-            16 => {
-                let idx = c.p[0];
-                let s_of = |p: *mut c_void| {
-                    if p.is_null() {
-                        ""
-                    } else {
-                        unsafe { CStr::from_ptr(p.cast()) }.to_str().unwrap_or("")
-                    }
-                };
-                let (name, head, detail, mc, lib) = (
-                    s_of(c.p[1]),
-                    s_of(c.p[2]),
-                    s_of(c.p[3]),
-                    s_of(c.p[4]),
-                    s_of(c.p[5]),
-                );
-                let iref = unsafe { col_index_ref_impl(idx)? };
-                let qlit_c = unsafe { ch_str_op(2, iref.cast_mut().cast(), ptr::null_mut(), 0)? };
-                let qlit = unsafe { CStr::from_ptr(qlit_c) }.to_str().unwrap_or("");
-                let minor = c.i[0] as c_int;
+            if c.b[0] {
+                unsafe { colb_scope_say_rollup(idx)? };
+            }
+            if minor >= c.i[3] as c_int && c.b[1] {
                 unsafe {
                     pg_notice(
-                        &format!("sift_col index \"{name}\": {head}"),
-                        Some(detail),
-                        Some(&format!(
-                            "Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices({qlit});"
-                        )),
+                        &format!(
+                            "sift_col index \"{name}\" has a scope: column format minor {minor}, which a library before {lib} cannot read"
+                        ),
+                        None,
+                        Some(
+                            "The scope option needs this format: build the index without it for the older library.",
+                        ),
                     )?;
                 }
-                if c.b[0] {
-                    unsafe { colb_scope_say_rollup(idx)? };
-                }
-                if minor >= c.i[3] as c_int && c.b[1] {
-                    unsafe {
-                        pg_notice(
-                            &format!(
-                                "sift_col index \"{name}\" has a scope: column format minor {minor}, which a library before {lib} cannot read"
-                            ),
-                            None,
-                            Some(
-                                "The scope option needs this format: build the index without it for the older library.",
-                            ),
-                        )?;
-                    }
-                } else if minor > 0 && c.b[1] {
-                    unsafe {
-                        pg_notice(
-                            &format!(
-                                "sift_col index \"{name}\" is column format minor {minor}, which a library before {lib} cannot read"
-                            ),
-                            Some(&format!(
-                                "The choice {mc} writes it; sift.col_format_minor ({}) numbers the formats of 3.x only, up to {}. sift.index_choices({qlit}) says how to turn each choice off.",
-                                c.i[1], c.i[2]
-                            )),
-                            Some(
-                                "A superuser can SET sift.col_format_minor = 14 before the build to skip the choices that need it.",
-                            ),
-                        )?;
-                    }
+            } else if minor > 0 && c.b[1] {
+                unsafe {
+                    pg_notice(
+                        &format!(
+                            "sift_col index \"{name}\" is column format minor {minor}, which a library before {lib} cannot read"
+                        ),
+                        Some(&format!(
+                            "The choice {mc} writes it; sift.col_format_minor ({}) numbers the formats of 3.x only, up to {}. sift.index_choices({qlit}) says how to turn each choice off.",
+                            c.i[1], c.i[2]
+                        )),
+                        Some(
+                            "A superuser can SET sift.col_format_minor = 14 before the build to skip the choices that need it.",
+                        ),
+                    )?;
                 }
             }
-            18 => {
-                let fc = c.p[0];
-                let mut ra = SiftF1APgReq::sub(0).p(0, fc).b(0, true).b(5, true);
-                unsafe { call3(11, &mut ra)? };
-                let mut rop = SiftF1APgReq::sub(0).u(0, ra.u32s[0]);
-                unsafe { call3(8, &mut rop)? };
-                let idx = rop.p[0];
-                let im = unsafe { rel_meta_info(idx)? };
-                let heap = unsafe { table_open(im.indrelid, ACCESS_SHARE_LOCK)? };
-                let qn = unsafe { ch_str_op(1, im.name.cast_mut().cast(), ptr::null_mut(), 0)? };
-                c.p[1] = idx;
-                c.p[2] = heap;
-                c.p[3] = qn.cast_mut().cast();
-            }
-            19 => {
-                let fc = c.p[0];
-                let row = unsafe { &*c.p[1].cast::<SiftMsgRowC>() };
-                let (val, cost, name) = (c.p[2], c.p[3], c.p[4]);
-                let off_s = unsafe { ch_str_op(5, row.off.cast_mut().cast(), name, 0)? };
-                let cells: [*const c_char; 9] = [
-                    row.choice,
-                    row.kind,
-                    val.cast(),
-                    cost.cast(),
-                    row.typical,
-                    row.why,
-                    off_s,
-                    row.id,
-                    row.doc,
-                ];
-                let mut rrsi = SiftF1APgReq::sub(0).p(0, fc).b(5, false);
-                // Read resultinfo via `f1_pg_parallel_build.c` op 1, k=1? Wait: `sift_cpg_ch_op(18)` already initialized SRF,
-                // let's read `fcinfo->resultinfo` by calling `f1_pg_root_hooks.c` op 11 with a tiny flag OR store rsi in `op 18`?
-                // Wait: in `choices_driver.rs`, `op 19` passes `fcinfo` in `c.p[0]`, so `f1_pg_parallel_build.c` op 0, k=1, m=3 expects `ReturnSetInfo *`!
-                // Let's fetch `fcinfo->resultinfo` cleanly! Check `f1_pg_parallel_build.c`: `op == 0, k == 1, m == 2` reads `fcinfo`, let's read `resultinfo` in `m == 2`!
-                let _ = &mut rrsi;
-                let mut rf = SiftF1APgReq::sub(1).i(1, 2).p(0, fc).b(1, true);
-                unsafe { f1a2_try(0, &mut rf)? };
-                let mut rp = SiftF1APgReq::sub(1)
-                    .i(1, 3)
-                    .p(0, rf.p[2])
-                    .p(1, cells.as_ptr().cast_mut().cast())
-                    .i(2, 9);
-                unsafe { f1a2_try(0, &mut rp)? };
-            }
-            20 => unsafe {
-                table_close(c.p[0], ACCESS_SHARE_LOCK)?;
-                index_close(c.p[1], ACCESS_SHARE_LOCK)?;
-            },
-            21 => {
-                let fc = c.p[0];
-                let mut rarg = SiftF1APgReq::sub(1).i(1, 2).p(0, fc);
-                unsafe { f1a2_try(0, &mut rarg)? };
-                let mut rsrf = SiftF1APgReq::sub(0).p(0, fc).b(5, true);
-                unsafe { call3(11, &mut rsrf)? };
-                let mut rm = SiftF1APgReq::sub(1).i(1, 1);
-                unsafe { f1a2_try(0, &mut rm)? };
-                c.p[1] = rsrf.p[1];
-                c.p[2] = rm.p[1];
-                c.i[0] = i64::from(rm.i32s[3]);
-                c.b[0] = rarg.b[0];
-                c.p[3] = if rarg.b[0] {
-                    c"".as_ptr().cast_mut().cast()
-                } else {
-                    rarg.p[1]
-                };
-            }
-            _ => {}
         }
-        Ok(())
-    })();
-    status_from_res(res, eb)
+        18 => {
+            let fc = c.p[0];
+            let mut ra = SiftF1APgReq::sub(0).p(0, fc).b(0, true).b(5, true);
+            unsafe { call3(11, &mut ra)? };
+            let mut rop = SiftF1APgReq::sub(0).u(0, ra.u32s[0]);
+            unsafe { call3(8, &mut rop)? };
+            let idx = rop.p[0];
+            let im = unsafe { rel_meta_info(idx)? };
+            let heap = unsafe { table_open(im.indrelid, ACCESS_SHARE_LOCK)? };
+            let qn = unsafe { ch_str_op(1, im.name.cast_mut().cast(), ptr::null_mut(), 0)? };
+            c.p[1] = idx;
+            c.p[2] = heap;
+            c.p[3] = qn.cast_mut().cast();
+        }
+        19 => {
+            let fc = c.p[0];
+            let row = unsafe { &*c.p[1].cast::<SiftMsgRowC>() };
+            let (val, cost, name) = (c.p[2], c.p[3], c.p[4]);
+            let off_s = unsafe { ch_str_op(5, row.off.cast_mut().cast(), name, 0)? };
+            let cells: [*const c_char; 9] = [
+                row.choice,
+                row.kind,
+                val.cast(),
+                cost.cast(),
+                row.typical,
+                row.why,
+                off_s,
+                row.id,
+                row.doc,
+            ];
+            let mut rrsi = SiftF1APgReq::sub(0).p(0, fc).b(5, false);
+            // Read resultinfo via `f1_pg_parallel_build.c` op 1, k=1? Wait: `ch_op(18)` already initialized SRF,
+            // let's read `fcinfo->resultinfo` by calling `f1_pg_root_hooks.c` op 11 with a tiny flag OR store rsi in `op 18`?
+            // Wait: in `choices_driver.rs`, `op 19` passes `fcinfo` in `c.p[0]`, so `f1_pg_parallel_build.c` op 0, k=1, m=3 expects `ReturnSetInfo *`!
+            // Let's fetch `fcinfo->resultinfo` cleanly! Check `f1_pg_parallel_build.c`: `op == 0, k == 1, m == 2` reads `fcinfo`, let's read `resultinfo` in `m == 2`!
+            let _ = &mut rrsi;
+            let mut rf = SiftF1APgReq::sub(1).i(1, 2).p(0, fc).b(1, true);
+            unsafe { f1a2_try(0, &mut rf)? };
+            let mut rp = SiftF1APgReq::sub(1)
+                .i(1, 3)
+                .p(0, rf.p[2])
+                .p(1, cells.as_ptr().cast_mut().cast())
+                .i(2, 9);
+            unsafe { f1a2_try(0, &mut rp)? };
+        }
+        20 => unsafe {
+            table_close(c.p[0], ACCESS_SHARE_LOCK)?;
+            index_close(c.p[1], ACCESS_SHARE_LOCK)?;
+        },
+        21 => {
+            let fc = c.p[0];
+            let mut rarg = SiftF1APgReq::sub(1).i(1, 2).p(0, fc);
+            unsafe { f1a2_try(0, &mut rarg)? };
+            let mut rsrf = SiftF1APgReq::sub(0).p(0, fc).b(5, true);
+            unsafe { call3(11, &mut rsrf)? };
+            let mut rm = SiftF1APgReq::sub(1).i(1, 1);
+            unsafe { f1a2_try(0, &mut rm)? };
+            c.p[1] = rsrf.p[1];
+            c.p[2] = rm.p[1];
+            c.i[0] = i64::from(rm.i32s[3]);
+            c.b[0] = rarg.b[0];
+            c.p[3] = if rarg.b[0] {
+                c"".as_ptr().cast_mut().cast()
+            } else {
+                rarg.p[1]
+            };
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 /// Public C entrypoint `sift_col_choices_say`.

@@ -2,6 +2,11 @@
 //! `heap_window`, `step_part_bounds`, `step_segment`, `step_duplicates`, and `step_scope`
 //! from `src/col/f1/pg_hooks_v.c`.
 
+use crate::common::host_out;
+use crate::pg::mcxt::host_mcxt_reset;
+use crate::seg::seg_core::cseg_close_impl;
+use crate::seg::seg_core::cseg_open_impl;
+use crate::seg::seg_core_exports::cseg_live_rows;
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -13,7 +18,7 @@ use sift_host::SiftError;
 
 use crate::abi::bm::SIFT_SCOPE_MAX;
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::{sift_cpg_lock_page, sift_cpg_unlock_page, sift_host_pg_mcxt_reset};
+use crate::col::pg_prim::{sift_cpg_lock_page, sift_cpg_unlock_page};
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
 use crate::core::batch_copy::sift_cbatch_row;
@@ -25,7 +30,6 @@ use crate::root::verify::{
 use crate::seg::SiftColSegmentC;
 use crate::seg::maint_exports::sift_rs_cseg_decode_unit;
 use crate::seg::maint_verify::sift_rs_cseg_verify;
-use crate::seg::seg_core_exports::{sift_rs_cseg_close, sift_rs_cseg_live_rows, sift_rs_cseg_open};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::wbuf::batches::sift_rs_cwbuf_batches;
 use crate::wbuf::lookup::sift_rs_cwbuf_verify;
@@ -332,16 +336,15 @@ pub(crate) unsafe fn vfy_step_segment_impl(
     let (ent, cb) = unsafe { (&*e, &*cbs) };
     host_try(|eb| unsafe { sift_cpg_lock_page(index, SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK, eb) })?;
     let res = (|| -> Result<(), SiftError> {
-        host_try(|eb| unsafe { sift_host_pg_mcxt_reset(segcx, eb) })?;
+        unsafe { host_mcxt_reset(segcx) }?;
         let mut nscope_cnt = unsafe { *nscope_io };
         if ent.kind == SIFT_SEG_IMMUTABLE {
-            let mut seg: *mut SiftColSegmentC = ptr::null_mut();
-            host_try(|eb| unsafe { sift_rs_cseg_open(index, e, segcx, &mut seg, eb) })?;
+            let seg = unsafe { cseg_open_impl(index, e, segcx) }?;
             let step = (|| -> Result<(), SiftError> {
-                let mut live = 0u64;
-                let mut live_rows = 0u64;
-                host_try(|eb| unsafe { sift_rs_cseg_verify(seg, &mut live, eb) })?;
-                host_try(|eb| unsafe { sift_rs_cseg_live_rows(seg, &mut live_rows, eb) })?;
+                let live = host_out(0u64, |output, err| unsafe {
+                    sift_rs_cseg_verify(seg, output, err)
+                })?;
+                let live_rows = unsafe { cseg_live_rows(seg) }?;
                 if live != live_rows {
                     return Err(corrupt(format!(
                         "Segment {} holds {live} live rows, its liveness says {live_rows}.",
@@ -419,26 +422,18 @@ pub(crate) unsafe fn vfy_step_segment_impl(
                 }
                 Ok(())
             })();
-            let cl = host_try(|eb| unsafe { sift_rs_cseg_close(seg, eb) });
+            let cl = unsafe { cseg_close_impl(seg) };
             step?;
             cl?;
         } else if ent.kind != SIFT_SEG_TOMB {
-            let mut verified = 0u64;
-            host_try(|eb| unsafe { sift_rs_cwbuf_verify(index, e.cast(), sc, &mut verified, eb) })?;
+            host_out(0u64, |output, err| unsafe {
+                sift_rs_cwbuf_verify(index, e.cast(), sc, output, err)
+            })?;
             let mut n: c_int = 0;
             let mut bs = ptr::null_mut();
-            host_try(|eb| unsafe {
-                sift_rs_cwbuf_batches(
-                    index,
-                    e.cast(),
-                    sc,
-                    segcx,
-                    &mut n,
-                    ptr::null_mut(),
-                    &mut bs,
-                    eb,
-                )
-            })?;
+            unsafe {
+                sift_rs_cwbuf_batches(index, e.cast(), sc, segcx, &mut n, ptr::null_mut(), &mut bs)
+            }?;
             for j in 0..(n.max(0) as usize) {
                 // SAFETY: `j < n`.
                 let bj = unsafe { *bs.add(j) };
@@ -459,7 +454,7 @@ pub(crate) unsafe fn vfy_step_segment_impl(
         }
         // SAFETY: updates `nscope_io`.
         unsafe { *nscope_io = nscope_cnt };
-        host_try(|eb| unsafe { sift_host_pg_mcxt_reset(segcx, eb) })
+        unsafe { host_mcxt_reset(segcx) }
     })();
     // SAFETY: always releases share lock on maintenance page.
     unsafe { sift_cpg_unlock_page(index, SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK) };
@@ -545,7 +540,7 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
         if e.kind == SIFT_SEG_TOMB || (e.flags & SIFT_SEG_SCOPE) != 0 {
             continue;
         }
-        host_try(|eb| unsafe { sift_host_pg_mcxt_reset(segcx, eb) })?;
+        unsafe { host_mcxt_reset(segcx) }?;
         if e.kind == SIFT_SEG_IMMUTABLE {
             unsafe {
                 crate::seg::with_open_seg(index, e, segcx, |seg| {
@@ -564,7 +559,7 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
         } else {
             let mut n: c_int = 0;
             let mut bs = ptr::null_mut();
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_cwbuf_batches(
                     index,
                     e as *const _ as *const _,
@@ -573,9 +568,8 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
                     &mut n,
                     ptr::null_mut(),
                     &mut bs,
-                    eb,
                 )
-            })?;
+            }?;
             for j in 0..(n.max(0) as usize) {
                 let bj = unsafe { *bs.add(j) };
                 let nrows = unsafe { (*bj).nrows as usize };
@@ -585,7 +579,7 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
                 }
             }
         }
-        host_try(|eb| unsafe { sift_host_pg_mcxt_reset(segcx, eb) })?;
+        unsafe { host_mcxt_reset(segcx) }?;
     }
     Ok(())
 }

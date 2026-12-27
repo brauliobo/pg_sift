@@ -1,6 +1,7 @@
 //! Live C-ABI cutover for `src/core/f1/store/dirmemo.c` and the read/check/meta paths
 //! of `src/core/f1/store/store.c` (both deleted), backed by `sift-f1-store`.
 
+use crate::common::host_out;
 use crate::guard::{host_try, opt_slice};
 use crate::store::shims::{
     sift_f1c_buf_page_info, sift_f1c_dir_has_page_try, sift_f1c_dir_memo_cache_register,
@@ -175,14 +176,14 @@ pub(crate) unsafe fn sift_rs_f1_dir_read_memo(
                 .map(|s| s.version)
         });
         if let Some(ver) = candidate_ver {
-            let mut known_out = false;
             // SAFETY: checks quarantine state under SIFT_HOST_TRY.
-            host_try(|eb| unsafe { sift_f1c_index_known_out_try(index, &mut known_out, eb) })?;
+            let known_out = host_out(false, |output, err| unsafe {
+                sift_f1c_index_known_out_try(index, output, err)
+            })?;
             if !known_out {
-                let mut cur_ver = 0u32;
                 // SAFETY: pins block 1 and peeks version under SIFT_HOST_TRY.
-                host_try(|eb| unsafe {
-                    sift_f1c_dir_version_pin_peek_try(index, &mut cur_ver, eb)
+                let cur_ver = host_out(0u32, |output, err| unsafe {
+                    sift_f1c_dir_version_pin_peek_try(index, output, err)
                 })?;
                 if cur_ver == ver {
                     let tick = sift_cache_tick();
@@ -212,9 +213,8 @@ pub(crate) unsafe fn sift_rs_f1_dir_read_memo(
         let mut snap: *mut c_void = ptr::null_mut();
         let mut nbytes: usize = 0;
         let mut ver: u32 = 0;
-        let mut cacheable = false;
         // SAFETY: reads full directory snapshot under SIFT_HOST_TRY.
-        host_try(|eb| unsafe {
+        let cacheable = host_out(false, |output, err| unsafe {
             sift_f1c_dir_read_raw_try(
                 index,
                 true,
@@ -222,8 +222,8 @@ pub(crate) unsafe fn sift_rs_f1_dir_read_memo(
                 &mut snap,
                 &mut nbytes,
                 &mut ver,
-                &mut cacheable,
-                eb,
+                output,
+                err,
             )
         })?;
         if cacheable && nbytes > 0 {
@@ -435,10 +435,9 @@ pub(crate) unsafe fn sift_rs_f1_store_check_page(
         }
         if sift_f1c_recovery_in_progress() && generation != 0 {
             sift_f1c_unlock_buf(buf);
-            let mut found = false;
             // SAFETY: checks if directory still lists `(generation, ptype, blkno)` under SIFT_HOST_TRY.
-            host_try(|eb| unsafe {
-                sift_f1c_dir_has_page_try(index, generation, ptype, blkno, &mut found, eb)
+            let found = host_out(false, |output, err| unsafe {
+                sift_f1c_dir_has_page_try(index, generation, ptype, blkno, output, err)
             })?;
             if !found {
                 return Err(SiftError::Serialization {

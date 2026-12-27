@@ -1,5 +1,6 @@
 //! Format 1 compact global-order heap probe (`src/col/f1/seg/probe.c` cutover).
 
+use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -87,14 +88,11 @@ pub(crate) unsafe fn probe_ok_impl(
     }
     let mut hatt = 0i16;
     let mut hrel = 0u32;
-    let mut ok = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: validates heap relation and attribute type via PG relcache hook.
-        unsafe {
-            sift_r3_probe_check_heap(
-                s.index, d.attno, d.col_type, &mut hatt, &mut hrel, &mut ok, eb,
-            )
-        }
+    // SAFETY: validates heap relation and attribute type via PG relcache hook.
+    let ok = host_out(false, |output, err| unsafe {
+        sift_r3_probe_check_heap(
+            s.index, d.attno, d.col_type, &mut hatt, &mut hrel, output, err,
+        )
     })?;
     if hatt > 0 {
         // SAFETY: `g` is valid.
@@ -154,10 +152,9 @@ pub(crate) unsafe fn probe_open_impl(
     // SAFETY: `seg` is valid and properly aligned per caller contract.
     let s = unsafe { &*seg };
     let mut rel: *mut c_void = ptr::null_mut();
-    let mut nblocks = 0u32;
-    crate::guard::host_try(|eb| {
-        // SAFETY: opens heap relation by Oid.
-        unsafe { sift_r3_probe_open_rel(gr.hrel, &mut rel, &mut nblocks, eb) }
+    // SAFETY: opens heap relation by Oid.
+    let nblocks = host_out(0u32, |output, err| unsafe {
+        sift_r3_probe_open_rel(gr.hrel, &mut rel, output, err)
     })?;
     if rel.is_null() {
         return Ok(ptr::null_mut());
@@ -198,7 +195,7 @@ pub(crate) unsafe fn probe_close_impl(h: *mut c_void) -> Result<(), SiftError> {
     // SAFETY: `h` was allocated by `Box::into_raw` in `probe_open_impl`.
     let pr = unsafe { Box::from_raw(h.cast::<SegmentHeapProbe>()) };
     // SAFETY: closes heap relation.
-    crate::guard::host_try(|eb| unsafe { sift_r3_probe_close_rel(pr.rel, eb) })
+    unsafe { sift_r3_probe_close_rel(pr.rel) }
 }
 
 pub(crate) unsafe fn probe_key_impl(
@@ -228,14 +225,10 @@ pub(crate) unsafe fn probe_key_impl(
         }
     }
     let off = (addr & 0xFFFF) as u16;
-    let mut ok = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads heap tuple attribute via PG buffer manager.
-        unsafe {
-            sift_r3_probe_read_key(pr.rel, blk, off, pr.att, pr.wide, pr.two, key, &mut ok, eb)
-        }
-    })?;
-    Ok(ok)
+    // SAFETY: reads heap tuple attribute via PG buffer manager.
+    host_out(false, |output, err| unsafe {
+        sift_r3_probe_read_key(pr.rel, blk, off, pr.att, pr.wide, pr.two, key, output, err)
+    })
 }
 
 /// FFI entrypoint for `probe_ok`.

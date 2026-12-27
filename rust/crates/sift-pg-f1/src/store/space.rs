@@ -1,6 +1,7 @@
 //! Live C-ABI cutover for `src/core/f1/space/{say,move,space}.c` (all 3 deleted),
 //! backed by `sift-f1-store::dir_substrate::space`.
 
+use crate::common::host_out;
 pub(crate) use crate::host::sift_vacuum_rewrite_cap;
 pub(crate) use crate::store::shims::sift_store_space_exclusive;
 pub(crate) use crate::store::shims::{
@@ -120,21 +121,17 @@ pub(crate) fn cut_skipped(
 }
 
 pub(crate) fn rel_nblocks(rel: *mut c_void) -> Result<u32, SiftError> {
-    let mut n = 0u32;
-    crate::guard::host_try(|eb| {
-        // SAFETY: queries `RelationGetNumberOfBlocks`.
-        unsafe { sift_f1s_rel_nblocks_try(rel, &mut n, eb) }
-    })?;
-    Ok(n)
+    // SAFETY: queries `RelationGetNumberOfBlocks`.
+    host_out(0u32, |output, err| unsafe {
+        sift_f1s_rel_nblocks_try(rel, output, err)
+    })
 }
 
 pub(crate) fn free_stats(rel: *mut c_void) -> Result<CFreeStats, SiftError> {
-    let mut fs = CFreeStats::default();
-    crate::guard::host_try(|eb| {
-        // SAFETY: queries `sift_store_free_stats`.
-        unsafe { sift_f1s_free_stats_try(rel, &mut fs, eb) }
-    })?;
-    Ok(fs)
+    // SAFETY: queries `sift_store_free_stats`.
+    host_out(CFreeStats::default(), |output, err| unsafe {
+        sift_f1s_free_stats_try(rel, output, err)
+    })
 }
 
 pub(crate) fn note_shrink(rel: *mut c_void, why: u16, shrunk: bool) -> Result<(), SiftError> {
@@ -149,19 +146,16 @@ pub(crate) fn lock_for_cut(
 ) -> Result<i32, SiftError> {
     let mut mode = 0i32;
     let mut waited = 0i32;
-    let mut standby = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: attempts conditional lock for truncation under SIFT_HOST_TRY.
-        unsafe {
-            sift_f1s_lock_for_cut_try(
-                rel,
-                CUT_NOWAIT.with(Cell::get),
-                &mut mode,
-                &mut waited,
-                &mut standby,
-                eb,
-            )
-        }
+    // SAFETY: attempts conditional lock for truncation under SIFT_HOST_TRY.
+    let standby = host_out(false, |output, err| unsafe {
+        sift_f1s_lock_for_cut_try(
+            rel,
+            CUT_NOWAIT.with(Cell::get),
+            &mut mode,
+            &mut waited,
+            output,
+            err,
+        )
     })?;
     if standby {
         let fs = free_stats(rel)?;
@@ -185,27 +179,23 @@ pub(crate) fn online_cut(index: *mut c_void, elevel: i32) -> Result<u32, SiftErr
     CUT_WHY.with(|c| c.set(SIFT_SHRINK_OPEN));
     sift_store_cut_online(true);
     let res = (|| -> Result<u32, SiftError> {
-        let mut tail = 0u32;
-        crate::guard::host_try(|eb| {
-            // SAFETY: computes tail blocks under SIFT_HOST_TRY.
-            unsafe { sift_f1s_store_tail_blocks_try(index, &mut tail, eb) }
+        // SAFETY: computes tail blocks under SIFT_HOST_TRY.
+        let tail = host_out(0u32, |output, err| unsafe {
+            sift_f1s_store_tail_blocks_try(index, output, err)
         })?;
         let nb = rel_nblocks(index)?;
         if tail > 0 && (tail >= TRUNCATE_MIN_BLOCKS || tail >= nb / TRUNCATE_FRACTION) {
             let mut got = false;
-            let mut waited = 0i32;
-            crate::guard::host_try(|eb2| {
-                // SAFETY: tries `ExclusiveLock` under SIFT_HOST_TRY.
-                unsafe {
-                    sift_f1s_cut_lock_try(
-                        index,
-                        EXCLUSIVE_LOCK,
-                        CUT_NOWAIT.with(Cell::get),
-                        &mut got,
-                        &mut waited,
-                        eb2,
-                    )
-                }
+            // SAFETY: tries `ExclusiveLock` under SIFT_HOST_TRY.
+            let waited = host_out(0i32, |output, err| unsafe {
+                sift_f1s_cut_lock_try(
+                    index,
+                    EXCLUSIVE_LOCK,
+                    CUT_NOWAIT.with(Cell::get),
+                    &mut got,
+                    output,
+                    err,
+                )
             })?;
             if got {
                 let mut freed = 0u32;
@@ -305,10 +295,9 @@ fn space_plan_pass(
     segs: &[SpaceSeg],
     min_run: u32,
 ) -> Result<(usize, i64, u32), SiftError> {
-    let mut fp: *mut c_void = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: builds free profile under SIFT_HOST_TRY.
-        unsafe { sift_f1s_free_profile_try(rel, min_run, &mut fp, eb) }
+    // SAFETY: builds free profile under SIFT_HOST_TRY.
+    let fp: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_f1s_free_profile_try(rel, min_run, output, err)
     })?;
     let top = segs.first().map_or(0, |s| s.end);
     let mut best = 0usize;
@@ -382,10 +371,8 @@ pub(crate) fn shrink_keep(
     hwm: u32,
 ) -> Result<u32, SiftError> {
     let mut l: *mut RsShrinkLayout = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: builds shrink layout.
-        unsafe { sift_rs_f1_shrink_layout(rel, snap, &mut l, eb) }
-    })?;
+    // SAFETY: builds shrink layout.
+    unsafe { sift_rs_f1_shrink_layout(rel, snap, &mut l) }?;
     let keep = shrink_fit(l, hwm);
     // SAFETY: frees shrink layout.
     unsafe { sift_store_shrink_layout_free(l) };
@@ -402,10 +389,9 @@ pub(crate) fn shrink_chain(rel: *mut c_void, chain: &[u32], keep: u32) -> Result
         return Ok(0);
     }
     let mut done = false;
-    let mut deferred = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: runs chain rewrite step under SIFT_HOST_TRY.
-        unsafe { sift_f1s_run_chain_step_try(rel, keep, &mut done, &mut deferred, eb) }
+    // SAFETY: runs chain rewrite step under SIFT_HOST_TRY.
+    let deferred = host_out(false, |output, err| unsafe {
+        sift_f1s_run_chain_step_try(rel, keep, &mut done, output, err)
     })?;
     Ok(if done && !deferred {
         above * (SIFT_BLCKSZ as u64)
@@ -438,22 +424,19 @@ pub(crate) fn dir_read_snap(rel: *mut c_void) -> Result<DirSnapGuard, SiftError>
     let mut sp: *const CSiftSegEntry = ptr::null();
     let mut ns = 0i32;
     let mut cp: *const u32 = ptr::null();
-    let mut nc = 0i32;
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads directory snapshot under SIFT_HOST_TRY.
-        unsafe {
-            sift_f1s_dir_read_try(
-                rel,
-                &mut snap,
-                &mut hwm,
-                &mut backoff,
-                &mut sp,
-                &mut ns,
-                &mut cp,
-                &mut nc,
-                eb,
-            )
-        }
+    // SAFETY: reads directory snapshot under SIFT_HOST_TRY.
+    let nc = host_out(0i32, |output, err| unsafe {
+        sift_f1s_dir_read_try(
+            rel,
+            &mut snap,
+            &mut hwm,
+            &mut backoff,
+            &mut sp,
+            &mut ns,
+            &mut cp,
+            output,
+            err,
+        )
     })?;
     // SAFETY: `sp` holds `ns` entries while `snap` lives.
     let segs = unsafe { crate::guard::opt_slice(sp, ns.max(0) as usize) }.to_vec();
@@ -483,10 +466,9 @@ fn space_relocate(
         let ssegs = space_segments(rel, &segs_vec)?;
         let (mut n, _gain, mut limit) = space_plan_pass(rel, hwm, budget, &ssegs, SPACE_MIN_RUN)?;
         if n == 0 && !ssegs.is_empty() {
-            let mut fb = 0i64;
-            crate::guard::host_try(|eb2| {
-                // SAFETY: checks free blocks below `ssegs[0].end`.
-                unsafe { sift_f1s_free_below_try(rel, ssegs[0].end, 1, &mut fb, eb2) }
+            // SAFETY: checks free blocks below `ssegs[0].end`.
+            let fb = host_out(0i64, |output, err| unsafe {
+                sift_f1s_free_below_try(rel, ssegs[0].end, 1, output, err)
             })?;
             if fb * SPACE_SMALL_RUN_FRACTION >= i64::from(ssegs[0].end) {
                 let (n2, _, lim2) = space_plan_pass(rel, hwm, budget, &ssegs, 1)?;
@@ -504,20 +486,18 @@ fn space_relocate(
                 break;
             }
             if !SPACE_RESUME.with(Cell::get) && SPACE_COPIED.with(Cell::get) == 0 {
-                let mut fb = 0i64;
-                crate::guard::host_try(|eb2| {
-                    // SAFETY: checks free blocks below `top_s.end`.
-                    unsafe { sift_f1s_free_below_try(rel, top_s.end, SPACE_MIN_RUN, &mut fb, eb2) }
+                // SAFETY: checks free blocks below `top_s.end`.
+                let fb = host_out(0i64, |output, err| unsafe {
+                    sift_f1s_free_below_try(rel, top_s.end, SPACE_MIN_RUN, output, err)
                 })?;
                 if !worth(fb, hwm) {
                     let min_run = (top_s.blocks.min(u64::from(SPACE_MIN_RUN)) as u32).max(1);
                     if min_run >= SPACE_MIN_RUN {
                         break;
                     }
-                    let mut fb2 = 0i64;
-                    crate::guard::host_try(|eb3| {
-                        // SAFETY: checks smaller free runs below `top_s.end`.
-                        unsafe { sift_f1s_free_below_try(rel, top_s.end, min_run, &mut fb2, eb3) }
+                    // SAFETY: checks smaller free runs below `top_s.end`.
+                    let fb2 = host_out(0i64, |output, err| unsafe {
+                        sift_f1s_free_below_try(rel, top_s.end, min_run, output, err)
                     })?;
                     if fb2 * SPACE_SMALL_RUN_FRACTION < i64::from(top_s.end) {
                         break;
@@ -525,10 +505,9 @@ fn space_relocate(
                 }
             }
             let mut done = false;
-            let mut written = 0u64;
-            crate::guard::host_try(|eb4| {
-                // SAFETY: executes shift step under SIFT_HOST_TRY.
-                unsafe { sift_f1s_run_shift_step_try(rel, e, budget, &mut done, &mut written, eb4) }
+            // SAFETY: executes shift step under SIFT_HOST_TRY.
+            let written = host_out(0u64, |output, err| unsafe {
+                sift_f1s_run_shift_step_try(rel, e, budget, &mut done, output, err)
             })?;
             if !done || written == 0 {
                 break;
@@ -601,10 +580,9 @@ fn space_chain(rel: *mut c_void) -> Result<u64, SiftError> {
         0
     };
     let mut hi = if !chain_vec.is_empty() { hwm } else { 0 };
-    let mut fp: *mut c_void = ptr::null_mut();
-    crate::guard::host_try(|eb2| {
-        // SAFETY: builds free profile with min_run=1.
-        unsafe { sift_f1s_free_profile_try(rel, 1, &mut fp, eb2) }
+    // SAFETY: builds free profile with min_run=1.
+    let fp: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_f1s_free_profile_try(rel, 1, output, err)
     })?;
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
@@ -651,12 +629,10 @@ pub(crate) fn cut_locked(
             let cmoved = space_chain(rel)?;
             SPACE_COPIED.with(|c| c.set(c.get() + cmoved));
         }
-        let mut freed = 0u32;
-        crate::guard::host_try(|eb2| {
-            // SAFETY: truncates file tail under SIFT_HOST_TRY.
-            unsafe { sift_f1s_store_truncate_try(rel, &mut freed, eb2) }
-        })?;
-        Ok(freed)
+        // SAFETY: truncates file tail under SIFT_HOST_TRY.
+        host_out(0u32, |output, err| unsafe {
+            sift_f1s_store_truncate_try(rel, output, err)
+        })
     })();
     {
         sift_store_space_exclusive(rel, false);
@@ -687,10 +663,9 @@ pub(crate) fn space_budget_rs(
     }
     let nblocks = rel_nblocks(rel)?;
     budget = budget.min(u64::from(nblocks) * (SIFT_BLCKSZ as u64));
-    let mut tail = 0u32;
-    crate::guard::host_try(|eb| {
-        // SAFETY: computes tail blocks under SIFT_HOST_TRY.
-        unsafe { sift_f1s_store_tail_blocks_try(rel, &mut tail, eb) }
+    // SAFETY: computes tail blocks under SIFT_HOST_TRY.
+    let tail = host_out(0u32, |output, err| unsafe {
+        sift_f1s_store_tail_blocks_try(rel, output, err)
     })?;
     let fs = free_stats(rel)?;
     if !worth(i64::from(tail), nblocks)

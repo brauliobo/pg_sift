@@ -1,39 +1,27 @@
 //! Testing-only byte-span hooks for Format 1 segments (`seg/test.c` cutover).
 
-#[cfg(feature = "testing")]
 use crate::abi::bm::{
     SIFT_COL_FORMAT_ROOT, SIFT_COL_FORMAT_RUNS, SIFT_COL_FORMAT_SETS, SIFT_CPOINT_RECLEN,
     SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SetsHeaderC, SetsLeafC, sift_r3_mcxt_create,
     sift_r3_mcxt_current, sift_r3_mcxt_delete,
 };
-#[cfg(feature = "testing")]
 use crate::pagg::types::SiftCHistDimC;
-#[cfg(feature = "testing")]
-#[cfg(feature = "testing")]
+use crate::seg::seg_core::seg_read_impl;
 use crate::seg::{
     SIFT_CRUN_HDR, SIFT_CSET_HDR, SiftColSegmentC, seg_corrupt, seg_sec_ref,
-    sift_r3_seg_points_read, sift_r3_seg_read,
+    sift_r3_seg_points_read,
 };
-#[cfg(feature = "testing")]
 use crate::table::col::ktab::sift_ktab_decode;
-#[cfg(feature = "testing")]
 use crate::table::col::runs::SiftCRunC;
-#[cfg(feature = "testing")]
 use crate::table::host_helpers::host_alloc;
-#[cfg(feature = "testing")]
 use core::ffi::c_int;
-#[cfg(feature = "testing")]
 use core::mem::size_of;
-#[cfg(feature = "testing")]
 use core::ptr;
-#[cfg(feature = "testing")]
 use sift_abi::{SiftErrBuf, SiftStatus};
-#[cfg(feature = "testing")]
 use sift_host::SiftError;
 
 /* ---------- test.c (testing feature only) ---------- */
 
-#[cfg(feature = "testing")]
 /// FFI entrypoint for `sift_cseg_test_super_span`.
 ///
 /// # Safety
@@ -63,14 +51,12 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_test_super_span(
     })
 }
 
-#[cfg(feature = "testing")]
 #[derive(Copy, Clone)]
 enum TestSpanKind {
     Runs,
     Sets,
 }
 
-#[cfg(feature = "testing")]
 unsafe fn test_sets_like_span(
     seg: *mut SiftColSegmentC,
     kind: TestSpanKind,
@@ -180,7 +166,6 @@ unsafe fn test_sets_like_span(
     Ok(())
 }
 
-#[cfg(feature = "testing")]
 /// FFI entrypoint for `sift_cseg_test_run_span`.
 ///
 /// # Safety
@@ -199,7 +184,6 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_test_run_span(
     })
 }
 
-#[cfg(feature = "testing")]
 /// FFI entrypoint for `sift_cseg_test_set_span`.
 ///
 /// # Safety
@@ -218,7 +202,6 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_test_set_span(
     })
 }
 
-#[cfg(feature = "testing")]
 /// FFI entrypoint for `sift_cseg_test_ktab_span`.
 ///
 /// # Safety
@@ -254,12 +237,8 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_test_ktab_span(
         })?;
         let res = (|| -> Result<(), SiftError> {
             let mut buf = vec![0u8; sec_len as usize];
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads key table section.
-                unsafe {
-                    sift_r3_seg_read(seg, base_off, sec_len as usize, buf.as_mut_ptr().cast(), eb)
-                }
-            })?;
+            // SAFETY: reads key table section.
+            unsafe { seg_read_impl(seg, base_off, sec_len as usize, buf.as_mut_ptr().cast()) }?;
             let mut at = 0usize;
             while at < (sec_len as usize) {
                 // SAFETY: zero-initialized `SiftCHistDimC` for `sift_ktab_decode`.
@@ -300,7 +279,6 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_test_ktab_span(
     })
 }
 
-#[cfg(feature = "testing")]
 /// FFI entrypoint for `sift_cseg_test_point_span`.
 ///
 /// # Safety
@@ -315,10 +293,8 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_test_point_span(
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         let mut pl = ptr::null();
-        crate::guard::host_try(|eb| {
-            // SAFETY: calls `seg_points_read`.
-            unsafe { sift_r3_seg_points_read(seg, &mut pl, eb) }
-        })?;
+        // SAFETY: calls `seg_points_read`.
+        unsafe { sift_r3_seg_points_read(seg, &mut pl) }?;
         if pl.is_null() {
             // SAFETY: `out` is valid.
             unsafe { *out = false };
@@ -338,10 +314,8 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_test_point_span(
             0
         };
         let mut hdr = [0u32; 4];
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads 16-byte point directory header.
-            unsafe { sift_r3_seg_read(seg, base_off + hat, 16, hdr.as_mut_ptr().cast(), eb) }
-        })?;
+        // SAFETY: reads 16-byte point directory header.
+        unsafe { seg_read_impl(seg, base_off + hat, 16, hdr.as_mut_ptr().cast()) }?;
         // SAFETY: allocates map in current context.
         let map: *mut u8 = unsafe { host_alloc(ptr::null_mut(), sec_len as usize, 1, true) }.cast();
         let rec_off = if hat > 0 {

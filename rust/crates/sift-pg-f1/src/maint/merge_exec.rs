@@ -1,6 +1,11 @@
 //! Rust orchestration for Format 1 segment merge (`merge_segments_impl`) and TID merge inputs
 //! (`r3_tid_peek` / `TidInputs`), demolished from `src/host_pg/f1_pg_merge.c`.
 
+use crate::common::host_out;
+use crate::leaf::helpers::create_context;
+use crate::pg::mcxt::host_mcxt_delete;
+use crate::seg::seg_core::cseg_close_impl;
+use crate::seg::seg_core_exports::cseg_live_rows;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -19,7 +24,6 @@ use crate::col::pg_prim::{
     CpgCall, cpg_call, sift_cpg_dir_free, sift_cpg_ereport_msg, sift_cpg_mcxt_create,
     sift_cpg_mcxt_current, sift_cpg_mcxt_mem_alloc_rec, sift_cpg_mcxt_register_drop,
     sift_cpg_mcxt_switch, sift_cpg_mem_budget, sift_cpg_now_ts, sift_cpg_palloc,
-    sift_host_pg_mcxt_delete,
 };
 use crate::core::batch::sift_cbatch_create;
 use crate::core::order_bound::sift_colk_unit_rows;
@@ -46,9 +50,7 @@ use crate::root::am::sift_col_format_minor;
 use crate::scope::fill::sift_scope_stamp_older;
 use crate::seg::SiftColSegmentC;
 use crate::seg::maint_exports::sift_rs_cseg_decode_unit;
-use crate::seg::seg_core_exports::{
-    sift_rs_col_dir_read, sift_rs_cseg_close, sift_rs_cseg_live_rows,
-};
+use crate::seg::seg_core_exports::sift_rs_col_dir_read;
 use crate::table::col::api::{SiftColSchema, sift_cschema_nconn, sift_cschema_nscope};
 
 pub(crate) use crate::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_SEG_SCOPE, SIFT_WRITE_SHARED};
@@ -222,8 +224,9 @@ pub(crate) fn merge_segments_rs(
     })?;
     let old = unsafe { sift_cpg_mcxt_switch(cx) };
     let work = (|| -> Result<c_int, SiftError> {
-        let mut info = MergeRelInfoC::default();
-        host_try(|eb| unsafe { sift_cpg_mrg_rel_info(index, cx, &mut info, eb) })?;
+        let info = host_out(MergeRelInfoC::default(), |output, err| unsafe {
+            sift_cpg_mrg_rel_info(index, cx, output, err)
+        })?;
         let (schema, policy, mut pagg_ptr) = if info.is_index && schema_in.is_null() {
             (info.schema, info.policy, info.pagg)
         } else {
@@ -245,21 +248,17 @@ pub(crate) fn merge_segments_rs(
         let mi_bytes = if has_from {
             in_b
         } else {
-            let mut mc = CpgCall::default();
-            mc.p[0] = index;
-            mc.p[1] = in_segs.cast_mut().cast();
-            mc.i[0] = i64::from(n);
+            let mut mc = CpgCall::default()
+                .p(0, index)
+                .p(1, in_segs.cast_mut().cast())
+                .i(0, i64::from(n));
             cpg_call(sift_cpg_mrg_exec_op, 11, &mut mc)?;
             mc.u[0]
         };
-        let mut wcx = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_cpg_mcxt_create(cx, c"sift_col merge window".as_ptr(), false, &mut wcx, eb)
-        })?;
+        let wcx = unsafe { create_context(cx, c"sift_col merge window", false) }?;
         let win = unsafe { sift_rs_mw_begin(wcx, schema, n, mb / 5) };
-        let mut _drop_slot = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_cpg_mcxt_register_drop(wcx, win, sift_rs_mw_free, &mut _drop_slot, eb)
+        let _drop_slot = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_cpg_mcxt_register_drop(wcx, win, sift_rs_mw_free, output, err)
         })?;
         let nscope = unsafe { sift_cschema_nscope(schema) };
         let scope = !in_sl.is_empty() && (in_sl[0].flags & SIFT_SEG_SCOPE) != 0;
@@ -325,12 +324,10 @@ pub(crate) fn merge_segments_rs(
         } else {
             index
         };
-        let mut dir_snap = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_rs_col_dir_read(dir_rel, 0, scope, ptr::null(), &mut dir_snap, eb)
+        let dir_snap = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_rs_col_dir_read(dir_rel, 0, scope, ptr::null(), output, err)
         })?;
-        let mut dc = CpgCall::default();
-        dc.p[0] = dir_snap;
+        let mut dc = CpgCall::default().p(0, dir_snap);
         cpg_call(sift_cpg_mrg_exec_op, 12, &mut dc)?;
         let (d_segs, d_n) = (dc.p[1].cast::<SiftSegEntry>(), dc.i[0] as c_int);
         let mut largest = 0u64;
@@ -350,7 +347,7 @@ pub(crate) fn merge_segments_rs(
 
         let mut seg = vec![ptr::null_mut::<SiftColSegmentC>(); n.max(1) as usize];
         let (mut exact, mut lb, mut lu, mut lr) = (true, 0u64, 0u64, 0u64);
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_maint_merge_open_inputs(
                 index,
                 if slice.is_null() {
@@ -374,12 +371,9 @@ pub(crate) fn merge_segments_rs(
                 &mut lb,
                 &mut lu,
                 &mut lr,
-                eb,
             )
-        })?;
-        let mut mtc = CpgCall::default();
-        mtc.p[0] = cx.cast();
-        mtc.p[1] = icx.cast();
+        }?;
+        let mut mtc = CpgCall::default().p(0, cx.cast()).p(1, icx.cast());
         mtc.p[2] = unsafe { sift_rs_mw_context(win) }.cast();
         mtc.u[0] = mb as u64;
         cpg_call(sift_cpg_mrg_exec_op, 13, &mut mtc)?;
@@ -403,16 +397,7 @@ pub(crate) fn merge_segments_rs(
         if !part.is_null() && !unsafe { (*part).win }.is_null() && part_bytes == 0 {
             o.parts = window_parts;
         } else if build && lr > 0 {
-            let mut pcx = ptr::null_mut();
-            host_try(|eb| unsafe {
-                sift_cpg_mcxt_create(
-                    cx,
-                    c"sift_col merge row probe".as_ptr(),
-                    false,
-                    &mut pcx,
-                    eb,
-                )
-            })?;
+            let pcx = unsafe { create_context(cx, c"sift_col merge row probe", false) }?;
             let b = unsafe { sift_cbatch_create(pcx, (*seg[0]).schema) };
             let mut ii = 0usize;
             while ii + 1 < (n as usize) && unsafe { (*seg[ii]).nsb } == 0 {
@@ -433,7 +418,7 @@ pub(crate) fn merge_segments_rs(
             }
             let rb = (unsafe { sift_cpg_mcxt_mem_alloc_rec(pcx, true) } as f64)
                 / (unsafe { (*b).nrows }.max(1) as f64);
-            host_try(|eb| unsafe { sift_host_pg_mcxt_delete(pcx, eb) })?;
+            unsafe { host_mcxt_delete(pcx) }?;
             let b1 = unsafe { sift_rs_colb_budget(1) } as f64;
             let p1 = (((lr as f64) * rb / b1).ceil().max(1.0) as usize).min(DIR_ENTRY_LIMIT);
             let p2 = (((lr + SIFT_CPOINT_BUILD_ROWS - 1) / SIFT_CPOINT_BUILD_ROWS) as usize)
@@ -470,8 +455,7 @@ pub(crate) fn merge_segments_rs(
             if !by_tid {
                 break;
             }
-            let mut live_r = 0u64;
-            host_try(|eb| unsafe { sift_rs_cseg_live_rows(seg[i], &mut live_r, eb) })?;
+            let live_r = unsafe { cseg_live_rows(seg[i]) }?;
             let sbs = if (in_sl[i].flags & SIFT_SEG_KEYED) != 0 {
                 hsbs
             } else {
@@ -485,10 +469,10 @@ pub(crate) fn merge_segments_rs(
         let mut by_key = false;
         if lr > 0 {
             if scope {
-                let mut cc = CpgCall::default();
-                cc.p[0] = info.r.cast_mut();
-                cc.p[1] = cut.as_mut_ptr().cast();
-                cc.i[0] = i64::from(o.scope);
+                let mut cc = CpgCall::default()
+                    .p(0, info.r.cast_mut())
+                    .p(1, cut.as_mut_ptr().cast())
+                    .i(0, i64::from(o.scope));
                 cpg_call(sift_cpg_mrg_exec_op, 2, &mut cc)?;
                 ncut = cc.i[1] as c_int;
             } else if kc {
@@ -595,7 +579,7 @@ pub(crate) fn merge_segments_rs(
         };
         merge_by_superblock(&mut tids, n.max(0) as usize)?;
         for &sg in &seg[..(n.max(0) as usize)] {
-            host_try(|eb| unsafe { sift_rs_cseg_close(sg, eb) })?;
+            unsafe { cseg_close_impl(sg) }?;
         }
         if !o.w.is_null() {
             out_finish(&mut o)?;
@@ -604,14 +588,13 @@ pub(crate) fn merge_segments_rs(
         if !slice.is_null() {
             let sl = unsafe { &*slice };
             if !sl.made.is_null() {
-                let mut dst = ptr::null_mut();
-                host_try(|eb| unsafe {
+                let dst = host_out(ptr::null_mut(), |output, err| unsafe {
                     sift_cpg_palloc(
                         old,
                         o.neu.len().max(1) * size_of::<SiftSegEntry>(),
                         false,
-                        &mut dst,
-                        eb,
+                        output,
+                        err,
                     )
                 })?;
                 if !o.neu.is_empty() {
@@ -646,8 +629,7 @@ pub(crate) fn merge_segments_rs(
             }
             #[cfg(feature = "testing")]
             {
-                let mut tc = CpgCall::default();
-                tc.i[0] = 2;
+                let mut tc = CpgCall::default().i(0, 2);
                 tc.b[0] = !part.is_null() && unsafe { (*part).i } == 0;
                 cpg_call(sift_cpg_mrg_exec_op, 9, &mut tc)?;
             }
@@ -655,8 +637,7 @@ pub(crate) fn merge_segments_rs(
         }
         #[cfg(feature = "testing")]
         {
-            let mut tc = CpgCall::default();
-            tc.i[0] = 3;
+            let mut tc = CpgCall::default().i(0, 3);
             cpg_call(sift_cpg_mrg_exec_op, 9, &mut tc)?;
         }
         let pn = if part_bytes > 0 && kc && !scope && info.is_index && n == nimm {
@@ -681,14 +662,12 @@ pub(crate) fn merge_segments_rs(
             ptr::null(),
             known,
         )?;
-        let mut ac = CpgCall::default();
-        ac.p[0] = mt_w;
-        ac.p[1] = ptr::null_mut();
+        let mut ac = CpgCall::default().p(0, mt_w).p(1, ptr::null_mut());
         cpg_call(sift_cpg_mrg_exec_op, 10, &mut ac)?;
         Ok(nneu)
     })();
     unsafe { sift_cpg_mcxt_switch(old) };
-    let dr = host_try(|eb| unsafe { sift_host_pg_mcxt_delete(cx, eb) });
+    let dr = unsafe { host_mcxt_delete(cx) };
     work.and_then(|v| dr.map(|()| v))
 }
 

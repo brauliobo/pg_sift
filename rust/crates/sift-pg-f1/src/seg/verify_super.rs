@@ -1,5 +1,9 @@
 //! Format 1 superunit verification (`seg/verify_super.c` cutover).
 
+use crate::common::host_out;
+use crate::pg::mcxt::host_mcxt_reset;
+use crate::seg::pagg::cseg_cube_impl;
+use crate::seg::seg_core::cseg_unit_impl;
 use core::ffi::c_int;
 use core::ptr;
 
@@ -8,10 +12,9 @@ use sift_host::SiftError;
 
 use crate::abi::bm::{
     SIFT_COL_MAX_COLS, SIFT_COLD_SCOPE, SIFT_SUPER_KEY_ROWS, SIFT_SUPER_MAX_FAN,
-    sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_reset,
-    sift_r3_mcxt_switch, sift_r3_si_init,
+    sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_switch,
+    sift_r3_si_init,
 };
-use crate::c_host::sift_host_check_interrupts;
 use crate::common::zero_si;
 use crate::core::unit_read::sift_cunit_parse;
 use crate::core::{SIFT_COLENC_ISTR, SIFT_PAGEMASK_WORDS, SiftCChunkC, SiftCUnitViewC};
@@ -24,9 +27,9 @@ use crate::pagg::types::{
 use crate::seg::zone_prune::zone_arrays_impl;
 use crate::seg::{
     SIFT_COL_PAD, SiftColSegmentC, seg_corrupt, sift_r3_cchunk_decode, sift_r3_cseg_agg,
-    sift_r3_cseg_cube, sift_r3_cseg_super_agg, sift_r3_cseg_super_blob, sift_r3_cseg_super_flags,
-    sift_r3_cseg_super_meta, sift_r3_cseg_super_range, sift_r3_cseg_unit,
-    sift_r3_cseg_unit_pagemasks, sift_r3_cunit_chunk,
+    sift_r3_cseg_super_agg, sift_r3_cseg_super_blob, sift_r3_cseg_super_flags,
+    sift_r3_cseg_super_meta, sift_r3_cseg_super_range, sift_r3_cseg_unit_pagemasks,
+    sift_r3_cunit_chunk,
 };
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef};
 use crate::table::col::gorder::StringInfoDataC;
@@ -64,10 +67,9 @@ unsafe fn copy_super_blob(
     which: c_int,
 ) -> Result<Vec<u8>, SiftError> {
     let mut glen = 0u32;
-    let mut got = ptr::null();
-    crate::guard::host_try(|eb| {
-        // SAFETY: fetches superunit blob (`which`: 0=cube, 1=extra, 2=rollup, 3=days, 4=sets).
-        unsafe { sift_r3_cseg_super_blob(seg, k, which, &mut glen, &mut got, eb) }
+    // SAFETY: fetches superunit blob (`which`: 0=cube, 1=extra, 2=rollup, 3=days, 4=sets).
+    let got = host_out(ptr::null(), |output, err| unsafe {
+        sift_r3_cseg_super_blob(seg, k, which, &mut glen, output, err)
     })?;
     if glen == 0 || got.is_null() {
         Ok(Vec::new())
@@ -92,11 +94,8 @@ unsafe fn verify_merged_cube_matches(
     let mut anycube = false;
     for i in 0..n {
         let mut blen = 0u32;
-        let mut bptr = ptr::null();
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads unit cube.
-            unsafe { sift_r3_cseg_cube(seg, first + i, &mut blen, &mut bptr, eb) }
-        })?;
+        // SAFETY: reads unit cube.
+        let bptr = unsafe { cseg_cube_impl(seg, first + i, &mut blen) }?;
         if blen > 0 && !bptr.is_null() {
             anycube = true;
             // SAFETY: `bptr` has `blen` bytes.
@@ -302,11 +301,8 @@ unsafe fn verify_key_cube(
         // SAFETY: `u < s.nsb`.
         let nrows = unsafe { (*s.sbdir.add(u as usize)).nrows };
         let mut ulen = 0u32;
-        let mut rec = ptr::null();
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads unit `u`.
-            unsafe { sift_r3_cseg_unit(seg, u, &mut ulen, &mut rec, eb) }
-        })?;
+        // SAFETY: reads unit `u`.
+        let rec = unsafe { cseg_unit_impl(seg, u, &mut ulen) }?;
         // SAFETY: parses unit `u`.
         let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
         // SAFETY: `sift_cunit_parse` is a Rust FFI helper.
@@ -321,10 +317,9 @@ unsafe fn verify_key_cube(
             }
             // SAFETY: parses chunk `c`.
             let mut ch: SiftCChunkC = unsafe { core::mem::zeroed() };
-            let mut ok_ch = false;
-            crate::guard::host_try(|eb| {
-                // SAFETY: invokes `sift_cunit_chunk`.
-                unsafe { sift_r3_cunit_chunk(&v, c as c_int, &mut ch, &mut ok_ch, eb) }
+            // SAFETY: invokes `sift_cunit_chunk`.
+            let ok_ch = host_out(false, |output, err| unsafe {
+                sift_r3_cunit_chunk(&v, c as c_int, &mut ch, output, err)
             })?;
             if !ok_ch || ch.n != nrows {
                 return Err(seg_corrupt(format!(
@@ -503,28 +498,24 @@ pub unsafe fn sift_rs_cseg_verify_super(
     crate::ffi_guard!(err, {
         let mut fan = 0u32;
         let mut count = 0u32;
-        let mut keyed = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads superunit metadata.
-            unsafe { sift_r3_cseg_super_meta(seg, &mut fan, &mut count, &mut keyed, eb) }
+        // SAFETY: reads superunit metadata.
+        let keyed = host_out(false, |output, err| unsafe {
+            sift_r3_cseg_super_meta(seg, &mut fan, &mut count, output, err)
         })?;
         if fan == 0 {
             return Ok(());
         }
         // SAFETY: creates scratch MemoryContext.
         let cur = unsafe { sift_r3_mcxt_current() };
-        let mut cx = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: allocates scratch context.
-            unsafe {
-                sift_r3_mcxt_create(
-                    cur,
-                    c"sift col verify superunits".as_ptr(),
-                    false,
-                    &mut cx,
-                    eb,
-                )
-            }
+        // SAFETY: allocates scratch context.
+        let cx = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_r3_mcxt_create(
+                cur,
+                c"sift col verify superunits".as_ptr(),
+                false,
+                output,
+                err,
+            )
         })?;
         // SAFETY: switches into `cx`, always restored before returning.
         let old = unsafe { sift_r3_mcxt_switch(cx) };
@@ -536,11 +527,8 @@ pub unsafe fn sift_rs_cseg_verify_super(
             let mut pm = [0u64; SIFT_PAGEMASK_WORDS];
             for u in 0..s.nsb {
                 let mut ulen = 0u32;
-                let mut rec = ptr::null();
-                crate::guard::host_try(|eb| {
-                    // SAFETY: reads unit `u` and its superunit page mask.
-                    unsafe { sift_r3_cseg_unit(seg, u, &mut ulen, &mut rec, eb) }
-                })?;
+                // SAFETY: reads unit `u` and its superunit page mask.
+                let rec = unsafe { cseg_unit_impl(seg, u, &mut ulen) }?;
                 crate::guard::host_try(|eb| {
                     // SAFETY: reads unit pagemask.
                     unsafe { sift_r3_cseg_unit_pagemasks(seg, u, 1, pm.as_mut_ptr(), eb) }
@@ -561,16 +549,15 @@ pub unsafe fn sift_rs_cseg_verify_super(
                     )));
                 }
                 // SAFETY: checks interrupts.
-                crate::guard::host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
+                crate::pg::error::check_interrupts()?;
             }
 
             let mut ua = vec![SiftCAggC::default(); SIFT_SUPER_MAX_FAN];
             for k in 0..count {
                 let mut first = 0u32;
-                let mut n = 0u32;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: reads group `k` range.
-                    unsafe { sift_r3_cseg_super_range(seg, k, &mut first, &mut n, eb) }
+                // SAFETY: reads group `k` range.
+                let n = host_out(0u32, |output, err| unsafe {
+                    sift_r3_cseg_super_range(seg, k, &mut first, output, err)
                 })?;
                 for c in 0..ncols {
                     // SAFETY: `c < ncols`.
@@ -598,19 +585,9 @@ pub unsafe fn sift_rs_cseg_verify_super(
                             )
                         };
                     let mut got_leaf = SiftCAggC::default();
-                    let mut got_ok = false;
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: reads superunit leaf summary.
-                        unsafe {
-                            sift_r3_cseg_super_agg(
-                                seg,
-                                c as c_int,
-                                k,
-                                &mut got_leaf,
-                                &mut got_ok,
-                                eb,
-                            )
-                        }
+                    // SAFETY: reads superunit leaf summary.
+                    let got_ok = host_out(false, |output, err| unsafe {
+                        sift_r3_cseg_super_agg(seg, c as c_int, k, &mut got_leaf, output, err)
                     })?;
                     let mismatch = want_ok != got_ok
                         || (want_ok
@@ -651,9 +628,9 @@ pub unsafe fn sift_rs_cseg_verify_super(
                     }
                 }
                 // SAFETY: resets `cx` and checks interrupts.
-                crate::guard::host_try(|eb| unsafe { sift_r3_mcxt_reset(cx, eb) })?;
+                unsafe { host_mcxt_reset(cx) }?;
                 // SAFETY: checks interrupts.
-                crate::guard::host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
+                crate::pg::error::check_interrupts()?;
             }
             Ok(())
         })();

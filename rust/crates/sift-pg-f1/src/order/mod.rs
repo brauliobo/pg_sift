@@ -14,7 +14,6 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::SIFT_COLD_SCOPE;
-use crate::c_host::sift_host_check_interrupts;
 use crate::core::batch::{sift_cbatch_create, sift_cbatch_reset};
 use crate::core::batch_unit::sift_cbatch_reserve;
 use crate::core::{SIFT_SB_PAGES, SiftColBatchC};
@@ -544,8 +543,7 @@ where
             done_fn(&win[whead..whead + end]);
             whead += end;
         }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_host_check_interrupts`.
-        crate::guard::host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
+        crate::pg::error::check_interrupts()?;
     }
     Ok((seq - seq0) as c_int)
 }

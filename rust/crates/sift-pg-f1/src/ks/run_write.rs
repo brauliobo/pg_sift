@@ -1,6 +1,7 @@
 //! Live C-ABI cutover for `src/col/keystore/run.c` intern/write/merge paths,
 //! backed by `sift-keystore`.
 
+use crate::common::host_out;
 use crate::guard::{host_try, opt_slice};
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
@@ -62,12 +63,9 @@ fn write_one_run(
     }
     let bulk = is_uninitialized(ks)?;
     let mut cx: *mut HostMemCtx = ptr::null_mut();
-    let mut t: *mut c_void = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: creates temporary context and `SiftCDict`.
-        unsafe {
-            sift_ks_cdict_create_try(c"sift scope key store run".as_ptr(), &mut cx, &mut t, eb)
-        }
+    // SAFETY: creates temporary context and `SiftCDict`.
+    let t: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_ks_cdict_create_try(c"sift scope key store run".as_ptr(), &mut cx, output, err)
     })?;
     let res = (|| -> Result<(), sift_host::SiftError> {
         for c in 0..n {
@@ -78,10 +76,9 @@ fn write_one_run(
             } else {
                 get_string(ks, from + c, &mut len)?
             };
-            let mut dummy = 0u32;
-            crate::guard::host_try(|eb2| {
-                // SAFETY: interns string into temporary run dict.
-                unsafe { sift_ks_cdict_intern_try(t, s, len, &mut dummy, eb2) }
+            // SAFETY: interns string into temporary run dict.
+            host_out(0u32, |output, err| unsafe {
+                sift_ks_cdict_intern_try(t, s, len, output, err)
             })?;
         }
         let head = VRunHead::new(0, u64::from(lo), n);
@@ -214,10 +211,9 @@ fn merge_runs(
 }
 
 fn merge_when_idle(ks: &mut RsKeyStore, pol: *const c_void) -> Result<(), sift_host::SiftError> {
-    let mut got = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: conditional page lock under SIFT_HOST_TRY.
-        unsafe { sift_ks_try_merge_lock_try(ks.rel, &mut got, eb) }
+    // SAFETY: conditional page lock under SIFT_HOST_TRY.
+    let got = host_out(false, |output, err| unsafe {
+        sift_ks_try_merge_lock_try(ks.rel, output, err)
     })?;
     if !got {
         let snap = refresh_view(ks)?;
@@ -286,17 +282,14 @@ fn append_missing(
     map: &mut [u32],
 ) -> Result<u32, sift_host::SiftError> {
     let mut batch_cx: *mut HostMemCtx = ptr::null_mut();
-    let mut fresh: *mut c_void = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: creates temporary context and `SiftCDict`.
-        unsafe {
-            sift_ks_cdict_create_try(
-                c"sift cache scope key batch".as_ptr(),
-                &mut batch_cx,
-                &mut fresh,
-                eb,
-            )
-        }
+    // SAFETY: creates temporary context and `SiftCDict`.
+    let fresh: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_ks_cdict_create_try(
+            c"sift cache scope key batch".as_ptr(),
+            &mut batch_cx,
+            output,
+            err,
+        )
     })?;
     let lo = ks.total as u32;
     let res = (|| -> Result<u32, sift_host::SiftError> {
@@ -319,10 +312,9 @@ fn append_missing(
                     "Use a shorter key, or a key column of an integer type.",
                 ));
             }
-            let mut code = 0u32;
-            crate::guard::host_try(|eb2| {
-                // SAFETY: interns key into `fresh`.
-                unsafe { sift_ks_cdict_intern_try(fresh, s, len, &mut code, eb2) }
+            // SAFETY: interns key into `fresh`.
+            let code = host_out(0u32, |output, err| unsafe {
+                sift_ks_cdict_intern_try(fresh, s, len, output, err)
             })?;
             *slot = lo + code;
         }
@@ -518,10 +510,9 @@ pub unsafe extern "C" fn sift_rs_ks_collect_old_extents(
             let slice = unsafe { slice::from_raw_parts(old, nold as usize) };
             let mut tmp = [CSiftExtent::default(); SIFT_MAX_EXTENTS];
             for e in slice {
-                let mut k = 0i32;
                 // SAFETY: reads extents of `e` under SIFT_HOST_TRY.
-                host_try(|eb| unsafe {
-                    sift_ks_seg_extents_try(rel, e, tmp.as_mut_ptr().cast(), &mut k, eb)
+                let k = host_out(0i32, |output, err| unsafe {
+                    sift_ks_seg_extents_try(rel, e, tmp.as_mut_ptr().cast(), output, err)
                 })?;
                 for item in tmp.iter().take(k as usize) {
                     // SAFETY: `ext_out` has room for `nold * (SIFT_MAX_EXTENTS + 1)`.

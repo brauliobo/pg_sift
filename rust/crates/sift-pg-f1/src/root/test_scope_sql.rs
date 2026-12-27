@@ -1,5 +1,8 @@
 //! `SIFT_TESTING` scope SQL helpers (replaces orchestration & SRF loops in `col_f1_test_d.c`).
 
+use crate::common::host_out;
+use crate::seg::seg_core::cseg_close_impl;
+use crate::seg::seg_core::cseg_open_impl;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -23,9 +26,7 @@ use crate::conn::sift_conn_why_name;
 use crate::core::SiftColBatchC;
 use crate::ffi_guard;
 use crate::guard::host_try;
-use crate::seg::SiftColSegmentC;
 use crate::seg::maint_exports::sift_rs_cseg_decode_unit;
-use crate::seg::seg_core_exports::{sift_rs_cseg_close, sift_rs_cseg_open};
 
 use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::consts::{MAINT_HALF, SIFT_CONN_OK};
@@ -36,16 +37,14 @@ pub use crate::col::scope::journal::SiftConnStampC;
 
 fn cstr_ptr_datum(s: *const c_char) -> Result<usize, SiftError> {
     let bytes = unsafe { CStr::from_ptr(s) }.to_bytes();
-    let mut d = 0usize;
-    host_try(|eb| unsafe {
+    host_out(0usize, |output, err| unsafe {
         sift_cpg_cstr_to_text(
             bytes.as_ptr().cast::<c_char>(),
             bytes.len() as c_int,
-            &mut d,
-            eb,
+            output,
+            err,
         )
-    })?;
-    Ok(d)
+    })
 }
 
 fn put_row<const N: usize>(
@@ -108,8 +107,7 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
             if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) == 0 {
                 continue;
             }
-            let mut seg: *mut SiftColSegmentC = ptr::null_mut();
-            host_try(|eb| unsafe { sift_rs_cseg_open(index, e, mcxt, &mut seg, eb) })?;
+            let seg = unsafe { cseg_open_impl(index, e, mcxt) }?;
             let res = (|| -> Result<(), SiftError> {
                 let sg = unsafe { &*seg };
                 let sc = unsafe { &*sg.schema };
@@ -153,9 +151,8 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
                             let is_null = !col.nulls.is_null()
                                 && ((unsafe { *col.nulls.add(r >> 6) } >> (r & 63)) & 1) != 0;
                             if !is_null {
-                                let mut td = 0usize;
-                                host_try(|eb| unsafe {
-                                    sift_cpg_tid_datum(blk, tid.ip_posid, &mut td, eb)
+                                let td = host_out(0usize, |output, err| unsafe {
+                                    sift_cpg_tid_datum(blk, tid.ip_posid, output, err)
                                 })?;
                                 let kv = unsafe { *col.key.add(r) };
                                 put_row(
@@ -176,7 +173,7 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
                 }
                 Ok(())
             })();
-            let _ = host_try(|eb| unsafe { sift_rs_cseg_close(seg, eb) });
+            let _ = unsafe { cseg_close_impl(seg) };
             res?;
         }
         Ok(())
@@ -356,8 +353,9 @@ pub unsafe extern "C" fn sift_rs_test_scope_legs_emit(
 ) -> SiftStatus {
     ffi_guard!(err, {
         let att_datum = |rel: u32, att: i16| -> Result<usize, SiftError> {
-            let mut s: *mut c_char = ptr::null_mut();
-            host_try(|eb| unsafe { sift_cpg_get_attname(rel, att, &mut s, eb) })?;
+            let s: *mut c_char = host_out(ptr::null_mut(), |output, err| unsafe {
+                sift_cpg_get_attname(rel, att, output, err)
+            })?;
             cstr_ptr_datum(s)
         };
         for i in 0..(n.max(0) as usize) {
