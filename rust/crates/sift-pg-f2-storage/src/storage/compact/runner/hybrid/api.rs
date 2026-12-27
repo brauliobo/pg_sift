@@ -274,7 +274,6 @@ unsafe fn grow_out_grans(
         .cast()
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn emit_rew_range(
     hx: *mut CSiftHybridCtx,
     rb: *mut CSiftRowBuf,
@@ -304,7 +303,6 @@ unsafe fn emit_rew_range(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn interleave_side(
     hx: *mut CSiftHybridCtx,
     items: *const CSiftHybClassItem,

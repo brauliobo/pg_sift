@@ -141,7 +141,6 @@ pub fn union_find_rev_idx(
 pub fn union_init_qual(pred: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(u2p(exec(2, p2u(pred), 0, 0, &[0, 0, 0, 0, 0, 0, 0, 5])?[0]))
 }
-#[allow(clippy::too_many_arguments)]
 pub fn union_probe_pair(
     heap: *mut HostRel,
     idx: *mut c_void,

@@ -86,7 +86,6 @@ pub unsafe fn sift_win_dict_extra_bytes(d: *const CSiftWinDict, p: *const u8, le
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_win_dict_intern_prep(
     d_ptr: *mut CSiftWinDict,
     cx: *mut HostMemCtx,

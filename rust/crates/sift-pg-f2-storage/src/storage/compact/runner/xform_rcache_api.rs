@@ -270,7 +270,6 @@ fn attach_pin_hit(out: *mut CSiftTransformRootView, pin_id: u64) {
         sift_xform_pg_attach_pin(out, pin_id);
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn rcache_lookup_ref_inner(
     loc: &CRelFileLocator,
     header_blk: u32,
@@ -413,7 +412,6 @@ pub(crate) unsafe fn rcache_lookup_part_try(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rcache_install_try(
     rel: *mut HostRel,
     scope_dir_gen: u64,

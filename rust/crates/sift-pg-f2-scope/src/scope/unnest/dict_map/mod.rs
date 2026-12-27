@@ -627,7 +627,7 @@ pub(crate) unsafe fn eval_expr_on_todo(
                     in_valid[i >> 6] |= 1u64 << (i & 63);
                 }
             }
-            let mut in_v: CSiftVec = core::mem::zeroed();
+            let mut in_v = CSiftVec::default();
             in_v.r#type = SVEC_STRVIEW;
             in_v.data = in_sv.as_mut_ptr().cast();
             in_v.valid = in_valid.as_mut_ptr();
@@ -680,7 +680,7 @@ pub(crate) unsafe fn probe_1key_todo(
             let mut key_valid = [0u64; VEC_WORDS];
             let mut active = [0u64; VEC_WORDS];
             let mut match_buf = [0u32; VEC_LEN];
-            let mut kvec: CSiftVec = core::mem::zeroed();
+            let mut kvec = CSiftVec::default();
             if dd.dim_kexpr.is_null() {
                 for i in 0..cnt {
                     let code = *todo.add(off as usize + i);

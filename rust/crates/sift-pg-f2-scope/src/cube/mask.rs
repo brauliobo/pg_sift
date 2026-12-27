@@ -215,7 +215,6 @@ unsafe fn prepare_rmask<'a>(
         (or, words, meta_nkeys, nparts)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_rmask_build(
     m: *const crate::cube::abi::SiftScopeMetaC,
     keys: *const i64,
@@ -250,7 +249,6 @@ pub unsafe fn sift_rs_f2a_scope_rmask_build(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_rmask_members(
     m: *const crate::cube::abi::SiftScopeMetaC,
     keys: *const i64,

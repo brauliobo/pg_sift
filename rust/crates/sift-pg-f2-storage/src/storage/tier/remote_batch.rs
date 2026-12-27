@@ -124,7 +124,6 @@ fn verify_batch(
         Ok(rc)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
     via: *const CTierVia,
     r: *mut CTierRemote,

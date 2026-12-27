@@ -289,7 +289,6 @@ pub(crate) unsafe fn pg_merge_sort_perform(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_merge_sort_next(
     ptr: *mut c_void,
     has_key: bool,
@@ -447,7 +446,6 @@ pub(crate) unsafe fn pg_scope_dim_group_meta(
         };
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_eval_derived_dim(
     sc: *const HostScope,
     ext: *const CSiftScopeDimExt,
@@ -608,7 +606,6 @@ pub(crate) unsafe fn pg_scope_read_non_month_grain(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_key_months(
     sc: *mut HostScope,
     root: *const c_void,

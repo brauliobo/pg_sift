@@ -393,7 +393,6 @@ fn selected_offsets(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_fsst_chunk_select(
     c: *const CChunk,
     idx: *const u32,
@@ -458,7 +457,6 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_select(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsst_chunk_range(
     c: *const CChunk,
     k0: c_int,

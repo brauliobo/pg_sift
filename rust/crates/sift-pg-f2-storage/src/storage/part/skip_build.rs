@@ -555,7 +555,6 @@ pub unsafe extern "C" fn sift_skip_decl_take(pp: *mut *const c_char) -> u8 {
         flag
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_skip_build(
     rows: *const c_void,
     gstart: *const c_int,

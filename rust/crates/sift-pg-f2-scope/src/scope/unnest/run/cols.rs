@@ -127,7 +127,7 @@ fn leaf_of(r: &CUnLeaves, c: &CSiftAggCol) -> c_int {
             let (sch, mut i) = (&*r.schema, first);
             while i < sch.ncols {
                 let d = &*sch.cols.add(i as usize);
-                if d.attno as c_int != c.attno {
+                if i32::from(d.attno) != c.attno {
                     break;
                 }
                 if col_def_is_present(d) {
@@ -385,7 +385,7 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves, err: *mut SiftErr
             let xt = &x.test[k];
             for c in 0..(xt.ncmps.max(0) as usize) {
                 let cmp = &xt.cmp[c];
-                let mut outer: CSiftAggCol = core::mem::zeroed();
+                let mut outer = CSiftAggCol::default();
                 outer.attno = cmp.outer;
                 outer.typid = cmp.outer_type;
                 let mut slot = 0i32;
@@ -393,7 +393,7 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves, err: *mut SiftErr
                 u.outer_slot[k * UN_XCMPS + c] = slot;
             }
             if xt.doc_leaf >= 0 {
-                let mut dc: CSiftAggCol = core::mem::zeroed();
+                let mut dc = CSiftAggCol::default();
                 dc.attno = 1;
                 dc.typid = UN_OID_BOOL;
                 dc.jleaf = xt.doc_leaf + 1;

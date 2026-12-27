@@ -314,7 +314,6 @@ unsafe fn agg_gpu_agg_inner(
         Ok(groups)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_agg_gpu_agg(
     spec: *const CSiftAggSpec,
     heap: *mut HostRel,

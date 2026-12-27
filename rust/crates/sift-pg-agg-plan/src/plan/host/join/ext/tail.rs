@@ -1,11 +1,10 @@
-#![allow(unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::inlines::{host_op, read_fields, scalar_op};
 use crate::plan::host::{invoke, operations, pg};
 pub fn route(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
     bind_join!(a, b, g);
-    let mut ap = SiftApArgs::default();
+
     let mut out = [0u64; 4];
     out[0] = match c {
         0 => call!(
@@ -85,7 +84,7 @@ pub fn callback(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftErr
 pub fn pg_expression(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
     bind_join!(a, b, g);
-    let mut out = [0u64; 4];
+    let out = [0u64; 4];
     match c {
         0 => {
             call!(sift_agg_pgexpr_item, void_ptr_ptr_ptr, [0])?;
@@ -128,7 +127,7 @@ pub fn pg_expression(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Si
 pub fn join_callbacks(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
     bind_join!(a, b, g);
-    let mut out = [0u64; 4];
+    let out = [0u64; 4];
     match c {
         0 => {
             let fc = join_cb(0)?;
@@ -199,7 +198,7 @@ pub fn join_callbacks(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], S
 pub fn result(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
     bind_join!(a, b, g);
-    let mut out = [0u64; 4];
+    let out = [0u64; 4];
     match c {
         0 => {
             call!(sift_agg_result_put, void_u32_ptr_u16_u64, [0, 1])?;
@@ -234,8 +233,8 @@ pub fn result(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError
 pub fn source(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
     bind_join!(a, b, g);
-    let mut ap = SiftApArgs::default();
-    let mut out = [0u64; 4];
+
+    let out = [0u64; 4];
     match c {
         0 => {
             call!(sift_agg_source_enter, void_ptr_bool_ptr, [0])?;
@@ -286,7 +285,7 @@ pub fn source(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError
 pub fn distinct(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
     bind_join!(a, b, g);
-    let mut out = [0u64; 4];
+    let out = [0u64; 4];
     match c {
         0 => {
             call!(sift_distinct_row_key, void_ptr_int_ptr_ptr_ptr, [0, 1, 2])?;
@@ -328,8 +327,8 @@ pub fn distinct(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftErr
 pub fn explain_join(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
     bind_join!(a, b, g);
-    let mut ap = SiftApArgs::default();
-    let mut out = [0u64; 4];
+
+    let out = [0u64; 4];
     match c {
         0 => {
             call!(sift_agg_explain_index, void_ptr_u32_bool, [0])?;
@@ -369,7 +368,7 @@ pub fn explain_join(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Sif
         #[cfg(not(feature = "testing"))]
         7 => {}
         8 => {
-            let ap = scalar_op(operations::join_exec, &[16])?;
+            scalar_op(operations::join_exec, &[16])?;
         }
         _ => {
             invoke::void_ptr(u2p(a), b)?;
@@ -379,7 +378,7 @@ pub fn explain_join(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Sif
 }
 pub fn set_element(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
-    let mut out = [0u64; 4];
+    let out = [0u64; 4];
     match c {
         0 => fd_set_batch(
             u2p(a),
@@ -459,7 +458,7 @@ pub fn custom_path(a: u64) -> Result<[u64; 4], SiftError> {
     ])
 }
 pub fn count(a: u64) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
+    let out = [0u64; 4];
     if a == 2 {
         pg::count_join()?;
     } else {

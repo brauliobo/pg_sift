@@ -112,7 +112,6 @@ pub unsafe fn sift_rs_colb_scope_say_rollup(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_colb_flush_page(
     rows: *mut SiftColRowC,
     nrows: c_int,

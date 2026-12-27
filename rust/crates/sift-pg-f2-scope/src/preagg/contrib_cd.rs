@@ -226,7 +226,6 @@ pub unsafe fn sift_rs_preagg_contrib_decode_children(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_contrib_diff_children(
     prior_ids: *const u64,
     prior_gens: *const u64,
@@ -280,7 +279,6 @@ pub unsafe fn sift_rs_preagg_contrib_diff_children(
     *out_plan = plan;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_contrib_plan_buckets(
     cur_lo: *const u64,
     cur_hi: *const u64,
@@ -433,7 +431,6 @@ pub unsafe fn sift_rs_preagg_cd_upgrade_legacy(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_cd_build_entries(
     digests: *const SiftPreaggCdDigestC,
     dv_ndead: *const u32,

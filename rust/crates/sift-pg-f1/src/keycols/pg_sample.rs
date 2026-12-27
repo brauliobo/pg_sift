@@ -262,7 +262,6 @@ unsafe extern "C" fn arr_el_add_cb(arg: *mut c_void, h: u64) {
         );
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn sample_arr_row(
     slot: *mut sift_abi::HostSlot,
     cands: *mut ArrCandResC,

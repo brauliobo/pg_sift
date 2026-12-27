@@ -334,7 +334,6 @@ fn batch_dead(b: &SiftColBatchC, r: u32) -> bool {
 pub extern "C" fn sift_rs_test_wbuf_set_small(small: bool) {
     SMALL_ROWS.store(small, Ordering::Relaxed);
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_test_wbuf_append(
     index: *mut HostRel,
     sc: *const SiftColSchema,
@@ -374,7 +373,6 @@ pub unsafe fn sift_rs_test_wbuf_append(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_test_wbuf_special(
     index: *mut HostRel,
     sc: *const SiftColSchema,
@@ -412,7 +410,6 @@ pub unsafe fn sift_rs_test_wbuf_special(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_test_wbuf_rows(
     rsinfo: *mut c_void,
     index: *mut HostRel,

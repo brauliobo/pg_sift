@@ -137,7 +137,6 @@ pub unsafe extern "C" fn sift_lane_seal(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_lane_seal_ex(
     index: *mut sift_abi::HostRel,
     force: bool,

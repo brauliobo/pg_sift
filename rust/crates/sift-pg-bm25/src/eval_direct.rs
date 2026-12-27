@@ -155,7 +155,6 @@ unsafe extern "C" fn matcher_skip_cb(
     unsafe { sift_matcher_skip(arg.cast(), term, len, next, nextlen) }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn eval_dict_iter_next_skipping(
     it: *mut c_void,
     hi: *const u8,
@@ -386,7 +385,6 @@ pub(crate) unsafe fn eval_andnot_cursor(
     SiftStatus::Ok
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn eval_phrase_cursor(
     p: *mut CSiftPlan,
     s: c_int,

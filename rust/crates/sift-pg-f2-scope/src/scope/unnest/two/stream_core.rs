@@ -28,7 +28,6 @@ pub unsafe fn sift_rs_unnest_dict_scatter_keep(
         dict_scatter_keep(cs, v0, dict_n, dk, elem_lo as usize, hi, bk);
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn resolve_codes(
     eidx: *const u32,
     codes: *const u32,

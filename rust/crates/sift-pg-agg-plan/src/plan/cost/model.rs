@@ -105,7 +105,6 @@ unsafe fn eval_cost_or_workers(
         w
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_agg_estimate_cost(
     inputs: *const SiftCostInputs,
     params: *const SiftRsPbCostParams,
@@ -132,7 +131,6 @@ pub unsafe fn sift_rs_agg_estimate_cost(
         )
     };
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_agg_choose_workers(
     inputs: *const SiftCostInputs,
     params: *const SiftRsPbCostParams,

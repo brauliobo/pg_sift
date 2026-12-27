@@ -221,7 +221,6 @@ fn put_encoded_to_io(io: *mut CRunIO, bytes: &[u8]) -> Result<(), SiftError> {
     unsafe { io_put_rs(&mut *io, bytes.as_ptr(), bytes.len(), &mut eb) }
         .map_err(|st| SiftError::from_err_buf(st, &eb))
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_dump_docs(
     io: *mut CRunIO,
     prev_io: *mut u64,
@@ -257,7 +256,6 @@ pub unsafe fn sift_rs_r3_dump_term(
     encode_dump_term(t, df, haspos, &mut buf);
     put_encoded_to_io(io, &buf)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_dump_postings(
     io: *mut CRunIO,
     prev_io: *mut u64,

@@ -83,7 +83,7 @@ use crate::preagg::lookup::rdep::sift_derived_list_stale_slots;
 use crate::preagg::lookup::read_api::sift_derived_list_open;
 use crate::shared::{CDerivedListBuildView, CPreaggBudget, CPreaggPart, CSecInput, SiftPartDesc};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_DV_SETTLED};
@@ -133,7 +133,6 @@ struct PriorSourceCache {
     src: PackedPreaggSource,
     valid: bool,
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn open_packed_source(
     index: *mut sift_abi::HostRel,
     old: *const SiftDerivedRecord,
@@ -326,7 +325,6 @@ fn lookup_stale_at(prior: &PackedPreaggSource, rec: &SiftDerivedRecord, g: u32) 
     }
     unsafe { ((*prior.lookup_stale.add((pslot >> 3) as usize)) & (1u8 << (pslot & 7))) != 0 }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn granule_clean_in_prior(
     prior: &PackedPreaggSource,
     rec: &SiftDerivedRecord,

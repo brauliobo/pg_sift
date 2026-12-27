@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 mod parallel_build_worker;
 pub use self::parallel_build_worker::*;
 pub(super) use super::absorb_rt::sift_pg_f2_store_open;
@@ -424,7 +423,7 @@ pub(super) unsafe fn participate(
             sh.byte_add((*sh).pairs_off).cast(),
         )
     };
-    let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
+    let mut cfg = CScopeCfgFull::default();
     let mut dim_plan = CScopeDimPlan::default();
     unsafe {
         sift_f2s_storage_cfg(

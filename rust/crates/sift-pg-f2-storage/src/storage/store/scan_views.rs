@@ -801,7 +801,7 @@ pub(crate) fn store_part_dicts_answer(p: *mut CSiftStorePart) -> Result<bool, Si
             if !*o.dict_leaves.add(leaf as usize) || phys < 0 {
                 continue;
             }
-            if exc.iter().any(|e| e.col as c_int == phys) {
+            if exc.iter().any(|e| i32::from(e.col) == phys) {
                 continue;
             }
             let pd_p =

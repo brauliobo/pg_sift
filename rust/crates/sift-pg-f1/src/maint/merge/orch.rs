@@ -203,7 +203,6 @@ pub(crate) unsafe fn sift_rs_maint_force_min_ok(
         (n as u64) <= need
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_switch_bounds(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
@@ -259,7 +258,6 @@ pub(crate) unsafe fn sift_rs_maint_switch_bounds(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_roll_merge(
     index: *mut HostRel,
     sel: *const SiftSegEntry,
@@ -524,7 +522,6 @@ pub(crate) unsafe fn sift_rs_maint_merge_open_inputs(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn begin_colw_gen(
     wt: *mut c_void,
     seg_gen: u64,
@@ -544,7 +541,6 @@ pub(crate) fn begin_colw_gen(
         Ok(w)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn begin_colw_with_fill(
     index: *mut HostRel,
     wt: *mut c_void,

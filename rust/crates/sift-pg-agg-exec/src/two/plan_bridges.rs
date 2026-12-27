@@ -39,7 +39,6 @@ pub fn sift_rs_two_gen_avail_mem(hash_limit: u64, work_mem_kb: c_int, has_dist: 
 pub fn sift_rs_two_gen_unkeyed_fits(ngenref: c_int, nsets: c_int, avail: f64) -> bool {
     two_gen_unkeyed_fits(ngenref, nsets, avail)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_two_gen_fits_generic(
     keyed_sets: c_int,
     naggs: c_int,

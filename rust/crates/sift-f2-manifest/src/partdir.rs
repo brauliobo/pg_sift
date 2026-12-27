@@ -300,7 +300,6 @@ pub(crate) fn collect_all_partdir_blocks<H: Host>(
     Ok((blocks, entries))
 }
 
-#[allow(clippy::too_many_arguments)]
 fn walk_partdir_checked<H: Host>(
     host: &H,
     rel: RelHandle,
@@ -365,7 +364,6 @@ fn walk_partdir_checked<H: Host>(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn check_partdir_node_fences<T, F>(
     blk: BlockNo,
     kind: &str,

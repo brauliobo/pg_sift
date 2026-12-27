@@ -77,7 +77,6 @@ pub(crate) unsafe fn sift_rs_derived_v3_branch_bsearch(
     *o = v3_branch_bsearch(&wire, src_gen, granule).map_or(-1, |idx| idx as c_int);
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_derived_fence_compare(
     first_gen: u64,
     first_gran: u32,
@@ -107,7 +106,6 @@ pub(crate) fn sift_rs_derived_claim_worker_cap(
     *out_cap = claim_worker_cap(total_granules, participants.max(0) as usize);
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_plan_split_claims(
     ng: u32,
     loads: *mut u64,
@@ -137,7 +135,6 @@ pub(crate) unsafe fn sift_rs_derived_plan_split_claims(
     *on = n as c_int;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_tail_take_extents(
     to: *const SiftExtentC,
     nto: c_int,
@@ -247,7 +244,6 @@ pub(crate) fn sift_rs_derived_next_tail_cut(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_unchanged_sources(
     previous: *const SiftDerivedEpoch,
     nprev: u32,
@@ -282,7 +278,6 @@ pub(crate) unsafe fn sift_rs_derived_unchanged_sources(
     *on = n as u32;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_filter_retained(
     current_gens: *const u64,
     ncur: c_int,

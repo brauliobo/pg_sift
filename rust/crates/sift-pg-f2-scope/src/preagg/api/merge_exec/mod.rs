@@ -53,7 +53,7 @@ use crate::preagg::derived::abi::{
 };
 use crate::shared::{CPartIn, CPreaggPart, CSecInput, CSiftCompactLineageView};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 #[repr(C)]
@@ -376,7 +376,7 @@ pub(super) unsafe fn merge_opened_parts(
         } else {
             SIFT_PREAGG_PART
         };
-        let mut pin = MaybeUninit::<CPartIn>::zeroed().assume_init();
+        let mut pin = CPartIn::default();
         pin.part_id = SIFT_DERIVED_PART_ID;
         pin.level = u16::from((*out).part.level.max(1));
         pin.ncols = ncols as u16;

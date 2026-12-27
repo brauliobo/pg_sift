@@ -354,7 +354,7 @@ pub unsafe extern "C" fn sift_un_setup(
                         expr: ptr::null_mut(),
                         restype: 0,
                         nin: 0,
-                        col: [CSiftAggCol::zeroed(); SIFT_AGG_MAX_COLS],
+                        col: [CSiftAggCol::default(); SIFT_AGG_MAX_COLS],
                     };
                     let mut pin = [CSiftAggPgIn::default(); SIFT_AGG_MAX_COLS];
                     pgexpr_item(em.spec, d, &mut it)?;

@@ -183,7 +183,6 @@ pub unsafe extern "C" fn compile_preds(
         pg_op(3, &mut op)
     });
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn part_cfilt_impl(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
@@ -202,7 +201,7 @@ pub(crate) unsafe fn part_cfilt_impl(
     let col_has_exc = if nexc > 0 {
         let mut ecols = Vec::with_capacity(nexc as usize);
         for i in 0..nexc as usize {
-            ecols.push(unsafe { (*exc.add(i)).col } as c_int);
+            ecols.push(i32::from(unsafe { (*exc.add(i)).col }));
         }
         Some(build_col_has_exc(&ecols, nc))
     } else {

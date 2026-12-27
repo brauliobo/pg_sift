@@ -415,7 +415,6 @@ pub fn make_array_saop(
     r.arg1 = arr_q;
     Ok(r.execute(35)?.arg0)
 }
-#[allow(clippy::too_many_arguments)]
 fn remap_lk_node(
     node: *mut c_void,
     lk_rti: u32,

@@ -7,7 +7,7 @@ use crate::f2::leaf::{
     TransactionIdIsInProgress,
 };
 use crate::host::sift_mem_budget_bytes;
-use crate::host::{IsolationUsesXactSnapshot, emit_pg_msg, ptr_at, sift_key_from_tid};
+use crate::host::{emit_pg_msg, isolation_uses_xact_snapshot, ptr_at, sift_key_from_tid};
 use crate::host::{key_order_check_rs, key_order_notice_rs};
 use crate::host::{sift_maint_busy, sift_rel_label};
 use crate::host::{sift_subxact_callback, sift_xact_callback, sift_xact_touch};
@@ -843,7 +843,7 @@ pub fn follow_update(failure: *mut c_void, tid: *mut c_void) -> Result<i64, Sift
         let ctid = rd_at::<CItemPointerData>(failure, pg_layout().failure_ctid);
         if ctid.block() == MOVED_PARTITIONS_BLK && ctid.ip_posid == MOVED_PARTITIONS_OFF {
             output = 1;
-        } else if IsolationUsesXactSnapshot() {
+        } else if isolation_uses_xact_snapshot() {
             output = 2;
         } else {
             wr_at(tid, 0, ctid);

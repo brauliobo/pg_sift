@@ -40,7 +40,6 @@ pub(crate) use crate::scope::store::query_rt::{
 pub unsafe fn sift_rs_f2b_dv_entry_rows(e: *const c_void, out: *mut c_void) {
     unsafe { sift_f2b_hook_dv_entry_rows(e.cast(), out.cast()) };
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2b_decode_dv_granules(
     p: *mut crate::scope::store::structs::CScopeParts,
     s: *mut c_void,

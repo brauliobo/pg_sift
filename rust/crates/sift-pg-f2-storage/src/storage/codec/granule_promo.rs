@@ -220,7 +220,6 @@ unsafe fn promo_row_slices<'a>(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_promo_prefix_infer(
     s: *const *const c_char,
     slen: *const u32,

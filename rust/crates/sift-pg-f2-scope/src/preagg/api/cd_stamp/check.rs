@@ -108,7 +108,7 @@ unsafe fn cd_walk_source(
             att_bloom,
         );
         let mut pos = sift_derived_lower(ledger, pgen);
-        let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+        let mut item = SiftDerivedRecord::default();
         let mut dirty = 0u32;
         sift_pg_base::guard::write_opt(ok_out, true);
         while sift_derived_next_record(ledger, pgen, &mut pos, &mut item) {
@@ -195,7 +195,6 @@ pub(crate) unsafe fn sift_preagg_cd_dirty_granules(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_rollup_partials(
     index: *mut sift_abi::HostRel,
     spec: *const c_void,

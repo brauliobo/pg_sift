@@ -169,7 +169,6 @@ pub unsafe fn sift_r3_par_fileset_attach_try(
     let mut r = SiftF2BlReq::default().with_i32s([2, 1]).ptrs((fs, seg));
     unsafe { crate::storage::build::bl::bl_op_res(2, &mut r) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_par_dsa_create_in_place_try(
     place: *mut c_void,
     sz: usize,
@@ -248,7 +247,6 @@ pub unsafe fn sift_r3_par_enter_try(
     }
     st
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_par_setup_try(
     ldr: *mut CParLeader,
     nworkers: c_int,
@@ -295,7 +293,6 @@ pub unsafe fn sift_r3_par_fuse_share_try(
         .ptrs((fz, at, fs, pcxt));
     unsafe { bl_op(2, &mut r, err) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_par_fuse_par_leader_try(
     fz: *mut c_void,
     fs: *mut u8,

@@ -119,7 +119,6 @@ use crate::f2::storage::compact::runner::f2cv_op::{
 #[cfg(feature = "testing")]
 use crate::storage::compact::runner::rust_deps::sift_manifest_find_entry;
 #[cfg(feature = "testing")]
-#[allow(clippy::too_many_arguments)]
 unsafe fn sift_del_bulk(
     rel: *mut HostRel,
     part_id: u64,
@@ -358,7 +357,6 @@ pub unsafe fn sift_compact_collect_meanwhile(
         });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_compact_collect_settled_dead(
     rel: *mut HostRel,
     part_id: u64,

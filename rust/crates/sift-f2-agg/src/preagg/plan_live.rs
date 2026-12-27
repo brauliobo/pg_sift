@@ -107,7 +107,6 @@ pub fn lookup_elem_leaf_covered(
 ///
 /// Returns `Ok((n_rows, n_append, ignored_cnt))`, or `Err(code)` where `code = 1` means
 /// `prior & !dead != 0` (baseline DV unavailable) and `code = 2` means `max_rows` exceeded.
-#[allow(clippy::too_many_arguments)]
 pub fn collect_live_delta_masks(
     prior: &[u64],
     dead: &[u64],

@@ -586,7 +586,6 @@ pub(crate) const fn key_sb_blk(key: u64) -> usize {
 /// Returns `Ok(())`, or `Err((code, live_count))`:
 /// `1` = header nsb/npages mismatch, `2` = trailing live bits set past `ndocs`,
 /// `3` = live + ndead != ndocs or dirty flag inconsistency.
-#[allow(clippy::too_many_arguments)]
 pub fn verify_live_legacy(
     nsb: u32,
     live_npages: u32,
@@ -642,7 +641,6 @@ pub const fn verify_pos_record_meta(
 /// Verifies every posting in a non-field group satisfies `tf > 0` and `ub <= {max, grp, blk}`
 /// (`walk_term` inner loop in `src/bm25/bridge/walk.c`).
 /// Returns `Ok(())` or `Err((bad_idx, bad_ub))`.
-#[allow(clippy::too_many_arguments)]
 pub fn verify_group_bounds(
     k1: f32,
     b: f32,
@@ -666,7 +664,6 @@ pub fn verify_group_bounds(
 }
 
 /// Finalizes docmap/dict breakdown fields on `CPartStats` (`sift_seg_walk`).
-#[allow(clippy::too_many_arguments)]
 pub fn walk_finalize_parts(
     ps: &mut CPartStats,
     docmap_off: u64,

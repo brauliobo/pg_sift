@@ -553,7 +553,6 @@ fn derived_dirty_rows(prior: u64, affected: u64, unknown_dead: bool) -> u64 {
 }
 
 /// Pure safe Rust replacement for `f2b_plan_base_impact` set accounting and fallback rules.
-#[allow(clippy::too_many_arguments)]
 pub fn compute_base_impact(
     all_added_gens: &[u64],
     dirty_added_gens: &[u64],

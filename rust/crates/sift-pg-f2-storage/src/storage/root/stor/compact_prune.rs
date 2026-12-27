@@ -78,7 +78,6 @@ pub struct CExtVec {
     pub n: c_int,
     pub cap: c_int,
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2d_compact_drop_cols_wide_try(
     rel: *mut HostRel,
     v: *const c_void,
@@ -718,7 +717,6 @@ pub unsafe fn sift_f2d_part_lock_acquire(
     st_fast(2, &mut r);
     r.i32s[2] != 0
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2d_tier_release_one_try(
     rel: *mut HostRel,
     part_id: u32,

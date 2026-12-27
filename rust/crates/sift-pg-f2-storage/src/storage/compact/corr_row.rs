@@ -234,7 +234,6 @@ impl RowBufPtrs {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn finish_corr_row(
     buf: &mut CCorrRowBuf,
     hdr_flags: u16,

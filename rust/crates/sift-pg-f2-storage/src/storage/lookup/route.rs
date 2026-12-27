@@ -16,7 +16,7 @@ use crate::host::{
     sift_derived_append, sift_derived_append_carried, sift_derived_get, sift_derived_lower,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_f2_derived::lookup::{
@@ -134,11 +134,11 @@ unsafe fn route_first(ledger: *const SiftDerivedLedger) -> c_int {
 }
 unsafe fn route_count(ledger: *const SiftDerivedLedger, first: c_int) -> c_int {
     unsafe {
-        let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
+        let mut item = SiftDerivedRecord::default();
         let mut n = 0;
         let total = (*ledger).n;
         while first + n < total {
-            let r = &*sift_derived_get(ledger, first + n, item.as_mut_ptr());
+            let r = &*sift_derived_get(ledger, first + n, &raw mut item);
             if !is_lookup_route_gen(r.link.src_gen) {
                 break;
             }
@@ -204,9 +204,9 @@ pub(crate) unsafe fn lookup_route_open(
                 next: ptr::null_mut(),
             };
             MemoryContextRegisterResetCallback(cx.cast(), &raw mut (*rv).cb);
-            let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
+            let mut item = SiftDerivedRecord::default();
             for i in 0..n {
-                let rec = sift_derived_get(ledger, first + i, item.as_mut_ptr());
+                let rec = sift_derived_get(ledger, first + i, &raw mut item);
                 let Some((data, len)) = open_route_sec(index, rec) else {
                     pg_memctx_switch(saved);
                     MemoryContextDelete(cx.cast());
@@ -323,9 +323,9 @@ unsafe fn carry_route(previous: *const SiftDerivedLedger, build: *mut SiftDerive
         }
         let first = route_first(previous);
         let n = route_count(previous, first);
-        let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
+        let mut item = SiftDerivedRecord::default();
         for i in 0..n {
-            let r = sift_derived_get(previous, first + i, item.as_mut_ptr());
+            let r = sift_derived_get(previous, first + i, &raw mut item);
             append_route_record(build, r, true);
         }
     }
@@ -462,9 +462,9 @@ pub unsafe fn lookup_route_finish(
         )
         .cast::<(u64, u32)>();
         let mut npairs = 0usize;
-        let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
+        let mut item = SiftDerivedRecord::default();
         for i in 0..cur_n {
-            let r = &*sift_derived_get(current, i, item.as_mut_ptr());
+            let r = &*sift_derived_get(current, i, &raw mut item);
             if is_synthetic_gen(r.link.src_gen) || r.link.derived_gen == 0 {
                 continue;
             }
@@ -501,7 +501,7 @@ pub unsafe fn lookup_route_finish(
         let prior_fold =
             crate::f2::storage::common::host_alloc_bytes(alloc_pn, true).cast::<bool>();
         for i in 0..pn {
-            let r = sift_derived_get(previous, pfirst + (i as c_int), item.as_mut_ptr());
+            let r = sift_derived_get(previous, pfirst + (i as c_int), &raw mut item);
             prior_recs.add(i).write(*r);
             if let Some((d, l)) = open_route_sec(index, prior_recs.add(i)) {
                 prior_secs.add(i).write((d, l));
@@ -570,11 +570,8 @@ pub unsafe fn lookup_route_finish(
             )
             .cast::<FreshRdepDesc>();
             for i in 0..nunowned {
-                let r = sift_derived_get(
-                    current,
-                    (*unowned_recs_pg.add(i)) as c_int,
-                    item.as_mut_ptr(),
-                );
+                let r =
+                    sift_derived_get(current, (*unowned_recs_pg.add(i)) as c_int, &raw mut item);
                 fresh_pg.add(i).write(load_fresh_rdep(
                     index,
                     &(*r).part,
@@ -632,7 +629,7 @@ pub unsafe fn lookup_route_finish(
                     len: sec_len,
                     ..CSecInput::default()
                 };
-                let mut part_in = MaybeUninit::<CPartIn>::zeroed().assume_init();
+                let mut part_in = CPartIn::default();
                 part_in.part_id = SIFT_DERIVED_PART_ID;
                 part_in.level = 1;
                 part_in.ncols = 1;
@@ -642,7 +639,7 @@ pub unsafe fn lookup_route_finish(
                 part_in.nsections = 1;
                 part_in.inline_extent_cap = -1;
                 part_in._pad3 = 1;
-                let mut fresh = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+                let mut fresh = SiftDerivedRecord::default();
                 let new_gen = sift_manifest_new_gen(index, 1);
                 part_in.part_gen = new_gen;
                 fresh.link.derived_gen = new_gen;

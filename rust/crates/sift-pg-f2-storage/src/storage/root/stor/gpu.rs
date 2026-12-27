@@ -359,7 +359,6 @@ fn heap_vm_clean(vm: &mut HeapVm, first: u32, last: u32) -> Result<bool, SiftErr
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_gpu_plan_begin_walk(
     q_raw: *const c_void,
     mcxt: *mut HostMemCtx,
@@ -476,7 +475,6 @@ pub unsafe fn sift_r3_gpu_plan_part_end(walk_p: *mut c_void) {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_gpu_plan_desc_at(
     walk_p: *mut c_void,
     part_idx: c_int,

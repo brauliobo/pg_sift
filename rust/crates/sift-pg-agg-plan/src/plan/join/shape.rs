@@ -714,7 +714,7 @@ pub fn join_demotes_lateral_fact(root: u64, base: u64, fact: u64) -> Result<bool
             if elem == 0 || elem == other {
                 continue;
             }
-            let mut dummy: CSiftAggElemRte = unsafe { core::mem::zeroed() };
+            let mut dummy = CSiftAggElemRte::default();
             let mut fn_ptr = 0u64;
             if join_host::ext::unnest(root, other, 0, &[elem, u64_pm(&mut dummy)])?[0] != 0
                 || join_host::ext::unnest(root, other, 1, &[elem, u64_pm(&mut fn_ptr)])?[0] != 0

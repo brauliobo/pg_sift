@@ -198,7 +198,6 @@ pub unsafe fn sift_agg_preagg_dim_keys_ok(
     }
     unsafe { crate::abi_readers::star_dim_int_keys_ok(dim, fslots, slot) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_agg_preagg_dim_filter_ok(
     dim: *const c_void,
     fslots: *const c_int,
@@ -539,7 +538,6 @@ pub unsafe fn sift_agg_preagg_dist_dvals_grow(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_agg_preagg_month_vec_put(
     data: *mut c_void,
     valid: *mut u64,

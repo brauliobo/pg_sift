@@ -564,7 +564,6 @@ pub struct RangeBoundsEval {
 }
 
 /// Evaluates `lower..upper` range bounds into `(lo, lo_strat, hi, hi_strat)`.
-#[allow(clippy::too_many_arguments)]
 pub const fn eval_range_bounds(
     is_date: bool,
     empty: bool,
@@ -812,7 +811,6 @@ pub fn windows_whole_units(
 }
 
 /// Validates and classifies a `date_trunc` month-group expression (`window.c::sift_agg_scope_month_group`).
-#[allow(clippy::too_many_arguments)]
 pub const fn classify_month_group(
     nargs: i32,
     outer_is_date: bool,

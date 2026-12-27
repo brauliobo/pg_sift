@@ -234,7 +234,6 @@ pub unsafe fn sift_rs_probe_seen_new(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_conn_probe_batch_loop(
     probe: *mut c_void,
     scan: *mut c_void,

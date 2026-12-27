@@ -390,7 +390,6 @@ pub unsafe fn sift_f2_scan_point(
     }
     r
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_walk_units_frontier(
     rel: *mut sift_abi::HostRel,
     s: *mut c_void,
@@ -407,7 +406,6 @@ pub unsafe fn sift_f2_walk_units_frontier(
         });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_scan_pinned_frontier(
     rel: *mut sift_abi::HostRel,
     s: *mut sift_abi::HostF2Scan,

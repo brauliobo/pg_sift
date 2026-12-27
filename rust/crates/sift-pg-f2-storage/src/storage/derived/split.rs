@@ -591,7 +591,6 @@ fn split_lineage_part(
     }
 }
 /* ---- SIFT_RS_CALL Entrypoints ---- */
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_derived_split_dirty_part(
     base_rel: *mut c_void,
     pp: *const c_void,

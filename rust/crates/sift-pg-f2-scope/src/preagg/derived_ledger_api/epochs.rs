@@ -151,7 +151,7 @@ pub(crate) unsafe fn sift_derived_ledger_first(
             return false;
         }
         if mi.has_dir {
-            let mut ledger = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+            let mut ledger = SiftDerivedLedger::default();
             sift_derived_dir_read(index, meta, &mut ledger, true, first);
             header.write(ledger.header);
             return mi.derived_links > 0;

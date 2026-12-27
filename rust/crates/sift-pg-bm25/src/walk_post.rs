@@ -107,7 +107,6 @@ pub unsafe fn sift_rs_walk_verify_group_bounds(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_walk_finalize_parts(
     ps: *mut CPartStats,
     docmap_off: u64,

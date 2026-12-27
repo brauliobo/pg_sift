@@ -311,7 +311,6 @@ unsafe fn bind_pred(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn dim_test_bind_inner(
     cx: *mut sift_abi::HostMemCtx,
     x_ptr: *const CSiftAggExt,
@@ -413,7 +412,6 @@ unsafe fn gather_star_col(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn gather_bound_fact_col(
     slot: c_int,
     msg: &str,
@@ -446,7 +444,6 @@ unsafe fn dim_and_match(
         Ok((star_dim(star, dim)?, sm))
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn probe_main_dims(
     x: &CSiftAggExt,
     star: *const c_void,

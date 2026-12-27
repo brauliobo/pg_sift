@@ -143,6 +143,40 @@ pub struct SiftCUnitViewC {
     pub chunk_off: *const u32,
     pub chunk_len: *const u32,
 }
+impl Default for SiftCUnitViewC {
+    fn default() -> Self {
+        Self {
+            rec: core::ptr::null(),
+            len: 0,
+            schema: core::ptr::null(),
+            nrows: 0,
+            npages: 0,
+            pagemask: [0; SIFT_PAGEMASK_WORDS],
+            page: [0; SIFT_SB_PAGES],
+            keyed: false,
+            blocks: core::ptr::null(),
+            koff: core::ptr::null_mut(),
+            kdone: core::ptr::null_mut(),
+            koff_bits: core::ptr::null(),
+            koff_left: 0,
+            kdir: core::ptr::null(),
+            kwidths: 0,
+            kblk0: 0,
+            kblk1: 0,
+            kbody_at: 0,
+            kbody_end: 0,
+            kbody_here: false,
+            fill: None,
+            fill_seg: core::ptr::null_mut(),
+            fill_u: 0,
+            rowstart: core::ptr::null(),
+            maxoff: core::ptr::null(),
+            sparse: core::ptr::null(),
+            chunk_off: core::ptr::null(),
+            chunk_len: core::ptr::null(),
+        }
+    }
+}
 /// C-ABI mirror of `SiftColPrune` in `src/col/api/source.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

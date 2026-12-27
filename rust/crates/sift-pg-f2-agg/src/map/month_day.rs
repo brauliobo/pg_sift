@@ -126,7 +126,6 @@ pub(crate) unsafe fn sift_agg_map_split_range_dim(
         res.ninterior > 0 && res.nboundary > 0 && interior_days > boundary_days
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_agg_map_build_sub_rdim(
     orig: *const c_void,
     spans: *const CMapRangeSubSpan,

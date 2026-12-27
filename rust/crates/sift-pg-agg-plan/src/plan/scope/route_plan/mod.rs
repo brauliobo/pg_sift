@@ -96,7 +96,6 @@ pub unsafe extern "C" fn sift_agg_route_keys(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn route_build_one(
     ops: u64,
     index: u64,
@@ -174,7 +173,6 @@ pub unsafe extern "C" fn sift_agg_scope_route_build(
 pub extern "C" fn sift_rs_scope_route_cx_gone(cx: *mut c_void) {
     scope_route_cache_clear_cx(cx as usize);
 }
-#[allow(clippy::too_many_arguments)]
 fn shared_route_lookup(
     ops: u64,
     index: u64,

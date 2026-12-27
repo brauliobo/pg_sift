@@ -152,7 +152,6 @@ fn attr_get_val(ab: &CSiftAttrBlock, pg: usize, slot: c_int) -> (u8, i64) {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn attr_group_count_bits(
     attr_blk: &[CSiftAttrBlock; SIFT_ATTR_MAXCOLS],
     gcols: &[c_int],
@@ -204,7 +203,6 @@ unsafe fn attr_group_count_bits(
     }
     Ok(added)
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn count_group_grouped(
     cc: &mut CountCtx,
     seg: *mut CSiftSegment,
@@ -383,7 +381,6 @@ pub(crate) unsafe fn load_seg_attr_col(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn verify_and_count_group_tid(
     plan: &mut CSiftPlan,
     verify: GroupVerifyFn,
@@ -416,7 +413,6 @@ unsafe fn verify_and_count_group_tid(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_eval_count_grouped(
     plan: *mut CSiftPlan,
     vis: *mut c_void,

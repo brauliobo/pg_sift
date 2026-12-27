@@ -79,7 +79,6 @@ pub struct ChunkPlanState {
 impl ChunkPlanState {
     /// Builds a chunk spool plan (`sift_chunkplan_make`), returning `None` if row memory
     /// prevents fitting at least `CHUNK_ROWS_MIN` rows in `share / max(nspools, 1)`.
-    #[allow(clippy::too_many_arguments)]
     pub fn build<H: ColSpoolHost>(
         host: &mut H,
         str_cols: Vec<bool>,

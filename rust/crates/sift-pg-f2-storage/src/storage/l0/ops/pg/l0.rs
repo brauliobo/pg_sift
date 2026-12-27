@@ -188,7 +188,6 @@ pub unsafe fn sift_r3_l0_stage_row_source_try(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_manifest_route_try(
     rel: *mut HostRel,
     routing: *mut c_void,

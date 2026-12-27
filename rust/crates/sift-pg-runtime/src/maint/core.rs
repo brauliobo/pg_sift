@@ -260,7 +260,6 @@ pub unsafe fn host_promote_next_try(
     let st = unsafe { a.call(err) };
     unsafe { step_result(st, a.value0, a.value1, &mut *(res_out), busy_out) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn host_merge_next_try(
     ops: *const HostMaintOps,
     index: *mut HostRel,

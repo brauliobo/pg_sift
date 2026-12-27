@@ -272,7 +272,6 @@ pub unsafe fn sift_agg_par_fold_stats(
         .dirty_rows
         .wrapping_add(c.dirty_rows.wrapping_sub(s.dirty_rows));
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_worker_to_summary(
     strategy: *const c_char,
     ran: bool,

@@ -1,5 +1,4 @@
 use crate::leaf::scan::*;
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sc_begin_try(
     rel: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,

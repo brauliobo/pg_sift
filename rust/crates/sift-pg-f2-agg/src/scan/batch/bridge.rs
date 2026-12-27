@@ -67,7 +67,7 @@ pub(crate) struct CF2MorselCursor {
 }
 /// C-ABI mirror of `SiftAggVexpr` (`src/agg/vexpr.h`, 41616 bytes).
 #[repr(C)]
-#[allow(missing_debug_implementations)]
+#[derive(Debug)]
 pub struct F2ScanQuals {
     pub _prog: [u8; 40976],
     pub zone: *mut c_void,

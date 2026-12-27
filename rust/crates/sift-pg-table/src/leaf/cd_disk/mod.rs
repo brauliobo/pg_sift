@@ -629,7 +629,6 @@ pub unsafe fn sift_col_delta_safe_cddir_open(
         why
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_col_delta_watch_read_safe(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
@@ -660,7 +659,6 @@ pub unsafe fn sift_col_delta_watch_read_safe(
             && sift_col_delta_watch_read(rel, e.cast(), a, ptr::null(), 0, w, pr, v, arg, r)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_col_delta_load_chain_view(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,

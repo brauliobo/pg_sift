@@ -125,7 +125,6 @@ pub struct DvCheckExtent {
 
 /// Computes `(ngranules, nrows, base_ng)` for a packed or batch-DV preagg part
 /// (`check_storage` in `src/col/f2/derived/check.c`).
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub const fn plan_dv_check_extent(
     batch_dv: bool,

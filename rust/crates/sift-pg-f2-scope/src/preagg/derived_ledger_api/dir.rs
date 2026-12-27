@@ -70,7 +70,7 @@ use crate::preagg::derived::ops::{
     sift_rs_derived_v3_branch_bsearch,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, offset_of, size_of};
+use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 pub(super) const LEAF_CAP: usize = 21;
@@ -452,7 +452,7 @@ unsafe fn seek_node(
         let fan = (*cursor).shape.fan;
         seek_node(cursor, ledger, level + 1, at / fan);
         let blk = (*cursor).branch.v2[level as usize][(at % fan) as usize];
-        let mut page = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+        let mut page = SiftDerivedLedger::default();
         page.header = ledger.header;
         read_cursor_node(
             (*cursor).index,
@@ -508,7 +508,7 @@ pub unsafe extern "C" fn sift_derived_cursor_find(
                 at = at * (*cursor).shape.fan + lo;
                 if (*cursor).ordinal[(level - 1) as usize] != at {
                     let child_blk = (*entries.add(lo as usize)).child_blk;
-                    let mut page = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+                    let mut page = SiftDerivedLedger::default();
                     page.header = lr.header;
                     read_cursor_node(
                         (*cursor).index,

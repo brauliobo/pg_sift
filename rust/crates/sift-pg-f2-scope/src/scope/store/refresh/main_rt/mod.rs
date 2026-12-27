@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 mod incremental_refresh;
 pub use self::incremental_refresh::*;
 pub(crate) use crate::c::{sift_host_alloc, sift_host_check_interrupts, sift_host_free};

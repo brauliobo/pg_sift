@@ -244,7 +244,6 @@ fn make_seg_key(loc: RelFileLocator, generation: u64, id: u64, size: usize, kind
         kind,
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_segcache_lookup_pin(
     loc: *const RelFileLocator,
     generation: u64,

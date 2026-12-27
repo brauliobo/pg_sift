@@ -365,7 +365,6 @@ pub(crate) unsafe fn sift_r3_live_write(
     }
     st
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_wt_write_seghdr(
     wt: *mut c_void,
     hdr: *const SiftSegHeaderDataC,

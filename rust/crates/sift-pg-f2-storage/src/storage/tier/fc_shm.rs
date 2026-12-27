@@ -192,7 +192,6 @@ pub(crate) unsafe fn sift_rs_fc_dir_op(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_fc_shm_pin_locked(
     slots: *mut CFcSlot,
     nslots: u32,
@@ -230,7 +229,6 @@ pub(crate) unsafe fn sift_rs_fc_shm_pin_locked(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_fc_shm_unpin_locked(
     slots: *mut CFcSlot,
     nslots: u32,
@@ -365,7 +363,6 @@ pub(crate) unsafe fn sift_rs_fc_shm_remove_locked(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_fc_shm_remove_seg_locked(
     slots: *mut CFcSlot,
     nslots: u32,

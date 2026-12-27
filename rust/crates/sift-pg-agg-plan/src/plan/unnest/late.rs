@@ -104,7 +104,7 @@ fn reads_late(n: *mut c_void, p: *mut c_void) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
-    let mut col = CSiftAggCol::zeroed();
+    let mut col = CSiftAggCol::default();
     let pv = agg_plan_view(p)?;
     unsafe {
         if unnest_column_inner(p, n, &mut col)? && col.src == SAGG_SRC_ELEM {

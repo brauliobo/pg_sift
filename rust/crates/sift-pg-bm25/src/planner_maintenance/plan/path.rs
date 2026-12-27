@@ -419,19 +419,33 @@ fn path_cost_in(
         cpu_tuple_cost: g.cpu_tuple_cost,
     })
 }
-#[allow(clippy::too_many_arguments)]
+pub(super) struct ScanPaths<'a> {
+    pub root: *mut sift_abi::HostPlannerInfo,
+    pub rel: *mut sift_abi::HostRelOptInfo,
+    pub cand: &'a ScanCand,
+    pub mode: i32,
+    pub k: i64,
+    pub pathkeys: *mut sift_abi::PgList,
+    pub filter: *mut sift_abi::PgNode,
+    pub parallel: bool,
+    pub only_best: bool,
+}
 fn scan_path(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    cand: &ScanCand,
+    paths: &ScanPaths<'_>,
     est: &ScanEst,
-    mode: i32,
-    k: i64,
-    pathkeys: *mut sift_abi::PgList,
-    filter: *mut sift_abi::PgNode,
     push: bool,
     nworkers: i32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let ScanPaths {
+        root,
+        rel,
+        cand,
+        mode,
+        k,
+        pathkeys,
+        filter,
+        ..
+    } = *paths;
     let mut plain = *cand;
     if push || nworkers > 0 {
         plain.late_k = 0;
@@ -486,23 +500,25 @@ pub(crate) fn cheaper(
     };
     Ok(cost_of(a)? < cost_of(b)?)
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn add_scan_paths(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    cand: &ScanCand,
+pub(super) fn add_scan_paths(
+    paths: &ScanPaths<'_>,
     est: &ScanEst,
-    mode: i32,
-    k: i64,
-    pathkeys: *mut sift_abi::PgList,
-    filter: *mut sift_abi::PgNode,
     push: bool,
-    parallel: bool,
-    only_best: bool,
     best: &mut *mut sift_abi::PgNode,
     best_partial: &mut *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    let cp = scan_path(root, rel, cand, est, mode, k, pathkeys, filter, push, 0)?;
+    let ScanPaths {
+        root,
+        rel,
+        cand,
+        mode,
+        k,
+        filter,
+        parallel,
+        only_best,
+        ..
+    } = *paths;
+    let cp = scan_path(paths, est, push, 0)?;
     if cheaper(cp, *best)? {
         *best = cp;
     }
@@ -528,9 +544,7 @@ pub(crate) fn add_scan_paths(
         0
     };
     if nworkers > 0 {
-        let pcp = scan_path(
-            root, rel, cand, est, mode, k, pathkeys, filter, push, nworkers,
-        )?;
+        let pcp = scan_path(paths, est, push, nworkers)?;
         if cheaper(pcp, *best_partial)? {
             *best_partial = pcp;
         }
@@ -589,19 +603,20 @@ pub(crate) fn keyed_path(
     );
     Ok(cp)
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn unknown_query_path(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    cand: &ScanCand,
+pub(super) fn unknown_query_path(
+    paths: &ScanPaths<'_>,
     est: &ScanEst,
-    k: i64,
-    pathkeys: *mut sift_abi::PgList,
-    filter: *mut sift_abi::PgNode,
-    parallel: bool,
     best: &mut *mut sift_abi::PgNode,
     best_partial: &mut *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
+    let ScanPaths {
+        root,
+        rel,
+        cand,
+        k,
+        filter,
+        ..
+    } = *paths;
     let def = ScanEst {
         sc: scan_cost(root, rel, cand, false)?,
         fe: FilterEst {
@@ -633,34 +648,9 @@ pub(crate) fn unknown_query_path(
         w
     };
     let Some((from, to)) = win else {
-        return add_scan_paths(
-            root,
-            rel,
-            cand,
-            &def,
-            SIFT_MODE_RANKED,
-            k,
-            pathkeys,
-            filter,
-            false,
-            parallel,
-            true,
-            best,
-            best_partial,
-        );
+        return add_scan_paths(paths, &def, false, best, best_partial);
     };
-    let cp = scan_path(
-        root,
-        rel,
-        cand,
-        &def,
-        SIFT_MODE_RANKED,
-        k,
-        pathkeys,
-        filter,
-        false,
-        0,
-    )?;
+    let cp = scan_path(paths, &def, false, 0)?;
     let priv_l = node_inspect(cp).detail;
     host::attach_child(
         cp,

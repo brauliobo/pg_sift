@@ -582,7 +582,7 @@ pub(crate) fn handle_seed_ext(
                 } else {
                     0
                 };
-                let mut col: CSiftAggCol = core::mem::zeroed();
+                let mut col = CSiftAggCol::default();
                 let mut ok = false;
                 if varno == relid {
                     ok = jpg_in(138, a, v, 0, &[0, u64_pm(&mut col)])? != 0;

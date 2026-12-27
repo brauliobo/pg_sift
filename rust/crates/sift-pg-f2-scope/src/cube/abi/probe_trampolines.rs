@@ -236,7 +236,6 @@ unsafe extern "C" fn route_pr_close(arg: *mut c_void) {
         crate::f2::cube::pfree(arg);
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn indexed_probe_vt(
     lower_bound: *const c_void,
     member_at: *const c_void,
@@ -314,7 +313,6 @@ pub(crate) unsafe fn sift_f2a_cow_init_probe(
     unsafe { sift_f2a_probe_box_new(&vt, state, nmembers, nkeys, npairs, out, err) }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2a_route_init_probe(
     v: &SiftRouteViewC,
     npairs: u64,

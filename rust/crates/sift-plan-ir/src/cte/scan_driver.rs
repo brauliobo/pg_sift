@@ -569,7 +569,6 @@ fn lateral_sublink_unsafe<H: CteScanHost>(h: &mut H, sl: PgPtr) -> Result<bool, 
     lateral_body_unsafe(h, sub)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn uncond_whole_setop<H: CteScanHost>(
     h: &mut H,
     node: PgPtr,
@@ -616,7 +615,6 @@ fn uncond_whole_setop<H: CteScanHost>(
     Ok(false)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn uncond_whole_reader<H: CteScanHost>(
     h: &mut H,
     q: PgPtr,

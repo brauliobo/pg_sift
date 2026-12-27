@@ -10,12 +10,12 @@ use super::super::plan::{SiftColIn, SiftPreaggPlan};
 use super::super::soa_pack::SiftPreaggSketchSpec;
 use super::delta_merge::{sift_preagg_merge_inputs, sift_preagg_section_open};
 use super::engine_v2::{
-    CPreaggImage, CPreaggStream, MemoryContextRegisterResetCallback, MemoryContextReset,
-    MemoryContextSwitchTo, PgMcxtCallback, StreamRunHdr, bms_is_member, bms_next_member,
-    compute_plan_flags, sift_f2c_current_mem_ctx, sift_mem_allocset_create, sift_nan_next,
-    sift_part_buf_reserve, sift_preagg_budget_add_granule, sift_preagg_v2_finish_ng,
-    sift_preagg_v2_remap_images, sift_spool_budget, sift_spool_close, sift_spool_read,
-    sift_spool_rewind, sift_spool_write, sift_stat_add,
+    CPreaggImage, CPreaggStream, MemoryContextReset, MemoryContextSwitchTo, PgMcxtCallback,
+    StreamRunHdr, bms_is_member, bms_next_member, compute_plan_flags, register_reset_callback,
+    sift_f2c_current_mem_ctx, sift_mem_allocset_create, sift_nan_next, sift_part_buf_reserve,
+    sift_preagg_budget_add_granule, sift_preagg_v2_finish_ng, sift_preagg_v2_remap_images,
+    sift_spool_budget, sift_spool_close, sift_spool_read, sift_spool_rewind, sift_spool_write,
+    sift_stat_add,
 };
 #[cfg(feature = "testing")]
 use super::engine_v2::{
@@ -146,7 +146,7 @@ pub(crate) unsafe fn sift_preagg_stream_begin(
             arg: s.cast(),
             next: ptr::null_mut(),
         };
-        MemoryContextRegisterResetCallback((*s).cx, &raw mut (*s).reset_cb);
+        register_reset_callback((*s).cx, &raw mut (*s).reset_cb);
         s
     }
 }
@@ -444,7 +444,7 @@ pub(crate) unsafe fn sift_preagg_images_begin(
             arg: images.cast(),
             next: ptr::null_mut(),
         };
-        MemoryContextRegisterResetCallback(cx.cast(), &raw mut (*images).reset_cb);
+        register_reset_callback(cx.cast(), &raw mut (*images).reset_cb);
         images
     }
 }

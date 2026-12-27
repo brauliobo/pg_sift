@@ -300,7 +300,6 @@ pub fn sift_rs_maint_acct_finalize_outcome(
 pub fn sift_rs_maint_acct_take_last_yielded() -> bool {
     STEP_ACCT.with(|a| a.borrow_mut().take_last_yielded())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_maint_acct_snapshot(
     cur_wal: u64,
     phase_out: *mut u32,
@@ -414,7 +413,6 @@ pub fn sift_rs_maint_f1_in_backoff(
         backoff_limit_ms,
     )
 }
-#[allow(clippy::too_many_arguments)]
 pub fn sift_rs_maint_eval_request_worker(
     now_us: i64,
     maint_requested_at: i64,

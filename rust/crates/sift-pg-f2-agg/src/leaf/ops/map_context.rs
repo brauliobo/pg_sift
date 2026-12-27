@@ -139,7 +139,6 @@ pub(crate) unsafe fn sift_pg_map_un_emit_derive(
         .ptrs((em.cast_mut(),));
     unsafe { call_b(104, &mut a, err) };
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_map_group_update_dist<B>(
     g: *mut c_void,
     da: *const c_int,

@@ -152,7 +152,6 @@ pub(crate) unsafe fn sift_rs_f2b_cur_filter_edits(
     };
     filter_unkept_edits(ks, kopt, nkeys_filter) as u32
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_am_root_cache_get(
     loc: CRelFileLocator,
     link_blk: u32,
@@ -182,7 +181,6 @@ pub(crate) unsafe fn sift_rs_f2b_am_root_cache_get(
         true
     })
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_am_root_cache_put(
     loc: CRelFileLocator,
     link_blk: u32,

@@ -590,7 +590,7 @@ pub unsafe fn two_scope_emit_groups(
         }
         let mut keyvec: Vec<*mut CSiftVec> =
             (0..nkeys.max(1)).map(|i| (&raw mut kv_buf[i])).collect();
-        let mut dv: CSiftVec = core::mem::zeroed();
+        let mut dv = CSiftVec::default();
         let mut argvec: Vec<*mut CSiftVec> = Vec::new();
         if tp.need_dist_ent {
             dv.data = pg_alloc_aligned(

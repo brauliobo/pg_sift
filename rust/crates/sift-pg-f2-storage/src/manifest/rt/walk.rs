@@ -232,7 +232,6 @@ fn fail_walk(w: &mut CSiftF2BlockWalk, why: *const c_char) -> Result<bool, SiftE
     w.why = why;
     Ok(false)
 }
-#[allow(clippy::too_many_arguments)]
 fn walk_chain(
     w: &mut CSiftF2BlockWalk,
     kind: u32,

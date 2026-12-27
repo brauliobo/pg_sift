@@ -83,7 +83,6 @@ unsafe fn sift_r3_vac_vm_dirty_collect_try(
     *out_n = n;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn sift_r3_vac_open_part_masks_try(
     rel: *mut HostRel,
     e: *const c_void,
@@ -138,7 +137,6 @@ unsafe fn sift_r3_vac_part_desc_info(d: *const c_void, pg: &mut u64, dv: &mut u3
     let desc = unsafe { &*d.cast::<crate::f2::storage::abi::base::CPartDesc>() };
     (*pg, *dv, *nr) = (desc.part_gen, desc.dv_blk, desc.nrows);
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn sift_r3_vac_tid_hash_setup_try(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,

@@ -278,7 +278,6 @@ pub unsafe fn sift_rs_ps_window_seek(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_ps_locate(
     s: *mut RsPostStream,
     cur: *mut SiftCur,
@@ -398,7 +397,6 @@ pub unsafe fn sift_rs_ps_bmw128_ub(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_ps_list_seek(
     s: *mut RsPostStream,
     cur: *mut SiftCur,

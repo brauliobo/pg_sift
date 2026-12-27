@@ -399,7 +399,6 @@ pub unsafe fn sift_l0_hot_active(rel: *mut HostRel, part_id: u64) -> bool {
         active
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn hot_write_guarded(
     rel: *mut HostRel,
     part_id: u64,
@@ -437,7 +436,6 @@ unsafe fn hot_write_guarded(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_hot_refs(
     rel: *mut HostRel,
     part_id: u64,

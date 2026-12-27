@@ -45,7 +45,6 @@ pub unsafe fn sift_rs_del_part_may_hold(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_del_combine_recs(
     pend: *const CPendDelRec,
     npend: c_int,
@@ -92,7 +91,6 @@ pub unsafe fn sift_rs_del_combine_recs(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_del_unresolved_waiting_alloc(
     recs: *const CPendDelRec,
     n: c_int,

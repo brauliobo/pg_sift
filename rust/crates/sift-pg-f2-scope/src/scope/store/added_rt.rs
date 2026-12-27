@@ -120,7 +120,6 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_ctx(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
     sc_ptr: *mut CScopeHandle,
     rb: *const SiftScopeL2RootC,
@@ -282,7 +281,6 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_changed(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_delta_slice_cube(
     sc_ptr: *mut CScopeHandle,
     key: i64,
@@ -564,7 +562,6 @@ pub(crate) unsafe fn sift_f2b_hook_delta_em_day_presence(
     }
 }
 /* ---- 4. added_rows pure-Rust hooks ---- */
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_added_keyset_info(
     p_ptr: *const CScopeParts,
     f: *const c_void,
@@ -720,7 +717,6 @@ pub(crate) unsafe fn sift_f2b_hook_added_keys_info(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_added_top_ring_info(
     p_ptr: *const CScopeParts,
     ring: i32,

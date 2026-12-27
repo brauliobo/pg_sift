@@ -204,7 +204,6 @@ pub unsafe fn sift_vac_settle_run_c(
 pub unsafe fn sift_tbl_f2_vacuum_run_c(rel: *mut sift_abi::HostRel, ctx: *mut c_void) {
     unsafe { crate::common::tbl_pg_void(rel, || crate::f2::vacuum::sift_rs_tbl_f2_vacuum_run(ctx)) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_vac_runs_finish_rs(
     pool: *mut c_void,
     file0: *mut c_void,

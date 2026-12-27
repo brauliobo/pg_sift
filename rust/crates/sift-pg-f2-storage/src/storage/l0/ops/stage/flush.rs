@@ -322,7 +322,6 @@ pub(crate) unsafe fn sift_rs_stage_sort_dels(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_stage_find_del_run(
     dels: *const CStageDel,
     n: c_int,
@@ -366,7 +365,6 @@ pub(crate) unsafe fn sift_rs_stage_find_del_run(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_stage_build_run_recs(
     dels: *const CStageDel,
     from: c_int,

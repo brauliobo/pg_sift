@@ -101,7 +101,6 @@ pub fn add_page_plan(
 /// Computes how many `QSb` entries fit within `work_mem` when dirty segment views are opened
 /// (`prepare_fsegs` in `facet.c`). Returns `0` when no trim is needed.
 #[must_use]
-#[allow(clippy::too_many_arguments)]
 pub fn prepare_trim_keep(
     n_dirty: usize,
     nqsb: i64,

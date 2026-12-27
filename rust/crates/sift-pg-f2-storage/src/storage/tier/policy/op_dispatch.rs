@@ -182,7 +182,6 @@ pub(crate) unsafe fn sift_r3_be_head_try(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_be_get_try(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -252,7 +251,6 @@ pub(crate) unsafe fn sift_r3_be_list_try(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_be_put_empty_try(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -369,7 +367,6 @@ pub(crate) unsafe fn sift_r3_cache_read_batch_staged_try(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_pf_read_try(
     pf: *mut c_void,
     off: u64,

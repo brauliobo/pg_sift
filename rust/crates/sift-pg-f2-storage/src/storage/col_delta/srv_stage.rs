@@ -348,7 +348,6 @@ pub(crate) unsafe fn locate_published_impl(
         Ok(ok)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cdi_locate_published(
     index: *mut HostRel,
     store: *mut CSiftF2Store,

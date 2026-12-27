@@ -511,7 +511,7 @@ pub(crate) unsafe fn sift_derived_refresh(
         sift_host_derived_read_meta_snap(index, meta_buf.as_mut_ptr().cast(), &mut meta_snap);
         let mut io_snap = [0u8; 256];
         let refresh_start = sift_host_derived_now_and_io(io_snap.as_mut_ptr().cast());
-        let mut previous = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+        let mut previous = SiftDerivedLedger::default();
         let build = sift_host_derived_alloc_build();
         let base_rel = sift_host_derived_base_rel(base.cast());
         let kind = sift_host_derived_ops_kind(ops.cast());

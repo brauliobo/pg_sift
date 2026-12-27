@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 pub(crate) mod calls;
 use crate::f2::cube::abi::{
     SiftScopeL2RootC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC,

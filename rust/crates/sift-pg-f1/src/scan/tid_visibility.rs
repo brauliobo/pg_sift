@@ -310,13 +310,10 @@ impl VetCursor {
             } else {
                 blk & (SIFT_SB_PAGES as u32 - 1)
             };
-            #[allow(unused_mut)]
-            let mut allvis = !self.av.is_null() && unsafe { bit_test(self.av, bit_idx) };
+            let allvis = !self.av.is_null() && unsafe { bit_test(self.av, bit_idx) };
             self.r = sel_next(sr.bits, sr.nwords, self.hi);
             #[cfg(feature = "testing")]
-            if allvis && unsafe { sift_test_col_paranoid } {
-                allvis = false;
-            }
+            let allvis = allvis && !unsafe { sift_test_col_paranoid };
             if !allvis {
                 return Ok(true);
             }

@@ -342,7 +342,6 @@ struct HybFoldState {
     valid_bufs: Vec<[u64; SIFT_VEC_WORDS]>,
     vecs: Vec<SiftVecC>,
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_hyb_fold_begin(
     spec: *const c_void,
     g: *mut c_void,
@@ -416,7 +415,6 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_fold_cols(
         st.pub_cols.as_ptr()
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f1_hyb_fold_batch(
     state: *mut c_void,
     tid: *const u64,
@@ -588,7 +586,6 @@ pub(crate) unsafe fn sift_rs_f1_src_fill_heap(
 ) -> Result<(), SiftError> {
     unsafe { sift_cpg_src_fill_heap_rows(s, b, docs) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_src_vet(
     s: *mut c_void,
     n: c_int,
@@ -638,7 +635,6 @@ pub(crate) unsafe fn sift_rs_f1_src_vet(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_src_bridge_narrow(
     s: *mut c_void,
     n: c_int,

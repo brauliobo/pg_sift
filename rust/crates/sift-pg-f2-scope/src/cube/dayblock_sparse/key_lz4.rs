@@ -170,7 +170,6 @@ fn sparse_key_open(
     *cur_mid = i64::from(entry.month_id);
     true
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sparse_key_walk_inner(
     bytes: *const c_char,
     entry: &SiftScopeDayBlockEntryC,

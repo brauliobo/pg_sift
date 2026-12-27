@@ -56,7 +56,6 @@ pub(crate) fn sift_rs_f1_tomb_claim_eval(
         TombClaimAction::InvariantSelfDeleted => 5,
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_chain_end_step(
     del_state: c_int,
     del_hot: bool,

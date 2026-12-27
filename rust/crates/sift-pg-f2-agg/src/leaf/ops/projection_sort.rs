@@ -215,7 +215,6 @@ pub(crate) unsafe fn sift_pg_ps_order_key(
     *opf_ok_out = opfam == bf.oid0;
     true
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_ps_plan_op(
     op: c_int,
     a0: *mut c_void,

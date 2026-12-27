@@ -200,7 +200,6 @@ fn split_shifted_month_op(
     }
     Ok(None)
 }
-#[allow(clippy::too_many_arguments)]
 fn match_month_expr(
     expr: *const c_void,
     cols: &[CSiftAggCol],
@@ -284,7 +283,6 @@ fn match_month_expr(
     }
     Ok(false)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn month_expr_derive_inner(
     spec_ptr: *const CSiftAggSpec,
     derive_idx: c_int,
@@ -299,7 +297,7 @@ pub unsafe fn month_expr_derive_inner(
             return Ok(false);
         };
         let mut munit = SIFT_MUNIT_MONTH;
-        let mut date_col = CSiftAggCol::zeroed();
+        let mut date_col = CSiftAggCol::default();
         let mut iv_var = ptr::null_mut();
         let mut iv = CPgInterval {
             time: 0,
@@ -350,7 +348,6 @@ pub unsafe extern "C" fn sift_agg_month_expr_derive(
         )
     })
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn month_expr_jexpr_inner(
     spec_ptr: *const CSiftAggSpec,
     jexpr_idx: c_int,

@@ -222,7 +222,6 @@ pub unsafe fn par_fill_str_src(s_raw: *const c_void, ld_raw: *const c_void, out:
         );
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn par_fill_int_src(
     s_raw: *const c_void,
     ld_raw: *const c_void,

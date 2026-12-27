@@ -14,7 +14,6 @@ pub(crate) use crate::wire_cur::{put_var128, zig128};
 // Cube encode & decode (`cubewire.c`)
 // ---------------------------------------------------------------------------
 
-#[allow(clippy::too_many_arguments)]
 pub fn encode_leaf_body(
     out: &mut Vec<u8>,
     zflags: u16,

@@ -1,4 +1,3 @@
-#![allow(missing_debug_implementations)]
 use super::exec_emit::TwoSpoolBuf;
 use super::{
     TwoEmitGroupC, TwoScopeCollectDescC, TwoScopeDimFilterC, sift_rs_two_scope_build_flat_group,
@@ -56,19 +55,19 @@ pub(super) use crate::f2::scope::common::{SIFT_SDIM_DICT, SIFT_SDIM_INT};
 pub(super) const STWO_AGG_FACT_AVG: u32 = 4;
 pub use crate::shared::{CSiftTwoExtPlan, CSiftTwoKeyPlan};
 pub use sift_pg_agg_plan::plan::abi::unnest::{CSiftTwoAggMap, CSiftTwoCellsPlan};
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct KeySlotBind {
     pub dim: i32,
     pub is_str: bool,
 }
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct AggSlotPlan {
     pub bin_mask: u8,
     pub enum_idx: i8,
     pub need_bins: bool,
     pub is_dist_ent: bool,
 }
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub(super) struct DimFilter {
     pub(super) dim: i32,
     pub(super) pred_idx: usize,
@@ -77,6 +76,7 @@ pub(super) struct DimFilter {
     pub(super) str_missing: bool,
     pub(super) set: SiftScopeDimSetC,
 }
+#[derive(Debug)]
 pub struct TwoScopePlan {
     pub outer_spec: *const CSiftAggSpec,
     pub ext: *const CSiftTwoExtPlan,
@@ -466,7 +466,6 @@ unsafe fn collect_flat_group(
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn collect_span_cube(
     tp: &mut TwoScopePlan,
     sc: *mut sift_abi::HostScope,
@@ -544,7 +543,6 @@ unsafe fn collect_span_cube(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn collect_period(
     tp: &mut TwoScopePlan,
     sc: *mut sift_abi::HostScope,

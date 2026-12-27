@@ -39,7 +39,6 @@ struct ZoneSrc {
     zs: *const c_void,
     zone_by_leaf: *const *const SiftZone,
 }
-#[allow(clippy::too_many_arguments)]
 #[inline]
 unsafe fn sift_f2_exc_blocks_pred(
     rel: *mut HostRel,
@@ -94,7 +93,6 @@ pub(crate) unsafe fn scan_set_zones_impl(
 pub unsafe fn sift_f2_scan_set_dyn_preds(scan: *mut c_void, preds: *const c_void, npreds: c_int) {
     unsafe { sift_f2e_pg_scan_set_dyn_preds(scan, preds, npreds) };
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn table_range_admits(
     rel: *mut HostRel,
     pin: *mut c_void,
@@ -226,7 +224,6 @@ fn read_zone(src: &ZoneSrc, leaf: c_int, g: u32, out: &mut SiftZone) -> bool {
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn zone_admits(
     src: &ZoneSrc,
     schema: *const SiftColSchema,
@@ -359,7 +356,6 @@ unsafe fn zone_admits(
         !z.any || z.nkids == 0
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_zone_admits(
     rel: *mut HostRel,
     schema: *const SiftColSchema,
@@ -424,7 +420,6 @@ pub unsafe fn sift_f2_zones_leaves(s: *const sift_abi::HostF2Scan, leaves: *mut 
         sift_f2_prune_leaves(zones, nzones, leaves);
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn any_zone_excludes(
     src: &ZoneSrc,
     schema: *const SiftColSchema,
@@ -453,7 +448,6 @@ unsafe fn any_zone_excludes(
     }
     false
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_zones_exclude(
     rel: *mut HostRel,
     s: *const sift_abi::HostF2Scan,

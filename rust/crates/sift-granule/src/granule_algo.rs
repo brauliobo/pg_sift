@@ -253,7 +253,6 @@ pub fn assign_dict_row_codes(
 
 /// Builds sparse (nullable) array layout prefix sums from decoded non-null `vals`
 /// and 8-byte-padded validity bitmap bytes `validity_bytes`.
-#[allow(clippy::too_many_arguments)]
 pub fn array_layout_from_sparse_vals(
     vals: &[i64],
     validity_bytes: &[u8],

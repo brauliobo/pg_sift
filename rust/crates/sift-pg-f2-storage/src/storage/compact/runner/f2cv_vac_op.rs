@@ -73,12 +73,8 @@ unsafe fn sift_manifest_read_parts(
 pub(crate) fn sift_f2st_phase_visit(which: c_int) {
     unsafe { crate::f2::storage::abi::sift_f2st_phase_visit(which) };
 }
-#[allow(non_snake_case)]
-#[inline]
-unsafe fn initStringInfo(si: *mut c_void) {
-    unsafe { crate::pg::externs::initStringInfo(si) };
-}
 pub use crate::f2::storage::root::rel::meta_ops::sift_col_meta_read;
+use crate::pg::externs::initStringInfo;
 #[inline]
 unsafe fn sift_put_cc_ints(
     si: *mut c_void,
@@ -470,7 +466,6 @@ pub(crate) unsafe fn sift_f2v_settle_log_before(
     }
 }
 #[cfg(feature = "testing")]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2v_settle_log_after(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,

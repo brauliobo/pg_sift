@@ -173,7 +173,6 @@ pub unsafe fn sift_rs_bw_free_entries(ptr: *mut SiftPartitionEntry, n: i32) {
         let _ = unsafe { Vec::from_raw_parts(ptr, len, len) };
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_bw_walk_partlist(
     rel: *mut HostRel,
     emit_ctx: *mut c_void,
@@ -204,7 +203,6 @@ pub unsafe fn sift_rs_bw_walk_partlist(
     finish_walk_blks(emit_ctx, list_kind, blks, res, ok_dst, why_dst);
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_bw_read_tail(
     rel: *mut HostRel,
     blk: u32,
@@ -240,7 +238,6 @@ pub unsafe fn sift_rs_bw_read_tail(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_bw_walk_journal(
     rel: *mut HostRel,
     emit_ctx: *mut c_void,
@@ -291,7 +288,6 @@ pub unsafe extern "C" fn sift_rs_f2_check_page_expect(
         Err(false) => 2,
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_validate_store_meta(
     page: *const u8,
     am_kind: u16,

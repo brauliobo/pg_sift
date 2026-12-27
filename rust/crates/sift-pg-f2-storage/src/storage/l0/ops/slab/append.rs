@@ -269,7 +269,6 @@ impl Drop for EncodedBatchesGuard {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_slab_append(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
@@ -507,7 +506,6 @@ pub unsafe fn sift_r3_l0_slab_append_deleting(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_slab_publish(
     rel: *mut sift_abi::HostRel,
     part_id: u64,

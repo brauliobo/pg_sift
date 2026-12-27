@@ -321,7 +321,6 @@ pub const fn classify_unconnected(
 }
 
 /// Returns the static blocker reason slug (`sift_maint_blocker_reason`).
-#[allow(clippy::too_many_arguments)]
 pub const fn maint_blocker_slug(
     max_workers: i32,
     has_table: bool,
@@ -392,7 +391,6 @@ pub const fn f1_in_kind_backoff(
 
 /// Evaluates whether `sift_maint_request_worker` should start a worker or schedule a retry.
 /// Returns `(should_start, retry_at_us)` (`retry_at_us == 0` if no retry should be scheduled).
-#[allow(clippy::too_many_arguments)]
 pub const fn eval_request_worker(
     now_us: i64,
     maint_requested_at: i64,

@@ -427,7 +427,6 @@ pub fn make_bool_expr(boolop: i32, args: *mut c_void, loc: i32) -> Result<*mut c
     r.i32s[1] = loc;
     Ok(r.execute()?.arg0)
 }
-#[allow(clippy::too_many_arguments)]
 pub fn make_opclause(
     opno: u32,
     resulttype: u32,

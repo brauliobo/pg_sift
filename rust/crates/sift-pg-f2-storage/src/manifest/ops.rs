@@ -182,7 +182,6 @@ fn prefix_rel_err(rel_name: *const c_char, err: SiftError) -> SiftError {
         other => other,
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_mf_split_entry(
     rel_name: *const c_char,
     ent: *mut SiftPartitionEntry,

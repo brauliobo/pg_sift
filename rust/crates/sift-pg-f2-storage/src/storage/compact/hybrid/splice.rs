@@ -658,7 +658,6 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_hyb_derived_list_assemble(
     hdr: *const [u8; 168],
     n_out: u16,

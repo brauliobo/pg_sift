@@ -295,7 +295,6 @@ impl TieredSetCore {
         true
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn promote_slab_to_gflat(
         &mut self,
         budget: u64,
@@ -382,7 +381,6 @@ impl TieredSetCore {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn grow_bitset(
         &mut self,
         acc: &mut TieredAcc,

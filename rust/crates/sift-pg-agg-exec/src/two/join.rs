@@ -68,7 +68,6 @@ pub unsafe fn sift_rs_two_partition_arm_cohorts(
         ) as c_int
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_two_pair_elem_check(
     leaves0: *const c_int,
     n0: c_int,

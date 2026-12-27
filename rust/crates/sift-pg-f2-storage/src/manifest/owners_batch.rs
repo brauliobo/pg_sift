@@ -30,7 +30,6 @@ pub struct CRsSourceState {
     pub _pad2: u32,
     pub deltas: [SourceDeltaInfo; SIFT_PARTLIST_DELTA_MAX_DEPTH + 4],
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_mf_source_next(
     rel: *mut sift_abi::HostRel,
     entry: *const SiftPartitionEntry,

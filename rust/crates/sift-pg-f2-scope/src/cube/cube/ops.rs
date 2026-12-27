@@ -144,7 +144,6 @@ pub(crate) unsafe fn sift_scube_distinct(a: *const SiftScopeCubeAccC, d: u32) ->
     }
     n
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn dim_note_row_checked(
     s: *const SiftScopeShapeC,
     d_ptr: *mut SiftScopeDimC,

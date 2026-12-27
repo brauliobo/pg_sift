@@ -33,7 +33,7 @@ pub(crate) unsafe fn sift_f2b_hook_dv_entry_rows(
 ) {
     unsafe {
         let e = &*e_ptr;
-        let mut r: SiftScopeRowsFullC = core::mem::zeroed();
+        let mut r = SiftScopeRowsFullC::default();
         r.n = e.nrows;
         r.member = e.member;
         r.time = e.time;
@@ -134,12 +134,12 @@ pub(crate) unsafe fn sift_f2b_hook_dv_apply_granule(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut prior: SiftScopeRowsFullC = core::mem::zeroed();
+        let mut prior = SiftScopeRowsFullC::default();
         if !prefix.is_null() {
             sift_rs_f2b_dv_entry_rows(prefix, (&raw mut prior).cast());
         }
         let p = &*p_ptr;
-        let mut r: SiftScopeRowsFullC = core::mem::zeroed();
+        let mut r = SiftScopeRowsFullC::default();
         r.want_filter = p.meta_excl_covered;
         r.has_need = true;
         r.need = ptr::read((&raw const need).cast::<SiftScopeNeedMaskC>());
@@ -206,7 +206,6 @@ pub(crate) unsafe fn sift_f2b_hook_slot_dirty_run(
         sift_pg_over_slot_excl(p_ptr, s_ptr, dirty_out, err)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_gone_state(
     p_ptr: *const CScopeParts,
     ad: &mut bool,
@@ -419,7 +418,6 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_begin(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_gone_materialize_gran(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     rowset: *mut c_void,
@@ -437,7 +435,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_gran(
         crate::try_status!(sift_pg_over_slot_part(p_ptr, s_ptr, &mut part, err));
         let mut gcx = ptr::null_mut();
         crate::try_status!(sift_pg_over_gcx_reset(p_ptr, &mut gcx, err));
-        let mut r: SiftScopeRowsFullC = core::mem::zeroed();
+        let mut r = SiftScopeRowsFullC::default();
         r.want_filter = p.meta_excl_covered;
         let g_old = sift_pg_mcxt_switch(gcx);
         let (mut saved_rp, mut saved_mask) = (ptr::null_mut(), 0u8);

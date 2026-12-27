@@ -400,7 +400,6 @@ pub fn sort_out_idx_entries(entries: &mut [OutIdxEntry]) {
 }
 
 /// Assembles a complete `SiftTransformRoot` section (`sift_transform_write_root_part_merged`).
-#[allow(clippy::too_many_arguments)]
 pub fn build_root_part_wire(
     gen_val: u64,
     next_seq: u64,

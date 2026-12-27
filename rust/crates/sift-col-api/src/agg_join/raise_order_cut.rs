@@ -362,7 +362,6 @@ pub(crate) fn star_filter_covers_cut<H: JoinHost>(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn fact_cut_params<H: JoinHost>(
     h: &H,
     root: u64,

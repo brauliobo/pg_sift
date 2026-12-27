@@ -172,7 +172,6 @@ pub unsafe fn sift_r3_rows_text_datum(
     }
     st
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_rows_key_datum(
     spec: *const CSiftAggSpec,
     base_typid: u32,
@@ -265,7 +264,6 @@ pub unsafe fn sift_r3_th_exec_proc_node(
 pub unsafe fn sift_r3_th_plan_rows(ps: *const c_void) -> f64 {
     f64::from_bits(unsafe { leaf_q(LQ_TH_PLAN_ROWS, ps, ptr::null(), 0) })
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_th_eval_spine_row(
     h: *mut CTwoHash,
     slot: *mut HostSlot,
@@ -426,7 +424,6 @@ pub unsafe fn sift_r3_th_spill_rewind(sp: *mut c_void, p: u32, err: *mut SiftErr
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_th_spill_get(
     sp: *mut c_void,
     p: u32,

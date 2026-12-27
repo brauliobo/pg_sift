@@ -40,7 +40,6 @@ use crate::preagg::derived::refresh::{
     sift_derived_step_post_refresh,
 };
 use core::ffi::c_int;
-use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -63,7 +62,7 @@ unsafe fn derived_needs_refresh_impl(
         let mut meta_buf = [0u8; 512];
         let mut meta_snap = CRefreshMetaSnap::default();
         sift_host_derived_read_meta_snap(index, meta_buf.as_mut_ptr().cast(), &mut meta_snap);
-        let mut ledger = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+        let mut ledger = SiftDerivedLedger::default();
         sift_derived_ledger_read(index, meta_buf.as_ptr().cast(), &mut ledger, true);
         sift_horizon_read_unguard(index, guarded);
         let by_state = sift_derived_needs_by_state(
@@ -106,7 +105,7 @@ unsafe fn derived_needs_refresh_impl(
             let epochs_ok =
                 derived_epochs_sufficient(index, ops, meta_buf.as_ptr().cast(), &ledger);
             if epochs_ok {
-                let mut check = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+                let mut check = SiftDerivedLedger::default();
                 if sift_derived_track_col_delta(ops) {
                     sift_host_derived_plan_hydrate(base_rel, &mut plan);
                 }

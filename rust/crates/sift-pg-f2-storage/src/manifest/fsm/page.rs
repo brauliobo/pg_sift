@@ -121,7 +121,6 @@ pub unsafe fn sift_rs_fsm_release_mvcc_in(
     }
     append_mvcc_release_in_buf(root_buf, head_buf, &ranges, safexid)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_apply_promoted(
     meta: *mut SiftFsmMetaPageData,
     v2: *mut SiftFsmRootV2,
@@ -147,7 +146,6 @@ pub unsafe fn sift_rs_fsm_apply_promoted(
         apply_promoted_to_root(&mut *meta, &mut *v2, q, &sl, &blks);
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_index_slabs(
     slabs: *mut *mut SiftFsmSlab,
     on: *mut i32,

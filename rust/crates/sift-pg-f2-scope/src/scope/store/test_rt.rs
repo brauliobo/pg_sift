@@ -712,7 +712,7 @@ unsafe fn open_store_and_cfg(
 ) -> (*mut sift_pg_table::types::CSiftF2Store, CScopeCfgFull) {
     unsafe {
         let mut store = ptr::null_mut();
-        let mut cfg: CScopeCfgFull = core::mem::zeroed();
+        let mut cfg = CScopeCfgFull::default();
         {
             pg_rs_call(storage.base.cast(), |eb| {
                 sift_pg_f2_store_open(storage.base.cast(), &mut store, eb)

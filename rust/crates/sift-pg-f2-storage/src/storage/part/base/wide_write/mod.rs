@@ -133,7 +133,7 @@ impl WideStreamWriter {
                 && crate::c::sift_host_colz_available(SIFT_CC_ALG_LZ4)
             {
                 let clen = crate::f2::storage::abi::granule_gp::host_colz_compress(
-                    SIFT_CC_ALG_LZ4 as c_int,
+                    i32::from(SIFT_CC_ALG_LZ4),
                     1,
                     self.raw_buf.as_ptr().cast(),
                     self.raw_buf.len(),

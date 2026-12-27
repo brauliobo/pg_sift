@@ -56,7 +56,7 @@ use crate::shared::{
     SiftPreaggCubeDesc, SiftPreaggGroupHdr, SiftPreaggMeasure,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PCUBE_ELEM_ENUM};
@@ -423,7 +423,7 @@ pub unsafe fn sift_rs_test_preagg_contrib_tree_state(
         let vals = core::slice::from_raw_parts_mut(vals_out, 7);
         vals.fill(0);
         let meta = sift_col_meta_read(rel);
-        let mut ledger = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+        let mut ledger = SiftDerivedLedger::default();
         sift_derived_ledger_read(rel, (&raw const meta).cast(), &mut ledger, false);
         for r in sift_pg_base::guard::opt_slice(ledger.records, ledger.n as usize) {
             let is_contrib = (r.link.flags & SIFT_DERIVED_CONTRIB_NODE) != 0;
@@ -457,7 +457,7 @@ pub unsafe fn sift_rs_test_derived_granule_coverage(
         let vals = core::slice::from_raw_parts_mut(vals_out, 6);
         vals.fill(0);
         let meta = sift_col_meta_read(rel);
-        let mut ledger = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+        let mut ledger = SiftDerivedLedger::default();
         sift_derived_ledger_read(rel, (&raw const meta).cast(), &mut ledger, false);
         let mut max_end = 0u32;
         for r in sift_pg_base::guard::opt_slice(ledger.records, ledger.n as usize) {

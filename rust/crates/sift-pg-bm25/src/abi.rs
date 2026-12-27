@@ -22,9 +22,9 @@ pub struct SiftAnalyzerConfig {
     pub keyword: bool,
     pub hash: u32,
 }
-impl SiftAnalyzerConfig {
+impl Default for SiftAnalyzerConfig {
     #[inline]
-    pub const fn zeroed() -> Self {
+    fn default() -> Self {
         Self {
             case_fold: false,
             accent_fold: false,

@@ -150,7 +150,6 @@ pub fn rewrite_pass_at(idx: usize) -> Option<RewritePassDesc> {
 }
 
 /// Applies the role flags of a successful rewrite pass (`src/agg/plan/cte_rewrite.c`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn rewrite_apply_role(
     pass_id: u8,

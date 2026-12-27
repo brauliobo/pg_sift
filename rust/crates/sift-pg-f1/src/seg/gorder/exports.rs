@@ -437,7 +437,6 @@ pub unsafe fn sift_rs_seg_gord_seek_before(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_seg_gord_pos_head(
     seg: *mut SiftColSegmentC,
     g: *mut GOrdLeafC,

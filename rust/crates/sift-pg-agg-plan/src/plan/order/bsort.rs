@@ -300,7 +300,6 @@ pub unsafe extern "C" fn sift_bsort_bytes_cmp(
     };
     bsort_bytes_cmp_slices(sa, ak0, sb, bk0)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_bsort_begin_raw(
     parent: *mut c_void,
     budget: u64,

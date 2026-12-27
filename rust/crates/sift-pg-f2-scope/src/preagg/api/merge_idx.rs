@@ -80,7 +80,7 @@ use crate::preagg::derived::abi::{
 use crate::preagg::derived::budget::sift_derived_progress_copied;
 use crate::shared::{CSiftCompactLineageView, SiftPartDesc};
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 use sift_pg_core::sys::runtime::spool::{
@@ -270,7 +270,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
                 || keeps_facts
                 || any_part_partials);
         let keep_pp = want_pp && can_rollup && slot_base == desc.ngranules;
-        let mut record = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+        let mut record = SiftDerivedRecord::default();
         record.link.src_gen = desc.part_gen;
         record.part.level = desc.level;
         if rows != desc.nrows
@@ -311,7 +311,6 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_preagg_global_merge(
     index: *mut sift_abi::HostRel,
     spec: *const CPreaggIndexSpec,
@@ -364,7 +363,7 @@ pub unsafe fn sift_preagg_global_merge(
                 MemoryContextSwitchTo(batch.cast());
                 sift_host_preagg_mem_commit(batch, charge);
                 for i in 0..(n as usize) {
-                    let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+                    let mut item = SiftDerivedRecord::default();
                     if !runs.is_null() {
                         parts[i] = sift_preagg_read_run(index, runs, ncols, &mut rows[i]).cast();
                     } else if !prior.is_null() && start == 0 && i == 0 {

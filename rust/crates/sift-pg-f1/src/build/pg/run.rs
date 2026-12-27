@@ -284,7 +284,6 @@ unsafe fn heap_tuples_est(heap: *mut HostRel, pages: u32) -> Result<f64, SiftErr
         0.0
     })
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn colb_alloc(
     index: *mut HostRel,
     wt: *mut c_void,
@@ -450,7 +449,6 @@ unsafe fn colb_alloc(
         }))
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn colb_begin(
     index: *mut HostRel,
     wt: *mut c_void,

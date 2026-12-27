@@ -445,7 +445,6 @@ unsafe fn ends_collect(
         ent
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cgord_build(
     src: *mut c_void,
     read_fn: SiftEntSrcReadFn,

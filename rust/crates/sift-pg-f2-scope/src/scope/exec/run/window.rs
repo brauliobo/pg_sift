@@ -40,7 +40,6 @@ pub struct ScopeKeyListOut {
     pub kr_vals: Vec<*mut Datum>,
     pub kr_nulls: Vec<*mut bool>,
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn scope_key_list(
     key_es: *mut c_void,
     key_type: Oid,
@@ -291,7 +290,6 @@ fn finish_conv_bound(
     let (v, val, clr) = eval_tz_to_ts_dst(t, 1, 0, 0, 0, strat, upper);
     finish_dst_bound(v, val, clr, out, hi_max)
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn eval_bound(
     ec: *mut c_void,
     coltype: Oid,
@@ -539,7 +537,6 @@ pub unsafe fn date_utc_bucket_safe(
         Ok(ovf0 == 0 && ovf1 == 0 && check_date_utc_bucket_safe(grain, bucket, t0, t1))
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn month_window(
     ec: *mut c_void,
     spec: &CScopeSpec,

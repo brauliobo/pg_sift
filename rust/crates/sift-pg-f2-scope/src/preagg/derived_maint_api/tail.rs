@@ -59,7 +59,7 @@ use crate::preagg::derived::sched_tail::{
     sift_derived_tail_cut_precheck,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -123,9 +123,9 @@ unsafe fn live_tail_part(
         let pn = (*previous).n;
         let rgens = if pn > 0 {
             let p = host_alloc_bytes((pn as usize) * size_of::<u64>(), false).cast::<u64>();
-            let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
+            let mut item = SiftDerivedRecord::default();
             for i in 0..pn {
-                let r = sift_derived_get(previous, i, item.as_mut_ptr());
+                let r = sift_derived_get(previous, i, &raw mut item);
                 p.add(i as usize).write((*r).link.derived_gen);
             }
             p
@@ -150,8 +150,8 @@ unsafe fn live_tail_part(
             return ptr::null();
         }
         if act == 2 {
-            let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
-            let rec = sift_derived_get(previous, rec_idx, item.as_mut_ptr());
+            let mut item = SiftDerivedRecord::default();
+            let rec = sift_derived_get(previous, rec_idx, &raw mut item);
             let part = sift_host_derived_open_part_rec(index, rec);
             let mut pi = CPartTailInfo::default();
             sift_host_derived_part_tail_info(part.cast(), &mut pi);
@@ -331,7 +331,6 @@ pub(crate) unsafe fn sift_derived_tail_cut(
         ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn alloc_u32_triples(np: usize) -> [*mut u32; 3] {
     if np == 0 {
         return [ptr::null_mut(); 3];

@@ -101,7 +101,6 @@ unsafe fn stored_rec_and_budget_rs(
         if rej2 { 2 } else { 1 }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn classify_date_span_rs(
     unaligned_date_span: bool,
     o: *const CSiftF2GranOffer,
@@ -163,7 +162,6 @@ pub(crate) unsafe fn classify_date_span_rs(
         *try_combine_out = dec.try_combine;
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn try_combine_month_day_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,

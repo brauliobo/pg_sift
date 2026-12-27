@@ -234,7 +234,6 @@ fn decode_list_restarts(raw: &[u8], count: usize) -> Vec<SiftListRestart> {
     }
     out
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tf_list_seek(
     pos_io: &mut sift_bm25::posting::tf::CTfPos,
     r: u32,
@@ -311,7 +310,6 @@ pub(crate) unsafe fn sift_rs_tf_grouped_block_seek(
         Err(_) => false,
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_list_restart_seek(
     list_restarts: *const u8,
     nlist_restart: u32,

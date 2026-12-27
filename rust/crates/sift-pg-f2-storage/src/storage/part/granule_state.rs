@@ -209,7 +209,6 @@ pub unsafe fn sift_granule_state_find(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_state_serialize_cols(
     entries: *const GranuleState,
     count: u32,

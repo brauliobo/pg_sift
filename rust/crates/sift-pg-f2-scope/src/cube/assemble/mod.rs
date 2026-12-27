@@ -100,7 +100,6 @@ pub(super) unsafe fn peek_merge_step(
         ))
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn join_key_plain(
     dst: *mut SiftEmitStreamState,
     job: *mut crate::cube::abi::RustRefreshJob,

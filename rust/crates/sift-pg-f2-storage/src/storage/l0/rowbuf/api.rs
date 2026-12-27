@@ -77,7 +77,7 @@ pub unsafe fn sift_rowbuf_add_granule(
     code_map: *const CCodeMap,
 ) {
     unsafe {
-        let nrows = (*(*v).hdr).nrows as c_int;
+        let nrows = i32::from((*(*v).hdr).nrows);
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
             sift_r3_rowbuf_add_granule_ex(
                 rb,

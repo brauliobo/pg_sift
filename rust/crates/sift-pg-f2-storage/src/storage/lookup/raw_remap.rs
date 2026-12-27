@@ -152,7 +152,6 @@ unsafe fn sift_r3_raw_cache_probe_try(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 #[inline]
 unsafe fn sift_r3_raw_intern_try(
     cb: RawInternFn,

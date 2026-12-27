@@ -137,7 +137,7 @@ fn fold_mstats_col(
     total_rows: u64,
 ) -> bool {
     unsafe {
-        let mut merged_ndv = SiftMStatsNdv::zeroed();
+        let mut merged_ndv = SiftMStatsNdv::default();
         let (mut has_ndv, mut is_hash, mut single_exact) = (false, false, false);
         let (mut single_est_ndv, mut n_ms, mut rep_total) = (0u32, 0usize, 0.0f64);
         let mut mvs = [MvAcc::default(); CARD_MCV_CAPACITY * 4];
@@ -169,7 +169,7 @@ fn fold_mstats_col(
             if (mc.flags & SIFT_MCOL_IS_HASH) != 0 {
                 is_hash = true;
             }
-            let mut ndv = SiftMStatsNdv::zeroed();
+            let mut ndv = SiftMStatsNdv::default();
             if sift_mstats_col_ndv(&s.ms, col, &mut ndv) {
                 sift_mstats_ndv_merge(&mut merged_ndv, &ndv);
                 has_ndv = true;
@@ -366,7 +366,7 @@ pub(crate) unsafe fn card_fold_mstats_joints_impl(
             slice::from_raw_parts(srcs, nparts as usize)
         };
         let out_slice = slice::from_raw_parts_mut(out, SIFT_CARD_JOINT_MAX);
-        let mut jndvs = [SiftMStatsNdv::zeroed(); SIFT_CARD_JOINT_MAX];
+        let mut jndvs = [SiftMStatsNdv::default(); SIFT_CARD_JOINT_MAX];
         let mut nj = 0usize;
         for s in src_slice {
             if !s.has_ms {
@@ -374,7 +374,7 @@ pub(crate) unsafe fn card_fold_mstats_joints_impl(
             }
             for j in 0..s.ms.hdr.njoints {
                 let mj = sift_mstats_joint_get(&s.ms, c_int::from(j));
-                let mut sketch = SiftMStatsNdv::zeroed();
+                let mut sketch = SiftMStatsNdv::default();
                 let mut la = col_to_leaf(s, ncols, i32::from(mj.col_a));
                 let mut lb = col_to_leaf(s, ncols, i32::from(mj.col_b));
                 if la < 0 || lb < 0 || la == lb {

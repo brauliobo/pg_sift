@@ -34,7 +34,6 @@ pub struct JoinPlanHeader {
 
 /// Decodes the serialized `ints` plan list from `join_begin` into header + key/output arrays.
 /// Returns `Some(JoinPlanHeader)` on valid input, or `None` if malformed.
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn decode_join_plan_ints(
     ints: &[i32],

@@ -197,7 +197,7 @@ fn two_inner_raises(inner: &CSiftAggSpec, skip_derive_mask: u32) -> Result<bool,
                 expr: ptr::null_mut(),
                 restype: 0,
                 nin: 0,
-                col: [CSiftAggCol::zeroed(); SIFT_AGG_MAX_COLS],
+                col: [CSiftAggCol::default(); SIFT_AGG_MAX_COLS],
             };
             pgexpr_item(inner, &inner.derive[k], &mut it)?;
             if !cells_pgexpr_ok_inner(it.expr)? {
@@ -274,7 +274,6 @@ fn two_bin_op_of(opno: u32, swapped: bool) -> Result<Option<u8>, SiftError> {
         Ok(None)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn two_bin_atom(
     n: *const c_void,
     sub_tlist: *const c_void,
@@ -437,7 +436,6 @@ pub fn month_key_ok(spec: *const CSiftAggSpec, key_idx: c_int) -> Result<bool, S
     r.arg0 = spec.cast_mut().cast();
     Ok(r.execute()?.u64s[0] != 0)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn two_inner_ok(
     inner_ptr: *const CSiftAggSpec,
     unused_left_dim: c_int,
@@ -504,7 +502,7 @@ pub unsafe fn two_inner_ok(
                     return Ok(false);
                 }
                 let mut munit = SIFT_MUNIT_MONTH;
-                let mut date_col = CSiftAggCol::zeroed();
+                let mut date_col = CSiftAggCol::default();
                 let mut iv_pay = -1;
                 let mut const_iv = CPgInterval {
                     time: 0,

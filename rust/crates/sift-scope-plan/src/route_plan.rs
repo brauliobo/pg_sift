@@ -143,7 +143,6 @@ impl RouteMemoCaches {
         Self::default()
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn get_share(
         &mut self,
         cache_epoch: u64,

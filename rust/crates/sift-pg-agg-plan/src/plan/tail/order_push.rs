@@ -66,7 +66,6 @@ fn update_setop_cols(n: u64, cols: u64) -> Result<(), SiftError> {
     update_setop_cols(s0[1], cols)?;
     update_setop_cols(s0[2], cols)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn shared_reduce_build_impl(
     a: u64,
     b: u64,

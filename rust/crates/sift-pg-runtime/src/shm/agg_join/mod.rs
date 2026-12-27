@@ -7,7 +7,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_api::agg_join::host::JoinHost;
 use sift_col_api::agg_join::run_entry;
 use sift_host::SiftError;
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn invoke_ext(
     cb: PgExtCb,
     ctx: *mut c_void,

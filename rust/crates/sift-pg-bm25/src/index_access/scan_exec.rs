@@ -324,7 +324,6 @@ pub(crate) unsafe fn cscan_start_op_rs(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_dsm_op_rs(
     op: c_int,
     node: *mut c_void,
@@ -472,7 +471,6 @@ pub(crate) unsafe fn cscan_vis_filter_page_rs(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_rank_next_rs(
     pg_handles: *mut c_void,
     late: bool,

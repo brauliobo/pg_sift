@@ -74,7 +74,7 @@ pub struct CPreaggImage {
 unsafe extern "C" {
     pub(super) static sift_nan_next: [u8; 8];
 }
-pub(super) use crate::f2::preagg::api::delta_merge::MemoryContextRegisterResetCallback;
+pub(super) use crate::f2::preagg::api::delta_merge::register_reset_callback;
 pub(super) use crate::f2::preagg::api::delta_merge::sift_mem_allocset_create;
 pub(super) use crate::f2::preagg::common::{MemoryContextReset, bms_is_member, bms_next_member};
 pub(super) use sift_pg_core::sys::runtime::spool::{
@@ -396,7 +396,6 @@ pub(crate) unsafe fn sift_preagg_v2_remap_images(
     }
     fits
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_v2_copy_granule(
     b: *mut CPreaggBuild,
     rel: *mut sift_abi::HostRel,

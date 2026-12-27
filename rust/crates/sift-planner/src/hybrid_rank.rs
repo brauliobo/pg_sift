@@ -324,7 +324,6 @@ pub(crate) fn first_rel_store<'a>(
     Some((index_id, store))
 }
 
-#[allow(clippy::too_many_arguments)]
 fn collect_covered_order_atts(
     ir: &QueryIr,
     rel_rti: u32,

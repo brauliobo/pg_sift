@@ -20,7 +20,7 @@ pub unsafe extern "C" fn sift_mstats_begin(ncols: u16) -> *mut SiftMStatsBuilder
     for c in 0..usize::from(ncols) {
         let hist = Kll::with_seed(KLL_K_DEFAULT, c as u64).unwrap_or_default();
         cols.push(MColAcc {
-            ndv: SiftMStatsNdv::zeroed(),
+            ndv: SiftMStatsNdv::default(),
             ss: [SsSlot::default(); SS_CAP],
             ss_ht: [0u8; SS_HT_LEN],
             ss_min_val: 0,
@@ -409,7 +409,7 @@ pub unsafe extern "C" fn sift_mstats_merge(
         for msi in &ms {
             for j in 0..usize::from(msi.hdr.njoints) {
                 let mj = sift_mstats_joint_get(msi, j as i32);
-                let mut jndv = SiftMStatsNdv::zeroed();
+                let mut jndv = SiftMStatsNdv::default();
                 if !sift_mstats_joint_ndv(msi, j as i32, &mut jndv) {
                     continue;
                 }
@@ -429,7 +429,7 @@ pub unsafe extern "C" fn sift_mstats_merge(
                             ndv_off: 0,
                             pad: 0,
                         });
-                        joint_ndvs.push(SiftMStatsNdv::zeroed());
+                        joint_ndvs.push(SiftMStatsNdv::default());
                         joints.len() - 1
                     }
                 };
@@ -440,7 +440,7 @@ pub unsafe extern "C" fn sift_mstats_merge(
             + nc * core::mem::size_of::<SiftMStatsCol>()
             + joints.len() * core::mem::size_of::<SiftMStatsJoint>();
         let mut cols = vec![SiftMStatsCol::default(); nc];
-        let mut col_ndvs = vec![SiftMStatsNdv::zeroed(); nc];
+        let mut col_ndvs = vec![SiftMStatsNdv::default(); nc];
         let mut col_mcvs = vec![Vec::new(); nc];
         let mut col_hists = vec![[0i64; SIFT_MSTATS_HIST_BINS + 1]; nc];
         for c in 0..nc {
@@ -455,7 +455,7 @@ pub unsafe extern "C" fn sift_mstats_merge(
                 if (mc.flags & SIFT_MCOL_IS_HASH) != 0 {
                     is_hash = true;
                 }
-                let mut ndv = SiftMStatsNdv::zeroed();
+                let mut ndv = SiftMStatsNdv::default();
                 if sift_mstats_col_ndv(msi, c as i32, &mut ndv) {
                     sift_mstats_ndv_merge(&mut col_ndvs[c], &ndv);
                     has_ndv = true;

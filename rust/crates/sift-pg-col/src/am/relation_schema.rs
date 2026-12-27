@@ -54,7 +54,7 @@ pub(super) unsafe fn build_rel_with_inner(
         let r_ptr: *mut CSiftColRel = alloc_arr(mcxt.cast(), 1, true, err)?;
         let r = &mut *r_ptr;
         let info = cm_rel_info(index);
-        let (desc, natts) = (info.desc, info.natts as c_int);
+        let (desc, natts) = (info.desc, i32::from(info.natts));
         let ops = crate::common::col_ops_for_index(index, err)?;
         let format_flags = access::sift_cm_format_flags(ops as *mut c_void);
         let (infer_paths, mut mlc_res) = (format_flags.infer_paths, 0i64);
@@ -64,7 +64,7 @@ pub(super) unsafe fn build_rel_with_inner(
         let defs: *mut SiftColDef = (alloc_arr(mcxt.cast(), max_leaves as usize, true, err))?;
         r.hdr_ops = ops;
         r.natts = natts;
-        r.nkeyatts = info.nkeys as c_int;
+        r.nkeyatts = i32::from(info.nkeys);
         let slots = (natts + 1) as usize;
         r.attlen = alloc_arr(mcxt.cast(), slots, false, err)?;
         r.attbyval = alloc_arr(mcxt.cast(), slots, false, err)?;

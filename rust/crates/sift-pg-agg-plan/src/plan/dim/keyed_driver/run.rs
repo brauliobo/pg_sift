@@ -228,7 +228,6 @@ fn keyed_probe_run(
         Ok(ri.ptr_a)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub fn keyed_close_run(
     k: *mut c_void,
     shm_active: bool,

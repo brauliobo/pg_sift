@@ -206,7 +206,6 @@ pub fn plan_scope(ir: &QueryIr, catalog: &StoreCatalogSnapshot) -> ScopePlanChoi
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn plan_routed_scan(
     ir: &QueryIr,
     m: &ScopeMatch,

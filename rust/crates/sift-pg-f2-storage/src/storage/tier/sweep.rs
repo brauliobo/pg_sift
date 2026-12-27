@@ -185,7 +185,6 @@ pub(crate) unsafe fn sift_rs_tier_mark_exists(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_tier_sweep_key(
     be: *mut CTierBackend,
     scope: u64,

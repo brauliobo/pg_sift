@@ -334,7 +334,6 @@ pub fn plan_contrib_level_buckets(
 }
 
 /// Checks whether a previous contrib node matches a bucket's exact children & bounds.
-#[allow(clippy::too_many_arguments)]
 pub fn prev_node_matches_bucket(
     prev_nchildren: u32,
     prev_lo: u64,

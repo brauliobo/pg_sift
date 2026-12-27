@@ -180,7 +180,6 @@ unsafe fn f2as_dyn_member_var(
     }
     true
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn f2as_dyn_extract_int(
     spec: *const c_void,
     host_rf: &SiftF2AsPgReq,

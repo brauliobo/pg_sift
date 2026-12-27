@@ -1,4 +1,3 @@
-#![allow(missing_debug_implementations)]
 use core::ffi::{c_char, c_int, c_void};
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggCol, CSiftAggSpec};
 pub const SCOPE_LAYOUT_MEAS: usize = 128;
@@ -45,7 +44,7 @@ pub struct CSiftScopeLayoutListCube {
 }
 /// C-ABI mirror of `SiftScopeLayout` (`src/core/store/ops.h`).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeLayout {
     pub summary_gen: u64,
     pub ring_cols: *mut c_void,
@@ -195,7 +194,7 @@ pub struct CScopeDimRel {
 }
 /// C-ABI mirror of `ScopeSpec` (`src/agg/star/ffi.h`).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CScopeSpec {
     pub relid: u32,
     pub summary_oid: u32,
@@ -301,6 +300,7 @@ pub struct CScopeSpec {
 }
 /// C-ABI mirror of `ScopePlan` (`src/agg/star/ffi.h`).
 #[repr(C)]
+#[derive(Debug)]
 pub struct CScopePlan {
     pub scope: *const c_void,
     pub ops: *const c_void,
@@ -417,7 +417,7 @@ pub struct CSiftScopeSemi {
 }
 /// C-ABI prefix mirror of `SiftScopeOps` (`src/core/store/ops.h`).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeOpsPrefix {
     pub readable: *const c_void,
     pub readiness: *const c_void,

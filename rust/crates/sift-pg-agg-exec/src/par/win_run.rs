@@ -56,6 +56,7 @@ pub type SiftAggParWinEmitFn =
     unsafe extern "C" fn(*mut c_void, u64, *const CSiftWinVal, *const bool);
 /* ---- 1. SiftParWinSpill ---- */
 #[repr(C)]
+#[derive(Debug)]
 pub struct CSiftParWinSpill {
     cx: *mut HostMemCtx,
     bcx: *mut HostMemCtx,
@@ -364,6 +365,7 @@ struct WinSlot {
     item: CSiftParWinItem,
 }
 #[repr(C)]
+#[derive(Debug)]
 pub struct CSiftAggParWinRun {
     cx: *mut HostMemCtx,
     ws: CSiftParWinSpec,

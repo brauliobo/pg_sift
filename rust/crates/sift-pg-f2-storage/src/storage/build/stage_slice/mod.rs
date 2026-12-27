@@ -319,7 +319,6 @@ fn compress_stage(alg: c_int, raw: &[u8], comp_tmp: &mut Vec<u8>) -> usize {
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn encode_chunk(
     rb: &CRowBuf,
     perm: Option<&[i32]>,
@@ -394,7 +393,7 @@ fn encode_chunk(
             _pad: [0; 3],
         };
         if raw.len() >= 64 && sift_host_colz_available(SIFT_CC_ALG_LZ4) {
-            let clen = compress_stage(SIFT_CC_ALG_LZ4 as c_int, raw, comp_tmp);
+            let clen = compress_stage(i32::from(SIFT_CC_ALG_LZ4), raw, comp_tmp);
             if clen > 0 && clen * 20 < raw.len() * 19 {
                 hdr.alg = SIFT_CC_ALG_LZ4;
                 hdr.comp_len = clen as u32;
@@ -405,7 +404,7 @@ fn encode_chunk(
             && hdr.comp_len > (raw.len() as u32) / 4
             && sift_host_colz_available(SIFT_CC_ALG_ZSTD)
         {
-            let clen = compress_stage(SIFT_CC_ALG_ZSTD as c_int, raw, comp_tmp);
+            let clen = compress_stage(i32::from(SIFT_CC_ALG_ZSTD), raw, comp_tmp);
             if clen > 0 && clen * 20 < (hdr.comp_len as usize) * 19 {
                 hdr.alg = SIFT_CC_ALG_ZSTD;
                 hdr.comp_len = clen as u32;

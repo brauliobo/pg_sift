@@ -89,7 +89,6 @@ unsafe fn group_equality(
     }
     Ok(ptr::null_mut())
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn add_pair_paths(
     root: *mut HostPlannerInfo,
     rel: *mut HostRel,

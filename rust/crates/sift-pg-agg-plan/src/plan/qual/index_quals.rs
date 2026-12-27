@@ -214,7 +214,6 @@ fn unsafe_initplan_walk(n: u64, root: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-#[allow(clippy::too_many_arguments)]
 pub fn ql_ext_dispatch(
     op: u32,
     a: u64,

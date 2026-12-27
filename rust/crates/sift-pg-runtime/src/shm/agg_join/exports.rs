@@ -105,7 +105,6 @@ pub fn join_key_prune_one(p: u64, fvar: u64, dim_rel: u64, dvar: u64) -> Result<
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub fn join_add_result(
     p: u64,
     topk: u32,
@@ -267,7 +266,6 @@ fn par_paths(o: u64) -> Result<u64, SiftError> {
         Ok(0)
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn empty_reads_call(
     root: u64,
     paths: u64,

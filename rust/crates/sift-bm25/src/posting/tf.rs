@@ -175,7 +175,6 @@ pub fn tf_check_bounds(l1: &[u8], nib: &[u8], nnib: u32, elen: u64, pos: CTfPos,
 
 /// Seeks inside a resident GROUPED TF stream to `(base + blk_rank)` using optional Format 11
 /// dense TF checkpoints (`sift_post_block_tf`).
-#[allow(clippy::too_many_arguments)]
 pub fn grouped_block_tf_seek(
     base: u32,
     n: u32,
@@ -537,7 +536,6 @@ pub fn stream_finish_layout(
 /// Evaluates `post_stream_tf_range` nibble slice after reading L1 (`tf.h`).
 /// Returns `Some((skip_nib, blk_nn, nbytes, nib_read_off))` or `None` if corrupt.
 #[must_use]
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn stream_tf_after_l1(
     l1: &[u8],
     l1_bit_off: u32,
@@ -577,7 +575,6 @@ pub(crate) fn stream_tf_after_l1(
 /// Evaluates `post_stream_tf_range` escape slice after reading nibbles (`tf.h`).
 /// Returns `Some((skip_esc, blk_ne, nib_off))` or `None` if corrupt.
 #[must_use]
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn stream_tf_after_nib(
     nib: &[u8],
     start_nib: u32,

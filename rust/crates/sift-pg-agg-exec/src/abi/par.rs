@@ -166,6 +166,7 @@ pub struct CSiftAggRecSink {
 }
 /// C-ABI mirror of `SiftParPartialRing` (`src/agg/gen/gen.h`, size 128, align 128).
 #[repr(C, align(128))]
+#[derive(Debug)]
 pub struct CSiftParPartialRing {
     pub total_recs: AtomicU64,
     pub total_bytes: AtomicU64,
@@ -175,6 +176,7 @@ pub struct CSiftParPartialRing {
 }
 /// C-ABI mirror of `SiftParMemBudget` (`src/core/scan_types.h`, size 128, align 128).
 #[repr(C, align(128))]
+#[derive(Debug)]
 pub struct CSiftParMemBudget {
     pub total_budget: u64,
     pub active_workers: AtomicU32,
@@ -188,6 +190,7 @@ pub struct CSiftParMemBudget {
 }
 /// C-ABI mirror of `SiftAggParDsmHdr` (`src/agg/gen/gen.h`, size 1536, align 128).
 #[repr(C, align(128))]
+#[derive(Debug)]
 pub struct CSiftAggParDsmHdr {
     pub magic: u32,
     pub strategy: u16,
@@ -297,6 +300,7 @@ pub struct CSiftAggParShape {
 }
 /// C-ABI mirror of `SiftRadixPart` (`src/agg/gen/gen.h`, size 128, align 128).
 #[repr(C, align(128))]
+#[derive(Debug)]
 pub struct CSiftRadixPart {
     pub head: AtomicU64,
     pub rollover: u8,
@@ -307,6 +311,7 @@ pub struct CSiftRadixPart {
 }
 /// C-ABI mirror of `SiftRadixChunk` (`src/agg/gen/gen.h`, size 128, align 128).
 #[repr(C, align(128))]
+#[derive(Debug)]
 pub struct CSiftRadixChunk {
     pub next_chunk: u32,
     pub committed: AtomicU32,
@@ -322,6 +327,7 @@ pub struct CSiftRadixSpillDir {
 }
 /// C-ABI mirror of `SiftParCoord` (`src/agg/gen/gen.h`, size 37760, align 128).
 #[repr(C, align(128))]
+#[derive(Debug)]
 pub struct CSiftParCoord {
     pub n_parts: u32,
     pub radix_bits: u8,
@@ -362,6 +368,7 @@ pub struct CSiftMorsel {
 }
 /// C-ABI mirror of `SiftMorselQueue` prefix (`src/core/scan_types.h`, align 256).
 #[repr(C, align(256))]
+#[derive(Debug)]
 pub struct CSiftMorselQueue {
     pub total: u32,
     pub n_parts: u32,
@@ -414,7 +421,7 @@ pub struct CSiftParPlan {
 }
 /// C-ABI mirror of `SiftAggParEngine` (`src/agg/gen/gen.h`, size 168).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CSiftAggParEngine {
     pub env: *mut c_void,
     pub local_new: Option<unsafe extern "C" fn(*mut c_void, bool) -> *mut c_void>,
@@ -459,6 +466,7 @@ pub struct CSiftExecDictStats {
 }
 /// C-ABI mirror of `SiftAggParRun` (`src/agg/gen/gen.h`).
 #[repr(C)]
+#[derive(Debug)]
 pub struct CSiftAggParRun {
     pub hdr: *mut CSiftAggParDsmHdr,
     pub coord: *mut CSiftParCoord,
@@ -489,13 +497,14 @@ pub struct CSiftAggParRun {
 }
 /// C-ABI mirror of `SiftAggParOwner` (`src/agg/par/ffi.h`, size 40).
 #[repr(C)]
+#[derive(Debug)]
 pub struct CSiftAggParOwner {
     pub grant: [u8; 32],
     pub launch: *mut c_void,
 }
 /// C-ABI mirror of `MemoryContextCallback` (size 24).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CMemoryContextCallback {
     pub func: Option<unsafe extern "C" fn(*mut c_void)>,
     pub arg: *mut c_void,
@@ -503,6 +512,7 @@ pub struct CMemoryContextCallback {
 }
 /// C-ABI mirror of `SiftAggParNode` (`src/agg/par/ffi.h`, size 1064).
 #[repr(C)]
+#[derive(Debug)]
 pub struct CSiftAggParNode {
     pub owner: CSiftAggParOwner,
     pub cleanup: CMemoryContextCallback,
@@ -540,6 +550,7 @@ pub struct CSiftAggParNode {
 }
 /// C-ABI mirror of `ParEnv` (`src/agg/par/ffi.h`, size 54752).
 #[repr(C)]
+#[derive(Debug)]
 pub struct CParEnv {
     pub spec: *const CSiftAggSpec,
     pub part_spec: CSiftAggSpec,
@@ -573,6 +584,7 @@ pub struct CParEnv {
 }
 /// C-ABI mirror of `ParLocal` (`src/agg/par/ffi.h`, size 144).
 #[repr(C)]
+#[derive(Debug)]
 pub struct CParLocal {
     pub env: *mut CParEnv,
     pub cx: *mut HostMemCtx,

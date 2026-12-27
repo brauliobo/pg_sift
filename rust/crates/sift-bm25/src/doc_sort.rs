@@ -167,7 +167,6 @@ pub fn accum_doc_field_dl(
 /// Encodes the run-stream prefix for one single-doc term (`document_put` in `document.c`),
 /// writing `[term_len][term][1][positioned][key<<1|(tf>1)][tf?][dl][pos_hdr?]` into `out`.
 /// Returns `(total_bytes, pos_hdr_bytes)`.
-#[allow(clippy::too_many_arguments)]
 pub fn encode_doc_term_prefix(
     term: &[u8],
     count: u32,

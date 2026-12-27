@@ -336,7 +336,6 @@ unsafe fn leaf_fill(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cwbuf_lookup(
     index: *mut HostRel,
     entry: *const SiftSegEntryC,
@@ -449,7 +448,6 @@ pub unsafe fn sift_rs_wbuf_flag_row(page: *mut u8, off: usize) {
         (*h).flags |= SIFT_COLR_DELETED;
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cwbuf_bulkdelete(
     index: *mut HostRel,
     entry: *const SiftSegEntryC,

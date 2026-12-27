@@ -67,7 +67,6 @@ fn collect_offsets(dst: &mut [u16], word_idx: usize, mut bits: u64) -> usize {
 }
 
 /// Composes a granule's live, scope, text, and maybe bitmaps into a [`GranuleSel`].
-#[allow(clippy::too_many_arguments)]
 pub fn granule_sel_compose(
     nrows: u32,
     live: Option<&[u64]>,

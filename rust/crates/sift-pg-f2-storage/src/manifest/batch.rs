@@ -256,7 +256,6 @@ pub(crate) unsafe fn sift_manifest_batch_set_scope_ref(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_mf_batch_meta(
     ptr: *const c_void,
     out_before: *mut SiftPartitionEntry,

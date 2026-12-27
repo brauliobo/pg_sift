@@ -759,7 +759,6 @@ unsafe fn try_passthrough_dcode(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn encode_dictionaries(
     input: *const CPreaggPartInput,
     spec: *const CPreaggIndexSpec,

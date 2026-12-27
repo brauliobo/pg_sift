@@ -329,7 +329,6 @@ pub unsafe fn sift_rs_fsm_list_insert_sorted(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_append_queue_entries(
     page: *mut u8,
     ext: *const CSiftExtent,

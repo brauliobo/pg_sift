@@ -106,7 +106,6 @@ pub fn scan_key_presence(
 
 /// Observes a slice of integer column values, updating min/max, non-null count,
 /// HLL sketch, and optional exact-cardinality set via `on_seen`.
-#[allow(clippy::too_many_arguments)]
 pub fn observe_int_col(
     vals: &[i64],
     isnull: Option<&[bool]>,
@@ -147,7 +146,6 @@ pub fn observe_int_col(
 }
 
 /// Observes a slice of float8 values into a reservoir sample buffer.
-#[allow(clippy::too_many_arguments)]
 pub fn observe_f8_reservoir(
     vals: &[f64],
     isnull: Option<&[bool]>,

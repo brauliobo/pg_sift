@@ -149,7 +149,6 @@ where
         true
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn node_children(
         &mut self,
         p: &[u8],

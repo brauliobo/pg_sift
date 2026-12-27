@@ -208,54 +208,52 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_fill_datum(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        'body: {
-            if fill_native_key(c, head, off, n, mask) {
-                break 'body;
-            }
-            let v = &mut c.vec;
-            let out = v.data.cast::<usize>();
-            let kind: c_int = if c.is_table {
-                1
-            } else if c.json && c.typid == JSONBOID {
-                2
-            } else {
-                0
-            };
-            let old = sift_r3_pg_mcxt_switch(cx);
-            c.valid.fill(0);
-            let nu = n.max(0) as usize;
-            let ok_all = for_each_mask_row(mask, nu, |w, b, i| {
-                let r = off + (i as c_int);
-                let ok = sift_f2as_pg_datum_one(
-                    kind,
-                    c.def,
-                    c.typid,
-                    c.typlen,
-                    if c.is_table { c.bare } else { c.typbyval },
-                    head,
-                    r,
-                    cx,
-                    out.add(i),
-                    err,
-                );
-                return_on_error!(err, false);
-                if ok {
-                    c.valid[w] |= 1u64 << b;
-                }
-                true
-            });
-            sift_r3_pg_mcxt_switch(old);
-            if !ok_all {
-                break 'body;
-            }
-            v.r#type = SVEC_DATUM;
-            v.valid = c.valid.as_mut_ptr();
-            v.nan = ptr::null();
-            v.all_valid = false;
-            v.len = n as u16;
-            v.dense = true;
-            v.sel = ptr::null_mut();
+        if fill_native_key(c, head, off, n, mask) {
+            return err_status(err);
+        }
+        let v = &mut c.vec;
+        let out = v.data.cast::<usize>();
+        let kind: c_int = if c.is_table {
+            1
+        } else if c.json && c.typid == JSONBOID {
+            2
+        } else {
+            0
         };
+        let old = sift_r3_pg_mcxt_switch(cx);
+        c.valid.fill(0);
+        let nu = n.max(0) as usize;
+        let ok_all = for_each_mask_row(mask, nu, |w, b, i| {
+            let r = off + (i as c_int);
+            let ok = sift_f2as_pg_datum_one(
+                kind,
+                c.def,
+                c.typid,
+                c.typlen,
+                if c.is_table { c.bare } else { c.typbyval },
+                head,
+                r,
+                cx,
+                out.add(i),
+                err,
+            );
+            return_on_error!(err, false);
+            if ok {
+                c.valid[w] |= 1u64 << b;
+            }
+            true
+        });
+        sift_r3_pg_mcxt_switch(old);
+        if !ok_all {
+            return err_status(err);
+        }
+        v.r#type = SVEC_DATUM;
+        v.valid = c.valid.as_mut_ptr();
+        v.nan = ptr::null();
+        v.all_valid = false;
+        v.len = n as u16;
+        v.dense = true;
+        v.sel = ptr::null_mut();
         err_status(err)
     }
 }
@@ -351,59 +349,48 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_sink(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        'body: {
-            let (s, b) = (arg, &*b_ptr);
-            let stats = (*s.cast::<CAggScan>()).stats;
-            let mut visible = false;
-            sift_f2as_pg_agg_arms_batch_ctrl(s, b_ptr, true, &mut visible, err);
+        let (s, b) = (arg, &*b_ptr);
+        let stats = (*s.cast::<CAggScan>()).stats;
+        let mut visible = false;
+        sift_f2as_pg_agg_arms_batch_ctrl(s, b_ptr, true, &mut visible, err);
+        if err_failed(err) {
+            return err_status(err);
+        }
+        let stat: *mut AggColStat = (*s.cast::<CAggScan>()).stat.cast();
+        let noted = if !stat.is_null() && visible {
+            sift_agg_colstat_note(stat, b_ptr.cast())
+        } else {
+            u64::MAX
+        };
+        if noted != u64::MAX {
+            {
+                let nb = (b.n as u64).div_ceil(VEC_LEN as u64);
+                (*stats).batches += nb;
+                (*stats).rows += noted;
+                sift_f2as_pg_agg_arms_batch_ctrl(s, ptr::null(), false, ptr::null_mut(), err);
+            }
+            return err_status(err);
+        }
+        let has_part = !b.part.is_null();
+        let why = sift_pg_agg_exec::scan::vet::vet_why(visible, has_part) as c_int;
+        let pgen: u64 = if has_part { (*b.part).part_gen } else { 0 };
+        let mut off = 0i32;
+        while off < b.n {
+            let n = (VEC_LEN as c_int).min(b.n - off);
+            (*stats).batches += 1;
+            let kept = sift_f2as_pg_agg_vet_slice(s, b.part, b.live, b.tid, why, off, n, err);
             if err_failed(err) {
-                break 'body;
+                break;
             }
-            let stat: *mut AggColStat = (*s.cast::<CAggScan>()).stat.cast();
-            let noted = if !stat.is_null() && visible {
-                sift_agg_colstat_note(stat, b_ptr.cast())
-            } else {
-                u64::MAX
-            };
-            if noted != u64::MAX {
-                {
-                    let nb = (b.n as u64).div_ceil(VEC_LEN as u64);
-                    (*stats).batches += nb;
-                    (*stats).rows += noted;
-                    sift_f2as_pg_agg_arms_batch_ctrl(s, ptr::null(), false, ptr::null_mut(), err);
-                }
-                break 'body;
-            }
-            let has_part = !b.part.is_null();
-            let why = sift_pg_agg_exec::scan::vet::vet_why(visible, has_part) as c_int;
-            let pgen: u64 = if has_part { (*b.part).part_gen } else { 0 };
-            let mut off = 0i32;
-            while off < b.n {
-                let n = (VEC_LEN as c_int).min(b.n - off);
-                (*stats).batches += 1;
-                let kept = sift_f2as_pg_agg_vet_slice(s, b.part, b.live, b.tid, why, off, n, err);
+            if kept > 0 {
+                sift_f2as_pg_agg_fold_slice(s, b.views.cast(), b.scores, b.tid, pgen, off, n, err);
                 if err_failed(err) {
                     break;
                 }
-                if kept > 0 {
-                    sift_f2as_pg_agg_fold_slice(
-                        s,
-                        b.views.cast(),
-                        b.scores,
-                        b.tid,
-                        pgen,
-                        off,
-                        n,
-                        err,
-                    );
-                    if err_failed(err) {
-                        break;
-                    }
-                }
-                off += VEC_LEN as c_int;
             }
-            sift_f2as_pg_agg_arms_batch_ctrl(s, ptr::null(), false, ptr::null_mut(), err);
-        };
+            off += VEC_LEN as c_int;
+        }
+        sift_f2as_pg_agg_arms_batch_ctrl(s, ptr::null(), false, ptr::null_mut(), err);
         err_status(err)
     }
 }

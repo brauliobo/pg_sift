@@ -596,7 +596,6 @@ unsafe fn try_combine_range_month_day_rs(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn date_classify_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,

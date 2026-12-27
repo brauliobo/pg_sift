@@ -400,7 +400,6 @@ impl RetireDiffSink for CRetireSink {
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_retirement_diff_io(
     ledger: *const SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
@@ -590,7 +589,6 @@ pub(crate) unsafe fn sift_rs_derived_eval_tail_cut(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_derived_full_part_dirty_rows(
     has_old: bool,
     src_nrows: u64,

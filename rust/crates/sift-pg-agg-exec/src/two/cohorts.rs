@@ -381,7 +381,6 @@ struct CohortCtx {
     pair_a1: c_int,
     hash: *mut c_void,
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn run_cohorts_inner(
     ctx: &CohortCtx,
     order: &[c_int],

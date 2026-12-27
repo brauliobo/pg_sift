@@ -278,7 +278,6 @@ pub(crate) unsafe fn f1s_read_checked_page_rs(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1s_remap_page_rs(
     raw_page: *mut u8,
     ptype: u16,

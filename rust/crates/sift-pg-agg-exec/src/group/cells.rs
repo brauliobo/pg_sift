@@ -182,7 +182,6 @@ pub(crate) unsafe fn native_group_table_only(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 unsafe fn dist_nan(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -243,7 +242,6 @@ unsafe fn dist_nan(
     SiftStatus::Ok
 }
 
-#[allow(clippy::too_many_arguments)]
 unsafe fn cells_merge_chunk(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,

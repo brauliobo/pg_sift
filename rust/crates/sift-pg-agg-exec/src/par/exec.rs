@@ -36,6 +36,7 @@ thread_local! {
 }
 /* ---- 1. SiftAggParTopK ---- */
 #[repr(C)]
+#[derive(Debug)]
 pub struct CSiftAggParTopK {
     run: *mut crate::topn::topk_run::CSiftAggTopKRun,
     drained: bool,

@@ -4,7 +4,6 @@ use sift_f2_part::lookup::dict::{
     BtreePrefixScore, btree_last_distinct_key, collect_granule_prefetch_fks, lookup_hdr_attrs_mask,
     score_lookup_btree,
 };
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_lookup_collect_prefetch_fks(
     fks: *const i64,
     fk_nulls: *const bool,

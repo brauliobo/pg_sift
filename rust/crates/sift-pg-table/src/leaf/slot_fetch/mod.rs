@@ -410,7 +410,6 @@ fn fill_att(
         Ok(dec)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn sl_patch_datum_slot_try(
     st: *const c_void,
     slot: *mut sift_abi::HostSlot,
@@ -456,7 +455,6 @@ unsafe fn sl_patch_datum_slot_try(
     *o = io.u0 as usize;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sl_patch_datum_try(
     st: *const c_void,
     att: *mut c_void,

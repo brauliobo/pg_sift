@@ -384,7 +384,6 @@ unsafe fn merge_members(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
     job: *const SiftScopeMergeJobC,
     plan: *mut SiftScopeParMergePlanC,

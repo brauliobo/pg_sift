@@ -242,7 +242,6 @@ pub fn fuse_can_use_phase3_shards(
 
 /// Evaluates `STOR[STOR-SCOPE-03]` granule clustering on member-ordered inputs
 /// before parts are written (`fuse_clustering` in `build_fused.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn fuse_clustering_decide<E>(
     want_flags: u32,
     member_leads_key: bool,

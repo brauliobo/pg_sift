@@ -78,7 +78,6 @@ pub(crate) fn sift_f2b_hook_mem_log_cache(_n: u32, _lookups: u32, _hits: u32) {
         "scope mem str cache: n={_n} lookups={_lookups} hits={_hits}"
     ));
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_mem_open_init(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -105,7 +104,6 @@ pub(crate) unsafe fn sift_f2b_hook_mem_open_init(
     }
     rs
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_mem_slab_cell(
     sc_ptr: *const CScopeCfgFull,
     rb_ptr: *const CRowBuf,

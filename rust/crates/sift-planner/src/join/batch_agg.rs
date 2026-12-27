@@ -163,7 +163,6 @@ pub const fn bagg_plan_gate_ok(
 }
 
 /// Computes `(startup_cost, total_cost)` for `sift_agg_batch_agg_paths`.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn bagg_plan_costs(
     in_total_cost: f64,

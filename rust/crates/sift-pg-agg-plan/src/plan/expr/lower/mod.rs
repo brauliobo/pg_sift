@@ -318,7 +318,6 @@ pub unsafe fn sift_rs_vexpr_filter_prep(
         left
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_vexpr_compile(
     keep: *mut HostMemCtx,
     expr: *const c_void,
@@ -334,7 +333,6 @@ pub unsafe fn sift_rs_vexpr_compile(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_vexpr_quals(
     keep: *mut HostMemCtx,
     clauses: *const sift_abi::PgList,

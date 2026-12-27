@@ -146,7 +146,6 @@ fn join_outer_keys_non_null<H: JoinHost>(
     Ok(true)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn extract_spine<H: JoinHost>(
     h: &H,
     root: u64,

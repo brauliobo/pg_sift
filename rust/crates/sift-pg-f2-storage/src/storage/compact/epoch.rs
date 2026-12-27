@@ -482,7 +482,6 @@ unsafe fn ht_lookup(
         -1
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn epoch_ensure_raw(
     ht: &mut *mut c_int,
     ht_cap: &mut c_int,

@@ -81,7 +81,6 @@ impl From<&CRsHostMovePlan> for HostMovePlan {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_apply_empty_victim(
     root_page: *mut u8,
     owner_page: *mut u8,
@@ -180,7 +179,6 @@ pub unsafe fn sift_rs_fsm_validate_host_move(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_apply_host_move(
     root_page: *mut u8,
     owner_page: *const u8,
@@ -274,7 +272,6 @@ impl SparseRehomeHost for PgSparseHost {
         unsafe { rehome_list_page(&mut *self.ctx.cast::<CFsmCtx>(), cls, prev, blk) }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_fsm_rehome_sparse_lists(
     ctx: *mut c_void,
     rel: *mut HostRel,

@@ -504,7 +504,6 @@ pub unsafe fn sift_agg_preagg_preds_pass_or_partial(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_agg_preagg_preds_pass_dims(
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,
@@ -531,7 +530,6 @@ pub unsafe fn sift_agg_preagg_preds_pass_dims(
         ) == SIFT_PPASS_FULL
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_agg_preagg_preds_unusable_in_part_ex(
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,
@@ -640,7 +638,6 @@ pub unsafe fn sift_agg_preagg_preds_unusable_in_part_ex(
         unusable
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_agg_preagg_preds_unusable_in_part(
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,
@@ -733,7 +730,6 @@ impl CellRanges {
     }
 }
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cell_preds_pass_inner(
     o: *const CSiftF2GranOffer,
     preds: *const SiftColPred,

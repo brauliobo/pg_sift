@@ -290,11 +290,11 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
                     Ok(true)
                 }
                 0 => {
-                    let mut v = MaybeUninit::<SiftCUnitViewC>::zeroed();
-                    if !sift_cunit_parse(p.as_ptr(), p.len() as u32, d.sc, v.as_mut_ptr()) {
+                    let mut v = SiftCUnitViewC::default();
+                    if !sift_cunit_parse(p.as_ptr(), p.len() as u32, d.sc, &raw mut v) {
                         return Ok(false);
                     }
-                    let vv = v.assume_init();
+                    let vv = v;
                     d.needed = 0;
                     let ncols = (*d.sc).ncols as usize;
                     for col in 0..ncols {
@@ -459,9 +459,9 @@ pub unsafe fn sift_rs_test_col_damage_step(
                 if section == 0 {
                     damage_object(&mut d, rslice, ptr::null(), &mut t);
                 } else {
-                    let mut uv = MaybeUninit::<SiftCUnitViewC>::zeroed();
-                    if sift_cunit_parse(rec, rlen, sc, uv.as_mut_ptr()) {
-                        let vv = uv.assume_init();
+                    let mut uv = SiftCUnitViewC::default();
+                    if sift_cunit_parse(rec, rlen, sc, &raw mut uv) {
+                        let vv = uv;
                         let ncols = (*sc).ncols as usize;
                         for col in 0..ncols {
                             let (off, clen) = (

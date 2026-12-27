@@ -84,7 +84,6 @@ pub unsafe fn sift_r3_bld_manifest_split_empty_try(
     }
     st
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_bld_part_write_rows_try(
     index: *mut HostRel,
     pid: u32,
@@ -107,7 +106,6 @@ pub unsafe fn sift_r3_bld_part_write_rows_try(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_bld_epoch_split_try(
     cut: *const u8,
     spec: *const CPartSpec,
@@ -142,7 +140,6 @@ pub unsafe fn sift_r3_bld_f2_progress_heap(heap: *mut HostRel) {
     let mut r = SiftF2BlReq::default().with_i32s([0, 3]).p(0, heap);
     unsafe { bl_fast(1, &mut r) };
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_bld_read_ended_try(
     heap: *mut HostRel,
     tid: *const c_void,
@@ -186,7 +183,6 @@ pub unsafe fn sift_r3_bld_f2_row_try(
     *tid64_out = r.u64s[0];
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_bld_f2_key_of_try(
     index: *mut HostRel,
     f: *const CF2Rel,
@@ -204,7 +200,6 @@ pub unsafe fn sift_r3_bld_f2_key_of_try(
     r.p[6] = key.cast();
     unsafe { bl_op_res(1, &mut r) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_bld_table_index_scan_try(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -472,7 +467,6 @@ pub unsafe fn sift_r3_bld_ambuild_after_ranges_try(
         .ptrs((index, sample_cx, heap));
     unsafe { bl_op(1, &mut r, err) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_bld_ambuild_epilogue_try(
     heap: *mut HostRel,
     index: *mut HostRel,

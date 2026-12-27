@@ -130,7 +130,6 @@ impl HybridChunkBuf {
             self.chunks_done = false;
         }
     }
-    #[allow(clippy::too_many_arguments)]
     pub fn push(
         &mut self,
         key: u64,

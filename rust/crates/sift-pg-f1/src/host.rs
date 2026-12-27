@@ -59,7 +59,7 @@ macro_rules! host_call {
 }
 macro_rules! host_table {
     ($($(#[$m:meta])* $kind:ident fn $n:ident($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)?;)*) => {
-        #[allow(missing_debug_implementations)]
+        #[derive(Debug)]
         pub struct F1Host {
             $($(#[$m])* pub $n: host_type!($kind, ($($t),*), host_table!(@ret $($r)?)),)*
         }

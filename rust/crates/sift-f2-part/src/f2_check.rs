@@ -99,7 +99,6 @@ impl PartKeyChecker {
     }
 
     /// Validates all rows of one granule against sort monotonicity and manifest bounds.
-    #[allow(clippy::too_many_arguments)]
     pub fn check_granule(
         &mut self,
         nsort: usize,

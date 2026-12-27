@@ -695,7 +695,6 @@ pub(crate) unsafe fn members_cubes_try_em_or_route(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_span_rows_decode_time(
     p_ptr: *mut c_void,
     s_ptr: *mut c_void,
@@ -708,7 +707,7 @@ pub(crate) unsafe fn sift_f2b_hook_span_rows_decode_time(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut t: SiftScopeRowsFullC = core::mem::zeroed();
+        let mut t = SiftScopeRowsFullC::default();
         crate::try_status!(sift_pg_decode_cols(
             p_ptr,
             s_ptr,
@@ -727,7 +726,6 @@ pub(crate) unsafe fn sift_f2b_hook_span_rows_decode_time(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_span_rows_decode_rest(
     p_ptr: *mut c_void,
     s_ptr: *mut c_void,

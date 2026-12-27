@@ -380,7 +380,6 @@ pub(super) unsafe fn unnest_read_impl(
         source::close_source(u, src)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_unnest_run(
     spec: *const c_void,
     g: *mut c_void,

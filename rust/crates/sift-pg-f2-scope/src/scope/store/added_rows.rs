@@ -294,7 +294,6 @@ pub unsafe fn sift_rs_f2b_added_keys(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2b_added_top_ring(
     sc: *const HostScope,
     key: i64,

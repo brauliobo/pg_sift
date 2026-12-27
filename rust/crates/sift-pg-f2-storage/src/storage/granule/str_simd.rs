@@ -107,7 +107,7 @@ fn memo_fill(
         let (mut word, mut rank) = (0, 0);
         for (j, dst) in out_s.iter_mut().enumerate() {
             let row = match rows_opt {
-                Some(rs) => rs[j] as c_int,
+                Some(rs) => i32::from(rs[j]),
                 None => j as c_int,
             };
             if !chunk_row_valid(c, row as usize) {

@@ -131,7 +131,6 @@ unsafe fn f2_index_datum_err(
     }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 unsafe fn f2_table_datum_err(
     def: *const CColDef,
     typid: u32,

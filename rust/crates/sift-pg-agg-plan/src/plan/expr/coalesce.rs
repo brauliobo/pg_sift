@@ -135,7 +135,6 @@ pub unsafe fn sift_rs_coal_put_vec_native(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_pgexpr_derive_end(
     native: bool,
     restype: u32,

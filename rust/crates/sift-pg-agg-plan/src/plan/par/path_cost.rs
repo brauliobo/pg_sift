@@ -23,7 +23,6 @@ pub fn sift_rs_par_participants(nworkers: c_int, leader_participation: bool) -> 
     };
     (nw + leader).max(1.0)
 }
-#[allow(clippy::too_many_arguments)]
 pub fn sift_rs_par_parallel_ms(
     scan_ms: f64,
     rows: f64,
@@ -91,7 +90,6 @@ pub fn sift_rs_par_pick_workers(
     }
     best_w
 }
-#[allow(clippy::too_many_arguments)]
 pub fn sift_rs_par_total_cost(
     serial_total: f64,
     once_total: f64,

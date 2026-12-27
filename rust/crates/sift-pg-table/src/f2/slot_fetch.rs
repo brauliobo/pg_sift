@@ -20,7 +20,6 @@ pub unsafe fn sift_rs_f2_slot_patch_datum(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sl_patch_datum_try(store.cast(), att, kind, scale, patch, cx, out) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_slot_store(
     slot: *mut HostSlot,
     rel: *mut HostRel,

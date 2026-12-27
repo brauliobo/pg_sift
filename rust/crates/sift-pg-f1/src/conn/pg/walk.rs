@@ -136,7 +136,6 @@ pub(crate) unsafe fn sift_r3_conn_gen_of(
     unsafe { sift_errctx_pop(&mut ctx) };
     inner
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_conn_walk_begin(
     index: *mut HostRel,
     log: *mut c_void,

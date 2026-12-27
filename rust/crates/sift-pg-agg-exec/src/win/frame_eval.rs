@@ -89,7 +89,6 @@ fn last_included(fb: &CSiftWinFrameBuf, ex: u32, s: i64, e: i64, r: u64, g: u64)
     let peer = peer_range_at(fb, g);
     safe_last_included(ex, peer, s, e, r)
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn eval_nav(
     fb: &mut CSiftWinFrameBuf,
     f: usize,

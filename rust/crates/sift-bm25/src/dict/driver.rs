@@ -124,7 +124,6 @@ impl DictWriterState {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn add<H: DictWriteHost>(
         &mut self,
         host: &mut H,

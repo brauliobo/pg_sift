@@ -339,7 +339,7 @@ fn walk_fact_numeric_paths(
     if n.is_null() {
         return Ok(());
     }
-    let mut col: CSiftAggCol = unsafe { core::mem::zeroed() };
+    let mut col = CSiftAggCol::default();
     if numeric_cast_path(p, n, &mut col)? {
         *leaves = native::change_ptr(ptr_u64(*leaves), 2, (col.jleaf - 1) as i64 as u64, 0)?.cast();
         *found = true;
@@ -540,7 +540,7 @@ fn json_check_vatt_safe_impl(p: *const c_void, attno: i32) -> Result<bool, SiftE
     if p.is_null() {
         return Ok(false);
     }
-    let mut c: CSiftAggCol = unsafe { core::mem::zeroed() };
+    let mut c = CSiftAggCol::default();
     let p1 = native::json_raw(1, ptr_u64(p), 0, 0, 0, 0, 0)?;
     if attno >= SIFT_AGG_JMEMBER_VATT {
         leaf::member_column(p1[0], i64::from(attno) as u64, (&raw mut c).cast())?;
@@ -611,7 +611,7 @@ pub unsafe extern "C" fn sift_agg_strip_safe_json_casts(
                     }
                     TAG_FUNCEXPR | TAG_COERCE_VIA_IO => {
                         let spec = &*spec_p;
-                        let mut col: CSiftAggCol = core::mem::zeroed();
+                        let mut col = CSiftAggCol::default();
                         if !spec.exact_numeric_paths.is_null()
                             && numeric_cast_path(p, n, &mut col)?
                             && guarded_numeric_path(spec, &col)?

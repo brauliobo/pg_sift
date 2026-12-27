@@ -2,7 +2,6 @@ use super::*;
 use sift_abi::align::align8;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_pg_base::host_result;
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn wbuf_arena_put_impl(
     index: *mut sift_abi::HostRel,
     seg_gen: u64,
@@ -69,7 +68,6 @@ pub(crate) unsafe fn wbuf_arena_put_impl(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_wbuf_arena_put(
     index: *mut sift_abi::HostRel,
     seg_gen: u64,

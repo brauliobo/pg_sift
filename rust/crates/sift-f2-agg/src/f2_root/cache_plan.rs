@@ -273,7 +273,6 @@ pub fn fingerprint_plan_parts(
 }
 
 /// Estimates total snapshot bytes for `cache.c:admit_directory`.
-#[allow(clippy::too_many_arguments)]
 pub fn admit_directory_bytes(
     npartitions: usize,
     nscopes: usize,

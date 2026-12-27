@@ -326,7 +326,6 @@ fn preserved_dim(
     true
 }
 
-#[allow(clippy::too_many_arguments)]
 fn special_preserved_or_fact(
     dims: &mut Vec<BuiltDim>,
     elem_relid: u32,

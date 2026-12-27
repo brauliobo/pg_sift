@@ -100,7 +100,6 @@ pub unsafe extern "C" fn sift_rs_tier_validate_cache_dir_raw(
     }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_fc_key_route(
     dir_hash: u64,
     hi: u64,

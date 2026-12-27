@@ -519,7 +519,6 @@ unsafe fn look_at(
         Ok(l)
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn validate_dict_hash_and_sig(
     l: *mut DictLookC,
     lr: &mut DictLookC,

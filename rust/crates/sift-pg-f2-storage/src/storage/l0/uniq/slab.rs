@@ -297,7 +297,6 @@ fn filter_fold(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn refresh_refs(
     f: &mut SlabFilter,
     s_idx: (bool, usize),
@@ -422,7 +421,6 @@ fn read_dir_chain_stamp(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn refresh_shard(
     f: &mut SlabFilter,
     s_idx: (bool, usize),

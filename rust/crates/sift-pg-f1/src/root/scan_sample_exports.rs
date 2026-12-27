@@ -204,7 +204,6 @@ pub struct SiftRollupCoverDescC {
     pub nmeas: c_int,
     pub meas: *const c_int,
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_eng_rollup_covers(
     rollups: *const SiftRollupCoverDescC,
     nrollups: c_int,

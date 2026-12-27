@@ -203,7 +203,6 @@ pub fn validate_summary_target(
 }
 
 /// Validates query shape for summary/scan scope planning (`plan.c::shape_ok`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub const fn summary_shape_ok(
     enable_agg: bool,

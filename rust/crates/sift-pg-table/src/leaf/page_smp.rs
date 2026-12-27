@@ -383,7 +383,6 @@ pub unsafe fn blob_reclaim_visit_try(
     Ok(())
 }
 /* ---- Page & Sample scan helpers ---- */
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn pg_open_state_try(
     scan: *mut sift_abi::HostScan,
     st: *mut crate::types::CSiftF2Store,
@@ -555,7 +554,6 @@ pub unsafe fn pg_load_visit_try(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn pg_emit_try(
     slot: *mut sift_abi::HostSlot,
     rel: *mut HostRel,
@@ -644,7 +642,6 @@ pub unsafe fn smp_collect_parts_try(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn smp_sparse_part_try(
     rel: *mut HostRel,
     store: *mut crate::types::CSiftF2Store,

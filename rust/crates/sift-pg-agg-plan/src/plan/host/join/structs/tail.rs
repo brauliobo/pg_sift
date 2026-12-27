@@ -1,4 +1,3 @@
-#![allow(unused_variables, unused_mut)]
 use super::*;
 use crate::plan::consts::LIMIT_OPTION_COUNT;
 use crate::plan::host::client::read;
@@ -391,7 +390,7 @@ pub fn update_state(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
     if c == 1 {
         fd_set(p, FD_CUSTOMSCANSTATE_CUSTOM_PS, b);
     } else if c == 2 {
-        let ap = pg::scope_shell(p, u2p(b), 1)?;
+        pg::scope_shell(p, u2p(b), 1)?;
     }
     let [sl, cps] = fd_batch(
         p,

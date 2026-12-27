@@ -249,7 +249,6 @@ pub(crate) unsafe fn build_par_adopt_runs_rs(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn build_unique_spool_write_rs(
     shared: *mut c_void,
     cxt: *mut sift_abi::HostMemCtx,

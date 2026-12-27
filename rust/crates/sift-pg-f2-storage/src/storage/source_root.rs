@@ -268,7 +268,6 @@ pub fn sift_f2rs_fingerprint_plan_parts(
 
 /// # Safety
 /// `nparts_per` must cover `npartitions` entries when non-null.
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2rs_admit_directory_bytes(
     npartitions: i32,
     nscopes: i32,
@@ -343,7 +342,6 @@ pub unsafe fn sift_f2rs_ends_in_id(name: *const c_char) -> bool {
             .is_ok_and(ends_in_id)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn sift_f2rs_sample_range_blocks(
     i: u32,
     ranges: u32,

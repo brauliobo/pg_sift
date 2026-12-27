@@ -77,7 +77,6 @@ fn fct_op9(sub: i64, fill: impl FnOnce(&mut Bm25aCall)) -> Bm25aCall {
     check_st(st, &eb);
     a
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_eval_chunk_rs(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -233,7 +232,6 @@ pub(crate) unsafe fn facet_f2_chunk_run_rs(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_state_bind_rs(
     index: *mut HostRel,
     heap: *mut HostRel,
@@ -300,7 +298,6 @@ pub(crate) unsafe fn facet_dict_terms_rs(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_fseg_open_all_rs(
     findex: *mut c_void,
     fst: *mut c_void,

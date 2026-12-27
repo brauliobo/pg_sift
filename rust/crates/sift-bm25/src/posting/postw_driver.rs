@@ -485,7 +485,6 @@ impl PostwDriver {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn add_inner<H: PostwHost>(
         &mut self,
         host: &mut H,

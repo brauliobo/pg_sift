@@ -158,7 +158,6 @@ impl Drop for SourceCurGuard {
         unsafe { sift_source_close(&mut self.0) };
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn stream_parts_inner<FM, FV>(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,

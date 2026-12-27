@@ -148,7 +148,6 @@ fn parse_pred_rs(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_test_parse_query(
     sc: *const SiftColSchema,
     text: *const c_char,
@@ -280,7 +279,6 @@ fn select_unit(
         host_out(false, |output, err| sift_rs_col_vet(unit, sel, output, err))
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_test_col_tids(
     rsi: *mut c_void,
     src: *mut sift_abi::HostColSource,
@@ -387,7 +385,6 @@ pub unsafe extern "C" fn sift_rs_test_col_zones(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_test_col_types(
     rsi: *mut c_void,
     src: *mut sift_abi::HostColSource,

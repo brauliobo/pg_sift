@@ -226,7 +226,7 @@ fn adopted_str_dict(adopt: *const CPartDicts, col: c_int) -> *const c_void {
         let n = ((*adopt).n) as usize;
         let d = (*adopt).d;
         for pd in sift_pg_base::guard::opt_slice(d, n) {
-            if pd.col as c_int == col && u16::from(pd.kind) == SIFT_DICT_KIND_STR && pd.n > 0 {
+            if i32::from(pd.col) == col && u16::from(pd.kind) == SIFT_DICT_KIND_STR && pd.n > 0 {
                 return core::ptr::from_ref(pd).cast();
             }
         }

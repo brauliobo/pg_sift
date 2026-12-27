@@ -151,7 +151,6 @@ unsafe extern "C" {
 }
 /* ---- Liveness (direct under pg_try) ---- */
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_live_write(
     wt: *mut sift_abi::HostWriteTarget,
     seg_gen: u64,
@@ -315,7 +314,6 @@ pub(crate) unsafe fn seg_live2_region(
     }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_live2_clear(
     l: *const CSiftLive,
     h: *const CSiftLive2HeaderData,
@@ -488,7 +486,6 @@ pub(crate) unsafe fn pg_live2_dead_all(
 }
 /* ---- Cache, docdir, segcache, dir, misc ---- */
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_docdir_get(
     seg: *mut CSiftSegment,
     nsb: u32,
@@ -537,7 +534,6 @@ pub(crate) unsafe fn segcache_has(
     }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn segcache_get(
     seg: *mut CSiftSegment,
     kind: c_int,
@@ -583,7 +579,6 @@ pub(crate) fn pg_segcache_can_keep(bytes: usize) -> bool {
     }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_segcache_get_sr(
     sr: *mut CSiftStreamReader,
     kind: c_int,
@@ -641,7 +636,6 @@ pub(crate) fn pg_cache_unlock() {
     };
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_cache_register(
     slot: c_int,
     name: *const c_char,
@@ -678,7 +672,7 @@ pub(crate) unsafe fn pg_seg_index_nfields_pg(
     unsafe {
         #[cfg(feature = "host-pg")]
         {
-            let mut cfg = SiftAnalyzerConfig::zeroed();
+            let mut cfg = SiftAnalyzerConfig::default();
             let st = pg_analyzer_cfg_from_index(index, &raw mut cfg, err);
             if st == SiftStatus::Ok {
                 *out = c_int::from(cfg.nfields);

@@ -118,7 +118,6 @@ pub(crate) use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_t
 pub(crate) fn sift_r3_del_tid_hash_bucket(tid: u64, log2_buckets: u32) -> u32 {
     (sift_f2_l0::wire::fmix64(tid) >> (64 - log2_buckets)) as u32
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_del_tid_hash_probe_try(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -138,7 +137,6 @@ pub(crate) unsafe fn sift_r3_del_tid_hash_probe_try(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_del_bulk_range_try(
     rel: *mut HostRel,
     part_id: u64,

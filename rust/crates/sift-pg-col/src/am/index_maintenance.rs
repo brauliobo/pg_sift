@@ -21,7 +21,6 @@ pub unsafe fn sift_r3_col_vacuum_stats_try(
     }
     unsafe { sift_cpg_palloc(sift_cpg_mcxt_current().cast(), 128, true, out, err) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_col_amcostestimate_run_try(
     root: *mut sift_abi::HostPlannerInfo,
     path: *mut c_void,

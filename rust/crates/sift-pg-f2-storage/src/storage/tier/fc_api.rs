@@ -68,7 +68,6 @@ where
         sift_shm_host_lwlock_rel(v.shard_lock[si]);
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn fc_dir_call(
     op: c_int,
     exclusive: bool,
@@ -269,7 +268,6 @@ pub(crate) fn sift_fc_shm_unpin(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_fc_shm_insert_loc(
     dh: u64,
     hi: u64,

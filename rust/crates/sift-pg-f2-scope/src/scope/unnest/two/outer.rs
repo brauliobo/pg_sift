@@ -253,7 +253,6 @@ impl StreamOuterBatchState {
             true
         }
     }
-    #[allow(clippy::too_many_arguments)]
     fn add_common(
         &mut self,
         arm_idx: u8,

@@ -1,5 +1,5 @@
 use std::sync::OnceLock;
-#[allow(missing_debug_implementations)]
+#[derive(Debug)]
 pub struct F2AggHost {
     pub sift_cache_adopt_in:
         unsafe extern "C" fn(*mut sift_abi::HostMemCtx, *mut sift_abi::HostMemCtx),

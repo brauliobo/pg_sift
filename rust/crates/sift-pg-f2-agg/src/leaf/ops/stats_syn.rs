@@ -286,7 +286,6 @@ pub(crate) unsafe fn sift_f2e_pg_repatch_view(
         patch_attno: oa.arg4.cast(),
     };
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
     o: *const CSiftF2GranOffer,
     attno: i16,

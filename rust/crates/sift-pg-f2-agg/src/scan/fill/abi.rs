@@ -153,7 +153,7 @@ pub struct CAggSliceFill {
     pub cx: *mut HostMemCtx,
 }
 #[repr(C, align(64))]
-#[allow(missing_debug_implementations)]
+#[derive(Debug)]
 pub struct CAggScan {
     pub spec: *const CSiftAggSpec,
     pub group: *mut c_void,

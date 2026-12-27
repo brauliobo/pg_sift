@@ -35,13 +35,13 @@ unsafe fn parse_seg_unit_view(
         let (sc, ncols) = ((*seg).schema, (*(*seg).schema).ncols as usize);
         let mut rlen = 0u32;
         let rec = cseg_unit_impl(seg, u, &mut rlen)?;
-        let mut uv = MaybeUninit::<SiftCUnitViewC>::zeroed();
-        if !sift_cunit_parse(rec, rlen, sc, uv.as_mut_ptr()) {
+        let mut uv = SiftCUnitViewC::default();
+        if !sift_cunit_parse(rec, rlen, sc, &raw mut uv) {
             return Err(SiftError::Invariant {
                 msg: "unit does not parse".into(),
             });
         }
-        Ok((ncols, uv.assume_init()))
+        Ok((ncols, uv))
     }
 }
 fn decode_unit_chunk_keys(

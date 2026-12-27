@@ -49,7 +49,6 @@ pub(super) unsafe fn pck2_read_hdr_opt(
 ) -> Result<Option<SiftPairCkptV2HdrC>, SiftStatus> {
     unsafe { crate::f2::cube::read_init_opt(|out, ok| sift_rs_f2a_pck2_read_hdr(s, out, ok, err)) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pck2_stage_flush_pool(
     stage: &mut SiftPck2StageC,
     pool: *mut crate::cube::abi::SiftScopePoolC,
@@ -253,7 +252,6 @@ pub unsafe fn sift_rs_f2a_pck2_exact(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_pck2_stage_flush(
     st: *mut SiftPck2StageC,
     pool: *mut crate::cube::abi::SiftScopePoolC,
@@ -350,7 +348,6 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_stage_flush(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_pck2_write_assembled(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     nmembers: u64,

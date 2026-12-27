@@ -1,5 +1,6 @@
 use crate::f2::scope::common::{
-    Datum, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, ci128_to_i128, scope_rec_size, scope_rec_view,
+    Datum, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, leaf_to_merge_view, scope_rec_size,
+    scope_rec_view,
 };
 use crate::f2::scope::exec::lookup_prep::{
     LookupAccum, LookupBucket, LookupJoinSpec, LookupState, SCOPE_LOOKUP_MAX_KEYS,
@@ -15,7 +16,7 @@ use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::merge_lookup::{
     SAGG_COUNT_DISTINCT, SCOPE_FCLAUSE_DIST_NOTNULL, SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MAP_KEY,
     SCOPE_LKEY_MEMBER, SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL,
-    ScopeAggAccState, fmix64, mix_hash_component,
+    ScopeAggAccState, ScopeAggregate, ScopeLeafMergeView, fmix64, mix_hash_component,
 };
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 #[allow(clippy::too_many_arguments)]
@@ -341,39 +342,19 @@ pub(crate) fn accumulate_cube_slot(
             let use_att = if a.is_map { attno } else { a.attno };
             let no_leaf =
                 (a.kind == 0 || (a.kind == SAGG_COUNT_DISTINCT && a.fclause == 0)) && !a.is_map;
-            let (lnnull, lzflags, lsum, lsum_f, lmin, lmax, lbins) =
-                if no_leaf || cube.leaf.is_null() {
-                    (0, 0, 0, 0.0, 0, 0, [0u64; 5])
-                } else {
-                    let lf = &*cube.leaf.add(use_att.max(0) as usize);
-                    (
-                        lf.nnull,
-                        lf.zflags,
-                        ci128_to_i128(lf.sum),
-                        lf.sum_f,
-                        lf.min,
-                        lf.max,
-                        lf.bin_n,
-                    )
-                };
+            let leaf = if no_leaf || cube.leaf.is_null() {
+                ScopeLeafMergeView::default()
+            } else {
+                leaf_to_merge_view(&*cube.leaf.add(use_att.max(0) as usize))
+            };
+            let agg = ScopeAggregate {
+                kind: a.kind,
+                fclause: a.fclause,
+                is_map: a.is_map,
+                map_each: info.map_each,
+            };
             let mut st: ScopeAggAccState = b.aggs[j].to_state();
-            if !crate::f2::scope::common::acc_leaf_exact(
-                &mut st,
-                a.kind,
-                a.fclause,
-                a.is_map,
-                info.map_each,
-                cube.row_count,
-                slot_nnull,
-                lnnull,
-                lzflags,
-                lsum,
-                lsum_f,
-                lmin,
-                lmax,
-                &lbins,
-                member_seq,
-            ) {
+            if !st.accumulate_leaf_exact(&agg, &leaf, cube.row_count, slot_nnull, member_seq) {
                 *inexact = true;
                 return;
             }

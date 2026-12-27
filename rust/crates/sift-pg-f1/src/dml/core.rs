@@ -542,12 +542,14 @@ fn create_wbuf_rs(
                 crate::table::f2::pg::xlog_start(rel, xs.as_mut_ptr().cast())?;
                 let hp = crate::table::f2::pg::xlog_register(xs.as_mut_ptr().cast(), 0, hb)?;
                 let dp = crate::table::f2::pg::xlog_register(xs.as_mut_ptr().cast(), 0, db)?;
-                #[allow(unused_mut)]
-                let mut hdr_vcap = vcap;
+                #[cfg(not(feature = "testing"))]
+                let hdr_vcap = vcap;
                 #[cfg(feature = "testing")]
-                if lkb < SIFT_TBL_WBUF_MIN_KB {
-                    hdr_vcap = vcap.min(((lkb * 1024 / BLCKSZ as c_int).max(1)) as u32);
-                }
+                let hdr_vcap = if lkb < SIFT_TBL_WBUF_MIN_KB {
+                    vcap.min(((lkb * 1024 / BLCKSZ as c_int).max(1)) as u32)
+                } else {
+                    vcap
+                };
                 unsafe {
                     sift_lane_init_header(hp.cast(), gen_id, db_blk, 1);
                     wr_at::<u32>(hp, TBL_WBUF_HDR_PAGE_OFF, SIFT_TBL_WBUF_MAGIC);

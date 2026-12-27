@@ -97,7 +97,7 @@ pub unsafe fn sift_r3_part_read_tids(
             let v = tid_view(part, gd, g, rec.as_mut_ptr().cast(), end)?;
             let nrows = gd_nrows(gd);
             let res = scope_alloc((nrows as usize).max(1) * 8, false)?.cast::<u64>();
-            sift_rs_granule_tids_head(&v, nrows as c_int, res)?;
+            sift_rs_granule_tids_head(&v, i32::from(nrows), res)?;
             *out = res;
             Ok(())
         };
@@ -165,7 +165,7 @@ pub unsafe fn sift_r3_part_visit_tids(
                     .cast::<c_char>();
                 let v = tid_view(part, gd, g, rec, end)?;
                 let nr = gd_nrows(gd);
-                sift_rs_granule_tids_head(&v, nr as c_int, tids.as_mut_ptr())?;
+                sift_rs_granule_tids_head(&v, i32::from(nr), tids.as_mut_ptr())?;
                 sift_pg_base::host_result!(sift_r3_gp_visit_tids_cb_try(
                     visit,
                     arg,

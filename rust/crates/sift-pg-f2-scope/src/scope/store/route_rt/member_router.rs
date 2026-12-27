@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use super::super::INVALID_BLOCK_NUMBER;
 use super::super::absorb_rt::sift_pg_f2_store_open;
 use super::super::caches::CSiftScopeSpan;
@@ -180,7 +179,7 @@ pub unsafe fn sift_f2_scope_build_router_storage(
                 pad: [0; 6],
             };
             let mut span = span_ptr;
-            let mut cfg: CScopeCfgFull = core::mem::zeroed();
+            let mut cfg = CScopeCfgFull::default();
             sift_f2s_storage_cfg(st, store, ord, &mut cfg);
             if !(*span).all {
                 let (mut slot, mut unit) = (0i32, 1i64);
@@ -352,7 +351,7 @@ pub unsafe fn sift_f2_scope_probe_members(
                     return;
                 }
                 let rel = (*st).base;
-                let mut cfg: CScopeCfgFull = core::mem::zeroed();
+                let mut cfg = CScopeCfgFull::default();
                 sift_f2s_storage_cfg(st, store, ord, &mut cfg);
                 let (mut changed, mut nchanged) = (ptr::null_mut::<i64>(), 0u32);
                 if !sift_f2s_pair_edits(
@@ -447,7 +446,7 @@ pub unsafe fn sift_f2_scope_build_member_router_storage(
     unsafe {
         build_router_with(storage_ptr, ord, snap, mcxt, |st, store, plan, m, mask| {
             let rel = (*st).base;
-            let mut cfg: CScopeCfgFull = core::mem::zeroed();
+            let mut cfg = CScopeCfgFull::default();
             sift_f2s_storage_cfg(st, store, ord, &mut cfg);
             if ((*m).pair_ckpt_v2.len == 0 && (*m).member_keys.len == 0)
                 || ((*m).hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_CODED_MEM)) != 0
@@ -545,7 +544,7 @@ pub unsafe extern "C" fn sift_f2_scope_member_router(
             if !unsafe { sift_f2s_supported(rel.cast(), store_raw, ord) } {
                 continue;
             }
-            let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
+            let mut cfg = CScopeCfgFull::default();
             unsafe { sift_f2s_cfg(rel, store_raw, ord, (&raw mut cfg).cast()) };
             if cfg.member_leaf != pred.col {
                 continue;

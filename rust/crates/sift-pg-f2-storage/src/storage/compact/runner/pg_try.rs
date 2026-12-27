@@ -487,7 +487,6 @@ impl Drop for DepHintGuard {
         sift_transform_dep_hint_end();
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_col_delta_fold_gens(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,

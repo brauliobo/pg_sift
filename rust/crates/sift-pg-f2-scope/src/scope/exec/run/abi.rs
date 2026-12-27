@@ -1,4 +1,3 @@
-#![allow(missing_debug_implementations)]
 use crate::f2::cube::abi::{SiftScopeDimDescC, SiftScopeMetaC, SiftScopeMonthTableC};
 use crate::f2::scope::common::SIFT_SCOPE_MEAS_CAP;
 use crate::f2::scope::common::{Datum, Oid, ScopeAggDesc, ScopeDimFilterDesc, ScopeSpecInfo};
@@ -41,14 +40,14 @@ pub use crate::f2::scope::common::DIST_FALLBACK_MAX_MEMBERS;
 pub use crate::f2::scope::common::{SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
 /// C-ABI mirror of `SiftScopeJoinKeys` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeJoinKeys {
     pub nkeys: c_int,
     pub keys: *mut i64,
 }
 /// C-ABI mirror of `SiftScopeFilterExec` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeFilterExec {
     pub str_code: i64,
     pub str_missing: bool,
@@ -56,14 +55,14 @@ pub struct CSiftScopeFilterExec {
 }
 /// C-ABI mirror of `SiftScopeDimExec` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeDimExec {
     pub joins: *mut CSiftScopeJoinKeys,
     pub filters: *mut CSiftScopeFilterExec,
 }
 /// C-ABI mirror of `SiftScopeJoinExt` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeJoinExt {
     pub active_fks: *mut i64,
     pub n_active_fks: c_int,
@@ -79,7 +78,7 @@ pub struct CSiftScopeJoinExt {
 }
 /// C-ABI mirror of `SiftScopeDimGroupExec` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeDimGroupExec {
     pub coll: Oid,
     pub typlen: i16,
@@ -91,7 +90,7 @@ pub struct CSiftScopeDimGroupExec {
 }
 /// C-ABI mirror of `SiftScopeDerivedInput` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct CSiftScopeDerivedInput {
     pub dim: c_int,
     pub in_type: Oid,
@@ -100,7 +99,7 @@ pub struct CSiftScopeDerivedInput {
 }
 /// C-ABI mirror of `SiftScopeDerivedDim` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeDerivedDim {
     pub state: *mut c_void,
     pub slot: *mut c_void,
@@ -110,7 +109,7 @@ pub struct CSiftScopeDerivedDim {
 }
 /// C-ABI mirror of `SiftScopeDimExt` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeDimExt {
     pub use_ext: bool,
     pub joins: *mut CSiftScopeJoinExt,
@@ -126,6 +125,7 @@ pub struct CSiftScopeDimExt {
 pub use sift_pg_agg_exec::unnest::leaf::CPgInterval;
 pub use sift_pg_agg_plan::plan::scope::dim_compose::dimension_groups::CScopeTopkDim;
 #[repr(C)]
+#[derive(Debug)]
 pub struct CScopeStateTail {
     pub spec: *mut CScopeSpec,
     pub scopes: *mut c_void,
@@ -188,7 +188,7 @@ pub struct CScopeStateTail {
     pub query_cx: *mut c_void,
     pub derived: *mut CSiftScopeDerivedDim,
 }
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct ScopeView {
     pub meta: *const SiftScopeMetaC,
     pub entity: *const sift_abi::HostScopeEntity,
@@ -235,7 +235,7 @@ impl ScopeView {
 }
 /// C-ABI mirror of `SiftScopeListCubeGroup` (`src/col/f2/del/pend.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct CSiftScopeListCubeGroup {
     pub parent_leaf: u16,
     pub nstr: u8,
@@ -249,7 +249,7 @@ pub struct CSiftScopeListCubeGroup {
 }
 /// C-ABI mirror of `SiftScopeListCubeHdr` (`src/col/f2/del/pend.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct CSiftScopeListCubeHdr {
     pub magic: u32,
     pub version: u16,
@@ -266,7 +266,7 @@ pub struct CSiftScopeListCubeHdr {
 }
 /// C-ABI mirror of `SiftScopeListCubeKeyEntry` (`src/col/f2/del/pend.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct CSiftScopeListCubeKeyEntry {
     pub scope_key: i64,
     pub off: u64,
@@ -278,7 +278,7 @@ pub struct CSiftScopeListCubeKeyEntry {
 pub use sift_pg_f2_storage::host::{CScopeMemberArrays, CSiftScopeStorage};
 /// C-ABI mirror of `SiftF2ScopeCfg` (`src/col/f2/tier/ffi.h`).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CSiftF2ScopeCfg {
     pub ord: c_int,
     pub summary: sift_abi::ffi::CRelFileLocator,

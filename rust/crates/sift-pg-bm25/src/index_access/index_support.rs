@@ -14,13 +14,13 @@ use crate::index_access::host::system::{
 use crate::index_access::ranges_exec::check_st;
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ChangeVarNodes, ExecDropSingleTupleTableSlot, FreeExecutorState,
-    MemoryContextAllocZero, MemoryContextDelete, OutputFunctionCall, PopActiveSnapshot,
-    RELKIND_HAS_STORAGE_I, cstring_to_text, find_all_inheritors, fmgr_info_cxt, get_rel_relkind,
-    getTypeOutputInfo, index_close, index_open, lappend, list_copy, make_opclause, makeConst,
-    makeFuncExpr, pg_detoast_datum_packed, pull_vars_of_level, relation_close, relation_open,
-    set_opfuncid, shm_mq_attach, shm_mq_create, shm_mq_receive, shm_mq_send, shm_mq_set_receiver,
-    shm_mq_set_sender, sift_spool_arena_init, table_close, table_open, table_slot_create,
-    try_index_open, tuplestore_putvalues,
+    MemoryContextDelete, OutputFunctionCall, PopActiveSnapshot, RELKIND_HAS_STORAGE_I,
+    cstring_to_text, find_all_inheritors, fmgr_info_cxt, get_rel_relkind, getTypeOutputInfo,
+    index_close, index_open, lappend, list_copy, make_const, make_func_expr, make_opclause,
+    memory_context_alloc_zero, pg_detoast_datum_packed, pull_vars_of_level, relation_close,
+    relation_open, set_opfuncid, shm_mq_attach, shm_mq_create, shm_mq_receive, shm_mq_send,
+    shm_mq_set_receiver, shm_mq_set_sender, sift_spool_arena_init, table_close, table_open,
+    table_slot_create, try_index_open, tuplestore_putvalues,
 };
 use crate::planner_maintenance::plan::ast::{list_len, list_nth, node_inspect};
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -34,7 +34,7 @@ pub(crate) unsafe fn type_outfn_setup_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let fi = MemoryContextAllocZero(mcxt, 64);
+            let fi = memory_context_alloc_zero(mcxt, 64);
             let (mut of, mut iv) = (0u32, false);
             getTypeOutputInfo(typid, &mut of, &mut iv);
             fmgr_info_cxt(of, fi, mcxt);
@@ -234,7 +234,7 @@ pub(crate) unsafe fn build_mem_tracker_rs(
     unsafe {
         guarded_call(|| {
             if op == 0 && !arg2.is_null() {
-                let tr = MemoryContextAllocZero(arg1.cast(), 256);
+                let tr = memory_context_alloc_zero(arg1.cast(), 256);
                 crate::bm25::sift_mem_init_sub(tr.cast(), arg2, arg1.cast(), false, budget);
                 if !out_tr.is_null() {
                     *out_tr = tr.cast();
@@ -268,7 +268,7 @@ pub(crate) unsafe fn am_bitmap_open_rs(
             let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_sys(58, &mut a, &mut eb), &eb);
             let idx = a.p[1];
-            let ec = MemoryContextAllocZero(
+            let ec = memory_context_alloc_zero(
                 cxt,
                 core::mem::size_of::<sift_pg_base::abi::engine::CErrCtx>(),
             );
@@ -302,7 +302,6 @@ pub(crate) unsafe fn doctext_close_rs(dt: *mut c_void) -> Result<(), SiftError> 
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn attr_src_alloc_rs(
     wt: *mut HostWriteTarget,
     mcxt: *mut HostMemCtx,
@@ -351,9 +350,9 @@ pub(crate) unsafe fn support_make_match_idx_rs(
             let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_funcs(17, &mut a, &mut eb), &eb);
             let (match_idx_fn, args, inputcollid) = (a.u[0] as u32, a.p[1], a.u[1] as u32);
-            let cnst = makeConst(26, -1, 0, 4, analyzer_oid as usize, false, true);
+            let cnst = make_const(26, -1, 0, 4, analyzer_oid as usize, false, true);
             let new_args = lappend(list_copy(args.cast()), cnst.cast());
-            *out_node = makeFuncExpr(match_idx_fn, 16, new_args.cast(), 0, inputcollid, 0).cast();
+            *out_node = make_func_expr(match_idx_fn, 16, new_args.cast(), 0, inputcollid, 0).cast();
         })
     }
 }
@@ -489,7 +488,6 @@ unsafe fn conjunct_matches_rs(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn call_quiet_check_rs(
     fid: u32,
     args: *mut c_void,
@@ -605,7 +603,7 @@ pub(crate) unsafe fn extract_key_outfn_rs(
             let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_doc(2, &mut a, &mut eb), &eb);
             let cur = crate::index_access::host::system::bm25a_mcxt_current();
-            let sc = crate::planner_maintenance::pg_syms::AllocSetContextCreateInternal(
+            let sc = crate::planner_maintenance::pg_syms::alloc_set_context_create_internal(
                 cur.cast(),
                 c"sift build key output".as_ptr(),
                 0,

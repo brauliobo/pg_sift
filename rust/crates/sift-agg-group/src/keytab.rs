@@ -120,7 +120,6 @@ pub fn compact_str_tag(bytes: &[u8]) -> u32 {
 }
 
 /// Hashes a `DICT32` batch into `hashes`, caching computed `h32` tags in `code_ent`.
-#[allow(clippy::too_many_arguments)]
 pub fn hash_dict32_compact_batch(
     sel: &[u16],
     all_valid: bool,

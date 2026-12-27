@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use super::super::absorb_rt::sift_pg_f2_store_open;
 use super::super::cur_twohop::{
     sift_rs_f2b_range_resume_clear, sift_rs_f2b_range_resume_invalidate,
@@ -593,7 +592,7 @@ pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> b
                 }
                 let sref = sift_pg_w4_scope_ref(plan_raw, ord);
                 if !sref.is_null() {
-                    let mut cfg: CScopeCfgFull = core::mem::zeroed();
+                    let mut cfg = CScopeCfgFull::default();
                     let mut m: SiftScopeMetaC = core::mem::zeroed();
                     sift_f2s_cfg(rel, store_raw, ord, (&raw mut cfg).cast());
                     sift_f2_scope_open_ref(

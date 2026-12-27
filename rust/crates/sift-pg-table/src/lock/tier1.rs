@@ -336,7 +336,6 @@ unsafe fn with_held_entry(
     stripe_unlock(rows, si);
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn tbl_rowlock_mark_updated_impl(
     rel: *mut sift_abi::HostRel,
     old_tid: u64,

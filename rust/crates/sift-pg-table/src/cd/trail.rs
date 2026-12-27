@@ -109,7 +109,6 @@ pub unsafe fn sift_rs_trail_free(ptr: *mut c_void) {
         let _ = unsafe { Box::from_raw(ptr.cast::<TrailState>()) };
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_trail_read_page(
     ptr: *mut c_void,
     idx: c_int,
@@ -141,7 +140,6 @@ pub unsafe fn sift_rs_trail_read_page(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_trail_info(
     ptr: *const c_void,
     npages_out: *mut c_int,

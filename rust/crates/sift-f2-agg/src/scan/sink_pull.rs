@@ -194,7 +194,6 @@ pub const fn pull_vec_cell_size(vtype: u32) -> usize {
 
 /// Evaluates `jsonb_typeof` tags for a slice `[off..off + cnt)` and writes validity bits into
 /// `valid_out`, returning `(all_valid, matched_names_count)` while invoking `emit(j, name)`.
-#[allow(clippy::too_many_arguments)]
 pub fn fill_jtype_slice(
     tags: &[u8],
     src_valid: &[u64],

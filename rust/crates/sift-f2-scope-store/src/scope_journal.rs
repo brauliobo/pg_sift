@@ -17,7 +17,6 @@ pub struct MergedChangedMembers {
 /// budget `cap`, returning `None` if unique changed members exceed `cap`.
 ///
 /// Mirrors `journals_changed` in `src/col/scope/journal.c`.
-#[allow(clippy::too_many_arguments)]
 pub fn merge_two_path_changed(
     k0_keys: &[i64],
     k0_kept: &[bool],

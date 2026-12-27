@@ -98,7 +98,6 @@ impl StreamFoldState {
         true
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn fold_granule_rows<H: Host>(
         &mut self,
         host: &H,

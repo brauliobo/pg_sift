@@ -402,7 +402,7 @@ pub fn clause_bind(
     Ok(r.execute()?.u64s[0] != 0)
 }
 pub fn xdim_key_col(d: *const CSiftAggXDim, k: i32) -> Result<CSiftAggCol, SiftError> {
-    let mut col = CSiftAggCol::zeroed();
+    let mut col = CSiftAggCol::default();
     let mut r = requests::PlanOutput::default();
     r.i32s[0] = 12;
     r.i32s[1] = k;

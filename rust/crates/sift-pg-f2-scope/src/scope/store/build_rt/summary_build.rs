@@ -495,7 +495,7 @@ pub(super) unsafe fn build_all(
             if (done & (1u32 << s)) != 0 || !sift_f2s_supported(rel.cast(), store, s) {
                 continue;
             }
-            let mut sc: CScopeCfgFull = core::mem::zeroed();
+            let mut sc = CScopeCfgFull::default();
             sift_f2s_cfg(rel, store, s, (&raw mut sc).cast());
             sc.run = core::ptr::from_ref(run).cast();
             let mut r = sift_f2s_build_scratch(one, heap, rel, store.cast(), &sc, &mr, snap);

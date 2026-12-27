@@ -120,7 +120,7 @@ pub(super) fn numeric_dense(
     dense: *mut u64,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let (nn, store) = (c.nnonnull as u32, (*cp.def).store as c_int);
+        let (nn, store) = (c.nnonnull as u32, i32::from((*cp.def).store));
         let cc = match c.enc {
             SIFT_CENC_INT_CONST => {
                 if c.body_len < 8 {

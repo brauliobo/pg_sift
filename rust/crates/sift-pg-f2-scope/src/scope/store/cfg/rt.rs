@@ -305,7 +305,6 @@ unsafe fn add_cfg_meas(st: &CF2Store, sc: &mut CScopeCfgFull, lf: i32, cut: *con
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 unsafe fn cfg_init(
     rel: *mut HostRel,
     st_ptr: *const sift_pg_table::types::CSiftF2Store,
@@ -505,7 +504,6 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_validate_opt(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
     base: *mut c_void,
     st_ptr: *const sift_pg_table::types::CSiftF2Store,

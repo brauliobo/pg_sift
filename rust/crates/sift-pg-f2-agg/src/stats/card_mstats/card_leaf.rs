@@ -250,7 +250,6 @@ impl LeafFold {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn fold_leaf(
     index: *mut HostRel,
     locator: CRelFileLocator,

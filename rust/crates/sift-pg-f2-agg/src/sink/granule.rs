@@ -49,7 +49,6 @@ use sift_pg_f2_storage::storage::part::pull_prune::{
 use sift_vec::VEC_LEN;
 const PULL_LIVE_MIN_WORDS: usize = 512;
 use sift_pg_f2_storage::consts::{SIFT_F2_ELEMS_MAYBE, SIFT_F2_ELEMS_NONE_DICT};
-#[allow(clippy::too_many_arguments)]
 unsafe fn poison_live_by_tag(
     p: *mut c_void,
     leaf: c_int,

@@ -52,12 +52,13 @@ use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 /* ---- 4. SiftAggPinRun ---- */
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 struct PinWorkerRows {
     rows: u64,
     pad: [u8; 56],
 }
 #[repr(C)]
+#[derive(Debug)]
 pub struct CSiftAggPinRun {
     d: CSiftAggPinDesc,
     spec: *const CSiftAggSpec,

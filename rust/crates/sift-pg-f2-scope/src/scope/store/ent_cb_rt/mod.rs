@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 mod entity_strides;
 pub(crate) use self::entity_strides::*;
 pub(super) use super::absorb::{sift_f2s_absorbed_count, sift_f2s_view_counts_cells};

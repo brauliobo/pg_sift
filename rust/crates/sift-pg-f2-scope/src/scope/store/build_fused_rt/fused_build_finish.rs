@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use super::super::absorb_rt::sift_pg_f2_store_open;
 use super::super::build_rt::{
     sift_f2s_decide, sift_f2s_parts_rows, sift_f2s_spec_init, use_l1_meas_only,
@@ -315,7 +314,7 @@ pub(crate) unsafe fn sift_f2s_fuse_holds(
         if p.n == 0 || (fcl != 0 && fcl != sift_spm_cluster_auto(pm)) {
             return false;
         }
-        let mut cfg: CScopeCfgFull = core::mem::zeroed();
+        let mut cfg = CScopeCfgFull::default();
         let mut spec: CScopeBuildSpec = core::mem::zeroed();
         sift_f2s_cfg(fz.index, store.cast(), fs.ord, (&raw mut cfg).cast());
         cfg.nrings = i32::from(cfg.time_leaf >= 0);
@@ -432,7 +431,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
         let mut held = 0u32;
         for s in 0..nscopes {
             let (scx, prev) = open_temp_mcxt(fz.index, c"sift scope fused check".as_ptr());
-            let mut cfg: CScopeCfgFull = core::mem::zeroed();
+            let mut cfg = CScopeCfgFull::default();
             let mut pm = SiftScopePairMapC::default();
             if mr.n > 0 {
                 let p = manifest_parts(fz, store.cast(), &mr, s, flags, &mut cfg, &mut pm);
@@ -469,7 +468,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
                 });
                 sift_pg_mcxt_switch(scx)
             };
-            let mut cfg: CScopeCfgFull = core::mem::zeroed();
+            let mut cfg = CScopeCfgFull::default();
             let mut pm = SiftScopePairMapC::default();
             let p = manifest_parts(fz, store.cast(), &mr, s, flags, &mut cfg, &mut pm);
             if !refs.is_empty() {

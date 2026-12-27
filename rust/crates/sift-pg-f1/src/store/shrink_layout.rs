@@ -12,7 +12,6 @@ use core::{ptr, slice};
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_store_shrink(
     rel: *mut HostRel,
     wt: *mut c_void,

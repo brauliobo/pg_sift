@@ -379,7 +379,6 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_run(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_zone_scan_arms(
     cohort: *mut c_void,
     arms: *const c_void,

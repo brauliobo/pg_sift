@@ -415,7 +415,6 @@ fn init_op_common(
         (*c).u.op.est = 0;
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cur_init_window(
     c: *mut SiftCur,
     ng: u32,

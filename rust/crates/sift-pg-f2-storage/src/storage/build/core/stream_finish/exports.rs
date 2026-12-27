@@ -206,7 +206,6 @@ pub unsafe fn sift_r3_part_stream_finish(
                     Ok(())
                 }
             }
-            #[allow(clippy::too_many_arguments)]
             unsafe fn make_part_in(
                 w: CStreamPtr,
                 nc: c_int,

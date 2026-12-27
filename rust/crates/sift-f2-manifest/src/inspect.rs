@@ -308,7 +308,6 @@ pub fn extract_quarantine_info(
 }
 
 /// Computes `space_f2` block accounting (`inspect.c:space_f2`).
-#[allow(clippy::too_many_arguments)]
 pub const fn compute_space_f2_blocks(
     reusable_blocks: u64,
     reusable_extents: u64,

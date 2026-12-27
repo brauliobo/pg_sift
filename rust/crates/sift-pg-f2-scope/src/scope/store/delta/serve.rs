@@ -53,10 +53,12 @@ pub struct CSiftScopeDeltaStats {
 pub(crate) struct CubeBuf {
     pub bytes: [u8; 664],
 }
-impl CubeBuf {
-    pub(crate) fn zeroed() -> Self {
+impl Default for CubeBuf {
+    fn default() -> Self {
         Self { bytes: [0; 664] }
     }
+}
+impl CubeBuf {
     pub(crate) fn as_ptr(&self) -> *const c_void {
         self.bytes.as_ptr() as *const c_void
     }
@@ -246,7 +248,7 @@ fn month_less_rest(
             if r0 >= r1 {
                 continue;
             }
-            let mut c = CubeBuf::zeroed();
+            let mut c = CubeBuf::default();
             if !slice_cube_impl(sc, key, &q, r0, r1, c.as_mut_ptr())? {
                 continue;
             }
@@ -269,7 +271,6 @@ fn month_less_rest(
         Ok(has)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn range_bounds(
     sc: *mut HostScope,
     key: i64,
@@ -283,7 +284,7 @@ pub(crate) fn range_bounds(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if !has_lo || hi_max {
-            let mut all = CubeBuf::zeroed();
+            let mut all = CubeBuf::default();
             let aq = CSiftScopeQueryNeeds {
                 month: SIFT_SCOPE_NO_MONTH,
                 has_need: qq.has_need,
@@ -340,7 +341,6 @@ pub(crate) fn range_bounds(
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn range_cube_dims(
     sc: *mut HostScope,
     key: i64,
@@ -384,7 +384,7 @@ pub(crate) fn range_cube_dims(
                 continue;
             }
             let (ms, me) = (scope_month_first(mo), scope_month_end(mo));
-            let mut c = CubeBuf::zeroed();
+            let mut c = CubeBuf::default();
             let has = if c_lo <= ms && me <= c_hi {
                 let mut mq = qq;
                 mq.month = mo;
@@ -547,7 +547,7 @@ pub unsafe fn sift_rs_f2b_scope_added_rank(
             *rank_out = false;
             return Ok(());
         }
-        let mut cube = CubeBuf::zeroed();
+        let mut cube = CubeBuf::default();
         let all_span = CSiftScopeSpan {
             lo: 0,
             hi: 0,

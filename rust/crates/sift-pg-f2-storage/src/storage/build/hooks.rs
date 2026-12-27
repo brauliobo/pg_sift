@@ -44,7 +44,6 @@ pub unsafe fn sift_f2d_part_read_sec_bytes_try(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub unsafe fn sift_f2d_part_read_sec_kept_try(
     rel: *mut HostRel,
@@ -475,7 +474,6 @@ pub unsafe fn sift_f2d_row_key(
         crate::f2::storage::l0::rowbuf::api::sift_row_key(spec.cast(), cells.cast(), tid, key_out);
     }
 }
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub unsafe fn sift_f2d_rowbuf_add_try(
     rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,

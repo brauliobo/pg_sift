@@ -188,7 +188,6 @@ pub fn plan_scope_keys_inline(pp: PlannerParams, w: *mut c_void) -> Result<*mut 
     arms_restore_rs(saved, None, 0, stmt_total_cost(stmt), 0.0)?;
     cte_plan_query_rs(pp)
 }
-#[allow(clippy::too_many_arguments)]
 pub fn plan_with_fences(
     pp: PlannerParams,
     alt_orig: *mut c_void,
@@ -328,7 +327,6 @@ pub fn alt_agg_ok(
         plain.has_family,
     ))
 }
-#[allow(clippy::too_many_arguments)]
 pub fn cte_plan_plain_in_rs(
     pp: PlannerParams,
     caller: *mut sift_abi::HostMemCtx,

@@ -54,7 +54,7 @@ use crate::host::host_alloc_bytes;
 use crate::host::sift_horizon_read_unguard;
 use crate::shared::SiftPartDesc;
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_SCOPE;
 use sift_f2_derived::record::is_lookup_route_gen;
@@ -112,7 +112,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
             meta_buf.as_mut_ptr().cast(),
             &mut totals,
         );
-        let mut ledger = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+        let mut ledger = SiftDerivedLedger::default();
         sift_derived_ledger_read(index, meta_buf.as_ptr().cast(), &mut ledger, false);
         let check_dv =
             kind == SIFT_AM_PREAGG && ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;

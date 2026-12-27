@@ -513,7 +513,6 @@ fn cdf_run_stable(
         Ok(ok)
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn cdf_release_and_gate(
     cd_p: *mut CSiftColDeltaStage,
     ord: *const c_int,

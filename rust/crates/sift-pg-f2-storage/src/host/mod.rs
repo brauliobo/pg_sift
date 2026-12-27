@@ -262,7 +262,7 @@ pub use sift_pg_table::row::orch::row_pack_check_rs;
 pub use sift_pg_table::row::pack_read::sift_row_pack_cell;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::row::pack_read::sift_rs_row_pack_row;
-#[allow(missing_debug_implementations)]
+#[derive(Debug)]
 #[cfg(feature = "host-pg")]
 pub struct F2StorageHost {
     pub agg: AggHost,

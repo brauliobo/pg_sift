@@ -491,7 +491,7 @@ fn extract_spine_key(
 ) -> bool {
     unsafe {
         let kp = (*ctx.ext).spine_keys[s];
-        let mut tmp: CSiftVec = core::mem::zeroed();
+        let mut tmp = CSiftVec::default();
         tmp.data = core::ptr::from_mut(val).cast::<c_void>();
         tmp.valid = ok as *mut u64;
         tmp.dense = true;

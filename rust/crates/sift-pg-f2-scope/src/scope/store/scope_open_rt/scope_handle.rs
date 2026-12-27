@@ -103,7 +103,7 @@ pub unsafe fn sift_f2_scope_layout_storage(
         if owner == rel && !sift_f2s_supported(rel, store_ptr.cast(), ord) {
             return false;
         }
-        let mut sc: CScopeCfgFull = core::mem::zeroed();
+        let mut sc = CScopeCfgFull::default();
         sift_f2s_storage_cfg(storage_ptr, store_ptr, ord, &mut sc);
         let base_nmeas = sc.shape.nmeas;
         let mut cached_maps: CScopeMapMeasures = core::mem::zeroed();

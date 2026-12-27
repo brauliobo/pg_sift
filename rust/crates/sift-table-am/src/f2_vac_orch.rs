@@ -314,7 +314,6 @@ pub fn run_vac_full<H: F2VacFullHost>(host: &mut H) -> Result<(), H::Err> {
 
 /// Evaluates whether a chunk window flush is needed before appending `it` (`vs_stage_body`).
 #[must_use]
-#[allow(clippy::too_many_arguments)]
 pub const fn stage_window_should_flush(
     n: i32,
     same_gen: bool,

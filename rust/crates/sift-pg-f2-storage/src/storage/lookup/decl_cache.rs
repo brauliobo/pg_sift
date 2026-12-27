@@ -63,7 +63,6 @@ fn pg_strdup_pair(p: &[Option<String>; 2]) -> Result<[*mut c_char; 2], sift_host
         pg_strdup_opt(p[1].as_deref())?,
     ])
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_lookup_decl_parse(
     input: *const c_char,
     unnest: *const c_char,
@@ -328,7 +327,6 @@ unsafe fn build_lookup_key(
     };
     LookupCacheKey::from_slices(opt(p0, l0), opt(p1, l1), opt(p2, l2))
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_lookup_lru_find(
     h: *mut c_void,
     p0: *const c_char,

@@ -305,7 +305,6 @@ pub(crate) unsafe fn sift_f2s_added_slab_rows(
 ) {
     unsafe { sift_f2s_added_rows(a, p, rb, px, buf, 0, ptr::null(), (*rb).n.max(0) as u32) };
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_added_rows(
     a_ptr: *mut CScopeRowSetFull,
     p_ptr: *mut CScopeParts,

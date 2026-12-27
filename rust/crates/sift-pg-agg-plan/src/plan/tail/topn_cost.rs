@@ -216,7 +216,6 @@ fn rows_order_cost(
     )?);
     Ok(hc.max(cpu_op * fed * (page + 1.0).log2() + off_c))
 }
-#[allow(clippy::too_many_arguments)]
 pub fn rows_path(
     p: *mut CAggPlan,
     k: u32,
@@ -319,7 +318,6 @@ pub fn rows_path(
         rows_sorted(root, p2u(ap.out), path, sz3)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub fn rows_add_impl(
     p: *mut CAggPlan,
     k: u32,

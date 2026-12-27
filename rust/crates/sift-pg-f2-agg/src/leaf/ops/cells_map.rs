@@ -437,7 +437,6 @@ pub(crate) unsafe fn sift_f2e_pg_pb_map_fold_view(
         *naggs_out = (*spec_p.cast::<CSiftAggSpec>()).naggs;
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_map_match_cell<G>(
     spec_p: *const c_void,
     pb_p: *const sift_abi::HostPreaggBlock,

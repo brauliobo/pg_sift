@@ -297,7 +297,6 @@ where
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn extract_iin_pred(
     spec: *const CSiftAggSpec,
     schema: &SiftColSchema,
@@ -426,7 +425,6 @@ unsafe fn extract_iin_pred(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn extract_column_pred(
     spec: *const CSiftAggSpec,
     schema: &SiftColSchema,
@@ -734,7 +732,6 @@ unsafe fn extract_json_leaf_pred(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn agg_ext_preds(
     spec: *const CSiftAggSpec,
     schema: *const SiftColSchema,

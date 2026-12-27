@@ -158,7 +158,6 @@ fn tighten_block<H: LiveBoundsHost>(
 
 /// Processes one dictionary term across all `dirty` superblocks, pushing tightened
 /// bound overrides onto `heap` (`bound_term_cb`).
-#[allow(clippy::too_many_arguments)]
 pub fn tighten_term_bounds<H: LiveBoundsHost>(
     host: &mut H,
     dirty: &[DirtySb],
@@ -287,7 +286,6 @@ pub fn compute_dead_field_sums<H: FieldDlHost>(
 }
 
 /// Verifies stored field lengths against legacy-recomputed `want` table (`sift_seg_verify_fields`).
-#[allow(clippy::too_many_arguments)]
 pub fn verify_segment_fields<H: FieldDlHost>(
     host: &mut H,
     nf: usize,

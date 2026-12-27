@@ -405,7 +405,6 @@ unsafe fn like_pg_fb_row(
         Ok(Some(hit))
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn run_str_match(
     bcx: *mut HostMemCtx,
     a: &CSiftVec,

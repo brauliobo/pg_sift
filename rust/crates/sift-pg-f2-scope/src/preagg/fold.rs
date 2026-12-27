@@ -349,7 +349,6 @@ unsafe fn with_stream_inputs<R>(
         .collect();
     f(&cols_r, &dict_views, sel_opt, nr)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_stream_begin_granule(
     handle: *mut StreamFoldState,
     cols: *const SiftColIn,
@@ -421,7 +420,6 @@ pub unsafe fn sift_rs_preagg_stream_end_granule(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_stream_emit_run(
     handle: *mut StreamFoldState,
     ncubes: c_int,
@@ -497,7 +495,6 @@ pub unsafe fn sift_rs_preagg_images_free(handle: *mut PreaggImageSet) {
         unsafe { drop(Box::from_raw(handle)) };
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_image_intern(
     handle: *mut PreaggImageSet,
     leaf: c_int,

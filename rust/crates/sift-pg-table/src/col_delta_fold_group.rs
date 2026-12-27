@@ -411,7 +411,6 @@ fn ensure_xpay_root(rb: &mut CSiftRowBuf) -> bool {
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn write_bytes_col(
     cx: *mut HostMemCtx,
     ptr_col: *mut *mut *const c_char,

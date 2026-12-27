@@ -22,9 +22,6 @@ use sift_bm25::planner_cost::{
     compute_keyed_path_costs, compute_push_window, compute_scan_path_costs, generic_query_sel,
     scan_cost_docs_math, scan_workers_admit,
 };
-use sift_bm25::posting::pos_driver::{
-    PosCache, PosIoHost, PosMeta, PosReaderState, filter_phrase_group,
-};
 use sift_bm25::posting::postw_driver::{EmittedTermMeta, PostwDriver, PostwHost, SpoolSlot};
 use sift_bm25::wbuf_asm::{WbufPageHost, WbufReaderDriver};
 use sift_bm25::wbuf_pack::pack_sorted_doc_payload;
@@ -392,18 +389,6 @@ fn dict_driver_write_lookup_iter_and_matcher() {
     let mut tm_fz = TermMatcherState::new(SQ_FUZZY, b"apple", 0, b"a").unwrap();
     assert!(tm_fz.skips);
     assert_eq!(tm_fz.finish_skip(b"abz", 2), Some(&b"ac"[..]));
-}
-
-/* ---- 3. PosCache / PosReader / Phrase filter ---- */
-
-struct MemPosIo(Vec<u8>);
-
-impl PosIoHost for MemPosIo {
-    fn read_pos(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-        let s = off as usize;
-        dst.copy_from_slice(&self.0[s..s + dst.len()]);
-        Ok(())
-    }
 }
 
 /* ---- 4. FacetChunkState + merge_facet_dicts ---- */

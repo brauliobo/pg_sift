@@ -183,7 +183,6 @@ pub(crate) unsafe fn sift_rs_maint_keycut_spans(
         };
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_scope_chained(
     index: *mut HostRel,
     scx: *mut HostMemCtx,
@@ -226,7 +225,6 @@ pub(crate) unsafe fn sift_rs_maint_scope_chained(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_wbuf_read_due(
     index: *mut HostRel,
     meta: *const c_void,
@@ -257,7 +255,6 @@ pub(crate) unsafe fn sift_rs_maint_wbuf_read_due(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_clean_apart(
     index: *mut HostRel,
     scx: *mut HostMemCtx,
@@ -307,7 +304,6 @@ pub(crate) unsafe fn sift_rs_maint_clean_apart(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_adopt_scan(
     index: *mut HostRel,
     scx: *mut HostMemCtx,
@@ -380,7 +376,6 @@ pub(crate) unsafe fn sift_rs_maint_adopt_scan(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_view_match_parts(
     v: *mut RewriteViewC,
     entries: *const SiftSegEntry,
@@ -501,7 +496,6 @@ pub(crate) unsafe fn sift_rs_maint_merge_par_plan(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_rewrite_due_tally(
     v: *const RewriteViewC,
     part: bool,

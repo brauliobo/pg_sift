@@ -309,6 +309,7 @@ pub unsafe fn shape_ok(
         Ok(lopt == PG_LIMIT_COUNT || (*spec).with_ties)
     }
 }
+#[derive(Debug)]
 pub struct TopNPlan {
     pub root: *mut sift_abi::HostPlannerInfo,
     pub rel: *mut c_void,
@@ -468,7 +469,7 @@ pub unsafe fn compile_keys(p: &mut TopNPlan) -> Result<bool, SiftError> {
                 let st = c_try(|| exprType(sort))?;
                 let et = c_try(|| exprType(e))?;
                 let vno = node_fields(0, e.cast())?[0] as u32;
-                let mut kc: CSiftAggCol = core::mem::zeroed();
+                let mut kc = CSiftAggCol::default();
                 if st != et || vno != relid || !key_col(p, e.cast(), &mut kc)? {
                     return Ok(false);
                 }

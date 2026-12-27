@@ -368,7 +368,6 @@ impl StreamSpecState {
         true
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn add_agg_unary(
         &mut self,
         kind: i32,

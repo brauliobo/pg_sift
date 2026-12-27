@@ -39,7 +39,7 @@ pub const fn is_synthetic_gen(generation: u64) -> bool {
 
 pub(crate) use sift_abi::bytes::{put_u32_at, u32_at};
 
-/// 312-byte part descriptor mirroring `SiftPartDesc` in `src/core/f2/meta.h`.
+/// C-ABI mirror of `SiftPartDesc` in `src/core/f2/meta.h` (312 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct PartDesc {

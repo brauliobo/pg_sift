@@ -262,7 +262,6 @@ unsafe fn merge_excl_into(
         sift_rs_f2a_sday_merge(&mut d.days, shape, &src.days, ptr::null(), err)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     src: *const SiftJoinSrcC,

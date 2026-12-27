@@ -224,7 +224,7 @@ unsafe fn lane_cols(s: *mut CAggScan, head: c_int, headerless: bool, err: *mut S
         };
         for k in 1..lanes {
             let prev_attno = (*(*s).cols.add(((*s).ncols - 1) as usize)).attno;
-            let mut lc: CSiftAggCol = core::mem::zeroed();
+            let mut lc = CSiftAggCol::default();
             lc.attno = prev_attno;
             lc.typid = INT8OID;
             col_init(
@@ -297,7 +297,7 @@ unsafe fn init_member_lane_col(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let mut col: CSiftAggCol = core::mem::zeroed();
+        let mut col = CSiftAggCol::default();
         col.attno = attno;
         col.typid = typid;
         col_init(s, leaf, &col, false, AGG_DCAP_BLOCK, false, headerless, err);
@@ -310,7 +310,6 @@ unsafe fn init_member_lane_col(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn col_for(
     s: *mut CAggScan,
     first: *const c_int,
@@ -327,7 +326,7 @@ pub(crate) unsafe fn col_for(
             c = (*(*s).spec).derive[(c.derive - 1) as usize].src;
         }
         if c.attno >= SIFT_AGG_JVIRT_VATT {
-            let mut vc: CSiftAggCol = core::mem::zeroed();
+            let mut vc = CSiftAggCol::default();
             let _ = sift_pg_scan_setup_op(
                 7,
                 (*s).spec.cast(),
@@ -434,7 +433,7 @@ unsafe fn input_col_cb(arg: *mut c_void, c: &CSiftAggInCol, takes_nan: bool) -> 
         } else {
             AGG_DCAP_BLOCK
         };
-        let mut sc: CSiftAggCol = core::mem::zeroed();
+        let mut sc = CSiftAggCol::default();
         sc.attno = c_int::from(c.attno);
         sc.typid = c.typid;
         sc.scale = c_int::from(c.scale);

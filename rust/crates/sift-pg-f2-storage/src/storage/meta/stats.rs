@@ -394,11 +394,11 @@ pub(crate) unsafe fn sift_col_stats_merge_with_mstats(
                 }
             }
             if all_ms {
-                let mut mndv = vec![SiftMStatsNdv::zeroed(); nc.max(1)];
+                let mut mndv = vec![SiftMStatsNdv::default(); nc.max(1)];
                 let mut has = vec![false; nc.max(1)];
                 for msi in &ms {
                     for c in 0..nc {
-                        let mut s = SiftMStatsNdv::zeroed();
+                        let mut s = SiftMStatsNdv::default();
                         if sift_mstats_col_ndv(msi, c as i32, &mut s) {
                             sift_mstats_ndv_merge(&mut mndv[c], &s);
                             has[c] = true;

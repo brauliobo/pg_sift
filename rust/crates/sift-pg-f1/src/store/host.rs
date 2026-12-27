@@ -194,7 +194,6 @@ pub fn buf_page_info(buf: i32) -> BufPageInfo {
         is_new: a.b1,
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub fn read_buf_op(
     rel: *mut HostRel,
     blk: u32,

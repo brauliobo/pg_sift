@@ -1,7 +1,7 @@
 use core::ffi::c_int;
 /// C-ABI mirror of `SiftAggCol` in `src/agg/engine.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAggCol {
     pub attno: c_int,
     pub typid: u32,
@@ -16,25 +16,4 @@ pub struct CSiftAggCol {
     pub slot: c_int,
     pub derive: c_int,
     pub collid: u32,
-}
-#[cfg(feature = "host-pg")]
-impl CSiftAggCol {
-    #[inline]
-    pub const fn zeroed() -> Self {
-        Self {
-            attno: 0,
-            typid: 0,
-            collid: 0,
-            scale: 0,
-            jleaf: 0,
-            jmember: 0,
-            jtype: false,
-            jsonb_cast: false,
-            jint: false,
-            src: 0,
-            dim: 0,
-            slot: 0,
-            derive: 0,
-        }
-    }
 }

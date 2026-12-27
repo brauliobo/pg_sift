@@ -1,7 +1,7 @@
 use crate::abi::consts::SIFT_TBL_VER_NONE;
 use crate::dml::am_slot::{slot_is_lazy_rs, slot_store_group_rs};
 use crate::dml::c_prims::{
-    CSiftTblScanState, IsolationIsSerializable, MemoryContextSwitchTo, dir_off, emit_pg_msg,
+    CSiftTblScanState, MemoryContextSwitchTo, dir_off, emit_pg_msg, isolation_is_serializable,
     mcxt_create_default, mcxt_create_small, mcxt_delete, mcxt_reg_cb, mcxt_reset, ptr_at, rd_at,
     rel_off, scan_off, wr_at,
 };
@@ -669,7 +669,7 @@ pub unsafe extern "C" fn sift_tbl_index_fetch_tuple(
             sift_errctx_push(errctx.as_mut_ptr().cast(), relid);
             let res: Result<bool, SiftError> = (|| {
                 let fresh = f.fresh;
-                if fresh && IsolationIsSerializable() {
+                if fresh && isolation_is_serializable() {
                     crate::table::f2::pg::predicate_lock(rel, snap)?;
                     refresh_rs(rel, st)?;
                     let tomb_ptr = ptr_at(st.cast(), rel_off::TOMB);
@@ -778,7 +778,7 @@ pub(crate) fn filter_page_vers_rs(
                 sift_tbl_vers_page(s.vers, vblock, &mut t.vp);
             } else if !chain
                 && rd_at::<c_int>(s.snapshot, 0) == SNAPSHOT_MVCC
-                && !IsolationIsSerializable()
+                && !isolation_is_serializable()
             {
                 let want = sift_rs_f1_offmask_popcount(offmask);
                 if want >= 16 {

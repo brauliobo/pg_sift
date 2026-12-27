@@ -12,7 +12,6 @@ use core::ptr;
 use sift_abi::{HostF1Log, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_rs_call;
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_drop_worker_take_work(
     slot_p: *mut c_void,
     first: bool,

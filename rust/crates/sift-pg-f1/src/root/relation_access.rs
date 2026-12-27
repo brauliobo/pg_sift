@@ -571,7 +571,6 @@ pub(crate) unsafe fn rc_fold_finish_leaf_rs(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rc_fold_pre_add_rs(
     spec_p: *const SiftCPaggSpecC,
     census_p: &SiftCPaggCensusC,

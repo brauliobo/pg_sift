@@ -88,7 +88,6 @@ unsafe fn fill_sum_pair_checked(
     let ok = unsafe { par_fill_sum_pair(&shape.sum_src[m], ld, sc, &mut sm, &mut ct, why, err) };
     ok.then_some((sm, ct))
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_grp_fill(
     sp: *const CSiftAggSpec,
     sh: *const CParShape,
@@ -288,7 +287,6 @@ pub unsafe fn sift_rs_par_grp_fill(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_dist_fill(
     sp: *const CSiftAggSpec,
     sh: *const CParShape,
@@ -418,7 +416,6 @@ pub unsafe fn sift_rs_par_dist_fill(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_rows_fill(
     sh: *const CParShape,
     win: *const c_void,

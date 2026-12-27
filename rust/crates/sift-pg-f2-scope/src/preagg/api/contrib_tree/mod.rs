@@ -552,7 +552,7 @@ unsafe fn build_contrib_node(
                     key_hi: ch.key_hi,
                 };
             }
-            let mut rec = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+            let mut rec = SiftDerivedRecord::default();
             let pgen = sift_manifest_new_gen(index, 1);
             rec.link.derived_gen = pgen;
             let mut key_lo = SiftPreaggKeyBoundC::default();
@@ -585,7 +585,7 @@ unsafe fn build_contrib_node(
                 ..CSecInput::default()
             };
             nsections += 1;
-            let mut pin = MaybeUninit::<CPartIn>::zeroed().assume_init();
+            let mut pin = CPartIn::default();
             pin.part_id = SIFT_DERIVED_PART_ID;
             pin.part_gen = pgen;
             pin.level = 1;

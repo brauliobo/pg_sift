@@ -201,7 +201,6 @@ pub unsafe fn sift_rs_cc_strs_bytes(
     *total_out = total;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cc_decode_strs_into(
     blob: *const u8,
     len: usize,

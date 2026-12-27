@@ -560,11 +560,11 @@ pub unsafe fn sift_r3_numeric_scale(
         let hdr = unsafe { ptr::read_unaligned(p.cast::<u16>()) };
         let sb = hdr & 0xC000;
         if sb == 0x8000 {
-            *out = ((hdr & 0x1F80) >> 7) as c_int;
+            *out = i32::from((hdr & 0x1F80) >> 7);
             return SiftStatus::Ok;
         }
         if sb != 0xC000 {
-            *out = (hdr & 0x3FFF) as c_int;
+            *out = i32::from(hdr & 0x3FFF);
             return SiftStatus::Ok;
         }
     }

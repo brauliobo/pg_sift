@@ -21,13 +21,11 @@ pub(crate) fn pg_off(idx: usize) -> usize {
     unsafe { *sift_f1_pg_off().add(idx) }
 }
 #[inline]
-#[allow(non_snake_case)]
-pub(crate) fn IsolationIsSerializable() -> bool {
+pub(crate) fn isolation_is_serializable() -> bool {
     unsafe { XactIsoLevel == 3 }
 }
 #[inline]
-#[allow(non_snake_case)]
-pub unsafe fn IsolationUsesXactSnapshot() -> bool {
+pub unsafe fn isolation_uses_xact_snapshot() -> bool {
     unsafe { XactIsoLevel >= 2 }
 }
 #[inline]

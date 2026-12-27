@@ -135,7 +135,6 @@ pub fn sift_rs_plan_no_costlier(
     };
     plan_no_costlier(a, b, fuzz)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_plan_no_costlier_plain(
     rew_disabled: i32,
     rew_total: f64,

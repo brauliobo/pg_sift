@@ -51,15 +51,10 @@ unsafe extern "C" {
     ) -> *mut HostMemCtx;
 }
 pub(crate) use crate::leaf::pg_context::bms_free;
-pub(crate) use sift_pg_base::c::sift_host_check_interrupts;
-pub(crate) use sift_pg_base::pg::externs::bms_next_member;
-#[allow(non_snake_case)]
-#[inline]
-pub unsafe fn MemoryContextGetParent(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    unsafe { crate::leaf::pg_context::MemoryContextGetParent(cx) }
-}
 pub(crate) use sift_pg_agg_exec::compat::agg_core_b_ffi::sql_exec::sift_stats_rollup_miss;
+pub(crate) use sift_pg_base::c::sift_host_check_interrupts;
 pub(crate) use sift_pg_base::pg::externs::MemoryContextMemAllocated;
+pub(crate) use sift_pg_base::pg::externs::bms_next_member;
 #[inline]
 pub(crate) unsafe fn sift_agg_agg_linear(
     spec: *const c_void,
@@ -529,8 +524,8 @@ pub(crate) unsafe fn pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     unsafe { leaf::pg_mcxt_switch(cx) }
 }
 #[inline]
-pub(crate) unsafe fn pg_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    unsafe { MemoryContextGetParent(cx) }
+pub unsafe fn pg_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx {
+    unsafe { crate::leaf::pg_context::sift_r3_pg_mcxt_parent(cx) }
 }
 #[inline]
 pub(crate) unsafe fn pg_mcxt_mem(cx: *mut HostMemCtx) -> usize {

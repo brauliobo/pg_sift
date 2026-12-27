@@ -353,7 +353,7 @@ pub unsafe extern "C" fn sift_quar_table() -> *mut c_void {
     if q.is_null() {
         QUAR_UNAVAIL.set(true);
     } else {
-        let tranche = unsafe { ptr::read_unaligned((*q).lock.as_ptr().cast::<u16>()) as c_int };
+        let tranche = unsafe { i32::from(ptr::read_unaligned((*q).lock.as_ptr().cast::<u16>())) };
         unsafe { core_tranche_register(tranche, c"sift_quarantine_2".as_ptr()) };
         QUAR_SHARED.set(q);
     }

@@ -251,7 +251,6 @@ unsafe fn bind_aggs(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn bind_cubes(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,

@@ -14,7 +14,8 @@ use core::{ptr, slice};
 use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec_ext::{map_dim_dist_days, map_dim_dist_months};
 use sift_f2_agg::scope::merge_lookup::{
-    SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, ScopeAggAccState, check_dim_slots_present,
+    SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, ScopeAggAccState, ScopeAggregate, ScopeDimMeasure,
+    check_dim_slots_present,
 };
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP};
@@ -237,21 +238,21 @@ pub unsafe fn sift_f2_scope_map_dim_acc(
                     shape, gm, ge, gb, use_att, cnt, ad.kind, ad.fclause, !ad.is_map,
                 );
             let mut st: ScopeAggAccState = (*aggs.add(j as usize)).to_state();
-            if !crate::f2::scope::common::acc_dim_group_exact(
-                &mut st,
-                ad.kind,
-                ad.fclause,
-                ad.is_map,
-                info.map_each,
-                cnt,
-                slot_nn,
-                m_nn,
-                m_sum,
-                m_sum_f,
-                is_flt,
-                ext_mm,
-                bin_cnt,
-            ) {
+            let agg = ScopeAggregate {
+                kind: ad.kind,
+                fclause: ad.fclause,
+                is_map: ad.is_map,
+                map_each: info.map_each,
+            };
+            let measure = ScopeDimMeasure {
+                non_null: m_nn,
+                sum: m_sum,
+                sum_f: m_sum_f,
+                is_float: is_flt,
+                minmax: ext_mm,
+                bin_count: bin_cnt,
+            };
+            if !st.accumulate_dim_group_exact(&agg, &measure, cnt, slot_nn) {
                 *inexact = true;
                 return;
             }
@@ -277,7 +278,6 @@ fn read_exact_dset_count(
         Ok(Some(u64::from(n)))
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn accumulate_presence_dist(
     ids: &[i64],
     need_mask: SiftMeasMaskC,

@@ -222,7 +222,6 @@ pub unsafe fn sift_f2rs_unnest_dict_map_needs(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2rs_unnest_dict_use_budget(
     dict_n: u32,
     strview_sz: u64,

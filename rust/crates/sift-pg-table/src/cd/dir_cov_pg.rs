@@ -516,7 +516,6 @@ pub unsafe fn sift_rs_cddir_read_entries(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cddir_read_entries_cov(
     ent: *const CSiftColDeltaDirEntry,
     n: c_int,

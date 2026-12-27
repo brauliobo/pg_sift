@@ -464,9 +464,9 @@ pub(crate) fn chunk_open_impl(
         let mut p = chunk_ptr_checked(v, idx)?;
         let mut len = rf.len;
         let nrows = if (rf.flags & SIFT_CHUNK_ELEMS) != 0 {
-            group_total(v, (rf.flags >> SIFT_CHUNK_GROUP_SHIFT) as c_int)?
+            group_total(v, i32::from(rf.flags >> SIFT_CHUNK_GROUP_SHIFT))?
         } else {
-            hdr.nrows as c_int
+            i32::from(hdr.nrows)
         };
         *c = chunk_zeroed();
         c.ref_ = rf as *const CChunkRef;

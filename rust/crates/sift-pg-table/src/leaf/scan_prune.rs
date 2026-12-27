@@ -75,7 +75,6 @@ unsafe extern "C" fn prune_drop_cb(arg: *mut c_void) {
         unsafe { drop(Box::from_raw(arg.cast::<PruneStateRs>())) };
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_prune_new(
     preds: *const c_void,
     psets: *mut c_void,
@@ -155,7 +154,6 @@ pub unsafe fn pr_slab(p_raw: *const c_void, tv: *const c_void) -> bool {
         !(sift_f2_l0_bounds_wanted(tv, ks, ptr::from_ref(&p.tw), sig))
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn pr_spans_try(
     p_raw: *const c_void,
     rel: *mut HostRel,
@@ -203,7 +201,6 @@ pub unsafe fn pr_spans_try(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn pr_granule_try(
     p_raw: *const c_void,
     rel: *mut HostRel,

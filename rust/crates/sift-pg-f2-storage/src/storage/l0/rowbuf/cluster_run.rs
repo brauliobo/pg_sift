@@ -243,7 +243,7 @@ fn granule_key_range_impl(
         for k in 0..nint {
             let mut iv = vec![0i64; n.max(1)];
             let mut nv = vec![false; n.max(1)];
-            let col = (*spec.sort_cols.add(k)) as c_int;
+            let col = i32::from(*spec.sort_cols.add(k));
             let st2 = crate::guard::run_ffi(&mut eb, || {
                 sift_rs_granule_ints(v, col, iv.as_mut_ptr(), nv.as_mut_ptr())
             });

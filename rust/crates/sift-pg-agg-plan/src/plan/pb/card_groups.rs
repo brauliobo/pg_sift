@@ -289,7 +289,6 @@ fn modulo_groups(
         m,
     ))
 }
-#[allow(clippy::too_many_arguments)]
 fn key_groups(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,

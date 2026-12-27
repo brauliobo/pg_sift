@@ -404,7 +404,6 @@ pub unsafe fn sift_rs_f2a_mpost_check(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn mpost_lookup_in_part(
     s: &SiftScopeSectionC,
     h: &SiftMemberPostHdrC,

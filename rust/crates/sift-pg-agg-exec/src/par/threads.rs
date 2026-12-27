@@ -87,7 +87,6 @@ pub unsafe fn sift_rs_par_unpack_grp_emit(
     }
     nl
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_decode_dkeys(
     nk: c_int,
     ktext: *const bool,
@@ -122,7 +121,6 @@ pub unsafe fn sift_rs_par_decode_dkeys(
     }
     nl
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_unpack_dist_accs(
     naggs: c_int,
     agg_kinds: *const u32,
@@ -196,7 +194,6 @@ pub unsafe fn sift_rs_par_add_leaf(
     *nl_ref = n as c_int;
     idx as c_int
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_pin_fold_accs(
     naggs: c_int,
     agg_kinds: *const u32,

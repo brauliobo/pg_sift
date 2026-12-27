@@ -125,7 +125,6 @@ pub(super) struct EntMonthDistPrep {
     pub(super) ids_ptr: *const i64,
     pub(super) nent: u32,
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) fn query_ent_month_dist(
     sp: *const c_void,
     sc: *mut HostScope,
@@ -187,7 +186,6 @@ pub(super) fn prepare_gone_checked(
     }
     Ok(gone_ok)
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) fn for_each_ent_month_cube(
     sc: *mut HostScope,
     sp: *const c_void,
@@ -324,7 +322,6 @@ pub(super) fn bump_filtered_dist_agg(
         acc.cnt = acc.cnt.wrapping_add(1);
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) fn extract_dim_group_meas(
     shape: SiftScopeShapeC,
     gm: *const SiftScopeGroupMC,

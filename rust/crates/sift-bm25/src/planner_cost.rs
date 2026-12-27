@@ -54,7 +54,6 @@ pub fn generic_query_sel(
 
 /// Computes `(clamped_docs, page_cost, tuple_cost)` from fetched-page estimate.
 #[must_use]
-#[allow(clippy::too_many_arguments)]
 pub fn scan_cost_docs_math(
     docs_in: f64,
     rel_rows: f64,

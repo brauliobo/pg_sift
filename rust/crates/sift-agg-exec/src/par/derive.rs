@@ -61,7 +61,6 @@ pub fn extract_active_ts(
 }
 
 /// NULL-aware generic active-row integer derivation into `out` with optional `knulls` and `nonnull_cnt`.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub(crate) fn fill_active_int_with(
     active: &[u64],
@@ -97,7 +96,6 @@ pub(crate) fn fill_active_int_with(
 }
 
 /// NULL-aware plain integer gather into `out` with optional `knulls` bitmask and `nonnull_cnt`.
-#[allow(clippy::too_many_arguments)]
 pub fn fill_active_int_plain(
     active: &[u64],
     src: &[i64],
@@ -121,7 +119,6 @@ pub fn fill_active_int_plain(
 }
 
 /// NULL-aware timestamp extract into `out`. Returns `(all_ok, saw_null)`.
-#[allow(clippy::too_many_arguments)]
 pub fn fill_active_int_extract(
     active: &[u64],
     src: &[i64],

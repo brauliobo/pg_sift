@@ -601,7 +601,7 @@ unsafe fn decode_and_add_hits(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: decodes rows for granule `g` via `SIFT_HOST_TRY` and records non-null member hits.
-    let mut r: SiftScopeRowsFullC = unsafe { core::mem::zeroed() };
+    let mut r = SiftScopeRowsFullC::default();
     crate::try_status!(unsafe {
         sift_pg_decode_rows_abs(p_ptr, s_ptr, g, rows, n, (&raw mut r).cast(), err)
     });

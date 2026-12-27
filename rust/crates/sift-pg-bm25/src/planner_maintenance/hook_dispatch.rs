@@ -130,7 +130,7 @@ pub(super) fn buffer_options(index: *mut sift_abi::HostRel) -> Result<BufferOpti
         let inf = host::wbuf_options(index);
         let mut pos = sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT) && inf.positions;
         if pos {
-            let mut cfg = SiftAnalyzerConfig::zeroed();
+            let mut cfg = SiftAnalyzerConfig::default();
             sift_analyzer_config_from_options(inf.options, &mut cfg);
             pos = !cfg.keyword;
         }

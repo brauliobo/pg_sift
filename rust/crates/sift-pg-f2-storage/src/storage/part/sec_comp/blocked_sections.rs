@@ -31,7 +31,6 @@ unsafe fn read_validated_blocked_hdr(
     validate_blocked_hdr(sr, &hdr)?;
     Ok(hdr)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_blocked_dir_open(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -115,7 +114,6 @@ pub unsafe fn sift_rs_part_blocked_dir_open(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_blocked_read_slice(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -149,7 +147,6 @@ pub unsafe fn sift_rs_part_blocked_read_slice(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_blocked_decompress_all(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -245,7 +242,6 @@ pub unsafe fn sift_rs_part_decoded_size(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_decompress_section(
     sec: *const CSecDirEntry,
     stored: *const c_char,
@@ -307,7 +303,6 @@ pub unsafe fn sift_rs_part_decompress_prefix(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_prepare_sections(
     secs: *mut CCrcSecInput,
     nsec: c_int,

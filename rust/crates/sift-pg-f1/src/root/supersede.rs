@@ -211,7 +211,6 @@ pub(crate) unsafe fn is_speculative_impl(
     };
     Ok(r.b0)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn supersede_impl(
     index: *mut sift_abi::HostRel,
     heap: *mut sift_abi::HostRel,

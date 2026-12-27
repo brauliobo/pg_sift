@@ -256,7 +256,6 @@ pub unsafe fn col_delta_part_map_ref(map: *mut c_void) -> *mut c_void {
     }
     map
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn cd_cb_bool_try(
     a: u32,
     fn_ptr: *mut c_void,

@@ -92,7 +92,6 @@ pub(crate) unsafe fn sift_rs_f2b_dims_validate_explicit(
     let metas: Vec<DimColMeta> = raw_cols.iter().map(to_dim_meta).collect();
     validate_explicit_dim_list(&metas, leaves)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_f2b_single_day_time(
     zflags: u32,
     nnull: u32,
@@ -187,7 +186,6 @@ fn call_ent_owns(
         owns_cb(owns_arg, member, key, output, eb)
     })
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn ent_columns<'a>(
     n: u32,
     vals: *const i64,
@@ -347,7 +345,6 @@ fn gather_col<T: Copy>(
     }
     Ok(raw)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_gather_dead_rows(
     all: *const SiftScopeRowsFullC,
     ords: *const u16,

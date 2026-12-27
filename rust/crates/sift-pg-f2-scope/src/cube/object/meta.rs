@@ -55,7 +55,6 @@ unsafe fn open_checked_sec(
     crate::check_status(unsafe { check_fn(dst, &mut ok, err) })?;
     Ok(ok)
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn open_footer_table<T>(
     sec: &SiftScopeSectionC,
     expect: u32,

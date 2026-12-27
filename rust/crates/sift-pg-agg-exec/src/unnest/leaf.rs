@@ -106,7 +106,7 @@ pub unsafe fn sift_agg_leaf_holds(typid: u32, typmod: i32, d: *const CSiftColDef
         typid,
         typmod,
         col.kind as u32,
-        col.lane as c_int,
+        i32::from(col.lane),
         col.flags as u32,
         col.store as u32,
         col.col_type as u32,
@@ -482,7 +482,7 @@ pub unsafe fn sift_agg_unnest_cardinality(
         for (dst, &src) in vals.iter_mut().zip(lens.iter()) {
             *dst = src as i64;
         }
-        let mut v = core::mem::MaybeUninit::<CSiftVec>::zeroed().assume_init();
+        let mut v = CSiftVec::default();
         v.r#type = SVEC_I64;
         v.len = lay.n_parents as u16;
         v.data = values.cast();

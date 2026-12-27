@@ -150,7 +150,6 @@ pub unsafe extern "C" fn sift_pd_apply(
         });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_pend_del_chain_ready_at(
     rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
@@ -287,7 +286,6 @@ pub(crate) unsafe fn sift_r3_del_pd_stamp_unsettled_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { crate::storage::l0::del::pend::sift_r3_pend_del_stamp(rel, part_id, head, 1, out) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_del_bulk_try(
     rel: *mut HostRel,
     part_id: u64,

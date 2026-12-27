@@ -70,7 +70,6 @@ pub(crate) unsafe fn write_draft_build_out(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_xform_draft_add_folds(
     d: *mut CSiftTransformDraft,
     rows: *const CSiftLineageFoldedRow,

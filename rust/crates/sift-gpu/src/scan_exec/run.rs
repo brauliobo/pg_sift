@@ -182,7 +182,6 @@ impl GpuScanDriver {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn run_range<E, H: GpuScanHost<E>>(
         &mut self,
         host: &mut H,

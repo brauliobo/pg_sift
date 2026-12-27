@@ -608,7 +608,6 @@ pub fn run_union_cte_collapse<H: UnionCollapseHost>(
 }
 
 /// Exposes `const_range_is_empty` for range-bound verification.
-#[allow(clippy::too_many_arguments)]
 pub const fn check_const_range_empty(
     key_type: u32,
     has_lo: bool,

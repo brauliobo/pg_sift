@@ -380,7 +380,6 @@ pub unsafe fn sift_flip7_shape_range_elem_oid(typid: u32) -> u32 {
         0
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_flip7_shape_range_deser(
     d: usize,
     empty: &mut bool,

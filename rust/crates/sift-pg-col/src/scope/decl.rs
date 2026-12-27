@@ -230,7 +230,6 @@ fn path_index(
         Ok(bt)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_path_index(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -541,7 +540,6 @@ pub unsafe fn sift_rs_scope_stamp_key(
     unsafe { *out = any };
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_leaves(
     index: *mut HostRel,
     defs: *mut c_void,

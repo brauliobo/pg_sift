@@ -1,4 +1,3 @@
-#![allow(missing_debug_implementations)]
 use super::exec_bind::{
     bind_list_and_aggs, bind_quals_and_dims, check_inner_joins_common, check_key_plan,
     count_single_int_array, scope_members_match, two_scope_spec_ok,

@@ -156,7 +156,6 @@ pub(super) struct PartLocateHit {
     pub grows: *mut u16,
     pub unaborted: bool,
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn locate_part_if_candidate(
     rel: *mut HostRel,
     d: *const CPartDesc,
@@ -276,7 +275,6 @@ pub(super) unsafe fn write_merged_dv(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn compute_pend_settleable(
     rel: *mut HostRel,
     part_id: u64,
@@ -304,7 +302,6 @@ pub(super) unsafe fn compute_pend_settleable(
         Ok((nin_recs, npin, pend_base))
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn collect_unresolved_waiting(
     recs: *const CPendDelRec,
     n: c_int,
@@ -608,7 +605,6 @@ where
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn del_bulk_range_orch(
     rel: *mut HostRel,
     part_id: u64,

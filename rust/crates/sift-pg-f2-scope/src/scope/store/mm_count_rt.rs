@@ -426,7 +426,6 @@ pub(crate) unsafe fn sift_f2b_hook_mm_part_exact(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_mm_granule_elems(
     rel: *mut HostRel,
     pt: *mut sift_pg_col::host::types::CSiftPart,

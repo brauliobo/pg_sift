@@ -88,12 +88,12 @@ pg_function!(bms_is_singleton(a: *mut sift_abi::PgBitmapset) -> bool => pg::bms_
 pg_function!(bms_singleton_member(a: *mut sift_abi::PgBitmapset) -> i32 => pg::bms_singleton_member(a));
 pg_function!(bms_next_member(a: *mut sift_abi::PgBitmapset, prev: i32) -> i32 => pg::bms_next_member(a, prev));
 pg_function!(bms_is_empty(a: *mut sift_abi::PgBitmapset) -> bool => a.is_null() || pg::bms_membership(a) == 0);
-pg_function!(make_int8_const(v: i64) -> *mut sift_abi::PgNode => pg::makeConst(INT8OID, -1, 0, 8, v as usize, false, true));
-pg_function!(make_int4_const(v: i32) -> *mut sift_abi::PgNode => pg::makeConst(INT4OID, -1, 0, 4, v as usize, false, true));
-pg_function!(make_oid_const(v: u32) -> *mut sift_abi::PgNode => pg::makeConst(OIDOID, -1, 0, 4, v as usize, false, true));
-pg_function!(make_bool_const(v: bool) -> *mut sift_abi::PgNode => pg::makeConst(BOOLOID, -1, 0, 1, usize::from(v), false, true));
+pg_function!(make_int8_const(v: i64) -> *mut sift_abi::PgNode => pg::make_const(INT8OID, -1, 0, 8, v as usize, false, true));
+pg_function!(make_int4_const(v: i32) -> *mut sift_abi::PgNode => pg::make_const(INT4OID, -1, 0, 4, v as usize, false, true));
+pg_function!(make_oid_const(v: u32) -> *mut sift_abi::PgNode => pg::make_const(OIDOID, -1, 0, 4, v as usize, false, true));
+pg_function!(make_bool_const(v: bool) -> *mut sift_abi::PgNode => pg::make_const(BOOLOID, -1, 0, 1, usize::from(v), false, true));
 pg_function!(make_float8_const(v: f64) -> *mut sift_abi::PgNode =>
-    pg::makeConst(FLOAT8OID, -1, 0, 8, v.to_bits() as usize, false, true));
+    pg::make_const(FLOAT8OID, -1, 0, 8, v.to_bits() as usize, false, true));
 #[inline]
 pub(crate) fn make_int8_blob_const(set: &[i64]) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(host::make_set(

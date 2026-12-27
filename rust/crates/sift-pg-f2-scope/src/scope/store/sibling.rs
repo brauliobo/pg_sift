@@ -121,7 +121,6 @@ pub(crate) fn sift_rs_f2b_sibling_match_cube(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_f2b_sibling_cmp_cand(
     a_gran: u8,
     a_bytes: u64,

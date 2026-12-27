@@ -611,7 +611,6 @@ pub(crate) unsafe fn sift_tier_remote_close(r: *mut CTierRemote) {
         sift_host_free(r);
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_tier_remote_open(
     via: *const CTierVia,
     key: *const c_char,
@@ -655,7 +654,6 @@ pub unsafe fn sift_rs_tier_remote_open(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_tier_remote_read(
     via: *const CTierVia,
     r: *mut CTierRemote,

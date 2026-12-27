@@ -168,7 +168,6 @@ pub(crate) fn page_range_any(mask: &[u64], lo: u32, hi: u32) -> bool {
 }
 
 /// Checks whether a granule `[tid_min, tid_max]` with block bloom `blk_bloom` may match `sbs`.
-#[allow(clippy::too_many_arguments)]
 pub fn granule_may_match<S: TidBridgeSbView>(
     sbs: &[S],
     sb_shift: u32,
@@ -217,7 +216,6 @@ pub fn granule_may_match<S: TidBridgeSbView>(
 
 /// Extracts scoring block `b` offset masks from `s` into `out[0..blk_pages]`.
 /// Returns `(active_mask, lossy_mask)`.
-#[allow(clippy::too_many_arguments)]
 pub fn extract_block_mask<S: TidBridgeSbView, P: TidBridgePageView>(
     s: &S,
     pages: &[P],

@@ -153,7 +153,6 @@ fn build_settled_deletes(
         Ok((px, nsettled))
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn del_slab_flush_impl(
     rel: *mut HostRel,
     part_id: u64,

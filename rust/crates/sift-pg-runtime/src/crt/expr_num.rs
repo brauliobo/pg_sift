@@ -190,7 +190,7 @@ impl ExprNumHost for CNumHost {
         if cols.len() >= SIFT_VN_MAX_FACTORS {
             return Ok(None);
         }
-        let mut col: CSiftAggCol = unsafe { core::mem::zeroed() };
+        let mut col = CSiftAggCol::default();
         let res = s1_ast_q(
             20,
             self.rs,

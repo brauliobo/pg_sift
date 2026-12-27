@@ -93,7 +93,6 @@ fn load_pf_part_info(part: *const c_void) -> PrefetchPartInfo {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn prefetch_wide_if_applicable(
     rel: *mut HostRel,
     part: *const c_void,
@@ -355,7 +354,6 @@ pub unsafe fn sift_rs_f2_prefetch_spans(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_prefetch_cols(
     rel: *mut HostRel,
     part: *const c_void,

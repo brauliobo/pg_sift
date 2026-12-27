@@ -172,7 +172,7 @@ fn decode_granule(
         }
         let nd = e.ndead as usize;
         g.granule_rows = nr as u16;
-        g.ndead = e.ndead as c_int;
+        g.ndead = i32::from(e.ndead);
         g.xid_max = e.xid_max;
         g.rows = scope_alloc(nd * 2, false)?.cast();
         g.xmax = scope_alloc(nd * core::mem::size_of::<CDvXmaxEntry>(), true)?.cast();

@@ -340,7 +340,6 @@ pub unsafe fn pth_ready_try(
     }
 }
 /* ---- Wide Blob host hooks ---- */
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn blob_read_extents_try(
     rel: *mut sift_abi::HostRel,
     page_gen: u64,
@@ -405,7 +404,6 @@ pub unsafe fn blob_read_extents_try(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn blob_decompress_datum_try(
     rel: *mut sift_abi::HostRel,
     stored: *const u8,

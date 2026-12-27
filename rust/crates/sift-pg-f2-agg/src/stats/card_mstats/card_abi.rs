@@ -29,7 +29,7 @@ pub(super) struct CF2CardPart {
 }
 /// C-ABI mirror of `F2CardView` (`src/col/f2/agg/card_int.h`, 6040 bytes).
 #[repr(C)]
-#[allow(missing_debug_implementations)]
+#[derive(Debug)]
 pub struct CF2CardView {
     pub view: SiftCardStatsView,
     pub cx: *mut HostMemCtx,

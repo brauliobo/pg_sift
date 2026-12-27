@@ -486,7 +486,7 @@ impl PgAstHost for LatHost {
                     checks::rte_has_rls(pg_ptr(b), pg_ptr(in_u64.first().copied().unwrap_or(0)))?
                         != 0;
                 if !rls {
-                    let mut ur = crate::plan::abi::join::CSiftAggElemRte::zeroed();
+                    let mut ur = crate::plan::abi::join::CSiftAggElemRte::default();
                     let valid = crate::plan::unnest::jsonb::unnest_rte_function_inner(
                         in_u64.get(1).copied().unwrap_or(0) as *const _,
                         in_u64.get(2).copied().unwrap_or(0) as *const _,

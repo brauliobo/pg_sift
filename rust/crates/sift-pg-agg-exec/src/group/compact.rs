@@ -461,7 +461,6 @@ unsafe fn key_rows(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_group_compact_batch(
     g_raw: *mut c_void,
     set_raw: *mut c_void,

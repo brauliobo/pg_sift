@@ -73,7 +73,7 @@ fn stream_of<'a>(
     }
     let idx = st.n;
     st.n += 1;
-    st.rte[idx] = CSiftAggElemRte::zeroed();
+    st.rte[idx] = CSiftAggElemRte::default();
     *at = idx as c_int;
     Ok(Some(&mut st.rte[idx]))
 }
@@ -83,7 +83,7 @@ fn merge_declared(
     b: &mut TestBuilt,
 ) -> Result<bool, SiftError> {
     if rte.array.is_null() {
-        *rte = CSiftAggElemRte::zeroed();
+        *rte = CSiftAggElemRte::default();
         rte.r#fn = SAGG_E_RECORDSET;
         rte.array = one.array;
         rte.base = one.base;
@@ -157,7 +157,7 @@ unsafe fn build_exists(
     let pv = agg_plan_view(p)?;
     unsafe {
         let c = &*b.cand;
-        let mut one = CSiftAggElemRte::zeroed();
+        let mut one = CSiftAggElemRte::default();
         if !c.td.is_null() {
             let td = &*c.td;
             if !pv.has_jsonb() || !unnest_array_ok_inner(*pv.root, *pv.rel, td.rte.array)? {
@@ -239,7 +239,7 @@ unsafe fn build_path(
     }
 }
 unsafe fn array_elems_held(p: *mut c_void, e: *const c_void) -> Result<bool, SiftError> {
-    let mut rte = CSiftAggElemRte::zeroed();
+    let mut rte = CSiftAggElemRte::default();
     unnest_array_rte_inner(array_test_array_inner(e)?, &mut rte)?;
     rte.r#fn = SAGG_E_UNNEST;
     let mut el = CSiftAggXElem::zeroed();
@@ -347,7 +347,6 @@ unsafe fn store_tests(p: *mut c_void) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn unnest_test_info_inner(
     p: *const c_void,
     at: c_int,

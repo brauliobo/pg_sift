@@ -306,7 +306,6 @@ pub struct StepPostRefresh {
 
 /// Evaluates `carry_tail`, whether to probe `sift_derived_fresh_tail`, and whether
 /// `pass_gen_floor` should be allocated (`derived_step` in `refresh.c`).
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub const fn eval_step_post_refresh(
     has_res: bool,
@@ -337,7 +336,6 @@ pub const fn eval_step_post_refresh(
 }
 
 /// Decides whether `derived_step` should retry tail reclaim with `skip = 0`.
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub const fn should_retry_reclaim_unfiltered(
     step_done: bool,

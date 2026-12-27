@@ -382,7 +382,7 @@ impl ExistsPlanHost for IleExHost {
                 return Ok(false);
             }
             let sub_rte = native::rte_ptr(self.sub as *mut _, u64::from(elem_id))?;
-            let mut rte: CSiftAggElemRte = core::mem::zeroed();
+            let mut rte = CSiftAggElemRte::default();
             if !native::upper_bool(
                 25,
                 ptr_u64(sub_rte),

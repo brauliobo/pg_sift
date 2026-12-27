@@ -65,7 +65,6 @@ pub unsafe fn sift_rs_cc_buf_free(ptr: *mut u8, len: usize, cap: usize) {
         drop(unsafe { Vec::from_raw_parts(ptr, len, cap) });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cc_encode(
     kind: i32,
     keys: *const i64,

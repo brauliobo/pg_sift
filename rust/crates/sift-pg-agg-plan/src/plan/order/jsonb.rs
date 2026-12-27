@@ -341,7 +341,7 @@ impl JsonOrderHost for OrderBridge {
         }
     }
     fn elem_col_read(&mut self, p: PgPtr, typid: u32, slot: i32) -> Result<i32, Self::Err> {
-        let mut c: CSiftAggCol = unsafe { core::mem::zeroed() };
+        let mut c = CSiftAggCol::default();
         c.typid = typid;
         c.src = SAGG_SRC_ELEM;
         c.slot = slot;

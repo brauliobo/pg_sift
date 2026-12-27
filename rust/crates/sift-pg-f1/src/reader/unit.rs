@@ -217,7 +217,6 @@ pub(crate) unsafe fn f1_unit_agg_impl(
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1_unit_hist_impl(
     unit: *const SiftColUnitC,
     col: c_int,
@@ -275,7 +274,6 @@ pub(crate) unsafe fn sift_rs_f1_unit_hist(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1_unit_rollup_impl(
     unit: *const SiftColUnitC,
     list: c_int,
@@ -340,7 +338,6 @@ pub(crate) unsafe fn f1_unit_rollup_impl(
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_unit_rollup(
     unit: *const SiftColUnitC,
     list: c_int,

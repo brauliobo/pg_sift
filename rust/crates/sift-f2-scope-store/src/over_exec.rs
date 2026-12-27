@@ -96,7 +96,6 @@ pub fn find_member_run(members: &[i64], run_first: &[u32], member: i64) -> Optio
 /// Collects the runs belonging to `key` under current pairs: base inverted-index runs
 /// minus `pair_changed`, plus any `pair_changed` member that `owns_member(member)` says
 /// belongs to `key`.
-#[allow(clippy::too_many_arguments)]
 pub fn select_key_runs<E>(
     key_val: &[i64],
     key_off: &[u32],
@@ -397,7 +396,6 @@ pub fn collect_unique_sorted_nonnull_i64(vals: &[i64], nulls: &[bool]) -> Vec<i6
 }
 
 /// Checks whether a partition's L0 slab bounds meet `span` (`slab_meets_span` in `over.c`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn slab_bounds_meets_span(
     span: SpanBounds,

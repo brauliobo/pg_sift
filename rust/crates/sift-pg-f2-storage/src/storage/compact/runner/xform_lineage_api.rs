@@ -370,7 +370,6 @@ unsafe fn capture_draft_core(
         });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_transform_draft_capture_hybrid(
     d: *mut CSiftTransformDraft,
     hx: *const CSiftHybridCtx,

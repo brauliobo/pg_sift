@@ -262,7 +262,6 @@ pub enum ChunkStep {
 
 /// Drives `sift_un_emit_chunk` over `0..nel` in safe Rust, filling `(pidx, eidx)` up to
 /// `batch_cap` and invoking `on_step` for each flush or late-error element.
-#[allow(clippy::too_many_arguments)]
 pub fn drive_unnest_chunk(
     nel: usize,
     row: u32,

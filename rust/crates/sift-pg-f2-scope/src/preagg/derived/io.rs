@@ -255,7 +255,6 @@ unsafe fn write_dir_out_result(
         *root_out = root_blk;
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_read_epochs_io(
     host: *const SiftDerivedIoHostC,
     mark: *const SiftDerivedWatermark,
@@ -290,7 +289,6 @@ pub(crate) unsafe fn sift_rs_derived_read_epochs_io(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_read_epoch_tree_io(
     host: *const SiftDerivedIoHostC,
     mark: *const SiftDerivedWatermark,
@@ -351,7 +349,6 @@ unsafe fn copy_blocks_out(blocks: &[u32], blocks_out: *mut *mut u32, nblocks_out
         *nblocks_out = blocks.len() as c_int;
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_v4_dir_write_stream(
     host: &SiftDerivedIoHostC,
     ledger: *const SiftDerivedLedger,
@@ -491,7 +488,6 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_dir_touched_pages(
     previous: *const SiftDerivedLedger,
     records: *const SiftDerivedRecord,

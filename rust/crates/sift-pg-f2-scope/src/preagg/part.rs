@@ -236,7 +236,6 @@ pub(crate) unsafe fn preagg_inputs_att_bloom(
         bloom
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn preagg_patch_points(
     gm: *const c_void,
     leaf: c_int,

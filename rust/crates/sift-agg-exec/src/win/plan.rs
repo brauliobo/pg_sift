@@ -296,7 +296,6 @@ pub fn win_parse_frame_options(
     ))
 }
 
-#[allow(clippy::too_many_arguments)]
 fn parse_bound(
     o: i32,
     unb_p: i32,

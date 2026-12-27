@@ -316,7 +316,6 @@ unsafe fn time_never_null(
         Ok(in_months == all)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn topn_collect_key(
     sc: *mut sift_abi::HostScope,
     sp: &CScopeSpec,
@@ -713,7 +712,6 @@ unsafe fn topn_collect_key(
     c_rows.truncate(have);
     Ok(Some(c_rows))
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn topn_multi(
     sc: *mut sift_abi::HostScope,
     sp: &CScopeSpec,

@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use crate::abi::consts::SIFT_CHUNK_HAS_KINDS;
 use crate::f2::consts::{SIFT_MEAS_ASIDE, SIFT_SCOPE_LIST_ENUM_MAX};
 use crate::f2::scope::common::SIFT_CHUNK_HAS_OVERFLOW;
@@ -76,7 +75,6 @@ unsafe fn init_list_slot(
         Ok(nl)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn decode_one_list(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,

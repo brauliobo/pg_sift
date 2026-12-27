@@ -700,7 +700,6 @@ pub unsafe fn vmo_visit(
         unsafe { sift_shm_dhash_visit(&mut s.loc, (&raw const k).cast(), h, Some(cb), arg) }
     })
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn vm_store_try(
     rel: *mut HostRel,
     en: bool,

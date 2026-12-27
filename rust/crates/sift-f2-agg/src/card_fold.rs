@@ -81,7 +81,6 @@ const fn maxalign_usize(v: usize) -> usize {
 }
 
 /// Computes aligned byte footprint of `F2CardView` (`card.c:sift_f2_card_view_size`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub const fn card_view_alloc_size(
     ncols: u32,

@@ -1,5 +1,4 @@
 use super::*;
-#[allow(clippy::too_many_arguments)]
 unsafe fn emit_stream_alloc_init(
     parent: *mut HostMemCtx,
     wide: bool,
@@ -173,7 +172,6 @@ unsafe fn emit_stream_alloc_init(
         Ok(raw)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
     flat: *mut StringInfoDataC,
     stream: *mut SiftScopeWriteC,
@@ -272,7 +270,6 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_emit_stream_shard_begin(
     l1_out: &mut SiftScopeWriteC,
     wide: bool,

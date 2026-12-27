@@ -83,7 +83,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_dict_match(
     }?;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_idx_filter_text(
     impl_ptr: *mut c_void,
     unit: *const SiftSrcUnitC,
@@ -113,7 +112,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_filter_text(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_idx_filter_types(
     impl_ptr: *mut c_void,
     unit: *const SiftSrcUnitC,
@@ -169,7 +167,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_zone(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_idx_unit_head(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
@@ -373,7 +370,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_elem_count(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_idx_seg_range_count(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,

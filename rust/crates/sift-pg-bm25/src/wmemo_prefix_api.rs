@@ -311,7 +311,6 @@ pub(crate) unsafe fn sift_prefix_cache_has(
         sift_rs_prefix_cache_has(&probe, lim)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn make_prefix_probe(
     seg: &CSiftSegment,
     live_ndocs: u64,

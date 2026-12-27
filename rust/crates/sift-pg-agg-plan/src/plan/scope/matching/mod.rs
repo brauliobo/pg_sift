@@ -447,7 +447,6 @@ pub struct UnionArmCtx {
     mb: i32,
     ca: Cond,
 }
-#[allow(clippy::too_many_arguments)]
 pub fn match_union_inspect(
     q: u64,
     legs: &[CSiftScopeLeg; 2],

@@ -37,7 +37,7 @@ pub unsafe fn sift_r3_part_read_nonnull_rows(
             .add(col as usize + 1);
         let nrows = gd_nrows(gdesc);
         let mut vlen = 0u32;
-        sift_r3_chunk_validity_len(&r, nrows as c_int, &mut vlen)?;
+        sift_r3_chunk_validity_len(&r, i32::from(nrows), &mut vlen)?;
         if (r.off as u64) + (r.len as u64) > gd_data_len(gdesc) as u64
             || r.off < hdrlen
             || (r.flags & SIFT_CHUNK_ELEMS) != 0
@@ -95,7 +95,7 @@ pub unsafe fn sift_r3_part_read_nonnull_rows(
             &r,
             bytes.as_ptr().cast(),
             vlen,
-            nrows as c_int,
+            i32::from(nrows),
             out_rows,
             cap,
             &mut cnt,

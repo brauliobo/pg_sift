@@ -107,7 +107,6 @@ unsafe fn spill_next_rec(
     st.into_result()?;
     Ok(got.then_some((hash, len)))
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn repartition_stream(
     src_sp: *mut c_void,
     dst_sp: *mut c_void,
@@ -173,7 +172,6 @@ unsafe fn emit_unmatched_spilled(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn join_spilled_part_chunks(
     h: &mut CTwoHash,
     sp: *mut c_void,
@@ -344,7 +342,6 @@ unsafe fn repartition_spilled_part(
         fail
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn join_spilled_set(
     h: &mut CTwoHash,
     sp: *mut c_void,

@@ -201,7 +201,6 @@ unsafe fn raw_node_at(
         sbld_node_at(ev_nodes, idx, out, err)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn load_end_node_at(
     end: &mut EndNode,
     l1_sec: &SiftScopeSectionC,
@@ -309,7 +308,6 @@ unsafe fn decode_merge_block_cube(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn decode_end_block(
     sp: &SiftBuildSpecSnapC,
     nd: &SiftScopeL1NodeC,

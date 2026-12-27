@@ -27,7 +27,6 @@ fn col_same(a: &CSiftAggCol, b: &CSiftAggCol) -> bool {
 pub fn sift_rs_pt_notnull_relkind_ok(relkind: c_char, catt: i16) -> bool {
     guard_or(false, || relkind_notnull_eligible(relkind as u8, catt))
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_pt_date_shift_place_keys(
     spec: *mut CSiftAggSpec,
     base_col: *const CSiftAggCol,

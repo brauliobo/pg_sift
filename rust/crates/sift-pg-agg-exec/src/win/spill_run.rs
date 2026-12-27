@@ -44,6 +44,7 @@ const KEY_BYTEA: u8 = 5;
 use crate::consts::FMGR_INFO_SIZE;
 const VARHDR_BYTES: usize = VARHDRSZ as usize;
 #[repr(C)]
+#[derive(Debug)]
 pub struct CSiftWinSpill {
     cx: *mut HostMemCtx,
     row_cx: *mut HostMemCtx,

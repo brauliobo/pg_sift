@@ -27,7 +27,6 @@ use crate::cte_plan::read_walk::RT_UNCOND_W;
 use crate::cte_plan::read_walk::RT_WHOLE;
 
 /// Computes `q_flags` (`RT_WHOLE | RT_UNCOND | RT_UNCOND_W | RT_LOCAL_UNCOND_W`).
-#[allow(clippy::too_many_arguments)]
 pub fn compute_q_flags(
     whole: bool,
     uncond: bool,

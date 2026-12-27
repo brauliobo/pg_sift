@@ -480,7 +480,6 @@ pub(crate) unsafe fn sift_f2pg_two_dist_span_read(
     }
     a.arg0.cast()
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2pg_two_gran_read(
     r: *mut c_void,
     pp: *const CPreaggPart,

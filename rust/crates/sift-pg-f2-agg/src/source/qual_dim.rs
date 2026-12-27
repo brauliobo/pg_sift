@@ -153,7 +153,6 @@ pub unsafe fn sift_r3_rs_agg_range_test(
         crate::common::finish_out(ret_out, err, res)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_rs_agg_time_bound_zones(
     spec: *const c_void,
     in_p: *const c_void,

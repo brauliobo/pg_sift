@@ -366,7 +366,6 @@ pub(crate) unsafe fn f1tw_rewrite_keep_rs(
     }
     st
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1tw_rewrite_flush_page_rs(
     rel: *mut sift_abi::HostRel,
     generation: u64,
@@ -491,7 +490,6 @@ pub(crate) unsafe fn f1tw_rewrite_flush_page_rs(
     s.np += 1;
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1tw_rewrite_finish_hdr_rs(
     rel: *mut sift_abi::HostRel,
     t: *const CSiftTombLog,
@@ -590,7 +588,6 @@ pub(crate) unsafe extern "C" fn swap_tomb_cb(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
     rel: *mut sift_abi::HostRel,
     t: *mut CSiftTombLog,

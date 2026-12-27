@@ -245,7 +245,6 @@ unsafe fn finish_em_merge_into_pool(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
     job: *const crate::cube::abi::RustRefreshJob,
     fresh: *const SiftScopeMetaC,
@@ -337,7 +336,6 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
     job: *const crate::cube::abi::RustRefreshJob,
     fresh: *const SiftScopeMetaC,

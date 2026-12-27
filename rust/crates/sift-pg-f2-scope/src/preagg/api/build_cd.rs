@@ -105,7 +105,6 @@ unsafe fn copy_u16_rows(src: *const u16, n: u16) -> *mut u16 {
         dst
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_preagg_try_fold_cd_delta(
     _heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -163,8 +162,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
         let work_cx = sift_mem_allocset_create(outer.cast(), c"sift preagg cd fold".as_ptr());
         let gran_cx = sift_mem_allocset_create(work_cx.cast(), c"sift preagg cd gran".as_ptr());
         MemoryContextSwitchTo(work_cx.cast());
-        let mut ok = false;
-        'cleanup: {
+        let ok = (|| {
             let dir = sift_part_granule_dir(base_rel.cast(), bpart.cast());
             let dv = if has_dv && ((*part).flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0 {
                 read_part_dv(base_rel, part, part_id, dir, ng)
@@ -205,11 +203,11 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                 &mut fold_rows,
                 &mut scanned_bytes,
             ) {
-                break 'cleanup;
+                return false;
             }
             (*build).scanned_bytes += scanned_bytes;
             if fold_rows == 0 {
-                break 'cleanup;
+                return false;
             }
             let mut pa_len = 0u64;
             let (old_part, pa_data) = super::cd_stamp::read_derived_part_section(
@@ -219,7 +217,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                 &mut pa_len,
             );
             if pa_data.is_null() || pa_len == 0 {
-                break 'cleanup;
+                return false;
             }
             let (mut out_data, mut out_len) = (ptr::null_mut(), 0u64);
             if !super::exec_read::patch_cd_section_exec(
@@ -235,7 +233,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                 &mut out_data,
                 &mut out_len,
             ) {
-                break 'cleanup;
+                return false;
             }
             let mut sections = [CSecInput::default(); 4];
             sections[0].tag = sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16;
@@ -252,7 +250,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                     &mut rlen,
                 );
                 if rdata.is_null() || rlen == 0 {
-                    break 'cleanup;
+                    return false;
                 }
                 if !super::exec_read::patch_cd_section_exec(
                     index,
@@ -267,7 +265,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                     &mut rollup_out,
                     &mut rollup_out_len,
                 ) {
-                    break 'cleanup;
+                    return false;
                 }
                 sections[nsections as usize] = CSecInput {
                     tag: sift_f2_wire::tags::SiftSectionTag::SecPreaggRollup as u16,
@@ -288,7 +286,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                 );
             }
             let gran_links = (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
-            let mut record = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+            let mut record = SiftDerivedRecord::default();
             record.link.src_gen = (*part).part_gen;
             record.link.src_ndead = cur_ndead as u32;
             record.link.src_dv_gen = cur_dv_gen;
@@ -321,7 +319,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                     record.link.flags |= SIFT_DERIVED_BATCH_CD;
                 }
             }
-            let mut pin = MaybeUninit::<CPartIn>::zeroed().assume_init();
+            let mut pin = CPartIn::default();
             pin.part_id = SIFT_DERIVED_PART_ID;
             pin.level = u16::from((*part).level);
             pin.ncols = (*cspec).plan.ncols as u16;
@@ -340,14 +338,13 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
             if (*part).nrows > fold_rows {
                 sift_derived_progress_carried(build, (*part).nrows - fold_rows);
             }
-            ok = true;
-        }
+            true
+        })();
         MemoryContextSwitchTo(outer.cast());
         MemoryContextDelete(work_cx.cast());
         ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_preagg_try_fold_dv_delta(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -449,8 +446,7 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
             )
             .cast();
         }
-        let mut ok = false;
-        'cleanup: {
+        let ok = (|| {
             let mut p: c_int = 0;
             let mut fold_rows = 0u64;
             for k in 0..dv_ndirty {
@@ -458,7 +454,7 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                 if !cprev_dv.is_null() && p < prev_ndirty {
                     let pg = (*(*cprev_dv).gran.add(p as usize)).granule_id;
                     if pg < g {
-                        break 'cleanup;
+                        return false;
                     }
                     if pg == g {
                         p += 1;
@@ -476,7 +472,7 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                     diff_buf.as_mut_ptr(),
                     &mut ndiff,
                 ) {
-                    break 'cleanup;
+                    return false;
                 }
                 if ndiff == 0 {
                     continue;
@@ -511,7 +507,7 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                     }
                     MemoryContextReset(gran_cx);
                     if !read_ok {
-                        break 'cleanup;
+                        return false;
                     }
                 } else {
                     rows = copy_u16_rows(diff_buf.as_ptr(), ndiff);
@@ -530,7 +526,7 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                 (*build).scanned_bytes += u64::from(gdesc.data_len);
             }
             if !prev_dv.is_null() && p < prev_ndirty {
-                break 'cleanup;
+                return false;
             }
             let mut sections = [CSecInput::default(); 3];
             sections[0].tag = sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16;
@@ -545,7 +541,7 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                 let max_deltas = (PG_MAX_ALLOC_SIZE / size_of::<CPreaggDvPart>()) as c_int;
                 let st = (*build).am_state.cast::<super::abi::CPreaggDvState>();
                 if !st.is_null() && (*st).ndeltas >= max_deltas {
-                    break 'cleanup;
+                    return false;
                 }
                 if !sift_preagg_dv_subtract_section(
                     index,
@@ -557,7 +553,7 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                     sections.as_mut_ptr(),
                     &mut nsections,
                 ) {
-                    break 'cleanup;
+                    return false;
                 }
                 let mut dvlen = 0u32;
                 let dvdata = sift_preagg_serialize_dv(dv, &mut dvlen);
@@ -569,7 +565,7 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                 };
                 nsections += 1;
             }
-            let mut record = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+            let mut record = SiftDerivedRecord::default();
             record.link.src_gen = (*part).part_gen;
             record.link.src_ndead = (*part).ndead as u32;
             record.link.src_dv_gen = (*part).dv_gen;
@@ -581,7 +577,7 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                 0
             };
             if ngrans > 0 {
-                let mut pin = MaybeUninit::<CPartIn>::zeroed().assume_init();
+                let mut pin = CPartIn::default();
                 pin.part_id = SIFT_DERIVED_PART_ID;
                 pin.level = u16::from((*part).level);
                 pin.ncols = (*cspec).plan.ncols as u16;
@@ -617,8 +613,8 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
             if (*part).nrows > fold_rows {
                 sift_derived_progress_carried(build, (*part).nrows - fold_rows);
             }
-            ok = true;
-        }
+            true
+        })();
         if !gran_cx.is_null() {
             MemoryContextDelete(gran_cx);
         }

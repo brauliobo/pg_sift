@@ -61,7 +61,6 @@ struct SiftCdiScan {
 unsafe extern "C" fn snapshot_sees_cb(ctx: *mut c_void, xmin: u32, cid: u32) -> bool {
     unsafe { sift_cd_pg_vis_inserted(ctx, xmin, cid) }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn load_chain_checked(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
@@ -340,7 +339,7 @@ pub(crate) unsafe fn sift_cdi_point_pred(
         );
         let (f, sch) = (&*f_ptr, &*schema);
         let leaf = if f.nkey > 0 {
-            f.key_cols[0] as c_int
+            i32::from(f.key_cols[0])
         } else {
             -1
         };
@@ -444,7 +443,6 @@ unsafe fn point_map_impl(
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn scan_begin_part_impl(
     s: *mut sift_abi::HostF2Scan,
     slot: *mut CSiftCdiMapSlot,
@@ -506,7 +504,6 @@ unsafe fn scan_begin_part_impl(
         Ok(sl.map)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cdi_scan_begin_part(
     s: *mut sift_abi::HostF2Scan,
     slot: *mut CSiftCdiMapSlot,
@@ -702,7 +699,7 @@ pub unsafe extern "C" fn sift_cdi_read_tids(
         if gran_remaps(gm) {
             let mut reb = SiftErrBuf::default();
             let rst = crate::guard::run_ffi(&mut reb, || {
-                sift_rs_cdi_remap_tids(gm, tids, (*dir.add(g as usize)).nrows as c_int)
+                sift_rs_cdi_remap_tids(gm, tids, i32::from((*dir.add(g as usize)).nrows))
             });
             sift_pg_base::pg::error::check_status(rst, &reb)?;
         }

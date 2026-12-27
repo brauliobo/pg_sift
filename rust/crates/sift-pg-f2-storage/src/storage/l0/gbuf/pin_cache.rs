@@ -371,7 +371,6 @@ pub unsafe extern "C" fn sift_r3_pin_open(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_gbuf_single_row(
     rel: *mut HostRel,
     e: *const c_void,

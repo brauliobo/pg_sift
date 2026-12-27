@@ -470,7 +470,6 @@ pub(crate) unsafe fn vfy_step_scope_impl(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn vfy_collect_all_keys_impl(
     cv: *mut c_void,
     index: *mut HostRel,

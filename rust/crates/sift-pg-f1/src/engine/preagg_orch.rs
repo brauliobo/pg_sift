@@ -259,7 +259,6 @@ pub unsafe fn sift_rs_f1_rollup_kept(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f1_hist_merge_dist(
     h: *const SiftSrcHistC,
     text: bool,
@@ -422,7 +421,6 @@ pub unsafe fn sift_rs_eng_cube_global_acc(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_eng_cube_cal_keep(
     h: *const SiftSrcHistC,
     pred: *const SiftF1PredC,
@@ -504,7 +502,6 @@ pub unsafe fn sift_rs_eng_cube_fold_loop(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_eng_rollup_put(
     r: *const SiftSrcRollupC,
     nkeys: c_int,

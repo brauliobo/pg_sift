@@ -472,7 +472,6 @@ pub unsafe fn sift_derived_list_used(b: *const SiftDerivedListBuild) -> u64 {
             + lookup_dicts_used_bytes(&(*b).dict)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_derived_list_copy_granule_remap(
     b: *mut SiftDerivedListBuild,
     src: *const SiftDerivedListPart,

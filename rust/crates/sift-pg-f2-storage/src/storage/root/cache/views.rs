@@ -94,7 +94,6 @@ pub unsafe extern "C" fn sift_plan_scope_map_get(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_plan_scope_map_put(
     snap: *const CSiftPlanSnapshot,
     ord: c_int,

@@ -155,7 +155,6 @@ fn build_part_dir_vec(
         out
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn build_part_dir_raw(
     parts: *const SiftScopePartMapEntryC,
     owners: *const u64,

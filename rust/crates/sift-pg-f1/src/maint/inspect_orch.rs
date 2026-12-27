@@ -96,7 +96,6 @@ pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_repair_scan(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
@@ -274,7 +273,6 @@ pub(crate) unsafe fn sift_rs_maint_buf_rows(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_segments_sql(
     rsi: *mut c_void,
     index: *mut HostRel,
@@ -339,7 +337,6 @@ pub(crate) unsafe fn sift_rs_maint_segments_sql(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_leaves_emit(
     rsi: *mut c_void,
     sc: *const SiftColSchema,

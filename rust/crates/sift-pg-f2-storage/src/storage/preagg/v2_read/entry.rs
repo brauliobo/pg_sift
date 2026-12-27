@@ -37,7 +37,6 @@ pub unsafe fn sift_rs_preagg_gran_nulls_read(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_gran_read(
     rel: *mut HostRel,
     pp: *const CPreaggPart,

@@ -464,7 +464,6 @@ pub fn build_group_estart(counts: &[i64], isnull: &[bool]) -> Vec<u32> {
 /// Selects unique sorted patched row ordinals from `(attnum, row_ordinal)` patch records,
 /// marks `patched_leaves`, and validates `row_ordinal < nrows` (`sift_f2b_hook_replacements_run`).
 /// Returns `Err(bad_row_ordinal)` on corruption.
-#[allow(clippy::too_many_arguments)]
 pub fn select_delta_patch_rows(
     patches: &[(i16, u32)],
     nrows: u32,

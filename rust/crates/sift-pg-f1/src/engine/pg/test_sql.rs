@@ -143,7 +143,6 @@ pub(crate) fn sift_cpg_test_f1_ops_info(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
     fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,
@@ -289,7 +288,6 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
     fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,
@@ -439,7 +437,6 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cpg_test_f1_match_extract_tids(
     fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,

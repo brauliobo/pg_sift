@@ -196,7 +196,6 @@ pub(crate) unsafe fn sift_rs_f2b_lists_buckets_match(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_lists_from_p1(
     has_parent: bool,
     base_nmeas: u16,
@@ -299,7 +298,6 @@ impl ListInferHost for PgListInferHost {
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_lists_infer(
     has_parent: bool,
     base_nmeas: u16,

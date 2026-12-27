@@ -6,7 +6,6 @@ use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_host::SiftError;
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f1_gwalk_exec(
     cx: *mut HostMemCtx,
     sh: *const c_void,

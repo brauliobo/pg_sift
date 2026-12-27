@@ -1,7 +1,6 @@
 pub(crate) mod exports;
 pub use self::exports::sift_rs_f2a_sbld_emit;
 use super::*;
-#[allow(clippy::too_many_arguments)]
 unsafe fn build_end_emit(
     b: *mut crate::cube::abi::RustScopeBuild,
     out: *mut StringInfoDataC,

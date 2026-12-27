@@ -512,7 +512,6 @@ unsafe fn rows_in(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn put_du_pair(
     d: &CSiftParDistinct,
     w: &mut DistWorker,

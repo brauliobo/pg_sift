@@ -372,7 +372,7 @@ unsafe fn derived_list_open_impl(
             data.cast(),
             u64::from(hdr.preagg_off),
             len,
-            (*part).hdr.ncols as c_int,
+            i32::from((*part).hdr.ncols),
             (&raw mut (*dlp).hdr).cast::<CDerivedListHdr>(),
             (*dlp).dict.as_mut_ptr(),
         );
@@ -452,7 +452,7 @@ pub unsafe fn sift_derived_list_open_plan(
         }
         let (hdr, len) = read_dl_hdr_checked(rel, part, sec, true);
         let mut rc: c_int = 0;
-        let ncols = (*part).hdr.ncols as c_int;
+        let ncols = i32::from((*part).hdr.ncols);
         pg_result(ptr::null_mut(), || {
             sift_rs_derived_list_validate_hdr(&hdr, len, ncols, &mut rc)
         });

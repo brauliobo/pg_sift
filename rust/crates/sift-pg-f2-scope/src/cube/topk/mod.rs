@@ -346,7 +346,6 @@ impl<'a> IdixTable<'a> {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn idix_after_insert(
     unsorted: bool,
     ht: &mut *mut u32,

@@ -87,7 +87,6 @@ pub unsafe fn sift_rs_two_build_set_mask(
     *mask_out = mask;
     true
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_two_is_numeric_gen_agg(
     in_pg_catalog: bool,
     name: *const c_char,
@@ -167,7 +166,6 @@ pub unsafe fn sift_rs_two_combine_arm_dim_costs(
     *cells_out = c;
     *fold_cells_out = fc;
 }
-#[allow(clippy::too_many_arguments)]
 pub fn sift_rs_two_fold_cost(
     join_startup: f64,
     join_per_tuple: f64,
@@ -563,7 +561,6 @@ pub unsafe fn sift_rs_two_pair_rollup_meta_ok(
         p1_month_iv_pay,
     )
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_two_pair_rollup_agg_ok(
     a0_src: u32,
     a1_src: u32,

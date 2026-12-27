@@ -156,7 +156,6 @@ unsafe fn fold_gran_cube(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn rows_cube(
     m: *const SiftScopeMetaC,
     r: &SiftScopeL2RootC,
@@ -260,7 +259,6 @@ pub unsafe fn sift_rs_f2a_scope_cube_take_out(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn granule_gross(
     m: *const SiftScopeMetaC,
     r: &SiftScopeL2RootC,
@@ -328,7 +326,6 @@ unsafe fn granule_gross(
         rows_cube(m, r, gref, q, e, RowMode::All, shape, out, err)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn replace_granule(
     acc: *mut SiftScopeCubeAccC,
     m: *const SiftScopeMetaC,

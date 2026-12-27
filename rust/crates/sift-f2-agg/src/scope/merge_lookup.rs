@@ -108,31 +108,42 @@ pub struct ScopeAggAccState {
     pub last_eid: i32,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct ScopeAggregate {
+    pub kind: u32,
+    pub fclause: i32,
+    pub is_map: bool,
+    pub map_each: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ScopeDimMeasure {
+    pub non_null: u64,
+    pub sum: i128,
+    pub sum_f: f64,
+    pub is_float: bool,
+    pub minmax: Option<(i64, i64)>,
+    pub bin_count: u64,
+}
+
 impl ScopeAggAccState {
-    /// Accumulates a cube-level leaf (`accumulate_cube_slot` in `scope/lookup.c`).
-    /// Returns `false` if the query must fall back (`inexact`).
-    #[allow(clippy::too_many_arguments)]
-    pub fn accumulate_leaf(
+    #[inline]
+    pub fn accumulate_leaf_exact(
         &mut self,
-        agg_kind: u32,
-        fclause: i32,
-        is_map: bool,
-        map_each: bool,
+        agg: &ScopeAggregate,
+        leaf: &ScopeLeafMergeView,
         row_count: u64,
         slot_nnull: u64,
-        leaf_nnull: u64,
-        leaf_zflags: u16,
-        leaf_sum: i128,
-        leaf_sum_f: f64,
-        leaf_min: i64,
-        leaf_max: i64,
-        leaf_bins: &[u64; 5],
         member_seq: i32,
     ) -> bool {
-        let nn = row_count.saturating_sub(leaf_nnull);
-        if agg_kind == SAGG_COUNT_DISTINCT {
+        let nn = row_count.saturating_sub(leaf.nnull);
+        if agg.kind == SAGG_COUNT_DISTINCT {
             if member_seq > 0 {
-                let hit = if fclause == 0 { row_count > 0 } else { nn > 0 };
+                let hit = if agg.fclause == 0 {
+                    row_count > 0
+                } else {
+                    nn > 0
+                };
                 if hit && self.last_eid != member_seq {
                     self.last_eid = member_seq;
                     self.cnt = self.cnt.wrapping_add(1);
@@ -140,36 +151,38 @@ impl ScopeAggAccState {
             }
             return true;
         }
-        if agg_kind == SAGG_COUNT_STAR {
-            self.cnt = self.cnt.wrapping_add(if is_map { nn } else { row_count });
+        if agg.kind == SAGG_COUNT_STAR {
+            self.cnt = self
+                .cnt
+                .wrapping_add(if agg.is_map { nn } else { row_count });
             return true;
         }
-        if map_each && !is_map && slot_nnull > 0 {
+        if agg.map_each && !agg.is_map && slot_nnull > 0 {
             return false;
         }
-        if (1..=63).contains(&fclause) {
-            let mask = (fclause - 1) as u32;
-            if (leaf_zflags & SIFT_SLA_BINS) == 0 {
+        if (1..=63).contains(&agg.fclause) {
+            let mask = (agg.fclause - 1) as u32;
+            if (leaf.zflags & SIFT_SLA_BINS) == 0 {
                 return false;
             }
-            for (bi, &bn) in leaf_bins.iter().enumerate() {
+            for (bi, &bn) in leaf.bin_n.iter().enumerate() {
                 if ((mask >> bi) & 1) != 0 {
                     self.cnt = self.cnt.wrapping_add(bn);
                 }
             }
-            if !is_map && (mask & 32) != 0 {
-                self.cnt = self.cnt.wrapping_add(leaf_nnull);
+            if !agg.is_map && (mask & 32) != 0 {
+                self.cnt = self.cnt.wrapping_add(leaf.nnull);
             }
             return true;
         }
-        if agg_kind == SAGG_MIN || agg_kind == SAGG_MAX {
+        if agg.kind == SAGG_MIN || agg.kind == SAGG_MAX {
             if nn > 0 {
                 merge_minmax(
                     &mut self.min_bits,
                     &mut self.max_bits,
-                    leaf_min,
-                    leaf_max,
-                    (leaf_zflags & SIFT_SLA_FLOAT) != 0,
+                    leaf.min,
+                    leaf.max,
+                    (leaf.zflags & SIFT_SLA_FLOAT) != 0,
                     self.cnt == 0,
                 );
                 self.cnt = self.cnt.wrapping_add(nn);
@@ -177,64 +190,56 @@ impl ScopeAggAccState {
             return true;
         }
         self.cnt = self.cnt.wrapping_add(nn);
-        if (leaf_zflags & SIFT_SLA_FLOAT) != 0 {
-            scube_f8_add(&mut self.sum_f, leaf_sum_f)
+        if (leaf.zflags & SIFT_SLA_FLOAT) != 0 {
+            sift_f2_cube::shape::f8_add(&mut self.sum_f, leaf.sum_f)
         } else {
-            self.sum = self.sum.wrapping_add(leaf_sum);
+            self.sum = self.sum.wrapping_add(leaf.sum);
             true
         }
     }
 
-    /// Accumulates one dimension-group record measure (`ext_accumulate` / `sift_f2_scope_map_dim_acc`).
-    /// Returns `false` on float overflow or invalid map-each non-map partial null.
-    #[allow(clippy::too_many_arguments)]
-    pub fn accumulate_dim_group(
+    #[inline]
+    pub fn accumulate_dim_group_exact(
         &mut self,
-        agg_kind: u32,
-        fclause: i32,
-        is_map: bool,
-        map_each: bool,
+        agg: &ScopeAggregate,
+        measure: &ScopeDimMeasure,
         cnt: u64,
         slot_nn: u64,
-        m_nn: u64,
-        m_sum: i128,
-        m_sum_f: f64,
-        is_float: bool,
-        ext_minmax: Option<(i64, i64)>,
-        bin_cnt: u64,
     ) -> bool {
-        if agg_kind == SAGG_COUNT_STAR {
-            self.cnt = self.cnt.wrapping_add(if is_map { slot_nn } else { cnt });
+        if agg.kind == SAGG_COUNT_STAR {
+            self.cnt = self
+                .cnt
+                .wrapping_add(if agg.is_map { slot_nn } else { cnt });
             return true;
         }
-        if map_each && !is_map && slot_nn < cnt {
+        if agg.map_each && !agg.is_map && slot_nn < cnt {
             return false;
         }
-        if (1..=63).contains(&fclause) {
-            self.cnt = self.cnt.wrapping_add(bin_cnt);
+        if (1..=63).contains(&agg.fclause) {
+            self.cnt = self.cnt.wrapping_add(measure.bin_count);
             return true;
         }
-        if agg_kind == SAGG_MIN || agg_kind == SAGG_MAX {
-            if m_nn > 0
-                && let Some((emin, emax)) = ext_minmax
+        if agg.kind == SAGG_MIN || agg.kind == SAGG_MAX {
+            if measure.non_null > 0
+                && let Some((emin, emax)) = measure.minmax
             {
                 merge_minmax(
                     &mut self.min_bits,
                     &mut self.max_bits,
                     emin,
                     emax,
-                    is_float,
+                    measure.is_float,
                     self.cnt == 0,
                 );
-                self.cnt = self.cnt.wrapping_add(m_nn);
+                self.cnt = self.cnt.wrapping_add(measure.non_null);
             }
             return true;
         }
-        self.cnt = self.cnt.wrapping_add(m_nn);
-        if is_float {
-            scube_f8_add(&mut self.sum_f, m_sum_f)
+        self.cnt = self.cnt.wrapping_add(measure.non_null);
+        if measure.is_float {
+            sift_f2_cube::shape::f8_add(&mut self.sum_f, measure.sum_f)
         } else {
-            self.sum = self.sum.wrapping_add(m_sum);
+            self.sum = self.sum.wrapping_add(measure.sum);
             true
         }
     }
@@ -351,7 +356,6 @@ pub fn plan_scope_open_measures(
 
 /// Evaluates whether a single dimension filter matches (`sift_f2_scope_ext_cell_matches`).
 /// Returns `Some(matched)` or `None` when the cell is inexact (`SIFT_SCOPE_DIM_DICT_UNSEEN`).
-#[allow(clippy::too_many_arguments)]
 pub fn eval_dim_filter_cell(
     op: u8,
     neg: bool,
@@ -425,7 +429,6 @@ pub fn eval_dim_filter_cell(
 
 /// Evaluates an aggregate `FILTER (WHERE ...)` clause on a dim cell (`sift_f2_scope_ext_filter_matches`).
 /// Returns `Some(matched)` or `None` when inexact.
-#[allow(clippy::too_many_arguments)]
 pub fn eval_dim_fclause_cell(
     fc: i32,
     has_ext: bool,
@@ -589,93 +592,6 @@ pub fn merge_slot_leaf_view(
         dst.zflags &= !SIFT_SLA_BINS;
     }
     true
-}
-
-/// Exact-NaN wrapper for [`ScopeAggAccState::accumulate_dim_group`] matching `leaf_f8.h`.
-#[allow(clippy::too_many_arguments)]
-#[inline]
-pub fn acc_dim_group_exact(
-    st: &mut ScopeAggAccState,
-    agg_kind: u32,
-    fclause: i32,
-    is_map: bool,
-    map_each: bool,
-    cnt: u64,
-    slot_nn: u64,
-    m_nn: u64,
-    m_sum: i128,
-    m_sum_f: f64,
-    is_float: bool,
-    ext_minmax: Option<(i64, i64)>,
-    bin_cnt: u64,
-) -> bool {
-    if is_float
-        && agg_kind != SAGG_COUNT_STAR
-        && agg_kind != SAGG_MIN
-        && agg_kind != SAGG_MAX
-        && !(1..=63).contains(&fclause)
-    {
-        if map_each && !is_map && slot_nn < cnt {
-            return false;
-        }
-        st.cnt = st.cnt.wrapping_add(m_nn);
-        return sift_f2_cube::shape::f8_add(&mut st.sum_f, m_sum_f);
-    }
-    st.accumulate_dim_group(
-        agg_kind, fclause, is_map, map_each, cnt, slot_nn, m_nn, m_sum, m_sum_f, is_float,
-        ext_minmax, bin_cnt,
-    )
-}
-
-/// Exact-NaN wrapper for [`ScopeAggAccState::accumulate_leaf`] matching `leaf_f8.h`.
-#[allow(clippy::too_many_arguments)]
-#[inline]
-pub fn acc_leaf_exact(
-    st: &mut ScopeAggAccState,
-    agg_kind: u32,
-    fclause: i32,
-    is_map: bool,
-    map_each: bool,
-    row_count: u64,
-    slot_nnull: u64,
-    leaf_nnull: u64,
-    leaf_zflags: u16,
-    leaf_sum: i128,
-    leaf_sum_f: f64,
-    leaf_min: i64,
-    leaf_max: i64,
-    leaf_bins: &[u64; 5],
-    member_seq: i32,
-) -> bool {
-    if (leaf_zflags & SIFT_SLA_FLOAT) != 0
-        && agg_kind != SAGG_COUNT_DISTINCT
-        && agg_kind != SAGG_COUNT_STAR
-        && agg_kind != SAGG_MIN
-        && agg_kind != SAGG_MAX
-        && !(1..=63).contains(&fclause)
-    {
-        if map_each && !is_map && slot_nnull > 0 {
-            return false;
-        }
-        st.cnt = st.cnt.wrapping_add(row_count.saturating_sub(leaf_nnull));
-        return sift_f2_cube::shape::f8_add(&mut st.sum_f, leaf_sum_f);
-    }
-    st.accumulate_leaf(
-        agg_kind,
-        fclause,
-        is_map,
-        map_each,
-        row_count,
-        slot_nnull,
-        leaf_nnull,
-        leaf_zflags,
-        leaf_sum,
-        leaf_sum_f,
-        leaf_min,
-        leaf_max,
-        leaf_bins,
-        member_seq,
-    )
 }
 
 /// Exact-NaN wrapper for [`merge_slot_leaf_view`] matching `leaf_f8.h`.

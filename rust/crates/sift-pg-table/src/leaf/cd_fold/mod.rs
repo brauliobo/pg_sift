@@ -286,7 +286,6 @@ unsafe extern "C" fn cd_fo_grp_cb(
         unsafe { *g.folded_leaf.add(usize::from(l)) = true };
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn cd_fo_open_hook_try(
     store: *const crate::types::CSiftF2Store,
     fl: *mut bool,
@@ -470,7 +469,6 @@ pub unsafe fn sift_col_delta_fold_place_hashed(
     }
     m.twice
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn cd_fo_place_leaf(
     rel: *mut HostRel,
     pid: u64,

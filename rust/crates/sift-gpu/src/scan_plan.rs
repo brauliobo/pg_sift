@@ -317,7 +317,6 @@ pub struct KernelChoice {
 }
 
 /// Selects between `UNGROUPED`, `DENSE`, and `HASH` kernel modes for a GPU aggregate job.
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn choose_agg_kernel(
     nkeys: u32,

@@ -297,7 +297,6 @@ pub(crate) unsafe fn pg_lookup_init_groups(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_lookup_eval_map_null(
     ptr: *mut LookupPgCtx,
     css: *mut sift_abi::PgCustomScanState,

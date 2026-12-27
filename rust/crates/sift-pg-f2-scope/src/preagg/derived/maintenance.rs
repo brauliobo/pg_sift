@@ -72,7 +72,7 @@ use crate::preagg::derived_maint_api::inspect::CInspectMetaInfo;
 use crate::preagg::derived_maint_api::step::CStepOpen;
 use crate::preagg::derived_maint_api::tail::sift_rs_derived_move_tail_attempts;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 const HISTORY_HAS_BLOCKS: u32 = 2;
@@ -242,7 +242,7 @@ pub unsafe fn sift_host_derived_move_ready_tail(
             return false;
         };
         let meta = sift_col_meta_read(index);
-        let mut previous = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+        let mut previous = SiftDerivedLedger::default();
         sift_derived_previous(index, (&raw const meta).cast(), &mut previous);
         let mut moved = false;
         if previous.header.derived_state == SIFT_DERIVED_READY {
@@ -689,7 +689,7 @@ pub unsafe extern "C" fn sift_derived_rekey(
         if meta.derived_link_blk == INVALID_BLOCK_NUMBER {
             return;
         }
-        let mut prev = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+        let mut prev = SiftDerivedLedger::default();
         sift_derived_ledger_read(index, (&raw const meta).cast(), &mut prev, false);
         if prev.header.derived_state == SIFT_DERIVED_READY
             && sift_derived_same_base(&prev.header, &old_id)

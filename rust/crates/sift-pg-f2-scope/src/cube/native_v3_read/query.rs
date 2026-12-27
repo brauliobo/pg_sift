@@ -1,5 +1,4 @@
 use super::*;
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_v3_dayrange_cube(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
@@ -30,7 +29,6 @@ pub unsafe fn sift_rs_f2a_v3_dayrange_cube(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_v3_days_cubes(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
@@ -280,7 +278,6 @@ pub unsafe fn sift_rs_f2a_v3_excl_months(
         .unwrap_or_else(|st| st)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_v3_contrib_span(
     m: *const crate::cube::abi::SiftScopeMetaC,
     ord: u32,
@@ -330,7 +327,6 @@ pub unsafe fn sift_rs_f2a_v3_contrib_span(
     }
 }
 pub(crate) use self::sift_rs_f2a_v3_contrib_span as v3_contrib_span_inner;
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_v3_contrib_entry_at(
     m: *const crate::cube::abi::SiftScopeMetaC,
     is_v3: bool,

@@ -124,7 +124,6 @@ fn unordered_join_eq_safe<H: JoinHost>(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn raising_unordered<H: JoinHost>(
     h: &H,
     plan: u64,

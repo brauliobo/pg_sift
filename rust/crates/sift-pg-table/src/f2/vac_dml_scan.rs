@@ -262,7 +262,6 @@ thread_local! {
     static F2_PAR_IMAGES: RefCell<F2ParImageQueue> = RefCell::new(F2ParImageQueue::default());
     static F2_PATH_READY: RefCell<F2PathReadyRegistry> = RefCell::new(F2PathReadyRegistry::default());
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_vac_runs_finish(
     pool: *mut c_void,
     file0: *mut c_void,

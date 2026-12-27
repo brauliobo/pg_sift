@@ -145,7 +145,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_granule_newly_dead(
         ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_dv_diff_excluded(
     input: *const c_void,
     gd: *const CSiftGranuleDesc,
@@ -405,7 +404,6 @@ pub(crate) unsafe fn sift_preagg_add_granule(
         false
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn read_granule_pred_sel(
     gran_cx: *mut sift_abi::HostMemCtx,
     input: *const c_void,

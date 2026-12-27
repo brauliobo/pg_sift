@@ -144,7 +144,6 @@ pub unsafe fn sift_rs_slc_builder_invalidate(b: *mut c_void, group_idx: u8) {
         bld.invalidate(group_idx);
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_slc_builder_add(
     b: *mut c_void,
     group_idx: u8,

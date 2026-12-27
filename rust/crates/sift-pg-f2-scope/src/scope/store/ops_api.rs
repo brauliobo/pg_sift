@@ -322,7 +322,6 @@ pub(crate) unsafe fn sift_f2s_maps_decode(
         });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_list_cube_attach(
     scan: *mut c_void,
     b: *mut crate::cube::abi::RustScopeBuild,

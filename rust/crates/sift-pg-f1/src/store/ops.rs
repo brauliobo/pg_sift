@@ -334,7 +334,7 @@ pub fn dir_read_rs(
         let d_info = buf_page_info(db);
         let d = dir_ptr(d_info.page);
         let version = ptr::read_unaligned(d.cast::<u32>());
-        let d_nsegs = (ptr::read_unaligned(d.add(4).cast::<u16>())) as c_int;
+        let d_nsegs = i32::from(ptr::read_unaligned(d.add(4).cast::<u16>()));
         let root = if dir_is_chained(d) {
             ptr::read_unaligned(d.add(8).cast::<u32>())
         } else {

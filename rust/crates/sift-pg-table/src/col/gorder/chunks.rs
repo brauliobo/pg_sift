@@ -268,7 +268,6 @@ fn encode_compact_group_chunk(
     true
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn compact_smaller(
     body: &mut Vec<u8>,
     d: &mut SiftCGOrdDirC,

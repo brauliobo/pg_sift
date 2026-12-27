@@ -166,7 +166,6 @@ pub(crate) unsafe fn numeric_image_try(
     let c = unsafe { pg::col_numeric_image(d as u64, len.cast(), dscale.cast()) }?;
     Ok(c as *const u8)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn shape_test_try(
     def: *const SiftColDef,
     typid: u32,
@@ -298,7 +297,6 @@ pub(crate) unsafe fn list_append_ptr_try(
     let c = unsafe { pg::lappend(list, false, p, 0) }?;
     Ok(c.cast())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn index_meta_copy_try(
     index: *mut HostRel,
     heapoid: &mut u32,
@@ -372,7 +370,6 @@ pub(crate) fn col_maint_tick_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pg::col_maint_tick(u64::from(indexoid), dirty_rows) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn srczone_preds_try(
     zones: *mut SiftSrcZoneTestsC,
     mcxt: *mut HostMemCtx,

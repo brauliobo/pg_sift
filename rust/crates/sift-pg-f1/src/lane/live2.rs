@@ -101,7 +101,6 @@ pub unsafe fn sift_live_clear(
         });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_live2_write(
     wt: *mut sift_abi::HostWriteTarget,
     generation: u64,

@@ -49,6 +49,7 @@ struct StarW {
     words: *mut c_void,
 }
 #[repr(C)]
+#[derive(Debug)]
 pub struct CSiftParStar {
     nthreads: c_int,
     w: [*mut StarW; SIFT_PAR_MAX_THREADS],
@@ -247,11 +248,13 @@ pub unsafe fn sift_agg_star_pin_begin(
     }
 }
 /* ---- 2. SiftParUnnest ---- */
+#[derive(Debug)]
 struct UnnestSlot {
     words: *mut c_void,
     pairs: *mut c_void,
 }
 #[repr(C)]
+#[derive(Debug)]
 pub struct CSiftParUnnest {
     left: bool,
     nthreads: c_int,

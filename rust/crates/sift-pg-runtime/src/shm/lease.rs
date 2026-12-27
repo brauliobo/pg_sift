@@ -387,7 +387,6 @@ fn tick_sample(sv: &CLeaseSlotView) {
         unsafe { (*sv.tick).store(sift_shm_host_now() as u64, Ordering::Relaxed) };
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_lease_take_step(
     kind: u32,
     loc: *const RelFileLocator,

@@ -629,7 +629,6 @@ fn advance_span_cursor(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn sweep_vm_page<H: VmSweepHost>(
     host: &mut H,
     plan: &VmPlan,
@@ -830,7 +829,6 @@ pub fn vm_orphan_prep<H: VmSweepHost>(
 }
 
 /// Safe Rust engine for `sift_tbl_vm_vacuum_opts`.
-#[allow(clippy::too_many_arguments)]
 pub fn vm_vacuum_opts<H: VmSweepHost>(
     host: &mut H,
     oldest: u64,

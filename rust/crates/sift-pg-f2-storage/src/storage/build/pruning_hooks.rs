@@ -146,7 +146,6 @@ pub unsafe fn sift_f2d_skip_query_try(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub unsafe fn sift_f2d_skip_probe_kind_try(
     index: *mut HostRel,

@@ -157,7 +157,6 @@ pub unsafe fn sift_unnest_elem_mask(
         cnt
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_unnest_count_codes(
     code0: *const u32,
     valid0: *const u64,

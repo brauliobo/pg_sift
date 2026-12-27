@@ -240,7 +240,7 @@ pub unsafe fn sift_rs_cddir_chain_read_full(
             *why_out = why;
             return Ok(());
         }
-        let npages = (*anchor).npages as c_int;
+        let npages = i32::from((*anchor).npages);
         let st2 = if comp {
             sift_rs_cddir_read_entries_cov(
                 ents, npages, cov, ncov, reader, prune, out, &mut why, &mut eb,
@@ -261,7 +261,6 @@ pub unsafe fn sift_rs_cddir_chain_read_full(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn collect_page_checked(
     col: *mut crate::types::CSiftColDeltaCollector,
     pg: *const u8,

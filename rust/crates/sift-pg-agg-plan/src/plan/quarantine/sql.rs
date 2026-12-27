@@ -14,7 +14,6 @@ use sift_quarantine::inspection::rel_file_matches;
 use sift_quarantine::orch::should_retry_rows_after_reap;
 use sift_quarantine::shm::{audit_active_slice, collect_rows_slices};
 use sift_quarantine::{QUAR_ENTRIES, QUAR_LOCAL, QUAR_SPILL};
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_quar_collect_rows(
     v: *const CQuarShmView,
     local: *const CQuarEntry,

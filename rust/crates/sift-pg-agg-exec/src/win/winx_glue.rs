@@ -491,6 +491,7 @@ pub unsafe fn sift_agg_winx_datum(w: *const CSiftAggWinx, f: c_int, v: *const CS
 /* ---- SiftAggWinxRun ---- */
 use crate::win::datebin::CSiftWinxBatch;
 #[repr(C)]
+#[derive(Debug)]
 pub struct CSiftAggWinxRun {
     engine: *mut c_void,
     src: *mut CSiftAggSource,
@@ -545,7 +546,6 @@ unsafe extern "C" fn winx_feed_next_cb(p: *mut c_void, out_b: *mut CSiftWinxBatc
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_agg_winx_open(
     cx: *mut HostMemCtx,
     w: *const CSiftAggWinx,

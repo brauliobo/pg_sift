@@ -390,7 +390,6 @@ fn open_crash_dir(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_crash_reap_leftovers(
     data_dir: *const c_char,
     pid: i32,
@@ -491,7 +490,6 @@ pub unsafe fn sift_rs_crash_reap_leftovers(
     *count_out = emitted;
     0
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_crash_walk_rel(
     data_dir: *const c_char,
     db: u32,

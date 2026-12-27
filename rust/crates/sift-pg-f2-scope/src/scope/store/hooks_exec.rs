@@ -206,7 +206,6 @@ pub(crate) unsafe fn sift_rs_f2b_mm_key_append(
     }
     ok
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_handoff_patch_l1_node(
     node: *mut SiftScopeL1NodeC,
     blk: *mut u8,
@@ -504,7 +503,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_eval_lossless(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_lineage_prune_encode(
     named: *const u64,
     nnamed: u32,

@@ -87,7 +87,6 @@ pub(crate) unsafe fn sift_rs_eng_zone_tests_net(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_eng_cube_unit_verdict(
     kinds: *const c_int,
     leaves: *const c_int,
@@ -229,7 +228,6 @@ pub(crate) unsafe fn sift_rs_eng_rollup_map_dims(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_eng_presence_chunks(
     keys: *const i64,
     nkeys: u32,
@@ -261,7 +259,6 @@ pub(crate) fn sift_rs_eng_range_narrow_int(strat: c_int, x: i64, lo_io: &mut i64
     *lo_io = b.lo;
     *hi_io = b.hi;
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_eng_dc_implies(
     d_leaf: c_int,
     d_op: c_int,

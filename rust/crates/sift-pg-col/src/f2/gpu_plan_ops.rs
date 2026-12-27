@@ -133,7 +133,6 @@ pub unsafe fn sift_gpu_f2_plan(q: *const c_void, mcxt: *mut HostMemCtx) -> *mut 
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_gpu_f2_load(
     p: *mut CSiftGpuPlan,
     g0: u32,
@@ -149,7 +148,6 @@ pub unsafe fn sift_gpu_f2_load(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_gpu_f2_load(
     p: *mut CSiftGpuPlan,
     g0: u32,

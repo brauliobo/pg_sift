@@ -234,7 +234,6 @@ unsafe fn scan_part(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_slab_impl(
     rel: *mut HostRel,
     s: *mut HostF2Scan,
@@ -384,7 +383,6 @@ pub unsafe extern "C" fn scan_slab(
         scan_slab_impl(rel, s, f, schema, e, l0_head, px, snap)
     });
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn walk_units_impl(
     rel: *mut HostRel,
     s: *mut HostF2Scan,

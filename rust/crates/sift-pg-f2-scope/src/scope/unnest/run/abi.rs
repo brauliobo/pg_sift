@@ -581,7 +581,7 @@ pub fn xdim_key_is_col(xd: &crate::shared::CSiftAggXDim, k: usize) -> bool {
 }
 #[inline]
 pub fn xdim_key_col(xd: &crate::shared::CSiftAggXDim, k: usize) -> CSiftAggCol {
-    let mut c: CSiftAggCol = unsafe { core::mem::zeroed() };
+    let mut c = CSiftAggCol::default();
     c.src = xd.fsrc[k];
     c.attno = xd.fatt[k];
     c.typid = xd.ftype[k];

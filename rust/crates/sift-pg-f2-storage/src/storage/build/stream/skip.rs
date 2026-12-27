@@ -286,7 +286,7 @@ pub(super) fn stream_skip_add_impl(
         let f = w.f();
         let shared = w.shared();
         let lead = if f.spec.nsort > 0 {
-            (*f.spec.sort_cols) as c_int
+            i32::from(*f.spec.sort_cols)
         } else {
             -1
         };

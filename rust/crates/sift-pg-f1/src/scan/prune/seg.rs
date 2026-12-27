@@ -148,7 +148,6 @@ unsafe fn prune_points_once(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn prune_new_words(
     src: *mut crate::abi::src::SiftColSourceC,
     c: &mut ColCursorC,
@@ -188,7 +187,6 @@ unsafe fn prune_new_words(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_prune_segment_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     c: &mut ColCursorC,
@@ -293,7 +291,6 @@ pub(crate) unsafe fn scan_prune_segment_impl(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scan_prune_segment(
     src: *mut crate::abi::src::SiftColSourceC,
     c: *mut ColCursorC,
@@ -311,7 +308,6 @@ pub unsafe fn sift_rs_scan_prune_segment(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_zone_rows(
     src: *mut crate::abi::src::SiftColSourceC,
     tests: *const SiftColZoneTestC,

@@ -238,7 +238,7 @@ unsafe fn collect_sample_records(
             } else {
                 !lr.input.is_null()
             };
-        let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+        let mut item = SiftDerivedRecord::default();
         if !have_records {
             if root_blk != INVALID_BLOCK_NUMBER
                 && (dir_flags
@@ -255,7 +255,7 @@ unsafe fn collect_sample_records(
                     };
                 let mut tmp_meta =
                     MaybeUninit::<super::abi::CColMetaPageData>::zeroed().assume_init();
-                let mut tmp_ledger = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+                let mut tmp_ledger = SiftDerivedLedger::default();
                 tmp_meta.compat_flags = cflags;
                 tmp_meta.derived_link_blk = root_blk;
                 tmp_meta.nderived_links = lr.n as u32;
@@ -712,7 +712,7 @@ unsafe extern "C" fn quantile_fold_cb(arg: *mut c_void) {
             }
             let clean = visible.clean;
             let nclean = visible.nclean;
-            let mut ledger = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+            let mut ledger = SiftDerivedLedger::default();
             sift_derived_ledger_read(ctx.index, (&raw const meta).cast(), &mut ledger, false);
             if ledger.header.derived_state != SIFT_DERIVED_READY
                 || !sift_derived_same_base(&ledger.header, &identity)

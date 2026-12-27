@@ -92,7 +92,6 @@ pub fn spill_rec_hash(rec: &[u8]) -> u64 {
 }
 
 /// Estimates peak memory bytes of a salted hash table including imminent growth.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn spill_ht_peak_bytes(
     slot_size: u64,

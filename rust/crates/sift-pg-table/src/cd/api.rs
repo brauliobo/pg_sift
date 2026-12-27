@@ -35,7 +35,6 @@ use sift_pg_core::sys::common::CFullTransactionId;
 /* =========================================================================
  * 1. Compact, Xlog, Dir-Cov, Dir-IO direct C-ABI exports
  * ========================================================================= */
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_col_delta_compact_stream(
     src: &CSiftColDeltaPageSource,
     gens: *const u64,
@@ -123,7 +122,6 @@ pub unsafe extern "C" fn sift_col_delta_xlog_append(
 pub unsafe extern "C" fn sift_col_delta_append_redo(r: *mut c_void) {
     unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || sift_rs_col_delta_append_redo(r)) };
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cddir_xlog_append(
     r: *mut c_void,
     db: c_int,
@@ -195,7 +193,6 @@ pub unsafe extern "C" fn sift_col_delta_chain_extents(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cddir_cov_promote_entries(
     h: u32,
     n: c_int,
@@ -306,7 +303,6 @@ pub unsafe fn sift_cddir_cov_page_init(
         cd_page_init_seal(page, 0, 0, true);
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cddir_cov_page_append(
     page: *mut c_char,
     ents: *const CSiftColDeltaDirEntry,

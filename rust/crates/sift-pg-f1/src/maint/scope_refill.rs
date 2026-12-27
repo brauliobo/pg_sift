@@ -418,15 +418,16 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
             let mut count = [0u64; SIFT_SCOPE_MAX];
             run_pass(false, &mut count, ptr::null_mut())?;
             host_mcxt_delete(slice_cx)?;
-            #[allow(unused_mut)]
-            let mut ob = merge_writer_budget(1);
+            let ob = merge_writer_budget(1);
             #[cfg(feature = "testing")]
-            {
+            let ob = {
                 let skb_t = crate::build::sift_test_col_segment_kb.load(Ordering::Relaxed);
                 if skb_t > 0 {
-                    ob = (skb_t as usize) * 1024;
+                    (skb_t as usize) * 1024
+                } else {
+                    ob
                 }
-            }
+            };
             let roots = sift_rs_maint_segs_roots(ents.as_ptr(), ents.len() as c_int);
             let fmt = sift_col_format_minor.load(Ordering::Relaxed);
             let mut out_all = Vec::new();

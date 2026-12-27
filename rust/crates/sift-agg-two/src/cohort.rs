@@ -354,7 +354,6 @@ pub fn format_two_io_memory(
 /// Partitions eligible arms in `order` into scan-compatible cohorts (`sift_two_partition_cohorts`).
 /// Invokes `compatible(rep_arm, arm)` for candidate representatives.
 /// Returns `ncohorts` and fills `cohort_of[..narms]` and `cohort_sz[..narms]`.
-#[allow(clippy::too_many_arguments)]
 pub fn partition_arm_cohorts<F>(
     order: &[i32],
     narms: usize,

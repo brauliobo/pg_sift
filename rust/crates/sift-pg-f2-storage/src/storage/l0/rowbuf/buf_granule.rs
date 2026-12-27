@@ -210,7 +210,7 @@ fn add_granule_rows(
             let _ = sift_r3_mcxt_switch(tmp.cast());
         }
         let res: Result<(), SiftError> = (|| {
-            let (n, cnt) = ((*v.hdr).nrows as c_int, r1 - r0);
+            let (n, cnt) = (i32::from((*v.hdr).nrows), r1 - r0);
             let base = rb.n as usize;
             reserve(rb, cnt)?;
             let mut tids = vec![0u64; n.max(1) as usize];
@@ -242,7 +242,7 @@ fn add_granule_rows(
                     continue;
                 }
                 let pc = if !remap.is_null() {
-                    *(*remap).phys.add(c) as c_int
+                    i32::from(*(*remap).phys.add(c))
                 } else {
                     c as c_int
                 };
@@ -301,7 +301,7 @@ fn add_granule_rows(
                 for &child in cols {
                     let c = child as usize;
                     let pc = if !remap.is_null() {
-                        *(*remap).phys.add(c) as c_int
+                        i32::from(*(*remap).phys.add(c))
                     } else {
                         c as c_int
                     };

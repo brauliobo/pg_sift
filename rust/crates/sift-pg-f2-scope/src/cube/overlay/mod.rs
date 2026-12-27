@@ -131,7 +131,6 @@ unsafe fn old_member(
         Ok(OldMember::No)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_overlay_classify(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,

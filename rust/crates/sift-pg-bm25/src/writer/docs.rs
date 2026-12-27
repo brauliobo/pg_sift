@@ -150,7 +150,7 @@ pub unsafe fn sift_rs_r3_segw_captured_attrs(
     layout: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let ncols = (layout & 0xff) as c_int;
+    let ncols = i32::from(layout & 0xff);
     let mask = (layout >> 8) as u8;
     let mut src = CSiftAttrSrc {
         ncols,
@@ -164,7 +164,6 @@ pub unsafe fn sift_rs_r3_segw_captured_attrs(
     }
     unsafe { sift_rs_r3_segw_attrs(w, &raw const src, err) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_segw_add_docs_attrs(
     w: *mut CSiftSegmentWriter,
     keys: *const u64,

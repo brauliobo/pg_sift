@@ -109,7 +109,7 @@ pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
     let prev = unsafe { &*prev_ptr.cast::<SiftDerivedLedger>() };
     let mut has_cow = false;
     for i in 0..prev.n {
-        let mut r: SiftDerivedRecord = unsafe { core::mem::zeroed() };
+        let mut r = SiftDerivedRecord::default();
         crate::try_status!(unsafe { sift_pg_derived_get(prev, i, &mut r, err) });
         if r.link.derived_gen != 0 {
             let mut pt = ptr::null_mut();
@@ -143,7 +143,6 @@ pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
     }
     st
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn relocate_tail_in_cx(
     ix: *mut c_void,
     prev: &SiftDerivedLedger,

@@ -554,7 +554,6 @@ pub(super) unsafe fn tail_move_pieces(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn tail_move_below(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,

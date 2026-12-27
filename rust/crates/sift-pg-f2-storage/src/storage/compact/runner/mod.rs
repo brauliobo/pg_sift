@@ -96,7 +96,6 @@ pub unsafe fn sift_rs_compact_drop_row_wide(
     unsafe { sift_f2d_compact_drop_row_wide_try(rel, rb, r, ev) }?;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_compact_drop_cols_wide(
     p_0: *mut HostRel,
     p_1: *const c_void,
@@ -138,7 +137,6 @@ pub unsafe fn sift_compact_bits_of(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_compact_bits_of(
     rel: *mut HostRel,
     d: *const c_void,
@@ -241,7 +239,6 @@ pub(crate) unsafe fn sift_rs_compact_ranges_overlap(
     Ok(())
 }
 /* ---- 4. compact/inputs.c ---- */
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_compact_read_inputs(
     p_0: *mut HostRel,
     p_1: u64,

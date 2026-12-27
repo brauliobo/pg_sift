@@ -266,7 +266,6 @@ unsafe fn form_tuple(
         (sift_f2as_tuple_form(&mut fr, err) == SiftStatus::Ok).then(|| fr.p[3])
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2as_pg_ord_form_tuple(
     scan: *mut sift_abi::HostF2Scan,
     os: *mut c_void,

@@ -305,7 +305,6 @@ pub(crate) unsafe fn sift_f1c_dir_version_pin_peek_try(
     }
     st
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f1c_dir_read_raw_try(
     index: *mut sift_abi::HostRel,
     with_meta: bool,
@@ -483,7 +482,6 @@ pub(crate) unsafe fn sift_f1s_dir_snap_chain_segs(
         *nchain_out = s.nchain;
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f1s_dir_read_try(
     rel: *mut sift_abi::HostRel,
     snap_out: &mut *mut c_void,

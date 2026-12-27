@@ -201,10 +201,10 @@ fn wide_block_load_inner(
             )));
         }
         if !sift_host_colz_available(bd.alg as u8) {
-            sift_r3_wide_colz_require_try(bd.alg as c_int)?;
+            sift_r3_wide_colz_require_try(i32::from(bd.alg))?;
         }
         if !sift_colz_decompress(
-            bd.alg as c_int,
+            i32::from(bd.alg),
             comp.as_ptr().cast(),
             bd.comp_len as usize,
             out_buf.cast(),

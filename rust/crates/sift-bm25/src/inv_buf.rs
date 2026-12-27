@@ -789,7 +789,6 @@ pub(crate) fn encode_spill_term_header(term: &[u8], df: u32, haspos: bool, out: 
 
 /// Encodes up to `max_postings` postings of a term into `out` for run spilling,
 /// updating `prev_key` and returning `(encoded_count, pos_bytes_written)`.
-#[allow(clippy::too_many_arguments)]
 pub fn encode_spill_term_chunk(
     blocks: &[&[u8]],
     docs: &[u64],

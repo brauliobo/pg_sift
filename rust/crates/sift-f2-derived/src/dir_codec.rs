@@ -288,7 +288,6 @@ pub fn validate_v3_root_header(
 }
 
 /// Validates V4 root page header and EpochTree invariants (`sift_derived_v4_decode_root`).
-#[allow(clippy::too_many_arguments)]
 pub fn validate_v4_root(
     link_mode: u8,
     derived_state: u8,

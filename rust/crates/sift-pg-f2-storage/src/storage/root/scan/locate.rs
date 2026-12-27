@@ -359,7 +359,6 @@ pub use super::locate_ops::*;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_rs_call_out};
 use crate::f2::storage::root::tail::prims::sift_f2s3_chk_mcxt_create_try;
 use crate::guard::run_ffi;
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn locate_checked_packed_res(
     rel: *mut HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
@@ -411,7 +410,6 @@ pub unsafe fn locate_checked_packed_res(
     unsafe { pg_mcxt_delete(pins) };
     res
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_locate_checked_packed(
     rel: *mut HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,

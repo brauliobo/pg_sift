@@ -290,7 +290,6 @@ unsafe fn own_strings(cx: *mut HostMemCtx, views: &mut [CSiftStrView]) {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn fill_rows(
     s: *mut CF2Src,
     g: &CF2AggGran,

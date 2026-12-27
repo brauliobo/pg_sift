@@ -268,7 +268,6 @@ struct RingGran {
     zmax: i64,
     gr: SiftScopeGranRefC,
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn ring_granules(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
@@ -348,7 +347,6 @@ unsafe fn ring_walk(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn latest_ring_raw(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
@@ -444,7 +442,6 @@ unsafe fn latest_ring_raw(
     }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_latest(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
@@ -523,7 +520,6 @@ pub unsafe fn sift_rs_f2a_scope_latest_ring(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_ring_ties(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,

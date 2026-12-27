@@ -213,7 +213,6 @@ pub fn hybrid_par_shape_ok_rs(
         fmt_ver >= u64::from(SIFT_F2_FMT_2_1),
     ))
 }
-#[allow(clippy::too_many_arguments)]
 pub fn hybrid_par_can_parallel_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,

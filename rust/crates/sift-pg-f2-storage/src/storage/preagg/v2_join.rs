@@ -241,7 +241,6 @@ pub unsafe fn sift_rs_preagg_v2_copy_granule(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_preagg_v2_put_granule_cells(
     b: *mut CPreaggBuild,
     cube: c_int,
@@ -309,7 +308,6 @@ pub(crate) unsafe fn sift_rs_preagg_v2_put_granule_cells(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_v2_join(
     rel: *mut HostRel,
     src: *const *mut sift_pg_col::host::types::CSiftPart,

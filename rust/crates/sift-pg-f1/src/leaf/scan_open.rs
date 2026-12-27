@@ -168,7 +168,6 @@ pub(crate) unsafe fn cunit_row_keys_try(
         sift_rs_cunit_row_keys(v, sb, ords, n, keys, err)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cgord_str_order_try(
     a: *const c_char,
     alen: u32,
@@ -478,7 +477,6 @@ unsafe fn col_source_alloc_rs(
     st.into_result()?;
     Ok(c as usize as *mut SiftColSourceC)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn open_table_pg_try(
     rel: *mut HostRel,
     schema: *const SiftColSchema,
@@ -570,7 +568,6 @@ pub(crate) unsafe fn open_table_pg_try(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn open_pg_try(
     heap: *mut HostRel,
     index: *mut HostRel,

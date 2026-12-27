@@ -193,7 +193,6 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn hyb_remap_chunk_try(
     hx_p: *const c_void,
     p: c_int,

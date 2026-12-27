@@ -83,7 +83,6 @@ pub unsafe fn sift_rs_par_units_claimed(next: *const AtomicU64, nplanned: i32, n
     let m = unsafe { (*next).load(Ordering::Relaxed) } as i64;
     m.saturating_mul(size).min(nunit)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_eval_leaf_prob(
     ndocs: f64,
     seg_nterms: *const i32,

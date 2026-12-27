@@ -118,7 +118,6 @@ pub fn solve_disjoint_arms(
 
 /// Finds a per-granule `(detail_arm, rollup_arm, sub_ecol)` pair among two non-disjoint arms
 /// (`sift_two_find_per_gran_pair` in `src/agg/two/disjoint.c`).
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn find_per_gran_pair(
     x0: i32,
@@ -274,7 +273,6 @@ pub struct PreaggArmDecision {
 }
 
 /// Computes the execution mode & bail flags for arm `a` in `two_run_preagg`.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 #[must_use]
 pub const fn select_preagg_arm_mode(
@@ -386,7 +384,6 @@ pub fn pair_rollup_meta_ok(
 }
 
 /// Checks one `rewrite_dist_id` aggregate pair in `sift_two_pair_rollup_ok`.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 #[must_use]
 pub fn pair_rollup_agg_ok(

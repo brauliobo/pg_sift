@@ -364,7 +364,6 @@ pub fn read_epoch_tree_io<H: DerivedPageHost, C: Lz4Codec>(
 
 /// Writes a `PGE2` reversed epoch chain with CoW prefix reuse (`sift_derived_write_epochs`).
 /// Returns `(head_blk, pages)`.
-#[allow(clippy::too_many_arguments)]
 pub fn write_epoch_chain_io<H: DerivedPageHost>(
     host: &mut H,
     epochs: &[SiftDerivedEpoch],
@@ -442,7 +441,6 @@ pub struct EpochTreeWriteOut {
 }
 
 /// Writes a CoW Format 2.5 `PGE3` EpochTree via `host` (`sift_derived_write_epoch_tree`).
-#[allow(clippy::too_many_arguments)]
 pub fn write_epoch_tree_io<H: DerivedPageHost, C: Lz4Codec>(
     host: &mut H,
     lz4: &C,

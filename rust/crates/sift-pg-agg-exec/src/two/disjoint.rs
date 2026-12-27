@@ -442,7 +442,6 @@ pub unsafe fn sift_two_arm_read(
     }
     ret
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn two_arm_cost(
     arm_path: *const c_void,
     read: u32,

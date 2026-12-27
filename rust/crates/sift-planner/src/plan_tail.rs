@@ -99,7 +99,6 @@ pub struct DateShiftKeyPlan {
 }
 
 /// Validates and plans key-slot additions for `date_shift.c:date_shift_ext_impl(op == 4)`.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub const fn plan_date_shift_keys(
     nkeys: usize,

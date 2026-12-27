@@ -4,11 +4,9 @@ use crate::shared::{
 };
 use core::mem::size_of;
 use sift_abi::{SiftErrBuf, SiftStatus};
+pub(crate) use sift_f2_agg::scope::merge_lookup::merge_slot_leaf_exact;
 use sift_f2_agg::scope::merge_lookup::{
     ScopeAggAccState, ScopeLeafMergeView, scope_rec_layout, scope_shape_nbins,
-};
-pub(crate) use sift_f2_agg::scope::merge_lookup::{
-    acc_dim_group_exact, acc_leaf_exact, merge_slot_leaf_exact,
 };
 pub use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 pub type Datum = usize;

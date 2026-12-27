@@ -88,7 +88,7 @@ impl Default for CSiftColDefRaw {
 pub(crate) fn tbl_col_format_rs(vers: bool) -> c_int {
     let minor = unsafe { sift_col_format_minor };
     if vers {
-        minor.max(SIFT_COL_FORMAT_VERS as c_int)
+        minor.max(i32::from(SIFT_COL_FORMAT_VERS))
     } else {
         minor
     }

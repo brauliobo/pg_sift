@@ -275,7 +275,6 @@ unsafe fn open_part_and_gdir(
         Ok((part_ptr.cast(), dir_ptr, ng))
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_count_visible(
     rel: *mut HostRel,
     d_in: *const CPartDesc,

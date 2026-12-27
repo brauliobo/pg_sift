@@ -192,7 +192,6 @@ fn dir_metas_from_c(raw: &[CF1DirSegMeta]) -> Vec<F1DirSegMeta> {
         })
         .collect()
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_promote_sealed(
     ctx: *mut c_void,
     segs: *const CF1DirSegMeta,

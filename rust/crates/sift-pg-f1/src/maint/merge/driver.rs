@@ -284,15 +284,16 @@ pub(crate) fn pick_merge_impl(
             let mut n = merge_pick(snap.cast(), true, false)?;
             if n > 0 {
                 let kc = env.is_index && env.key_cut;
-                #[allow(unused_mut)]
-                let mut kb = maint_part_kb.load(Ordering::Relaxed) as u64;
+                let kb = maint_part_kb.load(Ordering::Relaxed) as u64;
                 #[cfg(feature = "testing")]
-                {
+                let kb = {
                     let skb = crate::build::sift_test_col_segment_kb.load(Ordering::Relaxed);
                     if kb == 0 && kc && skb > 0 && !maint_after_build.load(Ordering::Relaxed) {
-                        kb = skb as u64;
+                        skb as u64
+                    } else {
+                        kb
                     }
-                }
+                };
                 let min_ok = sift_rs_maint_force_min_ok(
                     index,
                     sel,
@@ -402,16 +403,16 @@ pub(crate) fn merge_switch_impl(
     nout: c_int,
     start: i64,
     pf: c_int,
-    #[allow(unused_mut)] mut pn: c_int,
+    pn: c_int,
     lo0: *const SiftBound,
     known: *const [u8; SIFT_BOUND_BYTES],
 ) -> Result<(), SiftError> {
     #[cfg(feature = "testing")]
-    {
-        if !crate::maint::sift_test_col_record_partitions.load(Ordering::Relaxed) {
-            pn = 0;
-        }
-    }
+    let pn = if crate::maint::sift_test_col_record_partitions.load(Ordering::Relaxed) {
+        pn
+    } else {
+        0
+    };
     let mut docs: i64 = 0;
     for i in 0..(nout.max(0) as usize) {
         docs += unsafe { (*out_segs.add(i)).ndocs } as i64;

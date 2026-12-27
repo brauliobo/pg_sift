@@ -56,7 +56,6 @@ pub unsafe fn sift_rs_ios_next_req(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_ios_next_range(
     extents: *const CSiftExtent,
     pagestart: *const u64,
@@ -293,7 +292,6 @@ pub(crate) fn sift_f2_block_extent_name(kind: u32) -> *const c_char {
         _ => c"unknown".as_ptr(),
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_block_walk_lost_pool(
     pool_lo: u32,
     pool_mask: u32,

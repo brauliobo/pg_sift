@@ -508,7 +508,6 @@ fn read_coal_args(x: &CSiftAggPgExpr) -> Vec<CoalArgSpec> {
     }
     v
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn expr_eval_dispatch(
     mode: c_int,
     x: *mut CSiftAggPgExpr,

@@ -235,7 +235,6 @@ pub(crate) unsafe fn bm25a_build_index_info_concurrent(info: *mut c_void) -> boo
 pub(crate) fn bm25a_build_progress_mem(scan_bytes: usize, budget: usize, spills: u64) {
     crate::bm25::sift_progress_build_mem(scan_bytes as u64, budget as u64, spills);
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_build_inv_create_try(
     budget: usize,
     scan_budget: usize,
@@ -275,7 +274,6 @@ pub(crate) unsafe fn bm25a_build_inv_admit_try(
 ) -> Result<bool, SiftError> {
     unsafe { guarded_call(|| crate::inv_api::sift_inv_admit(inv, terms.cast_mut(), n, avail)) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_build_inv_add_attrs_try(
     inv: *mut crate::inv_api::CSiftInvBuf,
     blk: u32,
@@ -365,7 +363,6 @@ pub(crate) unsafe fn bm25a_build_key_space(index: *mut HostRel) -> usize {
     let a = Bm25aCall::new((index,));
     unsafe { a.invoke_infallible(bm25a_leaf_build, 22).u[0] as usize }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_build_doc_sizes_try(
     index: *mut HostRel,
     keys: *const c_void,
@@ -503,7 +500,6 @@ pub(crate) unsafe fn bm25a_build_par_add_counts(shared: *mut c_void, reltuples: 
     let a = Bm25aCall::new((shared,)).floats([reltuples, indexed]);
     unsafe { a.invoke_infallible(bm25a_leaf_build, 41) };
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_build_worker_begin_try(
     seg: *mut c_void,
     toc: *mut c_void,

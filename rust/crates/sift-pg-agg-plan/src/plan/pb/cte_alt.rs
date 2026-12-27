@@ -69,7 +69,6 @@ fn plan_adaptive_alt(
     res?;
     Ok(a.query)
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) fn plan_cte_alt_rs(
     pp: PlannerParams,
     alt_orig: *mut c_void,
@@ -286,7 +285,6 @@ pub(super) fn plan_cte_alt_rs(
         Ok(plain)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) fn plan_dim_alt_rs(
     pp: PlannerParams,
     orig_parse: *const c_void,
@@ -437,7 +435,6 @@ pub(super) fn plan_dim_alt_rs(
         Ok(result)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) fn plan_lateral_share_alt_rs(
     pp: PlannerParams,
     lat: *mut c_void,

@@ -38,8 +38,7 @@ unsafe extern "C" {
     static sift_docdir_min_sb: c_int;
 }
 #[inline]
-#[allow(non_snake_case)]
-unsafe fn MemoryContextAllocAligned(
+unsafe fn memory_context_alloc_aligned(
     context: *mut sift_abi::HostMemCtx,
     size: usize,
     alignto: usize,
@@ -48,8 +47,7 @@ unsafe fn MemoryContextAllocAligned(
     unsafe { crate::pg::server::MemoryContextAllocAligned(context, size, alignto, flags) }
 }
 #[inline]
-#[allow(non_snake_case)]
-unsafe fn MemoryContextAlloc(context: *mut c_void, size: usize) -> *mut c_void {
+unsafe fn memory_context_alloc(context: *mut c_void, size: usize) -> *mut c_void {
     unsafe { crate::pg::server::MemoryContextAlloc(context.cast(), size) }
 }
 use sift_pg_base::abi::consts::MCXT_ALLOC_HUGE;
@@ -81,7 +79,7 @@ pub(crate) unsafe fn pg_cache_register_extra(
 #[inline]
 unsafe fn pg_cache_alloc_aligned_no_oom(cx: *mut c_void, size: usize, align: usize) -> *mut c_void {
     unsafe {
-        MemoryContextAllocAligned(cx.cast(), size, align, MCXT_ALLOC_HUGE | MCXT_ALLOC_NO_OOM)
+        memory_context_alloc_aligned(cx.cast(), size, align, MCXT_ALLOC_HUGE | MCXT_ALLOC_NO_OOM)
     }
 }
 #[inline]
@@ -142,13 +140,13 @@ unsafe fn pg_semi_vis_copy(
     xbytes: usize,
 ) -> *mut c_void {
     unsafe {
-        let vis = MemoryContextAlloc(
+        let vis = memory_context_alloc(
             cx.cast(),
             size_of::<sift_pg_base::abi::engine::SiftSnapVisKey>(),
         )
         .cast::<sift_pg_base::abi::engine::SiftSnapVisKey>();
         let xids = if xbytes > 0 {
-            MemoryContextAlloc(cx.cast(), xbytes).cast::<u32>()
+            memory_context_alloc(cx.cast(), xbytes).cast::<u32>()
         } else {
             ptr::null_mut()
         };

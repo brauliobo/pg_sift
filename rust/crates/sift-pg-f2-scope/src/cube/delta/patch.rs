@@ -1,5 +1,4 @@
 use super::*;
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
@@ -120,7 +119,6 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_cube_patch(
     acc: *mut SiftScopeCubeAccC,
     q: *const SiftScopeQueryNeedsC,

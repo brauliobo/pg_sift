@@ -353,7 +353,7 @@ pub unsafe fn sift_rs_cseg_page_rows(
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut v: SiftCUnitViewC = core::mem::zeroed();
+        let mut v = SiftCUnitViewC::default();
         if !cseg_unit_view_impl(seg, u, &mut v)? {
             let id = (*(*seg).sbdir.add(u as usize)).id;
             return Err(seg_corrupt(format!("Unit {u} (SB {id}) does not parse.")));
@@ -379,7 +379,7 @@ pub unsafe fn sift_rs_cseg_unit_keys(
     unsafe {
         let mut len = 0u32;
         let rec = cseg_unit_impl(seg, u, &mut len)?;
-        let mut v: SiftCUnitViewC = core::mem::zeroed();
+        let mut v = SiftCUnitViewC::default();
         let r = &*(*seg).sbdir.add(u as usize);
         if !sift_cunit_parse(rec, len, (*seg).schema, &mut v) || v.nrows != r.nrows {
             return Err(seg_corrupt(format!(

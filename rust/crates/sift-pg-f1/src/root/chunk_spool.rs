@@ -23,7 +23,7 @@ use crate::table::col::dict_parse::sift_rs_cdict_parse;
 use crate::table::col::dict_ser::sift_cdict_serialize;
 use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_CC_ALG_NONE;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -433,8 +433,8 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                 len as usize
             ))?;
             ptr::write_bytes(p.scratch.data.add(len as usize), 0, SIFT_COL_PAD);
-            let mut view = MaybeUninit::<SiftCUnitViewC>::zeroed();
-            if !sift_cunit_parse(p.scratch.data.cast(), len, p.sc, view.as_mut_ptr()) {
+            let mut view = SiftCUnitViewC::default();
+            if !sift_cunit_parse(p.scratch.data.cast(), len, p.sc, &raw mut view) {
                 return Err(SiftError::Invariant {
                     msg: "sift_col spool: a chunk does not parse".into(),
                 });
@@ -450,7 +450,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                 }
             }
             sift_pg_base::host_result!(sift_rs_cunit_decode(
-                view.as_ptr(),
+                &raw const view,
                 0,
                 dicts.as_ptr(),
                 ptr::null(),
@@ -555,7 +555,7 @@ pub unsafe fn sift_rs_chunkplan_make(
     rref: *const SiftColRowRefC,
     n: u32,
     nspools: c_int,
-    #[allow(unused_mut)] mut share: usize,
+    share: usize,
     out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -574,12 +574,10 @@ pub unsafe fn sift_rs_chunkplan_make(
         };
         sift_pg_base::host_result!(sift_cpg_strinfo_init((&raw mut scratch).cast()))?;
         #[cfg(feature = "testing")]
-        let (tlayer, tunb, tchunk) = {
+        let (share, tlayer, tunb, tchunk) = {
             let kb = gucs::sift_test_col_spool_share_kb.load(Ordering::Relaxed);
-            if kb > 0 {
-                share = (kb as usize) * 1024;
-            }
             (
+                if kb > 0 { (kb as usize) * 1024 } else { share },
                 gucs::sift_test_col_spool_layer.load(Ordering::Relaxed),
                 gucs::sift_test_col_spool_unbounded.load(Ordering::Relaxed) != 0,
                 gucs::sift_test_col_spool_chunk_rows.load(Ordering::Relaxed),

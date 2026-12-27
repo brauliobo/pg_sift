@@ -81,7 +81,6 @@ unsafe fn copy_rowbuf_filtered(
         Ok(copy)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn slab_read_rs(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
@@ -148,7 +147,6 @@ pub(super) unsafe fn slab_read_rs(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn slab_build_part_rs(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
@@ -210,7 +208,6 @@ pub(super) unsafe fn slab_build_part_rs(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn slab_locate_rs(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,

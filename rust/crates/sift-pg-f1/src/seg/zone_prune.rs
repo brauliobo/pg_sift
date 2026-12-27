@@ -412,7 +412,7 @@ unsafe fn sample_overflow(
             }
             let (mut len, mut avail, mut rec) = (0u32, 0u32, ptr::null());
             sift_r3_cseg_unit_head(seg, u, &mut len, &mut avail, &mut rec)?;
-            let mut v: SiftCUnitViewC = core::mem::zeroed();
+            let mut v = SiftCUnitViewC::default();
             if !sift_cunit_parse_head(rec, avail, len, s.schema, &mut v) {
                 continue;
             }

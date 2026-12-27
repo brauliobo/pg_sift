@@ -107,7 +107,6 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_unit_seg(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1_idx_open_keys_impl(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -161,7 +160,6 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
         Ok(r.cast())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f1_idx_open_keys(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,

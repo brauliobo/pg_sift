@@ -184,7 +184,6 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_room(
         usize::from(nmeas),
     )
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_rowset_put_rows(
     a: *mut CSiftF2ScopeRowSet,
     r: *const SiftScopeRowsFullC,
@@ -329,7 +328,6 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_finish_cols(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_rowset_copy_cached_part(
     a: *mut CSiftF2ScopeRowSet,
     c: *const CSiftSlabCacheEntry,

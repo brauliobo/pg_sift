@@ -325,7 +325,7 @@ pub(crate) fn rehome_list_page(
         if to != INVALID_BLOCK_NUMBER && to < blk {
             let old = read_list_page_inner(rel, blk, cls as u16, BUFFER_LOCK_EXCLUSIVE)?;
             let m = unsafe { fsm_meta_mut(root) };
-            let skip = cls == SIFT_FSM_CLASS_QUEUE as c_int
+            let skip = cls == i32::from(SIFT_FSM_CLASS_QUEUE)
                 && (unsafe { list_page_mut(old.page).flags } & SIFT_FSM_PAGE_DIRECTORY) != 0
                 && (m.quarantine_head != blk || m.quarantine_tail != blk);
             if !skip {
@@ -341,20 +341,20 @@ pub(crate) fn rehome_list_page(
                         list_page_mut(before).next_blk = to;
                         sift_fsm_list_seal(before);
                     }
-                } else if cls == SIFT_FSM_CLASS_STRUCT_Q as c_int {
+                } else if cls == i32::from(SIFT_FSM_CLASS_STRUCT_Q) {
                     unsafe { fsm_struct_mut(root).head = to };
-                } else if cls == SIFT_FSM_CLASS_QUEUE as c_int {
+                } else if cls == i32::from(SIFT_FSM_CLASS_QUEUE) {
                     m.quarantine_head = to;
                 } else {
                     m.class_head[cls as usize] = to;
                 }
                 unsafe { window_forget(root, cls) };
-                if cls == SIFT_FSM_CLASS_STRUCT_Q as c_int
+                if cls == i32::from(SIFT_FSM_CLASS_STRUCT_Q)
                     && unsafe { fsm_struct_mut(root).tail == blk }
                 {
                     unsafe { fsm_struct_mut(root).tail = to };
                 }
-                if cls == SIFT_FSM_CLASS_QUEUE as c_int && m.quarantine_tail == blk {
+                if cls == i32::from(SIFT_FSM_CLASS_QUEUE) && m.quarantine_tail == blk {
                     m.quarantine_tail = to;
                 }
                 freed = unsafe { sift_fsm_dir_fits(&dg.0, blk) };
@@ -378,13 +378,13 @@ pub(crate) fn list_head(rel: *mut sift_abi::HostRel, cls: c_int) -> Result<u32, 
         let buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;
         let root = buf.page;
         let m = fsm_meta_mut(root);
-        let head = if cls == SIFT_FSM_CLASS_STRUCT_Q as c_int {
+        let head = if cls == i32::from(SIFT_FSM_CLASS_STRUCT_Q) {
             if m.version == SIFT_FSM_VERSION {
                 fsm_struct_ref(root).head
             } else {
                 INVALID_BLOCK_NUMBER
             }
-        } else if cls == SIFT_FSM_CLASS_QUEUE as c_int {
+        } else if cls == i32::from(SIFT_FSM_CLASS_QUEUE) {
             m.quarantine_head
         } else {
             m.class_head[cls as usize]

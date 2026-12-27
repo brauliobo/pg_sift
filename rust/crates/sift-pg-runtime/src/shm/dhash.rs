@@ -252,7 +252,6 @@ unsafe fn open_shard_locked(
         Some((l.area, cv, sh))
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn mutate_impl(
     loc: *mut CDHashLocal,
     key: *const c_void,

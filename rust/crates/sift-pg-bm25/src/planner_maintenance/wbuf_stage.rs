@@ -337,7 +337,6 @@ fn stage_append(
     }
     wbuf_append(index, tid, terms, dl, fdl)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn aminsert(
     index: *mut sift_abi::HostRel,
     values: *mut c_void,

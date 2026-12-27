@@ -79,7 +79,6 @@ pub unsafe extern "C" fn sift_rs_un_row_tests_buf_drop(p: *mut c_void) {
         drop(unsafe { Box::from_raw(p.cast::<RowTestsScratch>()) });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_elem_eval_chunks(
     nsteps: c_int,
     ev: *const CSiftVec,
@@ -135,7 +134,7 @@ unsafe fn eval_cmp_rows(
         while at < hi {
             let cnt = (VEC_LEN as u32).min(hi - at);
             let a = ev.data.cast::<u8>().add((at as usize) * 8);
-            let mut g = core::mem::MaybeUninit::<CSiftVec>::zeroed().assume_init();
+            let mut g = CSiftVec::default();
             let idx_ptr = if idx.is_null() {
                 buf.zero.as_ptr()
             } else {
@@ -308,8 +307,7 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
                 &x.streams[(xt.stream - 1) as usize]
             };
             let stream_ncols = stream_elem.ncols.max(0) as usize;
-            let mut ev =
-                [core::mem::MaybeUninit::<CSiftVec>::zeroed().assume_init(); SIFT_AGG_XELEM_COLS];
+            let mut ev = [CSiftVec::default(); SIFT_AGG_XELEM_COLS];
             for (e, dst) in ev.iter_mut().enumerate().take(stream_ncols) {
                 let v = {
                     let mut v = *st_in.ev.add(e);
@@ -501,7 +499,6 @@ pub unsafe fn sift_rs_un_row_test_one(
 pub fn sift_rs_un_dim_pay_vec_type(is_native: bool, agg_class: u32) -> u32 {
     dim_pay_vec_type_code(is_native, agg_class)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_dim_filter_on(
     cnt: u32,
     bs_mask: *const u64,

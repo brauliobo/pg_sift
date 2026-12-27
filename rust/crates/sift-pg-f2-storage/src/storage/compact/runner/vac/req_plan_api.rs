@@ -220,7 +220,6 @@ unsafe fn init_maint_req(
         req
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2_vac_request_parts(
     rel: *mut HostRel,
     kind: c_int,
@@ -404,7 +403,6 @@ unsafe fn part_settled(rel: *mut HostRel, part: &CSiftPartDesc, horizon: u64) ->
             }
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn plan_with_ranges(
     rel: *mut HostRel,
     part_id: u64,

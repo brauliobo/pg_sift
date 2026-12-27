@@ -79,7 +79,6 @@ pub unsafe fn vx_ext_load_str_const(d: *mut CSiftVec, sv: *const CSiftStrView, n
     let out = unsafe { opt_slice_mut(dst.data.cast::<CSiftStrView>(), n as usize) };
     out.fill(val);
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn vx_ext_arith_i16(
     o: *mut i32,
     x: *const i32,
@@ -103,7 +102,6 @@ pub unsafe fn vx_ext_arith_i16(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn vx_ext_arith_f32(
     o: *mut f64,
     x: *const f64,
@@ -150,7 +148,6 @@ pub unsafe fn sift_rs_vx_drop_dead(d: *mut CSiftVec, buf: *mut u64, f: *const CV
     dst.valid = buf;
     dst.all_valid = false;
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_vx_cmp_str_byte(
     a: *const CSiftVec,
     b: *const CSiftVec,
@@ -214,7 +211,6 @@ pub unsafe fn sift_rs_vx_cmp_str_byte(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_vx_str_substr(
     d: *mut CSiftVec,
     a: &CSiftVec,

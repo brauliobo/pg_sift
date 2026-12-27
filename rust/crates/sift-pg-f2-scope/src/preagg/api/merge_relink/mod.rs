@@ -308,7 +308,6 @@ pub(super) unsafe extern "C" fn run_dict_remap_try(
     }
 }
 /* ---- 2. Lookup merge & granule relink/rewrite orchestration ---- */
-#[allow(clippy::too_many_arguments)]
 unsafe fn open_list_merge_payload(
     index: *mut HostRel,
     si: u32,

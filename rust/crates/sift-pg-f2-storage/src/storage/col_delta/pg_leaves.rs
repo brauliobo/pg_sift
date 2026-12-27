@@ -97,7 +97,6 @@ unsafe fn sift_col_delta_disk_reader(d: *mut CSiftColDeltaDiskReader) -> CSiftCo
         ptr::read((&raw const r))
     }
 }
-#[allow(clippy::too_many_arguments)]
 #[inline]
 unsafe fn sift_col_delta_load_chain_view(
     rel: *mut HostRel,
@@ -212,7 +211,6 @@ pub(crate) unsafe fn sift_cd_pg_part_tail_read_captured_try(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cd_pg_col_delta_point_try(
     rel: *mut HostRel,
     part_id: u64,
@@ -348,7 +346,6 @@ pub(crate) unsafe fn sift_cd_pg_xid_cache_init(xc: *mut c_void, snap: *mut HostS
 pub(crate) unsafe fn sift_cd_pg_vis_inserted(xc: *mut c_void, xmin: u32, cid: u32) -> bool {
     unsafe { crate::f2::storage::part::vis::sift_vis_inserted_cached(xc, xmin, cid) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cd_pg_snapshot_map_try(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
@@ -384,7 +381,6 @@ pub(crate) unsafe fn sift_cd_pg_snapshot_map_try(
 pub unsafe fn sift_cd_pg_delta_changes(map: *const c_void, g: u32) -> *const CSiftColDeltaGranMap {
     unsafe { (sift_f2_delta_ops.changes)(map, g) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cd_pg_stage_action_try(
     rel: *mut HostRel,
     st_arg: *mut HostTransactionStage,
@@ -445,7 +441,6 @@ pub(crate) unsafe fn sift_cd_pg_locate_pub_if_try(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cd_pg_locate_ord_try(
     index: *mut HostRel,
     store: *mut CSiftF2Store,
@@ -534,7 +529,6 @@ pub(crate) unsafe fn sift_cd_pg_stage_upd_prep_try(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cd_pg_walk_reverse_try(
     rel: *mut HostRel,
     part_id: u32,
@@ -563,7 +557,6 @@ pub(crate) unsafe fn sift_cd_pg_walk_reverse_try(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cd_pg_move_deleted_try(
     index: *mut HostRel,
     part_id: u32,
@@ -605,7 +598,6 @@ pub(crate) unsafe fn sift_cd_pg_slab_page_check(pg: *const c_char, is_data: &mut
             && crate::f2::storage::l0::delvec_wire::sift_l0_slab_sum_ok(pg.cast(), false)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cd_pg_slab_visit_try(
     index: *mut HostRel,
     blk: u32,
@@ -671,7 +663,6 @@ pub(crate) unsafe fn sift_cd_pg_slab_visit_try(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cd_pg_validate_locate_try(
     visit: *mut c_void,
     index: *mut HostRel,

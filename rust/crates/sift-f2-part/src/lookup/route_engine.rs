@@ -173,7 +173,6 @@ impl RouteViewEngine {
         self.leaves.push(leaf);
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn affected_bitmap(
         &mut self,
         dirty_key: &[u8],

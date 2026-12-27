@@ -308,7 +308,6 @@ pub fn memo_put_dim<H: LateralMemoHost>(
 }
 
 /// Implements `sift_agg_lateral_memo_plan_keyed`.
-#[allow(clippy::too_many_arguments)]
 pub fn memo_plan_keyed<H: LateralMemoHost>(
     reg: &mut LateralMemoRegistry,
     h: &mut H,

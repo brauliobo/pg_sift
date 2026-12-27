@@ -99,7 +99,6 @@ pub enum LauncherAction {
 }
 
 /// Evaluates one round of the maintenance launcher loop.
-#[allow(clippy::too_many_arguments)]
 pub const fn eval_launcher_round(
     starts_blocked: bool,
     async_on: bool,

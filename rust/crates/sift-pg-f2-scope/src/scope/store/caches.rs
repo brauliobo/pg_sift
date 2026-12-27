@@ -200,7 +200,6 @@ unsafe extern "C" fn memo_same(s: *const SiftCacheSlot, key: *const c_void) -> b
     let (e, k) = unsafe { (&*(s.cast::<MemoSlot>()), &*(key.cast::<MemoSlot>())) };
     e.part_gen == k.part_gen && e.locator == k.locator
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn register_once(
     counts: Option<*mut c_void>,
     name: &'static core::ffi::CStr,

@@ -143,7 +143,6 @@ impl PosIoHost for PosAdapter {
     }
 }
 /* ---- KeySpool FFI ---- */
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_ks_add(
     ctx: *mut c_void,
     ops: *const SiftKeySpoolOps,
@@ -182,7 +181,6 @@ pub unsafe fn sift_rs_ks_read_drop(r: *mut RsKeySpoolRead) {
         drop(unsafe { Box::from_raw(r) });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_ks_read_group(
     r: *mut RsKeySpoolRead,
     ctx: *mut c_void,
@@ -203,7 +201,6 @@ pub unsafe fn sift_rs_ks_read_group(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_ks_encode_list(
     ctx: *mut c_void,
     ops: *const SiftKeySpoolOps,
@@ -238,7 +235,6 @@ pub unsafe fn sift_rs_pos_cache_drop(c: *mut RsPosCache) {
         drop(unsafe { Box::from_raw(c) });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_pos_get(
     cache: *mut RsPosCache,
     ctx: *mut c_void,
@@ -340,7 +336,6 @@ pub unsafe fn sift_rs_pr_rest(r: *const RsPosReader) -> u64 {
     unsafe { (*r).0.rest() }
 }
 /* ---- Phrase Group Filter FFI ---- */
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_phrase_filter_group(
     g: *const SiftGrp,
     dst_buf: *mut u8,
@@ -384,7 +379,6 @@ pub unsafe fn sift_rs_phrase_filter_group(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_phrase_match_eval(
     ctx: *mut c_void,
     nterms: c_int,

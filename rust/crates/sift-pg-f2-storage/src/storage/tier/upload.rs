@@ -375,7 +375,6 @@ fn verify_object(
         Ok(SIFT_TIER_OK)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_tier_upload_opts(
     be: *mut CTierBackend,
     key: *const c_char,

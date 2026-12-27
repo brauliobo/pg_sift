@@ -1,7 +1,6 @@
 use super::*;
 use crate::common::host_out;
 use sift_abi::ffi::CRelFileLocator;
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_cwbuf_batches(
     index: *mut sift_abi::HostRel,
     entry: *const SiftSegEntryC,
@@ -346,7 +345,6 @@ unsafe fn set_refresh(
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn cwbuf_batches_shared_impl(
     index: *mut sift_abi::HostRel,
     entry: &SiftSegEntryC,
@@ -482,7 +480,6 @@ unsafe fn cwbuf_batches_shared_impl(
         Ok(out)
     }
 }
-#[allow(clippy::too_many_arguments)]
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_rs_cwbuf_batches_shared(
     index: *mut sift_abi::HostRel,

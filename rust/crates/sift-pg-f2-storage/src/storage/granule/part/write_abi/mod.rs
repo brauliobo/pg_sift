@@ -141,7 +141,7 @@ pub use sift_pg_col::host::types::{
 };
 /// C-ABI mirror of `SiftPartIn` (112 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CPartIn {
     pub part_id: u32,
     pub _pad0: u32,
@@ -165,34 +165,6 @@ pub struct CPartIn {
     pub admission: *const CPartAdmission,
     pub _pad3: u64,
     pub write_out: *mut c_void,
-}
-impl Default for CPartIn {
-    fn default() -> Self {
-        Self {
-            part_id: 0,
-            _pad0: 0,
-            part_gen: 0,
-            level: 0,
-            ncols: 0,
-            flags: 0,
-            nrows: 0,
-            ngranules: 0,
-            granule_rows: 0,
-            min_xid: 0,
-            max_xid: 0,
-            sections: core::ptr::null(),
-            nsections: 0,
-            inline_extent_cap: 0,
-            max_extent_blocks: 0,
-            bulk_tail: false,
-            _pad1: [0; 3],
-            fmt21_flags: 0,
-            _pad2: 0,
-            admission: core::ptr::null(),
-            _pad3: 0,
-            write_out: core::ptr::null_mut(),
-        }
-    }
 }
 pub use crate::f2::storage::codec::p1::CPartCodecs;
 /// C-ABI mirror of `SiftGranuleSource` (24 bytes).

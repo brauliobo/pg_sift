@@ -328,7 +328,6 @@ pub const fn eval_reclaim_pre_coarse(
 
 /// Evaluates `sift_derived_tail_cut` final cut calculation (`src/col/f2/derived/idle_tail.c`).
 /// Returns `Some((cut, need_rehome_cut))` or `None` if cut does not qualify.
-#[allow(clippy::too_many_arguments)]
 pub const fn eval_tail_cut_final(
     eff_hw: u32,
     reusable: u64,
@@ -375,7 +374,6 @@ pub const fn eval_tail_cut_final(
 }
 
 /// Evaluates `plan_set_full_part` dirty-row and reason calculation (`dirty_plan.c`).
-#[allow(clippy::too_many_arguments)]
 pub const fn compute_full_part_dirty_rows(
     has_old: bool,
     src_nrows: u64,

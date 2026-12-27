@@ -237,7 +237,6 @@ pub(crate) fn dayblock_pack_month_vec(
     out_bytes.extend_from_slice(stored_bytes);
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_dayblock_pack_month(
     key_ord: u32,
     month_id: i32,

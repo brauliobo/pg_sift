@@ -1,7 +1,6 @@
 use super::*;
 use crate::common::host_out;
 use sift_pg_base::host_result;
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_prune_group_tids_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     c: &mut ColCursorC,

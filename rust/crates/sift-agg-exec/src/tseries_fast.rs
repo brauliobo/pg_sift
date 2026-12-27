@@ -88,7 +88,6 @@ pub fn tseries_pack_key_nonnull(src: &[i64], sel: Option<&[u32]>, dst: &mut [u64
 }
 
 /// Packs a batch when one or more participating columns contain NULLs.
-#[allow(clippy::too_many_arguments)]
 pub fn tseries_pack_null_aware(
     active: &[u64],
     count_nulls: &[&[bool]],

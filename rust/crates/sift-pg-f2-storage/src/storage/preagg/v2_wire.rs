@@ -117,7 +117,6 @@ pub(crate) struct CCubeDescV2 {
 const _: () = assert!(size_of::<CCubeDescV2>() == 88);
 use crate::f2::storage::part::base::read::sift_part_section;
 use crate::host::host_try_unit;
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub(crate) unsafe fn sift_r3_part_read_sec_bytes_try(
     rel: *mut HostRel,
@@ -577,7 +576,6 @@ pub(crate) fn check_granule_dir_impl(
     Ok(())
 }
 /* ---- Validator SIFT_RS_CALL Entrypoints ---- */
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_part_open_embedded(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,

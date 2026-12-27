@@ -636,7 +636,6 @@ pub(super) unsafe fn load_cand_lookup(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn plan_cand_get(
     root: *mut sift_abi::HostPlannerInfo,
     heap: *mut HostRel,

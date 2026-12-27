@@ -453,7 +453,6 @@ fn em_span_ok(s: CScopeEmSpan, cubes: u64, packed: u64) -> bool {
         s.raw_len == s.encoded_len
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn read_plain_aux(
     r: &mut CScopeChunkReader,
     stream_id: u32,

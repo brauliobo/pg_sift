@@ -15,10 +15,10 @@ use crate::index_access::doc::sift_doctext_open;
 use crate::index_access::host::system::{Bm25aIndexInfo, bm25a_ereport_try, bm25a_index_info};
 use crate::planner_maintenance::exports_plan::sift_maintenance_busy;
 use crate::planner_maintenance::pg_syms::{
-    ACCESS_SHARE_LOCK, AllocSetContextCreateInternal, BuildIndexInfo, CommitTransactionCommand,
-    ConditionalLockPage, EXCLUSIVE_LOCK, GetAccessStrategy, GetCurrentTimestamp, IndexGetRelation,
-    InitMaterializedSRF, MemoryContextDelete, ROW_EXCLUSIVE_LOCK, RecoveryInProgress,
-    RelationGetNumberOfBlocksInFork, SIFT_SEG_WBUF_SEALED, bm25_pg_start_xact_cmd, get_rel_name,
+    ACCESS_SHARE_LOCK, BuildIndexInfo, CommitTransactionCommand, ConditionalLockPage,
+    EXCLUSIVE_LOCK, GetAccessStrategy, GetCurrentTimestamp, IndexGetRelation, InitMaterializedSRF,
+    MemoryContextDelete, ROW_EXCLUSIVE_LOCK, RecoveryInProgress, RelationGetNumberOfBlocksInFork,
+    SIFT_SEG_WBUF_SEALED, alloc_set_context_create_internal, bm25_pg_start_xact_cmd, get_rel_name,
     index_close, index_open, pg_try, pg_verifymbstr, relation_close, sift_rel_must_exist,
     sift_vacuum_delay_point, table_close, table_open, try_relation_open, unpack_sql_state,
 };
@@ -131,7 +131,7 @@ pub unsafe extern "C" fn sift_rs_bm25_merge_worker(seg: *mut c_void, toc: *mut c
                 let info = host::worker_begin(wp, toc, seg);
                 #[cfg(feature = "testing")]
                 {
-                    let cx = AllocSetContextCreateInternal(
+                    let cx = alloc_set_context_create_internal(
                         pg_mcxt_current().cast(),
                         c"sift merge worker".as_ptr(),
                         ALLOCSET_SMALL_MIN,
@@ -244,7 +244,7 @@ pub(super) struct MergeContext {
 pub(super) fn merge_context(bulk: bool) -> Result<MergeContext, SiftError> {
     pg_try(|| unsafe {
         let cx = if bulk {
-            AllocSetContextCreateInternal(
+            alloc_set_context_create_internal(
                 pg_mcxt_current().cast(),
                 c"sift segment merge".as_ptr(),
                 ALLOCSET_SMALL_MIN,
@@ -280,7 +280,7 @@ pub(super) struct SegmentContext {
 pub(super) fn segment_context() -> Result<SegmentContext, SiftError> {
     let mut result: SegmentContext = Default::default();
     pg_try(|| unsafe {
-        let cx = AllocSetContextCreateInternal(
+        let cx = alloc_set_context_create_internal(
             pg_mcxt_current().cast(),
             c"sift segment merge".as_ptr(),
             ALLOCSET_SMALL_MIN,

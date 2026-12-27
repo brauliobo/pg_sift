@@ -299,114 +299,110 @@ pub(crate) unsafe fn rescan_begin_impl(
     err: *mut SiftErrBuf,
 ) -> *mut SiftRescanScan {
     let state = s.cast::<ScanState>();
-    let _res: *mut SiftRescanScan = 'body: {
-        let _ = RC_MIN_RESCANS;
-        if s.is_null() || f.is_null() || schema.is_null() {
-            break 'body ptr::null_mut();
+    let _ = RC_MIN_RESCANS;
+    if s.is_null() || f.is_null() || schema.is_null() {
+        return ptr::null_mut();
+    }
+    let bv = unsafe { read_rescan_begin_view(s, f) };
+    if !bv.eligible || bv.nkey == 0 {
+        return ptr::null_mut();
+    }
+    let sch = unsafe { &*schema };
+    let ncols = sch.ncols.max(1) as usize;
+    let cols = sch.cols;
+    let mut sc_ptr = bv.rescan;
+    if sc_ptr.is_null() {
+        let parent = unsafe { sift_r3_pg_mcxt_parent(bv.scan_cx) };
+        let cx = unsafe { sift_f2agg_mcxt_create(parent, c"sift f2 rescan scan".as_ptr(), err) };
+        if err_failed(err) || cx.is_null() {
+            return ptr::null_mut();
         }
-        let bv = unsafe { read_rescan_begin_view(s, f) };
-        if !bv.eligible || bv.nkey == 0 {
-            break 'body ptr::null_mut();
-        }
-        let sch = unsafe { &*schema };
-        let ncols = sch.ncols.max(1) as usize;
-        let cols = sch.cols;
-        let mut sc_ptr = bv.rescan;
+        sc_ptr = unsafe { host_alloc_in(cx, size_of::<SiftRescanScan>(), 8, true) }
+            .cast::<SiftRescanScan>();
         if sc_ptr.is_null() {
-            let parent = unsafe { sift_r3_pg_mcxt_parent(bv.scan_cx) };
-            let cx =
-                unsafe { sift_f2agg_mcxt_create(parent, c"sift f2 rescan scan".as_ptr(), err) };
-            if err_failed(err) || cx.is_null() {
-                break 'body ptr::null_mut();
-            }
-            sc_ptr = unsafe { host_alloc_in(cx, size_of::<SiftRescanScan>(), 8, true) }
-                .cast::<SiftRescanScan>();
-            if sc_ptr.is_null() {
-                break 'body ptr::null_mut();
-            }
-            let sc = unsafe { &mut *sc_ptr };
-            sc.cx = cx;
-            sc.leaf =
-                unsafe { host_alloc_in(cx, ncols * size_of::<c_int>(), 4, false) }.cast::<c_int>();
-            sc.vals = unsafe { host_alloc_in(cx, ncols * size_of::<*mut i64>(), 8, true) }
-                .cast::<*mut i64>();
-            sc.views = unsafe { host_alloc_in(cx, ncols * size_of::<CColView>(), 8, true) }
-                .cast::<CColView>();
-            unsafe { (*state).rescan = sc_ptr };
+            return ptr::null_mut();
         }
         let sc = unsafe { &mut *sc_ptr };
-        if !sc.leaves.is_null() {
-            unsafe { sift_r3_pg_bms_free(sc.leaves) };
-            sc.leaves = ptr::null_mut();
+        sc.cx = cx;
+        sc.leaf =
+            unsafe { host_alloc_in(cx, ncols * size_of::<c_int>(), 4, false) }.cast::<c_int>();
+        sc.vals =
+            unsafe { host_alloc_in(cx, ncols * size_of::<*mut i64>(), 8, true) }.cast::<*mut i64>();
+        sc.views =
+            unsafe { host_alloc_in(cx, ncols * size_of::<CColView>(), 8, true) }.cast::<CColView>();
+        unsafe { (*state).rescan = sc_ptr };
+    }
+    let sc = unsafe { &mut *sc_ptr };
+    if !sc.leaves.is_null() {
+        unsafe { sift_r3_pg_bms_free(sc.leaves) };
+        sc.leaves = ptr::null_mut();
+    }
+    sc.nonnull = false;
+    sc.null_only = false;
+    sc.first = RescanBound::default();
+    sc.last = RescanBound::default();
+    sc.key0 = bv.key0;
+    sc.desc = (bv.sort_flag0 & SIFT_KEY_DESC) != 0;
+    sc.nulls_first = (bv.sort_flag0 & SIFT_KEY_NULLS_FIRST) != 0;
+    let add_leaf = |sc: &mut SiftRescanScan, leaf: c_int| -> bool {
+        if leaf < 0 || leaf >= sch.ncols {
+            return false;
         }
-        sc.nonnull = false;
-        sc.null_only = false;
-        sc.first = RescanBound::default();
-        sc.last = RescanBound::default();
-        sc.key0 = bv.key0;
-        sc.desc = (bv.sort_flag0 & SIFT_KEY_DESC) != 0;
-        sc.nulls_first = (bv.sort_flag0 & SIFT_KEY_NULLS_FIRST) != 0;
-        let add_leaf = |sc: &mut SiftRescanScan, leaf: c_int| -> bool {
-            if leaf < 0 || leaf >= sch.ncols {
-                return false;
-            }
-            if unsafe { !sift_f2_integer_leaf(cols.add(leaf as usize).cast()) } {
-                return false;
-            }
-            sc.leaves = unsafe { sift_r3_pg_bms_add(sc.cx, sc.leaves, leaf, err) };
-            !err_failed(err)
-        };
-        for k in 0..bv.npreds.max(0) as usize {
-            let col = unsafe { (*bv.preds.add(k)).col };
-            if !add_leaf(sc, col) {
-                break 'body ptr::null_mut();
-            }
+        if unsafe { !sift_f2_integer_leaf(cols.add(leaf as usize).cast()) } {
+            return false;
         }
-        for &leaf in unsafe {
-            sift_pg_base::guard::opt_slice(bv.sink_leaves, bv.nsink_leaves.max(0) as usize)
-        } {
-            if !add_leaf(sc, leaf) {
-                break 'body ptr::null_mut();
-            }
-        }
-        if !add_leaf(sc, sc.key0) {
-            break 'body ptr::null_mut();
-        }
-        sc.nleaf = 0;
-        let mut leaf = -1i32;
-        loop {
-            leaf = unsafe { sift_r3_pg_bms_next(sc.leaves, leaf) };
-            if leaf < 0 {
-                break;
-            }
-            if leaf == sc.key0 {
-                sc.key_pos = sc.nleaf;
-            }
-            unsafe { *sc.leaf.add(sc.nleaf as usize) = leaf };
-            sc.nleaf += 1;
-        }
-        for pr in unsafe { sift_pg_base::guard::opt_slice(bv.preds, bv.npreds.max(0) as usize) } {
-            unsafe { bound_pred(sc, cols, pr) };
-        }
-        for j in 0..bv.nrowcmp.max(0) as usize {
-            let rb = unsafe { &raw const (*state).rowcmp[j] };
-            let rcv = RowCmpVal {
-                op: unsafe { (*rb).op as u8 },
-                isnull: unsafe { (*rb).vals[0].isnull },
-                v0: unsafe { (*rb).vals[0].i },
-            };
-            if rcv.isnull {
-                continue;
-            }
-            if rcv.op == SIFT_KEY_PRED_GT || rcv.op == SIFT_KEY_PRED_GE {
-                bound_lower(sc, rcv.v0, true);
-            } else {
-                bound_upper(sc, rcv.v0, true);
-            }
-        }
-        sc_ptr
+        sc.leaves = unsafe { sift_r3_pg_bms_add(sc.cx, sc.leaves, leaf, err) };
+        !err_failed(err)
     };
-    _res
+    for k in 0..bv.npreds.max(0) as usize {
+        let col = unsafe { (*bv.preds.add(k)).col };
+        if !add_leaf(sc, col) {
+            return ptr::null_mut();
+        }
+    }
+    for &leaf in
+        unsafe { sift_pg_base::guard::opt_slice(bv.sink_leaves, bv.nsink_leaves.max(0) as usize) }
+    {
+        if !add_leaf(sc, leaf) {
+            return ptr::null_mut();
+        }
+    }
+    if !add_leaf(sc, sc.key0) {
+        return ptr::null_mut();
+    }
+    sc.nleaf = 0;
+    let mut leaf = -1i32;
+    loop {
+        leaf = unsafe { sift_r3_pg_bms_next(sc.leaves, leaf) };
+        if leaf < 0 {
+            break;
+        }
+        if leaf == sc.key0 {
+            sc.key_pos = sc.nleaf;
+        }
+        unsafe { *sc.leaf.add(sc.nleaf as usize) = leaf };
+        sc.nleaf += 1;
+    }
+    for pr in unsafe { sift_pg_base::guard::opt_slice(bv.preds, bv.npreds.max(0) as usize) } {
+        unsafe { bound_pred(sc, cols, pr) };
+    }
+    for j in 0..bv.nrowcmp.max(0) as usize {
+        let rb = unsafe { &raw const (*state).rowcmp[j] };
+        let rcv = RowCmpVal {
+            op: unsafe { (*rb).op as u8 },
+            isnull: unsafe { (*rb).vals[0].isnull },
+            v0: unsafe { (*rb).vals[0].i },
+        };
+        if rcv.isnull {
+            continue;
+        }
+        if rcv.op == SIFT_KEY_PRED_GT || rcv.op == SIFT_KEY_PRED_GE {
+            bound_lower(sc, rcv.v0, true);
+        } else {
+            bound_upper(sc, rcv.v0, true);
+        }
+    }
+    sc_ptr
 }
 pub(crate) unsafe fn rescan_end_impl(s: *mut c_void, err: *mut SiftErrBuf) {
     unsafe {
@@ -647,151 +643,148 @@ pub(crate) unsafe fn rescan_granule_impl(
     let f2_part_pin = pin.cast::<CSiftF2PartPin>();
     unsafe {
         let state = s.cast::<ScanState>();
-        'body: {
-            if sc_ptr.is_null() || pin.is_null() {
-                break 'body;
+        if sc_ptr.is_null() || pin.is_null() {
+            return;
+        }
+        let sc = &mut *sc_ptr;
+        let mut rp_raw = { (*f2_part_pin).rescan.cast::<SiftRescanPart>() };
+        if rp_raw.is_null() {
+            let pin_cx = (*f2_part_pin).cx;
+            let rcx =
+                { sift_f2agg_mcxt_create(pin_cx, c"sift cache f2 rescan granules".as_ptr(), err) };
+            if err_failed(err) || rcx.is_null() {
+                return;
             }
-            let sc = &mut *sc_ptr;
-            let mut rp_raw = { (*f2_part_pin).rescan.cast::<SiftRescanPart>() };
+            rp_raw = host_alloc_in(pin_cx, size_of::<SiftRescanPart>(), 8, true)
+                .cast::<SiftRescanPart>();
             if rp_raw.is_null() {
-                let pin_cx = (*f2_part_pin).cx;
-                let rcx = {
-                    sift_f2agg_mcxt_create(pin_cx, c"sift cache f2 rescan granules".as_ptr(), err)
-                };
-                if err_failed(err) || rcx.is_null() {
-                    break 'body;
-                }
-                rp_raw = host_alloc_in(pin_cx, size_of::<SiftRescanPart>(), 8, true)
-                    .cast::<SiftRescanPart>();
-                if rp_raw.is_null() {
-                    break 'body;
-                }
-                {
-                    (*rp_raw).cx = rcx;
-                    if !tv.is_null() {
-                        let tv_ref = &*tv.cast::<CSiftPartTailView>();
-                        (*rp_raw).tail_blk = tv_ref.tail_blk;
-                        (*rp_raw).tail_seq = tv_ref.tail_seq;
-                    }
-                    (*rp_raw).manifest_version = snap_manifest_ver;
-                    (*f2_part_pin).rescan = rp_raw.cast();
-                }
+                return;
             }
-            let (uncached, rp) = ((*f2_part_pin).uncached, &mut *rp_raw);
-            let (slot_idx, found) = slot_for(rp, g, sc.leaves);
-            let mut kept = true;
-            let gr_copy: RcGranule;
-            if found {
-                rp.slot[slot_idx].tick = (crate::host().sift_cache_tick)();
-                gr_copy = rp.slot[slot_idx];
-            } else {
-                let gr_ptr = fill_granule(rel, sc, pin, g, err);
-                if err_failed(err) || gr_ptr.is_null() {
-                    break 'body;
-                }
-                let gr_val = *gr_ptr;
-                let bytes = sift_r3_pg_mcxt_bytes(gr_val.cx);
-                let fits = !uncached && (crate::host().sift_cache_room)(bytes);
-                if !fits {
-                    kept = false;
-                    gr_copy = gr_val;
-                } else {
-                    if !rp.slot[slot_idx].cx.is_null() {
-                        sift_r3_pg_cache_delete_context(rp.slot[slot_idx].cx, err);
-                        if err_failed(err) {
-                            sift_host_pg_mcxt_delete(gr_val.cx, err);
-                            break 'body;
-                        }
-                    }
-                    rp.slot[slot_idx] = gr_val;
-                    {
-                        rp.slot[slot_idx].tick = (crate::host().sift_cache_tick)();
-                        sift_r3_pg_cache_adopt_in(rp.slot[slot_idx].cx, rp.cx);
-                    }
-                    gr_copy = rp.slot[slot_idx];
-                }
-            }
-            let key_col = &*gr_copy.col.add(sc.key_pos as usize);
-            let (lo, hi) = rescan_rows_window(
-                gr_copy.n.max(0) as usize,
-                key_col.nnull.max(0) as usize,
-                sc.desc,
-                sc.nulls_first,
-                sc.null_only,
-                sc.nonnull,
-                sc.first,
-                sc.last,
-                |idx| col_at(key_col, idx),
-            );
-            if sc.tid.is_null() {
-                sc.tid = host_alloc_in(sc.cx, SIFT_GRANULE_ROWS * size_of::<u64>(), 8, false)
-                    .cast::<u64>();
-                sc.none = host_alloc_in(sc.cx, SIFT_GRANULE_ROWS, 1, true).cast::<bool>();
-            }
-            for r in lo..hi {
-                *sc.tid.add(r) = tid_at(&gr_copy, r);
-            }
-            for (i, c) in sift_pg_base::guard::opt_slice(gr_copy.col, sc.nleaf.max(0) as usize)
-                .iter()
-                .enumerate()
             {
-                let val_slot = &mut *sc.vals.add(i);
-                if val_slot.is_null() {
-                    *val_slot =
-                        host_alloc_in(sc.cx, SIFT_GRANULE_ROWS * size_of::<i64>(), 8, false)
-                            .cast::<i64>();
+                (*rp_raw).cx = rcx;
+                if !tv.is_null() {
+                    let tv_ref = &*tv.cast::<CSiftPartTailView>();
+                    (*rp_raw).tail_blk = tv_ref.tail_blk;
+                    (*rp_raw).tail_seq = tv_ref.tail_seq;
                 }
-                for r in lo..hi {
-                    *(*val_slot).add(r) = col_at(c, r);
+                (*rp_raw).manifest_version = snap_manifest_ver;
+                (*f2_part_pin).rescan = rp_raw.cast();
+            }
+        }
+        let (uncached, rp) = ((*f2_part_pin).uncached, &mut *rp_raw);
+        let (slot_idx, found) = slot_for(rp, g, sc.leaves);
+        let mut kept = true;
+        let gr_copy: RcGranule;
+        if found {
+            rp.slot[slot_idx].tick = (crate::host().sift_cache_tick)();
+            gr_copy = rp.slot[slot_idx];
+        } else {
+            let gr_ptr = fill_granule(rel, sc, pin, g, err);
+            if err_failed(err) || gr_ptr.is_null() {
+                return;
+            }
+            let gr_val = *gr_ptr;
+            let bytes = sift_r3_pg_mcxt_bytes(gr_val.cx);
+            let fits = !uncached && (crate::host().sift_cache_room)(bytes);
+            if !fits {
+                kept = false;
+                gr_copy = gr_val;
+            } else {
+                if !rp.slot[slot_idx].cx.is_null() {
+                    sift_r3_pg_cache_delete_context(rp.slot[slot_idx].cx, err);
+                    if err_failed(err) {
+                        sift_host_pg_mcxt_delete(gr_val.cx, err);
+                        return;
+                    }
                 }
-                let leaf_idx = *sc.leaf.add(i) as usize;
+                rp.slot[slot_idx] = gr_val;
                 {
-                    *sc.views.add(leaf_idx) = CColView {
-                        kind: SIFT_CELL_INT,
-                        i: *val_slot,
-                        f: ptr::null(),
-                        s: ptr::null(),
-                        slen: ptr::null(),
-                        dcode: ptr::null(),
-                        dict: ptr::null(),
-                        isnull: if !c.nulls.is_null() { c.nulls } else { sc.none },
-                        tag: ptr::null(),
-                        xpay: ptr::null(),
-                        xplen: ptr::null(),
-                        keyp: ptr::null(),
-                    };
+                    rp.slot[slot_idx].tick = (crate::host().sift_cache_tick)();
+                    sift_r3_pg_cache_adopt_in(rp.slot[slot_idx].cx, rp.cx);
                 }
+                gr_copy = rp.slot[slot_idx];
             }
-            let mut dead = [0u64; SIFT_DV_MASK_WORDS];
-            let npreds = (*state).npred;
-            let dg = sift_f2as_pg_pin_aux(rel, f2_part_pin, 1, g, err);
-            let has_dead = !err_failed(err)
-                && !dg.is_null()
-                && sift_f2as_pg_dv_mask64(dg, snap, dead.as_mut_ptr(), err) > 0;
-            if err_failed(err) {
-                if !kept {
-                    sift_host_pg_mcxt_delete(gr_copy.cx, err);
-                }
-                break 'body;
+        }
+        let key_col = &*gr_copy.col.add(sc.key_pos as usize);
+        let (lo, hi) = rescan_rows_window(
+            gr_copy.n.max(0) as usize,
+            key_col.nnull.max(0) as usize,
+            sc.desc,
+            sc.nulls_first,
+            sc.null_only,
+            sc.nonnull,
+            sc.first,
+            sc.last,
+            |idx| col_at(key_col, idx),
+        );
+        if sc.tid.is_null() {
+            sc.tid =
+                host_alloc_in(sc.cx, SIFT_GRANULE_ROWS * size_of::<u64>(), 8, false).cast::<u64>();
+            sc.none = host_alloc_in(sc.cx, SIFT_GRANULE_ROWS, 1, true).cast::<bool>();
+        }
+        for r in lo..hi {
+            *sc.tid.add(r) = tid_at(&gr_copy, r);
+        }
+        for (i, c) in sift_pg_base::guard::opt_slice(gr_copy.col, sc.nleaf.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
+            let val_slot = &mut *sc.vals.add(i);
+            if val_slot.is_null() {
+                *val_slot = host_alloc_in(sc.cx, SIFT_GRANULE_ROWS * size_of::<i64>(), 8, false)
+                    .cast::<i64>();
             }
-            let words = hi.div_ceil(64) + 1;
-            let mut live = vec![0u64; words];
-            let mut maybe = vec![0u64; words];
-            let decided = vec![false; npreds.max(1) as usize];
-            let sink_maybe = (*state).sink_maybe;
             for r in lo..hi {
-                if has_dead && ((dead[r >> 6] >> (r & 63)) & 1) != 0 {
-                    continue;
-                }
-                let tid = *sc.tid.add(r);
-                if !px.is_null() && sift_f2e_pg_pdel_idx_has(px, tid) {
-                    continue;
-                }
-                let v = sift_f2_row_verdict(schema, s, sc.views, decided.as_ptr(), r as c_int);
-                if v != V_NO {
-                    if v == V_MAYBE && !sink_maybe {
-                        {
-                            sift_f2as_pg_err_raise(
+                *(*val_slot).add(r) = col_at(c, r);
+            }
+            let leaf_idx = *sc.leaf.add(i) as usize;
+            {
+                *sc.views.add(leaf_idx) = CColView {
+                    kind: SIFT_CELL_INT,
+                    i: *val_slot,
+                    f: ptr::null(),
+                    s: ptr::null(),
+                    slen: ptr::null(),
+                    dcode: ptr::null(),
+                    dict: ptr::null(),
+                    isnull: if !c.nulls.is_null() { c.nulls } else { sc.none },
+                    tag: ptr::null(),
+                    xpay: ptr::null(),
+                    xplen: ptr::null(),
+                    keyp: ptr::null(),
+                };
+            }
+        }
+        let mut dead = [0u64; SIFT_DV_MASK_WORDS];
+        let npreds = (*state).npred;
+        let dg = sift_f2as_pg_pin_aux(rel, f2_part_pin, 1, g, err);
+        let has_dead = !err_failed(err)
+            && !dg.is_null()
+            && sift_f2as_pg_dv_mask64(dg, snap, dead.as_mut_ptr(), err) > 0;
+        if err_failed(err) {
+            if !kept {
+                sift_host_pg_mcxt_delete(gr_copy.cx, err);
+            }
+            return;
+        }
+        let words = hi.div_ceil(64) + 1;
+        let mut live = vec![0u64; words];
+        let mut maybe = vec![0u64; words];
+        let decided = vec![false; npreds.max(1) as usize];
+        let sink_maybe = (*state).sink_maybe;
+        for r in lo..hi {
+            if has_dead && ((dead[r >> 6] >> (r & 63)) & 1) != 0 {
+                continue;
+            }
+            let tid = *sc.tid.add(r);
+            if !px.is_null() && sift_f2e_pg_pdel_idx_has(px, tid) {
+                continue;
+            }
+            let v = sift_f2_row_verdict(schema, s, sc.views, decided.as_ptr(), r as c_int);
+            if v != V_NO {
+                if v == V_MAYBE && !sink_maybe {
+                    {
+                        sift_f2as_pg_err_raise(
                             0,
                             ptr::null_mut(),
                             0,
@@ -801,36 +794,35 @@ pub(crate) unsafe fn rescan_granule_impl(
                                 .as_ptr(),
                             err,
                         );
-                        }
-                        break;
                     }
-                    if v == V_YES {
-                        live[r >> 6] |= 1u64 << (r & 63);
-                    } else if v == V_MAYBE {
-                        maybe[r >> 6] |= 1u64 << (r & 63);
-                    }
+                    break;
+                }
+                if v == V_YES {
+                    live[r >> 6] |= 1u64 << (r & 63);
+                } else if v == V_MAYBE {
+                    maybe[r >> 6] |= 1u64 << (r & 63);
                 }
             }
-            if !err_failed(err) {
-                let batch = CF2Batch {
-                    views: sc.views,
-                    tid: sc.tid,
-                    live: live.as_ptr(),
-                    scores: ptr::null(),
-                    maybe: maybe.as_ptr(),
-                    part: (*state).part,
-                    n: hi as c_int,
-                    _pad0: 0,
-                    load_leaves: ptr::null(),
-                    load_elems: ptr::null(),
-                    leaf_zone: ptr::null(),
-                    load_ctx: ptr::null_mut(),
-                };
-                sift_f2as_pg_call_f2_sink(s, &batch, err);
-            }
-            if !kept {
-                sift_host_pg_mcxt_delete(gr_copy.cx, err);
-            }
+        }
+        if !err_failed(err) {
+            let batch = CF2Batch {
+                views: sc.views,
+                tid: sc.tid,
+                live: live.as_ptr(),
+                scores: ptr::null(),
+                maybe: maybe.as_ptr(),
+                part: (*state).part,
+                n: hi as c_int,
+                _pad0: 0,
+                load_leaves: ptr::null(),
+                load_elems: ptr::null(),
+                leaf_zone: ptr::null(),
+                load_ctx: ptr::null_mut(),
+            };
+            sift_f2as_pg_call_f2_sink(s, &batch, err);
+        }
+        if !kept {
+            sift_host_pg_mcxt_delete(gr_copy.cx, err);
         }
     }
 }

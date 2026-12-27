@@ -42,7 +42,6 @@ pub(crate) unsafe fn u_pg_estate_open(
     unsafe { pg_mcxt_switch(old) };
     st
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_prep_in_estate(
     es: *mut c_void,
     op: c_int,
@@ -124,7 +123,6 @@ pub(crate) unsafe fn u_pg_kexpr_var(ke: *mut c_void) -> c_int {
     let vu = unsafe { node_view(pg_list_nth(pv.arg1.cast(), 0), false) };
     vu.attno - 1
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_kexpr_open(
     cx: *mut sift_abi::HostMemCtx,
     ke: *mut c_void,
@@ -248,7 +246,6 @@ pub(crate) unsafe fn u_pg_json_exc(
     }
     st
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_member_meta(
     spec: *const CSiftAggSpec,
     jmember: c_int,
@@ -283,7 +280,6 @@ pub(crate) unsafe fn u_pg_member_meta(
         *klen_out = CStr::from_ptr(key).to_bytes().len() as c_int;
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_doc_payload(
     u: *mut CUnRun,
     i: c_int,

@@ -70,7 +70,6 @@ fn load_victim_owner(
 
 /// Validates and applies one planned empty-slab drop directly to `root_buf` and optional
 /// `owner_buf` / `prev_buf` (`exec_empty_victim_fn` in `slab_reclaim.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn apply_empty_victim_on_pages(
     root_buf: &mut [u8; BLCKSZ],
     owner_buf: Option<&mut [u8; BLCKSZ]>,

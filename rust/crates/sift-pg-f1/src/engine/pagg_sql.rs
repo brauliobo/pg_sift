@@ -62,7 +62,6 @@ fn unit_stored_seg(unit: &SiftColUnitC) -> Option<(*mut SiftColSegmentC, u32)> {
         None
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_unit_aggs_sql(
     rsi: *mut c_void,
     index: *mut HostRel,
@@ -133,7 +132,6 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_unit_hists_sql(
     rsi: *mut c_void,
     index: *mut HostRel,

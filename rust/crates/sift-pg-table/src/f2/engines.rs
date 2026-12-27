@@ -91,7 +91,6 @@ impl From<&CVacPartInput> for VacPartInput {
 thread_local! {
     static F2_SNAP_KEYS: RefCell<HashMap<usize, F2SnapKey>> = RefCell::new(HashMap::new());
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_ddl_col_map_plan(
     ids: *const CPartColId,
     nids: c_int,
@@ -200,7 +199,6 @@ pub unsafe extern "C" fn sift_rs_f2_vac_batch_drain(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_vac_plan_chunks(
     parts: *const CVacPartInput,
     np: c_int,
@@ -315,7 +313,6 @@ pub fn sift_rs_f2_analyze_blk_range(
     *hi_out = hi;
     lo < hi
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_page_filter_rows(
     tids: *const u64,
     nrows: u16,

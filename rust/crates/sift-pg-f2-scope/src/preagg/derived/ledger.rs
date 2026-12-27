@@ -21,7 +21,6 @@ pub(crate) fn from_wire_epoch(e: WireEpoch) -> SiftDerivedEpoch {
         settled: e.settled,
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_derived_check_legacy_link_header(
     page_used: usize,
     link_header_size: usize,

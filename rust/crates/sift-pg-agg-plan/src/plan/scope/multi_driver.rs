@@ -69,7 +69,6 @@ impl Drop for ScratchPlan {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn attach_dim_rels_and_check_ji(
     p: *mut CScopePlan,
     root: *mut sift_abi::HostPlannerInfo,

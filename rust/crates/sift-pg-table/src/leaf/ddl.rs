@@ -529,7 +529,6 @@ pub unsafe fn ddl_flush_all_slabs_try(rel: *mut HostRel) -> Result<(), sift_host
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn ddl_before_try(
     rel: *mut HostRel,
     stmt: *mut c_void,

@@ -426,7 +426,6 @@ pub unsafe fn sift_r3_sf_note_direct_l1() {
     let mut r = SiftF2BlReq::default().with_i32s([1, 5]);
     unsafe { bl_fast(2, &mut r) };
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_sf_manifest_commit_add_try(
     rel: *mut HostRel,
     part_id: u64,

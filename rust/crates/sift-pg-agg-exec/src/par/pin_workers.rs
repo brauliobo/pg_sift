@@ -491,7 +491,7 @@ pub unsafe fn sift_rs_par_ts_fill(
                     at += VEC_LEN;
                     continue;
                 }
-                let mut inv = core::mem::MaybeUninit::<CSiftVec>::zeroed().assume_init();
+                let mut inv = CSiftVec::default();
                 inv.data = c.v.add(at).cast_mut().cast();
                 inv.valid = valid;
                 inv.len = cnt as u16;

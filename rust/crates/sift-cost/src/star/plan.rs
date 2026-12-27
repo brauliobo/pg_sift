@@ -176,7 +176,6 @@ pub fn star_dim_fits(bytes: f64, limited: bool, budget: u64) -> bool {
 }
 
 /// Accumulates startup and total extra costs for `star_add_fn`.
-#[allow(clippy::too_many_arguments)]
 pub fn star_add_costs(
     found: &[bool],
     dim_costs: &[f64],
@@ -273,7 +272,6 @@ pub fn star_hoist_pick_dim(var_dims: &[i32], ndims: i32, nmain: i32) -> i32 {
 }
 
 /// Checks `hoist_dim_expr` eligibility on the target dimension.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub const fn star_hoist_dim_ok(
     first_row: bool,

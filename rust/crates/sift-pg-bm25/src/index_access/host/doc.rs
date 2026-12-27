@@ -296,7 +296,6 @@ pub(crate) unsafe fn bm25a_doctext_window_get_key(dt: *const c_void, idx: u32) -
         *r.p[3].cast::<u64>().add(idx as usize)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_doctext_window_store_try(
     dt: *mut c_void,
     idx: u32,
@@ -349,7 +348,6 @@ pub(crate) unsafe fn bm25a_doctext_window_take(
     }
 }
 /* ---- Unique leaves ---- */
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_unique_prober_open_try(
     heap: *mut HostRel,
     index: *mut HostRel,

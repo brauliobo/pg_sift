@@ -31,6 +31,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 /* ---- SiftRadixLocal ---- */
 #[repr(C)]
+#[derive(Debug)]
 pub struct CSiftRadixLocal {
     coord: *mut CSiftParCoord,
     shape: *const CSiftRadixShape,
@@ -397,6 +398,7 @@ pub unsafe fn sift_radix_local_abort(l: *mut CSiftRadixLocal) {
 }
 /* ---- SiftRadixSpillReader & scan_part ---- */
 #[repr(C)]
+#[derive(Debug)]
 pub struct CSiftRadixSpillReader {
     cx: *mut sift_abi::HostMemCtx,
     rescan_gen: u32,
@@ -537,6 +539,7 @@ pub unsafe fn sift_radix_scan_part(
 }
 /* ---- SiftRadixSink & sift_radix_drain ---- */
 #[repr(C)]
+#[derive(Debug)]
 pub struct CSiftRadixSink {
     mqh: *mut c_void,
     consume: SiftRadixConsumeFn,

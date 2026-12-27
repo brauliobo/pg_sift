@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use crate::c::sift_host_free;
 use crate::f2::consts::{SIFT_SCOPE_ROLLUPS_CAP, SIFT_SMETA_DUAL_EXCL};
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeRollupDefC};

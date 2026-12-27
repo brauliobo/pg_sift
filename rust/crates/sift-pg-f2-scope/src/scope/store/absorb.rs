@@ -94,7 +94,6 @@ fn has_u16(arr: *const u16, len: u32, target: u32) -> bool {
     let sl = unsafe { slice::from_raw_parts(arr, len as usize) };
     sl.binary_search(&(target as u16)).is_ok()
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_exclude_absorbed(
     p: *const crate::scope::store::structs::CScopeParts,
     s: *const c_void,

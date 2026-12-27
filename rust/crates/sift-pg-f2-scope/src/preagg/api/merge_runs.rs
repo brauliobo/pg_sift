@@ -365,7 +365,7 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
             | SIFT_DERIVED_HAS_WHERE_EXC
             | SIFT_DERIVED_BATCH_CD;
         let mut pos = sift_derived_lower(previous, src_gen);
-        let mut r = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+        let mut r = SiftDerivedRecord::default();
         let mut carried: *mut SiftDerivedRecord = ptr::null_mut();
         let mut ncarried: c_int = 0;
         let mut cap: c_int = 0;
@@ -597,7 +597,7 @@ pub unsafe fn sift_merge_lineage_gmap(
             let mut sg = src.ngranules;
             if sg == 0 {
                 let mut pos = sift_derived_lower(previous, src.src_gen);
-                let mut tmp = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+                let mut tmp = SiftDerivedRecord::default();
                 while sift_derived_next_record(previous, src.src_gen, &mut pos, &mut tmp) {
                     sg += record_granule_span(&tmp);
                 }
@@ -642,7 +642,7 @@ pub(crate) unsafe fn sift_preagg_read_run(
             sift_spool_read(runs, data.cast(), slen as usize);
             sec[i].data = data.cast();
         }
-        let mut pin = MaybeUninit::<CPartIn>::zeroed().assume_init();
+        let mut pin = CPartIn::default();
         pin.part_id = SIFT_DERIVED_PART_ID;
         pin.level = 1;
         pin.ncols = ncols as u16;

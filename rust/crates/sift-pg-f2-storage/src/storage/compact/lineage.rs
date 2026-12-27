@@ -126,7 +126,6 @@ pub(crate) unsafe fn sift_rs_lineage_gmap_is_concat(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_lineage_dict_map(
     view: *const CSiftCompactLineageView,
     src_idx: u32,

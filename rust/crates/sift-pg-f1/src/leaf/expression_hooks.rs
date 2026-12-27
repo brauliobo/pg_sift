@@ -501,7 +501,6 @@ pub(crate) unsafe fn src_tid_narrow_try(
     let c = unsafe { pg::f1_src_tid_narrow(s, out.cast()) }?;
     Ok(c != 0)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn src_fetch_row_try(
     s: *mut c_void,
     tag: u64,
@@ -546,7 +545,6 @@ pub(crate) unsafe fn src_open_post_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pg::source_bind(s, scan.cast_mut().cast()) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn open_reader_key_range_try(
     index: *mut HostRel,
     bounds: *const SiftSrcBoundC,

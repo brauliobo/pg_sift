@@ -315,7 +315,7 @@ pub(super) fn part_dict_load_impl(
         let dsr = &*ds;
         for i in 0..dsr.n as usize {
             let (d, e) = (&mut *dsr.d.add(i), &*dsr.dir.add(i));
-            if d.col as c_int != col || u16::from(d.kind) != kind {
+            if i32::from(d.col) != col || u16::from(d.kind) != kind {
                 continue;
             }
             if d.n != 0 {

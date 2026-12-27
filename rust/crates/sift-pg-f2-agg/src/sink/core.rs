@@ -191,26 +191,23 @@ pub unsafe fn sift_r3_rs_pull_begin(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _res: *mut c_void = 'body: {
-            let p = pull_new(rel, snap, &*(spec), err);
-            if err_failed(err) || p.is_null() {
-                break 'body ptr::null_mut();
-            }
-            let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
-            let old = sift_r3_pg_mcxt_switch(cx);
-            if sift_f2as_pg_rel_kind(rel) == RELKIND_INDEX as core::ffi::c_char {
-                pull_index_begin(p, &INDEX_HOST, false, ptr::null(), err);
-            } else {
-                pull_table_begin_impl(p, err);
-            }
-            sift_r3_pg_mcxt_switch(old);
-            if err_failed(err) {
-                break 'body ptr::null_mut();
-            }
-            pull_vectors(p);
-            p
-        };
-        finish_out(out, err, _res)
+        let p = pull_new(rel, snap, &*(spec), err);
+        if err_failed(err) || p.is_null() {
+            return finish_out(out, err, ptr::null_mut());
+        }
+        let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
+        let old = sift_r3_pg_mcxt_switch(cx);
+        if sift_f2as_pg_rel_kind(rel) == RELKIND_INDEX as core::ffi::c_char {
+            pull_index_begin(p, &INDEX_HOST, false, ptr::null(), err);
+        } else {
+            pull_table_begin_impl(p, err);
+        }
+        sift_r3_pg_mcxt_switch(old);
+        if err_failed(err) {
+            return finish_out(out, err, ptr::null_mut());
+        }
+        pull_vectors(p);
+        finish_out(out, err, p)
     }
 }
 pub unsafe fn sift_r3_rs_pull_begin_units(
@@ -222,22 +219,19 @@ pub unsafe fn sift_r3_rs_pull_begin_units(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _res: *mut c_void = 'body: {
-            let p = pull_new(index, snap, &*(spec), err);
-            if err_failed(err) || p.is_null() {
-                break 'body ptr::null_mut();
-            }
-            let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
-            let old = sift_r3_pg_mcxt_switch(cx);
-            pull_index_begin(p, &INDEX_HOST, true, staged, err);
-            sift_r3_pg_mcxt_switch(old);
-            if err_failed(err) {
-                break 'body ptr::null_mut();
-            }
-            pull_vectors(p);
-            p
-        };
-        finish_out(out, err, _res)
+        let p = pull_new(index, snap, &*(spec), err);
+        if err_failed(err) || p.is_null() {
+            return finish_out(out, err, ptr::null_mut());
+        }
+        let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
+        let old = sift_r3_pg_mcxt_switch(cx);
+        pull_index_begin(p, &INDEX_HOST, true, staged, err);
+        sift_r3_pg_mcxt_switch(old);
+        if err_failed(err) {
+            return finish_out(out, err, ptr::null_mut());
+        }
+        pull_vectors(p);
+        finish_out(out, err, p)
     }
 }
 pub unsafe fn sift_f2_pull_stats(p: *const c_void) -> *const c_void {
@@ -248,18 +242,16 @@ pub unsafe fn sift_f2_pull_stats(p: *const c_void) -> *const c_void {
 }
 pub unsafe fn sift_r3_rs_pull_end(p: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        'body: {
-            if p.is_null() {
-                break 'body;
-            }
-            let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
-            pull_close_cursors(p, err);
-            pull_release_pin(p, err);
-            if !pull_field::<*mut c_void>(p, OFF_TBL).is_null() {
-                pull_table_end_impl(p, err);
-            }
-            sift_r3_pg_cache_delete_context(cx, err);
-        };
+        if p.is_null() {
+            return err_status(err);
+        }
+        let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
+        pull_close_cursors(p, err);
+        pull_release_pin(p, err);
+        if !pull_field::<*mut c_void>(p, OFF_TBL).is_null() {
+            pull_table_end_impl(p, err);
+        }
+        sift_r3_pg_cache_delete_context(cx, err);
         err_status(err)
     }
 }

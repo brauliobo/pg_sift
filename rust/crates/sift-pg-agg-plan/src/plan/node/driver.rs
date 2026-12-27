@@ -101,7 +101,6 @@ unsafe fn spec_star_rank(spec: *const CSiftAggSpec, has_star: bool) -> i32 {
         npay
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn exec_fusable_spec(
     spec: *const CSiftAggSpec,
     is_par_worker: bool,

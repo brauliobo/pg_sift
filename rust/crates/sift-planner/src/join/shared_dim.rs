@@ -207,7 +207,6 @@ impl SharedDimCache {
     }
 
     /// Looks up a compatible ready entry or registers a new pending entry.
-    #[allow(clippy::too_many_arguments)]
     pub fn open(
         &mut self,
         estate_id: usize,
@@ -350,7 +349,6 @@ pub const fn canon_agg_eligible_packed(
 }
 
 /// Checks `nestloop_open` top-level join eligibility flags (`shared_dim.c`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub const fn nestloop_header_ok(
     is_inner_join: bool,

@@ -102,7 +102,6 @@ pub(crate) unsafe fn sift_host_derived_tail_coarse(
         *coarse_out = sift_fsm_tail_coarse(index, hw, nblocks);
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
     index: *mut sift_abi::HostRel,
     previous: *const SiftDerivedLedger,
@@ -419,7 +418,6 @@ pub(crate) unsafe fn sift_host_derived_dv_gran_ndead(dv: *const c_void, g: u32) 
         if !dg.is_null() { (*dg).ndead as u32 } else { 0 }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_host_derived_dv_diff_prep(
     base: *const CDerivedBase,
     bpart: *mut sift_pg_col::host::types::CSiftPart,
@@ -488,7 +486,6 @@ pub(crate) unsafe fn sift_host_derived_dv_dicts_match(
 ) -> bool {
     unsafe { sift_preagg_dicts_match(index, r, dpart, spec, local, dicts.cast()) }
 }
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub(crate) unsafe fn sift_host_derived_dv_open_packed(
     index: *mut sift_abi::HostRel,

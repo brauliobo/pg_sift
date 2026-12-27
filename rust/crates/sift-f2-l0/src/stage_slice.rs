@@ -320,7 +320,6 @@ pub struct ChildColStats {
 }
 
 /// Computes metadata and value bounds for a permuted child column slice.
-#[allow(clippy::too_many_arguments)]
 pub fn scan_child_col_stats(
     estart: &[u32],
     perm: &[i32],

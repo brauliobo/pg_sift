@@ -191,7 +191,7 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
         let (cached_ptr, nd, ords, v_opt) = if let Some((ptr, n)) = hit {
             (Some(ptr), n, Vec::new(), None)
         } else {
-            let mut v: SiftCUnitViewC = core::mem::zeroed();
+            let mut v = SiftCUnitViewC::default();
             let ok = host_out(false, |output, err| {
                 sift_r3_cseg_unit_view(seg, u, &mut v, output, err)
             })?;

@@ -624,7 +624,7 @@ impl Default for MJointAcc {
             col_a: 0,
             col_b: 0,
             active: false,
-            ndv: SiftMStatsNdv::zeroed(),
+            ndv: SiftMStatsNdv::default(),
         }
     }
 }
@@ -725,8 +725,8 @@ pub struct SiftMStatsNdv {
     pub reg: [u8; SIFT_MSTATS_NDV_REGS],
 }
 
-impl SiftMStatsNdv {
-    pub const fn zeroed() -> Self {
+impl Default for SiftMStatsNdv {
+    fn default() -> Self {
         Self {
             reg: [0u8; SIFT_MSTATS_NDV_REGS],
         }

@@ -199,7 +199,6 @@ pub unsafe extern "C" fn sift_rs_preagg_merge_granule(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_merge_emit_groups(
     handle: *mut MergeGroupsState,
     dicts: *const SiftPreaggMergeDictsC,

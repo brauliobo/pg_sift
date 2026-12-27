@@ -193,7 +193,6 @@ pub(super) fn tbl_vacuum_tid_cost(nindexes: c_int) -> u64 {
 pub fn vac_compact_dead_due(nd: u64, nr: u64, ds: f64) -> bool {
     nd > 0 && (nd as f64) / (nr as f64) >= ds
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn vac_part_info(
     d_p: *const c_void,
     lv: &mut u8,

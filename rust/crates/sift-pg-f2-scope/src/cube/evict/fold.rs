@@ -1,6 +1,5 @@
 use super::unspill::{ensure_l1_excl, fold_months_leaves};
 use super::*;
-#[allow(clippy::too_many_arguments)]
 unsafe fn merge_gran_tables(
     dst_all: *mut SiftScopeCubeAccC,
     dst_months: *mut SiftScopeMonthTableC,

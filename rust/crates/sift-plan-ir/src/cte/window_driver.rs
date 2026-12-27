@@ -282,7 +282,6 @@ fn window_over_full_join<H: CteWindowHost>(
     Ok(false)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn run_window_subquery_props_inner<H: CteWindowHost>(
     h: &mut H,
     q: PgPtr,
@@ -410,7 +409,6 @@ fn run_window_subquery_props_inner<H: CteWindowHost>(
 }
 
 /// Public entry for `sift_cte_window_subquery_props`.
-#[allow(clippy::too_many_arguments)]
 pub fn run_window_subquery_props<H: CteWindowHost>(
     h: &mut H,
     q: PgPtr,

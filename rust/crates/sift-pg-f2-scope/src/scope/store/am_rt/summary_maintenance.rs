@@ -137,7 +137,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
         if snap.is_null() {
             return SIFT_MSTEP_MORE;
         }
-        let mut cfg: CScopeCfgFull = core::mem::zeroed();
+        let mut cfg = CScopeCfgFull::default();
         sift_f2s_storage_cfg((&raw const storage).cast(), base.store, 0, &mut cfg);
         if !sift_f2s_input_buildable(
             heap,
@@ -415,7 +415,7 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
         if snap.is_null() {
             return false;
         }
-        let mut cfg: CScopeCfgFull = core::mem::zeroed();
+        let mut cfg = CScopeCfgFull::default();
         sift_f2s_storage_cfg((&raw const storage).cast(), base.store, 0, &mut cfg);
         let mut res = sift_scope_storage_refresh(
             &storage,

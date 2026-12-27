@@ -250,7 +250,7 @@ impl SeriesColumn {
                 typid: read::var_type(v as u64) as u32,
                 src: SAGG_SRC_DIM,
                 dim: PIPE_SERIES_DIM as i32,
-                ..CSiftAggCol::zeroed()
+                ..CSiftAggCol::default()
             };
             unsafe { a.output.cast::<CSiftAggCol>().write(col) };
         }

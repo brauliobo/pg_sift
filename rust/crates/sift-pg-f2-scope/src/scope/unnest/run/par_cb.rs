@@ -74,7 +74,7 @@ pub(crate) unsafe fn par_next_batch(
                 if c.mask > 0 {
                     presence_column(u, i, b);
                 } else if c.month {
-                    let mut mv: CSiftVec = core::mem::zeroed();
+                    let mut mv = CSiftVec::default();
                     crate::check_status(u_pg_un_month_col(
                         &mut u.em,
                         i as c_int,

@@ -234,7 +234,6 @@ pub(crate) unsafe fn space_chain_rs(
         pa.call(err)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn run_step_pg_op(
     rel: *mut sift_abi::HostRel,
     step_id: u32,

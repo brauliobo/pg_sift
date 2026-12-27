@@ -1,6 +1,5 @@
 use super::*;
 use sift_pg_base::host_result;
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_chunk_put_promo(
     s: *mut CStringInfoData,
     col: *const CColIn,
@@ -158,7 +157,6 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_promo_strs(
     c: *const CChunk,
     k0: c_int,

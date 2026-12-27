@@ -111,7 +111,6 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_agg(
     };
     unsafe { run_rd(r, eb, |r| *out = r.b0) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cpg_f1rd_unit_hist(
     rd: *const c_void,
     src: *mut c_void,
@@ -130,7 +129,6 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_hist(
     };
     unsafe { run_rd(r, eb, |r| *out = r.b0) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cpg_f1rd_unit_rollup(
     rd: *const c_void,
     src: *mut c_void,

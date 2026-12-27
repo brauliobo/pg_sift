@@ -34,7 +34,6 @@ pub(crate) unsafe fn eval_mtab_count(mtab: *mut c_void) -> c_int {
     }
     unsafe { (*mtab.cast::<RsWbufMtab>()).map.len() as c_int }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn eval_mtab_inc(
     mtab_slot: *mut *mut c_void,
     mcxt: *mut HostMemCtx,
@@ -223,7 +222,7 @@ pub(crate) unsafe fn eval_state_open_dir_raw(
             return st;
         }
         (*s).dir = dir_ptr;
-        let mut cfg = SiftAnalyzerConfig::zeroed();
+        let mut cfg = SiftAnalyzerConfig::default();
         let st = pg_analyzer_cfg_from_index(index, &raw mut cfg, err);
         if st != SiftStatus::Ok {
             pg_mcxt_switch(old);
@@ -354,7 +353,6 @@ pub(crate) unsafe fn eval_vis_filter_page(
     }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn eval_call_verify(
     cb: unsafe extern "C" fn(*mut c_void, *mut CItemPointerData, bool, *mut *mut c_void) -> bool,
     arg: *mut c_void,
@@ -367,7 +365,6 @@ pub(crate) unsafe fn eval_call_verify(
     unsafe { host_try_out(out, err, || cb(arg, tid, need_doc, doc)) }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn eval_call_group_verify(
     cb: unsafe extern "C" fn(
         *mut c_void,
@@ -435,7 +432,6 @@ pub(crate) unsafe fn eval_wbuf_has_field_totals(entry: *const SiftSegEntry) -> b
     }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn eval_wbuf_open(
     index: *mut HostRel,
     entry: *const SiftSegEntry,
@@ -485,7 +481,6 @@ pub(crate) unsafe fn eval_wbuf_next(
     }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn eval_wbuf_finish(
     r: *mut c_void,
     note_walked: bool,

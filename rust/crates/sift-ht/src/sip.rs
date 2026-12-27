@@ -162,7 +162,6 @@ pub fn sip_finalize_flags(n_inserted: u64, hash_only: bool, exact_open: bool, fp
 
 /// Evaluates whether a granule with zone `[zmin, zmax]` survives a finalized SIP filter.
 /// Returns `None` if the filter is not yet ready; `Some(keep)` otherwise.
-#[allow(clippy::too_many_arguments)]
 pub fn sip_probe_granule_eval(
     flags: u32,
     hash_only: bool,
@@ -246,7 +245,6 @@ pub fn sip_filter_bits(mask: &mut [u64], n: usize, mut keep_row: impl FnMut(usiz
 }
 
 /// Probes integer values from `val_at` against a finalized SIP filter, updating `mask`.
-#[allow(clippy::too_many_arguments)]
 pub fn sip_probe_ints_mask(
     flags: u32,
     min_key: i64,
@@ -316,7 +314,6 @@ pub fn sip_adapt_update_batch(
 }
 
 /// Updates adaptive SIP state at granule end; returns `true` if probing just auto-reenabled.
-#[allow(clippy::too_many_arguments)]
 pub fn sip_adapt_finish_granule(
     reprobing: &mut bool,
     reprobe_in: &mut u32,

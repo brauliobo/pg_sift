@@ -242,7 +242,6 @@ pub(super) unsafe fn card_open_part(
         part.cast()
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn choose_parts(
     index: *mut HostRel,
     locator: CRelFileLocator,
@@ -382,7 +381,6 @@ fn column_bytes(plan: &CSiftPlanSnapshot, chosen: &[CardPart]) -> u64 {
         plan.total_bytes
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn build_view(
     index: *mut HostRel,
     meta: &CF2ScanRelMeta,

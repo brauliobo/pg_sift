@@ -36,7 +36,7 @@ use crate::f2::preagg::sift_preagg_refresh_stats;
 use crate::host::sift_f2_build_add_derived_temp;
 use crate::host::sift_maint_step_lock_waiter;
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, offset_of, size_of};
+use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 /// Shared DSM header + state for parallel derived builds (`DerivedParallel`).
@@ -202,7 +202,6 @@ unsafe extern "C" fn stage_range_cb(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn build_range_one(
     sh: *mut DerivedParallelC,
     at: c_int,
@@ -341,7 +340,6 @@ unsafe fn par_init_build(sh: &mut DerivedParallelC, build: *mut SiftDerivedBuild
         is_worker
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_derived_par_build_parts(
     sh: *mut DerivedParallelC,
     parts: *const SiftDerivedSourcePart,
@@ -421,7 +419,7 @@ pub unsafe fn sift_rs_derived_par_build_dirty_ranges(
             let part = parts.add(r.part_idx as usize);
             let before_rescanned = (*build).base_rows_rescanned;
             let before_progress = (*build).progress_rows;
-            let mut prior_ledger = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+            let mut prior_ledger = SiftDerivedLedger::default();
             if r.prior_idx >= 0 {
                 prior_ledger.header.link_mode = (*build).ledger.header.link_mode;
                 prior_ledger.records = priors.add(r.prior_idx as usize).cast_mut();
@@ -471,7 +469,6 @@ pub unsafe fn sift_rs_derived_par_build_dirty_ranges(
         MemoryContextDelete(cx.cast());
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_derived_par_worker_exec(
     sh: *mut DerivedParallelC,
     parts: *mut c_void,
@@ -599,7 +596,6 @@ pub unsafe fn sift_rs_derived_par_worker_finish(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_derived_par_leader_range(
     sh: *mut DerivedParallelC,
     shared_part: *const SiftDerivedSourcePart,
@@ -631,7 +627,6 @@ pub unsafe fn sift_rs_derived_par_leader_range(
         MemoryContextDelete(cx.cast());
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_derived_par_collect_shared(
     sh: *mut DerivedParallelC,
     records: *const SiftDerivedRecord,
@@ -674,7 +669,6 @@ pub unsafe fn sift_rs_derived_par_collect_shared(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_derived_par_collect_ranges(
     sh: *mut DerivedParallelC,
     part: *const SiftDerivedSourcePart,

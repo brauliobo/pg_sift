@@ -21,7 +21,6 @@ pub extern "C" fn sift_agg_explain_parallel_strategy(strategy: c_int) -> *const 
         _ => core::ptr::null(),
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn build_explain_ops_from_c(
     s: &CSiftAggExplainStats,
     simd: *const c_char,

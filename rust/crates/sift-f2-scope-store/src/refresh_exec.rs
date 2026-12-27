@@ -130,7 +130,6 @@ pub const fn refresh_preserve_flags(old_flags: u32) -> u32 {
 
 /// Decides whether an incremental refresh may emit a `SEC_SCOPE_DELTA_JOURNAL`
 /// (`refresh_write_budgeted` in `refresh.c`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub const fn refresh_delta_journal_ok(
     has_build: bool,
@@ -213,7 +212,6 @@ pub fn stamps_differ(fresh: &[[u8; 16]], old: &[[u8; 16]], nj: usize) -> bool {
 /// Decides whether incremental refresh can skip rewriting because live overlays
 /// still cover the changes (`refresh_incremental` in `refresh.c`).
 /// `mode`: 0 = DUE, 1 = FORCED, 2 = MERGED.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub const fn refresh_overlay_skippable(
     composed: bool,

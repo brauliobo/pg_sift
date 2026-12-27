@@ -361,7 +361,6 @@ pub unsafe fn sift_rs_col_delta_data_head(
     );
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_delta_point(
     rel: *mut HostRel,
     part_id: u32,

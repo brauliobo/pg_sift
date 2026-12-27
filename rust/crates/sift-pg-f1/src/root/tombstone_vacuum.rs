@@ -374,7 +374,6 @@ unsafe fn find_replaced_rs(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn tomb_replaced_rs(
     index: *mut sift_abi::HostRel,
     slot: *mut c_void,

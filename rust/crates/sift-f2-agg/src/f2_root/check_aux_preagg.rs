@@ -413,7 +413,6 @@ fn check_dist_set(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn check_cells_dist(
     p: &AuxPartView<'_>,
     dist_off: u64,
@@ -513,7 +512,6 @@ fn check_cube_leaves(p: &AuxPartView<'_>, cd: &ParsedCubeDesc) -> Option<&'stati
     None
 }
 
-#[allow(clippy::too_many_arguments)]
 fn check_cells_keys(
     p: &AuxPartView<'_>,
     version: u16,
@@ -577,7 +575,6 @@ fn check_cells_keys(
     None
 }
 
-#[allow(clippy::too_many_arguments)]
 fn check_cells_sketches(
     p: &AuxPartView<'_>,
     ngranules: u32,

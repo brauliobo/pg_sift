@@ -77,6 +77,48 @@ pub struct CScopeCfgFull {
     pub _pad3: [u8; 7],
     pub run: *const c_void,
 }
+impl Default for CScopeCfgFull {
+    fn default() -> Self {
+        Self {
+            ord: 0,
+            summary: Default::default(),
+            owner: core::ptr::null_mut(),
+            spec: core::ptr::null(),
+            mem: core::ptr::null_mut(),
+            member_leaf: 0,
+            time_leaf: 0,
+            time_unit: 0,
+            topk: 0,
+            _pad0: 0,
+            dims: core::ptr::null_mut(),
+            measure_options: core::ptr::null_mut(),
+            buckets: core::ptr::null(),
+            predicate: core::ptr::null(),
+            explicit_dims: false,
+            explicit_measures: false,
+            explicit_rings: false,
+            store_l0: false,
+            _pad1: 0,
+            shape: Default::default(),
+            nrings: 0,
+            ring_leaf: [0; 3],
+            ring_unit: [0; 3],
+            meas_leaf: [0; SIFT_SCOPE_MEAS_CAP],
+            path_meas: Default::default(),
+            map_meas: core::ptr::null(),
+            list_meas: core::ptr::null(),
+            list_slot_mask: Default::default(),
+            dset_filter_meas: 0,
+            _pad2: 0,
+            bin_cut: [[0.0; 2]; SIFT_SCOPE_MEAS_CAP],
+            dim_leaf: [0; 8],
+            dim_desc: [Default::default(); 8],
+            report_progress: false,
+            _pad3: [0; 7],
+            run: core::ptr::null(),
+        }
+    }
+}
 pub use super::SiftScopeDimDescC as CScopeDimDesc;
 /// Exact C ABI mirror of `SiftScopeMapMeasures` (13320 bytes).
 #[repr(C)]

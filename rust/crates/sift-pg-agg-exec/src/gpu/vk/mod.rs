@@ -6,9 +6,7 @@ pub mod fast;
 pub mod job;
 pub mod mem;
 pub mod pipe;
-#[allow(missing_debug_implementations)]
 pub mod raw;
 pub mod run;
 pub mod run_finish;
-#[allow(missing_debug_implementations)]
 pub mod state;

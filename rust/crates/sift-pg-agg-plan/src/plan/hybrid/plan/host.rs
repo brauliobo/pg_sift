@@ -670,7 +670,6 @@ impl HybPlanHost for S1HybPlanHost {
         let _ = s1_ast_6(50, [0; 6], 12, -1)?;
         Ok(())
     }
-    #[allow(clippy::too_many_arguments)]
     fn emit_agg_path(
         &mut self,
         ch: &HybAggChoiceOut,

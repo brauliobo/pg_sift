@@ -26,7 +26,6 @@ pub struct CF2ScanDecodeView {
     pub sink_dict: *const bool,
     pub bytes_decoded: *mut u64,
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_cfilt_apply_res(
     res: u32,
     mask: *mut u64,
@@ -125,7 +124,6 @@ pub unsafe fn sift_f2_colview_decoded_bytes(
         bytes
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_scan_decode_pred_views(
     s: *const sift_abi::HostF2Scan,
     schema: *const SiftColSchema,
@@ -187,7 +185,6 @@ pub unsafe fn sift_f2_scan_decode_pred_views(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn decode_view_and_count(
     def: *const SiftColDef,
     v: *const c_void,

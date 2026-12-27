@@ -299,7 +299,6 @@ pub(crate) unsafe fn sift_r3_probe_close_rel(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pg::relation_close(rel) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_probe_read_key(
     rel: *mut HostRel,
     blk: u32,

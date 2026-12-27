@@ -197,7 +197,6 @@ fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError
         Ok((vals, m as c_int))
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn clause_range(
     root: *mut sift_abi::HostPlannerInfo,
     opfamily: u32,

@@ -252,7 +252,6 @@ pub const fn array_elem_type_ok(typid: u32) -> bool {
 }
 
 /// Checks `test_dim_keys_ok` rcol attribute eligibility (`src/agg/unnest/test_dim.c`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub const fn test_dim_rcol_attr_ok(
     src: u32,

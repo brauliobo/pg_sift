@@ -87,7 +87,6 @@ unsafe fn compute_passthrough_leaves(
         pass
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn decode_rowbuf_cols(
     input: &CPreaggPartInput,
     view: *const CGranuleView,
@@ -683,7 +682,6 @@ pub(crate) unsafe fn patch_cd_section_exec(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn dv_pred_begin_exec(
     heap: *mut sift_abi::HostRel,
     base: *const CDerivedBase,

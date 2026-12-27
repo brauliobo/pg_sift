@@ -138,7 +138,6 @@ fn fmt_f64_17g(v: f64) -> String {
     }
     format!("{v}")
 }
-#[allow(clippy::too_many_arguments)]
 fn leaves_of_granule(
     rsi: *mut c_void,
     rel: *mut HostRel,

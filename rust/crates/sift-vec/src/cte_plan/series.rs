@@ -137,7 +137,6 @@ pub fn series_distinct_vals_ok(counts: &[i32], is_srf: &[u8], nonnull: &[u8]) ->
 }
 
 /// Evaluates final `values_query_inspect` outputs `(nonempty, quiet, multi_ok)`.
-#[allow(clippy::too_many_arguments)]
 pub fn values_inspect_finish(
     has_series: bool,
     any_nonempty: bool,

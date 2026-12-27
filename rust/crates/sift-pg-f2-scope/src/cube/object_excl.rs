@@ -114,7 +114,6 @@ enum ExclLookup {
     Done(SiftStatus),
     Found(ExclReadCtx, SiftScopeExclFooterC, SiftScopeExclKeyC),
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn excl_lookup_key(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
@@ -359,7 +358,6 @@ pub unsafe fn sift_rs_f2a_scope_excl_dayrange_cube_stored(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,

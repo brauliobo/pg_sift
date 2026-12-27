@@ -287,7 +287,6 @@ unsafe fn collect_slot_outputs_try(
     }?;
     Ok((out, nout))
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn join_share_outputs(
     rel: *mut sift_abi::HostRel,
     part_id: u64,

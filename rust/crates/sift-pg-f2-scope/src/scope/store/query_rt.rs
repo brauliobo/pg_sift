@@ -593,7 +593,6 @@ pub(crate) unsafe fn sift_f2b_hook_leaf_store_kind(
         sift_pg_leaf_store_kind(rel, leaf, kind, err)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_granule_decode_col(
     v_buf: *const c_void,
     leaf: i32,

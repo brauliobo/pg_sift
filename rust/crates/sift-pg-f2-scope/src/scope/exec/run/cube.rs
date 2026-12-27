@@ -81,7 +81,6 @@ pub unsafe fn scube_take_out(
         Ok(tok)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn smonth_add_row(
     mt: *mut SiftScopeMonthTableC,
     mo: i32,
@@ -337,7 +336,6 @@ pub unsafe fn scope_window_cube(
         Ok(got)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn scope_entity_month_cube(
     meta: *const SiftScopeMetaC,
     eid: i64,

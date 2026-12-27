@@ -263,7 +263,6 @@ pub unsafe fn hybrid_par_hdr_init_core(hdr: *mut CHybridParHdr) {
     h.heap_vet_rows.store(0, Ordering::Relaxed);
     h.workers_ran.store(0, Ordering::Relaxed);
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn hybrid_par_hdr_publish_core(
     hdr: *mut CHybridParHdr,
     chunks: u64,
@@ -298,7 +297,6 @@ pub unsafe fn hybrid_par_hdr_totals_core(hdr: *const CHybridParHdr, out: &mut CH
     };
     *out = totals;
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn hybrid_eval_string_core(
     is_ieq: bool,
     fold: bool,

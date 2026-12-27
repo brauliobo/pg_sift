@@ -620,7 +620,7 @@ fn open_packed_impl(
             )));
         }
         let mut at: c_int = -1;
-        for i in 0..pp.nslots as c_int {
+        for i in 0..i32::from(pp.nslots) {
             if (hint < 0 || hint == i) && pp.slots[i as usize].part_gen == part_gen {
                 at = i;
                 break;

@@ -279,7 +279,6 @@ pub(crate) unsafe fn sift_f2b_hook_dims_finalize_apply(
         sift_pg_spec_shape(spec_ptr, cfg_ptr);
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_dims_from_p1_run(
     st_ptr: *const sift_pg_table::types::CSiftF2Store,
     cd_ptr: *const c_void,

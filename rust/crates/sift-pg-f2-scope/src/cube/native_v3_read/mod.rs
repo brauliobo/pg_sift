@@ -119,7 +119,6 @@ unsafe fn v3_merge_cube_acc(
         scube_merge_inner(dst, src, ptr::null(), err)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn v3_foreach_key_blob_bounds<F>(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
@@ -204,7 +203,6 @@ where
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn v3_blob_month_cube(
     months_bytes: &[u8],
     nmonths: u32,
@@ -312,7 +310,6 @@ unsafe fn v3_key_cube_common(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_v3_key_cube_needs(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
@@ -436,7 +433,6 @@ unsafe fn v3_fold_excl_blobs(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn v3_days_scan(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,

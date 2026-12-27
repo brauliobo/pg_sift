@@ -307,7 +307,6 @@ unsafe fn finish_part_swap_job(
         status
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn alloc_and_prepare_swap(
     old: *const SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
@@ -347,7 +346,6 @@ unsafe fn alloc_and_prepare_swap(
         Ok(Some(job))
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
     old: *const SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,

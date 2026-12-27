@@ -299,7 +299,6 @@ fn append_dict32_code(
     let (mut buf, mut cap) = (b.buf, b.cap);
     unsafe { write_len_bytes(b, &mut buf, &mut cap, at, src, slen) }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn upsert_strview_pass(
     ht: *mut CSiftSaltedHT,
     sel: *const u16,

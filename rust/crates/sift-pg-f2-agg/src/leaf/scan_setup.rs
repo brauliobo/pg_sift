@@ -398,7 +398,6 @@ pub unsafe fn sift_f2as_pg_agg_fold_batch_begin(
         let _ = f2_op_err(11, &mut r, err);
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2as_pg_agg_vet_slice(
     s: *mut c_void,
     part: *const CSiftPartDesc,
@@ -436,7 +435,6 @@ pub unsafe fn sift_f2as_pg_agg_recheck_row(
         .u64v(0, tid);
     unsafe { sift_f2as_recheck(&mut r, err) == SiftStatus::Ok && r.b[0] }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2as_pg_agg_fold_slice(
     s: *mut c_void,
     views: *const c_void,

@@ -375,7 +375,6 @@ pub(crate) unsafe fn sift_r3_pg_sort_host_view(h_p: *const c_void, out: &mut CPr
         };
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_pg_sort_ctx_alloc_open(
     h: *const c_void,
     q: *const sift_pg_agg_exec::f2_proj::CSiftAggProjQuery,
@@ -578,7 +577,6 @@ pub unsafe fn sift_r3_pg_sort_open_read(
         r.p[2]
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_pg_sort_cursor_on_seek(
     read: *mut c_void,
     pps: *const c_void,
@@ -635,7 +633,6 @@ pub unsafe fn sift_r3_pg_sort_cursor_on_seek(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_pg_sort_scan_rest(
     h: *const c_void,
     plan: *const c_void,

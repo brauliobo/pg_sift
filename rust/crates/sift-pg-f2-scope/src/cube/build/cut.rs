@@ -174,7 +174,6 @@ unsafe fn cut_apply_excl_run(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn granule_cut(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,

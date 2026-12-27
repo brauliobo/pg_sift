@@ -123,7 +123,6 @@ unsafe fn put_cell_or_raise(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn fill_map_member(
     s: *mut CAggScan,
     c: *mut CAggCol,
@@ -275,7 +274,6 @@ unsafe fn members_before(c: &CAggCol, views: *const CColView, r: usize) -> u32 {
     }
     e
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn fill_member_impl(
     s: *mut CAggScan,
     c: *mut CAggCol,

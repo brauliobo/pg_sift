@@ -160,7 +160,7 @@ fn vec_cursor_open_impl(
         cur.vtype = vtype;
         cur.cx = sift_r3_mcxt_current().cast();
         let hdr = &*v.hdr;
-        if col < 0 || col + 1 >= hdr.nchunks as c_int {
+        if col < 0 || col + 1 >= i32::from(hdr.nchunks) {
             return Err(invalid_err(format!(
                 "sift: column {col} is not in the granule"
             )));
@@ -511,7 +511,7 @@ fn cursor_decode_inner(
         validity_slice(
             &cur.chunk,
             row_off as c_int,
-            nrows as c_int,
+            i32::from(nrows),
             local.as_mut_ptr(),
         );
         dst.len = nrows;
@@ -519,7 +519,7 @@ fn cursor_decode_inner(
         dst.sel = ptr::null_mut();
         dst.scale = 0;
         dst.dict = ptr::null();
-        dst.all_valid = (k1 - k0) == nrows as c_int;
+        dst.all_valid = (k1 - k0) == i32::from(nrows);
         let valid = if !dst.all_valid {
             ptr::copy_nonoverlapping(local.as_ptr(), dst.valid, SIFT_VEC_WORDS);
             local.as_ptr()

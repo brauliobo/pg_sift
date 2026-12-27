@@ -480,7 +480,6 @@ pub(crate) unsafe fn skip_probe_one(
     }
     Ok(op.n)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn exc_blocks_pred_op(
     rel: *mut HostRel,
     pin: *mut CSiftF2PartPin,

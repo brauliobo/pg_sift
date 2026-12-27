@@ -364,7 +364,6 @@ unsafe fn curl_state_close_inner(c: *mut CSiftCurl) {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_curl_multi_submit(
     c: *mut CSiftCurl,
     owner: *mut c_void,
@@ -448,7 +447,6 @@ pub(crate) unsafe fn sift_rs_curl_multi_submit(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_curl_multi_step(
     c: *mut CSiftCurl,
     owner: *mut c_void,
@@ -497,7 +495,6 @@ pub(crate) unsafe fn sift_rs_curl_multi_step(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_curl_multi_pop(
     c: *mut CSiftCurl,
     owner: *mut c_void,
@@ -612,7 +609,6 @@ unsafe fn drain_completed_xfers(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_curl_perform_batch(
     c: *mut CSiftCurl,
     requests: *mut CSiftCurlReq,
@@ -680,7 +676,6 @@ pub(crate) unsafe fn sift_rs_curl_perform_batch(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_curl_perform_once(
     c: *mut CSiftCurl,
     r: *mut CSiftCurlReq,

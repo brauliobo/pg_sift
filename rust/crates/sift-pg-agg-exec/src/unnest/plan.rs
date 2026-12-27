@@ -428,7 +428,6 @@ pub fn sift_rs_un_pairs_cost(
         reread_cost_val,
     )
 }
-#[allow(clippy::too_many_arguments)]
 pub fn sift_rs_un_reread_cost(
     group_leaf: c_int,
     unheld_rows: f64,
@@ -513,7 +512,6 @@ pub unsafe fn sift_rs_un_cells_f2_input_ok(
         dims_opt,
     )
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_cells_spec_header_ok(
     spec: *const CSiftAggSpec,
     allow_vqual: bool,

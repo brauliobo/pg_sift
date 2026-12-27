@@ -238,7 +238,6 @@ pub(crate) unsafe fn sift_r3_kc_set_option(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_kc_opt_flags(
     index: *mut HostRel,
     key_order_auto: &mut bool,
@@ -304,7 +303,6 @@ pub(crate) unsafe fn sift_r3_kc_ktab_spec(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pg::ktab_spec(schema.cast_mut().cast(), spec.cast()) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
     heap: *mut HostRel,
     index: *mut HostRel,

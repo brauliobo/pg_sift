@@ -166,7 +166,6 @@ pub unsafe fn sift_rs_f2_scan_pin(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_exc_blocks_pred(
     rel: *mut HostRel,
     pin: *mut c_void,
@@ -275,7 +274,6 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_exc_blocks_part_pred(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,

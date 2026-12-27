@@ -459,7 +459,6 @@ pub unsafe fn gc_f_key(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn gc_f_inflate_try(
     gb: *const c_void,
     kind: c_int,
@@ -542,7 +541,6 @@ unsafe fn alloc_copy_in(
         Ok(dst.cast())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn gc_f_install_unkept_try(
     off: *const u32,
     bb: *const c_char,
@@ -578,7 +576,6 @@ pub unsafe fn gc_f_install_unkept_try(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn gc_f_copy_keep_try(
     cx: *mut sift_abi::HostMemCtx,
     so: *const u32,

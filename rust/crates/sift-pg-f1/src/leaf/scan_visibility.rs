@@ -282,7 +282,6 @@ pub(crate) unsafe fn dir_read_segs_try(
     };
     st
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn tomb_deleted_offsets_try(
     index: *mut HostRel,
     log: *mut sift_abi::HostF1Log,
@@ -321,7 +320,6 @@ pub(crate) unsafe fn cunit_find_rows_try(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cseg_gorder_tids_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
@@ -339,7 +337,6 @@ pub(crate) unsafe fn cseg_gorder_tids_try(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cseg_gorder_count_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
@@ -355,7 +352,6 @@ pub(crate) unsafe fn cseg_gorder_count_try(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cchunk_istr_codes_try(
     c: *const SiftCChunkC,
     arena: *mut HostMemCtx,
@@ -549,7 +545,6 @@ pub(crate) unsafe fn cunit_keyed_load_try(
         sift_rs_cunit_keyed_load(v.cast_mut(), err)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cseg_gorder_strkeys_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
@@ -591,7 +586,6 @@ unsafe extern "C" fn exact_tid_cb(arg: *mut c_void, tid: u64) {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cseg_gorder_each_exact_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,

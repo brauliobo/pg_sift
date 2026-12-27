@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use super::caches::CSiftScopeSpan;
 use super::cur_rt::{sift_f2s_pair_edits, sift_f2s_schema_matches};
 use super::ent_rt::sift_f2s_parts_new;
@@ -49,7 +48,7 @@ pub(super) use crate::f2::scope::common::{
 };
 pub(super) const OFF_PARTS_SKIPPED_MISSING: usize = 7537;
 #[repr(C)]
-pub(super) struct F2bScopeOpen {
+pub(crate) struct F2bScopeOpen {
     storage: *const CSiftScopeStorage,
     ord: i32,
     snap: *mut sift_abi::HostSnap,

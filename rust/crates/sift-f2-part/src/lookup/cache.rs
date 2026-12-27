@@ -346,7 +346,6 @@ impl GranuleRefDeduper {
 
     /// Attempts to record `(fk, k1, k2, o0, o1)` within `avail_bytes`.
     /// Returns `true` if the ref was newly added (caller should add FK/map to deps/rdep).
-    #[allow(clippy::too_many_arguments)]
     pub fn record(
         &mut self,
         fk: i64,
@@ -536,7 +535,6 @@ pub fn derived_hdr_matches_view(
 
 /// Decodes a batch of refs (pooled or unpooled) to extract FK list for `sift_derived_cache_prefetch_fks`
 /// (`read.c`). Returns `None` on corrupt/truncated stream.
-#[allow(clippy::too_many_arguments)]
 pub fn collect_ref_prefetch_fks(
     refs_data: &[u8],
     pooled: bool,

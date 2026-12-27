@@ -100,7 +100,6 @@ pub unsafe fn sift_rs_dv_settle_free(st: *mut c_void, err: *mut SiftErrBuf) -> S
         crate::guard::run_ffi(err, _f)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_dv_settle_rec_live(
     st_p: *mut c_void,
     seg_gen: u64,
@@ -204,7 +203,6 @@ pub unsafe fn sift_rs_dv_settle_rec_keys(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_dv_settle_fold_rec(
     st_p: *mut c_void,
     seg_gen: u64,
@@ -275,7 +273,6 @@ pub unsafe fn sift_rs_net_split_extents(
         nlist <= SIFT_MAX_EXTENTS
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
     index: *mut HostRel,
     scx: *mut HostMemCtx,
@@ -329,7 +326,6 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_dv_rekey_plan(
     old_gens: *const u64,
     nold: c_int,

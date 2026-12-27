@@ -176,7 +176,6 @@ unsafe extern "C" fn verify_page_rs_cb(arg: *mut c_void, page: *mut u8, blk: u32
         });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn lane_bulkdelete_try(
     index: *mut HostRel,
     entry: *const SiftSegEntryC,
@@ -344,7 +343,6 @@ pub(crate) unsafe fn seal_limit_try(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn lane_seal_try(
     index: *mut HostRel,
     force: bool,

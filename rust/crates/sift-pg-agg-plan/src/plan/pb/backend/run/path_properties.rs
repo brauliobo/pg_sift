@@ -1,4 +1,3 @@
-#![allow(unused_variables, unused_mut)]
 use crate::abi::consts::{PVC_RECURSE_AGGREGATES, PVC_RECURSE_WINDOWFUNCS};
 use crate::plan::host::inlines::{copy_string, read_fields};
 use crate::plan::host::{invoke, pg};

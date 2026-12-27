@@ -148,7 +148,7 @@ unsafe fn read_positions(
         let keys = keys_p as *mut i64;
         let mut c = core::mem::zeroed::<SiftCChunkC>();
         let present = unit_chunk_sel_impl(cu, col, idx, m, &mut c, err)?;
-        (*vec).store = def.store as c_int;
+        (*vec).store = i32::from(def.store);
         (*vec).n = m;
         check_status(read_fail_hook_try(col, err))?;
         if !present {
@@ -339,7 +339,7 @@ unsafe fn read_idx_impl(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
-        let parent = (*(*schema).cols.add(col as usize)).parent as c_int;
+        let parent = i32::from((*(*schema).cols.add(col as usize)).parent);
         ptr::write_bytes(vec, 0, 1);
         if parent < 0 {
             return read_positions(cu, col, idx, m, (*cu).v.nrows, arena, codes_only, vec, err);
@@ -378,7 +378,7 @@ unsafe fn read_sel_impl(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
-        let parent = (*(*schema).cols.add(col as usize)).parent as c_int;
+        let parent = i32::from((*(*schema).cols.add(col as usize)).parent);
         let idx = if !sel.is_null() {
             sel_positions(cu, &*(sel), err)?
         } else {

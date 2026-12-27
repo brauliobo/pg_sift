@@ -122,7 +122,6 @@ fn unpack_soa_only(
         Ok(ok)
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn unpack_byte_cells(
     cd: &SiftPreaggCubeDesc,
     layout: u32,

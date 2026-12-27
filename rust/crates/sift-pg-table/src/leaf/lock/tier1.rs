@@ -159,7 +159,6 @@ pub unsafe fn lrow_stage_flush_try(
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || sift_r3_stage_flush(rel)) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn lrow_state_and_res_try(
     rel: *mut sift_abi::HostRel,
     tid: u64,
@@ -185,7 +184,6 @@ pub unsafe fn lrow_part_count_try(
     *out = n;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn lrow_2pc_probe_try(
     rel: *mut sift_abi::HostRel,
     dbid: u32,
@@ -205,7 +203,6 @@ pub unsafe fn lrow_2pc_probe_try(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn lrow_locked_result_try(
     rel: *mut sift_abi::HostRel,
     tid: u64,
@@ -282,7 +279,6 @@ pub unsafe fn lrow_xact_wait_try(
         },
     )
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn lrow_fetch_and_ack_try(
     rel: *mut sift_abi::HostRel,
     cur: CItemPointer,

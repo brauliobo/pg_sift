@@ -134,7 +134,7 @@ pub struct SiftRefreshJobSnapC {
     pub new_l0_slices: u32,
     pub sub_granules: u64,
 }
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftRefreshSpecInfoC {
     pub shape: SiftScopeShapeC,
     pub bin_cut_ptr: *const [f64; 2],

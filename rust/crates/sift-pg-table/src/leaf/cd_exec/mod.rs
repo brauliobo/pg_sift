@@ -221,7 +221,6 @@ pub fn cdp_inc_v2_neg() {
         },
     );
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn cdp_read_data_try(
     rel: *mut HostRel,
     pid: u32,
@@ -405,7 +404,6 @@ pub unsafe fn cdp_tv_info(tv_p: *const c_void, out: &mut CPointTailView) {
         };
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn cdp_load_dir_entries_try(
     rel: *mut HostRel,
     pid: u32,

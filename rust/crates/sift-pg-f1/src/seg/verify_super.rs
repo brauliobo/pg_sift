@@ -230,7 +230,7 @@ unsafe fn verify_key_cube(
             let u = first + i as u32;
             let (nrows, mut ulen) = (unit.nrows, 0u32);
             let rec = cseg_unit_impl(seg, u, &mut ulen)?;
-            let mut v: SiftCUnitViewC = core::mem::zeroed();
+            let mut v = SiftCUnitViewC::default();
             if !sift_cunit_parse(rec, ulen, s.schema, &mut v) {
                 return Err(seg_corrupt(format!(
                     "Unit {u} of key group {k} does not parse."
@@ -408,7 +408,7 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
                 let mut ulen = 0u32;
                 let rec = cseg_unit_impl(seg, u, &mut ulen)?;
                 sift_r3_cseg_unit_pagemasks(seg, u, 1, pm.as_mut_ptr())?;
-                let mut v: SiftCUnitViewC = core::mem::zeroed();
+                let mut v = SiftCUnitViewC::default();
                 let ok_pm = sift_cunit_parse(rec, ulen, s.schema, &mut v)
                     && if v.keyed {
                         let tail_zero = pm[1..].iter().all(|&w| w == 0);

@@ -77,7 +77,6 @@ pub fn key_sublink_impl(
     set::sublink_location(sl, (-1i64) as u64);
     Ok(sl)
 }
-#[allow(clippy::too_many_arguments)]
 fn make_key_array_saop(
     drte: u64,
     perminfos: u64,

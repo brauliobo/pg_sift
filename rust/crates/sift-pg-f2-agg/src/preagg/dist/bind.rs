@@ -135,7 +135,6 @@ fn cal_value_compute_and_cache(
     (state, trunc_ts, d0)
 }
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cal_value_inner(
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
@@ -192,7 +191,6 @@ pub(crate) unsafe fn cal_value_inner(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_agg_preagg_cal_value(
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
@@ -341,7 +339,6 @@ pub(super) fn vqual_cell_verdict(
         sift_agg_preagg_vqual_month(ptr::from_ref(vq).cast::<c_void>(), mid)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_agg_preagg_elem_bind_cube(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,

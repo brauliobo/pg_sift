@@ -35,7 +35,6 @@ fn decode_cc_run(chunk: &CcChunk<'_>, start: u32, cnt: u32, dst: &mut [i64]) -> 
     let idx: Vec<u32> = (start..start + cnt).collect();
     chunk.decode_sel(&idx, dst).is_ok()
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cgord_decode_addrs(
     _mcxt: *mut HostMemCtx,
     ab: *const u8,

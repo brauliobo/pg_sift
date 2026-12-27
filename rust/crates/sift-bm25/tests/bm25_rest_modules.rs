@@ -2,50 +2,17 @@
 //! fallback scoring, facet buffer record codec, planner/cscan rules, walk
 //! verification, and posting cursor planning.
 
-use sift_abi::pg::{
-    BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
-};
 use sift_bm25::build_plan::{
     TsvectorHost, admit_range_writers, build_bounds, build_budget_split, build_participant_min,
     build_phase_name, build_serial_budgets, compute_parallel_layout, count_explicit_fields,
     decode_tsvector, derive_key_field_names, escape_tsvec_lexeme, estimate_doc_alloc_bytes,
     format_tsvec_positions, merge_range_bytes, runs_score_ref_avgdl, stitch_leader_budget,
 };
-use sift_bm25::facet_buf::{
-    facet_buf_decode_rec, facet_buf_encode_rec, facet_buf_key, facet_buf_key_sb, facet_buf_sort_kb,
-};
-use sift_bm25::planner_math::{SIFT_AT_EQ, SIFT_AT_LT, SIFT_AT_NE};
-use sift_bm25::planner_rules::{
-    CScanTotals, SIFT_AT_IN, SIFT_AT_NOT_IN, SIFT_HYB_BM25_TO_COL, SIFT_MODE_RANKED, attr_saop_op,
-    attr_semi_sj_safe, attr_semi_worthwhile, attr_type_compat, cscan_accum_totals, cscan_in_gate,
-    cscan_limit_hint, cscan_start_plan, plan_use_limit_params, planner_late_quals_k,
-    planner_match_groups, post_returning_score_idx, step_stamp_failure_meta, tie_hybrid_k,
-    tie_limit_rows, tie_ranked_scan_ok,
-};
-use sift_bm25::posting::postw_logic::CGroupScore;
-use sift_bm25::posting::tf::post_blob_len;
-use sift_bm25::posting::tf::post_bmw128_ub_params;
-use sift_bm25::posting::tf::post_bounds_span_plan;
-use sift_bm25::posting::tf::post_count_blkbound_rows;
-use sift_bm25::posting::tf::post_cursor_buf_size;
-use sift_bm25::posting::tf::post_stream_preferred;
-use sift_bm25::posting::tf::post_validate_inline;
-use sift_bm25::runs::SampleHead;
-use sift_bm25::runs::SampleStreamHost;
-use sift_bm25::runs::compute_runs_cuts;
-use sift_bm25::runs::encode_dump_docs;
-use sift_bm25::runs::encode_dump_postings;
-use sift_bm25::runs::encode_dump_term;
-use sift_bm25::runs::plan_shrink_runs;
 use sift_bm25::score_fallback::{
     FbClauseBucket, FbClauseState, FbDocHost, fb_classify_clauses, fb_path_costs,
     fb_select_key_index,
 };
-use sift_bm25::walk_verify::{
-    CPartStats, verify_group_bounds, verify_live_legacy, verify_pos_record_meta,
-    walk_finalize_parts,
-};
-use sift_bm25::{SIFT_BLKS_PER_SB, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES};
+use sift_bm25::{SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES};
 use sift_host::SiftError;
 
 #[test]
@@ -179,37 +146,6 @@ fn tsvector_decoding_matches_pg_format() {
     };
     decode_tsvector(&mut host).unwrap();
     assert_eq!(host.out, b"'a''b':2B 'cat'");
-}
-
-struct MockSamples {
-    runs: Vec<(u64, Vec<SampleHead>)>,
-    pos: Vec<usize>,
-    emitted: Vec<Vec<u64>>,
-}
-
-impl SampleStreamHost for MockSamples {
-    fn init_run(&mut self, run_idx: usize) -> Result<(u64, u64, Option<SampleHead>), SiftError> {
-        let (end, ref list) = self.runs[run_idx];
-        self.pos[run_idx] = 1;
-        Ok((list.len() as u64, end, list.first().cloned()))
-    }
-    fn next_sample(&mut self, run_idx: usize) -> Result<Option<SampleHead>, SiftError> {
-        let i = self.pos[run_idx];
-        let list = &self.runs[run_idx].1;
-        if i < list.len() {
-            self.pos[run_idx] = i + 1;
-            Ok(Some(list[i].clone()))
-        } else {
-            Ok(None)
-        }
-    }
-    fn emit_starts(&mut self, starts: &[u64]) -> Result<(), SiftError> {
-        self.emitted.push(starts.to_vec());
-        Ok(())
-    }
-    fn check_interrupts(&mut self) -> Result<(), SiftError> {
-        Ok(())
-    }
 }
 
 struct MockFbDoc {

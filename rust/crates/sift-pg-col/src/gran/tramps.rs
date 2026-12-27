@@ -429,7 +429,7 @@ pub unsafe extern "C" fn sift_granule_tids_head(v: *const CGranuleView, w: c_int
 }
 pub unsafe extern "C" fn sift_granule_tids(v: *const CGranuleView, o: *mut u64) {
     unsafe {
-        let nrows = ((*(*v).hdr).nrows) as c_int;
+        let nrows = i32::from((*(*v).hdr).nrows);
         sift_granule_tids_head(v, nrows, o);
     }
 }

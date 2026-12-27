@@ -369,19 +369,107 @@ fn with_scratch_eq_mask(
     res
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct FactStreams<'a> {
+    pub cd: &'a PreaggCubeDesc,
+    pub rows: &'a [u64],
+    pub entries: &'a [DecodedStreamEntry],
+    pub payload: &'a [u8],
+    pub verified: &'a mut [bool],
+    pub stats: &'a mut SoaDecodeStats,
+    pub decoded_meas_mask: &'a mut u32,
+    pub decoded_bins: &'a mut bool,
+}
+
+impl FactStreams<'_> {
+    fn ensure_meas(&mut self, m: usize, cells: &mut [PreaggCell]) -> Result<(), SiftError> {
+        ensure_aos_meas(
+            self.cd,
+            self.entries,
+            self.payload,
+            self.verified,
+            self.stats,
+            m,
+            self.rows,
+            cells,
+            self.decoded_meas_mask,
+        )
+    }
+    fn ensure_bins(&mut self, cells: &mut [PreaggCell]) -> Result<(), SiftError> {
+        ensure_aos_bins(
+            self.entries,
+            self.payload,
+            self.verified,
+            self.stats,
+            cells,
+            self.decoded_bins,
+        )
+    }
+    fn ensure_meas_flat(
+        &mut self,
+        layout: &AosCellLayout,
+        id_to_idx: &[u8; 256],
+        m: usize,
+        aos_blk: &mut [u8],
+        scratch: &mut DecodeScratch,
+    ) -> Result<(), SiftError> {
+        ensure_aos_meas_flat(
+            self.cd,
+            layout,
+            self.entries,
+            id_to_idx,
+            self.payload,
+            self.verified,
+            self.stats,
+            self.rows.len(),
+            m,
+            self.rows,
+            aos_blk,
+            scratch,
+            self.decoded_meas_mask,
+        )
+    }
+    fn ensure_bins_flat(
+        &mut self,
+        layout: &AosCellLayout,
+        id_to_idx: &[u8; 256],
+        aos_blk: &mut [u8],
+        scratch: &mut DecodeScratch,
+    ) -> Result<(), SiftError> {
+        ensure_aos_bins_flat(
+            layout,
+            self.entries,
+            id_to_idx,
+            self.payload,
+            self.verified,
+            self.stats,
+            self.rows.len(),
+            self.rows,
+            aos_blk,
+            &mut scratch.bm,
+            &mut scratch.tmp,
+            self.decoded_bins,
+        )
+    }
+}
+
+fn read_fact_flags(sp: &mut Span<'_>, has_bins: bool, has_enum: bool) -> Result<u8, SiftError> {
+    let fact_flags = sp.read_u8().ok_or_else(|| corrupt("fact flags"))?;
+    if (fact_flags & !SIFT_SOA_FACT_VALID_MASK) != 0
+        || ((fact_flags & SIFT_SOA_FACT_HAS_BINS) != 0 && !has_bins)
+        || ((fact_flags & SIFT_SOA_FACT_HAS_ENUM) != 0 && !has_enum)
+    {
+        return Err(corrupt("invalid fact_soa flags"));
+    }
+    Ok(fact_flags)
+}
+
 pub(crate) fn unpack_fact_columns(
-    cd: &PreaggCubeDesc,
+    mut streams: FactStreams<'_>,
     data: &[u8],
-    rows: &[u64],
-    entries: &[DecodedStreamEntry],
-    payload: &[u8],
-    verified: &mut [bool],
-    stats: &mut SoaDecodeStats,
     cells: &mut [PreaggCell],
-    decoded_meas_mask: &mut u32,
-    decoded_bins: &mut bool,
 ) -> Result<(), SiftError> {
+    let cd = streams.cd;
+    let rows = streams.rows;
     let n = cells.len();
     if data.is_empty() {
         return Ok(());
@@ -389,13 +477,7 @@ pub(crate) fn unpack_fact_columns(
     let has_enum = (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0;
     let has_enum_nn = (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0;
     let mut sp = Span::new(data);
-    let fact_flags = sp.read_u8().ok_or_else(|| corrupt("fact flags"))?;
-    if (fact_flags & !SIFT_SOA_FACT_VALID_MASK) != 0
-        || ((fact_flags & SIFT_SOA_FACT_HAS_BINS) != 0 && cd.bin_meas == 0)
-        || ((fact_flags & SIFT_SOA_FACT_HAS_ENUM) != 0 && !has_enum)
-    {
-        return Err(corrupt("invalid fact_soa flags"));
-    }
+    let fact_flags = read_fact_flags(&mut sp, cd.bin_meas != 0, has_enum)?;
     let mut fcnt = vec![0u64; n];
     if (fact_flags & SIFT_SOA_FACT_CNT_ALIAS_ROWS) != 0 {
         fcnt.copy_from_slice(rows);
@@ -413,17 +495,7 @@ pub(crate) fn unpack_fact_columns(
             match mode {
                 SIFT_SOA_FACT_MODE_OMIT => {}
                 SIFT_SOA_FACT_MODE_ALIAS_ELEM => {
-                    ensure_aos_meas(
-                        cd,
-                        entries,
-                        payload,
-                        verified,
-                        stats,
-                        m,
-                        rows,
-                        cells,
-                        decoded_meas_mask,
-                    )?;
+                    streams.ensure_meas(m, cells)?;
                     for c in cells.iter_mut() {
                         c.fact_measures[m] = c.measures[m];
                     }
@@ -435,17 +507,7 @@ pub(crate) fn unpack_fact_columns(
                         "fact meas eq_bm",
                         "invalid mixed fact meas mask",
                     )?;
-                    ensure_aos_meas(
-                        cd,
-                        entries,
-                        payload,
-                        verified,
-                        stats,
-                        m,
-                        rows,
-                        cells,
-                        decoded_meas_mask,
-                    )?;
+                    streams.ensure_meas(m, cells)?;
                     let mut pms = vec![PreaggMeasure::default(); ndiff];
                     if !unpack_float_meas(&mut sp, ndiff, None, &mut pms) {
                         return Err(corrupt("invalid mixed fact float meas"));
@@ -477,7 +539,7 @@ pub(crate) fn unpack_fact_columns(
         let (fbins_mode, elide_b) = read_fact_bins_header(&mut sp)?;
         match fbins_mode {
             SIFT_SOA_FACT_MODE_ALIAS_ELEM => {
-                ensure_aos_bins(entries, payload, verified, stats, cells, decoded_bins)?;
+                streams.ensure_bins(cells)?;
                 for c in cells.iter_mut() {
                     c.fact_bins = c.bins;
                 }
@@ -489,7 +551,7 @@ pub(crate) fn unpack_fact_columns(
                     "fact bins eq_bm",
                     "invalid mixed fact bins mask",
                 )?;
-                ensure_aos_bins(entries, payload, verified, stats, cells, decoded_bins)?;
+                streams.ensure_bins(cells)?;
                 for (i, c) in cells.iter_mut().enumerate() {
                     if eq_bm[i] != 0 {
                         c.fact_bins = c.bins;
@@ -623,42 +685,27 @@ fn read_mixed_eq_mask_into(
     Ok(n - neq)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn unpack_fact_columns_flat(
-    cd: &PreaggCubeDesc,
+    streams: FactStreams<'_>,
     layout: &AosCellLayout,
     data: &[u8],
-    n: usize,
-    rows: &[u64],
-    entries: &[DecodedStreamEntry],
     id_to_idx: &[u8; 256],
-    payload: &[u8],
-    verified: &mut [bool],
-    stats: &mut SoaDecodeStats,
     aos_blk: &mut [u8],
     scratch: &mut DecodeScratch,
-    decoded_meas_mask: &mut u32,
-    decoded_bins: &mut bool,
 ) -> Result<(), SiftError> {
     if data.is_empty() {
         return Ok(());
     }
+    let n = streams.rows.len();
     let has_enum = layout.has_enum;
-    let has_enum_nn = layout.has_enum_nn;
     let csize = layout.cell_size;
     let mut sp = Span::new(data);
-    let fact_flags = sp.read_u8().ok_or_else(|| corrupt("fact flags"))?;
-    if (fact_flags & !SIFT_SOA_FACT_VALID_MASK) != 0
-        || ((fact_flags & SIFT_SOA_FACT_HAS_BINS) != 0 && !layout.has_bins)
-        || ((fact_flags & SIFT_SOA_FACT_HAS_ENUM) != 0 && !has_enum)
-    {
-        return Err(corrupt("invalid fact_soa flags"));
-    }
+    let fact_flags = read_fact_flags(&mut sp, layout.has_bins, has_enum)?;
 
     let alias_rows = (fact_flags & SIFT_SOA_FACT_CNT_ALIAS_ROWS) != 0;
     let mut fcnt_owned = core::mem::take(&mut scratch.fcnt);
     let fcnt: &[u64] = if alias_rows {
-        rows
+        streams.rows
     } else {
         if fcnt_owned.len() < n {
             fcnt_owned.resize(n, 0);
@@ -675,23 +722,7 @@ pub(crate) fn unpack_fact_columns_flat(
     }
 
     let res = unpack_fact_body_streams_flat(
-        cd,
-        layout,
-        &mut sp,
-        fact_flags,
-        n,
-        rows,
-        fcnt,
-        entries,
-        id_to_idx,
-        payload,
-        verified,
-        stats,
-        aos_blk,
-        scratch,
-        decoded_meas_mask,
-        decoded_bins,
-        has_enum_nn,
+        streams, layout, &mut sp, fact_flags, fcnt, id_to_idx, aos_blk, scratch,
     );
     scratch.fcnt = fcnt_owned;
     res?;
@@ -702,26 +733,20 @@ pub(crate) fn unpack_fact_columns_flat(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn unpack_fact_body_streams_flat(
-    cd: &PreaggCubeDesc,
+    mut streams: FactStreams<'_>,
     layout: &AosCellLayout,
     sp: &mut Span<'_>,
     fact_flags: u8,
-    n: usize,
-    rows: &[u64],
     fcnt: &[u64],
-    entries: &[DecodedStreamEntry],
     id_to_idx: &[u8; 256],
-    payload: &[u8],
-    verified: &mut [bool],
-    stats: &mut SoaDecodeStats,
     aos_blk: &mut [u8],
     scratch: &mut DecodeScratch,
-    decoded_meas_mask: &mut u32,
-    decoded_bins: &mut bool,
-    has_enum_nn: bool,
 ) -> Result<(), SiftError> {
+    let cd = streams.cd;
+    let rows = streams.rows;
+    let n = rows.len();
+    let has_enum_nn = layout.has_enum_nn;
     let csize = layout.cell_size;
     assert!(aos_blk.len() == n * csize);
     if (fact_flags & SIFT_SOA_FACT_HAS_MEAS) != 0 {
@@ -732,21 +757,7 @@ fn unpack_fact_body_streams_flat(
             match mode {
                 SIFT_SOA_FACT_MODE_OMIT => {}
                 SIFT_SOA_FACT_MODE_ALIAS_ELEM => {
-                    ensure_aos_meas_flat(
-                        cd,
-                        layout,
-                        entries,
-                        id_to_idx,
-                        payload,
-                        verified,
-                        stats,
-                        n,
-                        m,
-                        rows,
-                        aos_blk,
-                        scratch,
-                        decoded_meas_mask,
-                    )?;
+                    streams.ensure_meas_flat(layout, id_to_idx, m, aos_blk, scratch)?;
                     copy_within_cells(aos_blk, csize, src_off, dst_off, PreaggMeasure::WIRE_SIZE);
                 }
                 SIFT_SOA_FACT_MODE_MIXED => {
@@ -759,21 +770,7 @@ fn unpack_fact_body_streams_flat(
                         "invalid mixed fact meas mask",
                     )
                     .and_then(|ndiff| {
-                        ensure_aos_meas_flat(
-                            cd,
-                            layout,
-                            entries,
-                            id_to_idx,
-                            payload,
-                            verified,
-                            stats,
-                            n,
-                            m,
-                            rows,
-                            aos_blk,
-                            scratch,
-                            decoded_meas_mask,
-                        )?;
+                        streams.ensure_meas_flat(layout, id_to_idx, m, aos_blk, scratch)?;
                         scratch.meas.resize(ndiff, PreaggMeasure::default());
                         if !unpack_float_meas_scratch(
                             sp,
@@ -836,20 +833,7 @@ fn unpack_fact_body_streams_flat(
         let fbins_off = layout.fact_bins_off;
         match fbins_mode {
             SIFT_SOA_FACT_MODE_ALIAS_ELEM => {
-                ensure_aos_bins_flat(
-                    layout,
-                    entries,
-                    id_to_idx,
-                    payload,
-                    verified,
-                    stats,
-                    n,
-                    rows,
-                    aos_blk,
-                    &mut scratch.bm,
-                    &mut scratch.tmp,
-                    decoded_bins,
-                )?;
+                streams.ensure_bins_flat(layout, id_to_idx, aos_blk, scratch)?;
                 copy_within_cells(aos_blk, csize, bins_off, fbins_off, PreaggBins::WIRE_SIZE);
             }
             SIFT_SOA_FACT_MODE_MIXED => {
@@ -860,20 +844,7 @@ fn unpack_fact_body_streams_flat(
                     "fact bins eq_bm",
                     "invalid mixed fact bins mask",
                     |sp, eq_bm, ndiff, scratch| {
-                        ensure_aos_bins_flat(
-                            layout,
-                            entries,
-                            id_to_idx,
-                            payload,
-                            verified,
-                            stats,
-                            n,
-                            rows,
-                            aos_blk,
-                            &mut scratch.bm,
-                            &mut scratch.tmp,
-                            decoded_bins,
-                        )?;
+                        streams.ensure_bins_flat(layout, id_to_idx, aos_blk, scratch)?;
                         scratch.tmp.resize(SIFT_PAG_NBINS * ndiff, 0);
                         for b in 0..SIFT_PAG_NBINS {
                             if !get_sub_vec(

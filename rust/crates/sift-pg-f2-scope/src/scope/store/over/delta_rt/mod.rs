@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use crate::host::sift_pin_cache_unpin;
 use crate::scope::store::INVALID_BLOCK_NUMBER;
 use crate::scope::store::caches::CSiftScopeSpan;
@@ -474,7 +473,6 @@ pub(crate) unsafe extern "C" fn slab_owns_any_cb(
     unsafe { *owns_out = sift_f2s_owns_any(p, member, (*p).fkeys, (*p).nfkeys) };
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_added_slab_cached(
     a_ptr: &mut *mut CScopeRowSetFull,
     p_ptr: *mut CScopeParts,

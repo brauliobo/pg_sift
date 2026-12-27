@@ -128,7 +128,6 @@ pub unsafe fn sift_rs_col_route_ambuildempty(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_route_aminsert(
     index: *mut HostRel,
     values: *mut c_void,
@@ -206,7 +205,6 @@ pub unsafe fn sift_rs_col_route_amvacuumcleanup(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_route_amcostestimate(
     root: *mut sift_abi::HostPlannerInfo,
     path: *mut c_void,

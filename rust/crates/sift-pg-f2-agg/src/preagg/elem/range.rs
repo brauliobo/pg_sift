@@ -105,7 +105,6 @@ unsafe fn match_range_span(
         straddle
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn span_cell_matches(
     dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     m_lo: i64,
@@ -155,7 +154,6 @@ pub unsafe fn sift_agg_preagg_month_cell_matches(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_agg_preagg_cell_range_matches(
     dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     cd: *const CSiftPreaggCubeDesc,

@@ -84,7 +84,6 @@ impl_checked_int!(i32, VexprErrKind::Int4OutOfRange);
 impl_checked_int!(i64, VexprErrKind::Int8OutOfRange);
 impl_checked_int!(i128, VexprErrKind::Int8OutOfRange);
 
-#[allow(clippy::too_many_arguments)]
 fn arith_signed<T: CheckedInt>(
     op: VecOpCode,
     a: &[T],
@@ -144,7 +143,6 @@ fn arith_signed<T: CheckedInt>(
 }
 
 /// Checked `i16` (stored in `i32` lanes) arithmetic matching PG `int2*` semantics.
-#[allow(clippy::too_many_arguments)]
 pub fn arith_i16(
     op: VecOpCode,
     a: &[i32],
@@ -200,7 +198,6 @@ pub fn arith_i16(
 }
 
 /// Checked `i32` arithmetic matching PG `int4*` semantics (`INT32_MIN / -1` raises, `INT32_MIN % -1 == 0`).
-#[allow(clippy::too_many_arguments)]
 pub fn arith_i32(
     op: VecOpCode,
     a: &[i32],
@@ -215,7 +212,6 @@ pub fn arith_i32(
 }
 
 /// Checked `i64` / `Num64` arithmetic matching PG `int8*` semantics.
-#[allow(clippy::too_many_arguments)]
 pub fn arith_i64(
     op: VecOpCode,
     a: &[i64],
@@ -337,7 +333,6 @@ impl CheckedFloat for f64 {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn arith_float_generic<F: CheckedFloat>(
     op: VecOpCode,
     a: &[f64],
@@ -397,7 +392,6 @@ fn arith_float_generic<F: CheckedFloat>(
 }
 
 /// Checked `f32` (stored in `f64` lanes with `VEXPR_FLAG_FLOAT4`) arithmetic matching PG `float4*`.
-#[allow(clippy::too_many_arguments)]
 pub fn arith_f32(
     op: VecOpCode,
     a: &[f64],
@@ -412,7 +406,6 @@ pub fn arith_f32(
 }
 
 /// Checked `f64` arithmetic matching PG `float8*` overflow, underflow, and division-by-zero rules.
-#[allow(clippy::too_many_arguments)]
 pub fn arith_f64(
     op: VecOpCode,
     a: &[f64],

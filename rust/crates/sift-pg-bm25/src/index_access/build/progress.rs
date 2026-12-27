@@ -194,7 +194,6 @@ pub(crate) unsafe fn extract_tsort_begin_rs(
     }
 }
 /* ---- Build & Ranges Rust implementations ---- */
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn extract_analyze_source_rs(
     an: *mut c_void,
     len: c_int,
@@ -306,7 +305,6 @@ pub(crate) unsafe fn build_progress_merge_rs(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn build_progress_write_rs(
     scanned: bool,
     is_worker: bool,

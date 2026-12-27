@@ -1,8 +1,7 @@
 use sift_pg_table::host::EngineHost;
 pub(super) static TABLE: EngineHost = EngineHost {
     #[cfg(feature = "host-pg")]
-    #[allow(non_snake_case)]
-    IsolationUsesXactSnapshot: crate::f1::dml::c_prims::IsolationUsesXactSnapshot,
+    isolation_uses_xact_snapshot: crate::f1::dml::c_prims::isolation_uses_xact_snapshot,
     #[cfg(feature = "host-pg")]
     direct_stor_op: crate::f1::dml::stor_direct::direct_stor_op,
     #[cfg(feature = "host-pg")]

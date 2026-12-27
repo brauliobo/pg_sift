@@ -190,7 +190,6 @@ impl Drop for ProbeEnvGuard {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn wr_probe_index_parts_rs(
     rel: *mut HostRel,
     heap: *mut HostRel,

@@ -312,7 +312,6 @@ pub fn plan_needs_hydration_all(entries: &[SiftPartitionEntry]) -> bool {
 
 /// Evaluates whether a manifest `Change` affects only one partition entry and its retired
 /// blocks so it may take the commit combiner fast path (`entry_only` in `combine.c`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub const fn combine_is_entry_only(
     has_owners: bool,

@@ -1,6 +1,5 @@
 use crate::common::CScopeDecl;
 use crate::leaf::cd_exec::*;
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn cds_map_key_now_try(
     rel: *mut sift_abi::HostRel,
     vis_p: *mut c_void,
@@ -277,7 +276,6 @@ pub unsafe fn cds_attach_gb_try(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn cds_point_read_try(
     rel: *mut sift_abi::HostRel,
     vis_p: *mut c_void,

@@ -357,7 +357,6 @@ pub fn run_maint_step<H: MaintStepHost>(
 }
 
 /// Evaluates `sift_f2_maint_note_flushes` over all flushed partition entries (`maint.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn run_note_flushes<FSettle, FLight, FDue, FReqUrg, FReqPlain>(
     entries: &[VacPartInfo],
     l0_threshold: u32,

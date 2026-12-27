@@ -73,7 +73,6 @@ pub(crate) fn follow_host(c: &NameChange<'_>, host: u32, col: &mut String) -> bo
     true
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn follow_ref(
     c: &NameChange<'_>,
     host: u32,
@@ -340,7 +339,6 @@ pub fn rewrite_pairs(
 }
 
 /// Rewrites a parsed `list_lookup` option spec; returns `None` when nothing changed.
-#[allow(clippy::too_many_arguments)]
 pub fn rewrite_list_lookup(
     d: &mut ListLookupItem,
     host: u32,

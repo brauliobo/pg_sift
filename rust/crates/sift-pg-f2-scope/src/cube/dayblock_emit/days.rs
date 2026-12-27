@@ -1,5 +1,4 @@
 use super::*;
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn pack_day_table(
     key_ord: u32,
     dt: *const SiftScopeDayTableC,
@@ -144,7 +143,6 @@ fn month_run_end(dtr: &SiftScopeDayTableC, start: u32) -> (i32, u32) {
         (mid, j)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
     key_ord: u32,
     r: *const SiftKeyRecC,

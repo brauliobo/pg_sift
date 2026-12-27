@@ -7,7 +7,6 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_pg_base::host_result;
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_span_rows(
     p: *mut c_void,
     s: *mut c_void,

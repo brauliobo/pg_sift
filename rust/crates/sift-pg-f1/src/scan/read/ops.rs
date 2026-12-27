@@ -186,7 +186,7 @@ pub unsafe fn sift_rs_col_read_text(
                 *vo.add(k as usize + 1) = sb_len as u64;
             }
             *vec = c;
-            (*vec).store = SIFT_COLS_VAR as c_int;
+            (*vec).store = i32::from(SIFT_COLS_VAR);
             (*vec).codes = ptr::null();
             (*vec).dict = ptr::null();
             (*vec).voff = vo;
@@ -272,7 +272,7 @@ pub unsafe fn sift_rs_col_lane_n(
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
-        let parent = (*(*schema).cols.add(col as usize)).parent as c_int;
+        let parent = i32::from((*(*schema).cols.add(col as usize)).parent);
         if parent < 0 {
             *out = (*cu).v.nrows;
             return SiftStatus::Ok;
@@ -303,7 +303,7 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
             let n = if def.parent < 0 {
                 (*cu).v.nrows
             } else {
-                (*ensure_group(cu, def.parent as c_int, err)?).nelems
+                (*ensure_group(cu, i32::from(def.parent), err)?).nelems
             };
             ptr::write_bytes(info, 0, 1);
             (*info).n = n;

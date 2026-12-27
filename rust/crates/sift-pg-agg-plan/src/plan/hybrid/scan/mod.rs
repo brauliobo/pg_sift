@@ -207,7 +207,6 @@ fn decode_view_cell(
     }
     Ok(Some((io.out[2] as usize, false)))
 }
-#[allow(clippy::too_many_arguments)]
 fn keep_row(
     sh: u64,
     ptr: *mut RustHybState,

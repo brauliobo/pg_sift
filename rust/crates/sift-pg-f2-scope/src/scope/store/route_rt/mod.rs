@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use super::SEC_SCOPE_HDR;
 use super::absorb_rt::sift_pg_f2_store_open;
 use super::caches::sift_cache_limit_bytes;

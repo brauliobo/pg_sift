@@ -112,7 +112,6 @@ fn combine_lane(
     true
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn combine_cell_parts(
     cd: &PreaggCubeDesc,
     dst: &mut PreaggCell,

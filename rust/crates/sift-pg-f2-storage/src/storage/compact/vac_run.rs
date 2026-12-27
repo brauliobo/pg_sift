@@ -235,7 +235,6 @@ impl VacCompactPartHost for PgVcpHost {
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_vac_run_compact_part(
     host_ctx: *mut c_void,
     pctx: *const CW14VacPartCtx,
@@ -290,7 +289,6 @@ pub(crate) unsafe fn sift_rs_vac_run_compact_part(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_vac_fold_high_cd(
     host_ctx: *mut c_void,
     ngens: c_int,
@@ -645,7 +643,6 @@ impl VacTailHost for PgVacMainHost {
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_vac_run_step_body(
     host_ctx: *mut c_void,
     mode: c_int,
@@ -667,7 +664,6 @@ pub(crate) unsafe fn sift_rs_vac_run_step_body(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_vac_clean_and_reloc(
     clean: *const CSiftMaintCleanStamp,
     entries: *const CSiftPartitionEntry,

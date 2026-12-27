@@ -8,7 +8,6 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::{pg_result, pg_rs_call_out};
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_colw_begin(
     wt: *mut c_void,
     seg_gen: u64,

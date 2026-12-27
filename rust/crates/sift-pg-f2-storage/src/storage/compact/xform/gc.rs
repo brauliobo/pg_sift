@@ -348,7 +348,6 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_xform_move_event_full(
     rel: *mut HostRel,
     slot: u32,

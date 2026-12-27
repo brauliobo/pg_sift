@@ -269,7 +269,6 @@ pub unsafe fn sift_f2d_inval_and_cid(inval_out: &mut u64, cid_out: &mut u32) {
     *inval_out = g.u64s[0];
     *cid_out = g.u32s[0];
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
     rel: *mut HostRel,
     inline_entries: *mut *mut c_void,

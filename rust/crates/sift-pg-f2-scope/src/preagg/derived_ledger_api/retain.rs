@@ -15,7 +15,7 @@ use crate::preagg::derived::ledger::{from_wire_epoch, to_wire_epoch};
 use crate::preagg::derived::ops::{SiftExtentC, sift_rs_derived_filter_retained};
 use crate::shared::SiftPartDesc;
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_f2_derived::ledger_ops::{cmp_epoch, epoch_of_part, merge_settled_epochs};
 use sift_f2_derived::record::{SIFT_DERIVED_CONTRIB_GEN_BASE, is_synthetic_gen};
@@ -166,9 +166,9 @@ pub(crate) unsafe fn derived_retain_superseded(
             for k in 0..cur_n {
                 cur_gens.add(k).write((*(*cur).records.add(k)).link.src_gen);
             }
-            let mut b = MaybeUninit::<SiftDerivedRecord>::zeroed();
+            let mut b = SiftDerivedRecord::default();
             for k in 0..prev_n {
-                let br = sift_derived_get(previous, k as c_int, b.as_mut_ptr());
+                let br = sift_derived_get(previous, k as c_int, &raw mut b);
                 prev_gens.add(k).write((*br).link.src_gen);
             }
             let mut nret: c_int = 0;
@@ -195,7 +195,7 @@ pub(crate) unsafe fn derived_retain_superseded(
             });
             for k in 0..nkept {
                 let idx = *indices.add(k as usize);
-                let br = sift_derived_get(previous, idx, b.as_mut_ptr());
+                let br = sift_derived_get(previous, idx, &raw mut b);
                 (*br).link.flags |= SIFT_DERIVED_RETAINED;
                 append_record(build, br, true);
             }
@@ -212,20 +212,20 @@ pub(crate) unsafe fn derived_retain_superseded(
         let mut i: c_int = 0;
         let mut j: c_int = 0;
         let mut out_n: c_int = 0;
-        let mut a = MaybeUninit::<SiftDerivedRecord>::zeroed();
-        let mut b = MaybeUninit::<SiftDerivedRecord>::zeroed();
+        let mut a = SiftDerivedRecord::default();
+        let mut b = SiftDerivedRecord::default();
         let (mut have_a, mut have_b, mut skip_gen) = (false, false, 0u64);
         while i < (*cur).n || have_b || j < (*previous).n {
             if !have_a && i < (*cur).n {
                 sift_spool_read(
                     out_p.records,
-                    a.as_mut_ptr().cast(),
+                    (&raw mut a).cast(),
                     size_of::<SiftDerivedRecord>(),
                 );
                 have_a = true;
             }
             while !have_b && j < (*previous).n {
-                let br = sift_derived_get(previous, j, b.as_mut_ptr());
+                let br = sift_derived_get(previous, j, &raw mut b);
                 j += 1;
                 if !is_synthetic_gen((*br).link.src_gen)
                     && (*br).link.src_gen != skip_gen
@@ -235,20 +235,26 @@ pub(crate) unsafe fn derived_retain_superseded(
                     have_b = true;
                 }
             }
-            if have_a
-                && (!have_b || a.assume_init_ref().link.src_gen <= b.assume_init_ref().link.src_gen)
-            {
-                skip_gen = a.assume_init_ref().link.src_gen;
-                if have_b && b.assume_init_ref().link.src_gen == skip_gen {
+            if have_a && (!have_b || (&a).link.src_gen <= (&b).link.src_gen) {
+                skip_gen = (&a).link.src_gen;
+                if have_b && (&b).link.src_gen == skip_gen {
                     have_b = false;
                 }
-                sift_spool_write(merged, a.as_ptr().cast(), size_of::<SiftDerivedRecord>());
+                sift_spool_write(
+                    merged,
+                    (&raw const a).cast(),
+                    size_of::<SiftDerivedRecord>(),
+                );
                 have_a = false;
                 i += 1;
                 out_n += 1;
             } else if have_b {
-                let br = b.assume_init_ref();
-                sift_spool_write(merged, b.as_ptr().cast(), size_of::<SiftDerivedRecord>());
+                let br = &b;
+                sift_spool_write(
+                    merged,
+                    (&raw const b).cast(),
+                    size_of::<SiftDerivedRecord>(),
+                );
                 if derived_track_payload_gen(build, br.link.derived_gen) {
                     sift_derived_ledger_account_part(cur, br, true);
                 }
@@ -278,9 +284,9 @@ pub(crate) unsafe fn derived_note_prev_tail(
         if (*build).has_missing_prev {
             return;
         }
-        let mut tail = MaybeUninit::<SiftDerivedRecord>::zeroed();
+        let mut tail = SiftDerivedRecord::default();
         while pos < (*previous).n {
-            let tr = sift_derived_get(previous, pos, tail.as_mut_ptr());
+            let tr = sift_derived_get(previous, pos, &raw mut tail);
             pos += 1;
             if is_synthetic_gen((*tr).link.src_gen) {
                 break;

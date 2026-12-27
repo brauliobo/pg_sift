@@ -182,7 +182,6 @@ pub type CdpCollectTryFn = unsafe extern "C" fn(
     h: *const SiftColDeltaEntryHdr,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cdp_visit_page(
     pg: *const c_char,
     rev: bool,
@@ -248,7 +247,6 @@ pub unsafe fn sift_rs_cdp_visit_page(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_decode_head_mask_page(
     page: *const c_char,
     is_dir: bool,

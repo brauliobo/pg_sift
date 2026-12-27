@@ -266,7 +266,6 @@ pub unsafe fn sift_r3_del_grace_visit() {
     let mut r = SiftF2DuReq::default().with_i32s([4]);
     du_fast(2, &mut r);
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_del_pd_append_try(
     rel: *mut HostRel,
     part_id: u64,
@@ -498,7 +497,6 @@ pub(crate) unsafe fn sift_r3_del_l0_lock_range_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_r3_l0_lock_range(rel, part_id, key_lo, key_hi, entry_out.cast(), ok_out) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_del_lf_snapshot_try(
     rel: *mut HostRel,
     part_id: u64,
@@ -599,7 +597,6 @@ pub(crate) unsafe fn sift_r3_del_derived_req_try(
         .p(0, rel);
     unsafe { du_op(1, &mut r, err) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_del_pend_settle_try(
     rel: *mut HostRel,
     part_id: u64,
@@ -633,7 +630,6 @@ pub(crate) unsafe fn sift_r3_del_pend_settle_try(
     }
     st
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_del_pend_chain_try(
     rel: *mut HostRel,
     part_id: u64,
@@ -669,7 +665,6 @@ pub(crate) unsafe fn sift_r3_del_pend_chain_try(
     }
     st
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_del_pend_release_trimmed_try(
     rel: *mut HostRel,
     part_id: u64,

@@ -597,7 +597,6 @@ pub(crate) unsafe fn pin_begin_impl(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn attach_preagg_gran_sink(
     s: *mut CAggScan,
     scan: *mut c_void,

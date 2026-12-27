@@ -60,7 +60,6 @@ pub(crate) unsafe extern "C" fn rdr_vis_pg_cb(arg: *mut c_void, blk: u32, om: *m
         tbl_pg_val(t.rel, || filter_page_vers_rs(t.rel, &t.ss, blk, om, false))
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn rdr_wide_read_rs(
     t: &mut SiftF1TblRs,
     leaf: usize,

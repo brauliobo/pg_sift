@@ -41,7 +41,6 @@ pub struct CHybXidOut {
 }
 const _: () = assert!(core::mem::size_of::<CSiftTimeStride>() == 16);
 const _: () = assert!(core::mem::size_of::<CSiftChunkRef>() == 16);
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_hyb_choose_splits(
     nkey_cols: u8,
     lead_kind: u8,
@@ -104,7 +103,6 @@ pub unsafe fn sift_compact_hybrid_parts_disjoint(
 pub(crate) fn sift_rs_hyb_should_freeze(gd_flags: u32, has_hc: bool, xid_status: c_int) -> bool {
     hybrid_pass_should_freeze(gd_flags, has_hc, xid_status)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_hyb_fill_plan(
     dir: *const CGranuleDesc,
     ng: u32,
@@ -146,7 +144,6 @@ pub(crate) unsafe fn sift_rs_hyb_fill_plan(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_hyb_match_rew_lineage(
     items: *const CSiftHybClassItem,
     total: u32,

@@ -29,7 +29,7 @@ use crate::planner_maintenance::pg_syms::{
     create_empty_pathtarget, exprCollation, get_atttypetypmodcoll, get_func_name,
     get_func_namespace, get_namespace_oid, get_opfamily_member, get_tablespace_page_costs,
     get_typlenbyval, index_close, index_open, lappend, list_append_unique, list_concat,
-    list_concat_copy, list_copy, make_opclause, makeConst, makeTargetEntry, makeVar,
+    list_concat_copy, list_copy, make_const, make_opclause, makeTargetEntry, makeVar,
     mark_partial_aggref, palloc0, pg_detoast_datum_packed, pg_try, pull_var_clause, set_opfuncid,
     set_pathtarget_cost_width, sift_agg_semi_paths, sift_relid_is_sift_table,
 };
@@ -89,7 +89,7 @@ pub(super) fn opclause_sel(
         let (mut tl, mut bv) = (0i16, false);
         get_typlenbyval(val_type, &mut tl, &mut bv);
         let var = makeVar(rel_relid, attno, typid, typmod, coll, 0);
-        let cst = makeConst(val_type, -1, coll, c_int::from(tl), val_datum, false, bv);
+        let cst = make_const(val_type, -1, coll, c_int::from(tl), val_datum, false, bv);
         let cl = make_opclause(opno, BOOLOID, false, var.cast(), cst, 0, coll);
         set_opfuncid(cl);
         clause_selectivity(rt, cl, rel_relid, pg_layout().join_inner, ptr::null_mut())
@@ -168,7 +168,7 @@ pub(super) fn build_text_array(
     }
     pg_try(|| unsafe {
         let arr = construct_array(ts, n as c_int, TEXTOID, -1, false, b'i' as c_char);
-        makeConst(TEXTARRAYOID, -1, coll, -1, arr as usize, false, false)
+        make_const(TEXTARRAYOID, -1, coll, -1, arr as usize, false, false)
     })
 }
 
@@ -202,8 +202,8 @@ pub(super) fn amcost_est(
         );
         let mut other = false;
         if !out && ii_inf.nkeys > 1 {
-            let mut have = SiftAnalyzerConfig::zeroed();
-            let mut dflt = SiftAnalyzerConfig::zeroed();
+            let mut have = SiftAnalyzerConfig::default();
+            let mut dflt = SiftAnalyzerConfig::default();
             let mut eb = SiftErrBuf::default();
             check_st(pg_analyzer_cfg_from_index(idx, &mut have, &mut eb), &eb);
             sift_analyzer_config_set_synthetic(

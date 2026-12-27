@@ -576,7 +576,6 @@ pub unsafe fn sift_rs_star_radix_fit(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn load_dim_slot(
     dim: &CSiftStarDim,
     col: usize,

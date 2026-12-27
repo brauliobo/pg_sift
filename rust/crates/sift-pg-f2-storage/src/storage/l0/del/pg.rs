@@ -36,7 +36,7 @@ fn pd_set_chain_pages(flags: u16, pages: c_int) -> u16 {
 }
 #[inline]
 fn pd_chain_pages(flags: u16) -> c_int {
-    ((flags & SIFT_PEND_DEL_PAGES_MASK) >> SIFT_PEND_DEL_PAGES_SHIFT) as c_int
+    i32::from((flags & SIFT_PEND_DEL_PAGES_MASK) >> SIFT_PEND_DEL_PAGES_SHIFT)
 }
 #[inline]
 pub(super) unsafe fn pd_hdr(page: *const u8) -> &'static CPendDelPageData {
@@ -60,7 +60,7 @@ unsafe fn pd_put(
         let count = if rec.is_new != 0 {
             0
         } else {
-            pd_hdr(page).nrecs as c_int
+            i32::from(pd_hdr(page).nrecs)
         };
         let mut held: c_int = 0;
         let take = sift_pd_encode(
@@ -91,7 +91,7 @@ unsafe fn pd_room(page: *const u8, recs: *const CPendDelRec, n: c_int, waiting: 
             recs,
             n,
             (SIFT_PEND_DEL_CAP as c_int) - pd_held(page),
-            hdr.nrecs as c_int,
+            i32::from(hdr.nrecs),
             ptr::null_mut(),
             &mut held,
         )
@@ -383,7 +383,6 @@ pub(crate) unsafe fn pend_del_place_inner(
     du_op_res(2, &mut r)?;
     Ok(r.p[4].cast())
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn write_new_pages_inner(
     rel: *mut sift_abi::HostRel,
     part_id: u32,

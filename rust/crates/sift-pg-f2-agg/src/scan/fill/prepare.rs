@@ -195,7 +195,6 @@ pub(crate) unsafe fn pipe_raises_impl(
         (*s).bs.all_active = left == n as u32;
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn fold_prepare_impl(
     s: *mut CAggScan,
     views: *const CColView,

@@ -573,7 +573,6 @@ fn flush_fact_accs(
 
 /// Applies Format 2.4 row-delta corrections directly to a serialized `PAG2`
 /// section (`sift_preagg_apply_corrections` in `src/col/f2/preagg/corr_apply.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn apply_corrections_section(
     pa_data: &[u8],
     group_leaf: i32,

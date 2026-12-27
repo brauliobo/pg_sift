@@ -102,7 +102,6 @@ pub unsafe extern "C" fn sift_part_wide_extents(
         pg_free(g);
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_drop_wide_extents(
     rel: *mut sift_abi::HostRel,
     store: *mut CSiftF2Store,

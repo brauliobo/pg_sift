@@ -327,7 +327,7 @@ pub(crate) unsafe fn net_unit(
         if (clen + elen) == 0 || !xb.is_null() {
             return Ok(false);
         }
-        let mut v: SiftCUnitViewC = core::mem::zeroed();
+        let mut v = SiftCUnitViewC::default();
         if !sift_cunit_parse(rec, len, s.schema, &mut v) || v.nrows != r.nrows {
             return Err(seg_corrupt(format!(
                 "Unit {u} (SB {}) does not parse.",

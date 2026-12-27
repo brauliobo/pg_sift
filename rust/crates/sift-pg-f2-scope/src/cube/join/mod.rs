@@ -310,7 +310,6 @@ pub unsafe fn sift_rs_f2a_join_node_refs(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
     st: *mut SiftEmitStreamState,
     m: *const SiftScopeMetaC,

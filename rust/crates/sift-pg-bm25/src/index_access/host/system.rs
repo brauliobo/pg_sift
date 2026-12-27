@@ -591,7 +591,6 @@ pub(crate) fn bm25a_ts_dict_count_try(cfg: u32, tok_type: c_int) -> Result<c_int
     }?;
     Ok(a.i[1] as c_int)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_ts_dict_lexize_try(
     cfg: u32,
     tok_type: c_int,

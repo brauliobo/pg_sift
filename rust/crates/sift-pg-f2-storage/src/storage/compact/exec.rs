@@ -90,7 +90,6 @@ pub fn sift_rs_compact_filter_row_cls(
         FilterRowOutcome::Drop { .. } => 3,
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_par_collect_slot_outputs(
     slots_base: *const u8,
     slot_stride: usize,

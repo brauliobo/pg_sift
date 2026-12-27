@@ -159,7 +159,6 @@ pub fn dict_pair_lookup_batch(
 
 /// Commits probed `mmatch` results into `pair_ht` and scatters matches into `match_out`
 /// (`pg_dict_spine.c:resolve_2key_matches` phase 2).
-#[allow(clippy::too_many_arguments)]
 pub fn dict_pair_finish_batch(
     mmatch: &[u32],
     unique_keys: bool,

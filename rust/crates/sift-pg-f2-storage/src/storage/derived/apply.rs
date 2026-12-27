@@ -100,7 +100,6 @@ unsafe fn sift_r3_derived_spool_write_try(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_derived_apply_carried_disp(
     disp: c_int,
     ops: *const c_void,

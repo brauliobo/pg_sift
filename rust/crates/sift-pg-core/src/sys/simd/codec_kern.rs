@@ -134,7 +134,6 @@ pub(crate) unsafe fn call_pack32(
         );
     }
 }
-#[allow(clippy::too_many_arguments)]
 #[inline(always)]
 pub(crate) unsafe fn call_stats_delta(
     v: *const i64,

@@ -800,7 +800,6 @@ pub unsafe fn sift_rs_gjoin_probe(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn spill_get_next(
     set: *mut c_void,
     part: u32,

@@ -381,7 +381,6 @@ pub struct LineageGranInput {
 }
 
 /// Builds a complete `SEC_COMPACT_LINEAGE` wire section (`build_lineage_core` in `lineage.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn build_lineage_section_wire(
     srcs: &[LineageSrcInput],
     dicts: &[LineageDictInput<'_>],

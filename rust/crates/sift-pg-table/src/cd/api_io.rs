@@ -236,7 +236,6 @@ pub unsafe fn sift_col_delta_gc(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_col_delta_fold_gens(
     r: *mut c_void,
     e: *const c_void,

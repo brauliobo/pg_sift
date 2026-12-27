@@ -213,7 +213,6 @@ pub(super) fn shuffled_rows(rows: usize, mut seed: u64) -> Vec<usize> {
     }
     o
 }
-#[allow(clippy::too_many_arguments)]
 fn vec_row_ok(
     gi: &[i64],
     gf: &[f64],

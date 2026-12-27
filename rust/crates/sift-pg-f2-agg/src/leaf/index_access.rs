@@ -387,7 +387,6 @@ pub unsafe fn sift_f2as_pg_view_datum_idx(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2as_pg_ord_scan_slab(
     rel: *mut HostRel,
     s: *mut HostF2Scan,

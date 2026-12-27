@@ -235,7 +235,6 @@ pub(crate) unsafe fn sift_tier_list_close(be: *mut CTierBackend, page: *mut CTie
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tier_file_put(
     be: *mut CTierBackend,
     key: *const c_char,

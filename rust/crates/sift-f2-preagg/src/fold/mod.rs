@@ -257,7 +257,6 @@ impl GranFoldAcc {
         nvals != 0 || row_dim || self.empty_group()
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn fold_row<H: Host>(
         &mut self,
         host: &H,

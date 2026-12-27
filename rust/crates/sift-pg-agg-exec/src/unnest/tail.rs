@@ -312,7 +312,6 @@ pub unsafe fn sift_rs_un_ext_elem_slots(x: *const CSiftAggExt) -> u64 {
     }
     mask
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_cells_classify_key(
     k: *const CSiftAggCol,
     allow_month: bool,

@@ -1,4 +1,3 @@
-#![allow(unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::inlines::{host_op, new_node, read_fields};
 use crate::plan::host::{invoke, pg};

@@ -242,7 +242,6 @@ pub(crate) unsafe fn raise_row_impl(
         );
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn fill_col_impl(
     s: *mut CAggScan,
     c: *mut CAggCol,

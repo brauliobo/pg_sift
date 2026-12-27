@@ -245,7 +245,6 @@ pub(crate) unsafe fn sift_pg_zones_or_and_ranges(
     let mut ro = leaf::preaggregate::AggRangesOf::new(clause.cast_mut(), params, in_p, set_out);
     unsafe { ro.call(err) == SiftStatus::Ok && ro.flag0 }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_card_op(
     op: c_int,
     rel: *mut HostRel,
@@ -354,7 +353,6 @@ pub(crate) unsafe fn sift_pg_card_op(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_src_store_op(
     op: c_int,
     a0: *mut c_void,

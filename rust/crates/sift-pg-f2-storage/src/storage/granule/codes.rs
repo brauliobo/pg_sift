@@ -48,7 +48,6 @@ pub unsafe extern "C" fn sift_granule_part_dict(
         ptr::null()
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_chunk_open_dict_codes(
     v: *const CGranuleView,
     col: c_int,
@@ -152,7 +151,6 @@ unsafe fn open_dict_codes_chunk(
         Ok(Some((c.assume_init_mut(), blob, blob_len)))
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_str_codes_cap(
     v: *const CGranuleView,
     col: c_int,
@@ -225,7 +223,6 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_str_codes_runs(
     v: *const CGranuleView,
     col: c_int,
@@ -362,7 +359,6 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_point_str(
     v: *const CGranuleView,
     col: c_int,
@@ -394,7 +390,6 @@ pub unsafe fn sift_rs_granule_point_str(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_point_strs(
     v: *const CGranuleView,
     col: c_int,
@@ -496,7 +491,6 @@ pub unsafe fn sift_rs_granule_point_strs(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_point_str_codes(
     v: *const CGranuleView,
     col: c_int,
@@ -600,7 +594,6 @@ pub unsafe fn sift_rs_granule_frame_ref(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_frame_str(
     v: *const CGranuleView,
     col: c_int,

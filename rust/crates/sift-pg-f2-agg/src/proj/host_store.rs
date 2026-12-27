@@ -74,12 +74,14 @@ pub(crate) unsafe fn sift_r3_rs_agg_host_scan_rest(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _res: bool = 'body: {
-            sift_r3_pg_host_assert_plan_hydrated(plan, err);
-            if err_failed(err) {
-                break 'body false;
-            }
-            let heap: *mut HostRel = (*h.cast::<crate::preagg::core::abi::CSiftAggProjHost>()).heap;
+        sift_r3_pg_host_assert_plan_hydrated(plan, err);
+        if err_failed(err) {
+            return finish_out(out, err, false);
+        }
+        let heap: *mut HostRel = (*h.cast::<crate::preagg::core::abi::CSiftAggProjHost>()).heap;
+        finish_out(
+            out,
+            err,
             if !heap.is_null() {
                 sift_r3_pg_host_scan_rest_col(
                     h, plan, skip, nskip, leaves, nleaves, fn_cb, arg, err,
@@ -88,9 +90,8 @@ pub(crate) unsafe fn sift_r3_rs_agg_host_scan_rest(
                 sift_r3_pg_host_scan_rest_table(
                     h, plan, skip, nskip, leaves, nleaves, fn_cb, arg, err,
                 )
-            }
-        };
-        finish_out(out, err, _res)
+            },
+        )
     }
 }
 pub(crate) unsafe fn sift_r3_rs_f2_store_par_plan(
@@ -112,16 +113,16 @@ pub(crate) unsafe fn sift_r3_rs_f2_store_par_stream(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _res: usize = 'body: {
-            let possible: bool = (*s
-                .cast::<sift_pg_f2_storage::storage::store::types_scan::CSiftStoreScan>())
-            .possible;
-            if !possible {
-                break 'body 0;
-            }
-            sift_r3_pg_store_par_stream(s, bytes, emit, arg, err)
-        };
-        finish_out(out, err, _res)
+        let possible: bool =
+            (*s.cast::<sift_pg_f2_storage::storage::store::types_scan::CSiftStoreScan>()).possible;
+        if !possible {
+            return finish_out(out, err, 0);
+        }
+        finish_out(
+            out,
+            err,
+            sift_r3_pg_store_par_stream(s, bytes, emit, arg, err),
+        )
     }
 }
 pub unsafe fn sift_r3_rs_f2_store_compile_quals(
@@ -146,12 +147,10 @@ pub unsafe fn sift_r3_rs_f2_store_bind_quals(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        'body: {
-            if (*q).nrt == 0 {
-                break 'body;
-            }
-            sift_r3_pg_store_bind_quals(rel, store, q, econtext, err);
-        };
+        if (*q).nrt == 0 {
+            return err_status(err);
+        }
+        sift_r3_pg_store_bind_quals(rel, store, q, econtext, err);
         err_status(err)
     }
 }

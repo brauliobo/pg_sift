@@ -34,7 +34,7 @@ use sift_pg_core::sys::runtime::spool::{
 const UNITS_ARENA_MAX_BYTES: usize = 1024 * 1024;
 const UNIT_ZONE_SIZE: usize = 56;
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 struct UnitRecHdr {
     start: u32,
     known: u32,
@@ -78,6 +78,7 @@ struct UMember {
     end: u64,
 }
 #[repr(C)]
+#[derive(Debug)]
 pub struct CSiftAggParReader {
     refs: *mut c_void,
     dead: *mut c_void,

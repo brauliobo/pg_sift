@@ -87,7 +87,6 @@ pub(crate) unsafe fn sift_f2s_fuse_parts_gen_map(
         });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_fuse_srcs_open(
     h: *const c_void,
     s: i32,
@@ -466,7 +465,6 @@ pub(crate) unsafe fn sift_f2s_write_object(
         ret_val
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_publish_borrowed_object(
     storage: *const c_void,
     ord: i32,

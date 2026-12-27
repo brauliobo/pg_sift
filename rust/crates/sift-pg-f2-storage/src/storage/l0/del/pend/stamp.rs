@@ -283,7 +283,7 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
             || next_blk != s.tail_next_blk
             || nrecs < s.tail_nrecs
             || held < s.tail_held
-            || nprefix < s.tail_nrecs as c_int
+            || nprefix < i32::from(s.tail_nrecs)
         {
             *out_ok = false;
             return Ok(());
@@ -300,7 +300,7 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
             ptr::null_mut(),
             true,
         )?;
-        if decoded != nrecs as c_int {
+        if decoded != i32::from(nrecs) {
             *out_ok = false;
             return Ok(());
         }
@@ -320,7 +320,7 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
         }
         if nrecs > s.tail_nrecs {
             *suffix = tmp.add(s.tail_nrecs as usize);
-            *nsuffix = (nrecs - s.tail_nrecs) as c_int;
+            *nsuffix = i32::from(nrecs - s.tail_nrecs);
         }
         *out_ok = true;
         Ok(())
@@ -376,7 +376,7 @@ pub unsafe fn sift_r3_pend_del_settleable(
             if !ok {
                 break;
             }
-            nrecs += pd.nrecs as c_int;
+            nrecs += i32::from(pd.nrecs);
             k += 1;
         }
         *nrecs_out = nrecs;

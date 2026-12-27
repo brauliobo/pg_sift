@@ -137,7 +137,6 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2pg_two_derived_meta(
     drel: *mut c_void,
     meta_out: *mut c_void,
@@ -412,7 +411,6 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
     }
     !(ex.flag0 && (ps.is_null() || !has_item))
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
     ctx: *const CTwoPreaggCtx,
     is_jx: bool,
@@ -606,7 +604,6 @@ pub(crate) unsafe fn sift_f2pg_two_eval_expr(
         d
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2pg_two_slot_op(
     ctx: *mut CTwoPreaggCtx,
     op: c_int,

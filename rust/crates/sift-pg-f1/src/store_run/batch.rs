@@ -681,7 +681,6 @@ pub unsafe extern "C" fn sift_rs_f1_next(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_src_fetch(
     base: *mut c_void,
     tag: u64,

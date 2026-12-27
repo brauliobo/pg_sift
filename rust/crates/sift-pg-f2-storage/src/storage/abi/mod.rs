@@ -46,44 +46,8 @@ pub struct SiftSpan {
     pub ptr: *const u8,
     pub len: usize,
 }
-/// C-ABI mirror of `SiftPartDesc` in `src/core/f2/meta.h` (312 bytes).
 #[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftPartDesc {
-    pub part_gen: u64,
-    pub level: u8,
-    pub ext_flags: u8,
-    pub flags: u16,
-    pub header_blk: u32,
-    pub dv_blk: u32,
-    pub dv_nblocks: u32,
-    pub dv_gen: u64,
-    pub min_xid: u64,
-    pub max_xid: u64,
-    pub dv_max_xid: u64,
-    pub nrows: u64,
-    pub ndead: u64,
-    pub nbytes: u64,
-    pub key_lo: [u8; SIFT_BOUND_BYTES],
-    pub key_hi: [u8; SIFT_BOUND_BYTES],
-    pub time_min: [i64; SIFT_MANIFEST_TIME_COLS],
-    pub time_max: [i64; SIFT_MANIFEST_TIME_COLS],
-    pub tid_min: u64,
-    pub tid_max: u64,
-    pub col_delta_blk: u32,
-    pub col_delta_nblocks: u32,
-    pub col_delta_gen: u64,
-    pub ngranules: u32,
-    pub section_flags: u32,
-    pub dv_nrows: u64,
-    pub dv_time_min: i64,
-    pub dv_time_max: i64,
-    pub variant_exact_mask: u64,
-    pub member_min: i64,
-    pub member_max: i64,
-    pub member_bloom: [u64; 4],
-}
+pub type SiftPartDesc = sift_f2_derived::PartDesc;
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<SiftPartDesc>() == 312);
 /// C-ABI mirror of `SiftPartitionEntry` in `src/core/f2/meta.h` (192 bytes).

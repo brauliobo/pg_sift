@@ -19,7 +19,6 @@ use crate::f2::preagg::derived_ledger_api::dir::sift_derived_previous;
 use crate::f2::preagg::derived_ledger_api::sift_derived_get;
 use crate::host::host_alloc_bytes;
 use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub(crate) unsafe fn derived_reclaim_due(index: *mut sift_abi::HostRel) -> bool {
@@ -107,7 +106,7 @@ unsafe fn derived_tail_pinned(
     cut: u32,
 ) -> bool {
     unsafe {
-        let mut previous = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+        let mut previous = SiftDerivedLedger::default();
         sift_derived_previous(index, meta, &mut previous);
         let pn = previous.n;
         let (rgens, rhdrs, cidx) = if pn > 0 {
@@ -115,9 +114,9 @@ unsafe fn derived_tail_pinned(
             let rg = host_alloc_bytes(n * size_of::<u64>(), false).cast::<u64>();
             let rh = host_alloc_bytes(n * size_of::<u32>(), false).cast::<u32>();
             let ci = host_alloc_bytes(n * size_of::<c_int>(), false).cast::<c_int>();
-            let mut r = MaybeUninit::<SiftDerivedRecord>::zeroed();
+            let mut r = SiftDerivedRecord::default();
             for i in 0..pn {
-                let rec = sift_derived_get(&previous, i, r.as_mut_ptr());
+                let rec = sift_derived_get(&previous, i, &raw mut r);
                 rg.add(i as usize).write((*rec).link.derived_gen);
                 rh.add(i as usize).write((*rec).part.header_blk);
             }
@@ -137,12 +136,12 @@ unsafe fn derived_tail_pinned(
             cidx,
             &mut ncheck,
         );
-        let mut r = MaybeUninit::<SiftDerivedRecord>::zeroed();
+        let mut r = SiftDerivedRecord::default();
         for k in 0..ncheck {
             if pinned {
                 break;
             }
-            let rec = sift_derived_get(&previous, *cidx.add(k as usize), r.as_mut_ptr());
+            let rec = sift_derived_get(&previous, *cidx.add(k as usize), &raw mut r);
             let p = sift_host_derived_open_part_rec(index, rec);
             pinned = sift_derived_part_touches_tail(p, cut, ptr::null_mut());
         }

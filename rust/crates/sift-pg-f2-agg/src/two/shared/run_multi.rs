@@ -379,41 +379,38 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                         part_cx: part_mem.root_cx,
                     });
                     let mut n_init = 0usize;
-                    let cohort_stored: *mut c_void;
-                    let mut run_ok = true;
-                    'body: {
-                        let mut vetos: Vec<*const c_void> = Vec::with_capacity(n);
-                        for i in 0..n {
-                            vetos.push(
-                                (*(*arms.add(i)).inner_spec.cast::<CSiftAggSpec>())
-                                    .derived_list_veto
-                                    as *const c_void,
-                            );
-                        }
-                        let a0_ispec = &*(*arms).inner_spec.cast::<CSiftAggSpec>();
-                        let gleaf = if a0_ispec.ext.is_null() {
-                            -1
-                        } else {
-                            (*a0_ispec.ext).elem.group_leaf
-                        };
-                        sift_f2pg_two_mcxt_switch(sh_cx);
-                        cohort_stored = sift_f2pg_two_stored_open_shared(
-                            heap.cast(),
-                            if !index.is_null() {
-                                index.cast()
-                            } else {
-                                heap.cast()
-                            },
-                            a0_ispec.fact_quals,
-                            gleaf,
-                            vetos.as_ptr(),
-                            narms,
-                            err,
+                    let mut vetos: Vec<*const c_void> = Vec::with_capacity(n);
+                    for i in 0..n {
+                        vetos.push(
+                            (*(*arms.add(i)).inner_spec.cast::<CSiftAggSpec>()).derived_list_veto
+                                as *const c_void,
                         );
-                        sift_f2pg_two_mcxt_switch(caller_cx);
+                    }
+                    let a0_ispec = &*(*arms).inner_spec.cast::<CSiftAggSpec>();
+                    let gleaf = if a0_ispec.ext.is_null() {
+                        -1
+                    } else {
+                        (*a0_ispec.ext).elem.group_leaf
+                    };
+                    sift_f2pg_two_mcxt_switch(sh_cx);
+                    let cohort_stored = sift_f2pg_two_stored_open_shared(
+                        heap.cast(),
+                        if !index.is_null() {
+                            index.cast()
+                        } else {
+                            heap.cast()
+                        },
+                        a0_ispec.fact_quals,
+                        gleaf,
+                        vetos.as_ptr(),
+                        narms,
+                        err,
+                    );
+                    sift_f2pg_two_mcxt_switch(caller_cx);
+                    let run_ok = (|| {
+                        let mut run_ok = true;
                         if err_failed(err) {
-                            run_ok = false;
-                            break 'body;
+                            return false;
                         }
                         let sh_raw = (&mut *sh as *mut TwoSharedScanState).cast::<c_void>();
                         for i in 0..n {
@@ -454,8 +451,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                                 err,
                             );
                             if err_failed(err) || !init_ok {
-                                run_ok = false;
-                                break 'body;
+                                return false;
                             }
                             (*ctxs.add(i)).allow_partial_month = false;
                             n_init = i + 1;
@@ -493,7 +489,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                             let a0 = &mut *arms;
                             run_ok = two_preagg_pull(&mut *ctxs, snap, &mut a0.used_fallback, err);
                             if err_failed(err) {
-                                break 'body;
+                                return false;
                             }
                             if run_ok {
                                 a0.handled = true;
@@ -524,12 +520,11 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                                     err,
                                 );
                                 if err_failed(err) {
-                                    break 'body;
+                                    return false;
                                 }
                             }
                             if sh.lead_idx < 0 {
-                                run_ok = false;
-                                break 'body;
+                                return false;
                             }
                             let mut lead = (*ctxs.add(sh.lead_idx as usize)).u;
                             let smap = sift_f2pg_two_mcxt_alloc(
@@ -543,7 +538,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                             let slab_shared =
                                 sift_f2pg_two_mcxt_alloc(sh_cx, n, 0, true, err).cast::<bool>();
                             if err_failed(err) {
-                                break 'body;
+                                return false;
                             }
                             let mut active_stored: *mut sift_abi::PgList = ptr::null_mut();
                             for i in 0..n {
@@ -571,7 +566,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                                             err,
                                         );
                                         if err_failed(err) {
-                                            break 'body;
+                                            return false;
                                         }
                                     }
                                 }
@@ -598,15 +593,14 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                                 );
                                 (*lead).ps.plan = plan;
                                 if err_failed(err) {
-                                    break 'body;
+                                    return false;
                                 }
                             }
                             if sh.bailed_all {
                                 for i in 0..n {
                                     (*arms.add(i)).bailed = true;
                                 }
-                                run_ok = false;
-                                break 'body;
+                                return false;
                             }
                             let pull_idx = sh.lead_idx;
                             lead = (*ctxs.add(pull_idx as usize)).u;
@@ -652,7 +646,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                                     err,
                                 );
                                 if err_failed(err) {
-                                    break 'body;
+                                    return false;
                                 }
                                 if shared_can_bail(
                                     ctxs,
@@ -682,7 +676,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                                         err,
                                     );
                                     if err_failed(err) {
-                                        break 'body;
+                                        return false;
                                     }
                                 }
                                 if b.part.is_null() {
@@ -697,7 +691,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                                     err,
                                 );
                                 if err_failed(err) {
-                                    break 'body;
+                                    return false;
                                 }
                                 if b.part.is_null() {
                                     let _ = sift_r3_rs_two_fanout_slab_batch(
@@ -711,12 +705,12 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                                         err,
                                     );
                                     if err_failed(err) {
-                                        break 'body;
+                                        return false;
                                     }
                                 }
                             }
                             if err_failed(err) {
-                                break 'body;
+                                return false;
                             }
                             if run_ok && sh.bailed_all {
                                 let _ = sift_rs_unnest_pull_end(lead.cast::<c_void>(), err);
@@ -728,11 +722,11 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                             if run_ok {
                                 two_preagg_shared_flush_all(sh_raw, err);
                                 if err_failed(err) {
-                                    break 'body;
+                                    return false;
                                 }
                                 let _ = sift_rs_unnest_pull_end(lead.cast::<c_void>(), err);
                                 if err_failed(err) {
-                                    break 'body;
+                                    return false;
                                 }
                                 if sh.deferred_stream {
                                     if !(*sh.cov).any_covered && (*sh.cov).any_uncovered {
@@ -806,7 +800,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                                                     err,
                                                 );
                                                 if err_failed(err) {
-                                                    break 'body;
+                                                    return false;
                                                 }
                                             }
                                             a.used_fallback = true;
@@ -816,19 +810,20 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                                                 err,
                                             );
                                             if err_failed(err) {
-                                                break 'body;
+                                                return false;
                                             }
                                         }
                                         let _ = sift_rs_unnest_pull_end(u.cast::<c_void>(), err);
                                         if err_failed(err) {
-                                            break 'body;
+                                            return false;
                                         }
                                     }
                                     (*arms.add(i)).handled = true;
                                 }
                             }
                         }
-                    }
+                        run_ok
+                    })();
                     sift_f2pg_two_mcxt_switch(caller_cx);
                     let mut cl_eb = SiftErrBuf::uninit_header();
                     let cl_err = if err_failed(err) {

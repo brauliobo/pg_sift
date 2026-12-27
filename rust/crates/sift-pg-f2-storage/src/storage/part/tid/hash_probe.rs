@@ -1,5 +1,4 @@
 use super::*;
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_tid_hash_find(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -108,7 +107,6 @@ pub unsafe fn sift_rs_tid_hash_find(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_tid_hash_probe(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -166,7 +164,6 @@ pub unsafe fn sift_rs_tid_hash_probe(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_tid_dir_granules(
     rel: *mut sift_abi::HostRel,
     pin: *mut c_void,

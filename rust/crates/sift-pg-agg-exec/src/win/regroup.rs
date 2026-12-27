@@ -39,7 +39,6 @@ pub unsafe fn sift_rs_win_rg_fits(
     };
     regroup_fits(ts, n_part.max(0) as usize, rows, groups, keep, max_bytes)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_win_rg_new(
     types: *const u32,
     ncols: c_int,
@@ -88,7 +87,6 @@ pub unsafe extern "C" fn sift_rs_win_rg_drop(p: *mut c_void) {
         drop(unsafe { Box::from_raw(p.cast::<WinRegroup>()) });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_win_rg_push_row(
     p: *mut WinRegroup,
     tag: u64,
@@ -243,7 +241,6 @@ pub unsafe fn sift_rs_win_rg_spill_peers(
     let np = rg.n_part;
     rg.advance_spill_peers(&cols[..np], m_u, opart_s);
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_win_rg_seal_vec(
     data: *mut c_void,
     ostate: *const u8,

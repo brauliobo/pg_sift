@@ -40,7 +40,6 @@ pub const fn pair_resid_slot_plan(
 }
 
 /// Combines query-level flags to decide whether join planning requires a blocking node above.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn pair_need_block(
     has_limit: bool,

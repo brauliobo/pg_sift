@@ -505,7 +505,6 @@ fn need_met(xt: &crate::shared::CSiftAggXTest, yes: bool, known: bool) -> bool {
             !yes
         }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn heap_flags(
     u: &mut CUnRun,
     row: u32,
@@ -572,7 +571,7 @@ unsafe fn heap_flags(
                     err,
                 ));
                 valid[k][c] = u64::from(ok_v);
-                let mut ov: CSiftVec = core::mem::zeroed();
+                let mut ov = CSiftVec::default();
                 ov.data = if t == UN_OID_FLOAT8 {
                     (&raw mut cell_f[k][c]).cast()
                 } else {

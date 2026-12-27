@@ -427,7 +427,6 @@ pub unsafe fn sift_tier_lock_part(rel: *mut HostRel, part_id: u64) {
 pub unsafe fn sift_tier_unlock_part(rel: *mut HostRel, part_id: u64) {
     unsafe { sift_f2d_part_lock_release(rel, part_id, 1) };
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_tier_release_extents(
     p_0: *mut HostRel,
     p_1: u64,

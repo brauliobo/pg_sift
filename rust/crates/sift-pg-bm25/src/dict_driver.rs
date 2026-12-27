@@ -147,7 +147,6 @@ pub unsafe fn sift_rs_dw_drop(w: *mut RsDictWriter) {
         drop(unsafe { Box::from_raw(w) });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_dw_add(
     w: *mut RsDictWriter,
     ctx: *mut c_void,
@@ -262,7 +261,6 @@ pub unsafe fn sift_rs_dr_fst_meta(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_dr_lookup(
     d: *mut RsDictReader,
     ctx: *mut c_void,
@@ -290,7 +288,6 @@ pub unsafe fn sift_rs_dr_lookup(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_dr_samples(
     d: *mut RsDictReader,
     ctx: *mut c_void,
@@ -331,7 +328,6 @@ pub unsafe fn sift_rs_dr_samples(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_dr_visit_block(
     d: *const RsDictReader,
     ctx: *mut c_void,
@@ -412,7 +408,6 @@ pub unsafe fn sift_rs_dr_visit_block(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_di_open(
     d: *mut RsDictReader,
     ctx: *mut c_void,
@@ -521,7 +516,6 @@ pub unsafe fn sift_rs_di_next(
     }
 }
 /* ---- TermMatcher exports ---- */
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_tm_new(
     kind: c_int,
     text: *const c_char,

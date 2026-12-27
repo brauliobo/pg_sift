@@ -263,7 +263,6 @@ pub unsafe fn f1c_take_free_rs(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn f1c_extend_rs(
     index: *mut sift_abi::HostRel,
     metabuf: i32,

@@ -464,7 +464,6 @@ pub unsafe fn sift_r3_pa_spool_close(sp: *mut c_void) {
     let mut r = SiftF2StorReq::default().with_i32s([8, 7]).p(0, sp);
     st_fast(2, &mut r);
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_pa_merge_setup_try(
     base_ptr: *const c_void,
     opaque: *const c_void,

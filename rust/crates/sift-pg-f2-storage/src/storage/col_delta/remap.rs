@@ -554,7 +554,6 @@ pub(crate) unsafe fn remap_lookup_impl(
         Ok(res)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn remap_is_current_impl(
     rel: *mut HostRel,
     entry: *const CSiftPartitionEntry,
@@ -624,7 +623,6 @@ pub(crate) unsafe fn remap_is_current_impl(
         Ok(current)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cdi_remap_is_current(
     rel: *mut HostRel,
     entry: *const CSiftPartitionEntry,

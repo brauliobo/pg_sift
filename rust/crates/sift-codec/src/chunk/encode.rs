@@ -641,7 +641,6 @@ fn scale_build<H: Host>(
     Some(cand)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn emit_leaf<H: Host>(
     pol: CcPolicy,
     host: &H,
@@ -691,7 +690,6 @@ pub(crate) fn enc_node<H: Host>(
     enc_node_with_stats(pol, kind, host, out, v, None, depth, role, &mut sc)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn enc_node_with_stats<H: Host>(
     pol: CcPolicy,
     kind: CcKind,

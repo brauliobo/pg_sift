@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use crate::f2::cube::sdict::{sift_rs_f2a_scope_dict_count, sift_rs_f2a_scope_dict_get};
 use crate::f2::scope::common::{
     SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL, SIFT_SCOPE_DIMS_CAP,

@@ -214,7 +214,6 @@ pub fn plan_scope_upsert(
 
 /// Applies an `Install` plan to `slot`.
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub fn apply_scope_install(
     slot: &mut ScopeSlot,
     skey: ScopeKey,

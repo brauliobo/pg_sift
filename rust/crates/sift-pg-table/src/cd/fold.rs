@@ -54,7 +54,6 @@ pub unsafe fn sift_rs_col_delta_min_xid(
     unsafe { cdfo_min_xid_rs(rel, entry, out) }?;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_delta_fold_gens(
     rel: *mut sift_abi::HostRel,
     entry: *const c_void,

@@ -105,7 +105,6 @@ unsafe fn two_op_pk(
     }
     false
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn two_quals_pk(
     quals: *mut c_void,
     relid: i32,
@@ -155,7 +154,6 @@ unsafe fn two_quals_pk(
         false
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
     ps: *mut c_void,
     kslot: i16,

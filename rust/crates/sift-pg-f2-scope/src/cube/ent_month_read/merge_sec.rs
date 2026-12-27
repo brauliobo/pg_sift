@@ -402,7 +402,6 @@ pub unsafe fn sift_rs_f2a_em_merge_sections(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_em_merge_range_budget(
     secs: *const SiftScopeSectionC,
     nsecs: u32,
@@ -430,7 +429,6 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_range_budget(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_em_merge_filtered_parts(
     old_sec: *const SiftScopeSectionC,
     drop_ents: *const i64,

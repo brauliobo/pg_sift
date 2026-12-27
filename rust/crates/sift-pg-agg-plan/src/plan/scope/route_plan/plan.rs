@@ -39,7 +39,6 @@ pub fn card_route_share_pg(
     }
     Ok(est)
 }
-#[allow(clippy::too_many_arguments)]
 pub fn route_exact_share_memo(
     ops: u64,
     relid: u32,
@@ -116,7 +115,6 @@ pub fn route_exact_share_memo(
     }
     Ok(exact)
 }
-#[allow(clippy::too_many_arguments)]
 pub fn route_share_summary(
     ops: *const c_void,
     relid: u32,

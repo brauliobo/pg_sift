@@ -503,7 +503,7 @@ pub(crate) unsafe fn part_repack_payloads(
         let mut seen_live = [0u64; 64];
         let (mut nseen, mut nrecs) = (0usize, 0usize);
         let mut pos = super::super::derived_ledger_api::sift_derived_lower(previous, part_gen);
-        let mut rec = core::mem::MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+        let mut rec = SiftDerivedRecord::default();
         while super::super::derived_ledger_api::sift_derived_next_record(
             previous, part_gen, &mut pos, &mut rec,
         ) {

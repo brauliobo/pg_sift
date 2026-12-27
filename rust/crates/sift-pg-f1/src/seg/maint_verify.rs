@@ -63,7 +63,7 @@ unsafe fn verify_unit(
         let (mut clen, mut elen) = (0u32, 0u32);
         let cube = cseg_cube_impl(seg, u, &mut clen)?;
         let ecube = cseg_ecube_impl(seg, u, &mut elen)?;
-        let mut v: SiftCUnitViewC = core::mem::zeroed();
+        let mut v = SiftCUnitViewC::default();
         if !sift_cunit_parse(rec, len, sc, &mut v) || v.nrows != r.nrows {
             return Err(seg_corrupt(format!(
                 "Unit {u} (SB {}) does not parse or lists another row count.",

@@ -212,7 +212,6 @@ pub unsafe fn sift_rs_granule_chunk_put_buf(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_assemble_buf(
     out: *mut CPartBuf,
     in_: *const CGranuleIn,
@@ -436,7 +435,6 @@ fn zone_of_range(z: &mut CRangeZone, col: &CColIn, nrows: usize) -> bool {
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_range_zone_build(
     out: *mut CPartBuf,
     g: u32,

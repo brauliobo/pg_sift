@@ -250,7 +250,6 @@ pub unsafe fn sift_rs_fsm_alloc_reused_locked(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_alloc_below_locked(
     ctx: *mut c_void,
     npages: u64,
@@ -284,7 +283,6 @@ pub unsafe fn sift_rs_fsm_alloc_below_locked(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_alloc_stream_locked(
     ctx: *mut c_void,
     nblocks: u64,
@@ -382,7 +380,6 @@ pub unsafe fn sift_rs_fsm_struct_release_room(
     *dst = n >= 0 && read_struct_release_room_via(&CAbiHost, rel_h, n as usize, check_pressure)?;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_spill_root_slab(
     root_page: *mut u8,
     existing_chain_page: *mut u8,
@@ -462,7 +459,6 @@ pub unsafe fn sift_rs_fsm_slab_flip_and_update(
         lp,
     )
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_slab_pick(
     root_page: *const u8,
     prefer_partial: bool,

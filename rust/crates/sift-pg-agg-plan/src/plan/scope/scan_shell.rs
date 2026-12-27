@@ -454,7 +454,6 @@ pub unsafe fn sift_star_cls_of_type(typid: u32) -> u32 {
     });
     cls
 }
-#[allow(clippy::too_many_arguments)]
 pub fn put_cell_impl(
     c: &CStarCell,
     v: usize,

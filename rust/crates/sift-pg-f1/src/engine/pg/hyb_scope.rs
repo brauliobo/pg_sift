@@ -211,7 +211,6 @@ pub(crate) unsafe fn sift_cpg_hyb_hot_roots(
     let _ = unsafe { r.try_call() };
     r.p2.cast()
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cpg_hyb_bridge_probe(
     bridge: *const c_void,
     tid: *const u64,
@@ -231,7 +230,6 @@ pub(crate) unsafe fn sift_cpg_hyb_call_sink(
     let mut r = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 6, p0: sink.cast_mut(), p1: arg, p2: hb.cast_mut());
     status_from_res(unsafe { r.try_call() }, eb)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cpg_hyb_fold_setup(
     spec: *const c_void,
     g: *mut c_void,
@@ -415,7 +413,6 @@ pub(crate) fn sift_cpg_scope_key_code(typid: u32, d: usize) -> i64 {
 pub(crate) fn sift_cpg_scope_key_datum(typid: u32, code: i64) -> usize {
     unsafe { sift_scope_key_datum(typid, ptr::null_mut(), code) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cpg_scope_key_pairs(
     heap: *mut HostRel,
     rel: *mut HostRel,

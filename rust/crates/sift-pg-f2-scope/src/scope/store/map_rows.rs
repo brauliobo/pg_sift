@@ -105,7 +105,6 @@ fn read_map_rows_meta(
     }
     (nmaps, entries, fm, rn)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_maps_decode(
     p: *mut crate::scope::store::structs::CScopeParts,
     s: *mut c_void,

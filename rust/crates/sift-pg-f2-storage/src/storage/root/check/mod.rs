@@ -502,7 +502,7 @@ pub(crate) unsafe fn check_part_impl(
                 let mut int_ptrs = [ptr::null_mut::<i64>(); SIFT_KEY_ORDER_MAX];
                 let mut null_ptrs = [ptr::null_mut::<bool>(); SIFT_KEY_ORDER_MAX];
                 for k in 0..nint {
-                    let col = (*spec.sort_cols.add(k)) as c_int;
+                    let col = i32::from(*spec.sort_cols.add(k));
                     sift_f2s3_chk_gran_ints_try(
                         &gv,
                         col,

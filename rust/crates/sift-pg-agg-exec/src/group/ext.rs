@@ -407,7 +407,6 @@ fn fold_row(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_group_ext_plain(
     g_raw: *mut c_void,
     a_raw: *const c_void,
@@ -514,7 +513,6 @@ pub(crate) unsafe fn group_ext_merge(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_group_ext_final(
     a_raw: *const c_void,
     acc_raw: *const CAggAcc,

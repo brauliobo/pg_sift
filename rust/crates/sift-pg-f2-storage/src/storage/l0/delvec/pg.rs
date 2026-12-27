@@ -238,7 +238,6 @@ pub unsafe fn sift_r3_dv_horizon_open_try(hz: &mut CDvHorizon, err: *mut SiftErr
     let mut r = SiftF2DuReq::default().with_i32s([5]).p(0, hz);
     unsafe { du_op(1, &mut r, err) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_dv_write_streams_try(
     rel: *mut HostRel,
     part_id: u32,

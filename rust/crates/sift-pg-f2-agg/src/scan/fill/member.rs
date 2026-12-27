@@ -519,7 +519,6 @@ unsafe fn length_cell(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn leaves_cell(
     s: *mut CAggScan,
     c: &CAggCol,
@@ -656,7 +655,6 @@ pub(super) unsafe fn finish_member_cell(
         m
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn member_cell(
     s: *mut CAggScan,
     c: &CAggCol,

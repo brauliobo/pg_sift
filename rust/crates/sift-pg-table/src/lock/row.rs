@@ -93,7 +93,6 @@ fn tier1_result(lr: &CSiftRowLockResult, tid: u64, tmfd: *mut c_void) -> c_int {
         lr.result
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn lock_entry_or_partition(
     rel: *mut sift_abi::HostRel,
     loc: &RelFileLocator,
@@ -156,7 +155,6 @@ fn lock_entry_or_partition(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn lock_held(
     rel: *mut sift_abi::HostRel,
     part_id: u64,

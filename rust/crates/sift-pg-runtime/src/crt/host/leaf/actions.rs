@@ -642,7 +642,7 @@ pub(crate) unsafe fn tokenize_exec(a_p0: *mut c_void, err: *mut SiftErrBuf) -> S
         if pg::sift_crt_pg_arg_null(fc, 0) != 0 {
             return SiftStatus::Ok;
         }
-        let mut cfg = crate::bm25::SiftAnalyzerConfig::zeroed();
+        let mut cfg = crate::bm25::SiftAnalyzerConfig::default();
         let idx_is_null = pg::sift_crt_pg_arg_null(fc, 1) != 0;
         if idx_is_null {
             crate::bm25::analyze::sift_analyzer_config_default(&mut cfg);

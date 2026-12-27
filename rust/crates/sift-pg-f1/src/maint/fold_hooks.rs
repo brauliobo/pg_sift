@@ -525,7 +525,6 @@ pub(crate) unsafe fn sift_r3_fold_end(
         sift_cpg_maint_unlock(index, eb)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_fold_due_probe(
     index: *mut HostRel,
     log_out: &mut *mut sift_abi::HostF1Log,

@@ -119,7 +119,6 @@ pub(crate) unsafe fn sift_pg_pp_rel_info(
         indpred: r1.arg1,
     };
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_pp_rel_op(
     op: c_int,
     oid: u32,
@@ -296,7 +295,6 @@ pub(crate) unsafe fn sift_pg_pp_node_view(
     }
 }
 pub use sift_pg_f2_scope::shared::CSiftPreaggDictPred;
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_pp_expr_leaf(
     op: c_int,
     a0: u32,

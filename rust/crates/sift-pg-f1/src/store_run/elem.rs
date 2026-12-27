@@ -427,7 +427,6 @@ unsafe fn put_image(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn elems_batch(
     e: &mut SiftF1ElemsC,
     group: &SiftSrcVecC,

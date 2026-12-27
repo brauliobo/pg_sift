@@ -1,4 +1,3 @@
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sparse_read_and_put_day(
     c: &mut WireCurC,
     sh: &SiftScopeShapeC,
@@ -87,7 +86,6 @@ unsafe fn wire_days_merge(
     }
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn day_walk_inner(
     bytes: *const c_char,
     entry: &SiftScopeDayBlockEntryC,
@@ -224,7 +222,6 @@ pub unsafe fn sift_rs_f2a_dayblock_unpack_mask(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_dayblock_unpack_days(
     bytes: *const c_char,
     entry: &SiftScopeDayBlockEntryC,

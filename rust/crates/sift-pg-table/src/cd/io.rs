@@ -103,7 +103,6 @@ pub unsafe fn sift_rs_col_delta_load_chain(
     unsafe { sift_r3_cdi_load_pruned_try(rel.cast(), entry, smv, ptr::null(), chain, loaded_out) }?;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_delta_load_map_pruned(
     rel: *mut sift_abi::HostRel,
     entry: *const c_void,
@@ -130,7 +129,6 @@ pub unsafe fn sift_rs_col_delta_load_map_pruned(
     }?;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_delta_part_att_bloom(
     rel: *mut sift_abi::HostRel,
     entry: *const c_void,

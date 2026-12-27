@@ -51,7 +51,6 @@ pub(crate) unsafe fn sift_tier_pf_read(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_tier_pf_table_step(
     rel: *mut HostRel,
     pin: *mut c_void,
@@ -71,7 +70,6 @@ pub unsafe fn sift_tier_pf_table_step(
         });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_tier_upload_opts(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -156,7 +154,6 @@ pub(crate) unsafe fn sift_tier_mark_exists(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_tier_sweep_key(
     be: *mut CTierBackend,
     scope: u64,

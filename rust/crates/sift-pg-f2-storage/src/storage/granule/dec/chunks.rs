@@ -141,7 +141,7 @@ pub(super) fn chunk_nonnull_rows_impl(
             return Ok(0);
         }
         if (rf.flags & SIFT_CHUNK_ALL_VALID) != 0 {
-            if nrows > cap as c_int {
+            if nrows > i32::from(cap) {
                 return Ok(cap + 1);
             }
             for r in 0..nrows as usize {
@@ -179,7 +179,7 @@ pub(super) fn chunk_nonnull_rows_impl(
                         rb.as_mut_ptr(),
                         2,
                     );
-                    u16::from_ne_bytes(rb) as c_int
+                    i32::from(u16::from_ne_bytes(rb))
                 } else {
                     nrows
                 };
@@ -203,7 +203,7 @@ pub(super) fn checked_non_elem_chunk_ref<'a>(
 ) -> Result<&'a CChunkRef, SiftError> {
     unsafe {
         let hdr = &*v.hdr;
-        if col < 0 || col + 1 >= hdr.nchunks as c_int {
+        if col < 0 || col + 1 >= i32::from(hdr.nchunks) {
             return Err(corrupt_err(oob_msg.to_owned()));
         }
         let rf = &*view_hdr_chunks(v).add((col + 1) as usize);
@@ -228,13 +228,13 @@ pub(crate) fn granule_nonnull_rows_impl(
     let hdr = unsafe { &*v.hdr };
     if (rf.flags & SIFT_CHUNK_COMPRESSED) == 0 {
         let p = chunk_ptr_checked(v, col + 1)?;
-        return chunk_nonnull_rows_impl(rf, p, rf.len, hdr.nrows as c_int, out, cap);
+        return chunk_nonnull_rows_impl(rf, p, rf.len, i32::from(hdr.nrows), out, cap);
     }
     let mut c = chunk_zeroed();
     chunk_open_impl(v, col + 1, &mut c)?;
     let res = if (rf.flags & (SIFT_CHUNK_ALL_VALID | SIFT_CHUNK_ALL_NULL)) != 0 {
         chunk_nonnull_rows_impl(rf, ptr::null(), 0, c.nrows, out, cap)
-    } else if c.nnonnull > cap as c_int {
+    } else if c.nnonnull > i32::from(cap) {
         Ok(cap + 1)
     } else {
         Ok(rows_of_bitmap(c.validity, c.nrows, out, cap))

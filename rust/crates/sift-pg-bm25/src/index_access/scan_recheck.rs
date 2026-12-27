@@ -407,7 +407,7 @@ pub(crate) unsafe fn fb_bind_clause_rs(
             }
             let (datum, cxt, idx_oid, is_any) = (a.u[0], a.p[1], a.u[1] as u32, a.b[1]);
             let old = pg_mcxt_switch(cxt.cast());
-            let mut cfg = SiftAnalyzerConfig::zeroed();
+            let mut cfg = SiftAnalyzerConfig::default();
             let (mut k1, mut bv) = (SIFT_DEFAULT_K1, SIFT_DEFAULT_B);
             if idx_oid == 0 {
                 sift_analyzer_config_default(&mut cfg);
@@ -482,7 +482,6 @@ pub(crate) unsafe fn fb_bind_clause_rs(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn fb_scan_op_rs(
     op: c_int,
     pg_handles: *mut c_void,
@@ -545,7 +544,6 @@ pub(crate) unsafe fn fb_scan_op_rs(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn fb_plan_build_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -685,7 +683,6 @@ pub(crate) unsafe fn cscan_unordered_fetch_rs(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_rank_check_hit_rs(
     pg_handles: *mut c_void,
     blk: u32,

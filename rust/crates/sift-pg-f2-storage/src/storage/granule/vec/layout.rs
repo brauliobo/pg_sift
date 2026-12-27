@@ -143,11 +143,11 @@ pub(super) fn granule_array_layout_valid_impl(
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let hdr = &*v.hdr;
-        let n = hdr.nrows as c_int;
+        let n = i32::from(hdr.nrows);
         let nu = n as usize;
         let nwords = nu.div_ceil(64);
         let nb = nwords + 1;
-        if col < 0 || col + 1 >= hdr.nchunks as c_int {
+        if col < 0 || col + 1 >= i32::from(hdr.nchunks) {
             return Err(invalid_err(format!(
                 "sift: column {col} is not in the granule"
             )));
@@ -295,7 +295,7 @@ pub(super) fn vec_cursor_open_key_present_impl(
         ptr::write_bytes(cur as *mut CGranVecCursor, 0, 1);
         cur.cx = sift_r3_mcxt_current().cast();
         let hdr = &*v.hdr;
-        if col < 0 || col + 1 >= hdr.nchunks as c_int {
+        if col < 0 || col + 1 >= i32::from(hdr.nchunks) {
             return Err(corrupt_err(format!(
                 "sift: column {col} is not in the granule"
             )));
@@ -348,7 +348,7 @@ pub(super) fn vec_cursor_key_present_impl(
         }
         let enc = (*c.ref_).enc;
         if (enc & SIFT_ENC_KEY_EQ_VALID) != 0 {
-            validity_slice(c, row_off as c_int, nrows as c_int, out_mask);
+            validity_slice(c, i32::from(row_off), i32::from(nrows), out_mask);
         } else {
             let kp = &*chunk_keyp(c);
             let payload = (kp as *const CKeyPresentHdr).add(1);
@@ -356,8 +356,8 @@ pub(super) fn vec_cursor_key_present_impl(
                 bits_slice(
                     payload.cast::<u8>(),
                     ((c.nrows + 7) >> 3) as u32,
-                    row_off as c_int,
-                    nrows as c_int,
+                    i32::from(row_off),
+                    i32::from(nrows),
                     out_mask,
                 );
             } else {

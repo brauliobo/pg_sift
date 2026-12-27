@@ -393,7 +393,6 @@ pub fn bss_decode_f8_scalar(planes: &[u8], nvals: usize, k0: usize, out: &mut [f
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn alprd_decode_f8_scalar(
     codes: &[u8],
     rights: &[u8],
@@ -574,7 +573,6 @@ pub fn bss_decode_f8(planes: &[u8], nvals: usize, k0: usize, out: &mut [f64]) {
     dispatch!(bss_decode_f8_scalar(planes, nvals, k0, out), x86 use_avx2 => bss_decode_f8_avx2)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn alprd_decode_f8(
     codes: &[u8],
     rights: &[u8],

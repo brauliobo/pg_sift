@@ -563,7 +563,6 @@ unsafe fn derive_joined(s: *mut CAggScan, r: *const CAggRaises, i: c_int, err: *
         bin_keys_impl(s, &none, err);
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pipe_raise_row_impl(
     s: *mut CAggScan,
     views: *const CColView,

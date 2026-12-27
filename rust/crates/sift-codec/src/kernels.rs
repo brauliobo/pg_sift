@@ -342,7 +342,6 @@ pub(crate) fn unpack32_bytes_delta_i64(
 }
 
 /// Zero-allocation fused vertical bit-unpack + 64-bit prefix sum + signed range filter.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn unpack_delta_range_i64(
     src_bytes: &[u8],
     w: u32,
@@ -871,7 +870,6 @@ pub(crate) fn write_lsb_bits(dst: &mut [u8], at: u64, v: u64, w: u8) {
 
 /// Batched ALP-RD decode without exceptions (`sift_cc_alprd_decode_f8_scalar`).
 /// Returns `false` if any 3-bit code `>= nd`.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn alprd_decode_f8(
     codes: &[u8],
     rights: &[u8],

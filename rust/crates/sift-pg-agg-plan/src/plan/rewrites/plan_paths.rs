@@ -144,7 +144,6 @@ fn format_lacks(p: &CAggPlan) -> Option<&'static [u8]> {
     }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub fn add_join_path_impl(
     p: *mut CAggPlan,
     group_exprs: u64,

@@ -96,7 +96,6 @@ pub unsafe fn bl_op_call(
     unsafe { bl_op(op, &mut r, err) }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn bl_op_bool(
     op: u32,
     k: i32,

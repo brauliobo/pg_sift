@@ -21,7 +21,6 @@ fn par_thread_hash_bytes(nthreads: c_int) -> u64 {
     (lim / 4) * 3 / (nthreads as u64)
 }
 pub use sift_pg_agg_exec::par::tseries::CSiftParCol;
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_star_slice(
     nfact: c_int,
     fact: *const CSiftParCol,
@@ -129,7 +128,6 @@ pub fn sift_rs_pin_fit_threads(scratch_bytes: usize, max_threads: c_int) -> c_in
     }
     pin_fit_threads(par_thread_hash_bytes(1), scratch_bytes, max_threads)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_pin_arenas_fit(
     has_strs: bool,
     words: u32,
@@ -208,7 +206,6 @@ pub unsafe fn sift_rs_par_group_sizes(
     );
     unsafe { *sz = res.into() };
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_distinct_sizes(
     kw_raw: u32,
     kstr: bool,

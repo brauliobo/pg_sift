@@ -34,7 +34,6 @@ pub(super) unsafe fn eval_rhs_node(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn where_key(
     host: *mut c_void,
     store: *const sift_pg_table::types::CSiftF2Store,

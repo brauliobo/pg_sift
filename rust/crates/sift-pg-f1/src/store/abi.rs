@@ -396,7 +396,7 @@ pub(crate) fn dir_read_segs_rs(
         return dir_read_rs(index, false, ptr::null(), snap_out, err);
     }
     let ver = unsafe { ptr::read_unaligned(d.cast::<u32>()) };
-    let nsegs = unsafe { ptr::read_unaligned(d.add(4).cast::<u16>()) } as c_int;
+    let nsegs = i32::from(unsafe { ptr::read_unaligned(d.add(4).cast::<u16>()) });
     let sz = size_of::<CSiftDirSnapshot>() + nsegs as usize * size_of::<CSiftSegEntry>();
     let raw = unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), sz, 8, true, err) };
     if raw.is_null() {

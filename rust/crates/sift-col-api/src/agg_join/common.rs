@@ -308,7 +308,6 @@ fn resolve_dim_key_span<H: JoinHost>(
     Ok(None)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn dim_dense_bytes<H: JoinHost>(
     h: &H,
     root: u64,

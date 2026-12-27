@@ -387,22 +387,7 @@ impl PostwDriver {
         } else {
             0
         };
-        let plan = plan_spool_end(
-            n,
-            sp.ng,
-            sp.nrows,
-            sp.ntf_ckpts,
-            sp.nnib,
-            sp.nesc,
-            self.grouped_min,
-            self.fmt64,
-            self.fmt11,
-            self.haspos,
-            self.posblk,
-            self.poslen as u64,
-            npayload,
-            lbytes,
-        );
+        let plan = plan_spool_end(self, &sp, npayload, lbytes);
         if plan.nbmw > 0 && u64::from(sp.nbmw) != plan.nbmw {
             return Err(SiftError::Invariant {
                 msg: format!(

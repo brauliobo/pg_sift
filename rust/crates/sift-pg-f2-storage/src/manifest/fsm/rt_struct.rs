@@ -462,7 +462,7 @@ fn reclaim_struct_head(
             .add(SIFT_PAGE_DATA_OFFSET)
             .cast::<SiftColMetaPageData>();
         let f24_ok = sift_f2_pg_f24_write_allowed()
-            && sift_f2_pg_format_version() >= SIFT_F2_FMT_2_4 as c_int
+            && sift_f2_pg_format_version() >= i32::from(SIFT_F2_FMT_2_4)
             && meta.common.format_minor >= SIFT_F2_FMT_2_4;
         let allow_head = f24_ok && (meta.common.compat_flags & SIFT_F24_FSM_STRUCT_HEAD) != 0;
         let mut ev = CRsStructDrainEval::default();

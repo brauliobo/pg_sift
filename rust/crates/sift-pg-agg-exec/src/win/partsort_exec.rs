@@ -496,7 +496,7 @@ fn seal_column(ps: &mut CPartSort, c: usize, m: u16) {
                 has_nan = true;
             }
         }
-        let mut v: CSiftVec = core::mem::zeroed();
+        let mut v = CSiftVec::default();
         v.data = (*ps.obuf.add(c)).cast();
         v.valid = valid.as_mut_ptr();
         v.nan = if has_nan {
@@ -522,7 +522,7 @@ unsafe fn synthetic_column(ps: &mut CPartSort, slot: usize, m: u16, peers: *cons
                 *peers.add(i)
             };
         }
-        let mut v: CSiftVec = core::mem::zeroed();
+        let mut v = CSiftVec::default();
         v.data = out.cast();
         v.valid = ptr::null_mut();
         v.len = m;

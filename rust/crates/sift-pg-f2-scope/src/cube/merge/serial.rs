@@ -258,7 +258,6 @@ unsafe fn merge_entity_months(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     job: *const SiftScopeMergeJobC,
     out: *mut StringInfoDataC,

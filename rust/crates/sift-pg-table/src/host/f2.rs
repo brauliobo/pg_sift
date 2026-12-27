@@ -3,8 +3,7 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 host_table! {
 f2 F2Host;
-#[allow(non_snake_case)]
-rs_unsafe fn MemoryContextGetParent(cx: *mut HostMemCtx) -> *mut HostMemCtx;
+rs_unsafe fn pg_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx;
 c_unsafe fn sift_am_oid_is_derived(am: u32) -> bool;
 rs_unsafe fn sift_derived_restore_bases(
     heap: *mut HostRel,

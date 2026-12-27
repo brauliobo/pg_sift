@@ -426,7 +426,6 @@ pub fn fold_list_row_range(
 
 /// Checks slab exactness over row element spans `estart[r]..estart[r + 1]` for rows
 /// matching `row_selected(r)`.
-#[allow(clippy::too_many_arguments)]
 pub fn check_list_slab_exact(
     nrows: usize,
     estart: &[u32],

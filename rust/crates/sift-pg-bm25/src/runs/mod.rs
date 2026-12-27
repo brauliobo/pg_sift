@@ -161,7 +161,6 @@ pub(super) use crate::dispatch::eval::{
     runs_test_sample_bytes, runs_visit_finish,
 };
 pub(super) use crate::dispatch::io::runs_spool_export;
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn runs_postw_add_source(
     pw: *mut c_void,
     key: u64,

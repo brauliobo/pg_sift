@@ -430,24 +430,18 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
             return Ok(());
         }
         let (mem, raw_u, pk_u) = (budget, raw_unit as usize, packed_unit as usize);
-        #[allow(unused_mut)]
-        let mut cap = mem / 4;
+        let cap = mem / 4;
         #[cfg(feature = "testing")]
-        {
+        let cap = {
             let okb = crate::build::sift_test_col_open_kb.load(Ordering::Relaxed);
-            if okb > 0 {
-                cap = (okb as usize) * 1024;
-            }
-        }
-        #[allow(unused_mut)]
-        let mut max_single = ((cap as f64) / (1.75 * (pk_u as f64))).max(1.0) as c_int;
+            if okb > 0 { (okb as usize) * 1024 } else { cap }
+        };
+        let max_single = ((cap as f64) / (1.75 * (pk_u as f64))).max(1.0) as c_int;
         #[cfg(feature = "testing")]
-        {
+        let max_single = {
             let os = crate::build::sift_test_col_open_single.load(Ordering::Relaxed);
-            if os >= 0 {
-                max_single = os;
-            }
-        }
+            if os >= 0 { os } else { max_single }
+        };
         let mut g = ColRangesC {
             n: 0,
             leaf: 0,

@@ -19,7 +19,6 @@ pub(crate) const SIFT_TWO_SHARED_SAVINGS_FRAC: f64 = 0.45;
 pub(crate) const SIFT_CORR_CLUSTERED: f64 = 0.7;
 
 /// Exact hash-group spill cost matching `src/agg/cost/spill.c`.
-#[allow(clippy::too_many_arguments)]
 pub fn group_spill_cost_exact(
     nkeys: i32,
     naggs: i32,
@@ -276,7 +275,6 @@ pub fn preagg_scale_exact(answered: f64, g_cells: f64, g_rows: f64) -> f64 {
 }
 
 /// Builds `CostInputs` from extracted `ScanBytes` (`scan_inputs`).
-#[allow(clippy::too_many_arguments)]
 pub fn scan_inputs_exact(
     table_rows: f64,
     f_prune: f64,
@@ -362,7 +360,6 @@ pub fn collate_ops_exact(non_c_coll: bool, tuples: f64) -> f64 {
 }
 
 /// Cached B-tree index probe cost (`cached_probe_cost`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn cached_probe_cost_exact(
     pages: f64,
@@ -381,7 +378,6 @@ pub fn cached_probe_cost_exact(
 }
 
 /// Native B-tree read cost (`sift_agg_native_read_cost`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn native_btree_read_cost_exact(
     best: f64,
@@ -417,7 +413,6 @@ pub fn dim_size_exceeds_fact(
 }
 
 /// Discounted sequential-scan dimension price (`dim_price` seqscan arm).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn dim_seq_cost_exact(
     total_cost: f64,
@@ -436,7 +431,6 @@ pub fn dim_seq_cost_exact(
 }
 
 /// Finished-plan cached probe run cost (`plan_cached_probe_run_cost`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn plan_cached_probe_cost_exact(
     pages: f64,

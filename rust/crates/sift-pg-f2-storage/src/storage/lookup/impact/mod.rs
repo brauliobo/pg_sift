@@ -241,11 +241,11 @@ unsafe fn verify_first_payload_identity(
     view: *const CDerivedListBuildView,
     budget: *mut SiftPlanBudget,
 ) -> bool {
-    let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
+    let mut item = SiftDerivedRecord::default();
     unsafe {
         let total = (*ledger).n;
         for i in 0..total {
-            let r = &*sift_derived_get(ledger, i, item.as_mut_ptr());
+            let r = &*sift_derived_get(ledger, i, &raw mut item);
             if is_synthetic_gen(r.link.src_gen) || r.link.derived_gen == 0 {
                 continue;
             }
@@ -275,7 +275,6 @@ unsafe fn verify_first_payload_identity(
     }
     false
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_lookup_plan_ctx_init(
     lctx: &mut CLookupPlanCtx,
     index: *mut sift_abi::HostRel,
@@ -340,7 +339,6 @@ pub unsafe fn sift_lookup_plan_ctx_end(lctx: *mut CLookupPlanCtx) {
         ptr::write_bytes(lctx, 0, 1);
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn base_part_pruned(
     base: *const c_void,
     spec: *const c_void,
@@ -405,7 +403,6 @@ unsafe fn base_part_pruned(
 }
 mod range;
 use range::plan_payload_range;
-#[allow(clippy::too_many_arguments)]
 unsafe fn route_range_pruned(
     index: *mut sift_abi::HostRel,
     lctx: *mut CLookupPlanCtx,
@@ -549,9 +546,9 @@ pub unsafe fn sift_lookup_plan_part(
         let mut pcache_slot: *mut *mut PlanPayloadCache = ptr::null_mut();
         let (mut all_stamps_current, mut bail) = (true, false);
         let mut pos = sift_derived_lower(ledger, pgen);
-        let mut rec = MaybeUninit::<SiftDerivedRecord>::zeroed();
-        while sift_derived_next_record(ledger, pgen, &mut pos, rec.as_mut_ptr()) {
-            let rec_ref = rec.assume_init_ref();
+        let mut rec = SiftDerivedRecord::default();
+        while sift_derived_next_record(ledger, pgen, &mut pos, &raw mut rec) {
+            let rec_ref = &rec;
             let range = record_payload_range(rec_ref);
             let span = range.len.max(1);
             if range.logical_start != covered || range.payload_id == 0 {

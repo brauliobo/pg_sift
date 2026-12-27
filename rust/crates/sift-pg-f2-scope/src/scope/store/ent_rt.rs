@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use super::absorb_rt::sift_f2s_patch_counted;
 use super::caches::CSiftScopeSpan;
 use super::ent_cb_rt::ent_owns_count;
@@ -274,7 +273,6 @@ unsafe fn phys_cfg(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) -> CScopeCfg
         c
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_project_want(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
@@ -365,7 +363,6 @@ unsafe fn decode_member_col(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn decode_sel(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,

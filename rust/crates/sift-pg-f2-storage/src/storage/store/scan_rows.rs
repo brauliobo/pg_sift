@@ -310,7 +310,6 @@ pub unsafe fn sift_store_partition_in_window(
         store_partition_in_window_impl(&*s, &*tv, &*e, &d)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2_dyn_prune_granule(
     rel: *mut sift_abi::HostRel,
     schema: *const CSiftColSchema,

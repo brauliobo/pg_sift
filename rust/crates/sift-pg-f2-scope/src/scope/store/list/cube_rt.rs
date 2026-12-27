@@ -331,7 +331,6 @@ unsafe fn slc_scan_grp(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
     scan_ptr: *mut c_void,
     b: *mut crate::cube::abi::RustScopeBuild,
@@ -467,7 +466,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                         let mut tm = vec![0i64; nr];
                         let mut mn = vec![false; nr];
                         let mut tn = vec![false; nr];
-                        let mut rows: SiftScopeRowsFullC = core::mem::zeroed();
+                        let mut rows = SiftScopeRowsFullC::default();
                         rows.n = nr as u32;
                         status =
                             sift_pg_granule_ints(&gv.v, mp, mem.as_mut_ptr(), mn.as_mut_ptr(), err);

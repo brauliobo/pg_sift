@@ -201,7 +201,6 @@ pub(crate) unsafe fn sift_f2e_pg_filter_agg_info(
     }
     *out = info;
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_bind_cond_stream(
     pa: *const c_void,
     o: *const CSiftF2GranOffer,
@@ -223,7 +222,6 @@ pub(crate) unsafe fn sift_f2e_pg_bind_cond_stream(
     );
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_pb_set_agg_filter_state(
     pb: *mut sift_abi::HostPreaggBlock,
     j: c_int,
@@ -244,7 +242,6 @@ pub(crate) unsafe fn sift_f2e_pg_pb_set_agg_filter_state(
             .qb(106)
     };
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_pb_fcols_info(
     pb: *const sift_abi::HostPreaggBlock,
     cd: &mut *const CSiftPreaggCubeDesc,
@@ -308,7 +305,6 @@ type F2eClauseEmptyCb = unsafe extern "C" fn(
     u32,
     c_int,
 ) -> bool;
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
     f: *const SiftPreaggFcols,
     first: *const c_int,
@@ -437,7 +433,6 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
         (residual as f64) / (sampled as f64)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_group_update_cells_prov(
     g: *mut c_void,
     n: u16,
@@ -460,7 +455,6 @@ pub(crate) unsafe fn sift_f2e_pg_group_update_cells_prov(
     );
     unsafe { a.call(err) };
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_group_dist_cells_prov(
     g: *mut c_void,
     agg: c_int,

@@ -122,7 +122,6 @@ pub fn peek_partlist_head_with(
     Ok((depth, anchor, 1, u64::from(hdr.nparts)))
 }
 
-#[allow(clippy::too_many_arguments)]
 fn step_partlist_page(
     entry: &SiftPartitionEntry,
     blk: BlockNo,
@@ -617,7 +616,6 @@ pub fn collect_range_with(
     Ok((out, pages))
 }
 
-#[allow(clippy::too_many_arguments)]
 fn collect_range_rec(
     blk: BlockNo,
     level: u16,

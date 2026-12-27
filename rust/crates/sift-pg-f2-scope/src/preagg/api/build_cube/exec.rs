@@ -1,5 +1,4 @@
 use super::*;
-#[allow(clippy::too_many_arguments)]
 unsafe fn rollup_partials_into(
     index: *mut sift_abi::HostRel,
     spec: *const CPreaggIndexSpec,
@@ -84,7 +83,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
         };
         let mut prior = PriorSourceCache {
             cx: prior_cx.cast(),
-            rec: MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init(),
+            rec: SiftDerivedRecord::default(),
             src: PackedPreaggSource::zeroed(),
             valid: false,
         };
@@ -279,7 +278,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                         );
                         if !prior.src.preagg.is_null() && prior.src.can_carry {
                             let can_slice = !repack_rec
-                                && sift_format_write_ceiling >= SIFT_F2_FMT_2_4 as c_int
+                                && sift_format_write_ceiling >= i32::from(SIFT_F2_FMT_2_4)
                                 && prior.src.batch_dv
                                 && prior.src.part_ngranules <= u32::from(u16::MAX);
                             let certify = !prior.src.lookup.is_null() && !prior.src.lookup_current;

@@ -256,7 +256,6 @@ unsafe fn granule_ruled_out(
         Ok(false)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn scan_granules(
     rel: *mut sift_abi::HostRel,
     s: *mut sift_abi::HostF2Scan,
@@ -582,7 +581,6 @@ unsafe fn scan_granules(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_span_impl(
     rel: *mut sift_abi::HostRel,
     s: *mut sift_abi::HostF2Scan,

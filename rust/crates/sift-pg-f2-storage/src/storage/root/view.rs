@@ -317,7 +317,6 @@ unsafe fn sparse_codes(
     }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 unsafe fn sparse_scalar_view<T: Copy>(
     v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
@@ -350,7 +349,6 @@ unsafe fn sparse_scalar_view<T: Copy>(
         dst.cast_const()
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn sparse_view(
     memo: *const c_void,
     v: *const sift_pg_col::host::types::CGranuleView,
@@ -403,7 +401,6 @@ unsafe fn sparse_view(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn decode_view(
     memo: *const c_void,
     d: *const CSiftColDefView,

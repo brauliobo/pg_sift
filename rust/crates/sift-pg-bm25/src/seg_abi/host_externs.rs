@@ -29,7 +29,6 @@ pub unsafe fn seg_chunk_encode(
     SiftStatus::Ok
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn seg_chunk_inspect(
     chunk: *const u8,
     chunk_len: u32,
@@ -110,7 +109,6 @@ pub unsafe fn seg_postw_emit_term(
     }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn seg_dictw_begin(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     packed: bool,
@@ -152,7 +150,6 @@ pub unsafe fn seg_dictw_adopt_fst(
     SiftStatus::Ok
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn seg_dict_open(
     sr: *mut CSiftStreamReader,
     hdr: *const CSiftSegHeaderData,
@@ -258,7 +255,6 @@ pub unsafe fn seg_refresh_bounds(
     SiftStatus::Ok
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn seg_doc_field_dl(
     seg: *mut CSiftSegment,
     dc: *const CSiftDocChunk,
@@ -276,7 +272,6 @@ pub unsafe fn seg_doc_field_dl(
     SiftStatus::Ok
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn seg_doc_fields(
     seg: *mut CSiftSegment,
     dc: *const CSiftDocChunk,

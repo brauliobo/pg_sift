@@ -253,7 +253,6 @@ pub(crate) unsafe fn sift_host_derived_ops_refresh_needed(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub(crate) unsafe fn sift_host_derived_ops_call_build(
     ops: *const CDerivedOps,
@@ -271,7 +270,6 @@ pub(crate) unsafe fn sift_host_derived_ops_call_build(
         f(heap.cast(), index.cast(), base, old, plan, build, info, cap)
     }
 }
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub(crate) unsafe fn sift_host_derived_ops_merge_or_build(
     ops: *const CDerivedOps,

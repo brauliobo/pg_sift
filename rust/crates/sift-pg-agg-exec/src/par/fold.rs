@@ -72,6 +72,7 @@ pub fn scan_group_bytes(sp: &CSiftAggSpec) -> u64 {
     (2 * (size_of::<CSiftAggSlot64>() + 1) + (sp.naggs.max(1) as usize) * size_of::<CAggAcc>())
         as u64
 }
+#[derive(Debug)]
 pub struct TailCur {
     pub j: i32,
     pub first: bool,

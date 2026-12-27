@@ -114,7 +114,6 @@ pub(crate) unsafe fn sift_f2v_drop_read_anchor(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2v_drop_commit_manifest(
     rel: *mut HostRel,
     part_id: u64,

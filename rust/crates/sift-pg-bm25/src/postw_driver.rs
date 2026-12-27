@@ -392,7 +392,6 @@ pub unsafe fn sift_rs_pw_set_opt(w: *mut RsPostw, which: c_int, val: u64) {
         _ => {}
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_pw_add(
     w: *mut RsPostw,
     ctx: *mut c_void,
@@ -425,7 +424,6 @@ pub unsafe fn sift_rs_pw_add(
         d.add(&mut host, ks, tfs, dls, pos_opt, pl_opt)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_pw_add_source(
     w: *mut RsPostw,
     ctx: *mut c_void,
@@ -465,7 +463,6 @@ pub unsafe fn sift_rs_pw_end_term(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_pw_end_term_mem(
     w: *mut RsPostw,
     ctx: *mut c_void,

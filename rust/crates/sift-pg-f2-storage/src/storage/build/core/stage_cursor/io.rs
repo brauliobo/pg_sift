@@ -50,7 +50,7 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
         } else {
             cursor_ensure_raw(cur, hdr.raw_len)?;
             let ok = sift_colz_decompress(
-                hdr.alg as c_int,
+                i32::from(hdr.alg),
                 comp_src.cast(),
                 hdr.comp_len as usize,
                 cur.raw_buf.cast(),

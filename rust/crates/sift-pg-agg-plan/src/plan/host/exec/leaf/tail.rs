@@ -1,11 +1,10 @@
-#![allow(unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::client::{list_ptr, read};
 use crate::plan::host::inlines::read_fields;
 use crate::plan::host::{invoke, operations, pg};
 pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let sub = a.u[0];
-    let [p0, p1, p2, p3] = [p2u(a.p[0]), p2u(a.p[1]), p2u(a.p[2]), p2u(a.p[3])];
+    let [p0, _, p2, p3] = [p2u(a.p[0]), p2u(a.p[1]), p2u(a.p[2]), p2u(a.p[3])];
     match sub {
         2 => {
             match a.i[0] {

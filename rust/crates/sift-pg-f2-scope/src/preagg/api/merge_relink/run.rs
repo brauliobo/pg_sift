@@ -190,7 +190,7 @@ unsafe fn rewrite_granule_run(
             } else {
                 sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16
             };
-            let mut pin = MaybeUninit::<CPartIn>::zeroed().assume_init();
+            let mut pin = CPartIn::default();
             pin.part_id = SIFT_DERIVED_PART_ID;
             pin.level = u16::from(desc.level);
             pin.ncols = ncols as u16;
@@ -449,7 +449,7 @@ unsafe fn fallback_corr_run(
             sub.needs_corr = false;
             sub.apply_dv = false;
             sub.apply_cd = false;
-            let mut sub_rec = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+            let mut sub_rec = SiftDerivedRecord::default();
             if clean
                 && rewrite_granule_run(
                     index,

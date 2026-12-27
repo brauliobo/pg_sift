@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use crate::f2::consts::SIFT_PAG_ENUM_SLOTS;
 use crate::f2::cube::abi::SiftScopeMetaC;
 use crate::host::sift_dset_filter_pick;

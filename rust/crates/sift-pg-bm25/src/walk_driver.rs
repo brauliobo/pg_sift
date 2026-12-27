@@ -371,7 +371,6 @@ impl FieldDlHost for FdlAdapter {
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_lb_collect(
     ctx: *mut c_void,
     ops: *const SiftLiveBoundsOps,
@@ -405,7 +404,6 @@ pub unsafe fn sift_rs_lb_drop(s: *mut RsBoundSession) {
         drop(unsafe { Box::from_raw(s) });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_lb_term(
     s: *mut RsBoundSession,
     ctx: *mut c_void,
@@ -453,7 +451,6 @@ pub unsafe fn sift_rs_fdl_dead_sums(
     let mut host = FdlAdapter { ctx, ops: ops_v };
     compute_dead_field_sums(&mut host, nf.max(0) as usize, sb_lo, sb_hi, dead)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fdl_verify(
     ctx: *mut c_void,
     ops: *const SiftFieldDlOps,

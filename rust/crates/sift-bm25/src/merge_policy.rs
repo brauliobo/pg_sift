@@ -88,7 +88,6 @@ fn same_subtier(hi: MergePlanSeg, lo: MergePlanSeg, fanin: i32) -> bool {
 
 /// Selects non-dead merge inputs from sorted `ordered` segments, returning `(first_idx, picked)`
 /// where `picked == -1` instructs the caller to fall back to `pick_dead`.
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn pick_merge_plan(
     ordered: &[MergePlanSeg],

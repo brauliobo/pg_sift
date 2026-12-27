@@ -331,7 +331,6 @@ pub const fn test_dim_outer_header_ok(
 }
 
 /// Checks one key of `mxd` in `test_dim_outer_ok`.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 #[must_use]
 pub const fn test_dim_outer_key_ok(

@@ -51,7 +51,6 @@ impl AggDictPairs {
         false
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_group_dist_dict_filter(
     g_raw: *mut c_void,
     set_raw: *mut c_void,

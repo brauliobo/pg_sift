@@ -160,7 +160,7 @@ pub(crate) unsafe fn sift_f2b_hook_prebuildable_run(
             if !sift_f2b_hook_cfg_supported(rel.cast(), st_ptr, s) {
                 continue;
             }
-            let mut cfg: CScopeCfgFull = core::mem::zeroed();
+            let mut cfg = CScopeCfgFull::default();
             crate::try_status!(sift_f2b_hook_cfg_build(rel, st_ptr, s, &raw mut cfg, err));
             let col = (*st.schema).cols.add(cfg.member_leaf as usize);
             if !sift_f2b_hook_mem_leaf(col) && !sift_pg_pairs_multiset(rel.cast(), cfg.spec.cast())
@@ -221,7 +221,6 @@ unsafe extern "C" fn fill_patch_cb(arg: *mut c_void, off: u64, len: u64, out: *m
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn fast_flip_inplace(
     rel: *mut HostRel,
     ord: i32,
@@ -298,7 +297,6 @@ unsafe fn fast_flip_inplace(
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn fast_flip_write(
     rel: *mut HostRel,
     ord: i32,
@@ -532,7 +530,6 @@ unsafe fn fast_flip_write(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
     heap: *mut HostRel,
     rel: *mut HostRel,

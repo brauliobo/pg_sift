@@ -250,7 +250,6 @@ unsafe fn wide_sweep_key(spec: *const u8) -> bool {
         bytes > SIFT_PACK_MAX_BYTES
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_sweep_plan_new(
     spec_raw: *const c_void,
     lead_raw: *const CSiftAggSweepLead,

@@ -61,7 +61,7 @@ impl FBuild {
             let varattno = ((vp >> 16) & 0xffff) as i16 as i32;
             let vartype = pg_op(10, var, 0, 1)? as u32;
             let vartypmod = pg_op(6, var, 0, 1)? as i32;
-            let mut col: CSiftAggCol = core::mem::zeroed();
+            let mut col = CSiftAggCol::default();
             let _ = s1_ast_6(
                 1,
                 [
@@ -186,7 +186,7 @@ impl FBuild {
         if (pi & 0xff) as u32 != PARAM_EXTERN {
             return Ok(false);
         }
-        let pid = ((pi >> 8) & 0xffff) as i16 as c_int;
+        let pid = i32::from(((pi >> 8) & 0xffff) as i16);
         self.cput(&[0xFFu8])?;
         self.cput(&pid.to_ne_bytes())?;
         Ok(true)

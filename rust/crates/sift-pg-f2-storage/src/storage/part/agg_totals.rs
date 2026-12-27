@@ -431,7 +431,6 @@ pub unsafe fn sift_agg_totals_find(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_agg_totals_join(
     rel: *mut HostRel,
     src: *const *mut sift_pg_col::host::types::CSiftPart,

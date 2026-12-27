@@ -43,7 +43,6 @@ pub struct CColVal {
 const _: () = assert!(core::mem::size_of::<CColVal>() == 48);
 const _: () = assert!(core::mem::size_of::<CColVal>() == 48);
 use crate::f2::scope::store::ent_cb_rt::{sift_scube_add_row, sift_scube_init};
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn member_mask_probe_rust(
     p_ptr: *mut CScopeParts,
     part: *mut sift_pg_col::host::types::CSiftPart,

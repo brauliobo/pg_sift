@@ -337,7 +337,6 @@ struct ColdPick {
     tag: CcTag,
 }
 
-#[allow(clippy::too_many_arguments)]
 fn cold_pick_offer<H: Host>(
     pk: &mut ColdPick,
     pol: CcPolicy,

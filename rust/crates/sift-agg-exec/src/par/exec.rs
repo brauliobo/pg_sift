@@ -265,7 +265,6 @@ pub fn reduce_unit_zones(zones: &[UnitZoneEntry], desc: bool, nulls_first: bool)
 }
 
 /// Computes the spool arena capacity for `sift_agg_par_stream_units`.
-#[allow(clippy::too_many_arguments)]
 pub const fn stream_units_arena_cap(
     zord: bool,
     has_hdr: bool,
@@ -478,7 +477,6 @@ pub const fn par_col_ns(has_derive: bool, is_text_attr: bool, tns: f64, nns: f64
 }
 
 /// Combines scan cost components into `scan_ms` and `serial_ms` (`path_pg.c`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn par_scan_and_serial_ms(
     tups: f64,

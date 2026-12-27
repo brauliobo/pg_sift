@@ -27,7 +27,7 @@ use crate::preagg::derived::io_read::{
     sift_rs_derived_ledgers_equal_io, sift_rs_derived_lower_io,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 pub(crate) use retain::*;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
@@ -212,8 +212,8 @@ unsafe fn record_at(
         if i == (*ledger).n {
             return ptr::null();
         }
-        let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
-        let rec = sift_derived_get(ledger, i, item.as_mut_ptr());
+        let mut item = SiftDerivedRecord::default();
+        let rec = sift_derived_get(ledger, i, &raw mut item);
         if (*rec).link.src_gen != src_gen {
             return ptr::null();
         }
@@ -418,13 +418,13 @@ pub(crate) unsafe fn derived_copy_granule_prefix(
             sift_derived_lower(previous, src_gen)
         };
         let mut scan_pos = start_pos;
-        let mut rec = MaybeUninit::<SiftDerivedRecord>::zeroed();
+        let mut rec = SiftDerivedRecord::default();
         let mut covered = 0u32;
         while covered < limit
             && !previous.is_null()
-            && sift_derived_next_record(previous, src_gen, &mut scan_pos, rec.as_mut_ptr())
+            && sift_derived_next_record(previous, src_gen, &mut scan_pos, &raw mut rec)
         {
-            let r = rec.assume_init_mut();
+            let r = &mut rec;
             let end = r.granule + record_granule_span(r);
             if r.granule != covered
                 || (end > limit && !record_range_slice(r, covered, limit - covered, false))
@@ -440,9 +440,9 @@ pub(crate) unsafe fn derived_copy_granule_prefix(
         covered = 0;
         while covered < limit
             && !previous.is_null()
-            && sift_derived_next_record(previous, src_gen, &mut it_pos, rec.as_mut_ptr())
+            && sift_derived_next_record(previous, src_gen, &mut it_pos, &raw mut rec)
         {
-            let r = rec.assume_init_mut();
+            let r = &mut rec;
             let end = r.granule + record_granule_span(r);
             if end > limit {
                 let _ = record_range_slice(r, covered, limit - covered, true);
@@ -468,10 +468,10 @@ pub(crate) unsafe fn derived_copy_granule_suffix(
     }
     unsafe {
         let mut pos = sift_derived_lower(previous, src_gen);
-        let mut rec = MaybeUninit::<SiftDerivedRecord>::zeroed();
+        let mut rec = SiftDerivedRecord::default();
         let mut next_g = from;
-        while sift_derived_next_record(previous, src_gen, &mut pos, rec.as_mut_ptr()) {
-            let r = rec.assume_init_mut();
+        while sift_derived_next_record(previous, src_gen, &mut pos, &raw mut rec) {
+            let r = &mut rec;
             let end = r.granule + record_granule_span(r);
             if end <= next_g {
                 continue;
@@ -493,11 +493,11 @@ pub unsafe fn sift_derived_carry_records(
     build: *mut c_void,
 ) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_CARRY_RECORDS);
-    let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
+    let mut item = SiftDerivedRecord::default();
     unsafe {
         let pgen = (*s).part.part_gen;
-        while sift_derived_next_record(previous, pgen, pos, item.as_mut_ptr()) {
-            append_record(build.cast(), item.as_ptr(), true);
+        while sift_derived_next_record(previous, pgen, pos, &raw mut item) {
+            append_record(build.cast(), &raw const item, true);
         }
         if (*s).reuse {
             sift_derived_progress_carried(build.cast(), (*s).part.nrows);

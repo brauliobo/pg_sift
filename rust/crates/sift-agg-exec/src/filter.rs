@@ -203,7 +203,6 @@ pub enum ScalarCol<'a> {
 }
 
 /// Evaluates `col <op> rhs` for any supported scalar column lane slice.
-#[allow(clippy::too_many_arguments)]
 pub fn eval_scalar_cmp_mask(
     words: usize,
     all_valid: bool,

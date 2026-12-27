@@ -575,7 +575,6 @@ pub(crate) unsafe fn scube_read_ext_inner(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scube_read_ext(
     m: *const crate::cube::abi::SiftScopeMetaC,
     s: *const crate::cube::abi::SiftScopeSectionC,

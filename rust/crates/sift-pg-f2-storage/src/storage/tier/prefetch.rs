@@ -578,7 +578,6 @@ pub unsafe extern "C" fn sift_tier_pf_advance(pf: *mut RustTierPrefetch, cursor_
     }
     state.poll(owner, 0);
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tier_pf_read(
     pf: *mut RustTierPrefetch,
     off: u64,
@@ -634,7 +633,6 @@ pub(crate) unsafe fn sift_rs_tier_pf_read(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tier_pf_table_step(
     rel: *mut sift_abi::HostRel,
     pin: *mut c_void,

@@ -106,7 +106,6 @@ unsafe extern "C" fn close_bf_unwind(f: *mut *mut HostBufFile) {
     let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_pg_buffile_close(f, true, &mut eb) };
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_open_run(
     h_ptr: *const c_void,
     s: i32,
@@ -392,7 +391,6 @@ unsafe fn fuse_run_scopes(
     let _ = unsafe { sift_host_pg_mcxt_delete(pcx.cast(), err) };
     status
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
     fz_ptr: *mut c_void,
     sfs: *mut PgSharedFileSet,

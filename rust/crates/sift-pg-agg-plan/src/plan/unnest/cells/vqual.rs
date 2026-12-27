@@ -329,7 +329,7 @@ pub unsafe fn cells_may_raise_inner(spec_ptr: *const CSiftAggSpec) -> Result<boo
                 expr: ptr::null_mut(),
                 restype: 0,
                 nin: 0,
-                col: [CSiftAggCol::zeroed(); SIFT_AGG_MAX_COLS],
+                col: [CSiftAggCol::default(); SIFT_AGG_MAX_COLS],
             };
             pgexpr_item(spec_ptr, &spec.derive[k as usize], &mut it)?;
             if !cells_pgexpr_ok_inner(it.expr)? {

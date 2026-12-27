@@ -74,7 +74,6 @@ pub(crate) unsafe fn seg_corrupt_msg(
     }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_corrupt_hdr(
     index: *mut HostRel,
     seg_gen: u64,
@@ -324,7 +323,6 @@ pub(crate) unsafe fn seg_call_progress(
     unsafe { host_try_void(err, || cb(arg, ndocs)) }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_call_attr_fetch(
     cb: unsafe extern "C" fn(*mut c_void, u32, *const u16, c_int, *mut i64, *mut u8),
     arg: *mut c_void,
@@ -366,7 +364,6 @@ pub(crate) unsafe fn seg_call_bulkdelete_cb(
     unsafe { host_try_out(out, err, || cb(tid, state)) }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_sink_docs(
     cb: unsafe extern "C" fn(*mut c_void, *const u64, *const u16, *const u16, c_int),
     arg: *mut c_void,
@@ -390,7 +387,6 @@ pub(crate) unsafe fn seg_sink_term(
     unsafe { host_try_void(err, || cb(arg, term, len, info)) }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_sink_postings(
     cb: unsafe extern "C" fn(
         *mut c_void,

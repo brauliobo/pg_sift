@@ -157,7 +157,6 @@ pub fn build_extra_sel(
 /// Weighs active rows against a sorted `i64` member slice (`scan.c::weigh_rows` sorted fast path).
 ///
 /// Returns `(n_active, max_weight)`.
-#[allow(clippy::too_many_arguments)]
 pub fn weigh_rows_sorted(
     sorted: &[i64],
     n_raw: u16,
@@ -399,7 +398,6 @@ pub struct ScanGroupCell {
 
 /// Evaluates all `(source, group)` cells for `scan_run_groups` and returns
 /// `(total_members, verdict)` (`scan.c::scan_run_groups`).
-#[allow(clippy::too_many_arguments)]
 pub fn eval_scan_groups(
     by_key: bool,
     nkeys: i32,

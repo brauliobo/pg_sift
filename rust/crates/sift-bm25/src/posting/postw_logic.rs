@@ -93,7 +93,6 @@ pub struct PostwEncodePlan {
 }
 
 /// Layout plan returned by `plan_spool_end` for spooled posting blob emission.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PostwSpoolPlan {
     pub clen: u64,
@@ -319,7 +318,6 @@ pub(crate) fn count_groups(keys: &[u64], tf: &[u8], fmt11: bool) -> (u32, u32, u
 }
 
 /// Fills group scores, block-bound rows, optional Format 11 window directory, and TF checkpoints.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn fill_groups(
     keys: &[u64],
     tf: &[u8],
@@ -766,23 +764,30 @@ pub fn encode_blob_into(
 
 /// Computes `PostwSpoolPlan` for `postw_spool_end`.
 #[must_use]
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn plan_spool_end(
-    n: u64,
-    ng: u32,
-    nrows: u32,
-    ntf_ckpts: u32,
-    nnib: u32,
-    nesc: u32,
-    grouped_min: u32,
-    fmt64: bool,
-    fmt11: bool,
-    haspos: bool,
-    posblk: bool,
-    poslen: u64,
+    writer: &super::postw_driver::PostwDriver,
+    spool: &super::postw_driver::TermSpoolState,
     npayload: u64,
     lbytes: u64,
 ) -> PostwSpoolPlan {
+    let super::postw_driver::TermSpoolState {
+        nstaged: n,
+        ng,
+        nrows,
+        ntf_ckpts,
+        nnib,
+        nesc,
+        ..
+    } = *spool;
+    let super::postw_driver::PostwDriver {
+        grouped_min,
+        fmt64,
+        fmt11,
+        haspos,
+        posblk,
+        ..
+    } = *writer;
+    let poslen = writer.poslen as u64;
     let mut flags = if nnib == 0 { SIFT_TERM_ALL_TF1 } else { 0 };
     let nbmw = if fmt64 && n >= SIFT_BMW128_SIZE as u64 {
         flags |= SIFT_TERM_BMW128;

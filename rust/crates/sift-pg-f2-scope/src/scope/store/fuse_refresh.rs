@@ -9,7 +9,6 @@ use sift_f2_scope_store::refresh_exec::{
     refresh_can_defer_rebuild, refresh_delta_journal_ok, refresh_overlay_skippable,
     refresh_preserve_flags, refresh_schema_compatible, stamps_differ,
 };
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_fuse_plan_header_layout(
     hdr_base_off: usize,
     scope_elem_size: usize,
@@ -36,7 +35,6 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_plan_header_layout(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_fuse_plan_dim_pack(
     cur_size: usize,
     n: u32,
@@ -210,7 +208,6 @@ pub(crate) fn sift_rs_f2b_refresh_obj_plan(
 pub(crate) fn sift_rs_f2b_refresh_preserve_flags(old_flags: u32) -> u32 {
     refresh_preserve_flags(old_flags)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_f2b_refresh_delta_journal_ok(
     has_build: bool,
     opt_stream_v2: bool,
@@ -287,7 +284,6 @@ pub(crate) unsafe fn sift_rs_f2b_refresh_stamps_differ(
     let (a, b) = unsafe { (opt_slice(fresh_raw, n), opt_slice(old_raw, n)) };
     stamps_differ(a, b, n)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_f2b_refresh_overlay_skippable(
     composed: bool,
     can_restamp: bool,

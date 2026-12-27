@@ -198,7 +198,6 @@ pub(super) unsafe fn pagg_sub_span(
         Ok(Some((base_off, sub_len, ncols)))
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn read_sets_unit_blob(
     seg: *mut SiftColSegmentC,
     col: c_int,

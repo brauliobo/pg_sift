@@ -385,7 +385,6 @@ pub(crate) fn add_group_ex(
     out.len() - 1
 }
 
-#[allow(clippy::too_many_arguments)]
 fn plan_join(
     out: &mut Vec<CompactGroup>,
     parts: &[SiftPartDesc],

@@ -446,7 +446,6 @@ pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_stored(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_key_days_cubes_stored(
     m: *const SiftScopeMetaC,
     key_ord: u32,

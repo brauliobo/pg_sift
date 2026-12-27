@@ -261,7 +261,6 @@ fn write_v4_branches<H: DerivedPageHost>(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn write_single_v4_root_leaf<H: DerivedPageHost, C: Lz4Codec>(
     host: &mut H,
     lz4: &C,
@@ -564,7 +563,6 @@ fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Codec>(
 
 /// Writes a Format 2.5 V4 derived directory with CoW leaf/branch/EpochTree reuse
 /// (`sift_derived_v4_dir_write` in `ledger_dir_v4_write.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn write_v4_dir_io<
     H: DerivedPageHost,
     R: DerivedRecReader,

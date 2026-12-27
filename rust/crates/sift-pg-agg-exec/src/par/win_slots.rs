@@ -133,7 +133,6 @@ pub unsafe fn sift_rs_par_win_start_part(
     st.ring.slots[slot_idx as usize].start_partition();
     st.ring.set_partition_key(pv, pn);
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_win_push_row(
     p: *mut c_void,
     slot_idx: u32,

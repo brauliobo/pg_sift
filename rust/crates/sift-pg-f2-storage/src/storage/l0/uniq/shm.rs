@@ -327,7 +327,7 @@ pub unsafe fn sift_uniq_key_add(
             return;
         }
         let mut p = ptr::null();
-        let mut len: c_int = typlen as c_int;
+        let mut len: c_int = i32::from(typlen);
         if typlen < 0 {
             if !sift_r3_uniq_varlena_inline(value, &mut p, &mut len) {
                 k.len = SIFT_UNIQ_LEN_EXTERNAL;

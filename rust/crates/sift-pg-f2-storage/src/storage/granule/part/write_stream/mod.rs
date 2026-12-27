@@ -35,7 +35,7 @@ fn source_granules_match(rows: &CRows, start: *const c_int, ng: c_int) -> bool {
             for j in 0..s.count as usize {
                 if g >= ng
                     || (*start.add(g as usize + 1) - *start.add(g as usize))
-                        != *s.rows.add(j) as c_int
+                        != i32::from(*s.rows.add(j))
                 {
                     return false;
                 }
@@ -345,7 +345,7 @@ pub(crate) fn part_rows_writer_append_impl(
                     row_base: w.nrows as u64,
                     all_frozen: false,
                     _pad0: [0; 3],
-                    compress_alg: w.compress_alg as c_int,
+                    compress_alg: i32::from(w.compress_alg),
                     tier: w.tier,
                     _pad1: 0,
                     dicts: w.dicts.cast(),

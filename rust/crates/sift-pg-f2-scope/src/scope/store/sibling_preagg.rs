@@ -53,7 +53,6 @@ fn to_c_leaf(l: &DecodedLeafAgg) -> SiftScopeLeafAggC {
         zflags: l.zflags,
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_preagg_measures_to_leaves(
     grp_bytes: *const u8,
     grp_len: u32,

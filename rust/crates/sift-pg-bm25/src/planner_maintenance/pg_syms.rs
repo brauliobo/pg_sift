@@ -342,8 +342,7 @@ unsafe extern "C" {
 }
 /* ---- Typed thin wrappers over canonical `agg_pwt_ffi::pg_sys` / `pg::externs` ---- */
 #[inline]
-#[allow(non_snake_case)]
-pub(crate) unsafe fn AllocSetContextCreateInternal(
+pub(crate) unsafe fn alloc_set_context_create_internal(
     parent: *mut c_void,
     name: *const c_char,
     min_size: usize,
@@ -362,8 +361,7 @@ pub(crate) unsafe fn AllocSetContextCreateInternal(
     }
 }
 #[inline]
-#[allow(non_snake_case)]
-pub(crate) unsafe fn MemoryContextAllocZero(
+pub(crate) unsafe fn memory_context_alloc_zero(
     context: *mut sift_abi::HostMemCtx,
     size: usize,
 ) -> *mut c_void {
@@ -374,8 +372,7 @@ pub(crate) fn palloc(size: usize) -> *mut c_void {
     unsafe { crate::pg::server::MemoryContextAlloc(crate::pg::externs::CurrentMemoryContext, size) }
 }
 #[inline]
-#[allow(non_snake_case)]
-pub(crate) fn makeConst(
+pub(crate) fn make_const(
     consttype: u32,
     consttypmod: i32,
     constcollid: u32,
@@ -397,8 +394,7 @@ pub(crate) fn makeConst(
     }
 }
 #[inline]
-#[allow(non_snake_case)]
-pub(crate) unsafe fn makeFuncExpr(
+pub(crate) unsafe fn make_func_expr(
     funcid: u32,
     funcresulttype: u32,
     args: *mut c_void,

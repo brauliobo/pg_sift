@@ -60,7 +60,7 @@ pub(super) fn build_str_codec(
         if tier == SIFT_TIER_COLD_L2
             && !framed
             && compress_alg >= 0
-            && compress_alg != SIFT_CC_ALG_LZ4 as c_int
+            && compress_alg != i32::from(SIFT_CC_ALG_LZ4)
             && sift_host_colz_available(SIFT_CC_ALG_ZSTD)
             && m.total_str_bytes >= 32768
         {
@@ -116,7 +116,7 @@ pub(super) fn build_str_codec(
                         bcap,
                     );
                     let plain = host_colz_compress(
-                        SIFT_CC_ALG_ZSTD as c_int,
+                        i32::from(SIFT_CC_ALG_ZSTD),
                         SIFT_ZSTD_L2_LEVEL,
                         raw.as_ptr().cast(),
                         raw.len(),

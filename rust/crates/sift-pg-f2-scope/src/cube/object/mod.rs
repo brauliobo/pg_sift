@@ -111,7 +111,6 @@ const fn l2_base(r: &SiftScopeL2RootC) -> u64 {
 fn is_native_v3(m: &SiftScopeMetaC) -> bool {
     m.hdr.version == SIFT_SCOPE_META_VER_V3 && (m.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn table_entry_at<T: Copy>(
     table: *const T,
     sec: &SiftScopeSectionC,
@@ -223,7 +222,6 @@ unsafe fn part_at(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn resolve_off64(
     sec: &SiftScopeSectionC,
     table_off: u64,
@@ -363,7 +361,6 @@ unsafe fn footer_read(
         Ok(*recs_off >= *pool)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn footer_open(
     s: &SiftScopeSectionC,
     expect: u32,

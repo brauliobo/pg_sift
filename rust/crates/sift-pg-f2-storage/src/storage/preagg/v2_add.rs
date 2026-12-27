@@ -193,7 +193,6 @@ pub unsafe fn sift_rs_preagg_v2_skip_granule(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_v2_add_selected(
     b: *mut CPreaggBuild,
     g: u32,

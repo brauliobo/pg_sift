@@ -27,12 +27,8 @@ unsafe extern "C" {
     pub(crate) fn MemoryContextGetParent(cx: *mut HostMemCtx) -> *mut HostMemCtx;
     fn bms_equal(a: *const sift_abi::PgBitmapset, b: *const sift_abi::PgBitmapset) -> bool;
 }
+use sift_pg_base::pg::externs::MemoryContextMemAllocated;
 pub(crate) use sift_pg_base::pg::externs::bms_free;
-#[inline]
-#[allow(non_snake_case)]
-unsafe fn MemoryContextMemAllocated(cx: *mut HostMemCtx, recurse: bool) -> usize {
-    unsafe { sift_pg_base::pg::externs::MemoryContextMemAllocated(cx, recurse) }
-}
 /* ---- Shared PG mcxt / bms / list / cache primitives ---- */
 pub unsafe fn sift_r3_pg_mcxt_bytes(cx: *mut HostMemCtx) -> usize {
     unsafe { MemoryContextMemAllocated(cx, true) }
@@ -349,7 +345,6 @@ pub unsafe fn sift_f2as_pg_cdi_remap_tids(
     let mut r = SiftF2AsPgReq::sub(1).i(1, n).ptrs((gm.cast_mut(), tids));
     let _ = unsafe { f2_op_err(6, &mut r, err) };
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2as_pg_cdi_patch_granule(
     gm: *const CSiftColDeltaGranMap,
     ncols: c_int,
@@ -412,7 +407,6 @@ pub unsafe fn sift_f2as_pg_gran_read(
     let st = unsafe { f2_op_err(7, &mut r, err) };
     if st == SiftStatus::Ok { r.i32s[3] } else { 0 }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2as_pg_gran_str_codes(
     gv: *const c_void,
     leaf: c_int,
@@ -590,7 +584,6 @@ pub unsafe fn sift_f2as_pg_l0_slab_read(
         ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2as_pg_prefetch_cols(
     rel: *mut HostRel,
     part: *const CSiftPart,

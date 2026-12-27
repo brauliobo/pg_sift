@@ -139,7 +139,6 @@ pub unsafe fn sift_rs_colb_copy_row(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_colb_spill_row_bytes(
     sc: *const SiftColSchema,
     batches: *const *const SiftColBatchC,
@@ -182,7 +181,6 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_colb_spill_batch(
     g: *const ColRangesC,
     scx: *mut HostMemCtx,

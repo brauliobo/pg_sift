@@ -478,7 +478,7 @@ pub(crate) unsafe fn decide_tests(
                     };
                     *u.flag_valid[k].add(w) = u.held[w] & kv;
                 }
-                let mut fv: CSiftVec = core::mem::zeroed();
+                let mut fv = CSiftVec::default();
                 fv.data = u.flag_data[k].cast();
                 fv.valid = u.flag_valid[k];
                 fv.len = b.n;

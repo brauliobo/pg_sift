@@ -357,7 +357,6 @@ fn plain_varlena(s: *const u8, len: u32) -> bool {
         (hdr >> 2) == len
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn def_attach_scan_try(
     rel: *mut HostRel,
     store_p: *mut crate::types::CSiftF2Store,

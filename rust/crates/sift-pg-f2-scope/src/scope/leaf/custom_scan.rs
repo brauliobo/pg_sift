@@ -135,7 +135,6 @@ pub(crate) unsafe fn f2s_pg_state_op(
     }
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f2s_pg_merge_op(
     ptr_io: *mut *mut c_void,
     op: i32,
@@ -295,7 +294,6 @@ pub(crate) unsafe fn f2s_pg_merge_op(
     let mut pf = leaf::custom_scan::TuplesortPerformsort::new(r.sort);
     unsafe { pf.call(err) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f2s_pg_merge_sort_io(
     ptr_in: *mut F2sMergePgCtx,
     is_put: bool,
@@ -424,7 +422,6 @@ pub(crate) unsafe fn f2s_pg_datum_op(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f2s_pg_tz_op(
     op: i32,
     a_in: i64,

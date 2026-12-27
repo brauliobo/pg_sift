@@ -269,7 +269,6 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_granule_state_build_full(
     rel: *mut HostRel,
     at: *const *const CSiftPartDesc,
@@ -527,7 +526,6 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
     rel: *mut HostRel,
     inputs: *const c_char,

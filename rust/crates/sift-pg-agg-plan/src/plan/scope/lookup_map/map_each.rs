@@ -2,7 +2,6 @@ use super::*;
 pub use crate::plan::scope::keys_cube::mm_test;
 use crate::plan::scope::pg as scope_pg;
 /* ---- Map-each engine (`agg_plan_scope_map_each.c`) ---- */
-#[allow(clippy::too_many_arguments)]
 pub fn fn_rel_path(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const c_void,
@@ -644,7 +643,6 @@ pub fn const_double(c_node: *const c_void, out: &mut f64) -> Result<bool, SiftEr
     }
     Ok(false)
 }
-#[allow(clippy::too_many_arguments)]
 pub fn map_inspect_bin_node(
     p: *const CScopePlan,
     kind_out: &mut u8,

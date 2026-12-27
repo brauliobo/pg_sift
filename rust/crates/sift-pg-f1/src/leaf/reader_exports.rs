@@ -125,7 +125,6 @@ pub unsafe fn sift_col_filter(
 pub unsafe extern "C" fn sift_col_rescan(s: *mut crate::abi::src::SiftColSourceC) -> bool {
     unsafe { pg_rs_call_out(ptr::null_mut(), false, |o, eb| sift_rs_col_rescan(s, o, eb)) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_col_begin_zones(
     s: *mut crate::abi::src::SiftColSourceC,
     p: *const SiftColPredC,

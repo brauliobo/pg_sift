@@ -168,7 +168,6 @@ pub fn build_grouping_set_mask(key_indices: &[i32]) -> Option<u32> {
 }
 
 /// Checks `numeric_gen_agg` (`src/agg/two/plan.c`).
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn is_numeric_gen_agg(
     in_pg_catalog: bool,
@@ -297,7 +296,6 @@ pub fn compute_fold_cost(inp: &TwoFoldCostInput) -> f64 {
 
 /// Computes the startup cost prior to `sift_two_gen_fits` and outer-dim row scaling.
 /// Returns `(startup_before_fold, scaled_cells, scaled_fold_cells)`.
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn combine_arm_and_dim_costs(
     sum: &TwoArmCostSummary,

@@ -40,7 +40,6 @@ impl CteWindowHost for PgCteHost {
         Ok(from_ptr(pg::folded_query(to_ptr(cache), to_ptr(q))?))
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cte_window_subquery_props(
     q: *const c_void,
     f: *const c_void,

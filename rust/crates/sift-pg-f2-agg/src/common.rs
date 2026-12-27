@@ -196,11 +196,7 @@ pub(crate) unsafe fn sift_agg_key_generic(spec: *const c_void, col: *const c_voi
 pub(crate) unsafe fn sift_agg_par_end(par: *mut c_void) {
     unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_threads_run::sift_agg_par_end(par.cast()) }
 }
-#[inline]
-#[allow(non_snake_case)]
-pub(crate) unsafe fn MemoryContextReset(cx: *mut HostMemCtx) {
-    unsafe { sift_pg_base::pg::externs::MemoryContextReset(cx) }
-}
+pub(crate) use sift_pg_base::pg::externs::MemoryContextReset;
 #[inline]
 pub(crate) unsafe fn sift_f2pg_two_sort_stored(ctx: *mut c_void, err: *mut SiftErrBuf) {
     unsafe { crate::leaf::ops::two_level_storage::sift_f2pg_two_sort_stored(ctx.cast(), err) }

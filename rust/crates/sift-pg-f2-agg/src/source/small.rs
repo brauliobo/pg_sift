@@ -151,38 +151,39 @@ pub(crate) unsafe fn sift_r3_rs_agg_price_preagg(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _res: f64 = 'body: {
-            sift_pg_base::guard::write_opt(scale_out, 1.0);
-            let (mut rows, mut scan_rows, mut has_derived) = (0.0f64, 1.0f64, false);
-            let (mut open_cost, mut startup, mut emit) = (0.0f64, 0.0f64, 0.0f64);
-            sift_f2as_pg_price_preagg_setup(
-                root.cast(),
-                rel.cast(),
-                base,
-                spec,
-                scan,
-                groups,
-                path,
-                &mut rows,
-                &mut scan_rows,
-                &mut has_derived,
-                &mut open_cost,
-                &mut startup,
-                &mut emit,
-                err,
-            );
-            if err_failed(err) || !has_derived {
-                break 'body input_rows;
-            }
-            let scale = rows / scan_rows;
-            let scan_work = (startup - open_cost).max(0.0);
-            let new_startup = sift_agg_preagg_open_cost(rel.cast(), open_cost) + scan_work * scale;
-            let new_total = new_startup + emit;
-            sift_pg_sys::pg_path_set_costs(path.cast(), new_startup, new_total);
-            sift_pg_base::guard::write_opt(scale_out, scale);
-            input_rows.min(rows).min((input_rows * scale).max(groups))
-        };
-        finish_out(out, err, _res)
+        sift_pg_base::guard::write_opt(scale_out, 1.0);
+        let (mut rows, mut scan_rows, mut has_derived) = (0.0f64, 1.0f64, false);
+        let (mut open_cost, mut startup, mut emit) = (0.0f64, 0.0f64, 0.0f64);
+        sift_f2as_pg_price_preagg_setup(
+            root.cast(),
+            rel.cast(),
+            base,
+            spec,
+            scan,
+            groups,
+            path,
+            &mut rows,
+            &mut scan_rows,
+            &mut has_derived,
+            &mut open_cost,
+            &mut startup,
+            &mut emit,
+            err,
+        );
+        if err_failed(err) || !has_derived {
+            return finish_out(out, err, input_rows);
+        }
+        let scale = rows / scan_rows;
+        let scan_work = (startup - open_cost).max(0.0);
+        let new_startup = sift_agg_preagg_open_cost(rel.cast(), open_cost) + scan_work * scale;
+        let new_total = new_startup + emit;
+        sift_pg_sys::pg_path_set_costs(path.cast(), new_startup, new_total);
+        sift_pg_base::guard::write_opt(scale_out, scale);
+        finish_out(
+            out,
+            err,
+            input_rows.min(rows).min((input_rows * scale).max(groups)),
+        )
     }
 }
 unsafe fn slab_arm_buffers<T>(cx: *mut HostMemCtx, n: usize) -> (*mut c_int, *mut T) {
@@ -346,38 +347,36 @@ pub(crate) unsafe fn sift_r3_rs_two_fanout_slab_batch(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        'body: {
-            if ctxs.is_null() || smap.is_null() || slab_shared.is_null() || b.is_null() {
-                break 'body;
+        if ctxs.is_null() || smap.is_null() || slab_shared.is_null() || b.is_null() {
+            return err_status(err);
+        }
+        let batch = *b;
+        for i in 0..narms.max(0) {
+            if !*slab_shared.add(i as usize) {
+                continue;
             }
-            let batch = *b;
-            for i in 0..narms.max(0) {
-                if !*slab_shared.add(i as usize) {
-                    continue;
-                }
-                let hdr = read_pull_spec_hdr(ctxs, i);
-                let am = &*smap.add(i as usize);
-                for j in 0..hdr.ncols.max(0) as usize {
-                    {
-                        let src_idx = *am.col_idx.add(j) as usize;
-                        *am.col.add(j) = *batch.col.add(src_idx);
-                    }
-                }
-                for k in 0..hdr.nmasks.max(0) as usize {
-                    {
-                        let src_idx = *am.mask_idx.add(k) as usize;
-                        *am.masks.add(k) = *batch.masks.add(src_idx);
-                    }
-                }
-                let mut view = batch;
-                view.col = am.col;
-                view.masks = am.masks;
-                sift_f2as_pg_two_fanout_arm(ctxs, i, lead_idx, arms, am.col_idx, &view, err);
-                if err_failed(err) {
-                    break 'body;
+            let hdr = read_pull_spec_hdr(ctxs, i);
+            let am = &*smap.add(i as usize);
+            for j in 0..hdr.ncols.max(0) as usize {
+                {
+                    let src_idx = *am.col_idx.add(j) as usize;
+                    *am.col.add(j) = *batch.col.add(src_idx);
                 }
             }
-        };
+            for k in 0..hdr.nmasks.max(0) as usize {
+                {
+                    let src_idx = *am.mask_idx.add(k) as usize;
+                    *am.masks.add(k) = *batch.masks.add(src_idx);
+                }
+            }
+            let mut view = batch;
+            view.col = am.col;
+            view.masks = am.masks;
+            sift_f2as_pg_two_fanout_arm(ctxs, i, lead_idx, arms, am.col_idx, &view, err);
+            if err_failed(err) {
+                return err_status(err);
+            }
+        }
         err_status(err)
     }
 }
@@ -431,118 +430,110 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
     let list_part = dlp.cast::<SiftDerivedListPart>();
 
     unsafe {
-        let _res: bool = 'body: {
-            sift_f2as_pg_phase(5);
-            if cache.is_null() || dlp.is_null() || snap.is_null() {
-                break 'body false;
-            }
-            let info = read_dlp_mvcc_info(dlp, snap);
-            let bypass_only = (info.hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) != 0;
-            let entity_from = if bypass_only {
-                0
-            } else {
-                mvcc_from_xid(info.snap_xmin, info.hdr.entity_stamp.xmin)
-            };
-            let lookup_from = if bypass_only {
-                0
-            } else {
-                mvcc_from_xid(info.snap_xmin, info.hdr.lookup_stamp.xmin)
-            };
-            let list = *cache;
-            let len = sift_r3_pg_list_len(list.cast()).max(0) as usize;
-            let mut existing_ok: *mut CTwoMvccCacheEntry = ptr::null_mut();
-            for i in 0..len.min(TWO_MVCC_CACHE_MAX) {
-                let e_ptr =
-                    sift_r3_pg_list_nth(list.cast(), i as c_int).cast::<CTwoMvccCacheEntry>();
-                if e_ptr.is_null() {
-                    continue;
-                }
-                let e = &*e_ptr;
-                if !mvcc_entry_matches(e, &info, snap) {
-                    continue;
-                }
-                match eval_mvcc_cache_entry(
-                    e.ok,
-                    bypass_only,
-                    e.entity_from,
-                    e.lookup_from,
-                    entity_from,
-                    lookup_from,
-                ) {
-                    MvccEntryVerdict::HitValid => {
-                        (*list_part).mvcc_cached = true;
-                        break 'body true;
-                    }
-                    MvccEntryVerdict::HitInvalid => break 'body false,
-                    MvccEntryVerdict::UpgradeCandidate => {
-                        existing_ok = e_ptr;
-                    }
-                    MvccEntryVerdict::NoMatch => {}
-                }
-            }
-            let ok = sift_f2as_pg_dlp_mvcc_ok(dlp, snap, err);
-            if err_failed(err) {
-                break 'body false;
-            }
-            if ok && !existing_ok.is_null() {
-                let ex = &mut *existing_ok;
-                if !bypass_only {
-                    if xid_precedes(entity_from, ex.entity_from) {
-                        ex.entity_from = entity_from;
-                    }
-                    if xid_precedes(lookup_from, ex.lookup_from) {
-                        ex.lookup_from = lookup_from;
-                    }
-                }
-                sift_f2as_pg_dlp_unlock(dlp, err);
-                (*list_part).mvcc_cached = true;
-                break 'body !err_failed(err);
-            }
-            if len < TWO_MVCC_CACHE_MAX {
-                let ent_ptr = host_alloc_in(cache_cx, size_of::<CTwoMvccCacheEntry>(), 8, true)
-                    .cast::<CTwoMvccCacheEntry>();
-                if !ent_ptr.is_null() {
-                    let where_copy = if !info.where_ptr.is_null() {
-                        let bytes = CStr::from_ptr(info.where_ptr).to_bytes_with_nul();
-                        let dst = host_alloc_in(cache_cx, bytes.len(), 1, false).cast::<c_char>();
-                        if !dst.is_null() {
-                            ptr::copy_nonoverlapping(info.where_ptr, dst, bytes.len());
-                        }
-                        dst
-                    } else {
-                        ptr::null_mut()
-                    };
-                    *ent_ptr = CTwoMvccCacheEntry {
-                        entity: info.entity(),
-                        entity_from,
-                        entity_pk_attnum: info.hdr.entity_pk_attnum,
-                        entity_attr_attnum: info.hdr.entity_attr_attnum,
-                        lookup: info.lookup(),
-                        lookup_from,
-                        lk_attr_attnum: info.hdr.lk_attr_attnum,
-                        lk_key_attnum: info.hdr.lk_key_attnum,
-                        out_attnum: info.hdr.out_attnum,
-                        n_out: info.hdr.n_out as u8,
-                        bypass_only,
-                        where_ptr: where_copy,
-                        snap,
-                        ok,
-                    };
-                    *cache = sift_r3_pg_list_append_in(
-                        cache_cx,
-                        list.cast(),
-                        ent_ptr.cast::<c_void>(),
-                        err,
-                    )
-                    .cast();
-                    if !err_failed(err) && ok {
-                        (*list_part).mvcc_cached = true;
-                    }
-                }
-            }
-            ok
+        sift_f2as_pg_phase(5);
+        if cache.is_null() || dlp.is_null() || snap.is_null() {
+            return finish_out(out, err, false);
+        }
+        let info = read_dlp_mvcc_info(dlp, snap);
+        let bypass_only = (info.hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) != 0;
+        let entity_from = if bypass_only {
+            0
+        } else {
+            mvcc_from_xid(info.snap_xmin, info.hdr.entity_stamp.xmin)
         };
-        finish_out(out, err, _res)
+        let lookup_from = if bypass_only {
+            0
+        } else {
+            mvcc_from_xid(info.snap_xmin, info.hdr.lookup_stamp.xmin)
+        };
+        let list = *cache;
+        let len = sift_r3_pg_list_len(list.cast()).max(0) as usize;
+        let mut existing_ok: *mut CTwoMvccCacheEntry = ptr::null_mut();
+        for i in 0..len.min(TWO_MVCC_CACHE_MAX) {
+            let e_ptr = sift_r3_pg_list_nth(list.cast(), i as c_int).cast::<CTwoMvccCacheEntry>();
+            if e_ptr.is_null() {
+                continue;
+            }
+            let e = &*e_ptr;
+            if !mvcc_entry_matches(e, &info, snap) {
+                continue;
+            }
+            match eval_mvcc_cache_entry(
+                e.ok,
+                bypass_only,
+                e.entity_from,
+                e.lookup_from,
+                entity_from,
+                lookup_from,
+            ) {
+                MvccEntryVerdict::HitValid => {
+                    (*list_part).mvcc_cached = true;
+                    return finish_out(out, err, true);
+                }
+                MvccEntryVerdict::HitInvalid => return finish_out(out, err, false),
+                MvccEntryVerdict::UpgradeCandidate => {
+                    existing_ok = e_ptr;
+                }
+                MvccEntryVerdict::NoMatch => {}
+            }
+        }
+        let ok = sift_f2as_pg_dlp_mvcc_ok(dlp, snap, err);
+        if err_failed(err) {
+            return finish_out(out, err, false);
+        }
+        if ok && !existing_ok.is_null() {
+            let ex = &mut *existing_ok;
+            if !bypass_only {
+                if xid_precedes(entity_from, ex.entity_from) {
+                    ex.entity_from = entity_from;
+                }
+                if xid_precedes(lookup_from, ex.lookup_from) {
+                    ex.lookup_from = lookup_from;
+                }
+            }
+            sift_f2as_pg_dlp_unlock(dlp, err);
+            (*list_part).mvcc_cached = true;
+            return finish_out(out, err, !err_failed(err));
+        }
+        if len < TWO_MVCC_CACHE_MAX {
+            let ent_ptr = host_alloc_in(cache_cx, size_of::<CTwoMvccCacheEntry>(), 8, true)
+                .cast::<CTwoMvccCacheEntry>();
+            if !ent_ptr.is_null() {
+                let where_copy = if !info.where_ptr.is_null() {
+                    let bytes = CStr::from_ptr(info.where_ptr).to_bytes_with_nul();
+                    let dst = host_alloc_in(cache_cx, bytes.len(), 1, false).cast::<c_char>();
+                    if !dst.is_null() {
+                        ptr::copy_nonoverlapping(info.where_ptr, dst, bytes.len());
+                    }
+                    dst
+                } else {
+                    ptr::null_mut()
+                };
+                *ent_ptr = CTwoMvccCacheEntry {
+                    entity: info.entity(),
+                    entity_from,
+                    entity_pk_attnum: info.hdr.entity_pk_attnum,
+                    entity_attr_attnum: info.hdr.entity_attr_attnum,
+                    lookup: info.lookup(),
+                    lookup_from,
+                    lk_attr_attnum: info.hdr.lk_attr_attnum,
+                    lk_key_attnum: info.hdr.lk_key_attnum,
+                    out_attnum: info.hdr.out_attnum,
+                    n_out: info.hdr.n_out as u8,
+                    bypass_only,
+                    where_ptr: where_copy,
+                    snap,
+                    ok,
+                };
+                *cache =
+                    sift_r3_pg_list_append_in(cache_cx, list.cast(), ent_ptr.cast::<c_void>(), err)
+                        .cast();
+                if !err_failed(err) && ok {
+                    (*list_part).mvcc_cached = true;
+                }
+            }
+        }
+        finish_out(out, err, ok)
     }
 }
 pub(crate) unsafe fn sift_r3_rs_derived_list_close_mvcc_cache(
@@ -550,39 +541,37 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_close_mvcc_cache(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        'body: {
-            if mvcc_cache.is_null() {
-                break 'body;
+        if mvcc_cache.is_null() {
+            return err_status(err);
+        }
+        let len = sift_r3_pg_list_len(mvcc_cache.cast()).max(0) as usize;
+        for i in 0..len.min(TWO_MVCC_CACHE_MAX) {
+            let e_ptr =
+                sift_r3_pg_list_nth(mvcc_cache.cast(), i as c_int).cast::<CTwoMvccCacheEntry>();
+            if e_ptr.is_null() {
+                continue;
             }
-            let len = sift_r3_pg_list_len(mvcc_cache.cast()).max(0) as usize;
-            for i in 0..len.min(TWO_MVCC_CACHE_MAX) {
-                let e_ptr =
-                    sift_r3_pg_list_nth(mvcc_cache.cast(), i as c_int).cast::<CTwoMvccCacheEntry>();
-                if e_ptr.is_null() {
-                    continue;
-                }
-                let e = &*e_ptr;
-                if !e.ok {
-                    continue;
-                }
-                sift_r3_pg_unlock_rel_oid(e.lookup.jrnl_oid, err);
-                if err_failed(err) {
-                    break 'body;
-                }
-                sift_r3_pg_unlock_rel_oid(e.lookup.relid, err);
-                if err_failed(err) {
-                    break 'body;
-                }
-                sift_r3_pg_unlock_rel_oid(e.entity.jrnl_oid, err);
-                if err_failed(err) {
-                    break 'body;
-                }
-                sift_r3_pg_unlock_rel_oid(e.entity.relid, err);
-                if err_failed(err) {
-                    break 'body;
-                }
+            let e = &*e_ptr;
+            if !e.ok {
+                continue;
             }
-        };
+            sift_r3_pg_unlock_rel_oid(e.lookup.jrnl_oid, err);
+            if err_failed(err) {
+                return err_status(err);
+            }
+            sift_r3_pg_unlock_rel_oid(e.lookup.relid, err);
+            if err_failed(err) {
+                return err_status(err);
+            }
+            sift_r3_pg_unlock_rel_oid(e.entity.jrnl_oid, err);
+            if err_failed(err) {
+                return err_status(err);
+            }
+            sift_r3_pg_unlock_rel_oid(e.entity.relid, err);
+            if err_failed(err) {
+                return err_status(err);
+            }
+        }
         err_status(err)
     }
 }

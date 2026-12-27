@@ -169,7 +169,7 @@ pub unsafe fn sift_topn_win_batch_next(
     }
 }
 /* ---- 3. SiftAggRowBatch ---- */
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 struct DimFetchState {
     heap: *mut HostRel,
     slot: *mut sift_abi::HostSlot,
@@ -186,6 +186,7 @@ impl Default for DimFetchState {
         }
     }
 }
+#[derive(Debug)]
 pub struct CSiftAggRowBatch {
     mcx: *mut HostMemCtx,
     nout: usize,
@@ -378,7 +379,6 @@ unsafe fn fill_dim_batch(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn fill_row_batch(
     b: &mut CSiftAggRowBatch,
     rows: *mut c_void,

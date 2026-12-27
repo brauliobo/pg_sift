@@ -295,7 +295,6 @@ pub unsafe fn sift_rs_r3_seg_cursor_term(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_seg_cursor_posting(
     c: *mut CSiftSegCursor,
     key: *mut u64,

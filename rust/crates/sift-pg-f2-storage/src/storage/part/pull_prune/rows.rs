@@ -135,7 +135,6 @@ unsafe fn prune_rows_zone(
         Ok(sift_f2d_mask_and_gran(rows, rows, zmask.as_ptr(), nrows as u16) > 0)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_pull_prune_rows(
     pr: *const c_void,
     lg: *mut c_void,

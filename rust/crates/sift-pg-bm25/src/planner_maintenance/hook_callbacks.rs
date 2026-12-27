@@ -7,7 +7,7 @@ use crate::bm25::{
 use crate::host::pg_mcxt_switch;
 use crate::planner_maintenance::pg_syms::{
     AbortCurrentTransaction, CopyErrorData, FlushErrorState, GetTransactionSnapshot,
-    PopActiveSnapshot, PushActiveSnapshot, copyObjectImpl, equal, lappend, makeConst,
+    PopActiveSnapshot, PushActiveSnapshot, copyObjectImpl, equal, lappend, make_const,
     makeTargetEntry, makeVar, palloc, pg_try, sift_agg_adaptive_branch, sift_agg_refuse,
 };
 use crate::planner_maintenance::plan::ast::{list_len, list_nth};
@@ -108,7 +108,7 @@ pub unsafe extern "C" fn bm25_v_step_store_rs(bv_raw: *mut c_void) {
             crate::bm25::sift_store_verify(idx);
             let snap = crate::bm25::sift_dir_read(idx);
             *bv_raw.cast::<*mut c_void>().add(1) = snap.cast();
-            let mut cfg = SiftAnalyzerConfig::zeroed();
+            let mut cfg = SiftAnalyzerConfig::default();
             crate::entry::misc_api::sift_analyzer_config_from_index(idx, &mut cfg);
             host::check_options(
                 idx,
@@ -237,7 +237,7 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
                 pg_try(|| {
                     let subq = host::score_subquery(rte);
                     if subq.found {
-                        let c0 = makeConst(INT8OID, -1, 0, 8, 0, false, true);
+                        let c0 = make_const(INT8OID, -1, 0, 8, 0, false, true);
                         host::set_offset(subq.query, c0);
                     }
                 })?;

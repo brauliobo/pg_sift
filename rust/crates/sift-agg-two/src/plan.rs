@@ -29,7 +29,6 @@ pub struct TwoGenKeyMeta {
 /// Computes `sift_two_gen_fits` memory estimate for generic-key two-level plans (`src/agg/two/cost.c`).
 ///
 /// Returns `true` when estimated memory fits within `avail`.
-#[allow(clippy::too_many_arguments)]
 pub fn two_gen_fits_generic_keys(
     keyed_sets: i32,
     naggs: i32,

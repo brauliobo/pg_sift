@@ -95,7 +95,6 @@ unsafe fn part_dict_to_vec<'a>(ptr: *const SiftPartDictC) -> Option<Vec<&'a [u8]
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn build_row_vals<'a>(
     rv: &SiftDeltaRowValsC,
     nrows: usize,
@@ -321,7 +320,6 @@ pub unsafe fn sift_rs_preagg_v2_subtract_exec(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_v2_repatch_exec(
     cd: *const SiftPreaggCubeDesc,
     cells_raw: *mut u8,

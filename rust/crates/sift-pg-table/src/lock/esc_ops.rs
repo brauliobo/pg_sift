@@ -195,7 +195,6 @@ fn take_intent(
         Ok(TM_OK)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn esc_before_row_lock_impl(
     rel: *mut sift_abi::HostRel,
     part_id: u64,

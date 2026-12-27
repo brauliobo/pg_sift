@@ -182,7 +182,6 @@ pub unsafe fn sift_col_delta_fold_idx_reset(x: *mut SiftRsFoldIdx) {
         sift_rs_fold_idx_win_set(x, false, 0, 0, 0, false, ptr::null_mut());
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_col_delta_fold_idx_gran(
     x: *mut SiftRsFoldIdx,
     gen_id: c_int,

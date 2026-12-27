@@ -140,7 +140,6 @@ pub(crate) unsafe fn sift_rs_maint_key_meets(v: *const RewriteViewC, i: c_int) -
         false
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_overlay_set(
     key_cut_index: bool,
     cut_leaf: c_int,

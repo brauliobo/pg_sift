@@ -578,7 +578,7 @@ pub(super) fn raw_dead(e: &CDvGranuleEntry, bytes: *const c_char, row: u16) -> b
             SIFT_DV_BITMAP => (((*p.add((row >> 3) as usize)) >> (row & 7)) & 1) != 0,
             _ => {
                 let mut lo: c_int = 0;
-                let mut hi: c_int = e.ndead as c_int - 1;
+                let mut hi: c_int = i32::from(e.ndead) - 1;
                 while lo <= hi {
                     let mid = (lo + hi) / 2;
                     let mut r = 0u16;

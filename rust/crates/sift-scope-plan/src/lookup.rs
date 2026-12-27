@@ -114,7 +114,6 @@ pub struct LookupKeyCompileOut {
 /// Compiles all lookup join keys against the scope layout (`lookup.c::sift_agg_scope_compile_lookups`).
 ///
 /// Updates `dim_mask` and fills `out_keys` (same length as `in_keys`).
-#[allow(clippy::too_many_arguments)]
 pub fn compile_lookup_keys(
     map_each: bool,
     member_col: i32,

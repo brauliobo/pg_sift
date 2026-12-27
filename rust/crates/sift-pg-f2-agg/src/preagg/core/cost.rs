@@ -492,7 +492,6 @@ pub(crate) unsafe fn derived_preagg_list_cost_inner(
         w.cost
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn derived_preagg_cost_inner(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -673,7 +672,6 @@ unsafe fn map_qual_constrains_leaf(
 unsafe fn map_has_lookup_dim(spec: *const CSiftAggSpec) -> bool {
     unsafe { ext_has_lookup_dim(spec, false, None) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn derived_map_preagg_cost_inner(
     heap: *mut HostRel,
     index: *mut HostRel,

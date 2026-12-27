@@ -263,7 +263,6 @@ pub(crate) unsafe fn keyspool_group_status(
     unsafe { *k_out = k };
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn keyspool_encode_list_status(
     ks: *mut CSiftKeySpool,
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,

@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use super::super::INVALID_BLOCK_NUMBER;
 use super::super::absorb_rt::sift_pg_f2_store_open;
 use super::super::caches::CSiftScopeSpan;
@@ -465,7 +464,6 @@ pub(crate) unsafe fn sift_f2b_np_mark_unnamed(
     unsafe { sift_pg_w5b_bridge_mark_unnamed(p.cast(), old_desc, part_id, dead_idx, err) }
 }
 pub(crate) use crate::scope::store::pg::sift_pg_w5b_pdel_idx_build as sift_f2b_np_index_dead;
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_np_skippable(
     p_ptr: *const CScopeParts,
     meta_ptr: *const SiftScopeMetaC,
@@ -541,7 +539,6 @@ pub(crate) unsafe fn sift_f2b_np_add(
     }
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_np_finish(
     p_ptr: *mut CScopeParts,
     missing: u64,

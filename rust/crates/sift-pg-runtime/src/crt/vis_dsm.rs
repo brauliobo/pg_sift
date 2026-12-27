@@ -464,7 +464,6 @@ pub(crate) unsafe fn dsm_host_map_entry(
     SiftStatus::Ok
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn dsm_host_create_entry(
     e: *mut DsmDirEnt,
     name: *const c_char,

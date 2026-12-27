@@ -116,7 +116,7 @@ pub(crate) unsafe fn dict_elem_keep(
                 *sv.add(c) = *dm.dict_sv.add(c);
                 *sv_valid.add(c >> 6) |= 1u64 << (c & 63);
             }
-            let mut dv: CSiftVec = core::mem::zeroed();
+            let mut dv = CSiftVec::default();
             dv.r#type = SVEC_STRVIEW;
             dv.data = sv.cast();
             dv.valid = sv_valid;
@@ -288,13 +288,13 @@ unsafe fn resolve_2key_matches(
                     );
                 }
             }
-            let mut va: CSiftVec = core::mem::zeroed();
+            let mut va = CSiftVec::default();
             va.r#type = SVEC_I64;
             va.data = ma.as_mut_ptr().cast();
             va.len = nuniq as u16;
             va.all_valid = true;
             va.dense = true;
-            let mut ve: CSiftVec = core::mem::zeroed();
+            let mut ve = CSiftVec::default();
             ve.len = nuniq as u16;
             ve.all_valid = true;
             ve.dense = true;

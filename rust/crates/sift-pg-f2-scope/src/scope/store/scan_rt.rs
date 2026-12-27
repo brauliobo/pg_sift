@@ -498,7 +498,6 @@ pub(crate) unsafe fn sift_f2b_hook_cursor_find_run(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_scan_run(
     scan_ptr: *mut c_void,
     b: *mut crate::cube::abi::RustScopeBuild,

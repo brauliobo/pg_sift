@@ -1,6 +1,5 @@
 use super::*;
 use sift_host::SiftError;
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_strs_range(
     v: *const CGranuleView,
     col: c_int,
@@ -59,7 +58,6 @@ pub unsafe fn sift_rs_granule_strs_range(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_granule_dict_codes(
     v: *const CGranuleView,
     col: c_int,
@@ -221,7 +219,6 @@ pub fn exc_payload_one(
     sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok((p, len))
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_exc_payload_in(
     v: *const CGranuleView,
     col: c_int,
@@ -322,7 +319,6 @@ pub unsafe fn sift_rs_granule_exc_payload_in(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_visit_wide(
     v: *const CGranuleView,
     c0_in: c_int,

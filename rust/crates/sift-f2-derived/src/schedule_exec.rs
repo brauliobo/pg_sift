@@ -78,7 +78,6 @@ pub const fn schedule_skip_level0(level: u8, nrows: u64, flags: u32) -> bool {
 }
 
 /// Advances [`ScheduleVisitState`] for one non-skipped source part (`visit_parts`).
-#[allow(clippy::too_many_arguments)]
 pub fn schedule_visit_part(
     st: &mut ScheduleVisitState,
     part_gen: u64,
@@ -139,7 +138,6 @@ pub struct ScheduleRunPlan {
 
 /// Computes whether the schedule runs, its target `derived_state`, parallel worker count,
 /// and whether output uses block-sort (`sift_derived_schedule` & `run_schedule`).
-#[allow(clippy::too_many_arguments)]
 pub fn plan_schedule_run(
     nparts: i32,
     split: u64,
@@ -221,7 +219,6 @@ pub fn part_touches_tail(
 }
 
 /// Precheck gate in `sift_derived_tail_cut` (`idle_tail.c`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub const fn tail_cut_precheck(
     available: u64,
@@ -329,7 +326,6 @@ pub fn plan_idle_tail_candidates(
 }
 
 /// Budget admissibility check for one relocation attempt (`sift_derived_move_idle_tail`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub const fn tail_attempt_budget_ok(
     want_meta: u32,

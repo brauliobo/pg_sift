@@ -24,7 +24,6 @@ pub(crate) unsafe fn sift_rs_eng_tid_narrow_loop(
         left != 0
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_eng_filter_key_loop(
     nrow: u32,
     given: *const u64,
@@ -139,7 +138,6 @@ pub(crate) unsafe fn sift_rs_eng_hyb_unpack_vec(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_eng_hyb_fold_mask(
     off: c_int,
     n: c_int,

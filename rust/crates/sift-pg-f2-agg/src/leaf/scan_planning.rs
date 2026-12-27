@@ -450,7 +450,6 @@ pub unsafe fn sift_f2as_pg_dlp_unlock(dlp: *mut c_void, err: *mut SiftErrBuf) {
     let mut r = SiftF2AsPgReq::sub(12).p(0, dlp);
     let _ = unsafe { f2_op_err(12, &mut r, err) };
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2as_pg_agg_scan_plan_op(
     op: c_int,
     s_p: *mut c_void,

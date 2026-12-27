@@ -19,7 +19,6 @@ fn meta_check_fields(m: &[u8; SIFT_META_SIZE]) -> (u32, u32, u32, u64) {
         u64_at(SIFT_META_OFF_NEXT_GEN),
     )
 }
-#[allow(clippy::too_many_arguments)]
 pub fn store_update_rs(
     index: *mut sift_abi::HostRel,
     chg: &CSiftDirChange,
@@ -196,7 +195,7 @@ pub fn store_update_rs(
                     }
                     (n, op)
                 } else {
-                    let n = ptr::read_unaligned(dpage.add(4).cast::<u16>()) as c_int;
+                    let n = i32::from(ptr::read_unaligned(dpage.add(4).cast::<u16>()));
                     (n, dpage.add(8).cast::<CSiftSegEntry>())
                 };
                 let ecap = enold + chg.nadd;
@@ -258,7 +257,7 @@ pub fn store_update_rs(
                         return st;
                     }
                 }
-                let edir_nsegs = ptr::read_unaligned(edir.add(4).cast::<u16>()) as c_int;
+                let edir_nsegs = i32::from(ptr::read_unaligned(edir.add(4).cast::<u16>()));
                 let edir_segs = edir.add(8).cast::<CSiftSegEntry>();
                 if edir_nsegs > ecap {
                     let _ = xlog_abort(&mut xs, err);

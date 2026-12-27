@@ -325,7 +325,6 @@ pub(crate) use crate::scope::store::dims::lin_rt::{
     sift_f2b_hook_dim_plan_read_fs as sift_rs_f2b_dim_plan_read_fs,
     sift_f2b_hook_dim_plan_write_fs as sift_rs_f2b_dim_plan_write_fs,
 };
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
     raw: *mut CSiftDimCand,
     nraw: u32,

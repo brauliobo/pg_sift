@@ -112,7 +112,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_cube(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
     m: *const SiftScopeMetaC,
     hdr: *const SiftScopeEntityMonthHeaderC,
@@ -219,7 +218,6 @@ pub unsafe fn sift_em_presence_done(
     }
     mm_any(meas_mask) && mm_eq(mm_and(present, meas_mask), meas_mask)
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn for_each_em_entry(
     mr: &SiftScopeMetaC,
     entity_id: i64,
@@ -333,7 +331,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_presence(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_entity_months(
     m: *const SiftScopeMetaC,
     entity_id: i64,

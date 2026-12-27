@@ -403,7 +403,6 @@ fn stage_chunk(
     b.chunks_uploaded += 1;
     true
 }
-#[allow(clippy::too_many_arguments)]
 fn fill_header(
     job: &SiftVkJob,
     p: &Plan,

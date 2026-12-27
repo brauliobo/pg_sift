@@ -337,7 +337,6 @@ pub(crate) unsafe fn collect_pids_vec(
         ids
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
     a: *mut SiftMpostAccC,
     parts: *const SiftScopePartMapEntryC,
@@ -499,7 +498,6 @@ pub unsafe fn sift_rs_f2a_mpost_finish(
         sift_rs_f2a_mpost_finish_ver(a, parts, part_ids, nparts, v2, out_pool, out_sec, err)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_mpost_finish_source(
     a: *mut SiftMpostAccC,
     src: *const c_void,

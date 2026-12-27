@@ -209,7 +209,6 @@ pub(crate) unsafe fn seg_cursor_rs(
     }
 }
 /* ---- C-ABI entrypoints ---- */
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_eval_seg_cursor(
     p: *mut CSiftPlan,
     s: c_int,

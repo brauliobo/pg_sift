@@ -156,7 +156,6 @@ pub struct UnionArmsDecision {
 }
 
 /// Decides arm pairing/swap/nesting and refusal reason for a 2-path UNION (`match.c::union_arms`).
-#[allow(clippy::too_many_arguments)]
 pub const fn decide_union_arms(
     pa: bool,
     pb: bool,
@@ -280,7 +279,6 @@ pub const fn classify_refuse_form(
 /// Checks `sift_agg_scope_matches` leg-count and outer-join checks (`match.c`).
 ///
 /// Returns `(ok, once_out, is_outer_refusal)`.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub const fn check_scope_matches_shape(
     nlegs: i32,

@@ -326,7 +326,6 @@ pub unsafe fn sift_rs_test_seg_inspect(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_test_part_bounds(
     rsi: *mut c_void,
     index: *mut HostRel,

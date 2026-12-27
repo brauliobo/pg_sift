@@ -453,7 +453,7 @@ fn project_native(
             if kind == TWO_KEY_DIM {
                 let kp = key.unwrap();
                 let mut ok = 0u64;
-                let mut tmp: CSiftVec = core::mem::zeroed();
+                let mut tmp = CSiftVec::default();
                 tmp.data = dst.cast::<c_void>();
                 tmp.valid = &raw mut ok;
                 tmp.r#type = v.r#type;

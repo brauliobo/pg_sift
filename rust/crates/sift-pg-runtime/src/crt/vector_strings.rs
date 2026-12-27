@@ -7,7 +7,6 @@ use sift_pg_agg_exec::common::make_strview;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_agg_plan::plan::expr::vector::{sift_rs_vx_concat_valid, sift_rs_vx_vword};
 use sift_pg_base::host_result;
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_vx_ext_str_concat(
     bcx: *mut HostMemCtx,
     d: *mut CSiftVec,
@@ -165,7 +164,6 @@ pub unsafe fn sift_rs_vx_ext_str_unary(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_vx_ext_substr_masks(
     d: *mut CSiftVec,
     a: *const CSiftVec,

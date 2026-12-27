@@ -286,7 +286,6 @@ pub(super) unsafe fn part_close(s: *mut TopSrc, stats: *mut CSiftTournStats, err
         (*s).current.part = ptr::null_mut();
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn tourn_push(
     t: *mut c_void,
     kind: c_int,

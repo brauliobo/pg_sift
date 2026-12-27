@@ -183,7 +183,6 @@ pub struct DiskDirAddResult {
 }
 
 /// Executes the full `disk_dir_add` state machine (`dir_pg_ext.c`) under `#![forbid(unsafe_code)]`.
-#[allow(clippy::too_many_arguments)]
 pub fn run_disk_dir_add<H: DiskDirHost>(
     host: &mut H,
     part_id: u32,

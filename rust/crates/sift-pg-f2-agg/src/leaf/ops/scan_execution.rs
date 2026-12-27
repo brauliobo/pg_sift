@@ -227,7 +227,6 @@ pub(crate) unsafe fn sift_pg_scan_preagg_par_open(
         a.p[0]
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_scan_prefetch_open(
     s: *mut CAggScan,
     heap: *mut HostRel,

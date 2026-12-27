@@ -243,7 +243,6 @@ pub unsafe fn add_derive_rs(
     sp.nderive = (n + 1) as c_int;
     sp.nderive
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn remap_parent_schema_rs(
     natts: c_int,
     own_natts: c_int,

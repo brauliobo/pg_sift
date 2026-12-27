@@ -72,7 +72,6 @@ pub unsafe fn sift_dirchain_memo_drop(index: *mut sift_abi::HostRel) {
         }
     });
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn memo_keep(
     index: *mut sift_abi::HostRel,
     root: u32,

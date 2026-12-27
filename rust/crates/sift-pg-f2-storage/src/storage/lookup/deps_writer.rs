@@ -380,7 +380,6 @@ pub unsafe extern "C" fn sift_deps_writer_add(
         );
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_deps_writer_copy_slot(
     w: *mut SiftLookupDepsWriter,
     dst_g: u32,

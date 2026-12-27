@@ -77,9 +77,8 @@ pub(super) unsafe fn sift_granule_point_strs(
     unsafe { crate::host::sift_granule_point_strs(v, col, rows, n, out.cast()) };
 }
 pub(super) use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
-#[allow(dead_code, non_snake_case)]
 #[inline]
-pub(crate) unsafe fn MemoryContextRegisterResetCallback(
+pub(super) unsafe fn register_reset_callback(
     cx: *mut sift_abi::HostMemCtx,
     cb: *mut PgMcxtCallback,
 ) {
@@ -175,7 +174,6 @@ unsafe fn gather_rows<T: Copy>(rows: &[u32], src: *const T, len: usize, dst: *mu
         *slot = values[row as usize];
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn read_elem_col(
     v: *const sift_pg_col::host::types::CGranuleView,
     col: c_int,
@@ -569,8 +567,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
         let work_cx = sift_mem_allocset_create(outer.cast(), c"sift preagg dv subtract".as_ptr());
         let gran_cx = sift_mem_allocset_create(work_cx.cast(), c"sift preagg dv granule".as_ptr());
         MemoryContextSwitchTo(work_cx.cast());
-        let mut result = false;
-        'cleanup: {
+        let result = (|| {
             let target_part = sift_part_open_desc(index, &(*target).part, SIFT_DERIVED_PART_ID);
             let pp = sift_preagg_part_open(index, target_part);
             if pp.is_null()
@@ -578,9 +575,9 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
                 || (*pp).hdr.ncubes as usize > SIFT_PREAGG_MAX_CUBES
                 || (*pp).hdr.ngranules != 1
             {
-                break 'cleanup;
+                return false;
             }
-            let ncubes = (*pp).hdr.ncubes as c_int;
+            let ncubes = i32::from((*pp).hdr.ncubes);
             let ncu = ncubes as usize;
             let cd = host_alloc_bytes(ncu * size_of::<SiftPreaggCubeDesc>(), false)
                 .cast::<SiftPreaggCubeDesc>();
@@ -610,11 +607,11 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
                 *first_ptrs.add(k) = first_data.add(k * 2);
                 let ck = &*cd.add(k);
                 if ck.nsketches != 0 || cube_keeps_fact_lists(ck) {
-                    break 'cleanup;
+                    return false;
                 }
                 for d in 0..(ck.ndims as usize) {
                     if ck.dim_kind[d] == SIFT_PDIM_IMAGE32 {
-                        break 'cleanup;
+                        return false;
                     }
                     if ck.dim_kind[d] == SIFT_PDIM_DICT32 {
                         let pd = sift_part_dict_load(
@@ -625,13 +622,13 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
                         );
                         *dicts.add(d) = pd;
                         if pd.is_null() {
-                            break 'cleanup;
+                            return false;
                         }
                     }
                 }
                 sift_preagg_gran_read(index, pp, k as c_int, 0, grans.add(k));
                 if (*grans.add(k)).ncells == 0 {
-                    break 'cleanup;
+                    return false;
                 }
                 let m_mask = if ck.nmeasures >= 32 {
                     u32::MAX
@@ -702,7 +699,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
                     MemoryContextSwitchTo(work_cx.cast());
                     MemoryContextReset(gran_cx.cast());
                     if !ok {
-                        break 'cleanup;
+                        return false;
                     }
                 }
             }
@@ -727,7 +724,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
                     )
                 });
                 if !ok {
-                    break 'cleanup;
+                    return false;
                 }
                 *first_data.add(k * 2 + 1) = nlive;
                 if nlive > max_live {
@@ -735,7 +732,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
                 }
             }
             if !sift_preagg_v2_cells_fit(ncubes, cd, 1, cells_buf, &dist_buf, u64::from(max_live)) {
-                break 'cleanup;
+                return false;
             }
             MemoryContextSwitchTo(outer.cast());
             *sec = CSecInput::default();
@@ -775,8 +772,8 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
                     *nsections = 2;
                 }
             }
-            result = true;
-        }
+            true
+        })();
         MemoryContextSwitchTo(outer.cast());
         MemoryContextDelete(work_cx.cast());
         let _ = sift_part_read_granule_into;

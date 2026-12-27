@@ -249,197 +249,193 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
     let agg_spec = spec.cast::<CSiftAggSpec>();
 
     unsafe {
-        let _res: bool = 'body: {
-            let nsets: c_int = (*agg_spec).nsets;
-            let common_mask = if nsets > 0 {
-                let masks_ptr: *const u32 = (*agg_spec).set_mask;
-                let masks = slice::from_raw_parts(masks_ptr, nsets as usize);
-                common_grouping_key_mask(masks)
-            } else {
-                !0u32
-            };
-            let nkeys: c_int = (*agg_spec).nkeys;
-            let keys_base: *const CSiftAggCol = (*agg_spec).key;
-            let mut kidx = [0usize; SIFT_AGG_MAX_KEYS];
-            let mut nk = 0usize;
-            let mut need_drv = [false; SIFT_AGG_MAX_DERIVE];
-            for i in 0..(nkeys as usize) {
-                if nsets != 0 && ((common_mask >> i) & 1) == 0 {
-                    continue;
-                }
-                let kptr = keys_base.add(i);
-                let drv: c_int = (*kptr).derive;
-                let src: u32 = (*kptr).src;
-                let slot: c_int = (*kptr).slot;
-                if drv == 0 && src == SAGG_SRC_ELEM && slot == 0 {
-                    break 'body true;
-                }
-                if sift_agg_col_only_elem_slot0(spec, kptr.cast(), false) {
-                    kidx[nk] = i;
-                    nk += 1;
-                    mark_slot0_derives(spec, kptr.cast(), &mut need_drv, err);
-                    if err_failed(err) {
-                        break 'body false;
-                    }
+        let nsets: c_int = (*agg_spec).nsets;
+        let common_mask = if nsets > 0 {
+            let masks_ptr: *const u32 = (*agg_spec).set_mask;
+            let masks = slice::from_raw_parts(masks_ptr, nsets as usize);
+            common_grouping_key_mask(masks)
+        } else {
+            !0u32
+        };
+        let nkeys: c_int = (*agg_spec).nkeys;
+        let keys_base: *const CSiftAggCol = (*agg_spec).key;
+        let mut kidx = [0usize; SIFT_AGG_MAX_KEYS];
+        let mut nk = 0usize;
+        let mut need_drv = [false; SIFT_AGG_MAX_DERIVE];
+        for i in 0..(nkeys as usize) {
+            if nsets != 0 && ((common_mask >> i) & 1) == 0 {
+                continue;
+            }
+            let kptr = keys_base.add(i);
+            let drv: c_int = (*kptr).derive;
+            let src: u32 = (*kptr).src;
+            let slot: c_int = (*kptr).slot;
+            if drv == 0 && src == SAGG_SRC_ELEM && slot == 0 {
+                return finish_out(out, err, true);
+            }
+            if sift_agg_col_only_elem_slot0(spec, kptr.cast(), false) {
+                kidx[nk] = i;
+                nk += 1;
+                mark_slot0_derives(spec, kptr.cast(), &mut need_drv, err);
+                if err_failed(err) {
+                    return finish_out(out, err, false);
                 }
             }
-            let dict = &*dict_ptr;
-            let dict_n = dict.n;
-            if dict_n <= 1 {
-                break 'body true;
+        }
+        let dict = &*dict_ptr;
+        let dict_n = dict.n;
+        if dict_n <= 1 {
+            return finish_out(out, err, true);
+        }
+        let filter_dict = !eev.is_null() && (sift_agg_elem_eval_cols(eev) & !1u64) == 0;
+        if nk == 0 && !filter_dict {
+            return finish_out(out, err, false);
+        }
+        let cx = sift_r3_pg_mcxt_create(pcx, c"sift map preagg inject".as_ptr(), err);
+        if err_failed(err) {
+            return finish_out(out, err, false);
+        }
+        let old_cx = sift_r3_pg_mcxt_switch(cx);
+        let mut key_set = if nk > 0 {
+            Some(InjKeySet::with_capacity(dict_n as usize, nk))
+        } else {
+            None
+        };
+        let mut row_cells: Vec<InjKeyCell> = Vec::with_capacity(nk);
+        let (mut surv_seen, mut inj) = (0u32, true);
+        let emit = em.cast::<CMapUnEmit>();
+        let slot0: usize = (*emit).ncols as usize;
+        let out_arr: *mut *mut CSiftVec = (*emit).out;
+        let outv_arr: *mut CSiftVec = (*emit).outv;
+        let out_data_arr: *mut *mut c_void = (*emit).out_data;
+        let out_valid_arr: *mut *mut u64 = (*emit).out_valid;
+        let bs = (*emit).obs;
+        let key_slot_arr: *const c_int = (*pipe.cast::<CMapAggPipe>()).key_slot;
+        let nderive: c_int = (*agg_spec).nderive;
+        let mut base = 0u32;
+        while base < dict_n && inj {
+            let cnt = (VEC_LEN as u32).min(dict_n - base);
+            let sv0 = (*out_data_arr.add(slot0)).cast::<CSiftStrView>();
+            let valid0 = *out_valid_arr.add(slot0);
+            *out_arr.add(slot0) = outv_arr.add(slot0);
+            ptr::write_bytes(valid0, 0xff, VEC_WORDS);
+            for r in 0..(cnt as usize) {
+                let off0 = *dict.off.add(base as usize + r);
+                let off1 = *dict.off.add(base as usize + r + 1);
+                let sptr = dict.bytes.add(off0 as usize);
+                *sv0.add(r) = vstr_make_inline(sptr, off1 - off0);
             }
-            let filter_dict = !eev.is_null() && (sift_agg_elem_eval_cols(eev) & !1u64) == 0;
-            if nk == 0 && !filter_dict {
-                break 'body false;
-            }
-            let cx = sift_r3_pg_mcxt_create(pcx, c"sift map preagg inject".as_ptr(), err);
-            if err_failed(err) {
-                break 'body false;
-            }
-            let old_cx = sift_r3_pg_mcxt_switch(cx);
-            let mut key_set = if nk > 0 {
-                Some(InjKeySet::with_capacity(dict_n as usize, nk))
-            } else {
-                None
-            };
-            let mut row_cells: Vec<InjKeyCell> = Vec::with_capacity(nk);
-            let (mut surv_seen, mut inj) = (0u32, true);
-            let emit = em.cast::<CMapUnEmit>();
-            let slot0: usize = (*emit).ncols as usize;
-            let out_arr: *mut *mut CSiftVec = (*emit).out;
-            let outv_arr: *mut CSiftVec = (*emit).outv;
-            let out_data_arr: *mut *mut c_void = (*emit).out_data;
-            let out_valid_arr: *mut *mut u64 = (*emit).out_valid;
-            let bs = (*emit).obs;
-            let key_slot_arr: *const c_int = (*pipe.cast::<CMapAggPipe>()).key_slot;
-            let nderive: c_int = (*agg_spec).nderive;
-            let mut base = 0u32;
-            while base < dict_n && inj {
-                let cnt = (VEC_LEN as u32).min(dict_n - base);
-                let sv0 = (*out_data_arr.add(slot0)).cast::<CSiftStrView>();
-                let valid0 = *out_valid_arr.add(slot0);
-                *out_arr.add(slot0) = outv_arr.add(slot0);
-                ptr::write_bytes(valid0, 0xff, VEC_WORDS);
-                for r in 0..(cnt as usize) {
-                    let off0 = *dict.off.add(base as usize + r);
-                    let off1 = *dict.off.add(base as usize + r + 1);
-                    let sptr = dict.bytes.add(off0 as usize);
-                    *sv0.add(r) = vstr_make_inline(sptr, off1 - off0);
-                }
-                let mut v0: CSiftVec = core::mem::zeroed();
-                v0.data = sv0.cast();
-                v0.valid = valid0;
-                v0.len = cnt as u16;
-                v0.all_valid = true;
-                v0.dense = true;
-                v0.r#type = SVEC_STRVIEW;
-                ptr::write(outv_arr.add(slot0), v0);
-                ptr::write_bytes(keep, 0, VEC_WORDS + 1);
-                if filter_dict {
-                    sift_f2as_pg_inj_elem_eval_batch(eev, &v0, cnt, keep, err);
-                    if err_failed(err) {
-                        break;
-                    }
-                } else {
-                    for r in 0..(cnt as usize) {
-                        *keep.add(r >> 6) |= 1u64 << (r & 63);
-                    }
-                }
-                let nwords = (cnt as usize).div_ceil(64);
-                let mut nact = 0u32;
-                ptr::write_bytes(bs, 0, 1);
-                (*bs).n_raw = cnt as u16;
-                let bs_mask = (*bs).mask.as_mut_ptr();
-                for (w, &kw) in sift_pg_base::guard::opt_slice(keep, nwords)
-                    .iter()
-                    .enumerate()
-                {
-                    *bs_mask.add(w) = kw;
-                    nact += kw.count_ones();
-                }
-                (*bs).n_active = nact as u16;
-                (*bs).all_active = nact == cnt;
-                if nact == 0 {
-                    base += VEC_LEN as u32;
-                    continue;
-                }
-                if nk == 0 {
-                    surv_seen += nact;
-                    inj = surv_seen <= 1;
-                    base += VEC_LEN as u32;
-                    continue;
-                }
-                for (k, &need) in need_drv.iter().enumerate().take(nderive as usize) {
-                    if need {
-                        sift_f2as_pg_inj_run_derive(spec, em, k as c_int, cnt, err);
-                        if err_failed(err) {
-                            break;
-                        }
-                    }
-                }
+            let mut v0 = CSiftVec::default();
+            v0.data = sv0.cast();
+            v0.valid = valid0;
+            v0.len = cnt as u16;
+            v0.all_valid = true;
+            v0.dense = true;
+            v0.r#type = SVEC_STRVIEW;
+            ptr::write(outv_arr.add(slot0), v0);
+            ptr::write_bytes(keep, 0, VEC_WORDS + 1);
+            if filter_dict {
+                sift_f2as_pg_inj_elem_eval_batch(eev, &v0, cnt, keep, err);
                 if err_failed(err) {
                     break;
                 }
-                for &ki in kidx.iter().take(nk) {
-                    let ks = (*key_slot_arr.add(ki)) as usize;
-                    let v = &*(*out_arr.add(ks));
-                    if v.r#type == SVEC_DATUM {
-                        inj = false;
+            } else {
+                for r in 0..(cnt as usize) {
+                    *keep.add(r >> 6) |= 1u64 << (r & 63);
+                }
+            }
+            let nwords = (cnt as usize).div_ceil(64);
+            let mut nact = 0u32;
+            ptr::write_bytes(bs, 0, 1);
+            (*bs).n_raw = cnt as u16;
+            let bs_mask = (*bs).mask.as_mut_ptr();
+            for (w, &kw) in sift_pg_base::guard::opt_slice(keep, nwords)
+                .iter()
+                .enumerate()
+            {
+                *bs_mask.add(w) = kw;
+                nact += kw.count_ones();
+            }
+            (*bs).n_active = nact as u16;
+            (*bs).all_active = nact == cnt;
+            if nact == 0 {
+                base += VEC_LEN as u32;
+                continue;
+            }
+            if nk == 0 {
+                surv_seen += nact;
+                inj = surv_seen <= 1;
+                base += VEC_LEN as u32;
+                continue;
+            }
+            for (k, &need) in need_drv.iter().enumerate().take(nderive as usize) {
+                if need {
+                    sift_f2as_pg_inj_run_derive(spec, em, k as c_int, cnt, err);
+                    if err_failed(err) {
                         break;
                     }
                 }
-                if let Some(ref mut set) = key_set {
-                    for w in 0..nwords {
-                        if !inj {
-                            break;
-                        }
-                        let mut bits = *bs_mask.add(w);
-                        while bits != 0 && inj {
-                            let r = w * 64 + bits.trailing_zeros() as usize;
-                            bits &= bits - 1;
-                            row_cells.clear();
-                            for &ki in kidx.iter().take(nk) {
-                                let ks = (*key_slot_arr.add(ki)) as usize;
-                                let v = &*(*out_arr.add(ks));
-                                let ok =
-                                    v.all_valid || ((*v.valid.add(r >> 6) >> (r & 63)) & 1) != 0;
-                                if !ok {
-                                    row_cells.push(InjKeyCell::Null);
-                                } else if v.r#type == SVEC_STRVIEW {
-                                    let sv = *v.data.cast::<CSiftStrView>().add(r);
-                                    let ptr_b = vstr_bytes_inline(&sv);
-                                    let bytes = if sv.len == 0 {
-                                        &[]
-                                    } else {
-                                        slice::from_raw_parts(ptr_b, sv.len as usize)
-                                    };
-                                    row_cells.push(InjKeyCell::Bytes(bytes.to_vec()));
+            }
+            if err_failed(err) {
+                break;
+            }
+            for &ki in kidx.iter().take(nk) {
+                let ks = (*key_slot_arr.add(ki)) as usize;
+                let v = &*(*out_arr.add(ks));
+                if v.r#type == SVEC_DATUM {
+                    inj = false;
+                    break;
+                }
+            }
+            if let Some(ref mut set) = key_set {
+                for w in 0..nwords {
+                    if !inj {
+                        break;
+                    }
+                    let mut bits = *bs_mask.add(w);
+                    while bits != 0 && inj {
+                        let r = w * 64 + bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        row_cells.clear();
+                        for &ki in kidx.iter().take(nk) {
+                            let ks = (*key_slot_arr.add(ki)) as usize;
+                            let v = &*(*out_arr.add(ks));
+                            let ok = v.all_valid || ((*v.valid.add(r >> 6) >> (r & 63)) & 1) != 0;
+                            if !ok {
+                                row_cells.push(InjKeyCell::Null);
+                            } else if v.r#type == SVEC_STRVIEW {
+                                let sv = *v.data.cast::<CSiftStrView>().add(r);
+                                let ptr_b = vstr_bytes_inline(&sv);
+                                let bytes = if sv.len == 0 {
+                                    &[]
                                 } else {
-                                    let val = if v.r#type == SVEC_F64 {
-                                        distinct_f64_bits(*v.data.cast::<f64>().add(r))
-                                    } else if v.r#type == SVEC_I32 {
-                                        i64::from(*v.data.cast::<i32>().add(r)) as u64
-                                    } else if v.r#type == SVEC_BOOL {
-                                        u64::from(*v.data.cast::<u8>().add(r))
-                                    } else {
-                                        *v.data.cast::<u64>().add(r)
-                                    };
-                                    row_cells.push(InjKeyCell::Scalar(val));
-                                }
+                                    slice::from_raw_parts(ptr_b, sv.len as usize)
+                                };
+                                row_cells.push(InjKeyCell::Bytes(bytes.to_vec()));
+                            } else {
+                                let val = if v.r#type == SVEC_F64 {
+                                    distinct_f64_bits(*v.data.cast::<f64>().add(r))
+                                } else if v.r#type == SVEC_I32 {
+                                    i64::from(*v.data.cast::<i32>().add(r)) as u64
+                                } else if v.r#type == SVEC_BOOL {
+                                    u64::from(*v.data.cast::<u8>().add(r))
+                                } else {
+                                    *v.data.cast::<u64>().add(r)
+                                };
+                                row_cells.push(InjKeyCell::Scalar(val));
                             }
-                            if !set.insert(&row_cells) {
-                                inj = false;
-                            }
+                        }
+                        if !set.insert(&row_cells) {
+                            inj = false;
                         }
                     }
                 }
-                base += VEC_LEN as u32;
             }
-            sift_r3_pg_mcxt_switch(old_cx);
-            sift_f2as_pg_mcxt_delete(cx, err);
-            inj
-        };
-        finish_out(out, err, _res)
+            base += VEC_LEN as u32;
+        }
+        sift_r3_pg_mcxt_switch(old_cx);
+        sift_f2as_pg_mcxt_delete(cx, err);
+        finish_out(out, err, inj)
     }
 }
 #[allow(clippy::too_many_arguments)]

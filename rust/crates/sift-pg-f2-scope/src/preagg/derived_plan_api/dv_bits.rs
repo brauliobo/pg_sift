@@ -47,7 +47,7 @@ use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord, SiftDeri
 use crate::preagg::lookup::route::{SiftPlanBudget, sift_plan_budget_charge};
 use crate::shared::CSiftCompactLineageView;
 use core::ffi::c_void;
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
@@ -269,7 +269,7 @@ unsafe fn diff_dv_inner(
         };
         let (mut cache, mut cache_len, mut cache_cap) = (ptr::null_mut(), 0usize, 0usize);
         let mut pos = sift_derived_lower(previous, desc.part_gen);
-        let mut r = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+        let mut r = SiftDerivedRecord::default();
         let mut prior_dv: *const c_void = ptr::null();
         if pos < (*previous).n {
             let first = sift_derived_get(previous, pos, &mut r);

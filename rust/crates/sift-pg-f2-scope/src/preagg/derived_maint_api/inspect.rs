@@ -70,7 +70,7 @@ use crate::host::sift_horizon_read_unguard;
 use crate::host::{host_alloc_bytes, sift_lookup_impact_label};
 use crate::shared::SiftPartDesc;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_f2_derived::record::is_synthetic_gen;
 use sift_f2_derived::status::SiftDerivedDirty;
@@ -115,7 +115,7 @@ pub unsafe extern "C" fn sift_derived_inspect_parts(
     arg: *mut c_void,
 ) -> c_int {
     unsafe {
-        let mut ledger = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+        let mut ledger = SiftDerivedLedger::default();
         let part_id = sift_derived_part_id(index);
         let scratch = if visit.is_some() {
             sift_mem_allocset_create(sift_f2c_current_mem_ctx(), c"sift derived part".as_ptr())
@@ -181,11 +181,9 @@ pub(crate) unsafe fn derived_ledger_gens(ledger: *const SiftDerivedLedger) -> c_
         }
         let mut n: c_int = 0;
         let mut prev = 0u64;
-        let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
+        let mut item = SiftDerivedRecord::default();
         for i in 0..(*ledger).n {
-            let pgen = (*sift_derived_get(ledger, i, item.as_mut_ptr()))
-                .link
-                .src_gen;
+            let pgen = (*sift_derived_get(ledger, i, &raw mut item)).link.src_gen;
             if !is_synthetic_gen(pgen) && pgen != prev {
                 n += 1;
             }
@@ -304,7 +302,7 @@ unsafe fn derived_dirty_summary(
             }
             return dirty;
         }
-        let mut full = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+        let mut full = SiftDerivedLedger::default();
         sift_derived_ledger_read(index, meta, &mut full, false);
         sift_host_derived_inspect_dirty_exact(
             heap,
@@ -338,8 +336,8 @@ unsafe extern "C" fn status_read_cb(
 ) {
     unsafe {
         let guarded = sift_horizon_read_guard(index);
-        let mut ledger = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
-        let mut scope_root = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+        let mut ledger = SiftDerivedLedger::default();
+        let mut scope_root = SiftDerivedRecord::default();
         let mut binding_buf = [0u8; 64];
         sift_host_derived_bound(heap, index, base, binding_buf.as_mut_ptr().cast());
         sift_derived_ledger_read(index, meta, &mut ledger, true);
@@ -409,7 +407,7 @@ unsafe extern "C" fn status_read_cb(
             && !ledger.v3
             && sift_derived_within_diag_budget(u64::from(mi.derived_links), 0, 0, 1, 0)
         {
-            let mut full = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+            let mut full = SiftDerivedLedger::default();
             sift_derived_ledger_read(index, meta, &mut full, false);
             (*out).has_slack = true;
             (*out).slack_bytes = sift_derived_slack_bytes(full.records, full.n) as i64;

@@ -17,7 +17,7 @@ pub struct CSiftBatchSel {
 }
 /// C-ABI mirror of `SiftVec` (`src/agg/vec.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftVec {
     pub data: *mut c_void,
     pub valid: *mut u64,

@@ -710,7 +710,6 @@ unsafe fn with_visit_pins(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_locate_published_if(
     rel: *mut HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
@@ -749,7 +748,6 @@ pub unsafe fn sift_f2_locate_published_if(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_locate_read_in(
     pins: *mut c_void,
     rel: *mut HostRel,

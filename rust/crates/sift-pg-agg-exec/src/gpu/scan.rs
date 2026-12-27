@@ -649,7 +649,6 @@ fn cfg_from_c(c: &CGpuScanCfg) -> GpuScanCfg {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_gpu_drive_agg(
     cfg: *const CGpuScanCfg,
     translated_why: *const c_char,

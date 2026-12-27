@@ -222,7 +222,6 @@ fn union_all_strip_arm_where<H: CteBodyHost>(
 }
 
 /// Public entry for `sift_cte_check_body`.
-#[allow(clippy::too_many_arguments)]
 pub fn run_check_body<H: CteBodyHost>(
     h: &mut H,
     top: PgPtr,
@@ -393,7 +392,6 @@ fn body_where_allows_col<H: CteBodyHost>(
     Ok(true)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn expr_reaches_rel_walk<H: CteBodyHost>(
     h: &mut H,
     q: PgPtr,
@@ -432,7 +430,6 @@ fn expr_reaches_rel_walk<H: CteBodyHost>(
     Ok(true)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn union_col_reaches_rel<H: CteBodyHost>(
     h: &mut H,
     q: PgPtr,
@@ -465,7 +462,6 @@ fn union_col_reaches_rel<H: CteBodyHost>(
         && union_col_reaches_rel(h, q, stack, ji.b, attno, cx, in_body, below_body, hop)?)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn col_reaches_rel_walk<H: CteBodyHost>(
     h: &mut H,
     q: PgPtr,
@@ -738,7 +734,6 @@ pub fn run_grouped_bounds_ok<H: CteBodyHost>(h: &mut H, q: PgPtr) -> Result<bool
 }
 
 /// Public entry for `sift_cte_reader_covers_cols`.
-#[allow(clippy::too_many_arguments)]
 pub fn run_reader_covers_cols<H: CteBodyHost>(
     h: &mut H,
     q: PgPtr,

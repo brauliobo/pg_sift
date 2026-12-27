@@ -468,7 +468,7 @@ pub(super) fn build_dictsec(
                 };
                 ent[k] = CDictsEntry {
                     col: c as u16,
-                    nchunks: dict_pack_nc(kind as c_int, 0),
+                    nchunks: dict_pack_nc(i32::from(kind), 0),
                     n,
                     off: sc.dictsec.len,
                     len: rl as u64,

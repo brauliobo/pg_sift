@@ -378,7 +378,6 @@ struct BuiltRepackPages {
     new_imgs: Vec<u8>,
 }
 
-#[allow(clippy::too_many_arguments)]
 fn build_repack_pages(
     taken: &[u32],
     byclass: &[ClassSplit; SIFT_FSM_NCLASSES],

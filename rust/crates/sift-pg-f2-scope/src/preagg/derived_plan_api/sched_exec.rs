@@ -352,7 +352,7 @@ unsafe fn flush_claims(s: *mut CSchedule) {
             let rsz = size_of::<SiftDerivedRecord>() as u64;
             let mut next = c.first;
             while off < c.records.len {
-                let mut r = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+                let mut r = SiftDerivedRecord::default();
                 sift_spool_read(records, (&raw mut r).cast(), size_of::<SiftDerivedRecord>());
                 next += record_granule_span(&r);
                 sift_derived_append((*s).build.cast(), &r);

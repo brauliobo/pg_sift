@@ -40,7 +40,6 @@ pub fn arm_cost_within_fuzz(scan: f64, normal: f64) -> bool {
 
 /// Evaluates whether a trial arm should propagate during `sift_agg_arms_restore`.
 /// Returns `(is_cost_prop, is_shape_prop)`.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn arm_restore_classify(
     is_scope: bool,
@@ -320,7 +319,6 @@ pub(crate) fn step_floor_div(t: i64, us: i64) -> i64 {
 
 /// Groups active rows into consecutive calendar-step runs (`sift_agg_step_runs`).
 /// Returns `heads_active_count`.
-#[allow(clippy::too_many_arguments)]
 pub fn step_runs_group(
     n_raw: u16,
     us: i64,

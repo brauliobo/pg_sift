@@ -681,7 +681,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_delete_rs(
                 p3: (&raw mut rv).cast(),
                 u32_0: cid,
                 i0: if cp {
-                    SIFT_TOMB_UPDATE as c_int
+                    i32::from(SIFT_TOMB_UPDATE)
                 } else {
                     SIFT_TOMB_DELETE
                 },

@@ -397,7 +397,6 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
         status
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn rebind_one_opt_frame(
     src: *const crate::cube::abi::SiftScopeMetaC,
     magic: u32,

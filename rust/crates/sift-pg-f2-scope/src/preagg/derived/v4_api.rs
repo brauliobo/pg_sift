@@ -81,7 +81,6 @@ pub(crate) unsafe fn sift_derived_v4_read_root_branches(
         );
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_derived_v4_dir_write(
     index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,

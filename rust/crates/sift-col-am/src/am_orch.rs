@@ -254,7 +254,6 @@ pub const fn resolve_sql_major(
 
 /// Evaluates whether a `SiftChainRoots` memo cache hit applies for `(rel, relnumber, blk, cid)`.
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub const fn chain_root_memo_hit(
     roots_read: bool,
     memo_rel: u32,

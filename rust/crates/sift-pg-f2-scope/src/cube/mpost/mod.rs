@@ -200,7 +200,6 @@ unsafe fn mpost_begin_granule(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
     a: *mut SiftMpostAccC,
     part_id: u64,
@@ -256,7 +255,6 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_mpost_note_rows(
     a: *mut SiftMpostAccC,
     part_id: u64,

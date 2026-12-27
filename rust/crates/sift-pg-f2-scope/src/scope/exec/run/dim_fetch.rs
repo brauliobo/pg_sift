@@ -224,7 +224,6 @@ unsafe fn prepare_one_dim_join(
         Ok(1)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn dim_prepare_common(
     css: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,

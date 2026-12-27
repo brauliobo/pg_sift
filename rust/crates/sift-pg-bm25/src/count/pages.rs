@@ -140,7 +140,6 @@ unsafe fn recheck_page(
         Ok(n)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn verify_candidate_in_tmpcx(
     tmpcx: *mut sift_abi::HostMemCtx,
     verify: VerifyFn,
@@ -489,7 +488,6 @@ pub unsafe fn sift_rs_r3_eval_pages(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_eval_count_ranges(
     plan: *mut CSiftPlan,
     vis: *mut c_void,

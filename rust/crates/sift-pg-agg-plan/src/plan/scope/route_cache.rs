@@ -50,7 +50,6 @@ pub fn scope_route_cache_get(
         None
     })
 }
-#[allow(clippy::too_many_arguments)]
 pub fn scope_route_cache_put(
     cx: usize,
     index: u32,

@@ -42,7 +42,6 @@ unsafe fn row_arm_mask(fg: &CAggFusedGroup, frows: *const u64, r: u16) -> u64 {
     }
     mask
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn fused_try_add_batch(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -129,7 +128,6 @@ unsafe fn fused_flush_tile(
     }
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn fused_tile_push(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -285,7 +283,6 @@ unsafe fn fused_prepare_multi(
         Ok(((*(*g).spec).agg, fg.narms as usize))
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_group_dist_fused_plain_arms(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,

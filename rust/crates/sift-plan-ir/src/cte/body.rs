@@ -52,7 +52,6 @@ pub fn run_calendar_endpoint<H: CteBodyHost>(
     Ok((lo >= CAL_MIN_DAY && hi < CAL_END_DAY).then_some((lo, hi)))
 }
 
-#[allow(clippy::too_many_arguments)]
 fn cte_ref_search_query<H: CteBodyHost>(
     h: &mut H,
     root_q: PgPtr,

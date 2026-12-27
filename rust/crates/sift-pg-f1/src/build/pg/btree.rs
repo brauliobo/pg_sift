@@ -208,7 +208,6 @@ fn pg_datum_copy(val: usize, byval: bool, attlen: i32) -> Result<usize, SiftErro
     }?;
     Ok(r as usize)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn colb_btree_best(
     heap: *mut HostRel,
     index: *mut HostRel,

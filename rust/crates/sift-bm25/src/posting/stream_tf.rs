@@ -203,7 +203,6 @@ impl PostStreamState {
         Ok((w.score[(gr_i - w.first) as usize].flags & SIFT_GS_ALL_TF1) != 0)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn decode_tf_range<H: PostStreamHost>(
         &mut self,
         host: &mut H,

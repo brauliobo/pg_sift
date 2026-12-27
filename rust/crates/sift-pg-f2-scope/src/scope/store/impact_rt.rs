@@ -217,7 +217,6 @@ unsafe fn plan_base_impact(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
     _heap: *mut HostRel,
     base: *mut c_void,

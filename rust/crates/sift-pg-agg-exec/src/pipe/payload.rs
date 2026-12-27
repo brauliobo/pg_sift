@@ -81,7 +81,7 @@ pub unsafe fn sift_agg_pipe_gather_payload(
             let valid = b.valid.add(s * VEC_WORDS);
             let slot_type = *p.r#type.add(s);
             let slot_data = *b.data.add(s);
-            let mut vec: CSiftVec = core::mem::zeroed();
+            let mut vec = CSiftVec::default();
             vec.data = slot_data.cast();
             vec.valid = valid;
             vec.len = n as u16;

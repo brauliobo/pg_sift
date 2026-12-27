@@ -647,7 +647,6 @@ pub unsafe fn sift_maint_runnable(
     }
     unsafe { slot_runnable(&*s, db, allow_cold, now) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_maint_pick(
     v: *const CMaintShmemView,
     db: u32,

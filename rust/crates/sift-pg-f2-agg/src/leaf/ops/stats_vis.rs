@@ -257,7 +257,6 @@ fn fill_syn_meta(a: &F2AggLeafArgs, mo: &mut CSynMetaInfo) {
         };
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_syn_read_tail_inline(
     rel: *mut HostRel,
     ents_out: &mut *mut c_void,

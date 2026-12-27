@@ -44,7 +44,6 @@ pub enum TombClaimAction {
 
 /// Evaluates `tomb_claim` state after `sift_tbl_del_state` (`tbl_core_pg_ext.c`).
 #[must_use]
-#[allow(clippy::too_many_arguments)]
 pub const fn eval_tomb_claim(
     del_state: i32,
     del_xid: u32,

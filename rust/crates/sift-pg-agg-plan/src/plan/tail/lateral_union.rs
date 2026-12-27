@@ -222,7 +222,6 @@ fn lp_mut(
     }
     expr_replace_kids(n, &nkids)
 }
-#[allow(clippy::too_many_arguments)]
 fn lp_ext_dispatch(
     op: u32,
     a: u64,

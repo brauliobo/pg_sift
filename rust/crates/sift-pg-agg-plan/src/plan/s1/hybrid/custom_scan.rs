@@ -1,4 +1,3 @@
-#![allow(unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::client::list_length;
 use crate::plan::host::inlines::{read_fields, scalar_array};
@@ -6,7 +5,7 @@ use crate::plan::host::{invoke, pg};
 pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
     let [a0, a1, a2, a3, a4, a5] = io.a;
     let [k, sub, _, _] = io.i;
-    let mut ap = SiftApArgs::default();
+
     match k {
         14 => match sub {
             0 => {

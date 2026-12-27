@@ -244,7 +244,6 @@ pub const fn lat_dim_strategy(
 
 /// Checks `unread_left` eligibility.
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub const fn lat_unread_left(
     mode: i32,
     is_subquery: bool,
@@ -292,7 +291,6 @@ pub fn lat_skip_keyed(check_raise: bool, dim_rel_ok: bool, unkeyed_load: f64) ->
 }
 
 /// Chooses between probed (`kld`) and unkeyed (`ld`) lateral dimension, applying raise fallbacks.
-#[allow(clippy::too_many_arguments)]
 pub fn lat_choose_dim(
     has_keyed: bool,
     keyed_load: f64,

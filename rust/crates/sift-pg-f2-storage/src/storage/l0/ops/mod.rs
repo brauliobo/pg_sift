@@ -248,7 +248,6 @@ pub(crate) unsafe fn sift_r3_l0_hot_is_dir_try(
     unsafe { *out = shard_dir::sift_l0_page_is_dir(bg.page_ptr()) };
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_l0_hot_page_info(
     pg: *const c_char,
     lsn_out: &mut u64,
@@ -318,7 +317,6 @@ pub(crate) unsafe fn sift_r3_l0_slab_is_href_try(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
     rel: *mut HostRel,
     part_id: u64,

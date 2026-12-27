@@ -345,7 +345,6 @@ pub(crate) unsafe fn sift_bm25_host_regex_exec(
     *out_match = c.i2 == 0;
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_bm25_host_matcher_raw_pfx(
     kind: u32,
     text: *const c_char,
@@ -433,7 +432,6 @@ pub(crate) fn sift_bm25_host_check_encoding(
     st
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_bm25_host_options_read(
     opts: *const c_void,
     case_fold: &mut bool,
@@ -480,7 +478,6 @@ pub(crate) unsafe fn sift_bm25_host_text_read_try(
     unsafe { host_try_void(err, || f(arg, offset, dst, len)) }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_bm25_host_term_emit_try(
     cb: Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int, u32, bool)>,
     arg: *mut c_void,
@@ -510,7 +507,6 @@ pub(crate) unsafe fn sift_bm25_host_fst_block_cb_try(
     unsafe { host_try_out(out, err, || f(arg, blk)) }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_bm25_host_dict_skip_try(
     cb: Option<
         unsafe extern "C" fn(
@@ -538,7 +534,6 @@ pub(crate) unsafe fn sift_bm25_host_dict_skip_try(
     }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_bm25_host_dict_sample_try(
     cb: Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int, u64, u64)>,
     arg: *mut c_void,
@@ -554,7 +549,6 @@ pub(crate) unsafe fn sift_bm25_host_dict_sample_try(
     unsafe { host_try_void(err, || f(arg, term, len, post, cnt)) }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_bm25_host_dict_visit_try(
     cb: Option<
         unsafe extern "C" fn(*mut c_void, *const c_char, c_int, *const SiftTermInfo) -> bool,

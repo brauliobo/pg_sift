@@ -34,7 +34,6 @@ pub(crate) unsafe fn scube_read_slice(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scube_read_needs(
     s: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
@@ -147,7 +146,6 @@ fn get_leaf_nn(
         !c.bad
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
     p: *const c_char,
     len: u32,

@@ -30,7 +30,6 @@ fn eval_zone_probe(probe: ZoneProbe, z: &CZone, k: &CF2KeyRange, flags: u32) -> 
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn first_true(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,

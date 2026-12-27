@@ -46,7 +46,6 @@ pub(crate) use crate::seg::points_read::sift_rs_seg_points_read as sift_r3_seg_p
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_colz_decompress(
     alg: u8,
     what: *const c_char,

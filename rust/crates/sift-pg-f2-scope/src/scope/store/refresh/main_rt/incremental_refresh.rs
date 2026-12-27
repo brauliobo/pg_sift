@@ -636,7 +636,7 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
                         if !needs_refresh[s as usize] {
                             continue;
                         }
-                        let mut sc: CScopeCfgFull = core::mem::zeroed();
+                        let mut sc = CScopeCfgFull::default();
                         sift_pg_w6b_maint_stage(SCOPE_REFRESH_PHASE, s, nscope);
                         pg_rs_call(rel, |eb| sift_pg_w6b_vacuum_delay_point(eb));
                         sift_f2s_cfg(rel, store, s, (&raw mut sc).cast());

@@ -359,7 +359,6 @@ pub unsafe extern "C" fn sift_smonth_find(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_smonth_add_rows(
     t: *mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,

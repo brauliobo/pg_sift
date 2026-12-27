@@ -224,7 +224,6 @@ fn build_leaf_order_rest(r: &mut Ranker, nl: usize) -> usize {
     }
     n
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn score_mask_and_select(
     p: &CSiftPlan,
     rs: &mut RankSeg,

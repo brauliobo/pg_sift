@@ -525,7 +525,6 @@ pub(crate) fn shift_finish(
         Ok((moved + 1) * (SIFT_BLCKSZ as u64))
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_store_shift(
     rel: *mut HostRel,
     wt: *mut c_void,

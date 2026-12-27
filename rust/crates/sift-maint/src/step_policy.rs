@@ -182,7 +182,6 @@ pub fn format_rebuild_reasons(mask: u16) -> Option<String> {
 }
 
 /// Formats the capacity blocker string (or `None`) matching `core/maint/inspect.c::capacity_blocker`.
-#[allow(clippy::too_many_arguments)]
 pub fn capacity_blocker_message(
     configured_max: i32,
     effective_max: i32,
@@ -213,7 +212,6 @@ pub fn capacity_blocker_message(
 }
 
 /// Worker blocker message matching `sift_maint_worker_blocker`.
-#[allow(clippy::too_many_arguments)]
 pub fn worker_blocker_message(
     configured_max: i32,
     effective_max: i32,

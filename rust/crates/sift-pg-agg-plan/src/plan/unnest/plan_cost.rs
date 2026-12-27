@@ -406,7 +406,7 @@ unsafe fn try_fact(
         if !fact_ok(root, fact)? {
             return Ok(());
         }
-        let mut rte = CSiftAggElemRte::zeroed();
+        let mut rte = CSiftAggElemRte::default();
         if !unnest_rte_inner(root, fact, elem_rel, &mut rte)? {
             return Ok(());
         }
@@ -496,7 +496,7 @@ pub unsafe fn sift_agg_unnest_apply_rel(
             if nrr.execute()?.f64s[0] >= SIFT_OPEN_OPS * cpu_op || !fact_ok(root, fact)? {
                 return Ok(());
             }
-            let mut erte = CSiftAggElemRte::zeroed();
+            let mut erte = CSiftAggElemRte::default();
             if !unnest_rte_joined_inner(root, fact, rel.cast(), &mut erte)?
                 || (erte.r#fn != SAGG_E_EACH && erte.r#fn != SAGG_E_EACH_TEXT)
             {

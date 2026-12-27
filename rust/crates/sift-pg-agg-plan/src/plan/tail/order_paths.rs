@@ -161,7 +161,6 @@ fn free_spec(s: *mut CSiftAggSpec) -> Result<(), SiftError> {
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 fn order_ext(
     b: &mut OrderBuild,
     a: u64,

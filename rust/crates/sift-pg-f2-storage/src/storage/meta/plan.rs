@@ -408,7 +408,6 @@ pub unsafe extern "C" fn sift_col_meta_read_tail(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_meta_read_tail_inline(
     rel: *mut HostRel,
     inline_entries: *mut *mut c_void,

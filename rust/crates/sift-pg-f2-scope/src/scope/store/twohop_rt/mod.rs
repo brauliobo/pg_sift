@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use super::mem_replace::sift_f2s_mem_map;
 #[cfg(feature = "testing")]
 use super::pg_leaf::debug1_str;

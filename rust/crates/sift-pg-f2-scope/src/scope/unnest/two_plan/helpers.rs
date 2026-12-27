@@ -88,7 +88,6 @@ pub(crate) unsafe fn two_outer_plan_meta(
     *const_word = p.const_word;
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_outer_spine_probe(
     p_raw: *const StreamOuterPlan,
     arm: u8,
@@ -135,7 +134,6 @@ impl OuterOutputs {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_outer_fill_outputs(
     p_raw: *const StreamOuterPlan,
     arm_idx: u8,
@@ -439,7 +437,6 @@ impl OuterKvecScratch {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_outer_emit_table(
     scratch: &mut Option<Box<OuterKvecScratch>>,
     fold: *mut c_void,
@@ -505,7 +502,7 @@ pub(crate) unsafe fn two_outer_emit_table(
                     n += 1;
                 }
                 if n > 0 && (n == VEC_LEN || i + 1 == nvalues) {
-                    let mut dv: CSiftVec = core::mem::zeroed();
+                    let mut dv = CSiftVec::default();
                     dv.data = if dvt == SVEC_I32 {
                         dbuf_i32.as_mut_ptr().cast()
                     } else {

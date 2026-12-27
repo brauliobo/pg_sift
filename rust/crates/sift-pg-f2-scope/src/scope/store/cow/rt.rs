@@ -618,7 +618,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
         }));
         let frozen = sift_pg_frozen_fxid();
         if is_dj {
-            let mut base_rec: SiftDerivedRecord = core::mem::zeroed();
+            let mut base_rec = SiftDerivedRecord::default();
             base_rec.link.src_gen = dj.base_part_gen + 1;
             base_rec.link.derived_gen = dj.base_part_gen;
             base_rec.part.part_gen = dj.base_part_gen;
@@ -681,7 +681,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
                 continue;
             }
             last_gen = s.part_gen;
-            let mut rec: SiftDerivedRecord = core::mem::zeroed();
+            let mut rec = SiftDerivedRecord::default();
             rec.link.src_gen = s.part_gen + 1;
             rec.link.derived_gen = s.part_gen;
             rec.part.part_gen = s.part_gen;

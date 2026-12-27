@@ -10,7 +10,6 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_fill_expand(
     f: *mut SiftScopeFillHeadC,
     scope: c_int,

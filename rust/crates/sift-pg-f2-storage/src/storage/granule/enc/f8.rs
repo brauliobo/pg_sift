@@ -14,7 +14,7 @@ pub(super) fn wrap_alg(opt: &CChunkOpts) -> c_int {
         }
         if !tier_is_cold(opt.tier) {
             return if sift_host_colz_available(SIFT_CC_ALG_LZ4) {
-                SIFT_CC_ALG_LZ4 as c_int
+                i32::from(SIFT_CC_ALG_LZ4)
             } else {
                 0
             };
@@ -23,9 +23,9 @@ pub(super) fn wrap_alg(opt: &CChunkOpts) -> c_int {
             return opt.alg;
         }
         if sift_host_colz_available(SIFT_CC_ALG_ZSTD) {
-            SIFT_CC_ALG_ZSTD as c_int
+            i32::from(SIFT_CC_ALG_ZSTD)
         } else if sift_host_colz_available(SIFT_CC_ALG_LZ4) {
-            SIFT_CC_ALG_LZ4 as c_int
+            i32::from(SIFT_CC_ALG_LZ4)
         } else {
             0
         }

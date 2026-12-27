@@ -416,7 +416,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
             Ok(v) => v,
             Err(st) => return st,
         };
-        let mut cfg: CScopeCfgFull = core::mem::zeroed();
+        let mut cfg = CScopeCfgFull::default();
         let mut pm = SiftScopePairMapC::default();
         let st2 = crate::scope::store::pg::bridge::sift_pg_fuse_pm_view(h.cast(), fs, &mut pm, err);
         if st2 != SiftStatus::Ok {

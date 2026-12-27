@@ -42,12 +42,8 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     static mut sift_f2_scan_stats: [i64; 15];
 }
+use crate::pg::externs::UnlockReleaseBuffer;
 pub(crate) use crate::pg::externs::sift_host_pg_blk_read_copy;
-#[allow(non_snake_case)]
-#[inline]
-unsafe fn UnlockReleaseBuffer(buf: c_int) {
-    unsafe { crate::pg::externs::UnlockReleaseBuffer(buf) };
-}
 #[inline]
 pub(super) unsafe fn sift_part_read_nonnull_rows(
     rel: *mut sift_abi::HostRel,
@@ -201,7 +197,6 @@ pub(super) unsafe fn sift_f2_zones_answer(
         crate::host::sift_f2_zones_answer(rel, s, pin.cast(), e.cast(), has_col_delta, d.cast(), px)
     }
 }
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub(super) unsafe fn sift_f2_scan_pinned_frontier(
     rel: *mut sift_abi::HostRel,
@@ -236,7 +231,6 @@ pub(super) unsafe fn sift_f2_pin_hold(pin: *mut c_void) -> *mut c_void {
 pub(super) unsafe fn sift_f2_pin_unhold(pin: *mut c_void) {
     unsafe { crate::f2::storage::root::stor::gbuf::sift_f2_pin_unhold(pin) };
 }
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub(super) unsafe fn sift_f2_walk_units_frontier(
     rel: *mut sift_abi::HostRel,

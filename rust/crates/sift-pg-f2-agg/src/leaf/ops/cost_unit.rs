@@ -25,7 +25,6 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{F2AggLeafArgs, call_b, pg_mcxt_current, pg_mcxt_switch};
 use sift_pg_table::col::api::SiftColSchema;
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
     index: *mut HostRel,
     meta: *const c_void,

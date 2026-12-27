@@ -149,7 +149,6 @@ pub fn pack_nonnull_flags(n: u32, active: &[u64], isnull: &[bool], out: &mut [u6
 }
 
 /// Packs active row `f64` values into 4-word `fsum_of_double` columns (`grp_fill` float sums).
-#[allow(clippy::too_many_arguments)]
 pub fn pack_fsum_active(
     n: u32,
     active: &[u64],

@@ -628,7 +628,6 @@ pub unsafe fn vac_compact_chunks_try(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_vac_stage(
     r: *mut c_void,
     s: *mut c_void,
@@ -668,7 +667,6 @@ pub unsafe fn sift_vac_stage(
         sift_vac_stage_run_c(r.cast(), ptr::from_mut(&mut vs).cast(), l, pl, df)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_vac_settle(
     r: *mut c_void,
     s: *mut c_void,

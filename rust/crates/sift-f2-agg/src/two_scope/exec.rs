@@ -433,7 +433,6 @@ impl TwoScopeDimCollector {
 
     /// Folds one dim-group record into the collector; returns `false` on unseen dict key,
     /// inexact filter, or order-dependent NaN sum.
-    #[allow(clippy::too_many_arguments)]
     pub fn add_record(
         &mut self,
         rec: &DimGroupRecord<'_>,

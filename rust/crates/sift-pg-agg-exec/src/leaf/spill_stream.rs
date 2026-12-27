@@ -639,7 +639,6 @@ pub unsafe fn sift_r3_rw_group_finish(g: *mut c_void, err: *mut SiftErrBuf) -> S
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_rw_hold_groups(
     g: *mut c_void,
     cx: *mut c_void,

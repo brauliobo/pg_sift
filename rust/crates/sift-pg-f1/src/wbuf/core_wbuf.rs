@@ -464,7 +464,6 @@ pub(super) unsafe fn lock_lane_tail_ref(
         Ok(false)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cwbuf_append(
     index: *mut HostRel,
     h: *mut SiftCWbufHintC,

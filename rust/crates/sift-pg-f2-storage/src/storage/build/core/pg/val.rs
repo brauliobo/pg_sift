@@ -108,7 +108,6 @@ pub unsafe fn sift_r3_val_file_close(fd: c_int) {
     let mut r = SiftF2BlReq::default().with_i32s([4, 1, fd]);
     unsafe { bl_fast(1, &mut r) };
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_val_fill_vm_window_try(
     heap: *mut HostRel,
     vm_buf: &mut c_int,
@@ -319,7 +318,6 @@ pub unsafe fn sift_r3_val_debug_query_len() -> usize {
     unsafe { bl_fast(1, &mut r) };
     r.u64s[0] as usize
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_val_setup_par_try(
     ldr: *mut CParLeader,
     workers: c_int,

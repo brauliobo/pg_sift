@@ -175,7 +175,6 @@ pub unsafe extern "C" fn sift_rs_agg_spec_range_days(
         finish_out(out, err, ok)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn arm_best_stored_candidate(
     drel: *mut c_void,
     star_sel: f64,
@@ -204,7 +203,7 @@ unsafe fn arm_best_stored_candidate(
             err,
         );
         return_on_error!(err, false);
-        let mut header: SiftDerivedLinkHeader = core::mem::zeroed();
+        let mut header = SiftDerivedLinkHeader::default();
         let mut cubes: CPreaggCubeStatsCache = core::mem::zeroed();
         let mut hit = false;
         let _ = run_ffi(err, || {

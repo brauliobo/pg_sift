@@ -153,7 +153,6 @@ pub unsafe fn sift_rs_r3_segw_begin_range(
     }
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_segw_receive_term(
     w: *mut CSiftSegmentWriter,
     term: *const u8,

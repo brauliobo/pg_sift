@@ -382,7 +382,7 @@ pub unsafe fn members_column_inner(
             el.ncols += 1;
             *names_ptr = lappend(*names_ptr, make_string_cstr(name)?)?;
         }
-        let mut col = CSiftAggCol::zeroed();
+        let mut col = CSiftAggCol::default();
         col.attno = el.attno;
         col.typid = typ;
         col.src = SAGG_SRC_ELEM;
@@ -452,7 +452,7 @@ pub unsafe fn elem_var(
     if n.is_null() {
         return Ok(ptr::null_mut());
     }
-    let mut col = CSiftAggCol::zeroed();
+    let mut col = CSiftAggCol::default();
     unsafe {
         if !unnest_column_inner(p, n, &mut col)?
             || col.src != SAGG_SRC_ELEM
@@ -489,7 +489,7 @@ unsafe extern "C" fn elem_reads_mut_cb(
             let c = &mut *ctx.cast::<ElemReadsCtx>();
             let pv = agg_plan_view(c.p)?;
             let skip = c.in_short > 0 && !*pv.in_filter_case && agg_node_may_raise(n)?;
-            let mut col = CSiftAggCol::zeroed();
+            let mut col = CSiftAggCol::default();
             if !skip && unnest_column_inner(c.p, n, &mut col)? && col.src == SAGG_SRC_ELEM {
                 let mut er = requests::RelationPaths::default();
                 er.arg0 = *pv.elem_rel;

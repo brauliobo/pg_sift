@@ -317,7 +317,6 @@ pub unsafe fn exec_arith_i128(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn exec_arith_i32(
     op: u8,
     dst: *mut c_void,
@@ -342,7 +341,6 @@ pub unsafe fn exec_arith_i32(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn exec_arith_i64(
     op: u8,
     dst: *mut c_void,
@@ -367,7 +365,6 @@ pub unsafe fn exec_arith_i64(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn exec_arith_f64(
     op: u8,
     dst: *mut c_void,

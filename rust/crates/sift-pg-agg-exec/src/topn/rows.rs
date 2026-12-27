@@ -429,7 +429,6 @@ pub unsafe fn sift_rs_agg_rows_update(
     }
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_agg_rows_put_raw(
     r_ptr: *mut CSiftAggRows,
     ival: *const i64,

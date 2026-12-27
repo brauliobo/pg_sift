@@ -19,7 +19,6 @@ use sift_abi::{HostScope, PgCustomScanState, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH;
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_window_month_cube(
     sc: *mut HostScope,
     key: i64,
@@ -105,7 +104,6 @@ pub(crate) unsafe fn pg_scope_root_at_or_find(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_read_cube_cb(
     sc: *mut HostScope,
     root: *const c_void,
@@ -357,7 +355,6 @@ pub(crate) unsafe fn pg_scope_prepare_gone(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_read_ent_cube_impl(
     sc: *mut HostScope,
     sp: *const CScopeSpec,

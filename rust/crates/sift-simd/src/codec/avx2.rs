@@ -492,7 +492,6 @@ pub unsafe fn bss_encode_f8_avx2(vals: &[f64], planes: &mut [u8]) {
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn alprd_decode_f8_avx2(
     codes: &[u8],
     rights: &[u8],

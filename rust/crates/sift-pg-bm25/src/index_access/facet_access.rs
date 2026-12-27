@@ -31,7 +31,6 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::SPI_OK_SELECT;
 const TIDARRAYOID: u32 = 1010;
 const SPI_OK_CONNECT: c_int = 1;
-#[allow(clippy::too_many_arguments)]
 unsafe fn facet_sort_next_rs(
     sort: *mut c_void,
     got: *mut HostSlot,
@@ -273,7 +272,6 @@ pub(crate) unsafe fn facet_fwd_open_rs(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_fwd_visit_rs(
     fwd: *mut c_void,
     fst: *mut c_void,
@@ -332,7 +330,6 @@ struct RsFctBufSort {
     put: *mut HostSlot,
     got: *mut HostSlot,
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_buf_tsort_op_rs(
     op: c_int,
     kb: c_int,

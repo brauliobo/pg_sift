@@ -274,7 +274,7 @@ unsafe fn res_col(c: &mut TestResCtx, n: *mut c_void) -> Result<c_int, SiftError
     if c.ncols == SIFT_AGG_MAX_COLS {
         return Ok(-1);
     }
-    let mut col = CSiftAggCol::zeroed();
+    let mut col = CSiftAggCol::default();
     unsafe {
         if unnest_column_inner(c.p, n, &mut col)? {
             let idx = c.ncols;
@@ -529,7 +529,7 @@ unsafe fn compile_test_clauses(
     let mut ctx = TestResCtx {
         p,
         td,
-        cols: [CSiftAggCol::zeroed(); SIFT_AGG_MAX_COLS],
+        cols: [CSiftAggCol::default(); SIFT_AGG_MAX_COLS],
         src: [ptr::null_mut(); SIFT_AGG_MAX_COLS],
         ncols: 0,
         ok: true,

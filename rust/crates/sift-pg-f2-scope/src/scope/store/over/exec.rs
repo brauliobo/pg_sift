@@ -77,7 +77,6 @@ pub(crate) unsafe fn sift_rs_f2b_key_runs(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_added_months(
     runs: *const u32,
     nruns_sel: u32,

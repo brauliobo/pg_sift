@@ -141,10 +141,10 @@ pub(crate) unsafe fn sift_f2s_map_accum_cells(
     r
 }
 pub(crate) unsafe fn sift_f2s_dv_entry_rows(e: *const c_void) -> SiftScopeRowsFullC {
-    let mut o = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
+    let mut o = SiftScopeRowsFullC::default();
     unsafe {
-        sift_rs_f2b_dv_entry_rows(e, o.as_mut_ptr().cast::<c_void>());
-        o.assume_init()
+        sift_rs_f2b_dv_entry_rows(e, (&raw mut o).cast::<c_void>());
+        o
     }
 }
 pub(crate) unsafe fn sift_f2s_decode_dv_granules(

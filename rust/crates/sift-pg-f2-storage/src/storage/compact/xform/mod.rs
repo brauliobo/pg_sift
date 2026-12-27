@@ -63,7 +63,6 @@ const _: () = assert!(size_of::<CSiftTransformRootView>() == 96);
 /// C-ABI mirror of `SiftTransformDraft` (`src/col/f2/journal.h`).
 pub use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 const _: () = assert!(size_of::<CSiftTransformDraft>() == 144);
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_xform_parse_root(
     raw: *mut u8,
     len: u64,
@@ -126,7 +125,6 @@ pub struct CParShareSlice {
     pub lo: u32,
     pub hi: u32,
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_compact_par_share(
     granule_counts: *const u32,
     nin: c_int,

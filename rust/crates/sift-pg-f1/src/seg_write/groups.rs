@@ -35,6 +35,7 @@ pub(crate) const fn super_x(merged: usize, extra: usize, rollup: bool, sets: u32
         | ((sets as u64) << 56)
         | (if rollup { 1u64 << 63 } else { 0 })
 }
+#[derive(Debug)]
 pub(crate) struct KeyGroups {
     pub cx: *mut HostMemCtx,
     pub spec: SiftCPaggSpecC,

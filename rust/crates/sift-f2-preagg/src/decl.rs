@@ -167,7 +167,6 @@ fn find_path_leaf(s: &ColSchema, name: &str) -> Option<i32> {
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 fn add_leaf(
     schema: Option<&ColSchema>,
     strict: bool,

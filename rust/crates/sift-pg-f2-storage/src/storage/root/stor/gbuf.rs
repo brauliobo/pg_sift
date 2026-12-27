@@ -406,7 +406,6 @@ pub unsafe fn sift_r3_gb_pin_cache_cx_try(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_gb_pin_build_try(
     rel: *mut HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
@@ -517,7 +516,6 @@ pub unsafe fn sift_r3_gb_stats_pin(hit: bool) {
     let mut r = SiftF2StorReq::default().with_i32s([8, 11, SIFT_CACHE_CLS_PIN, i32::from(hit)]);
     st_fast(2, &mut r);
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_gb_single_row_init_try(
     rel: *mut HostRel,
     e: *const c_void,
@@ -608,7 +606,6 @@ pub unsafe fn sift_r3_gb_lru_hold(hold: *mut c_void) {
     st_fast(2, &mut r);
 }
 /* ---- Direct C-ABI granule buffer loaders (replaces gbuf_make + sift_f2_gbuf_load*) ---- */
-#[allow(clippy::too_many_arguments)]
 unsafe fn gbuf_make_inner(
     rel: *mut HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,

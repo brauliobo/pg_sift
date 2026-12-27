@@ -333,7 +333,6 @@ pub(crate) struct ParStitchCtx {
     prefix: *const c_char,
     shm: *mut c_char,
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
     job: *const SiftScopeMergeJobC,
     slice_base: *const u32,
@@ -639,7 +638,6 @@ pub unsafe fn sift_rs_f2a_par_stitch_members(
     crate::try_status!(status);
     st_f
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_finish(
     job: *const SiftScopeMergeJobC,
     plan: *mut SiftScopeParMergePlanC,

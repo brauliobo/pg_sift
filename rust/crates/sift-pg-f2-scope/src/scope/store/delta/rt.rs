@@ -370,7 +370,6 @@ pub(crate) unsafe fn sift_f2b_hook_tid_slot_info(
         *ng_out = s.ng;
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,

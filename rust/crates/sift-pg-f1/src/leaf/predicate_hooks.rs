@@ -57,7 +57,6 @@ pub(crate) unsafe fn bound_keys_cb_rs(
         found
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rd_begin_try(
     rd: *const c_void,
     src: *mut c_void,
@@ -77,7 +76,6 @@ pub(crate) unsafe fn rd_begin_try(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rd_filter_types_try(
     rd: *const c_void,
     src: *mut c_void,
@@ -154,7 +152,6 @@ pub(crate) unsafe fn member_payload_try(
     }?;
     Ok(c != 0)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn agg_json_exc_read_try(
     typid: u32,
     jsonb_cast: bool,
@@ -204,7 +201,6 @@ pub(crate) fn f1_idx_reader_ptr() -> *const c_void {
 pub(crate) fn f1_tbl_reader_ptr() -> *const c_void {
     unsafe { pg::a_f1_tbl_reader_ptr() as *const c_void }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rd_open_try(
     rd: *const c_void,
     heap: *mut HostRel,
@@ -346,7 +342,6 @@ pub(crate) unsafe fn rd_read_try(
     }
     .0
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rd_tids_try(
     rd: *const c_void,
     src: *mut c_void,
@@ -474,7 +469,6 @@ pub(crate) unsafe fn zone_table_quals(
     *clauses_out = c.1;
     *estate_out = c.2.cast();
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn zone_scan_arms_try(
     cohort: *mut c_void,
     arms: *const c_void,

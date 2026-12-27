@@ -167,7 +167,6 @@ fn merge_column(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_dict_merge_plan_from(
     p_0: *mut HostRel,
     p_1: u32,

@@ -78,7 +78,7 @@ pub(crate) unsafe fn elem_vecs(
                 {
                     u.elem_kdict[s][c].d = *es.child_dict[pc];
                     u.elem_kdict[s][c].gen_id = 0;
-                    let mut v: CSiftVec = core::mem::zeroed();
+                    let mut v = CSiftVec::default();
                     v.r#type = SVEC_DICT32;
                     v.data = es.child_data[pc].cast_mut();
                     v.valid = es.child_valid[pc].cast_mut();
@@ -128,7 +128,7 @@ pub(crate) unsafe fn elem_vecs(
                     *valid.add((e >> 6) as usize) |= 1u64 << (e & 63);
                 }
             }
-            let mut v: CSiftVec = core::mem::zeroed();
+            let mut v = CSiftVec::default();
             v.r#type = SVEC_I64;
             v.data = ord.cast();
             v.valid = valid;
@@ -351,7 +351,7 @@ pub(crate) unsafe fn unnest_batch_inner(
         let words = (n as usize).div_ceil(64);
         (*u.stats).batches += 1;
         if !u.rows.is_null() {
-            let mut tv: CSiftVec = core::mem::zeroed();
+            let mut tv = CSiftVec::default();
             tv.data = b.tid.cast_mut().cast();
             tv.len = n;
             tv.all_valid = true;
@@ -446,7 +446,7 @@ pub(crate) unsafe fn unnest_batch_inner(
                 crate::try_status!(json_column(u, i, b, &bs_copy, err));
             }
             if c.month {
-                let mut mv: CSiftVec = core::mem::zeroed();
+                let mut mv = CSiftVec::default();
                 crate::try_status!(u_pg_un_month_col(
                     &mut u.em,
                     i as c_int,

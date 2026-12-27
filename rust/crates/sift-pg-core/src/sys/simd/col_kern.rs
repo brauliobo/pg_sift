@@ -241,7 +241,6 @@ pub(crate) unsafe fn expand_parents_vec<V: Copy, const STEP: usize>(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 #[inline(always)]
 pub(crate) unsafe fn str_contains_vec<const W: usize>(
     out: *mut u64,

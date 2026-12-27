@@ -331,7 +331,6 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
     *nseen_out = nseen;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn hyb_point_col_put_try(
     raw_h: *const u64,
     raw_r: *const u32,

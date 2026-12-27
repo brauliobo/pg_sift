@@ -316,7 +316,6 @@ pub fn hybrid_par_morsel_blocks(first: u32, n: u32, n_units: u32, blk_step: u32)
 
 /// Computes DSM chunk pool budget for parallel hybrid aggregate.
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub fn hybrid_par_chunk_budget(
     groups_est: f64,
     naggs: i32,

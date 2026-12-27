@@ -493,7 +493,6 @@ fn serialize_subcol(raw: &mut Vec<u8>, sc: &DynSubcol, nrows: usize) {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn deserialize_subcol(
     r: &mut Reader<'_>,
     flags: u16,

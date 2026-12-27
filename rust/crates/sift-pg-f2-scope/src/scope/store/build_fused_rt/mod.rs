@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use super::absorb_rt::sift_pg_f2_store_open;
 use super::build_rt::{sift_f2s_decide, sift_f2s_spec_init, use_l1_meas_only};
 use super::fuse_refresh::{
@@ -172,7 +171,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
             if !sift_f2s_supported(index.cast(), store, s) {
                 continue;
             }
-            let mut cfg: CScopeCfgFull = core::mem::zeroed();
+            let mut cfg = CScopeCfgFull::default();
             if prepare_scope(
                 heap,
                 index,
@@ -305,7 +304,7 @@ pub(super) unsafe fn decide_one(
     dim_plan: &mut CScopeDimPlan,
 ) -> bool {
     unsafe {
-        let mut cfg: CScopeCfgFull = core::mem::zeroed();
+        let mut cfg = CScopeCfgFull::default();
         sift_f2s_cfg(fz.index, store.cast(), fs.ord, (&raw mut cfg).cast());
         cfg.nrings = i32::from(cfg.time_leaf >= 0);
         if !(sift_f2s_maps_from_p1(

@@ -164,7 +164,6 @@ pub unsafe extern "C" fn sift_ios_begin_range(
         ios_begin_stream(s, mode, end_lpage.saturating_sub(first_lpage))
     });
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_ios_begin_reqs(
     ios: *mut CSiftExtentReadStream,
     rel: *mut sift_abi::HostRel,

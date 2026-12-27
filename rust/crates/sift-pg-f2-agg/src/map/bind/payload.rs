@@ -52,7 +52,6 @@ unsafe fn sift_preagg_record_section(
         crate::preagg::core::source_live::sift_preagg_record_section(stored.cast(), record, o)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn bind_cubes_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,

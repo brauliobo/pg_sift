@@ -312,7 +312,7 @@ pub unsafe extern "C" fn sift_part_section(
     unsafe {
         let secdir = part_secdir(part);
         let mut lo: c_int = 0;
-        let mut hi: c_int = part_nsec(part) as c_int - 1;
+        let mut hi: c_int = i32::from(part_nsec(part)) - 1;
         while lo <= hi {
             let mid = (lo + hi) / 2;
             let s = secdir.add(mid as usize);

@@ -18,50 +18,14 @@ use sift_f2_agg::agg_topn::{
 use sift_f2_agg::card_fold::{
     StratifiedPartPick, card_view_alloc_size, choose_stratified_parts, scale_card_leaf_counts,
 };
-use sift_f2_agg::col_delta::remap_cache::{
-    CD_REMAP_CACHE_MAX, CdRemapCache, CdRemapEntry, CdRemapKey, RemapWriters, remap_tid_bounds,
-    tid_bloom_bits,
-};
-use sift_f2_agg::col_delta::srv_validate::{
-    CdTxnStageCache, find_unique_point_row, move_slot_hash, tid_bit_pos,
-};
-use sift_f2_agg::colstat::{
-    ColTotalsAcc, STAT_SLOTS, count_live_words, dedup_agg_leaves, is_minmax_only_agg,
-    is_totals_agg_eligible, stat_slot_index,
-};
-use sift_f2_agg::f2_root::cache_plan::{
-    CardViewKeepMeta, PlanCycleMemo, PlanPartFpEntry, PlanPartStatInput, admit_directory_bytes,
-    aggregate_plan_part_stats, build_part_id_table, fingerprint_plan_parts, lookup_part_id,
-    match_next_scope_maps, match_reused_partlists, part_id_table_len, scope_ord_position,
-    should_keep_card_view,
-};
-use sift_f2_agg::f2_root::order_choices::{
-    SIFT_TIER_COLD_L2, SIFT_TIER_HOT_L0, SIFT_TIER_WARM_L1, ends_in_id, sample_range_blocks,
-    tier_of_level, top_k_encodings,
-};
-use sift_f2_agg::f2_root::pack_plan::{
-    INVALID_BLOCK_NUMBER, PackSlotGroup, PackSwapMatch, SIFT_PACKED_MAX_SLOTS, count_source_pages,
-    filter_pack_candidates, group_pack_slots, match_swap_candidates, plan_next_pack_batch,
-    summarize_pack_bins,
-};
-use sift_f2_agg::f2_root::par_pin_state::{
-    PinWinZoneState, SIFT_PAR_PART_ALL_VISIBLE, SIFT_PAR_PART_HAS_PEND_DEL, par_part_flags,
-    pin_win_next_slab_cap, plan_window_bytes,
-};
 use sift_f2_agg::pattern_match::{
     SIFT_ARR_TEXT, SIFT_LIKE_MAYBE, SIFT_LIKE_NO, SIFT_LIKE_YES, arr_int_hash, arr_match_mark_seen,
     arr_match_next_gen, arr_query_grow_plan, arr_query_insert, arr_query_probe, fnv1a_64,
     has_ascii_upper, iin_dict_eval, iin_hash_insert, iin_hash_probe, iin_len_ok, iin_table_nslots,
     iprefix_test,
 };
-use sift_f2_agg::preagg::{
-    FloatMeasInput, IntMeasInput, MeasAccResult, dim_key_meas_acc, float_sum_overflowed,
-    strview_pack_inline, try_float_meas_acc, try_int_meas_acc, uuid_be_words,
-};
-use sift_f2_agg::scan::{fill_jtype_slice, pull_vec_cell_size};
 use sift_f2_agg::scope::merge_lookup::{
-    SAGG_SUM, ScopeAggAccState, ScopeLeafMergeView, acc_dim_group_exact, acc_leaf_exact,
-    merge_slot_leaf_exact, scope_rec_layout, scope_shape_nbins,
+    SAGG_SUM, ScopeAggAccState, ScopeAggregate, ScopeDimMeasure, ScopeLeafMergeView,
 };
 
 #[test]
@@ -234,4 +198,35 @@ fn agg_topn_and_card_fold_and_filter_groups() {
         (100, 400)
     );
     assert!(card_view_alloc_size(8, 4, 16, 120, 64, 48, 32, 8) >= 120 + 512 + 192 + 512);
+}
+
+#[test]
+fn scope_measure_nulls_and_float_sums() {
+    use sift_f2_cube::shape::SIFT_SLA_FLOAT;
+    let mut agg = ScopeAggregate {
+        kind: SAGG_SUM,
+        fclause: 0,
+        is_map: false,
+        map_each: true,
+    };
+    let leaf = ScopeLeafMergeView {
+        nnull: 2,
+        sum_f: 4.25,
+        zflags: SIFT_SLA_FLOAT,
+        ..Default::default()
+    };
+    let measure = ScopeDimMeasure {
+        non_null: 3,
+        sum_f: 4.25,
+        is_float: true,
+        ..Default::default()
+    };
+    let mut state = ScopeAggAccState::default();
+    assert!(!state.accumulate_leaf_exact(&agg, &leaf, 5, 1, 0));
+    assert!(!state.accumulate_dim_group_exact(&agg, &measure, 5, 4));
+    assert_eq!(state, ScopeAggAccState::default());
+    agg.is_map = true;
+    assert!(state.accumulate_leaf_exact(&agg, &leaf, 5, 1, 0));
+    assert!(state.accumulate_dim_group_exact(&agg, &measure, 5, 4));
+    assert_eq!((state.cnt, state.sum_f), (6, 8.5));
 }

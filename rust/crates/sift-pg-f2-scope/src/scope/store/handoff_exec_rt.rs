@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use super::ops_api::sift_f2s_refresh_budget_attach;
 use super::pack_open::CSiftManifestScopeRef;
 use super::pg_leaf::sift_host_current_mcxt;

@@ -495,7 +495,6 @@ unsafe extern "C" fn publish_batch_cb(
         version
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn commit_combined_inner(
     rel: *mut HostRel,
     ch: &MfChange,

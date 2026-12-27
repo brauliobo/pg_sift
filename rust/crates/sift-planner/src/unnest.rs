@@ -84,7 +84,6 @@ pub(crate) fn plan_unnest_agg(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn emit_unnest_plan(
     ir: &QueryIr,
     catalog: &StoreCatalogSnapshot,

@@ -4,11 +4,10 @@ use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::merge_lookup::{
     SAGG_COUNT_DISTINCT, SCOPE_COL_DIM, SCOPE_COL_KEY, SCOPE_COL_KEY_REL_GROUP, SCOPE_COL_MEMBER,
     SCOPE_COL_MONTH, SCOPE_COL_PERIOD, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL,
-    SIFT_SDIM_DICT, ScopeAggAccState, eval_dim_fclause_cell, eval_dim_filter_cell, fmix64,
-    scope_col_decode,
+    SIFT_SDIM_DICT, ScopeAggAccState, ScopeAggregate, ScopeDimMeasure, eval_dim_fclause_cell,
+    eval_dim_filter_cell, fmix64, scope_col_decode,
 };
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
-#[allow(clippy::too_many_arguments)]
 fn match_dim_cell_check_inex(
     sp: *const c_void,
     sc: *mut HostScope,
@@ -317,10 +316,21 @@ pub(crate) fn ext_accumulate_aggs(
                 shape, gm, ge, gb, a.attno, cnt, a.kind, a.fclause, true,
             );
         let mut st: ScopeAggAccState = aggs_out[j].to_state();
-        if !crate::f2::scope::common::acc_dim_group_exact(
-            &mut st, a.kind, a.fclause, false, false, cnt, 0, m_nn, m_sum, m_sum_f, is_float,
-            ext_mm, bin_cnt,
-        ) {
+        let agg = ScopeAggregate {
+            kind: a.kind,
+            fclause: a.fclause,
+            is_map: false,
+            map_each: false,
+        };
+        let measure = ScopeDimMeasure {
+            non_null: m_nn,
+            sum: m_sum,
+            sum_f: m_sum_f,
+            is_float,
+            minmax: ext_mm,
+            bin_count: bin_cnt,
+        };
+        if !st.accumulate_dim_group_exact(&agg, &measure, cnt, 0) {
             *inexact = true;
             return;
         }

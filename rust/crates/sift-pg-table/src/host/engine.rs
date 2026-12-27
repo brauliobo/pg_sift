@@ -2,8 +2,7 @@ use core::ffi::{c_char, c_void};
 use sift_abi::ffi::CItemPointerData;
 host_table! {
 engine EngineHost;
-#[allow(non_snake_case)]
-rs_unsafe fn IsolationUsesXactSnapshot() -> bool;
+rs_unsafe fn isolation_uses_xact_snapshot() -> bool;
 rs_safe fn direct_stor_op(rel: *mut sift_abi::HostRel) -> Result<u16, sift_host::SiftError>;
 rs_safe fn emit_pg_msg(
     elevel: i64,

@@ -72,7 +72,6 @@ use crate::f2::storage::build::delta_hooks::{
     sift_f2d_part_dict_load_str_try, sift_f2d_rowbuf_values,
 };
 use crate::f2::storage::build::pruning_hooks::sift_f2d_part_dict_max;
-#[allow(clippy::too_many_arguments)]
 fn build_col_dict_inner(
     rel: *mut HostRel,
     cins: &[CSiftHybridIn],

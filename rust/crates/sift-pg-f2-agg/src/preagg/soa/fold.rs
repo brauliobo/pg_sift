@@ -173,7 +173,6 @@ unsafe fn soa_eval_int_pred_vec(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn soa_eval_dim_pred(
     cd: &CSiftPreaggCubeDesc,
     dicts: *const CSiftKeyDict,
@@ -310,7 +309,6 @@ unsafe fn soa_eval_dim_pred(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn soa_eval_qual(
     fv: &CSoaFoldView,
     cd: &CSiftPreaggCubeDesc,

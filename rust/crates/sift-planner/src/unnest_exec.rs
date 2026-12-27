@@ -153,7 +153,6 @@ pub fn unnest_any(
 }
 
 /// Computes per-parent pair counts into `weight` and returns their sum.
-#[allow(clippy::too_many_arguments)]
 pub fn unnest_weights(
     n_parents: u32,
     offsets: &[u32],
@@ -226,7 +225,6 @@ pub fn unnest_elem_mask(
 }
 
 /// Counts selected elements in `[lo, hi)` directly into a 1D or 2D dictionary-code cell table.
-#[allow(clippy::too_many_arguments)]
 pub fn unnest_count_codes(
     code0: &[u32],
     valid0: Option<&[u64]>,

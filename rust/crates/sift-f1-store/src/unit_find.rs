@@ -31,7 +31,6 @@ pub fn gallop_lower_bound<T: Ord>(arr: &[T], mut lo: usize, want: T) -> usize {
 
 /// Matches sorted `keys[ks..ke]` on block `blk` against page offsets `ko[0..(r1 - r0)]`,
 /// appending matching `(row, key)` pairs into `rows`/`at` starting at `found` and returning the new count.
-#[allow(clippy::too_many_arguments)]
 pub fn match_page_hits(
     keys: &[u64],
     k_range: (usize, usize),

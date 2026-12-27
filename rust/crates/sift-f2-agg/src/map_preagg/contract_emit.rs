@@ -406,7 +406,6 @@ pub struct PreopenMemZoneOut {
     pub key_frac: f64,
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn preopen_mem_zone_eval(
     zmin: i64,
     zmax: i64,

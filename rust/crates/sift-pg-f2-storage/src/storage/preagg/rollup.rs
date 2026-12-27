@@ -458,7 +458,6 @@ fn sec_gran_unpack(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_preagg_sec_gran_cells(
     sec: *const u8,
     slen: u64,

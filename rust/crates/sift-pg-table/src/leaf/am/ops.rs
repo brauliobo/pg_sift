@@ -10,7 +10,6 @@ pub unsafe fn am_rewrite_rows_try(
     unsafe { *out = r.live + r.recently_dead };
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn am_copy_for_cluster_try(
     o: *mut c_void,
     n: *mut c_void,

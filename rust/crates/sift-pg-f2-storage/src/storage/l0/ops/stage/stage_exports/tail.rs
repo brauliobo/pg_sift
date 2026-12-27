@@ -1,5 +1,4 @@
 use super::*;
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_stage_add_batch(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTransactionStage,

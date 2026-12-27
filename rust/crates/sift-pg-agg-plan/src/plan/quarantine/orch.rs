@@ -285,7 +285,6 @@ pub unsafe fn sift_rs_quar_orch_is_quarantined(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_quar_orch_cost(
     index: *mut HostRel,
     index_pages: f64,

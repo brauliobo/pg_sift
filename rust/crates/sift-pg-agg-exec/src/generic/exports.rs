@@ -143,7 +143,8 @@ pub fn gen_agg_new(gen_u64: u64, aref: u64, j: usize) -> Result<u64, SiftError> 
                 i64::from(pg_layout().pvc_recurse_placeholders),
             )?;
             for vi in 0..(pg_op(1, vl, 0, 0)? as i64) {
-                let att = ((pg_op(10, pg_op(2, vl, 0, vi)?, 0, 0)? >> 16) & 0xffff) as i16 as c_int;
+                let att =
+                    i32::from(((pg_op(10, pg_op(2, vl, 0, vi)?, 0, 0)? >> 16) & 0xffff) as i16);
                 if !atts.contains(&att) {
                     atts.push(att);
                 }
@@ -189,7 +190,7 @@ pub fn gen_agg_new(gen_u64: u64, aref: u64, j: usize) -> Result<u64, SiftError> 
                 arg.k = kv;
                 arg.knull = kn;
             } else if pg_op(9, pe, 0, 0)? == TAG_VAR {
-                let att = ((pg_op(10, pe, 0, 0)? >> 16) & 0xffff) as i16 as c_int;
+                let att = i32::from(((pg_op(10, pe, 0, 0)? >> 16) & 0xffff) as i16);
                 if let Some(pos) = atts.iter().position(|&a| a == att) {
                     arg.col = pos as c_int;
                 }

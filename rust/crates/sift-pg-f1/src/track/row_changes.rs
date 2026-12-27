@@ -345,7 +345,6 @@ pub(crate) unsafe fn sift_r3_dv_init(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_dv_slot_cut_val(
     slot: *mut sift_abi::HostSlot,
     upto: i16,
@@ -590,7 +589,6 @@ pub(crate) fn sift_r3_rows_index_live(indexoid: u32) -> Result<bool, sift_host::
 pub(crate) unsafe fn sift_r3_rows_quarantine_skips(index: *mut HostRel) -> bool {
     unsafe { pg::quarantine_skips(index.cast()) != 0 }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_rows_finish_row_trigger(
     index: *mut HostRel,
     tg_rel: *mut c_void,
@@ -613,7 +611,6 @@ pub(crate) unsafe fn sift_r3_rows_finish_row_trigger(
     }
     .map(|_| ())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_rows_stmt_superseded(
     index: *mut HostRel,
     heap: *mut HostRel,

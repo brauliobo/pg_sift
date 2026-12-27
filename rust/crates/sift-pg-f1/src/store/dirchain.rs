@@ -660,7 +660,6 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_load(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f1_dirchain_read(
     index: *mut HostRel,
     root: u32,

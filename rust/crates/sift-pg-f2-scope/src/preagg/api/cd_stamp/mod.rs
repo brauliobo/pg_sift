@@ -121,7 +121,7 @@ use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord, SiftDeri
 use crate::shared::CSecInput;
 pub(crate) use check::*;
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 const SIFT_GSTATE_HDR_APPLIED: u16 = 1u16 << 1;
@@ -212,7 +212,6 @@ pub unsafe fn sift_preagg_cd_slot(sec: *const c_void, slot: u32) -> SiftPreaggCd
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_cd_serialize(
     digests: *const SiftPreaggCdDigestC,
     dv: *const c_void,
@@ -273,7 +272,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_source_aligned(
         let (mut covered, mut sum_ndead) = (0u32, 0u64);
         let mut seen_target = (*s).ndead == 0;
         let mut pos = sift_derived_lower(previous, (*s).src_gen);
-        let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+        let mut item = SiftDerivedRecord::default();
         while sift_derived_next_record(previous, (*s).src_gen, &mut pos, &mut item) {
             let rlen = record_granule_span(&item);
             let phys = record_slice_offset(&item);

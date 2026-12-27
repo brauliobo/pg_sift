@@ -184,7 +184,6 @@ unsafe fn eval_predicate_rows(
         ok && !has_err(err)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn agg_preagg_live_inner(
     pa: *mut CLivePreagg,
     o: *const CSiftF2GranOffer,

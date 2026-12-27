@@ -29,7 +29,6 @@ pub unsafe extern "C" fn sift_f2_stream_ref(stream: *mut c_void, r: *const c_voi
         })
     };
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_stream_parts_matching(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,

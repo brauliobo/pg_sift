@@ -164,7 +164,7 @@ pub unsafe fn sift_r3_part_codec_dicts(
         if !ds.is_null() {
             let dsr = &*ds;
             for d in sift_pg_base::guard::opt_slice(dsr.d, dsr.n as usize) {
-                let _ = part_dict_load_impl(rel, part, d.col as c_int, d.kind.into())?;
+                let _ = part_dict_load_impl(rel, part, i32::from(d.col), d.kind.into())?;
             }
         }
         *out = ds;

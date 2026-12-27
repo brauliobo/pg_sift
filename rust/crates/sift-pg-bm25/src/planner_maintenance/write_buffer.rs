@@ -43,9 +43,9 @@ use crate::planner_maintenance::exports::{
 };
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ConditionalLockPage, EXCLUSIVE_LOCK, GetCurrentSubTransactionId,
-    MemoryContextAllocZero, ROW_EXCLUSIVE_LOCK, SIFT_MAINT_LOCK_BLKNO, UnlockPage,
-    UnlockReleaseBuffer, index_close, pg_try, relation_close, sift_maint_after_seal,
-    sift_maint_make_room, sift_maint_self_promote, try_relation_open,
+    ROW_EXCLUSIVE_LOCK, SIFT_MAINT_LOCK_BLKNO, UnlockPage, UnlockReleaseBuffer, index_close,
+    memory_context_alloc_zero, pg_try, relation_close, sift_maint_after_seal, sift_maint_make_room,
+    sift_maint_self_promote, try_relation_open,
 };
 #[cfg(feature = "testing")]
 use crate::posting_api::{sift_post_cursor, sift_post_open_blob};
@@ -308,14 +308,15 @@ pub(super) fn prepare_insert(
             }
             let st_ptr: *mut RsInsertState = if amcache.is_null() {
                 if rd_amcache.is_null() {
-                    rd_amcache = MemoryContextAllocZero(rd_idxcxt, size_of::<RsWbufHint>()).cast();
+                    rd_amcache =
+                        memory_context_alloc_zero(rd_idxcxt, size_of::<RsWbufHint>()).cast();
                     host::set_index_cache(index, rd_amcache.cast());
                 }
                 let hint = &mut *rd_amcache.cast::<RsWbufHint>();
-                let mut cfg = SiftAnalyzerConfig::zeroed();
+                let mut cfg = SiftAnalyzerConfig::default();
                 let mut eb = SiftErrBuf::default();
                 check_st(pg_analyzer_cfg_from_index(index, &mut cfg, &mut eb), &eb);
-                let st_raw = MemoryContextAllocZero(ii_cxt, size_of::<RsInsertState>());
+                let st_raw = memory_context_alloc_zero(ii_cxt, size_of::<RsInsertState>());
                 host::set_insert_cache(ii, st_raw);
                 let st = &mut *st_raw.cast::<RsInsertState>();
                 st.layout = cfg.hash;

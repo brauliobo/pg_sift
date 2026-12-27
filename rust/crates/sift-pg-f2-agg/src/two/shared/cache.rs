@@ -351,7 +351,6 @@ pub(crate) unsafe fn two_preagg_bind_part(
         ctx.bound = false;
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_preagg_shared_open_part(
     shared_p: *mut c_void,
     rel: *mut HostRel,

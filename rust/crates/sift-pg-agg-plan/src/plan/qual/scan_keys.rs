@@ -233,7 +233,6 @@ pub fn tb_call_trunc(funcid: u32, unit_d: usize, tz_d: usize, v: i64) -> Result<
     a.execute()?;
     Ok(a.number1)
 }
-#[allow(clippy::too_many_arguments)]
 pub fn tb_trunc_bucket(
     funcid: u32,
     unit_d: usize,

@@ -201,7 +201,6 @@ pub unsafe fn sift_rs_scope_hop_journal(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_journal_make(
     spec: *const c_void,
     rel: *mut HostRel,

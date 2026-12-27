@@ -145,7 +145,6 @@ pub unsafe fn sift_r3_conn_rel_is_f1_index_try(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_conn_jrnl_changed_try(
     heap: *mut HostRel,
     index: *mut HostRel,

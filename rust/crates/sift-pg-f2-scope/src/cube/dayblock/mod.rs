@@ -266,7 +266,6 @@ unsafe fn sday_add_leaf_row(
         de.row_count += 1;
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_sday_add_rows(
     t: *mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,

@@ -78,7 +78,6 @@ pub(crate) unsafe fn sift_f2b_hook_storage_ref_run(
     }
 }
 pub(crate) use super::pack_open::sift_rs_f2b_scope_open_ref as sift_f2b_hook_storage_open_ref;
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_write_sections_run(
     rel: *mut HostRel,
     ord: i32,

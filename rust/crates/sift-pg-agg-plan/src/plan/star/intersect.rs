@@ -575,7 +575,6 @@ pub unsafe fn sift_rs_star_intersect_empty(
         false
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn build_intersect_ctx<'a>(
     nd: usize,
     xdim_ptr: *const CSiftStarXDimMeta,

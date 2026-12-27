@@ -239,7 +239,6 @@ pub(crate) const fn chain_pair_eligible(
 }
 
 /// Checks `chain_pair_eligible` from packed `(mode, nkeys, flags)` scalars.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub const fn chain_pair_eligible_packed(
     e_mode: u32,

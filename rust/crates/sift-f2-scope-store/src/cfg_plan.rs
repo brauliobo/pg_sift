@@ -281,7 +281,6 @@ pub const fn eval_null_match(
 /// Evaluates a `WHERE col IS [NOT] NULL` predicate over `nrows` rows, writing
 /// `excluded_out[i] = 1` when excluded and returning `Ok(any_live)` or `Err(UnsupportedNullTag)`
 /// on an unsupported exception tag.
-#[allow(clippy::too_many_arguments)]
 pub fn apply_null_filter_rows(
     col_type: u8,
     is_table: bool,

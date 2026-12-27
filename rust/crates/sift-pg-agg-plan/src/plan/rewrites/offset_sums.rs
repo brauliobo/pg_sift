@@ -45,7 +45,6 @@ struct RwState {
     src_out: *mut CSiftAggCol,
     d_out: *mut CSiftAggDerive,
 }
-#[allow(clippy::too_many_arguments)]
 fn rw_ext_dispatch(
     rc: Option<&mut RwState>,
     op: u32,

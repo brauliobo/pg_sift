@@ -100,7 +100,6 @@ fn mark_cube(used: &mut [u64], store: &CMapF2Store, cd: &CSiftPreaggCubeDesc, ba
         mark_leaf(used, store, c_int::from(cd.enum_leaf));
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn map_cd_filter_rs(
     m: *const CMapPreagg,
     o: *const CSiftF2GranOffer,

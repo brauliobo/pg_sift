@@ -440,7 +440,6 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_finish_part(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2a_rjob_subbuild(
     job: *mut crate::cube::abi::RustRefreshJob,
     src: *const crate::cube::abi::SiftScopeGranSourceC,

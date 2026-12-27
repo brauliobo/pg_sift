@@ -6,11 +6,6 @@ use sift_bm25::dict::block::{
     dict_prefix_successor_into, dict_root_range, dict_wildcard_prefix_into, validate_dict_geometry,
 };
 use sift_bm25::estimate_cache::{EstimateCache, EstimateVal};
-use sift_bm25::merge_policy::{
-    MergePlanSeg, RunLimits, RunMetric, build_block_runs, build_count_groups, build_group_end,
-    build_group_runs, build_relax_df_limit, merge_irreducible_count, merge_reducible_counts,
-    merge_same_tier, merge_tier, pick_merge_plan,
-};
 use sift_bm25::planner_math::{
     SIFT_AT_EQ, SIFT_AT_GE, SIFT_AT_GT, SIFT_AT_LE, SIFT_AT_LT, attr_commute_op,
     attr_op_from_btree_strat, compute_bm25_index_work,

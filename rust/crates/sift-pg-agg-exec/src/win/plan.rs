@@ -43,6 +43,7 @@ use core::ptr;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 /* ---- Planner ---- */
+#[derive(Debug)]
 pub struct WinPlan {
     pub root: *mut HostPlannerInfo,
     pub rel: *mut c_void,

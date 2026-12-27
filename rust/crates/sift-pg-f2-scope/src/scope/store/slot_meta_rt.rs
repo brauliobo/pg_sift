@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use super::INVALID_BLOCK_NUMBER;
 use super::absorb_rt::{sift_f2s_without_absorbed, sift_pg_manifest_read_parts};
 use super::ent_rt::sift_f2s_parts_add;

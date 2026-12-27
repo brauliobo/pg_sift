@@ -1,5 +1,4 @@
 use super::*;
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_skip_query(
     r: *const CSkipReader,
     def: *const c_void,
@@ -151,7 +150,6 @@ pub unsafe fn sift_rs_skip_query(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_skip_probe_kind(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,

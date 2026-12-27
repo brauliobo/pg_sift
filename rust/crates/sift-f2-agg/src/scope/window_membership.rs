@@ -405,7 +405,6 @@ pub struct DimSelection {
 }
 
 /// Selects the narrowest non-overflowing dim or rollup covering `dim_mask` (`sift_f2_scope_select_dim`).
-#[allow(clippy::too_many_arguments)]
 pub fn select_dim_level(
     use_rollup: i32,
     dim_mask: u32,

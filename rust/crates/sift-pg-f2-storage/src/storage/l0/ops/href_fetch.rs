@@ -293,7 +293,6 @@ pub unsafe fn sift_r3_l0_href_chain_rows(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_href_read(
     rel: *mut HostRel,
     part_id: u64,

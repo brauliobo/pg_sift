@@ -87,7 +87,6 @@ pub fn native_agg_post_check(
 
 /// Computes derived group-path counts (`groups`, `held`) and early gates in
 /// `sift_agg_add_join_path`.
-#[allow(clippy::too_many_arguments)]
 pub fn join_path_group_counts(
     nkeys: i32,
     nsets: i32,

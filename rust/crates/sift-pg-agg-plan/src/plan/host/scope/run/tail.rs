@@ -1,4 +1,3 @@
-#![allow(unused_variables, unused_mut)]
 use crate::plan::host::inlines::read_fields;
 use crate::plan::host::scope::run::*;
 use crate::plan::host::{inspect, invoke, pg};

@@ -275,7 +275,6 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_read_run(
         sift_pg_part_read_sec_bytes(r.rel, rd.part, sec, u64::from(lc), len, dst, err)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_cow_write_root_hdr_run(
     rel: *mut HostRel,
     ord: i32,

@@ -15,7 +15,7 @@ use crate::soa::codec::SIFT_SOA_CODEC_RAW;
 use crate::soa::codec::decode_u64;
 use crate::soa::codec::get_bitmap_counted;
 use crate::soa::codec::get_sub_vec;
-use crate::soa::fact::unpack_fact_columns_flat;
+use crate::soa::fact::{FactStreams, unpack_fact_columns_flat};
 use crate::soa::float::FloatDecodeScratch;
 use crate::soa::pack::SIFT_SOA_MAX_STREAMS;
 use crate::soa::pack::SIFT_SOA_SLICE_ROW;
@@ -346,7 +346,6 @@ pub(crate) fn decode_five_bins_flat(
     true
 }
 
-#[allow(clippy::too_many_arguments)]
 fn unpack_bins_stream_flat(
     layout: &AosCellLayout,
     data: &[u8],
@@ -758,20 +757,21 @@ fn decode_block_aos(
             if codec == SIFT_SOA_CODEC_FACT_SOA {
                 let rows_ref = core::mem::take(&mut scratch.rows);
                 let res = unpack_fact_columns_flat(
-                    cd,
+                    FactStreams {
+                        cd,
+                        rows: &rows_ref[..n],
+                        entries,
+                        payload,
+                        verified,
+                        stats,
+                        decoded_meas_mask: &mut decoded_meas_mask,
+                        decoded_bins: &mut decoded_bins,
+                    },
                     layout,
                     data,
-                    n,
-                    &rows_ref[..n],
-                    entries,
                     id_to_idx,
-                    payload,
-                    verified,
-                    stats,
                     aos_blk,
                     scratch,
-                    &mut decoded_meas_mask,
-                    &mut decoded_bins,
                 );
                 scratch.rows = rows_ref;
                 res?;
@@ -841,7 +841,6 @@ fn decode_block_aos(
     res
 }
 
-#[allow(clippy::too_many_arguments)]
 fn unpack_aos_present(
     data: &[u8],
     n: usize,

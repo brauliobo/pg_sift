@@ -45,7 +45,6 @@ pub(crate) unsafe fn sift_rs_f1_alloc_blocks(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_alloc_blocks_below(
     index: *mut HostRel,
     metabuf: i32,
@@ -76,7 +75,6 @@ pub(crate) fn with_locked_meta<T>(
     sift_f1c_unlock_release_buf(metabuf);
     res
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f1_alloc_extent(
     index: *mut HostRel,
     nblocks: u32,

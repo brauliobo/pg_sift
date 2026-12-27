@@ -338,7 +338,6 @@ pub unsafe fn sift_rs_scope_columns(
     unsafe { host_result!(scope_columns_try(index, key_name, kept, all)) }?;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_groups(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -357,7 +356,6 @@ pub unsafe fn sift_rs_scope_groups(
     }?;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_members(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -376,7 +374,6 @@ pub unsafe fn sift_rs_scope_members(
     }?;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_key_pairs(
     heap: *mut HostRel,
     index: *mut HostRel,

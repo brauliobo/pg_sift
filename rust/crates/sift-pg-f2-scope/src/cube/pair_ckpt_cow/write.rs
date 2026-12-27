@@ -238,7 +238,6 @@ pub(crate) unsafe fn sift_rs_f2a_cow_close(arg: *mut CowOverlayState) {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
     s: *const SiftScopeSectionC,
     edits: *mut SiftScopePairMapC,

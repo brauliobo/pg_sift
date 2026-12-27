@@ -1,6 +1,5 @@
 use super::sections::emit_aligned_block;
 use super::*;
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
     out: *mut SiftScopeWriteC,
     l2_start: u64,

@@ -387,7 +387,6 @@ pub(crate) unsafe fn sift_f2s_lazy_slot_load(
     }
     ret_val
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_checkpoint_diff(
     heap: *mut sift_abi::HostRel,
     owner: *mut c_void,
@@ -458,7 +457,6 @@ pub(crate) unsafe fn sift_f2s_checkpoint_diff_pairs(
     }
     ret_val
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_refresh_parts(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,

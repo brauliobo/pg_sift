@@ -245,7 +245,6 @@ fn parse_pred(
 }
 
 /// Evaluates `sift._test_card_est` entirely in safe Rust.
-#[allow(clippy::too_many_arguments)]
 pub fn eval_card_est_test(
     cols: [&[i64]; 3],
     nulls: [&[bool]; 3],

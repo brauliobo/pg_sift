@@ -156,7 +156,6 @@ impl ColdTables {
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_pcontrib_encode(
     all: *const SiftScopeCubeAccC,
     months: *const SiftScopeMonthTableC,

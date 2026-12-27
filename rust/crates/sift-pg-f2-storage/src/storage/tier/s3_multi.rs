@@ -95,7 +95,6 @@ fn multipart_complete(
     }
     Ok(rc)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_s3_multipart(
     be: *mut CTierBackend,
     key: *const c_char,

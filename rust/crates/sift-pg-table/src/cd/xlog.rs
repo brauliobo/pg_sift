@@ -257,7 +257,6 @@ pub unsafe extern "C" fn sift_col_delta_append_desc(buf: *mut c_void, r: *mut c_
         let _ = crate::c::sift_host_stringinfo_append(buf, msg.as_ptr(), msg.len(), &mut eb);
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cddir_xlog_append(
     rel: *mut HostRel,
     dbuf: c_int,

@@ -164,7 +164,6 @@ impl RepackHost for PgRepackHost {
         sift_fsm_repack_phase_visit(code);
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_repack_lists(
     ctx: *mut c_void,
     rel: *mut HostRel,
@@ -198,7 +197,6 @@ pub unsafe fn sift_rs_fsm_repack_lists(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_walk_list(
     rel: *mut HostRel,
     head: u32,
@@ -257,7 +255,6 @@ pub unsafe fn sift_rs_fsm_root_is_maint_idle(
     *dst = root_is_maintenance_idle(buf)?;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_coalesce_lists_should_repack(
     root_page: *const u8,
     exclusive: bool,

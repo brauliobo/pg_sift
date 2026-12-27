@@ -118,7 +118,7 @@ pub fn unnest_array_rte_inner(
     out: &mut CSiftAggElemRte,
 ) -> Result<(), SiftError> {
     let array = unwrap_unnulled_phv(array_in)?;
-    *out = CSiftAggElemRte::zeroed();
+    *out = CSiftAggElemRte::default();
     out.r#fn = SAGG_E_PATH;
     out.array = array;
     out.base = array;
@@ -144,7 +144,7 @@ pub fn unnest_rte_function_inner(
     let rt = node_inspect(rtf)?;
     let fe = node_inspect(rt.ptrs[0])?;
     let vartype = expr_type(v)?;
-    *out = CSiftAggElemRte::zeroed();
+    *out = CSiftAggElemRte::default();
     out.array = v;
     out.base = v;
     if fe.u32s[0] != F_UNNEST_ANYARRAY {

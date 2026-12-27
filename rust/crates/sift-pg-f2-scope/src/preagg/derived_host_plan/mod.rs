@@ -344,13 +344,12 @@ pub(crate) unsafe fn sift_host_derived_scope_pairs_changed(
     scope_root: *const SiftDerivedRecord,
 ) -> bool {
     unsafe {
-        let mut one = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+        let mut one = SiftDerivedLedger::default();
         one.records = scope_root.cast_mut();
         one.n = 1;
         sift_scope_am_pairs_changed_nowait(index, &one)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_host_derived_inspect_check_dirty(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -447,7 +446,6 @@ unsafe fn add_base_parts_leaf(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,

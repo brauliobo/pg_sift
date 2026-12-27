@@ -23,7 +23,7 @@ use crate::preagg::derived::io_read::sift_rs_derived_full_part_dirty_rows;
 use crate::preagg::lookup::route::{SiftPlanBudget, sift_plan_budget_charge};
 use crate::shared::{CDerivedListBuildView, CLookupPartImpact, CLookupPlanCtx};
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
@@ -69,9 +69,9 @@ unsafe fn ledger_part_bytes(ledger: *const SiftDerivedLedger, src_gen: u64) -> u
     unsafe {
         let mut bytes = 0u64;
         let mut pos = sift_derived_lower(ledger, src_gen);
-        let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
-        while sift_derived_next_record(ledger, src_gen, &mut pos, item.as_mut_ptr()) {
-            bytes += item.assume_init_ref().part.nbytes;
+        let mut item = SiftDerivedRecord::default();
+        while sift_derived_next_record(ledger, src_gen, &mut pos, &raw mut item) {
+            bytes += (&item).part.nbytes;
         }
         bytes
     }
@@ -82,9 +82,9 @@ unsafe fn part_has_batch_cd(previous: *const SiftDerivedLedger, pgen: u64) -> bo
     }
     unsafe {
         let mut pos = sift_derived_lower(previous, pgen);
-        let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
-        while sift_derived_next_record(previous, pgen, &mut pos, item.as_mut_ptr()) {
-            if (item.assume_init_ref().link.flags & SIFT_DERIVED_BATCH_CD) != 0 {
+        let mut item = SiftDerivedRecord::default();
+        while sift_derived_next_record(previous, pgen, &mut pos, &raw mut item) {
+            if ((&item).link.flags & SIFT_DERIVED_BATCH_CD) != 0 {
                 return true;
             }
         }

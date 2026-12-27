@@ -28,7 +28,6 @@ impl Drop for UniqRowBufGuard {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
     index: *mut HostRel,
     part_id: u64,
@@ -89,7 +88,6 @@ pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_uniq_read_href_page_try(
     index: *mut HostRel,
     part_id: u64,

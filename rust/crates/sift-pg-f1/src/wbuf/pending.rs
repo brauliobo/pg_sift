@@ -363,7 +363,6 @@ pub unsafe fn sift_rs_cwbuf_flush(index: *mut HostRel, out: *mut bool) -> Result
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cwbuf_pend(
     index: *mut HostRel,
     h: *mut SiftCWbufHintC,

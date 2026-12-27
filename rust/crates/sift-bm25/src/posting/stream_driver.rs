@@ -215,7 +215,6 @@ fn w_for(maxoff: u32) -> u32 {
 
 impl PostStreamState {
     /// Opens a streamed posting cursor (Format 11 LIST or GROUPED).
-    #[allow(clippy::too_many_arguments)]
     pub fn open<H: PostStreamHost>(
         host: &mut H,
         post_off: u64,

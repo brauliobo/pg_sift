@@ -138,7 +138,6 @@ pub(crate) fn block_slice_select<'a>(
     ))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve_stream_slice<'a>(
     entries: &[DecodedStreamEntry],
     id_to_idx: &[u8; 256],

@@ -394,7 +394,6 @@ pub(crate) unsafe fn sift_pg_map_load_part_dict(
     *raw_out = pd.arg0;
     true
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_map_filter_eq_str(
     spec_v: *const c_void,
     o: *const CSiftF2GranOffer,

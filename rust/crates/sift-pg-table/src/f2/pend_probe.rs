@@ -176,7 +176,6 @@ pub unsafe fn sift_rs_f2_vm_clear_pages(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn classify_idx_opt_raw(
     name: *const c_char,
     arg_val: *const c_char,

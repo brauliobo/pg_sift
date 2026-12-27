@@ -91,7 +91,6 @@ pub fn find_subplan_param(par_params: &[i32], param_id: i32) -> Option<usize> {
 ///
 /// On success, fills `map_out[..one_names.len()]` with the matching column indices in `own`
 /// (empty for non-recordset functions) and returns `true`.
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn reuse_fixed_stream_check(
     nfixed: i32,
@@ -226,7 +225,6 @@ pub const fn select_elems_leaf_type(
 
 /// Resolves the virtual length leaf for `cardinality(a)` / `array_length(a, 1)`
 /// (`length_leaf` in `src/agg/unnest/array_elem.c`).
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn resolve_array_length_leaf(
     is_table: bool,

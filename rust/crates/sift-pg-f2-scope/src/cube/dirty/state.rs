@@ -214,7 +214,6 @@ pub(super) unsafe fn project_cube_to_shape(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn load_node_months(
     blk: *const c_char,
     cbase: u32,

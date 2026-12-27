@@ -70,7 +70,6 @@ pub const fn rows_served_asks(naggs: i32, nderive: i32, has_ext: bool, has_text:
 /// Computes fed rows and adjusted scan cost for `sift_agg_rows_index_price`.
 /// Returns `(fed_rows, scan_cost_out, walks)`.
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub fn rows_index_walk_cost(
     walked: f64,
     tuples: f64,

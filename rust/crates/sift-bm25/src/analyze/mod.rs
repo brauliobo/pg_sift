@@ -617,7 +617,6 @@ impl Analyzer {
         };
         let mut scratch = Vec::with_capacity(64);
 
-        #[allow(clippy::too_many_arguments)]
         fn add_bag(
             map: &mut HashMap<Vec<u8>, usize>,
             bag: &mut Vec<BagEntry>,

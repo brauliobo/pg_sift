@@ -9,13 +9,13 @@ use super::super::ops::{SiftPartDictC, sift_rs_preagg_merge_dictionary};
 use super::super::soa_pack::{SiftPreaggSketchSpec, sift_preagg_v2_assemble};
 use super::super::v2_join::{sift_preagg_same_cube, sift_preagg_v2_cells_fit};
 use super::delta_merge::{
-    MemoryContextDelete, MemoryContextRegisterResetCallback, MemoryContextReset,
-    MemoryContextSwitchTo, MergeGuard, MergeIoCtx, PgMcxtCallback, SIFT_DERIVED_GLOBAL_MEMBER,
-    SIFT_DERIVED_PART_ID, SIFT_DICT_KIND_STR, SIFT_DICT_PART_MAX, SIFT_PAG_AGG_CAP,
-    SIFT_PAG_HAS_PACKED_DIST, SIFT_PREAGG_GRANULE, SIFT_STAT_PREAGG_DICT_MERGE_VALUES,
-    sift_f2c_current_mem_ctx, sift_host_preagg_check_interrupts, sift_host_preagg_sketch_read_try,
-    sift_manifest_new_gen, sift_mem_allocset_create, sift_part_dict_load, sift_part_in_memory,
-    sift_part_open_desc, sift_part_read_section, sift_part_write, sift_preagg_contrib_patch_parts,
+    MemoryContextDelete, MemoryContextReset, MemoryContextSwitchTo, MergeGuard, MergeIoCtx,
+    PgMcxtCallback, SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_PART_ID, SIFT_DICT_KIND_STR,
+    SIFT_DICT_PART_MAX, SIFT_PAG_AGG_CAP, SIFT_PAG_HAS_PACKED_DIST, SIFT_PREAGG_GRANULE,
+    SIFT_STAT_PREAGG_DICT_MERGE_VALUES, register_reset_callback, sift_f2c_current_mem_ctx,
+    sift_host_preagg_check_interrupts, sift_host_preagg_sketch_read_try, sift_manifest_new_gen,
+    sift_mem_allocset_create, sift_part_dict_load, sift_part_in_memory, sift_part_open_desc,
+    sift_part_read_section, sift_part_write, sift_preagg_contrib_patch_parts,
     sift_preagg_dist_read_try, sift_preagg_pfree_cb, sift_stat_add,
 };
 use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
@@ -127,7 +127,7 @@ pub(crate) unsafe fn sift_preagg_section_open(
             len,
             ..CSecInput::default()
         }];
-        let mut pin = MaybeUninit::<CPartIn>::zeroed().assume_init();
+        let mut pin = CPartIn::default();
         pin.part_id = SIFT_DERIVED_PART_ID;
         pin.level = u16::from(op.level);
         pin.ncols = op.ncols as u16;
@@ -151,7 +151,6 @@ unsafe extern "C" fn merge_guard_cb(arg: *mut c_void) {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_merge_inputs(
     read: CPreaggMergeRead,
     arg: *const c_void,
@@ -178,7 +177,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
             arg: mg.cast(),
             next: ptr::null_mut(),
         };
-        MemoryContextRegisterResetCallback(cx.cast(), &raw mut (*mg).cb);
+        register_reset_callback(cx.cast(), &raw mut (*mg).cb);
         const EMPTY_BUF: SiftPartBuf = SiftPartBuf {
             data: ptr::null_mut(),
             len: 0,
@@ -210,15 +209,15 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                     MemoryContextSwitchTo(input_cx.cast());
                     let inp = read(arg, p);
                     let src = inp.part;
-                    if src.is_null() || inp.cube < 0 || inp.cube >= (*src).hdr.ncubes as c_int {
+                    if src.is_null() || inp.cube < 0 || inp.cube >= i32::from((*src).hdr.ncubes) {
                         break 'done;
                     }
                     if k == 0 && p == 0 {
-                        ncubes = (*src).hdr.ncubes as c_int;
+                        ncubes = i32::from((*src).hdr.ncubes);
                         if ncubes < 1 || ncubes as usize > SIFT_PREAGG_MAX_CUBES {
                             break 'done;
                         }
-                    } else if (*src).hdr.ncubes as c_int != ncubes {
+                    } else if i32::from((*src).hdr.ncubes) != ncubes {
                         break 'done;
                     }
                     let mut shape = (*src).cube[ku];
@@ -442,7 +441,7 @@ pub(crate) unsafe fn sift_preagg_global_subtract_ledger(
     unsafe {
         let retired = host_alloc_bytes((nret.max(1) as usize) * size_of::<*const c_void>(), false)
             .cast::<*const sift_pg_col::host::types::CSiftPart>();
-        let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+        let mut item = SiftDerivedRecord::default();
         let mut nr: c_int = 0;
         let pp = sift_part_open_desc(index, &(*prior).part, SIFT_DERIVED_PART_ID);
         for i in 0..(*previous).n {
@@ -473,7 +472,7 @@ pub(crate) unsafe fn sift_preagg_global_subtract_ledger(
         sec[0].tag = sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16;
         sec[0].data = sub;
         sec[0].len = sub_len;
-        let mut pin = MaybeUninit::<CPartIn>::zeroed().assume_init();
+        let mut pin = CPartIn::default();
         pin.part_id = SIFT_DERIVED_PART_ID;
         pin.level = 1;
         pin.ncols = ncols as u16;

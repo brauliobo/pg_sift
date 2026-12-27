@@ -175,7 +175,7 @@ pub unsafe fn sift_f2_scope_reads_any(rel: *mut HostRel, leaves: *const i16, n: 
             if !sift_f2s_supported(rel.cast(), store.cast(), ord) {
                 return true;
             }
-            let mut sc: CScopeCfgFull = core::mem::zeroed();
+            let mut sc = CScopeCfgFull::default();
             let mut l: CScopeLayoutFull = core::mem::zeroed();
             sift_f2s_cfg(rel, store.cast(), ord, (&raw mut sc).cast());
             let layout = if !sift_pg_w4_scope_ref(plan, ord).is_null()

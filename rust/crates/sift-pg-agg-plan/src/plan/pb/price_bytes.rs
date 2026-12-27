@@ -102,7 +102,6 @@ fn leaf_stat_bytes(view: *const SiftCardStatsView, leaf: i32, stored: bool, unsi
         if b > 0.0 { b } else { unsized_b }
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn one_col_bytes(
     view: *const SiftCardStatsView,
     ix: *const sift_abi::HostIndexOptInfo,
@@ -150,7 +149,6 @@ fn one_col_bytes(
     }
     Ok((bytes, leaf))
 }
-#[allow(clippy::too_many_arguments)]
 fn cols_bytes(
     view: *const SiftCardStatsView,
     cols: *const sift_abi::PgBitmapset,

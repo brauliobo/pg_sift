@@ -84,7 +84,6 @@ fn run_part_compile(pc: &mut PartRunState, p: *mut CAggPlan) -> Result<bool, Sif
         Ok(invoke::bool_ptr_ptr(u2p(pc.compile_fn), p2u(p), pc.stmt)? != 0)
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn pt_ext_dispatch(
     pc: Option<&mut PartRunState>,
     op: u32,

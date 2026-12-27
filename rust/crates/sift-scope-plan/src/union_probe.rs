@@ -68,7 +68,6 @@ pub struct PairProbePlan {
 }
 
 /// Plans a 2-key btree equality probe, sorting keys by index attribute number.
-#[allow(clippy::too_many_arguments)]
 pub fn plan_pair_probe(
     indkeys: &[i16],
     a1: i16,

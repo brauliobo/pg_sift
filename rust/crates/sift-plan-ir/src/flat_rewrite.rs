@@ -119,7 +119,6 @@ pub const fn is_topk_tie_type(typid: u32) -> bool {
 }
 
 /// Checks `sift_agg_one_table` eligibility from extracted query flags and relation checks.
-#[allow(clippy::too_many_arguments)]
 pub const fn is_one_table_query(
     q_flags: u32,
     n_rtable: usize,

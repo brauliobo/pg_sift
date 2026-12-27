@@ -55,7 +55,6 @@ impl SiftScheduleVisitStateC {
         self.unordered = s.unordered;
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_derived_schedule_visit_part(
     st: &mut SiftScheduleVisitStateC,
     part_gen: u64,
@@ -85,7 +84,6 @@ pub struct SiftScheduleRunPlanC {
     pub use_sort: bool,
     pub pad: u8,
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_derived_schedule_plan_run(
     nparts: c_int,
     split: u64,
@@ -115,7 +113,6 @@ pub(crate) fn sift_derived_schedule_plan_run(
         pad: 0,
     };
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_derived_clamp_telemetry(
     candidate_granules: u64,
     decoded_granules: u64,
@@ -145,7 +142,6 @@ pub(crate) unsafe fn sift_derived_part_touches_tail_rs(
     let pages = unsafe { opt_slice(extlist_pages, nextlist_pages.max(0) as usize) };
     part_touches_tail(header_blk, stream_tail_blocks, pages, cut)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_derived_tail_cut_precheck(
     available: u64,
     eff_hw: u32,
@@ -190,7 +186,6 @@ pub struct SiftIdleTailCandC {
     pub is_live_part: bool,
     pub pad: [u8; 2],
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_derived_plan_idle_tail_cands(
     cands: *const SiftIdleTailCandC,
     ncands: c_int,
@@ -229,7 +224,6 @@ pub(crate) unsafe fn sift_derived_plan_idle_tail_cands(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_derived_tail_attempt_budget_ok(
     want_meta: u32,
     meta_slab: u32,
@@ -250,7 +244,6 @@ pub(crate) fn sift_derived_tail_attempt_write_pages(
 ) -> u64 {
     tail_attempt_write_pages(want_data, nparts, dir_meta)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_derived_classify_live_tail_page(
     ptype: u16,
     page_gen: u64,
@@ -272,7 +265,6 @@ pub(crate) unsafe fn sift_derived_classify_live_tail_page(
     *rec_idx_out = idx as c_int;
     action as u8
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_derived_live_tail_part_owns_hw(
     ptype: u16,
     hw: u32,
@@ -288,7 +280,6 @@ pub(crate) unsafe fn sift_derived_live_tail_part_owns_hw(
         ptype, hw, is_packed, is_remote, stream_hi, header_blk, pages,
     )
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_derived_precheck_tail_pinned(
     derived_state: u8,
     dir_blocks: *const u32,

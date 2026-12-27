@@ -172,7 +172,6 @@ pub unsafe fn sift_rs_jrnl_inserted_rows(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_jrnl_changed(
     heap: *mut HostRel,
     index: *mut HostRel,

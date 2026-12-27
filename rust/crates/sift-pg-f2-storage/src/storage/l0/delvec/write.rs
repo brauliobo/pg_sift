@@ -79,7 +79,7 @@ fn check_stream_limit(total: u64) -> Result<(), SiftError> {
     Ok(())
 }
 fn kind_of(g: &CDvGran) -> u16 {
-    if g.ndead == g.granule_rows as c_int {
+    if g.ndead == i32::from(g.granule_rows) {
         return SIFT_DV_ALL_DEAD;
     }
     let max_arr = unsafe { crate::c::sift_host_limit_get(c"dv_array_max".as_ptr(), 512) } as u32;

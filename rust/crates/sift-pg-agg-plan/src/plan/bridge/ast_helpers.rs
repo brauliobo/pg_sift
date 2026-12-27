@@ -693,7 +693,6 @@ pub unsafe fn sift_agg_query_is_simple_arm(
     query_is_simple_arm_impl(p2u(q), expect_aggs, allow_sublinks)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_agg_collect_union_arms(
     sq: *const c_void,
     node: *const c_void,

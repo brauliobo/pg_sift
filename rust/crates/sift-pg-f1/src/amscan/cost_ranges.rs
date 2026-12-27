@@ -402,7 +402,6 @@ fn compute_point_kept(
         Ok((kept, nprobes, tid, extra))
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_amcostestimate(
     root: *mut HostPlannerInfo,
     path: *mut c_void,

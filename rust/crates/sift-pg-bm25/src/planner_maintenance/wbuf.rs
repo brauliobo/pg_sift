@@ -223,7 +223,7 @@ pub(super) fn lock_open_tail(
     loop {
         host_status!(pg_check_interrupts)?;
         if h.seg_gen == 0 {
-            let mut cfg = SiftAnalyzerConfig::zeroed();
+            let mut cfg = SiftAnalyzerConfig::default();
             host_status!(
                 crate::dispatch::io::pg_analyzer_cfg_from_index,
                 index,
@@ -428,7 +428,6 @@ pub(super) fn term_sizes(terms: &[SiftTermFreq]) -> Vec<WbufTermSize> {
         })
         .collect()
 }
-#[allow(clippy::too_many_arguments)]
 fn write_doc(
     index: *mut sift_abi::HostRel,
     h: &WbufHint,

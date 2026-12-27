@@ -16,7 +16,6 @@ pub(crate) unsafe fn bm25a_extract_inspect_datum(val: u64, out: *mut Bm25aVarlen
     let a = Bm25aCall::new((out,)).uints([val]);
     unsafe { a.invoke_infallible(bm25a_leaf_extract, 0) };
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_extract_toast_slice_try(
     rel: *mut HostRel,
     valueid: u32,

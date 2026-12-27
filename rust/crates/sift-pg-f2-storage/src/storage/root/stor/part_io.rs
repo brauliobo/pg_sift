@@ -221,7 +221,6 @@ pub unsafe fn sift_r3_part_read_single_req_try(
         unit_to_status(res, err)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_part_ios_exec_slices_try(
     rel: *mut HostRel,
     reqs: *const CBlockReq,
@@ -406,7 +405,6 @@ pub unsafe fn sift_r3_pf_manifest_new_gen_try(
     }
     st
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_pf_part_alloc_try(
     rel: *mut HostRel,
     bulk_tail: bool,
@@ -498,7 +496,6 @@ pub unsafe fn sift_r3_pf_fsm_alloc_meta_try(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_pf_abandon_quiet(
     rel: *mut HostRel,
     part_gen: u64,
@@ -572,7 +569,6 @@ pub unsafe fn sift_r3_pf_abandon_quiet(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_pf_bulk_open_try(
     rel: *mut HostRel,
     ext: *const CExtent,

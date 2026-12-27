@@ -43,7 +43,6 @@ pub(crate) unsafe fn sift_scope_member_pairmap(m: *const SiftScopeMetaC) -> *mut
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_scope_overlay_classify(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
@@ -129,7 +128,6 @@ pub(crate) unsafe fn sift_scope_monthmap_bucket_granules(
     }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_scope_latest(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
@@ -146,7 +144,6 @@ pub(crate) unsafe fn sift_scope_latest(
     }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_scope_latest_ring(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,

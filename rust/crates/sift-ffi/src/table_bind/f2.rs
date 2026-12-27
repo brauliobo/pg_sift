@@ -1,8 +1,7 @@
 use sift_pg_table::host::F2Host;
 pub(super) static TABLE: F2Host = F2Host {
     #[cfg(feature = "host-pg")]
-    #[allow(non_snake_case)]
-    MemoryContextGetParent: crate::f2::agg::preagg::core::host::MemoryContextGetParent,
+    pg_mcxt_parent: crate::f2::agg::preagg::core::host::pg_mcxt_parent,
     #[cfg(feature = "host-pg")]
     sift_am_oid_is_derived: crate::f2::preagg::pdl::derived_bind::sift_am_oid_is_derived,
     #[cfg(feature = "host-pg")]

@@ -1,4 +1,3 @@
-#![allow(missing_debug_implementations)]
 use crate::preagg::dist::{CSiftPreaggElemBind, CSiftPreaggFilterDim};
 use crate::preagg::elem::CSiftPreaggPredBind;
 use crate::preagg::elem_month::{
@@ -164,7 +163,7 @@ pub struct CTwoLookupKey {
     pub _pad: [u8; 7],
 }
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CTwoPartBind {
     pub next: *mut CTwoPartBind,
     pub cov_miss: c_int,
@@ -255,7 +254,7 @@ pub struct CTwoSpineProbeEntry {
     pub vals: [CTwoKeyValue; TWO_STAR_MAX_KEYS],
 }
 #[repr(C, align(16))]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CTwoSpineState {
     pub hash: *mut c_void,
     pub probe_slot: *mut sift_abi::HostSlot,
@@ -303,7 +302,7 @@ pub struct CTwoPullProgress {
     pub _pad: [u8; 6],
 }
 #[repr(C, align(16))]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CTwoPreaggCtx {
     pub served: *mut c_void,
     pub u: *mut CTwoUnRun,
@@ -455,7 +454,7 @@ pub struct CTwoPsStep {
 }
 pub use sift_pg_agg_exec::periodic::CSiftAggBound;
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CTwoUnCol {
     pub leaf: c_int,
     pub _pad0: [u8; 4],
@@ -469,14 +468,14 @@ pub struct CTwoUnCol {
     pub _pad3: [u8; 28],
 }
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CTwoUnStream {
     pub _pad0: [u8; 140],
     pub etype: [u32; TWO_XELEM_COLS],
     pub _pad1: [u8; 28],
 }
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CTwoAggPipe {
     pub _pad0: [u8; 56],
     pub dim: [*const CSiftStarDim; TWO_STAR_MAX_DIMS],
@@ -492,7 +491,7 @@ pub struct CTwoAggPipe {
     pub _pad5: [u8; 376],
 }
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CTwoPullSpec {
     pub _pad0: [u8; 48],
     pub npred: c_int,
@@ -512,7 +511,7 @@ pub struct CTwoPullSpec {
     pub _pad4: [u8; 7],
 }
 #[repr(C, align(64))]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CTwoUnRun {
     pub _pad0: [u8; 8],
     pub spec: *const CSiftAggSpec,
@@ -550,13 +549,13 @@ pub struct CTwoUnRun {
     pub _pad13: [u8; 5784],
 }
 #[repr(C, align(64))]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CTwoBatchSel {
     pub mask: [u64; TWO_VEC_WORDS],
     pub _rest: [u8; 4160],
 }
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggPlanPrefix {
     pub _pad0: [u8; 4],
     pub ncubes: c_int,
@@ -564,7 +563,7 @@ pub struct CSiftPreaggPlanPrefix {
     pub cube: [CSiftPreaggCubeDesc; TWO_MAX_CUBES],
 }
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggIndexSpecPrefix {
     pub granularity: u32,
     pub _pad: u32,
@@ -585,7 +584,7 @@ pub struct CSiftPreaggFamilyCubeMeta {
     pub _pad1: [u64; 8],
 }
 #[repr(C, align(8))]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggFamilyMeta {
     pub _pad0: [u8; 6],
     pub ncubes: u16,

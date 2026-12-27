@@ -341,7 +341,6 @@ unsafe extern "C" fn chk_vis_cb(
         sift_f2_pg_gate(SIFT_F2_GATE_LOCATE_VISIBLE);
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn locate_visible_res(
     rel: *mut sift_abi::HostRel,
     store_slot: *mut *mut c_void,

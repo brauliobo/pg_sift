@@ -25,7 +25,7 @@ pub(crate) enum MirrorPrio {
     Head = 6,
     ZoneArr = 7,
 }
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub(crate) struct MirrorPiece {
     pub off: u64,
     pub len: u32,
@@ -83,7 +83,7 @@ pub(crate) struct SetAcc {
     pub any: bool,
     pub kinds: u32,
 }
-#[allow(missing_debug_implementations)]
+#[derive(Debug)]
 pub struct ColSegWriter {
     pub tracker: SiftMemTrackerC,
     pub(crate) kg: Option<Box<KeyGroups>>,

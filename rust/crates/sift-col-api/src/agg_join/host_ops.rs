@@ -69,7 +69,6 @@ pub fn found_filter_present(
 }
 
 /// Accumulates `SiftLookupReads` counters from one `PlanState` node's instrumentation.
-#[allow(clippy::too_many_arguments)]
 pub fn accum_lookup_reads(
     is_table_or_index_scan: bool,
     is_index_scan: bool,

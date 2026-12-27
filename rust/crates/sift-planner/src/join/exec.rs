@@ -99,7 +99,6 @@ pub fn asof_probe_begin(
 }
 
 /// Advances the ASOF merge state machine over the current dim batch slices.
-#[allow(clippy::too_many_arguments)]
 pub fn asof_probe_step(
     cur: &mut AsofCursor,
     dim_keys: &[i64],
@@ -205,7 +204,6 @@ pub fn asof_probe_step(
 }
 
 /// Binary-search ASOF matching over unsorted fact slices against sorted dim slices.
-#[allow(clippy::too_many_arguments)]
 pub fn asof_match_arrays(
     spec: CSiftAsofSpec,
     dim_keys: &[i64],

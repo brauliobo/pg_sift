@@ -328,7 +328,6 @@ pub(crate) fn sift_rs_comb_lead_exit() {
         }
     });
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn run_leader(
     a: &CCombArena,
     q: *mut c_void,
@@ -456,7 +455,6 @@ fn note_contention(qv: &CCombQueueView) {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn leader_parked(
     a: &CCombArena,
     q: *mut c_void,
@@ -519,7 +517,6 @@ unsafe fn cancel_lead(a: &CCombArena, q: *mut c_void, slot: *mut CCombHdr, idx: 
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn park(
     a: &CCombArena,
     q: *mut c_void,

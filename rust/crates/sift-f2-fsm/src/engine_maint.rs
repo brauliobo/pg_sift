@@ -159,7 +159,6 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn apply_struct_head_drain(
         &self,
         head_blk: BlockNo,

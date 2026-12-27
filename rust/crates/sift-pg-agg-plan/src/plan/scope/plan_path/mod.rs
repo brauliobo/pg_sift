@@ -301,7 +301,6 @@ pub fn plan_out_walk_and_exprs(
     let ok = !compile_walk(exprs, p)? && (hv == 0 || !compile_walk(hv, p)?);
     Ok((ok, u2p(exprs)))
 }
-#[allow(clippy::too_many_arguments)]
 pub fn plan_agg_prep(
     p: *const CScopePlan,
     written: *mut c_void,
@@ -438,7 +437,6 @@ fn topk_limit_param(limit: u64) -> Result<bool, SiftError> {
     let b = scope_pg::expression(limit, 0, 51)?[0];
     Ok(b != 0 && tag(b)? == 9 && scope_pg::node_fields(b, 0, 20)?[0] == 0)
 }
-#[allow(clippy::too_many_arguments)]
 pub fn plan_topk_precheck(
     root: *mut HostPlannerInfo,
     in_rel: *mut c_void,

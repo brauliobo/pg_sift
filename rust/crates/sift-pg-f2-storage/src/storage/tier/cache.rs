@@ -456,7 +456,6 @@ fn recover_directory(
     }
     Ok(true)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tier_cache_init(
     c: *mut CSiftTierCache,
     dir: *const c_char,

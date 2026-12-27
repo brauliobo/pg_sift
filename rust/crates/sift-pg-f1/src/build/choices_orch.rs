@@ -258,7 +258,6 @@ pub(crate) unsafe fn sift_rs_ch_derive_key_overflow(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_ch_help_run(
     rsi: *mut c_void,
     rows: *const SiftMsgRowC,

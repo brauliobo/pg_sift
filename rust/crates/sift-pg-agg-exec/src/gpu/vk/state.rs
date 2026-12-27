@@ -1,6 +1,6 @@
 use crate::gpu::vk::abi::*;
 use core::ffi::{c_char, c_int, c_void};
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct Buf {
     pub b: VkHandle,
     pub m: VkHandle,
@@ -8,7 +8,7 @@ pub struct Buf {
     pub size: u64,
     pub host: bool,
 }
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct Slab {
     pub used: u32,
     pub ent_head: u32,
@@ -31,7 +31,7 @@ impl Default for Slab {
         }
     }
 }
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct Ent {
     pub key: SiftVkKey,
     pub desc: [u32; 8],
@@ -41,7 +41,7 @@ pub struct Ent {
     pub slab_next: u32,
     pub used: u8,
 }
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct FastPipe {
     pub pl: usize,
     pub sc: [u32; FAST_NSC],
@@ -58,7 +58,7 @@ impl Default for FastPipe {
         }
     }
 }
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Tab {
     pub key: SiftVkTabKey,
     pub ngran: u32,
@@ -70,6 +70,7 @@ pub struct Tab {
     pub sgen: Vec<u64>,
     pub host: Vec<u32>,
 }
+#[derive(Debug)]
 pub struct Slot {
     pub stage: Buf,
     pub work: Buf,
@@ -110,7 +111,7 @@ impl Default for Slot {
         }
     }
 }
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct VkFns {
     pub gipa: Option<PfnGetInstanceProcAddr>,
     pub destroy_instance: Option<PfnDestroyInstance>,
@@ -345,7 +346,7 @@ impl SiftVk {
     }
 }
 #[repr(C, align(8))]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct SigSet {
     pub raw: [u64; 16],
 }
@@ -355,7 +356,7 @@ impl SigSet {
     }
 }
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct Timespec {
     pub tv_sec: i64,
     pub tv_nsec: i64,

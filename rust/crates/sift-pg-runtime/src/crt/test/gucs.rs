@@ -82,7 +82,6 @@ fn reg_bool(var_id: u32, name: &str, desc: &'static CStr, boot: bool) {
     let a = pg_leaf!(TestMemory; b0: boot);
     reg_guc(0, var_id, name, desc, a);
 }
-#[allow(clippy::too_many_arguments)]
 fn reg_int(
     var_id: u32,
     name: &str,

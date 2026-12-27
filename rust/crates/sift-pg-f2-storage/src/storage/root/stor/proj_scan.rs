@@ -99,7 +99,6 @@ unsafe fn rowbuf_new_in_cx(
         Ok(rb)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_pa_flush_rows_try(
     index: *mut HostRel,
     layout_ptr: *const c_void,
@@ -338,7 +337,6 @@ pub unsafe fn sift_r3_pa_eval_row_try(
         })()
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_pa_write_finish_try(
     build_ptr: *mut c_void,
     part_ptr: *const sift_pg_col::host::types::CSiftPart,
@@ -447,7 +445,6 @@ pub unsafe extern "C" fn sift_proj_read_open(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_proj_cursor_init_pg_try(
     rel: *mut HostRel,
     d: *const c_void,
@@ -491,7 +488,6 @@ pub unsafe fn sift_r3_proj_cursor_init_pg_try(
         })()
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_proj_seek_try(
     read_ptr: *mut c_void,
     ks: *const c_void,

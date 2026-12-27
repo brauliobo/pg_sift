@@ -139,7 +139,6 @@ unsafe fn read_input_part(
         Ok(part)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
     rel: *mut HostRel,
     full: *const c_void,

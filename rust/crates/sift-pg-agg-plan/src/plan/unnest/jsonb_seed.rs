@@ -391,7 +391,7 @@ unsafe fn present_column(p: *mut c_void, out: &mut CSiftAggCol) -> Result<bool, 
             let n0 = node_inspect(list_nth(*names_ptr, 0)?)?.cstr;
             *names_ptr = lappend(*names_ptr, make_string_cstr(n0)?)?;
         }
-        let mut col = CSiftAggCol::zeroed();
+        let mut col = CSiftAggCol::default();
         col.attno = el.attno;
         col.typid = INT8OID;
         col.src = SAGG_SRC_ELEM;
@@ -460,7 +460,7 @@ unsafe fn value_column(
         }
         el.vread = read;
         el.col_type[1] = typ;
-        let mut col = CSiftAggCol::zeroed();
+        let mut col = CSiftAggCol::default();
         col.attno = el.attno;
         col.typid = typ;
         col.scale = if typ == NUMERICOID {
@@ -522,7 +522,7 @@ pub unsafe fn unnest_column_inner(
                         lappend((*(*pv.xseed)).elem_names, make_string_cstr(c"".as_ptr())?)?;
                 }
             }
-            let mut col = CSiftAggCol::zeroed();
+            let mut col = CSiftAggCol::default();
             col.attno = el.attno;
             col.typid = INT8OID;
             col.src = SAGG_SRC_ELEM;
@@ -562,7 +562,7 @@ pub unsafe fn unnest_column_inner(
         {
             return Ok(false);
         }
-        let mut col = CSiftAggCol::zeroed();
+        let mut col = CSiftAggCol::default();
         col.attno = el.attno;
         col.typid = en.u32s[0];
         col.src = SAGG_SRC_ELEM;

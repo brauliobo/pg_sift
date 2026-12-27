@@ -151,7 +151,6 @@ pub unsafe fn sift_rs_par_reduce_unit_zones(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub fn sift_rs_par_stream_arena_cap(
     zord: bool,
     has_hdr: bool,
@@ -253,7 +252,6 @@ pub fn sift_rs_par_read_rows(
         fb,
     )
 }
-#[allow(clippy::too_many_arguments)]
 pub fn sift_rs_par_unnest_rows(
     fr: f64,
     has_unnest: bool,

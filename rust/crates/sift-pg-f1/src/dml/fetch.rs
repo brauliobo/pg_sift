@@ -44,7 +44,6 @@ pub(crate) unsafe fn sift_rs_f1_scan_analyze_tup(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_fetch_visible(
     ctx: *mut c_void,
     start_key: u64,
@@ -83,7 +82,6 @@ pub(crate) unsafe fn sift_rs_f1_latest_tid(
     *out_key = latest;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_index_delete_tuples(
     ctx: *mut c_void,
     bottomup: bool,
@@ -123,7 +121,6 @@ pub(crate) unsafe fn sift_rs_f1_index_delete_tuples(
     *horizon_out = horizon;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_build_chain(
     ctx: *mut c_void,
     start_key: u64,

@@ -50,7 +50,6 @@ pub unsafe fn sift_f8_est_alp(samp: *const f64, sn: u32, nn: u32, is_f4: bool) -
     let s = unsafe { slice::from_raw_parts(samp, sn as usize) };
     est_alp(s, nn, is_f4)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_alp_put_bytes(
     blob: *const u8,
     blob_len: usize,

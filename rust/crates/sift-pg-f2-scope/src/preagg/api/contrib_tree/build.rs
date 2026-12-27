@@ -76,11 +76,11 @@ unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
         let mut prev_lvl = [ptr::null_mut::<SiftDerivedRecord>(); CONTRIB_TREE_LEVELS + 1];
         let mut prev_cnt = [0; CONTRIB_TREE_LEVELS + 1];
         let mut prev_cap = [0; CONTRIB_TREE_LEVELS + 1];
-        let mut prev_root = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+        let mut prev_root = SiftDerivedRecord::default();
         let mut has_prev_root = false;
         if !c.previous.is_null() {
             let start = sift_derived_lower(c.previous, SIFT_DERIVED_CONTRIB_GEN_BASE);
-            let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+            let mut item = SiftDerivedRecord::default();
             for i in start..(*c.previous).n {
                 let r = sift_derived_get(c.previous, i, &mut item);
                 let lvl = contrib_node_level(&*r) as usize;
@@ -320,7 +320,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_mark_global_members(
         } else {
             ptr::null_mut()
         };
-        let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+        let mut item = SiftDerivedRecord::default();
         for i in 0..(*current).n {
             let r = sift_derived_get(current, i, &mut item);
             (*r).link.flags &= !SIFT_DERIVED_GLOBAL_MEMBER;
@@ -356,7 +356,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_contrib_tree_finish(
             false,
         )
         .cast::<SiftDerivedRecord>();
-        let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+        let mut item = SiftDerivedRecord::default();
         let mut nleaves: c_int = 0;
         let mut done = false;
         for i in 0..(*current).n {

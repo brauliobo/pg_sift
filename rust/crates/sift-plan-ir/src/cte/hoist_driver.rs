@@ -482,7 +482,6 @@ fn list_contains_ptr<H: CteHoistHost>(host: &H, list: PgPtr, ptr: PgPtr) -> bool
 }
 
 /// Runs `sift_cte_prepare_safe_queries`.
-#[allow(clippy::too_many_arguments)]
 pub fn run_prepare_safe_queries<H: CteHoistHost>(
     host: &mut H,
     top: PgPtr,

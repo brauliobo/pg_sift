@@ -405,7 +405,6 @@ pub(crate) unsafe fn sift_cpg_un_cube_has_rollup(rd: *const c_void) -> bool {
     let _ = unsafe { r.try_call() };
     r.b0
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cpg_un_cube_emit(
     u_p: *mut c_void,
     ev: *mut SiftVecC,

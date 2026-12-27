@@ -330,7 +330,6 @@ pub fn build_heap_checks_ops(
 }
 
 /// Emits `Lookup Work` EXPLAIN ops (`explain_lookup_reads`).
-#[allow(clippy::too_many_arguments)]
 pub fn build_lookup_reads_ops(
     is_text: bool,
     verbose: bool,

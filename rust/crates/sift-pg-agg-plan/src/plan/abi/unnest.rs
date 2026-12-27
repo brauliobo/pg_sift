@@ -370,7 +370,7 @@ pub fn vatt_col(attno: c_int, orig_attno: c_int, typid: u32, scale: c_int) -> CS
     let (span, base) = (SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT);
     let rel = attno - base;
     let (lane, leaf) = (rel / span, rel % span);
-    let mut c = CSiftAggCol::zeroed();
+    let mut c = CSiftAggCol::default();
     c.attno = orig_attno;
     c.typid = typid;
     c.scale = scale;
@@ -481,25 +481,9 @@ pub fn unnest_class(typid: u32) -> u32 {
         crate::hooks::agg_class_of_oid(typid)
     }
 }
-impl CSiftAggElemRte {
-    #[inline]
-    pub const fn zeroed() -> Self {
-        Self {
-            r#fn: 0,
-            array: core::ptr::null(),
-            base: core::ptr::null(),
-            key: core::ptr::null(),
-            elem: 0,
-            ord_attno: 0,
-            names: core::ptr::null_mut(),
-            types: core::ptr::null_mut(),
-            kinds: core::ptr::null_mut(),
-        }
-    }
-}
 #[inline]
 pub fn sift_vec_zero() -> CSiftVec {
-    let mut v: CSiftVec = unsafe { core::mem::zeroed() };
+    let mut v = CSiftVec::default();
     v.dense = true;
     v
 }
@@ -518,7 +502,7 @@ pub fn pgexpr_item_zero() -> CSiftAggPgItem {
         expr: core::ptr::null_mut(),
         restype: 0,
         nin: 0,
-        col: [CSiftAggCol::zeroed(); SIFT_AGG_MAX_COLS],
+        col: [CSiftAggCol::default(); SIFT_AGG_MAX_COLS],
     }
 }
 #[inline]

@@ -109,7 +109,6 @@ impl TDigest {
     }
 
     /// Reconstructs a [`TDigest`] from raw fields (for C-ABI `SiftTDigest` bridge).
-    #[allow(clippy::too_many_arguments)]
     pub fn from_raw(
         compression: f64,
         total_weight: f64,

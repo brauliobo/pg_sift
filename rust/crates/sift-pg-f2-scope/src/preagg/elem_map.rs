@@ -339,7 +339,6 @@ unsafe fn add_map_row_dim_cubes(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pag_add_map_row_cubes(
     r: &SiftRows,
     dicts: *const *const SiftDictEnc,

@@ -239,7 +239,7 @@ unsafe fn write_one_range(
         let gran_links = (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
         let batch_dv =
             by_granule || (gran_links && (!partials.data.is_null() || part.ngranules == 1));
-        let mut record: SiftDerivedRecord = MaybeUninit::zeroed().assume_init();
+        let mut record = SiftDerivedRecord::default();
         record.link.src_gen = part.part_gen;
         record.link.flags = range.flags
             | if batch_dv && !data.is_null() {
@@ -277,7 +277,6 @@ unsafe fn write_one_range(
         sift_derived_append(build.cast(), &record);
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_write_ranges(
     index: *mut sift_abi::HostRel,
     source: *const SiftDerivedSourcePart,
@@ -423,7 +422,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
         }
         let st = (*build).am_state.cast::<SiftPreaggDvStateC>();
         let ndeltas = if st.is_null() { 0 } else { (*st).ndeltas };
-        let mut item: SiftDerivedRecord = MaybeUninit::zeroed().assume_init();
+        let mut item = SiftDerivedRecord::default();
         if (*build).partial_step {
             let keep_root = sift_preagg_global_keep_root(
                 (*build).has_missing_prev,
@@ -498,7 +497,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
             old_members,
             ndeltas,
         );
-        let mut record: SiftDerivedRecord = MaybeUninit::zeroed().assume_init();
+        let mut record = SiftDerivedRecord::default();
         record.link.src_gen = SIFT_DERIVED_GLOBAL_GEN;
         let guard_ptr = build
             .byte_add(size_of::<SiftDerivedBuildPrefix>())

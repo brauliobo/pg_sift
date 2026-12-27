@@ -313,7 +313,6 @@ pub(crate) unsafe fn sift_rs_preagg_apply_corrections(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_preagg_contrib_patch_sections(
     prior: &SiftContribPatchInputC,
     added: *const SiftContribPatchInputC,

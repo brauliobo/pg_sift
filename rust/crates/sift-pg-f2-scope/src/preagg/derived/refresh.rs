@@ -259,7 +259,6 @@ pub(crate) fn sift_derived_payload_unchanged(
 pub(crate) fn sift_derived_effective_trigger(step_active: bool, trigger: c_int) -> c_int {
     effective_refresh_trigger(step_active, trigger as u32) as c_int
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_derived_step_post_refresh(
     has_res: bool,
     is_preagg: bool,
@@ -283,7 +282,6 @@ pub(crate) unsafe fn sift_derived_step_post_refresh(
     *carry_tail_out = res.carry_tail;
     *check_fresh_out = res.check_fresh_tail;
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_derived_reclaim_retry_unfiltered(
     step_done: bool,
     skip: u64,

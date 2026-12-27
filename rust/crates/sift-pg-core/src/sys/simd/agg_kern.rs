@@ -425,7 +425,6 @@ pub(crate) unsafe fn mask_op_vec<V: Copy, A, const STEP: usize>(
         mask_tail_finish(dst, a, b, c, w, n, andn, finish_pc(acc))
     }
 }
-#[allow(clippy::too_many_arguments)]
 #[inline(always)]
 pub(crate) unsafe fn mask_tail_finish(
     dst: *mut u64,

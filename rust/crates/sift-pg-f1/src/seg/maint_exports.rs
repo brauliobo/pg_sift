@@ -59,7 +59,7 @@ unsafe fn walk_live_key_units(
         };
         let nsb = (*seg).nsb;
         for u in 0..nsb {
-            let mut v: SiftCUnitViewC = core::mem::zeroed();
+            let mut v = SiftCUnitViewC::default();
             let nl = unit_live_rows(
                 seg,
                 u,
@@ -220,7 +220,7 @@ pub unsafe fn sift_rs_cseg_bulkdelete(
             let r = &*s.sbdir.add(u as usize);
             let mut len = 0u32;
             let rec = cseg_unit_impl(seg, u, &mut len)?;
-            let mut v: SiftCUnitViewC = core::mem::zeroed();
+            let mut v = SiftCUnitViewC::default();
             if !sift_cunit_parse(rec, len, s.schema, &mut v) || v.nrows != r.nrows {
                 return Err(seg_corrupt(format!(
                     "Unit {u} (SB {}) does not parse.",
@@ -293,7 +293,7 @@ pub(crate) unsafe fn sift_rs_cseg_row_keys(
     out: *mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut v: SiftCUnitViewC = core::mem::zeroed();
+        let mut v = SiftCUnitViewC::default();
         if !cseg_unit_view_impl(seg, u, &mut v)? {
             let id = (*(*seg).sbdir.add(u as usize)).id;
             return Err(seg_corrupt(format!("Unit {u} (SB {id}) does not parse.")));

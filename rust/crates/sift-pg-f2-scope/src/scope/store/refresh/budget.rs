@@ -317,7 +317,6 @@ pub(crate) unsafe fn sift_f2s_refresh_hold_after(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_input_slice_budget(
     rel: *mut HostRel,
     full: *const c_void,

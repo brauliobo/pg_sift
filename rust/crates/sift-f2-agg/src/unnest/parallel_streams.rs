@@ -98,7 +98,6 @@ pub fn copy_valid_bits(
 }
 
 /// Computes thread count and per-thread state/sink byte budgets (`threads_fit` in `unnest/par.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn par_threads_fit(
     nthreads: i32,
     work_mem_kb: u64,
@@ -345,7 +344,6 @@ pub fn intersect_skip_gens(first: &[u64], others: &[&[u64]]) -> Vec<u64> {
 }
 
 /// Two-stream parallel slot/thread count budgeting (`sift_two_stream_par_new`).
-#[allow(clippy::too_many_arguments)]
 pub fn two_stream_par_budget(
     available_threads: i32,
     mem_bytes: u64,

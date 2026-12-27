@@ -317,7 +317,6 @@ fn unpack_elem(inp: &[i32], at: &mut usize, e: &mut SpecXElem) {
 }
 
 /// Packs `SiftAggExt`'s integer stream identically to `ext_pack`.
-#[allow(clippy::too_many_arguments)]
 pub fn pack_ext_ints(
     dims: &[SpecXDim],
     rcols: &[SpecCol],

@@ -191,7 +191,6 @@ pub(crate) unsafe fn sift_r3_f2_unique_lookup(
     sift_pg_base::pg::error::check_status(rc, &eb)?;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_f2_unique_insert(
     index: *mut HostRel,
     heap: *mut HostRel,

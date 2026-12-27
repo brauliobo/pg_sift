@@ -395,7 +395,6 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
         status
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_diff_deltas_run(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
@@ -474,7 +473,6 @@ pub(crate) struct PlanSnapAbsPrefix {
     partitions: *const CSiftPartitionEntry,
     partlists: *const CPlanPartList,
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
     base: *mut c_void,
     index: *mut HostRel,
@@ -503,7 +501,7 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
     crate::try_status!(unsafe { sift_pg_f2_store_open(base.cast(), &mut store, err) });
     let mut hz = 0u64;
     crate::try_status!(unsafe { sift_pg_horizon_u64(base.cast(), &mut hz, err) });
-    let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
+    let mut cfg = CScopeCfgFull::default();
     crate::try_status!(unsafe {
         sift_pg_storage_cfg_build(&st, store, 0, (&raw mut cfg).cast(), err)
     });

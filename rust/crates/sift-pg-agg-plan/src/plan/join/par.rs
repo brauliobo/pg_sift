@@ -7,7 +7,6 @@ pub fn sift_rs_jpar_worker_budget(total_budget: u64, nparticipants: u32) -> u64 
 pub fn sift_rs_jpar_buf_cap(est_build_bytes: u64, total_budget: u64, nparticipants: u32) -> u64 {
     jpar_buf_cap(est_build_bytes, total_budget, nparticipants)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_jpar_buf_append(
     data_base: *mut u8,
     buf_cap: u64,
@@ -30,7 +29,6 @@ pub unsafe fn sift_rs_jpar_buf_append(
     };
     jpar_buf_append(buf, used, count, ks, key_null, ps)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_jpar_next_rec(
     data_base: *const u8,
     buf_used: u64,

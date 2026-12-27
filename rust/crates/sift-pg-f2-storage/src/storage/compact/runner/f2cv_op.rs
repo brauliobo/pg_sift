@@ -115,16 +115,8 @@ unsafe extern "C" {
     pub(crate) fn sift_f2v_policy_index(rel: *mut HostRel, l0: *mut c_int, sc: *mut f64);
     fn LockPage(rel: *mut HostRel, blkno: u32, lockmode: c_int);
 }
-#[allow(non_snake_case)]
-#[inline]
-unsafe fn ConditionalLockPage(rel: *mut HostRel, blkno: u32, lockmode: c_int) -> bool {
-    unsafe { crate::pg::externs::ConditionalLockPage(rel, blkno, lockmode) }
-}
-#[allow(non_snake_case)]
-#[inline]
-unsafe fn UnlockPage(rel: *mut HostRel, blkno: u32, lockmode: c_int) {
-    unsafe { crate::pg::externs::UnlockPage(rel, blkno, lockmode) };
-}
+use crate::pg::externs::ConditionalLockPage;
+use crate::pg::externs::UnlockPage;
 pub(crate) unsafe fn sift_f2c_page_lock(rel: *mut HostRel, blkno: u32, nowait: bool) -> bool {
     unsafe {
         use crate::f2::consts::EXCLUSIVE_LOCK;

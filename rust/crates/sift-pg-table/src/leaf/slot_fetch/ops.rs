@@ -490,7 +490,6 @@ fn try_store_delta_point(
         Ok(ok)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn ft_store_locked_step_try(
     f_sh: *mut c_void,
     rel: *mut sift_abi::HostRel,

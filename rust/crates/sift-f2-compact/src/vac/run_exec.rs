@@ -69,7 +69,6 @@ where
 }
 
 /// Evaluates `hand_off` over all manifest partition entries (`run.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn run_hand_off<FPlan, FSlab, FHighCd, FReqSlab, FReqCompact, FGc, FQueueRew>(
     entries: &[VacPartInfo],
     backpressure: bool,

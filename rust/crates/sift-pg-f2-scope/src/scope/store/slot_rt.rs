@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use super::hot_cache_mvcc::{sift_scope_exact_cache_get, sift_scope_exact_cache_put};
 use super::pair_pages_rt::CPairProbe;
 use super::pg_leaf::sift_pg_mcxt_switch;
@@ -528,7 +527,6 @@ pub(crate) unsafe fn sift_f2s_members_any_owned(
         found
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_view_open(
     gv_ptr: *mut CGranViewWrap,
     p_ptr: *mut CScopeParts,

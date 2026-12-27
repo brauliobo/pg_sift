@@ -240,7 +240,6 @@ fn mem_code_st(
 ///
 /// # Safety
 /// All pointers must be valid (`at` may be null).
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_mem_ints(
     mem: *mut CSiftF2Mem,
     v: *const c_void,
@@ -581,7 +580,6 @@ fn translate_transient_st(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_mem_translate_stored(
     sc: *const c_void,
     words: *const i64,
@@ -615,7 +613,6 @@ pub(crate) unsafe fn sift_rs_f2b_mem_translate_stored(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_mem_translate_transient(
     sc: *const c_void,
     words: *const i64,

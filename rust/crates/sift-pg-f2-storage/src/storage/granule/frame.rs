@@ -146,7 +146,6 @@ pub(crate) unsafe fn sift_rs_frames_put(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_frame_strs(
     c: *const CChunk,
     f: u32,
@@ -163,7 +162,6 @@ pub(crate) unsafe fn sift_rs_frame_strs(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_frames_strs(
     c: *const CChunk,
     k0: c_int,
@@ -230,7 +228,6 @@ pub(crate) unsafe fn sift_rs_frames_strs(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_frames_strs_sel(
     c: *const CChunk,
     idx: *const u32,
@@ -531,7 +528,6 @@ pub(crate) unsafe fn sift_rs_frames_ints_sel(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_frames_int_filter(
     c: *const CChunk,
     live: *const u64,

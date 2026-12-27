@@ -84,7 +84,6 @@ pub unsafe fn sift_rs_un_emit_arith_pairs(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_slot_raising(
     ncols: c_int,
     nel: c_int,
@@ -150,7 +149,6 @@ pub unsafe fn sift_rs_un_slot_holds(
         below,
     )
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_derive_clear(
     ncols: c_int,
     nel: c_int,
@@ -423,7 +421,6 @@ unsafe fn flush_pair_buf_inner(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn push_pair_buf_inner(
     buf: &mut UnnestPairBuf,
     ev: *const CSiftVec,
@@ -496,7 +493,6 @@ pub unsafe fn sift_rs_un_pair_buf_flush(
     }
     unsafe { flush_pair_buf_inner(&mut *p.cast::<UnnestPairBuf>(), cb_ctx, flush_fn, err) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_pair_buf_push(
     p: *mut c_void,
     ev: *const CSiftVec,

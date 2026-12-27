@@ -101,7 +101,6 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_validate_hdr(
     *nspans_out = nspans;
     true
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_ctree_populate_reader(
     r: *mut CScopeChunkReader,
     hbuf: *const u8,
@@ -171,7 +170,6 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_populate_reader(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_fast_flip_inplace_check(
     r: *const CScopeChunkReader,
     sec_off: u64,
@@ -236,7 +234,6 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_find_hdr(
     *off_out = off as u64;
     true
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_fast_flip_build_plan(
     r: *const CScopeChunkReader,
     hlz4_len: u32,

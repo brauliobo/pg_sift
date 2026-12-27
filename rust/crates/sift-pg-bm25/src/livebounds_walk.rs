@@ -22,7 +22,6 @@ pub unsafe fn sift_rs_doc_rank(
 pub fn sift_rs_df_class(df: u32) -> c_int {
     df_class(df)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_walk_account_term(
     ps: *mut SiftPartStats,
     packed: bool,
@@ -85,7 +84,6 @@ pub unsafe fn sift_rs_verify_live2_bounds(
         bad
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_walk_check_dl_row(
     om: *const u64,
     row: *const u16,
@@ -113,7 +111,6 @@ pub unsafe fn sift_rs_walk_check_dl_row(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_verify_live2_page(
     om: *const u64,
     live_bytes: *const u8,

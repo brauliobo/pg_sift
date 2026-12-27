@@ -123,7 +123,6 @@ fn lookup_unique_covered(lrel: u64, lr: &CScopeLookupRel) -> Result<bool, SiftEr
     }
     Ok(false)
 }
-#[allow(clippy::too_many_arguments)]
 fn add_lookup_key(
     lr: &mut CScopeLookupRel,
     dv: u64,
@@ -407,7 +406,6 @@ fn add_lookup_rel(
     *lookup_relids = bms_add(*lookup_relids, l_id as i32)?;
     Ok(true)
 }
-#[allow(clippy::too_many_arguments)]
 fn lookup_map_isolated(
     root: u64,
     map_rel: u64,
@@ -570,7 +568,6 @@ pub fn lookup_setup(
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub fn lookup_try_pair_rels(
     p: *mut CScopePlan,
     semi: *const CSiftScopeSemi,

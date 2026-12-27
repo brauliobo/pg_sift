@@ -168,7 +168,7 @@ unsafe fn any_col(
                 expr: ptr::null_mut(),
                 restype: 0,
                 nin: 0,
-                col: [CSiftAggCol::zeroed(); SIFT_AGG_MAX_COLS],
+                col: [CSiftAggCol::default(); SIFT_AGG_MAX_COLS],
             };
             pgexpr_item(pv.spec, d, &mut it)?;
             for c in 0..it.nin as usize {
@@ -193,7 +193,7 @@ unsafe fn any_col(
                 let bptr = det.arg0.cast::<u8>();
                 let n = (det.u32s[0] as usize) / size_of::<CSiftAggCol>();
                 for i in 0..n {
-                    let mut col = CSiftAggCol::zeroed();
+                    let mut col = CSiftAggCol::default();
                     ptr::copy_nonoverlapping(
                         bptr.add(i * size_of::<CSiftAggCol>()).cast::<CSiftAggCol>(),
                         &raw mut col,

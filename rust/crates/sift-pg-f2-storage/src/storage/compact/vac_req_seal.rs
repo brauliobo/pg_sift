@@ -171,7 +171,6 @@ fn summarize_parts(parts: &[CPartDesc]) -> Vec<SealPartSummary> {
         })
         .collect()
 }
-#[allow(clippy::too_many_arguments)]
 fn settle_or_seal_parts_impl(
     rel: *mut HostRel,
     cand: &CSiftPartitionEntry,
@@ -388,7 +387,6 @@ pub unsafe fn sift_f2_vac_seal_parts(
     }
 }
 /* ---- 3. vacuum/plan.c ---- */
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_vac_filter_settled_l0(
     parts: *const CSiftPartDesc,
     settled: *const bool,

@@ -30,7 +30,6 @@ use sift_f2_agg::two_preagg::shared_coord::{
     SharedCompKey, SharedDimKey, SharedDistKey, SharedGranKey, SharedSelKey,
 };
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_preagg_shared_sel_get(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
@@ -97,7 +96,6 @@ pub(crate) unsafe fn two_preagg_shared_sel_get(
         s
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_preagg_shared_comp_get(
     ctx: &CTwoPreaggCtx,
     _o: *const CSiftF2GranOffer,

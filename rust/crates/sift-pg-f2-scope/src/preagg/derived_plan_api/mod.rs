@@ -89,7 +89,7 @@ use crate::preagg::lookup::route::SiftPlanBudget;
 use crate::shared::CPreaggSplitOut as SiftPreaggSplitOut;
 use crate::shared::{CDerivedListBuildView, CLookupPlanCtx};
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 pub(crate) use par_refresh::*;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
@@ -200,7 +200,6 @@ pub(crate) unsafe fn derived_epochs_sufficient(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_derived_source_current(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
@@ -267,10 +266,10 @@ pub(crate) unsafe fn sift_derived_source_current(
                 || sift_preagg_cd_source_current(index, cd_base, spec, plan, ledger, source);
         }
         let mut covered = record_granule_span(or);
-        let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
+        let mut item = SiftDerivedRecord::default();
         let start = sift_derived_lower(ledger, or.link.src_gen) + 1;
         for i in start..lr.n {
-            let r = &*sift_derived_get(ledger, i, item.as_mut_ptr());
+            let r = &*sift_derived_get(ledger, i, &raw mut item);
             if r.link.src_gen != or.link.src_gen {
                 break;
             }
@@ -290,7 +289,6 @@ pub(crate) unsafe fn sift_derived_source_current(
             || sift_preagg_cd_source_current(index, cd_base, spec, plan, ledger, source)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn derived_source_checked(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
@@ -328,9 +326,9 @@ pub(crate) unsafe fn derived_part_needs_repack(
         let mut seen = [(0u64, 0u64, 0u64); 64];
         let (mut nseen, mut nrecs) = (0usize, 0usize);
         let mut pos = sift_derived_lower(previous, part_gen);
-        let mut rec = MaybeUninit::<SiftDerivedRecord>::zeroed();
-        while sift_derived_next_record(previous, part_gen, &mut pos, rec.as_mut_ptr()) {
-            let r = rec.assume_init_ref();
+        let mut rec = SiftDerivedRecord::default();
+        while sift_derived_next_record(previous, part_gen, &mut pos, &raw mut rec) {
+            let r = &rec;
             let (pid, rec_total) = (r.link.derived_gen, u64::from(r.part.ngranules));
             let rec_live = u64::from(record_granule_span(r));
             if pid == 0 || rec_total == 0 {

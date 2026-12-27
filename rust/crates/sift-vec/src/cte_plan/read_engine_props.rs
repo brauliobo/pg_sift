@@ -208,7 +208,6 @@ impl ReadEngine {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn post_srf_whole_reader<H: PgAstHost>(
         &self,
         h: &mut H,

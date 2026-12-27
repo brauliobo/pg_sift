@@ -272,7 +272,6 @@ impl CteReadSession {
     }
 
     /// Memo lookup + step-cap check + pushes a new [`LevelFrame`] when running.
-    #[allow(clippy::too_many_arguments)]
     pub fn begin_level(
         &mut self,
         q_id: u64,
@@ -506,7 +505,6 @@ impl CteReadSession {
     }
 
     /// Records the outcome of walking a materialized CTE in `q->cteList`.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn note_cte_child(
         &mut self,
         cte_id: u64,
@@ -611,7 +609,6 @@ impl CteReadSession {
     /// Evaluates `own_raises` policy branch for the current frame.
     ///
     /// Returns `(branch_code, exact_fold, plain_mat_reader, need_uncond_append)`.
-    #[allow(clippy::too_many_arguments)]
     pub fn eval_frame_own_raises(
         &mut self,
         sorts_raise: bool,

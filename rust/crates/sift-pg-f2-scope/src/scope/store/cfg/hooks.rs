@@ -68,7 +68,6 @@ pub(crate) unsafe fn sift_rs_f2b_select_delta_patch_rows(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_filter_live_replaced(
     g: u32,
     rows: *const u16,
@@ -135,7 +134,6 @@ pub(crate) unsafe fn sift_rs_f2b_scope_refs_cas_match(
     };
     scope_refs_cas_match(&to_ref_ids(c), &to_ref_ids(e))
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_scope_refs_superseded(
     old: *const F2bScopeRefIdC,
     nold: u32,
@@ -273,7 +271,6 @@ pub(crate) fn sift_rs_f2b_cfg_is_mem_leaf(c: &F2bCfgColMetaC) -> bool {
 pub(crate) fn sift_rs_f2b_cfg_is_member_ok(is_table: bool, c: &F2bCfgColMetaC) -> bool {
     is_member_ok(is_table, &to_cfg_meta(&*c))
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_cfg_parse_measure_token(
     input: *const c_char,
     name_start_out: &mut usize,
@@ -369,7 +366,6 @@ pub(crate) fn sift_rs_f2b_cfg_null_match(
         Ok(true) => 1,
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_cfg_null_filter_rows(
     col_type: u8,
     is_table: bool,

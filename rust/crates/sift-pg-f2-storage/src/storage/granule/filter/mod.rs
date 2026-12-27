@@ -413,7 +413,7 @@ fn cfilt_compile_impl(
         {
             return Ok(false);
         }
-        let store = def.store as c_int;
+        let store = i32::from(def.store);
         if store == (SIFT_COLS_INT as i32)
             || store == (SIFT_COLS_F4 as i32)
             || store == (SIFT_COLS_F8 as i32)

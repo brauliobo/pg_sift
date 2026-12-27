@@ -37,7 +37,6 @@ fn get_v32(data: &[u8]) -> Result<(u32, usize), SiftError> {
 }
 
 /// Validates dictionary section geometry on open, returning `nblocks`.
-#[allow(clippy::too_many_arguments)]
 pub fn validate_dict_geometry(
     dict_off: u64,
     dict_len: u64,

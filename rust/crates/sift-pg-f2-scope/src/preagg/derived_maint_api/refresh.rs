@@ -385,12 +385,12 @@ pub(super) unsafe fn build_parts_cb(
             for i in 0..n {
                 let pp = dplan.parts.add(i as usize);
                 let s = &raw const (*pp).source;
-                let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
+                let mut item = SiftDerivedRecord::default();
                 let old = source_record(
                     previous,
                     (*s).part.part_gen,
                     &mut pos,
-                    item.as_mut_ptr(),
+                    &raw mut item,
                     &mut last_prev_gen,
                     &raw mut (*build).has_missing_prev,
                 );

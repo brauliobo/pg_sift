@@ -41,7 +41,6 @@ fn alloc_c_str(s: &str) -> *const c_char {
         p.cast::<c_char>()
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_parse_grouping_sets(
     value: *const c_char,
     out_dims: *mut *const c_char,
@@ -153,7 +152,6 @@ pub unsafe fn sift_rs_preagg_build_grouping_set_cubes(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub fn sift_rs_preagg_synopsis_may_carry(
     ledger_n: c_int,
     has_cur: bool,
@@ -206,7 +204,6 @@ pub unsafe fn sift_rs_preagg_build_concat_gmap(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_compute_rem_want(
     want: *const bool,
     pred_want: *const bool,

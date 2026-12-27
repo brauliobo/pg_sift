@@ -78,7 +78,7 @@ pub unsafe fn derive_dims(
             expr: ptr::null_mut(),
             restype: 0,
             nin: 0,
-            col: [CSiftAggCol::zeroed(); SIFT_AGG_MAX_COLS],
+            col: [CSiftAggCol::default(); SIFT_AGG_MAX_COLS],
         };
         pgexpr_item(spec, d, &mut it)?;
         for c in 0..it.nin as usize {

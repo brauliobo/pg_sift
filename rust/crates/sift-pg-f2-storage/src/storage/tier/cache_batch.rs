@@ -18,7 +18,6 @@ use sift_f2_tier::cache_engine::{
 };
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::wire::{SIFT_TIER_MAX_RUN_BYTES, SIFT_TIER_OBJ_V2, TierRefTail};
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tier_cache_read_batch(
     c: *mut CSiftTierCache,
     be: *mut CTierBackend,
@@ -174,7 +173,6 @@ pub(crate) unsafe fn sift_rs_tier_cache_read_batch(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tier_cache_prime(
     c: *mut CSiftTierCache,
     be: *mut CTierBackend,

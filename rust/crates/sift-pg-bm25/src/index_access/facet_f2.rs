@@ -181,7 +181,6 @@ impl F2FacetState {
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn try_f2_facets(
     rsinfo: *mut c_void,
     heap: *mut HostRel,

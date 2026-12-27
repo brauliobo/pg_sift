@@ -181,7 +181,6 @@ pub fn sift_rs_col_sql_resolve_major(
 ) -> u16 {
     resolve_sql_major(is_derived, index_major, table_major, f1_major, f2_major)
 }
-#[allow(clippy::too_many_arguments)]
 pub fn sift_rs_col_chain_root_hit(
     roots_read: bool,
     memo_rel: u32,

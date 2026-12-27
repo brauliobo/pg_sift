@@ -280,7 +280,6 @@ pub(crate) unsafe fn sift_rs_f2b_list_slab_row(
 }
 /* ---- 2. lineage_handoff.c V3 pure run replay ---- */
 /* ---- 3. sibling_preagg.c validation & map-granule assembly ---- */
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_f2b_preagg_step_gran(
     g: u32,
     phys_hi: u32,
@@ -310,7 +309,6 @@ pub(crate) fn sift_rs_f2b_preagg_step_gran(
     }
 }
 /* ---- 4. build_fused.c clustering ---- */
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_fuse_clustering(
     want_flags: u32,
     member_leads_key: bool,

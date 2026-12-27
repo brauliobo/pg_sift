@@ -143,7 +143,6 @@ pub(super) unsafe fn verify_hll(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn verify_point_entry(
     seg: *mut SiftColSegmentC,
     c: c_int,

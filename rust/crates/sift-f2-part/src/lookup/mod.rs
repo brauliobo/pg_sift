@@ -140,7 +140,6 @@ pub(crate) fn canonicalize_raw_dims(
 }
 
 /// Builds the canonical raw-cube dimension layout and [`RawCubeMap`] for an output cube.
-#[allow(clippy::too_many_arguments)]
 pub fn build_raw_cube_dims(
     out_ndims: u8,
     out_dim_leaf: &[u16; SIFT_PREAGG_MAX_DIMS],

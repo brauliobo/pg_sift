@@ -134,7 +134,6 @@ pub fn sift_rs_dist_value_head(flags: u16, plen: u32) -> u32 {
             0
         }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_dist_fill_value(
     rec: *mut u8,
     rlen: u32,

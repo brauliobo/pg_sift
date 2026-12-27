@@ -16,7 +16,6 @@ fn fill_ones(dst: &mut [u64], n: u32) {
     }
     dst[i..].fill(0);
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_cf_cc_filter_live(
     rs_cc: *const c_void,
     t: *const SiftCfTest,

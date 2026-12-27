@@ -362,7 +362,6 @@ impl ScopePlanMemo {
         (v.inval == inval && v.cid == cid).then_some(*v)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn store_state(
         &mut self,
         epoch: u64,
@@ -444,7 +443,6 @@ pub fn merge_scope_time_windows(windows: &[(i64, i64)], unit: i64) -> (i64, i64,
 }
 
 /// Computes preagg stored read pages & decode work scaling (`f2_preagg_stored_read_cost` in `ops_ext.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn scale_preagg_stored_read_pages(
     rel_pages: f64,
     rows: f64,

@@ -385,7 +385,6 @@ fn index_ends<'a>(
     end
 }
 
-#[allow(clippy::too_many_arguments)]
 fn overlaps_group(
     parts: &[SiftPartDesc],
     cand_idx: usize,
@@ -414,7 +413,6 @@ fn overlaps_group(
     overlaps_group(parts, cand_idx, idxs, ends, mid + 1, hi, hooks)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn plan_overlap(
     out: &mut Vec<CompactGroup>,
     parts: &[SiftPartDesc],
@@ -480,7 +478,6 @@ pub(crate) fn plan_overlap(
     Ok(false)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn emit_fitted_group(
     out: &mut Vec<CompactGroup>,
     parts: &[SiftPartDesc],

@@ -153,7 +153,6 @@ pub(crate) fn table_tuple_eq(
     }
     Ok(true)
 }
-#[allow(clippy::too_many_arguments)]
 fn table_insert(
     pg_ctx: *const c_void,
     tbl: &mut LookupTable,

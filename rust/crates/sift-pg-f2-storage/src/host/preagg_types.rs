@@ -218,7 +218,7 @@ pub struct SiftDerivedBuildPrefix {
 }
 /// C-ABI mirror of `SiftDerivedLedger` in `src/col/f2/derived/derived.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftDerivedLedger {
     pub header: SiftDerivedLinkHeader,
     pub records: *mut SiftDerivedRecord,
@@ -290,7 +290,7 @@ pub struct SiftDerivedLinkHeader {
 }
 /// C-ABI mirror of `SiftDerivedRecord` in `src/col/f2/derived/derived.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftDerivedRecord {
     pub link: SiftDerivedLinkEntry,
     pub part: crate::f2::storage::abi::SiftPartDesc,

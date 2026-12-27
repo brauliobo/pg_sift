@@ -121,7 +121,6 @@ pub fn cte_prepare_variant(
     a.execute()?;
     Ok((a.value0 as usize as *mut c_void, a.arg5))
 }
-#[allow(clippy::too_many_arguments)]
 pub fn cte_plan_dim_alt(
     pctx: *mut c_void,
     q: *mut c_void,
@@ -153,7 +152,6 @@ pub fn mcxt_switch(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
     a.arg0 = cx.cast();
     a.execute()
 }
-#[allow(clippy::too_many_arguments)]
 pub fn plan_kept_dimensions(
     pctx: *mut c_void,
     parse: *mut c_void,

@@ -165,7 +165,6 @@ pub fn cte_lateral_beats(
 }
 
 /// Whether `sift_agg_members_again` should retry compiling without map members (`src/agg/plan/hybrid.c`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn agg_members_again(
     members: bool,

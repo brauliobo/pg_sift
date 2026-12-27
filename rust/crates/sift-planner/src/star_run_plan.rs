@@ -53,7 +53,6 @@ pub fn star_budget(hash_mem_limit: u64, ndims: i32, max_alloc_size: u64) -> u64 
 
 /// Remaining budget for dimension `d` after resident dims, 2x 1-row reserve per unbuilt dim,
 /// and dense fair-share clamp (`dim_budget`).
-#[allow(clippy::too_many_arguments)]
 pub fn star_dim_budget(
     lim: u64,
     ndims: usize,

@@ -382,7 +382,6 @@ pub(crate) unsafe fn hand_off_entries(
         ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_vac_fold_high_cd(
     rel: *mut HostRel,
     spec: *const CSiftPartSpec,

@@ -156,7 +156,6 @@ pub(crate) unsafe fn u_pg_heap_late_keep(
     }
     st
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_emit_late(
     u: *mut CUnRun,
     fact: *const CSiftVec,
@@ -199,7 +198,6 @@ pub(crate) unsafe fn u_pg_pipe_gated(
     );
     unsafe { a.call(err) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_heap_val(
     es: *mut c_void,
     ec: *mut c_void,
@@ -339,7 +337,6 @@ pub(crate) unsafe fn u_pg_att_map(
     }
     0
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_op_strategy(
     host: *mut c_void,
     store: *const sift_pg_table::types::CSiftF2Store,
@@ -501,7 +498,6 @@ pub(crate) unsafe fn u_pg_where_estate(u: *const CUnRun) -> *mut c_void {
     let a = unsafe { leaf::custom_scan::AggMemberPath::new(true, u.cast_mut().cast()).query() };
     a.arg0
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_elem_pushes<D>(
     x: *const CSiftAggExt,
     star: *mut c_void,
@@ -628,7 +624,6 @@ pub(crate) unsafe fn u_pg_err_rethrow(
     let mut a = leaf::primitives::ErrRethrow::new(rel.cast(), we.cast_mut());
     unsafe { a.call(err) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_par_plan_scan(
     heap: *mut HostRel,
     index: *mut HostRel,

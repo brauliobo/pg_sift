@@ -83,7 +83,6 @@ pub unsafe fn sift_r3_uniq_insert_state_try(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_uniq_insert_prep_try(
     u_ptr: *mut c_void,
     index: *mut HostRel,
@@ -124,7 +123,6 @@ pub unsafe fn sift_r3_uniq_stage_row_try(
     ));
     unsafe { du_op(12, &mut r, err) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_uniq_warm_probe_try(
     u_ptr: *mut c_void,
     heap: *mut HostRel,
@@ -174,7 +172,6 @@ pub unsafe fn sift_r3_uniq_wait_conflict_try(
         .with_u32s([cr.xwait, cr.token]);
     unsafe { du_op(12, &mut r, err) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_uniq_find_conflict_try(
     u_ptr: *mut c_void,
     heap: *mut HostRel,

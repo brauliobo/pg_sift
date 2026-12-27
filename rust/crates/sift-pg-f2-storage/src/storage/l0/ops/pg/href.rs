@@ -295,7 +295,6 @@ unsafe extern "C" fn rs_cur_hit_cb(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0h_href_rows_try(
     index: *mut HostRel,
     snap: *mut HostSnap,

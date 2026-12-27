@@ -81,7 +81,6 @@ use crate::preagg::derived::abi::{
 use crate::preagg::derived::budget::sift_derived_progress_carried;
 use crate::shared::{CDerivedListBuildView, CPartIn, CSecInput, SiftPartBuf, SiftPartDesc};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
@@ -220,7 +219,7 @@ pub(super) unsafe fn write_cube(
         );
         let mut sections = [CSecInput::default(); 9];
         sections[0] = sec;
-        let mut pin = MaybeUninit::<CPartIn>::zeroed().assume_init();
+        let mut pin = CPartIn::default();
         pin.part_id = SIFT_DERIVED_PART_ID;
         pin.level = u16::from((*desc).level);
         pin.ncols = ncols as u16;
@@ -394,7 +393,7 @@ pub unsafe extern "C" fn sift_preagg_index_part(
             && sift_preagg_index_source_current(index, base, old, (*(*build).previous).verdict)
         {
             let mut pos = sift_derived_lower((*build).previous, part.part_gen);
-            let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+            let mut item = SiftDerivedRecord::default();
             while sift_derived_next_record((*build).previous, part.part_gen, &mut pos, &mut item) {
                 item.link.src_dv_gen = record.link.src_dv_gen;
                 item.link.src_ndead = 0;
@@ -462,7 +461,7 @@ pub unsafe extern "C" fn sift_preagg_index_part(
     }
 }
 fn init_source_record(part: &SiftPartDesc, has_dv: bool, unsettled: bool) -> SiftDerivedRecord {
-    let mut record = unsafe { MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init() };
+    let mut record = SiftDerivedRecord::default();
     record.link.src_gen = part.part_gen;
     record.link.src_ndead = if unsettled || !has_dv {
         0
@@ -477,7 +476,6 @@ fn init_source_record(part: &SiftPartDesc, has_dv: bool, unsettled: bool) -> Sif
     };
     record
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_build_range(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,

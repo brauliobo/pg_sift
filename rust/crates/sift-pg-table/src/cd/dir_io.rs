@@ -203,7 +203,6 @@ unsafe fn read_cdd_page_checked(
         ))
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cddir_cov_chunk_take(
     rel: *mut HostRel,
     blks: *const u32,
@@ -245,7 +244,6 @@ pub unsafe fn sift_rs_cddir_cov_chunk_take(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cddir_cov_promote_entries(
     head: u32,
     n: c_int,

@@ -125,7 +125,7 @@ pub unsafe extern "C" fn sift_granule_prepare_dicts(v: *mut CGranuleView, want: 
                 SIFT_CENC_STR_FSST => SIFT_DICT_KIND_FSST,
                 _ => SIFT_DICT_KIND_ZSTD,
             };
-            let _ = sift_granule_part_dict(vr, (c - 1) as c_int, kind as c_int);
+            let _ = sift_granule_part_dict(vr, (c - 1) as c_int, i32::from(kind));
         }
         vr.dicts = sift_f2d_gran_part_dicts_of(vr.dict_part);
         vr.load_dict = None;
@@ -171,7 +171,6 @@ pub unsafe extern "C" fn sift_colin_slice(c: *const CColIn, from: c_int) -> CCol
         s
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_open(
     rec: *const c_char,
     len: u32,
@@ -231,7 +230,6 @@ pub unsafe fn sift_rs_granule_open(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_open_part(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -314,7 +312,6 @@ unsafe fn valid_ranks(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn point_decode_scalar<T: Copy + Default>(
     v: *const CGranuleView,
     col: c_int,
@@ -377,7 +374,6 @@ unsafe fn point_decode_scalar<T: Copy + Default>(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_point_ints(
     v: *const CGranuleView,
     col: c_int,
@@ -398,7 +394,6 @@ pub unsafe fn sift_rs_granule_point_ints(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_point_f8(
     v: *const CGranuleView,
     col: c_int,

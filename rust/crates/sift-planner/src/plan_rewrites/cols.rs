@@ -43,7 +43,6 @@ pub fn unnest_member_type_ok(typid: u32) -> bool {
 }
 
 /// Pure check for unnest member eligibility rules matching `member_of()` in `cols.c`.
-#[allow(clippy::too_many_arguments)]
 pub fn unnest_member_allowed(
     is_unnest: bool,
     unnest_keys: bool,

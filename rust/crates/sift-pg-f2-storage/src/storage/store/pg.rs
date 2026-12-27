@@ -162,7 +162,6 @@ pub(crate) fn pg_col_delta_granule(
     )?;
     Ok(op_map.cast())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn pg_exc_blocks_pred(
     rel: *mut sift_abi::HostRel,
     pin: *mut CSiftF2PartPin,

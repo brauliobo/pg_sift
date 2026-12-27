@@ -218,7 +218,6 @@ fn event_handoff_valid(ev: &HandoffEventInput, read_bloom: u64) -> bool {
 /// Plans a metadata-only partmap handoff over `old_parts` and `events`.
 ///
 /// Mirrors `plan_handoff_map` in `src/col/f2/scope/lineage_handoff.c`.
-#[allow(clippy::too_many_arguments)]
 pub fn plan_handoff_map_core(
     old_parts: &[HandoffPartSlot],
     old_owners: Option<&[u64]>,
@@ -461,7 +460,6 @@ pub struct V3HandoffRunsOutput {
 /// Returns `Some(output)` on pure handoff success, or `None` if the caller must
 /// fall back to `sift_f2s_lineage_plan_remap` (note `runs` may be mutated in-place
 /// only on `Some` — on `None`, caller receives unmodified `runs`!).
-#[allow(clippy::too_many_arguments)]
 pub fn plan_handoff_v3_runs(
     aff_part_ids: &[u64],
     aff_ranges: &[(usize, usize)],

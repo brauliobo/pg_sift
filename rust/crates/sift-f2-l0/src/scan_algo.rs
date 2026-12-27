@@ -630,7 +630,6 @@ pub fn build_keyp_from_rowbuf(isnull: &[bool], tags: Option<&[u8]>, out: &mut [b
 
 /// Computes initial adaptive-filter prior `(pass_prior, cpu_ns_row)` for one predicate
 /// (`price_filter`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn price_filter_prior(
     has_dict: bool,

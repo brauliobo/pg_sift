@@ -188,7 +188,6 @@ pub unsafe fn sift_rs_f2a_em_get(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_em_add_cube_map(
     a: *mut SiftEntityMonthAccC,
     entity_id: i64,
@@ -280,7 +279,6 @@ pub unsafe fn sift_rs_f2a_em_add_cube(
 ) -> SiftStatus {
     unsafe { sift_rs_f2a_em_add_cube_map(a, entity_id, month_id, is_excl, src, ptr::null(), err) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_em_add_row_map(
     a: *mut SiftEntityMonthAccC,
     entity_id: i64,
@@ -333,16 +331,16 @@ unsafe fn fold_rows(
         if !has_rows {
             return SiftStatus::Ok;
         }
-        let mut rows = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
+        let mut rows = SiftScopeRowsFullC::default();
         let mut map = ptr::null();
         crate::try_status!(sift_f2a_gran_source_rows_direct(
             src,
             gidx,
-            rows.as_mut_ptr(),
+            &raw mut rows,
             &mut map,
             err
         ));
-        let rb = rows.assume_init_ref().as_rows();
+        let rb = (&rows).as_rows();
         for r in 0..rb.n {
             crate::try_status!(sift_rs_f2a_em_add_row_map(
                 a, entity_id, rb, r, map, is_excl, err
@@ -352,7 +350,6 @@ unsafe fn fold_rows(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
     a: *mut SiftEntityMonthAccC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,

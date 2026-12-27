@@ -62,6 +62,7 @@ pub fn check_record_size(rlen: usize) -> Result<(), SiftError> {
     Ok(())
 }
 #[repr(C)]
+#[derive(Debug)]
 pub struct CSiftAggParDistOut {
     g: *mut CSiftAggGroup,
     cache: *mut c_void,
@@ -307,6 +308,7 @@ pub unsafe fn sift_agg_par_dist_export(
 }
 /* ---- SiftAggParDist (partition owner consumer) ---- */
 #[repr(C)]
+#[derive(Debug)]
 pub struct CSiftAggParDist {
     g: *mut CSiftAggGroup,
     key: CSiftBytes,

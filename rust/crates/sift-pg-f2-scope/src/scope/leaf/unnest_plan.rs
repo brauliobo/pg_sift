@@ -78,7 +78,6 @@ pub(crate) unsafe fn u_pg_node_unpack(n: *const c_void, strip_relabel: bool, o: 
         ov.p2 = p2;
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_const_extract(
     c: *const c_void,
     kind: c_int,
@@ -191,7 +190,7 @@ pub(crate) unsafe fn u_pg_spec_vatt_col(
     typid: u32,
     scale: c_int,
 ) -> CSiftAggCol {
-    let mut out: CSiftAggCol = unsafe { core::mem::zeroed() };
+    let mut out = CSiftAggCol::default();
     let _a = unsafe {
         leaf::custom_scan::AggSpecVattCol::new(
             attno,
@@ -260,7 +259,6 @@ pub(crate) unsafe fn u_pg_map_begin(
 pub(crate) unsafe fn u_pg_map_end(map: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::host::sift_rs_map_preagg_end(map.cast(), err) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_star_scan_keys(
     star: *mut c_void,
     index: *mut HostRel,
@@ -370,7 +368,6 @@ pub(crate) unsafe fn u_pg_elem_eval(
     );
     unsafe { a.call(err) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_elem_col_vec(
     el: *const CSiftAggXElem,
     c: c_int,
@@ -517,7 +514,6 @@ pub(crate) unsafe fn u_pg_pair_buf_op(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_un_month_col(
     em: *mut CSiftUnEmit,
     i: c_int,

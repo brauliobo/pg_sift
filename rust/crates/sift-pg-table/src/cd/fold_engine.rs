@@ -89,7 +89,6 @@ unsafe fn walk_folded_trail_recs(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cdfo_fold_gens_collect(
     trail: *mut c_void,
     parts: *const CPartDensityIn,

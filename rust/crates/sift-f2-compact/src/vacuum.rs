@@ -121,7 +121,6 @@ pub enum VacCompactReqClass {
 }
 
 /// Classifies a partition compaction maintenance request (`sift_f2_vac_request_compact`).
-#[allow(clippy::too_many_arguments)]
 pub const fn vac_classify_compact_request(
     l0_count: u32,
     l0_threshold: u32,

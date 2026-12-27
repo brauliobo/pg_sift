@@ -271,7 +271,6 @@ pub const fn date_or_ts_safe(typid: u32, val: i64, check_hi: bool) -> bool {
 }
 
 /// Applies a B-tree comparison strategy to date bounds (`date_in_range_depth`).
-#[allow(clippy::too_many_arguments)]
 pub fn date_apply_strat(
     strat: i32,
     blo: i32,

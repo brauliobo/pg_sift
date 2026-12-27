@@ -283,7 +283,6 @@ unsafe extern "C" fn gen_stays_cb(arg: *mut c_void, gen_id: u64) -> bool {
     let p = unsafe { &*arg.cast::<CScopeHandoffPlan>() };
     unsafe { sift_rs_f2b_handoff_gen_stays(p.gen_swaps, p.ngen_swaps, gen_id) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
     old_ptr: *const c_void,
     plan_ptr: *const c_void,

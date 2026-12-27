@@ -103,7 +103,6 @@ fn tighten_bound(
         b.has_hi = true;
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_agg_preagg_tighten_bound(
     spec: *mut CSiftPreaggReadSpec,
     d: c_int,

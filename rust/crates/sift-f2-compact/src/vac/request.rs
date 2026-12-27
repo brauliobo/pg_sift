@@ -166,7 +166,6 @@ pub fn scan_unsealed_parts<H: VacSealHost>(
 
 /// Applies DV settling and sealing under the partition lock (`sift_f2_vac_settle_or_seal_parts`).
 /// Returns number of updated parts recorded via `host.record_update`.
-#[allow(clippy::too_many_arguments)]
 pub fn apply_settle_or_seal_parts<H: VacSealHost>(
     host: &mut H,
     parts: &[SealPartSummary],

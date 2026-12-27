@@ -111,7 +111,6 @@ pub unsafe fn sift_rs_interval_day_bounds(
 pub fn sift_rs_date_or_ts_safe(typid: u32, val: i64, check_hi: bool) -> bool {
     date_or_ts_safe(typid, val, check_hi)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_date_apply_strat(
     strat: c_int,
     blo: i32,

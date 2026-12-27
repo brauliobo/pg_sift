@@ -410,7 +410,6 @@ fn rmask_load_word(m: Option<(u32, &[u64])>, bit_pos: u32, nbits: u32) -> u64 {
     }
     w
 }
-#[allow(clippy::too_many_arguments)]
 fn intersect_seg_bits(
     dst: &mut [u64],
     dst_base: u32,
@@ -486,7 +485,6 @@ fn intersect_seg_bits(
     }
     kept
 }
-#[allow(clippy::too_many_arguments)]
 fn intersect_part_runs(
     pgen: u64,
     ma: Option<(u32, &[u64])>,

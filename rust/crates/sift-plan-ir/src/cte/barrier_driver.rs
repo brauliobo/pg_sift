@@ -319,7 +319,6 @@ fn expr_const_free_in_rels<H: CteBarrierHost>(
     Ok(saw)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn join_on_pure_equijoin<H: CteBarrierHost>(
     h: &mut H,
     q: PgPtr,
@@ -449,7 +448,6 @@ fn cte_uncond_mat_barrier<H: CteBarrierHost>(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn from_uncond_mat_barrier<H: CteBarrierHost>(
     h: &mut H,
     q: PgPtr,
@@ -611,7 +609,6 @@ fn clauses_share_var<H: CteBarrierHost>(h: &mut H, a: PgPtr, b: PgPtr) -> Result
     Ok(false)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn find_uncond_mat_barrier<H: CteBarrierHost>(
     h: &mut H,
     q: PgPtr,
@@ -862,7 +859,6 @@ fn barrier_outer_quals_ok<H: CteBarrierHost>(
 }
 
 /// Public entry for `sift_cte_mat_barrier_props`.
-#[allow(clippy::too_many_arguments)]
 pub fn run_mat_barrier_props<H: CteBarrierHost>(
     h: &mut H,
     q: PgPtr,

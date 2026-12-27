@@ -114,7 +114,6 @@ pub const fn scope_journal_read_stamp(
 pub use sift_abi::xid::xid_precedes;
 
 /// Checks whether a parent index journal covers every heap row change (`sift_jrnl_covers_rows`).
-#[allow(clippy::too_many_arguments)]
 pub const fn jrnl_covers_rows(
     is_sift_col: bool,
     is_ready: bool,

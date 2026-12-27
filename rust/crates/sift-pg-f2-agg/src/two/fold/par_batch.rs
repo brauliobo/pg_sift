@@ -379,7 +379,6 @@ pub unsafe extern "C" fn sift_rs_two_preagg_batch_flush(
         err_status(err)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_preagg_batch_add(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,

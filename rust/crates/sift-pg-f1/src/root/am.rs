@@ -158,7 +158,6 @@ pub(super) fn stmt_is_open_impl(estate: *mut sift_abi::PgExecutorState) -> bool 
     let b = unsafe { &*BATCH.0.get() };
     b.open.iter().any(|e| e.estate == estate)
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn stmt_note_impl(
     estate: *mut sift_abi::PgExecutorState,
     speculative: bool,

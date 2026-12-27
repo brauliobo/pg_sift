@@ -552,7 +552,6 @@ pub fn analyze_lookup_cubes(
 
 /// Returns `true` if candidate `(cand_rows, cand_coverage, cand_rank, cand_oid)` beats the
 /// current best preagg candidate (`preagg_plan.c:sift_agg_preagg_choose`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn preagg_cand_beats_best(
     base_rows: f64,

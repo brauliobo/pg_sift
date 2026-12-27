@@ -1,8 +1,8 @@
 use crate::am::col_opts::sift_rs_key_order_parse;
 use crate::common::cstr_str;
 use crate::host::{
-    MemoryContextGetParent, mcxt_delete, sift_key_from_tid, sift_key_to_tid, sift_mem_end,
-    sift_mem_used, sift_rs_r3_mem_init,
+    mcxt_delete, pg_mcxt_parent, sift_key_from_tid, sift_key_to_tid, sift_mem_end, sift_mem_used,
+    sift_rs_r3_mem_init,
 };
 use crate::types::{CF1IndexDelItem, rd_at, wr_at};
 use core::ffi::{c_char, c_int, c_void};
@@ -146,7 +146,7 @@ pub fn set_snapshot(build: *mut c_void, input_snapshot: *mut c_void) -> Result<(
 pub fn delete_build(build: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let b = &*build.cast::<BuildSnapshotRs>();
-        let parent = MemoryContextGetParent(b.cx);
+        let parent = pg_mcxt_parent(b.cx);
         let mut held = [0u8; 160];
         let r = sift_rs_r3_mem_init(
             held.as_mut_ptr().cast(),

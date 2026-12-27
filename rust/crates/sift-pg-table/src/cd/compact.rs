@@ -392,7 +392,6 @@ fn stream_records_impl(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_delta_compact_stream(
     src: *const CSiftColDeltaPageSource,
     gens: *const u64,

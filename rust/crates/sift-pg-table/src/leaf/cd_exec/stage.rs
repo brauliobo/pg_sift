@@ -312,7 +312,6 @@ unsafe extern "C" fn cdi_settled_vis_cb(ctx: *mut c_void, x: u32, cid: u32) -> b
         cdi_op_vis(s.vis.cast(), x, cid)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn cdi_read_captured_try(
     r: *mut c_void,
     e: *const c_void,
@@ -349,7 +348,6 @@ pub unsafe fn cdi_load_pruned_try(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn cdi_load_map_pruned_try(
     r: *mut c_void,
     e: *const c_void,
@@ -415,7 +413,6 @@ pub unsafe fn cdi_load_map_pruned_try(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn cdi_part_att_bloom_try(
     r: *mut c_void,
     e: *const c_void,

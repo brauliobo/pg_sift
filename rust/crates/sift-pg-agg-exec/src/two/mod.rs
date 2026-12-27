@@ -26,7 +26,6 @@ pub mod join;
 #[cfg(feature = "host-pg")]
 pub mod join_plan;
 #[cfg(feature = "host-pg")]
-#[allow(missing_debug_implementations)]
 pub mod labels;
 #[cfg(feature = "host-pg")]
 pub mod ops;
@@ -43,5 +42,4 @@ pub mod preagg;
 #[cfg(feature = "host-pg")]
 pub mod spine;
 #[cfg(feature = "host-pg")]
-#[allow(missing_debug_implementations)]
 pub mod stored_cost;

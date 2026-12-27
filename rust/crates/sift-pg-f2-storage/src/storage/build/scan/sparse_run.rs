@@ -553,7 +553,6 @@ pub(crate) unsafe fn emit_deferred_batch(
     };
     pg_op(43, &mut op)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn emit_rows_mask(
     s: *mut sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,

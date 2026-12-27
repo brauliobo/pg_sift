@@ -322,7 +322,6 @@ pub(super) unsafe fn eq_keys(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn warm_probe(
     k: &mut UniqueKey,
     row: &Row,
@@ -545,7 +544,6 @@ pub unsafe fn sift_r3_uniq_parts_lru_set_filter(entry: *mut c_void, filter: *mut
     let mut r = SiftF2DuReq::default().with_i32s([8]).ptrs((entry, filter));
     du_fast(4, &mut r);
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_uniq_fold_tids_try(
     heap: *mut HostRel,
     tids: *const CItemPointerData,

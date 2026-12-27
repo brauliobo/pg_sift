@@ -175,7 +175,6 @@ pub(crate) unsafe fn ts_fold_output(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ts_emit_par_row(
     plan_raw: *const StreamPlan,
     codes: *const c_void,

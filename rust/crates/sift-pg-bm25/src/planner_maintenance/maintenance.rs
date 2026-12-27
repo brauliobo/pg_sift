@@ -172,7 +172,7 @@ unsafe fn inv_create_for(
     unsafe {
         let inv = sift_inv_create(budget, cx, positions);
         sift_inv_f21(inv, sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT));
-        let mut cfg = SiftAnalyzerConfig::zeroed();
+        let mut cfg = SiftAnalyzerConfig::default();
         let mut eb = SiftErrBuf::default();
         check_st(pg_analyzer_cfg_from_index(index, &mut cfg, &mut eb), &eb);
         if cfg.nfields > 0 {
@@ -427,7 +427,7 @@ pub(super) fn finish_promotion(
         };
         let mut pfx_an = ptr::null_mut();
         if positions || docs.is_null() {
-            let mut cfg = SiftAnalyzerConfig::zeroed();
+            let mut cfg = SiftAnalyzerConfig::default();
             check_st(pg_analyzer_cfg_from_index(index, &mut cfg, &mut eb), &eb);
             if cfg.prefix_len > 0 {
                 pfx_an = sift_analyzer_create(&cfg, pg_mcxt_current());

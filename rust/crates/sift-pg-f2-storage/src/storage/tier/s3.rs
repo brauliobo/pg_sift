@@ -225,7 +225,6 @@ pub(crate) fn parse_endpoint(ep: &str) -> Option<(String, String)> {
 fn amz_now() -> String {
     S3RequestBuilder::current_amz_date()
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn s3_prepare(
     b: &CS3Be,
     method: &str,
@@ -341,7 +340,6 @@ pub(crate) fn reload_credentials(b: &mut CS3Be) -> bool {
         false
     }
 }
-#[allow(clippy::too_many_arguments)]
 fn s3_send(
     b: &CS3Be,
     method: &str,
@@ -375,7 +373,6 @@ fn s3_send(
     sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(rc)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn s3_request(
     b: &mut CS3Be,
     method: &str,
@@ -475,7 +472,6 @@ pub(crate) fn s3_get_impl(
     Ok(validate_range_response(&r, key, off, len, tier_err))
 }
 /* ---- S3 Backend Vtable Entrypoints ---- */
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_s3_put(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -577,7 +573,6 @@ pub(crate) unsafe fn sift_rs_s3_head(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_s3_get(
     be: *mut CTierBackend,
     key: *const c_char,

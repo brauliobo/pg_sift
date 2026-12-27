@@ -95,7 +95,6 @@ fn put_cstr(io: &mut [u8], ptr: u64) {
     io[0] = nl as u8;
     io[1..1 + nl].copy_from_slice(&bytes[..nl]);
 }
-#[allow(clippy::too_many_arguments)]
 pub fn plan_bridge_dispatch(
     op: u32,
     a: u64,

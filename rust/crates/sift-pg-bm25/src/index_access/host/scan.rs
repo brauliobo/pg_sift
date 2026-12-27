@@ -138,7 +138,6 @@ pub(crate) unsafe fn bm25a_fb_plan_leaf_try(
     }
     st
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_fb_publish_leaf_try(
     root: *mut HostPlannerInfo,
     rel: *mut HostRelOptInfo,

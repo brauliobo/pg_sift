@@ -105,7 +105,7 @@ fn pgexpr_item_at(s: &CSiftAggSpec, at: c_int, out: &mut CSiftAggPgItem) -> Resu
     for i in 0..nin {
         let p = 1 + SIFT_AGG_PGX_INTS * (i as i64);
         // SAFETY: zero-init `CSiftAggCol`.
-        let mut c: CSiftAggCol = unsafe { core::mem::zeroed() };
+        let mut c = CSiftAggCol::default();
         c.attno = s1_ast_q(2, ints, 0, 0, 0, p)?[0] as c_int;
         c.typid = s1_ast_q(2, ints, 0, 0, 0, p + 1)?[0] as u32;
         c.scale = s1_ast_q(2, ints, 0, 0, 0, p + 2)?[0] as c_int;
@@ -501,7 +501,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 let d = &mut *(d_ptr as usize as *mut CSiftAggDerive);
                 for i in 0..nvars {
                     let v = pg_op(2, vars, 0, i)?;
-                    let mut col: CSiftAggCol = core::mem::zeroed();
+                    let mut col = CSiftAggCol::default();
                     let res = s1_ast_q(
                         20,
                         rs,

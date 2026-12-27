@@ -477,7 +477,6 @@ impl DepsWriterEngine {
     }
 
     /// Fast-path copy of a v2 slot (`!recompute_routes`), unpacking packed FKs if needed.
-    #[allow(clippy::too_many_arguments)]
     pub fn copy_v2_slot(
         &mut self,
         dst_g: u32,

@@ -140,7 +140,6 @@ pub fn saop_descents(index_pages: f64, range: f64, scans: f64) -> f64 {
 /// Computes `saop_saving` adjustment for an index path (`pushdown.c`).
 #[inline]
 #[must_use]
-#[allow(clippy::too_many_arguments)]
 pub fn saop_saving_cost(
     indextotalcost: f64,
     mut total: f64,

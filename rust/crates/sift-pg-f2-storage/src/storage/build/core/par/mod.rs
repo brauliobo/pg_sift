@@ -171,7 +171,7 @@ pub unsafe fn sift_r3_par_end(ldr: *mut CParLeader) {
 }
 #[inline]
 pub unsafe fn sift_r3_par_cv_cancel_sleep() {
-    ConditionVariableCancelSleep();
+    cancel_condition_wait();
 }
 #[inline]
 pub unsafe fn sift_r3_par_fuse_size(fz: *const c_void) -> usize {
@@ -199,9 +199,8 @@ pub use crate::f2::storage::build::core::pg::par_val::{
     sift_r3_par_worker_leave_globals, sift_r3_par_worker_number, sift_r3_par_worker_register_abort,
     sift_r3_par_workers_info_try,
 };
-#[allow(non_snake_case)]
 #[inline]
-fn ConditionVariableCancelSleep() {
+fn cancel_condition_wait() {
     let _ = unsafe { crate::pg::externs::ConditionVariableCancelSleep() };
 }
 #[inline]

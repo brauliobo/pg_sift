@@ -123,7 +123,6 @@ pub(crate) use super::prebuilt_refresh::{
     sift_f2b_hook_validate_one_run as sift_rs_f2b_validate_one,
 };
 /* ---- 2. lineage.c ---- */
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_lineage_fold_add(
     buf: *mut CSiftLineageFoldBuf,
     old_gen: u64,
@@ -359,7 +358,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_abort(
     }
     unsafe { host_result!(sift_f2b_hook_lineage_abort_run(rel, prep)) }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_lineage_has_folded(
     rel: *mut HostRel,
     retired: *const u64,

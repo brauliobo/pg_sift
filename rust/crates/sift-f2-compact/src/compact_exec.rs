@@ -375,7 +375,6 @@ pub fn compute_granule_ends(src_nrows: &[u64], rb_nrows: u64) -> Vec<u32> {
 }
 
 /// Computes `sink_flush_due` decision for one iteration of the flush loop.
-#[allow(clippy::too_many_arguments)]
 pub const fn sink_flush_due_should_flush(
     held: usize,
     used: usize,

@@ -307,7 +307,7 @@ unsafe fn input_col(
         let (_, typid, _, collid) = pg_expr_type_info(e2, eb)?;
         let native = crate::host::sift_agg_type_native(typid);
         let attno = input_of(t, e2, eb)?;
-        let mut col: CSiftAggCol = core::mem::zeroed();
+        let mut col = CSiftAggCol::default();
         col.attno = attno;
         col.typid = typid;
         col.scale = if native { 0 } else { SIFT_AGG_SCALE_DATUM };

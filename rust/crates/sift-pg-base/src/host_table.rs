@@ -31,7 +31,7 @@ macro_rules! host_call {
 #[macro_export]
 macro_rules! host_table {
     ($table:ident; $($(#[$m:meta])* $kind:ident fn $n:ident($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)?;)*) => {
-        #[allow(missing_debug_implementations)]
+        #[derive(Debug)]
         pub struct $table {
             $($(#[$m])* pub $n: $crate::host_type!($kind, ($($t),*), $crate::host_table!(@ret $($r)?)),)*
         }

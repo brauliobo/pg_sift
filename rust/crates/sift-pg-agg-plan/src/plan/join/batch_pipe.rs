@@ -275,7 +275,6 @@ pub fn pipe_batch_init(b: &mut CSiftPipeBatch, cx: u64, desc: u64) -> Result<(),
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub fn batch_put_value(
     vtype: u32,
     data: *mut c_void,

@@ -379,7 +379,6 @@ impl ResolveHost for PgResolveHost {
         Ok(has)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_xform_resolve_preagg(
     base_rel: *mut c_void,
     part_gen: u64,

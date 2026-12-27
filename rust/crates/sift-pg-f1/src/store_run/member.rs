@@ -114,7 +114,6 @@ pub unsafe fn sift_f1_num_match(f: f64, wanted: i64, match_out: *mut i64) -> boo
     unsafe { *match_out = i64::from(eq) };
     !eq || f8_exact_int(f)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f1_put_f8_int(
     typid: u32,
     f: f64,
@@ -296,7 +295,6 @@ fn row_element(m: &SiftF1MemberC, o: u32) -> (bool, i64) {
         (true, -1)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1_member_put_impl(
     m: &mut SiftF1MemberC,
     cx: *mut HostMemCtx,
@@ -386,7 +384,6 @@ unsafe fn fetch_member_payload(
     let found = unsafe { member_payload_try(doc, path, cx, &mut pay, &mut plen) }?;
     Ok(found.then_some((pay, plen)))
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f1_member_doc(
     m: *const SiftF1MemberC,
     doc: usize,

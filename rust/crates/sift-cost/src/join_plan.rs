@@ -432,7 +432,6 @@ pub(crate) const fn join_clause_level_ok(is_pushed_down: bool, mode: u8) -> bool
 }
 
 /// Validates a single `(probe_role, dim_d)` candidate for `place_key`.
-#[allow(clippy::too_many_arguments)]
 pub fn join_can_place_key(
     shape: &JoinShapeIr,
     is_pushed_down: bool,
@@ -470,7 +469,6 @@ pub fn join_can_place_key(
 /// - `1`: skip (const-true ON clause)
 /// - `2`: append to `sh->dim[dim].on`
 /// - `3`: append to `sh->resid`
-#[allow(clippy::too_many_arguments)]
 pub fn classify_other_clause(
     shape: &JoinShapeIr,
     is_pushed_down: bool,

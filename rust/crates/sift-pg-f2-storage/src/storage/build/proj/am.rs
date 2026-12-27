@@ -285,7 +285,6 @@ fn spill_run_impl(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_proj_write_part(
     heap: *mut HostRel,
     index: *mut HostRel,

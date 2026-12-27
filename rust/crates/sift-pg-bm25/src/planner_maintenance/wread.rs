@@ -459,7 +459,6 @@ pub(crate) fn sql_test_wbuf_walk_calls(
     Ok(())
 }
 /* ---- Direct SiftStatus bridges for `bm25::host::eval_ops` ---- */
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn wbuf_open_st(
     index: *mut HostRel,
     entry: *const SiftSegEntry,
@@ -485,7 +484,6 @@ pub(crate) unsafe fn wbuf_next_st(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn wbuf_finish_st(
     r: *mut c_void,
     note_walked: bool,

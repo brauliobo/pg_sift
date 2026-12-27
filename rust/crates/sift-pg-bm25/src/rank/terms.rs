@@ -381,7 +381,6 @@ fn add_rows(
 fn mask_any(m: &BlockMask) -> bool {
     m.iter().any(|r| r.iter().any(|&w| w != 0))
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn leaf_accum(
     p: &CSiftPlan,
     rs: &mut RankSeg,

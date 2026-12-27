@@ -354,7 +354,6 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn mw_copy_part_verbatim(
     w: &mut SiftMpostWriterC,
     src: &SiftScopeSectionC,

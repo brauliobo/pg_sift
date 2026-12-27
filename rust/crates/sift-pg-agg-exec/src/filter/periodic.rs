@@ -135,7 +135,6 @@ unsafe fn bisect(
     *out = b;
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn window_range(
     ops: &PeriodicHostOps,
     slot: c_int,

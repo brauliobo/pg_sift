@@ -276,7 +276,6 @@ pub unsafe fn sift_scope_months_cover(months: *const SiftScopeMonthTableC, rows:
         in_months == rows
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_write_months_ex(
     blk: *mut StringInfoDataC,
     months: *const SiftScopeMonthTableC,
@@ -374,7 +373,6 @@ unsafe fn same_cube_inline(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
     blk: *mut StringInfoDataC,
     root: &mut SiftScopeL2RootC,

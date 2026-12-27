@@ -112,7 +112,6 @@ pub(crate) fn star_hash_slot_bytes(
 }
 
 /// Total hash-form bytes for `cap`, `nrows`, `arena_cap`, `ht_cap`.
-#[allow(clippy::too_many_arguments)]
 pub fn star_hash_table_bytes(
     nkeys: usize,
     npay: usize,
@@ -200,7 +199,6 @@ pub fn star_table_est_calc(
 }
 
 /// Planner estimate of dense-form bytes, or `-1.0` if ineligible (`sift_star_dense_est`).
-#[allow(clippy::too_many_arguments)]
 pub fn star_dense_est_calc(
     dense_shape: bool,
     npay: usize,

@@ -76,7 +76,6 @@ pub fn route_share_cache_put_rs(
             .put_share(cache_epoch, max_entries, key, entry)
     });
 }
-#[allow(clippy::too_many_arguments)]
 pub fn route_exact_cache_get_rs(
     cache_epoch: u64,
     max_entries: usize,
@@ -99,7 +98,6 @@ pub fn route_exact_cache_get_rs(
             .get_exact(cache_epoch, max_entries, inval, cid, &key)
     })
 }
-#[allow(clippy::too_many_arguments)]
 pub fn route_exact_cache_put_rs(
     cache_epoch: u64,
     max_entries: usize,

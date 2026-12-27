@@ -25,7 +25,6 @@ pub unsafe fn sift_rs_pos_next(
         p.add(consumed)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_posctx_rank(
     pages: *const u64,
     off_bytes: *const u8,

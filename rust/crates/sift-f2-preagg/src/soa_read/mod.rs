@@ -23,7 +23,7 @@ use crate::soa::codec::get_bitmap;
 use crate::soa::codec::get_meas_head_scratch;
 use crate::soa::codec::get_present;
 use crate::soa::codec::get_sub_vec;
-use crate::soa::fact::unpack_fact_columns;
+use crate::soa::fact::{FactStreams, unpack_fact_columns};
 use crate::soa::float::FloatDecodeScratch;
 use crate::soa::float::unpack_float_payload_scratch;
 use crate::soa::pack::SIFT_SOA_MAX_STREAMS;
@@ -474,7 +474,6 @@ pub(crate) fn ensure_aos_bins(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn ensure_aos_meas(
     cd: &PreaggCubeDesc,
     entries: &[DecodedStreamEntry],
@@ -549,7 +548,6 @@ fn unpack_dist_stream(data: &[u8], slot: usize, cells: &mut [PreaggCell]) -> boo
     true
 }
 
-#[allow(clippy::too_many_arguments)]
 fn decode_block(
     cd: &PreaggCubeDesc,
     blk: &[u8],
@@ -733,16 +731,18 @@ fn decode_block(
         {
             if codec == SIFT_SOA_CODEC_FACT_SOA {
                 unpack_fact_columns(
-                    cd,
+                    FactStreams {
+                        cd,
+                        rows: &rows,
+                        entries,
+                        payload,
+                        verified: &mut verified,
+                        stats,
+                        decoded_meas_mask: &mut decoded_meas_mask,
+                        decoded_bins: &mut decoded_bins,
+                    },
                     data,
-                    &rows,
-                    entries,
-                    payload,
-                    &mut verified,
-                    stats,
                     cells,
-                    &mut decoded_meas_mask,
-                    &mut decoded_bins,
                 )?;
             } else if codec == SIFT_SOA_CODEC_RAW {
                 aos::compact_aos::unpack_present_stream_records(
@@ -886,7 +886,6 @@ pub fn soa_gran_unpack_projected(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 fn decode_selected_blocks(
     cd: &PreaggCubeDesc,
     metas: &[crate::soa::prune::SoaBlockMeta],

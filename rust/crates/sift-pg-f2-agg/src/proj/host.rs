@@ -658,7 +658,6 @@ unsafe fn f2as_excl_scan_rest(
         !crate::common::err_failed(err)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_pg_host_scan_rest_col(
     h: *const c_void,
     plan: *const c_void,
@@ -672,7 +671,6 @@ pub unsafe fn sift_r3_pg_host_scan_rest_col(
 ) -> bool {
     unsafe { f2as_excl_scan_rest(h, plan, skip, nskip, leaves, nleaves, fn_cb, arg, true, err) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_pg_host_scan_rest_table(
     h: *const c_void,
     plan: *const c_void,

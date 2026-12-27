@@ -405,57 +405,29 @@ pub(crate) fn set_rel_pathlist(
                     best_keyed = cp;
                 }
             }
+            let paths = path::ScanPaths {
+                root,
+                rel,
+                cand: &cand,
+                mode,
+                k,
+                pathkeys,
+                filter,
+                parallel,
+                only_best,
+            };
             if mode == SIFT_MODE_RANKED
                 && !est.sc.idx.known
                 && g.filter_pushdown != SIFT_PUSHDOWN_FORCE
             {
-                unknown_query_path(
-                    root,
-                    rel,
-                    &cand,
-                    &est,
-                    k,
-                    pathkeys,
-                    filter,
-                    parallel,
-                    &mut best,
-                    &mut best_partial,
-                )?;
-            } else {
-                if filter.is_null() || g.filter_pushdown != SIFT_PUSHDOWN_FORCE {
-                    add_scan_paths(
-                        root,
-                        rel,
-                        &cand,
-                        &est,
-                        mode,
-                        k,
-                        pathkeys,
-                        filter,
-                        false,
-                        parallel,
-                        only_best,
-                        &mut best,
-                        &mut best_partial,
-                    )?;
-                }
-                if !filter.is_null() {
-                    add_scan_paths(
-                        root,
-                        rel,
-                        &cand,
-                        &est,
-                        mode,
-                        k,
-                        pathkeys,
-                        filter,
-                        true,
-                        parallel,
-                        only_best,
-                        &mut best,
-                        &mut best_partial,
-                    )?;
-                }
+                unknown_query_path(&paths, &est, &mut best, &mut best_partial)?;
+                continue;
+            }
+            if filter.is_null() || g.filter_pushdown != SIFT_PUSHDOWN_FORCE {
+                add_scan_paths(&paths, &est, false, &mut best, &mut best_partial)?;
+            }
+            if !filter.is_null() {
+                add_scan_paths(&paths, &est, true, &mut best, &mut best_partial)?;
             }
         }
     }

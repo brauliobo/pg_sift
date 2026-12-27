@@ -119,7 +119,6 @@ pub(crate) unsafe fn sift_r3_scope_snap_end(
 pub(crate) unsafe fn sift_r3_scope_snap_xmin(snap: *mut HostSnap) -> u32 {
     unsafe { pg::xmin(snap) as u32 }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_scope_open_all(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
@@ -334,7 +333,6 @@ unsafe extern "C" fn probe_collect_cb(arg: *mut c_void, slot: *mut c_void) -> bo
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_scope_probe_key(
     probe: *mut c_void,
     run: *mut c_void,
@@ -598,7 +596,6 @@ pub(crate) unsafe fn sift_r3_scope_sample_run(
         out_st
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_scope_sample_check_refuse(
     index: *mut HostRel,
     scope: c_int,

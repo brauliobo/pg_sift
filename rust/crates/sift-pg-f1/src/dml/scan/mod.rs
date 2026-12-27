@@ -699,7 +699,6 @@ pub(crate) unsafe fn sift_rs_f1_scan_getnextslot(
     *found_out = found;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_scan_bitmap_page(
     rs: *mut c_void,
     scan: *mut c_void,

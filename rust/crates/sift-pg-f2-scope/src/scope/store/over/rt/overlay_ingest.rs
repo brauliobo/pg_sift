@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use super::*;
 use crate::c::sift_host_realloc;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeReadMaskC};

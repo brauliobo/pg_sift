@@ -66,7 +66,7 @@ fn add_segment(
         for u in 0..sr.nsb {
             let mut len = 0u32;
             let rec = cseg_unit_impl(seg, u, &mut len)?;
-            let mut v: SiftCUnitViewC = core::mem::zeroed();
+            let mut v = SiftCUnitViewC::default();
             if !sift_cunit_parse(rec, len, sr.schema, &mut v) {
                 return Err(corrupt_err(format!(
                     "Unit {u} of segment {} does not parse.",

@@ -376,7 +376,6 @@ fn scan_granule_impl(
         Ok(cds_gran_changes(pm, granule_id))
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_delta_scan_granule_tv(
     ds: *mut SiftColDeltaScanRs,
     entry: *const c_void,

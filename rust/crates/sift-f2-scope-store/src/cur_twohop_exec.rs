@@ -189,7 +189,6 @@ impl ScopeRootRingCache {
         None
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn insert(
         &mut self,
         loc: LocatorKey,

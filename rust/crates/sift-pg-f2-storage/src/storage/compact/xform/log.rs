@@ -214,7 +214,6 @@ fn write_one_event_part(
     };
     write_lineage_sections(rel, &secs[..nsec], gen_val, d.nout)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn write_root_merged_inner(
     rel: *mut HostRel,
     next_seq: u64,

@@ -208,7 +208,6 @@ pub(crate) fn run_pack_window(w: &mut PackWindow, nthreads: i32) -> Result<(), S
         ))
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_sub(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     base_off: u64,

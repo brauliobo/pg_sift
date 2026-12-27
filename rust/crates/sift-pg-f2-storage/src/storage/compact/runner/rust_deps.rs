@@ -191,7 +191,6 @@ pub unsafe fn sift_f2_kll_add_section(
     unsafe { crate::host::sift_f2_kll_add_section(kll, secs, nsec) };
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_del_bulk(
     rel: *mut sift_abi::HostRel,
     part_id: u64,

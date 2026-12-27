@@ -532,7 +532,6 @@ pub fn run_rel_unnullable_in_from<H: PgAstRead + ?Sized>(h: &H, n: PgPtr, rti: u
 }
 
 /// Public entry for `sift_cte_exists_same_srf`.
-#[allow(clippy::too_many_arguments)]
 pub fn run_exists_same_srf<H: CtePropsHost>(
     h: &mut H,
     parents_top_first: PgPtr,

@@ -487,7 +487,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_cursor_init(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn pcontrib_cursor_span(
     cur: &mut SiftPcontribCursorC,
     ord: u32,

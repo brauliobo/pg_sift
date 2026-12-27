@@ -95,7 +95,6 @@ pub(crate) unsafe fn conn_slot_word_rs(
         conn_int_code(typid, datum, &mut *(w_out), ok_out, err)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn emit_slot_pair(
     slot: *mut sift_abi::HostSlot,
     key: i16,

@@ -226,7 +226,7 @@ impl ParBatch {
     }
     fn bind_ptrs(&mut self, nkeys: usize, naggs: usize, averages: u32) {
         let make_vec = |data: *mut c_void, valid: *mut u64, ty: u32| {
-            let mut v: CSiftVec = unsafe { core::mem::zeroed() };
+            let mut v = CSiftVec::default();
             v.data = data;
             v.valid = valid;
             v.dense = true;

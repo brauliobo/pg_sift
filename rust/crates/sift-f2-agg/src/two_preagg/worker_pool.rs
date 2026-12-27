@@ -53,7 +53,6 @@ impl TwoParWorkerState {
     /// `cell(si, key)` writes the group key of the `si`-th selected cell into the empty `key` and returns its rows;
     /// `combine_acc(agg_idx, dst_acc, src_acc)` merges one accumulator in-place.
     /// Returns `true` if the granule was fully reduced into this worker.
-    #[allow(clippy::too_many_arguments)]
     pub fn reduce_gran<'a>(
         &mut self,
         nkeys: usize,
@@ -90,7 +89,6 @@ impl TwoParWorkerState {
 }
 
 /// Computes the `native_keys` bitmask (`two_preagg_par.c:native_keys`).
-#[allow(clippy::too_many_arguments)]
 pub fn compute_native_keys_mask(
     has_ext: bool,
     month_shifted: bool,

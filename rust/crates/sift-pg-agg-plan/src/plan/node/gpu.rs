@@ -11,7 +11,6 @@ use sift_agg_vexpr::gpu::{
 use sift_gpu::vk_types::SIFT_VK_RETRY_WORDS;
 pub use sift_pg_agg_exec::shared::plan::node_gpu::{CGpuRawGranule, CGpuTopkItem, CGpuVkTopk};
 static EMPTY_RETRY_MASK: [u64; SIFT_VK_RETRY_WORDS] = [0u64; SIFT_VK_RETRY_WORDS];
-#[allow(clippy::too_many_arguments)]
 pub fn sift_rs_gpu_device_shape(
     gpu_mode: c_int,
     nderive: c_int,
@@ -105,7 +104,6 @@ pub unsafe fn sift_rs_gpu_slot_of_leaf(
         slot as c_int
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_gpu_device_topk(
     having: bool,
     topk: u32,

@@ -255,7 +255,6 @@ pub(crate) fn materialize_inner<H: JoinHost>(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn resolvable<H: JoinHost>(
     h: &H,
     joinrel: u64,

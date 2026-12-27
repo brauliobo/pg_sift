@@ -131,7 +131,6 @@ fn left_dim_referenced_by_emptying<H: ExistsRaiseHost>(
     Ok(false)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn keys_covers_outer_filters<H: ExistsRaiseHost>(
     h: &mut H,
     root: PgPtr,
@@ -376,7 +375,6 @@ fn keys_covers_outer_filters<H: ExistsRaiseHost>(
 }
 
 /// Implements `sift_agg_keyed_dim_may_raise` (`src/agg/exists_raise.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn keyed_dim_may_raise<H: ExistsRaiseHost>(
     h: &mut H,
     root: PgPtr,

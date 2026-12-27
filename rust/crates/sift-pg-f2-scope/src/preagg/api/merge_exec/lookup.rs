@@ -241,7 +241,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
             }
             return false;
         }
-        let mut pin = MaybeUninit::<CPartIn>::zeroed().assume_init();
+        let mut pin = CPartIn::default();
         pin.part_id = SIFT_DERIVED_PART_ID;
         pin.level = u16::from(desc.level);
         pin.ncols = ncols as u16;
@@ -255,7 +255,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
             1
         };
         pin.inline_extent_cap = -1;
-        let mut record = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+        let mut record = SiftDerivedRecord::default();
         record.link.src_gen = desc.part_gen;
         record.part.level = desc.level;
         record.link.flags = SIFT_DERIVED_BATCH_DV

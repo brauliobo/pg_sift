@@ -82,7 +82,6 @@ unsafe fn point_zone(
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn ensure_exc(
     rel: *mut HostRel,
     s: *mut sift_abi::HostF2Scan,

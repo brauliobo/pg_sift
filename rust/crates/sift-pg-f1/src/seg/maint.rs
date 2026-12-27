@@ -44,7 +44,6 @@ pub(super) unsafe fn ensure_keyed_body(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn decode_unit_impl(
     seg: *mut SiftColSegmentC,
     u: u32,
@@ -58,7 +57,7 @@ pub(crate) unsafe fn decode_unit_impl(
     unsafe {
         let s = &*seg;
         let (r, ncols) = (&*s.sbdir.add(u as usize), (*s.schema).ncols as usize);
-        let mut v: SiftCUnitViewC = core::mem::zeroed();
+        let mut v = SiftCUnitViewC::default();
         let dirty = unit_dirty_impl(seg, u)?;
         let mut eb = SiftErrBuf::default();
         if want.is_null() {
@@ -197,7 +196,6 @@ pub(super) fn keys_from_block(keys: &[u64], blk: u64) -> usize {
     let target = blk << 16;
     keys.partition_point(|&k| k < target)
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn unit_live_rows(
     seg: *mut SiftColSegmentC,
     u: u32,

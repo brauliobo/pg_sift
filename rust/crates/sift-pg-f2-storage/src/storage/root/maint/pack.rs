@@ -53,7 +53,6 @@ pub(super) struct PackGroupC {
     pub(super) slots: [c_int; SIFT_PACKED_MAX_SLOTS],
     pub(super) n: c_int,
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s3_pack_match_swap_rs(
     c: *const PackCand,
     slots: *const c_int,

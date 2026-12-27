@@ -90,7 +90,6 @@ impl MergeGroupsState {
     /// Merges all `ncells` AoS cells from `cells_raw` into `self`.
     /// Returns `Ok(true)` on success, `Ok(false)` on soft cap/validation fallback,
     /// or `Err(SiftError)` on corrupt distinct/sketch payload.
-    #[allow(clippy::too_many_arguments)]
     pub fn merge_granule(
         &mut self,
         cells_raw: &[u8],
@@ -218,7 +217,6 @@ impl MergeGroupsState {
     /// Flushes sidecars, sorts accumulated groups canonically, appends AoS cells to `cells_out`
     /// and sidecar blobs to `dist_out`, and clears the accumulator.
     /// Returns `Some(ngroups)` or `None` if `SIFT_PAG_AGG_CAP` is exceeded.
-    #[allow(clippy::too_many_arguments)]
     pub fn emit_groups(
         &mut self,
         dict_len: &impl Fn(u16) -> Option<u32>,

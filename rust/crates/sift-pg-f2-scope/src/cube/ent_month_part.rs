@@ -480,9 +480,9 @@ unsafe fn em_replay_row(
         };
         let zero = 0i64;
         let is_null = 1u8;
-        let mut rows = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
+        let mut rows = SiftScopeRowsFullC::default();
         let rb = {
-            let p = rows.assume_init_mut();
+            let p = &mut rows;
             p.n = 1;
             p.time = if (flags & 2) != 0 { &ts } else { ptr::null() };
             for m in 0..u32::from(ar.shape.nmeas) {

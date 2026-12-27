@@ -561,7 +561,6 @@ pub unsafe fn sift_rs_cwbuf_inserted_since(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn batches_read(
     index: *mut HostRel,
     entry: &SiftSegEntryC,

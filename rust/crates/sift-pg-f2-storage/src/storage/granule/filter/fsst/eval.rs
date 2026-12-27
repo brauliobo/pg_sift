@@ -245,7 +245,7 @@ pub(crate) fn granule_filter_ex_impl(
         sift_pg_base::guard::write_opt(has_recheck, false);
         sift_r3_cfilt_shm_ensure();
         let (col, hdr) = ((*cp.pred).col, &*v.hdr);
-        if col < 0 || col + 1 >= hdr.nchunks as c_int {
+        if col < 0 || col + 1 >= i32::from(hdr.nchunks) {
             return Ok(SIFT_CFILT_UNSUPPORTED);
         }
         let rf_flags = (*view_hdr_chunks(v).add((col + 1) as usize)).flags;

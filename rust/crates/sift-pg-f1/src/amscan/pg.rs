@@ -341,7 +341,6 @@ pub(crate) fn ord_spill_visit() {
         }
     };
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ord_sort_begin_pg_try(
     cxt: *mut HostMemCtx,
     desc: bool,
@@ -385,7 +384,6 @@ pub(crate) unsafe fn ord_sort_perform_pg_try(
 ) -> SiftStatus {
     status_from_res(unsafe { pg::ord_sort_perform(sort) }, err)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ord_sort_next_pg_try(
     sort: *mut c_void,
     sget: *mut c_void,

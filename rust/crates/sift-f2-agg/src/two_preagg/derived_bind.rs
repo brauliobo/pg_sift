@@ -94,7 +94,6 @@ pub fn output_for_col(
 
 /// Verifies that every dead-lookup output referenced by `jexpr` or `resid` matches
 /// the derived-list part header's `out_attnum` and `raw_key_leaf` (`outputs_match`).
-#[allow(clippy::too_many_arguments)]
 pub fn derived_outputs_match(
     jexpr_elem_slot: &[i8],
     jexpr_dead_pay: &[i8],
@@ -161,7 +160,6 @@ pub fn derived_outputs_match(
 
 /// Resolves the physical or derived leaf id of element column `col`
 /// (`sift_derived_list_elem_leaf`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn derived_list_elem_leaf(
     mapped: bool,

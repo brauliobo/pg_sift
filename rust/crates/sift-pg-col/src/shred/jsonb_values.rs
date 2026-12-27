@@ -105,7 +105,7 @@ pub unsafe fn sift_flip7_jsonb_index_desc(
 ) -> *const c_void {
     unsafe {
         let info = cm_rel_info(index.cast_mut().cast());
-        *natts_out = info.natts as c_int;
+        *natts_out = i32::from(info.natts);
         info.desc
     }
 }

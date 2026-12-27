@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use super::super::INVALID_BLOCK_NUMBER;
 use super::super::pg_leaf::sift_pg_mcxt_switch;
 use super::super::query_rt::sift_pg_over_slot_of;

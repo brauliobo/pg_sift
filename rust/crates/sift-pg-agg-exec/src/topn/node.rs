@@ -84,6 +84,7 @@ unsafe fn topn_tournament(
         Ok(t.cast())
     }
 }
+#[derive(Debug)]
 pub struct TopNState {
     pub node: *mut c_void,
     pub spec: *mut CSiftAggTopNSpec,

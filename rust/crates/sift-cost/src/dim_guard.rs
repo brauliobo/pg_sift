@@ -120,7 +120,6 @@ pub const fn range_ctor_of(elem_oid: u32) -> (u32, u32) {
 
 /// Returns true iff a deserialized range constant of type `range_oid` contains
 /// at least one discrete/timestamp point (`const_range_non_empty`).
-#[allow(clippy::too_many_arguments)]
 pub const fn const_range_non_empty(
     range_oid: u32,
     is_empty: bool,
@@ -284,7 +283,6 @@ pub const fn is_date_ts_cast_func(funcid: u32, nargs: i32) -> bool {
 }
 
 /// Validates builtin-only OIDs for `sift_agg_join_eq_builtin_nonraising`.
-#[allow(clippy::too_many_arguments)]
 pub const fn eq_builtin_oids_ok(
     opno: u32,
     fn_oid: u32,

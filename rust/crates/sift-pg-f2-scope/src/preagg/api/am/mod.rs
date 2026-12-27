@@ -403,7 +403,7 @@ pub(crate) unsafe fn sift_preagg_certified_lookup_current(
         if sift_host_preagg_verdict_cert_get((*ledger).verdict, snap, &mut current) {
             return current;
         }
-        let mut first = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+        let mut first = SiftDerivedRecord::default();
         if (*ledger).n > 0 {
             sift_derived_get(ledger, 0, &mut first);
         } else if !meta.is_null()

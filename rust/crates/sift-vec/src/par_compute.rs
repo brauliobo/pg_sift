@@ -81,7 +81,6 @@ pub fn pin_fit_threads(thread_hash_bytes_1: u64, scratch_bytes: usize, max_threa
 }
 
 /// Computes per-thread `(state, sink)` arena sizes for `pinrun`, or `None` if budget is too small.
-#[allow(clippy::too_many_arguments)]
 pub fn pin_arenas_fit(
     per_thread_bytes: u64,
     has_strs: bool,
@@ -181,7 +180,6 @@ pub fn par_group_sizes(
 }
 
 /// Computes per-thread arena sizes for parallel distinct aggregation.
-#[allow(clippy::too_many_arguments)]
 pub fn par_distinct_sizes(
     each: u64,
     kw_raw: u32,

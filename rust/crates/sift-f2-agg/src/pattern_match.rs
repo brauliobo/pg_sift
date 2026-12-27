@@ -153,7 +153,6 @@ pub fn iin_fold_match_slice(
 
 /// Evaluates `lower(col) IN (...)` across a dictionary of `n` entries stored in `offs`/`bytes`,
 /// writing match bitmasks to `yes` and `maybe`. Returns the count of matched/maybe entries.
-#[allow(clippy::too_many_arguments)]
 pub fn iin_dict_eval(
     n: u32,
     offs: &[u32],

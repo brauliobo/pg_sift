@@ -191,7 +191,6 @@ pub unsafe extern "C" fn sift_agg_preagg_dict_str_vec(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_agg_preagg_dist_cells_ok(
     cd: *const CSiftPreaggCubeDesc,
     gran: *const CSiftPreaggGranPrefix,

@@ -202,7 +202,6 @@ impl PartDirTreeState {
 
     /// Rebuilds modified leaves + interior CoW nodes (`write_leaves` + `write_interior` +
     /// `write_sparse` in `manifest.c`). Returns `(new_root_blk, new_level, dead_interior_blks)`.
-    #[allow(clippy::too_many_arguments)]
     pub fn build_cow_directory(
         &mut self,
         new_version: u64,
@@ -381,7 +380,6 @@ impl PartDirTreeState {
 
 /// Walks the `PartDir` tree over `[lo, hi)` invoking `on_entry` until it returns `true`
 /// (`match_range` in `tree_io.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn match_partdir_range(
     blk: u32,
     level: u16,
@@ -713,7 +711,6 @@ pub fn plan_tail_edit(
 
 /// Evaluates whether an ADD-only edit qualifies for the Format 2.1 O(1) delta fast path
 /// (`edit_parts` in `part_edit.c`), validating all added parts.
-#[allow(clippy::too_many_arguments)]
 pub fn eval_fast_add_path(
     f21: bool,
     ent: &SiftPartitionEntry,

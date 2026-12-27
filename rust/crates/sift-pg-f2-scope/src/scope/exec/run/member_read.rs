@@ -669,7 +669,6 @@ where
         Ok(!*inexact)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn read_ent_cube(
     sc: *mut sift_abi::HostScope,
     sp: &CScopeSpec,

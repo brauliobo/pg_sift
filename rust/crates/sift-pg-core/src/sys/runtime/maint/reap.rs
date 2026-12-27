@@ -61,7 +61,6 @@ pub unsafe fn sift_rs_maint_worker_clear_starting(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_maint_worker_started(
     workers: *mut CMaintWorkerSlot,
     active_workers: *mut u32,

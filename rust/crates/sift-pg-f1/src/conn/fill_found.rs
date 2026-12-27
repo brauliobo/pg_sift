@@ -33,7 +33,6 @@ pub fn sift_conn_probe_cheaper_than(rows: u64, read_ns: f64) -> bool {
 pub fn sift_conn_probe_cheaper(rows: u64, parent_rows: f64) -> bool {
     sift_conn_probe_cheaper_than(rows, parent_rows * FILL_SCAN_NS_PER_PARENT_ROW)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_conn_stale_one(
     heap: *mut sift_abi::HostRel,
     pindex: *mut c_void,

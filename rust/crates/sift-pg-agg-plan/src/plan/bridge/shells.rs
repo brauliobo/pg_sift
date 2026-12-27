@@ -90,7 +90,6 @@ pub unsafe fn spill_rewind(s: *mut c_void, part: u32, err: *mut SiftErrBuf) -> S
     a.value0 = u64::from(part);
     unsafe { a.call(err) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn spill_get(
     s: *mut c_void,
     part: u32,

@@ -581,7 +581,6 @@ fn nonnull_series_col<H: PgAstHost>(h: &mut H, mut n: u64, rti: i32) -> Result<b
 }
 
 /// Safe-Rust implementation of `sift_cte_series_multi_ok`.
-#[allow(clippy::too_many_arguments)]
 pub fn run_series_multi_ok<H: PgAstHost>(
     h: &mut H,
     rq: u64,

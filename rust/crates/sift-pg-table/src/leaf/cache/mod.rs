@@ -530,7 +530,6 @@ pub unsafe fn cc_pd_set_probe_rel(log: *mut c_void, rel: *mut HostRel) {
         p.rel = rel;
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn cc_pd_load_try(
     rel: *mut HostRel,
     entry: *const c_void,

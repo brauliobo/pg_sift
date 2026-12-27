@@ -34,7 +34,6 @@ pub(crate) unsafe fn sift_host_derived_plan_has_col_delta(
         ncd > 0
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,

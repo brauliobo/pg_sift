@@ -268,7 +268,6 @@ fn cte_rte_walk(n: u64, depth: &mut u32, pairs: &mut u64) -> Result<bool, SiftEr
     Ok(r)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn check_constraint_rs(
     is_fk: bool,
     relid: u32,
@@ -317,7 +316,6 @@ fn check_constraint_rs(
     Ok(o[0] != 0)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn pk_ext_dispatch(
     op: u32,
     a: u64,

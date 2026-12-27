@@ -541,7 +541,6 @@ pub(crate) unsafe fn spec_ring_get_rs(
     }
     0
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn spec_ring_put_rs(
     oid: u32,
     base_oid: u32,

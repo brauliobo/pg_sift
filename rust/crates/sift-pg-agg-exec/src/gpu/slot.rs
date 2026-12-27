@@ -278,7 +278,6 @@ unsafe fn stream_part_feed(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_gpu_slot_stream(
     shm: *mut CSiftGpuShm,
     s: *mut CSiftGpuSlot,
@@ -422,7 +421,6 @@ pub unsafe fn sift_rs_gpu_result_feed(
     }
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_gpu_slot_result(
     shm: *mut CSiftGpuShm,
     s: *mut CSiftGpuSlot,

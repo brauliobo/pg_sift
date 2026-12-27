@@ -51,6 +51,7 @@ pub fn is_distinct_kind(kind: u32) -> bool {
             | sift_abi::agg::SAGG_AVG_DISTINCT
     )
 }
+#[derive(Debug)]
 pub struct CostPick {
     pub serial_total: f64,
     pub once_total: f64,

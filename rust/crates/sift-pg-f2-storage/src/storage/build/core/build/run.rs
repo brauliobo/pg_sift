@@ -472,7 +472,6 @@ pub unsafe extern "C" fn sift_r3_build_cb(
         Ok(())
     })
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn shred_f2_row(
     b: CBuildPtr,
     tid: *const c_void,

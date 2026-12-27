@@ -363,7 +363,6 @@ pub(crate) unsafe fn map_live_budget_rejects_rs(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn set_pb_enum(
     pb: *mut CMapBind,
     enum_nn: bool,
@@ -398,7 +397,6 @@ unsafe fn set_pb_enum(
         pbr.enum_direct = true;
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn map_enum_bind_rs(
     mode: u8,
     m: *const CMapPreagg,

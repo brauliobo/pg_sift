@@ -132,7 +132,6 @@ unsafe fn journal_record(
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn journal_row(
     index: *mut HostRel,
     heap: *mut HostRel,

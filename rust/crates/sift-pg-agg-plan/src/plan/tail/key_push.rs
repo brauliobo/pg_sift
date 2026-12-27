@@ -59,7 +59,6 @@ fn add_mark_group_key(g: u64, rti: u32, inner: u64) -> Result<u64, SiftError> {
     set::group_clause(g, gc);
     Ok(pg_try(28, &[u64::from(rti), key, 0, 0, 5])?[0])
 }
-#[allow(clippy::too_many_arguments)]
 fn build_grouped_sub(
     g: u64,
     rte: u64,

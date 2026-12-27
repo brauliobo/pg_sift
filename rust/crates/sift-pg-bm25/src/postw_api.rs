@@ -418,7 +418,6 @@ pub(crate) unsafe fn postw_add_status(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn postw_add_source_status(
     w: *mut CSiftPostingWriter,
     key: u64,

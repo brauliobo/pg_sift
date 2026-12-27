@@ -126,7 +126,6 @@ pub struct WatchReadOutcome {
 }
 
 /// Executes the full incremental watch read state machine (`sift_col_delta_watch_read`).
-#[allow(clippy::too_many_arguments)]
 pub fn run_watch_read<H: WatchReadHost>(
     host: &mut H,
     manifest_blk: u32,
@@ -230,7 +229,6 @@ pub fn run_watch_read<H: WatchReadHost>(
     Ok(out)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn walk_entries_slice<H: WatchReadHost>(
     host: &mut H,
     start: i32,
@@ -277,7 +275,6 @@ fn read_head_step<H: WatchReadHost>(
     host.visit_current(watch.blk, watch.head.used)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn walk_entry_step<H: WatchReadHost>(
     host: &mut H,
     i: i32,

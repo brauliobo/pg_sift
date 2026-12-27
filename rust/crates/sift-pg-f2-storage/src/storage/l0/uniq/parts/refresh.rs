@@ -1,5 +1,4 @@
 use super::*;
-#[allow(clippy::too_many_arguments)]
 pub(super) fn refresh(
     f: &mut PartsFilter,
     index: *mut sift_abi::HostRel,

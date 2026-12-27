@@ -15,7 +15,6 @@ pub struct SiftRsPartLeafPrice {
     pub rows: f64,
     pub tuples: f64,
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_price_partitioned_scan(
     leaves: *const SiftRsPartLeafPrice,
     nleaves: u32,
@@ -175,7 +174,6 @@ fn slug_to_c_enum(slug: RefusalSlug) -> u32 {
         .position(|&s| s == slug)
         .map_or(0, |i| (i + 1) as u32)
 }
-#[allow(clippy::too_many_arguments)]
 pub fn sift_rs_refusal_arm_why(
     used: bool,
     scan: f64,

@@ -136,10 +136,10 @@ fn block_bytes(sm: &StrSample, tier: c_int, alg: c_int) -> u64 {
             if alg > 0 {
                 alg
             } else {
-                SIFT_CC_ALG_ZSTD as c_int
+                i32::from(SIFT_CC_ALG_ZSTD)
             },
             if alg == 0 && tier != SIFT_TIER_COLD_L2 {
-                SIFT_CC_ALG_LZ4 as c_int
+                i32::from(SIFT_CC_ALG_LZ4)
             } else {
                 0
             },
@@ -173,7 +173,7 @@ fn adopted(adopt: *const CPartDicts, col: c_int, kind: c_int) -> *const CGranule
     }
     let a = unsafe { &*adopt };
     for d in unsafe { sift_pg_base::guard::opt_slice(a.d, a.n as usize) } {
-        if d.col as c_int == col && d.kind as c_int == kind {
+        if i32::from(d.col) == col && i32::from(d.kind) == kind {
             return ptr::from_ref(d).cast();
         }
     }
@@ -266,7 +266,7 @@ fn zstd_probe(col: &CColIn, n: usize, cdict: *const c_void) -> (u64, u64, u64) {
             cap,
         ) as u64;
         let plain = host_colz_compress(
-            SIFT_CC_ALG_ZSTD as c_int,
+            i32::from(SIFT_CC_ALG_ZSTD),
             SIFT_ZSTD_L2_LEVEL,
             buf.as_ptr().cast(),
             buf.len(),
@@ -449,7 +449,7 @@ fn part_codecs_train_impl(
                 if tier == SIFT_TIER_COLD_L2
                     && rows.ncol_ids == 0
                     && rows.compress_alg >= 0
-                    && rows.compress_alg != SIFT_CC_ALG_LZ4 as c_int
+                    && rows.compress_alg != i32::from(SIFT_CC_ALG_LZ4)
                     && sift_host_colz_available(SIFT_CC_ALG_ZSTD)
                     && ng >= 2
                     && sm.total_bytes >= SIFT_CODEC_ZSTD_MIN_BYTES

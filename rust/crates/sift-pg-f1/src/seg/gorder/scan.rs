@@ -112,7 +112,6 @@ fn compact_bounds(buf: &SiftCGOrdBufC, from: u32, to: u32, key: i64, after: bool
     }
     (i0, lo)
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn compact_seek(
     seg: *mut SiftColSegmentC,
     g: *mut GOrdLeafC,
@@ -218,7 +217,6 @@ pub(crate) unsafe fn seg_gord_seek_impl(
         Ok(to)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn gorder_span(
     seg: *mut SiftColSegmentC,
     col: c_int,

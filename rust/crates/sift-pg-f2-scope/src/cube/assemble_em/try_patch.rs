@@ -1,5 +1,4 @@
 use super::*;
-#[allow(clippy::too_many_arguments)]
 unsafe fn concat_sec_vals(
     out: *mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,
@@ -46,7 +45,6 @@ unsafe fn stream_sec_recs(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn end_sec_footer(
     out: *mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,

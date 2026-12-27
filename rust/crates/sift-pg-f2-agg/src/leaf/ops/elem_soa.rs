@@ -121,7 +121,6 @@ pub(crate) unsafe fn sift_f2e_pg_decode_keyp(
     }
     a.arg0.cast()
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_decode_view(
     def: *const SiftColDef,
     v: *const c_void,
@@ -154,7 +153,6 @@ pub(crate) unsafe fn sift_f2e_pg_decode_payloads(
     let mut a = leaf::preaggregate::F2DecodePayloads::new(leaf, v.cast_mut(), cv.cast());
     unsafe { a.call(err) };
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_pin_range_zone(
     rel: *mut HostRel,
     pin: *mut c_void,

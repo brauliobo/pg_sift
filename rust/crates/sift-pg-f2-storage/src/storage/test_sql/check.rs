@@ -365,7 +365,6 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
         Ok(SqlRet::Void)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) fn write_rewritten_part(
     rel: *mut HostRel,
     part_id: u32,

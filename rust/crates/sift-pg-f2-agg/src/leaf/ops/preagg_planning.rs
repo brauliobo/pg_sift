@@ -52,7 +52,6 @@ pub(crate) unsafe fn sift_pg_pp_collect_query_rels(
     );
     unsafe { a.call(err) };
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_pp_call_c(
     op: c_int,
     a0: *mut c_void,
@@ -244,7 +243,6 @@ pub(crate) unsafe fn sift_pg_pp_call_c(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_pp_plan_op(
     op: c_int,
     root: *mut sift_abi::HostPlannerInfo,

@@ -355,7 +355,7 @@ unsafe extern "C" fn legacy_read_page(
             } else {
                 ptr::null()
             };
-            let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+            let mut item = SiftDerivedRecord::default();
             ptr::copy_nonoverlapping(
                 recs_base.add(i * LEGACY_RECORD_BYTES),
                 (&raw mut item).cast::<u8>(),

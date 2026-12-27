@@ -7,7 +7,6 @@ const _: () = assert!(size_of::<CSiftScopeListCubeGroup>() == 22);
 use crate::scope::store::list::cube_rt::{
     sift_f2b_hook_list_cube_attach_run, sift_f2b_hook_list_cube_clean,
 };
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_list_cube_attach(
     scan: *mut c_void,
     b: *mut crate::cube::abi::RustScopeBuild,

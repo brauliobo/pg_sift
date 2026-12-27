@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use super::*;
 use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeNeedMaskC, SiftScopeReadMaskC};
 use crate::f2::cube::mask::sift_rmask_want_span;
@@ -41,7 +40,6 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::pg_rs_call;
 use std::collections::HashSet;
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_cached_slab_cells(
     p_ptr: *mut CScopeParts,
     sref_ptr: *const CCachedSlabRef,

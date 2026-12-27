@@ -765,7 +765,7 @@ pub unsafe fn sift_lookup_raw_open(
         let err = sift_rs_lookup_raw_decode_api(
             data.cast(),
             len,
-            (*part).hdr.ncols as c_int,
+            i32::from((*part).hdr.ncols),
             &raw mut (*rcp).hdr,
             (*rcp).dict.as_mut_ptr(),
         );

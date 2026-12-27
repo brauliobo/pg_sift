@@ -3,7 +3,6 @@ use sift_agg_exec::unnest::dead::{
     compute_recfn_layout, numeric_f8_needs_tiebreak, numeric_f8_tiebreak,
     test_dim_direct_key_status, test_dim_outer_header_ok, test_dim_outer_key_ok,
 };
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_recfn_layout(
     fn_kind: u32,
     ncols: i32,
@@ -33,7 +32,6 @@ pub fn sift_rs_un_numeric_f8_needs_tiebreak(fv: f64) -> bool {
 pub fn sift_rs_un_numeric_f8_tiebreak(fv: f64, cmp: i32) -> f64 {
     numeric_f8_tiebreak(fv, cmp)
 }
-#[allow(clippy::too_many_arguments)]
 pub fn sift_rs_un_test_dim_outer_hdr_ok(
     md: i32,
     nmain: i32,
@@ -55,7 +53,6 @@ pub fn sift_rs_un_test_dim_outer_hdr_ok(
         nkeys,
     )
 }
-#[allow(clippy::too_many_arguments)]
 pub fn sift_rs_un_test_dim_outer_key_ok(
     kx: i32,
     kres: i32,

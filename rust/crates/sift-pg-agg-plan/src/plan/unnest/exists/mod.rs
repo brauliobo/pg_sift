@@ -83,7 +83,7 @@ impl TestStreams {
         Self {
             n: 0,
             nfixed: 0,
-            rte: [CSiftAggElemRte::zeroed(); SIFT_AGG_XSTREAMS],
+            rte: [CSiftAggElemRte::default(); SIFT_AGG_XSTREAMS],
         }
     }
 }
@@ -491,7 +491,7 @@ fn test_first(
     } else {
         ptr::null_mut()
     };
-    let mut first = CSiftAggElemRte::zeroed();
+    let mut first = CSiftAggElemRte::default();
     let mut raises = false;
     let unnest = !args.is_null()
         && exists_unnest(root, list_nth(args, 0)?, test_dims, &mut first, &mut raises)?;
@@ -503,7 +503,7 @@ fn test_first(
     };
     for i in 1..list_len(args)? {
         let a = list_nth(args, i)?;
-        let mut one = CSiftAggElemRte::zeroed();
+        let mut one = CSiftAggElemRte::default();
         let mut r2 = false;
         let arm_ok = !crate::plan::unnest::host::contain_subplans(a)?
             || (unnest
@@ -534,7 +534,6 @@ fn filter_exists_ordered(
     }
     Ok(ordered)
 }
-#[allow(clippy::too_many_arguments)]
 pub fn collect_cands(
     root: *mut HostPlannerInfo,
     rel: *mut c_void,
@@ -694,7 +693,7 @@ unsafe fn outer_cmp(
     if k < 0 {
         return Ok(false);
     }
-    let mut col = CSiftAggCol::zeroed();
+    let mut col = CSiftAggCol::default();
     let mut pr = requests::PlanAction::default();
     pr.arg0 = p;
     pr.arg1 = list_nth(sp.ptrs[2], k)?;

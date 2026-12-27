@@ -156,7 +156,6 @@ pub enum DimInferAction {
 }
 
 /// Classifies column `i` during `sift_f2s_dims_infer` (`dims.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn classify_dim_candidate(
     cols: &[DimColMeta],
     leaf: usize,

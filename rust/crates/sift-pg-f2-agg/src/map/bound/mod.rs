@@ -243,7 +243,6 @@ unsafe fn pre_checks_rs(
         rc
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn read_gran_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -361,7 +360,6 @@ unsafe fn verify_and_plan_rs(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn fold_with_ctx_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,

@@ -524,7 +524,7 @@ pub unsafe extern "C" fn sift_rs_col_filter_group(
             let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
             for i in 0..(*gp).npreds {
                 let pi = (*gp).preds.add(i as usize);
-                if (*(*schema).cols.add((*pi).col as usize)).parent as c_int != (*gp).group {
+                if i32::from((*(*schema).cols.add((*pi).col as usize)).parent) != (*gp).group {
                     return Err(invariant_fail_try(
                         c"sift_col: leaf is not an element of group".as_ptr(),
                         err,

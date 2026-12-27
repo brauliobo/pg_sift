@@ -58,7 +58,6 @@ unsafe fn extend_pod_raw<T>(out: &mut Vec<u8>, p: *const T, count: usize) {
         core::slice::from_raw_parts(p.cast::<u8>(), count * size_of::<T>())
     });
 }
-#[allow(clippy::too_many_arguments)]
 fn append_super_leaf_aggs(
     w: &ColSegWriter,
     ncols: usize,

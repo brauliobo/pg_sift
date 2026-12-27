@@ -186,7 +186,6 @@ pub fn dict_scatter_keep(
 
 /// Resolves `codes_out[0..m]`, optional `e0_valid`, and unique unseen `todo` dict codes (`dict_emit.c`).
 /// Returns `(ntodo, elem0_all_valid)`.
-#[allow(clippy::too_many_arguments)]
 pub fn dict_resolve_todo(
     eidx: &[u32],
     codes: &[u32],

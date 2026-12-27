@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 mod summary_build;
 pub use self::summary_build::*;
 pub(super) use super::absorb_rt::sift_pg_f2_store_open;
@@ -492,7 +491,7 @@ pub(crate) unsafe fn sift_f2s_prepare_table_build(
             build: ptr::null_mut(),
             publication_cost: 0,
         };
-        let mut cfg: CScopeCfgFull = core::mem::zeroed();
+        let mut cfg = CScopeCfgFull::default();
         pg_rs_call(heap, |eb| sift_pg_f2_store_open(heap, &mut store, eb));
         pg_rs_call(heap, |eb| sift_pg_w6b_tbl_flush_and_fold(heap, false, eb));
         sift_f2s_storage_cfg((&raw const storage).cast(), store.cast(), 0, &mut cfg);

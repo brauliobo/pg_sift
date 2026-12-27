@@ -44,12 +44,12 @@ fn range_fill_dsets(
             distinct: true,
             ..CSiftScopeNeedMask::default()
         };
-        let mut cand = CubeBuf::zeroed();
+        let mut cand = CubeBuf::default();
         let mut have_cand = false;
         let mut eb = SiftErrBuf::default();
         let months = distinct_candidate_months(w_dlo, w_dhi);
         for &mo in &months {
-            let mut c = CubeBuf::zeroed();
+            let mut c = CubeBuf::default();
             let mut has_c = false;
             let st = sift_f2b_hook_delta_read_period_cube(
                 sc.cast(),
@@ -160,7 +160,6 @@ fn range_fill_dsets(
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn fold_checked(
     out: *mut c_void,
     have: &mut bool,
@@ -326,7 +325,7 @@ pub(crate) fn range_cube_impl(
                             (2i32, lo_day, hi_day)
                         }
                     };
-                    let mut c = CubeBuf::zeroed();
+                    let mut c = CubeBuf::default();
                     let mut has_c = false;
                     let res = crate::scope::store::call_eb(|eb| {
                         sift_f2b_hook_delta_read_period_cube(
@@ -348,7 +347,7 @@ pub(crate) fn range_cube_impl(
                 }
             }
             if have && any_dirty {
-                let mut gone = CubeBuf::zeroed();
+                let mut gone = CubeBuf::default();
                 let wspan = CSiftScopeSpan {
                     lo: whole_lo,
                     hi: whole_hi,
@@ -387,7 +386,7 @@ pub(crate) fn range_cube_impl(
                 }
             }
             if has_added_cb {
-                let mut added = CubeBuf::zeroed();
+                let mut added = CubeBuf::default();
                 let wspan = CSiftScopeSpan {
                     lo: whole_lo,
                     hi: whole_hi,
@@ -410,13 +409,13 @@ pub(crate) fn range_cube_impl(
             }
         }
         if let Some((e_lo, e_hi)) = bounds.leading_edge_slice(c_lo, c_hi) {
-            let mut c = CubeBuf::zeroed();
+            let mut c = CubeBuf::default();
             if slice_cube_impl(sc, key, &qq, e_lo, e_hi, c.as_mut_ptr())? {
                 fold_into(out, &mut have, &mut c)?;
             }
         }
         if let Some((e_lo, e_hi)) = bounds.trailing_edge_slice(c_lo, c_hi) {
-            let mut c = CubeBuf::zeroed();
+            let mut c = CubeBuf::default();
             if slice_cube_impl(sc, key, &qq, e_lo, e_hi, c.as_mut_ptr())? {
                 fold_into(out, &mut have, &mut c)?;
             }

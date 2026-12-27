@@ -22,7 +22,7 @@ pub unsafe fn visit_spec_base_cols(s: &CSiftAggSpec, mut f: impl FnMut(&CSiftAgg
 }
 /// C-ABI mirror of `SiftAggElemRte` (`src/agg/expr/pg.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAggElemRte {
     pub r#fn: u32,
     pub array: *const c_void,

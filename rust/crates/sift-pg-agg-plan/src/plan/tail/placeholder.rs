@@ -105,7 +105,6 @@ fn collect_plain_arms(s: u64) -> Result<(bool, u64), SiftError> {
     }
     Ok((true, refs))
 }
-#[allow(clippy::too_many_arguments)]
 fn up_ext_dispatch(
     op: u32,
     a: u64,

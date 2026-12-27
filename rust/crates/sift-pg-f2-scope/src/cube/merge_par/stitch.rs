@@ -109,7 +109,6 @@ pub(super) unsafe fn stitch_l1_nodes(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn stitch_roots_and_topk(
     hr: *mut c_void,
     ft: &SiftParShardFooterC,
@@ -217,7 +216,6 @@ pub(super) unsafe fn stitch_roots_and_topk(
     }
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn stitch_descs<T>(
     hr: *mut c_void,
     desc_off: u64,

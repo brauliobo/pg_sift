@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use super::INVALID_BLOCK_NUMBER;
 use super::absorb_rt::sift_pg_f2_store_open;
 use super::cur_twohop::{sift_rs_f2b_cur_filter_edits, sift_rs_f2b_watermark_resolve};
@@ -332,7 +331,7 @@ pub(crate) unsafe fn sift_f2s_deltas_clear(
         } else {
             ptr::null()
         };
-        let mut sc: CScopeCfgFull = core::mem::zeroed();
+        let mut sc = CScopeCfgFull::default();
         sift_f2s_cfg(rel, store.cast(), ord, (&raw mut sc).cast());
         sift_f2s_cfg_deltas_clear(rel, store, &sc, layout, version)
     }
@@ -400,7 +399,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_delta_only(
         build: core::ptr::null_mut(),
         publication_cost: 0,
     };
-    let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
+    let mut cfg = CScopeCfgFull::default();
     unsafe {
         sift_f2s_storage_cfg(&storage, store_raw.cast(), 0, &mut cfg);
         sift_f2s_cfg_deltas_clear(
@@ -665,7 +664,7 @@ pub(crate) unsafe fn sift_f2s_changed_pairs_open(
             return set_fb(fb, c"multiset_inexact_ckpt");
         }
         let spec = sift_pg_scope_spec_at(owner.cast(), ord);
-        let mut cfg: CScopeCfgFull = core::mem::zeroed();
+        let mut cfg = CScopeCfgFull::default();
         cfg.owner = owner;
         cfg.spec = spec;
         let mut p: CScopeParts = core::mem::zeroed();

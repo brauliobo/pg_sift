@@ -624,7 +624,6 @@ pub unsafe fn scope_open_storage(
         | (i64::from(need_bins) << 1);
     unsafe { scope_open_entity_op(18, packed, nkeys, ScopeSpanC::ALL, &mut args, keys, err) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn scope_open_summary(
     rel: *mut HostRel,
     sp: *const c_void,

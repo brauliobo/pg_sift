@@ -158,7 +158,6 @@ pub unsafe fn sift_r3_bs_fuse_decide_try(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_bs_fuse_attach_try(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -234,7 +233,6 @@ pub unsafe fn sift_r3_bs_preagg_begin_try(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_bs_preagg_add_granule_try(
     pa: *mut c_void,
     g: u32,
@@ -268,7 +266,6 @@ pub unsafe fn sift_r3_bs_derived_begin_try(
     *out = r.p[5];
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_bs_derived_add_try(
     d: *mut c_void,
     g: u32,
@@ -346,7 +343,6 @@ pub unsafe fn sift_r3_bs_bulk_abort(bw: *mut c_void) {
     let mut r = SiftF2BlReq::default().with_i32s([2, 16]).p(0, bw);
     unsafe { bl_fast(1, &mut r) };
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_bs_emit_page_io_try(
     run: *mut c_void,
     bw: *mut c_void,

@@ -251,7 +251,7 @@ pub(crate) fn put_cc_ints_impl(
         SIFT_CCN_RLE => SIFT_CENC_RLE,
         _ => SIFT_CENC_INT_FOR,
     };
-    Ok(enc as c_int)
+    Ok(i32::from(enc))
 }
 fn put_row_list(
     s: &mut CStringInfoData,

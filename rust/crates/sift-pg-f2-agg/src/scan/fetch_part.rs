@@ -340,48 +340,48 @@ pub(crate) unsafe fn sift_r3_rs_pa_zones_answer(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _res: bool = 'body: {
-            let mut ng = 0u32;
-            if !pa_zones_check_impl(rel, s, pin, has_col_delta, d, px, &mut ng, err)
-                || err_failed(err)
-                || ng == 0
-            {
-                break 'body false;
+        let mut ng = 0u32;
+        if !pa_zones_check_impl(rel, s, pin, has_col_delta, d, px, &mut ng, err)
+            || err_failed(err)
+            || ng == 0
+        {
+            return finish_out(out, err, false);
+        }
+        let base = s.cast::<ScanState>();
+        let nsink = (*base).nsink_leaves;
+        let sink_leaves = (*base).sink_leaves;
+        if nsink <= 0 || sink_leaves.is_null() {
+            return finish_out(out, err, false);
+        }
+        let zbuf: *mut CSiftF2PartZone =
+            crate::proj::sort_open::alloc_host_array(ptr::null_mut(), nsink as usize, 8, false);
+        if zbuf.is_null() {
+            return finish_out(out, err, false);
+        }
+        for (j, &leaf) in sift_pg_base::guard::opt_slice(sink_leaves, nsink as usize)
+            .iter()
+            .enumerate()
+        {
+            let z = sift_f2as_pg_pin_aux(rel, pin.cast::<CSiftF2PartPin>(), 3, leaf as u32, err)
+                .cast::<SiftZone>();
+            if err_failed(err) || z.is_null() {
+                return finish_out(out, err, false);
             }
-            let base = s.cast::<ScanState>();
-            let nsink = (*base).nsink_leaves;
-            let sink_leaves = (*base).sink_leaves;
-            if nsink <= 0 || sink_leaves.is_null() {
-                break 'body false;
-            }
-            let zbuf: *mut CSiftF2PartZone =
-                crate::proj::sort_open::alloc_host_array(ptr::null_mut(), nsink as usize, 8, false);
-            if zbuf.is_null() {
-                break 'body false;
-            }
-            for (j, &leaf) in sift_pg_base::guard::opt_slice(sink_leaves, nsink as usize)
-                .iter()
-                .enumerate()
-            {
-                let z =
-                    sift_f2as_pg_pin_aux(rel, pin.cast::<CSiftF2PartPin>(), 3, leaf as u32, err)
-                        .cast::<SiftZone>();
-                if err_failed(err) || z.is_null() {
-                    break 'body false;
+            let mut mn = i64::MAX;
+            let mut mx = i64::MIN;
+            for zg in sift_pg_base::guard::opt_slice(z, ng as usize) {
+                if (zg.flags & SIFT_ZONE_NONE) != 0 {
+                    return finish_out(out, err, false);
                 }
-                let mut mn = i64::MAX;
-                let mut mx = i64::MIN;
-                for zg in sift_pg_base::guard::opt_slice(z, ng as usize) {
-                    if (zg.flags & SIFT_ZONE_NONE) != 0 {
-                        break 'body false;
-                    }
-                    mn = mn.min(zg.min_bits as i64);
-                    mx = mx.max(zg.max_bits as i64);
-                }
-                *zbuf.add(j) = CSiftF2PartZone { min: mn, max: mx };
+                mn = mn.min(zg.min_bits as i64);
+                mx = mx.max(zg.max_bits as i64);
             }
-            sift_f2as_pg_pa_call_zone_sink(s, d.cast(), zbuf.cast(), err)
-        };
-        finish_out(out, err, _res)
+            *zbuf.add(j) = CSiftF2PartZone { min: mn, max: mx };
+        }
+        finish_out(
+            out,
+            err,
+            sift_f2as_pg_pa_call_zone_sink(s, d.cast(), zbuf.cast(), err),
+        )
     }
 }

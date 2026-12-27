@@ -138,7 +138,6 @@ pub(crate) unsafe fn conn_vouch_impl(
     }
     Ok((SIFT_CONN_OK, log, tagatt))
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn conn_changed_impl(
     heap: *mut HostRel,
     index: *mut HostRel,

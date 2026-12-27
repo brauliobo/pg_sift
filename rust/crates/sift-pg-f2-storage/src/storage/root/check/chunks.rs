@@ -338,7 +338,7 @@ fn check_column(cc: &ChunkCheckState, v: &CGranuleView, g: u32, c: usize) -> Res
                     format!("its encoding {} is none a column is kept in", ck.enc),
                 ));
             }
-            let decoded = decode_chunk(&ck, vc as c_int)?;
+            let decoded = decode_chunk(&ck, i32::from(vc))?;
             if vc == 3 && ck.enc == SIFT_CENC_STR_FSST {
                 check_fsst(cc, g, c, &ck, decoded.lengths)?;
             }

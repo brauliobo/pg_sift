@@ -109,7 +109,7 @@ unsafe fn open_batch_cursors(
                 if s.worker_id == u32::MAX {
                     sf = reduce[s.bucket_id as usize];
                 } else if st.parallel {
-                    let name = format_bucket_name(s.bucket_id as c_int, s.worker_id as c_int);
+                    let name = format_bucket_name(i32::from(s.bucket_id), s.worker_id as c_int);
                     if own_fds < own_fd_budget {
                         sift_r3_st_buffile_open_fileset_try(
                             st.fileset,

@@ -310,7 +310,6 @@ fn route_query_key<H: ScopeHost>(
     route_query_key_vars(h, d, rtis, quals, &[tv], legs, nlegs, depth)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn route_query_key_vars<H: ScopeHost>(
     h: &H,
     d: u64,

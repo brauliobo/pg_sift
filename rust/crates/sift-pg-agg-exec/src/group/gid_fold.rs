@@ -93,7 +93,6 @@ pub fn fsum_fast_bin_ok(bits: u64, bin: &mut i32) -> bool {
     *bin = top;
     true
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn gid_try_fast_f64_sum(
     exact_float: bool,
     v_data: *const f64,
@@ -405,7 +404,6 @@ pub(crate) unsafe fn set_slot_ext(set: &CAggSet, slot: *const CSiftAggSlot64) ->
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_group_gid_fold_slice(
     g_raw: *mut c_void,
     set_raw: *mut c_void,

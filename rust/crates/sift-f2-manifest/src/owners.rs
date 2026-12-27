@@ -255,7 +255,6 @@ pub(crate) fn walk_owner_tree<H: Host>(
     Ok((tree_blocks, live_slots))
 }
 
-#[allow(clippy::too_many_arguments)]
 fn walk_owner_rec<H: Host>(
     host: &H,
     rel: RelHandle,

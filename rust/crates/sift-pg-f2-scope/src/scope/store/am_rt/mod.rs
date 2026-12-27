@@ -157,7 +157,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_covers(
 ) -> bool {
     unsafe {
         let mut opts = CScopeOptions::default();
-        let mut cfg: CScopeCfgFull = core::mem::zeroed();
+        let mut cfg = CScopeCfgFull::default();
         pg_rs_call(index, |eb| {
             sift_pg_w6a_am_options_read(index, &mut opts, eb)
         });
@@ -195,7 +195,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_validate(
             return false;
         }
         let mut opts = CScopeOptions::default();
-        let mut cfg: CScopeCfgFull = core::mem::zeroed();
+        let mut cfg = CScopeCfgFull::default();
         pg_rs_call(index, |eb| {
             sift_pg_w6a_am_options_read(index, &mut opts, eb)
         });
@@ -610,7 +610,7 @@ pub(super) unsafe fn checkpoint_pairs_changed(
         if heap.is_null() {
             return true;
         }
-        let mut cfg: CScopeCfgFull = core::mem::zeroed();
+        let mut cfg = CScopeCfgFull::default();
         cfg.spec = sp;
         if ((*old).hdr.flags & SIFT_SMETA_CODED_MEM) != 0 {
             cfg.mem = (sift_f2s_mem_open(heap, index, ptr::null(), (&raw const cfg).cast(), false))

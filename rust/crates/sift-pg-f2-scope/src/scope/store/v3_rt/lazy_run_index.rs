@@ -17,7 +17,6 @@ use core::ffi::c_void;
 use core::{ptr, slice};
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_v3_attach_lazy_run(
     p_ptr: *mut CScopeParts,
     old: *const crate::cube::abi::SiftScopeMetaC,

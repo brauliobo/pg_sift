@@ -435,7 +435,6 @@ unsafe fn collect_unsorted_pending_dead(
         Ok(Some(dead))
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_pending_dead_head(
     p_0: *mut HostRel,
     p_1: u64,

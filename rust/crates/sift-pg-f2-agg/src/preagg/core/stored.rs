@@ -656,7 +656,7 @@ unsafe fn fold_global(
         }
         let mut members: c_int = 0;
         for i in 0..par.stored.ledger.n {
-            let mut item: SiftDerivedRecord = core::mem::zeroed();
+            let mut item = SiftDerivedRecord::default();
             let r = sift_derived_get(&par.stored.ledger, i, &mut item);
             if ((*r).link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0 {
                 members += 1;

@@ -232,7 +232,6 @@ unsafe fn sub_day_table(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn add_leaves(
     all: *mut SiftScopeCubeAccC,
     mo: *mut SiftScopeMonthTableC,
@@ -356,7 +355,6 @@ unsafe fn sub_month_table(
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn old_member_owned(
     old: *const SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,

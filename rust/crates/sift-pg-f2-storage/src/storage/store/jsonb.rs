@@ -183,7 +183,7 @@ fn part_paths_exact(
             store_part_phys_impl(store, cm_map.cast(), ptr::null_mut())?
         };
         let (pncols, exc) = (
-            (*part).hdr.ncols as c_int,
+            i32::from((*part).hdr.ncols),
             crate::guard::opt_slice(exc_ptr, nexc),
         );
         for &leaf in leaves {
@@ -196,7 +196,7 @@ fn part_paths_exact(
                 return Ok(false);
             }
             for e in exc {
-                if e.col as c_int == col
+                if i32::from(e.col) == col
                     && (leaf == strict_leaf || !path_granule_exact_impl(rel, part, dir, e)?)
                 {
                     return Ok(false);
@@ -234,7 +234,7 @@ fn part_float8_paths_bounded(
                 } else {
                     ptr::null()
                 };
-                if zones.is_null() || exc.iter().any(|e| e.col as c_int == col) {
+                if zones.is_null() || exc.iter().any(|e| i32::from(e.col) == col) {
                     return Ok(false);
                 }
                 let zslice = crate::guard::opt_slice(zones, ng as usize);

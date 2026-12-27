@@ -481,7 +481,6 @@ pub unsafe fn sift_emit_parts(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_emit_l1_node(
     out: *mut SiftScopeWriteC,
     l1_start: u64,

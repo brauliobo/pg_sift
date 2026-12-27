@@ -99,7 +99,6 @@ pub unsafe fn dml_fetch_row_scoped_try(
         sift_rs_tbl_f2_tuple_fetch_row_version(rel, pk, sn, sl, o)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn dml_tuple_delete_try(
     rel: *mut sift_abi::HostRel,
     tid: *mut c_void,

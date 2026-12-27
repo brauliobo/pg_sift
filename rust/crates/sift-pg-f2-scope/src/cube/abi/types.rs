@@ -331,6 +331,37 @@ pub struct SiftScopeRowsFullC {
     pub first_owners_pos: u64,
     pub first_owners_end: u64,
 }
+impl Default for SiftScopeRowsFullC {
+    fn default() -> Self {
+        Self {
+            n: 0,
+            member: core::ptr::null(),
+            member_null: core::ptr::null(),
+            time: core::ptr::null(),
+            time_null: core::ptr::null(),
+            dim: [core::ptr::null(); SIFT_SCOPE_DIMS_CAP],
+            meas: [core::ptr::null(); SIFT_SCOPE_MEAS_CAP as usize],
+            meas_null: [core::ptr::null(); SIFT_SCOPE_MEAS_CAP as usize],
+            dset: [core::ptr::null(); SIFT_SCOPE_DSETS_CAP],
+            dset_null: [core::ptr::null(); SIFT_SCOPE_DSETS_CAP],
+            want_extra: 0,
+            extra: [core::ptr::null(); 3],
+            extra_null: [core::ptr::null(); 3],
+            want_filter: false,
+            excluded: core::ptr::null(),
+            has_need: false,
+            need: Default::default(),
+            span: core::ptr::null(),
+            dset_filter_meas_p1: 0,
+            dset_ovf_mask: 0,
+            first_owned_row: 0,
+            has_first_owners: false,
+            first_owners_pm: core::ptr::null(),
+            first_owners_pos: 0,
+            first_owners_end: 0,
+        }
+    }
+}
 impl SiftScopeRowsFullC {
     #[inline]
     pub fn as_rows(&self) -> &SiftScopeRowsC {
