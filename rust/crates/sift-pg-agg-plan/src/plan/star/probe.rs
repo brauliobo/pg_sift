@@ -888,27 +888,42 @@ pub unsafe fn sift_star_gather_str(
         let d = &*d_ptr;
         let pay = pay as usize;
         let n = usize::from(n);
-        let (offsets, lengths) = if d.dense {
-            (d.dpay[pay].cast::<u64>(), d.dlen[pay])
+        let arena = d.arena;
+        if d.dense {
+            let (offsets, lengths, dnull) = (d.dpay[pay].cast::<u64>(), d.dlen[pay], d.dnull[pay]);
+            for base in (0..n).step_by(64) {
+                let mut valid = 0u64;
+                for i in base..n.min(base + 64) {
+                    let row = *dim_row.add(i);
+                    let idx = row.wrapping_sub(1);
+                    *out.add(i) =
+                        if row != 0 && ((*dnull.add((idx >> 6) as usize) >> (idx & 63)) & 1) == 0 {
+                            valid |= 1 << (i - base);
+                            let idx = idx as usize;
+                            vstr_make(arena.add(*offsets.add(idx) as usize), *lengths.add(idx))
+                        } else {
+                            CSiftStrView::empty()
+                        };
+                }
+                *valid_out.add(base >> 6) = valid;
+            }
         } else {
             let col = d.shape.nkeys as usize + pay;
-            (d.col[col], d.len[col])
-        };
-        for base in (0..n).step_by(64) {
-            let mut valid = 0u64;
-            for i in base..n.min(base + 64) {
-                {
+            let (offsets, lengths, nulls) = (d.col[col], d.len[col], d.null[col]);
+            for base in (0..n).step_by(64) {
+                let mut valid = 0u64;
+                for i in base..n.min(base + 64) {
                     let row = *dim_row.add(i);
-                    *out.add(i) = if row != 0 && !star_pay_null(d, pay, row - 1) {
+                    let idx = row.wrapping_sub(1) as usize;
+                    *out.add(i) = if row != 0 && *nulls.add(idx) == 0 {
                         valid |= 1 << (i - base);
-                        let idx = (row - 1) as usize;
-                        vstr_make(d.arena.add(*offsets.add(idx) as usize), *lengths.add(idx))
+                        vstr_make(arena.add(*offsets.add(idx) as usize), *lengths.add(idx))
                     } else {
                         CSiftStrView::empty()
                     };
                 }
+                *valid_out.add(base >> 6) = valid;
             }
-            *valid_out.add(base >> 6) = valid;
         }
         let used = n.div_ceil(64);
         ptr::write_bytes(valid_out.add(used), 0, SIFT_VEC_WORDS - used);

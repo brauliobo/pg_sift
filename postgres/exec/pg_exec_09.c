@@ -55,7 +55,8 @@ typedef struct BsTupleCtx {
 	AttrNumber *attnos;
 	SortSupportData *ssup;
 	TupleTableSlot *deform;
-	bool k0_byval, k0_abbrev, direct, all_byval_rest, *byval, *binary_text;
+	bool k0_byval, k0_abbrev, direct, all_byval_rest, *byval;
+	uint8 *fast_key;
 	uint32 cmp_ops;
 } BsTupleCtx;
 
@@ -92,7 +93,7 @@ sift_bsort_tuple_init(MemoryContext mcx, TupleDesc desc, int nk, const int16 *at
 			SortSupport ss;
 
 			tc->attnos = palloc((Size)nk * sizeof(AttrNumber));
-			tc->binary_text = palloc0((Size)nk * sizeof(bool));
+			tc->fast_key = palloc0((Size)nk * sizeof(uint8));
 			tc->ssup = palloc0((Size)nk * sizeof(SortSupportData));
 			for (int k = 0; k < nk; k++) {
 				tc->attnos[k] = atts[k];
@@ -103,8 +104,11 @@ sift_bsort_tuple_init(MemoryContext mcx, TupleDesc desc, int nk, const int16 *at
 				ss->ssup_attno = atts[k];
 				ss->abbreviate = k == 0;
 				PrepareSortSupportFromOrderingOp(ops[k], ss);
-				tc->binary_text[k] = ops[k] == TextLessOperator && OidIsValid(ss->ssup_collation) &&
-									 sift_collate_is_c(ss->ssup_collation);
+				if ((ops[k] == TextLessOperator || ops[k] == 666) &&
+					OidIsValid(ss->ssup_collation) && sift_collate_is_c(ss->ssup_collation))
+					tc->fast_key[k] = 1;
+				else if (ops[k] == Float8LessOperator || ops[k] == 674)
+					tc->fast_key[k] = 2;
 			}
 			ss = &tc->ssup[0];
 			tc->k0_byval = TupleDescAttr(tc->desc, atts[0] - 1)->attbyval;
@@ -202,7 +206,7 @@ sift_tgv_bsort_tuple_cmp(void *tuple_ctx, const uint8 *a, uint64 ak0, bool anull
 			else {
 				Datum x = ka[i], y = kb[i];
 
-				if (tc->binary_text[start]) {
+				if (tc->fast_key[start] == 1) {
 					const char *left = (const char *)a + x, *right = (const char *)b + y;
 					int nx, ny;
 
@@ -223,6 +227,15 @@ sift_tgv_bsort_tuple_cmp(void *tuple_ctx, const uint8 *a, uint64 ak0, bool anull
 					c = (DatumGetInt64(x) > DatumGetInt64(y)) - (DatumGetInt64(x) < DatumGetInt64(y));
 				else if (ss->comparator == ssup_datum_unsigned_cmp)
 					c = (x > y) - (x < y);
+				else if (tc->fast_key[start] == 2) {
+					float8 fx = DatumGetFloat8(x), fy = DatumGetFloat8(y);
+					if (isnan(fx))
+						c = isnan(fy) ? 0 : 1;
+					else if (isnan(fy))
+						c = -1;
+					else
+						c = (fx > fy) - (fx < fy);
+				}
 				else
 					break;
 				if (ss->ssup_reverse)

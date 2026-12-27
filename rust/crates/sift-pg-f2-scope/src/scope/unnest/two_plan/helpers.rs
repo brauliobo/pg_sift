@@ -422,9 +422,9 @@ pub(crate) unsafe fn two_outer_emit_table(
             return SiftStatus::Ok;
         }
         let mut m = p.distinct;
-        let mut dbuf_i64 = [0i64; VEC_LEN];
-        let mut dbuf_i32 = [0i32; VEC_LEN];
-        let mut gidx = [0u16; VEC_LEN];
+        let mut dbuf_i64 = [core::mem::MaybeUninit::<i64>::uninit(); VEC_LEN];
+        let mut dbuf_i32 = [core::mem::MaybeUninit::<i32>::uninit(); VEC_LEN];
+        let mut gidx = [core::mem::MaybeUninit::<u16>::uninit(); VEC_LEN];
         let nvalues = values.len();
         while m != 0 {
             let j = m.trailing_zeros() as usize;
@@ -434,12 +434,12 @@ pub(crate) unsafe fn two_outer_emit_table(
             let mut n = 0usize;
             for (i, d) in values.iter().enumerate() {
                 if usize::from(d.agg) == j {
-                    gidx[n] = d.group;
+                    gidx[n].write(d.group);
                     let w = outer_datum_word(dt, d.value);
                     if dvt == SVEC_I32 {
-                        dbuf_i32[n] = w as i32;
+                        dbuf_i32[n].write(w as i32);
                     } else {
-                        dbuf_i64[n] = w;
+                        dbuf_i64[n].write(w);
                     }
                     n += 1;
                 }
@@ -454,11 +454,12 @@ pub(crate) unsafe fn two_outer_emit_table(
                     dv.all_valid = true;
                     dv.dense = true;
                     dv.r#type = dvt;
+                    let gidx_init = core::slice::from_raw_parts(gidx.as_ptr().cast::<u16>(), n);
                     crate::try_status!(sc.merge_into(
                         p,
                         fold,
                         groups,
-                        Some(&gidx[..n]),
+                        Some(gidx_init),
                         n,
                         codes,
                         ptr::null(),
