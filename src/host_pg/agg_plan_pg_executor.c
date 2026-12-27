@@ -8,6 +8,7 @@
 #include "access/visibilitymap.h"
 #include "catalog/pg_aggregate.h"
 #include "catalog/pg_proc.h"
+#include "executor/nodeIndexscan.h"
 #include "optimizer/paths.h"
 #include "optimizer/planner.h"
 
