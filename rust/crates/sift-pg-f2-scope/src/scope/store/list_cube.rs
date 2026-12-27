@@ -3,10 +3,6 @@
 use core::ffi::c_void;
 use core::mem::size_of;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::ffi_guard;
-
 pub use crate::f2::scope::common::{SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
 
 /// Exact C ABI layout of `SiftScopeListCubeGroup` (22 bytes).
@@ -14,10 +10,7 @@ pub use crate::f2::scope::exec::run::abi::CSiftScopeListCubeGroup;
 
 const _: () = assert!(size_of::<CSiftScopeListCubeGroup>() == 22);
 
-use super::list_cube_rt::{
-    sift_f2b_hook_list_cube_attach_run, sift_f2b_hook_list_cube_clean,
-    sift_f2b_hook_list_cube_layout_run,
-};
+use super::list_cube_rt::{sift_f2b_hook_list_cube_attach_run, sift_f2b_hook_list_cube_clean};
 
 /// Replaces `sift_f2s_list_cube_attach` (`src/col/f2/scope/list_cube.c`).
 ///
@@ -34,28 +27,25 @@ pub(crate) unsafe fn sift_rs_f2b_list_cube_attach(
     key_shard_id: u32,
     key_shard_n: u32,
     buf: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if legacy_f2 {
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    if legacy_f2 {
+        return Ok(());
+    }
+    crate::guard::host_try(|eb| {
+        // SAFETY: builds list cube section and attaches to `b` inside `SIFT_HOST_TRY`.
+        unsafe {
+            sift_f2b_hook_list_cube_attach_run(
+                scan,
+                b,
+                excl_leaf,
+                first,
+                end,
+                key_shard_id,
+                key_shard_n,
+                buf,
+                eb,
+            )
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: builds list cube section and attaches to `b` inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_f2b_hook_list_cube_attach_run(
-                    scan,
-                    b,
-                    excl_leaf,
-                    first,
-                    end,
-                    key_shard_id,
-                    key_shard_n,
-                    buf,
-                    eb,
-                )
-            }
-        })
     })
 }
 
@@ -68,22 +58,7 @@ pub(crate) unsafe fn sift_f2_scope_list_cube_clean(sc: *const c_void) -> bool {
         return false;
     }
     // SAFETY: inspects cleanliness flags on `sc` (infallible).
-    unsafe { sift_f2b_hook_list_cube_clean(sc) }
+    unsafe { sift_f2b_hook_list_cube_clean(sc.cast()) }
 }
 
-/// Replaces `sift_f2s_list_cube_layout` (`src/col/f2/scope/list_cube.c`).
-///
-/// # Safety
-/// `meta`, `out`, and `err` must be valid pointers.
-pub(crate) unsafe fn sift_rs_f2b_list_cube_layout(
-    meta: *const c_void,
-    out: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: parses list cube header into `SiftF2ScopeLayout`.
-            unsafe { sift_f2b_hook_list_cube_layout_run(meta, out, eb) }
-        })
-    })
-}
+pub(crate) use super::list_cube_rt::sift_f2b_hook_list_cube_layout_run as sift_rs_f2b_list_cube_layout;

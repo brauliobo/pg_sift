@@ -59,7 +59,7 @@ unsafe fn copy_and_stitch_descs<T>(
 }
 
 unsafe fn append_pod_and_inc<T>(
-    pool: *mut c_void,
+    pool: *mut SiftScopePoolC,
     val: &T,
     count: *mut u32,
     err: *mut SiftErrBuf,
@@ -67,7 +67,7 @@ unsafe fn append_pod_and_inc<T>(
     // SAFETY: appends `val` to pool and increments `*count`.
     let res = unsafe {
         sift_rs_f2a_scpool_append(
-            pool.cast::<SiftScopePoolC>(),
+            pool,
             ptr::from_ref(val).cast::<c_void>(),
             size_of::<T>() as u64,
             err,
@@ -279,13 +279,13 @@ unsafe fn stitch_opt_shard(
                     });
                     // SAFETY: appends patched excl month cell.
                     crate::try_status!(unsafe {
-                        append_pod_and_inc(info.excl_month_pool, &em, info.nexcl_months, err)
+                        append_pod_and_inc(info.excl_month_pool.cast(), &em, info.nexcl_months, err)
                     });
                     em_pos += 1;
                 }
                 // SAFETY: appends patched excl key.
                 crate::try_status!(unsafe {
-                    append_pod_and_inc(info.excl_key_pool, &ek, info.nexcl_keys, err)
+                    append_pod_and_inc(info.excl_key_pool.cast(), &ek, info.nexcl_keys, err)
                 });
                 ek_pos += 1;
             }
@@ -359,7 +359,7 @@ unsafe fn stitch_opt_shard(
     SiftStatus::Ok
 }
 
-struct ParStitchCtx {
+pub(crate) struct ParStitchCtx {
     plan: *mut SiftScopeParMergePlanC,
     fs: *mut c_void,
     prefix: *const c_char,
@@ -377,11 +377,11 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
     wide: bool,
     st: *mut SiftEmitStreamState,
     root_cx: *mut HostMemCtx,
-    arg: *mut c_void,
+    arg: *mut ParStitchCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: borrows `ctx`, `plan`, `job`.
-    let (ctx, jr) = unsafe { (&*arg.cast::<ParStitchCtx>(), &*job) };
+    let (ctx, jr) = unsafe { (&*arg, &*job) };
     // SAFETY: `ctx.plan` is valid.
     let plan = unsafe { &mut *ctx.plan };
     if plan.nitems == 0 {

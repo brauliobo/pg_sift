@@ -358,7 +358,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                                     }
                                     dir = if is_batch_dv && !bdir.is_null() {
                                         let base_g = r.granule - record_slice_offset(r);
-                                        sift_host_derived_dir_offset(bdir, base_g)
+                                        sift_host_derived_dir_offset(bdir.cast(), base_g)
                                     } else {
                                         bdir
                                     };

@@ -532,7 +532,7 @@ unsafe extern "C" fn op_ovf_cb(_ctx: *mut c_void, _l: *const crate::shared::CPar
 unsafe extern "C" fn par_fold_cb(ctx: *mut c_void, row: *const c_void) {
     let r = unsafe { &*ctx.cast::<UnParState>() };
     if let Some(plan) = &r.plan {
-        par_gen_fold(r.g, &r.sh, plan, row);
+        par_gen_fold(r.g, &r.sh, plan, row.cast());
     } else {
         unsafe { sift_agg_pin_fold_words(r.g, r.spec, (&raw const r.sh).cast(), row) };
     }

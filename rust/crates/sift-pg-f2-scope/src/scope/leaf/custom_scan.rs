@@ -143,10 +143,7 @@ pub(crate) unsafe fn f2s_pg_state_op(
                 tr.rcx,
             ])
             .ss_arr([SIFT_BUDGET_WORK_MEM, 1, 1]);
-        let st1 = unsafe { call_a(A_MEM_TRACKER, &mut mi, err) };
-        if st1 != SiftStatus::Ok {
-            return st1;
-        }
+        crate::try_status!(unsafe { call_a(A_MEM_TRACKER, &mut mi, err) });
         tr.mt_init = true;
     }
     SiftStatus::Ok
@@ -200,10 +197,7 @@ pub(crate) unsafe fn f2s_pg_merge_op(
             ptr::null_mut(),
             c"sift scope merge".as_ptr().cast_mut().cast(),
         ]);
-        let st = unsafe { call_a(A_MCXT_CREATE, &mut c1, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { call_a(A_MCXT_CREATE, &mut c1, err) });
         let cx: *mut HostMemCtx = c1.p[0].cast();
         let m: *mut F2sMergePgCtx =
             unsafe { pg_mcxt_alloc(cx, size_of::<F2sMergePgCtx>(), 0, true, err) }.cast();
@@ -214,10 +208,7 @@ pub(crate) unsafe fn f2s_pg_merge_op(
             cx.cast(),
             c"sift scope buffered rows".as_ptr().cast_mut().cast(),
         ]);
-        let st = unsafe { call_a(A_MCXT_CREATE, &mut c2, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { call_a(A_MCXT_CREATE, &mut c2, err) });
         let mut mb = F2AggLeafArgs::default()
             .ws_arr([6])
             .ss_arr([SIFT_BUDGET_WORK_MEM, 1, 2]);
@@ -231,15 +222,9 @@ pub(crate) unsafe fn f2s_pg_merge_op(
         }
         if flag {
             let mut tc = F2AggLeafArgs::default().ws_arr([6, key_type]);
-            let st = unsafe { call_a(A_TYPE_OP, &mut tc, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { call_a(A_TYPE_OP, &mut tc, err) });
             let mut ti = F2AggLeafArgs::default().ws_arr([3, key_type]);
-            let st = unsafe { call_a(A_TYPE_OP, &mut ti, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { call_a(A_TYPE_OP, &mut ti, err) });
             unsafe {
                 (*m).compare = tc.p[0];
                 (*m).key_lt = tc.w[0];
@@ -329,7 +314,7 @@ pub(crate) unsafe fn f2s_pg_merge_op(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f2s_pg_merge_sort_io(
-    ptr_in: *mut c_void,
+    ptr_in: *mut F2sMergePgCtx,
     is_put: bool,
     has_key: bool,
     key_io: *mut Datum,
@@ -339,7 +324,7 @@ pub(crate) unsafe fn f2s_pg_merge_sort_io(
     got_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mc = unsafe { &*ptr_in.cast::<F2sMergePgCtx>() };
+    let mc = unsafe { &*ptr_in };
     if is_put {
         let plen = unsafe { *pay_len_io };
         let b = unsafe { pg_mcxt_alloc(mc.cx, 4 + plen, 0, false, err) };
@@ -411,10 +396,7 @@ pub(crate) unsafe fn f2s_pg_merge_sort_io(
         let mut g3 = F2AggLeafArgs::default();
         g3.u[0] = pay_val;
         let mut dt = F2AggLeafArgs::ws(3, 0).us_arr([g3.u[0]]);
-        let st = unsafe { call_a(A_DATUM_OP, &mut dt, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { call_a(A_DATUM_OP, &mut dt, err) });
         unsafe {
             *pay_io = dt.p[0].cast();
             *pay_len_io = dt.w[0] as usize;

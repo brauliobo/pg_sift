@@ -66,10 +66,7 @@ unsafe fn open_checked_sec(
     }
     let mut ok = false;
     // SAFETY: validates section header/layout.
-    let st = unsafe { check_fn(dst, &mut ok, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe { check_fn(dst, &mut ok, err) })?;
     Ok(ok)
 }
 

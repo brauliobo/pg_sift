@@ -156,7 +156,7 @@ impl RoutePartCur {
             self.id_buf_lo = idx;
             self.id_buf_n = (ROUTE_CUR_BATCH as u32).min(self.v.h.nentities - idx);
             // SAFETY: reads batch of entity ids.
-            let st = unsafe {
+            crate::check_status(unsafe {
                 sift_f2a_bytes_read(
                     self.v.s.cast::<c_void>(),
                     self.v.ids + u64::from(idx) * 8,
@@ -164,10 +164,7 @@ impl RoutePartCur {
                     self.id_buf.as_mut_ptr().cast::<c_void>(),
                     err,
                 )
-            };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            })?;
         }
         Ok(self.id_buf[(idx - self.id_buf_lo) as usize])
     }
@@ -415,10 +412,7 @@ unsafe fn kway_next(
     while !heap.is_empty() && part_rec_cmp(&curs[heap[0]].cur, &best) == Ordering::Equal {
         let s = heap[0];
         // SAFETY: advances cursor `s`.
-        let st = unsafe { curs[s].next(err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(unsafe { curs[s].next(err) })?;
         if curs[s].valid {
             rheap_sift_down(heap, 0, curs);
         } else {

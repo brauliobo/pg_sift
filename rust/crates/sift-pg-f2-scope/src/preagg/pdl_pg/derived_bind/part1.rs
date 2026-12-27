@@ -228,10 +228,7 @@ pub(super) fn derived_set_options_rs(
     index: *mut c_void,
     cmds: *const c_void,
 ) -> Result<(), SiftError> {
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = 2;
-    a.p[0] = index;
-    a.p[1] = cmds.cast_mut();
+    let mut a = SiftPdlArgs::new(&[index, cmds.cast_mut()], &[], &[2]);
     leaf_a(5, &mut a)
 }
 
@@ -552,10 +549,7 @@ pub unsafe extern "C" fn sift_derived_bind(heap: *mut c_void, index: *mut c_void
     out
 }
 
-pub(crate) unsafe extern "C" fn sift_derived_base_quarantined(
-    heap: *mut c_void,
-    index: *mut c_void,
-) -> bool {
+pub(crate) unsafe fn sift_derived_base_quarantined(heap: *mut c_void, index: *mut c_void) -> bool {
     pg_call_val(|| {
         let oid = derived_base_oid_rs(heap, rel_oid(index))?;
         if oid == 0 || oid == rel_oid(heap) {

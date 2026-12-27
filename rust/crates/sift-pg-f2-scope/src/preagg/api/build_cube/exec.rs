@@ -740,7 +740,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                 } else {
                     sift_derived_list_abort(lookup);
                 }
-                batch_record.link.flags |= sift_derived_list_link_flags(sec.data)
+                batch_record.link.flags |= sift_derived_list_link_flags(sec.data.cast())
                     | if deps_refs {
                         SIFT_DERIVED_LOOKUP_REFS
                     } else {

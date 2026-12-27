@@ -151,15 +151,15 @@ pub(super) unsafe fn copy_cell(
     t: u32,
     typlen: i16,
     typbyval: bool,
-    da: *mut c_void,
+    da: *mut CSiftStrView,
     di: usize,
-    sa: *const c_void,
+    sa: *const CSiftStrView,
     si: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if t == SVEC_STRVIEW {
         // SAFETY: `sa` holds `CSiftStrView`.
-        let mut sv = unsafe { *sa.cast::<CSiftStrView>().add(si) };
+        let mut sv = unsafe { *sa.add(si) };
         if sv.len > 12 {
             let buf = unsafe { u_pg_alloc(cx, ptr::null_mut(), 0, sv.len as usize, 0, false, err) };
             if buf.is_null() {
@@ -172,7 +172,7 @@ pub(super) unsafe fn copy_cell(
             };
             sv = make_str_view(buf.cast::<u8>(), sv.len);
         }
-        unsafe { *da.cast::<CSiftStrView>().add(di) = sv };
+        unsafe { *da.add(di) = sv };
     } else if t == SVEC_DATUM && !typbyval {
         let src_d = unsafe { *sa.cast::<usize>().add(si) };
         let mut dst_d = 0usize;
@@ -729,7 +729,15 @@ pub(crate) unsafe fn eval_expr_on_todo(
                 let code = unsafe { *todo.add(off as usize + i) } as usize;
                 crate::try_status!(unsafe {
                     copy_cell(
-                        dst_cx, vtype, typlen, typbyval, dst_data, code, ovec.data, i, err,
+                        dst_cx,
+                        vtype,
+                        typlen,
+                        typbyval,
+                        dst_data.cast(),
+                        code,
+                        ovec.data.cast(),
+                        i,
+                        err,
                     )
                 });
                 unsafe { *dst_valid.add(code >> 6) |= 1u64 << (code & 63) };

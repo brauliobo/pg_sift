@@ -92,7 +92,7 @@ unsafe fn find_overlay_ord(
     let mut dord = u32::MAX;
     let mut ov: *const SiftScopeL2RootC = ptr::null();
     // SAFETY: checks delta overlay for `base_r.scope_key`.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_rs_f2a_scope_l2_find_ord(
             mr.delta_overlay,
             base_r.scope_key,
@@ -101,10 +101,7 @@ unsafe fn find_overlay_ord(
             &mut ov,
             err,
         )
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     Ok((!ov.is_null()).then_some(dord))
 }
 

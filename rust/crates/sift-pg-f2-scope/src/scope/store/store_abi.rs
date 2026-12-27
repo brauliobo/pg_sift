@@ -97,8 +97,7 @@ pub struct CScopeRefreshes {
     pub merge_peak_bytes: i64,
 }
 
-#[unsafe(no_mangle)]
-pub static sift_f2_scope_refreshes: CStaticCell<CScopeRefreshes> =
+pub(crate) static SIFT_F2_SCOPE_REFRESHES: CStaticCell<CScopeRefreshes> =
     CStaticCell::new(CScopeRefreshes {
         full: 0,
         parts: 0,
@@ -117,13 +116,12 @@ pub static sift_f2_scope_refreshes: CStaticCell<CScopeRefreshes> =
     });
 
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_f2_scope_cas_misses: CStaticCell<i32> = CStaticCell::new(0);
+pub(crate) static SIFT_TEST_F2_SCOPE_CAS_MISSES: CStaticCell<i32> = CStaticCell::new(0);
 
 #[inline]
 pub(crate) fn with_refreshes<R>(f: impl FnOnce(&mut CScopeRefreshes) -> R) -> R {
-    // SAFETY: single-threaded PostgreSQL backend owns `sift_f2_scope_refreshes`.
-    f(unsafe { &mut *sift_f2_scope_refreshes.as_ptr() })
+    // SAFETY: single-threaded PostgreSQL backend owns `SIFT_F2_SCOPE_REFRESHES`.
+    f(unsafe { &mut *SIFT_F2_SCOPE_REFRESHES.as_ptr() })
 }
 
 /// C ABI mirror of `SiftDerivedBase` (32 bytes).

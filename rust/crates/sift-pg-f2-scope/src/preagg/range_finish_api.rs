@@ -21,7 +21,6 @@ use crate::shared::CSecDirEntry;
 use crate::shared::CSecInput;
 use crate::shared::CSiftPart;
 use crate::shared::SiftPartDesc;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::api::CPreaggMergePart;
 use super::api::build_idx::sift_preagg_write_payload;
@@ -368,7 +367,7 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
     let mut wp = SiftWriteRangesPlanC::default();
     // SAFETY: calls Rust planner via `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_plan_write_ranges(
                 info.granularity as u8,
                 link_mode,
@@ -376,7 +375,6 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
                 ranges,
                 n,
                 &mut wp,
-                eb,
             )
         });
     }
@@ -692,7 +690,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
             if record.link.derived_gen == 0
                 && sift_preagg_global_merge(
                     index,
-                    opaque,
+                    opaque.cast(),
                     build.cast(),
                     if incremental { prior } else { ptr::null() },
                     adjusted,

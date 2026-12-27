@@ -5,6 +5,7 @@
 
 mod parallel_build_worker;
 pub use self::parallel_build_worker::*;
+use crate::scope::store::Phase;
 
 pub(super) use core::cell::Cell;
 pub(super) use core::ffi::c_void;
@@ -218,7 +219,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_par_begin(
     let storage = unsafe { &*storage_ptr };
     let cfg = unsafe { &*cfg_ptr };
     let inp = unsafe { &*input };
-    unsafe { sift_pg_w6b_phase_visit(8) };
+    Phase::ParBegin.visit();
     if inp.nparts == 0
         || inp.granules == 0
         || cfg.run.is_null()
@@ -300,7 +301,7 @@ unsafe extern "C" fn write_object_cb(arg: *mut c_void, bytes: *const c_void, len
     let out = unsafe { &mut *arg.cast::<ParOutput>() };
     let before = unsafe { (*out.writer).raw_len };
     unsafe {
-        sift_pg_w6b_phase_visit(9);
+        Phase::WriteObject.visit();
         sift_handoff_write(out.writer.cast(), bytes, len);
         if before / 8192 != (*out.writer).raw_len / 8192 {
             let _ = sift_pg_w6b_mem_used(out.mem);
@@ -630,7 +631,7 @@ pub(super) unsafe fn open_merge_readers(
     np: i32,
     mr: &mut ParMergeReaders,
 ) {
-    unsafe { sift_pg_w6b_phase_visit(10) };
+    Phase::OpenMergeReaders.visit();
     mr.np = np;
     let n = np.max(1) as usize;
     let alloc_zero = |sz: usize| -> *mut c_void {
@@ -692,7 +693,7 @@ pub(super) unsafe fn close_merge_readers(mr: &mut ParMergeReaders) {
 
 unsafe extern "C" fn range_done_cb() {
     unsafe {
-        sift_pg_w6b_phase_visit(11);
+        Phase::RangeDone.visit();
         sift_pg_w6b_progress_unit();
         if RANGE_DONE_PGSTAT.with(Cell::get) {
             sift_pg_w6b_progress_par_incr_part();

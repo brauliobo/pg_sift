@@ -20,7 +20,7 @@ use super::super::stats_test::{
     sift_rs_f2b_telemetry_note, sift_rs_f2b_telemetry_refresh_read,
 };
 use super::super::store_abi::{
-    CScopeStorageFull, sift_f2_scope_refreshes, sift_test_f2_scope_cas_misses,
+    CScopeStorageFull, SIFT_F2_SCOPE_REFRESHES, SIFT_TEST_F2_SCOPE_CAS_MISSES,
 };
 use super::super::test_rt::{
     sift_rs_f2b_test_digest, sift_rs_f2b_test_meta_linear, sift_rs_f2b_test_v3_info,
@@ -52,8 +52,7 @@ pub struct CScopeProjEmTestStats {
     pub em_slot_cache_hits: i64,
 }
 
-#[unsafe(no_mangle)]
-pub static sift_f2_scope_last_build: CStaticCell<CScopeBuildStatsIn> =
+pub(crate) static SIFT_F2_SCOPE_LAST_BUILD: CStaticCell<CScopeBuildStatsIn> =
     CStaticCell::new(CScopeBuildStatsIn {
         granules: 0,
         skipped: 0,
@@ -96,11 +95,11 @@ pub(crate) unsafe fn sift_pg_w6a_md5_hex(
     hex_out: *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 2;
-    a.p[0] = data.cast_mut().cast();
-    a.p[1] = hex_out.cast();
-    a.u[1] = len as u64;
+    let mut a = F2ScopeArgs::new(
+        &[data.cast_mut().cast(), hex_out.cast()],
+        &[2, len as u64],
+        &[],
+    );
     unsafe { pg_t(2, &mut a, err) }
 }
 
@@ -111,9 +110,9 @@ pub unsafe extern "C" fn sift_rs_f2b_scope_note(mode: *const c_char, built: bool
     let mut dp = 0i32;
     let mut dc = 0i32;
     unsafe {
-        let last = sift_f2_scope_last_build.as_ptr();
+        let last = SIFT_F2_SCOPE_LAST_BUILD.as_ptr();
         sift_rs_f2b_telemetry_note(mode, built, last, &mut df, &mut dp, &mut dc);
-        let r = &mut *sift_f2_scope_refreshes.as_ptr();
+        let r = &mut *SIFT_F2_SCOPE_REFRESHES.as_ptr();
         if df > 0 {
             r.full += df;
         }
@@ -130,26 +129,17 @@ pub unsafe extern "C" fn sift_rs_f2b_scope_note(mode: *const c_char, built: bool
 /* ---- Test SQL Arg / Datum Helpers (zero live Drop across pg_rs_call) ---- */
 
 pub(super) unsafe fn arg_u64(fcinfo: *mut c_void, sub: u64, idx: i32) -> u64 {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = sub;
-    a.p[0] = fcinfo;
-    a.i[0] = i64::from(idx);
+    let mut a = F2ScopeArgs::new(&[fcinfo], &[sub], &[i64::from(idx)]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(0, &mut a, eb)) };
     a.u[1]
 }
 pub(super) unsafe fn arg_i64(fcinfo: *mut c_void, sub: u64, idx: i32) -> i64 {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = sub;
-    a.p[0] = fcinfo;
-    a.i[0] = i64::from(idx);
+    let mut a = F2ScopeArgs::new(&[fcinfo], &[sub], &[i64::from(idx)]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(0, &mut a, eb)) };
     a.i[1]
 }
 pub(super) unsafe fn arg_cstr(fcinfo: *mut c_void, idx: i32) -> *mut c_char {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 6;
-    a.p[0] = fcinfo;
-    a.i[0] = i64::from(idx);
+    let mut a = F2ScopeArgs::new(&[fcinfo], &[6], &[i64::from(idx)]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(0, &mut a, eb)) };
     a.p[1].cast()
 }
@@ -161,21 +151,12 @@ pub(super) unsafe fn datum_op(
     u1: u64,
     i0: i64,
 ) -> usize {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = sub;
-    a.p[0] = fcinfo;
-    a.p[1] = p1.cast_mut();
-    a.p[2] = p2.cast_mut();
-    a.u[1] = u1;
-    a.i[0] = i0;
+    let mut a = F2ScopeArgs::new(&[fcinfo, p1.cast_mut(), p2.cast_mut()], &[sub, u1], &[i0]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(1, &mut a, eb)) };
     a.u[2] as usize
 }
 pub(super) unsafe fn raise_err(code: i32, msg: *const c_char) -> ! {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 14;
-    a.i[0] = i64::from(code);
-    a.p[0] = msg.cast_mut().cast();
+    let mut a = F2ScopeArgs::new(&[msg.cast_mut().cast()], &[14], &[i64::from(code)]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut a, eb)) };
     unreachable!()
 }
@@ -191,16 +172,11 @@ pub(super) unsafe fn return_reset_stats_row<T>(
 }
 
 unsafe fn open_rel_and_heap(fcinfo: *mut c_void, lock: u64) -> (*mut c_void, *mut c_void) {
-    let mut oa = F2ScopeArgs::default();
-    oa.u[0] = 8;
-    oa.u[1] = lock;
-    oa.p[0] = fcinfo;
+    let mut oa = F2ScopeArgs::new(&[fcinfo], &[8, lock], &[]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut oa, eb)) };
     let rel = oa.p[1];
     let hoid = unsafe { pg_q_p(20, 17, rel) as u32 };
-    let mut ha = F2ScopeArgs::default();
-    ha.u[0] = 5;
-    ha.u[1] = u64::from(hoid);
+    let mut ha = F2ScopeArgs::new(&[], &[5, u64::from(hoid)], &[]);
     unsafe { pg_rs_call(rel, |eb| pg_t(2, &mut ha, eb)) };
     (rel, ha.p[0])
 }
@@ -214,31 +190,23 @@ pub(super) unsafe fn return_i64_row(fcinfo: *mut c_void, vals: &[i64]) -> usize 
     unsafe { datum_op(fcinfo, 8, v.as_ptr().cast(), n.as_ptr().cast(), 0, 0) }
 }
 pub(super) unsafe fn rel_must_exist(oid: u32) -> u32 {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 3;
-    a.u[1] = u64::from(oid);
+    let mut a = F2ScopeArgs::new(&[], &[3, u64::from(oid)], &[]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut a, eb)) };
     a.u[2] as u32
 }
 pub(super) unsafe fn active_snap() -> *mut c_void {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 11;
+    let mut a = F2ScopeArgs::new(&[], &[11], &[]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut a, eb)) };
     a.p[0]
 }
 pub(super) unsafe fn test_scoped_relid(relid: u32) -> u32 {
-    let mut ca = F2ScopeArgs::default();
-    ca.u[0] = 7;
+    let mut ca = F2ScopeArgs::new(&[], &[7], &[]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_b(1, &mut ca, eb)) };
-    let mut ra = F2ScopeArgs::default();
-    ra.u[0] = 2;
-    ra.u[1] = u64::from(relid);
+    let mut ra = F2ScopeArgs::new(&[], &[2, u64::from(relid)], &[]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_b(1, &mut ra, eb)) };
     let am = ra.u[2] as u32;
     if am != ca.u[3] as u32 && am != ca.u[4] as u32 {
-        let mut na = F2ScopeArgs::default();
-        na.u[0] = 12;
-        na.u[1] = u64::from(relid);
+        let mut na = F2ScopeArgs::new(&[], &[12, u64::from(relid)], &[]);
         unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut na, eb)) };
         let rname = if na.p[0].is_null() {
             "?"
@@ -259,9 +227,7 @@ pub(super) unsafe fn test_scoped_relid(relid: u32) -> u32 {
 pub(super) unsafe fn test_open_scoped_rel(fcinfo: *mut c_void) -> *mut c_void {
     let oid = unsafe { arg_u64(fcinfo, 5, 0) as u32 };
     let _ = unsafe { test_scoped_relid(rel_must_exist(oid)) };
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 9;
-    a.p[0] = fcinfo;
+    let mut a = F2ScopeArgs::new(&[fcinfo], &[9], &[]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut a, eb)) };
     a.p[1]
 }
@@ -277,21 +243,14 @@ pub(super) unsafe fn err_no_summary(rel: *mut c_void, ord: i32) -> ! {
     unsafe { raise_err(ERRCODE_NO_DATA_FOUND, buf.as_ptr().cast()) };
 }
 pub(super) unsafe fn test_scope_refresh_do(relid: u32, force: bool) -> i32 {
-    let mut ha = F2ScopeArgs::default();
-    ha.u[0] = 4;
-    ha.u[1] = u64::from(relid);
-    ha.u[2] = 1;
+    let mut ha = F2ScopeArgs::new(&[], &[4, u64::from(relid), 1], &[]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut ha, eb)) };
     let heapoid = ha.u[2] as u32;
     if heapoid != 0 {
-        let mut la = F2ScopeArgs::default();
-        la.u[0] = 6;
-        la.u[1] = u64::from(heapoid);
+        let mut la = F2ScopeArgs::new(&[], &[6, u64::from(heapoid)], &[]);
         unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut la, eb)) };
     }
-    let mut oa = F2ScopeArgs::default();
-    oa.u[0] = 7;
-    oa.u[1] = u64::from(relid);
+    let mut oa = F2ScopeArgs::new(&[], &[7, u64::from(relid)], &[]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut oa, eb)) };
     let rel = oa.p[0];
     let n = if force {
@@ -329,7 +288,7 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut c_void, which: i32) -
             }
         }
         3 => {
-            let r = unsafe { &*sift_f2_scope_refreshes.as_ptr() };
+            let r = unsafe { &*SIFT_F2_SCOPE_REFRESHES.as_ptr() };
             let cur_base = [r.full, r.parts, r.dirty, r.combined];
             let mut s = [0i64; 18];
             let mut base = [0i32; 4];
@@ -400,33 +359,21 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut c_void, which: i32) -
         5 => {
             let oid = unsafe { rel_must_exist(arg_u64(fcinfo, 5, 0) as u32) };
             let part_id = unsafe { arg_i64(fcinfo, 4, 1) as u64 };
-            let mut oa = F2ScopeArgs::default();
-            oa.u[0] = 8;
-            oa.u[1] = u64::from(oid);
+            let mut oa = F2ScopeArgs::new(&[], &[8, u64::from(oid)], &[]);
             unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_b(0, &mut oa, eb)) };
             let rel = oa.p[0];
             let dropped =
                 unsafe { super::super::bridge_rt::sift_f2s_bridge_drop_part(rel, part_id) };
-            let mut cl = F2ScopeArgs::default();
-            cl.u[0] = 1;
-            cl.u[1] = 1;
-            cl.p[0] = rel;
+            let mut cl = F2ScopeArgs::new(&[rel], &[1, 1], &[]);
             let _ = unsafe { pg_q(25, &mut cl) };
             dropped as u32 as usize
         }
         6 => {
-            let mut oa = F2ScopeArgs::default();
-            oa.u[0] = 8;
-            oa.u[1] = 1;
-            oa.p[0] = fcinfo;
+            let mut oa = F2ScopeArgs::new(&[fcinfo], &[8, 1], &[]);
             unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut oa, eb)) };
             let rel = oa.p[1];
             let part_id = unsafe { arg_i64(fcinfo, 4, 1) as u64 };
-            let mut ca = F2ScopeArgs::default();
-            ca.u[0] = 13;
-            ca.p[0] = fcinfo;
-            ca.p[1] = rel;
-            ca.u[1] = part_id;
+            let mut ca = F2ScopeArgs::new(&[fcinfo, rel], &[13, part_id], &[]);
             unsafe { pg_rs_call(rel, |eb| pg_t(2, &mut ca, eb)) };
             usize::from(ca.u[2] != 0)
         }
@@ -495,17 +442,14 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut c_void, which: i32) -
         21 => {
             let oid = unsafe { test_scoped_relid(rel_must_exist(arg_u64(fcinfo, 5, 0) as u32)) };
             let misses = unsafe { arg_i64(fcinfo, 3, 1) as i32 };
-            let cm = sift_test_f2_scope_cas_misses.as_ptr();
+            let cm = SIFT_TEST_F2_SCOPE_CAS_MISSES.as_ptr();
             unsafe { *cm = misses };
             let mut n = 0i32;
             let mut eb = SiftErrBuf::zeroed();
             let st = unsafe {
-                host_try_copy(
-                    || {
-                        n = test_scope_refresh_do(oid, true);
-                    },
-                    &mut eb,
-                )
+                host_try_copy(&mut eb, || {
+                    n = test_scope_refresh_do(oid, true);
+                })
             };
             let rem = unsafe { *cm };
             unsafe { *cm = 0 };
@@ -533,11 +477,11 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut c_void, which: i32) -
         22 => {
             let (rel, heap) = unsafe { open_rel_and_heap(fcinfo, 2) };
             unsafe {
-                (*sift_f2_scope_refreshes.as_ptr()).par_workers = 0;
+                (*SIFT_F2_SCOPE_REFRESHES.as_ptr()).par_workers = 0;
                 super::super::build_rt::sift_f2_scope_build(heap, rel, 0);
                 sift_pg_w4_table_close_nolock(heap);
                 sift_pg_w4_index_close_nolock(rel);
-                (*sift_f2_scope_refreshes.as_ptr()).par_workers as u32 as usize
+                (*SIFT_F2_SCOPE_REFRESHES.as_ptr()).par_workers as u32 as usize
             }
         }
         23 => {
@@ -604,8 +548,7 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut c_void, which: i32) -
             if nparts <= 0 || nparts > 65536 {
                 unsafe { raise_err(TEST_INTERNAL_ERROR, c"nparts out of range".as_ptr()) };
             }
-            let mut cur = F2ScopeArgs::default();
-            cur.u[0] = 18;
+            let mut cur = F2ScopeArgs::new(&[], &[18], &[]);
             let cur_cx = unsafe {
                 pg_q(1, &mut cur);
                 cur.p[0]
@@ -624,7 +567,7 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut c_void, which: i32) -
             }
             let old = unsafe { sift_pg_mcxt_switch(cx) };
             let mut ok = true;
-            let steps_ptr = super::super::slot_rt::sift_f2s_meta_probe_steps.as_ptr();
+            let steps_ptr = super::super::slot_rt::SIFT_F2S_META_PROBE_STEPS.as_ptr();
             unsafe {
                 *steps_ptr = 0;
                 sift_rs_f2b_test_meta_linear(cx, active_snap(), nparts, &mut ok);
@@ -633,9 +576,7 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut c_void, which: i32) -
             let n = [false; 2];
             unsafe {
                 let _ = sift_pg_mcxt_switch(old);
-                let mut da = F2ScopeArgs::default();
-                da.u[0] = 5;
-                da.p[0] = cx;
+                let mut da = F2ScopeArgs::new(&[cx], &[5], &[]);
                 pg_rs_call(ptr::null_mut(), |eb| pg_a(10, &mut da, eb));
                 datum_op(fcinfo, 6, v.as_ptr().cast(), n.as_ptr().cast(), 0, 0)
             }
@@ -647,30 +588,25 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut c_void, which: i32) -
 pub(super) unsafe fn test_v3_info(fcinfo: *mut c_void) -> usize {
     let oid = unsafe { rel_must_exist(arg_u64(fcinfo, 5, 0) as u32) };
     let ord = unsafe { arg_i64(fcinfo, 3, 1) as i32 };
-    let mut oa = F2ScopeArgs::default();
-    oa.u[0] = 8;
-    oa.u[1] = u64::from(oid);
+    let mut oa = F2ScopeArgs::new(&[], &[8, u64::from(oid)], &[]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_b(0, &mut oa, eb)) };
     let rel = oa.p[0];
     let mut meta: SiftScopeMetaC = unsafe { core::mem::zeroed() };
     let opened = if unsafe { sift_pg_w5b_rel_is_scope_am(rel) } {
         let hoid = unsafe { pg_q_p(20, 17, rel) as u32 };
-        let mut ha = F2ScopeArgs::default();
-        ha.u[0] = 3;
-        ha.u[1] = u64::from(hoid);
+        let mut ha = F2ScopeArgs::new(&[], &[3, u64::from(hoid)], &[]);
         unsafe { pg_rs_call(rel, |eb| pg_b(0, &mut ha, eb)) };
         let heap = ha.p[0];
-        let mut ba = F2ScopeArgs::default();
-        ba.u[0] = 3;
-        ba.p[0] = heap;
-        ba.u[1] = u64::from(unsafe { sift_pg_rel_oid(rel) });
+        let mut ba = F2ScopeArgs::new(
+            &[heap],
+            &[3, u64::from(unsafe { sift_pg_rel_oid(rel) })],
+            &[],
+        );
         unsafe { pg_rs_call(rel, |eb| pg_b(1, &mut ba, eb)) };
         let base_oid = ba.u[2] as u32;
         let mut op = false;
         if base_oid != 0 {
-            let mut boa = F2ScopeArgs::default();
-            boa.u[0] = 8;
-            boa.u[1] = u64::from(base_oid);
+            let mut boa = F2ScopeArgs::new(&[], &[8, u64::from(base_oid)], &[]);
             unsafe { pg_rs_call(rel, |eb| pg_b(0, &mut boa, eb)) };
             let base = boa.p[0];
             let stg = CScopeStorageFull {
@@ -688,25 +624,17 @@ pub(super) unsafe fn test_v3_info(fcinfo: *mut c_void) -> usize {
                     0,
                 )
             };
-            let mut cl = F2ScopeArgs::default();
-            cl.u[0] = 1;
-            cl.u[1] = 1;
-            cl.p[0] = base;
+            let mut cl = F2ScopeArgs::new(&[base], &[1, 1], &[]);
             let _ = unsafe { pg_q(25, &mut cl) };
         }
-        let mut clh = F2ScopeArgs::default();
-        clh.u[1] = 1;
-        clh.p[0] = heap;
+        let mut clh = F2ScopeArgs::new(&[heap], &[0, 1], &[]);
         let _ = unsafe { pg_q(25, &mut clh) };
         op
     } else {
         unsafe { super::super::cur_rt::sift_f2s_object(rel, ord, &mut meta, 0) }
     };
     if !opened {
-        let mut cl = F2ScopeArgs::default();
-        cl.u[0] = 1;
-        cl.u[1] = 1;
-        cl.p[0] = rel;
+        let mut cl = F2ScopeArgs::new(&[rel], &[1, 1], &[]);
         let _ = unsafe { pg_q(25, &mut cl) };
         unsafe { err_no_summary(rel, ord) };
     }
@@ -731,10 +659,7 @@ pub(super) unsafe fn test_v3_info(fcinfo: *mut c_void) -> usize {
     let res = unsafe { datum_op(fcinfo, 8, v.as_ptr().cast(), nulls.as_ptr().cast(), 0, 0) };
     unsafe {
         sift_scope_meta_close(&mut meta);
-        let mut cl = F2ScopeArgs::default();
-        cl.u[0] = 1;
-        cl.u[1] = 1;
-        cl.p[0] = rel;
+        let mut cl = F2ScopeArgs::new(&[rel], &[1, 1], &[]);
         let _ = pg_q(25, &mut cl);
     }
     res

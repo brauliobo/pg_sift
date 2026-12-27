@@ -10,7 +10,7 @@ unsafe fn spec_row_delta_info(
     // SAFETY: reads spec row-delta fields.
     unsafe {
         sift_f2a_spec_row_delta_info(
-            spec,
+            spec.cast(),
             &mut spec_shape,
             &mut bin_cut,
             &mut taken_src,
@@ -98,10 +98,10 @@ unsafe fn finish_patch_plan(
     }
     if status.is_ok() && ok {
         // SAFETY: finishes partition contributions.
-        status = unsafe { sift_rs_f2a_psub_finish(psub, gone, l2, p, &mut ok, err) };
+        status = unsafe { sift_rs_f2a_psub_finish(psub.cast(), gone, l2, p, &mut ok, err) };
     }
     // SAFETY: frees partition subtract context.
-    unsafe { sift_psub_free(psub) };
+    unsafe { sift_psub_free(psub.cast()) };
     let keep = status.is_ok() && ok;
     // SAFETY: cleans up `dl`.
     unsafe { dl.free_all(keep) };
@@ -156,7 +156,7 @@ unsafe fn finish_patch_plan(
     // SAFETY: allocates sentinel 1-element mask (matches C `palloc(sizeof(uint32))`).
     pr.mask = unsafe { palloc(size_of::<u32>(), false) }.cast::<u32>();
     // SAFETY: updates testing counter on `job`.
-    unsafe { sift_f2a_refresh_job_row_delta_update(job, u64::from(hit_granules), false, 0) };
+    unsafe { sift_f2a_refresh_job_row_delta_update(job.cast(), u64::from(hit_granules), false, 0) };
     Ok(true)
 }
 
@@ -165,7 +165,7 @@ unsafe fn finish_patch_plan(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_take_rows(
+pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
     old: *const SiftScopeMetaC,
     spec: *const c_void,
     pm: *const SiftScopePairMapC,
@@ -203,7 +203,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_take_rows(
         with_l2_and_psub(old, p, err, |l2, psub| {
             let mut sub_granules: *mut u64 = ptr::null_mut();
             let mut new_l0_slices = 0u32;
-            sift_f2a_refresh_job_row_delta_info(job, &mut sub_granules, &mut new_l0_slices);
+            sift_f2a_refresh_job_row_delta_info(job.cast(), &mut sub_granules, &mut new_l0_slices);
 
             let mut dl = Delta {
                 spec_shape,
@@ -222,7 +222,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_take_rows(
                 sub_granules,
             };
             if let Err(st) = dl.delta_part(0, err) {
-                sift_psub_free(psub);
+                sift_psub_free(psub.cast());
                 sift_scope_sub_state_free(l2);
                 return st;
             }
@@ -583,7 +583,7 @@ unsafe fn patch_mem_node(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_patch_membership(
+pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
     old: *const SiftScopeMetaC,
     spec: *const c_void,
     pm: *const SiftScopePairMapC,
@@ -606,7 +606,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_patch_membership(
     let mut has_rows_cb = false;
     let mut has_cube_cb = false;
     // SAFETY: checks `src->rows`.
-    unsafe { sift_f2a_gran_source_caps(src, &mut has_rows_cb, &mut has_cube_cb) };
+    unsafe { sift_f2a_gran_source_caps(src.cast(), &mut has_rows_cb, &mut has_cube_cb) };
     if dr.rows_only
         || dr.nmembers == 0
         || pr.old.is_null()
@@ -633,7 +633,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_patch_membership(
             let (spec_shape, bin_cut, taken_src, moves) = spec_row_delta_info(spec);
             let mut sub_granules: *mut u64 = ptr::null_mut();
             let mut cur_new_l0 = 0u32;
-            sift_f2a_refresh_job_row_delta_info(job, &mut sub_granules, &mut cur_new_l0);
+            sift_f2a_refresh_job_row_delta_info(job.cast(), &mut sub_granules, &mut cur_new_l0);
             let mut next_new_sid = oldr.hdr.nl0_slices + cur_new_l0;
 
             let mut dl = Delta {
@@ -689,7 +689,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_patch_membership(
             ) {
                 Ok(true) => {
                     sift_f2a_refresh_job_row_delta_update(
-                        job,
+                        job.cast(),
                         0,
                         true,
                         next_new_sid - oldr.hdr.nl0_slices,

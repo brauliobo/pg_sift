@@ -13,7 +13,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::f2::preagg::derived_abi::{SiftDerivedLedger, SiftDerivedRecord};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::INVALID_BLOCK_NUMBER;
 use super::cfg_hooks::{sift_rs_f2b_cow_dir_any_moved, sift_rs_f2b_cow_dir_patch_headers};
@@ -62,7 +61,7 @@ unsafe extern "C" fn rw_cb(a: *mut c_void) {
     let w = unsafe { &*a.cast::<RWrArg>() };
     let mut rf = CSiftManifestScopeRef::default();
     unsafe {
-        pg_rs_call(w.ix, |eb| {
+        crate::pg_status(w.ix, |eb| {
             sift_rs_f2b_write_sections(
                 w.ix,
                 0,
@@ -124,10 +123,7 @@ pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
     let mut has_cow = false;
     for i in 0..prev.n {
         let mut r: SiftDerivedRecord = unsafe { core::mem::zeroed() };
-        let st = unsafe { sift_pg_derived_get(prev, i, &mut r, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { sift_pg_derived_get(prev, i, &mut r, err) });
         if r.link.derived_gen != 0 {
             let mut pt: *mut c_void = ptr::null_mut();
             let st =
@@ -183,16 +179,9 @@ unsafe fn relocate_tail_in_cx(
     let mut recs =
         vec![unsafe { core::mem::zeroed::<SiftDerivedRecord>() }; prev.n.max(0) as usize];
     for (i, r) in recs.iter_mut().enumerate() {
-        let st = unsafe { sift_pg_derived_get(prev, i as i32, r, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { sift_pg_derived_get(prev, i as i32, r, err) });
     }
-    nx.records = if recs.is_empty() {
-        ptr::null_mut()
-    } else {
-        recs.as_mut_ptr()
-    };
+    nx.records = crate::nullable_mut(&mut recs);
     nx.input = ptr::null_mut();
     let mut ch: Vec<CMove> = Vec::new();
     let mut seen: HashSet<u64> = HashSet::with_capacity(32);
@@ -204,12 +193,9 @@ unsafe fn relocate_tail_in_cx(
             continue;
         }
         let mut rt_ptr: *mut c_void = ptr::null_mut();
-        let st = unsafe {
+        crate::try_status!(unsafe {
             sift_pg_part_open_desc(ix, (&raw const rec.part).cast(), 0, &mut rt_ptr, err)
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        });
         let rt = unsafe { &*rt_ptr.cast::<CSiftPart>() };
         if unsafe { sift_pg_part_section(rt_ptr, SEC_SCOPE_COW_DIR) }.is_null() {
             if seen.insert(rt.hdr.part_gen) {
@@ -220,10 +206,9 @@ unsafe fn relocate_tail_in_cx(
         } else {
             let hdr_sec = unsafe { sift_pg_part_section(rt_ptr, SEC_SCOPE_HDR) };
             let mut dir_ptr: *const CScopeCowDir = ptr::null();
-            let st = unsafe { sift_rs_f2b_cow_open(ix, rt_ptr, hdr_sec.cast(), &mut dir_ptr, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe {
+                sift_rs_f2b_cow_open(ix, rt_ptr, hdr_sec.cast(), &mut dir_ptr, err)
+            });
             let dir_n = unsafe { (*dir_ptr).n } as usize;
             let spans =
                 unsafe { slice::from_raw_parts(dir_ptr.add(1).cast::<CScopeCowSpan>(), dir_n) };
@@ -233,12 +218,9 @@ unsafe fn relocate_tail_in_cx(
                 }
                 if sp.header_blk != INVALID_BLOCK_NUMBER && seen.insert(sp.part_gen) {
                     let mut cp: *mut c_void = ptr::null_mut();
-                    let st = unsafe {
+                    crate::try_status!(unsafe {
                         sift_pg_part_open(ix, sp.header_blk, sp.part_gen, 0, &mut cp, err)
-                    };
-                    if st != SiftStatus::Ok {
-                        return st;
-                    }
+                    });
                     ok_cut = collect_chunk(cp, sg, hw, &mut cut, &mut ch);
                 }
             }
@@ -308,12 +290,9 @@ unsafe fn relocate_tail_exec(
             continue;
         }
         let mut rt_ptr: *mut c_void = ptr::null_mut();
-        let st = unsafe {
+        crate::try_status!(unsafe {
             sift_pg_part_open_desc(ix, (&raw const rec.part).cast(), 0, &mut rt_ptr, err)
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        });
         let mut rpw = 0u64;
         if unsafe { sift_pg_part_section(rt_ptr, SEC_SCOPE_COW_DIR) }.is_null()
             || !unsafe { sift_pg_derived_part_touches_tail(rt_ptr, cut, &mut rpw) }
@@ -323,10 +302,9 @@ unsafe fn relocate_tail_exec(
         any = true;
         let hdr_sec = unsafe { sift_pg_part_section(rt_ptr, SEC_SCOPE_HDR) };
         let mut dir_ptr: *const CScopeCowDir = ptr::null();
-        let st = unsafe { sift_rs_f2b_cow_open(ix, rt_ptr, hdr_sec.cast(), &mut dir_ptr, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe {
+            sift_rs_f2b_cow_open(ix, rt_ptr, hdr_sec.cast(), &mut dir_ptr, err)
+        });
         let dir_n = unsafe { (*dir_ptr).n } as usize;
         let spans = unsafe { slice::from_raw_parts(dir_ptr.add(1).cast::<CScopeCowSpan>(), dir_n) };
         let sgens: Vec<u64> = spans.iter().map(|s| s.part_gen).collect();
@@ -358,25 +336,18 @@ unsafe fn relocate_tail_exec(
     if wd > 0 {
         let mx = wd.min(SIFT_TAIL_MAX_PIECES) as usize;
         to.resize(mx, CSiftExtent::default());
-        let st = unsafe {
+        crate::try_status!(unsafe {
             sift_pg_fsm_alloc_below(ix, wd, cut, to.as_mut_ptr(), mx as i32, &mut nto, err)
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        });
         if nto > 0 {
-            let st = unsafe { sift_pg_uncommitted_track_extents(guard, to.as_ptr(), nto, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe {
+                sift_pg_uncommitted_track_extents(guard, to.as_ptr(), nto, err)
+            });
         }
     }
     let mut meta_ok = false;
     if wd == 0 || nto > 0 {
-        let st = unsafe { sift_pg_fsm_move_meta_below(ix, cut, wm, &mut meta_ok, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { sift_pg_fsm_move_meta_below(ix, cut, wm, &mut meta_ok, err) });
     }
     if !meta_ok {
         if nto > 0 {
@@ -392,7 +363,7 @@ unsafe fn relocate_tail_exec(
         let pw = unsafe { sift_pg_tail_blocks_from(part.extents, part.hdr.total_extents, cut) };
         let mut pt: *mut CSiftExtent = ptr::null_mut();
         let mut pn = 0i32;
-        let st = unsafe {
+        crate::try_status!(unsafe {
             sift_pg_derived_tail_take_extents(
                 to.as_ptr(),
                 nto,
@@ -403,10 +374,7 @@ unsafe fn relocate_tail_exec(
                 &mut pn,
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        });
         let st =
             unsafe { sift_pg_part_move_tail_guarded(ix, c.p, cut, pt, pn, guard, &mut c.mv, err) };
         if st != SiftStatus::Ok {
@@ -441,10 +409,9 @@ unsafe fn relocate_tail_exec(
         }
         let hdr_sec = unsafe { sift_pg_part_section(rt_ptr, SEC_SCOPE_HDR) };
         let mut od_ptr: *const CScopeCowDir = ptr::null();
-        let st = unsafe { sift_rs_f2b_cow_open(ix, rt_ptr, hdr_sec.cast(), &mut od_ptr, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe {
+            sift_rs_f2b_cow_open(ix, rt_ptr, hdr_sec.cast(), &mut od_ptr, err)
+        });
         let nd_n = unsafe { (*od_ptr).n } as usize;
         let ds = size_of::<CScopeCowDir>() + nd_n * size_of::<CScopeCowSpan>();
         let nd_raw = unsafe { crate::f2::scope::store::common::host_alloc_cur(ds, false, err) };
@@ -475,32 +442,22 @@ unsafe fn relocate_tail_exec(
         if chg || unsafe { sift_pg_derived_part_touches_tail(rt_ptr, cut, ptr::null_mut()) } {
             let mut hl = 0u64;
             let mut hdata: *mut core::ffi::c_char = ptr::null_mut();
-            let st = unsafe {
+            crate::try_status!(unsafe {
                 sift_pg_part_read_sec(ix, rt_ptr, SEC_SCOPE_HDR, &mut hl, &mut hdata, err)
-            };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            });
             let mut enc_len = 0u64;
             let mut enc_data: *mut c_void = ptr::null_mut();
-            let st = unsafe { sift_rs_f2b_cow_encode(nd, &mut enc_len, &mut enc_data, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe {
+                sift_rs_f2b_cow_encode(nd, &mut enc_len, &mut enc_data, err)
+            });
             let secs = [
                 CSecInput::from_bytes(SEC_SCOPE_HDR, hdata.cast(), hl),
                 CSecInput::from_bytes(SEC_SCOPE_COW_DIR, enc_data, enc_len),
             ];
-            let st = unsafe { sift_pg_derived_ledger_account_part(nx, r, false, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sift_pg_derived_ledger_account_part(nx, r, false, err) });
             let _ = unsafe { sift_fsm_meta_move_set_wrap(pm) };
             let mut ng = 0u64;
-            let st = unsafe { sift_pg_manifest_new_gen(ix, 1, &mut ng, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sift_pg_manifest_new_gen(ix, 1, &mut ng, err) });
             let rt = unsafe { &*rt_ptr.cast::<CSiftPart>() };
             let rw = if unsafe { sift_pg_derived_part_touches_tail(rt_ptr, cut, ptr::null_mut()) } {
                 let tb = unsafe { sift_pg_tail_blocks_from(rt.extents, rt.hdr.total_extents, 0) };
@@ -517,18 +474,12 @@ unsafe fn relocate_tail_exec(
                 nr: rt.hdr.nrows as u32,
                 nd: &mut ndesc,
             };
-            let st = unsafe {
+            crate::try_status!(unsafe {
                 sift_pg_tail_write_below_cut(ix, rw, cut, guard, rw_cb, (&raw mut w).cast(), err)
-            };
-            if st != SiftStatus::Ok {
-                return st;
-            }
-            let st = unsafe {
+            });
+            crate::try_status!(unsafe {
                 sift_pg_uncommitted_track_part_guard(guard, (&raw const ndesc).cast(), err)
-            };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            });
             r.link.derived_gen = ng;
             let _ = unsafe { sift_fsm_meta_move_set_wrap(ix) };
             unsafe {
@@ -538,22 +489,15 @@ unsafe fn relocate_tail_exec(
                     size_of::<CSiftPartDesc>(),
                 );
             }
-            let st = unsafe { sift_pg_derived_ledger_account_part(nx, r, true, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sift_pg_derived_ledger_account_part(nx, r, true, err) });
         }
     }
-    let st = unsafe { sift_pg_derived_ledger_write_below(ix, nx, prev, guard, cut, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe {
+        sift_pg_derived_ledger_write_below(ix, nx, prev, guard, cut, err)
+    });
     let hz = unsafe { sift_pg_read_next_fxid() };
     for c in ch.iter() {
-        let st = unsafe { sift_pg_fsm_release(ix, c.mv.freed, c.mv.nfreed, hz, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { sift_pg_fsm_release(ix, c.mv.freed, c.mv.nfreed, hz, err) });
     }
     *moved_out = true;
     SiftStatus::Ok

@@ -4,12 +4,12 @@
 #![allow(private_interfaces)]
 
 use super::pg_host::{
-    sift_pg_phase_visit_w5b, sift_pg_plan_cache_get, sift_pg_plan_ensure_inputs,
-    sift_pg_w4_table_close_nolock, sift_pg_w4_table_open_fact, sift_pg_w4_xs_fallback,
-    sift_pg_w5b_bms_to_bloom, sift_pg_w5b_deltas_clear_ex, sift_pg_w5b_maint_snap,
-    sift_pg_w5b_refresh_for_edits, sift_pg_w5b_rel_is_scope_am, sift_pg_w5b_scope_changed,
-    sift_pg_w5b_scope_stamp_key_of,
+    sift_pg_plan_cache_get, sift_pg_plan_ensure_inputs, sift_pg_w4_table_close_nolock,
+    sift_pg_w4_table_open_fact, sift_pg_w4_xs_fallback, sift_pg_w5b_bms_to_bloom,
+    sift_pg_w5b_deltas_clear_ex, sift_pg_w5b_maint_snap, sift_pg_w5b_refresh_for_edits,
+    sift_pg_w5b_rel_is_scope_am, sift_pg_w5b_scope_changed, sift_pg_w5b_scope_stamp_key_of,
 };
+use crate::scope::store::Phase;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -157,7 +157,7 @@ pub(super) unsafe fn object_flagged(
 }
 
 /// Replaces `sift_f2s_object` (`src/col/f2/scope/cur.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_object(
+pub(crate) unsafe fn sift_f2s_object(
     rel: *mut c_void,
     ord: i32,
     m: *mut SiftScopeMetaC,
@@ -276,7 +276,7 @@ pub(super) fn cd_att_bit(att: i16) -> u64 {
 }
 
 /// Replaces `sift_f2s_read_bloom` (`src/col/f2/scope/cur.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_read_bloom(
+pub(crate) unsafe fn sift_f2s_read_bloom(
     rel: *mut c_void,
     store_ptr: *const CF2Store,
     sc_ptr: *const CScopeCfgFull,
@@ -325,7 +325,7 @@ pub(crate) unsafe fn sift_f2s_table_deltas_clear(
 }
 
 /// Replaces `sift_f2s_cfg_deltas_clear` (`src/col/f2/scope/cur.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_cfg_deltas_clear(
+pub(crate) unsafe fn sift_f2s_cfg_deltas_clear(
     rel: *mut c_void,
     store: *const CF2Store,
     cfg: *const CScopeCfgFull,
@@ -343,7 +343,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_cfg_deltas_clear(
 }
 
 /// Replaces `sift_f2s_deltas_clear` (`src/col/f2/scope/cur.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_deltas_clear(
+pub(crate) unsafe fn sift_f2s_deltas_clear(
     rel: *mut c_void,
     store: *const CF2Store,
     ord: i32,
@@ -367,7 +367,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_deltas_clear(
 }
 
 /// Replaces `sift_f2s_route_deltas_clear` (`src/col/f2/scope/cur.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_route_deltas_clear(
+pub(crate) unsafe fn sift_f2s_route_deltas_clear(
     rel: *mut c_void,
     store: *const CF2Store,
     cfg: *const CScopeCfgFull,
@@ -398,19 +398,13 @@ pub(crate) unsafe extern "C" fn sift_f2s_delta_only(
     meta: *const SiftScopeMetaC,
     mut plan: *const CPlanSnapshot,
 ) -> bool {
-    unsafe { sift_pg_phase_visit_w5b(7) };
+    Phase::ScopeDeltaOnly.visit();
     let mut store_raw: *mut c_void = ptr::null_mut();
     let mut snap: *mut c_void = ptr::null_mut();
     unsafe {
         pg_rs_call(base, |eb| {
-            let s1 = sift_pg_f2_store_open(base, &mut store_raw, eb);
-            if s1 != SiftStatus::Ok {
-                return s1;
-            }
-            let s2 = sift_pg_w5b_maint_snap(false, &mut snap, eb);
-            if s2 != SiftStatus::Ok {
-                return s2;
-            }
+            crate::try_status!(sift_pg_f2_store_open(base, &mut store_raw, eb));
+            crate::try_status!(sift_pg_w5b_maint_snap(false, &mut snap, eb));
             sift_pg_w5b_plan_ensure_inputs(base, &mut plan, eb)
         });
     }

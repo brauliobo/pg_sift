@@ -8,8 +8,7 @@ pub(crate) use crate::f2::scope::leaf::entity_probe::{
     f2s_pg_btree_op, f2s_pg_entity_op, f2s_pg_two_op,
 };
 pub(crate) use crate::f2::scope::leaf::plan_ops::{
-    f2s_pg_css_meta, f2s_pg_derived_init, f2s_pg_list_op, f2s_pg_live_key_members,
-    f2s_pg_mcxt_switch, f2s_pg_plan_op, f2s_pg_rel_op,
+    f2s_pg_derived_init, f2s_pg_live_key_members, f2s_pg_mcxt_switch, f2s_pg_rel_op,
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -157,50 +156,45 @@ pub unsafe fn pg_realloc(
     }
 }
 
-// ---- List & CSS helpers ----
+pub use crate::host::{pg_list_len as list_len, pg_list_nth as list_nth};
+use crate::host::{pg_list_nth_int, pg_mcxt_switch};
+use crate::shared::{
+    A_DATUM_OP, A_FUNC_TZ_OP, A_NODE_UNPACK, A_REL_META, A_STR_NODE, A_TYPE_OP,
+    F2AggLeafArgs as Args,
+};
 
-#[inline]
-unsafe fn list_op_raw(
-    op: i32,
-    l: *const c_void,
-    idx: i32,
-    j: i32,
-) -> (i32, *mut c_void, Datum, bool, i32, i32) {
-    let (mut p, mut d, mut b, mut a, mut bi) = (ptr::null_mut(), 0usize, false, 0i32, 0i32);
-    let r = unsafe { f2s_pg_list_op(op, l, idx, j, &mut p, &mut d, &mut b, &mut a, &mut bi) };
-    (r, p, d, b, a, bi)
-}
-
-#[inline]
-pub unsafe fn list_len(l: *const c_void) -> i32 {
-    unsafe { list_op_raw(0, l, 0, 0).0 }
-}
-#[inline]
-pub unsafe fn list_nth(l: *const c_void, idx: i32) -> *mut c_void {
-    unsafe { list_op_raw(1, l, idx, 0).1 }
-}
-#[inline]
 pub unsafe fn list_const(l: *const c_void, idx: i32) -> (Datum, bool) {
-    let (_, _, d, b, _, _) = unsafe { list_op_raw(2, l, idx, 0) };
-    (d, b)
+    let node = unsafe { Args::default().ps([list_nth(l, idx)]).qa(A_NODE_UNPACK) };
+    (node.u[0] as Datum, node.b[0])
 }
-#[inline]
+
 pub unsafe fn list_str(l: *const c_void, idx: i32) -> (*const c_char, u32) {
-    let (len, p, _, _, _, _) = unsafe { list_op_raw(3, l, idx, 0) };
-    (p.cast(), len.max(0) as u32)
+    let text =
+        unsafe { Args::default().ps([list_nth(l, idx)]).qa(A_STR_NODE).p[0].cast::<c_char>() };
+    (
+        text,
+        unsafe { core::ffi::CStr::from_ptr(text) }.to_bytes().len() as u32,
+    )
 }
-#[inline]
+
 pub unsafe fn list_int_pair(l: *const c_void, idx: i32) -> (i32, i32) {
-    let (_, _, _, _, a, b) = unsafe { list_op_raw(4, l, idx, 0) };
-    (a, b)
+    let pair = unsafe { list_nth(l, idx) };
+    if unsafe { Args::default().ps([pair]).qa(A_NODE_UNPACK).s[0] } != 8 {
+        return unsafe { (pg_list_nth_int(pair, 0), pg_list_nth_int(pair, 1)) };
+    }
+    let integer = |i| Args::ws(1, 0).ps([unsafe { list_nth(pair, i) }]);
+    let first = unsafe { integer(0).qa(A_STR_NODE).s[0] };
+    let (status, second) = unsafe { integer(1).run_a(A_STR_NODE, ptr::null_mut()) };
+    (first, if status.is_ok() { second.s[0] } else { 0 })
 }
-#[inline]
+
 pub unsafe fn const_lists_equal(l: *const c_void, i: i32, j: i32) -> bool {
-    unsafe { list_op_raw(5, l, i, j).3 }
+    unsafe { crate::host::qc(201, 3, 12, &[list_nth(l, i), list_nth(l, j)]).b[0] }
 }
-#[inline]
+
 pub unsafe fn tlist_varattno(tlist: *const c_void, idx: i32) -> i32 {
-    unsafe { list_op_raw(6, tlist, idx, 0).0 }
+    let expr = unsafe { *list_nth(tlist, idx).cast::<*mut c_void>().add(1) };
+    unsafe { Args::default().ps([expr]).qa(A_NODE_UNPACK).s[2] }
 }
 
 #[derive(Debug)]
@@ -217,160 +211,163 @@ pub struct CssMeta {
 
 #[inline]
 pub unsafe fn css_meta(css: *mut c_void) -> CssMeta {
-    let (mut nps, mut nexprs) = (0, 0);
-    let mut ptrs = [ptr::null::<c_void>(); 6];
-    unsafe { f2s_pg_css_meta(css, &mut nps, &mut nexprs, ptrs.as_mut_ptr()) };
+    let meta = unsafe { crate::host::qc(201, 0, 0, &[css]) };
+    let [_, ps_list, expr_list, tlist, ec, snap, ps, ..] = meta.p;
     CssMeta {
-        nps,
-        nexprs,
-        ps_list: ptrs[0],
-        expr_list: ptrs[1],
-        tlist: ptrs[2],
-        ec: ptrs[3].cast_mut(),
-        snap: ptrs[4].cast_mut(),
-        ps: ptrs[5].cast_mut(),
+        nps: meta.s[0],
+        nexprs: meta.s[1],
+        ps_list,
+        expr_list,
+        tlist,
+        ec,
+        snap,
+        ps,
     }
 }
 
-// ---- Plan / Expr / Slot / TypeCache helpers (single dispatcher!) ----
-
-struct PlanOpOut {
-    p: *mut c_void,
-    d: Datum,
-    b: bool,
-    oid: u32,
-    len: i16,
-    byval: bool,
-}
-
-#[inline]
-unsafe fn plan_op_call(
-    op: i32,
-    a: *mut c_void,
-    b: *mut c_void,
-    c: *mut c_void,
-    i0: i32,
-    i1: i32,
+unsafe fn child_run(
+    child: *mut c_void,
+    rescan: bool,
     err: *mut SiftErrBuf,
-) -> Result<PlanOpOut, SiftStatus> {
-    let mut o = PlanOpOut {
-        p: ptr::null_mut(),
-        d: 0,
-        b: false,
-        oid: 0,
-        len: 0,
-        byval: false,
+) -> Result<*mut c_void, SiftStatus> {
+    let estate = unsafe { *child.cast::<*mut c_void>().add(2) };
+    let (status, query) = unsafe { Args::ws(2, 22).ps([estate]).run_b(108, err) };
+    crate::check_status(status)?;
+    let old = unsafe { pg_mcxt_switch(query.p[0].cast()) };
+    let (status, slot) = unsafe {
+        Args::ws(2, if rescan { 2 } else { 1 })
+            .ps([child])
+            .run_c(201, err)
     };
-    let st = unsafe {
-        f2s_pg_plan_op(
-            op,
-            a,
-            b,
-            c,
-            i0,
-            i1,
-            &mut o.p,
-            &mut o.d,
-            &mut o.b,
-            &mut o.oid,
-            &mut o.len,
-            &mut o.byval,
-            err,
-        )
-    };
-    if st != SiftStatus::Ok { Err(st) } else { Ok(o) }
+    unsafe { pg_mcxt_switch(old) };
+    crate::check_status(status)?;
+    Ok(if slot.b[0] {
+        ptr::null_mut()
+    } else {
+        slot.p[0]
+    })
 }
 
-#[inline]
 pub unsafe fn child_next(
     child: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    Ok(unsafe { plan_op_call(0, child, ptr::null_mut(), ptr::null_mut(), 0, 0, err)? }.p)
+    unsafe { child_run(child, false, err) }
 }
-#[inline]
 pub unsafe fn child_rescan(child: *mut c_void, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
-    unsafe { plan_op_call(1, child, ptr::null_mut(), ptr::null_mut(), 0, 0, err)? };
-    Ok(())
+    unsafe { child_run(child, true, err) }.map(drop)
 }
-#[inline]
+
+pub(super) unsafe fn output_attrs(
+    plan: *mut c_void,
+    skip: i32,
+    lengths: &mut [i16],
+    byval: &mut [bool],
+    err: *mut SiftErrBuf,
+) -> Result<i32, SiftStatus> {
+    let (status, desc) = unsafe { Args::ws(2, 6).ps([plan]).run_c(201, err) };
+    crate::check_status(status)?;
+    let natts = desc.s[1];
+    if !desc.p[0].is_null() && natts >= skip + lengths.len() as i32 {
+        for (i, (len, byval)) in lengths.iter_mut().zip(byval).enumerate() {
+            let (status, attr) = unsafe {
+                Args::ws(9, skip + i as i32 + 1)
+                    .ps([desc.p[0]])
+                    .run_a(A_REL_META, err)
+            };
+            crate::check_status(status)?;
+            *len = attr.s[1] as i16;
+            *byval = attr.b[0];
+        }
+    }
+    Ok(natts)
+}
+
 pub unsafe fn slot_col(
     slot: *mut c_void,
     attno: i32,
     err: *mut SiftErrBuf,
 ) -> Result<(Datum, bool, u32, i16, bool), SiftStatus> {
-    let o = unsafe { plan_op_call(3, slot, ptr::null_mut(), ptr::null_mut(), attno, 0, err)? };
-    Ok((o.d, o.b, o.oid, o.len, o.byval))
+    let (status, value) = unsafe { Args::ws(2, 7).ss_arr([7, attno]).ps([slot]).run_c(201, err) };
+    crate::check_status(status)?;
+    let (status, attr) = unsafe { Args::ws(9, attno).ps([value.p[1]]).run_a(A_REL_META, err) };
+    crate::check_status(status)?;
+    Ok((
+        value.u[0] as Datum,
+        value.b[0],
+        attr.w[0],
+        attr.s[1] as i16,
+        attr.b[0],
+    ))
 }
-#[inline]
+
+unsafe fn eval_in_plan(
+    es: *mut c_void,
+    ec: *mut c_void,
+    ps: *mut c_void,
+    err: *mut SiftErrBuf,
+) -> Result<(Datum, bool), SiftStatus> {
+    let (status, value) = unsafe { Args::ws(2, 5).ps([es, ec, ps]).run_c(201, err) };
+    crate::check_status(status)?;
+    Ok((value.u[0] as Datum, value.b[0]))
+}
+
 pub unsafe fn eval_expr(
     es: *mut c_void,
     ec: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<(Datum, bool), SiftStatus> {
-    let o = unsafe { plan_op_call(4, es, ec, ptr::null_mut(), 0, 0, err)? };
-    Ok((o.d, o.b))
+    unsafe { eval_in_plan(es, ec, ptr::null_mut(), err) }
 }
-#[inline]
+
 pub unsafe fn init_expr(
     ps: *mut c_void,
     expr: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, u32), SiftStatus> {
-    let o = unsafe { plan_op_call(5, ps, expr, ptr::null_mut(), 0, 0, err)? };
-    Ok((o.p, o.oid))
+    let (status, typ) = unsafe { Args::ws(3, 0).ps([expr]).run_a(A_NODE_UNPACK, err) };
+    crate::check_status(status)?;
+    let (status, state) = unsafe { Args::ws(2, 4).ps([expr, ps]).run_c(201, err) };
+    crate::check_status(status)?;
+    Ok((state.p[0], typ.w[0]))
 }
-#[inline]
 pub unsafe fn init_and_eval_expr(
     ps: *mut c_void,
     expr: *mut c_void,
     ec: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<(Datum, bool, u32), SiftStatus> {
-    let (es, oid) = unsafe { init_expr(ps, expr, err)? };
-    let o = unsafe { plan_op_call(4, es, ec, ps, 0, 0, err)? };
-    Ok((o.d, o.b, oid))
+    let (es, oid) = unsafe { init_expr(ps, expr, err) }?;
+    let (value, null) = unsafe { eval_in_plan(es, ec, ps, err) }?;
+    Ok((value, null, oid))
 }
-#[inline]
+
 pub unsafe fn type_ops(
     typid: u32,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, *mut c_void, i16, bool, bool), SiftStatus> {
-    let (mut eq, mut hash) = (ptr::null_mut::<c_void>(), ptr::null_mut::<c_void>());
-    let o = unsafe {
-        plan_op_call(
-            7,
-            (&raw mut eq).cast(),
-            (&raw mut hash).cast(),
-            ptr::null_mut(),
-            typid as i32,
-            0,
-            err,
-        )?
-    };
-    Ok((eq, hash, o.len, o.byval, o.b))
+    let (status, ops) = unsafe { Args::default().ws_arr([5, typid]).run_a(A_TYPE_OP, err) };
+    crate::check_status(status)?;
+    let (status, ty) = unsafe { Args::default().ws_arr([3, typid]).run_a(A_TYPE_OP, err) };
+    crate::check_status(status)?;
+    Ok((ops.p[0], ops.p[1], ty.s[0] as i16, ty.b[0], ops.b[0]))
 }
-#[inline]
+
 pub unsafe fn hash1_coll(
     fmgr: *mut c_void,
     coll: u32,
     val: Datum,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    Ok(unsafe {
-        plan_op_call(
-            8,
-            fmgr,
-            val as *mut c_void,
-            ptr::null_mut(),
-            coll as i32,
-            0,
-            err,
-        )?
-    }
-    .oid)
+    let args = Args::default()
+        .ws_arr([0, coll])
+        .ps([fmgr])
+        .us_arr([val as u64]);
+    let (status, hash) = unsafe { args.run_a(A_FUNC_TZ_OP, err) };
+    crate::check_status(status)?;
+    Ok(hash.w[0])
 }
-#[inline]
+
 pub unsafe fn eq2_coll(
     fmgr: *mut c_void,
     coll: u32,
@@ -378,51 +375,39 @@ pub unsafe fn eq2_coll(
     b: Datum,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    Ok(unsafe {
-        plan_op_call(
-            9,
-            fmgr,
-            a as *mut c_void,
-            b as *mut c_void,
-            coll as i32,
-            0,
-            err,
-        )?
-    }
-    .b)
+    let args = Args::default()
+        .ws_arr([1, coll])
+        .ps([fmgr])
+        .us_arr([a as u64, b as u64]);
+    let (status, equal) = unsafe { args.run_a(A_FUNC_TZ_OP, err) };
+    crate::check_status(status)?;
+    Ok(equal.b[0])
 }
-#[inline]
+
 pub unsafe fn cmp2_c_coll(
     fmgr: *mut c_void,
     a: Datum,
     b: Datum,
     err: *mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
-    Ok(
-        unsafe { plan_op_call(13, fmgr, a as *mut c_void, b as *mut c_void, 0, 0, err)? }.oid
-            as i32,
-    )
+    let args = Args::ws(2, 0).ps([fmgr]).us_arr([a as u64, b as u64]);
+    let (status, cmp) = unsafe { args.run_a(A_FUNC_TZ_OP, err) };
+    crate::check_status(status)?;
+    Ok(cmp.s[0])
 }
-#[inline]
+
 pub unsafe fn datum_copy(
     d: Datum,
     byval: bool,
     len: i16,
     err: *mut SiftErrBuf,
 ) -> Result<(Datum, usize), SiftStatus> {
-    let mut sz = 0usize;
-    let o = unsafe {
-        plan_op_call(
-            10,
-            d as *mut c_void,
-            (&raw mut sz).cast(),
-            ptr::null_mut(),
-            i32::from(len),
-            i32::from(byval),
-            err,
-        )?
-    };
-    Ok((o.d, sz))
+    let args = Args::ws(0, i32::from(len))
+        .us_arr([d as u64])
+        .bs_arr([byval]);
+    let (status, copy) = unsafe { args.run_a(A_DATUM_OP, err) };
+    crate::check_status(status)?;
+    Ok((copy.u[0] as Datum, copy.u[1] as usize))
 }
 #[inline]
 pub unsafe fn cstring_to_text(

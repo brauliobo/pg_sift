@@ -235,7 +235,7 @@ pub unsafe fn sift_rs_f2a_sbld_run_cut(b: *mut c_void, err: *mut SiftErrBuf) -> 
         let ig = *v.in_granule;
         *v.stats_core.add(ST_SPLIT_GRANULES) += u64::from(ig);
         *v.stats_core.add(ST_BETWEEN_GRANULES) += u64::from(!ig);
-        let _ = sift_rs_f2a_sbld_room(b, sift_f2a_bld_mem_used(b));
+        let _ = sift_rs_f2a_sbld_room(b, sift_f2a_bld_mem_used(b.cast()));
         (v, sp)
     };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

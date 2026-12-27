@@ -27,13 +27,10 @@ pub(crate) unsafe fn sift_host_derived_part_extents_cost(
     }
 }
 
-pub(crate) unsafe fn sift_host_derived_part_tail_info(
-    part: *const c_void,
-    out: *mut CPartTailInfo,
-) {
+pub(crate) unsafe fn sift_host_derived_part_tail_info(part: *const CPart, out: *mut CPartTailInfo) {
     // SAFETY: reads `CPart` fields.
     unsafe {
-        let p = &*part.cast::<CPart>();
+        let p = &*part;
         let tail = CDerivedTailPart {
             stream: p.extents.cast(),
             nstream: p.hdr.total_extents,
@@ -97,7 +94,7 @@ pub(crate) unsafe fn sift_host_derived_tail_coarse(
     index: *mut c_void,
     use_blocks_as_hw: bool,
     blocks: u32,
-    meta_out: *mut c_void,
+    meta_out: *mut CColMetaPageData,
     hw_out: *mut u32,
     nblocks_out: *mut u32,
     coarse_out: *mut CTailCoarse,
@@ -117,7 +114,7 @@ pub(crate) unsafe fn sift_host_derived_tail_coarse(
             blocks
         };
         if !meta_out.is_null() {
-            *meta_out.cast::<CColMetaPageData>() = meta;
+            *meta_out = meta;
         }
         *hw_out = hw;
         *nblocks_out = nblocks;
@@ -213,14 +210,14 @@ pub(crate) unsafe fn sift_host_derived_tail_shrink(
 pub(crate) unsafe fn sift_host_derived_check_read_meta(
     index: *mut c_void,
     guarded_out: *mut bool,
-    meta_buf: *mut c_void,
+    meta_buf: *mut CColMetaPageData,
     totals_out: *mut CCheckMetaTotals,
 ) {
     // SAFETY: reads meta under horizon guard.
     unsafe {
         *guarded_out = sift_horizon_read_guard(index);
         let m = sift_col_meta_read(index);
-        *meta_buf.cast::<CColMetaPageData>() = m;
+        *meta_buf = m;
         *totals_out = CCheckMetaTotals {
             total_rows: m.total_rows,
             total_bytes: m.total_bytes,
@@ -454,9 +451,12 @@ pub(crate) unsafe fn sift_host_derived_check_open_base_dir(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_host_derived_dir_offset(dir: *const c_void, off: u32) -> *const c_void {
+pub(crate) unsafe fn sift_host_derived_dir_offset(
+    dir: *const CSiftGranuleDesc,
+    off: u32,
+) -> *const c_void {
     // SAFETY: pointer arithmetic on `CSiftGranuleDesc` array.
-    unsafe { dir.cast::<CSiftGranuleDesc>().add(off as usize).cast() }
+    unsafe { dir.add(off as usize).cast() }
 }
 
 /* ---- 4. DV-diff helpers for `derived_plan_api::dv_bits` ---- */
@@ -475,7 +475,7 @@ pub(crate) unsafe fn sift_host_derived_dv_gran_ndead(dv: *const c_void, g: u32) 
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_host_derived_dv_diff_prep(
-    base: *const c_void,
+    base: *const CDerivedBase,
     bpart: *mut c_void,
     spec: *const c_void,
     remap_out: *mut *const c_void,
@@ -487,7 +487,7 @@ pub(crate) unsafe fn sift_host_derived_dv_diff_prep(
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        let b = base.cast::<CDerivedBase>();
+        let b = base;
         let bp = bpart.cast::<CPart>();
         let sp = spec.cast::<CPreaggIndexSpec>();
         let remap = match (*(*(*b).store).host).build_col_remap {
@@ -509,7 +509,7 @@ pub(crate) unsafe fn sift_host_derived_dv_diff_prep(
 
 pub(crate) unsafe fn sift_host_derived_dv_dicts_need_dpart(
     r: *const SiftDerivedRecord,
-    spec: *const c_void,
+    spec: *const CPreaggIndexSpec,
     local: *const c_void,
 ) -> bool {
     // SAFETY: checks dict_leaves against local bitmapset.
@@ -517,7 +517,7 @@ pub(crate) unsafe fn sift_host_derived_dv_dicts_need_dpart(
         if ((*r).link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0 {
             return false;
         }
-        let dl = (*spec.cast::<CPreaggIndexSpec>()).dict_leaves;
+        let dl = (*spec).dict_leaves;
         let mut leaf = -1;
         loop {
             leaf = bms_next_member(dl, leaf);
@@ -590,7 +590,7 @@ pub(crate) unsafe fn sift_host_derived_dv_pred_excluded(
     base: *const c_void,
     bpart: *mut c_void,
     remap: *const c_void,
-    spec: *const c_void,
+    spec: *const CPreaggIndexSpec,
     pred_state: *mut *mut c_void,
     gdesc: *const CSiftGranuleDesc,
     g: u32,
@@ -602,7 +602,7 @@ pub(crate) unsafe fn sift_host_derived_dv_pred_excluded(
     unsafe {
         let mut st = (*pred_state).cast::<DvPredState>();
         if st.is_null() {
-            let sp = spec.cast::<CPreaggIndexSpec>();
+            let sp = spec;
             st = host_alloc_bytes(size_of::<DvPredState>(), true).cast();
             (*st).predicate = sift_derived_predicate_begin(heap, (*sp).predicate);
             (*st).input = CPreaggPartInput {
@@ -637,13 +637,13 @@ pub(crate) unsafe fn sift_host_derived_dv_pred_excluded(
     }
 }
 
-pub(crate) unsafe fn sift_host_derived_dv_pred_end(pred_state: *mut c_void) {
+pub(crate) unsafe fn sift_host_derived_dv_pred_end(pred_state: *mut DvPredState) {
     if pred_state.is_null() {
         return;
     }
     // SAFETY: releases predicate state.
     unsafe {
-        let st = pred_state.cast::<DvPredState>();
+        let st = pred_state;
         if !(*st).gran_cx.is_null() {
             MemoryContextDelete((*st).gran_cx);
         }

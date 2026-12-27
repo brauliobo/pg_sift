@@ -31,7 +31,7 @@ pub(super) unsafe fn collect_granule_contrib(
         // SAFETY: reads spec fields.
         unsafe {
             sift_f2a_spec_sub_info(
-                spec,
+                spec.cast(),
                 &mut spec_shape,
                 &mut old_src,
                 &mut bin_cut,
@@ -53,12 +53,9 @@ pub(super) unsafe fn collect_granule_contrib(
     let dual_excl = (oldr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
     let null_filt = (oldr.hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0;
     // SAFETY: initializes `out`.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_rs_f2a_scope_sub_state_init(out, shape, has_time, dual_excl, null_filt, err)
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     // SAFETY: `out` is valid.
     let outr = unsafe { &mut *out };
 
@@ -66,7 +63,7 @@ pub(super) unsafe fn collect_granule_contrib(
         let mut sl_ok = false;
         let mut sl_cube = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
         // SAFETY: reads L0 slice cube into `sl_cube`.
-        let st = unsafe {
+        crate::check_status(unsafe {
             sift_f2a_scope_slice_cube_needs(
                 old,
                 gref.slice_id,
@@ -76,10 +73,7 @@ pub(super) unsafe fn collect_granule_contrib(
                 &mut sl_ok,
                 err,
             )
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
         if sl_ok {
             // SAFETY: replaces `outr.all` with `sl_cube`.
             unsafe {
@@ -95,7 +89,7 @@ pub(super) unsafe fn collect_granule_contrib(
                 let mo = scope_month_of(outr.all.time_min);
                 let dy = sift_scope_day_of(outr.all.time_min);
                 // SAFETY: populates single-day month/day tables.
-                let st = unsafe {
+                crate::check_status(unsafe {
                     sift_rs_f2a_smonth_merge_cube(
                         &mut outr.months,
                         outr.shape,
@@ -104,12 +98,9 @@ pub(super) unsafe fn collect_granule_contrib(
                         ptr::null(),
                         err,
                     )
-                };
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                })?;
                 // SAFETY: populates day table.
-                let st = unsafe {
+                crate::check_status(unsafe {
                     sift_rs_f2a_sday_merge_cube(
                         &mut outr.days,
                         outr.l1_sh,
@@ -118,10 +109,7 @@ pub(super) unsafe fn collect_granule_contrib(
                         ptr::null(),
                         err,
                     )
-                };
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                })?;
                 return Ok(true);
             }
             have_live = true;
@@ -135,7 +123,11 @@ pub(super) unsafe fn collect_granule_contrib(
     let mut has_cube_cb = false;
     // SAFETY: checks source callbacks.
     unsafe {
-        crate::f2::cube::abi::sift_f2a_gran_source_caps(src, &mut has_rows_cb, &mut has_cube_cb);
+        crate::f2::cube::abi::sift_f2a_gran_source_caps(
+            src.cast(),
+            &mut has_rows_cb,
+            &mut has_cube_cb,
+        );
     }
 
     if gref.slice_id == SIFT_SCOPE_PURE_GRANULE
@@ -315,7 +307,7 @@ pub(super) unsafe fn collect_granule_contrib(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_sub_gran_into(
+pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
     l2: *mut SiftKeySubStateC,
     g: *const SiftKeySubStateC,
     loss_all: *mut SiftScopeSubLossC,

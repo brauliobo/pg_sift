@@ -100,7 +100,7 @@ unsafe fn eligible_impl(
                 return Ok(false);
             }
             let mut cfg: CSiftF2ScopeCfg = unsafe { core::mem::zeroed() };
-            let st = unsafe {
+            crate::check_status(unsafe {
                 f2s_pg_two_op(
                     2,
                     index,
@@ -115,10 +115,7 @@ unsafe fn eligible_impl(
                     ptr::null_mut(),
                     err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            })?;
             let w0 = unsafe { list_nth(ext.elem_where, 0) };
             let mut ew_ok = false;
             for c in 0..(ext.elem.ncols.max(0) as usize) {
@@ -127,7 +124,7 @@ unsafe fn eligible_impl(
                 } {
                     let lf = ext.elem.col_leaf[c];
                     if lf >= 0 {
-                        let st = unsafe {
+                        crate::check_status(unsafe {
                             f2s_pg_two_op(
                                 4,
                                 store_p,
@@ -142,16 +139,13 @@ unsafe fn eligible_impl(
                                 &mut ew_ok,
                                 err,
                             )
-                        };
-                        if st != SiftStatus::Ok {
-                            return Err(st);
-                        }
+                        })?;
                     }
                     break;
                 }
             }
             let mut lp_ok = false;
-            let st = unsafe {
+            crate::check_status(unsafe {
                 f2s_pg_two_op(
                     3,
                     store_p,
@@ -166,10 +160,7 @@ unsafe fn eligible_impl(
                     &mut lp_ok,
                     err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            })?;
             Ok(lp_ok
                 && ew_ok
                 && unsafe {
@@ -300,7 +291,7 @@ unsafe fn level_impl(
         let mut list_copy: CSiftScopeListMeasures = unsafe { core::mem::zeroed() };
 
         // Vacuum read begin/end around `sift_scope_storage_open` + cfg/maps/lists/dims.
-        let st = unsafe {
+        crate::check_status(unsafe {
             f2s_pg_two_op(
                 13,
                 summary,
@@ -315,14 +306,11 @@ unsafe fn level_impl(
                 ptr::null_mut(),
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        })?;
         let open_meta_res = (|| -> Result<bool, SiftStatus> {
             let mut meta: SiftScopeMetaC = unsafe { core::mem::zeroed() };
             let mut opened = false;
-            let st = unsafe {
+            crate::check_status(unsafe {
                 f2s_pg_two_op(
                     13,
                     (&raw mut storage).cast(),
@@ -337,15 +325,12 @@ unsafe fn level_impl(
                     &mut opened,
                     err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            })?;
             if !opened {
                 return Ok(false);
             }
             let step = (|| -> Result<bool, SiftStatus> {
-                let st = unsafe {
+                crate::check_status(unsafe {
                     f2s_pg_two_op(
                         2,
                         index,
@@ -360,10 +345,7 @@ unsafe fn level_impl(
                         ptr::null_mut(),
                         err,
                     )
-                };
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
+                })?;
                 if !unsafe {
                     crate::f2::scope::store::cfg_maps::sift_f2s_maps_of(
                         (&raw mut cfg).cast(),
@@ -526,7 +508,7 @@ unsafe fn level_impl(
             return Ok(false);
         }
         let mut pe_ok = false;
-        let st = unsafe {
+        crate::check_status(unsafe {
             crate::f2::scope::store::over_dv::sift_rs_f2b_prepare_exclusions(
                 sc,
                 crate::f2::scope::store::caches::CSiftScopeSpan {
@@ -539,10 +521,7 @@ unsafe fn level_impl(
                 &mut pe_ok,
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        })?;
         if !pe_ok {
             return Ok(false);
         }

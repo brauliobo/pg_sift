@@ -55,7 +55,7 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_remap(
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_lineage_plan_remap` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_f2b_lineage_plan_remap(
                 old,
                 diff,
@@ -70,7 +70,6 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_remap(
                 read_bloom,
                 out,
                 &mut ret_val,
-                eb,
             )
         });
     }
@@ -81,7 +80,7 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_remap(
 ///
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
-pub(crate) unsafe extern "C" fn sift_f2s_dim_plan_unpack(
+pub(crate) unsafe fn sift_f2s_dim_plan_unpack(
     n: u32,
     lens: *const u32,
     data: *mut c_char,
@@ -89,8 +88,8 @@ pub(crate) unsafe extern "C" fn sift_f2s_dim_plan_unpack(
 ) {
     // SAFETY: invokes `sift_rs_f2b_dim_plan_unpack` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_dim_plan_unpack(n, lens, data, plan, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_f2b_dim_plan_unpack(n, lens, data, plan)
         });
     }
 }
@@ -106,7 +105,7 @@ pub(crate) unsafe fn sift_f2s_dim_plan_write_fs(
 ) {
     // SAFETY: invokes `sift_rs_f2b_dim_plan_write_fs` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_status(ptr::null_mut(), |eb| {
             sift_rs_f2b_dim_plan_write_fs(fs, name, plan, eb)
         });
     }
@@ -116,7 +115,7 @@ pub(crate) unsafe fn sift_f2s_dim_plan_write_fs(
 ///
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
-pub(crate) unsafe extern "C" fn sift_f2s_dim_plan_read_fs(
+pub(crate) unsafe fn sift_f2s_dim_plan_read_fs(
     fs: *mut c_void,
     name: *const c_char,
     n: u32,
@@ -125,7 +124,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_dim_plan_read_fs(
 ) {
     // SAFETY: invokes `sift_rs_f2b_dim_plan_read_fs` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_status(ptr::null_mut(), |eb| {
             sift_rs_f2b_dim_plan_read_fs(fs, name, n, dbytes, plan, eb)
         });
     }
@@ -145,8 +144,8 @@ pub(crate) unsafe fn sift_f2s_dims_finalize(
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_dims_finalize` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_dims_finalize(raw, nraw, cfg, spec, plan, &mut ret_val, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_f2b_dims_finalize(raw, nraw, cfg, spec, plan, &mut ret_val)
         });
     }
     ret_val
@@ -156,7 +155,7 @@ pub(crate) unsafe fn sift_f2s_dims_finalize(
 ///
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
-pub(crate) unsafe extern "C" fn sift_f2s_dims_from_p1(
+pub(crate) unsafe fn sift_f2s_dims_from_p1(
     store: *const c_void,
     codecs: *const c_void,
     cfg: *mut c_void,
@@ -167,7 +166,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_dims_from_p1(
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_dims_from_p1` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_status(ptr::null_mut(), |eb| {
             sift_rs_f2b_dims_from_p1(store, codecs, cfg, excl_leaf, spec, plan, &mut ret_val, eb)
         });
     }
@@ -186,9 +185,9 @@ pub(crate) unsafe fn sift_f2s_dims_hold(
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_dims_hold` under `pg_rs_call`.
     unsafe {
-        let rel = super::parts_rel(p);
-        pg_rs_call(rel, |eb| {
-            sift_rs_f2b_dims_hold(p, cfg, spec, &mut ret_val, eb)
+        let rel = super::parts_rel(p.cast());
+        crate::pg_status(rel, |eb| {
+            sift_rs_f2b_dims_hold(p, cfg.cast(), spec.cast(), &mut ret_val, eb)
         });
     }
     ret_val
@@ -205,8 +204,8 @@ pub(crate) unsafe fn sift_f2s_dims_layout(
 ) {
     // SAFETY: invokes `sift_rs_f2b_dims_layout` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_dims_layout(store, meta, out, eb)
+        crate::pg_status(ptr::null_mut(), |eb| {
+            sift_rs_f2b_dims_layout(store.cast(), meta, out.cast(), eb)
         });
     }
 }
@@ -232,14 +231,14 @@ pub(crate) unsafe fn sift_f2s_handoff_rewrite_ent_route(
 ///
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
-pub(crate) unsafe extern "C" fn sift_f2s_handoff_rewrite_mpost(
+pub(crate) unsafe fn sift_f2s_handoff_rewrite_mpost(
     out: *mut c_void,
     old: *const c_void,
     plan: *const c_void,
 ) {
     // SAFETY: invokes `sift_rs_f2b_handoff_rewrite_mpost` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_status(ptr::null_mut(), |eb| {
             sift_rs_f2b_handoff_rewrite_mpost(out, old, plan, eb)
         });
     }
@@ -249,7 +248,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_handoff_rewrite_mpost(
 ///
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
-pub(crate) unsafe extern "C" fn sift_f2s_handoff_build_object(
+pub(crate) unsafe fn sift_f2s_handoff_build_object(
     old: *const c_void,
     plan: *const c_void,
     summary: *const c_void,
@@ -259,7 +258,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_handoff_build_object(
 ) {
     // SAFETY: invokes `sift_rs_f2b_handoff_build_object` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_status(ptr::null_mut(), |eb| {
             sift_rs_f2b_handoff_build_object(
                 old,
                 plan,
@@ -282,7 +281,7 @@ pub unsafe extern "C" fn sift_f2_scope_prebuildable(rel: *mut c_void) -> bool {
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_prebuildable` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| sift_rs_f2b_prebuildable(rel, &mut ret_val, eb));
+        crate::pg_status(rel, |eb| sift_rs_f2b_prebuildable(rel, &mut ret_val, eb));
     }
     ret_val
 }
@@ -302,7 +301,7 @@ pub(crate) unsafe fn sift_f2s_validate_one(
     let mut ret_val = MaybeUninit::<CSiftManifestScopeRef>::zeroed();
     // SAFETY: initializes `ret_val` via `sift_rs_f2b_validate_one` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_validate_one(heap, rel, store, base, mr, snap, ret_val.as_mut_ptr(), eb)
         });
         ret_val.assume_init()
@@ -323,8 +322,8 @@ pub unsafe fn sift_f2s_lineage_fold_add(
 ) {
     // SAFETY: invokes `sift_rs_f2b_lineage_fold_add` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_lineage_fold_add(buf, old_gen, tid, old_granule, old_row, flags, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_f2b_lineage_fold_add(buf, old_gen, tid, old_granule, old_row, flags)
         });
     }
 }
@@ -391,7 +390,7 @@ pub unsafe extern "C" fn sift_f2s_lineage_attach_run(
 ) {
     // SAFETY: invokes `sift_rs_f2b_lineage_attach_run` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_lineage_attach_run(
                 rel,
                 part_id,
@@ -423,7 +422,7 @@ pub unsafe extern "C" fn sift_f2s_lineage_attach_run(
 pub unsafe extern "C" fn sift_f2s_lineage_abort(rel: *mut c_void, prep: *mut c_void) {
     // SAFETY: invokes `sift_rs_f2b_lineage_abort` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| sift_rs_f2b_lineage_abort(rel, prep, eb));
+        crate::pg_result(rel, || sift_rs_f2b_lineage_abort(rel, prep));
     }
 }
 
@@ -431,7 +430,7 @@ pub unsafe extern "C" fn sift_f2s_lineage_abort(rel: *mut c_void, prep: *mut c_v
 ///
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
-pub(crate) unsafe extern "C" fn sift_f2s_lineage_has_folded(
+pub(crate) unsafe fn sift_f2s_lineage_has_folded(
     rel: *mut c_void,
     retired: *const u64,
     nretired: u32,
@@ -441,16 +440,8 @@ pub(crate) unsafe extern "C" fn sift_f2s_lineage_has_folded(
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_lineage_has_folded` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_f2b_lineage_has_folded(
-                rel,
-                retired,
-                nretired,
-                deltas_only,
-                rows,
-                &mut ret_val,
-                eb,
-            )
+        crate::pg_result(rel, || {
+            sift_rs_f2b_lineage_has_folded(rel, retired, nretired, deltas_only, rows, &mut ret_val)
         });
     }
     ret_val
@@ -468,8 +459,8 @@ pub(crate) unsafe fn sift_f2s_lineage_retired_lossless(
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_lineage_retired_lossless` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_f2b_lineage_retired_lossless(rel, diff, parts, &mut ret_val, eb)
+        crate::pg_result(rel, || {
+            sift_rs_f2b_lineage_retired_lossless(rel, diff, parts, &mut ret_val)
         });
     }
     ret_val
@@ -483,7 +474,7 @@ pub unsafe fn sift_f2s_scope_dependents(rel: *mut c_void) -> *mut c_void {
     let mut ret_val = ptr::null_mut();
     // SAFETY: invokes `sift_rs_f2b_scope_dependents` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_scope_dependents(rel, &mut ret_val, eb)
         });
     }
@@ -494,7 +485,7 @@ pub unsafe fn sift_f2s_scope_dependents(rel: *mut c_void) -> *mut c_void {
 ///
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
-pub(crate) unsafe extern "C" fn sift_f2s_foreach_summary(
+pub(crate) unsafe fn sift_f2s_foreach_summary(
     rel: *mut c_void,
     func: Option<unsafe extern "C" fn(*const c_void, *mut c_void)>,
     arg: *mut c_void,
@@ -502,7 +493,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_foreach_summary(
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_foreach_summary` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_foreach_summary(rel, func, arg, &mut ret_val, eb)
         });
     }
@@ -522,7 +513,7 @@ pub unsafe extern "C" fn sift_f2s_commit_lineage_cas(
 ) {
     // SAFETY: invokes `sift_rs_f2b_commit_lineage_cas` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_commit_lineage_cas(rel, new_ref, old_ref, rel_ext, nrel, eb)
         });
     }
@@ -535,7 +526,7 @@ pub unsafe extern "C" fn sift_f2s_commit_lineage_cas(
 pub(crate) unsafe fn sift_f2s_lineage_prune(rel: *mut c_void) {
     // SAFETY: invokes `sift_rs_f2b_lineage_prune` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| sift_rs_f2b_lineage_prune(rel, eb));
+        crate::pg_result(rel, || sift_rs_f2b_lineage_prune(rel));
     }
 }
 
@@ -551,8 +542,8 @@ pub(crate) unsafe fn sift_f2s_lazy_slot_load(
     let mut ret_val = ptr::null_mut();
     // SAFETY: invokes `sift_rs_f2b_lazy_slot_load` under `pg_rs_call`.
     unsafe {
-        let rel = super::parts_rel(p);
-        pg_rs_call(rel, |eb| {
+        let rel = super::parts_rel(p.cast());
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_lazy_slot_load(p, gidx, g, &mut ret_val, eb)
         });
     }
@@ -577,7 +568,7 @@ pub(crate) unsafe fn sift_f2s_checkpoint_diff(
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_checkpoint_diff` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(owner, |eb| {
+        crate::pg_status(owner, |eb| {
             sift_rs_f2b_checkpoint_diff(
                 heap,
                 owner,
@@ -600,7 +591,7 @@ pub(crate) unsafe fn sift_f2s_checkpoint_diff(
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_f2s_checkpoint_diff_pairs(
+pub(crate) unsafe fn sift_f2s_checkpoint_diff_pairs(
     storage: *const c_void,
     heap: *mut c_void,
     store: *mut c_void,
@@ -619,18 +610,18 @@ pub(crate) unsafe extern "C" fn sift_f2s_checkpoint_diff_pairs(
     // SAFETY: invokes `sift_rs_f2b_checkpoint_diff_pairs` under `pg_rs_call`.
     unsafe {
         let rel = super::storage_summaries(storage.cast());
-        pg_rs_call(rel, |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_checkpoint_diff_pairs(
-                storage,
+                storage.cast(),
                 heap,
                 store,
                 cfg,
                 snap,
                 old,
-                rb,
+                rb.cast(),
                 live_rows,
                 rebuild_steps,
-                changed,
+                changed.cast(),
                 edits_out,
                 ranged,
                 fallback_reason_out,
@@ -661,7 +652,7 @@ pub(crate) unsafe fn sift_f2s_refresh_parts(
     let mut ret_val = ptr::null_mut();
     // SAFETY: invokes `sift_rs_f2b_refresh_parts` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_refresh_parts(
                 heap,
                 rel,

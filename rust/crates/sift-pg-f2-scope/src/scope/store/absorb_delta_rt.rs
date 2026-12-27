@@ -1,6 +1,7 @@
 //! Pure-Rust absorbed-delta verification, counted-cell patching, and
 //! unread-delta planning (split from `absorb_rt.rs`).
 
+use crate::scope::store::Phase;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
@@ -25,8 +26,7 @@ use super::absorb_rt::{
     sift_pg_cd_gran_cells, sift_pg_cd_part_map_free, sift_pg_cd_settled_part_map,
     sift_pg_deltas_unread_part, sift_pg_dv_granule, sift_pg_dv_read_for_part,
     sift_pg_f2_store_open, sift_pg_f24_ext_write_allowed, sift_pg_gran_counted_check,
-    sift_pg_horizon_u64, sift_pg_manifest_find_part_descs, sift_pg_phase_visit_abs,
-    sift_pg_storage_cfg_build,
+    sift_pg_horizon_u64, sift_pg_manifest_find_part_descs, sift_pg_storage_cfg_build,
 };
 use super::cfg_structs::{
     CScopeCfgFull, base_measures_of, sift_pg_f2_delta_attnum, sift_pg_slot_phys_direct,
@@ -52,11 +52,11 @@ use crate::f2::consts::{SIFT_CDCOL_KEY_ABSENT, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_
 pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
     index: *mut c_void,
     base: *mut c_void,
-    m_ptr: *const c_void,
+    m_ptr: *const SiftScopeMetaC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_pg_phase_visit_abs(8) };
-    let m = unsafe { &*m_ptr.cast::<SiftScopeMetaC>() };
+    Phase::AbsorbedVerify.visit();
+    let m = unsafe { &*m_ptr };
     let mut a: SiftScopeAbsorbedC = unsafe { core::mem::zeroed() };
     let rs =
         unsafe { sift_rs_f2a_scope_absorbed_read((&raw const m.absorbed).cast(), &mut a, err) };
@@ -73,7 +73,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
     let mut descs = vec![unsafe { core::mem::zeroed::<CSiftPartDesc>() }; gens.len()];
     let mut pids = vec![0u32; gens.len()];
     let mut found = vec![false; gens.len()];
-    let rs = unsafe {
+    crate::try_status!(unsafe {
         sift_pg_manifest_find_part_descs(
             base,
             gens.as_ptr(),
@@ -83,16 +83,13 @@ pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
             found.as_mut_ptr(),
             err,
         )
-    };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    });
     for i in 0..gens.len() {
         if !found[i] {
             continue;
         }
         let mut part_ptr: *mut c_void = ptr::null_mut();
-        let rs = unsafe {
+        crate::try_status!(unsafe {
             sift_pg_part_open_desc(
                 base,
                 (&raw const descs[i]).cast(),
@@ -100,18 +97,12 @@ pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
                 &mut part_ptr,
                 err,
             )
-        };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
-        unsafe { sift_pg_phase_visit_abs(9) };
+        });
+        Phase::VerifyPartRows.visit();
         let mut dv_ptr: *mut CScopeDv = ptr::null_mut();
-        let rs = unsafe {
+        crate::try_status!(unsafe {
             sift_pg_dv_read_for_part(base, &descs[i], pids[i], part_ptr, &mut dv_ptr, err)
-        };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
+        });
         let ngran = unsafe { (*part_ptr.cast::<CSiftPart>()).hdr.ngranules };
         for g in 0..ngran {
             let mut n = 0u32;
@@ -153,7 +144,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
 
 pub(crate) unsafe fn sift_f2b_hook_patch_counted_info(
     p_ptr: *mut c_void,
-    s_ptr: *mut c_void,
+    s_ptr: *mut CScopeSlot,
     g: u32,
     bm: *mut i32,
     nc: *mut u32,
@@ -161,26 +152,26 @@ pub(crate) unsafe fn sift_f2b_hook_patch_counted_info(
 ) {
     let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let ab = unsafe { sift_f2b_hook_view_absorbed(p_ptr) };
-    let pg = unsafe { (*s_ptr.cast::<CScopeSlot>()).part_gen };
+    let ab = unsafe { sift_f2b_hook_view_absorbed(p_ptr.cast()) };
+    let pg = unsafe { (*s_ptr).part_gen };
     unsafe {
-        sift_pg_phase_visit_abs(10);
+        Phase::PatchCounted.visit();
         *bm = base_measures_of(sc);
         *cells = sift_scope_absorbed_cells(ab.cast(), pg, g, nc).cast();
     }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_patch_counted_meas_ptrs(
-    p_ptr: *mut c_void,
-    r_ptr: *mut c_void,
+    p_ptr: *mut CScopeParts,
+    r_ptr: *mut SiftScopeRowsFullC,
     m: i32,
     att: *mut i16,
     mp: *mut *mut u64,
     np: *mut *mut u8,
 ) {
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+    let p = unsafe { &*p_ptr };
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let r = unsafe { &*r_ptr.cast::<SiftScopeRowsFullC>() };
+    let r = unsafe { &*r_ptr };
     unsafe {
         *att = sift_pg_f2_delta_attnum(p.store, sc.meas_leaf[m as usize]);
         *mp = r.meas[m as usize].cast_mut().cast();
@@ -189,15 +180,15 @@ pub(crate) unsafe fn sift_f2b_hook_patch_counted_meas_ptrs(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_gran_counted_run(
-    p_ptr: *mut c_void,
-    s_ptr: *mut c_void,
+    p_ptr: *mut CScopeParts,
+    s_ptr: *mut CScopeSlot,
     gm_ptr: *const c_void,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_pg_phase_visit_abs(11) };
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
-    let pg = unsafe { (*s_ptr.cast::<CScopeSlot>()).part_gen };
+    Phase::GranCounted.visit();
+    let p = unsafe { &*p_ptr };
+    let pg = unsafe { (*s_ptr).part_gen };
     let gid = unsafe { *gm_ptr.cast::<u32>() };
     let mut nc = 0u32;
     let c = unsafe { sift_scope_absorbed_cells(p.absorbed.cast(), pg, gid, &mut nc) };
@@ -206,7 +197,7 @@ pub(crate) unsafe fn sift_f2b_hook_gran_counted_run(
 
 unsafe fn is_plain_meas(sc: &CScopeCfgFull, excl: i32, leaf: i32) -> bool {
     unsafe {
-        sift_pg_phase_visit_abs(12);
+        Phase::PlainMeasure.visit();
         sift_rs_f2b_plain_meas_leaf(
             leaf,
             sc.member_leaf,
@@ -227,7 +218,7 @@ unsafe fn counted_bloom(store: *const c_void, sc: &CScopeCfgFull, meta: &SiftSco
         -1
     };
     let mut bloom = 0u64;
-    unsafe { sift_pg_phase_visit_abs(13) };
+    Phase::CountedBloom.visit();
     let bm = unsafe { base_measures_of(sc) };
     for m in 0..bm.max(0) {
         if m != sc.dset_filter_meas && unsafe { is_plain_meas(sc, excl, sc.meas_leaf[m as usize]) }
@@ -248,7 +239,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
     hits: *mut CSiftScopeRowHits,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_pg_phase_visit_abs(14) };
+    Phase::AbsorbDeltas.visit();
     let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
     let a = unsafe { &mut *a_ptr.cast::<SiftScopeAbsorbedC>() };
@@ -267,7 +258,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
         let old = unsafe { sift_scope_absorbed_delta(p.absorbed_old.cast(), s.part_gen) };
         let was = unsafe { sift_pg_mcxt_switch(cx) };
         let mut dummy_phys = -1i32;
-        unsafe { sift_pg_phase_visit_abs(26) };
+        Phase::ReadPart.visit();
         status = unsafe {
             sift_pg_slot_phys_direct(
                 p_ptr,
@@ -280,7 +271,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
         };
         let mut pe: *const CSiftPartitionEntry = ptr::null();
         if status == SiftStatus::Ok {
-            unsafe { sift_pg_phase_visit_abs(27) };
+            Phase::SlotEntry.visit();
             let entries = p.mr_entries.cast::<CSiftPartitionEntry>();
             for k in 0..p.mr_n.max(0) as usize {
                 if unsafe { (*entries.add(k)).part_id } == s.part_id {
@@ -340,7 +331,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                     for ci in 0..(gn as usize) {
                         let cell = unsafe { *gcells.add(ci) };
                         let mut okc = false;
-                        unsafe { sift_pg_phase_visit_abs(28) };
+                        Phase::CountableCol.visit();
                         if (cell.flags & (SIFT_CDCOL_HAS_TAG | SIFT_CDCOL_KEY_ABSENT)) == 0 {
                             for m in 0..bm.max(0) {
                                 if m != sc.dset_filter_meas
@@ -399,7 +390,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
             };
             let mut mv: *mut u64 = ptr::null_mut();
             let mut nm = 0u32;
-            unsafe { sift_pg_phase_visit_abs(15) };
+            Phase::MovedRows.visit();
             status = unsafe {
                 sift_rs_f2b_diff_absorbed_cells(
                     wc.cast(),
@@ -438,18 +429,18 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
 pub(crate) unsafe fn sift_f2b_hook_diff_deltas_run(
     rel: *mut c_void,
     store: *const c_void,
-    sc_ptr: *const c_void,
-    old_ptr: *const c_void,
-    mr_ptr: *const c_void,
+    sc_ptr: *const CScopeCfgFull,
+    old_ptr: *const SiftScopeMetaC,
+    mr_ptr: *const CManifestRead,
     d_ptr: *mut CSiftF2PartDiff,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sc = unsafe { &*sc_ptr.cast::<CScopeCfgFull>() };
-    let old = unsafe { &*old_ptr.cast::<SiftScopeMetaC>() };
-    let mr = unsafe { &*mr_ptr.cast::<CManifestRead>() };
+    let sc = unsafe { &*sc_ptr };
+    let old = unsafe { &*old_ptr };
+    let mr = unsafe { &*mr_ptr };
     let d = unsafe { &mut *d_ptr };
     let bloom = unsafe { counted_bloom(store, sc, old) };
-    unsafe { sift_pg_phase_visit_abs(16) };
+    Phase::DiffDeltas.visit();
     if !(absorbs_flags(old.hdr.flags) && unsafe { sift_pg_f24_ext_write_allowed() } && bloom != 0) {
         return SiftStatus::Ok;
     }
@@ -460,10 +451,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_deltas_run(
         return rs;
     }
     let mut hz = 0u64;
-    let rs = unsafe { sift_pg_horizon_u64(rel, &mut hz, err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    crate::try_status!(unsafe { sift_pg_horizon_u64(rel, &mut hz, err) });
     let new_cap = (d.nabsorbing as usize) + (mr.n.max(0) as usize);
     let nb = new_cap.max(1) * size_of::<u64>();
     let arr = if d.absorbing.is_null() {
@@ -479,12 +467,9 @@ pub(crate) unsafe fn sift_f2b_hook_diff_deltas_run(
     for k in 0..mr.n.max(0) as usize {
         let e = unsafe { &*mr.entries.add(k) };
         let mut unread = false;
-        let rs = unsafe {
+        crate::try_status!(unsafe {
             sift_pg_deltas_unread_part(rel, e, mr.version, a.seen, hz, bloom, &mut unread, err)
-        };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
+        });
         if unread {
             d.delta_partitions += 1;
             unsafe { *d.absorbing.add(d.nabsorbing as usize) = e.part_id };
@@ -509,7 +494,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_deltas_run(
 use super::slot_abi::CPlanPartList;
 
 #[repr(C)]
-struct PlanSnapAbsPrefix {
+pub(crate) struct PlanSnapAbsPrefix {
     _pad0: [u8; 16],
     manifest_version: u64,
     _pad1: [u8; 16],
@@ -525,13 +510,13 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
     base: *mut c_void,
     index: *mut c_void,
     meta_ptr: *const c_void,
-    plan_ptr: *const c_void,
+    plan_ptr: *const PlanSnapAbsPrefix,
     min_absorb: u64,
     unread_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_phase_visit_abs(17);
+        Phase::PlanDeltasUnread.visit();
         *unread_out = false;
     }
     let meta = unsafe { &*meta_ptr.cast::<SiftScopeMetaC>() };
@@ -546,20 +531,13 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
         publication_cost: 0,
     };
     let mut store: *mut c_void = ptr::null_mut();
-    let rs = unsafe { sift_pg_f2_store_open(base, &mut store, err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    crate::try_status!(unsafe { sift_pg_f2_store_open(base, &mut store, err) });
     let mut hz = 0u64;
-    let rs = unsafe { sift_pg_horizon_u64(base, &mut hz, err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    crate::try_status!(unsafe { sift_pg_horizon_u64(base, &mut hz, err) });
     let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
-    let rs = unsafe { sift_pg_storage_cfg_build(&st, store, 0, (&raw mut cfg).cast(), err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    crate::try_status!(unsafe {
+        sift_pg_storage_cfg_build(&st, store, 0, (&raw mut cfg).cast(), err)
+    });
     let bloom = unsafe { counted_bloom(store, &cfg, meta) };
     let mut a: SiftScopeAbsorbedC = unsafe { core::mem::zeroed() };
     let rs =
@@ -567,7 +545,7 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
     if rs != SiftStatus::Ok {
         return rs;
     }
-    let plan = unsafe { &*plan_ptr.cast::<PlanSnapAbsPrefix>() };
+    let plan = unsafe { &*plan_ptr };
     let mut unread = false;
     if bloom != 0 {
         for i in 0..plan.npartitions.max(0) as usize {
@@ -575,7 +553,7 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
                 break;
             }
             let e = unsafe { &*plan.partitions.add(i) };
-            let rs = unsafe {
+            crate::try_status!(unsafe {
                 sift_pg_deltas_unread_part(
                     base,
                     e,
@@ -586,10 +564,7 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
                     &mut unread,
                     err,
                 )
-            };
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            });
         }
     }
     if !unread && min_absorb > 0 && plan.total_dead > 0 && !plan.partlists.is_null() {
@@ -628,10 +603,7 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
                     continue;
                 }
                 if !hn {
-                    let rs = unsafe { sift_pg_meta_map(meta_ptr, &mut named, err) };
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    crate::try_status!(unsafe { sift_pg_meta_map(meta_ptr, &mut named, err) });
                     hn = true;
                 }
                 let mut at = 0u32;

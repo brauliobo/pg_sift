@@ -280,7 +280,7 @@ pub unsafe fn sift_em_drop(a: *mut SiftEntityMonthAccC) {
 ///
 /// # Safety
 /// `a` may be null or valid.
-pub(crate) unsafe extern "C" fn sift_em_drop_unwind(a: *mut SiftEntityMonthAccC) {
+pub(crate) unsafe fn sift_em_drop_unwind(a: *mut SiftEntityMonthAccC) {
     // SAFETY: drops accumulator on unwind.
     unsafe { em_drop_impl(a, true) };
 }
@@ -300,7 +300,7 @@ fn em_spill_codec() -> u8 {
 /// # Safety
 /// `f` and `fbuf` must be valid.
 pub unsafe fn sift_rs_f2a_em_flush_frame(
-    f: *mut c_void,
+    f: *mut HostBufFile,
     fbuf: *mut StringInfoDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -361,16 +361,14 @@ pub unsafe fn sift_rs_f2a_em_flush_frame(
     // SAFETY: writes frame header and payload.
     crate::try_status!(unsafe {
         sift_host_buffile_write(
-            f.cast::<HostBufFile>(),
+            f,
             ptr::from_ref(&fh).cast::<u8>(),
             size_of::<EmFrameHdr>(),
             err,
         )
     });
     // SAFETY: writes frame payload.
-    crate::try_status!(unsafe {
-        sift_host_buffile_write(f.cast::<HostBufFile>(), body, wlen, err)
-    });
+    crate::try_status!(unsafe { sift_host_buffile_write(f, body, wlen, err) });
     fb.len = 0;
     fb.cursor = 0;
     if !fb.data.is_null() {
@@ -385,7 +383,7 @@ pub unsafe fn sift_rs_f2a_em_flush_frame(
 /// # Safety
 /// `f` and `in_f` must be valid.
 pub unsafe fn sift_rs_f2a_em_frame_next(
-    f: *mut c_void,
+    f: *mut HostBufFile,
     in_f: *mut EmFrameInC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -395,7 +393,7 @@ pub unsafe fn sift_rs_f2a_em_frame_next(
     // SAFETY: reads frame header.
     crate::try_status!(unsafe {
         sift_host_buffile_read_exact(
-            f.cast::<HostBufFile>(),
+            f,
             ptr::from_mut(&mut fh).cast::<u8>(),
             size_of::<EmFrameHdr>(),
             err,
@@ -413,12 +411,7 @@ pub unsafe fn sift_rs_f2a_em_frame_next(
         let mut packed = vec![0u8; fh.comp_len as usize];
         // SAFETY: reads compressed payload.
         crate::try_status!(unsafe {
-            sift_host_buffile_read_exact(
-                f.cast::<HostBufFile>(),
-                packed.as_mut_ptr(),
-                fh.comp_len as usize,
-                err,
-            )
+            sift_host_buffile_read_exact(f, packed.as_mut_ptr(), fh.comp_len as usize, err)
         });
         let codec = em_spill_codec();
         crate::try_status!(if codec == SIFT_CC_ALG_ZSTD {
@@ -451,12 +444,7 @@ pub unsafe fn sift_rs_f2a_em_frame_next(
     } else {
         // SAFETY: reads uncompressed payload.
         crate::try_status!(unsafe {
-            sift_host_buffile_read_exact(
-                f.cast::<HostBufFile>(),
-                inf.buf.cast::<u8>(),
-                fh.raw_len as usize,
-                err,
-            )
+            sift_host_buffile_read_exact(f, inf.buf.cast::<u8>(), fh.raw_len as usize, err)
         });
     }
     inf.pos = 0;
@@ -476,10 +464,7 @@ impl EmRunWriter {
     pub(super) unsafe fn begin(frame_blk: u32, err: *mut SiftErrBuf) -> Result<Self, SiftStatus> {
         let mut f: *mut HostBufFile = ptr::null_mut();
         // SAFETY: creates temp BufFile.
-        let st = unsafe { sift_host_buffile_create_temp(false, &mut f, err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(unsafe { sift_host_buffile_create_temp(false, &mut f, err) })?;
         // SAFETY: allocates StringInfo buffers.
         let cb_d = unsafe { palloc(1024, false) }.cast::<c_char>();
         // SAFETY: allocates frame buffer.
@@ -550,7 +535,7 @@ impl EmRunWriter {
         if self.fbuf.len > 0 && (self.fbuf.len as u32) + rec_len > self.frame_blk {
             // SAFETY: flushes full frame.
             crate::try_status!(unsafe {
-                sift_rs_f2a_em_flush_frame(self.run.f, &mut self.fbuf, err)
+                sift_rs_f2a_em_flush_frame(self.run.f.cast(), &mut self.fbuf, err)
             });
         }
         let mut hdr = Vec::with_capacity(40);

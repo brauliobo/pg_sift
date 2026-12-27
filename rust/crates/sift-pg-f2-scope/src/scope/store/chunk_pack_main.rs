@@ -22,14 +22,10 @@ use super::chunk_part::{
     sift_rs_f2b_partition_stream_ex, sift_rs_f2b_preserve_stream, sift_rs_f2b_read_footer_meta,
 };
 use super::chunk_part_pack::{
-    sift_f2b_hook_chunk_raw_read, sift_f2b_hook_write_mark, sift_rs_f2b_fill_chunk_keys,
-    sift_scope_preserve_stream_direct,
+    sift_f2b_hook_write_mark, sift_rs_f2b_fill_chunk_keys, sift_scope_preserve_stream_direct,
 };
 use super::chunk_part_plan::{CScopeKeyLayout, CScopeStreamSeg, CSiftScopeSecEntry};
-use super::chunk_planes_io::{
-    le_u16, le_u32, le_u64, sift_f2b_hook_scope_write, sift_f2b_hook_write_meta,
-    sift_rs_f2b_plane_spans,
-};
+use super::chunk_planes_io::{le_u16, le_u32, le_u64, sift_rs_f2b_plane_spans};
 use super::chunk_tree_types::{
     CScopeChunkReader, CScopeChunkTreeHdr, CScopePackedRange, CScopeSubIndexPatch,
 };
@@ -65,7 +61,7 @@ unsafe extern "C" fn read_cold_cb(arg: *mut c_void, off: u64, len: u64, dst: *mu
     let hi = (off + len).min(mm.raw_off + mm.raw_len);
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: guarded raw read.
-    let _ = unsafe { sift_f2b_hook_chunk_raw_read(src.raw, off, len, dst, &mut eb) };
+    let _ = unsafe { super::pg_leaf::sift_f2b_hook_bytes_read(src.raw, off, len, dst, &mut eb) };
     if hi > lo {
         // SAFETY: zeroes the masked monthmap slice within `dst[0..len)`.
         unsafe {
@@ -82,10 +78,7 @@ fn scope_write_bytes(out: *mut c_void, data: &[u8]) -> Result<(), SiftError> {
     if data.is_empty() {
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: guarded `sift_scope_write`.
-        unsafe { sift_f2b_hook_scope_write(out, data.as_ptr().cast(), data.len() as u64, eb) }
-    })
+    unsafe { super::write_scope_data(out.cast(), data.as_ptr().cast(), data.len() as u64) }
 }
 
 fn scope_write_val<T: Copy>(out: *mut c_void, v: &T) -> Result<(), SiftError> {
@@ -95,9 +88,7 @@ fn scope_write_val<T: Copy>(out: *mut c_void, v: &T) -> Result<(), SiftError> {
 }
 
 pub(crate) fn out_len_of(out: *const c_void) -> u64 {
-    let (mut len, mut hm, mut hmr, mut rr) = (0u64, false, false, false);
-    // SAFETY: reads `out->len`.
-    unsafe { sift_f2b_hook_write_meta(out, &mut len, &mut hm, &mut hmr, &mut rr) };
+    let (len, _, _, _) = super::scope_write_meta(out);
     len
 }
 
@@ -109,12 +100,7 @@ fn raw_read_bytes(
     if dst.is_empty() {
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: guarded raw read.
-        unsafe {
-            sift_f2b_hook_chunk_raw_read(obj, off, dst.len() as u64, dst.as_mut_ptr().cast(), eb)
-        }
-    })
+    unsafe { super::read_section_into(obj, off, dst.len() as u64, dst.as_mut_ptr().cast()) }
 }
 
 /// Replaces `sift_scope_ctree_pack` / `sift_scope_ctree_pack_prebuilt` /
@@ -136,7 +122,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
         // SAFETY: default false.
         unsafe { *ok_out = false };
         // SAFETY: checks `out->stop`.
-        if unsafe { sift_f2b_hook_write_stopped(out) } {
+        if unsafe { sift_f2b_hook_write_stopped(out.cast()) } {
             return Ok(());
         }
         #[cfg(feature = "testing")]
@@ -160,27 +146,13 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
             (*st).cow_bytes_written = 0;
         }
 
-        let (mut _ol, mut has_mark, mut has_mark_reused, mut ref_reused) =
-            (0u64, false, false, false);
-        // SAFETY: reads `out` flags.
-        unsafe {
-            sift_f2b_hook_write_meta(
-                out,
-                &mut _ol,
-                &mut has_mark,
-                &mut has_mark_reused,
-                &mut ref_reused,
-            )
-        };
+        let (_, has_mark, has_mark_reused, ref_reused) = super::scope_write_meta(out);
         // SAFETY: `raw_obj` is valid.
         let raw_len = unsafe { (*raw_obj).len };
 
         let mut spans = [CScopePlaneSpan::default(); SIFT_SCOPE_SECTIONS_CAP];
         let mut nspans_i = -1i32;
-        crate::guard::host_try(|eb| {
-            // SAFETY: calls our own `sift_rs_f2b_plane_spans`.
-            unsafe { sift_rs_f2b_plane_spans(raw_obj, spans.as_mut_ptr(), &mut nspans_i, eb) }
-        })?;
+        unsafe { sift_rs_f2b_plane_spans(raw_obj, spans.as_mut_ptr(), &mut nspans_i) }?;
         if nspans_i < 0 {
             return Err(SiftError::CorruptIndex {
                 msg: "scope summary: invalid chunk layout".to_owned(),
@@ -251,14 +223,11 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
             }
             if e.tag == SEC_SCOPE_L1 {
                 let (mut nr, mut ro, mut pl, mut o64, mut ok) = (0u32, 0u64, 0u64, false, false);
-                crate::guard::host_try(|eb| {
-                    // SAFETY: calls our own footer reader.
-                    unsafe {
-                        sift_rs_f2b_read_footer_meta(
-                            raw_obj, e, 104, &mut nr, &mut ro, &mut pl, &mut o64, &mut ok, eb,
-                        )
-                    }
-                })?;
+                unsafe {
+                    sift_rs_f2b_read_footer_meta(
+                        raw_obj, e, 104, &mut nr, &mut ro, &mut pl, &mut o64, &mut ok,
+                    )
+                }?;
                 if ok {
                     kl.l1_descs_base = ro;
                     kl.l1_nnodes = nr;
@@ -270,22 +239,18 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
                 cold_end = e.off;
                 have_cold_end = true;
                 let (mut nr, mut ro, mut pl, mut ok) = (0u32, 0u64, 0u64, false);
-                crate::guard::host_try(|eb| {
-                    // SAFETY: calls our own footer reader.
-                    unsafe {
-                        sift_rs_f2b_read_footer_meta(
-                            raw_obj,
-                            e,
-                            104,
-                            &mut nr,
-                            &mut ro,
-                            &mut pl,
-                            ptr::null_mut(),
-                            &mut ok,
-                            eb,
-                        )
-                    }
-                })?;
+                unsafe {
+                    sift_rs_f2b_read_footer_meta(
+                        raw_obj,
+                        e,
+                        104,
+                        &mut nr,
+                        &mut ro,
+                        &mut pl,
+                        ptr::null_mut(),
+                        &mut ok,
+                    )
+                }?;
                 if ok {
                     kl.l2_roots_base = ro;
                 }
@@ -506,41 +471,33 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
                                  segs: &mut [CScopeStreamSeg],
                                  nsegs: &mut u16|
          -> Result<(), SiftError> {
-            super::call_eb(|eb| {
-                // SAFETY: calls our own `sift_rs_f2b_partition_stream_ex`.
-                unsafe {
-                    sift_rs_f2b_partition_stream_ex(
-                        &raw const kl,
-                        dir.as_ptr(),
-                        nsec as u32,
-                        lo,
-                        hi,
-                        target,
-                        cap,
-                        stable_cow,
-                        split_footers,
-                        segs.as_mut_ptr(),
-                        nsegs,
-                        eb,
-                    )
-                }
-            })?;
+            unsafe {
+                sift_rs_f2b_partition_stream_ex(
+                    &raw const kl,
+                    dir.as_ptr(),
+                    nsec as u32,
+                    lo,
+                    hi,
+                    target,
+                    cap,
+                    stable_cow,
+                    split_footers,
+                    segs.as_mut_ptr(),
+                    nsegs,
+                )
+            }?;
             if stable_cow && old_has_ext_or_cow {
                 let cur = *nsegs;
-                super::call_eb(|eb| {
-                    // SAFETY: calls our own `sift_rs_f2b_preserve_stream`.
-                    unsafe {
-                        sift_rs_f2b_preserve_stream(
-                            raw_obj,
-                            old_ctree.cast(),
-                            hot,
-                            segs.as_mut_ptr(),
-                            cur,
-                            nsegs,
-                            eb,
-                        )
-                    }
-                })?;
+                unsafe {
+                    sift_rs_f2b_preserve_stream(
+                        raw_obj,
+                        old_ctree.cast(),
+                        hot,
+                        segs.as_mut_ptr(),
+                        cur,
+                        nsegs,
+                    )
+                }?;
             }
             Ok(())
         };
@@ -589,25 +546,21 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
             };
             usize::from(nchunks)
         ];
-        crate::guard::host_try(|eb| {
-            // SAFETY: calls our own `sift_rs_f2b_fill_chunk_keys`.
-            unsafe {
-                sift_rs_f2b_fill_chunk_keys(
-                    raw_obj,
-                    &raw const kl,
-                    old_ctree.cast(),
-                    stable_cow,
-                    direct_hot && direct_cold,
-                    hot_segs.as_ptr(),
-                    nhot_segs,
-                    cold_segs.as_ptr(),
-                    ncold_segs,
-                    chunks.as_mut_ptr(),
-                    nchunks,
-                    eb,
-                )
-            }
-        })?;
+        unsafe {
+            sift_rs_f2b_fill_chunk_keys(
+                raw_obj,
+                &raw const kl,
+                old_ctree.cast(),
+                stable_cow,
+                direct_hot && direct_cold,
+                hot_segs.as_ptr(),
+                nhot_segs,
+                cold_segs.as_ptr(),
+                ncold_segs,
+                chunks.as_mut_ptr(),
+                nchunks,
+            )
+        }?;
 
         cth.nchunks = nchunks;
         cth.raw_total_len = raw_len;
@@ -759,18 +712,14 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
                 chunks[0].hot_off = write_chunk(out, &compact)?;
                 chunks[0].hot_len = compact.len() as u32;
                 if has_mark {
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: guarded mark callback.
-                        unsafe {
-                            sift_f2b_hook_write_mark(
-                                out,
-                                chunks[0].hot_off,
-                                u64::from(chunks[0].hot_len),
-                                SEC_SCOPE_COW_CHUNK,
-                                eb,
-                            )
-                        }
-                    })?;
+                    unsafe {
+                        sift_f2b_hook_write_mark(
+                            out.cast(),
+                            chunks[0].hot_off,
+                            u64::from(chunks[0].hot_len),
+                            SEC_SCOPE_COW_CHUNK,
+                        )
+                    }?;
                 }
                 chunks[0].hot_crc = whole_crc;
                 chunks[0].cold_off = 0;

@@ -25,20 +25,17 @@ pub(crate) unsafe fn sift_pg_v3_probe_pairs(
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null_mut();
-        host_try_copy(
-            || {
-                *out = super::super::twohop_rt::sift_f2s_probe_pairs(
-                    heap,
-                    rel,
-                    cfg.cast(),
-                    snap,
-                    km,
-                    fkeys,
-                    nfkeys,
-                );
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *out = super::super::twohop_rt::sift_f2s_probe_pairs(
+                heap,
+                rel,
+                cfg.cast(),
+                snap,
+                km,
+                fkeys,
+                nfkeys,
+            )
+        })
     }
 }
 
@@ -49,12 +46,9 @@ pub(crate) unsafe fn sift_pg_v3_probe_edited(
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null_mut();
-        host_try_copy(
-            || {
-                *out = super::super::twohop_rt::sift_f2s_probe_edited(p.cast());
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *out = super::super::twohop_rt::sift_f2s_probe_edited(p.cast())
+        })
     }
 }
 
@@ -67,12 +61,9 @@ pub(crate) unsafe fn sift_pg_v3_all_pair_edits(
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
-        host_try_copy(
-            || {
-                *ok_out = super::super::cur_rt::sift_f2s_all_pair_edits(p.cast(), ch_out, n_out);
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *ok_out = super::super::cur_rt::sift_f2s_all_pair_edits(p.cast(), ch_out, n_out)
+        })
     }
 }
 
@@ -87,18 +78,10 @@ pub(crate) unsafe fn sift_pg_v3_range_resume_start(
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
-        host_try_copy(
-            || {
-                *ok_out = super::super::cur_rt::sift_f2s_range_resume_start(
-                    ow,
-                    ord,
-                    old.cast(),
-                    sn,
-                    sm_out,
-                );
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *ok_out =
+                super::super::cur_rt::sift_f2s_range_resume_start(ow, ord, old.cast(), sn, sm_out)
+        })
     }
 }
 
@@ -114,40 +97,34 @@ pub(crate) unsafe fn sift_pg_v3_checkpoint_changes(
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
-        host_try_copy(
-            || {
-                *ok_out = super::super::cur_rt::sift_f2s_checkpoint_changes(
-                    ow,
-                    h,
-                    cfg.cast(),
-                    old.cast(),
-                    sn,
-                    d.cast(),
-                );
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *ok_out = super::super::cur_rt::sift_f2s_checkpoint_changes(
+                ow,
+                h,
+                cfg.cast(),
+                old.cast(),
+                sn,
+                d.cast(),
+            )
+        })
     }
 }
 
 pub(crate) unsafe fn sift_pg_fuse_pm_view(
     h: *mut c_void,
-    fs: *const c_void,
+    fs: *const CFuseScope,
     out: *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        host_try_copy(
-            || {
-                let fsp = &*fs.cast::<CFuseScope>();
-                let base = h.cast::<u8>().add(fsp.pairs_off).cast::<c_void>();
-                *out = super::super::pair_pages_rt::sift_f2s_pair_attach(
-                    (&raw const fsp.pairs).cast(),
-                    base,
-                );
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            let fsp = &*fs;
+            let base = h.cast::<u8>().add(fsp.pairs_off).cast::<c_void>();
+            *out = super::super::pair_pages_rt::sift_f2s_pair_attach(
+                (&raw const fsp.pairs).cast(),
+                base,
+            );
+        })
     }
 }
 
@@ -159,17 +136,14 @@ pub(crate) unsafe fn sift_pg_pck2_overlay_pm(
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null_mut();
-        host_try_copy(
-            || {
-                *out = crate::f2::cube::api_core::sift_pck2_overlay_pairmap(
-                    sec.cast(),
-                    ptr::null_mut(),
-                    ptr::null(),
-                    0,
-                    nkeys,
-                );
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *out = crate::f2::cube::api_core::sift_pck2_overlay_pairmap(
+                sec.cast(),
+                ptr::null_mut(),
+                ptr::null(),
+                0,
+                nkeys,
+            )
+        })
     }
 }

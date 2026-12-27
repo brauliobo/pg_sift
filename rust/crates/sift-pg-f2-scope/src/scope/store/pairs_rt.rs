@@ -3,8 +3,8 @@
 //! `src/host_pg/f2_scope_pg_pairs.c`).
 
 use super::pg_host::{
-    sift_pg_ed_one_hop_scan, sift_pg_key_map_open_rel, sift_pg_pck2_overlay_pm, sift_pg_rel_oid,
-    sift_pg_v3_all_pair_edits, sift_pg_v3_probe_edited, sift_pg_v3_probe_pairs,
+    sift_pg_ed_one_hop_scan, sift_pg_pck2_overlay_pm, sift_pg_rel_oid, sift_pg_v3_all_pair_edits,
+    sift_pg_v3_probe_edited, sift_pg_v3_probe_pairs,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -192,7 +192,7 @@ unsafe fn obj_from_meta(
     for i in 0..(nch as usize) {
         let m_id = unsafe { *ch.add(i) };
         let mut nk = 0u32;
-        let rs = unsafe {
+        crate::check_status(unsafe {
             sift_rs_f2a_scope_member_keys(
                 p.meta.cast(),
                 m_id,
@@ -201,13 +201,10 @@ unsafe fn obj_from_meta(
                 &mut nk,
                 err,
             )
-        };
-        if rs != SiftStatus::Ok {
-            return Err(rs);
-        }
+        })?;
         if (nk as usize) > kb.len() {
             kb.resize(nk as usize, 0);
-            let rs = unsafe {
+            crate::check_status(unsafe {
                 sift_rs_f2a_scope_member_keys(
                     p.meta.cast(),
                     m_id,
@@ -216,10 +213,7 @@ unsafe fn obj_from_meta(
                     &mut nk,
                     err,
                 )
-            };
-            if rs != SiftStatus::Ok {
-                return Err(rs);
-            }
+            })?;
         }
         for &k in kb.iter().take(nk as usize) {
             if !probed || unsafe { sift_rs_f2b_i64_in_sorted(p.fkeys, p.nfkeys, k) } {
@@ -261,7 +255,7 @@ unsafe fn read_pairs(
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
     let ow = if sc.owner.is_null() { p.rel } else { sc.owner };
     let mut pm: *mut SiftScopePairMapC = ptr::null_mut();
-    let rs = unsafe {
+    crate::check_status(unsafe {
         sift_pg_v3_probe_pairs(
             p.heap,
             ow,
@@ -273,10 +267,7 @@ unsafe fn read_pairs(
             &mut pm,
             err,
         )
-    };
-    if rs != SiftStatus::Ok {
-        return Err(rs);
-    }
+    })?;
     *pr = !pm.is_null();
     if !pm.is_null() {
         return Ok(pm);
@@ -379,17 +370,13 @@ unsafe fn object_pairs_in_rdr(
         } else if unsafe { (*sc.spec.cast::<CScopeKeyDecl>()).joined.is_null() } {
             // one-hop (`spec->joined == NULL`): scan via C leaf
             let mut out_pm: *mut SiftScopePairMapC = ptr::null_mut();
-            let rs = unsafe { sift_pg_ed_one_hop_scan(p_ptr, cpm, &mut out_pm, err) };
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            crate::try_status!(unsafe {
+                sift_pg_ed_one_hop_scan(p_ptr.cast(), cpm, &mut out_pm, err)
+            });
             out_pm
         } else {
             let mut lv: *mut SiftScopePairMapC = ptr::null_mut();
-            let rs = unsafe { sift_pg_v3_probe_edited(p_ptr, &mut lv, err) };
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            crate::try_status!(unsafe { sift_pg_v3_probe_edited(p_ptr, &mut lv, err) });
             pr = !lv.is_null();
             if !pr {
                 lv = match unsafe { read_pairs(p, &mut pr, err) } {
@@ -401,24 +388,17 @@ unsafe fn object_pairs_in_rdr(
             for i in 0..(p.npair_changed as usize) {
                 let m = unsafe { *p.pair_changed.add(i) };
                 let mut it: SiftScopeOwnersC = unsafe { core::mem::zeroed() };
-                let rs = unsafe { sift_rs_f2a_spm_owners(lv, m, &mut it, err) };
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
+                crate::try_status!(unsafe { sift_rs_f2a_spm_owners(lv, m, &mut it, err) });
                 loop {
                     let (mut o, mut has) = (0u32, false);
-                    let rs = unsafe { sift_rs_f2a_spm_next(&mut it, &mut o, &mut has, err) };
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    crate::try_status!(unsafe {
+                        sift_rs_f2a_spm_next(&mut it, &mut o, &mut has, err)
+                    });
                     if !has {
                         break;
                     }
                     let mut k = 0i64;
-                    let rs = unsafe { sift_rs_f2a_spm_key_of(lv, o, &mut k, err) };
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    crate::try_status!(unsafe { sift_rs_f2a_spm_key_of(lv, o, &mut k, err) });
                     if pr || unsafe { sift_rs_f2b_i64_in_sorted(p.fkeys, p.nfkeys, k) } {
                         nw.push(SiftScopeMemberKeyC { member: m, key: k });
                     }
@@ -436,10 +416,9 @@ unsafe fn object_pairs_in_rdr(
         && unsafe { (*p.meta).pair_ckpt_v2.len > 0 }
         && {
             let mut ex_ok = false;
-            let rs = unsafe { sift_rs_f2a_pck2_exact(&(*p.meta).pair_ckpt_v2, &mut ex_ok, err) };
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            crate::try_status!(unsafe {
+                sift_rs_f2a_pck2_exact(&(*p.meta).pair_ckpt_v2, &mut ex_ok, err)
+            });
             ex_ok
         }
     {
@@ -448,17 +427,14 @@ unsafe fn object_pairs_in_rdr(
         p.pair_unknown = ptr::null();
         p.npair_unknown = 0;
         let mut ov_pm: *mut SiftScopePairMapC = ptr::null_mut();
-        let rs = unsafe {
+        crate::try_status!(unsafe {
             sift_pg_pck2_overlay_pm(
                 (&raw const (*p.meta).pair_ckpt_v2).cast(),
                 (*p.meta).hdr.nkeys,
                 &mut ov_pm,
                 err,
             )
-        };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
+        });
         p.pm_object = ov_pm.cast();
         ov_pm
     } else {
@@ -492,12 +468,9 @@ unsafe fn object_pairs_in_rdr(
             if !pr {
                 let mut got_all = false;
                 if !live_has_probe {
-                    let rs = unsafe {
+                    crate::try_status!(unsafe {
                         sift_pg_v3_all_pair_edits(p_ptr, &mut ach, &mut nunk, &mut got_all, err)
-                    };
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    });
                 }
                 if got_all {
                     unk = ach;
@@ -525,17 +498,14 @@ unsafe fn object_pairs_in_rdr(
                         opm_r.npairs
                     };
                     let mut fl_raw: *mut c_void = ptr::null_mut();
-                    let rs = unsafe {
+                    crate::try_status!(unsafe {
                         sift_pg_over_pairs_array(
                             cp,
                             size_of::<SiftScopeMemberKeyC>(),
                             &mut fl_raw,
                             err,
                         )
-                    };
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    });
                     let fl = fl_raw.cast::<SiftScopeMemberKeyC>();
                     let mut nn = 0u64;
                     let mut ovf = false;
@@ -609,12 +579,9 @@ unsafe fn object_pairs_in_rdr(
             );
             if keep_ok && unsafe { sift_pg_cache_room(need_b) } {
                 let mut cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
-                let rs = unsafe {
+                crate::try_status!(unsafe {
                     sift_pg_cache_create_cx(c"sift cache scope pairs".as_ptr(), &mut cx, err)
-                };
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
+                });
                 let copy_arr = |bytes: usize,
                                 src: *const u8,
                                 len_copy: usize|
@@ -711,13 +678,4 @@ unsafe fn object_pairs_in_rdr(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn sift_f2b_hook_key_map_run(
-    heap: *mut c_void,
-    ix: *mut c_void,
-    spec: *const c_void,
-    write: bool,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_pg_key_map_open_rel(heap, ix, spec, write, out, err) }
-}
+pub(crate) use super::pg_host::sift_pg_key_map_open_rel as sift_f2b_hook_key_map_run;

@@ -209,10 +209,7 @@ pub(crate) unsafe fn read_init_opt<T>(
 ) -> Result<Option<T>, SiftStatus> {
     let mut val = core::mem::MaybeUninit::<T>::zeroed();
     let mut ok = false;
-    let st = init_fn(val.as_mut_ptr(), &mut ok);
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(init_fn(val.as_mut_ptr(), &mut ok))?;
     if !ok {
         return Ok(None);
     }
@@ -397,7 +394,7 @@ pub(crate) unsafe fn read_sec_tail_pod<T: Default>(
         return Ok(None);
     }
     // SAFETY: `sec` is valid.
-    let slen = unsafe { abi::sift_f2a_section_len(sec) };
+    let slen = unsafe { abi::sift_f2a_section_len(sec.cast()) };
     let sz = core::mem::size_of::<T>() as u64;
     if slen < sz {
         return Ok(None);
@@ -775,7 +772,7 @@ pub(crate) unsafe fn pool_read_into<T>(
     // SAFETY: `out` is writable for `size_of::<T>()` bytes.
     unsafe {
         pool::sift_rs_f2a_scpool_read(
-            pool_ptr,
+            pool_ptr.cast(),
             pos,
             core::mem::size_of::<T>() as u64,
             ptr::from_mut(out).cast::<c_void>(),

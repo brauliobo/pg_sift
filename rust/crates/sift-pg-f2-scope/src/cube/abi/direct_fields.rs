@@ -22,60 +22,60 @@ pub(crate) unsafe fn sift_f2a_rjob_free(job: *mut c_void) {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_section_len(sec: *const c_void) -> u64 {
+pub(crate) unsafe fn sift_f2a_section_len(sec: *const SiftScopeSectionC) -> u64 {
     if sec.is_null() {
         return 0;
     }
     // SAFETY: `sec` points to a valid `SiftScopeSectionC`.
-    unsafe { (*sec.cast::<SiftScopeSectionC>()).len }
+    unsafe { (*sec).len }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_write_len(out: *const c_void) -> u64 {
+pub(crate) unsafe fn sift_f2a_write_len(out: *const SiftScopeWriteC) -> u64 {
     // SAFETY: `out` points to a valid `SiftScopeWriteC`.
-    unsafe { (*out.cast::<SiftScopeWriteC>()).len }
+    unsafe { (*out).len }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_scpool_len(p: *const c_void) -> u64 {
+pub(crate) unsafe fn sift_f2a_scpool_len(p: *const SiftScopePoolC) -> u64 {
     // SAFETY: `p` points to a valid `SiftScopePoolC`.
-    unsafe { (*p.cast::<SiftScopePoolC>()).len }
+    unsafe { (*p).len }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_scpool_set_limit(p: *mut c_void, limit: u64) {
+pub(crate) unsafe fn sift_f2a_scpool_set_limit(p: *mut SiftScopePoolC, limit: u64) {
     // SAFETY: `p` points to a valid `SiftScopePoolC`.
     unsafe {
-        (*p.cast::<SiftScopePoolC>()).limit = limit;
+        (*p).limit = limit;
     }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_scsort_len(s: *const c_void) -> u64 {
+pub(crate) unsafe fn sift_f2a_scsort_len(s: *const SiftScopeSortC) -> u64 {
     // SAFETY: `s` points to a valid `SiftScopeSortC`.
-    unsafe { (*s.cast::<SiftScopeSortC>()).n as u64 }
+    unsafe { (*s).n as u64 }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_scsort_cap(s: *const c_void) -> u64 {
+pub(crate) unsafe fn sift_f2a_scsort_cap(s: *const SiftScopeSortC) -> u64 {
     // SAFETY: `s` points to a valid `SiftScopeSortC`.
-    unsafe { (*s.cast::<SiftScopeSortC>()).cap as u64 }
+    unsafe { (*s).cap as u64 }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_meta_em_sec(meta: *const c_void) -> *const c_void {
-    let m = meta.cast::<SiftScopeMetaC>();
+pub(crate) unsafe fn sift_f2a_meta_em_sec(meta: *const SiftScopeMetaC) -> *const c_void {
+    let m = meta;
     // SAFETY: field projection within valid `SiftScopeMetaC`.
     unsafe { ptr::addr_of!((*m).entity_month).cast() }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_dict_info(
-    meta: *const c_void,
+    meta: *const SiftScopeMetaC,
     sec_out: *mut *const c_void,
     wide_out: *mut bool,
 ) {
-    let m = meta.cast::<SiftScopeMetaC>();
+    let m = meta;
     // SAFETY: `meta`, `sec_out`, `wide_out` are valid pointers.
     unsafe {
         *sec_out = ptr::addr_of!((*m).dict).cast();
@@ -85,11 +85,11 @@ pub(crate) unsafe fn sift_f2a_meta_dict_info(
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_excl_info(
-    meta: *const c_void,
+    meta: *const SiftScopeMetaC,
     sec_out: *mut *const c_void,
     flags_out: *mut u32,
 ) {
-    let m = meta.cast::<SiftScopeMetaC>();
+    let m = meta;
     // SAFETY: `meta`, `sec_out`, `flags_out` are valid pointers.
     unsafe {
         *sec_out = ptr::addr_of!((*m).excl).cast();
@@ -99,12 +99,12 @@ pub(crate) unsafe fn sift_f2a_meta_excl_info(
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_rmask_counts(
-    meta: *const c_void,
+    meta: *const SiftScopeMetaC,
     total_granules: *mut u64,
     nkeys: *mut u32,
     nparts: *mut u32,
 ) {
-    let m = meta.cast::<SiftScopeMetaC>();
+    let m = meta;
     // SAFETY: pointers are valid per caller contract.
     unsafe {
         *total_granules = (*m).hdr.total_granules;
@@ -115,12 +115,12 @@ pub(crate) unsafe fn sift_f2a_meta_rmask_counts(
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_dayblock_emit_secs(
-    meta: *const c_void,
+    meta: *const SiftScopeMetaC,
     l2_year: *mut *const c_void,
     dayblocks: *mut *const c_void,
     excl: *mut *const c_void,
 ) {
-    let m = meta.cast::<SiftScopeMetaC>();
+    let m = meta;
     // SAFETY: pointers are valid per caller contract.
     unsafe {
         *l2_year = ptr::addr_of!((*m).l2_year).cast();
@@ -130,10 +130,13 @@ pub(crate) unsafe fn sift_f2a_meta_dayblock_emit_secs(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_meta_v3_set_root(meta: *mut c_void, root_v3: *const ScopeRootV3C) {
+pub(crate) unsafe fn sift_f2a_meta_v3_set_root(
+    meta: *mut SiftScopeMetaC,
+    root_v3: *const ScopeRootV3C,
+) {
     // SAFETY: `meta` and `root_v3` are valid pointers.
     unsafe {
-        (*meta.cast::<SiftScopeMetaC>()).root_v3 = *root_v3;
+        (*meta).root_v3 = *root_v3;
     }
 }
 
@@ -141,7 +144,13 @@ unsafe extern "C" fn merge_entries_tr(arg: *mut c_void, off: u64, len: u64, dst:
     // SAFETY: delegates via `rs_void` to `merge::sift_rs_f2a_merge_entries_read`.
     unsafe {
         rs_void(|eb| {
-            crate::f2::cube::merge::sift_rs_f2a_merge_entries_read(arg, off, len, dst, eb)
+            crate::f2::cube::merge::sift_rs_f2a_merge_entries_read(
+                arg.cast(),
+                off,
+                len,
+                dst.cast(),
+                eb,
+            )
         });
     }
 }
@@ -155,7 +164,7 @@ unsafe extern "C" fn merge_sec_win_tr(arg: *mut c_void, off: u64, len: u64, dst:
     // SAFETY: delegates via `rs_void` to `merge::sift_rs_f2a_merge_sec_win_read`.
     unsafe {
         rs_void(|eb| {
-            crate::f2::cube::merge::sift_rs_f2a_merge_sec_win_read(arg, off, len, dst, eb)
+            crate::f2::cube::merge::sift_rs_f2a_merge_sec_win_read(arg.cast(), off, len, dst, eb)
         });
     }
 }
@@ -163,7 +172,9 @@ unsafe extern "C" fn merge_sec_win_tr(arg: *mut c_void, off: u64, len: u64, dst:
 unsafe extern "C" fn merge_win_l1_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     // SAFETY: delegates via `rs_void` to `merge::sift_rs_f2a_merge_win_l1_read`.
     unsafe {
-        rs_void(|eb| crate::f2::cube::merge::sift_rs_f2a_merge_win_l1_read(arg, off, len, dst, eb));
+        rs_void(|eb| {
+            crate::f2::cube::merge::sift_rs_f2a_merge_win_l1_read(arg.cast(), off, len, dst, eb)
+        });
     }
 }
 
@@ -171,7 +182,7 @@ unsafe extern "C" fn merge_win_excl_tr(arg: *mut c_void, off: u64, len: u64, dst
     // SAFETY: delegates via `rs_void` to `merge::sift_rs_f2a_merge_win_excl_read`.
     unsafe {
         rs_void(|eb| {
-            crate::f2::cube::merge::sift_rs_f2a_merge_win_excl_read(arg, off, len, dst, eb)
+            crate::f2::cube::merge::sift_rs_f2a_merge_win_excl_read(arg.cast(), off, len, dst, eb)
         });
     }
 }
@@ -193,7 +204,7 @@ unsafe extern "C" fn par_stitch_shards_tr(
                 wide,
                 st.cast(),
                 rcx,
-                arg,
+                arg.cast(),
                 eb,
             )
         });
@@ -213,14 +224,14 @@ unsafe extern "C" fn sec_cursor_read_tr(arg: *mut c_void, off: u64, len: u64, ds
     // SAFETY: delegates via `rs_void` to `assemble::sift_rs_f2a_sec_cursor_read`.
     unsafe {
         rs_void(|eb| {
-            crate::f2::cube::assemble::sift_rs_f2a_sec_cursor_read(arg, off, len, dst, eb)
+            crate::f2::cube::assemble::sift_rs_f2a_sec_cursor_read(arg.cast(), off, len, dst, eb)
         });
     }
 }
 
 unsafe extern "C" fn ranked_ref_tr(arg: *mut c_void, rf: SiftScopeGranRefC) -> SiftScopeGranRefC {
     // SAFETY: delegates to `assemble::sift_rs_f2a_ranked_ref`.
-    unsafe { crate::f2::cube::assemble::sift_rs_f2a_ranked_ref(arg, rf) }
+    unsafe { crate::f2::cube::assemble::sift_rs_f2a_ranked_ref(arg.cast(), rf) }
 }
 
 unsafe extern "C" fn topk_read_blocks_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
@@ -228,7 +239,11 @@ unsafe extern "C" fn topk_read_blocks_tr(arg: *mut c_void, off: u64, len: u64, d
     unsafe {
         rs_void(|eb| {
             crate::f2::cube::ring_io::blocks::sift_rs_f2a_scope_topk_read_blocks(
-                arg, off, len, dst, eb,
+                arg.cast(),
+                off,
+                len,
+                dst,
+                eb,
             )
         });
     }
@@ -311,14 +326,14 @@ pub(crate) unsafe fn sift_f2a_refresh_mpost_hit_cb() -> *const c_void {
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_opt_info(
-    meta: *const c_void,
+    meta: *const SiftScopeMetaC,
     dset_sec: *mut *const SiftScopeSectionC,
     group_sec: *mut *const SiftScopeSectionC,
     opt_dir: *mut *const SiftScopeSectionC,
     cache0: *mut *mut SiftOptStreamCacheC,
     cache1: *mut *mut SiftOptStreamCacheC,
 ) {
-    let m = meta.cast::<SiftScopeMetaC>().cast_mut();
+    let m = meta.cast_mut();
     // SAFETY: pointers are valid per caller contract.
     unsafe {
         *dset_sec = ptr::addr_of!((*m).dset_streams);
@@ -331,11 +346,11 @@ pub(crate) unsafe fn sift_f2a_meta_opt_info(
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_rollups_info(
-    meta: *const c_void,
+    meta: *const SiftScopeMetaC,
     nrollups_out: *mut u8,
     defs_out: *mut SiftScopeRollupDefC,
 ) {
-    let m = meta.cast::<SiftScopeMetaC>();
+    let m = meta;
     // SAFETY: pointers are valid per caller contract.
     unsafe {
         *nrollups_out = (*m).nrollups_meta;
@@ -358,7 +373,7 @@ unsafe fn is_native_v3(m: *const SiftScopeMetaC) -> bool {
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2a_meta_v3_info(
-    meta: *const c_void,
+    meta: *const SiftScopeMetaC,
     is_v3: *mut bool,
     nparts: *mut u32,
     root_v3: *mut ScopeRootV3C,
@@ -369,7 +384,7 @@ pub(crate) unsafe fn sift_f2a_meta_v3_info(
     part_owner: *mut *const c_void,
     part_contrib: *mut *const c_void,
 ) {
-    let m = meta.cast::<SiftScopeMetaC>();
+    let m = meta;
     // SAFETY: pointers are valid per caller contract.
     unsafe {
         *is_v3 = is_native_v3(m);
@@ -386,14 +401,14 @@ pub(crate) unsafe fn sift_f2a_meta_v3_info(
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_pcontrib_info(
-    meta: *const c_void,
+    meta: *const SiftScopeMetaC,
     is_part_aligned: *mut bool,
     has_time: *mut bool,
     dual: *mut bool,
     l2_sec: *mut *const c_void,
     excl_len: *mut u64,
 ) {
-    let m = meta.cast::<SiftScopeMetaC>();
+    let m = meta;
     // SAFETY: pointers are valid per caller contract.
     unsafe {
         if m.is_null() {
@@ -416,14 +431,14 @@ pub(crate) unsafe fn sift_f2a_meta_pcontrib_info(
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_topk_get(
-    meta: *const c_void,
+    meta: *const SiftScopeMetaC,
     topk: *mut SiftScopeSectionC,
     topk_raw: *mut *mut c_char,
     topk_packed: *mut bool,
     nkeys: *mut u32,
     ntopk_rings: *mut u32,
 ) {
-    let m = meta.cast::<SiftScopeMetaC>();
+    let m = meta;
     // SAFETY: pointers are valid per caller contract.
     unsafe {
         *topk = (*m).topk;
@@ -436,13 +451,13 @@ pub(crate) unsafe fn sift_f2a_meta_topk_get(
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_topk_set(
-    meta: *mut c_void,
+    meta: *mut SiftScopeMetaC,
     topk: *const SiftScopeSectionC,
     topk_cx: *mut HostMemCtx,
     topk_stored: u64,
     topk_packed: bool,
 ) {
-    let m = meta.cast::<SiftScopeMetaC>();
+    let m = meta;
     // SAFETY: pointers are valid per caller contract.
     unsafe {
         (*m).topk = *topk;
@@ -479,7 +494,7 @@ struct F2aIterBox {
 
 #[inline]
 unsafe fn iter_box_next(
-    arg: *mut c_void,
+    arg: *mut F2aIterBox,
     out: *mut SiftPairRunC,
     f: unsafe extern "C" fn(
         *mut c_void,
@@ -488,14 +503,14 @@ unsafe fn iter_box_next(
         *mut SiftErrBuf,
     ) -> SiftStatus,
 ) -> bool {
-    let b = arg.cast::<F2aIterBox>();
+    let b = arg;
     // SAFETY: delegates via `rs_out` to the pair iterator step function.
     unsafe { rs_out(false, |h, eb| f((*b).rs_state, out, h, eb)) }
 }
 
 #[inline]
-unsafe fn iter_box_close(arg: *mut c_void, close: unsafe extern "C" fn(*mut c_void)) {
-    let b = arg.cast::<F2aIterBox>();
+unsafe fn iter_box_close(arg: *mut F2aIterBox, close: unsafe extern "C" fn(*mut c_void)) {
+    let b = arg;
     // SAFETY: closes Rust state and frees PG-allocated `F2aIterBox`.
     unsafe {
         close((*b).rs_state);
@@ -507,7 +522,7 @@ unsafe extern "C" fn pck2_it_next(arg: *mut c_void, out: *mut SiftPairRunC) -> b
     // SAFETY: delegates to `pck2_iter_next`.
     unsafe {
         iter_box_next(
-            arg,
+            arg.cast(),
             out,
             crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_pck2_iter_next,
         )
@@ -518,7 +533,7 @@ unsafe extern "C" fn pck2_it_close(arg: *mut c_void) {
     // SAFETY: delegates to `pck2_iter_close`.
     unsafe {
         iter_box_close(
-            arg,
+            arg.cast(),
             crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_pck2_iter_close,
         )
     }
@@ -528,7 +543,7 @@ unsafe extern "C" fn spm_it_next(arg: *mut c_void, out: *mut SiftPairRunC) -> bo
     // SAFETY: delegates to `spm_iter_next`.
     unsafe {
         iter_box_next(
-            arg,
+            arg.cast(),
             out,
             crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_spm_iter_next,
         )
@@ -539,7 +554,7 @@ unsafe extern "C" fn spm_it_close(arg: *mut c_void) {
     // SAFETY: delegates to `spm_iter_close`.
     unsafe {
         iter_box_close(
-            arg,
+            arg.cast(),
             crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_spm_iter_close,
         )
     }
@@ -549,7 +564,7 @@ unsafe extern "C" fn route_it_next(arg: *mut c_void, out: *mut SiftPairRunC) -> 
     // SAFETY: delegates to `route_iter_next`.
     unsafe {
         iter_box_next(
-            arg,
+            arg.cast(),
             out,
             crate::f2::cube::pair_ckpt::view::sift_rs_f2a_route_iter_next,
         )
@@ -560,7 +575,7 @@ unsafe extern "C" fn route_it_close(arg: *mut c_void) {
     // SAFETY: delegates to `route_iter_close`.
     unsafe {
         iter_box_close(
-            arg,
+            arg.cast(),
             crate::f2::cube::pair_ckpt::view::sift_rs_f2a_route_iter_close,
         )
     }

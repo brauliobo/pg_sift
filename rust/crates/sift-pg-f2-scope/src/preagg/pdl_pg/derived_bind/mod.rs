@@ -400,11 +400,11 @@ pub(crate) fn derived_depend_rs(
         return Ok(());
     }
     let _lk = call_a(3, &[base], &[PDL_ACCESS_SHARE_LOCK], &[13])?;
-    let mut dep = SiftPdlArgs::default();
-    dep.i[0] = 1;
-    dep.u[0] = u64::from(rel_oid(index));
-    dep.u[1] = u64::from(old);
-    dep.u[2] = u64::from(target);
+    let mut dep = SiftPdlArgs::new(
+        &[],
+        &[u64::from(rel_oid(index)), u64::from(old), u64::from(target)],
+        &[1],
+    );
     leaf_a(5, &mut dep)
 }
 

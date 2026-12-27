@@ -132,7 +132,7 @@ pub(crate) fn query_need_mask(q: &CSiftScopeQueryNeeds) -> CSiftScopeNeedMask {
 fn rest_subtracts(sc: *const c_void, q: &CSiftScopeQueryNeeds) -> bool {
     let mut shape = MaybeUninit::<CSiftScopeShape>::zeroed();
     // SAFETY: reads `p->sc->shape`.
-    unsafe { sift_f2b_hook_delta_shape(sc, shape.as_mut_ptr()) };
+    unsafe { sift_f2b_hook_delta_shape(sc.cast(), shape.as_mut_ptr()) };
     // SAFETY: initialized.
     let shape = unsafe { shape.assume_init() };
     let meas = if q.has_need {
@@ -143,7 +143,13 @@ fn rest_subtracts(sc: *const c_void, q: &CSiftScopeQueryNeeds) -> bool {
     } else {
         CSiftMeasMask::ALL
     };
-    !q.minmax && !q.distinct && !shape.float_meas.and(meas).any()
+    !q.minmax
+        && !q.distinct
+        && !CSiftMeasMask {
+            w: shape.float_meas.w,
+        }
+        .and(meas)
+        .any()
 }
 
 pub(crate) fn fold_into(
@@ -186,7 +192,7 @@ pub(crate) fn key_cube_impl(
         // SAFETY: gathers key edit context and L2 root.
         unsafe {
             sift_f2b_hook_delta_key_ctx(
-                sc,
+                sc.cast(),
                 key,
                 shape.as_mut_ptr(),
                 &mut unfiltered_excl,
@@ -194,7 +200,7 @@ pub(crate) fn key_cube_impl(
                 &mut nchanged,
                 &mut has_added_cb,
                 &mut has_root,
-                root_buf.as_mut_ptr() as *mut c_void,
+                root_buf.as_mut_ptr().cast(),
                 eb,
             )
         }
@@ -209,8 +215,8 @@ pub(crate) fn key_cube_impl(
             // SAFETY: serves unchanged key cube via live cache/object + added_cube.
             unsafe {
                 sift_f2b_hook_delta_key_cube_unchanged(
-                    sc,
-                    root_buf.as_ptr() as *const c_void,
+                    sc.cast(),
+                    root_buf.as_ptr().cast(),
                     has_root,
                     key,
                     &qq,
@@ -227,8 +233,8 @@ pub(crate) fn key_cube_impl(
         // SAFETY: classifies changed members, computes overlay cube + added_cube.
         unsafe {
             sift_f2b_hook_delta_key_cube_changed(
-                sc,
-                root_buf.as_ptr() as *const c_void,
+                sc.cast(),
+                root_buf.as_ptr().cast(),
                 has_root,
                 key,
                 &qq,
@@ -255,7 +261,9 @@ pub(crate) fn slice_cube_impl(
     let mut has = false;
     crate::guard::host_try(|eb| {
         // SAFETY: slices overlay cube in `[lo, hi)`.
-        unsafe { sift_f2b_hook_delta_slice_cube(sc, key, q, lo, hi, out, &mut has, eb) }
+        unsafe {
+            sift_f2b_hook_delta_slice_cube(sc.cast(), key, q, lo, hi, out.cast(), &mut has, eb)
+        }
     })?;
     Ok(has)
 }
@@ -302,7 +310,7 @@ fn month_less_rest(
     }
     if has {
         // SAFETY: checks `out->row_count`.
-        if unsafe { sift_f2b_hook_scube_row_count(out) } == 0 {
+        if unsafe { sift_f2b_hook_scube_row_count(out.cast()) } == 0 {
             // SAFETY: frees empty cube.
             unsafe { sift_f2b_hook_scube_free(out) };
             has = false;
@@ -339,7 +347,7 @@ pub(crate) fn range_bounds(
             // SAFETY: reads `all.has_time/time_min/time_max`.
             unsafe {
                 sift_f2b_hook_scube_time_info(
-                    all.as_ptr(),
+                    (all.as_ptr()).cast(),
                     &mut has_time,
                     &mut time_min,
                     &mut time_max,
@@ -409,7 +417,9 @@ pub(crate) fn range_cube_dims(
     let mut months: *mut i32 = ptr::null_mut();
     crate::guard::host_try(|eb| {
         // SAFETY: fetches live months when `sc->nchanged == 0`.
-        unsafe { sift_f2b_hook_delta_months_live(sc, key, &mut nchanged, &mut months, &mut nm, eb) }
+        unsafe {
+            sift_f2b_hook_delta_months_live(sc.cast(), key, &mut nchanged, &mut months, &mut nm, eb)
+        }
     })?;
     if nchanged != 0 {
         if i64::from(m_hi) - i64::from(m_lo) >= 600 {
@@ -505,7 +515,7 @@ pub(crate) fn range_cube_dims(
     *served = true;
     if have {
         // SAFETY: checks `out->row_count`.
-        if unsafe { sift_f2b_hook_scube_row_count(out) } > 0 {
+        if unsafe { sift_f2b_hook_scube_row_count(out.cast()) } > 0 {
             return Ok(true);
         }
         // SAFETY: frees empty cube.
@@ -568,7 +578,7 @@ fn window_cube_impl(
 /// `sc` must be a valid `SiftF2Scope` pointer.
 pub(crate) unsafe fn sift_f2_scope_mode(sc: *const c_void) -> i32 {
     // SAFETY: reads dirty flags (infallible).
-    if unsafe { sift_f2b_hook_delta_mode_dirty(sc) } {
+    if unsafe { sift_f2b_hook_delta_mode_dirty(sc.cast()) } {
         SIFT_SERVE_DELTA_CUBE
     } else {
         SIFT_SERVE_CLEAN_CUBE
@@ -642,7 +652,7 @@ pub unsafe fn sift_rs_f2b_scope_added_rank(
     ffi_guard!(err, {
         let mut has_added = false;
         // SAFETY: checks `p->added != NULL`.
-        unsafe { sift_f2b_hook_delta_added_rank_info(sc, &mut has_added) };
+        unsafe { sift_f2b_hook_delta_added_rank_info(sc.cast(), &mut has_added) };
         if !has_added {
             // SAFETY: writes output.
             unsafe { *rank_out = false };
@@ -661,7 +671,7 @@ pub unsafe fn sift_rs_f2b_scope_added_rank(
             // SAFETY: fetches added cube over `SIFT_SPAN_ALL`.
             unsafe {
                 sift_f2b_hook_delta_added_cube_span(
-                    sc as *mut c_void,
+                    sc.cast_mut().cast(),
                     key,
                     all_span,
                     cube.as_mut_ptr(),
@@ -679,7 +689,7 @@ pub unsafe fn sift_rs_f2b_scope_added_rank(
         // SAFETY: reads `cube.has_time/time_max` and frees cube.
         unsafe {
             sift_f2b_hook_scube_time_info(
-                cube.as_ptr(),
+                (cube.as_ptr()).cast(),
                 &mut has_time,
                 &mut time_min,
                 &mut time_max,

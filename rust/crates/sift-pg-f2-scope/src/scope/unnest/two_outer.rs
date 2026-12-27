@@ -285,7 +285,14 @@ impl StreamOuterBatchState {
         let mut srow = -1i64;
         if self.meta.has_spine {
             srow = unsafe {
-                two_outer_spine_probe(self.plan_ptr, arm_idx, words, row, direct_words, key_valid)
+                two_outer_spine_probe(
+                    self.plan_ptr.cast(),
+                    arm_idx,
+                    words,
+                    row,
+                    direct_words,
+                    key_valid,
+                )
             };
             if srow < 0 {
                 return;
@@ -344,7 +351,7 @@ impl StreamOuterBatchState {
 
         unsafe {
             two_outer_fill_outputs(
-                self.plan_ptr,
+                self.plan_ptr.cast(),
                 arm_idx,
                 words,
                 row,
@@ -382,7 +389,7 @@ impl StreamOuterBatchState {
             let mut v: Datum = 0;
             let has_v = unsafe {
                 two_outer_direct_val(
-                    self.plan_ptr,
+                    self.plan_ptr.cast(),
                     self.meta.outer_agg_arg_attno[j] - 1,
                     self.outputs[a].values.as_ptr(),
                     self.outputs[a].nulls.as_ptr(),
@@ -427,7 +434,7 @@ pub unsafe fn sift_two_stream_outer_size(p: *const c_void) -> usize {
     let mut meta = COuterPlanMeta::default();
     let mut kmap = [[0i8; SIFT_AGG_MAX_KEYS]; 32];
     let mut cword = [[0i64; SIFT_AGG_MAX_KEYS]; 32];
-    unsafe { two_outer_plan_meta(p, &mut meta, &mut kmap, &mut cword) };
+    unsafe { two_outer_plan_meta(p.cast(), &mut meta, &mut kmap, &mut cword) };
     let spine_bytes = if meta.has_spine && meta.spine_nrows > 0 {
         (meta.spine_nrows as usize).div_ceil(64) * size_of::<u64>()
     } else {
@@ -454,7 +461,7 @@ pub unsafe fn sift_two_stream_outer_new(p: *const c_void, seg_budget: u64) -> *m
     let mut meta = COuterPlanMeta::default();
     let mut key_map = [[0i8; SIFT_AGG_MAX_KEYS]; 32];
     let mut const_word = [[0i64; SIFT_AGG_MAX_KEYS]; 32];
-    unsafe { two_outer_plan_meta(p, &mut meta, &mut key_map, &mut const_word) };
+    unsafe { two_outer_plan_meta(p.cast(), &mut meta, &mut key_map, &mut const_word) };
     let naggs = meta.outer_naggs.max(0) as usize;
     let has_dist = meta.distinct != 0;
     let need = STREAM_GROUPS * size_of::<StreamOuterGroup>()
@@ -490,7 +497,7 @@ pub unsafe fn sift_two_stream_outer_new(p: *const c_void, seg_budget: u64) -> *m
         group_at: vec![0u16; 2 * STREAM_GROUPS],
         acc: active.acc,
         values: active.values,
-        outputs: unsafe { OuterOutputs::for_plan(p) },
+        outputs: unsafe { OuterOutputs::for_plan(p.cast()) },
         value_at: if has_dist {
             vec![0u16; 2 * STREAM_VALUES]
         } else {
@@ -509,13 +516,13 @@ pub unsafe fn sift_two_stream_outer_new(p: *const c_void, seg_budget: u64) -> *m
 ///
 /// # Safety
 /// `b` must be null or returned by `sift_two_stream_outer_new`.
-pub unsafe fn sift_two_stream_outer_free(b: *mut c_void) {
+pub unsafe fn sift_two_stream_outer_free(b: *mut StreamOuterBatchState) {
     if b.is_null() {
         return;
     }
     // SAFETY: drops owned `StreamOuterBatchState`.
     unsafe {
-        drop(Box::from_raw(b.cast::<StreamOuterBatchState>()));
+        drop(Box::from_raw(b));
     }
 }
 
@@ -523,12 +530,12 @@ pub unsafe fn sift_two_stream_outer_free(b: *mut c_void) {
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe fn sift_two_stream_outer_reset(b: *mut c_void) {
+pub unsafe fn sift_two_stream_outer_reset(b: *mut StreamOuterBatchState) {
     if b.is_null() {
         return;
     }
     // SAFETY: `b` is a live `StreamOuterBatchState`.
-    let st = unsafe { &mut *b.cast::<StreamOuterBatchState>() };
+    let st = unsafe { &mut *b };
     st.reset_active();
     st.sealed = 0;
     st.full = false;
@@ -539,9 +546,12 @@ pub unsafe fn sift_two_stream_outer_reset(b: *mut c_void) {
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe fn sift_two_stream_outer_can_fit(b: *const c_void, est_cells: u32) -> bool {
+pub unsafe fn sift_two_stream_outer_can_fit(
+    b: *const StreamOuterBatchState,
+    est_cells: u32,
+) -> bool {
     // SAFETY: `b` is a live `StreamOuterBatchState`.
-    let st = unsafe { &*b.cast::<StreamOuterBatchState>() };
+    let st = unsafe { &*b };
     if st.groups.is_empty() {
         return true;
     }
@@ -561,18 +571,18 @@ pub unsafe fn sift_two_stream_outer_can_fit(b: *const c_void, est_cells: u32) ->
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe fn sift_two_stream_outer_full(b: *const c_void) -> bool {
+pub unsafe fn sift_two_stream_outer_full(b: *const StreamOuterBatchState) -> bool {
     // SAFETY: `b` is a live `StreamOuterBatchState`.
-    unsafe { (*b.cast::<StreamOuterBatchState>()).full }
+    unsafe { (*b).full }
 }
 
 /// Direct live export of `sift_two_stream_outer_begin_fact`.
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe fn sift_two_stream_outer_begin_fact(b: *mut c_void, est_cells: u32) {
+pub unsafe fn sift_two_stream_outer_begin_fact(b: *mut StreamOuterBatchState, est_cells: u32) {
     // SAFETY: `b` is a live `StreamOuterBatchState`.
-    let st = unsafe { &mut *b.cast::<StreamOuterBatchState>() };
+    let st = unsafe { &mut *b };
     if st.full || st.meta.disjoint == 0 || st.groups.is_empty() {
         return;
     }
@@ -586,13 +596,13 @@ pub unsafe fn sift_two_stream_outer_begin_fact(b: *mut c_void, est_cells: u32) {
 /// # Safety
 /// `b`, `words`, and `row` must be valid.
 pub unsafe fn sift_two_stream_outer_add(
-    b: *mut c_void,
+    b: *mut StreamOuterBatchState,
     words: *const *mut CSiftVec,
     row: *const CStreamParResult,
     fact: u16,
 ) {
     // SAFETY: `b` and `row` are valid.
-    let st = unsafe { &mut *b.cast::<StreamOuterBatchState>() };
+    let st = unsafe { &mut *b };
     // SAFETY: `row` is valid.
     let r = unsafe { &*row };
     st.add_common(
@@ -612,12 +622,12 @@ pub unsafe fn sift_two_stream_outer_add(
 /// # Safety
 /// `b` and `row` must be valid.
 pub unsafe fn sift_two_stream_outer_add_words(
-    b: *mut c_void,
+    b: *mut StreamOuterBatchState,
     row: *const CStreamParContResult,
     fact: u16,
 ) {
     // SAFETY: `b` and `row` are valid.
-    let st = unsafe { &mut *b.cast::<StreamOuterBatchState>() };
+    let st = unsafe { &mut *b };
     // SAFETY: `row` is valid.
     let r = unsafe { &*row };
     st.add_common(
@@ -666,7 +676,7 @@ fn emit_one_table(
         two_outer_emit_table(
             scratch,
             fold,
-            p,
+            p.cast(),
             codes,
             &gkeys,
             &gvalid,
@@ -712,18 +722,18 @@ pub unsafe fn sift_rs_two_stream_outer_plan(
 pub(crate) unsafe fn sift_rs_two_stream_outer_emit(
     scratch: &mut Option<Box<OuterKvecScratch>>,
     fold: *mut c_void,
-    b: *const c_void,
+    b: *const StreamOuterBatchState,
     codes: *const c_void,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let st = unsafe { &*b.cast::<StreamOuterBatchState>() };
+    let st = unsafe { &*b };
     if st.full {
         unsafe { *ok_out = false };
         return SiftStatus::Ok;
     }
     if st.meta.has_spine && !st.spine_matched.is_empty() {
-        unsafe { two_outer_mark_spine(st.plan_ptr, &st.spine_matched) };
+        unsafe { two_outer_mark_spine(st.plan_ptr.cast(), &st.spine_matched) };
     }
     for seg in &st.segs[..st.sealed] {
         crate::try_status!(emit_one_table(
@@ -763,7 +773,7 @@ pub unsafe fn sift_f2_unnest_apply_two_cov_mask(
     words: i32,
 ) -> bool {
     let mut view = CTwoCovBatchView::default();
-    unsafe { two_cov_batch_view(u, b, &mut view) };
+    unsafe { two_cov_batch_view(u.cast(), b.cast(), &mut view) };
     if !view.active {
         return !view.whole_skip;
     }

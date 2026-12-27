@@ -74,10 +74,7 @@ pub(crate) unsafe fn seek_fresh_key(
     let nkeys = unsafe { (*fresh).hdr.nkeys };
     while *fresh_ik < nkeys {
         // SAFETY: peeks fresh root at `*fresh_ik`.
-        let st = unsafe { scope_root_at(fresh, *fresh_ik, fbuf, err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(unsafe { scope_root_at(fresh, *fresh_ik, fbuf, err) })?;
         if fbuf.scope_key >= key {
             return Ok(fbuf.scope_key == key);
         }
@@ -105,10 +102,7 @@ pub(super) unsafe fn peek_merge_step(
     let has = idx < nkeys;
     if has {
         // SAFETY: reads root `idx`.
-        let st = unsafe { scope_root_at(meta, idx, buf, err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(unsafe { scope_root_at(meta, idx, buf, err) })?;
     }
     // SAFETY: switches into `key_cx` and checks interrupts.
     let prev_cx = unsafe { sift_f2a_mcxt_switch(key_cx) };
@@ -498,7 +492,13 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
     if !job.is_null() {
         // SAFETY: accumulates optional SIFT_TESTING counters.
         unsafe {
-            sift_f2a_rjob_add_stats(job, exact_grans, after_part_grans, u64::from(pr.ndrop), 0)
+            sift_f2a_rjob_add_stats(
+                job.cast(),
+                exact_grans,
+                after_part_grans,
+                u64::from(pr.ndrop),
+                0,
+            )
         };
     }
     SiftStatus::Ok
@@ -506,7 +506,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
 
 /* ---- 2-slot LRU read cursor for fresh section during refresh ---- */
 
-struct SecCursor {
+pub(crate) struct SecCursor {
     base: SiftScopeSectionC,
     buf: [Vec<u8>; SIFT_SCOPE_SPILL_SLOTS_DEFAULT],
     buf_off: [u64; SIFT_SCOPE_SPILL_SLOTS_DEFAULT],
@@ -558,15 +558,15 @@ impl SecCursor {
 ///
 /// # Safety
 /// `arg` and `dst` (for `len` bytes) must be valid.
-pub unsafe fn sift_rs_f2a_sec_cursor_read(
-    arg: *mut c_void,
+pub(crate) unsafe fn sift_rs_f2a_sec_cursor_read(
+    arg: *mut SecCursor,
     mut off: u64,
     mut len: u64,
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `arg` points to `SecCursor`.
-    let c = unsafe { &mut *arg.cast::<SecCursor>() };
+    let c = unsafe { &mut *arg };
     let mut out = dst.cast::<u8>();
     while len > 0 {
         let mut hit: Option<usize> = None;
@@ -640,7 +640,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
     let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
     // SAFETY: snapshots `job` pointers.
     let snap = unsafe {
-        sift_f2a_rjob_get(job, snap.as_mut_ptr());
+        sift_f2a_rjob_get(job.cast(), snap.as_mut_ptr());
         snap.assume_init()
     };
     // SAFETY: `plan`, `snap.old`, `snap.sub` are valid.
@@ -708,7 +708,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
     }
 }
 
-struct SliceRank {
+pub(crate) struct SliceRank {
     rank: *const u32,
     base: u32,
     live_old: u32,
@@ -718,12 +718,12 @@ struct SliceRank {
 ///
 /// # Safety
 /// `arg` must point to a `SliceRank`.
-pub unsafe fn sift_rs_f2a_ranked_ref(
-    arg: *mut c_void,
+pub(crate) unsafe fn sift_rs_f2a_ranked_ref(
+    arg: *mut SliceRank,
     mut rf: SiftScopeGranRefC,
 ) -> SiftScopeGranRefC {
     // SAFETY: `arg` points to `SliceRank`.
-    let r = unsafe { &*arg.cast::<SliceRank>() };
+    let r = unsafe { &*arg };
     if rf.slice_id < SIFT_SCOPE_INLINE_SCAN {
         rf.slice_id = if rf.slice_id < r.base {
             // SAFETY: `rf.slice_id < r.base`.

@@ -118,27 +118,21 @@ impl TwoSpoolBuf {
             }
             self.file = f;
             if !self.mem.is_empty() {
-                let st = unsafe {
+                crate::check_status(unsafe {
                     crate::c_host::sift_host_buffile_write(
                         self.file,
                         self.mem.as_ptr(),
                         self.mem.len(),
                         err,
                     )
-                };
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
+                })?;
                 self.mem.clear();
                 self.mem.shrink_to_fit();
             }
         }
-        let st = unsafe {
+        crate::check_status(unsafe {
             crate::c_host::sift_host_buffile_write(self.file, data.as_ptr(), data.len(), err)
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        })?;
         self.total_len += data.len() as u64;
         Ok(())
     }
@@ -146,10 +140,9 @@ impl TwoSpoolBuf {
     pub unsafe fn rewind(&mut self, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
         self.read_pos = 0;
         if !self.file.is_null() {
-            let st = unsafe { crate::c_host::sift_host_buffile_seek(self.file, 0, 0, 0, err) };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            crate::check_status(unsafe {
+                crate::c_host::sift_host_buffile_seek(self.file, 0, 0, 0, err)
+            })?;
         }
         Ok(())
     }
@@ -438,7 +431,7 @@ unsafe fn emit_one_target(
             unsafe { *kv_buf[i].valid = 0 };
             kv_buf[i].len = 1;
             if kp.kind == STWO_KEY_SPINE && !sp.is_null() {
-                let st = unsafe {
+                crate::check_status(unsafe {
                     f2s_pg_two_op(
                         19,
                         spine_cx,
@@ -453,10 +446,7 @@ unsafe fn emit_one_target(
                         ptr::null_mut(),
                         err,
                     )
-                };
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
+                })?;
             } else if kp.kind == STWO_KEY_CONST {
                 let (_, _, c_val, c_null) =
                     unsafe { two_const_unpack(ext.consts[kp.idx as usize], err)? };

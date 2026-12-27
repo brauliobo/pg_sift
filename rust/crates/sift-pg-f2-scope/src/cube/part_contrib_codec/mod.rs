@@ -425,7 +425,9 @@ pub(super) unsafe fn meta_pcontrib_info(m: *const c_void) -> MetaPcontribInfo {
         excl_len,
     } = &mut info;
     // SAFETY: queries metadata flags and sections.
-    unsafe { sift_f2a_meta_pcontrib_info(m, is_part_aligned, has_time, dual, l2_sec, excl_len) };
+    unsafe {
+        sift_f2a_meta_pcontrib_info(m.cast(), is_part_aligned, has_time, dual, l2_sec, excl_len)
+    };
     info
 }
 

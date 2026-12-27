@@ -83,7 +83,7 @@ unsafe fn parse_quals_ctx(
     where_list: *const c_void,
     vqual: *const c_void,
     vqp: c_int,
-    star: *mut c_void,
+    star: *mut CScanKeyData,
     nstar: c_int,
     po: *mut *const SiftColPred,
     npo: *mut c_int,
@@ -117,7 +117,7 @@ unsafe fn parse_quals_ctx(
     let mut n = 0usize;
     let mut pvg = 0i32;
     if ns > 0 && !star.is_null() {
-        let s_sl = unsafe { slice::from_raw_parts(star.cast::<CScanKeyData>(), ns) };
+        let s_sl = unsafe { slice::from_raw_parts(star, ns) };
         keys[..ns].copy_from_slice(s_sl);
         n = ns;
     }
@@ -452,7 +452,7 @@ pub(crate) unsafe fn where_preds_inner(
             x_where,
             vqual,
             vqp,
-            star,
+            star.cast(),
             nstar,
             &mut pred_p,
             &mut npred,
@@ -737,7 +737,7 @@ pub unsafe fn sift_rs_agg_or_zone_test(
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_unnest_parse_quals(
     host: *mut c_void,
-    r: *const c_void,
+    r: *const CUnLeaves,
     where_list: *const c_void,
     star: *mut c_void,
     nstar: i32,
@@ -752,11 +752,11 @@ pub(crate) unsafe fn sift_rs_unnest_parse_quals(
             host,
             None,
             ptr::null_mut(),
-            &*r.cast::<CUnLeaves>(),
+            &*r,
             where_list,
             ptr::null(),
             0,
-            star,
+            star.cast(),
             nstar,
             preds_out.cast(),
             npred_out,

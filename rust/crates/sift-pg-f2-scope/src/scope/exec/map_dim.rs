@@ -58,7 +58,8 @@ pub(super) fn hash_group_datums(
         } else {
             let mut hv = 0u32;
             // SAFETY: hashes datum under `SIFT_HOST_TRY`.
-            let st = unsafe { r3_pg_scope_ext_group_hash(ext, i as i32, vals[i], &mut hv, err) };
+            let st =
+                unsafe { r3_pg_scope_ext_group_hash(ext.cast(), i as i32, vals[i], &mut hv, err) };
             if st != SiftStatus::Ok {
                 return Err(st);
             }
@@ -89,12 +90,9 @@ pub(super) fn group_datums_eq(
         if !b_nulls[i] {
             let mut eq = false;
             // SAFETY: compares datums under `SIFT_HOST_TRY`.
-            let st = unsafe {
-                r3_pg_scope_ext_group_eq(ext, i as i32, a_vals[i], b_vals[i], &mut eq, err)
-            };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            crate::check_status(unsafe {
+                r3_pg_scope_ext_group_eq(ext.cast(), i as i32, a_vals[i], b_vals[i], &mut eq, err)
+            })?;
             if !eq {
                 return Ok(false);
             }
@@ -166,7 +164,7 @@ pub(super) fn query_ent_month_dist(
     let mut nent = 0u32;
     let mut can_em = false;
     // SAFETY: checks entity-month availability under `SIFT_HOST_TRY`.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_rs_scope_can_ent_month_dist(
             sp,
             sc,
@@ -181,10 +179,7 @@ pub(super) fn query_ent_month_dist(
             &mut can_em,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    })?;
     if !can_em {
         return Ok(None);
     }
@@ -215,10 +210,7 @@ pub(super) fn prepare_gone_checked(
 ) -> Result<bool, SiftStatus> {
     let mut gone_ok = false;
     // SAFETY: prepares gone rowset under `SIFT_HOST_TRY`.
-    let st = unsafe { r3_pg_scope_prepare_gone(sc, span, &mut gone_ok, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    crate::check_status(unsafe { r3_pg_scope_prepare_gone(sc, span, &mut gone_ok, err) })?;
     if !gone_ok {
         *inexact = true;
     }
@@ -267,7 +259,15 @@ pub(super) fn for_each_ent_month_cube(
         // SAFETY: reads entity cube under `SIFT_HOST_TRY`.
         let st = unsafe {
             r3_pg_scope_read_ent_cube_impl(
-                sc, sp, id, prep.mo_lo, prep.mo_hi, prep.span, cube, &mut ec, err,
+                sc,
+                sp.cast(),
+                id,
+                prep.mo_lo,
+                prep.mo_hi,
+                prep.span,
+                cube,
+                &mut ec,
+                err,
             )
         };
         if st != SiftStatus::Ok {
@@ -318,7 +318,7 @@ pub(super) fn match_and_resolve_dim_cell(
     }
     let mut ok = false;
     // SAFETY: resolves dim output datums under `SIFT_HOST_TRY`.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_rs_scope_resolve_dim_out(
             sp,
             sc,
@@ -331,10 +331,7 @@ pub(super) fn match_and_resolve_dim_cell(
             &mut ok,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    })?;
     Ok(!*inexact && ok)
 }
 
@@ -511,7 +508,7 @@ fn count_dim_distinct(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: `ext` is valid.
-    let w_cur = unsafe { r3_pg_scope_ext_w_cur(ext) };
+    let w_cur = unsafe { r3_pg_scope_ext_w_cur(ext.cast()) };
     let Some(prep) = query_ent_month_dist(sp, sc, w_cur, grain, bucket, cube, err)? else {
         *inexact = true;
         return Ok(false);
@@ -665,7 +662,7 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
         // SAFETY: `sp` is valid.
         if unsafe { r3_pg_scope_is_scalar(sp) } {
             // SAFETY: emits zero row under `SIFT_HOST_TRY`.
-            return unsafe { r3_pg_scope_emit_zero_map(sp, key, emit_fn, arg, err) };
+            return unsafe { r3_pg_scope_emit_zero_map(sp.cast(), key, emit_fn, arg, err) };
         }
         return SiftStatus::Ok;
     }
@@ -884,7 +881,7 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
         // SAFETY: `sp` is valid.
         if unsafe { r3_pg_scope_is_scalar(sp) } {
             // SAFETY: emits zero row under `SIFT_HOST_TRY`.
-            return unsafe { r3_pg_scope_emit_zero_map(sp, key, emit_fn, arg, err) };
+            return unsafe { r3_pg_scope_emit_zero_map(sp.cast(), key, emit_fn, arg, err) };
         }
         return SiftStatus::Ok;
     }
@@ -895,8 +892,8 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
         // SAFETY: emits bucket row under `SIFT_HOST_TRY`.
         crate::try_status!(unsafe {
             r3_pg_scope_emit_map_dim_bucket(
-                sp,
-                ext,
+                sp.cast(),
+                ext.cast(),
                 c.shape,
                 key,
                 bucket,

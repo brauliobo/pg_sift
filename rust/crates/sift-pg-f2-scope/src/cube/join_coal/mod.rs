@@ -578,7 +578,7 @@ pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_join_coal_fold_members(
+pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
     nd: *const SiftScopeL1NodeC,
     blk: *const c_char,
     blk_len: u32,

@@ -9,7 +9,7 @@ pub(super) unsafe fn pcw_pools_fields(
     let mut budget = ptr::null_mut();
     // SAFETY: extracts pool/sort pointers from `p`.
     unsafe {
-        sift_f2a_pcw_pools_fields(p, &mut blob, &mut dir, &mut sort, &mut budget);
+        sift_f2a_pcw_pools_fields(p.cast(), &mut blob, &mut dir, &mut sort, &mut budget);
     }
     (blob, dir, sort, budget)
 }
@@ -19,7 +19,7 @@ pub(super) unsafe fn pcw_pools_fields(
 /// # Safety
 /// All non-null pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_pcw_copy_key_filtered(
+pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
     w: *mut SiftPartContribWriterC,
     dst_ord: u32,
     src: *const SiftScopeMetaC,
@@ -147,7 +147,7 @@ unsafe fn pcw_sorted_at(
     let mut e = SiftScopePartContribEntryC::default();
     let esz = size_of::<SiftScopePartContribEntryC>() as u64;
     // SAFETY: reads sorted entry `i`.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_f2a_bytes_read(
             ptr::from_ref(sorted).cast::<c_void>(),
             u64::from(i) * esz,
@@ -155,10 +155,7 @@ unsafe fn pcw_sorted_at(
             ptr::from_mut(&mut e).cast::<c_void>(),
             err,
         )
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     Ok(e)
 }
 
@@ -213,7 +210,7 @@ unsafe fn pcw_merge_group(
         }
     };
     // SAFETY: reads dst pool length.
-    let off = unsafe { sift_f2a_scpool_len(dst) };
+    let off = unsafe { sift_f2a_scpool_len(dst.cast()) };
     let mut all = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
     let mut months = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
     let mut excl: *mut SiftKeyExclC = ptr::null_mut();
@@ -437,7 +434,7 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
             }
             if next == i + 1 {
                 // SAFETY: copies single contribution verbatim.
-                let off = unsafe { sift_f2a_scpool_len(dst_blob) };
+                let off = unsafe { sift_f2a_scpool_len(dst_blob.cast()) };
                 // SAFETY: streams bytes from `pool_sec` to `dst_blob`.
                 crate::try_status!(unsafe {
                     sift_f2a_scpool_append_section(
@@ -481,7 +478,7 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
 
     if out_n > 0 {
         // SAFETY: reads final blob length for directory offset.
-        let dir_off = unsafe { sift_f2a_scpool_len(dst_blob) };
+        let dir_off = unsafe { sift_f2a_scpool_len(dst_blob.cast()) };
         let hdr = SiftScopePartContribHdrC {
             magic: SIFT_PART_CONTRIB_MAGIC,
             nentries: out_n,

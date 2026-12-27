@@ -13,8 +13,7 @@ use crate::shared::SiftMeasMaskC;
 
 use super::abi::CSiftScopeStorage;
 use super::pg_leaf::{
-    f2s_pg_btree_op, f2s_pg_entity_op, f2s_pg_plan_op, f2s_pg_rel_op, f2s_pg_state_op,
-    f2s_pg_two_op,
+    f2s_pg_btree_op, f2s_pg_entity_op, f2s_pg_rel_op, f2s_pg_state_op, f2s_pg_two_op,
 };
 
 #[inline]
@@ -108,34 +107,15 @@ pub unsafe fn deconstruct_array_raw(
     arr: Datum,
     err: *mut SiftErrBuf,
 ) -> Result<(u32, *mut Datum, *mut bool, usize), SiftStatus> {
-    let (mut elem_t, mut elems, mut nulls, mut n_d) = (
-        0u32,
-        ptr::null_mut::<Datum>(),
-        ptr::null_mut::<bool>(),
-        0usize,
-    );
-    let st = unsafe {
-        f2s_pg_plan_op(
-            6,
-            arr as *mut c_void,
-            (&raw mut elems).cast(),
-            (&raw mut nulls).cast(),
-            0,
-            0,
-            ptr::null_mut(),
-            &mut n_d,
-            ptr::null_mut(),
-            &mut elem_t,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        Err(st)
-    } else {
-        Ok((elem_t, elems, nulls, n_d))
-    }
+    let args = crate::shared::F2AggLeafArgs::default().us_arr([arr as u64]);
+    let (status, array) = unsafe { args.run_a(crate::shared::A_ARRAY_OP, err) };
+    crate::check_status(status)?;
+    Ok((
+        array.w[0],
+        array.p[0].cast(),
+        array.p[1].cast(),
+        array.s[0] as usize,
+    ))
 }
 
 #[inline]
@@ -144,29 +124,13 @@ pub unsafe fn plan_arm_att_typid(
     att: i32,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    let mut typid = 0u32;
-    let st = unsafe {
-        f2s_pg_plan_op(
-            12,
-            arm_desc,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            att,
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut typid,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        Err(st)
-    } else {
-        Ok(typid)
+    if arm_desc.is_null() || att < 1 {
+        return Ok(0);
     }
+    let args = crate::shared::F2AggLeafArgs::ws(9, att).ps([arm_desc]);
+    let (status, attr) = unsafe { args.run_a(crate::shared::A_REL_META, err) };
+    crate::check_status(status)?;
+    Ok(attr.w[0])
 }
 
 #[inline]
@@ -709,7 +673,7 @@ pub unsafe fn scope_open_summary(
         info.has_dim_usage,
         &aggs,
     );
-    let need_dist = unsafe { super::abi::spec_has_agg_kind(sp, true) }
+    let need_dist = unsafe { super::abi::spec_has_agg_kind(sp.cast(), true) }
         || info.by_member
         || info.has_member_lookup;
     unsafe {

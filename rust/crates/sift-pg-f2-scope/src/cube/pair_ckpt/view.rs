@@ -265,7 +265,7 @@ pub unsafe fn sift_rs_f2a_pair_iter_diff(
 
 /* ---- Lazy 1-block-cached SiftScopePairMap view over PairCheckpointV2 ---- */
 
-struct Pck2ProbeState {
+pub(crate) struct Pck2ProbeState {
     mcxt: *mut HostMemCtx,
     s: *const SiftScopeSectionC,
     h: SiftPairCkptV2HdrC,
@@ -367,8 +367,8 @@ impl Pck2ProbeState {
 ///
 /// # Safety
 /// `arg` and `out` must be valid.
-pub unsafe fn sift_rs_f2a_pck2_probe_lower_bound(
-    arg: *mut c_void,
+pub(crate) unsafe fn sift_rs_f2a_pck2_probe_lower_bound(
+    arg: *mut Pck2ProbeState,
     member: i64,
     out: *mut u32,
     err: *mut SiftErrBuf,
@@ -377,7 +377,7 @@ pub unsafe fn sift_rs_f2a_pck2_probe_lower_bound(
     let p = unsafe {
         sift_f2a_phase_visit_pck2(16);
         *out = 0;
-        &mut *arg.cast::<Pck2ProbeState>()
+        &mut *arg
     };
     // SAFETY: locates block containing `member`.
     let Some(bidx) = (match unsafe { pck2_find_block_opt(p.s, &p.h, member, err) } {
@@ -398,8 +398,8 @@ pub unsafe fn sift_rs_f2a_pck2_probe_lower_bound(
 ///
 /// # Safety
 /// `arg` and `out` must be valid.
-pub unsafe fn sift_rs_f2a_pck2_probe_member_at(
-    arg: *mut c_void,
+pub(crate) unsafe fn sift_rs_f2a_pck2_probe_member_at(
+    arg: *mut Pck2ProbeState,
     pos: u32,
     out: *mut SiftScopeMemberSpanC,
     err: *mut SiftErrBuf,
@@ -407,7 +407,7 @@ pub unsafe fn sift_rs_f2a_pck2_probe_member_at(
     // SAFETY: records phase visit and borrows state.
     let p = unsafe {
         sift_f2a_phase_visit_pck2(17);
-        &mut *arg.cast::<Pck2ProbeState>()
+        &mut *arg
     };
     let mut lo = 0usize;
     let mut hi = p.h.nblocks as usize;
@@ -438,8 +438,8 @@ pub unsafe fn sift_rs_f2a_pck2_probe_member_at(
 ///
 /// # Safety
 /// `arg` and `out` must be valid.
-pub unsafe fn sift_rs_f2a_pck2_probe_ordinal_at(
-    arg: *mut c_void,
+pub(crate) unsafe fn sift_rs_f2a_pck2_probe_ordinal_at(
+    arg: *mut Pck2ProbeState,
     pos: u64,
     out: *mut u32,
     err: *mut SiftErrBuf,
@@ -447,7 +447,7 @@ pub unsafe fn sift_rs_f2a_pck2_probe_ordinal_at(
     // SAFETY: records phase visit and borrows state.
     let p = unsafe {
         sift_f2a_phase_visit_pck2(18);
-        &mut *arg.cast::<Pck2ProbeState>()
+        &mut *arg
     };
     let bidx = pos >> 32;
     let off = (pos as u32) as usize;
@@ -462,11 +462,11 @@ pub unsafe fn sift_rs_f2a_pck2_probe_ordinal_at(
 ///
 /// # Safety
 /// `arg` must be valid.
-pub unsafe fn sift_rs_f2a_pck2_probe_key_at(arg: *mut c_void, pos: u32) -> i64 {
+pub(crate) unsafe fn sift_rs_f2a_pck2_probe_key_at(arg: *mut Pck2ProbeState, pos: u32) -> i64 {
     // SAFETY: records phase visit and borrows state.
     let p = unsafe {
         sift_f2a_phase_visit_pck2(19);
-        &*arg.cast::<Pck2ProbeState>()
+        &*arg
     };
     p.keys[pos as usize]
 }
@@ -475,11 +475,11 @@ pub unsafe fn sift_rs_f2a_pck2_probe_key_at(arg: *mut c_void, pos: u32) -> i64 {
 ///
 /// # Safety
 /// `arg` must be a `Box<Pck2ProbeState>` pointer.
-pub unsafe fn sift_rs_f2a_pck2_probe_close(arg: *mut c_void) {
+pub(crate) unsafe fn sift_rs_f2a_pck2_probe_close(arg: *mut Pck2ProbeState) {
     // SAFETY: records phase visit and drops boxed state.
     unsafe {
         sift_f2a_phase_visit_pck2(20);
-        drop(Box::from_raw(arg.cast::<Pck2ProbeState>()));
+        drop(Box::from_raw(arg));
     }
 }
 

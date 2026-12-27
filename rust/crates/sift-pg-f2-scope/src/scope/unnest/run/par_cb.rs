@@ -40,10 +40,7 @@ pub(crate) unsafe fn par_next_batch(
     loop {
         let mut b_ptr: *const CSiftF2ExtBatch = ptr::null();
         // SAFETY: direct Rust `sift_r3_rs_pull_next`.
-        let st = unsafe { sift_r3_rs_pull_next(u.pull, &mut b_ptr, err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        crate::check_status(unsafe { sift_r3_rs_pull_next(u.pull, &mut b_ptr, err) })?;
         *bp = b_ptr;
         if b_ptr.is_null() {
             return Ok(false);
@@ -68,18 +65,12 @@ pub(crate) unsafe fn par_next_batch(
             unsafe { restrict_where(u, b) };
         }
         let mut sk = false;
-        let st = unsafe { star_filter(u, b, &mut sk, err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        crate::check_status(unsafe { star_filter(u, b, &mut sk, err) })?;
         if !sk {
             continue;
         }
         let mut va = 0u16;
-        let st = unsafe { vet_rows(u, b, &mut va, err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        crate::check_status(unsafe { vet_rows(u, b, &mut va, err) })?;
         if va == 0 {
             continue;
         }
@@ -95,7 +86,7 @@ pub(crate) unsafe fn par_next_batch(
                 unsafe { presence_column(u, i, b) };
             } else if c.month {
                 let mut mv: CSiftVec = unsafe { core::mem::zeroed() };
-                let st = unsafe {
+                crate::check_status(unsafe {
                     u_pg_un_month_col(
                         &mut u.em,
                         i as c_int,
@@ -106,10 +97,7 @@ pub(crate) unsafe fn par_next_batch(
                         &mut mv,
                         err,
                     )
-                };
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
+                })?;
                 unsafe { *u.fv.add(i) = mv };
             } else {
                 unsafe { *u.fv.add(i) = *b.col.add(i) };
@@ -124,14 +112,10 @@ pub(crate) unsafe fn par_next_batch(
             mask[w] &= !hm[w];
         }
         if u.pulled > u.seen {
-            let st = unsafe { fold_heap_fallback(u, b, u.fv, &hm, words, true, false, err) };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
-            let st = unsafe { heap_flush_inner(u, u.fv, err) };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            crate::check_status(unsafe {
+                fold_heap_fallback(u, b, u.fv, &hm, words, true, false, err)
+            })?;
+            crate::check_status(unsafe { heap_flush_inner(u, u.fv, err) })?;
         }
         if mask.iter().any(|&w| w != 0) {
             return Ok(true);
@@ -151,23 +135,17 @@ pub(crate) unsafe fn par_elem_keep(
     }
     let es0 = unsafe { &*b.elem.cast::<CSiftF2ElemStream>() };
     let mut ev: [CSiftVec; UN_XELEM_COLS] = unsafe { core::mem::zeroed() };
-    let st = unsafe { elem_vecs(u, 0, es0, &mut ev, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    crate::check_status(unsafe { elem_vecs(u, 0, es0, &mut ev, err) })?;
     if ev[0].r#type == SVEC_DICT32 {
         let mut dk: *const u64 = ptr::null();
-        let st = unsafe { dict_elem_keep(u, b, &ev, &mut dk, err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        crate::check_status(unsafe { dict_elem_keep(u, b, &ev, &mut dk, err) })?;
         if !dk.is_null() {
             return Ok(dk);
         }
     }
     for c in 0..(u.nel.max(0) as usize) {
         if ev[c].r#type == SVEC_DICT32 {
-            let st = unsafe {
+            crate::check_status(unsafe {
                 unnest_materialize_dict_inner(
                     u,
                     0,
@@ -178,19 +156,15 @@ pub(crate) unsafe fn par_elem_keep(
                     &mut ev[c],
                     err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            })?;
         }
     }
     let kw = (es0.n_elems as usize).div_ceil(64) + 1;
     let k = unsafe { pg_alloc_slice::<u64>(u.bcx, kw, true, err) }?;
     let (lo, hi) = unsafe { (*es0.layout.offsets, *es0.layout.offsets.add(b.n as usize)) };
-    let st = unsafe { u_pg_elem_eval(u.eev, ev.as_ptr(), lo, hi, ptr::null(), k, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    crate::check_status(unsafe {
+        u_pg_elem_eval(u.eev, ev.as_ptr(), lo, hi, ptr::null(), k, err)
+    })?;
     Ok(k)
 }
 

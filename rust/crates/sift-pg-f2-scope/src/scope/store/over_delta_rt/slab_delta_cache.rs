@@ -104,7 +104,7 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
                 }
                 for q in 0..cnt {
                     let off = (*order.add(q)).offset_from(base) as usize;
-                    let rs = sift_pg_w5a_rowbuf_copy_cells(
+                    crate::try_status!(sift_pg_w5a_rowbuf_copy_cells(
                         rb,
                         at_arr[q] as i32,
                         leaves,
@@ -112,10 +112,7 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
                         cells.add(off * cell_stride).cast(),
                         out,
                         eb,
-                    );
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    ));
                 }
                 SiftStatus::Ok
             });
@@ -124,7 +121,7 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
         let mut href = false;
         unsafe {
             pg_rs_call(p.rel, |eb| {
-                let rs = sift_pg_w5a_l0_slab_read(
+                crate::try_status!(sift_pg_w5a_l0_slab_read(
                     p.rel,
                     sref.part_id,
                     sref.slab_blk,
@@ -133,10 +130,7 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
                     p.snap,
                     &mut href,
                     eb,
-                );
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
+                ));
                 for q in 0..cnt {
                     let raw_r = *a.row.add((*(*order.add(q))).row as usize);
                     if raw_r >= (*rb).n as u32 {
@@ -146,7 +140,7 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
                         );
                     }
                     let off = (*order.add(q)).offset_from(base) as usize;
-                    let rs = sift_pg_w5a_rowbuf_copy_cells(
+                    crate::try_status!(sift_pg_w5a_rowbuf_copy_cells(
                         rb,
                         raw_r as i32,
                         leaves,
@@ -154,10 +148,7 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
                         cells.add(off * cell_stride).cast(),
                         out,
                         eb,
-                    );
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    ));
                 }
                 SiftStatus::Ok
             });
@@ -378,13 +369,12 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
         if built_ok && total > 0 {
             let retain_sel = settled && st.pages != 0;
             unsafe {
-                pg_rs_call(p.rel, |eb| {
+                crate::pg_result(p.rel, || {
                     sift_rs_f2b_dv_entry_alloc(
                         (&raw mut built).cast(),
                         total,
                         retain_sel,
                         decode_need,
-                        eb,
                     )
                 });
                 let part = slot_part_open(p_ptr, s_ptr);

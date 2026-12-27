@@ -32,7 +32,6 @@ use sift_f2_wire::epoch_wire::SiftDerivedResumeCursor as WireResume;
 #[cfg(feature = "testing")]
 use crate::f2::preagg::sift_preagg_refresh_stats;
 use crate::host::host_alloc_bytes;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::derived_abi::{
     SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedResumeCursor,
@@ -216,8 +215,8 @@ pub unsafe extern "C" fn sift_derived_lower(
     let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
     // SAFETY: zero live `Drop` locals; delegates to `sift_rs_derived_lower_io`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_derived_lower_io(ledger.cast_mut(), get_fn, target_gen, &mut pos, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_derived_lower_io(ledger.cast_mut(), get_fn, target_gen, &mut pos)
         });
     }
     pos
@@ -307,8 +306,8 @@ pub unsafe extern "C" fn sift_derived_granule_record(
         }
         let mut lo: c_int = 0;
         let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_derived_granule_pos_io(ledger, get_fn, src_gen, g, &mut lo, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_derived_granule_pos_io(ledger, get_fn, src_gen, g, &mut lo)
         });
         record_at(ledger, lo, src_gen)
     }
@@ -318,7 +317,7 @@ pub unsafe extern "C" fn sift_derived_granule_record(
 ///
 /// # Safety
 /// `ledger` and `r` must be valid.
-pub(crate) unsafe extern "C" fn sift_derived_ledger_account_part(
+pub(crate) unsafe fn sift_derived_ledger_account_part(
     ledger: *mut SiftDerivedLedger,
     r: *const SiftDerivedRecord,
     add: bool,
@@ -471,8 +470,8 @@ pub(crate) unsafe fn derived_same_records(
         }
         let mut same = false;
         let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_derived_ledgers_equal_io(a, b, get_fn, false, &mut same, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_derived_ledgers_equal_io(a, b, get_fn, false, &mut same)
         });
         same
     }
@@ -657,10 +656,10 @@ pub(crate) unsafe fn derived_finish_source(
     unsafe {
         let delta_written = (*build).source_written_bytes;
         (*build).source_written_bytes = 0;
-        let is_preagg = sift_host_derived_ops_kind(ops) == SIFT_AM_PREAGG;
+        let is_preagg = sift_host_derived_ops_kind(ops.cast()) == SIFT_AM_PREAGG;
         let budget_hit = !(*build).yielded && sift_derived_budget_hit(build);
         let mut out = SiftFinishSourceOutC::default();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_derived_finish_source(
                 is_preagg,
                 (*build).ledger.header.link_mode,
@@ -677,7 +676,6 @@ pub(crate) unsafe fn derived_finish_source(
                 (*build).yield_granule,
                 budget_hit,
                 &mut out,
-                eb,
             )
         });
         #[cfg(feature = "testing")]

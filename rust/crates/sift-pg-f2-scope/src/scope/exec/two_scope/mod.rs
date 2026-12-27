@@ -431,7 +431,7 @@ pub unsafe fn sift_rs_two_scope_collect_dim_groups(
 /// # Safety
 /// All pointers must be valid for their declared lengths.
 pub unsafe fn sift_rs_two_scope_ent_month_match(
-    handle: *mut c_void,
+    handle: *mut TwoScopeCollectorHandle,
     ec: *const SiftScopeCubeAccC,
     esd: *const SiftScopeDimC,
     enk: u32,
@@ -453,7 +453,7 @@ pub unsafe fn sift_rs_two_scope_ent_month_match(
         return false;
     }
     // SAFETY: `handle` was returned by `sift_rs_two_scope_collect_dim_groups`.
-    let st = unsafe { &mut *handle.cast::<TwoScopeCollectorHandle>() };
+    let st = unsafe { &mut *handle };
     // SAFETY: caller guarantees valid `ec`, `esd`, and `edim_slot`.
     let c = unsafe { &*ec };
     // SAFETY: caller guarantees valid `esd`.
@@ -512,10 +512,10 @@ pub unsafe fn sift_rs_two_scope_ent_month_match(
 ///
 /// # Safety
 /// `ptr` must be null or a pointer returned by `sift_rs_two_scope_collect_dim_groups`.
-pub unsafe fn sift_rs_two_scope_collector_drop(ptr: *mut c_void) {
+pub unsafe fn sift_rs_two_scope_collector_drop(ptr: *mut TwoScopeCollectorHandle) {
     if !ptr.is_null() {
         // SAFETY: `ptr` came from `Box::into_raw`.
-        drop(unsafe { Box::from_raw(ptr.cast::<TwoScopeCollectorHandle>()) });
+        drop(unsafe { Box::from_raw(ptr) });
     }
 }
 

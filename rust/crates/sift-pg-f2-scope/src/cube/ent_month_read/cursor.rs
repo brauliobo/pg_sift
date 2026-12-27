@@ -110,10 +110,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_cube(
                         *out = c.assume_init();
                         any = true;
                     } else {
-                        let st = em_merge_cube(out, c.as_mut_ptr(), err);
-                        if !st.is_ok() {
-                            return Err(st);
-                        }
+                        crate::check_status(em_merge_cube(out, c.as_mut_ptr(), err))?;
                     }
                 }
                 Ok(true)
@@ -141,7 +138,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_cube(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_em_read_cube_presence(
+pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
     m: *const SiftScopeMetaC,
     hdr: *const SiftScopeEntityMonthHeaderC,
     e: *const SiftScopeEntityMonthEntryC,
@@ -329,7 +326,7 @@ unsafe fn for_each_em_entry(
 /// # Safety
 /// `m`, `present_mask_out`, `skip_mask_out`, and `any_out` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_entity_month_presence(
+pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_presence(
     m: *const SiftScopeMetaC,
     entity_id: i64,
     month_lo: i32,
@@ -365,7 +362,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_entity_month_presence(
             month_hi,
             err,
             |hdr, e| {
-                let st = sift_rs_f2a_em_read_cube_presence(
+                crate::check_status(sift_rs_f2a_em_read_cube_presence(
                     m,
                     hdr,
                     e,
@@ -375,10 +372,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_entity_month_presence(
                     &mut present,
                     &mut skip,
                     err,
-                );
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                ))?;
                 if mm_any(mm_and(skip, meas_mask))
                     || sift_em_presence_done(present, meas_mask, grp_masks, ngrps)
                 {

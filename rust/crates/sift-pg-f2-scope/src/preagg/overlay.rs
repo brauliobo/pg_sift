@@ -53,7 +53,7 @@ const fn value_code(kind: CondValKind) -> u8 {
 ///
 /// # Safety
 /// `name` is null or NUL-terminated.
-pub(crate) unsafe extern "C" fn sift_preagg_cond_op(name: *const c_char, flipped: bool) -> u8 {
+pub(crate) unsafe fn sift_preagg_cond_op(name: *const c_char, flipped: bool) -> u8 {
     // SAFETY: a non-null `name` is a NUL-terminated string.
     let name = (!name.is_null()).then(|| unsafe { CStr::from_ptr(name) });
     name.and_then(|n| comparison(n.to_bytes(), flipped))
@@ -64,7 +64,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_cond_op(name: *const c_char, flipped
 ///
 /// # Safety
 /// `term` is writable and `lit` readable; a text literal covers `len` bytes.
-pub(crate) unsafe extern "C" fn sift_preagg_cond_value(
+pub(crate) unsafe fn sift_preagg_cond_value(
     term: *mut SiftPreaggCondTerm,
     store: u8,
     ty: u8,
@@ -104,7 +104,7 @@ pub(crate) extern "C" fn sift_preagg_excluded_cap(nrows: u32) -> u16 {
 ///
 /// # Safety
 /// `a` and `b` cover their counts; `out` has room for `SIFT_PREAGG_DEAD_MAX` rows.
-pub(crate) unsafe extern "C" fn sift_preagg_merge_excluded(
+pub(crate) unsafe fn sift_preagg_merge_excluded(
     a: *const u16,
     na: c_int,
     b: *const u16,
@@ -125,7 +125,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_merge_excluded(
 
 /// # Safety
 /// `rows` covers `n` rows and `dead` a bit for each of them.
-pub(crate) unsafe extern "C" fn sift_preagg_mask_rows(rows: *const u16, n: c_int, dead: *mut u64) {
+pub(crate) unsafe fn sift_preagg_mask_rows(rows: *const u16, n: c_int, dead: *mut u64) {
     // SAFETY: `rows` covers `n` entries per the caller contract.
     let rows = unsafe { opt_slice(rows, n.max(0) as usize) };
     let words = rows.iter().max().map_or(0, |&r| usize::from(r) / 64 + 1);
@@ -155,7 +155,7 @@ pub(crate) unsafe fn sift_preagg_quantile_sketch_column(
 ///
 /// # Safety
 /// `record` is readable; `first` and `end` are writable.
-pub(crate) unsafe extern "C" fn sift_preagg_quantile_granules(
+pub(crate) unsafe fn sift_preagg_quantile_granules(
     record: *const SiftDerivedRecord,
     ngranules: u32,
     first: *mut u32,
@@ -212,7 +212,7 @@ pub(crate) unsafe fn sift_preagg_quantile_record(
 
 /// # Safety
 /// `global` is null or readable.
-pub(crate) unsafe extern "C" fn sift_preagg_quantile_global_covers(
+pub(crate) unsafe fn sift_preagg_quantile_global_covers(
     global: *const SiftDerivedRecord,
     members: c_int,
     parts: c_int,
@@ -234,7 +234,7 @@ pub(crate) fn sift_preagg_global_keep_root(
 
 /// # Safety
 /// `record` is readable.
-pub(crate) unsafe extern "C" fn sift_preagg_global_partial_carries(
+pub(crate) unsafe fn sift_preagg_global_partial_carries(
     record: *const SiftDerivedRecord,
     keep: bool,
 ) -> bool {
@@ -245,7 +245,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_global_partial_carries(
 
 /// # Safety
 /// `tally` is writable and `record` readable.
-pub(crate) unsafe extern "C" fn sift_preagg_global_tally_add(
+pub(crate) unsafe fn sift_preagg_global_tally_add(
     tally: *mut SiftGlobalTally,
     record: *const SiftDerivedRecord,
 ) {
@@ -256,7 +256,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_global_tally_add(
 
 /// # Safety
 /// `tally` is readable.
-pub(crate) unsafe extern "C" fn sift_preagg_global_incremental(
+pub(crate) unsafe fn sift_preagg_global_incremental(
     tally: *const SiftGlobalTally,
     old_members: c_int,
     repacked: c_int,
@@ -270,7 +270,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_global_incremental(
 ///
 /// # Safety
 /// `tally` is readable.
-pub(crate) unsafe extern "C" fn sift_preagg_global_step(
+pub(crate) unsafe fn sift_preagg_global_step(
     tally: *const SiftGlobalTally,
     incremental: bool,
     has_prior: bool,
@@ -291,7 +291,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_global_step(
 
 /// # Safety
 /// `tally` is readable.
-pub(crate) unsafe extern "C" fn sift_preagg_global_merge_inputs(
+pub(crate) unsafe fn sift_preagg_global_merge_inputs(
     tally: *const SiftGlobalTally,
     incremental: bool,
 ) -> c_int {

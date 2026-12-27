@@ -194,8 +194,8 @@ unsafe fn finish_part_swap_job(
     let mut sinfo = MaybeUninit::<SiftRefreshSpecInfoC>::zeroed();
     // SAFETY: reads snapshots.
     let (snap, sinfo) = unsafe {
-        sift_f2a_rjob_get(job, snap.as_mut_ptr());
-        sift_f2a_refresh_spec_info_raw(spec, sinfo.as_mut_ptr());
+        sift_f2a_rjob_get(job.cast(), snap.as_mut_ptr());
+        sift_f2a_refresh_spec_info_raw(spec.cast(), sinfo.as_mut_ptr());
         (snap.assume_init(), sinfo.assume_init())
     };
     let nkeys = keys.len() as u32;
@@ -229,7 +229,7 @@ unsafe fn finish_part_swap_job(
         // SAFETY: updates `job` fields.
         unsafe {
             sift_f2a_rjob_init_fields(
-                job,
+                job.cast(),
                 old,
                 spec,
                 sub,
@@ -332,7 +332,7 @@ unsafe fn finish_part_swap_job(
                     status = unsafe { sift_rs_f2a_refresh_run(job, src, out, stats, err) };
                     if status.is_ok() {
                         // SAFETY: flushes optional SIFT_TESTING counters.
-                        unsafe { sift_f2a_rjob_flush_stats(job, stats) };
+                        unsafe { sift_f2a_rjob_flush_stats(job.cast(), stats) };
                     }
                 }
             }
@@ -347,7 +347,7 @@ unsafe fn finish_part_swap_job(
             let _ = sift_rs_f2a_spm_free(sub, &mut eb_c);
         }
         pfree(pass.cast::<c_void>());
-        sift_f2a_rjob_set_plans(job, plans, nkeys);
+        sift_f2a_rjob_set_plans(job.cast(), plans, nkeys);
         let _ = sift_rs_f2a_refresh_free_plans(job, &mut eb_c);
         pfree(snap.parts.cast::<c_void>());
         pfree(snap.part_ids.cast::<c_void>());
@@ -359,7 +359,7 @@ unsafe fn finish_part_swap_job(
             if !keys.is_empty() {
                 ptr::copy_nonoverlapping(keys.as_ptr(), pg_keys, keys.len());
             }
-            sift_f2a_refresh_set_dirty_out(spec, pg_keys, nkeys);
+            sift_f2a_refresh_set_dirty_out(spec.cast(), pg_keys, nkeys);
         }
     }
     status
@@ -379,10 +379,7 @@ unsafe fn alloc_and_prepare_swap(
 ) -> Result<Option<*mut c_void>, SiftStatus> {
     let mut job: *mut c_void = ptr::null_mut();
     // SAFETY: allocates `SiftRefreshJob` inside `SIFT_HOST_TRY`.
-    let st = unsafe { sift_f2a_rjob_alloc(&mut job, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe { sift_f2a_rjob_alloc(&mut job, err) })?;
     let mut proceed = false;
     // SAFETY: prepares part swap.
     let st = unsafe {
@@ -441,11 +438,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
     let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
     // SAFETY: snapshots `job` and borrows `old`.
     let (snap, oldr, sub_g_ptr) = unsafe {
-        sift_f2a_rjob_get(job, snap.as_mut_ptr());
+        sift_f2a_rjob_get(job.cast(), snap.as_mut_ptr());
         (
             snap.assume_init(),
             &*old,
-            sift_f2a_rjob_sub_granules_ptr(job),
+            sift_f2a_rjob_sub_granules_ptr(job.cast()),
         )
     };
     let mut touched = Vec::new();
@@ -600,13 +597,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
     let mut sinfo = MaybeUninit::<SiftRefreshSpecInfoC>::zeroed();
     // SAFETY: reads snapshots.
     let (snap, sinfo, oldr, sub_g_ptr) = unsafe {
-        sift_f2a_rjob_get(job, snap.as_mut_ptr());
-        sift_f2a_refresh_spec_info_raw(spec, sinfo.as_mut_ptr());
+        sift_f2a_rjob_get(job.cast(), snap.as_mut_ptr());
+        sift_f2a_refresh_spec_info_raw(spec.cast(), sinfo.as_mut_ptr());
         (
             snap.assume_init(),
             sinfo.assume_init(),
             &*old,
-            sift_f2a_rjob_sub_granules_ptr(job),
+            sift_f2a_rjob_sub_granules_ptr(job.cast()),
         )
     };
     let mut hits: Vec<Vec<u32>> = vec![Vec::new(); (ndirty as usize).max(1)];

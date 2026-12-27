@@ -65,7 +65,7 @@ pub(crate) extern "C" fn sift_derived_refresh_trigger(
 
 /// # Safety
 /// `parts` covers `n` source parts.
-pub(crate) unsafe extern "C" fn sift_derived_parallel_admission(
+pub(crate) unsafe fn sift_derived_parallel_admission(
     parts: *const SiftDerivedSourcePart,
     n: c_int,
     full: bool,
@@ -92,7 +92,7 @@ pub(crate) unsafe fn sift_derived_run_carried(
 ///
 /// # Safety
 /// `run`, `cursor`, `next` are readable and `ledger` is writable.
-pub(crate) unsafe extern "C" fn sift_derived_run_resume(
+pub(crate) unsafe fn sift_derived_run_resume(
     run: *const SiftDerivedRun,
     budget_deferred: bool,
     last_planned_gen: u64,
@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_derived_epochs_checkable(
 
 /// # Safety
 /// `ledger` is readable.
-pub(crate) unsafe extern "C" fn sift_derived_epochs_at(
+pub(crate) unsafe fn sift_derived_epochs_at(
     ledger: *const SiftDerivedLedger,
     manifest_version: u64,
 ) -> bool {
@@ -151,18 +151,14 @@ pub(crate) unsafe extern "C" fn sift_derived_epochs_at(
 
 /// # Safety
 /// `ledger` is readable.
-pub(crate) unsafe extern "C" fn sift_derived_can_skip_unchanged(
-    ledger: *const SiftDerivedLedger,
-) -> bool {
+pub(crate) unsafe fn sift_derived_can_skip_unchanged(ledger: *const SiftDerivedLedger) -> bool {
     // SAFETY: `ledger` is readable per the caller contract.
     facts(unsafe { &*ledger }).can_skip_unchanged()
 }
 
 /// # Safety
 /// `ledger` is readable.
-pub(crate) unsafe extern "C" fn sift_derived_defers_to_backpressure(
-    ledger: *const SiftDerivedLedger,
-) -> bool {
+pub(crate) unsafe fn sift_derived_defers_to_backpressure(ledger: *const SiftDerivedLedger) -> bool {
     // SAFETY: `ledger` is readable per the caller contract.
     facts(unsafe { &*ledger }).defers_to_backpressure()
 }
@@ -192,7 +188,7 @@ pub(crate) unsafe fn sift_derived_watermark_stale(
 
 /// # Safety
 /// `previous` is readable.
-pub(crate) unsafe extern "C" fn sift_derived_schedule_due(
+pub(crate) unsafe fn sift_derived_schedule_due(
     populate: bool,
     current: bool,
     creating: bool,
@@ -261,7 +257,7 @@ pub(crate) unsafe fn sift_derived_reclaim_owed(
 
 /// # Safety
 /// `pre` is readable.
-pub(crate) unsafe extern "C" fn sift_derived_reclaim_floor(
+pub(crate) unsafe fn sift_derived_reclaim_floor(
     pre: *const SiftDerivedPreReclaim,
     changed: bool,
     pass_floor: u64,

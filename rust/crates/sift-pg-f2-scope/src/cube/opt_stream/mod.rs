@@ -233,7 +233,7 @@ unsafe fn opt_read_footer(
         return Ok(false);
     }
     // SAFETY: reads footer via `SIFT_HOST_TRY`.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_f2a_bytes_read(
             sec.cast::<c_void>(),
             slen - ft_sz,
@@ -241,10 +241,7 @@ unsafe fn opt_read_footer(
             ptr::from_mut(ft).cast::<c_void>(),
             err,
         )
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     if ft.magic != expect_magic
         || ft.version != SIFT_OPT_STREAM_VER
         || ft.flags != 0
@@ -288,12 +285,9 @@ unsafe fn writer_seed_one(
     let ok = if use_dir {
         let mut r = false;
         // SAFETY: reads v2 directory footer via `SIFT_HOST_TRY`.
-        let st = unsafe {
+        crate::check_status(unsafe {
             sift_f2a_opt_dir_read_footer(opt_dir.cast::<c_void>(), w.magic, &mut ft, &mut r, err)
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
         r
     } else {
         // SAFETY: reads v1 footer.
@@ -306,7 +300,7 @@ unsafe fn writer_seed_one(
     let mut last_off = 0u64;
     let mut lens = [0u32; SIFT_OPT_STREAM_RESTART as usize];
     // SAFETY: reads last restart offset.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_f2a_bytes_read(
             dir_sec.cast::<c_void>(),
             ft.restarts_off + u64::from(ft.nrestarts - 1) * 8,
@@ -314,12 +308,9 @@ unsafe fn writer_seed_one(
             ptr::from_mut(&mut last_off).cast::<c_void>(),
             err,
         )
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     // SAFETY: reads trailing frame lengths.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_f2a_bytes_read(
             dir_sec.cast::<c_void>(),
             ft.lengths_off + u64::from(ft.nrestarts - 1) * u64::from(SIFT_OPT_STREAM_RESTART) * 4,
@@ -327,10 +318,7 @@ unsafe fn writer_seed_one(
             lens.as_mut_ptr().cast::<c_void>(),
             err,
         )
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     for &l in &lens[..last_cnt as usize] {
         last_off += u64::from(l);
     }
@@ -368,7 +356,7 @@ pub(super) unsafe fn meta_opt_info(m: *const c_void) -> MetaOptInfo {
     // SAFETY: queries optional stream sections from `m`.
     unsafe {
         sift_f2a_meta_opt_info(
-            m,
+            m.cast(),
             &mut info.dset_sec,
             &mut info.group_sec,
             &mut info.opt_dir,
@@ -463,13 +451,10 @@ pub(crate) unsafe fn opt_stream_append_inner(
 ) -> Result<u32, SiftStatus> {
     let ord = w.nframes;
     // SAFETY: activates pools if needed.
-    let st = unsafe { writer_activate(w, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe { writer_activate(w, err) })?;
     if ord.is_multiple_of(SIFT_OPT_STREAM_RESTART) {
         // SAFETY: reads payload pool length and appends restart offset.
-        let plen = unsafe { sift_f2a_scpool_len(w.payload.as_ptr().cast::<c_void>()) };
+        let plen = unsafe { sift_f2a_scpool_len((w.payload.as_ptr()).cast()) };
         let off = w.base_pay_len + plen;
         // SAFETY: appends restart offset.
         unsafe {
@@ -544,7 +529,7 @@ pub unsafe fn sift_rs_f2a_opt_stream_emit(
     crate::try_status!(unsafe { sift_f2a_scope_write_pad(out, err) });
     let stream_at = |off: u64, len: u64, pool: *mut c_void| -> Result<u64, SiftStatus> {
         // SAFETY: reads write offset.
-        let at = unsafe { sift_f2a_write_len(out) } - s;
+        let at = unsafe { sift_f2a_write_len(out.cast()) } - s;
         let st = stream_part(&wr.base_dir_sec, off, len, pool);
         if st.is_ok() { Ok(at) } else { Err(st) }
     };

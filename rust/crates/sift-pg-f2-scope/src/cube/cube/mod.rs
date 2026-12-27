@@ -8,6 +8,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 
 use crate::f2::cube::abi::{
     SIFT_MEAS_ASIDE, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_DSET_CAP, SIFT_SCOPE_DSETS_CAP,
@@ -168,7 +169,7 @@ fn comp_dim(a: &SiftScopeCubeAccC, i: u32, j: u32) -> u32 {
 
 /// # Safety
 /// `a` must be valid.
-pub(crate) unsafe extern "C" fn sift_scube_sort(a: *const SiftScopeCubeAccC) {
+pub(crate) unsafe fn sift_scube_sort(a: *const SiftScopeCubeAccC) {
     // SAFETY: `a` is valid.
     let ar = unsafe { &*a };
     let sh = &ar.shape as *const SiftScopeShapeC;
@@ -197,105 +198,118 @@ pub unsafe fn sift_dim_size(a: *mut SiftScopeCubeAccC, d: *mut SiftScopeDimC, ng
     dr.ngroups = ngroups;
 }
 
-pub(crate) unsafe fn scube_init_group_inner(
-    a: *mut SiftScopeCubeAccC,
-    shape: SiftScopeShapeC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn init_group(a: *mut SiftScopeCubeAccC, shape: SiftScopeShapeC) -> Result<(), SiftError> {
+    let nrollups = usize::from(shape.nrollups);
     if u32::from(shape.nmeas) > SIFT_SCOPE_MEAS_CAP
         || usize::from(shape.ndims) > SIFT_SCOPE_DIMS_CAP
-        || usize::from(shape.nrollups) > SIFT_SCOPE_ROLLUPS_CAP
+        || nrollups > SIFT_SCOPE_ROLLUPS_CAP
         || usize::from(shape.ndsets) > SIFT_SCOPE_DSETS_CAP
     {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope cube shape out of range",
-        );
+        return Err(SiftError::invariant("scope cube shape out of range"));
     }
-    for r in 0..usize::from(shape.nrollups) {
-        let nd = usize::from(shape.rollup[r].nd);
+    let rollups = &shape.rollup[..nrollups];
+    for rollup in rollups {
+        let nd = usize::from(rollup.nd);
         if !(1..=SIFT_SCOPE_RDIMS_CAP).contains(&nd) {
-            return set_err(
-                err,
-                SiftStatus::ErrInvariant,
+            return Err(SiftError::invariant(
                 "scope cube: invalid rollup dimension count",
-            );
+            ));
         }
-        for j in 0..nd {
-            if u16::from(shape.rollup[r].dim[j]) >= shape.ndims {
-                return set_err(
-                    err,
-                    SiftStatus::ErrInvariant,
-                    "scope cube: a rollup of a dim that is not there",
-                );
-            }
+        if rollup.dim[..nd]
+            .iter()
+            .any(|&dim| u16::from(dim) >= shape.ndims)
+        {
+            return Err(SiftError::invariant(
+                "scope cube: a rollup of a dim that is not there",
+            ));
         }
     }
-    // SAFETY: zeroes `*a` and sets fields.
     unsafe { ptr::write_bytes(a, 0, 1) };
-    // SAFETY: `a` is valid.
-    let ar = unsafe { &mut *a };
-    ar.shape = shape;
-    ar.null_leaves = mm_low_bits(u32::from(shape.nmeas));
-    for d in 0..usize::from(shape.ndims) {
-        ar.dim[d].nk = 1;
+    let cube = unsafe { &mut *a };
+    cube.shape = shape;
+    cube.null_leaves = mm_low_bits(u32::from(shape.nmeas));
+    for dim in &mut cube.dim[..usize::from(shape.ndims)] {
+        dim.nk = 1;
     }
-    for r in 0..usize::from(shape.nrollups) {
-        ar.rollup[r].nk = shape.rollup[r].nd;
+    for (dest, src) in cube.rollup.iter_mut().zip(rollups) {
+        dest.nk = src.nd;
     }
-    SiftStatus::Ok
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_scube_init_group`.
-///
+unsafe fn init_view(
+    a: *mut SiftScopeCubeAccC,
+    shape: SiftScopeShapeC,
+    leaf: *mut SiftScopeLeafAggC,
+) -> Result<(), SiftError> {
+    unsafe { init_group(a, shape) }?;
+    let cube = unsafe { &mut *a };
+    cube.null_leaves = SiftMeasMaskC::default();
+    cube.leaf = leaf;
+    let count = usize::from(shape.nmeas);
+    if count > 0 {
+        unsafe { ptr::write_bytes(leaf, 0, count) };
+        for (m, value) in unsafe { slice::from_raw_parts_mut(leaf, count) }
+            .iter_mut()
+            .enumerate()
+        {
+            value.zflags = leaf_flags(&shape, m as u32);
+        }
+    }
+    Ok(())
+}
+
+pub(crate) unsafe fn init_cube(
+    a: *mut SiftScopeCubeAccC,
+    shape: SiftScopeShapeC,
+) -> Result<(), SiftError> {
+    let bytes = usize::from(shape.nmeas) * size_of::<SiftScopeLeafAggC>();
+    unsafe { init_view(a, shape, palloc(bytes, false).cast()) }
+}
+
+unsafe fn init_status(result: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus {
+    match result {
+        Ok(()) => SiftStatus::Ok,
+        Err(e) => unsafe { crate::guard::write_error(err, &e) },
+    }
+}
+
 /// # Safety
-/// `a` must be valid.
+/// `a` must be writable.
 pub unsafe fn sift_rs_f2a_scube_init_group(
     a: *mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `scube_init_group_inner`.
-    unsafe { scube_init_group_inner(a, shape, err) }
+    unsafe { init_status(init_group(a, shape), err) }
 }
 
-pub(crate) unsafe fn scube_view_inner(
-    a: *mut SiftScopeCubeAccC,
-    shape: SiftScopeShapeC,
-    leaf: *mut SiftScopeLeafAggC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: initializes cube group state.
-    crate::try_status!(unsafe { scube_init_group_inner(a, shape, err) });
-    // SAFETY: `a` is valid.
-    let ar = unsafe { &mut *a };
-    ar.null_leaves = SiftMeasMaskC::default();
-    if shape.nmeas > 0 && !leaf.is_null() {
-        // SAFETY: zeroes `shape.nmeas` leaves.
-        unsafe { ptr::write_bytes(leaf, 0, usize::from(shape.nmeas)) };
-    }
-    ar.leaf = leaf;
-    for m in 0..u32::from(shape.nmeas) {
-        // SAFETY: `m < shape.nmeas`.
-        unsafe { (*leaf.add(m as usize)).zflags = leaf_flags(&shape, m) };
-    }
-    SiftStatus::Ok
-}
-
-/// FFI entrypoint for `sift_scube_view`.
-///
 /// # Safety
-/// `a` and `leaf` (when `shape.nmeas > 0`) must be valid.
+/// `a` and the `shape.nmeas` elements of `leaf` must be writable.
 pub unsafe fn sift_rs_f2a_scube_view(
     a: *mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
     leaf: *mut SiftScopeLeafAggC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `scube_view_inner`.
-    unsafe { scube_view_inner(a, shape, leaf, err) }
+    unsafe { init_status(init_view(a, shape, leaf), err) }
 }
+
+/// # Safety
+/// `a` must be writable in an active PG memory context.
+pub unsafe fn sift_rs_f2a_scube_init(
+    a: *mut SiftScopeCubeAccC,
+    shape: SiftScopeShapeC,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { init_status(init_cube(a, shape), err) }
+}
+
+pub(crate) use self::{
+    sift_rs_f2a_scube_init as scube_init_inner,
+    sift_rs_f2a_scube_init_group as scube_init_group_inner,
+    sift_rs_f2a_scube_view as scube_view_inner,
+};
 
 unsafe fn grow_leaves(a: &mut SiftScopeCubeAccC, need: SiftMeasMaskC) {
     let add = mm_and(a.null_leaves, need);
@@ -386,36 +400,6 @@ pub unsafe fn sift_scube_fold_leaves(dst: *mut SiftScopeCubeAccC, src: *const Si
     }
 }
 
-pub(crate) unsafe fn scube_init_inner(
-    a: *mut SiftScopeCubeAccC,
-    shape: SiftScopeShapeC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: allocates leaf array matching C `palloc(sizeof(SiftScopeLeafAgg) * shape.nmeas)`.
-    let leaf = unsafe {
-        palloc(
-            usize::from(shape.nmeas) * size_of::<SiftScopeLeafAggC>(),
-            false,
-        )
-    }
-    .cast::<SiftScopeLeafAggC>();
-    // SAFETY: delegates to `scube_view_inner`.
-    unsafe { scube_view_inner(a, shape, leaf, err) }
-}
-
-/// FFI entrypoint for `sift_scube_init`.
-///
-/// # Safety
-/// `a` must be valid.
-pub unsafe fn sift_rs_f2a_scube_init(
-    a: *mut SiftScopeCubeAccC,
-    shape: SiftScopeShapeC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: delegates to `scube_init_inner`.
-    unsafe { scube_init_inner(a, shape, err) }
-}
-
 #[repr(transparent)]
 struct SyncCube(SiftScopeCubeAccC);
 // SAFETY: read-only static empty cube returned by `sift_scube_none()`.
@@ -487,7 +471,7 @@ pub(crate) fn sift_scube_none() -> *const SiftScopeCubeAccC {
 
 /// # Safety
 /// `a` must be valid.
-pub(crate) unsafe extern "C" fn sift_scube_clear(a: *mut SiftScopeCubeAccC) {
+pub(crate) unsafe fn sift_scube_clear(a: *mut SiftScopeCubeAccC) {
     // SAFETY: `a` is valid.
     let ar = unsafe { &mut *a };
     let ndall = ndim_all(ar) as usize;

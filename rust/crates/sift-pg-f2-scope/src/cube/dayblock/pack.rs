@@ -307,7 +307,7 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_month(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: reads current write offset.
-    let cur_len = unsafe { sift_f2a_write_len(out) };
+    let cur_len = unsafe { sift_f2a_write_len(out.cast()) };
     let mut buf = Vec::new();
     // SAFETY: `dt` and `entry` are valid.
     crate::try_status!(dayblock_pack_month_vec(
@@ -348,10 +348,7 @@ pub(crate) unsafe fn dayblock_raw_inner<'a>(
     {
         return Ok(None);
     }
-    let st = require_lz4(err);
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(require_lz4(err))?;
     raw_vec.resize(entry.raw_len as usize, 0);
     // SAFETY: `bytes` spans `entry.len` bytes.
     let src = unsafe { slice::from_raw_parts(bytes.cast::<u8>(), entry.len as usize) };

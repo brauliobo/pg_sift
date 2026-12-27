@@ -248,7 +248,7 @@ pub(crate) unsafe fn sift_scope_slice_cube(
 ///
 /// # Safety
 /// Pointers must be valid per C contract.
-pub(crate) unsafe extern "C" fn sift_scope_key_year_cube(
+pub(crate) unsafe fn sift_scope_key_year_cube(
     m: *const SiftScopeMetaC,
     key_ord: u32,
     year: i32,

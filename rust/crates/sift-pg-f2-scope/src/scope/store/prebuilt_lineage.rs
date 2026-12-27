@@ -9,7 +9,6 @@ use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::lineage_remap::CSiftLineageGranMap;
-use super::pack_open::CSiftManifestScopeRef;
 use super::refresh_budget::CSiftF2PartDiff;
 use super::{host_palloc, host_pfree, status_to_err};
 use crate::ffi_guard;
@@ -57,15 +56,10 @@ const _: () = assert!(size_of::<CSiftLineageLog>() == 40);
 const _: () = assert!(size_of::<CSiftLineageFoldBuf>() == 40);
 
 use super::lineage_rt::{
-    sift_f2b_hook_commit_lineage_cas_run, sift_f2b_hook_fold_buf_grow,
-    sift_f2b_hook_foreach_summary_run, sift_f2b_hook_lineage_abort_run,
-    sift_f2b_hook_lineage_attach_run, sift_f2b_hook_lineage_has_folded_run,
-    sift_f2b_hook_lineage_prepare_run, sift_f2b_hook_lineage_prune_run,
+    sift_f2b_hook_fold_buf_grow, sift_f2b_hook_lineage_abort_run,
+    sift_f2b_hook_lineage_has_folded_run, sift_f2b_hook_lineage_prune_run,
     sift_f2b_hook_lineage_read_run, sift_f2b_hook_lineage_retired_lossless_run,
-    sift_f2b_hook_scope_dependents_run,
 };
-
-use super::flip_rt::{sift_f2b_hook_prebuildable_run, sift_f2b_hook_validate_one_run};
 
 /* ---- 1. prebuilt.c ---- */
 
@@ -163,52 +157,16 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_stats_get(reset: bool, out: *mut i64)
     }
 }
 
-/// Replaces `sift_f2_scope_prebuildable` (`src/col/f2/scope/prebuilt.c`).
-///
-/// # Safety
-/// `rel`, `ok_out`, and `err` must be valid pointers.
-pub(crate) unsafe fn sift_rs_f2b_prebuildable(
-    rel: *mut c_void,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks whether any scope on `rel` is prebuildable.
-            unsafe { sift_f2b_hook_prebuildable_run(rel, ok_out, eb) }
-        })
-    })
-}
+pub(crate) use super::flip_rt::sift_f2b_hook_prebuildable_run as sift_rs_f2b_prebuildable;
 
-/// Replaces `sift_f2s_validate_one` (`src/col/f2/scope/prebuilt.c`).
-///
-/// # Safety
-/// All pointers must be valid.
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f2b_validate_one(
-    heap: *mut c_void,
-    rel: *mut c_void,
-    store: *mut c_void,
-    base: *const c_void,
-    mr: *const c_void,
-    snap: *mut c_void,
-    ref_out: *mut CSiftManifestScopeRef,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: validates, fast-flips, patches, or rebuilds prebuilt summary.
-            unsafe { sift_f2b_hook_validate_one_run(heap, rel, store, base, mr, snap, ref_out, eb) }
-        })
-    })
-}
+pub(crate) use super::flip_rt::sift_f2b_hook_validate_one_run as sift_rs_f2b_validate_one;
 
 /* ---- 2. lineage.c ---- */
 
 /// Replaces `sift_f2s_lineage_fold_add` (`src/col/f2/scope/lineage.c`).
 ///
 /// # Safety
-/// `buf` may be null or a valid `SiftLineageFoldBuf` pointer; `err` must be valid.
+/// `buf` may be null or a valid `SiftLineageFoldBuf` pointer.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_lineage_fold_add(
     buf: *mut CSiftLineageFoldBuf,
@@ -217,51 +175,48 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_fold_add(
     old_granule: u32,
     old_row: u16,
     flags: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if buf.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `buf` is non-null.
-        let b = unsafe { &mut *buf };
-        if (flags & SIFT_LINEAGE_ROW_DEL) != 0 {
-            b.ndel += 1;
-        }
-        if (flags & SIFT_LINEAGE_ROW_DELTA) != 0 {
-            b.nupd += 1;
-        }
-        if b.overflow {
-            return Ok(());
-        }
-        if b.n >= SIFT_LINEAGE_MAX_FOLDED {
-            b.overflow = true;
-            return Ok(());
-        }
-        if b.n == b.cap {
-            let cap = SIFT_LINEAGE_MAX_FOLDED.min(32u32.max(b.cap * 2));
-            let bytes = (cap as usize) * size_of::<CSiftLineageFoldedRow>();
-            let mut new_rows: *mut CSiftLineageFoldedRow = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                // SAFETY: allocates or repallocs in `b.cx` (or `CurrentMemoryContext`).
-                unsafe { sift_f2b_hook_fold_buf_grow(b.cx, b.rows, bytes, &mut new_rows, eb) }
-            })?;
-            b.rows = new_rows;
-            b.cap = cap;
-        }
-        // SAFETY: `b.n < b.cap`.
-        unsafe {
-            *b.rows.add(b.n as usize) = CSiftLineageFoldedRow {
-                old_gen,
-                tid,
-                old_granule,
-                old_row,
-                flags,
-            };
-        }
-        b.n += 1;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    if buf.is_null() {
+        return Ok(());
+    }
+    // SAFETY: `buf` is non-null.
+    let b = unsafe { &mut *buf };
+    if (flags & SIFT_LINEAGE_ROW_DEL) != 0 {
+        b.ndel += 1;
+    }
+    if (flags & SIFT_LINEAGE_ROW_DELTA) != 0 {
+        b.nupd += 1;
+    }
+    if b.overflow {
+        return Ok(());
+    }
+    if b.n >= SIFT_LINEAGE_MAX_FOLDED {
+        b.overflow = true;
+        return Ok(());
+    }
+    if b.n == b.cap {
+        let cap = SIFT_LINEAGE_MAX_FOLDED.min(32u32.max(b.cap * 2));
+        let bytes = (cap as usize) * size_of::<CSiftLineageFoldedRow>();
+        let mut new_rows: *mut CSiftLineageFoldedRow = ptr::null_mut();
+        crate::guard::host_try(|eb| {
+            // SAFETY: allocates or repallocs in `b.cx` (or `CurrentMemoryContext`).
+            unsafe { sift_f2b_hook_fold_buf_grow(b.cx, b.rows, bytes, &mut new_rows, eb) }
+        })?;
+        b.rows = new_rows;
+        b.cap = cap;
+    }
+    // SAFETY: `b.n < b.cap`.
+    unsafe {
+        *b.rows.add(b.n as usize) = CSiftLineageFoldedRow {
+            old_gen,
+            tid,
+            old_granule,
+            old_row,
+            flags,
+        };
+    }
+    b.n += 1;
+    Ok(())
 }
 
 /// Replaces `sift_f2s_lineage_parse_bytes` (`src/col/f2/scope/lineage.c`).
@@ -494,130 +449,31 @@ pub unsafe fn sift_rs_f2b_lineage_read(
     })
 }
 
-/// Replaces `sift_f2s_lineage_prepare` (`src/col/f2/scope/lineage.c`).
-///
-/// # Safety
-/// All pointers must be valid.
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2b_lineage_prepare(
-    rel: *mut c_void,
-    part_id: u64,
-    inputs: *const u8,
-    stride: usize,
-    nold: i32,
-    outputs: *const c_void,
-    nnew: i32,
-    pure_granule_order: bool,
-    dead_dropped: u64,
-    aborted_dropped: u64,
-    folded_deltas: bool,
-    fold_buf: *const CSiftLineageFoldBuf,
-    prep_out: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: captures transform draft and prepares batch inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_f2b_hook_lineage_prepare_run(
-                    rel,
-                    part_id,
-                    inputs,
-                    stride,
-                    nold,
-                    outputs,
-                    nnew,
-                    pure_granule_order,
-                    dead_dropped,
-                    aborted_dropped,
-                    folded_deltas,
-                    fold_buf,
-                    prep_out,
-                    eb,
-                )
-            }
-        })
-    })
-}
+pub(crate) use super::lineage_rt::sift_f2b_hook_lineage_prepare_run as sift_rs_f2b_lineage_prepare;
 
-/// Replaces `sift_f2s_lineage_attach_run` / `sift_f2s_lineage_attach` (`src/col/f2/scope/lineage.c`).
-///
-/// # Safety
-/// All pointers must be valid (`draft` and `fold_buf` may be null).
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f2b_lineage_attach_run(
-    rel: *mut c_void,
-    part_id: u64,
-    draft: *mut c_void,
-    inputs: *const u8,
-    stride: usize,
-    nold: i32,
-    outputs: *const c_void,
-    nnew: i32,
-    pure_granule_order: bool,
-    dead_dropped: u64,
-    aborted_dropped: u64,
-    folded_deltas: bool,
-    fold_buf: *const CSiftLineageFoldBuf,
-    prep: *mut c_void,
-    edit: *mut c_void,
-    rel_ext: *mut *mut c_void,
-    nrel: *mut i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: attaches prepared lineage event to manifest edit inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_f2b_hook_lineage_attach_run(
-                    rel,
-                    part_id,
-                    draft,
-                    inputs,
-                    stride,
-                    nold,
-                    outputs,
-                    nnew,
-                    pure_granule_order,
-                    dead_dropped,
-                    aborted_dropped,
-                    folded_deltas,
-                    fold_buf,
-                    prep,
-                    edit,
-                    rel_ext,
-                    nrel,
-                    eb,
-                )
-            }
-        })
-    })
-}
+pub(crate) use super::lineage_rt::sift_f2b_hook_lineage_attach_run as sift_rs_f2b_lineage_attach_run;
 
 /// Replaces `sift_f2s_lineage_abort` (`src/col/f2/scope/lineage.c`).
 ///
 /// # Safety
-/// `rel` and `err` must be valid (`prep` may be null).
+/// `rel` must be valid (`prep` may be null).
 pub(crate) unsafe fn sift_rs_f2b_lineage_abort(
     rel: *mut c_void,
     prep: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if prep.is_null() {
-            return Ok(());
-        }
-        crate::guard::host_try(|eb| {
-            // SAFETY: aborts prepared transform inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_lineage_abort_run(rel, prep, eb) }
-        })
+) -> Result<(), sift_host::SiftError> {
+    if prep.is_null() {
+        return Ok(());
+    }
+    crate::guard::host_try(|eb| {
+        // SAFETY: aborts prepared transform inside `SIFT_HOST_TRY`.
+        unsafe { sift_f2b_hook_lineage_abort_run(rel, prep, eb) }
     })
 }
 
 /// Replaces `sift_f2s_lineage_has_folded` (`src/col/f2/scope/lineage.c`).
 ///
 /// # Safety
-/// `rel`, `retired`, `folded_out`, and `err` must be valid (`rows` may be null).
+/// `rel`, `retired`, `folded_out` must be valid (`rows` may be null).
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_lineage_has_folded(
     rel: *mut c_void,
@@ -626,28 +482,25 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_has_folded(
     deltas_only: bool,
     rows: *mut u64,
     folded_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if nretired == 0 {
-            // SAFETY: writes output.
-            unsafe { *folded_out = false };
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    if nretired == 0 {
+        // SAFETY: writes output.
+        unsafe { *folded_out = false };
+        return Ok(());
+    }
+    crate::guard::host_try(|eb| {
+        // SAFETY: scans transform/lineage log for folded events.
+        unsafe {
+            sift_f2b_hook_lineage_has_folded_run(
+                rel,
+                retired,
+                nretired,
+                deltas_only,
+                rows,
+                folded_out,
+                eb,
+            )
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: scans transform/lineage log for folded events.
-            unsafe {
-                sift_f2b_hook_lineage_has_folded_run(
-                    rel,
-                    retired,
-                    nretired,
-                    deltas_only,
-                    rows,
-                    folded_out,
-                    eb,
-                )
-            }
-        })
     })
 }
 
@@ -660,99 +513,41 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_retired_lossless(
     diff: *const CSiftF2PartDiff,
     parts: *const c_void,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if diff.is_null() {
-            // SAFETY: writes output.
-            unsafe { *ok_out = false };
-            return Ok(());
-        }
-        // SAFETY: `diff` is non-null.
-        let d = unsafe { &*diff };
-        if d.nretired == 0 || d.nadded == 0 {
-            // SAFETY: writes output.
-            unsafe { *ok_out = false };
-            return Ok(());
-        }
-        crate::guard::host_try(|eb| {
-            // SAFETY: verifies lossless coverage via inline events + lineage log.
-            unsafe { sift_f2b_hook_lineage_retired_lossless_run(rel, diff, parts, ok_out, eb) }
-        })
+) -> Result<(), sift_host::SiftError> {
+    if diff.is_null() {
+        // SAFETY: writes output.
+        unsafe { *ok_out = false };
+        return Ok(());
+    }
+    // SAFETY: `diff` is non-null.
+    let d = unsafe { &*diff };
+    if d.nretired == 0 || d.nadded == 0 {
+        // SAFETY: writes output.
+        unsafe { *ok_out = false };
+        return Ok(());
+    }
+    crate::guard::host_try(|eb| {
+        // SAFETY: verifies lossless coverage via inline events + lineage log.
+        unsafe { sift_f2b_hook_lineage_retired_lossless_run(rel, diff, parts, ok_out, eb) }
     })
 }
 
-/// Replaces `sift_f2s_scope_dependents` (`src/col/f2/scope/lineage.c`).
-///
-/// # Safety
-/// All pointers must be valid.
-pub(crate) unsafe fn sift_rs_f2b_scope_dependents(
-    rel: *mut c_void,
-    list_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: collects dependent scope index OIDs.
-            unsafe { sift_f2b_hook_scope_dependents_run(rel, list_out, eb) }
-        })
-    })
-}
+pub(crate) use super::lineage_rt::sift_f2b_hook_scope_dependents_run as sift_rs_f2b_scope_dependents;
 
-/// Replaces `sift_f2s_foreach_summary` (`src/col/f2/scope/lineage.c`).
-///
-/// # Safety
-/// All pointers must be valid.
-pub(crate) unsafe fn sift_rs_f2b_foreach_summary(
-    rel: *mut c_void,
-    func: Option<unsafe extern "C" fn(*const c_void, *mut c_void)>,
-    arg: *mut c_void,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: visits all local and derived scope summaries.
-            unsafe { sift_f2b_hook_foreach_summary_run(rel, func, arg, ok_out, eb) }
-        })
-    })
-}
+pub(crate) use super::lineage_rt::sift_f2b_hook_foreach_summary_run as sift_rs_f2b_foreach_summary;
 
-/// Replaces `sift_f2s_commit_lineage_cas` (`src/col/f2/scope/lineage.c`).
-///
-/// # Safety
-/// All pointers must be valid.
-pub(crate) unsafe fn sift_rs_f2b_commit_lineage_cas(
-    rel: *mut c_void,
-    new_ref: *mut CSiftManifestScopeRef,
-    old_ref: *const CSiftManifestScopeRef,
-    rel_ext: *mut c_void,
-    nrel: i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: commits lineage CAS edit inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_f2b_hook_commit_lineage_cas_run(rel, new_ref, old_ref, rel_ext, nrel, eb)
-            }
-        })
-    })
-}
+pub(crate) use super::lineage_rt::sift_f2b_hook_commit_lineage_cas_run as sift_rs_f2b_commit_lineage_cas;
 
 /// Replaces `sift_f2s_lineage_prune` (`src/col/f2/scope/lineage.c`).
 ///
 /// # Safety
-/// `rel` and `err` must be valid pointers.
+/// `rel` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_lineage_prune(
     rel: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: prunes unreferenced lineage events inside `SIFT_HOST_TRY`.
-        let st = unsafe { sift_f2b_hook_lineage_prune_run(rel, &mut eb) };
-        let _ = slice::from_raw_parts::<u8>;
-        status_to_err(st, &eb)
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: prunes unreferenced lineage events inside `SIFT_HOST_TRY`.
+    let st = unsafe { sift_f2b_hook_lineage_prune_run(rel, &mut eb) };
+    let _ = slice::from_raw_parts::<u8>;
+    status_to_err(st, &eb)
 }

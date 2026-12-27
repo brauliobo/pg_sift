@@ -79,26 +79,22 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_measures_to_leaves(
     float_meas: SiftMeasMaskC,
     extra_zflags: u8,
     leaves_out: *mut SiftScopeLeafAggC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid slices for `grp_len` and `nmeas`.
-        let (raw, mmap, out) = unsafe {
-            (
-                opt_slice(grp_bytes, grp_len as usize),
-                opt_slice(meas_map, usize::from(nmeas)),
-                opt_slice_mut(leaves_out, usize::from(nmeas)),
-            )
-        };
-        let fm = SiftMeasMask::new(float_meas.w[0], float_meas.w[1]);
-        if let Some(decoded) = decode_preagg_group_measures(raw, mmap, fm, u16::from(extra_zflags))
-        {
-            for (dst, src) in out.iter_mut().zip(decoded.iter()) {
-                *dst = to_c_leaf(src);
-            }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid slices for `grp_len` and `nmeas`.
+    let (raw, mmap, out) = unsafe {
+        (
+            opt_slice(grp_bytes, grp_len as usize),
+            opt_slice(meas_map, usize::from(nmeas)),
+            opt_slice_mut(leaves_out, usize::from(nmeas)),
+        )
+    };
+    let fm = SiftMeasMask::new(float_meas.w[0], float_meas.w[1]);
+    if let Some(decoded) = decode_preagg_group_measures(raw, mmap, fm, u16::from(extra_zflags)) {
+        for (dst, src) in out.iter_mut().zip(decoded.iter()) {
+            *dst = to_c_leaf(src);
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Validates and decodes an entire preagg granule (`gran->cells`) into an
@@ -107,7 +103,7 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_measures_to_leaves(
 /// # Safety
 /// All non-null pointers must be valid for their declared lengths.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2b_preagg_decode_gran(
+pub(crate) unsafe fn sift_rs_f2b_preagg_decode_gran(
     raw_cells: *const u8,
     ncells: u32,
     wire: *const PreaggGranWireFfi,

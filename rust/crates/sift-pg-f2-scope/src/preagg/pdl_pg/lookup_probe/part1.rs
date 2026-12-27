@@ -157,7 +157,7 @@ pub(super) fn eval_lookup_btree(
 }
 
 #[repr(C)]
-pub(super) struct BtreeEvalSub {
+pub(crate) struct BtreeEvalSub {
     kind: i32,
     matched: bool,
     r: *const CPdlListLookupResolved,
@@ -165,9 +165,9 @@ pub(super) struct BtreeEvalSub {
     cand: *mut BtreeCand,
 }
 
-pub(crate) fn subxact_eval_btree(arg: *mut c_void) {
+pub(crate) fn subxact_eval_btree(arg: *mut BtreeEvalSub) {
     pg_call(|| {
-        let ev = unsafe { &mut *arg.cast::<BtreeEvalSub>() };
+        let ev = unsafe { &mut *arg };
         ev.matched = eval_lookup_btree(unsafe { &*ev.r }, ev.idx, unsafe { &mut *ev.cand })?;
         Ok(())
     });
@@ -316,9 +316,9 @@ pub(crate) fn derived_lookup_plan_rs(
 
 pub(crate) fn derived_lookup_open_probe_rs(
     c: *mut CDerivedListCache,
-    probe_raw: *const c_void,
+    probe_raw: *const LookupProbeHdr,
 ) -> Result<(), SiftError> {
-    let probe = unsafe { &*probe_raw.cast::<LookupProbeHdr>() };
+    let probe = unsafe { &*probe_raw };
     if probe.index == 0 {
         return Ok(());
     }

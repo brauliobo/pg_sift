@@ -165,7 +165,7 @@ impl EmCursor {
         if self.in_f.pos >= self.in_f.len {
             // SAFETY: reads next frame from run file.
             crate::try_status!(unsafe {
-                sift_rs_f2a_em_frame_next(*self.run_f, &mut self.in_f, err)
+                sift_rs_f2a_em_frame_next((*self.run_f).cast(), &mut self.in_f, err)
             });
         }
         let mut c = WireCurC::from_raw(
@@ -480,7 +480,7 @@ pub(super) unsafe fn em_write_run(
     };
     let status = if status.is_ok() {
         // SAFETY: flushes final frame.
-        unsafe { sift_rs_f2a_em_flush_frame(w.run.f, &mut w.fbuf, err) }
+        unsafe { sift_rs_f2a_em_flush_frame(w.run.f.cast(), &mut w.fbuf, err) }
     } else {
         status
     };

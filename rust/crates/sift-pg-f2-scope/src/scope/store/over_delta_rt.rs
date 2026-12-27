@@ -116,7 +116,7 @@ pub(super) unsafe fn slot_dv_stamp(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSl
 }
 
 /// Replaces `sift_f2s_added_part_cached` (`src/col/f2/scope/over_delta.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_added_part_cached(
+pub(crate) unsafe fn sift_f2s_added_part_cached(
     a_ptr: *mut CScopeRowSetFull,
     p_ptr: *mut CScopeParts,
     slot: i32,
@@ -184,7 +184,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_added_part_cached(
     }
     let a_sc = unsafe { &*(*a_ptr).sc };
     unsafe {
-        pg_rs_call(p.rel, |eb| {
+        crate::pg_result(p.rel, || {
             sift_rs_f2b_rowset_copy_cached_part(
                 a_ptr.cast(),
                 c.cast(),
@@ -193,7 +193,6 @@ pub(crate) unsafe extern "C" fn sift_f2s_added_part_cached(
                 a_sc.nrings.max(0) as u32,
                 a_sc.shape.ndims,
                 a_sc.shape.nmeas,
-                eb,
             )
         });
         sift_pin_cache_unpin(pin);
@@ -398,7 +397,7 @@ pub(super) unsafe fn cache_slab_entry(
     let mut has_t = false;
     if rb.n > 0 {
         unsafe {
-            pg_rs_call(p.rel, |eb| {
+            crate::pg_result(p.rel, || {
                 sift_rs_f2b_slab_entry_alloc(
                     (&raw mut val).cast(),
                     rb.n as u32,
@@ -406,7 +405,6 @@ pub(super) unsafe fn cache_slab_entry(
                     sc.nrings.max(0) as u32,
                     sc.shape.ndims,
                     nbase as u16,
-                    eb,
                 )
             });
         }
@@ -515,7 +513,7 @@ pub(super) unsafe extern "C" fn slab_owns_any_cb(
 
 /// Replaces `sift_f2s_added_slab_cached` (`src/col/f2/scope/over_delta.c`).
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_f2s_added_slab_cached(
+pub(crate) unsafe fn sift_f2s_added_slab_cached(
     a_ptr: *mut *mut CScopeRowSetFull,
     p_ptr: *mut CScopeParts,
     e_ptr: *const CSiftPartitionEntry,
@@ -543,10 +541,9 @@ pub(crate) unsafe extern "C" fn sift_f2s_added_slab_cached(
         let (mut st, mut pd) = (CChainStamp::default(), CChainStamp::default());
         unsafe {
             pg_rs_call(p.rel, |eb| {
-                let rs = sift_pg_w5a_l0_slab_stamp(p.rel, e.part_id, tv.l0_head, &mut st, eb);
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
+                crate::try_status!(sift_pg_w5a_l0_slab_stamp(
+                    p.rel, e.part_id, tv.l0_head, &mut st, eb
+                ));
                 if tv.pd_head != INVALID_BLOCK_NUMBER {
                     return sift_pg_w5a_pend_del_stamp(p.rel, e.part_id, tv.pd_head, &mut pd, eb);
                 }
@@ -642,7 +639,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_added_slab_cached(
                                 });
                             }
                             let (cidx, before) = (a.ncslabs, a.n);
-                            pg_rs_call(p.rel, |eb| {
+                            crate::pg_result(p.rel, || {
                                 sift_rs_f2b_rowset_append_cached_slab(
                                     (*a_ptr).cast(),
                                     cached.cast(),
@@ -655,7 +652,6 @@ pub(crate) unsafe extern "C" fn sift_f2s_added_slab_cached(
                                     sc.nrings.max(0) as u32,
                                     sc.shape.ndims,
                                     sc.shape.nmeas,
-                                    eb,
                                 )
                             });
                             if a.n > before {
@@ -684,10 +680,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_added_slab_cached(
     let mut href = false;
     unsafe {
         pg_rs_call(p.rel, |eb| {
-            let rs = sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb, eb);
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            crate::try_status!(sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb, eb));
             sift_pg_w5a_l0_slab_read(
                 p.rel,
                 e.part_id,

@@ -5,6 +5,7 @@
 
 mod summary_build;
 pub use self::summary_build::*;
+use crate::scope::store::Phase;
 
 pub(super) use core::ffi::{c_char, c_void};
 pub(super) use core::mem::size_of;
@@ -146,7 +147,7 @@ pub(crate) fn spec_copy_shape(spec: &mut CScopeBuildSpec, cfg: &CScopeCfgFull) {
 }
 
 /// Replaces `sift_f2s_build_mem` (`src/col/f2/scope/build.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_build_mem(cfg_ptr: *const CScopeCfgFull) -> u64 {
+pub(crate) unsafe fn sift_f2s_build_mem(cfg_ptr: *const CScopeCfgFull) -> u64 {
     let cfg = unsafe { &*cfg_ptr };
     let shift = if !cfg.run.is_null() && unsafe { (*cfg.run.cast::<CF2ScopeRun>()).sort_resident } {
         1
@@ -157,7 +158,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_build_mem(cfg_ptr: *const CScopeCfgFull
 }
 
 /// Replaces `sift_f2s_spec_init` (`src/col/f2/scope/build.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_spec_init(
+pub(crate) unsafe fn sift_f2s_spec_init(
     rel: *mut c_void,
     store_ptr: *const CF2Store,
     sc_ptr: *const CScopeCfgFull,
@@ -332,7 +333,7 @@ pub(super) unsafe fn pick_rings(
 }
 
 /// Replaces `sift_f2s_decide` (`src/col/f2/scope/build.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_decide(
+pub(crate) unsafe fn sift_f2s_decide(
     shapes_ptr: *const CF2sShapes,
     cfg_ptr: *mut CScopeCfgFull,
     store_ptr: *const CF2Store,
@@ -374,7 +375,7 @@ pub(super) unsafe fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpe
     let store = unsafe { &*scan.store.cast::<CF2Store>() };
     let cfg = unsafe { &*scan.cfg.cast::<CScopeCfgFull>() };
     unsafe {
-        sift_pg_w6b_phase_visit(0);
+        Phase::InferShapes.visit();
         sift_f2s_cursor_begin_pass((scan as *mut CScopeCursor).cast());
         let mut eb = SiftErrBuf::zeroed();
         scan.stats = sift_host_alloc(
@@ -475,7 +476,7 @@ pub(super) unsafe fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpe
 pub(super) unsafe fn f2s_clustering(scan: &mut CScopeCursor, pm: *const SiftScopePairMapC) -> u32 {
     let want = unsafe { sift_spm_cluster_auto(pm) };
     let total = unsafe { (*scan.input.cast::<CScopeInput>()).granules };
-    unsafe { sift_pg_w6b_phase_visit(1) };
+    Phase::Clustering.visit();
     if want == 0 || total == 0 {
         return 0;
     }
@@ -507,10 +508,7 @@ pub(super) unsafe fn f2s_clustering(scan: &mut CScopeCursor, pm: *const SiftScop
 }
 
 /// Replaces `sift_f2s_prepare_table_build` (`src/col/f2/scope/build.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_prepare_table_build(
-    heap: *mut c_void,
-    index: *mut c_void,
-) {
+pub(crate) unsafe fn sift_f2s_prepare_table_build(heap: *mut c_void, index: *mut c_void) {
     let mut store: *mut c_void = ptr::null_mut();
     let storage = CScopeStorageFull {
         base: heap,
@@ -542,7 +540,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_input_buildable(
 ) -> bool {
     let cfg = unsafe { &*cfg_ptr };
     let mr = unsafe { &*mr_ptr };
-    unsafe { sift_pg_w6b_phase_visit(2) };
+    Phase::InputBuildable.visit();
     if !unsafe { sift_pg_store_is_table(store.cast()) } {
         return true;
     }
@@ -601,7 +599,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_input_buildable(
 }
 
 /// Replaces `sift_f2s_buildable` (`src/col/f2/scope/build.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_buildable(
+pub(crate) unsafe fn sift_f2s_buildable(
     heap: *mut c_void,
     rel: *mut c_void,
     store: *mut c_void,
@@ -622,7 +620,7 @@ unsafe extern "C" fn part_run_shape_cb(
     let p = unsafe { &*arg.cast::<CScopeParts>() };
     let first = unsafe { &*p.s.cast::<CScopeSlotFull>().add(slot_idx as usize) };
     unsafe {
-        sift_pg_w6b_phase_visit(3);
+        Phase::PartRunsRows.visit();
         sift_f2s_part_shape(
             p.rel,
             (&raw const first.d).cast(),
@@ -650,7 +648,7 @@ unsafe extern "C" fn part_run_gran_cb(
 /// Replaces `sift_f2s_parts_rows` (`src/col/f2/scope/build.c`).
 pub(crate) unsafe extern "C" fn sift_f2s_parts_rows(p_ptr: *mut CScopeParts) -> u64 {
     let p = unsafe { &*p_ptr };
-    unsafe { sift_pg_w6b_phase_visit(4) };
+    Phase::PartsRows.visit();
     let n = p.n.max(0) as usize;
     let mut slots = Vec::<CPartRunSlot>::with_capacity(n.max(1));
     let raw = p.s.cast::<CScopeSlotFull>();
@@ -666,7 +664,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_parts_rows(p_ptr: *mut CScopeParts) -> 
     }
     let mut rows = 0u64;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_f2b_sum_part_runs_rows(
                 slots.as_ptr(),
                 n as u32,
@@ -674,7 +672,6 @@ pub(crate) unsafe extern "C" fn sift_f2s_parts_rows(p_ptr: *mut CScopeParts) -> 
                 part_run_gran_cb,
                 p_ptr.cast(),
                 &mut rows,
-                eb,
             )
         });
     }
@@ -708,7 +705,7 @@ pub(super) unsafe fn build_serial(
 ) {
     let mut mem: CMemTracker = unsafe { core::mem::zeroed() };
     unsafe {
-        sift_pg_w6b_phase_visit(5);
+        Phase::BuildSerial.visit();
         sift_pg_w6b_mem_init_sub(
             &mut mem,
             c"scope_serial_scan".as_ptr(),

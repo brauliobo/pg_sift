@@ -14,7 +14,6 @@ use crate::shared::CPreaggBudget;
 use crate::shared::CPreaggBuild;
 use crate::shared::SiftPartBuf;
 use crate::shared::SiftPreaggCubeDesc;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::distinct::SiftDictEnc;
 use super::super::fold::{
@@ -107,7 +106,7 @@ pub unsafe fn sift_preagg_v2_cube_granule(
     let mut ok = false;
     // SAFETY: delegates directly to `sift_rs_preagg_v2_cube_granule`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_v2_cube_granule(
                 cd,
                 sketches,
@@ -125,7 +124,6 @@ pub unsafe fn sift_preagg_v2_cube_granule(
                 cflags,
                 &mut probes,
                 &mut ok,
-                eb,
             )
         });
         #[cfg(feature = "testing")]
@@ -141,7 +139,7 @@ unsafe extern "C" fn stream_free_cb(arg: *mut c_void) {
     unsafe {
         let s = &mut *arg.cast::<CPreaggStream>();
         if !s.rs.is_null() {
-            sift_rs_preagg_stream_free(s.rs);
+            sift_rs_preagg_stream_free(s.rs.cast());
             s.rs = ptr::null_mut();
         }
     }
@@ -151,7 +149,7 @@ unsafe extern "C" fn stream_free_cb(arg: *mut c_void) {
 ///
 /// # Safety
 /// `plan` and `budget` must be valid.
-pub(crate) unsafe extern "C" fn sift_preagg_stream_begin(
+pub(crate) unsafe fn sift_preagg_stream_begin(
     plan: *const SiftPreaggPlan,
     budget: *mut CPreaggBudget,
     runs: *const CPreaggSectionOpener,
@@ -170,8 +168,8 @@ pub(crate) unsafe extern "C" fn sift_preagg_stream_begin(
         (*s).cx = cur_cx;
         (*s).run_cx = sift_mem_allocset_create(cur_cx, c"sift preagg stream run".as_ptr());
         (*s).flags = compute_plan_flags(&*plan);
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_preagg_stream_new(plan, sift_nan_next.as_ptr(), &raw mut (*s).rs, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_preagg_stream_new(plan, sift_nan_next.as_ptr(), &raw mut (*s).rs)
         });
         (*s).reset_cb = PgMcxtCallback {
             func: Some(stream_free_cb),
@@ -228,9 +226,9 @@ unsafe fn stream_section(
         let mut ncells = [0u32; SIFT_PREAGG_MAX_CUBES];
         let mut max_groups = 0u64;
         (*b).member_rows = sr.member_rows;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_stream_emit_run(
-                sr.rs,
+                sr.rs.cast(),
                 sr.plan.ncubes,
                 sr.budget,
                 (*b).cells.as_mut_ptr(),
@@ -239,7 +237,6 @@ unsafe fn stream_section(
                 (*b).cube_flags.as_mut_ptr(),
                 sr.cube_elems.as_mut_ptr(),
                 reset_after,
-                eb,
             )
         });
         let nc = sr.plan.ncubes.max(0) as usize;
@@ -320,9 +317,9 @@ pub(crate) unsafe extern "C" fn sift_preagg_stream_add(
         let mut row = 0;
         sift_preagg_budget_add_granule(sr.budget.cast(), bytes, nrows, ncols);
         sr.dicts = dicts;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_stream_begin_granule(
-                sr.rs,
+                sr.rs.cast(),
                 cols,
                 ncols,
                 nrows,
@@ -330,16 +327,15 @@ pub(crate) unsafe extern "C" fn sift_preagg_stream_add(
                 selected,
                 &raw mut sr.member_rows,
                 &mut ok,
-                eb,
             )
         });
         while ok && row < nrows {
             let mut next_row = nrows;
             let mut status = 0;
             let mut probes = 0u64;
-            pg_rs_call(ptr::null_mut(), |eb| {
+            crate::pg_result(ptr::null_mut(), || {
                 sift_rs_preagg_stream_fold_rows(
-                    sr.rs,
+                    sr.rs.cast(),
                     cols,
                     ncols,
                     row,
@@ -352,7 +348,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_stream_add(
                     &mut next_row,
                     &mut status,
                     &mut probes,
-                    eb,
                 )
             });
             #[cfg(feature = "testing")]
@@ -368,8 +363,8 @@ pub(crate) unsafe extern "C" fn sift_preagg_stream_add(
             }
         }
         if ok {
-            pg_rs_call(ptr::null_mut(), |eb| {
-                sift_rs_preagg_stream_end_granule(sr.rs, &mut ok, eb)
+            crate::pg_result(ptr::null_mut(), || {
+                sift_rs_preagg_stream_end_granule(sr.rs.cast(), &mut ok)
             });
         }
         ok
@@ -444,9 +439,7 @@ pub(crate) unsafe fn sift_preagg_stream_finish(
 ///
 /// # Safety
 /// `s` may be null.
-pub(crate) unsafe extern "C" fn sift_preagg_stream_cube_elems(
-    s: *const CPreaggStream,
-) -> *const u64 {
+pub(crate) unsafe fn sift_preagg_stream_cube_elems(s: *const CPreaggStream) -> *const u64 {
     if s.is_null() {
         ptr::null()
     } else {
@@ -459,7 +452,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_stream_cube_elems(
 ///
 /// # Safety
 /// `s` may be null.
-pub(crate) unsafe extern "C" fn sift_preagg_stream_member_rows(s: *const CPreaggStream) -> u64 {
+pub(crate) unsafe fn sift_preagg_stream_member_rows(s: *const CPreaggStream) -> u64 {
     if s.is_null() {
         0
     } else {
@@ -475,7 +468,7 @@ unsafe extern "C" fn images_free_cb(arg: *mut c_void) {
     unsafe {
         let img = &mut *arg.cast::<CPreaggImage>();
         if !img.rs.is_null() {
-            sift_rs_preagg_images_free(img.rs);
+            sift_rs_preagg_images_free(img.rs.cast());
             img.rs = ptr::null_mut();
         }
     }
@@ -485,7 +478,7 @@ unsafe extern "C" fn images_free_cb(arg: *mut c_void) {
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe extern "C" fn sift_preagg_images_begin(
+pub(crate) unsafe fn sift_preagg_images_begin(
     leaves: *const c_void,
     ncols: c_int,
     dicts: *mut *const SiftDictEnc,
@@ -515,8 +508,8 @@ pub(crate) unsafe extern "C" fn sift_preagg_images_begin(
             let c = *active.add(i) as usize;
             *dicts.add(c) = (*images).provisional.add(c);
         }
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_preagg_images_new(ncols, active, nactive, &raw mut (*images).rs, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_preagg_images_new(ncols, active, nactive, &raw mut (*images).rs)
         });
         sift_host_free(active.cast());
         (*images).reset_cb = PgMcxtCallback {
@@ -533,7 +526,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_images_begin(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe extern "C" fn sift_preagg_image_intern(
+pub(crate) unsafe fn sift_preagg_image_intern(
     images: *mut CPreaggImage,
     leaf: c_int,
     bytes: *const c_char,
@@ -543,16 +536,15 @@ pub(crate) unsafe extern "C" fn sift_preagg_image_intern(
     let mut ok = false;
     // SAFETY: delegates directly to `sift_rs_preagg_image_intern`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_image_intern(
-                (*images).rs,
+                (*images).rs.cast(),
                 leaf,
                 bytes,
                 len,
                 code_out,
                 &raw mut (*(*images).provisional.add(leaf as usize)).n,
                 &mut ok,
-                eb,
             )
         });
     }
@@ -563,7 +555,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_image_intern(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe extern "C" fn sift_preagg_image_add_dict(
+pub(crate) unsafe fn sift_preagg_image_add_dict(
     images: *mut CPreaggImage,
     leaf: c_int,
     src: *const SiftDictEnc,
@@ -625,9 +617,9 @@ pub(crate) unsafe fn sift_preagg_image_codes(
         } else {
             ptr::null_mut()
         };
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_image_codes(
-                rs,
+                rs.cast(),
                 leaf,
                 col,
                 nrows,
@@ -637,7 +629,6 @@ pub(crate) unsafe fn sift_preagg_image_codes(
                 codes,
                 prov,
                 &mut ok,
-                eb,
             )
         });
         if !images.is_null() {
@@ -654,7 +645,7 @@ pub(crate) unsafe fn sift_preagg_image_codes(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe extern "C" fn sift_preagg_images_finish(
+pub(crate) unsafe fn sift_preagg_images_finish(
     images: *mut CPreaggImage,
     leaves: *const c_void,
     dicts: *mut *const SiftDictEnc,
@@ -672,13 +663,12 @@ pub(crate) unsafe extern "C" fn sift_preagg_images_finish(
                 sift_stat_add(SIFT_STAT_PREAGG_DICT_SORT_VALUES, i64::from(prov_n));
             }
             let mut ok = false;
-            pg_rs_call(ptr::null_mut(), |eb| {
+            crate::pg_result(ptr::null_mut(), || {
                 sift_rs_preagg_image_finish_leaf(
-                    (*images).rs,
+                    (*images).rs.cast(),
                     c,
                     dicts.add(c as usize),
                     &mut ok,
-                    eb,
                 )
             });
             if !ok {

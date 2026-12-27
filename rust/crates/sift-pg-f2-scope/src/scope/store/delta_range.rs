@@ -61,16 +61,16 @@ fn range_fill_dsets(
         // SAFETY: reads key + optional excl cube for month `mo` with `dneed`.
         let st = unsafe {
             sift_f2b_hook_delta_read_period_cube(
-                sc,
+                sc.cast(),
                 1,
-                root_buf,
+                root_buf.cast(),
                 key_ord,
                 mo,
                 0,
                 dneed,
                 unfiltered_excl,
                 has_excl,
-                c.as_mut_ptr(),
+                (c.as_mut_ptr()).cast(),
                 &mut has_c,
                 &mut eb,
             )
@@ -110,9 +110,9 @@ fn range_fill_dsets(
     // SAFETY: checks candidate overflow/size limit, sets `out->shape.ndsets`, extracts ids.
     unsafe {
         sift_f2b_hook_delta_dset_cand_ids(
-            sc,
-            cand.as_ptr(),
-            out,
+            sc.cast(),
+            (cand.as_ptr()).cast(),
+            out.cast(),
             &mut ids,
             &mut nent,
             &mut d1m,
@@ -144,7 +144,7 @@ fn range_fill_dsets(
         // SAFETY: queries entity-month day presence bitmasks.
         let stp = unsafe {
             sift_f2b_hook_delta_em_day_presence(
-                sc,
+                sc.cast(),
                 ent_id,
                 w_dlo,
                 w_dhi,
@@ -238,7 +238,7 @@ pub(crate) fn range_cube_impl(
     // SAFETY: reads range metadata flags from `sc`.
     unsafe {
         sift_f2b_hook_delta_range_meta_info(
-            sc,
+            sc.cast(),
             &mut unfiltered_excl,
             &mut time_leaf,
             &mut has_dayblocks,
@@ -300,11 +300,11 @@ pub(crate) fn range_cube_impl(
         // SAFETY: finds L2 root for `key`.
         unsafe {
             sift_f2b_hook_delta_find_root_ord(
-                sc,
+                sc.cast(),
                 key,
                 &mut found_root,
                 &mut key_ord,
-                root_buf.as_mut_ptr() as *mut c_void,
+                root_buf.as_mut_ptr().cast(),
                 eb,
             )
         }
@@ -376,16 +376,16 @@ pub(crate) fn range_cube_impl(
                     // SAFETY: reads year/month/dayrange cube.
                     unsafe {
                         sift_f2b_hook_delta_read_period_cube(
-                            sc,
+                            sc.cast(),
                             kind,
-                            root_buf.as_ptr() as *const c_void,
+                            root_buf.as_ptr().cast(),
                             key_ord,
                             a,
                             b,
                             need,
                             qq.unfiltered_excl,
                             has_excl,
-                            c.as_mut_ptr(),
+                            (c.as_mut_ptr()).cast(),
                             &mut has_c,
                             eb,
                         )
@@ -404,12 +404,10 @@ pub(crate) fn range_cube_impl(
                 pad: [0; 6],
             };
             // SAFETY: gets `p`.
-            let p = unsafe { sift_f2b_hook_sc_parts(sc) };
+            let p = unsafe { sift_f2b_hook_sc_parts(sc.cast()) };
             let mut wg = 0i32;
-            let r_g = crate::guard::host_try(|eb| {
-                // SAFETY: computes gone cube over `wspan`.
-                unsafe { sift_rs_f2b_gone_span_cube(p, key, wspan, gone.as_mut_ptr(), &mut wg, eb) }
-            });
+            let r_g =
+                unsafe { sift_rs_f2b_gone_span_cube(p, key, wspan, gone.as_mut_ptr(), &mut wg) };
             if let Err(e) = r_g {
                 // SAFETY: frees `out`.
                 unsafe { sift_f2b_hook_scube_free(out) };
@@ -454,7 +452,7 @@ pub(crate) fn range_cube_impl(
                 // SAFETY: calls `sc->entity.added_cube`.
                 unsafe {
                     sift_f2b_hook_delta_added_cube_span(
-                        sc,
+                        sc.cast(),
                         key,
                         wspan,
                         added.as_mut_ptr(),
@@ -480,7 +478,7 @@ pub(crate) fn range_cube_impl(
     }
     if have {
         // SAFETY: checks `out->row_count`.
-        if unsafe { sift_f2b_hook_scube_row_count(out) } > 0 {
+        if unsafe { sift_f2b_hook_scube_row_count(out.cast()) } > 0 {
             if want_dist_days
                 && !range_fill_dsets(
                     sc,

@@ -234,7 +234,7 @@ unsafe fn sift_cache_register(kind: *const SiftCacheKind) {
 use super::delta_rt::sift_pg_cache_create_cx as sift_f2b_hook_cache_create_cx_in_current;
 pub(crate) use super::delta_rt::{
     sift_f2b_hook_dv_delta_copy_in, sift_f2b_hook_dv_entry_nselected,
-    sift_f2b_hook_live_cube_copy_in, sift_f2b_hook_scube_copy, sift_f2b_hook_slab_entry_copy_in,
+    sift_f2b_hook_live_cube_copy_in, sift_f2b_hook_slab_entry_copy_in,
 };
 use super::pg_leaf::sift_host_current_mcxt as sift_f2b_hook_current_mcxt;
 use crate::pg::externs::sift_f2_invalidator_register;

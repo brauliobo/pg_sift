@@ -72,8 +72,8 @@ pub unsafe extern "C" fn sift_preagg_merge_dictionary(
             return false;
         }
         let mut ok = false;
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_preagg_merge_dictionary(source, n, SIFT_DICT_PART_MAX, out, &mut ok, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_preagg_merge_dictionary(source, n, SIFT_DICT_PART_MAX, out, &mut ok)
         });
         ok
     }
@@ -136,8 +136,8 @@ pub unsafe fn sift_preagg_cell_merge(
     let mut ok = false;
     // SAFETY: delegates directly to `sift_rs_preagg_combine_cell`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_preagg_combine_cell(cd, out.cast(), inp.cast(), false, &mut ok, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_preagg_combine_cell(cd, out.cast(), inp.cast(), false, &mut ok)
         });
     }
     ok
@@ -351,14 +351,13 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                         }
                         if by_granule {
                             let mut emitted = false;
-                            pg_rs_call(ptr::null_mut(), |eb| {
+                            crate::pg_result(ptr::null_mut(), || {
                                 sift_rs_preagg_merge_emit_groups(
-                                    (*mg).rs,
+                                    (*mg).rs.cast(),
                                     dicts,
                                     &mut cells[ku],
                                     &mut dist,
                                     &mut emitted,
-                                    eb,
                                 )
                             });
                             if !emitted {
@@ -386,14 +385,13 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                     let nc = if covered { ngroups } else { 0 };
                     let mut emitted = true;
                     if covered {
-                        pg_rs_call(ptr::null_mut(), |eb| {
+                        crate::pg_result(ptr::null_mut(), || {
                             sift_rs_preagg_merge_emit_groups(
-                                (*mg).rs,
+                                (*mg).rs.cast(),
                                 dicts,
                                 &mut cells[ku],
                                 &mut dist,
                                 &mut emitted,
-                                eb,
                             )
                         });
                     }
@@ -491,7 +489,7 @@ pub unsafe extern "C" fn sift_preagg_merge_parts(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_preagg_global_subtract_ledger(
+pub(crate) unsafe fn sift_preagg_global_subtract_ledger(
     index: *mut c_void,
     previous: *const SiftDerivedLedger,
     current: *const SiftDerivedLedger,

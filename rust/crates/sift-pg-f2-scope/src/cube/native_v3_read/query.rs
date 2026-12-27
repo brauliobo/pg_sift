@@ -347,7 +347,10 @@ pub unsafe fn sift_rs_f2a_v3_excl_months(
     }
 }
 
-pub(crate) unsafe fn v3_contrib_span_inner(
+/// # Safety
+/// All pointers must be valid.
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn sift_rs_f2a_v3_contrib_span(
     m: *const c_void,
     ord: u32,
     blob_sec: *mut *const c_void,
@@ -402,26 +405,12 @@ pub(crate) unsafe fn v3_contrib_span_inner(
     SiftStatus::Ok
 }
 
-/// FFI entrypoint for `sift_v3_contrib_span`.
-///
+pub(crate) use self::sift_rs_f2a_v3_contrib_span as v3_contrib_span_inner;
+
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_f2a_v3_contrib_span(
-    m: *const c_void,
-    ord: u32,
-    blob_sec: *mut *const c_void,
-    dir_off: *mut u64,
-    is_v3: *mut bool,
-    lo: *mut u32,
-    hi: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: delegates to `v3_contrib_span_inner`.
-    unsafe { v3_contrib_span_inner(m, ord, blob_sec, dir_off, is_v3, lo, hi, err) }
-}
-
-pub(crate) unsafe fn v3_contrib_entry_at_inner(
+pub unsafe fn sift_rs_f2a_v3_contrib_entry_at(
     m: *const c_void,
     is_v3: bool,
     dir_off: u64,
@@ -467,24 +456,7 @@ pub(crate) unsafe fn v3_contrib_entry_at_inner(
     SiftStatus::Ok
 }
 
-/// FFI entrypoint for `sift_v3_contrib_entry_at`.
-///
-/// # Safety
-/// All pointers must be valid.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_f2a_v3_contrib_entry_at(
-    m: *const c_void,
-    is_v3: bool,
-    dir_off: u64,
-    idx: u32,
-    part_id: *mut u64,
-    cube_off: *mut u64,
-    cube_len: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: delegates to `v3_contrib_entry_at_inner`.
-    unsafe { v3_contrib_entry_at_inner(m, is_v3, dir_off, idx, part_id, cube_off, cube_len, err) }
-}
+pub(crate) use self::sift_rs_f2a_v3_contrib_entry_at as v3_contrib_entry_at_inner;
 
 /// FFI entrypoint for `sift_v3_load_cold`.
 ///

@@ -2,12 +2,11 @@
 //! hooks (replaces part 2 of `src/host_pg/f2_scope_pg_refresh.c`).
 
 use super::pg_host::{
-    sift_pg_call_entity_owns, sift_pg_keymap_bytes, sift_pg_keystore_close,
-    sift_pg_keystore_open_refresh, sift_pg_keystore_word_codes, sift_pg_mem_bytes_raw,
-    sift_pg_mem_code_lookup_raw, sift_pg_mem_open_rel, sift_pg_mem_read_strs,
+    sift_pg_mem_bytes_raw, sift_pg_mem_code_lookup_raw, sift_pg_mem_open_rel,
     sift_pg_replace_delta_close, sift_pg_replace_delta_next, sift_pg_replace_delta_open,
     sift_pg_replace_gran_patches, sift_pg_replace_patch_rb, sift_pg_replace_xs_fb,
 };
+use crate::scope::store::Phase;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
@@ -16,7 +15,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use super::cfg_hooks::sift_rs_f2b_cfg_is_mem_leaf;
 use super::cfg_rt::col_meta;
 use super::cfg_structs::{CColDef, CF2Store, CRowBuf, CScopeCfgFull};
-use super::map_cells::CSiftStrCell;
 use super::mem_replace::CSiftF2Mem;
 #[cfg(feature = "testing")]
 use super::pg_leaf::sift_pg_debug1;
@@ -36,48 +34,29 @@ pub(crate) unsafe fn sift_mem_init(
     unsafe { crate::host::sift_mem_init(t.cast(), name, cx, own, cls, np, no) }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_mem_leaf(d: *const c_void) -> bool {
-    let m = unsafe { col_meta(&*d.cast::<CColDef>(), false, false) };
+pub(crate) unsafe fn sift_f2b_hook_mem_leaf(d: *const CColDef) -> bool {
+    let m = unsafe { col_meta(&*d, false, false) };
     unsafe { sift_rs_f2b_cfg_is_mem_leaf(&m) }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_cfg_mem(sc: *const c_void) -> *mut CSiftF2Mem {
-    unsafe { (*sc.cast::<CScopeCfgFull>()).mem.cast() }
+pub(crate) unsafe fn sift_f2b_hook_cfg_mem(sc: *const CScopeCfgFull) -> *mut CSiftF2Mem {
+    unsafe { (*sc).mem.cast() }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_owns_cell_info(
-    sc_ptr: *const c_void,
+    sc_ptr: *const CScopeHandle,
     mem_out: *mut *mut CSiftF2Mem,
 ) {
-    let sc = unsafe { &*sc_ptr.cast::<CScopeHandle>() };
+    let sc = unsafe { &*sc_ptr };
     let p = unsafe { &*sc.entity.arg.cast::<CScopeParts>() };
     unsafe { *mem_out = (*p.sc).mem.cast() };
 }
 
-pub(crate) unsafe fn sift_f2b_hook_sc_entity_owns(
-    sc: *mut c_void,
-    code: i64,
-    key: i64,
-    owns: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_pg_call_entity_owns(sc, code, key, owns, err) }
-}
+pub(crate) use super::pg_host::sift_pg_call_entity_owns as sift_f2b_hook_sc_entity_owns;
 
-pub(crate) unsafe fn sift_f2b_hook_mem_hold_open(
-    oid: u32,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_pg_keystore_open_refresh(oid, out, err) }
-}
+pub(crate) use super::pg_host::sift_pg_keystore_open_refresh as sift_f2b_hook_mem_hold_open;
 
-pub(crate) unsafe fn sift_f2b_hook_mem_release_close(
-    s: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_pg_keystore_close(s, err) }
-}
+pub(crate) use super::pg_host::sift_pg_keystore_close as sift_f2b_hook_mem_release_close;
 
 pub(crate) unsafe fn sift_f2b_hook_mem_bytes_run(
     m_ptr: *mut CSiftF2Mem,
@@ -102,42 +81,11 @@ pub(crate) unsafe fn sift_f2b_hook_mem_code_lookup(
     unsafe { sift_pg_mem_code_lookup_raw(m.map, m.store, s, len, code, found, err) }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_mem_read_strs(
-    v: *const c_void,
-    leaf: i32,
-    at: *const u16,
-    n: u32,
-    cells: *mut CSiftStrCell,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_pg_mem_read_strs(v, leaf, at, n, cells, err) }
-}
+pub(crate) use super::pg_host::sift_pg_mem_read_strs as sift_f2b_hook_mem_read_strs;
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_f2b_hook_keystore_word_codes(
-    st: *mut c_void,
-    w: *const i64,
-    nw: u32,
-    m: *mut *mut i64,
-    n: *mut u32,
-    cap: *mut u32,
-    mt: *mut bool,
-    lim: u32,
-    ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_pg_keystore_word_codes(st, w, nw, m, n, cap, mt, lim, ok, err) }
-}
+pub(crate) use super::pg_host::sift_pg_keystore_word_codes as sift_f2b_hook_keystore_word_codes;
 
-pub(crate) unsafe fn sift_f2b_hook_keymap_bytes(
-    map: *const c_void,
-    code: i64,
-    len: *mut u32,
-    ptr_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_pg_keymap_bytes(map, code, len, ptr_out, err) }
-}
+pub(crate) use super::pg_host::sift_pg_keymap_bytes as sift_f2b_hook_keymap_bytes;
 
 pub(crate) unsafe fn sift_f2b_hook_mem_log_cache(_n: u32, _lookups: u32, _hits: u32) {
     #[cfg(feature = "testing")]
@@ -150,8 +98,8 @@ pub(crate) unsafe fn sift_f2b_hook_mem_log_cache(_n: u32, _lookups: u32, _hits: 
 pub(crate) unsafe fn sift_f2b_hook_mem_open_init(
     heap: *mut c_void,
     index: *mut c_void,
-    store_ptr: *const c_void,
-    sc_ptr: *const c_void,
+    store_ptr: *const CF2Store,
+    sc_ptr: *const CScopeCfgFull,
     write: bool,
     map: *mut *mut c_void,
     oid: *mut u32,
@@ -159,9 +107,9 @@ pub(crate) unsafe fn sift_f2b_hook_mem_open_init(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *ok = false };
-    let sc = unsafe { &*sc_ptr.cast::<CScopeCfgFull>() };
+    let sc = unsafe { &*sc_ptr };
     if !store_ptr.is_null() {
-        let st = unsafe { &*store_ptr.cast::<CF2Store>() };
+        let st = unsafe { &*store_ptr };
         let col = unsafe { (*st.schema).cols.add(sc.member_leaf as usize) };
         if !unsafe { sift_f2b_hook_mem_leaf(col.cast()) } {
             return SiftStatus::Ok;
@@ -176,8 +124,8 @@ pub(crate) unsafe fn sift_f2b_hook_mem_open_init(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_mem_slab_cell(
-    sc_ptr: *const c_void,
-    rb_ptr: *const c_void,
+    sc_ptr: *const CScopeCfgFull,
+    rb_ptr: *const CRowBuf,
     r: i32,
     nl: *mut bool,
     iv: *mut i64,
@@ -185,8 +133,8 @@ pub(crate) unsafe fn sift_f2b_hook_mem_slab_cell(
     sl: *mut u32,
     mem: *mut *mut CSiftF2Mem,
 ) {
-    let sc = unsafe { &*sc_ptr.cast::<CScopeCfgFull>() };
-    let rb = unsafe { &*rb_ptr.cast::<CRowBuf>() };
+    let sc = unsafe { &*sc_ptr };
+    let rb = unsafe { &*rb_ptr };
     let ml = sc.member_leaf as usize;
     let is_null = unsafe { *(*rb.isnull.add(ml)).add(r as usize) };
     unsafe {
@@ -254,7 +202,7 @@ unsafe fn replace_rows_rust(
                 super::slot_abi::sift_pg_w5a_part_read_vers(p.rel, s.part, gdir, g, &mut vers, eb)
             });
         }
-        super::absorb_rt::sift_pg_phase_visit_abs(22);
+        Phase::ReplaceRows.visit();
         sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
             sift_pg_replace_patch_rb(p_ptr, s_ptr, gm, want, rows, n, rec, &gd, &mut rb, eb)
         });
@@ -338,7 +286,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
     let mut ok = true;
     let mut read = vec![false; p.mr_n.max(1) as usize];
     unsafe {
-        super::absorb_rt::sift_pg_phase_visit_abs(23);
+        Phase::Replacements.visit();
         sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
             super::store_structs::sift_pg_f2_gate(7, eb)
         });
@@ -415,7 +363,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
             );
         }
         let old = unsafe { super::pg_leaf::sift_pg_mcxt_switch(cd_cx) };
-        unsafe { super::absorb_rt::sift_pg_phase_visit_abs(24) };
+        Phase::ReplacePart.visit();
         let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
         let part = unsafe { super::slot_abi::slot_part_open(p_ptr, s_ptr) };
         let wex = if sc.nrings > 1 {
@@ -572,7 +520,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
                             })
                         };
                     }
-                    unsafe { super::absorb_rt::sift_pg_phase_visit_abs(25) };
+                    Phase::SelectedRows.visit();
                     let (mut patts, mut prows, mut npat) = (ptr::null_mut(), ptr::null_mut(), 0u32);
                     unsafe {
                         sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {

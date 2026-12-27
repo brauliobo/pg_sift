@@ -81,7 +81,7 @@ impl Drop for UnXTestState {
     fn drop(&mut self) {
         if !self.rs.is_null() {
             // SAFETY: `self.rs` was created by `sift_rs_xtest_new`.
-            unsafe { sift_rs_xtest_drop(self.rs) };
+            unsafe { sift_rs_xtest_drop(self.rs.cast()) };
             self.rs = ptr::null_mut();
         }
     }
@@ -256,7 +256,7 @@ pub(crate) unsafe fn xtest_open_inner(u: &mut CUnRun) {
             && nparts <= 8;
         if ok {
             // SAFETY: initializes item `k` in `XTestEngine`.
-            unsafe { sift_rs_xtest_item_begin(xt.rs, k as i32, spec_xt.stream, nparts) };
+            unsafe { sift_rs_xtest_item_begin(xt.rs.cast(), k as i32, spec_xt.stream, nparts) };
             for p in 0..nparts {
                 let quals = unsafe { sift_r3_pg_list_nth(parts, p) };
                 let nq = unsafe { sift_r3_pg_list_len(quals) };
@@ -273,7 +273,7 @@ pub(crate) unsafe fn xtest_open_inner(u: &mut CUnRun) {
                     // SAFETY: adds parsed conjunct to `XTestEngine`.
                     unsafe {
                         sift_rs_xtest_add_conj(
-                            xt.rs,
+                            xt.rs.cast(),
                             k as i32,
                             p,
                             cj.vcol,
@@ -292,7 +292,7 @@ pub(crate) unsafe fn xtest_open_inner(u: &mut CUnRun) {
             }
         }
         // SAFETY: commits item `k`.
-        unsafe { sift_rs_xtest_item_commit(xt.rs, k as i32, ok) };
+        unsafe { sift_rs_xtest_item_commit(xt.rs.cast(), k as i32, ok) };
         // SAFETY: `u.st[s_idx].el` is valid.
         let el_image = unsafe { (*u.st[s_idx].el).image };
         if ok && !u.table && (spec_xt.stream > 0 || x.row_tests) && el_image == 0 {
@@ -327,7 +327,7 @@ pub(crate) unsafe fn xtest_open_inner(u: &mut CUnRun) {
         }
     }
     // SAFETY: checks active test count.
-    if unsafe { sift_rs_xtest_nactive(xt.rs) } == 0 {
+    if unsafe { sift_rs_xtest_nactive(xt.rs.cast()) } == 0 {
         drop(xt);
         return;
     }
@@ -341,7 +341,7 @@ pub(crate) unsafe fn xtest_close_inner(u: &mut CUnRun) {
         // SAFETY: `u.xtest` was allocated via `Box::into_raw` in `xtest_open_inner`.
         let xt = unsafe { Box::from_raw(u.xtest.cast::<UnXTestState>()) };
         u.xtest = ptr::null_mut();
-        let nact = unsafe { sift_rs_xtest_nactive(xt.rs) };
+        let nact = unsafe { sift_rs_xtest_nactive(xt.rs.cast()) };
         let msg = format!(
             "sift agg xtest: active={}/{} dict_grans={} str_grans={}",
             nact, xt.ntests, xt.dict_grans, xt.str_grans
@@ -378,7 +378,7 @@ pub(crate) unsafe fn xtest_eval_inner(
         // SAFETY: evaluates xtest item `k` directly in Rust.
         let ok = unsafe {
             sift_rs_xtest_eval_item(
-                xt.rs,
+                xt.rs.cast(),
                 k as i32,
                 st.ev,
                 UN_XELEM_COLS as i32,

@@ -1,4 +1,4 @@
-//! `ffi_guard!`-protected C-ABI exports backing:
+//! Operations for:
 //! - `src/col/f2/preagg/spec.c` (`grouping_sets` parser, per-fact rollups, cube builder)
 //! - `src/col/f2/preagg/cost_synopsis.c` (`synopsis_may_carry_forward`)
 //! - `src/col/f2/preagg/merge_lookup.c` (`build_concat_lineage_gmap`)
@@ -120,26 +120,23 @@ pub unsafe fn sift_rs_preagg_per_fact_rollups(
     ncubes: *mut c_int,
     elem_dims: *const c_int,
     nelem: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `cubes` covers MAX_CUBES; `elem_dims` covers `nelem`.
-        unsafe {
-            let cur_n = (*ncubes).max(1) as usize;
-            let full = c_cube_to_rust(&*cubes);
-            let edims: Vec<u16> = opt_slice(elem_dims, nelem.max(0) as usize)
-                .iter()
-                .map(|&x| x as u16)
-                .collect();
-            let added = build_per_fact_rollups(&full, &edims, cur_n);
-            let dst = opt_slice_mut(cubes, SIFT_PREAGG_MAX_CUBES);
-            for (i, c) in added.iter().enumerate() {
-                dst[cur_n + i] = rust_cube_to_c(c);
-            }
-            *ncubes = (cur_n + added.len()) as c_int;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `cubes` covers MAX_CUBES; `elem_dims` covers `nelem`.
+    unsafe {
+        let cur_n = (*ncubes).max(1) as usize;
+        let full = c_cube_to_rust(&*cubes);
+        let edims: Vec<u16> = opt_slice(elem_dims, nelem.max(0) as usize)
+            .iter()
+            .map(|&x| x as u16)
+            .collect();
+        let added = build_per_fact_rollups(&full, &edims, cur_n);
+        let dst = opt_slice_mut(cubes, SIFT_PREAGG_MAX_CUBES);
+        for (i, c) in added.iter().enumerate() {
+            dst[cur_n + i] = rust_cube_to_c(c);
         }
-        Ok(())
-    })
+        *ncubes = (cur_n + added.len()) as c_int;
+    }
+    Ok(())
 }
 
 /// Builds grouping-set cubes from resolved base-dim indices (`apply_grouping_sets` in `spec.c`).
@@ -158,61 +155,58 @@ pub unsafe fn sift_rs_preagg_build_grouping_set_cubes(
     ndist: c_int,
     out_cubes: *mut SiftPreaggCubeDesc,
     why_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: inputs cover `nsets` and `ndist` entries.
-        let (tmpl_r, sets_v, dist_v) = unsafe {
-            let ns = nsets.max(0) as usize;
-            let nd_arr = opt_slice(set_ndims, ns);
-            let idx_arr = opt_slice(set_base_idx, ns * SIFT_PREAGG_MAX_DIMS);
-            let mut sv = Vec::with_capacity(ns);
-            for k in 0..ns {
-                let len = nd_arr[k].max(0) as usize;
-                let mut v = Vec::with_capacity(len);
-                for j in 0..len {
-                    v.push(idx_arr[k * SIFT_PREAGG_MAX_DIMS + j] as usize);
-                }
-                sv.push(v);
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: inputs cover `nsets` and `ndist` entries.
+    let (tmpl_r, sets_v, dist_v) = unsafe {
+        let ns = nsets.max(0) as usize;
+        let nd_arr = opt_slice(set_ndims, ns);
+        let idx_arr = opt_slice(set_base_idx, ns * SIFT_PREAGG_MAX_DIMS);
+        let mut sv = Vec::with_capacity(ns);
+        for k in 0..ns {
+            let len = nd_arr[k].max(0) as usize;
+            let mut v = Vec::with_capacity(len);
+            for j in 0..len {
+                v.push(idx_arr[k * SIFT_PREAGG_MAX_DIMS + j] as usize);
             }
-            let nd = ndist.max(0) as usize;
-            let dv: Vec<(u16, u8)> = if nd > 0 {
-                opt_slice(dist_leaves, nd)
-                    .iter()
-                    .copied()
-                    .zip(opt_slice(dist_kinds, nd).iter().copied())
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            (c_cube_to_rust(&*tmpl), sv, dv)
+            sv.push(v);
+        }
+        let nd = ndist.max(0) as usize;
+        let dv: Vec<(u16, u8)> = if nd > 0 {
+            opt_slice(dist_leaves, nd)
+                .iter()
+                .copied()
+                .zip(opt_slice(dist_kinds, nd).iter().copied())
+                .collect()
+        } else {
+            Vec::new()
         };
-        match build_grouping_set_cubes(&tmpl_r, nbase_dims.max(0) as usize, &sets_v, &dist_v) {
-            Ok(cubes) => {
-                // SAFETY: `out_cubes` covers `cubes.len()`; `why_out` is writable.
-                unsafe {
-                    let dst = opt_slice_mut(out_cubes, cubes.len());
-                    for (d, c) in dst.iter_mut().zip(cubes.iter()) {
-                        *d = rust_cube_to_c(c);
-                    }
-                    *why_out = ptr::null();
+        (c_cube_to_rust(&*tmpl), sv, dv)
+    };
+    match build_grouping_set_cubes(&tmpl_r, nbase_dims.max(0) as usize, &sets_v, &dist_v) {
+        Ok(cubes) => {
+            // SAFETY: `out_cubes` covers `cubes.len()`; `why_out` is writable.
+            unsafe {
+                let dst = opt_slice_mut(out_cubes, cubes.len());
+                for (d, c) in dst.iter_mut().zip(cubes.iter()) {
+                    *d = rust_cube_to_c(c);
                 }
-            }
-            Err(why) => {
-                // SAFETY: active PG MemoryContext; `why_out` is writable.
-                unsafe {
-                    *why_out = alloc_c_str(why);
-                }
+                *why_out = ptr::null();
             }
         }
-        Ok(())
-    })
+        Err(why) => {
+            // SAFETY: active PG MemoryContext; `why_out` is writable.
+            unsafe {
+                *why_out = alloc_c_str(why);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Evaluates `synopsis_may_carry_forward` (`cost_synopsis.c`).
 ///
 /// # Safety
-/// `out_ok` and `err` must be valid.
+/// `out_ok` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_synopsis_may_carry(
     ledger_n: c_int,
@@ -224,24 +218,21 @@ pub unsafe fn sift_rs_preagg_synopsis_may_carry(
     prev_bytes: u64,
     cur_bytes: u64,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `out_ok` is writable.
-        unsafe {
-            *out_ok = synopsis_may_carry_forward(
-                ledger_n,
-                has_cur,
-                cur_base_relnum,
-                led_base_relnum,
-                cur_spec_hash,
-                led_spec_hash,
-                prev_bytes,
-                cur_bytes,
-            );
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `out_ok` is writable.
+    unsafe {
+        *out_ok = synopsis_may_carry_forward(
+            ledger_n,
+            has_cur,
+            cur_base_relnum,
+            led_base_relnum,
+            cur_spec_hash,
+            led_spec_hash,
+            prev_bytes,
+            cur_bytes,
+        );
+    }
+    Ok(())
 }
 
 /// Builds a `SIFT_CLNG_GRANULE_CONCAT` granule map (`sift_merge_lineage_gmap`).
@@ -254,31 +245,28 @@ pub unsafe fn sift_rs_preagg_build_concat_gmap(
     ng: u32,
     out_gmap: *mut SiftCompactLineageGranC,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `src_ngranules` covers `ns` elements.
-        let sng = unsafe { opt_slice(src_ngranules, ns as usize) };
-        let res = build_concat_lineage_gmap(sng, ng);
-        // SAFETY: `out_gmap` covers `ng` elements; `out_ok` is writable.
-        unsafe {
-            if let Some(entries) = res {
-                let dst = opt_slice_mut(out_gmap, entries.len());
-                for (d, &(si, sg, fl)) in dst.iter_mut().zip(entries.iter()) {
-                    *d = SiftCompactLineageGranC {
-                        src_idx: si,
-                        src_granule: sg,
-                        flags: fl,
-                        reserved: 0,
-                    };
-                }
-                *out_ok = true;
-            } else {
-                *out_ok = false;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `src_ngranules` covers `ns` elements.
+    let sng = unsafe { opt_slice(src_ngranules, ns as usize) };
+    let res = build_concat_lineage_gmap(sng, ng);
+    // SAFETY: `out_gmap` covers `ng` elements; `out_ok` is writable.
+    unsafe {
+        if let Some(entries) = res {
+            let dst = opt_slice_mut(out_gmap, entries.len());
+            for (d, &(si, sg, fl)) in dst.iter_mut().zip(entries.iter()) {
+                *d = SiftCompactLineageGranC {
+                    src_idx: si,
+                    src_granule: sg,
+                    flags: fl,
+                    reserved: 0,
+                };
             }
+            *out_ok = true;
+        } else {
+            *out_ok = false;
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Computes remaining non-predicate wanted columns (`build_read.c`).
@@ -294,22 +282,19 @@ pub unsafe fn sift_rs_preagg_compute_rem_want(
     ncols: c_int,
     rem_out: *mut bool,
     any_rem_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let nc = ncols.max(0) as usize;
-        // SAFETY: input/output arrays cover `nc` items.
-        unsafe {
-            let w = opt_slice(want, nc);
-            let pw = opt_slice(pred_want, nc);
-            let p_opt = (!pass.is_null()).then(|| opt_slice(pass, nc));
-            let par_opt = (!parent.is_null()).then(|| opt_slice(parent, nc));
-            let (rem, any) = compute_rem_want(w, pw, p_opt, par_opt);
-            opt_slice_mut(rem_out, nc).copy_from_slice(&rem);
-            *any_rem_out = any;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let nc = ncols.max(0) as usize;
+    // SAFETY: input/output arrays cover `nc` items.
+    unsafe {
+        let w = opt_slice(want, nc);
+        let pw = opt_slice(pred_want, nc);
+        let p_opt = (!pass.is_null()).then(|| opt_slice(pass, nc));
+        let par_opt = (!parent.is_null()).then(|| opt_slice(parent, nc));
+        let (rem, any) = compute_rem_want(w, pw, p_opt, par_opt);
+        opt_slice_mut(rem_out, nc).copy_from_slice(&rem);
+        *any_rem_out = any;
+    }
+    Ok(())
 }
 
 pub type SiftCorrInternFn = unsafe extern "C" fn(
@@ -364,89 +349,83 @@ pub(crate) unsafe fn sift_rs_preagg_scan_corr_missing_dicts(
     intern_cb: SiftCorrInternFn,
     cb_ctx: *mut core::ffi::c_void,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let nc = ncols.max(0) as usize;
-        // SAFETY: input arrays cover `ncorrs`, `payload_bytes`, and `nc`.
-        let (corr_spans, pay_sl, dict_vecs) = unsafe {
-            let cs: Vec<(u32, u32)> = opt_slice(corrs, ncorrs as usize)
-                .iter()
-                .map(|c| (c.payload_off, c.payload_len))
-                .collect();
-            let ps = if payload.is_null() || payload_bytes == 0 {
-                &[][..]
-            } else {
-                opt_slice(payload, payload_bytes as usize)
-            };
-            let dptrs = opt_slice(dicts, nc);
-            let dl = opt_slice(is_dict_leaf, nc);
-            let mut dv = Vec::with_capacity(nc);
-            for i in 0..nc {
-                if dl[i] && !dptrs[i].is_null() {
-                    dv.push(Some(borrow_one_dict(&*dptrs[i])));
-                } else {
-                    dv.push(None);
-                }
-            }
-            (cs, ps, dv)
+) -> Result<(), sift_host::SiftError> {
+    let nc = ncols.max(0) as usize;
+    // SAFETY: input arrays cover `ncorrs`, `payload_bytes`, and `nc`.
+    let (corr_spans, pay_sl, dict_vecs) = unsafe {
+        let cs: Vec<(u32, u32)> = opt_slice(corrs, ncorrs as usize)
+            .iter()
+            .map(|c| (c.payload_off, c.payload_len))
+            .collect();
+        let ps = if payload.is_null() || payload_bytes == 0 {
+            &[][..]
+        } else {
+            opt_slice(payload, payload_bytes as usize)
         };
-        let dict_refs: Vec<Option<&[&[u8]]>> = dict_vecs.iter().map(|o| o.as_deref()).collect();
-        let missing = find_missing_corr_dict_strings(&corr_spans, pay_sl, &dict_refs);
-        let mut all_ok = true;
-        for (leaf, s) in missing {
-            let mut ok = false;
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: `intern_cb` wraps PG image interning in `SIFT_HOST_TRY`.
-            let rc = unsafe {
-                intern_cb(
-                    cb_ctx,
-                    leaf as c_int,
-                    s.as_ptr().cast::<c_char>(),
-                    s.len() as u32,
-                    &mut ok,
-                    &mut eb,
-                )
-            };
-            if rc != SiftStatus::Ok || !ok {
-                all_ok = false;
-                break;
+        let dptrs = opt_slice(dicts, nc);
+        let dl = opt_slice(is_dict_leaf, nc);
+        let mut dv = Vec::with_capacity(nc);
+        for i in 0..nc {
+            if dl[i] && !dptrs[i].is_null() {
+                dv.push(Some(borrow_one_dict(&*dptrs[i])));
+            } else {
+                dv.push(None);
             }
         }
-        // SAFETY: `out_ok` is writable.
-        unsafe {
-            *out_ok = all_ok;
+        (cs, ps, dv)
+    };
+    let dict_refs: Vec<Option<&[&[u8]]>> = dict_vecs.iter().map(|o| o.as_deref()).collect();
+    let missing = find_missing_corr_dict_strings(&corr_spans, pay_sl, &dict_refs);
+    let mut all_ok = true;
+    for (leaf, s) in missing {
+        let mut ok = false;
+        let mut eb = SiftErrBuf::zeroed();
+        // SAFETY: `intern_cb` wraps PG image interning in `SIFT_HOST_TRY`.
+        let rc = unsafe {
+            intern_cb(
+                cb_ctx,
+                leaf as c_int,
+                s.as_ptr().cast::<c_char>(),
+                s.len() as u32,
+                &mut ok,
+                &mut eb,
+            )
+        };
+        if rc != SiftStatus::Ok || !ok {
+            all_ok = false;
+            break;
         }
-        Ok(())
-    })
+    }
+    // SAFETY: `out_ok` is writable.
+    unsafe {
+        *out_ok = all_ok;
+    }
+    Ok(())
 }
 
 /// Builds `old_d -> new_d` dictionary code remap (`extend_dicts_with_corrs` tail in `merge_index.c`).
 ///
 /// # Safety
-/// `old_d`, `new_d`, `remap_out[..old_d.n]`, `out_ok`, `err` must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_preagg_build_dict_remap(
+/// `old_d`, `new_d`, `remap_out[..old_d.n]`, `out_ok` must be valid.
+pub(crate) unsafe fn sift_rs_preagg_build_dict_remap(
     old_d: *const SiftDictEnc,
     new_d: *const SiftDictEnc,
     remap_out: *mut u32,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `old_d` and `new_d` are valid.
-        let (ov, nv) = unsafe { (borrow_one_dict(&*old_d), borrow_one_dict(&*new_d)) };
-        let res = build_dict_remap(&ov, &nv);
-        // SAFETY: `remap_out` covers `ov.len()` u32s; `out_ok` is writable.
-        unsafe {
-            if let Some(rm) = res {
-                if !rm.is_empty() {
-                    opt_slice_mut(remap_out, rm.len()).copy_from_slice(&rm);
-                }
-                *out_ok = true;
-            } else {
-                *out_ok = false;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `old_d` and `new_d` are valid.
+    let (ov, nv) = unsafe { (borrow_one_dict(&*old_d), borrow_one_dict(&*new_d)) };
+    let res = build_dict_remap(&ov, &nv);
+    // SAFETY: `remap_out` covers `ov.len()` u32s; `out_ok` is writable.
+    unsafe {
+        if let Some(rm) = res {
+            if !rm.is_empty() {
+                opt_slice_mut(remap_out, rm.len()).copy_from_slice(&rm);
             }
+            *out_ok = true;
+        } else {
+            *out_ok = false;
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }

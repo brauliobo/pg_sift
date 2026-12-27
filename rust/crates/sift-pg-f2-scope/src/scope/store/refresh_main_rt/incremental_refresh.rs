@@ -650,7 +650,14 @@ pub(super) unsafe fn refresh_scopes(rel: *mut c_void, build: ScopeBuilderFn) -> 
         if stale > 0 {
             unsafe {
                 pg_rs_call(rel, |eb| {
-                    sift_pg_w6b_try_settled_manifest(rel, store, budget, &mut mr, &mut got_mr, eb)
+                    sift_pg_w6b_try_settled_manifest(
+                        rel,
+                        store.cast(),
+                        budget,
+                        &mut mr,
+                        &mut got_mr,
+                        eb,
+                    )
                 })
             };
         }
@@ -712,7 +719,7 @@ pub(super) unsafe fn refresh_scopes(rel: *mut c_void, build: ScopeBuilderFn) -> 
         #[cfg(feature = "testing")]
         if !news.is_empty() {
             let cm =
-                unsafe { &mut *super::super::store_abi::sift_test_f2_scope_cas_misses.as_ptr() };
+                unsafe { &mut *super::super::store_abi::SIFT_TEST_F2_SCOPE_CAS_MISSES.as_ptr() };
             if *cm > 0 {
                 expect[0].flags = SIFT_SCOPEREF_ACTIVE;
                 expect[0].meta_gen = 0;

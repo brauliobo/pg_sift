@@ -54,10 +54,10 @@ use crate::host::sift_member_hash_bytes;
 
 use super::mem_repl_rt::{
     sift_f2b_hook_cfg_mem, sift_f2b_hook_keymap_bytes, sift_f2b_hook_keystore_word_codes,
-    sift_f2b_hook_mem_bytes_run, sift_f2b_hook_mem_code_lookup, sift_f2b_hook_mem_hold_open,
-    sift_f2b_hook_mem_leaf, sift_f2b_hook_mem_log_cache, sift_f2b_hook_mem_open_init,
-    sift_f2b_hook_mem_read_strs, sift_f2b_hook_mem_release_close, sift_f2b_hook_mem_slab_cell,
-    sift_f2b_hook_owns_cell_info, sift_f2b_hook_sc_entity_owns,
+    sift_f2b_hook_mem_code_lookup, sift_f2b_hook_mem_hold_open, sift_f2b_hook_mem_leaf,
+    sift_f2b_hook_mem_log_cache, sift_f2b_hook_mem_open_init, sift_f2b_hook_mem_read_strs,
+    sift_f2b_hook_mem_release_close, sift_f2b_hook_mem_slab_cell, sift_f2b_hook_owns_cell_info,
+    sift_f2b_hook_sc_entity_owns,
 };
 
 /* ---- 1. mem.c ---- */
@@ -68,7 +68,7 @@ use super::mem_repl_rt::{
 /// `d` must be a valid `SiftColDef` pointer.
 pub(crate) unsafe fn sift_f2s_mem_leaf(d: *const c_void) -> bool {
     // SAFETY: inspects column definition flags (infallible).
-    unsafe { sift_f2b_hook_mem_leaf(d) }
+    unsafe { sift_f2b_hook_mem_leaf(d.cast()) }
 }
 
 /// Replaces `sift_f2s_mem_open` (`src/col/f2/scope/mem.c`).
@@ -91,7 +91,17 @@ pub(crate) unsafe fn sift_rs_f2b_mem_open(
         let ok: bool = host_out(|ok, eb| {
             // SAFETY: opens scope relation, keymap, and finds keystore oid.
             unsafe {
-                sift_f2b_hook_mem_open_init(heap, index, store, sc, write, map_out, oid_out, ok, eb)
+                sift_f2b_hook_mem_open_init(
+                    heap,
+                    index,
+                    store.cast(),
+                    sc.cast(),
+                    write,
+                    map_out,
+                    oid_out,
+                    ok,
+                    eb,
+                )
             }
         })?;
         if !ok {
@@ -212,20 +222,7 @@ pub(crate) unsafe fn sift_f2s_mem_transient(mem: *const CSiftF2Mem) -> bool {
     }
 }
 
-/// Replaces `sift_f2s_mem_bytes` (`src/col/f2/scope/mem.c`).
-///
-/// # Safety
-/// `mem`, `len`, `out`, and `err` must be valid pointers.
-pub(crate) unsafe fn sift_rs_f2b_mem_bytes(
-    mem: *mut CSiftF2Mem,
-    code: i64,
-    len: *mut u32,
-    out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: looks up bytes in keymap (<0) or keystore (>=0) directly into caller `err`.
-    unsafe { sift_f2b_hook_mem_bytes_run(mem, code, len, out, err) }
-}
+pub(crate) use super::mem_repl_rt::sift_f2b_hook_mem_bytes_run as sift_rs_f2b_mem_bytes;
 
 #[inline]
 fn mem_code_st(
@@ -237,10 +234,9 @@ fn mem_code_st(
     let mut code = 0i64;
     let mut found = false;
     // SAFETY: queries keystore and keymap for string code using caller `err`.
-    let st = unsafe { sift_f2b_hook_mem_code_lookup(mem, s, len, &mut code, &mut found, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    crate::check_status(unsafe {
+        sift_f2b_hook_mem_code_lookup(mem, s, len, &mut code, &mut found, err)
+    })?;
     Ok((found, code))
 }
 
@@ -398,7 +394,7 @@ fn translate_stored_st(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: reads `sc->mem`.
-    let mem = unsafe { sift_f2b_hook_cfg_mem(sc) };
+    let mem = unsafe { sift_f2b_hook_cfg_mem(sc.cast()) };
     if mem.is_null() || nwords == 0 {
         // SAFETY: writes output.
         unsafe { *all_stored = true };
@@ -490,7 +486,7 @@ fn translate_transient_st(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: reads `sc->mem`.
-    let mem = unsafe { sift_f2b_hook_cfg_mem(sc) };
+    let mem = unsafe { sift_f2b_hook_cfg_mem(sc.cast()) };
     if mem.is_null() || nwords == 0 {
         return Ok(true);
     }
@@ -521,10 +517,9 @@ fn translate_transient_st(
         let mut len = 0u32;
         let mut s_ptr: *const c_char = ptr::null();
         // SAFETY: gets bytes for transient code using caller `err`.
-        let st = unsafe { sift_f2b_hook_keymap_bytes(map, code, &mut len, &mut s_ptr, err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        crate::check_status(unsafe {
+            sift_f2b_hook_keymap_bytes(map, code, &mut len, &mut s_ptr, err)
+        })?;
         // SAFETY: pure hash over `s_ptr[..len]`.
         let word = unsafe { sift_member_hash_bytes(s_ptr, len) } as i64;
         if word_slice.binary_search(&word).is_ok() {
@@ -673,7 +668,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_translate(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: reads `sc->mem` and input word slice.
-    let (mem, words, nwords) = unsafe { (sift_f2b_hook_cfg_mem(sc), *changed, *nchanged) };
+    let (mem, words, nwords) = unsafe { (sift_f2b_hook_cfg_mem(sc.cast()), *changed, *nchanged) };
     if mem.is_null() || nwords == 0 {
         // SAFETY: writes output.
         unsafe { *ok_out = true };
@@ -735,8 +730,8 @@ pub(crate) unsafe fn sift_rs_f2b_mem_slab(
     // SAFETY: reads rowbuf member cell.
     unsafe {
         sift_f2b_hook_mem_slab_cell(
-            sc,
-            rb,
+            sc.cast(),
+            rb.cast(),
             r,
             &mut is_null,
             &mut int_val,
@@ -787,7 +782,7 @@ pub(crate) unsafe fn sift_rs_f2b_owns_cell(
     let mut known = !cell.isnull;
     let mut mem: *mut CSiftF2Mem = ptr::null_mut();
     // SAFETY: reads `p->sc->mem`.
-    unsafe { sift_f2b_hook_owns_cell_info(sc, &mut mem) };
+    unsafe { sift_f2b_hook_owns_cell_info(sc.cast(), &mut mem) };
     if known && !mem.is_null() {
         crate::try_status!(mem_hold_st(mem, err));
         let lu = mem_code_st(mem, cell.s, cell.len, err);

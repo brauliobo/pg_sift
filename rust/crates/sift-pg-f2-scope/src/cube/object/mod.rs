@@ -156,7 +156,7 @@ unsafe fn table_entry_at<T: Copy>(
         return Ok(p);
     }
     // SAFETY: reads `T` entry from section.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_f2a_bytes_read(
             ptr::from_ref(sec).cast::<c_void>(),
             base_off + u64::from(idx) * (size_of::<T>() as u64),
@@ -164,10 +164,7 @@ unsafe fn table_entry_at<T: Copy>(
             scratch.cast::<c_void>(),
             err,
         )
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     Ok(scratch.cast_const())
 }
 
@@ -385,7 +382,7 @@ unsafe fn footer_read(
     }
     let mut f = [0u32; 2];
     // SAFETY: reads footer pair.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_f2a_bytes_read(
             ptr::from_ref(s).cast::<c_void>(),
             s.len - 16,
@@ -393,12 +390,9 @@ unsafe fn footer_read(
             f.as_mut_ptr().cast::<c_void>(),
             err,
         )
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     // SAFETY: reads pool length.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_f2a_bytes_read(
             ptr::from_ref(s).cast::<c_void>(),
             s.len - 8,
@@ -406,10 +400,7 @@ unsafe fn footer_read(
             ptr::from_mut(pool).cast::<c_void>(),
             err,
         )
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     *count = f[0];
     let hi = (f[1] & SIFT_SEC_FOOTER_OFF64) != 0;
     let extra = if hi { u64::from(f[0]) * 4 } else { 0 };
@@ -497,7 +488,7 @@ fn filter_valid(h: &SiftScopeMetaHeaderC) -> bool {
 ///
 /// # Safety
 /// `m` must be valid.
-pub(crate) unsafe extern "C" fn sift_scope_null_filter_leaf(m: *const SiftScopeMetaC) -> i32 {
+pub(crate) unsafe fn sift_scope_null_filter_leaf(m: *const SiftScopeMetaC) -> i32 {
     // SAFETY: `m` is valid.
     let mr = unsafe { &*m };
     if (mr.hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0 {
@@ -528,7 +519,7 @@ pub(crate) unsafe fn sift_scope_serves_null_filter(
 ///
 /// # Safety
 /// `m` must be valid.
-pub(crate) unsafe extern "C" fn sift_scope_dset_filter_meas(m: *const SiftScopeMetaC) -> i32 {
+pub(crate) unsafe fn sift_scope_dset_filter_meas(m: *const SiftScopeMetaC) -> i32 {
     // SAFETY: `m` is valid.
     let mr = unsafe { &*m };
     if (mr.hdr.flags & SIFT_SMETA_DSETS) != 0
@@ -586,7 +577,7 @@ unsafe fn topk_unpack(
     }
     let mut raw_len = 0u32;
     // SAFETY: reads raw_len header.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_f2a_bytes_read(
             ptr::from_ref(&m.topk).cast::<c_void>(),
             0,
@@ -594,10 +585,7 @@ unsafe fn topk_unpack(
             ptr::from_mut(&mut raw_len).cast::<c_void>(),
             err,
         )
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     let clen = m.topk.len - 4;
     let max_raw = u64::from(m.hdr.nkeys)
         * u64::from(m.ntopk_rings)
@@ -608,10 +596,7 @@ unsafe fn topk_unpack(
         return Ok(false);
     }
     // SAFETY: ensures LZ4 codec is loaded.
-    let st = unsafe { sift_f2a_colz_require_lz4(c"scope topk".as_ptr(), err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe { sift_f2a_colz_require_lz4(c"scope topk".as_ptr(), err) })?;
     // SAFETY: allocates unpacked ring buffer in current context.
     let raw = unsafe { palloc(raw_len as usize, false) }.cast::<c_char>();
     let mut owned: *mut c_char = ptr::null_mut();

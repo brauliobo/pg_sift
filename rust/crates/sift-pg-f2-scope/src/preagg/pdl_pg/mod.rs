@@ -25,24 +25,7 @@ use sift_host::SiftError;
 
 use crate::guard::host_try;
 
-/// Unified argument carrier shared with `src/host_pg/f2_pdl_pg_{a,b,c}.c`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftPdlArgs {
-    pub p: [*mut c_void; 10],
-    pub u: [u64; 8],
-    pub i: [i64; 4],
-}
-
-impl Default for SiftPdlArgs {
-    fn default() -> Self {
-        Self {
-            p: [ptr::null_mut(); 10],
-            u: [0; 8],
-            i: [0; 4],
-        }
-    }
-}
+pub use crate::pg_args::PgArgs as SiftPdlArgs;
 
 unsafe extern "C" {
     pub(crate) fn sift_pdl_leaf_a_op(
@@ -117,28 +100,13 @@ pub(crate) fn leaf_c(op: u32, a: &mut SiftPdlArgs) -> Result<(), SiftError> {
 }
 
 #[inline]
-fn fill_args(p: &[*mut c_void], u: &[u64], i: &[i64]) -> SiftPdlArgs {
-    let mut a = SiftPdlArgs::default();
-    for (dst, &src) in a.p.iter_mut().zip(p.iter()) {
-        *dst = src;
-    }
-    for (dst, &src) in a.u.iter_mut().zip(u.iter()) {
-        *dst = src;
-    }
-    for (dst, &src) in a.i.iter_mut().zip(i.iter()) {
-        *dst = src;
-    }
-    a
-}
-
-#[inline]
 pub(crate) fn call_a(
     op: u32,
     p: &[*mut c_void],
     u: &[u64],
     i: &[i64],
 ) -> Result<SiftPdlArgs, SiftError> {
-    let mut a = fill_args(p, u, i);
+    let mut a = SiftPdlArgs::new(p, u, i);
     leaf_a(op, &mut a)?;
     Ok(a)
 }
@@ -150,7 +118,7 @@ pub(crate) fn call_b(
     u: &[u64],
     i: &[i64],
 ) -> Result<SiftPdlArgs, SiftError> {
-    let mut a = fill_args(p, u, i);
+    let mut a = SiftPdlArgs::new(p, u, i);
     leaf_b(op, &mut a)?;
     Ok(a)
 }
@@ -162,7 +130,7 @@ pub(crate) fn call_c(
     u: &[u64],
     i: &[i64],
 ) -> Result<SiftPdlArgs, SiftError> {
-    let mut a = fill_args(p, u, i);
+    let mut a = SiftPdlArgs::new(p, u, i);
     leaf_c(op, &mut a)?;
     Ok(a)
 }
@@ -204,9 +172,7 @@ pub(crate) fn ereport_pg(
     };
     let (_cd, p1) = opt_ptr(detail);
     let (_ch, p2) = opt_ptr(hint);
-    let mut a = SiftPdlArgs::default();
-    a.i[1] = elevel;
-    a.u[0] = code;
+    let mut a = SiftPdlArgs::new(&[], &[code], &[0, elevel]);
     a.p[..3].copy_from_slice(&[cm.as_ptr().cast_mut().cast(), p1, p2]);
     leaf_a(2, &mut a)
 }
@@ -403,11 +369,7 @@ pub(crate) fn bms_next(bms: *const c_void, prev: i32) -> i32 {
 
 #[inline]
 pub(crate) fn palloc_pg(bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = 6;
-    a.i[1] = 9;
-    a.u[0] = bytes as u64;
-    a.u[1] = u64::from(zero);
+    let mut a = SiftPdlArgs::new(&[], &[bytes as u64, u64::from(zero)], &[6, 9]);
     leaf_c(7, &mut a)?;
     Ok(a.u[0] as *mut c_void)
 }
@@ -417,20 +379,14 @@ pub(crate) fn pfree_pg(p: *mut c_void) -> Result<(), SiftError> {
     if p.is_null() {
         return Ok(());
     }
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = 6;
-    a.i[1] = 11;
-    a.p[0] = p;
+    let mut a = SiftPdlArgs::new(&[p], &[], &[6, 11]);
     leaf_c(7, &mut a)
 }
 
 #[inline]
 pub(crate) fn pstrdup_str(s: &str) -> Result<*mut c_char, SiftError> {
     let cs = CString::new(s).unwrap_or_default();
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = 6;
-    a.i[1] = 12;
-    a.p[0] = cs.as_ptr().cast_mut().cast();
+    let mut a = SiftPdlArgs::new(&[cs.as_ptr().cast_mut().cast()], &[], &[6, 12]);
     leaf_c(7, &mut a)?;
     Ok(a.u[0] as *mut c_char)
 }
@@ -440,10 +396,7 @@ pub(crate) fn list_free_pg(l: *mut c_void) -> Result<(), SiftError> {
     if l.is_null() {
         return Ok(());
     }
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = 6;
-    a.i[1] = 5;
-    a.p[0] = l;
+    let mut a = SiftPdlArgs::new(&[l], &[], &[6, 5]);
     leaf_c(7, &mut a)
 }
 
@@ -452,20 +405,13 @@ pub(crate) fn bms_free_pg(b: *mut c_void) -> Result<(), SiftError> {
     if b.is_null() {
         return Ok(());
     }
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = 6;
-    a.i[1] = 8;
-    a.p[0] = b;
+    let mut a = SiftPdlArgs::new(&[b], &[], &[6, 8]);
     leaf_c(7, &mut a)
 }
 
 #[inline]
 pub(crate) fn bms_add_pg(b: *mut c_void, m: i32) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = 6;
-    a.i[1] = 7;
-    a.p[0] = b;
-    a.i[2] = i64::from(m);
+    let mut a = SiftPdlArgs::new(&[b], &[], &[6, 7, i64::from(m)]);
     leaf_c(7, &mut a)?;
     Ok(a.u[0] as *mut c_void)
 }
@@ -477,49 +423,33 @@ pub(crate) fn rel_open_op(
     lock: u64,
     must_exist: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = sub;
-    a.u[0] = u64::from(oid);
-    a.u[1] = lock;
-    a.u[2] = u64::from(must_exist);
+    let mut a = SiftPdlArgs::new(&[], &[u64::from(oid), lock, u64::from(must_exist)], &[sub]);
     leaf_a(3, &mut a)?;
     Ok(a.p[0])
 }
 
 #[inline]
 pub(crate) fn rel_close_op(sub: i64, rel: *mut c_void, lock: u64) -> Result<(), SiftError> {
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = sub;
-    a.p[0] = rel;
-    a.u[0] = lock;
+    let mut a = SiftPdlArgs::new(&[rel], &[lock], &[sub]);
     leaf_a(3, &mut a)
 }
 
 #[inline]
 pub(crate) fn mcxt_switch(cx: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = 6;
-    a.i[1] = 15;
-    a.p[0] = cx;
+    let mut a = SiftPdlArgs::new(&[cx], &[], &[6, 15]);
     leaf_c(7, &mut a)?;
     Ok(a.u[0] as *mut c_void)
 }
 
 #[inline]
 pub(crate) fn mcxt_reset(cx: *mut c_void) -> Result<(), SiftError> {
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = 6;
-    a.i[1] = 16;
-    a.p[0] = cx;
+    let mut a = SiftPdlArgs::new(&[cx], &[], &[6, 16]);
     leaf_c(7, &mut a)
 }
 
 #[inline]
 pub(crate) fn mcxt_delete(cx: *mut c_void) -> Result<(), SiftError> {
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = 6;
-    a.i[1] = 17;
-    a.p[0] = cx;
+    let mut a = SiftPdlArgs::new(&[cx], &[], &[6, 17]);
     leaf_c(7, &mut a)
 }
 
@@ -529,12 +459,11 @@ pub(crate) fn mcxt_create(
     name: &CStr,
     exact: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = 6;
-    a.i[1] = 14;
-    a.p[0] = parent;
-    a.p[1] = name.as_ptr().cast_mut().cast();
-    a.u[0] = u64::from(exact);
+    let mut a = SiftPdlArgs::new(
+        &[parent, name.as_ptr().cast_mut().cast()],
+        &[u64::from(exact)],
+        &[6, 14],
+    );
     leaf_c(7, &mut a)?;
     Ok(a.u[0] as *mut c_void)
 }
@@ -545,13 +474,13 @@ pub unsafe extern "C" fn sift_rs_pdl_subxact_cb(arg: *mut c_void) {
     // SAFETY: `arg` points to a stack-pinned `SubxactDispatch` tag.
     let kind = unsafe { *(arg.cast::<i32>()) };
     match kind {
-        0 => derived_am::subxact_vac_check(arg),
-        1 => derived_am::subxact_vac_step(arg),
-        2 => derived_am::subxact_meta_rows(arg),
-        3 => derived_am::subxact_is_building(arg),
-        4 => derived_ops::subxact_status_read(arg),
-        5 => lookup_ddl::subxact_owner_predicate(arg),
-        6 => lookup_probe::subxact_eval_btree(arg),
+        0 => derived_am::subxact_vac_check(arg.cast()),
+        1 => derived_am::subxact_vac_step(arg.cast()),
+        2 => derived_am::subxact_meta_rows(arg.cast()),
+        3 => derived_am::subxact_is_building(arg.cast()),
+        4 => derived_ops::subxact_status_read(arg.cast()),
+        5 => lookup_ddl::subxact_owner_predicate(arg.cast()),
+        6 => lookup_probe::subxact_eval_btree(arg.cast()),
         _ => {}
     }
 }

@@ -5,13 +5,13 @@ use super::*;
 /// # Safety
 /// `arg` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_route_member(
-    arg: *mut c_void,
+    arg: *mut SiftRouteViewC,
     at: u32,
     out: *mut SiftScopeMemberSpanC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `arg` is `SiftRouteViewC`.
-    unsafe { route_member_inner(&*(arg.cast::<SiftRouteViewC>()), at, &mut *out, err) }
+    unsafe { route_member_inner(&*(arg), at, &mut *out, err) }
 }
 
 /// FFI callback helper for `route_ordinal`.
@@ -19,13 +19,13 @@ pub unsafe fn sift_rs_f2a_route_member(
 /// # Safety
 /// `arg` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_route_ordinal(
-    arg: *mut c_void,
+    arg: *mut SiftRouteViewC,
     pos: u64,
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `arg` is `SiftRouteViewC`.
-    let v = unsafe { &*(arg.cast::<SiftRouteViewC>()) };
+    let v = unsafe { &*(arg) };
     // SAFETY: reads ordinal word.
     let k = match unsafe { get_u32(v.s, pos * 4, 0, err) } {
         Ok(val) => val,
@@ -48,13 +48,13 @@ pub unsafe fn sift_rs_f2a_route_ordinal(
 /// # Safety
 /// `arg` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_route_key(
-    arg: *mut c_void,
+    arg: *mut SiftRouteViewC,
     pos: u32,
     out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `arg` is `SiftRouteViewC`.
-    let v = unsafe { &*(arg.cast::<SiftRouteViewC>()) };
+    let v = unsafe { &*(arg) };
     // SAFETY: reads home key.
     match unsafe { get_i64(v.s, v.keys, pos, err) } {
         Ok(val) => {
@@ -84,7 +84,7 @@ pub(crate) unsafe fn ent_route_view_homes_inner(
         // SAFETY: reads ordinal.
         crate::try_status!(unsafe {
             sift_rs_f2a_route_ordinal(
-                ptr::from_ref(v).cast_mut().cast::<c_void>(),
+                ptr::from_ref(v).cast_mut(),
                 span.first + u64::from(i),
                 &mut ord,
                 err,
@@ -93,12 +93,7 @@ pub(crate) unsafe fn ent_route_view_homes_inner(
         let mut hk = 0i64;
         // SAFETY: reads home key.
         crate::try_status!(unsafe {
-            sift_rs_f2a_route_key(
-                ptr::from_ref(v).cast_mut().cast::<c_void>(),
-                ord,
-                &mut hk,
-                err,
-            )
+            sift_rs_f2a_route_key(ptr::from_ref(v).cast_mut(), ord, &mut hk, err)
         });
         // SAFETY: `i < max`.
         unsafe { *homes.add(i as usize) = hk };
@@ -178,7 +173,7 @@ unsafe fn meta_route_info(
     // SAFETY: queries route sections from `SiftScopeMeta`.
     unsafe {
         sift_f2a_meta_route_info(
-            m,
+            m.cast(),
             &mut ent_route,
             &mut member_keys,
             &mut pair_ckpt_v2,

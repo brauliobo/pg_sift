@@ -812,7 +812,7 @@ pub unsafe fn pg_rel_meta_query(
     let mut td: *mut c_void = core::ptr::null_mut();
     let mut hdrless = false;
     let mut natts = 0i32;
-    let st = unsafe {
+    crate::check_status(unsafe {
         u_pg_rel_meta(
             host,
             &mut store,
@@ -822,10 +822,7 @@ pub unsafe fn pg_rel_meta_query(
             &mut natts,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    })?;
     Ok((store, td, hdrless, natts))
 }
 

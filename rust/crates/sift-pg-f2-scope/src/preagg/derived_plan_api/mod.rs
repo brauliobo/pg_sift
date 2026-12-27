@@ -84,7 +84,6 @@ use crate::host::sift_lookup_plan_ctx_end;
 use crate::host::sift_lookup_plan_ctx_init;
 use crate::shared::CDerivedListBuildView;
 use crate::shared::CLookupPlanCtx;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::api::am_bridge::sift_preagg_certified_lookup_current;
 use super::api::cd_stamp::sift_preagg_cd_source_current;
@@ -210,10 +209,8 @@ pub(crate) unsafe fn derived_records_unsettled_carry_ok(
     unsafe {
         let pos = sift_derived_lower(previous, src_gen);
         let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_derived_unsettled_carry_ok(
-                previous, get_fn, pos, src_gen, by_granule, &mut ok, eb,
-            )
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_derived_unsettled_carry_ok(previous, get_fn, pos, src_gen, by_granule, &mut ok)
         });
     }
     ok
@@ -234,8 +231,8 @@ pub(crate) unsafe fn derived_epochs_sufficient(
         if (*ledger).header.derived_state != SIFT_DERIVED_READY {
             return false;
         }
-        if sift_host_derived_ops_kind(ops) == SIFT_AM_PREAGG
-            && sift_host_derived_ops_has_check_source(ops)
+        if sift_host_derived_ops_kind(ops.cast()) == SIFT_AM_PREAGG
+            && sift_host_derived_ops_has_check_source(ops.cast())
             && sift_host_derived_index_has_lookup(index)
         {
             return sift_preagg_certified_lookup_current(index, meta, ledger);
@@ -301,20 +298,20 @@ pub(crate) unsafe fn sift_derived_source_current(
         {
             return true;
         }
-        if (!validated && !sift_host_derived_ops_reuse_part(ops, index, source, old))
-            || !sift_host_derived_ops_check_source(ops, index, base, old, lr.verdict)
+        if (!validated && !sift_host_derived_ops_reuse_part(ops.cast(), index, source, old))
+            || !sift_host_derived_ops_check_source(ops.cast(), index, base, old, lr.verdict)
         {
             return false;
         }
         let or = &*old;
         has_cd |= (or.link.flags & SIFT_DERIVED_BATCH_CD) != 0;
-        let kind = sift_host_derived_ops_kind(ops);
+        let kind = sift_host_derived_ops_kind(ops.cast());
         if lr.header.link_mode != SIFT_DERIVED_GRANULE_LINKS {
             return !has_cd
                 || kind != SIFT_AM_PREAGG
                 || ((or.link.flags & SIFT_DERIVED_SRC_PATCHED) != 0
                     && sr.patched
-                    && sift_host_derived_base_is_table_global(index, cd_base))
+                    && sift_host_derived_base_is_table_global(index, cd_base.cast()))
                 || sift_preagg_cd_source_current(index, cd_base, spec, plan, ledger, source);
         }
         let mut covered = record_granule_span(or);
@@ -325,8 +322,8 @@ pub(crate) unsafe fn sift_derived_source_current(
             if r.link.src_gen != or.link.src_gen {
                 break;
             }
-            if (!validated && !sift_host_derived_ops_reuse_part(ops, index, source, r))
-                || !sift_host_derived_ops_check_source(ops, index, base, r, lr.verdict)
+            if (!validated && !sift_host_derived_ops_reuse_part(ops.cast(), index, source, r))
+                || !sift_host_derived_ops_check_source(ops.cast(), index, base, r, lr.verdict)
             {
                 return false;
             }
@@ -436,7 +433,7 @@ pub(crate) unsafe fn derived_part_needs_repack(
 /// # Safety
 /// All pointers must be valid per C contract.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_derived_dirty_plan_build(
+pub(crate) unsafe fn sift_derived_dirty_plan_build(
     heap: *mut c_void,
     index: *mut c_void,
     base: *const c_void,
@@ -459,11 +456,11 @@ pub(crate) unsafe extern "C" fn sift_derived_dirty_plan_build(
     unsafe {
         let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
         let cx = sift_mem_allocset_create(outer, c"sift derived dirty plan".as_ptr());
-        let is_preagg = sift_host_derived_ops_kind(ops) == SIFT_AM_PREAGG;
+        let is_preagg = sift_host_derived_ops_kind(ops.cast()) == SIFT_AM_PREAGG;
         let preagg = if is_preagg { spec } else { ptr::null() };
         let mut sm = CPlanSpecMeta::default();
         if !preagg.is_null() {
-            sift_host_derived_preagg_spec_meta(preagg, &mut sm);
+            sift_host_derived_preagg_spec_meta(preagg.cast(), &mut sm);
         }
         let by_granule = !preagg.is_null()
             && (sm.granularity == SIFT_PREAGG_GRANULE as i32
@@ -490,8 +487,14 @@ pub(crate) unsafe extern "C" fn sift_derived_dirty_plan_build(
         MemoryContextSwitchTo(cx);
         let mut n = nsources;
         if sources.is_null() {
-            sources =
-                sift_host_derived_plan_collect_sources(base, ops, preagg, &mut plan, cx, &mut n);
+            sources = sift_host_derived_plan_collect_sources(
+                base.cast(),
+                ops,
+                preagg.cast(),
+                &mut plan,
+                cx,
+                &mut n,
+            );
         }
         (*out).nparts = n;
         (*out).parts =

@@ -14,7 +14,6 @@ use sift_f2_scope_store::list_meas::{
 use sift_host::SiftError;
 
 use super::state::CSiftScopeListMeasure;
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::shared::SiftMeasMaskC;
 
@@ -140,7 +139,7 @@ fn write_inferred_lists(dst: &mut CSiftScopeListMeasures, items: &[InferredListM
 ///
 /// # Safety
 /// `cols` covers `ncols` entries.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_list_value_leaf(
+pub(crate) unsafe fn sift_rs_f2b_list_value_leaf(
     cols: *const ListColMetaFfi,
     ncols: u32,
     leaf: i32,
@@ -172,7 +171,7 @@ pub(crate) unsafe fn sift_rs_f2b_lists_possible(
 ///
 /// # Safety
 /// `cols` covers `ncols` entries.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_list_reads(
+pub(crate) unsafe fn sift_rs_f2b_list_reads(
     has_parent: bool,
     cols: *const ListColMetaFfi,
     ncols: u32,
@@ -247,7 +246,7 @@ pub(crate) unsafe fn sift_rs_f2b_lists_buckets_match(
 /// # Safety
 /// All non-null pointers must be valid for their declared lengths.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2b_lists_from_p1(
+pub(crate) unsafe fn sift_rs_f2b_lists_from_p1(
     has_parent: bool,
     base_nmeas: u16,
     cols: *const ListColMetaFfi,
@@ -256,54 +255,51 @@ pub(crate) unsafe extern "C" fn sift_rs_f2b_lists_from_p1(
     np1: u32,
     lists_out: *mut CSiftScopeListMeasures,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
+    let cs = to_col_metas(unsafe { opt_slice(cols, ncols as usize) });
+    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
+    let raw_p1 = unsafe { opt_slice(p1_cols, np1 as usize) };
+    let mut p1 = Vec::with_capacity(raw_p1.len());
+    for c in raw_p1 {
+        let dn = c.dict_n as usize;
         // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-        let cs = to_col_metas(unsafe { opt_slice(cols, ncols as usize) });
+        let freqs = unsafe { opt_slice(c.dict_freq, dn) };
         // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-        let raw_p1 = unsafe { opt_slice(p1_cols, np1 as usize) };
-        let mut p1 = Vec::with_capacity(raw_p1.len());
-        for c in raw_p1 {
-            let dn = c.dict_n as usize;
-            // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-            let freqs = unsafe { opt_slice(c.dict_freq, dn) };
-            // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-            let strs = unsafe { opt_slice(c.dict_str, dn) };
-            // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-            let lens = unsafe { opt_slice(c.dict_len, dn) };
-            let mut active = Vec::new();
-            if !c.dict_overflow && dn > 0 && dn <= 4 {
-                for i in 0..dn {
-                    if freqs[i] > 0 {
-                        // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-                        let bytes = unsafe { opt_slice(strs[i].cast::<u8>(), lens[i] as usize) };
-                        active.push(bytes.to_vec());
-                    }
+        let strs = unsafe { opt_slice(c.dict_str, dn) };
+        // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
+        let lens = unsafe { opt_slice(c.dict_len, dn) };
+        let mut active = Vec::new();
+        if !c.dict_overflow && dn > 0 && dn <= 4 {
+            for i in 0..dn {
+                if freqs[i] > 0 {
+                    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
+                    let bytes = unsafe { opt_slice(strs[i].cast::<u8>(), lens[i] as usize) };
+                    active.push(bytes.to_vec());
                 }
             }
-            p1.push(P1ListColSummary {
-                dict_overflow: c.dict_overflow,
-                has_exc: c.has_exc,
-                active_vals: active,
-            });
         }
-        // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-        let dst = unsafe { &mut *lists_out };
-        dst.n = 0;
-        match infer_lists_from_p1(has_parent, usize::from(base_nmeas), &cs, &p1) {
-            Some(items) => {
-                write_inferred_lists(dst, &items);
-                // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-                unsafe { *ok_out = true };
-            }
-            None => {
-                // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-                unsafe { *ok_out = false };
-            }
+        p1.push(P1ListColSummary {
+            dict_overflow: c.dict_overflow,
+            has_exc: c.has_exc,
+            active_vals: active,
+        });
+    }
+    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
+    let dst = unsafe { &mut *lists_out };
+    dst.n = 0;
+    match infer_lists_from_p1(has_parent, usize::from(base_nmeas), &cs, &p1) {
+        Some(items) => {
+            write_inferred_lists(dst, &items);
+            // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
+            unsafe { *ok_out = true };
         }
-        Ok(())
-    })
+        None => {
+            // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
+            unsafe { *ok_out = false };
+        }
+    }
+    Ok(())
 }
 
 unsafe extern "C" fn add_enum_val_trampoline(
@@ -371,7 +367,7 @@ impl ListInferHost for PgListInferHost {
 /// # Safety
 /// All non-null pointers must be valid for their declared lengths.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2b_lists_infer(
+pub(crate) unsafe fn sift_rs_f2b_lists_infer(
     has_parent: bool,
     base_nmeas: u16,
     nparts: u32,
@@ -380,23 +376,20 @@ pub(crate) unsafe extern "C" fn sift_rs_f2b_lists_infer(
     scan_ctx: *mut c_void,
     scan_cb: ListScanPartCb,
     lists_out: *mut CSiftScopeListMeasures,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-        let cs = to_col_metas(unsafe { opt_slice(cols, ncols as usize) });
-        let mut host = PgListInferHost {
-            ctx: scan_ctx,
-            scan_cb,
-        };
-        let items =
-            infer_lists_from_parts(&mut host, has_parent, usize::from(base_nmeas), nparts, &cs)?;
-        // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-        let dst = unsafe { &mut *lists_out };
-        dst.n = 0;
-        write_inferred_lists(dst, &items);
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
+    let cs = to_col_metas(unsafe { opt_slice(cols, ncols as usize) });
+    let mut host = PgListInferHost {
+        ctx: scan_ctx,
+        scan_cb,
+    };
+    let items =
+        infer_lists_from_parts(&mut host, has_parent, usize::from(base_nmeas), nparts, &cs)?;
+    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
+    let dst = unsafe { &mut *lists_out };
+    dst.n = 0;
+    write_inferred_lists(dst, &items);
+    Ok(())
 }
 
 /// Computes `list_entry_mask` and deduped enum leaves for `decode_one_list`.
@@ -459,9 +452,7 @@ pub(crate) unsafe fn sift_rs_f2b_list_find_slot(
 ///
 /// # Safety
 /// `m` must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_list_entry_mask(
-    m: *const CSiftScopeListMeasure,
-) -> SiftMeasMaskC {
+pub(crate) unsafe fn sift_rs_f2b_list_entry_mask(m: *const CSiftScopeListMeasure) -> SiftMeasMaskC {
     // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
     let lm = unsafe { &*m };
     let ne = usize::from(lm.nenums).min(LIST_ENUM_MAX);

@@ -84,7 +84,7 @@ pub(super) unsafe fn pack_day_table(
                 + pm_buf.len() as u64;
             let st = if kp_cost < pm_cost {
                 // SAFETY: reads write offset.
-                kp_entry.off = unsafe { sift_f2a_write_len(out) } - base;
+                kp_entry.off = unsafe { sift_f2a_write_len(out.cast()) } - base;
                 // SAFETY: writes key-packed bytes.
                 let mut wst = unsafe {
                     sift_f2a_scope_write(out, kp_si.data.cast::<c_void>(), kp_si.len as u64, err)
@@ -96,7 +96,7 @@ pub(super) unsafe fn pack_day_table(
                 wst
             } else {
                 // SAFETY: reads write offset.
-                let at = unsafe { sift_f2a_write_len(out) } - base;
+                let at = unsafe { sift_f2a_write_len(out.cast()) } - base;
                 let mut wst = if !pm_buf.is_empty() {
                     // SAFETY: writes per-month buffer.
                     unsafe { crate::f2::cube::write_bytes_st(out, &pm_buf, err) }
@@ -127,7 +127,7 @@ pub(super) unsafe fn pack_day_table(
         // SAFETY: finds contiguous day range for one month.
         let (mid, j) = unsafe { month_run_end(dtr, i) };
         // SAFETY: reads write offset.
-        let at = unsafe { sift_f2a_write_len(out) } - base;
+        let at = unsafe { sift_f2a_write_len(out.cast()) } - base;
         let mut buf = Vec::new();
         let mut e = SiftScopeDayBlockEntryC::default();
         crate::try_status!(dayblock_pack_month_vec(
@@ -201,10 +201,15 @@ pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
         let mut excl: *const c_void = ptr::null();
         // SAFETY: queries sections from `rr.from`.
         unsafe {
-            sift_f2a_meta_dayblock_emit_secs(rr.from, &mut l2_year, &mut dayblocks, &mut excl)
+            sift_f2a_meta_dayblock_emit_secs(
+                rr.from.cast(),
+                &mut l2_year,
+                &mut dayblocks,
+                &mut excl,
+            )
         };
         // SAFETY: `dayblocks` is valid.
-        if unsafe { sift_f2a_section_len(dayblocks) } == 0 {
+        if unsafe { sift_f2a_section_len(dayblocks.cast()) } == 0 {
             return SiftStatus::Ok;
         }
         let mut cnt = 0u32;

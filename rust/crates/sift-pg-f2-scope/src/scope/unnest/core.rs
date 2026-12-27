@@ -274,21 +274,21 @@ pub fn sift_rs_xtest_new(ntests: i32) -> *mut c_void {
 
 /// # Safety
 /// `ptr` must be null or returned by `sift_rs_xtest_new`.
-pub unsafe fn sift_rs_xtest_drop(ptr: *mut c_void) {
+pub unsafe fn sift_rs_xtest_drop(ptr: *mut XTestEngine) {
     if !ptr.is_null() {
         // SAFETY: `ptr` came from `Box::into_raw`.
-        drop(unsafe { Box::from_raw(ptr.cast::<XTestEngine>()) });
+        drop(unsafe { Box::from_raw(ptr) });
     }
 }
 
 /// # Safety
 /// `ptr` must be a valid `XTestEngine`.
-pub unsafe fn sift_rs_xtest_item_begin(ptr: *mut c_void, k: i32, stream: i32, nparts: i32) {
+pub unsafe fn sift_rs_xtest_item_begin(ptr: *mut XTestEngine, k: i32, stream: i32, nparts: i32) {
     if ptr.is_null() || k < 0 || stream < 0 || nparts <= 0 {
         return;
     }
     // SAFETY: `ptr` is a valid `XTestEngine`.
-    let eng = unsafe { &mut *ptr.cast::<XTestEngine>() };
+    let eng = unsafe { &mut *ptr };
     let ku = k as usize;
     if ku >= eng.items.len() {
         return;
@@ -303,7 +303,7 @@ pub unsafe fn sift_rs_xtest_item_begin(ptr: *mut c_void, k: i32, stream: i32, np
 /// `ptr` must be a valid `XTestEngine`; `str_val` must hold `str_len` bytes when `is_text && str_len > 0`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_xtest_add_conj(
-    ptr: *mut c_void,
+    ptr: *mut XTestEngine,
     k: i32,
     part_idx: i32,
     vcol: i32,
@@ -318,7 +318,7 @@ pub unsafe fn sift_rs_xtest_add_conj(
         return;
     }
     // SAFETY: `ptr` is a valid `XTestEngine`.
-    let eng = unsafe { &mut *ptr.cast::<XTestEngine>() };
+    let eng = unsafe { &mut *ptr };
     let ku = k as usize;
     let pu = part_idx as usize;
     if ku >= eng.items.len() || pu >= eng.items[ku].parts.len() {
@@ -346,12 +346,12 @@ pub unsafe fn sift_rs_xtest_add_conj(
 
 /// # Safety
 /// `ptr` must be a valid `XTestEngine`.
-pub unsafe fn sift_rs_xtest_item_commit(ptr: *mut c_void, k: i32, active: bool) {
+pub unsafe fn sift_rs_xtest_item_commit(ptr: *mut XTestEngine, k: i32, active: bool) {
     if ptr.is_null() || k < 0 {
         return;
     }
     // SAFETY: `ptr` is a valid `XTestEngine`.
-    let eng = unsafe { &mut *ptr.cast::<XTestEngine>() };
+    let eng = unsafe { &mut *ptr };
     let ku = k as usize;
     if ku >= eng.items.len() {
         return;
@@ -367,12 +367,12 @@ pub unsafe fn sift_rs_xtest_item_commit(ptr: *mut c_void, k: i32, active: bool) 
 
 /// # Safety
 /// `ptr` must be a valid `XTestEngine`.
-pub unsafe fn sift_rs_xtest_nactive(ptr: *const c_void) -> i32 {
+pub unsafe fn sift_rs_xtest_nactive(ptr: *const XTestEngine) -> i32 {
     if ptr.is_null() {
         return 0;
     }
     // SAFETY: `ptr` is a valid `XTestEngine`.
-    unsafe { (*ptr.cast::<XTestEngine>()).nactive as i32 }
+    unsafe { (*ptr).nactive as i32 }
 }
 
 unsafe fn eval_conj_chunk_ffi(
@@ -454,7 +454,7 @@ unsafe fn eval_conj_chunk_ffi(
 /// All pointers must be valid for their declared sizes.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_xtest_eval_item(
-    ptr: *mut c_void,
+    ptr: *mut XTestEngine,
     k: i32,
     ev: *const CSiftVec,
     nev: i32,
@@ -478,7 +478,7 @@ pub unsafe fn sift_rs_xtest_eval_item(
         return false;
     }
     // SAFETY: `ptr` is a valid `XTestEngine`.
-    let eng = unsafe { &mut *ptr.cast::<XTestEngine>() };
+    let eng = unsafe { &mut *ptr };
     let ku = k as usize;
     if ku >= eng.items.len() || !eng.items[ku].active {
         return false;

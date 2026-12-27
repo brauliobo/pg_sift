@@ -62,14 +62,7 @@ pub(crate) unsafe fn sift_scope_build_seed_strs(
     };
 }
 
-/// Direct C-ABI entrypoint `sift_scope_build_set_list_cube`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
-pub(crate) unsafe fn sift_scope_build_set_list_cube(b: *mut c_void, data: *const c_char, len: u64) {
-    // SAFETY: delegates directly to `build::sift_rs_f2a_scope_build_set_list_cube`.
-    unsafe { crate::f2::cube::build::sift_rs_f2a_scope_build_set_list_cube(b, data, len) }
-}
+pub(crate) use crate::f2::cube::build::sift_rs_f2a_scope_build_set_list_cube as sift_scope_build_set_list_cube;
 
 /// Direct C-ABI entrypoint `sift_scope_build_try_preagg_part`.
 ///
@@ -481,6 +474,8 @@ pub unsafe extern "C" fn sift_scpool_init(
 pub unsafe extern "C" fn sift_scpool_read(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     // SAFETY: delegates via `rs_void` to `pool::sort::sift_rs_f2a_scpool_read`.
     unsafe {
-        rs_void(|eb| crate::f2::cube::pool::sort::sift_rs_f2a_scpool_read(arg, off, len, dst, eb))
+        rs_void(|eb| {
+            crate::f2::cube::pool::sort::sift_rs_f2a_scpool_read(arg.cast(), off, len, dst, eb)
+        })
     };
 }

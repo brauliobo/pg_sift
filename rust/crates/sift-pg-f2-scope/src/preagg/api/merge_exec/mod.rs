@@ -49,7 +49,6 @@ use crate::shared::CPartIn;
 use crate::shared::CPreaggPart;
 use crate::shared::CSecInput;
 use crate::shared::CSiftCompactLineageView;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::corr::{SiftPreaggCorrFilterC, sift_preagg_apply_corrections};
 use super::super::derived_abi::{SiftDerivedBuildPrefix, SiftDerivedRecord, SiftDerivedSourcePart};
@@ -312,7 +311,7 @@ unsafe fn extend_dicts_with_corrs(
             }
         }
         let mut ok = false;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_scan_corr_missing_dicts(
                 (*corrs).corrs.cast(),
                 (*corrs).ncorrs,
@@ -324,7 +323,6 @@ unsafe fn extend_dicts_with_corrs(
                 corr_intern_cb,
                 (&raw mut ctx).cast(),
                 &mut ok,
-                eb,
             )
         });
         sift_host_free(is_dict.cast());
@@ -348,8 +346,8 @@ unsafe fn extend_dicts_with_corrs(
             let new_d = *ctx.new_dicts.add(ul);
             let remap = host_alloc_bytes(((*old_d).n.max(1) as usize) * size_of::<u32>(), false)
                 .cast::<u32>();
-            pg_rs_call(ptr::null_mut(), |eb| {
-                sift_rs_preagg_build_dict_remap(old_d, new_d, remap, &mut ok, eb)
+            crate::pg_result(ptr::null_mut(), || {
+                sift_rs_preagg_build_dict_remap(old_d, new_d, remap, &mut ok)
             });
             if !ok {
                 return false;
@@ -367,7 +365,7 @@ unsafe fn extend_dicts_with_corrs(
                     let composed =
                         host_alloc_bytes(((*sd).n.max(1) as usize) * size_of::<u32>(), false)
                             .cast::<u32>();
-                    pg_rs_call(ptr::null_mut(), |eb| {
+                    crate::pg_result(ptr::null_mut(), || {
                         sift_rs_preagg_compose_dict_remap(
                             *slot,
                             (*sd).n,
@@ -375,7 +373,6 @@ unsafe fn extend_dicts_with_corrs(
                             (*old_d).n,
                             composed,
                             &mut ok,
-                            eb,
                         )
                     });
                     if !ok {

@@ -29,7 +29,7 @@ pub(super) unsafe fn sbld_pcontrib_info(b: *mut c_void) -> SbldPcontribInfo {
     // SAFETY: reads `SiftScopeBuild` pcontrib state.
     unsafe {
         sift_f2a_sbld_pcontrib_info(
-            b,
+            b.cast(),
             &mut info.track,
             &mut info.has_part_ids,
             &mut info.l1_full_shape,
@@ -252,7 +252,7 @@ pub unsafe fn sift_rs_f2a_sbld_part_switch(
         return SiftStatus::Ok;
     }
     // SAFETY: marks `b->multi_part_ids = true`.
-    unsafe { sift_f2a_sbld_pcontrib_set_ready(b, true, false, false) };
+    unsafe { sift_f2a_sbld_pcontrib_set_ready(b.cast(), true, false, false) };
     // SAFETY: flushes open L1 node.
     crate::try_status!(unsafe { sift_rs_f2a_sbld_flush_l1(b, k, false, err) });
     // SAFETY: flushes partition contribution for old partition.
@@ -336,7 +336,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
         sift_rs_f2a_pcontrib_read_hdr(pcw_sec.cast::<c_void>(), pcw_hdr, &mut ready, err)
     });
     // SAFETY: updates `b->pcw_ready`.
-    unsafe { sift_f2a_sbld_pcontrib_set_ready(b, false, true, ready) };
+    unsafe { sift_f2a_sbld_pcontrib_set_ready(b.cast(), false, true, ready) };
     if ready {
         // SAFETY: checks `temp_file_limit`.
         let plim = if unsafe { sift_f2a_temp_file_limit() } == 0 {
@@ -372,7 +372,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
     // SAFETY: reads merge job metadata.
     crate::try_status!(unsafe {
         sift_f2a_merge_job_pcontrib_info(
-            job,
+            job.cast(),
             &mut nsrc,
             &mut metas,
             &mut shape,
@@ -528,7 +528,7 @@ pub unsafe fn sift_refresh_all_parts_dirty(job: *const c_void) -> bool {
         // SAFETY: reads refresh job partition fields.
         unsafe {
             sift_f2a_refresh_job_dirty_parts_info(
-                job,
+                job.cast(),
                 parts,
                 part_ids,
                 nparts,
@@ -647,7 +647,7 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
         let mut shape = SiftScopeShapeC::default();
         let mut sflags = 0u32;
         // SAFETY: reads `spec->shape`.
-        unsafe { sift_f2a_spec_join_info(spec, &mut shape, &mut sflags) };
+        unsafe { sift_f2a_spec_join_info(spec.cast(), &mut shape, &mut sflags) };
         let mut kc: *mut SiftScopeCubeAccC = ptr::null_mut();
         let mut km: *mut SiftScopeMonthTableC = ptr::null_mut();
         let mut kd: *mut SiftScopeDayTableC = ptr::null_mut();

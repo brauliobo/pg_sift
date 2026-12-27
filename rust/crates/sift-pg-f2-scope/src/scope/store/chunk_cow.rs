@@ -64,9 +64,7 @@ pub(crate) use super::cow_rt::{
     sift_f2b_hook_cow_root_close_cx, sift_f2b_hook_cow_root_open_dir,
     sift_f2b_hook_cow_same_payload, sift_f2b_hook_cow_stats_add,
 };
-use super::cow_rt::{
-    sift_f2b_hook_cow_open_raw, sift_f2b_hook_cow_reader_read, sift_f2b_phase_visit_cow_span_index,
-};
+use super::cow_rt::{sift_f2b_hook_cow_open_raw, sift_f2b_phase_visit_cow_span_index};
 use super::pg_leaf::sift_pg_seg_corrupt as sift_f2b_hook_cow_seg_corrupt;
 pub(crate) use super::pg_leaf::{
     sift_f2b_hook_ctree_cow_ptr, sift_f2b_hook_scope_write, sift_f2b_hook_write_meta,
@@ -193,7 +191,15 @@ unsafe fn cow_open_raw(
         // SAFETY: guarded PG section lookup & read inside `SIFT_HOST_TRY`.
         unsafe {
             sift_f2b_hook_cow_open_raw(
-                rel, root, data_sec, &mut g, &mut blk, &mut dlen, &mut slen, &mut p, eb,
+                rel,
+                root,
+                data_sec.cast(),
+                &mut g,
+                &mut blk,
+                &mut dlen,
+                &mut slen,
+                &mut p,
+                eb,
             )
         }
     })?;
@@ -392,82 +398,62 @@ pub(crate) unsafe fn sift_rs_f2b_cow_copy_spans(
     nspans_p: *mut u32,
     cap_p: *mut u32,
     borrowed_total: *mut u64,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: pure range check on `prior`.
-        if !unsafe { sift_scope_cow_has_range(prior, old_off, len, tag) } {
-            // SAFETY: `ok_out` is writable.
-            unsafe { *ok_out = false };
-            return Ok(());
-        }
-        // SAFETY: `prior` is valid and non-null.
-        let pspans = unsafe { cow_spans(prior) };
-        let mut pos = old_off;
-        let mut i = span_index(pspans, old_off);
-        while pos < old_off + len {
-            let mut s = pspans[i];
-            i += 1;
-            // SAFETY: caller pointers are valid.
-            let (nspans, cap) = unsafe { (&mut *nspans_p, &mut *cap_p) };
-            if *nspans == *cap {
-                let ncap = (*cap).saturating_mul(2).max(16).max(*nspans + 1);
-                // SAFETY: grows PG buffers inside `mcxt` via `host_grow_buf`.
-                unsafe {
-                    let mut sp_raw = (*spans_p).cast::<u8>();
-                    let mut sp_cap = (*cap as usize) * size_of::<CScopeCowSpan>();
-                    let mut br_raw = (*borrowed_p).cast::<u8>();
-                    let mut br_cap = (*cap as usize) * size_of::<u64>();
-                    super::host_grow_buf(
-                        mcxt.cast::<HostMemCtx>(),
-                        &mut sp_raw,
-                        &mut sp_cap,
-                        (ncap as usize) * size_of::<CScopeCowSpan>(),
-                    )?;
-                    *spans_p = sp_raw.cast::<CScopeCowSpan>();
-                    super::host_grow_buf(
-                        mcxt.cast::<HostMemCtx>(),
-                        &mut br_raw,
-                        &mut br_cap,
-                        (ncap as usize) * size_of::<u64>(),
-                    )?;
-                    *borrowed_p = br_raw.cast::<u64>();
-                }
-                *cap = ncap;
-            }
-            s.off = new_off + (s.off - old_off);
-            // SAFETY: updates caller arrays and counters within capacity.
-            unsafe {
-                *borrowed_total += s.len;
-                *(*spans_p).add(*nspans as usize) = s;
-                *(*borrowed_p).add(*nspans as usize) = *borrowed_total;
-                *nspans += 1;
-            }
-            pos += s.len;
-        }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: pure range check on `prior`.
+    if !unsafe { sift_scope_cow_has_range(prior, old_off, len, tag) } {
         // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = true };
-        Ok(())
-    })
+        unsafe { *ok_out = false };
+        return Ok(());
+    }
+    // SAFETY: `prior` is valid and non-null.
+    let pspans = unsafe { cow_spans(prior) };
+    let mut pos = old_off;
+    let mut i = span_index(pspans, old_off);
+    while pos < old_off + len {
+        let mut s = pspans[i];
+        i += 1;
+        // SAFETY: caller pointers are valid.
+        let (nspans, cap) = unsafe { (&mut *nspans_p, &mut *cap_p) };
+        if *nspans == *cap {
+            let ncap = (*cap).saturating_mul(2).max(16).max(*nspans + 1);
+            // SAFETY: grows PG buffers inside `mcxt` via `host_grow_buf`.
+            unsafe {
+                let mut sp_raw = (*spans_p).cast::<u8>();
+                let mut sp_cap = (*cap as usize) * size_of::<CScopeCowSpan>();
+                let mut br_raw = (*borrowed_p).cast::<u8>();
+                let mut br_cap = (*cap as usize) * size_of::<u64>();
+                super::host_grow_buf(
+                    mcxt,
+                    &mut sp_raw,
+                    &mut sp_cap,
+                    (ncap as usize) * size_of::<CScopeCowSpan>(),
+                )?;
+                *spans_p = sp_raw.cast::<CScopeCowSpan>();
+                super::host_grow_buf(
+                    mcxt,
+                    &mut br_raw,
+                    &mut br_cap,
+                    (ncap as usize) * size_of::<u64>(),
+                )?;
+                *borrowed_p = br_raw.cast::<u64>();
+            }
+            *cap = ncap;
+        }
+        s.off = new_off + (s.off - old_off);
+        // SAFETY: updates caller arrays and counters within capacity.
+        unsafe {
+            *borrowed_total += s.len;
+            *(*spans_p).add(*nspans as usize) = s;
+            *(*borrowed_p).add(*nspans as usize) = *borrowed_total;
+            *nspans += 1;
+        }
+        pos += s.len;
+    }
+    // SAFETY: `ok_out` is writable.
+    unsafe { *ok_out = true };
+    Ok(())
 }
 
-/// Replaces `sift_scope_cow_read` (`src/col/f2/scope/chunk_cow.c`).
-///
-/// # Safety
-/// `r`, `dst`, and `err` must be valid.
-pub(crate) unsafe fn sift_rs_f2b_cow_read(
-    r: *mut c_void,
-    off: u64,
-    len: u64,
-    dst: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded COW read inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_cow_reader_read(r, off, len, dst, eb) }
-        })
-    })
-}
+pub(crate) use super::cow_rt::sift_f2b_hook_cow_reader_read as sift_rs_f2b_cow_read;

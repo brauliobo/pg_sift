@@ -8,15 +8,9 @@ unsafe fn l0_read_checked_batch(
 ) -> Result<u32, SiftStatus> {
     let mut take = 0u32;
     // SAFETY: reads batch of L0 entries.
-    let st = unsafe { l0_read_batch(emr, pos, batch, &mut take, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe { l0_read_batch(emr, pos, batch, &mut take, err) })?;
     // SAFETY: checks interrupts.
-    let st = unsafe { sift_host_check_interrupts(err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe { sift_host_check_interrupts(err) })?;
     Ok(take)
 }
 
@@ -129,7 +123,7 @@ pub unsafe fn sift_rs_f2a_scope_stream_range(
 /// # Safety
 /// `out` must be valid; either `p` or `section` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_emit_block(
+pub(crate) unsafe fn sift_rs_f2a_emit_block(
     out: *mut SiftScopeWriteC,
     p: *const c_char,
     section: *const SiftScopeSectionC,
@@ -576,7 +570,12 @@ pub unsafe fn sift_emit_parts(
         let mut _has_owners = false;
         // SAFETY: reads part source metadata.
         unsafe {
-            sift_f2a_part_source_info(source, &mut src_nparts, &mut src_max_gen, &mut _has_owners)
+            sift_f2a_part_source_info(
+                source.cast(),
+                &mut src_nparts,
+                &mut src_max_gen,
+                &mut _has_owners,
+            )
         };
         emr.hdr.nparts = src_nparts;
         emr.hdr.max_part_gen = src_max_gen;
@@ -598,7 +597,7 @@ pub unsafe fn sift_emit_parts(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_emit_l1_node(
+pub(crate) unsafe fn sift_rs_f2a_emit_l1_node(
     out: *mut SiftScopeWriteC,
     l1_start: u64,
     node_id: u32,

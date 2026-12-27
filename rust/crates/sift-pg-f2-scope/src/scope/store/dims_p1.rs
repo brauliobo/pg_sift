@@ -7,10 +7,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::{size_of, size_of_val};
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use super::{host_palloc, host_pfree};
-use crate::ffi_guard;
 
 use crate::f2::scope::common::{SIFT_SCOPE_DIM_GROUPS, SIFT_SCOPE_DIMS_CAP};
 const SIFT_F2S_DIM_STR_MAX: u32 = 63;
@@ -92,10 +89,9 @@ const _: () = assert!(size_of::<CSiftDimCand>() == 248);
 const _: () = assert!(size_of::<CSiftScopeDimPlan>() == 32);
 
 use super::dims_lin_rt::{
-    sift_f2b_hook_cdict_find, sift_f2b_hook_cdict_intern, sift_f2b_hook_dim_plan_read_fs,
-    sift_f2b_hook_dim_plan_write_fs, sift_f2b_hook_dim_repalloc, sift_f2b_hook_dims_cfg_explicit,
-    sift_f2b_hook_dims_finalize_apply, sift_f2b_hook_dims_flag_invariant,
-    sift_f2b_hook_dims_from_p1_run, sift_f2b_hook_dims_hold_run, sift_f2b_hook_dims_layout_run,
+    sift_f2b_hook_cdict_find, sift_f2b_hook_cdict_intern, sift_f2b_hook_dim_repalloc,
+    sift_f2b_hook_dims_cfg_explicit, sift_f2b_hook_dims_finalize_apply,
+    sift_f2b_hook_dims_flag_invariant,
 };
 
 use super::build_rt::sift_f2s_build_mem;
@@ -370,78 +366,41 @@ pub(crate) unsafe fn sift_rs_f2b_dim_plan_unpack(
     lens: *const u32,
     data: *mut c_char,
     plan: *mut CSiftScopeDimPlan,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let nu = n as usize;
-        let dict_str = if nu > 0 {
-            host_palloc(nu * size_of::<*mut c_char>(), false)? as *mut *mut c_char
-        } else {
-            ptr::null_mut()
-        };
-        let dict_len = if nu > 0 {
-            host_palloc(nu * size_of::<u32>(), false)? as *mut u32
-        } else {
-            ptr::null_mut()
-        };
-        let mut off = 0usize;
-        for k in 0..nu {
-            // SAFETY: `k < nu`.
-            let l = unsafe { *lens.add(k) };
-            // SAFETY: writes unpacked pointers and lengths.
-            unsafe {
-                *dict_len.add(k) = l;
-                *dict_str.add(k) = data.add(off);
-            }
-            off += l as usize;
-        }
-        // SAFETY: writes `plan`.
+) -> Result<(), sift_host::SiftError> {
+    let nu = n as usize;
+    let dict_str = if nu > 0 {
+        host_palloc(nu * size_of::<*mut c_char>(), false)? as *mut *mut c_char
+    } else {
+        ptr::null_mut()
+    };
+    let dict_len = if nu > 0 {
+        host_palloc(nu * size_of::<u32>(), false)? as *mut u32
+    } else {
+        ptr::null_mut()
+    };
+    let mut off = 0usize;
+    for k in 0..nu {
+        // SAFETY: `k < nu`.
+        let l = unsafe { *lens.add(k) };
+        // SAFETY: writes unpacked pointers and lengths.
         unsafe {
-            (*plan).ndict = n;
-            (*plan).dict_str = dict_str;
-            (*plan).dict_len = dict_len;
+            *dict_len.add(k) = l;
+            *dict_str.add(k) = data.add(off);
         }
-        Ok(())
-    })
+        off += l as usize;
+    }
+    // SAFETY: writes `plan`.
+    unsafe {
+        (*plan).ndict = n;
+        (*plan).dict_str = dict_str;
+        (*plan).dict_len = dict_len;
+    }
+    Ok(())
 }
 
-/// Replaces `sift_f2s_dim_plan_write_fs` (`src/col/f2/scope/dims_p1.c`).
-///
-/// # Safety
-/// All pointers must be valid.
-pub(crate) unsafe fn sift_rs_f2b_dim_plan_write_fs(
-    fs: *mut c_void,
-    name: *const c_char,
-    plan: *const CSiftScopeDimPlan,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: writes plan to `FileSet` via `BufFile`.
-            unsafe { sift_f2b_hook_dim_plan_write_fs(fs, name, plan, eb) }
-        })
-    })
-}
+pub(crate) use super::dims_lin_rt::sift_f2b_hook_dim_plan_write_fs as sift_rs_f2b_dim_plan_write_fs;
 
-/// Replaces `sift_f2s_dim_plan_read_fs` (`src/col/f2/scope/dims_p1.c`).
-///
-/// # Safety
-/// All pointers must be valid.
-pub(crate) unsafe fn sift_rs_f2b_dim_plan_read_fs(
-    fs: *mut c_void,
-    name: *const c_char,
-    n: u32,
-    dbytes: usize,
-    plan: *mut CSiftScopeDimPlan,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads plan from `FileSet` via `BufFile`.
-            unsafe { sift_f2b_hook_dim_plan_read_fs(fs, name, n, dbytes, plan, eb) }
-        })
-    })
-}
+pub(crate) use super::dims_lin_rt::sift_f2b_hook_dim_plan_read_fs as sift_rs_f2b_dim_plan_read_fs;
 
 /// Replaces `sift_f2s_dims_finalize` (`src/col/f2/scope/dims_p1.c`).
 ///
@@ -455,241 +414,180 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
     spec: *mut c_void,
     plan: *mut CSiftScopeDimPlan,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: checks `cfg->explicit_dims`.
-        let explicit = unsafe { sift_f2b_hook_dims_cfg_explicit(cfg) };
-        if !explicit && nraw > 1 {
-            // SAFETY: `raw` has `nraw` valid entries.
-            let sl = unsafe { slice::from_raw_parts_mut(raw, nraw as usize) };
-            sl.sort_by_key(|c| (c.card, c.desc.kind, c.desc.leaf));
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: checks `cfg->explicit_dims`.
+    let explicit = unsafe { sift_f2b_hook_dims_cfg_explicit(cfg.cast()) };
+    if !explicit && nraw > 1 {
+        // SAFETY: `raw` has `nraw` valid entries.
+        let sl = unsafe { slice::from_raw_parts_mut(raw, nraw as usize) };
+        sl.sort_by_key(|c| (c.card, c.desc.kind, c.desc.leaf));
+    }
+    let mut cands: Vec<CSiftDimCand> = Vec::with_capacity(SIFT_SCOPE_DIMS_CAP);
+    let mut total_cells = 0u32;
+    for i in 0..(nraw as usize) {
+        if cands.len() >= SIFT_SCOPE_DIMS_CAP {
+            break;
         }
-        let mut cands: Vec<CSiftDimCand> = Vec::with_capacity(SIFT_SCOPE_DIMS_CAP);
-        let mut total_cells = 0u32;
-        for i in 0..(nraw as usize) {
-            if cands.len() >= SIFT_SCOPE_DIMS_CAP {
-                break;
+        // SAFETY: `i < nraw`.
+        let c = unsafe { *raw.add(i) };
+        if c.desc.wide_dict != 0 || total_cells + c.card <= SIFT_F2S_DIM_CELL_BUDGET {
+            if c.desc.wide_dict == 0 {
+                total_cells += c.card;
             }
-            // SAFETY: `i < nraw`.
-            let c = unsafe { *raw.add(i) };
-            if c.desc.wide_dict != 0 || total_cells + c.card <= SIFT_F2S_DIM_CELL_BUDGET {
-                if c.desc.wide_dict == 0 {
-                    total_cells += c.card;
-                }
-                cands.push(c);
-            }
+            cands.push(c);
         }
-        // SAFETY: reads dict budget.
-        let budget = unsafe { sift_f2s_dim_dict_budget(cfg) };
-        let max_items = (SIFT_SCOPE_DIMS_CAP as u32) * SIFT_SCOPE_DIM_GROUPS;
-        let mut uniq: std::collections::HashSet<Vec<u8>> = std::collections::HashSet::new();
-        let mut all_strs: Vec<Vec<u8>> = Vec::new();
-        let mut used_bytes = 0usize;
-        for c in &cands {
-            let mut add_str = |bs: &[u8]| -> bool {
-                if uniq.contains(bs) {
-                    return true;
+    }
+    // SAFETY: reads dict budget.
+    let budget = unsafe { sift_f2s_dim_dict_budget(cfg) };
+    let max_items = (SIFT_SCOPE_DIMS_CAP as u32) * SIFT_SCOPE_DIM_GROUPS;
+    let mut uniq: std::collections::HashSet<Vec<u8>> = std::collections::HashSet::new();
+    let mut all_strs: Vec<Vec<u8>> = Vec::new();
+    let mut used_bytes = 0usize;
+    for c in &cands {
+        let mut add_str = |bs: &[u8]| -> bool {
+            if uniq.contains(bs) {
+                return true;
+            }
+            if all_strs.len() as u32 >= max_items
+                || (budget > 0 && used_bytes + bs.len() + 1 > budget)
+                || (!bs.is_empty() && core::str::from_utf8(bs).is_err())
+            {
+                return false;
+            }
+            used_bytes += bs.len() + 1;
+            uniq.insert(bs.to_vec());
+            all_strs.push(bs.to_vec());
+            true
+        };
+        if c.desc.kind == SIFT_SDIM_DICT {
+            for k in 0..(c.ndict as usize) {
+                // SAFETY: `k < c.ndict`.
+                let it = unsafe { &*c.dict.add(k) };
+                if it.len > SIFT_F2S_DIM_STR_MAX {
+                    // SAFETY: writes output.
+                    unsafe { *ok_out = false };
+                    return Ok(());
                 }
-                if all_strs.len() as u32 >= max_items
-                    || (budget > 0 && used_bytes + bs.len() + 1 > budget)
-                    || (!bs.is_empty() && core::str::from_utf8(bs).is_err())
-                {
-                    return false;
+                // SAFETY: item bytes valid.
+                if !add_str(unsafe { item_bytes(it) }) {
+                    // SAFETY: writes output.
+                    unsafe { *ok_out = false };
+                    return Ok(());
                 }
-                used_bytes += bs.len() + 1;
-                uniq.insert(bs.to_vec());
-                all_strs.push(bs.to_vec());
-                true
-            };
-            if c.desc.kind == SIFT_SDIM_DICT {
-                for k in 0..(c.ndict as usize) {
-                    // SAFETY: `k < c.ndict`.
-                    let it = unsafe { &*c.dict.add(k) };
-                    if it.len > SIFT_F2S_DIM_STR_MAX {
-                        // SAFETY: writes output.
-                        unsafe { *ok_out = false };
-                        return Ok(());
-                    }
-                    // SAFETY: item bytes valid.
-                    if !add_str(unsafe { item_bytes(it) }) {
-                        // SAFETY: writes output.
-                        unsafe { *ok_out = false };
-                        return Ok(());
-                    }
+            }
+        } else if c.desc.kind == SIFT_SDIM_ARR_FLAGS {
+            for b in 0..(c.nflags as usize) {
+                let len = c.flag_len[b];
+                if len > SIFT_F2S_DIM_STR_MAX {
+                    // SAFETY: writes output.
+                    unsafe { *ok_out = false };
+                    return Ok(());
                 }
-            } else if c.desc.kind == SIFT_SDIM_ARR_FLAGS {
-                for b in 0..(c.nflags as usize) {
-                    let len = c.flag_len[b];
-                    if len > SIFT_F2S_DIM_STR_MAX {
-                        // SAFETY: writes output.
-                        unsafe { *ok_out = false };
-                        return Ok(());
-                    }
-                    if !add_str(&c.flag_str[b][..(len as usize)]) {
-                        // SAFETY: writes output.
-                        unsafe { *ok_out = false };
-                        return Ok(());
-                    }
+                if !add_str(&c.flag_str[b][..(len as usize)]) {
+                    // SAFETY: writes output.
+                    unsafe { *ok_out = false };
+                    return Ok(());
                 }
             }
         }
-        all_strs.sort_unstable();
-        if !all_strs.is_empty() {
-            let dict_str =
-                host_palloc(all_strs.len() * size_of::<*mut c_char>(), false)? as *mut *mut c_char;
-            let dict_len = host_palloc(all_strs.len() * size_of::<u32>(), false)? as *mut u32;
-            for (k, s) in all_strs.iter().enumerate() {
-                let cp = host_palloc(s.len() + 1, false)? as *mut u8;
-                if !s.is_empty() {
-                    // SAFETY: copies string bytes.
-                    unsafe { ptr::copy_nonoverlapping(s.as_ptr(), cp, s.len()) };
-                }
-                // SAFETY: NUL terminates and stores pointer/len.
-                unsafe {
-                    *cp.add(s.len()) = 0;
-                    *dict_str.add(k) = cp as *mut c_char;
-                    *dict_len.add(k) = s.len() as u32;
-                }
+    }
+    all_strs.sort_unstable();
+    if !all_strs.is_empty() {
+        let dict_str =
+            host_palloc(all_strs.len() * size_of::<*mut c_char>(), false)? as *mut *mut c_char;
+        let dict_len = host_palloc(all_strs.len() * size_of::<u32>(), false)? as *mut u32;
+        for (k, s) in all_strs.iter().enumerate() {
+            let cp = host_palloc(s.len() + 1, false)? as *mut u8;
+            if !s.is_empty() {
+                // SAFETY: copies string bytes.
+                unsafe { ptr::copy_nonoverlapping(s.as_ptr(), cp, s.len()) };
             }
-            // SAFETY: writes canonical dictionary onto `plan`.
+            // SAFETY: NUL terminates and stores pointer/len.
             unsafe {
-                (*plan).dict_str = dict_str;
-                (*plan).dict_len = dict_len;
-                (*plan).ndict = all_strs.len() as u32;
+                *cp.add(s.len()) = 0;
+                *dict_str.add(k) = cp as *mut c_char;
+                *dict_len.add(k) = s.len() as u32;
             }
         }
-        for c in &mut cands {
-            if c.desc.kind == SIFT_SDIM_ARR_FLAGS {
-                for b in 0..(c.nflags as usize) {
-                    // SAFETY: looks up flag string in canonical dictionary.
-                    let code = unsafe {
-                        sift_f2s_plan_dict_find(
-                            plan,
-                            c.flag_str[b].as_ptr() as *const c_char,
-                            c.flag_len[b],
-                        )
-                    };
-                    if code < 0 {
-                        return crate::guard::host_try(|eb| {
-                            // SAFETY: raises `SIFT_INVARIANT`.
-                            unsafe { sift_f2b_hook_dims_flag_invariant(eb) }
-                        });
-                    }
-                    c.desc.flag_codes[b] = code as u32;
-                }
-            }
-        }
-        let mut rcands: Vec<(i32, u32, u8, u8)> = Vec::new();
-        for a in 0..cands.len() {
-            for b in (a + 1)..cands.len() {
-                let prod = u64::from(cands[a].card) * u64::from(cands[b].card);
-                if cands[a].desc.wide_dict == 0
-                    && cands[b].desc.wide_dict == 0
-                    && prod <= SIFT_F2S_ROLLUP_MAX_PROD
-                {
-                    rcands.push((
-                        rollup_pair_score(cands[a].desc.kind, cands[b].desc.kind),
-                        prod as u32,
-                        a as u8,
-                        b as u8,
-                    ));
-                }
-            }
-        }
-        rcands.sort_unstable_by(|x, y| {
-            y.0.cmp(&x.0)
-                .then_with(|| x.1.cmp(&y.1))
-                .then_with(|| x.2.cmp(&y.2))
-                .then_with(|| x.3.cmp(&y.3))
-        });
-        let mut rollups: Vec<[u8; 2]> = Vec::new();
-        for &(_, prod, a, b) in &rcands {
-            if rollups.len() >= SIFT_F2S_AUTO_ROLLUPS_CAP {
-                break;
-            }
-            if total_cells + prod <= SIFT_F2S_CUBE_CELL_BUDGET {
-                rollups.push([a, b]);
-                total_cells += prod;
-            }
-        }
-        // SAFETY: copies finalized dims and rollups onto `cfg` and `spec`.
+        // SAFETY: writes canonical dictionary onto `plan`.
         unsafe {
-            sift_f2b_hook_dims_finalize_apply(
-                cfg,
-                spec,
-                cands.as_ptr(),
-                cands.len() as u32,
-                rollups.as_ptr(),
-                rollups.len() as u32,
-            );
-            *ok_out = true;
+            (*plan).dict_str = dict_str;
+            (*plan).dict_len = dict_len;
+            (*plan).ndict = all_strs.len() as u32;
         }
-        let _ = host_pfree;
-        Ok(())
-    })
-}
-
-/// Replaces `sift_f2s_dims_from_p1` (`src/col/f2/scope/dims_p1.c`).
-///
-/// # Safety
-/// All pointers must be valid.
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f2b_dims_from_p1(
-    store: *const c_void,
-    codecs: *const c_void,
-    cfg: *mut c_void,
-    excl_leaf: i32,
-    spec: *mut c_void,
-    plan: *mut CSiftScopeDimPlan,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: runs Phase-1 dim inference inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_f2b_hook_dims_from_p1_run(
-                    store, codecs, cfg, excl_leaf, spec, plan, ok_out, eb,
-                )
+    }
+    for c in &mut cands {
+        if c.desc.kind == SIFT_SDIM_ARR_FLAGS {
+            for b in 0..(c.nflags as usize) {
+                // SAFETY: looks up flag string in canonical dictionary.
+                let code = unsafe {
+                    sift_f2s_plan_dict_find(
+                        plan,
+                        c.flag_str[b].as_ptr() as *const c_char,
+                        c.flag_len[b],
+                    )
+                };
+                if code < 0 {
+                    return crate::guard::host_try(|eb| {
+                        // SAFETY: raises `SIFT_INVARIANT`.
+                        unsafe { sift_f2b_hook_dims_flag_invariant(eb) }
+                    });
+                }
+                c.desc.flag_codes[b] = code as u32;
             }
-        })
-    })
+        }
+    }
+    let mut rcands: Vec<(i32, u32, u8, u8)> = Vec::new();
+    for a in 0..cands.len() {
+        for b in (a + 1)..cands.len() {
+            let prod = u64::from(cands[a].card) * u64::from(cands[b].card);
+            if cands[a].desc.wide_dict == 0
+                && cands[b].desc.wide_dict == 0
+                && prod <= SIFT_F2S_ROLLUP_MAX_PROD
+            {
+                rcands.push((
+                    rollup_pair_score(cands[a].desc.kind, cands[b].desc.kind),
+                    prod as u32,
+                    a as u8,
+                    b as u8,
+                ));
+            }
+        }
+    }
+    rcands.sort_unstable_by(|x, y| {
+        y.0.cmp(&x.0)
+            .then_with(|| x.1.cmp(&y.1))
+            .then_with(|| x.2.cmp(&y.2))
+            .then_with(|| x.3.cmp(&y.3))
+    });
+    let mut rollups: Vec<[u8; 2]> = Vec::new();
+    for &(_, prod, a, b) in &rcands {
+        if rollups.len() >= SIFT_F2S_AUTO_ROLLUPS_CAP {
+            break;
+        }
+        if total_cells + prod <= SIFT_F2S_CUBE_CELL_BUDGET {
+            rollups.push([a, b]);
+            total_cells += prod;
+        }
+    }
+    // SAFETY: copies finalized dims and rollups onto `cfg` and `spec`.
+    unsafe {
+        sift_f2b_hook_dims_finalize_apply(
+            cfg,
+            spec,
+            cands.as_ptr(),
+            cands.len() as u32,
+            rollups.as_ptr(),
+            rollups.len() as u32,
+        );
+        *ok_out = true;
+    }
+    let _ = host_pfree;
+    Ok(())
 }
 
-/// Replaces `sift_f2s_dims_hold` (`src/col/f2/scope/dims_p1.c`).
-///
-/// # Safety
-/// All pointers must be valid.
-pub(crate) unsafe fn sift_rs_f2b_dims_hold(
-    p: *mut c_void,
-    cfg: *const c_void,
-    spec: *const c_void,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks all dim leaves against `p`.
-            unsafe { sift_f2b_hook_dims_hold_run(p, cfg, spec, ok_out, eb) }
-        })
-    })
-}
+pub(crate) use super::dims_lin_rt::sift_f2b_hook_dims_from_p1_run as sift_rs_f2b_dims_from_p1;
 
-/// Replaces `sift_f2s_dims_layout` (`src/col/f2/scope/dims_p1.c`).
-///
-/// # Safety
-/// All pointers must be valid.
-pub(crate) unsafe fn sift_rs_f2b_dims_layout(
-    store: *const c_void,
-    meta: *const c_void,
-    out: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: populates `SiftF2ScopeLayout` from `meta`.
-            unsafe { sift_f2b_hook_dims_layout_run(store, meta, out, eb) }
-        })
-    })
-}
+pub(crate) use super::dims_lin_rt::sift_f2b_hook_dims_hold_run as sift_rs_f2b_dims_hold;
+
+pub(crate) use super::dims_lin_rt::sift_f2b_hook_dims_layout_run as sift_rs_f2b_dims_layout;

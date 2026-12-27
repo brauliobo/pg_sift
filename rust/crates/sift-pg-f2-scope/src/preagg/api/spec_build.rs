@@ -20,7 +20,6 @@ use sift_abi::format::{
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
 
 use crate::shared::SiftPreaggCubeDesc;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::range_finish_api::sift_preagg_spec_mark_inputs;
 use super::super::spec::{
@@ -405,13 +404,12 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
             && c_int::from((*schema.cols.add(usize::from(c0.meas_leaf[0]))).parent) == p.group
         {
             let prev = s.plan.ncubes as usize;
-            pg_rs_call(ptr::null_mut(), |eb| {
+            crate::pg_result(ptr::null_mut(), || {
                 sift_rs_preagg_per_fact_rollups(
                     s.plan.cube.as_mut_ptr(),
                     &mut s.plan.ncubes,
                     elem_dims,
                     nelem_dims,
-                    eb,
                 )
             });
             for k in prev..(s.plan.ncubes as usize) {
@@ -455,7 +453,7 @@ pub unsafe fn sift_rs_preagg_spec_apply_grouping_sets(
             }
         }
         let mut why: *const c_char = ptr::null();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_build_grouping_set_cubes(
                 &tmpl,
                 nbase_dims,
@@ -467,7 +465,6 @@ pub unsafe fn sift_rs_preagg_spec_apply_grouping_sets(
                 ndist,
                 s.plan.cube.as_mut_ptr(),
                 &mut why,
-                eb,
             )
         });
         if !why.is_null() {

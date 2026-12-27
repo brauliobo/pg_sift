@@ -137,7 +137,7 @@ pub unsafe fn sift_rs_f2a_scope_build_begin(
     let mut sp = MaybeUninit::<SiftBuildSpecSnapC>::zeroed();
     // SAFETY: snapshots `spec`.
     let sp = unsafe {
-        sift_f2a_bld_spec_snap(spec, sp.as_mut_ptr());
+        sift_f2a_bld_spec_snap(spec.cast(), sp.as_mut_ptr());
         sp.assume_init()
     };
     if u32::from(sp.ntopk_rings) > SIFT_SCOPE_TOPK_RINGS_CAP as u32
@@ -187,7 +187,7 @@ pub unsafe fn sift_rs_f2a_scope_build_begin(
     };
     let mut b: *mut c_void = ptr::null_mut();
     // SAFETY: allocates `SiftScopeBuild` and its PG contexts/tracker.
-    crate::try_status!(unsafe { sift_f2a_bld_alloc_build(spec, pm, budget, &mut b, err) });
+    crate::try_status!(unsafe { sift_f2a_bld_alloc_build(spec.cast(), pm, budget, &mut b, err) });
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let v = unsafe { bld_view(b) };
     // SAFETY: initializes remaining build fields and dictionary.
@@ -602,16 +602,10 @@ pub(super) unsafe fn sbld_prepare_key(
     err: *mut SiftErrBuf,
 ) -> Result<*mut KeyAccC, SiftStatus> {
     // SAFETY: cuts if full, ensures key acc, and switches partition if needed.
-    let st = unsafe { sift_rs_f2a_sbld_cut_if_full(b, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe { sift_rs_f2a_sbld_cut_if_full(b, err) })?;
     let mut k: *mut KeyAccC = ptr::null_mut();
     // SAFETY: resolves or creates `KeyAccC` for `ord`.
-    let st = unsafe { sift_rs_f2a_sbld_key_acc(b, ord, &mut k, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe { sift_rs_f2a_sbld_key_acc(b, ord, &mut k, err) })?;
     // SAFETY: switches partition on `k` if needed.
     let st = unsafe { sift_rs_f2a_sbld_part_switch(b, k, err) };
     if st.is_ok() { Ok(k) } else { Err(st) }

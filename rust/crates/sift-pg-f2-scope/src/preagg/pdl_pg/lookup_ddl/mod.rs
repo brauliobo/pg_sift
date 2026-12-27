@@ -33,17 +33,11 @@ pub(crate) fn list_lookup_option_ptr(index: *const c_void) -> *const c_char {
         }
         return opt_str_at(opts.cast(), unsafe { (*opts).list_lookup });
     }
-    let mut isc = SiftPdlArgs::default();
-    isc.i[0] = 0;
-    isc.i[1] = 17;
-    isc.p[0] = index.cast_mut();
+    let mut isc = SiftPdlArgs::new(&[index.cast_mut()], &[], &[0, 17]);
     if leaf_b(2, &mut isc).is_err() || isc.u[0] == 0 {
         return ptr::null();
     }
-    let mut co = SiftPdlArgs::default();
-    co.i[0] = 0;
-    co.i[1] = 27;
-    co.p[0] = index.cast_mut();
+    let mut co = SiftPdlArgs::new(&[index.cast_mut()], &[], &[0, 27]);
     if leaf_b(2, &mut co).is_err() || co.u[0] == 0 {
         return ptr::null();
     }
@@ -186,10 +180,7 @@ pub(crate) fn walk_unsafe_predicate(node: *mut c_void, _arg: *mut c_void) -> boo
     if tag == 3 || tag == 4 {
         return true;
     }
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = 2;
-    a.i[1] = 0;
-    a.p[0] = node;
+    let mut a = SiftPdlArgs::new(&[node], &[], &[2, 0]);
     leaf_b(1, &mut a).map(|()| a.u[0] != 0).unwrap_or(true)
 }
 
@@ -212,10 +203,7 @@ pub(crate) fn walk_where_value_atts(node: *mut c_void, arg: *mut c_void) -> bool
     if tag == 1 {
         let mut o = [0u64; 4];
         qb(0, node, o.as_mut_ptr().cast(), 1);
-        let mut tl = SiftPdlArgs::default();
-        tl.i[0] = 5;
-        tl.i[1] = 4;
-        tl.u[0] = o[3];
+        let mut tl = SiftPdlArgs::new(&[], &[o[3]], &[5, 4]);
         if leaf_b(1, &mut tl).is_ok() && (tl.u[0] as i64) == -1 {
             let atts_p = arg.cast::<*mut c_void>();
             if let Ok(nb) = bms_add_pg(unsafe { *atts_p }, o[2] as i32) {
@@ -224,11 +212,7 @@ pub(crate) fn walk_where_value_atts(node: *mut c_void, arg: *mut c_void) -> bool
         }
         return false;
     }
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = 2;
-    a.i[1] = 1;
-    a.p[0] = node;
-    a.p[1] = arg;
+    let mut a = SiftPdlArgs::new(&[node, arg], &[], &[2, 1]);
     leaf_b(1, &mut a).map(|()| a.u[0] != 0).unwrap_or(false)
 }
 
@@ -251,10 +235,7 @@ pub(crate) fn walk_unverified_const_call(node: *mut c_void, _arg: *mut c_void) -
             return true;
         }
     }
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = 2;
-    a.i[1] = 2;
-    a.p[0] = node;
+    let mut a = SiftPdlArgs::new(&[node], &[], &[2, 2]);
     leaf_b(1, &mut a).map(|()| a.u[0] != 0).unwrap_or(false)
 }
 
@@ -309,7 +290,7 @@ pub(crate) fn mut_simplify_notnull_coalesce(node: *mut c_void, lookup: *mut c_vo
 }
 
 #[repr(C)]
-pub(super) struct OwnerPredSubCtx {
+pub(crate) struct OwnerPredSubCtx {
     kind: i32,
     index: *mut c_void,
     lookup: *mut c_void,
@@ -317,9 +298,9 @@ pub(super) struct OwnerPredSubCtx {
     qual: *mut c_void,
 }
 
-pub(crate) fn subxact_owner_predicate(arg: *mut c_void) {
+pub(crate) fn subxact_owner_predicate(arg: *mut OwnerPredSubCtx) {
     pg_call(|| {
-        let p = unsafe { &mut *arg.cast::<OwnerPredSubCtx>() };
+        let p = unsafe { &mut *arg };
         let a = call_b(1, &[p.index, p.lookup, p.text.cast_mut().cast()], &[], &[1])?;
         p.qual = a.p[3];
         Ok(())

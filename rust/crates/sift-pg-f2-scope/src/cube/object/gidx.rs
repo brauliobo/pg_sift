@@ -150,7 +150,7 @@ pub(super) unsafe fn find_overlay_root(
     }
     let mut ov: *const SiftScopeL2RootC = ptr::null();
     // SAFETY: checks delta overlay for `scope_key`.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_rs_f2a_scope_l2_find_ord(
             mr.delta_overlay,
             scope_key,
@@ -159,10 +159,7 @@ pub(super) unsafe fn find_overlay_root(
             &mut ov,
             err,
         )
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     Ok((!ov.is_null()).then_some(ov))
 }
 
@@ -314,7 +311,7 @@ unsafe fn sorted_list_has(
         let mid = lo + (n - lo) / 2;
         let mut v = 0i64;
         // SAFETY: reads sorted int64 entry.
-        let st = unsafe {
+        crate::check_status(unsafe {
             sift_f2a_bytes_read(
                 ptr::from_ref(s).cast::<c_void>(),
                 off + u64::from(mid) * 8,
@@ -322,10 +319,7 @@ unsafe fn sorted_list_has(
                 ptr::from_mut(&mut v).cast::<c_void>(),
                 err,
             )
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
         if v == member {
             return Ok(true);
         }
@@ -485,7 +479,7 @@ unsafe fn month_cell(
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
         // SAFETY: reads month cell.
-        let st = unsafe {
+        crate::check_status(unsafe {
             sift_f2a_bytes_read(
                 ptr::from_ref(s).cast::<c_void>(),
                 off + u64::from(mid) * (size_of::<SiftScopeMonthCellC>() as u64),
@@ -493,10 +487,7 @@ unsafe fn month_cell(
                 ptr::from_mut(cell).cast::<c_void>(),
                 err,
             )
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
         if cell.month_id == month {
             return Ok(true);
         }

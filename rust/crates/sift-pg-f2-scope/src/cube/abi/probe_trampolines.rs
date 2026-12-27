@@ -69,12 +69,8 @@ pub unsafe fn sift_f2a_probe_box_new(
     out: *mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = super::SiftF2aPgArgs::default();
-    a.p[0] = vt.cast_mut().cast();
-    a.p[1] = rs_state;
-    a.n[0] = nmembers;
-    a.n[1] = nkeys;
-    a.u[0] = npairs;
+    let mut a = super::SiftF2aPgArgs::new(&[nmembers, nkeys], &[vt.cast_mut().cast(), rs_state])
+        .unsigned(&[npairs]);
     // SAFETY: `SIFT_HOST_TRY`-guarded op 6 constructs `F2aProbeBox`.
     let st = unsafe { super::f2a_op(6, &mut a, err) };
     if st == SiftStatus::Ok {
@@ -96,7 +92,12 @@ unsafe extern "C" fn pck2_pr_lb(arg: *mut c_void, member: i64) -> u32 {
     // SAFETY: delegates via `rs_out`.
     unsafe {
         rs_out(0u32, |o, eb| {
-            crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_lower_bound(st, member, o, eb)
+            crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_lower_bound(
+                st.cast(),
+                member,
+                o,
+                eb,
+            )
         })
     }
 }
@@ -109,7 +110,12 @@ unsafe extern "C" fn pck2_pr_mem(arg: *mut c_void, pos: u32) -> SiftScopeMemberS
         rs_out(
             MaybeUninit::<SiftScopeMemberSpanC>::zeroed().assume_init(),
             |o, eb| {
-                crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_member_at(st, pos, o, eb)
+                crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_member_at(
+                    st.cast(),
+                    pos,
+                    o,
+                    eb,
+                )
             },
         )
     }
@@ -121,7 +127,12 @@ unsafe extern "C" fn pck2_pr_ord(arg: *mut c_void, pos: u64) -> u32 {
     // SAFETY: delegates via `rs_out`.
     unsafe {
         rs_out(0u32, |o, eb| {
-            crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_ordinal_at(st, pos, o, eb)
+            crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_ordinal_at(
+                st.cast(),
+                pos,
+                o,
+                eb,
+            )
         })
     }
 }
@@ -130,14 +141,14 @@ unsafe extern "C" fn pck2_pr_key(arg: *mut c_void, pos: u32) -> i64 {
     // SAFETY: `arg` points to a valid `F2aProbeBox`.
     let st = unsafe { box_state(arg) };
     // SAFETY: delegates directly to `sift_rs_f2a_pck2_probe_key_at`.
-    unsafe { crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_key_at(st, pos) }
+    unsafe { crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_key_at(st.cast(), pos) }
 }
 
 unsafe extern "C" fn pck2_pr_close(arg: *mut c_void) {
     // SAFETY: closes Rust state and frees PG-allocated `F2aProbeBox`.
     unsafe {
         let st = box_state(arg);
-        crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_close(st);
+        crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_close(st.cast());
         crate::f2::cube::pfree(arg);
     }
 }
@@ -154,7 +165,12 @@ unsafe extern "C" fn cow_pr_lookup(
     unsafe {
         rs_out(false, |f, eb| {
             crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_lookup_member(
-                st, member, first, end, f, eb,
+                st.cast(),
+                member,
+                first,
+                end,
+                f,
+                eb,
             )
         })
     }
@@ -170,7 +186,7 @@ unsafe extern "C" fn cow_pr_key(arg: *mut c_void, pos: u32) -> i64 {
     // SAFETY: `arg` points to a valid `F2aProbeBox`.
     let st = unsafe { box_state(arg) };
     // SAFETY: delegates directly to `sift_rs_f2a_cow_key_at`.
-    unsafe { crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_key_at(st, pos) }
+    unsafe { crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_key_at(st.cast(), pos) }
 }
 
 unsafe extern "C" fn cow_pr_range(arg: *mut c_void, lo: i64, hi: i64) -> bool {
@@ -179,7 +195,7 @@ unsafe extern "C" fn cow_pr_range(arg: *mut c_void, lo: i64, hi: i64) -> bool {
     // SAFETY: delegates via `rs_out`.
     unsafe {
         rs_out(false, |h, eb| {
-            crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_range_hits(st, lo, hi, h, eb)
+            crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_range_hits(st.cast(), lo, hi, h, eb)
         })
     }
 }
@@ -196,7 +212,14 @@ unsafe extern "C" fn cow_pr_scan(
     // SAFETY: delegates via `rs_void`.
     unsafe {
         rs_void(|eb| {
-            crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_scan_range(st, lo, hi, cb, ctx, eb)
+            crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_scan_range(
+                st.cast(),
+                lo,
+                hi,
+                cb,
+                ctx,
+                eb,
+            )
         });
     }
 }
@@ -207,7 +230,11 @@ unsafe extern "C" fn cow_pr_write(arg: *mut c_void, out: *mut SiftScopeWriteC) {
     // SAFETY: delegates via `rs_void`.
     unsafe {
         rs_void(|eb| {
-            crate::f2::cube::pair_ckpt_cow::write::sift_rs_f2a_cow_write_pck2(st, out.cast(), eb)
+            crate::f2::cube::pair_ckpt_cow::write::sift_rs_f2a_cow_write_pck2(
+                st.cast(),
+                out.cast(),
+                eb,
+            )
         });
     }
 }
@@ -227,7 +254,7 @@ unsafe extern "C" fn cow_pr_close(arg: *mut c_void) {
     // SAFETY: closes Rust state and frees PG-allocated `F2aProbeBox`.
     unsafe {
         let st = box_state(arg);
-        crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_close(st);
+        crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_close(st.cast());
         crate::f2::cube::pfree(arg);
     }
 }
@@ -239,7 +266,7 @@ unsafe extern "C" fn route_pr_mem(arg: *mut c_void, pos: u32) -> SiftScopeMember
     unsafe {
         rs_out(
             MaybeUninit::<SiftScopeMemberSpanC>::zeroed().assume_init(),
-            |o, eb| crate::f2::cube::route::ops::sift_rs_f2a_route_member(st, pos, o, eb),
+            |o, eb| crate::f2::cube::route::ops::sift_rs_f2a_route_member(st.cast(), pos, o, eb),
         )
     }
 }
@@ -250,7 +277,7 @@ unsafe extern "C" fn route_pr_ord(arg: *mut c_void, pos: u64) -> u32 {
     // SAFETY: delegates via `rs_out`.
     unsafe {
         rs_out(0u32, |o, eb| {
-            crate::f2::cube::route::ops::sift_rs_f2a_route_ordinal(st, pos, o, eb)
+            crate::f2::cube::route::ops::sift_rs_f2a_route_ordinal(st.cast(), pos, o, eb)
         })
     }
 }
@@ -261,7 +288,7 @@ unsafe extern "C" fn route_pr_key(arg: *mut c_void, pos: u32) -> i64 {
     // SAFETY: delegates via `rs_out`.
     unsafe {
         rs_out(0i64, |o, eb| {
-            crate::f2::cube::route::ops::sift_rs_f2a_route_key(st, pos, o, eb)
+            crate::f2::cube::route::ops::sift_rs_f2a_route_key(st.cast(), pos, o, eb)
         })
     }
 }

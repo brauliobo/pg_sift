@@ -55,11 +55,11 @@ use crate::f2::scope::common::{
 pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
     st_ptr: *const c_void,
     ord: i32,
-    obj_ptr: *mut c_void,
+    obj_ptr: *mut CScopeObjectOutput,
     mut gen_id: u64,
     nk: u32,
     fl: u32,
-    old_ptr: *mut c_void,
+    old_ptr: *mut CScopeChunkReader,
     cd: *const bool,
     preb: bool,
     pt: *mut c_void,
@@ -69,13 +69,10 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
 ) -> SiftStatus {
     unsafe { *ref_out = CSiftManifestScopeRef::default() };
     let mut reserved = false;
-    let st = unsafe {
-        super::cow_ext_rt::sift_f2b_hook_cow_reserve_pub(st_ptr, started, &mut reserved, err)
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let obj = unsafe { &mut *obj_ptr.cast::<CScopeObjectOutput>() };
+    crate::try_status!(unsafe {
+        super::cow_ext_rt::sift_f2b_hook_cow_reserve_pub(st_ptr.cast(), started, &mut reserved, err)
+    });
+    let obj = unsafe { &mut *obj_ptr };
     if !reserved {
         unsafe { sift_scpool_close(&mut obj.pool) };
         return SiftStatus::Ok;
@@ -89,7 +86,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
     let (mut is_scope_am, mut minor, mut _ext, mut f25_ok) = (false, 0u16, false, false);
     unsafe { sift_pg_col_meta_caps(rel, &mut is_scope_am, &mut minor, &mut _ext, &mut f25_ok) };
     let cow = bld.is_null() && !is_scope_am && minor >= SIFT_F2_FMT_2_1;
-    let old = old_ptr.cast::<CScopeChunkReader>();
+    let old = old_ptr;
     let prior = if old.is_null() {
         ptr::null()
     } else {
@@ -155,7 +152,12 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
         if let Some(l) = loc.as_mut() {
             let mut res2 = false;
             op_st = unsafe {
-                super::cow_ext_rt::sift_f2b_hook_cow_reserve_pub(st_ptr, started, &mut res2, err)
+                super::cow_ext_rt::sift_f2b_hook_cow_reserve_pub(
+                    st_ptr.cast(),
+                    started,
+                    &mut res2,
+                    err,
+                )
             };
             if op_st == SiftStatus::Ok && res2 {
                 let mut lw = CScopeWrite {
@@ -363,7 +365,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                             1,
                             gen_id,
                             nk,
-                            pt,
+                            pt.cast(),
                             ref_out,
                             err,
                         )

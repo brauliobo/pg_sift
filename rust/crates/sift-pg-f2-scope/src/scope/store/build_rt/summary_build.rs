@@ -509,7 +509,7 @@ pub(super) unsafe fn build_all(
     unsafe {
         pg_rs_call(rel, |eb| sift_pg_f2_store_open(rel, &mut store, eb));
         pg_rs_call(rel, |eb| {
-            sift_pg_w6b_settled_manifest(rel, store, &mut mr, eb)
+            sift_pg_w6b_settled_manifest(rel, store.cast(), &mut mr, eb)
         });
         pg_rs_call(rel, |eb| sift_pg_w6b_latest_snapshot(&mut snap, eb));
     }

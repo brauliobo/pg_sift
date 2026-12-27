@@ -38,7 +38,7 @@ unsafe fn emit_stream_sec(
 /// # Safety
 /// `out`, `dir`, `nsec`, `em`, and `hdr` must be valid; `keydir` and `opt` may be null.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_emit_tail_sections(
+pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
     out: *mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,
     nsec: *mut u32,
@@ -190,7 +190,9 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_emit_tail_sections(
         let mut _np = 0u32;
         let mut _mg = 0u64;
         // SAFETY: queries part source ownership flag.
-        unsafe { sift_f2a_part_source_info(emr.source, &mut _np, &mut _mg, &mut src_has_owners) };
+        unsafe {
+            sift_f2a_part_source_info(emr.source.cast(), &mut _np, &mut _mg, &mut src_has_owners)
+        };
     }
     let has_owners = src_has_owners || !emr.part_owners.is_null();
 

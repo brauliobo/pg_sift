@@ -1,4 +1,4 @@
-//! `ffi_guard!`-protected C-ABI exports backing callback-driven Format 2.1–2.5
+//! Operations for callback-driven Format 2.1–2.5
 //! derived directory and EpochTree I/O in
 //! `src/col/f2/derived/{ledger_epochs,ledger_dir_v4_write,ledger_dir}.c`.
 
@@ -22,7 +22,6 @@ use sift_f2_wire::page::BLCKSZ;
 use sift_host::SiftError;
 
 use crate::c_host::CAbiHost;
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::host_alloc_bytes;
 
@@ -304,7 +303,7 @@ unsafe fn write_dir_out_result(
 /// Reads and validates a `PGE1`/`PGE2` epoch chain (`sift_derived_read_epochs`).
 ///
 /// # Safety
-/// `host`, `mark`, optional `check`, optional `ledger`, `same_out`, `pages_read_out`, `err` valid.
+/// `host`, `mark`, optional `check`, optional `ledger`, `same_out`, `pages_read_out` valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_read_epochs_io(
     host: *const SiftDerivedIoHostC,
@@ -313,37 +312,34 @@ pub(crate) unsafe fn sift_rs_derived_read_epochs_io(
     ledger: *mut SiftDerivedLedger,
     same_out: *mut bool,
     pages_read_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `host` and `mark` are valid.
-        let (mut h, wm, chk) = unsafe { prepare_epoch_read(host, mark, check) };
-        let collect = !ledger.is_null();
-        let res = read_epoch_chain_io(&mut h, &wm, chk.as_deref(), collect)?;
-        // SAFETY: output pointers and optional `ledger` arrays are valid.
-        unsafe {
-            if let Some(led) = ledger.as_mut() {
-                led.epochs_rev = res.is_rev;
-                let base_blk = led.nblocks.max(0) as usize;
-                led.nblocks += res.blocks.len() as c_int;
-                if !led.blocks.is_null() && !res.blocks.is_empty() {
-                    let dst = opt_slice_mut(led.blocks.add(base_blk), res.blocks.len());
-                    dst.copy_from_slice(&res.blocks);
-                }
-                if !led.epochs.is_null() && !res.epochs.is_empty() {
-                    let dst = opt_slice_mut(led.epochs, res.epochs.len());
-                    for (d, e) in dst.iter_mut().zip(res.epochs.iter()) {
-                        *d = from_wire_epoch(*e);
-                    }
-                }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `host` and `mark` are valid.
+    let (mut h, wm, chk) = unsafe { prepare_epoch_read(host, mark, check) };
+    let collect = !ledger.is_null();
+    let res = read_epoch_chain_io(&mut h, &wm, chk.as_deref(), collect)?;
+    // SAFETY: output pointers and optional `ledger` arrays are valid.
+    unsafe {
+        if let Some(led) = ledger.as_mut() {
+            led.epochs_rev = res.is_rev;
+            let base_blk = led.nblocks.max(0) as usize;
+            led.nblocks += res.blocks.len() as c_int;
+            if !led.blocks.is_null() && !res.blocks.is_empty() {
+                let dst = opt_slice_mut(led.blocks.add(base_blk), res.blocks.len());
+                dst.copy_from_slice(&res.blocks);
             }
-            *same_out = res.same;
-            if !pages_read_out.is_null() {
-                *pages_read_out = res.pages_read;
+            if !led.epochs.is_null() && !res.epochs.is_empty() {
+                let dst = opt_slice_mut(led.epochs, res.epochs.len());
+                for (d, e) in dst.iter_mut().zip(res.epochs.iter()) {
+                    *d = from_wire_epoch(*e);
+                }
             }
         }
-        Ok(())
-    })
+        *same_out = res.same;
+        if !pages_read_out.is_null() {
+            *pages_read_out = res.pages_read;
+        }
+    }
+    Ok(())
 }
 
 /// Reads and validates a Format 2.5 `PGE3` EpochTree (`sift_derived_read_epoch_tree`).
@@ -351,7 +347,7 @@ pub(crate) unsafe fn sift_rs_derived_read_epochs_io(
 /// # Safety
 /// All non-null pointers must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_derived_read_epoch_tree_io(
+pub(crate) unsafe fn sift_rs_derived_read_epoch_tree_io(
     host: *const SiftDerivedIoHostC,
     mark: *const SiftDerivedWatermark,
     levels: u16,
@@ -360,51 +356,48 @@ pub(crate) unsafe extern "C" fn sift_rs_derived_read_epoch_tree_io(
     ledger: *mut SiftDerivedLedger,
     same_out: *mut bool,
     pages_read_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `host` and `mark` are valid.
-        let (mut h, wm, chk) = unsafe { prepare_epoch_read(host, mark, check) };
-        let collect = !ledger.is_null();
-        let res = read_epoch_tree_io(
-            &mut h,
-            &CAbiHost,
-            &wm,
-            levels,
-            expected_pages,
-            chk.as_deref(),
-            collect,
-        )?;
-        // SAFETY: active PG MemoryContext for `epoch_leaf_end`; output pointers are valid.
-        unsafe {
-            if let Some(led) = ledger.as_mut() {
-                let base_blk = led.nblocks.max(0) as usize;
-                if !led.blocks.is_null() && !res.blocks.is_empty() {
-                    let dst = opt_slice_mut(led.blocks.add(base_blk), res.blocks.len());
-                    dst.copy_from_slice(&res.blocks);
-                }
-                led.nblocks = (base_blk + res.blocks.len()) as c_int;
-                if !led.epochs.is_null() && !res.epochs.is_empty() {
-                    let dst = opt_slice_mut(led.epochs, res.epochs.len());
-                    for (d, e) in dst.iter_mut().zip(res.epochs.iter()) {
-                        *d = from_wire_epoch(*e);
-                    }
-                }
-                led.epoch_nleaves = res.leaf_ends.len() as c_int;
-                if !res.leaf_ends.is_empty() {
-                    let ptr = host_alloc_bytes(res.leaf_ends.len() * size_of::<c_int>(), false)
-                        .cast::<c_int>();
-                    opt_slice_mut(ptr, res.leaf_ends.len()).copy_from_slice(&res.leaf_ends);
-                    led.epoch_leaf_end = ptr;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `host` and `mark` are valid.
+    let (mut h, wm, chk) = unsafe { prepare_epoch_read(host, mark, check) };
+    let collect = !ledger.is_null();
+    let res = read_epoch_tree_io(
+        &mut h,
+        &CAbiHost,
+        &wm,
+        levels,
+        expected_pages,
+        chk.as_deref(),
+        collect,
+    )?;
+    // SAFETY: active PG MemoryContext for `epoch_leaf_end`; output pointers are valid.
+    unsafe {
+        if let Some(led) = ledger.as_mut() {
+            let base_blk = led.nblocks.max(0) as usize;
+            if !led.blocks.is_null() && !res.blocks.is_empty() {
+                let dst = opt_slice_mut(led.blocks.add(base_blk), res.blocks.len());
+                dst.copy_from_slice(&res.blocks);
+            }
+            led.nblocks = (base_blk + res.blocks.len()) as c_int;
+            if !led.epochs.is_null() && !res.epochs.is_empty() {
+                let dst = opt_slice_mut(led.epochs, res.epochs.len());
+                for (d, e) in dst.iter_mut().zip(res.epochs.iter()) {
+                    *d = from_wire_epoch(*e);
                 }
             }
-            *same_out = res.same;
-            if !pages_read_out.is_null() {
-                *pages_read_out = res.pages_read;
+            led.epoch_nleaves = res.leaf_ends.len() as c_int;
+            if !res.leaf_ends.is_empty() {
+                let ptr = host_alloc_bytes(res.leaf_ends.len() * size_of::<c_int>(), false)
+                    .cast::<c_int>();
+                opt_slice_mut(ptr, res.leaf_ends.len()).copy_from_slice(&res.leaf_ends);
+                led.epoch_leaf_end = ptr;
             }
         }
-        Ok(())
-    })
+        *same_out = res.same;
+        if !pages_read_out.is_null() {
+            *pages_read_out = res.pages_read;
+        }
+    }
+    Ok(())
 }
 
 unsafe fn copy_blocks_out(blocks: &[u32], blocks_out: *mut *mut u32, nblocks_out: *mut c_int) {
@@ -424,7 +417,7 @@ unsafe fn copy_blocks_out(blocks: &[u32], blocks_out: *mut *mut u32, nblocks_out
 /// # Safety
 /// All non-null pointers and callbacks must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_derived_v4_dir_write_stream(
+pub(crate) unsafe fn sift_rs_derived_v4_dir_write_stream(
     host: *const SiftDerivedIoHostC,
     ledger: *const SiftDerivedLedger,
     stream_ctx: *mut c_void,
@@ -434,29 +427,26 @@ pub(crate) unsafe extern "C" fn sift_rs_derived_v4_dir_write_stream(
     blocks_out: *mut *mut u32,
     nblocks_out: *mut c_int,
     root_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `host` and `ledger` are readable.
-        let (mut h, led, epochs, ext_ok) = unsafe {
-            let led = &*ledger;
-            let ep = extract_epochs(led.epochs.cast_const(), led.validated.count as usize);
-            (CPageHost(*host), led, ep, format_24_ext_write_allowed())
-        };
-        // SAFETY: `led` and `epochs` are valid.
-        let meta = unsafe { build_root_meta(led, &epochs, ext_ok) };
-        let mut st = CRecStream {
-            ctx: stream_ctx,
-            next_fn: stream_next,
-        };
-        let res = write_v4_dir_stream_io(&mut h, &mut st, &CAbiHost, &meta, generation, allow_lz4)?;
-        // SAFETY: active PG MemoryContext; output pointers are writable.
-        unsafe {
-            copy_blocks_out(&res.blocks, blocks_out, nblocks_out);
-            *root_out = res.root_blk;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `host` and `ledger` are readable.
+    let (mut h, led, epochs, ext_ok) = unsafe {
+        let led = &*ledger;
+        let ep = extract_epochs(led.epochs.cast_const(), led.validated.count as usize);
+        (CPageHost(*host), led, ep, format_24_ext_write_allowed())
+    };
+    // SAFETY: `led` and `epochs` are valid.
+    let meta = unsafe { build_root_meta(led, &epochs, ext_ok) };
+    let mut st = CRecStream {
+        ctx: stream_ctx,
+        next_fn: stream_next,
+    };
+    let res = write_v4_dir_stream_io(&mut h, &mut st, &CAbiHost, &meta, generation, allow_lz4)?;
+    // SAFETY: active PG MemoryContext; output pointers are writable.
+    unsafe {
+        copy_blocks_out(&res.blocks, blocks_out, nblocks_out);
+        *root_out = res.root_blk;
+    }
+    Ok(())
 }
 
 unsafe fn prepare_dir_write_base(
@@ -485,7 +475,7 @@ unsafe fn prepare_dir_write_base(
 /// # Safety
 /// All non-null pointers and callbacks must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_derived_v4_dir_write_cow(
+pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
     host: *const SiftDerivedIoHostC,
     ledger: *const SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
@@ -503,85 +493,81 @@ pub(crate) unsafe extern "C" fn sift_rs_derived_v4_dir_write_cow(
     nblocks_out: *mut c_int,
     reused_out: *mut u64,
     root_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `host`, `ledger`, optional `previous`, optional `root_branches` are valid.
-        let (mut h, led, epochs, ext_ok, rb_vec) =
-            unsafe { prepare_dir_write_base(host, ledger, root_branches, nroot_branches) };
-        let mut old_ep_vec = Vec::new();
-        // SAFETY: optional `previous` and its slices are valid when present.
-        let old_parts = unsafe {
-            if let Some(p) = previous.as_ref()
-                && p.v4
-                && p.nleaves > 0
-                && !p.leaf_end.is_null()
-                && !p.blocks.is_null()
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `host`, `ledger`, optional `previous`, optional `root_branches` are valid.
+    let (mut h, led, epochs, ext_ok, rb_vec) =
+        unsafe { prepare_dir_write_base(host, ledger, root_branches, nroot_branches) };
+    let mut old_ep_vec = Vec::new();
+    // SAFETY: optional `previous` and its slices are valid when present.
+    let old_parts = unsafe {
+        if let Some(p) = previous.as_ref()
+            && p.v4
+            && p.nleaves > 0
+            && !p.leaf_end.is_null()
+            && !p.blocks.is_null()
+        {
+            let ends = opt_slice(p.leaf_end.cast_const(), p.nleaves as usize);
+            let blks = opt_slice(p.blocks.cast_const(), p.nblocks.max(0) as usize);
+            let ep_meta = if p.epoch_levels > 0
+                && p.epoch_nleaves > 0
+                && p.epoch_pages > 0
+                && !p.epochs.is_null()
+                && !p.epoch_leaf_end.is_null()
             {
-                let ends = opt_slice(p.leaf_end.cast_const(), p.nleaves as usize);
-                let blks = opt_slice(p.blocks.cast_const(), p.nblocks.max(0) as usize);
-                let ep_meta = if p.epoch_levels > 0
-                    && p.epoch_nleaves > 0
-                    && p.epoch_pages > 0
-                    && !p.epochs.is_null()
-                    && !p.epoch_leaf_end.is_null()
-                {
-                    old_ep_vec = extract_epochs(p.epochs.cast_const(), p.validated.count as usize);
-                    let e_ends = opt_slice(p.epoch_leaf_end.cast_const(), p.epoch_nleaves as usize);
-                    let ep_off = (p.nblocks as usize).saturating_sub(p.epoch_pages as usize);
-                    let e_blks =
-                        opt_slice(p.blocks.add(ep_off).cast_const(), p.epoch_pages as usize);
-                    Some((e_ends, e_blks, usize::from(p.epoch_levels)))
-                } else {
-                    None
-                };
-                Some((p.n.max(0) as usize, ends, blks, p.root_blk, ep_meta))
+                old_ep_vec = extract_epochs(p.epochs.cast_const(), p.validated.count as usize);
+                let e_ends = opt_slice(p.epoch_leaf_end.cast_const(), p.epoch_nleaves as usize);
+                let ep_off = (p.nblocks as usize).saturating_sub(p.epoch_pages as usize);
+                let e_blks = opt_slice(p.blocks.add(ep_off).cast_const(), p.epoch_pages as usize);
+                Some((e_ends, e_blks, usize::from(p.epoch_levels)))
             } else {
                 None
-            }
-        };
-        // SAFETY: `led` and `epochs` are valid.
-        let meta = unsafe { build_root_meta(led, &epochs, ext_ok) };
-        let old_dir = old_parts.map(|(nrec, ends, blks, rblk, ep_m)| OldV4Dir {
-            nrecords: nrec,
-            leaf_ends: ends,
-            blocks: blks,
-            root_blk: rblk,
-            validate_only,
-            root_branches: &rb_vec,
-            old_epoch_tree: ep_m.map(|(e_ends, e_blks, lv)| OldEpochTree {
-                epochs: &old_ep_vec,
-                leaf_ends: e_ends,
-                blocks: e_blks,
-                levels: lv,
-            }),
-        });
-        let (mut cur_r, mut prev_r_opt) = make_rec_readers(cur_ctx, cur_get, prev_ctx, prev_get);
-        let res = write_v4_dir_io(
-            &mut h,
-            &mut cur_r,
-            prev_r_opt.as_mut(),
-            &CAbiHost,
-            &meta,
-            old_dir,
-            generation,
-            below,
-            allow_lz4,
-        )?;
-        // SAFETY: active PG MemoryContext; output pointers are writable.
-        unsafe {
-            write_dir_out_result(
-                &res.blocks,
-                res.reused_pages,
-                res.root_blk,
-                blocks_out,
-                nblocks_out,
-                reused_out,
-                root_out,
-            );
+            };
+            Some((p.n.max(0) as usize, ends, blks, p.root_blk, ep_meta))
+        } else {
+            None
         }
-        Ok(())
-    })
+    };
+    // SAFETY: `led` and `epochs` are valid.
+    let meta = unsafe { build_root_meta(led, &epochs, ext_ok) };
+    let old_dir = old_parts.map(|(nrec, ends, blks, rblk, ep_m)| OldV4Dir {
+        nrecords: nrec,
+        leaf_ends: ends,
+        blocks: blks,
+        root_blk: rblk,
+        validate_only,
+        root_branches: &rb_vec,
+        old_epoch_tree: ep_m.map(|(e_ends, e_blks, lv)| OldEpochTree {
+            epochs: &old_ep_vec,
+            leaf_ends: e_ends,
+            blocks: e_blks,
+            levels: lv,
+        }),
+    });
+    let (mut cur_r, mut prev_r_opt) = make_rec_readers(cur_ctx, cur_get, prev_ctx, prev_get);
+    let res = write_v4_dir_io(
+        &mut h,
+        &mut cur_r,
+        prev_r_opt.as_mut(),
+        &CAbiHost,
+        &meta,
+        old_dir,
+        generation,
+        below,
+        allow_lz4,
+    )?;
+    // SAFETY: active PG MemoryContext; output pointers are writable.
+    unsafe {
+        write_dir_out_result(
+            &res.blocks,
+            res.reused_pages,
+            res.root_blk,
+            blocks_out,
+            nblocks_out,
+            reused_out,
+            root_out,
+        );
+    }
+    Ok(())
 }
 
 /// Counts directory pages rewritten by CoW below `below` (`sift_derived_dir_touched_pages`).
@@ -596,57 +582,54 @@ pub(crate) unsafe fn sift_rs_derived_dir_touched_pages(
     nmoved: c_int,
     below: u32,
     out_touched: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `previous` (optional), `records` (optional), `moved_gens[..nmoved]` are valid.
-        let touched = unsafe {
-            let Some(p) = previous.as_ref() else {
-                *out_touched = 1;
-                return Ok(());
-            };
-            if p.nblocks <= 1 || !p.keyed || p.nleaves <= 0 || p.blocks.is_null() {
-                *out_touched = p.nblocks.max(1) as u32;
-                return Ok(());
-            }
-            let nrec = p.n.max(0) as usize;
-            let nleaves = p.nleaves as usize;
-            let ends = (!p.leaf_end.is_null()).then(|| opt_slice(p.leaf_end.cast_const(), nleaves));
-            let blks = opt_slice(p.blocks.cast_const(), p.nblocks as usize);
-            let rec_gens: Option<Vec<u64>> = if records.is_null() {
-                None
-            } else {
-                Some(
-                    opt_slice(records, nrec)
-                        .iter()
-                        .map(|r| r.link.derived_gen)
-                        .collect(),
-                )
-            };
-            let moved = if moved_gens.is_null() || nmoved <= 0 {
-                &[][..]
-            } else {
-                opt_slice(moved_gens, nmoved as usize)
-            };
-            count_dir_touched_pages(
-                nrec,
-                nleaves,
-                ends,
-                blks,
-                p.lookup_certified,
-                p.v3,
-                p.v4,
-                rec_gens.as_deref(),
-                moved,
-                below,
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `previous` (optional), `records` (optional), `moved_gens[..nmoved]` are valid.
+    let touched = unsafe {
+        let Some(p) = previous.as_ref() else {
+            *out_touched = 1;
+            return Ok(());
+        };
+        if p.nblocks <= 1 || !p.keyed || p.nleaves <= 0 || p.blocks.is_null() {
+            *out_touched = p.nblocks.max(1) as u32;
+            return Ok(());
+        }
+        let nrec = p.n.max(0) as usize;
+        let nleaves = p.nleaves as usize;
+        let ends = (!p.leaf_end.is_null()).then(|| opt_slice(p.leaf_end.cast_const(), nleaves));
+        let blks = opt_slice(p.blocks.cast_const(), p.nblocks as usize);
+        let rec_gens: Option<Vec<u64>> = if records.is_null() {
+            None
+        } else {
+            Some(
+                opt_slice(records, nrec)
+                    .iter()
+                    .map(|r| r.link.derived_gen)
+                    .collect(),
             )
         };
-        // SAFETY: `out_touched` is writable.
-        unsafe {
-            *out_touched = touched;
-        }
-        Ok(())
-    })
+        let moved = if moved_gens.is_null() || nmoved <= 0 {
+            &[][..]
+        } else {
+            opt_slice(moved_gens, nmoved as usize)
+        };
+        count_dir_touched_pages(
+            nrec,
+            nleaves,
+            ends,
+            blks,
+            p.lookup_certified,
+            p.v3,
+            p.v4,
+            rec_gens.as_deref(),
+            moved,
+            below,
+        )
+    };
+    // SAFETY: `out_touched` is writable.
+    unsafe {
+        *out_touched = touched;
+    }
+    Ok(())
 }
 
 /// Writes a versioned derived directory with CoW reuse (`sift_derived_dir_write`).
@@ -654,7 +637,7 @@ pub(crate) unsafe fn sift_rs_derived_dir_touched_pages(
 /// # Safety
 /// All non-null pointers and callbacks must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_derived_v2_v3_dir_write(
+pub(crate) unsafe fn sift_rs_derived_v2_v3_dir_write(
     host: *const SiftDerivedIoHostC,
     ledger: *const SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
@@ -675,86 +658,82 @@ pub(crate) unsafe extern "C" fn sift_rs_derived_v2_v3_dir_write(
     nblocks_out: *mut c_int,
     reused_out: *mut u64,
     root_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `host`, `ledger`, optional `previous`, optional `root_branches` are valid.
-        let (mut h, led, epochs, ext_ok, rb_vec) =
-            unsafe { prepare_dir_write_base(host, ledger, root_branches, nroot_branches) };
-        let mut old_ep_vec = Vec::new();
-        // SAFETY: optional `previous` and its slices are valid when present.
-        let old_parts = unsafe {
-            if let Some(p) = previous.as_ref()
-                && p.keyed
-                && !p.v4
-                && p.nleaves > 0
-                && !p.leaf_end.is_null()
-                && !p.blocks.is_null()
-            {
-                let ends = opt_slice(p.leaf_end.cast_const(), p.nleaves as usize);
-                let blks = opt_slice(p.blocks.cast_const(), p.nblocks.max(0) as usize);
-                if p.validated.count > 0 && !p.epochs.is_null() {
-                    old_ep_vec = extract_epochs(p.epochs.cast_const(), p.validated.count as usize);
-                }
-                Some((
-                    p.n.max(0) as usize,
-                    p.v3,
-                    p.lookup_certified,
-                    ends,
-                    blks,
-                    p.epochs_rev,
-                    p.validated.head != u32::MAX,
-                ))
-            } else {
-                None
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `host`, `ledger`, optional `previous`, optional `root_branches` are valid.
+    let (mut h, led, epochs, ext_ok, rb_vec) =
+        unsafe { prepare_dir_write_base(host, ledger, root_branches, nroot_branches) };
+    let mut old_ep_vec = Vec::new();
+    // SAFETY: optional `previous` and its slices are valid when present.
+    let old_parts = unsafe {
+        if let Some(p) = previous.as_ref()
+            && p.keyed
+            && !p.v4
+            && p.nleaves > 0
+            && !p.leaf_end.is_null()
+            && !p.blocks.is_null()
+        {
+            let ends = opt_slice(p.leaf_end.cast_const(), p.nleaves as usize);
+            let blks = opt_slice(p.blocks.cast_const(), p.nblocks.max(0) as usize);
+            if p.validated.count > 0 && !p.epochs.is_null() {
+                old_ep_vec = extract_epochs(p.epochs.cast_const(), p.validated.count as usize);
             }
-        };
-        // SAFETY: `led` and `epochs` are valid.
-        let meta = unsafe { build_root_meta(led, &epochs, ext_ok) };
-        let old_dir =
-            old_parts.map(
-                |(nrec, ov3, ocert, ends, blks, ep_rev, has_ep_head)| OldV2V3Dir {
-                    nrecords: nrec,
-                    v3: ov3,
-                    lookup_certified: ocert,
-                    leaf_ends: ends,
-                    blocks: blks,
-                    validate_only,
-                    root_branches: &rb_vec,
-                    epochs: &old_ep_vec,
-                    epochs_rev: ep_rev,
-                    has_epoch_head: has_ep_head,
-                },
-            );
-        let (mut cur_r, mut prev_r_opt) = make_rec_readers(cur_ctx, cur_get, prev_ctx, prev_get);
-        let mut st_opt = stream_next.map(|f| CRecStream {
-            ctx: stream_ctx,
-            next_fn: f,
-        });
-        let res = write_v2_v3_dir_io(
-            &mut h,
-            &mut cur_r,
-            st_opt.as_mut(),
-            prev_r_opt.as_mut(),
-            &meta,
-            old_dir,
-            v3,
-            legacy_21,
-            generation,
-            below,
-        )?;
-        // SAFETY: active PG MemoryContext; output pointers are writable.
-        unsafe {
-            write_dir_out_result(
-                &res.blocks,
-                res.reused_pages,
-                res.root_blk,
-                blocks_out,
-                nblocks_out,
-                reused_out,
-                root_out,
-            );
+            Some((
+                p.n.max(0) as usize,
+                p.v3,
+                p.lookup_certified,
+                ends,
+                blks,
+                p.epochs_rev,
+                p.validated.head != u32::MAX,
+            ))
+        } else {
+            None
         }
-        Ok(())
-    })
+    };
+    // SAFETY: `led` and `epochs` are valid.
+    let meta = unsafe { build_root_meta(led, &epochs, ext_ok) };
+    let old_dir = old_parts.map(
+        |(nrec, ov3, ocert, ends, blks, ep_rev, has_ep_head)| OldV2V3Dir {
+            nrecords: nrec,
+            v3: ov3,
+            lookup_certified: ocert,
+            leaf_ends: ends,
+            blocks: blks,
+            validate_only,
+            root_branches: &rb_vec,
+            epochs: &old_ep_vec,
+            epochs_rev: ep_rev,
+            has_epoch_head: has_ep_head,
+        },
+    );
+    let (mut cur_r, mut prev_r_opt) = make_rec_readers(cur_ctx, cur_get, prev_ctx, prev_get);
+    let mut st_opt = stream_next.map(|f| CRecStream {
+        ctx: stream_ctx,
+        next_fn: f,
+    });
+    let res = write_v2_v3_dir_io(
+        &mut h,
+        &mut cur_r,
+        st_opt.as_mut(),
+        prev_r_opt.as_mut(),
+        &meta,
+        old_dir,
+        v3,
+        legacy_21,
+        generation,
+        below,
+    )?;
+    // SAFETY: active PG MemoryContext; output pointers are writable.
+    unsafe {
+        write_dir_out_result(
+            &res.blocks,
+            res.reused_pages,
+            res.root_blk,
+            blocks_out,
+            nblocks_out,
+            reused_out,
+            root_out,
+        );
+    }
+    Ok(())
 }

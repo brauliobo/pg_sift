@@ -189,7 +189,7 @@ pub unsafe fn list_cube_run(
     let mut hdr = CSiftScopeListCubeHdr::default();
     let mut groups = [CSiftScopeListCubeGroup::default(); SIFT_SLC_MAX_GROUPS];
     let mut hdr_ok = false;
-    let status = unsafe {
+    crate::check_status(unsafe {
         f2s_pg_entity_op(
             sc,
             8,
@@ -203,10 +203,7 @@ pub unsafe fn list_cube_run(
             &mut hdr_ok,
             err,
         )
-    };
-    if status != SiftStatus::Ok {
-        return Err(status);
-    }
+    })?;
     if !hdr_ok
         || u16::from(sp.lc_group_idx) >= hdr.ngroups
         || groups[usize::from(sp.lc_group_idx)].complete == 0
@@ -221,7 +218,7 @@ pub unsafe fn list_cube_run(
     let res = (|| -> Result<bool, SiftStatus> {
         let mut dict_offs_p: *mut u32 = ptr::null_mut();
         let mut dict_data_p: *mut u8 = ptr::null_mut();
-        let status = unsafe {
+        crate::check_status(unsafe {
             f2s_pg_entity_op(
                 sc,
                 9,
@@ -235,10 +232,7 @@ pub unsafe fn list_cube_run(
                 ptr::null_mut(),
                 err,
             )
-        };
-        if status != SiftStatus::Ok {
-            return Err(status);
-        }
+        })?;
         let dict_offs = if !dict_offs_p.is_null() && hdr.nstrings > 0 {
             unsafe { slice::from_raw_parts(dict_offs_p, hdr.nstrings as usize + 1) }
         } else {
@@ -296,7 +290,7 @@ pub unsafe fn list_cube_run(
                     let mut ke = CSiftScopeListCubeKeyEntry::default();
                     let off = hdr.key_dir_off
                         + (ki as u64) * (size_of::<CSiftScopeListCubeKeyEntry>() as u64);
-                    let status = unsafe {
+                    crate::check_status(unsafe {
                         f2s_pg_entity_op(
                             sc,
                             11,
@@ -310,17 +304,14 @@ pub unsafe fn list_cube_run(
                             ptr::null_mut(),
                             err,
                         )
-                    };
-                    if status != SiftStatus::Ok {
-                        return Err(status);
-                    }
+                    })?;
                     ke.scope_key
                 };
                 st.keys_read += 1;
                 let mut cells_p: *mut LcCellC = ptr::null_mut();
                 let mut ncells = 0u32;
                 let mut read_ok = false;
-                let status = unsafe {
+                crate::check_status(unsafe {
                     f2s_pg_entity_op(
                         sc,
                         10,
@@ -334,10 +325,7 @@ pub unsafe fn list_cube_run(
                         &mut read_ok,
                         err,
                     )
-                };
-                if status != SiftStatus::Ok {
-                    return Err(status);
-                }
+                })?;
                 if !read_ok {
                     st.inexact = true;
                     return Ok(false);
@@ -541,17 +529,14 @@ pub unsafe fn read_summary(
     let keys_listed = sp.key_array || sp.key_rel;
     if !w.empty && (!keys_bound || !keys.is_empty()) {
         let mut pe_ok = false;
-        let status = unsafe {
+        crate::check_status(unsafe {
             crate::f2::scope::store::over_dv::sift_rs_f2b_prepare_exclusions(
                 sc,
                 to_f2b_span(window_to_span(w)),
                 &mut pe_ok,
                 err,
             )
-        };
-        if status != SiftStatus::Ok {
-            return Err(status);
-        }
+        })?;
         if !pe_ok {
             st.fallback = c"the exclusion overlay exceeds its row limit".as_ptr();
             return Ok(false);
@@ -722,16 +707,13 @@ pub unsafe fn read_summary(
             } else {
                 let saved = st.merge;
                 let mut km_ptr = ptr::null_mut();
-                let status = unsafe {
+                crate::check_status(unsafe {
                     crate::f2::scope::exec::merge::sift_rs_scope_merge_begin(
                         st.spec.cast(),
                         &mut km_ptr,
                         err,
                     )
-                };
-                if status != SiftStatus::Ok {
-                    return Err(status);
-                }
+                })?;
                 st.merge = km_ptr;
                 for &k in &grp.keys {
                     if !ok {
@@ -742,7 +724,9 @@ pub unsafe fn read_summary(
                         Ok(p) => p,
                         Err(s) => {
                             st.merge = saved;
-                            unsafe { crate::f2::scope::exec::merge::sift_scope_merge_free(km_ptr) };
+                            unsafe {
+                                crate::f2::scope::exec::merge::sift_scope_merge_free(km_ptr.cast())
+                            };
                             return Err(s);
                         }
                     };
@@ -750,27 +734,26 @@ pub unsafe fn read_summary(
                         Ok(o) => ok = o,
                         Err(s) => {
                             st.merge = saved;
-                            unsafe { crate::f2::scope::exec::merge::sift_scope_merge_free(km_ptr) };
+                            unsafe {
+                                crate::f2::scope::exec::merge::sift_scope_merge_free(km_ptr.cast())
+                            };
                             return Err(s);
                         }
                     }
                 }
                 st.merge = saved;
                 if ok && !st.inexact {
-                    let status = unsafe {
+                    crate::check_status(unsafe {
                         crate::f2::scope::exec::merge::sift_rs_scope_merge_emit_counted(
-                            km_ptr,
+                            km_ptr.cast(),
                             1usize as *const c_void,
                             st_ptr,
                             &mut st.merged_keys,
                             err,
                         )
-                    };
-                    if status != SiftStatus::Ok {
-                        return Err(status);
-                    }
+                    })?;
                 } else {
-                    unsafe { crate::f2::scope::exec::merge::sift_scope_merge_free(km_ptr) };
+                    unsafe { crate::f2::scope::exec::merge::sift_scope_merge_free(km_ptr.cast()) };
                 }
             }
         }
@@ -814,12 +797,9 @@ pub unsafe fn read_summary(
     }
     let mut ak_p: *mut i64 = ptr::null_mut();
     let mut na = 0u32;
-    let status = unsafe {
+    crate::check_status(unsafe {
         crate::f2::scope::store::added_rows::sift_rs_f2b_added_keys(sc, &mut ak_p, &mut na, err)
-    };
-    if status != SiftStatus::Ok {
-        return Err(status);
-    }
+    })?;
     let ak = unsafe { crate::guard::opt_slice(ak_p, na as usize) };
     let n_meta = unsafe { (*sv.meta).hdr.nkeys };
     let (mut i, mut j) = (0u32, 0usize);

@@ -36,7 +36,7 @@ const _: () = assert!(size_of::<LookupProbeKey>() == 16);
 
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
-pub(super) struct LookupProbeHdr {
+pub(crate) struct LookupProbeHdr {
     index: u32,
     mask: u32,
     nkeys: c_int,
@@ -82,10 +82,7 @@ pub(super) struct BtreeFields {
 pub(super) use crate::f2::preagg::pdl_pg::lookup_core::cache_ptrs;
 
 pub(super) fn func_is_builtin_internal(fid: u32) -> bool {
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = 5;
-    a.i[1] = 18;
-    a.u[0] = u64::from(fid);
+    let mut a = SiftPdlArgs::new(&[], &[u64::from(fid)], &[5, 18]);
     leaf_b(1, &mut a).map(|()| a.u[0] != 0).unwrap_or(false)
 }
 
@@ -293,12 +290,7 @@ pub(super) fn run_in_owner_ctx(
         return Ok(());
     }
     let owner = unsafe { *ptrs[10].cast::<u32>() };
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = 6;
-    a.i[1] = 5;
-    a.u[0] = u64::from(owner);
-    a.p[0] = unsafe { (*c).snap };
-    a.p[1] = arg;
+    let mut a = SiftPdlArgs::new(&[unsafe { (*c).snap }, arg], &[u64::from(owner)], &[6, 5]);
     leaf_b(2, &mut a)
 }
 

@@ -222,10 +222,7 @@ unsafe fn member_head(
     }
     if c.pos.is_multiple_of(MEMBER_PAGE) {
         // SAFETY: checks PG interrupts.
-        let st = unsafe { sift_host_check_interrupts(err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(unsafe { sift_host_check_interrupts(err) })?;
         let blkno = c.pos / MEMBER_PAGE;
         // Seek to byte offset `blkno * BLCKSZ` (`fileno = (offset >> 30)` or via BufFileSeekBlock).
         // Use `sift_host_buffile_seek` with `fileno = (byte_off / (1<<30)) as i32`, `offset = (byte_off % (1<<30)) as i64`, `whence = 0` (SEEK_SET)!
@@ -241,12 +238,9 @@ unsafe fn member_head(
         )));
         let cnt = MEMBER_PAGE.min(c.end - c.pos) as usize;
         // SAFETY: reads `cnt` u64 entries into `c.page`.
-        let st = unsafe {
+        crate::check_status(unsafe {
             sift_host_buffile_read_exact(file, c.page.as_mut_ptr().cast::<u8>(), cnt * 8, err)
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
     }
     Ok(c.page[(c.pos % MEMBER_PAGE) as usize])
 }

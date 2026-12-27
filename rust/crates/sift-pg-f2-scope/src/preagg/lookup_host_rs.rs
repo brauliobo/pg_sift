@@ -269,9 +269,9 @@ pub unsafe extern "C" fn sift_host_lookup_cache_reset_scratch(cache: *mut c_void
 }
 
 /// Checks whether entity index is open on `cache` (`sift_host_lookup_cache_has_entity_idx`).
-pub unsafe fn sift_host_lookup_cache_has_entity_idx(cache: *const c_void) -> bool {
+pub unsafe fn sift_host_lookup_cache_has_entity_idx(cache: *const CDerivedListCache) -> bool {
     // SAFETY: `cache` may be null.
-    !cache.is_null() && unsafe { !(*cache.cast::<CDerivedListCache>()).entity_idx.is_null() }
+    !cache.is_null() && unsafe { !(*cache).entity_idx.is_null() }
 }
 
 /// Checks if `keys` contains `v` (`sift_host_lookup_conn_has`).
@@ -710,7 +710,7 @@ pub unsafe extern "C" fn sift_derived_list_prepare(index: *mut c_void) -> CDeriv
 }
 
 /// Prepares a list-lookup build view for `source` (`sift_derived_list_prepare_on`).
-pub(crate) unsafe extern "C" fn sift_derived_list_prepare_on(
+pub(crate) unsafe fn sift_derived_list_prepare_on(
     source: *const c_void,
     defer_busy: bool,
 ) -> CDerivedListBuildView {
@@ -731,7 +731,7 @@ pub(crate) unsafe extern "C" fn sift_derived_list_prepare_on(
 }
 
 /// Lazily opens and caches `SiftDerivedListCache` on `view` (`sift_derived_list_view_cache`).
-pub(crate) unsafe extern "C" fn sift_derived_list_view_cache(
+pub(crate) unsafe fn sift_derived_list_view_cache(
     source: *const c_void,
     ncols: c_int,
     view: *mut CDerivedListBuildView,
@@ -815,11 +815,11 @@ pub(crate) unsafe fn sift_lookup_planner_open(
     index: *mut c_void,
     source: *const c_void,
     read_only: bool,
-    planner: *mut c_void,
+    planner: *mut CLookupPlannerFull,
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        let p = planner.cast::<CLookupPlannerFull>();
+        let p = planner;
         let src = source.cast::<CListLookupSource>();
         ptr::write_bytes(p, 0, 1);
         if src.is_null() || (*src).decl.is_null() {
@@ -838,7 +838,7 @@ pub(crate) unsafe fn sift_lookup_planner_open(
 }
 
 /// Closes a `SiftLookupPlanner` and releases held relation locks (`sift_lookup_planner_close`).
-pub(crate) unsafe extern "C" fn sift_lookup_planner_close(planner: *mut c_void) {
+pub(crate) unsafe fn sift_lookup_planner_close(planner: *mut c_void) {
     if planner.is_null() {
         return;
     }

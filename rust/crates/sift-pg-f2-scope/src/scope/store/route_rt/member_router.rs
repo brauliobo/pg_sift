@@ -306,17 +306,11 @@ pub(super) unsafe extern "C" fn route_edited_owns_cb(
 ) -> SiftStatus {
     let rc = unsafe { &*ctx.cast::<RouteProbeCtx>() };
     let mut it: SiftScopeOwnersC = unsafe { core::mem::zeroed() };
-    let rs = unsafe { sift_rs_f2a_spm_owners(rc.edits, mem, &mut it, err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    crate::try_status!(unsafe { sift_rs_f2a_spm_owners(rc.edits, mem, &mut it, err) });
     unsafe { *hit_out = false };
     loop {
         let (mut kord, mut has) = (0u32, false);
-        let rs = unsafe { sift_rs_f2a_spm_next(&mut it, &mut kord, &mut has, err) };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
+        crate::try_status!(unsafe { sift_rs_f2a_spm_next(&mut it, &mut kord, &mut has, err) });
         if !has {
             break;
         }
@@ -433,7 +427,7 @@ pub unsafe fn sift_f2_scope_probe_members(
                     edits,
                     pcur: &mut pcur,
                 };
-                pg_rs_call(rel, |eb| {
+                crate::pg_result(rel, || {
                     sift_rs_f2b_route_probe_members(
                         keys,
                         nkeys,
@@ -445,7 +439,6 @@ pub unsafe fn sift_f2_scope_probe_members(
                         route_edited_owns_cb,
                         route_ckpt_lookup_cb,
                         keep,
-                        eb,
                     )
                 });
                 sift_scope_pck2_cursor_close(&mut pcur);
@@ -580,14 +573,13 @@ pub unsafe extern "C" fn sift_f2_scope_member_router(
                 .collect();
             let (mut members, mut nm) = (ptr::null_mut::<i64>(), 0u32);
             unsafe {
-                pg_rs_call(rel, |eb| {
+                crate::pg_result(rel, || {
                     sift_rs_f2b_route_collect_members(
                         vals.as_ptr(),
                         nulls.as_ptr(),
                         nv as u32,
                         &mut members,
                         &mut nm,
-                        eb,
                     )
                 });
             }

@@ -153,8 +153,8 @@ unsafe extern "C" fn ts_serial_cb(
     }
     unsafe {
         ts_serial_rows(
-            f.plan,
-            bs,
+            f.plan.cast(),
+            bs.cast(),
             keys,
             args,
             keep.cast::<u64>(),
@@ -198,8 +198,8 @@ unsafe extern "C" fn ts_batch_cb(
             let mut row_id = 0usize;
             unsafe {
                 ts_first_row_id(
-                    f.plan,
-                    bs,
+                    f.plan.cast(),
+                    bs.cast(),
                     keys,
                     f.coded,
                     &mut has_row,
@@ -221,8 +221,9 @@ unsafe extern "C" fn ts_batch_cb(
         }
         let mut handled = false;
         // SAFETY: dispatches batch to Rust `StreamParState`.
-        let st =
-            unsafe { sift_rs_two_stream_par_batch(f.par, bs, keys, args, &mut handled, f.err) };
+        let st = unsafe {
+            sift_rs_two_stream_par_batch(f.par.cast(), bs, keys, args, &mut handled, f.err)
+        };
         if st != SiftStatus::Ok {
             f.cb_status = st;
             return;
@@ -231,7 +232,7 @@ unsafe extern "C" fn ts_batch_cb(
             return;
         }
         // SAFETY: flushes `StreamParState` before serial fallback.
-        let st = unsafe { sift_rs_two_stream_par_flush(f.par, false, f.err) };
+        let st = unsafe { sift_rs_two_stream_par_flush(f.par.cast(), false, f.err) };
         if st != SiftStatus::Ok {
             f.cb_status = st;
             return;
@@ -342,7 +343,7 @@ unsafe extern "C" fn ts_finish_scan_cb(arg: *mut c_void) {
     let f = unsafe { &mut *arg.cast::<StreamFoldState>() };
     if f.cb_status == SiftStatus::Ok {
         // SAFETY: flushes `StreamParState`.
-        let st = unsafe { sift_rs_two_stream_par_flush(f.par, true, f.err) };
+        let st = unsafe { sift_rs_two_stream_par_flush(f.par.cast(), true, f.err) };
         if st != SiftStatus::Ok {
             f.cb_status = st;
             return;
@@ -358,7 +359,7 @@ unsafe extern "C" fn ts_finish_scan_cb(arg: *mut c_void) {
             sift_rs_two_stream_outer_emit(
                 &mut f.outer_scratch,
                 f.fold,
-                f.outer,
+                f.outer.cast(),
                 f.codes,
                 &mut ok,
                 f.err,
@@ -374,11 +375,11 @@ unsafe extern "C" fn ts_cleanup_cb(arg: *mut c_void) -> u64 {
     // SAFETY: `arg` points to live `StreamFoldState`.
     let f = unsafe { &mut *arg.cast::<StreamFoldState>() };
     // SAFETY: reads parallel batch count before closing `f.par`.
-    let batches = unsafe { sift_two_stream_par_batches(f.par) };
+    let batches = unsafe { sift_two_stream_par_batches(f.par.cast()) };
     // SAFETY: frees `f.outer` and closes `f.par`.
     unsafe {
-        sift_two_stream_outer_free(f.outer);
-        sift_two_stream_par_close(f.par);
+        sift_two_stream_outer_free(f.outer.cast());
+        sift_two_stream_par_close(f.par.cast());
     }
     f.outer = ptr::null_mut();
     f.par = ptr::null_mut();
@@ -447,11 +448,11 @@ unsafe extern "C" fn stream_scan_entry(
     let ctx_ptr = (&raw mut *state).cast::<c_void>();
     crate::try_status!(unsafe {
         ts_scan_driver(
-            plan,
+            plan.cast(),
             fold,
             spine,
             spine_keys,
-            cov,
+            cov.cast(),
             complete,
             cx,
             ctx_ptr,

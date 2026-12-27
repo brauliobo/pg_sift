@@ -447,7 +447,7 @@ pub(super) unsafe fn granule_cut(
         return status;
     }
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_f2a_bld_testing_memberships(b, mset.row_total, !mset.file.is_null()) };
+    unsafe { sift_f2a_bld_testing_memberships(b.cast(), mset.row_total, !mset.file.is_null()) };
 
     let sel = if !mset.items.is_null() {
         mset.items.cast::<u32>()

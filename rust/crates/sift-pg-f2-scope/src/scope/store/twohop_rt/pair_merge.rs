@@ -4,13 +4,14 @@
 #![allow(private_interfaces)]
 
 use super::super::pg_host::{
-    sift_pg_phase_visit_w5b, sift_pg_w4_index_close_nolock, sift_pg_w4_table_close_nolock,
-    sift_pg_w5b_mem_init, sift_pg_w5b_probe_keys, sift_pg_w5b_scan_pairs,
+    sift_pg_w4_index_close_nolock, sift_pg_w4_table_close_nolock, sift_pg_w5b_mem_init,
+    sift_pg_w5b_probe_keys, sift_pg_w5b_scan_pairs,
 };
+use crate::scope::store::Phase;
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftErrBuf;
 
 use crate::c_host::sift_host_check_interrupts;
 use crate::f2::cube::abi::{SiftScopeMemberSpanC, SiftScopePairMapC};
@@ -41,7 +42,7 @@ pub unsafe extern "C" fn sift_f2s_read_members(
     snap: *mut c_void,
     km: *mut c_void,
 ) {
-    unsafe { sift_pg_phase_visit_w5b(5) };
+    Phase::ReadMembers.visit();
     let r = unsafe { &mut *r_ptr };
     let spec_r = unsafe { &*spec.cast::<super::super::structs::CScopeKeyDecl>() };
     let (rel, member, key, btree, ix) =
@@ -141,7 +142,7 @@ pub(crate) unsafe fn sift_f2s_merge_pairs(
     changed: *const CConnKeysFull,
     multiset: bool,
 ) -> *mut SiftScopePairMapC {
-    unsafe { sift_pg_phase_visit_w5b(6) };
+    Phase::MergePairs.visit();
     let mut mem = [0u64; 14];
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -157,10 +158,7 @@ pub(crate) unsafe fn sift_f2s_merge_pairs(
             let mut sp: SiftScopeMemberSpanC = unsafe { core::mem::zeroed() };
             unsafe {
                 pg_rs_call(ptr::null_mut(), |eb| {
-                    let rs = sift_host_check_interrupts(eb);
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    crate::try_status!(sift_host_check_interrupts(eb));
                     sift_rs_f2a_spm_member_at(pm, i, &mut sp, eb)
                 });
             }
@@ -171,10 +169,7 @@ pub(crate) unsafe fn sift_f2s_merge_pairs(
                 let (mut ord, mut key) = (0u32, 0i64);
                 unsafe {
                     pg_rs_call(ptr::null_mut(), |eb| {
-                        let rs = sift_rs_f2a_spm_ordinal_at(pm, j, &mut ord, eb);
-                        if rs != SiftStatus::Ok {
-                            return rs;
-                        }
+                        crate::try_status!(sift_rs_f2a_spm_ordinal_at(pm, j, &mut ord, eb));
                         sift_rs_f2a_spm_key_of(pm, ord, &mut key, eb)
                     });
                     sift_scope_spool_put(pairs, sp.id, key);

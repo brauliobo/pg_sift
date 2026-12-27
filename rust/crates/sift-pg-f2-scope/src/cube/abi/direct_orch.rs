@@ -41,7 +41,7 @@ struct F2aRemapSrcC {
 }
 
 #[repr(C)]
-struct F2aCompactRsrcHolderC {
+pub(crate) struct F2aCompactRsrcHolderC {
     rsrc: super::SiftScopeGranSourceC,
     rs: F2aRemapSrcC,
 }
@@ -119,10 +119,7 @@ pub(crate) unsafe fn sift_f2a_compact_check_defer(
             *sp.defer_rebuild_reason = reason;
         }
         if !stats.is_null() {
-            let mut a = super::SiftF2aPgArgs::default();
-            a.n[0] = 12;
-            a.p[0] = stats;
-            a.p[1] = reason.cast_mut().cast();
+            let mut a = super::SiftF2aPgArgs::new(&[12], &[stats, reason.cast_mut().cast()]);
             super::f2a_q(6, &mut a);
         }
         true
@@ -139,7 +136,7 @@ pub(crate) unsafe fn sift_f2a_compact_setup_spec(
     nruns: u32,
     bs_buf: *mut c_void,
     _bs_buf_len: usize,
-    rsrc_buf: *mut c_void,
+    rsrc_buf: *mut F2aCompactRsrcHolderC,
     _rsrc_buf_len: usize,
     mat_out: *mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
@@ -148,7 +145,7 @@ pub(crate) unsafe fn sift_f2a_compact_setup_spec(
         let sp = &*spec_v.cast::<super::SiftScopeBuildSpecC>();
         let src = &*src_v.cast::<super::SiftScopeGranSourceC>();
         let bs = &mut *bs_buf.cast::<super::SiftScopeBuildSpecC>();
-        let h = &mut *rsrc_buf.cast::<F2aCompactRsrcHolderC>();
+        let h = &mut *rsrc_buf;
         *bs = *sp;
         bs.flags |= (*old).hdr.flags
             & (super::SIFT_SMETA_ENTITY_MONTH
@@ -194,9 +191,7 @@ pub(crate) unsafe fn sift_f2a_compact_setup_spec(
             },
         };
         *mat_out = ptr::null_mut();
-        let mut a = super::SiftF2aPgArgs::default();
-        a.n[0] = 8;
-        a.p[0] = (*pm).probe;
+        let mut a = super::SiftF2aPgArgs::new(&[8], &[(*pm).probe]);
         let st = super::f2a_op(7, &mut a, err);
         if st == SiftStatus::Ok {
             *mat_out = a.p[1].cast();
@@ -207,10 +202,7 @@ pub(crate) unsafe fn sift_f2a_compact_setup_spec(
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_compact_note_rebuild(stats: *mut c_void, reason: *const c_char) {
-    let mut a = super::SiftF2aPgArgs::default();
-    a.n[0] = 9;
-    a.p[0] = stats;
-    a.p[1] = reason.cast_mut().cast();
+    let mut a = super::SiftF2aPgArgs::new(&[9], &[stats, reason.cast_mut().cast()]);
     unsafe { super::f2a_q(6, &mut a) };
 }
 
@@ -321,13 +313,13 @@ pub(crate) unsafe fn sift_f2a_em_close_parts(
 /// Extracts the array of `SiftScopeMetaC` pointers from a merge job in Rust.
 #[inline]
 pub(crate) unsafe fn sift_f2a_merge_job_em_metas(
-    job: *const c_void,
+    job: *const SiftScopeMergeJobC,
     nsrc: *mut u32,
     metas_out: *mut *const *const SiftScopeMetaC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `job` is a valid `SiftScopeMergeJobC`.
-    let jr = unsafe { &*job.cast::<SiftScopeMergeJobC>() };
+    let jr = unsafe { &*job };
     let n = jr.nsrc as usize;
     let bytes = n.max(1) * core::mem::size_of::<*const SiftScopeMetaC>();
     // SAFETY: allocates array in PG `CurrentMemoryContext`.
@@ -357,7 +349,7 @@ pub(crate) unsafe fn sift_f2a_pcw_pools_close(p: *mut c_void, _err: *mut SiftErr
     // SAFETY: projects pool/sort pointers from `SiftPcwPools`.
     unsafe {
         sift_f2a_pcw_pools_fields(
-            p,
+            p.cast(),
             &mut blob_pool,
             &mut dir_pool,
             &mut entry_sort,
@@ -374,7 +366,7 @@ pub(crate) unsafe fn get_bld_view(b: *mut c_void) -> SiftBuildViewC {
     let mut v = MaybeUninit::<SiftBuildViewC>::zeroed();
     // SAFETY: fills `SiftBuildViewC` from `SiftScopeBuild`.
     unsafe {
-        sift_f2a_bld_view(b, v.as_mut_ptr());
+        sift_f2a_bld_view(b.cast(), v.as_mut_ptr());
         v.assume_init()
     }
 }
@@ -516,7 +508,7 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
     let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
     // SAFETY: snapshots `SiftRefreshJob` fields.
     let j = unsafe {
-        sift_f2a_rjob_get(job, snap.as_mut_ptr());
+        sift_f2a_rjob_get(job.cast(), snap.as_mut_ptr());
         snap.assume_init()
     };
     let mut bs_buf = [0u64; 512];
@@ -537,17 +529,14 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
     }
     if use_scratch {
         // SAFETY: initializes scratch pool in current PG context.
-        let st = unsafe {
+        crate::try_status!(unsafe {
             crate::f2::cube::pool::sift_rs_f2a_scpool_init(
                 scratch_pool,
                 ptr::null_mut(),
                 pool_inline,
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        });
         // SAFETY: wires scratch_out callbacks to `scratch_pool`.
         unsafe {
             scratch_out.append = sift_f2a_scpool_write_cb_fn();
@@ -558,22 +547,18 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
     }
     let mut b: *mut c_void = ptr::null_mut();
     // SAFETY: begins subbuild directly in Rust.
-    let st = unsafe {
+    crate::try_status!(unsafe {
         crate::f2::cube::build::sift_rs_f2a_scope_build_begin(
             bs_buf.as_ptr().cast(),
             j.sub,
             &mut b,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     // SAFETY: seeds dictionary directly in Rust.
-    let st = unsafe { crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(b, j.old, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe {
+        crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(b, j.old, err)
+    });
     for o in 0..j.nparts as usize {
         // SAFETY: iterates parts in base_order.
         let i = unsafe { *j.base_order.add(o) as usize };
@@ -606,21 +591,19 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
     // SAFETY: applies mask, runs pass list, and finishes subbuild directly in Rust.
     unsafe {
         crate::f2::cube::build::sift_rs_f2a_scope_build_set_mask(b, mask);
-        let st = crate::f2::cube::build::pass::sift_rs_f2a_scope_build_pass_list(
-            b, src, j.pass, j.npass, err,
+        crate::try_status!(
+            crate::f2::cube::build::pass::sift_rs_f2a_scope_build_pass_list(
+                b, src, j.pass, j.npass, err,
+            )
         );
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let st = crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(
-            b,
-            ptr::null_mut(),
-            stats,
-            err,
+        crate::try_status!(
+            crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(
+                b,
+                ptr::null_mut(),
+                stats,
+                err,
+            )
         );
-        if st != SiftStatus::Ok {
-            return st;
-        }
         if !stats.is_null() {
             sift_f2a_rjob_add_sub_granules(stats, j.sub_granules);
         }
@@ -672,7 +655,7 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
     let mut rsrc_buf = [0u64; 32];
     let mut mat: *mut SiftScopePairMapC = ptr::null_mut();
     // SAFETY: initializes remapped `SiftScopeBuildSpec` and `SiftScopeGranSource` in C.
-    let st = unsafe {
+    crate::try_status!(unsafe {
         sift_f2a_compact_setup_spec(
             old,
             spec,
@@ -687,29 +670,22 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
             &mut mat,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     let use_pm = if mat.is_null() { pm } else { mat };
     let mut b: *mut c_void = ptr::null_mut();
     // SAFETY: runs compact rebuild directly in Rust.
-    let st = unsafe {
+    crate::try_status!(unsafe {
         crate::f2::cube::build::sift_rs_f2a_scope_build_begin(
             bs_buf.as_ptr().cast(),
             use_pm,
             &mut b,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     // SAFETY: seeds dict directly in Rust.
-    let st = unsafe { crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(b, old, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe {
+        crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(b, old, err)
+    });
     for i in 0..nparts as usize {
         // SAFETY: reads part descriptor.
         let pe = unsafe { *parts.add(i) };
@@ -734,16 +710,13 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
         }
     }
     // SAFETY: runs pass2 and finishes build directly in Rust.
-    let st = unsafe {
+    crate::try_status!(unsafe {
         crate::f2::cube::build::pass::sift_rs_f2a_scope_build_pass2(
             b,
             rsrc_buf.as_ptr().cast(),
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     // SAFETY: finishes build and cleans up materialized pairmap.
     let st = unsafe {
         crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(b, out, stats, err)
@@ -803,10 +776,7 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
     .clamp(256u64 << 10, 32u64 << 20);
     let mut rdep_h: *mut c_void = ptr::null_mut();
     // SAFETY: creates PG rdep builder.
-    let st = unsafe { sift_f2a_rdep_begin(max_bytes, &mut rdep_h, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_f2a_rdep_begin(max_bytes, &mut rdep_h, err) });
     let mut overflow = false;
     for pi in 0..wr.nparts {
         if overflow {

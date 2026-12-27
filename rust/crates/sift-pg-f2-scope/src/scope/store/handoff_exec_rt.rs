@@ -3,8 +3,8 @@
 
 #![allow(private_interfaces)]
 
-pub(crate) use super::pg_host::sift_pg_phase_visit_w4;
 use super::pg_host::sift_pg_w4_v3_remap_run;
+use crate::scope::store::Phase;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
@@ -148,7 +148,7 @@ unsafe extern "C" fn lh_map_holds_cb(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_phase_visit_w4(1);
+        Phase::MapsHold.visit();
         *ok_out = sift_f2s_lineage_map_holds(ev.cast(), gm, absorbed, read_bloom);
     }
     SiftStatus::Ok
@@ -255,7 +255,7 @@ unsafe fn handoff_pool_open(
 }
 
 /// Replaces `sift_f2s_lineage_plan_free` (`src/col/f2/scope/lineage_handoff.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_lineage_plan_free(plan: *mut CScopeHandoffPlan) {
+pub(crate) unsafe fn sift_f2s_lineage_plan_free(plan: *mut CScopeHandoffPlan) {
     if plan.is_null() {
         return;
     }
@@ -308,11 +308,16 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
     }
     let old = unsafe { &*old_ptr };
     plan.is_v3 = (old.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0 && old.part_dir.len > 0;
-    unsafe { sift_pg_phase_visit_w4(6) };
+    Phase::CompactPlanHandoffMap.visit();
     let mut absorbed = [0u64; 8];
     let mut out: CLineageHandoffOut = unsafe { core::mem::zeroed() };
     unsafe {
-        sift_pg_phase_visit_w4(if plan.is_v3 { 4 } else { 2 });
+        (if plan.is_v3 {
+            Phase::PlanHandoffV3
+        } else {
+            Phase::PlanHandoffMap
+        })
+        .visit();
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_f2a_scope_absorbed_read(
                 (&raw const old.absorbed).cast(),
@@ -320,11 +325,11 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
                 eb,
             )
         });
-        sift_pg_phase_visit_w4(3);
+        Phase::HandoffProduced.visit();
     }
     let ok = if plan.is_v3 {
         unsafe {
-            pg_rs_call(ptr::null_mut(), |eb| {
+            crate::pg_result(ptr::null_mut(), || {
                 sift_rs_f2b_lineage_plan_v3_exec(
                     old_ptr.cast(),
                     (&raw const old.part_dir).cast(),
@@ -342,11 +347,10 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
                     lh_v3_remap_cb,
                     lh_v3_crc_cb,
                     &mut out,
-                    eb,
                 )
             });
             if out.ok {
-                sift_pg_phase_visit_w4(5);
+                Phase::CoalesceRuns.visit();
                 handoff_plan_fill(plan, &out);
             }
             #[cfg(feature = "testing")]
@@ -355,7 +359,7 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
         }
     } else {
         unsafe {
-            pg_rs_call(ptr::null_mut(), |eb| {
+            crate::pg_result(ptr::null_mut(), || {
                 sift_rs_f2b_lineage_plan_map_exec(
                     (&raw const old.partmap).cast(),
                     (&raw const old.part_owner).cast(),
@@ -369,7 +373,6 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
                     allow_extra_added,
                     lh_map_holds_cb,
                     &mut out,
-                    eb,
                 )
             });
             if out.ok {
@@ -495,7 +498,7 @@ unsafe fn rewrite_handoff_section(
 }
 
 /// Replaces `sift_f2s_lineage_compose_handoff` (`src/col/f2/scope/lineage_handoff.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_lineage_compose_handoff(
+pub(crate) unsafe fn sift_f2s_lineage_compose_handoff(
     rel: *mut c_void,
     old: *const SiftScopeMetaC,
     diff_ptr: *mut CSiftF2PartDiff,

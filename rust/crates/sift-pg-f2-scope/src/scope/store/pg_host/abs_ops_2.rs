@@ -56,10 +56,7 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
         return st;
     }
     let mut rb_ptr: *mut CRowBuf = ptr::null_mut();
-    let st2 = unsafe { sift_pg_w5a_rowbuf_new((*p).store.cast(), &mut rb_ptr, err) };
-    if st2 != SiftStatus::Ok {
-        return st2;
-    }
+    crate::try_status!(unsafe { sift_pg_w5a_rowbuf_new((*p).store.cast(), &mut rb_ptr, err) });
     let rb = unsafe { &mut *rb_ptr.cast::<RowBufWritable>() };
     let store = unsafe { &*(*p).store.cast::<CF2Store>() };
     let ncols = if unsafe { sift_pg_store_is_table((*p).store) } {
@@ -77,14 +74,8 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
     };
     rb.n = i32::from(unsafe { (*gd).nrows });
     rb.tid = tid;
-    let mut ta = F2ScopeArgs::default();
-    ta.u[0] = 1;
-    ta.p[0] = (&raw const v).cast_mut().cast();
-    ta.p[1] = tid.cast();
-    let st3 = unsafe { pg_b(17, &mut ta, err) };
-    if st3 != SiftStatus::Ok {
-        return st3;
-    }
+    let mut ta = F2ScopeArgs::new(&[(&raw const v).cast_mut().cast(), tid.cast()], &[1], &[]);
+    crate::try_status!(unsafe { pg_b(17, &mut ta, err) });
     let cols = unsafe { (*store.schema).cols };
     let point_rows = if n < MAX_POINT_ROWS {
         rows
@@ -93,51 +84,45 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
     };
     let rb_n = rb.n;
     let rb_ncols = rb.ncols;
-    let st4 = unsafe {
-        host_try_copy(
-            || {
-                for c in 0..rb_ncols {
-                    if *want.add(c as usize) {
-                        let idx = (sift_pg_f2_delta_attnum((*p).store, c) - 1) as usize;
-                        let cv = crate::host::sift_f2_decode_view(
-                            cols.add(c as usize).cast(),
-                            (&raw const v).cast(),
-                            c,
-                            rb_n,
-                            false,
-                            point_rows,
-                            n as i32,
-                        );
-                        ptr::copy_nonoverlapping(
-                            (&raw const cv).cast::<u8>(),
-                            views.add(idx).cast::<u8>(),
-                            size_of::<CColView>(),
-                        );
-                    }
+    crate::try_status!(unsafe {
+        host_try_copy(err, || {
+            for c in 0..rb_ncols {
+                if *want.add(c as usize) {
+                    let idx = (sift_pg_f2_delta_attnum((*p).store, c) - 1) as usize;
+                    let cv = crate::host::sift_f2_decode_view(
+                        cols.add(c as usize).cast(),
+                        (&raw const v).cast(),
+                        c,
+                        rb_n,
+                        false,
+                        point_rows,
+                        n as i32,
+                    );
+                    ptr::copy_nonoverlapping(
+                        (&raw const cv).cast::<u8>(),
+                        views.add(idx).cast::<u8>(),
+                        size_of::<CColView>(),
+                    );
                 }
-                let mut cur = F2ScopeArgs::default();
-                cur.u[0] = 18;
-                pg_q(1, &mut cur);
-                let mcxt = cur.p[0];
-                let parent = crate::host::sift_cdi_schema_parent(store.schema.cast(), mcxt.cast());
-                crate::host::sift_cdi_patch_granule(
-                    gm.cast(),
-                    ncols,
-                    parent,
-                    views.cast(),
-                    tid,
-                    rb_n,
-                    mcxt.cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                );
-            },
-            err,
-        )
-    };
-    if st4 != SiftStatus::Ok {
-        return st4;
-    }
+            }
+            let mut cur = F2ScopeArgs::default();
+            cur.u[0] = 18;
+            pg_q(1, &mut cur);
+            let mcxt = cur.p[0];
+            let parent = crate::host::sift_cdi_schema_parent(store.schema.cast(), mcxt.cast());
+            crate::host::sift_cdi_patch_granule(
+                gm.cast(),
+                ncols,
+                parent,
+                views.cast(),
+                tid,
+                rb_n,
+                mcxt.cast(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            );
+        })
+    });
     for c in 0..rb_ncols as usize {
         if !unsafe { *want.add(c) } {
             continue;
@@ -205,24 +190,18 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
         let tid = unsafe { *miss.add(i) };
         let mut hits: *mut CTidHashHit = ptr::null_mut();
         let mut nh = 0i32;
-        let st = unsafe {
-            host_try_copy(
-                || {
-                    nh = crate::host::sift_tid_hash_find(
-                        rel,
-                        part.cast(),
-                        nrows,
-                        tid,
-                        (&raw mut hdr).cast(),
-                        (&raw mut hits).cast(),
-                    );
-                },
-                err,
-            )
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe {
+            host_try_copy(err, || {
+                nh = crate::host::sift_tid_hash_find(
+                    rel,
+                    part.cast(),
+                    nrows,
+                    tid,
+                    (&raw mut hdr).cast(),
+                    (&raw mut hits).cast(),
+                );
+            })
+        });
         for h in 0..nh.max(0) as usize {
             ht.push(tid);
             hg.push(unsafe { (*hits.add(h)).granule_id });
@@ -243,16 +222,12 @@ pub(crate) unsafe fn sift_pg_rowbuf_copy_cells(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     for j in 0..nl.max(0) as usize {
-        let mut a = F2ScopeArgs::default();
-        a.u[0] = 8;
-        a.p[0] = rb.cast_mut();
-        a.p[1] = unsafe { dst.add(j) }.cast();
-        a.i[0] = i64::from(unsafe { *leaves.add(j) });
-        a.i[1] = i64::from(row);
-        let st = unsafe { pg_b(20, &mut a, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        let mut a = F2ScopeArgs::new(
+            &[rb.cast_mut(), unsafe { dst.add(j) }.cast()],
+            &[8],
+            &[i64::from(unsafe { *leaves.add(j) }), i64::from(row)],
+        );
+        crate::try_status!(unsafe { pg_b(20, &mut a, err) });
     }
     SiftStatus::Ok
 }
@@ -285,18 +260,14 @@ pub(crate) unsafe fn sift_pg_preagg_gran_step(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut gran: crate::shared::CPreaggGran = unsafe { core::mem::zeroed() };
-    let st = unsafe { sift_pg_w4_preagg_gran_read(rel, pp, cube, g, &mut gran, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_pg_w4_preagg_gran_read(rel, pp, cube, g, &mut gran, err) });
     unsafe { *has_cells = gran.ncells != 0 };
     for i in 0..gran.ncells {
-        let mut a = F2ScopeArgs::default();
-        a.u[0] = 12;
-        a.p[0] = pp.cast_mut();
-        a.p[1] = gran.cells;
-        a.i[0] = i64::from(cube);
-        a.u[1] = u64::from(i);
+        let mut a = F2ScopeArgs::new(
+            &[pp.cast_mut(), gran.cells],
+            &[12, u64::from(i)],
+            &[i64::from(cube)],
+        );
         let st2 = unsafe { pg_b(17, &mut a, err) };
         if st2 != SiftStatus::Ok {
             if !gran.cells.is_null() {
@@ -334,16 +305,9 @@ pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
 ) -> SiftStatus {
     unsafe { *ok_out = false };
     let mut pg: crate::shared::CPreaggGran = unsafe { core::mem::zeroed() };
-    let st = unsafe { sift_pg_w4_preagg_gran_read(rel, pp, cube, g, &mut pg, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_pg_w4_preagg_gran_read(rel, pp, cube, g, &mut pg, err) });
     if pg.ncells == 1 {
-        let mut ga = F2ScopeArgs::default();
-        ga.u[0] = 12;
-        ga.p[0] = pp.cast_mut().cast();
-        ga.p[1] = pg.cells;
-        ga.i[0] = i64::from(cube);
+        let mut ga = F2ScopeArgs::new(&[pp.cast_mut().cast(), pg.cells], &[12], &[i64::from(cube)]);
         let st2 = unsafe { pg_b(17, &mut ga, err) };
         if st2 != SiftStatus::Ok {
             if !pg.cells.is_null() {
@@ -355,12 +319,11 @@ pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
         let rc = ga.u[2];
         let mut ok = true;
         for m in 0..nmeas.max(0) as usize {
-            let mut ma = F2ScopeArgs::default();
-            ma.u[0] = 13;
-            ma.p[0] = pp.cast_mut().cast();
-            ma.p[1] = grp;
-            ma.i[0] = i64::from(cube);
-            ma.i[1] = i64::from(unsafe { *m_idx.add(m) });
+            let mut ma = F2ScopeArgs::new(
+                &[pp.cast_mut().cast(), grp],
+                &[13],
+                &[i64::from(cube), i64::from(unsafe { *m_idx.add(m) })],
+            );
             let st3 = unsafe { pg_b(17, &mut ma, err) };
             if st3 != SiftStatus::Ok {
                 if !pg.cells.is_null() {
@@ -376,22 +339,19 @@ pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
         }
         if ok {
             let st4 = unsafe {
-                host_try_copy(
-                    || {
-                        *row_count_out = rc;
-                        let ppart = &*(pp.cast::<super::super::sibling_preagg_rt::CPreaggPart>());
-                        super::super::sibling_preagg_rt::sift_f2s_preagg_measures_to_leaves(
-                            &ppart.cube[cube as usize],
-                            grp.cast(),
-                            m_idx,
-                            shape,
-                            0,
-                            leaves,
-                        );
-                        *ok_out = true;
-                    },
-                    err,
-                )
+                host_try_copy(err, || {
+                    *row_count_out = rc;
+                    let ppart = &*(pp.cast::<super::super::sibling_preagg_rt::CPreaggPart>());
+                    super::super::sibling_preagg_rt::sift_f2s_preagg_measures_to_leaves(
+                        &ppart.cube[cube as usize],
+                        grp.cast(),
+                        m_idx,
+                        shape,
+                        0,
+                        leaves,
+                    );
+                    *ok_out = true;
+                })
             };
             if !pg.cells.is_null() {
                 unsafe { sift_host_free(pg.cells) };
@@ -414,17 +374,12 @@ pub(crate) unsafe fn sift_pg_granule_read_open(
     gv_out: *mut CGranuleView,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 1;
-    a.p[0] = rel;
-    a.p[1] = part;
-    a.p[2] = want.cast_mut().cast();
-    a.p[3] = gd_out.cast();
-    a.u[1] = u64::from(g);
-    let st = unsafe { pg_b(16, &mut a, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    let mut a = F2ScopeArgs::new(
+        &[rel, part, want.cast_mut().cast(), gd_out.cast()],
+        &[1, u64::from(g)],
+        &[],
+    );
+    crate::try_status!(unsafe { pg_b(16, &mut a, err) });
     let rec = a.p[4].cast::<c_char>();
     let data_len = unsafe { (*gd_out).data_len };
     unsafe { sift_pg_w4_granule_open_part(rel, part, rec, data_len, gd_out, gv_out, err) }
@@ -498,14 +453,9 @@ pub(crate) unsafe fn sift_pg_granule_tags_exact(
         return SiftStatus::Ok;
     }
     let mut tags = vec![0u8; (n as usize).max(1)];
-    let st = unsafe { sift_pg_w4_granule_tags(v, ph, tags.as_mut_ptr(), err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_pg_w4_granule_tags(v, ph, tags.as_mut_ptr(), err) });
     for &t in &tags[..n as usize] {
-        let mut qa = F2ScopeArgs::default();
-        qa.u[0] = 22;
-        qa.u[1] = u64::from(t);
+        let mut qa = F2ScopeArgs::new(&[], &[22, u64::from(t)], &[]);
         if unsafe { pg_q(24, &mut qa) == 0 } {
             unsafe { *ok_out = false };
             break;
@@ -541,20 +491,17 @@ pub(crate) unsafe fn sift_pg_w5a_href_rows(
     }
     let refs_ptr = refs.as_mut_ptr();
     let st = unsafe {
-        host_try_copy(
-            || {
-                crate::host::sift_href_rows(
-                    rel,
-                    snap,
-                    ptr::null_mut(),
-                    refs_ptr.cast(),
-                    count,
-                    rb.cast(),
-                    ptr::null_mut(),
-                );
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            crate::host::sift_href_rows(
+                rel,
+                snap,
+                ptr::null_mut(),
+                refs_ptr.cast(),
+                count,
+                rb.cast(),
+                ptr::null_mut(),
+            );
+        })
     };
     drop(refs);
     st
@@ -594,12 +541,9 @@ pub(crate) unsafe fn sift_pg_f2_key_set_bounds(
     }
     let pr_ptr = pr.as_ptr();
     unsafe {
-        host_try_copy(
-            || {
-                *ok_out = crate::host::sift_f2_key_set(rel, f.cast(), pr_ptr, np as i32, ks.cast());
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *ok_out = crate::host::sift_f2_key_set(rel, f.cast(), pr_ptr, np as i32, ks.cast())
+        })
     }
 }
 
@@ -625,12 +569,9 @@ pub(crate) unsafe fn sift_pg_f2_key_set_in(
     unsafe { *ok_out = false };
     let pr = unsafe { key_set_in_pred(col, vals, nvals) };
     unsafe {
-        host_try_copy(
-            || {
-                *ok_out = crate::host::sift_f2_key_set(rel, f.cast(), &pr, 1, ks.cast());
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *ok_out = crate::host::sift_f2_key_set(rel, f.cast(), &pr, 1, ks.cast())
+        })
     }
 }
 
@@ -656,18 +597,15 @@ pub(crate) unsafe fn sift_pg_mc_key_plan(
     }
     let pr = unsafe { key_set_in_pred(col, vals, n) };
     unsafe {
-        host_try_copy(
-            || {
-                crate::host::sift_f2_key_plan(
-                    f_out.cast(),
-                    (*(*store).schema).cols.cast(),
-                    &pr,
-                    1,
-                    keys_out.cast(),
-                    plan_out.cast(),
-                );
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            crate::host::sift_f2_key_plan(
+                f_out.cast(),
+                (*(*store).schema).cols.cast(),
+                &pr,
+                1,
+                keys_out.cast(),
+                plan_out.cast(),
+            );
+        })
     }
 }

@@ -251,10 +251,7 @@ pub(crate) fn check_interrupts(err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
     // SAFETY: `sift_host_interrupt_pending` reads PG's atomic flag without throwing.
     if unsafe { crate::c_host::sift_host_interrupt_pending() } {
         // SAFETY: `sift_host_check_interrupts` wraps `CHECK_FOR_INTERRUPTS` in `SIFT_HOST_TRY`.
-        let st = unsafe { crate::c_host::sift_host_check_interrupts(err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        crate::check_status(unsafe { crate::c_host::sift_host_check_interrupts(err) })?;
     }
     Ok(())
 }

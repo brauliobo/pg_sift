@@ -8,10 +8,7 @@ use core::fmt::Write as _;
 use core::ptr;
 use std::cell::RefCell;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use super::CRelFileLocator;
-use crate::ffi_guard;
 
 /* ---- unnamed.c ---- */
 
@@ -103,50 +100,47 @@ pub extern "C" fn sift_rs_f2b_unnamed_subxact_end(
 /// Replaces `sift_f2s_unnamed_written` (`src/col/f2/scope/unnamed.c`).
 ///
 /// # Safety
-/// `rel` and `err` must be valid pointers.
+/// `rel` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_unnamed_written(
     rel: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let need_reg = UNNAMED_REGISTERED.with(|reg| {
-            let mut r = reg.borrow_mut();
-            if !*r {
-                *r = true;
-                true
-            } else {
-                false
-            }
-        });
-        if need_reg {
-            // SAFETY: registers PG xact/subxact callbacks once per backend with `RefCell` unborrowed.
-            unsafe { sift_f2b_hook_unnamed_register() };
+) -> Result<(), sift_host::SiftError> {
+    let need_reg = UNNAMED_REGISTERED.with(|reg| {
+        let mut r = reg.borrow_mut();
+        if !*r {
+            *r = true;
+            true
+        } else {
+            false
         }
-        // SAFETY: touches xact state (infallible).
-        unsafe { sift_f2b_hook_unnamed_xact_touch() };
-        let mut loc = CRelFileLocator::default();
-        let mut subid = 0u32;
-        // SAFETY: reads `rel->rd_locator` and `GetCurrentSubTransactionId()`.
-        unsafe { sift_f2b_hook_unnamed_rel_info(rel, &mut loc, &mut subid) };
-        let overflow = UNNAMED.with(|cell| {
-            let mut list = cell.borrow_mut();
-            if list.iter().any(|e| e.loc == loc && e.subid == subid) {
-                return None;
-            }
-            if list.len() >= UNNAMED_MAX {
-                return Some((list.len() + 1) as i32);
-            }
-            list.push(UnnamedEntry { loc, subid });
-            None
-        });
-        if let Some(count) = overflow {
-            return crate::guard::host_try(|eb| {
-                // SAFETY: raises `SIFT_INVARIANT` inside `SIFT_HOST_TRY`.
-                unsafe { sift_f2b_hook_unnamed_invariant(count, eb) }
-            });
+    });
+    if need_reg {
+        // SAFETY: registers PG xact/subxact callbacks once per backend with `RefCell` unborrowed.
+        unsafe { sift_f2b_hook_unnamed_register() };
+    }
+    // SAFETY: touches xact state (infallible).
+    unsafe { sift_f2b_hook_unnamed_xact_touch() };
+    let mut loc = CRelFileLocator::default();
+    let mut subid = 0u32;
+    // SAFETY: reads `rel->rd_locator` and `GetCurrentSubTransactionId()`.
+    unsafe { sift_f2b_hook_unnamed_rel_info(rel, &mut loc, &mut subid) };
+    let overflow = UNNAMED.with(|cell| {
+        let mut list = cell.borrow_mut();
+        if list.iter().any(|e| e.loc == loc && e.subid == subid) {
+            return None;
         }
-        Ok(())
-    })
+        if list.len() >= UNNAMED_MAX {
+            return Some((list.len() + 1) as i32);
+        }
+        list.push(UnnamedEntry { loc, subid });
+        None
+    });
+    if let Some(count) = overflow {
+        return crate::guard::host_try(|eb| {
+            // SAFETY: raises `SIFT_INVARIANT` inside `SIFT_HOST_TRY`.
+            unsafe { sift_f2b_hook_unnamed_invariant(count, eb) }
+        });
+    }
+    Ok(())
 }
 
 /// Replaces `sift_f2s_unnamed_named` (`src/col/f2/scope/unnamed.c`).
@@ -346,118 +340,115 @@ fn emit_cache_structured(
 /// Replaces `sift_scope_xs_explain` (`src/col/f2/scope/xstats.c`).
 ///
 /// # Safety
-/// `x`, `es`, and `err` must be valid pointers.
+/// `x`, `es` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_xs_explain(
     x: *const CSiftScopeExecStats,
     es: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `x` is valid.
-        let xs = unsafe { &*x };
-        let mut details = false;
-        let mut is_text = true;
-        // SAFETY: pure inspection of `ExplainState`.
-        unsafe { sift_f2b_hook_xs_explain_info(es, &mut details, &mut is_text) };
-        // SiftDeltaStats offsets: updates=32 (idx 4), peak=64 (idx 8), partitions=72 (idx 9), pages=80 (idx 10).
-        let delta_updates = xs.delta[4];
-        let delta_peak = xs.delta[8];
-        let delta_partitions = xs.delta[9];
-        let delta_pages = xs.delta[10];
-        if !details && is_text && delta_partitions == 0 {
-            return Ok(());
-        }
-        emit_u64(es, c"Column Delta Partitions Read", delta_partitions)?;
-        emit_u64(es, c"Column Delta Pages Read", delta_pages)?;
-        emit_u64(es, c"Column Delta Rows Corrected", delta_updates)?;
-        emit_u64(es, c"Overlay Peak Bytes", delta_peak)?;
-        if !details {
-            return Ok(());
-        }
-        if !is_text {
-            emit_group(es, c"Scope Summary Work", true)?;
-            emit_u64(es, c"Years", xs.years)?;
-            emit_u64(es, c"Months", xs.months)?;
-            emit_u64(es, c"Day Blocks", xs.dayblocks)?;
-            emit_u64(es, c"Slice Fallbacks", xs.slice_fallbacks)?;
-            if !xs.slice_why.is_null() {
-                emit_text(es, c"Slice Fallback Reason", xs.slice_why)?;
-            }
-            emit_u64(es, c"L1 Mask Scans", xs.l1_mask_scans)?;
-            emit_u64(es, c"L1 Mask Granules", xs.l1_mask_granules)?;
-            emit_u64(es, c"Pending Delete TIDs From Memo", xs.pd_memo)?;
-            emit_u64(es, c"Pending Delete TIDs From Hash", xs.pd_hash)?;
-            emit_u64(es, c"Pending Delete TIDs From Granules", xs.pd_granule)?;
-            emit_u64(es, c"Overlay Added Rows", xs.added_rows)?;
-            emit_u64(es, c"Overlay Added Parts", xs.added_parts)?;
-            emit_u64(es, c"Overlay Added Slabs", xs.added_slabs)?;
-            emit_u64(es, c"Overlay Gone Rows", xs.gone_rows)?;
-            emit_u64(es, c"Overlay Gone Granules", xs.gone_grans)?;
-            emit_u64(es, c"DV Rows Decoded", xs.dv_rows_decoded)?;
-            emit_group(es, c"Scope Summary Work", false)?;
-            emit_group(es, c"Scope Caches", true)?;
-            emit_cache_structured(es, c"DV Delta", &xs.dv_delta)?;
-            emit_cache_structured(es, c"Slab", &xs.slab)?;
-            emit_cache_structured(es, c"Gone", &xs.gone)?;
-            emit_cache_structured(es, c"Hot Sub", &xs.hot_sub)?;
-            emit_cache_structured(es, c"Live Cube", &xs.live_cube)?;
-            if !xs.bypass.is_null() {
-                emit_text(es, c"Bypass", xs.bypass)?;
-            }
-            emit_group(es, c"Scope Caches", false)?;
-            return Ok(());
-        }
-
-        let mut work = String::with_capacity(256);
-        let _ = write!(
-            work,
-            "years={}, months={}, dayblocks={}, slice_fallbacks={}",
-            xs.years, xs.months, xs.dayblocks, xs.slice_fallbacks
-        );
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `x` is valid.
+    let xs = unsafe { &*x };
+    let mut details = false;
+    let mut is_text = true;
+    // SAFETY: pure inspection of `ExplainState`.
+    unsafe { sift_f2b_hook_xs_explain_info(es, &mut details, &mut is_text) };
+    // SiftDeltaStats offsets: updates=32 (idx 4), peak=64 (idx 8), partitions=72 (idx 9), pages=80 (idx 10).
+    let delta_updates = xs.delta[4];
+    let delta_peak = xs.delta[8];
+    let delta_partitions = xs.delta[9];
+    let delta_pages = xs.delta[10];
+    if !details && is_text && delta_partitions == 0 {
+        return Ok(());
+    }
+    emit_u64(es, c"Column Delta Partitions Read", delta_partitions)?;
+    emit_u64(es, c"Column Delta Pages Read", delta_pages)?;
+    emit_u64(es, c"Column Delta Rows Corrected", delta_updates)?;
+    emit_u64(es, c"Overlay Peak Bytes", delta_peak)?;
+    if !details {
+        return Ok(());
+    }
+    if !is_text {
+        emit_group(es, c"Scope Summary Work", true)?;
+        emit_u64(es, c"Years", xs.years)?;
+        emit_u64(es, c"Months", xs.months)?;
+        emit_u64(es, c"Day Blocks", xs.dayblocks)?;
+        emit_u64(es, c"Slice Fallbacks", xs.slice_fallbacks)?;
         if !xs.slice_why.is_null() {
-            // SAFETY: `slice_why` is a static NUL-terminated C string.
-            let s = unsafe { CStr::from_ptr(xs.slice_why) }.to_string_lossy();
-            let _ = write!(work, " ({s})");
+            emit_text(es, c"Slice Fallback Reason", xs.slice_why)?;
         }
-        let _ = write!(
-            work,
-            ", l1_mask_scans={} (granules={}), pend_del_tids: memo={} hash={} granule={}, overlay: added={} rows ({} parts, {} slabs), gone={} rows ({} grans)\0",
-            xs.l1_mask_scans,
-            xs.l1_mask_granules,
-            xs.pd_memo,
-            xs.pd_hash,
-            xs.pd_granule,
-            xs.added_rows,
-            xs.added_parts,
-            xs.added_slabs,
-            xs.gone_rows,
-            xs.gone_grans
-        );
-        emit_text(es, c"Scope Summary Work", work.as_ptr().cast::<c_char>())?;
-
-        let mut caches = String::with_capacity(160);
-        let _ = write!(
-            caches,
-            "dv_delta={}/{}, slab={}/{}, gone={}/{}, hot_sub={}/{}, live_cube={}/{}",
-            xs.dv_delta.hit,
-            xs.dv_delta.miss,
-            xs.slab.hit,
-            xs.slab.miss,
-            xs.gone.hit,
-            xs.gone.miss,
-            xs.hot_sub.hit,
-            xs.hot_sub.miss,
-            xs.live_cube.hit,
-            xs.live_cube.miss
-        );
+        emit_u64(es, c"L1 Mask Scans", xs.l1_mask_scans)?;
+        emit_u64(es, c"L1 Mask Granules", xs.l1_mask_granules)?;
+        emit_u64(es, c"Pending Delete TIDs From Memo", xs.pd_memo)?;
+        emit_u64(es, c"Pending Delete TIDs From Hash", xs.pd_hash)?;
+        emit_u64(es, c"Pending Delete TIDs From Granules", xs.pd_granule)?;
+        emit_u64(es, c"Overlay Added Rows", xs.added_rows)?;
+        emit_u64(es, c"Overlay Added Parts", xs.added_parts)?;
+        emit_u64(es, c"Overlay Added Slabs", xs.added_slabs)?;
+        emit_u64(es, c"Overlay Gone Rows", xs.gone_rows)?;
+        emit_u64(es, c"Overlay Gone Granules", xs.gone_grans)?;
+        emit_u64(es, c"DV Rows Decoded", xs.dv_rows_decoded)?;
+        emit_group(es, c"Scope Summary Work", false)?;
+        emit_group(es, c"Scope Caches", true)?;
+        emit_cache_structured(es, c"DV Delta", &xs.dv_delta)?;
+        emit_cache_structured(es, c"Slab", &xs.slab)?;
+        emit_cache_structured(es, c"Gone", &xs.gone)?;
+        emit_cache_structured(es, c"Hot Sub", &xs.hot_sub)?;
+        emit_cache_structured(es, c"Live Cube", &xs.live_cube)?;
         if !xs.bypass.is_null() {
-            // SAFETY: `bypass` is a static NUL-terminated C string.
-            let s = unsafe { CStr::from_ptr(xs.bypass) }.to_string_lossy();
-            let _ = write!(caches, ", bypass: {s}");
+            emit_text(es, c"Bypass", xs.bypass)?;
         }
-        caches.push('\0');
-        emit_text(es, c"Scope Caches", caches.as_ptr().cast::<c_char>())
-    })
+        emit_group(es, c"Scope Caches", false)?;
+        return Ok(());
+    }
+
+    let mut work = String::with_capacity(256);
+    let _ = write!(
+        work,
+        "years={}, months={}, dayblocks={}, slice_fallbacks={}",
+        xs.years, xs.months, xs.dayblocks, xs.slice_fallbacks
+    );
+    if !xs.slice_why.is_null() {
+        // SAFETY: `slice_why` is a static NUL-terminated C string.
+        let s = unsafe { CStr::from_ptr(xs.slice_why) }.to_string_lossy();
+        let _ = write!(work, " ({s})");
+    }
+    let _ = write!(
+        work,
+        ", l1_mask_scans={} (granules={}), pend_del_tids: memo={} hash={} granule={}, overlay: added={} rows ({} parts, {} slabs), gone={} rows ({} grans)\0",
+        xs.l1_mask_scans,
+        xs.l1_mask_granules,
+        xs.pd_memo,
+        xs.pd_hash,
+        xs.pd_granule,
+        xs.added_rows,
+        xs.added_parts,
+        xs.added_slabs,
+        xs.gone_rows,
+        xs.gone_grans
+    );
+    emit_text(es, c"Scope Summary Work", work.as_ptr().cast::<c_char>())?;
+
+    let mut caches = String::with_capacity(160);
+    let _ = write!(
+        caches,
+        "dv_delta={}/{}, slab={}/{}, gone={}/{}, hot_sub={}/{}, live_cube={}/{}",
+        xs.dv_delta.hit,
+        xs.dv_delta.miss,
+        xs.slab.hit,
+        xs.slab.miss,
+        xs.gone.hit,
+        xs.gone.miss,
+        xs.hot_sub.hit,
+        xs.hot_sub.miss,
+        xs.live_cube.hit,
+        xs.live_cube.miss
+    );
+    if !xs.bypass.is_null() {
+        // SAFETY: `bypass` is a static NUL-terminated C string.
+        let s = unsafe { CStr::from_ptr(xs.bypass) }.to_string_lossy();
+        let _ = write!(caches, ", bypass: {s}");
+    }
+    caches.push('\0');
+    emit_text(es, c"Scope Caches", caches.as_ptr().cast::<c_char>())
 }
 
 /* ---- par_build.c ---- */

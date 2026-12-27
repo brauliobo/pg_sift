@@ -5,7 +5,6 @@ use core::ffi::{c_char, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::dim_infer::{
     DimInferHost, DimInferInput, DimPart, DimStrRows, DimStrSink, IntStats, append_dim_dicts,
     infer_dim_candidates, scan_str_dim,
@@ -18,7 +17,6 @@ use super::dims_p1::{
     dim_cand_dict, dim_vec_add_impl, sift_f2s_dim_vec_init,
 };
 use super::dims_slot_ent::{DimColMetaFfi, to_dim_meta};
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 use crate::f2::scope::common::{SIFT_SDIM_INT, SIFT_SDIM_KEY_EXISTS};
@@ -26,18 +24,6 @@ use crate::f2::scope::common::{SIFT_SDIM_INT, SIFT_SDIM_KEY_EXISTS};
 const DIM_PART_SKIP: u8 = 0;
 const DIM_PART_UNREADABLE: u8 = 1;
 const DIM_PART_DICTIONARY: u8 = 2;
-
-/// Exact C ABI mirror of `F2bDimStats`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CDimStats {
-    pub nrows: u64,
-    pub nnull: u64,
-    pub min: i64,
-    pub max: i64,
-    pub nsamples: u32,
-    pub range: bool,
-}
 
 /// Exact C ABI mirror of `F2bDimPart`.
 #[repr(C)]
@@ -66,7 +52,6 @@ pub struct CDimInfer {
     pub is_table: bool,
 }
 
-const _: () = assert!(size_of::<CDimStats>() == 40);
 const _: () = assert!(size_of::<CDimPart>() == 24);
 const _: () = assert!(size_of::<CDimInfer>() == 56);
 
@@ -139,13 +124,15 @@ impl HostRows {
 impl DimStrRows<HostStrVec> for HostRows {
     fn nparts(&self) -> u32 {
         // SAFETY: `reader` is a live `F2bDimReader`.
-        unsafe { sift_f2b_dim_nparts(self.reader) }
+        unsafe { sift_f2b_dim_nparts(self.reader.cast()) }
     }
 
     fn open_part(&mut self, part: u32, leaf: u32, is_child: bool) -> Result<DimPart, SiftError> {
         crate::guard::host_try(|eb| {
             // SAFETY: `reader` is live and `self.part` is writable.
-            unsafe { sift_f2b_dim_part(self.reader, part, leaf, is_child, &mut self.part, eb) }
+            unsafe {
+                sift_f2b_dim_part(self.reader.cast(), part, leaf, is_child, &mut self.part, eb)
+            }
         })?;
         let len = self.part.len;
         Ok(match self.part.state {
@@ -172,10 +159,10 @@ impl DimStrRows<HostStrVec> for HostRows {
     }
 
     fn add_stored(&mut self, code: u32, sink: &mut HostStrVec) -> Result<bool, SiftError> {
-        let (mut s, mut len, _eb) = (ptr::null(), 0, SiftErrBuf::zeroed());
+        let (mut s, mut len) = (ptr::null(), 0);
         crate::guard::host_try(|eb| {
             // SAFETY: `reader` is live; outputs are writable.
-            unsafe { sift_f2b_dim_stored_str(self.reader, code, &mut s, &mut len, eb) }
+            unsafe { sift_f2b_dim_stored_str(self.reader.cast(), code, &mut s, &mut len, eb) }
         })?;
         // SAFETY: the host returns `len` readable bytes.
         sink.add(unsafe { opt_slice(s, len as usize) }, false)
@@ -187,10 +174,10 @@ impl DimStrRows<HostStrVec> for HostRows {
         allow_overflow: bool,
         sink: &mut HostStrVec,
     ) -> Result<bool, SiftError> {
-        let (mut cells, mut n, _eb) = (ptr::null(), 0, SiftErrBuf::zeroed());
+        let (mut cells, mut n) = (ptr::null(), 0);
         crate::guard::host_try(|eb| {
             // SAFETY: `reader` is live; outputs are writable.
-            unsafe { sift_f2b_dim_granule(self.reader, granule, &mut cells, &mut n, eb) }
+            unsafe { sift_f2b_dim_granule(self.reader.cast(), granule, &mut cells, &mut n, eb) }
         })?;
         // SAFETY: the host returns `n` cells that live until its next granule read.
         for cell in unsafe { opt_slice(cells, n as usize) } {
@@ -232,17 +219,7 @@ impl DimInferHost for HostInfer<'_> {
     type Vec = HostStrVec;
 
     fn int_stats(&mut self, leaf: u32) -> Result<IntStats, SiftError> {
-        let (mut s, _eb) = (CDimStats::default(), SiftErrBuf::zeroed());
-        crate::guard::host_try(|eb| {
-            // SAFETY: `reader` is live and `s` is writable.
-            unsafe { sift_f2b_dim_stats(self.rows.reader, leaf, &mut s, eb) }
-        })?;
-        Ok(IntStats {
-            nrows: s.nrows,
-            nnull: s.nnull,
-            range: s.range.then_some((s.min, s.max)),
-            nsamples: s.nsamples,
-        })
+        Ok(unsafe { sift_f2b_dim_stats(self.rows.reader.cast(), leaf) })
     }
 
     fn int_sample(
@@ -252,12 +229,12 @@ impl DimInferHost for HostInfer<'_> {
         out: &mut Vec<i64>,
     ) -> Result<bool, SiftError> {
         let (mut vals, mut nulls, mut n) = (ptr::null(), ptr::null(), 0);
-        let (mut readable, _eb) = (false, SiftErrBuf::zeroed());
+        let mut readable = false;
         crate::guard::host_try(|eb| {
             // SAFETY: `reader` is live; outputs are writable.
             unsafe {
                 sift_f2b_dim_sample(
-                    self.rows.reader,
+                    self.rows.reader.cast(),
                     sample,
                     leaf,
                     &mut vals,
@@ -291,12 +268,12 @@ impl DimInferHost for HostInfer<'_> {
     ) -> Result<bool, SiftError> {
         crate::guard::host_try(|eb| {
             // SAFETY: `reader` is live; the set lives until `seen_end`.
-            unsafe { sift_f2b_dim_seen_begin(self.rows.reader, &mut vec.seen, eb) }
+            unsafe { sift_f2b_dim_seen_begin(self.rows.reader.cast(), &mut vec.seen, eb) }
         })?;
         let ok = scan_str_dim(&mut self.rows, vec, leaf, is_child);
         vec.seen = ptr::null_mut();
         // SAFETY: releases the set made by `seen_begin`.
-        unsafe { sift_f2b_dim_seen_end(self.rows.reader) };
+        unsafe { sift_f2b_dim_seen_end(self.rows.reader.cast()) };
         ok
     }
 
@@ -336,44 +313,41 @@ pub(crate) unsafe fn sift_rs_f2b_dims_infer(
     reader: *mut c_void,
     raw: *mut CSiftDimCand,
     nraw: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes a live input.
-        let i = unsafe { &*input };
-        // SAFETY: the slices are bounded by the input's lengths.
-        let (cols, explicit) = unsafe {
-            (
-                opt_slice(i.cols, i.ncols as usize),
-                opt_slice(i.explicit, i.nexplicit as usize),
-            )
-        };
-        let cols: Vec<DimColMeta> = cols.iter().map(to_dim_meta).collect();
-        let mut cands = Vec::new();
-        let mut host = HostInfer {
-            rows: HostRows::new(reader),
-            dict_budget: i.dict_budget,
-            cands: &mut cands,
-        };
-        infer_dim_candidates(
-            &mut host,
-            &DimInferInput {
-                cols: &cols,
-                explicit: i.explicit_dims.then_some(explicit),
-                is_table: i.is_table,
-                member_leaf: i.member_leaf,
-                time_leaf: i.time_leaf,
-                dual_excl_leaf: i.dual_excl_leaf,
-                max_candidates: i.max_candidates as usize,
-            },
-        )?;
-        // SAFETY: at most `max_candidates` entries were emitted and `raw` holds that many.
-        unsafe {
-            ptr::copy_nonoverlapping(cands.as_ptr(), raw, cands.len());
-            *nraw = cands.len() as u32;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes a live input.
+    let i = unsafe { &*input };
+    // SAFETY: the slices are bounded by the input's lengths.
+    let (cols, explicit) = unsafe {
+        (
+            opt_slice(i.cols, i.ncols as usize),
+            opt_slice(i.explicit, i.nexplicit as usize),
+        )
+    };
+    let cols: Vec<DimColMeta> = cols.iter().map(to_dim_meta).collect();
+    let mut cands = Vec::new();
+    let mut host = HostInfer {
+        rows: HostRows::new(reader),
+        dict_budget: i.dict_budget,
+        cands: &mut cands,
+    };
+    infer_dim_candidates(
+        &mut host,
+        &DimInferInput {
+            cols: &cols,
+            explicit: i.explicit_dims.then_some(explicit),
+            is_table: i.is_table,
+            member_leaf: i.member_leaf,
+            time_leaf: i.time_leaf,
+            dual_excl_leaf: i.dual_excl_leaf,
+            max_candidates: i.max_candidates as usize,
+        },
+    )?;
+    // SAFETY: at most `max_candidates` entries were emitted and `raw` holds that many.
+    unsafe {
+        ptr::copy_nonoverlapping(cands.as_ptr(), raw, cands.len());
+        *nraw = cands.len() as u32;
+    }
+    Ok(())
 }
 
 /// Extends the stored dictionary for an incremental refresh (`sift_f2s_dims_append`).
@@ -381,7 +355,7 @@ pub(crate) unsafe fn sift_rs_f2b_dims_infer(
 /// # Safety
 /// `reader` is a live `F2bDimReader`, `leaves` covers `nleaves`, `seen` is the
 /// live set of the dictionary and `vec` an initialized `SiftDimStrVec`.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_dims_append(
+pub(crate) unsafe fn sift_rs_f2b_dims_append(
     reader: *mut c_void,
     leaves: *const u32,
     nleaves: u32,
@@ -389,17 +363,14 @@ pub(crate) unsafe extern "C" fn sift_rs_f2b_dims_append(
     seen: *mut c_void,
     vec: *mut CSiftDimStrVec,
     ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes a live vector and `nleaves` leaves.
-        let (leaves, held) = unsafe { (opt_slice(leaves, nleaves as usize), *vec) };
-        let mut sink = HostStrVec { vec: held, seen };
-        let done = append_dim_dicts(&mut HostRows::new(reader), &mut sink, leaves, stored);
-        // SAFETY: hands the grown vector back.
-        unsafe { *vec = sink.vec };
-        // SAFETY: `ok` is writable.
-        unsafe { *ok = done? };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes a live vector and `nleaves` leaves.
+    let (leaves, held) = unsafe { (opt_slice(leaves, nleaves as usize), *vec) };
+    let mut sink = HostStrVec { vec: held, seen };
+    let done = append_dim_dicts(&mut HostRows::new(reader), &mut sink, leaves, stored);
+    // SAFETY: hands the grown vector back.
+    unsafe { *vec = sink.vec };
+    // SAFETY: `ok` is writable.
+    unsafe { *ok = done? };
+    Ok(())
 }

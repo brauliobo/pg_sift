@@ -175,10 +175,9 @@ unsafe fn day_walk_inner(
             }
             if ((entry.day_mask >> d) & 1) != 0 {
                 // SAFETY: merges dense day into `dst`.
-                let st = unsafe { wire_day_merge(&mut c, dst, mstart_day + (d as i32), err) };
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                crate::check_status(unsafe {
+                    wire_day_merge(&mut c, dst, mstart_day + (d as i32), err)
+                })?;
             }
         }
     } else {

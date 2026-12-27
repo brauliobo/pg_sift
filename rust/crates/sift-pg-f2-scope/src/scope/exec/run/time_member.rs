@@ -167,7 +167,7 @@ pub unsafe fn key_months(
             check_interrupts(err)?;
             has[..nb].fill(false);
             if sv.has_members_cubes() {
-                let st = unsafe {
+                crate::check_status(unsafe {
                     f2s_pg_entity_op(
                         sc,
                         0,
@@ -181,10 +181,7 @@ pub unsafe fn key_months(
                         ptr::null_mut(),
                         err,
                     )
-                };
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
+                })?;
             } else {
                 for i in 0..nb {
                     let st = unsafe {
@@ -287,7 +284,7 @@ unsafe fn read_year_stored_into(
 ) -> Result<(), SiftStatus> {
     let mut c: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
     let mut got = false;
-    let st = if is_excl {
+    crate::check_status(if is_excl {
         unsafe {
             crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube_mask_stored(
                 meta.cast(),
@@ -311,10 +308,7 @@ unsafe fn read_year_stored_into(
                 err,
             )
         }
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    })?;
     if got {
         unsafe { acc.take(&mut c, flatten, err)? };
     }
@@ -435,7 +429,7 @@ where
                 let mut ac: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
                 let mut agot = false;
                 let span = scope_span_months((bk - 2000) * 12, (bk - 2000) * 12 + 11);
-                let st = unsafe {
+                crate::check_status(unsafe {
                     f2s_pg_entity_op(
                         sc,
                         2,
@@ -449,10 +443,7 @@ where
                         &mut agot,
                         err,
                     )
-                };
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
+                })?;
                 if agot {
                     unsafe { acc.take(&mut ac, !q.distinct, err)? };
                 }

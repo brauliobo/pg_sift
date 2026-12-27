@@ -22,11 +22,7 @@ pub(crate) unsafe fn sift_pg_part_swap_read_page(
     saved_rp: *mut *mut c_void,
     saved_mask: *mut u8,
 ) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 2;
-    a.p[0] = part;
-    a.p[1] = rp;
-    a.u[1] = u64::from(mask);
+    let mut a = F2ScopeArgs::new(&[part, rp], &[2, u64::from(mask)], &[]);
     unsafe {
         pg_q(23, &mut a);
         *saved_rp = a.p[2];
@@ -44,9 +40,7 @@ pub(crate) unsafe fn sift_pg_plan_scopes(
     scopes_out: *mut *const CSiftManifestScopeRef,
     nscopes_out: *mut i32,
 ) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 5;
-    a.p[0] = plan.cast_mut();
+    let mut a = F2ScopeArgs::new(&[plan.cast_mut()], &[5], &[]);
     unsafe {
         pg_q(23, &mut a);
         *scopes_out = a.p[1].cast();
@@ -58,9 +52,7 @@ pub(crate) unsafe fn sift_pg_w6a_index_info_read(
     workers_out: *mut i32,
     concurrent_out: *mut bool,
 ) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 6;
-    a.p[0] = info.cast_mut();
+    let mut a = F2ScopeArgs::new(&[info.cast_mut()], &[6], &[]);
     unsafe {
         pg_q(23, &mut a);
         *workers_out = a.i[0] as i32;
@@ -77,10 +69,7 @@ pub(crate) unsafe fn sift_pg_w5a_col_map_info(
     mode_out: *mut i32,
     missing_null_out: *mut bool,
 ) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 8;
-    a.p[0] = map.cast_mut();
-    a.i[0] = i64::from(leaf);
+    let mut a = F2ScopeArgs::new(&[map.cast_mut()], &[8], &[i64::from(leaf)]);
     unsafe {
         pg_q(23, &mut a);
         if !phys_out.is_null() {
@@ -104,27 +93,18 @@ pub(crate) unsafe fn sift_pg_list_meas_slots(lm: *const c_void) -> u32 {
     unsafe { pg_q_p(24, 1, lm.cast_mut()) as u32 }
 }
 pub(crate) unsafe fn sift_pg_f2_delta_attnum(st: *const c_void, leaf: i32) -> i16 {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 2;
-    a.p[0] = st.cast_mut();
-    a.i[0] = i64::from(leaf);
+    let mut a = F2ScopeArgs::new(&[st.cast_mut()], &[2], &[i64::from(leaf)]);
     unsafe { pg_q(24, &mut a) as i16 }
 }
 pub(crate) unsafe fn sift_pg_col_value_lanes(d: *const CColDef) -> i32 {
     unsafe { pg_q_p(24, 3, d.cast_mut().cast()) as i32 }
 }
 pub(crate) unsafe fn sift_pg_rowbuf_is_group(rb: *const c_void, leaf: i32) -> bool {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 4;
-    a.p[0] = rb.cast_mut();
-    a.i[0] = i64::from(leaf);
+    let mut a = F2ScopeArgs::new(&[rb.cast_mut()], &[4], &[i64::from(leaf)]);
     unsafe { pg_q(24, &mut a) != 0 }
 }
 pub(crate) unsafe fn sift_pg_u64set_has(set: *const c_void, key: u64) -> bool {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 5;
-    a.p[0] = set.cast_mut();
-    a.u[1] = key;
+    let mut a = F2ScopeArgs::new(&[set.cast_mut()], &[5, key], &[]);
     unsafe { pg_q(24, &mut a) != 0 }
 }
 pub(crate) unsafe fn sift_pg_col_def_is_present(d: *const c_void) -> bool {
@@ -134,20 +114,14 @@ pub(crate) unsafe fn sift_pg_scope_njournals(sp: *const c_void) -> i32 {
     unsafe { pg_q_p(24, 7, sp.cast_mut()) as i32 }
 }
 pub(crate) unsafe fn sift_pg_w4_pair_types(member: u32, key: u32) -> bool {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 8;
-    a.u[1] = u64::from(member);
-    a.u[2] = u64::from(key);
+    let mut a = F2ScopeArgs::new(&[], &[8, u64::from(member), u64::from(key)], &[]);
     unsafe { pg_q(24, &mut a) != 0 }
 }
 pub(crate) unsafe fn sift_pg_w4_preagg_dv_current<R>(
     rec: *const R,
     d: *const CSiftPartDesc,
 ) -> bool {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 9;
-    a.p[0] = rec.cast_mut().cast();
-    a.p[1] = d.cast_mut().cast();
+    let mut a = F2ScopeArgs::new(&[rec.cast_mut().cast(), d.cast_mut().cast()], &[9], &[]);
     unsafe { pg_q(24, &mut a) != 0 }
 }
 pub(crate) unsafe fn sift_pg_w4_derived_is_slice<R>(rec: *const R) -> bool {
@@ -157,44 +131,29 @@ pub(crate) unsafe fn sift_pg_w4_derived_granule_span<R>(rec: *const R) -> u32 {
     unsafe { pg_q_p(24, 11, rec.cast_mut().cast()) as u32 }
 }
 pub(crate) unsafe fn sift_pg_w4_derived_payload_slot<R>(rec: *const R, phys_g: u32) -> u32 {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 12;
-    a.p[0] = rec.cast_mut().cast();
-    a.u[1] = u64::from(phys_g);
+    let mut a = F2ScopeArgs::new(&[rec.cast_mut().cast()], &[12, u64::from(phys_g)], &[]);
     unsafe { pg_q(24, &mut a) as u32 }
 }
 pub(crate) unsafe fn sift_pg_w4_pag_cell_size<C>(cd: *const C) -> u32 {
     unsafe { pg_q_p(24, 13, cd.cast_mut().cast()) as u32 }
 }
 pub(crate) unsafe fn sift_pg_pdel_may_hit_granule<P>(px: *const P, tix: *const c_void) -> bool {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 14;
-    a.p[0] = px.cast_mut().cast();
-    a.p[1] = tix.cast_mut();
+    let mut a = F2ScopeArgs::new(&[px.cast_mut().cast(), tix.cast_mut()], &[14], &[]);
     unsafe { pg_q(24, &mut a) != 0 }
 }
 pub(crate) unsafe fn sift_pg_w5a_pdel_idx_has(px: *const c_void, tid: u64) -> bool {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 15;
-    a.p[0] = px.cast_mut();
-    a.u[1] = tid;
+    let mut a = F2ScopeArgs::new(&[px.cast_mut()], &[15, tid], &[]);
     unsafe { pg_q(24, &mut a) != 0 }
 }
 pub(crate) unsafe fn sift_pg_w5a_pdel_may_hit_part(
     px: *const c_void,
     d: *const CSiftPartDesc,
 ) -> bool {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 16;
-    a.p[0] = px.cast_mut();
-    a.p[1] = d.cast_mut().cast();
+    let mut a = F2ScopeArgs::new(&[px.cast_mut(), d.cast_mut().cast()], &[16], &[]);
     unsafe { pg_q(24, &mut a) != 0 }
 }
 pub(crate) unsafe fn sift_pg_w5a_cdi_changes(cd: *const c_void, g: u32) -> *const c_void {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 17;
-    a.p[0] = cd.cast_mut();
-    a.u[1] = u64::from(g);
+    let mut a = F2ScopeArgs::new(&[cd.cast_mut()], &[17, u64::from(g)], &[]);
     unsafe { pg_q(24, &mut a) as usize as *const c_void }
 }
 pub(crate) unsafe fn sift_pg_w5a_cdi_gran_remaps(gm: *const c_void) -> bool {
@@ -205,11 +164,15 @@ pub(crate) unsafe fn sift_pg_w5a_l0_bounds_wanted(
     tail: *const CSiftPartTailView,
     ks: *const c_void,
 ) -> bool {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 19;
-    a.p[0] = store.cast_mut().cast();
-    a.p[1] = tail.cast_mut().cast();
-    a.p[2] = ks.cast_mut();
+    let mut a = F2ScopeArgs::new(
+        &[
+            store.cast_mut().cast(),
+            tail.cast_mut().cast(),
+            ks.cast_mut(),
+        ],
+        &[19],
+        &[],
+    );
     unsafe { pg_q(24, &mut a) != 0 }
 }
 pub(crate) unsafe fn sift_pg_reconcile_should_rebuild<C>(cost: *const C) -> bool {
@@ -219,11 +182,11 @@ pub(crate) unsafe fn sift_pg_par_maint_ok(storage: *const c_void, heap: *mut c_v
     unsafe { super::super::refresh_main_rt::sift_f2s_par_maint_ok(storage.cast(), heap) }
 }
 pub(crate) unsafe fn sift_pg_tail_blocks_from(ext: *const CSiftExtent, next: u32, cut: u32) -> u64 {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 21;
-    a.p[0] = ext.cast_mut().cast();
-    a.u[1] = u64::from(next);
-    a.u[2] = u64::from(cut);
+    let mut a = F2ScopeArgs::new(
+        &[ext.cast_mut().cast()],
+        &[21, u64::from(next), u64::from(cut)],
+        &[],
+    );
     unsafe { pg_q(24, &mut a) }
 }
 
@@ -239,30 +202,19 @@ pub(crate) unsafe fn sift_pg_w4_index_close_nolock(rel: *mut c_void) {
     let _ = unsafe { pg_q_p(25, 2, rel) };
 }
 pub(crate) unsafe fn sift_pg_w6b_index_close_share(rel: *mut c_void) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 2;
-    a.u[1] = 1;
-    a.p[0] = rel;
+    let mut a = F2ScopeArgs::new(&[rel], &[2, 1], &[]);
     let _ = unsafe { pg_q(25, &mut a) };
 }
 pub(crate) unsafe fn sift_pg_w6b_buffile_close(f: *mut *mut c_void, unwind: bool) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 3;
-    a.u[1] = u64::from(unwind);
-    a.p[0] = f.cast();
+    let mut a = F2ScopeArgs::new(&[f.cast()], &[3, u64::from(unwind)], &[]);
     let _ = unsafe { pg_q(25, &mut a) };
 }
 pub(crate) unsafe fn sift_pg_w6b_buffile_delete_fs(fs: *mut c_void, name: *const c_char) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 4;
-    a.p[0] = fs;
-    a.p[1] = name.cast_mut().cast();
+    let mut a = F2ScopeArgs::new(&[fs, name.cast_mut().cast()], &[4], &[]);
     let _ = unsafe { pg_q(25, &mut a) };
 }
 pub(crate) unsafe fn sift_pg_file_close(f: i32) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 5;
-    a.i[0] = i64::from(f);
+    let mut a = F2ScopeArgs::new(&[], &[5], &[i64::from(f)]);
     let _ = unsafe { pg_q(25, &mut a) };
 }
 pub(crate) unsafe fn sift_pg_mc_spans_release(sp_buf: *mut c_void) {
@@ -278,10 +230,7 @@ pub(crate) unsafe fn sift_pg_fsm_note_orphans(rel: *mut c_void) {
     let _ = unsafe { pg_q_p(25, 9, rel) };
 }
 pub(crate) unsafe fn sift_pg_delta_stats_merge<D>(into: *mut D, x: *const D) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 10;
-    a.p[0] = into.cast();
-    a.p[1] = x.cast_mut().cast();
+    let mut a = F2ScopeArgs::new(&[into.cast(), x.cast_mut().cast()], &[10], &[]);
     let _ = unsafe { pg_q(25, &mut a) };
 }
 pub(crate) unsafe fn sift_pg_probe_env(
@@ -290,11 +239,7 @@ pub(crate) unsafe fn sift_pg_probe_env(
     snap: *const c_void,
     out: *mut CProbeEnv,
 ) {
-    let mut a = F2ScopeArgs::default();
-    a.p[0] = rel;
-    a.p[1] = ix;
-    a.p[2] = snap.cast_mut();
-    a.p[3] = out.cast();
+    let mut a = F2ScopeArgs::new(&[rel, ix, snap.cast_mut(), out.cast()], &[], &[]);
     let _ = unsafe { pg_q(26, &mut a) };
 }
 pub(crate) unsafe fn sift_pg_par_bg_env(
@@ -302,10 +247,7 @@ pub(crate) unsafe fn sift_pg_par_bg_env(
     heap: *mut c_void,
     out: *mut CParBgPolicyEnv,
 ) {
-    let mut a = F2ScopeArgs::default();
-    a.p[0] = storage.cast_mut();
-    a.p[1] = heap;
-    a.p[2] = out.cast();
+    let mut a = F2ScopeArgs::new(&[storage.cast_mut(), heap, out.cast()], &[], &[]);
     let _ = unsafe { pg_q(27, &mut a) };
 }
 pub(crate) unsafe fn sift_pg_readiness_env(
@@ -322,10 +264,7 @@ pub(crate) unsafe fn sift_pg_readiness_env(
     cid: *mut u32,
     scid: *mut u32,
 ) {
-    let mut a = F2ScopeArgs::default();
-    a.p[0] = base;
-    a.p[1] = sum;
-    a.p[2] = snap;
+    let mut a = F2ScopeArgs::new(&[base, sum, snap], &[], &[]);
     unsafe {
         pg_q(28, &mut a);
         *ser = (a.u[1] & 1) != 0;
@@ -344,8 +283,7 @@ pub(crate) unsafe fn sift_pg_w6a_plan_memo_ctx(
     inval_out: *mut u64,
     cid_out: *mut u32,
 ) -> bool {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 1;
+    let mut a = F2ScopeArgs::new(&[], &[1], &[]);
     let ok = unsafe { pg_q(28, &mut a) != 0 };
     if ok {
         unsafe {
@@ -361,9 +299,7 @@ pub(crate) unsafe fn sift_pg_xs_explain_info(
     details_out: *mut bool,
     is_text_out: *mut bool,
 ) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 2;
-    a.p[0] = es;
+    let mut a = F2ScopeArgs::new(&[es], &[2], &[]);
     unsafe {
         pg_q(28, &mut a);
         *details_out = a.u[1] != 0;
@@ -384,10 +320,7 @@ pub(crate) unsafe fn sift_pg_unnamed_rel_info(
     loc_out: *mut CRelFileLocator,
     subid_out: *mut u32,
 ) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 3;
-    a.p[0] = rel;
-    a.p[1] = loc_out.cast();
+    let mut a = F2ScopeArgs::new(&[rel, loc_out.cast()], &[3], &[]);
     unsafe {
         pg_q(30, &mut a);
         *subid_out = a.u[1] as u32;
@@ -397,9 +330,7 @@ pub(crate) unsafe fn sift_pg_bridge_register_cbs() {
     let _ = unsafe { pg_q0(30, 4) };
 }
 pub(crate) unsafe fn sift_pg_bridge_unpin_lockrel(lock_rel: u64) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 5;
-    a.u[1] = lock_rel;
+    let mut a = F2ScopeArgs::new(&[], &[5, lock_rel], &[]);
     let _ = unsafe { pg_q(30, &mut a) };
 }
 pub(crate) unsafe fn sift_pg_w6a_bridge_register_exit() {
@@ -416,25 +347,15 @@ pub(crate) unsafe fn sift_pg_w6b_pool_detach_register(
     pool: *mut c_void,
     cancel: bool,
 ) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 9;
-    a.p[0] = ldr;
-    a.p[1] = pool;
-    a.u[1] = u64::from(cancel);
+    let mut a = F2ScopeArgs::new(&[ldr, pool], &[9, u64::from(cancel)], &[]);
     let _ = unsafe { pg_q(30, &mut a) };
 }
 pub(crate) unsafe fn sift_pg_w6b_sfs_init(sfs: *mut c_void, ldr: *mut c_void) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 10;
-    a.p[0] = sfs;
-    a.p[1] = ldr;
+    let mut a = F2ScopeArgs::new(&[sfs, ldr], &[10], &[]);
     let _ = unsafe { pg_q(30, &mut a) };
 }
 pub(crate) unsafe fn sift_pg_w6b_sfs_attach(sfs: *mut c_void, seg: *mut c_void) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 11;
-    a.p[0] = sfs;
-    a.p[1] = seg;
+    let mut a = F2ScopeArgs::new(&[sfs, seg], &[11], &[]);
     let _ = unsafe { pg_q(30, &mut a) };
 }
 pub(crate) unsafe fn sift_pg_w6a_bridge_shm_cached() -> *mut c_void {
@@ -448,40 +369,30 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_stripe(loc: *const CRelFileLocator) -> i
     unsafe { pg_q_p(31, 1, loc.cast_mut().cast()) as i32 }
 }
 pub(crate) unsafe fn sift_pg_w6a_bridge_lock(stripe: i32, exclusive: bool, raw_lwlock: bool) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 2;
-    a.i[0] = i64::from(stripe);
-    a.u[1] = u64::from(exclusive);
-    a.u[2] = u64::from(raw_lwlock);
+    let mut a = F2ScopeArgs::new(
+        &[],
+        &[2, u64::from(exclusive), u64::from(raw_lwlock)],
+        &[i64::from(stripe)],
+    );
     let _ = unsafe { pg_q(31, &mut a) };
 }
 pub(crate) unsafe fn sift_pg_w6a_bridge_unlock(stripe: i32, raw_lwlock: bool) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 3;
-    a.i[0] = i64::from(stripe);
-    a.u[1] = u64::from(raw_lwlock);
+    let mut a = F2ScopeArgs::new(&[], &[3, u64::from(raw_lwlock)], &[i64::from(stripe)]);
     let _ = unsafe { pg_q(31, &mut a) };
 }
 pub(crate) unsafe fn sift_pg_w6a_bridge_cv_prepare(stripe: i32) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 4;
-    a.i[0] = i64::from(stripe);
+    let mut a = F2ScopeArgs::new(&[], &[4], &[i64::from(stripe)]);
     let _ = unsafe { pg_q(31, &mut a) };
 }
 pub(crate) unsafe fn sift_pg_w6a_bridge_cv_sleep(stripe: i32, ms: i32) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 5;
-    a.i[0] = i64::from(stripe);
-    a.i[1] = i64::from(ms);
+    let mut a = F2ScopeArgs::new(&[], &[5], &[i64::from(stripe), i64::from(ms)]);
     let _ = unsafe { pg_q(31, &mut a) };
 }
 pub(crate) unsafe fn sift_pg_w6a_bridge_cv_cancel() {
     let _ = unsafe { pg_q0(31, 6) };
 }
 pub(crate) unsafe fn sift_pg_w6a_bridge_cv_broadcast(stripe: i32) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 7;
-    a.i[0] = i64::from(stripe);
+    let mut a = F2ScopeArgs::new(&[], &[7], &[i64::from(stripe)]);
     let _ = unsafe { pg_q(31, &mut a) };
 }
 pub(crate) unsafe fn sift_pg_lineage_lock_try(rel: *mut c_void) -> bool {
@@ -491,25 +402,15 @@ pub(crate) unsafe fn sift_pg_lineage_unlock(rel: *mut c_void) {
     let _ = unsafe { pg_q_p(32, 1, rel) };
 }
 pub(crate) unsafe fn sift_pg_w6a_unlock_heap(heap_oid: u32, heap: *mut c_void, locked: bool) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 3;
-    a.p[0] = heap;
-    a.u[1] = u64::from(heap_oid);
-    a.u[2] = u64::from(locked);
+    let mut a = F2ScopeArgs::new(&[heap], &[3, u64::from(heap_oid), u64::from(locked)], &[]);
     let _ = unsafe { pg_q(32, &mut a) };
 }
 pub(crate) unsafe fn sift_pg_w6b_scan_progress(blocks: u64, rows: u64) {
-    let mut a = F2ScopeArgs::default();
-    a.u[1] = blocks;
-    a.u[2] = rows;
+    let mut a = F2ScopeArgs::new(&[], &[0, blocks, rows], &[]);
     let _ = unsafe { pg_q(33, &mut a) };
 }
 pub(crate) unsafe fn sift_pg_w6b_granule_progress(rows: u32, blocks: u64, report: bool) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 1;
-    a.u[1] = u64::from(rows);
-    a.u[2] = blocks;
-    a.u[3] = u64::from(report);
+    let mut a = F2ScopeArgs::new(&[], &[1, u64::from(rows), blocks, u64::from(report)], &[]);
     let _ = unsafe { pg_q(33, &mut a) };
 }
 pub(crate) unsafe fn sift_pg_w6b_progress_incr_part_done(heap: *mut c_void) {
@@ -523,10 +424,7 @@ pub(crate) unsafe fn sift_pg_w6b_progress_set_parts_total(
     total: i64,
     is_part_out: *mut bool,
 ) {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 4;
-    a.p[0] = heap;
-    a.i[0] = total;
+    let mut a = F2ScopeArgs::new(&[heap], &[4], &[total]);
     unsafe { *is_part_out = pg_q(33, &mut a) != 0 };
 }
 
@@ -612,8 +510,7 @@ pub(crate) unsafe fn sift_pg_w6a_err_budget_small(
     unsafe { pg_err_a(9, ptr::null(), ptr::null(), budget, pub_cost, 0, err) }
 }
 pub(crate) unsafe fn sift_pg_f2_gate(kind: i32, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = kind as u64;
+    let mut a = F2ScopeArgs::new(&[], &[kind as u64], &[]);
     unsafe { pg_a(1, &mut a, err) }
 }
 
@@ -625,12 +522,7 @@ pub(crate) unsafe fn sift_pg_call_sec_read_raw(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.p[0] = f.cast_mut();
-    a.p[1] = arg;
-    a.p[2] = dst;
-    a.u[1] = off;
-    a.u[2] = len;
+    let mut a = F2ScopeArgs::new(&[f.cast_mut(), arg, dst], &[0, off, len], &[]);
     unsafe { pg_a(2, &mut a, err) }
 }
 pub(crate) unsafe fn sift_pg_call_sec_read(
@@ -651,12 +543,7 @@ pub(crate) unsafe fn sift_pg_call_write_append(
     len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 1;
-    a.p[0] = f.cast_mut();
-    a.p[1] = arg;
-    a.p[2] = data.cast_mut();
-    a.u[1] = len;
+    let mut a = F2ScopeArgs::new(&[f.cast_mut(), arg, data.cast_mut()], &[1, len], &[]);
     unsafe { pg_a(2, &mut a, err) }
 }
 pub(crate) unsafe fn sift_pg_call_write_at(
@@ -667,13 +554,7 @@ pub(crate) unsafe fn sift_pg_call_write_at(
     len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 2;
-    a.p[0] = f.cast_mut();
-    a.p[1] = arg;
-    a.p[2] = data.cast_mut();
-    a.u[1] = off;
-    a.u[2] = len;
+    let mut a = F2ScopeArgs::new(&[f.cast_mut(), arg, data.cast_mut()], &[2, off, len], &[]);
     unsafe { pg_a(2, &mut a, err) }
 }
 pub(crate) unsafe fn sift_pg_call_write_mark(
@@ -684,13 +565,7 @@ pub(crate) unsafe fn sift_pg_call_write_mark(
     tag: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 3;
-    a.p[0] = f.cast_mut();
-    a.p[1] = arg;
-    a.u[1] = off;
-    a.u[2] = len;
-    a.u[3] = u64::from(tag);
+    let mut a = F2ScopeArgs::new(&[f.cast_mut(), arg], &[3, off, len, u64::from(tag)], &[]);
     unsafe { pg_a(2, &mut a, err) }
 }
 pub(crate) unsafe fn sift_pg_call_write_mark_reused(
@@ -702,13 +577,11 @@ pub(crate) unsafe fn sift_pg_call_write_mark_reused(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 4;
-    a.p[0] = f.cast_mut();
-    a.p[1] = arg;
-    a.u[1] = old_off;
-    a.u[2] = len;
-    a.u[3] = u64::from(tag);
+    let mut a = F2ScopeArgs::new(
+        &[f.cast_mut(), arg],
+        &[4, old_off, len, u64::from(tag)],
+        &[],
+    );
     unsafe {
         *ok_out = false;
         let st = pg_a(2, &mut a, err);
@@ -725,13 +598,16 @@ pub(crate) unsafe fn sift_pg_call_added_cube(
     has_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 5;
-    a.p[0] = fn_ptr.cast_mut();
-    a.p[1] = arg;
-    a.p[2] = (&raw const span).cast_mut().cast();
-    a.p[3] = out;
-    a.i[0] = key;
+    let mut a = F2ScopeArgs::new(
+        &[
+            fn_ptr.cast_mut(),
+            arg,
+            (&raw const span).cast_mut().cast(),
+            out,
+        ],
+        &[5],
+        &[key],
+    );
     unsafe {
         *has_out = false;
         let st = pg_a(2, &mut a, err);
@@ -746,11 +622,7 @@ pub(crate) unsafe fn sift_pg_call_entity_owns(
     owns: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 6;
-    a.p[0] = sc;
-    a.i[0] = code;
-    a.i[1] = key;
+    let mut a = F2ScopeArgs::new(&[sc], &[6], &[code, key]);
     let st = unsafe { pg_a(2, &mut a, err) };
     unsafe { *owns = a.u[1] != 0 };
     st

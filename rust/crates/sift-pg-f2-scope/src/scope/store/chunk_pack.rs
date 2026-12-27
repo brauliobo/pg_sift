@@ -15,13 +15,10 @@ use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
 
 use super::chunk_cow::sift_scope_cow_has_range;
-use super::chunk_part_pack::{
-    sift_f2b_hook_chunk_raw_read, sift_f2b_hook_write_mark, sift_scope_l1_exact_delta,
-};
+use super::chunk_part_pack::{sift_f2b_hook_write_mark, sift_scope_l1_exact_delta};
 use super::chunk_part_plan::CScopeStreamSeg;
 use super::chunk_planes_io::{
-    sift_f2b_hook_scope_write, sift_f2b_hook_scpool_same_source, sift_f2b_hook_write_meta,
-    sift_rs_f2b_align_chunk_out, sift_rs_f2b_copy_reused_chunk,
+    sift_f2b_hook_write_meta, sift_rs_f2b_align_chunk_out, sift_rs_f2b_copy_reused_chunk,
 };
 use super::chunk_tree_types::{
     CScopeChunkReader, CScopeStreamChunkPlan, CScopeSubChunk, CScopeSubIndexPatch,
@@ -139,18 +136,12 @@ pub(crate) fn stream_level(len: u64) -> i32 {
 }
 
 pub(crate) fn write_chunk(out: *mut c_void, data: &[u8]) -> Result<u64, SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: calls our own align helper.
-        unsafe { sift_rs_f2b_align_chunk_out(out, data.len() as u32, eb) }
-    })?;
-    crate::guard::host_try(|eb| {
-        // SAFETY: guarded write.
-        unsafe { sift_f2b_hook_scope_write(out, data.as_ptr().cast(), data.len() as u64, eb) }
-    })?;
+    unsafe { sift_rs_f2b_align_chunk_out(out, data.len() as u32) }?;
+    unsafe { super::write_scope_data(out.cast(), data.as_ptr().cast(), data.len() as u64) }?;
     let mut cur_len = 0u64;
     let (mut hm, mut hmr, mut rr) = (false, false, false);
     // SAFETY: reads `out->len`.
-    unsafe { sift_f2b_hook_write_meta(out, &mut cur_len, &mut hm, &mut hmr, &mut rr) };
+    unsafe { sift_f2b_hook_write_meta(out.cast(), &mut cur_len, &mut hm, &mut hmr, &mut rr) };
     Ok(cur_len - data.len() as u64)
 }
 
@@ -204,18 +195,7 @@ pub(crate) fn pack_single_blob(
     let rlen_u = rlen as usize;
     let mut raw = vec![0u8; rlen_u];
     let mut eb = SiftErrBuf::zeroed();
-    crate::guard::host_try(|eb| {
-        // SAFETY: guarded raw read.
-        unsafe {
-            sift_f2b_hook_chunk_raw_read(
-                raw_obj,
-                start,
-                u64::from(rlen),
-                raw.as_mut_ptr().cast(),
-                eb,
-            )
-        }
-    })?;
+    unsafe { super::read_section_into(raw_obj, start, u64::from(rlen), raw.as_mut_ptr().cast()) }?;
     let crc = crc32c(&raw);
     let mut work: Vec<u8> = Vec::new();
     let mut planes: Vec<u8> = Vec::new();
@@ -339,18 +319,14 @@ fn raw_range_crc(raw_obj: *const CSiftScopeSection, off: u64, len: u32) -> Resul
     let mut at = 0usize;
     while at < full.len() {
         let n = (full.len() - at).min(SIFT_SCOPE_CHUNK_BYTES);
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded raw read.
-            unsafe {
-                sift_f2b_hook_chunk_raw_read(
-                    raw_obj,
-                    off + at as u64,
-                    n as u64,
-                    full[at..].as_mut_ptr().cast(),
-                    eb,
-                )
-            }
-        })?;
+        unsafe {
+            super::read_section_into(
+                raw_obj,
+                off + at as u64,
+                n as u64,
+                full[at..].as_mut_ptr().cast(),
+            )
+        }?;
         at += n;
     }
     Ok(crc32c(&full))
@@ -369,26 +345,20 @@ fn put_planned_chunk(
     ch: &mut CScopeKeyRangeChunk,
     patches: &mut Vec<CScopeSubIndexPatch>,
 ) -> Result<(), SiftError> {
-    let (mut cur_len, mut has_mark, mut hmr, mut rr) = (0u64, false, false, false);
-    // SAFETY: reads `out` metadata.
-    unsafe { sift_f2b_hook_write_meta(out, &mut cur_len, &mut has_mark, &mut hmr, &mut rr) };
+    let (cur_len, has_mark, _, _) = super::scope_write_meta(out);
 
     let copy_reused = |add_total: bool| -> Result<u64, SiftError> {
         let mut off = 0u64;
-        super::call_eb(|eb| {
-            // SAFETY: calls our own `sift_rs_f2b_copy_reused_chunk`.
-            unsafe {
-                sift_rs_f2b_copy_reused_chunk(
-                    out,
-                    old_ctree.cast(),
-                    p.old_off,
-                    p.old_len,
-                    is_hot,
-                    &mut off,
-                    eb,
-                )
-            }
-        })?;
+        unsafe {
+            sift_rs_f2b_copy_reused_chunk(
+                out,
+                old_ctree.cast(),
+                p.old_off,
+                p.old_len,
+                is_hot,
+                &mut off,
+            )
+        }?;
         #[cfg(feature = "testing")]
         // SAFETY: single-threaded PG backend testing stat counters.
         unsafe {
@@ -444,21 +414,15 @@ fn put_planned_chunk(
             let off = if is_hot {
                 write_chunk(out, &blob)?
             } else {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: guarded write.
-                    unsafe {
-                        sift_f2b_hook_scope_write(out, blob.as_ptr().cast(), u64::from(blen), eb)
-                    }
-                })?;
+                unsafe {
+                    super::write_scope_data(out.cast(), blob.as_ptr().cast(), u64::from(blen))
+                }?;
                 cur_len
             };
             if has_mark {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: guarded mark callback.
-                    unsafe {
-                        sift_f2b_hook_write_mark(out, off, u64::from(blen), SEC_SCOPE_COW_CHUNK, eb)
-                    }
-                })?;
+                unsafe {
+                    sift_f2b_hook_write_mark(out.cast(), off, u64::from(blen), SEC_SCOPE_COW_CHUNK)
+                }?;
             }
             (off, blen, computed_crc.unwrap_or(bcrc))
         } else {
@@ -470,24 +434,20 @@ fn put_planned_chunk(
             } else {
                 &raw mut pcrc
             };
-            crate::guard::host_try(|eb| {
-                // SAFETY: direct Rust call to `sift_rs_f2b_pack_subs_to`.
-                unsafe {
-                    super::pack_par::sift_rs_f2b_pack_subs_to(
-                        raw_obj,
-                        p.off,
-                        u64::from(p.rlen),
-                        spans.as_ptr(),
-                        spans.len() as u32,
-                        level,
-                        out,
-                        crc_ptr,
-                        &mut patch,
-                        &mut plen,
-                        eb,
-                    )
-                }
-            })?;
+            unsafe {
+                super::pack_par::sift_rs_f2b_pack_subs_to(
+                    raw_obj,
+                    p.off,
+                    u64::from(p.rlen),
+                    spans.as_ptr(),
+                    spans.len() as u32,
+                    level,
+                    out,
+                    crc_ptr,
+                    &mut patch,
+                    &mut plen,
+                )
+            }?;
             if plen > u64::from(u32::MAX) {
                 return Err(SiftError::Limit {
                     msg: "scope summary packed chunk exceeds 4 GiB limit".to_owned(),
@@ -496,10 +456,9 @@ fn put_planned_chunk(
                 });
             }
             if has_mark && plen > 0 {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: guarded mark callback.
-                    unsafe { sift_f2b_hook_write_mark(out, cur_len, plen, SEC_SCOPE_COW_CHUNK, eb) }
-                })?;
+                unsafe {
+                    sift_f2b_hook_write_mark(out.cast(), cur_len, plen, SEC_SCOPE_COW_CHUNK)
+                }?;
             }
             if !patch.index.is_null() {
                 patches.push(patch);
@@ -544,17 +503,7 @@ pub(crate) fn pack_stream_chunks(
             selected[usize::from(s.reused - 1)] = true;
         }
     }
-    let (mut _ol, mut _hm, mut has_mark_reused, mut ref_reused) = (0u64, false, false, false);
-    // SAFETY: reads `out` flags.
-    unsafe {
-        sift_f2b_hook_write_meta(
-            out,
-            &mut _ol,
-            &mut _hm,
-            &mut has_mark_reused,
-            &mut ref_reused,
-        )
-    };
+    let (_, _, has_mark_reused, ref_reused) = super::scope_write_meta(out);
     let stable_cow = ref_reused || has_mark_reused;
 
     let mut old_stream_off = if is_hot && !old_ctree.is_null() {
@@ -671,21 +620,14 @@ pub(crate) fn pack_stream_chunks(
             if reused > 0 {
                 borrowed = true;
             } else {
-                let mut same = false;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: guarded `sift_scpool_same_source`.
-                    unsafe {
-                        sift_f2b_hook_scpool_same_source(
-                            raw_obj,
-                            s_off,
-                            s_raw,
-                            old_ctree.cast(),
-                            source_off,
-                            &mut same,
-                            eb,
-                        )
-                    }
-                })?;
+                let same = unsafe {
+                    crate::cube::pool::sift_scpool_find_source(
+                        raw_obj.cast(),
+                        s_off,
+                        s_raw,
+                        old_ctree.cast(),
+                    )
+                } == Some(source_off);
                 borrowed = same;
             }
         }
@@ -709,7 +651,7 @@ pub(crate) fn pack_stream_chunks(
     if nsmall < 2 || !super::pack_par::sift_scope_pack_par_ready(nsmall) {
         for c in 0..usize::from(nchunks) {
             // SAFETY: checks `out->stop`.
-            if unsafe { sift_f2b_hook_write_stopped(out) } {
+            if unsafe { sift_f2b_hook_write_stopped(out.cast()) } {
                 return Ok(false);
             }
             put_planned_chunk(
@@ -732,7 +674,7 @@ pub(crate) fn pack_stream_chunks(
     let nc = usize::from(nchunks);
     while c0 < nc {
         // SAFETY: checks `out->stop`.
-        if unsafe { sift_f2b_hook_write_stopped(out) } {
+        if unsafe { sift_f2b_hook_write_stopped(out.cast()) } {
             return Ok(false);
         }
         if (plan[c0].rlen as usize) > SIFT_SCOPE_CHUNK_BYTES {
@@ -775,25 +717,21 @@ pub(crate) fn pack_stream_chunks(
                 )?;
             }
         } else {
-            crate::guard::host_try(|eb| {
-                // SAFETY: direct Rust call to `sift_rs_f2b_pack_small_run`.
-                unsafe {
-                    super::pack_par_small::sift_rs_f2b_pack_small_run(
-                        raw_obj,
-                        out,
-                        plan[c0..].as_mut_ptr(),
-                        (c1 - c0) as u16,
-                        cold_end,
-                        spans.as_ptr(),
-                        spans.len() as u32,
-                        level,
-                        is_hot,
-                        old_ctree.cast(),
-                        chunks[c0..].as_mut_ptr(),
-                        eb,
-                    )
-                }
-            })?;
+            unsafe {
+                super::pack_par_small::sift_rs_f2b_pack_small_run(
+                    raw_obj,
+                    out,
+                    plan[c0..].as_mut_ptr(),
+                    (c1 - c0) as u16,
+                    cold_end,
+                    spans.as_ptr(),
+                    spans.len() as u32,
+                    level,
+                    is_hot,
+                    old_ctree.cast(),
+                    chunks[c0..].as_mut_ptr(),
+                )
+            }?;
         }
         c0 = c1;
     }

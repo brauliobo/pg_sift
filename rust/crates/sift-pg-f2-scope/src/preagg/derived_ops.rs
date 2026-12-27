@@ -1,11 +1,10 @@
-//! `ffi_guard!`-protected C-ABI exports backing stateful derived directory,
+//! Operations for stateful derived directory,
 //! V4 leaf packing, claim scheduling, idle-tail relocation, and refresh logic
 //! in `src/col/f2/derived/*.c` via `#![forbid(unsafe_code)]` `sift-f2-derived`.
 
 use core::ffi::c_int;
 use core::mem::size_of;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_derived::dir_codec::{
     TailExtent, batch_tail_meta_need, claim_worker_cap, compute_tree_shape_levels,
     compute_unchanged_source_gens, fence_compare, filter_retained_previous_gens,
@@ -18,7 +17,6 @@ use sift_f2_wire::epoch_wire::{
 };
 use sift_host::SiftError;
 
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 use super::derived_abi::{DerivedBranchEntry, SiftDerivedRecord};
@@ -61,7 +59,7 @@ pub(super) fn decode_c_record(rec: &SiftDerivedRecord) -> Result<DerivedRecord, 
 /// Computes derived directory tree levels and offsets (`sift_derived_tree_shape_levels`).
 ///
 /// # Safety
-/// `count` and `offset` cover `max_levels` entries; `levels_out`, `npages_out`, `err` valid.
+/// `count` and `offset` cover `max_levels` entries; `levels_out`, `npages_out` valid.
 pub(crate) unsafe fn sift_rs_derived_tree_shape_levels(
     fan: c_int,
     max_levels: c_int,
@@ -70,54 +68,48 @@ pub(crate) unsafe fn sift_rs_derived_tree_shape_levels(
     offset: *mut c_int,
     levels_out: *mut c_int,
     npages_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let ml = max_levels.max(0) as usize;
-        let (cnt, off, levels, npages) = compute_tree_shape_levels(fan, ml, leaves)?;
-        // SAFETY: `count` and `offset` cover `ml` writable elements; outputs writable.
-        unsafe {
-            opt_slice_mut(count, ml).copy_from_slice(&cnt);
-            opt_slice_mut(offset, ml).copy_from_slice(&off);
-            if let Some(l) = levels_out.as_mut() {
-                *l = levels;
-            }
-            if let Some(np) = npages_out.as_mut() {
-                *np = npages;
-            }
+) -> Result<(), sift_host::SiftError> {
+    let ml = max_levels.max(0) as usize;
+    let (cnt, off, levels, npages) = compute_tree_shape_levels(fan, ml, leaves)?;
+    // SAFETY: `count` and `offset` cover `ml` writable elements; outputs writable.
+    unsafe {
+        opt_slice_mut(count, ml).copy_from_slice(&cnt);
+        opt_slice_mut(offset, ml).copy_from_slice(&off);
+        if let Some(l) = levels_out.as_mut() {
+            *l = levels;
         }
-        Ok(())
-    })
+        if let Some(np) = npages_out.as_mut() {
+            *np = npages;
+        }
+    }
+    Ok(())
 }
 
 /// Binary searches `entries[..n]` for `(src_gen, granule)`, writing index or `-1` into `out_idx`.
 ///
 /// # Safety
-/// `entries` covers `n` elements; `out_idx` and `err` are valid.
+/// `entries` covers `n` elements; `out_idx` must be valid.
 pub(crate) unsafe fn sift_rs_derived_v3_branch_bsearch(
     entries: *const DerivedBranchEntry,
     n: c_int,
     src_gen: u64,
     granule: u32,
     out_idx: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let nu = n.max(0) as usize;
-        // SAFETY: `entries` holds `nu` elements; `out_idx` is writable.
-        let (raw, o) = unsafe { (opt_slice(entries, nu), &mut *out_idx) };
-        let wire: Vec<WireBranchEntry> = raw.iter().copied().map(to_wire_branch).collect();
-        *o = v3_branch_bsearch(&wire, src_gen, granule).map_or(-1, |idx| idx as c_int);
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let nu = n.max(0) as usize;
+    // SAFETY: `entries` holds `nu` elements; `out_idx` is writable.
+    let (raw, o) = unsafe { (opt_slice(entries, nu), &mut *out_idx) };
+    let wire: Vec<WireBranchEntry> = raw.iter().copied().map(to_wire_branch).collect();
+    *o = v3_branch_bsearch(&wire, src_gen, granule).map_or(-1, |idx| idx as c_int);
+    Ok(())
 }
 
 /// Compares `(src_gen, granule)` against a cached leaf fence (`fence_compare`).
 ///
 /// # Safety
-/// `out_cmp` and `err` must be valid.
+/// `out_cmp` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_derived_fence_compare(
+pub(crate) unsafe fn sift_rs_derived_fence_compare(
     first_gen: u64,
     first_gran: u32,
     last_gen: u64,
@@ -125,58 +117,49 @@ pub(crate) unsafe extern "C" fn sift_rs_derived_fence_compare(
     src_gen: u64,
     granule: u32,
     out_cmp: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `out_cmp` is writable.
-        unsafe {
-            *out_cmp = fence_compare(first_gen, first_gran, last_gen, last_end, src_gen, granule);
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `out_cmp` is writable.
+    unsafe {
+        *out_cmp = fence_compare(first_gen, first_gran, last_gen, last_end, src_gen, granule);
+    }
+    Ok(())
 }
 
 /// Returns the index of the least-loaded worker (`least_loaded` in `schedule.c`).
 ///
 /// # Safety
-/// `loads` covers `n` elements; `out_idx` and `err` are valid.
+/// `loads` covers `n` elements; `out_idx` must be valid.
 pub(crate) unsafe fn sift_rs_derived_least_loaded(
     loads: *const u64,
     n: c_int,
     out_idx: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `loads` covers `n` elements; `out_idx` is writable.
-        let (sl, o) = unsafe { (opt_slice(loads, n.max(0) as usize), &mut *out_idx) };
-        *o = least_loaded_worker(sl) as c_int;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `loads` covers `n` elements; `out_idx` is writable.
+    let (sl, o) = unsafe { (opt_slice(loads, n.max(0) as usize), &mut *out_idx) };
+    *o = least_loaded_worker(sl) as c_int;
+    Ok(())
 }
 
 /// Computes the worker load cap for claim scheduling (`dispatch` in `schedule.c`).
 ///
 /// # Safety
-/// `out_cap` and `err` must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_derived_claim_worker_cap(
+/// `out_cap` must be valid.
+pub(crate) unsafe fn sift_rs_derived_claim_worker_cap(
     total_granules: u64,
     participants: c_int,
     out_cap: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `out_cap` is writable.
-        unsafe {
-            *out_cap = claim_worker_cap(total_granules, participants.max(0) as usize);
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `out_cap` is writable.
+    unsafe {
+        *out_cap = claim_worker_cap(total_granules, participants.max(0) as usize);
+    }
+    Ok(())
 }
 
 /// Splits `ng` granules across `loads[..participants]`, updating `loads` and emitting claims.
 ///
 /// # Safety
-/// `loads` covers `participants` elements; `out_claims` covers `participants` elements; `out_n`, `err` valid.
+/// `loads` covers `participants` elements; `out_claims` covers `participants` elements; `out_n` valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_plan_split_claims(
     ng: u32,
@@ -186,30 +169,27 @@ pub(crate) unsafe fn sift_rs_derived_plan_split_claims(
     split_remaining: u64,
     out_claims: *mut SiftSplitClaimC,
     out_n: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let np = participants.max(0) as usize;
-        // SAFETY: `loads` and `out_claims` cover `np` writable entries; `out_n` writable.
-        let (load_sl, claim_sl, on) = unsafe {
-            (
-                opt_slice_mut(loads, np),
-                opt_slice_mut(out_claims, np),
-                &mut *out_n,
-            )
+) -> Result<(), sift_host::SiftError> {
+    let np = participants.max(0) as usize;
+    // SAFETY: `loads` and `out_claims` cover `np` writable entries; `out_n` writable.
+    let (load_sl, claim_sl, on) = unsafe {
+        (
+            opt_slice_mut(loads, np),
+            opt_slice_mut(out_claims, np),
+            &mut *out_n,
+        )
+    };
+    let planned = plan_split_claims(ng, load_sl, cap, split_remaining);
+    let n = planned.len().min(claim_sl.len());
+    for (dst, src) in claim_sl[..n].iter_mut().zip(planned.iter()) {
+        *dst = SiftSplitClaimC {
+            owner: src.owner as c_int,
+            first: src.first,
+            end: src.end,
         };
-        let planned = plan_split_claims(ng, load_sl, cap, split_remaining);
-        let n = planned.len().min(claim_sl.len());
-        for (dst, src) in claim_sl[..n].iter_mut().zip(planned.iter()) {
-            *dst = SiftSplitClaimC {
-                owner: src.owner as c_int,
-                first: src.first,
-                end: src.end,
-            };
-        }
-        *on = n as c_int;
-        Ok(())
-    })
+    }
+    *on = n as c_int;
+    Ok(())
 }
 
 /// Slices `want` blocks sequentially from `to[..nto]` (`sift_derived_tail_take_extents`).
@@ -226,72 +206,66 @@ pub(crate) unsafe fn sift_rs_derived_tail_take_extents(
     out: *mut SiftExtentC,
     out_cap: c_int,
     pnto: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: pointers are valid per caller contract.
-        let (to_sl, at_ref, used_ref, out_sl, pnto_ref) = unsafe {
-            (
-                opt_slice(to, nto.max(0) as usize),
-                &mut *to_at,
-                &mut *to_used,
-                opt_slice_mut(out, out_cap.max(0) as usize),
-                &mut *pnto,
-            )
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: pointers are valid per caller contract.
+    let (to_sl, at_ref, used_ref, out_sl, pnto_ref) = unsafe {
+        (
+            opt_slice(to, nto.max(0) as usize),
+            &mut *to_at,
+            &mut *to_used,
+            opt_slice_mut(out, out_cap.max(0) as usize),
+            &mut *pnto,
+        )
+    };
+    let safe_to: Vec<TailExtent> = to_sl
+        .iter()
+        .map(|e| TailExtent {
+            start: e.start,
+            nblocks: e.nblocks,
+        })
+        .collect();
+    let mut at = (*at_ref).max(0) as usize;
+    let taken = take_tail_extents(&safe_to, &mut at, used_ref, want);
+    *at_ref = at as c_int;
+    let n = taken.len().min(out_sl.len());
+    for (dst, src) in out_sl[..n].iter_mut().zip(taken.iter()) {
+        *dst = SiftExtentC {
+            start: src.start,
+            nblocks: src.nblocks,
         };
-        let safe_to: Vec<TailExtent> = to_sl
-            .iter()
-            .map(|e| TailExtent {
-                start: e.start,
-                nblocks: e.nblocks,
-            })
-            .collect();
-        let mut at = (*at_ref).max(0) as usize;
-        let taken = take_tail_extents(&safe_to, &mut at, used_ref, want);
-        *at_ref = at as c_int;
-        let n = taken.len().min(out_sl.len());
-        for (dst, src) in out_sl[..n].iter_mut().zip(taken.iter()) {
-            *dst = SiftExtentC {
-                start: src.start,
-                nblocks: src.nblocks,
-            };
-        }
-        *pnto_ref = n as c_int;
-        Ok(())
-    })
+    }
+    *pnto_ref = n as c_int;
+    Ok(())
 }
 
 /// Computes the highest exclusive block of a part (`sift_derived_part_hi_block`).
 ///
 /// # Safety
-/// `extlist_pages` covers `nextlist_pages` entries when non-null; `out_hi`, `err` valid.
-pub(crate) unsafe extern "C" fn sift_rs_derived_part_hi_block(
+/// `extlist_pages` covers `nextlist_pages` entries when non-null; `out_hi` valid.
+pub(crate) unsafe fn sift_rs_derived_part_hi_block(
     header_blk: u32,
     stream_hi: u32,
     extlist_pages: *const u32,
     nextlist_pages: c_int,
     out_hi: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `extlist_pages` holds `nextlist_pages` entries; `out_hi` writable.
-        let (pages, o) = unsafe {
-            (
-                opt_slice(extlist_pages, nextlist_pages.max(0) as usize),
-                &mut *out_hi,
-            )
-        };
-        *o = part_hi_block(header_blk, stream_hi, pages);
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `extlist_pages` holds `nextlist_pages` entries; `out_hi` writable.
+    let (pages, o) = unsafe {
+        (
+            opt_slice(extlist_pages, nextlist_pages.max(0) as usize),
+            &mut *out_hi,
+        )
+    };
+    *o = part_hi_block(header_blk, stream_hi, pages);
+    Ok(())
 }
 
 /// Computes metadata page requirement for tail relocation (`batch_meta_need` in `idle_tail.c`).
 ///
 /// # Safety
-/// Input arrays cover `nparts` elements when `nparts > 0`; `out_meta`, `err` valid.
+/// Input arrays cover `nparts` elements when `nparts > 0`; `out_meta` valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_derived_batch_meta_need(
+pub(crate) unsafe fn sift_rs_derived_batch_meta_need(
     total_extents: *const u32,
     extents_off: *const u32,
     inline_meta_len: *const u32,
@@ -302,37 +276,34 @@ pub(crate) unsafe extern "C" fn sift_rs_derived_batch_meta_need(
     extent_size: u32,
     extlist_cap: u32,
     out_meta: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let np = nparts.max(0) as usize;
-        // SAFETY: input arrays cover `np` elements; `out_meta` writable.
-        let (te, eo, im, om) = unsafe {
-            (
-                opt_slice(total_extents, np),
-                opt_slice(extents_off, np),
-                opt_slice(inline_meta_len, np),
-                &mut *out_meta,
-            )
-        };
-        *om = batch_tail_meta_need(
-            te,
-            eo,
-            im,
-            dir_meta,
-            nto,
-            page_payload,
-            extent_size,
-            extlist_cap,
-        );
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let np = nparts.max(0) as usize;
+    // SAFETY: input arrays cover `np` elements; `out_meta` writable.
+    let (te, eo, im, om) = unsafe {
+        (
+            opt_slice(total_extents, np),
+            opt_slice(extents_off, np),
+            opt_slice(inline_meta_len, np),
+            &mut *out_meta,
+        )
+    };
+    *om = batch_tail_meta_need(
+        te,
+        eo,
+        im,
+        dir_meta,
+        nto,
+        page_payload,
+        extent_size,
+        extlist_cap,
+    );
+    Ok(())
 }
 
 /// Computes the next shrunk cut block during idle-tail relocation (`idle_tail.c`).
 ///
 /// # Safety
-/// `out_cut`, `out_cont`, `err` must be valid.
+/// `out_cut`, `out_cont` must be valid.
 pub(crate) unsafe fn sift_rs_derived_next_tail_cut(
     cut: u32,
     span_cut: u32,
@@ -340,28 +311,25 @@ pub(crate) unsafe fn sift_rs_derived_next_tail_cut(
     min_blocks: u32,
     out_cut: *mut u32,
     out_cont: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `out_cut` and `out_cont` are writable.
-        let (oc, ok) = unsafe { (&mut *out_cut, &mut *out_cont) };
-        match next_tail_shrink_cut(cut, span_cut, hw, min_blocks) {
-            Some(next) => {
-                *oc = next;
-                *ok = true;
-            }
-            None => {
-                *ok = false;
-            }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `out_cut` and `out_cont` are writable.
+    let (oc, ok) = unsafe { (&mut *out_cut, &mut *out_cont) };
+    match next_tail_shrink_cut(cut, span_cut, hw, min_blocks) {
+        Some(next) => {
+            *oc = next;
+            *ok = true;
         }
-        Ok(())
-    })
+        None => {
+            *ok = false;
+        }
+    }
+    Ok(())
 }
 
 /// Computes unchanged source generations by comparing sorted `previous` and `fresh` epochs (`refresh.c`).
 ///
 /// # Safety
-/// Input arrays cover their lengths; `out_gens` covers `nfresh` entries; `out_n`, `err` valid.
+/// Input arrays cover their lengths; `out_gens` covers `nfresh` entries; `out_n` valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_unchanged_sources(
     previous: *const SiftDerivedEpoch,
@@ -372,40 +340,37 @@ pub(crate) unsafe fn sift_rs_derived_unchanged_sources(
     ncd_parts: c_int,
     out_gens: *mut u64,
     out_n: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: input/output arrays match provided lengths per caller contract.
-        let (prev_c, fresh_c, cd_sl, out_sl, on) = unsafe {
-            (
-                opt_slice(previous, nprev as usize),
-                opt_slice(fresh, nfresh as usize),
-                opt_slice(cd_part_ids, ncd_parts.max(0) as usize),
-                opt_slice_mut(out_gens, nfresh as usize),
-                &mut *out_n,
-            )
-        };
-        let to_wire = |e: &SiftDerivedEpoch| WireEpoch {
-            src_gen: e.src_gen,
-            dv_gen: e.dv_gen,
-            ndead: e.ndead,
-            part_id: e.part_id,
-            settled: e.settled,
-        };
-        let prev_w: Vec<WireEpoch> = prev_c.iter().map(to_wire).collect();
-        let fresh_w: Vec<WireEpoch> = fresh_c.iter().map(to_wire).collect();
-        let kept = compute_unchanged_source_gens(&prev_w, &fresh_w, cd_sl);
-        let n = kept.len().min(out_sl.len());
-        out_sl[..n].copy_from_slice(&kept[..n]);
-        *on = n as u32;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: input/output arrays match provided lengths per caller contract.
+    let (prev_c, fresh_c, cd_sl, out_sl, on) = unsafe {
+        (
+            opt_slice(previous, nprev as usize),
+            opt_slice(fresh, nfresh as usize),
+            opt_slice(cd_part_ids, ncd_parts.max(0) as usize),
+            opt_slice_mut(out_gens, nfresh as usize),
+            &mut *out_n,
+        )
+    };
+    let to_wire = |e: &SiftDerivedEpoch| WireEpoch {
+        src_gen: e.src_gen,
+        dv_gen: e.dv_gen,
+        ndead: e.ndead,
+        part_id: e.part_id,
+        settled: e.settled,
+    };
+    let prev_w: Vec<WireEpoch> = prev_c.iter().map(to_wire).collect();
+    let fresh_w: Vec<WireEpoch> = fresh_c.iter().map(to_wire).collect();
+    let kept = compute_unchanged_source_gens(&prev_w, &fresh_w, cd_sl);
+    let n = kept.len().min(out_sl.len());
+    out_sl[..n].copy_from_slice(&kept[..n]);
+    *on = n as u32;
+    Ok(())
 }
 
 /// Filters `previous_gens` to indices that should be retained (`ledger_retain.c`).
 ///
 /// # Safety
-/// Input arrays cover their counts; `out_indices` covers `nprev` entries; `out_n`, `err` valid.
+/// Input arrays cover their counts; `out_indices` covers `nprev` entries; `out_n` valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_filter_retained(
     current_gens: *const u64,
@@ -417,26 +382,23 @@ pub(crate) unsafe fn sift_rs_derived_filter_retained(
     synthetic_base: u64,
     out_indices: *mut c_int,
     out_n: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let np = nprev.max(0) as usize;
-        // SAFETY: input/output slices match caller-provided counts.
-        let (cur, prev, ret, out, on) = unsafe {
-            (
-                opt_slice(current_gens, ncur.max(0) as usize),
-                opt_slice(previous_gens, np),
-                opt_slice(retain_gens, nretain.max(0) as usize),
-                opt_slice_mut(out_indices, np),
-                &mut *out_n,
-            )
-        };
-        let kept = filter_retained_previous_gens(cur, prev, ret, synthetic_base);
-        let n = kept.len().min(out.len());
-        for (dst, &idx) in out[..n].iter_mut().zip(kept.iter()) {
-            *dst = idx as c_int;
-        }
-        *on = n as c_int;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let np = nprev.max(0) as usize;
+    // SAFETY: input/output slices match caller-provided counts.
+    let (cur, prev, ret, out, on) = unsafe {
+        (
+            opt_slice(current_gens, ncur.max(0) as usize),
+            opt_slice(previous_gens, np),
+            opt_slice(retain_gens, nretain.max(0) as usize),
+            opt_slice_mut(out_indices, np),
+            &mut *out_n,
+        )
+    };
+    let kept = filter_retained_previous_gens(cur, prev, ret, synthetic_base);
+    let n = kept.len().min(out.len());
+    for (dst, &idx) in out[..n].iter_mut().zip(kept.iter()) {
+        *dst = idx as c_int;
+    }
+    *on = n as c_int;
+    Ok(())
 }

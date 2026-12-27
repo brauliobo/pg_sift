@@ -187,7 +187,7 @@ unsafe fn repair_node_from_days(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_patch_node(
+pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
     old: *const SiftScopeMetaC,
     nd: *const SiftScopeL1NodeC,
     dirty_mask: u64,

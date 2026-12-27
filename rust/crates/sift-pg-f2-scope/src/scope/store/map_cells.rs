@@ -67,82 +67,76 @@ pub use crate::pg::externs::sift_host_pg_mcxt_delete;
 /// Replaces `sift_f2s_map_strings` (`src/col/f2/scope/map_dispatch.c`).
 ///
 /// # Safety
-/// `p`, `out`, and `err` must be valid pointers.
+/// `p`, `out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_map_strings(
     p: *mut c_void,
     out: *mut *const CMapDispatch,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut existing: *const CMapDispatch = ptr::null();
-        let mut n = 0i32;
-        let mut entries: *const CSiftScopeMapMeasure = ptr::null();
-        let mut alloc: *mut CMapDispatch = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: returns cached `map_strings` or allocates zeroed `MapDispatch`.
-            unsafe {
-                sift_f2b_hook_map_strings_get_or_init(
-                    p,
-                    &mut existing,
-                    &mut n,
-                    &mut entries,
-                    &mut alloc,
-                    eb,
-                )
-            }
-        })?;
-        if !existing.is_null() {
-            // SAFETY: writes cached pointer.
-            unsafe { *out = existing };
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    let mut existing: *const CMapDispatch = ptr::null();
+    let mut n = 0i32;
+    let mut entries: *const CSiftScopeMapMeasure = ptr::null();
+    let mut alloc: *mut CMapDispatch = ptr::null_mut();
+    crate::guard::host_try(|eb| {
+        // SAFETY: returns cached `map_strings` or allocates zeroed `MapDispatch`.
+        unsafe {
+            sift_f2b_hook_map_strings_get_or_init(
+                p,
+                &mut existing,
+                &mut n,
+                &mut entries,
+                &mut alloc,
+                eb,
+            )
         }
-        // SAFETY: `alloc` is valid and `entries` has `n` entries.
-        let md = unsafe { &mut *alloc };
-        for i in 0..(n.max(0) as usize) {
-            // SAFETY: `i < n`.
-            let m = unsafe { &*entries.add(i) };
-            let key_len = m.key.iter().position(|&b| b == 0).unwrap_or(m.key.len());
-            // SAFETY: hashes key bytes via PG `hash_bytes`.
-            let b = unsafe {
-                sift_f2b_hook_string_bucket(m.key.as_ptr() as *const c_char, key_len as u32)
-            } as usize;
-            md.bucket[b].set(u32::from(m.slot));
-        }
-        // SAFETY: writes output pointer.
-        unsafe { *out = alloc as *const CMapDispatch };
-        Ok(())
-    })
+    })?;
+    if !existing.is_null() {
+        // SAFETY: writes cached pointer.
+        unsafe { *out = existing };
+        return Ok(());
+    }
+    // SAFETY: `alloc` is valid and `entries` has `n` entries.
+    let md = unsafe { &mut *alloc };
+    for i in 0..(n.max(0) as usize) {
+        // SAFETY: `i < n`.
+        let m = unsafe { &*entries.add(i) };
+        let key_len = m.key.iter().position(|&b| b == 0).unwrap_or(m.key.len());
+        // SAFETY: hashes key bytes via PG `hash_bytes`.
+        let b =
+            unsafe { sift_f2b_hook_string_bucket(m.key.as_ptr() as *const c_char, key_len as u32) }
+                as usize;
+        md.bucket[b].set(u32::from(m.slot));
+    }
+    // SAFETY: writes output pointer.
+    unsafe { *out = alloc as *const CMapDispatch };
+    Ok(())
 }
 
 /// Replaces `sift_f2s_map_part_code` (`src/col/f2/scope/map_dispatch.c`).
 ///
 /// # Safety
-/// `p`, `s`, `m`, `code_out`, and `err` must be valid pointers.
+/// `p`, `s`, `m`, `code_out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_map_part_code(
     p: *mut c_void,
     s: *mut c_void,
     m: *const CSiftScopeMapMeasure,
     key_leaf: i32,
     code_out: *mut i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `m` is valid.
-        let slot = unsafe { (*m).slot };
-        let mut known = false;
-        let mut code = -1i32;
-        // SAFETY: reads cached map code on `s`.
-        unsafe { sift_f2b_hook_map_part_code_get(s, slot, &mut known, &mut code) };
-        if !known {
-            crate::guard::host_try(|eb| {
-                // SAFETY: loads part dict and caches code + bucket.
-                unsafe { sift_f2b_hook_map_part_dict_code(p, s, m, key_leaf, &mut code, eb) }
-            })?;
-        }
-        // SAFETY: writes output.
-        unsafe { *code_out = code };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `m` is valid.
+    let slot = unsafe { (*m).slot };
+    let mut known = false;
+    let mut code = -1i32;
+    // SAFETY: reads cached map code on `s`.
+    unsafe { sift_f2b_hook_map_part_code_get(s.cast(), slot, &mut known, &mut code) };
+    if !known {
+        crate::guard::host_try(|eb| {
+            // SAFETY: loads part dict and caches code + bucket.
+            unsafe { sift_f2b_hook_map_part_dict_code(p, s, m, key_leaf, &mut code, eb) }
+        })?;
+    }
+    // SAFETY: writes output.
+    unsafe { *code_out = code };
+    Ok(())
 }
 
 /// Replaces `sift_f2s_map_local_codes` (`src/col/f2/scope/map_dispatch.c`).
@@ -177,7 +171,7 @@ pub unsafe fn sift_f2s_map_local_codes(
 /// Replaces `sift_f2s_map_accum_cells` (`src/col/f2/scope/map_dispatch.c`).
 ///
 /// # Safety
-/// `rel`, `pp`, `counts`, `inexact`, `covered_out`, and `err` must be valid pointers.
+/// `rel`, `pp`, `counts`, `inexact`, `covered_out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_map_accum_cells(
     rel: *mut c_void,
     pp: *const c_void,
@@ -186,40 +180,34 @@ pub unsafe fn sift_rs_f2b_map_accum_cells(
     counts: *mut u64,
     inexact: *mut bool,
     covered_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: reads `pp->hdr.ngranules`.
-        let ngran = unsafe { sift_f2b_hook_preagg_ngranules(pp) };
-        let mut covered = false;
-        for g in 0..ngran {
-            crate::guard::host_try(|eb| {
-                // SAFETY: checks interrupts.
-                unsafe { crate::c_host::sift_host_check_interrupts(eb) }
-            })?;
-            let mut has_cells = false;
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads preagg granule `g` and accumulates cell counts.
-                unsafe {
-                    sift_f2b_hook_preagg_gran_step(
-                        rel,
-                        pp,
-                        cube,
-                        g,
-                        dict_n,
-                        counts,
-                        inexact,
-                        &mut has_cells,
-                        eb,
-                    )
-                }
-            })?;
-            covered |= has_cells;
-        }
-        // SAFETY: writes output.
-        unsafe { *covered_out = covered };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: reads `pp->hdr.ngranules`.
+    let ngran = unsafe { sift_f2b_hook_preagg_ngranules(pp) };
+    let mut covered = false;
+    for g in 0..ngran {
+        crate::pg::check_interrupts()?;
+        let mut has_cells = false;
+        crate::guard::host_try(|eb| {
+            // SAFETY: reads preagg granule `g` and accumulates cell counts.
+            unsafe {
+                sift_f2b_hook_preagg_gran_step(
+                    rel,
+                    pp,
+                    cube,
+                    g,
+                    dict_n,
+                    counts,
+                    inexact,
+                    &mut has_cells,
+                    eb,
+                )
+            }
+        })?;
+        covered |= has_cells;
+    }
+    // SAFETY: writes output.
+    unsafe { *covered_out = covered };
+    Ok(())
 }
 
 /* ---- 2. cells.c ---- */
@@ -272,7 +260,7 @@ pub unsafe fn sift_rs_f2b_granule_cells(
             let mut kind = 0i32;
             crate::guard::host_try(|eb| {
                 // SAFETY: reads column store kind.
-                unsafe { sift_f2b_hook_leaf_store_kind(p, leaf, &mut kind, eb) }
+                unsafe { sift_f2b_hook_leaf_store_kind(p.cast(), leaf, &mut kind, eb) }
             })?;
             let is_int = kind == i32::from(SIFT_COLS_INT);
             let is_flt = kind == i32::from(SIFT_COLS_F4) || kind == i32::from(SIFT_COLS_F8);
@@ -387,7 +375,6 @@ pub unsafe fn sift_rs_f2b_scope_cells(
             unsafe { (*ptr).gidx }
         });
         let (cx, out_cx) = super::create_temp_allocset(c"sift scope row cells")?;
-        let _eb = SiftErrBuf::zeroed();
         let mut res = Ok(());
         let mut k = 0usize;
         while k < n {
@@ -406,7 +393,7 @@ pub unsafe fn sift_rs_f2b_scope_cells(
                 // SAFETY: runs group cell decoding inside `SIFT_HOST_TRY`.
                 unsafe {
                     sift_f2b_hook_scope_cells_run_group(
-                        sc,
+                        sc.cast(),
                         cx,
                         out_cx,
                         order.as_ptr().add(k),

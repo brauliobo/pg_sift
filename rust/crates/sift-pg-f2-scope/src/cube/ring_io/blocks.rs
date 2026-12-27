@@ -44,7 +44,7 @@ unsafe fn topk_ensure_loaded(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result
             let raw_total = unsafe { (*b.fences.add(b.count as usize)).raw_off };
             topk.len = raw_total;
             // SAFETY: updates `meta->topk_cx`, `topk.len`, `topk_packed`.
-            unsafe { sift_f2a_meta_topk_set(b.meta, &topk, cx, b.disk.len, false) };
+            unsafe { sift_f2a_meta_topk_set(b.meta.cast(), &topk, cx, b.disk.len, false) };
         }
     }
     Ok(true)
@@ -54,15 +54,15 @@ unsafe fn topk_ensure_loaded(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result
 ///
 /// # Safety
 /// `arg` must be a valid `TopKBlocks`; `dst` must be writable for `len` bytes.
-pub unsafe fn sift_rs_f2a_scope_topk_read_blocks(
-    arg: *mut c_void,
+pub(crate) unsafe fn sift_rs_f2a_scope_topk_read_blocks(
+    arg: *mut TopKBlocks,
     off: u64,
     len: u64,
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `arg` is a valid `TopKBlocks`.
-    let b = unsafe { &mut *(arg.cast::<TopKBlocks>()) };
+    let b = unsafe { &mut *(arg) };
     if !b.loaded {
         // SAFETY: loads fences lazily.
         match unsafe { topk_ensure_loaded(b, err) } {
@@ -148,7 +148,7 @@ pub(super) unsafe fn meta_topk_get(m: *const c_void) -> MetaTopkGet {
     // SAFETY: queries `m->topk` fields.
     unsafe {
         sift_f2a_meta_topk_get(
-            m,
+            m.cast(),
             &mut info.topk,
             &mut info.raw,
             &mut info.packed,
@@ -197,7 +197,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
         topk.len = unsafe { (*b.fences.add(b.count as usize)).raw_off };
         // SAFETY: updates `m`.
         unsafe {
-            sift_f2a_meta_topk_set(m, &topk, b.cx, b.disk.len, false);
+            sift_f2a_meta_topk_set(m.cast(), &topk, b.cx, b.disk.len, false);
             *ok_out = true;
         }
         return SiftStatus::Ok;
@@ -239,7 +239,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
         arg: b_ptr.cast::<c_void>(),
     };
     // SAFETY: installs block reader on `m`.
-    unsafe { sift_f2a_meta_topk_set(m, &new_sec, ptr::null_mut(), stored, topk_packed) };
+    unsafe { sift_f2a_meta_topk_set(m.cast(), &new_sec, ptr::null_mut(), stored, topk_packed) };
     if topk_packed {
         // SAFETY: `ok_out` is valid.
         unsafe { *ok_out = true };
@@ -255,7 +255,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
                 let mut cleared = new_sec;
                 cleared.read = ptr::null();
                 cleared.arg = ptr::null_mut();
-                sift_f2a_meta_topk_set(m, &cleared, ptr::null_mut(), stored, false);
+                sift_f2a_meta_topk_set(m.cast(), &cleared, ptr::null_mut(), stored, false);
             }
             return st;
         }
@@ -267,7 +267,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
             let mut cleared = new_sec;
             cleared.read = ptr::null();
             cleared.arg = ptr::null_mut();
-            sift_f2a_meta_topk_set(m, &cleared, ptr::null_mut(), stored, false);
+            sift_f2a_meta_topk_set(m.cast(), &cleared, ptr::null_mut(), stored, false);
             *ok_out = false;
         }
         return SiftStatus::Ok;
@@ -394,7 +394,7 @@ unsafe fn topk_copy_all(
             // SAFETY: reads block into `dst + off`.
             unsafe {
                 sift_rs_f2a_scope_topk_read_blocks(
-                    sr.arg,
+                    sr.arg.cast(),
                     off,
                     len,
                     dst.add(off as usize).cast::<c_void>(),

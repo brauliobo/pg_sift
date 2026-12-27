@@ -72,7 +72,7 @@ pub(crate) unsafe extern "C" fn sift_derived_budget_hit(
 ///
 /// # Safety
 /// `build` must point to a valid writable `SiftDerivedBuild`.
-pub(crate) unsafe extern "C" fn sift_derived_budget_yield(
+pub(crate) unsafe fn sift_derived_budget_yield(
     build: *mut SiftDerivedBuildPrefix,
     next_granule: u32,
 ) -> bool {
@@ -131,10 +131,7 @@ pub(crate) unsafe fn sift_derived_progress_decoded(
 ///
 /// # Safety
 /// `build` must point to a valid writable `SiftDerivedBuild`.
-pub(crate) unsafe extern "C" fn sift_derived_progress_copied(
-    build: *mut SiftDerivedBuildPrefix,
-    rows: u64,
-) {
+pub(crate) unsafe fn sift_derived_progress_copied(build: *mut SiftDerivedBuildPrefix, rows: u64) {
     if rows == 0 {
         return;
     }

@@ -65,7 +65,6 @@ use crate::shared::CPartIn;
 use crate::shared::CSecInput;
 use crate::shared::SiftPartBuf;
 use crate::shared::SiftPartDesc;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::contrib_cd::SiftPreaggCdDigestC;
 use super::super::derived_abi::{SiftDerivedBuildPrefix, SiftDerivedRecord, SiftDerivedSourcePart};
@@ -77,10 +76,6 @@ use super::super::derived_ledger_api::{
 };
 use super::super::derived_plan_api::derived_records_unsettled_carry_ok;
 use super::super::distinct::SiftDictEnc;
-use super::super::ops::{
-    SiftWriteCubePlanC, sift_rs_preagg_carried_slice_flags, sift_rs_preagg_range_clean_in_plan,
-    sift_rs_preagg_write_cube_plan,
-};
 #[cfg(feature = "testing")]
 use super::super::sift_preagg_refresh_stats;
 use super::abi::{
@@ -93,6 +88,7 @@ use super::am_bridge::{
 use super::build_cd::{sift_preagg_try_fold_cd_delta, sift_preagg_try_fold_dv_delta};
 use super::build_cube::sift_preagg_build_cube_exec;
 use super::cd_stamp::sift_preagg_cd_serialize;
+use sift_f2_preagg::merge_plan::{compute_carried_slice_flags, compute_write_cube_plan};
 
 use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_PREAGG_GLOBAL};
 use crate::f2::preagg::common::{
@@ -155,14 +151,9 @@ pub unsafe fn sift_preagg_serialize_dv(dv: *const c_void, len: *mut u32) -> *mut
 /// Checks if `[start, end)` is clean in `dirty_bits`.
 pub(super) unsafe fn range_clean_in_plan(dirty_bits: *const u64, start: u32, end: u32) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_RANGE_CLEAN_IN_PLAN);
-    let mut clean = false;
-    // SAFETY: delegates directly to `sift_rs_preagg_range_clean_in_plan`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_preagg_range_clean_in_plan(dirty_bits, start, end, &mut clean, eb)
-        });
-    }
-    clean
+    let words = (!dirty_bits.is_null())
+        .then(|| unsafe { crate::guard::opt_slice(dirty_bits, (end as usize).div_ceil(64)) });
+    sift_f2_preagg::merge_plan::range_clean_in_plan(words, start, end)
 }
 
 /// Emits a carried slice of `reuse` over `[run_start, run_end)`.
@@ -182,15 +173,8 @@ pub(super) unsafe fn emit_carried_slice(
         let rlen = record_granule_span(rr);
         let full = run_start == rr.granule && span == rlen;
         let mut kept = *rr;
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_preagg_carried_slice_flags(
-                record.link.flags,
-                kept.link.flags,
-                kept.link.src_dv_gen,
-                &mut kept.link.flags,
-                eb,
-            )
-        });
+        kept.link.flags =
+            compute_carried_slice_flags(record.link.flags, kept.link.flags, kept.link.src_dv_gen);
         if certify {
             let lv = &*(*build).lookup_view.cast::<CDerivedListBuildView>();
             ptr::copy_nonoverlapping(
@@ -250,28 +234,23 @@ pub(super) unsafe fn write_cube(
         let granule_rows = (*(*input).part).hdr.granule_rows;
         let compress_alg = (*(*(*input).base).store).spec.compress_alg;
         let has_partials = !partials.data.is_null() || partials.fill.is_some();
-        let mut cp = SiftWriteCubePlanC::default();
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_preagg_write_cube_plan(
-                granularity as u8,
-                (*build).ledger.header.link_mode,
-                sec.tag,
-                !sec.data.is_null(),
-                partials.tag,
-                has_partials,
-                has_dicts,
-                has_local,
-                has_remap,
-                !input_dv.is_null(),
-                has_lookup,
-                record.granule,
-                record.link.flags,
-                ng,
-                (*desc).ngranules,
-                &mut cp,
-                eb,
-            )
-        });
+        let cp = compute_write_cube_plan(
+            granularity as u8,
+            (*build).ledger.header.link_mode,
+            sec.tag,
+            !sec.data.is_null(),
+            partials.tag,
+            has_partials,
+            has_dicts,
+            has_local,
+            has_remap,
+            !input_dv.is_null(),
+            has_lookup,
+            record.granule,
+            record.link.flags,
+            ng,
+            (*desc).ngranules,
+        );
         let mut sections = [CSecInput::default(); 9];
         sections[0] = sec;
         let mut pin = MaybeUninit::<CPartIn>::zeroed().assume_init();
@@ -551,7 +530,7 @@ fn init_source_record(part: &SiftPartDesc, has_dv: bool, unsettled: bool) -> Sif
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_preagg_build_range(
+pub(crate) unsafe fn sift_preagg_build_range(
     heap: *mut c_void,
     index: *mut c_void,
     base: *const c_void,

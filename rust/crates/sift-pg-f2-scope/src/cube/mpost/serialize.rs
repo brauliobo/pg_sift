@@ -144,7 +144,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
         }
     }
     // SAFETY: reads `wr.data` length.
-    let dlen = unsafe { sift_f2a_scpool_len(wr.data.as_ptr().cast::<c_void>()) };
+    let dlen = unsafe { sift_f2a_scpool_len((wr.data.as_ptr()).cast()) };
     if dlen > 0 {
         // SAFETY: appends data payload section.
         let st = unsafe {
@@ -163,7 +163,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
         }
     }
     // SAFETY: reads `out_pool->len`.
-    let cur_len = unsafe { sift_f2a_scpool_len(out_pool) };
+    let cur_len = unsafe { sift_f2a_scpool_len(out_pool.cast()) };
     if (cur_len & 7) != 0 {
         let zeros = [0u8; 8];
         // SAFETY: aligns to 8 bytes.
@@ -243,7 +243,7 @@ impl PartBuildState {
             0
         };
         // SAFETY: reads `w.data` length.
-        let start_data_len = unsafe { sift_f2a_scpool_len(w.data.as_ptr().cast::<c_void>()) };
+        let start_data_len = unsafe { sift_f2a_scpool_len((w.data.as_ptr()).cast()) };
         let mut part = SiftMemberPostPartC {
             part_id: pl.part_id,
             part_gen_hash: pl.gen_hash,
@@ -283,16 +283,13 @@ impl PartBuildState {
         }
         if !self.over_budget {
             // SAFETY: reads `w.data` length.
-            let cur_len = unsafe { sift_f2a_scpool_len(w.data.as_ptr().cast::<c_void>()) };
+            let cur_len = unsafe { sift_f2a_scpool_len((w.data.as_ptr()).cast()) };
             if (cur_len - self.start_data_len) + (self.blk_buf.len() as u64) > self.budget {
                 self.over_budget = true;
                 w.nblocks = self.start_nblocks;
                 // SAFETY: rolls back `w.data.len`.
                 unsafe {
-                    sift_f2a_scpool_set_len(
-                        w.data.as_mut_ptr().cast::<c_void>(),
-                        self.start_data_len,
-                    );
+                    sift_f2a_scpool_set_len((w.data.as_mut_ptr()).cast(), self.start_data_len);
                 }
             } else {
                 // SAFETY: pushes block to writer.
@@ -395,7 +392,7 @@ pub(crate) unsafe fn collect_pids_vec(
 /// # Safety
 /// All non-null pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_mpost_finish_ver(
+pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
     a: *mut SiftMpostAccC,
     parts: *const SiftScopePartMapEntryC,
     part_ids: *const u64,
@@ -431,7 +428,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_mpost_finish_ver(
     let mut out_limit = 0u64;
     let mut out_shared: *mut SiftScopePoolBudgetC = ptr::null_mut();
     // SAFETY: reads `out_pool->limit` and `out_pool->shared`.
-    unsafe { sift_f2a_scpool_meta(out_pool, &mut out_limit, &mut out_shared) };
+    unsafe { sift_f2a_scpool_meta(out_pool.cast(), &mut out_limit, &mut out_shared) };
     let budget = if !ar.budget.is_null() {
         ar.budget
     } else {
@@ -594,7 +591,7 @@ pub unsafe fn sift_rs_f2a_mpost_finish(
 /// # Safety
 /// All non-null pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_mpost_finish_source(
+pub(crate) unsafe fn sift_rs_f2a_mpost_finish_source(
     a: *mut SiftMpostAccC,
     src: *const c_void,
     parts: *const SiftScopePartMapEntryC,

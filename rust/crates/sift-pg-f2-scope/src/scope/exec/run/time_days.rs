@@ -45,43 +45,14 @@ const fn scope_week_day(day: i32) -> i32 {
     day - rem
 }
 
-struct SinkGuard {
-    sink: CSiftF2sSink,
-    active: bool,
-}
-
-impl SinkGuard {
-    unsafe fn new(
-        parts_sc: *const c_void,
-        d_lo: i32,
-        ndays: u32,
-        err: *mut SiftErrBuf,
-    ) -> Result<Self, SiftStatus> {
-        let mut sink: CSiftF2sSink = unsafe { core::mem::zeroed() };
-        let st = unsafe {
-            crate::f2::scope::store::over_core::sift_rs_f2b_sink_days(
-                parts_sc, d_lo, ndays, &mut sink, err,
-            )
-        };
-        if st != SiftStatus::Ok {
-            Err(st)
-        } else {
-            Ok(Self { sink, active: true })
-        }
-    }
-}
+struct SinkGuard(CSiftF2sSink);
 
 impl Drop for SinkGuard {
     fn drop(&mut self) {
-        if self.active {
-            let mut eb = SiftErrBuf::uninit_header();
-            let _ = unsafe {
-                crate::f2::scope::store::over_core::sift_rs_f2b_sink_free(
-                    &mut self.sink,
-                    eb.as_mut_ptr(),
-                )
-            };
-            self.active = false;
+        // SAFETY: the guard owns the day array and every cube not taken from it.
+        unsafe {
+            self.0.clear_days();
+            crate::scope::store::host_pfree(self.0.day.cast());
         }
     }
 }
@@ -197,42 +168,35 @@ where
         hi: scope_day_end(d_hi),
     };
     let ndays = (d_hi - d_lo + 1) as u32;
-    let parts_sc_ptr = unsafe { *(sv.parts.cast::<*const c_void>().add(3)) };
-    let mut gone = unsafe { SinkGuard::new(parts_sc_ptr, d_lo, ndays, err)? };
-    let mut added = unsafe { SinkGuard::new(parts_sc_ptr, d_lo, ndays, err)? };
-    let mut ok = true;
-    if sv.any_dirty() {
-        let mut gres = 0i32;
-        let st = unsafe {
-            crate::f2::scope::store::over_dv::sift_rs_f2b_gone_sink(
-                sv.parts,
-                key,
-                to_f2b_span(span),
-                &mut gone.sink,
-                &mut gres,
-                err,
-            )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
+    let cfg = unsafe { (*sv.parts.cast::<crate::scope::store::structs::CScopeParts>()).sc };
+    let collect = || -> Result<_, sift_host::SiftError> {
+        let mut gone = SinkGuard(unsafe { CSiftF2sSink::days(cfg, d_lo, ndays) }?);
+        let mut added = SinkGuard(unsafe { CSiftF2sSink::days(cfg, d_lo, ndays) }?);
+        let span = to_f2b_span(span);
+        let ok = !sv.any_dirty()
+            || unsafe {
+                crate::scope::store::over_dv::sift_rs_f2b_gone_sink(
+                    sv.parts,
+                    key,
+                    span,
+                    &mut gone.0,
+                )
+            }? != SIFT_GONE_ABORT as i32;
+        if ok && sv.has_added_cube() {
+            unsafe {
+                crate::scope::store::over_core::sift_rs_f2b_rowset_sink(
+                    sv.parts,
+                    sv.added.cast_mut(),
+                    key,
+                    span,
+                    &mut added.0,
+                )
+            }?;
         }
-        ok = gres != SIFT_GONE_ABORT as i32;
-    }
-    if ok && sv.has_added_cube() {
-        let st = unsafe {
-            crate::f2::scope::store::over_core::sift_rs_f2b_rowset_sink(
-                sv.parts,
-                sv.added.cast_mut(),
-                key,
-                to_f2b_span(span),
-                &mut added.sink,
-                err,
-            )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
-    }
+        Ok((gone, added, ok))
+    };
+    let (mut gone, mut added, mut ok) =
+        collect().map_err(|e| unsafe { crate::guard::write_error(err, &e) })?;
     let group_emit = grain == GRAIN_WEEK || sp.month_shifted;
     let mut day: Vec<SiftScopeCubeAccC> = vec![unsafe { core::mem::zeroed() }; 62];
     let mut has = [false; 62];
@@ -333,11 +297,11 @@ where
                     }
                 }
                 let gc = unsafe {
-                    crate::f2::scope::store::over_core::sift_f2s_sink_take(&mut gone.sink, d)
+                    crate::f2::scope::store::over_core::sift_f2s_sink_take(&mut gone.0, d)
                 }
                 .cast::<SiftScopeCubeAccC>();
                 let ac = unsafe {
-                    crate::f2::scope::store::over_core::sift_f2s_sink_take(&mut added.sink, d)
+                    crate::f2::scope::store::over_core::sift_f2s_sink_take(&mut added.0, d)
                 }
                 .cast::<SiftScopeCubeAccC>();
                 if !gc.is_null() {
@@ -658,7 +622,7 @@ pub unsafe fn dist_check(
                 let nb = SIFT_SCOPE_MEMBERS_BATCH.min(rem.len() - from);
                 check_interrupts(err)?;
                 has[..nb].fill(false);
-                let st = unsafe {
+                crate::check_status(unsafe {
                     f2s_pg_entity_op(
                         sc,
                         0,
@@ -672,10 +636,7 @@ pub unsafe fn dist_check(
                         ptr::null_mut(),
                         err,
                     )
-                };
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
+                })?;
                 let mut ok = true;
                 for k in 0..nb {
                     let mut hit = false;

@@ -223,11 +223,11 @@ pub(crate) unsafe fn derived_parallel_refresh(
     // SAFETY: zero live `Drop` locals across PG/DSM calls.
     unsafe {
         let ops = sift_derived_ops(index);
-        let is_preagg = sift_host_derived_ops_kind(ops) == SIFT_AM_PREAGG;
+        let is_preagg = sift_host_derived_ops_kind(ops.cast()) == SIFT_AM_PREAGG;
         let preagg = if is_preagg { spec } else { ptr::null() };
         let mut sm = CPlanSpecMeta::default();
         if !preagg.is_null() {
-            sift_host_derived_preagg_spec_meta(preagg, &mut sm);
+            sift_host_derived_preagg_spec_meta(preagg.cast(), &mut sm);
         }
         let by_granule =
             !preagg.is_null() && (sm.granularity == SIFT_PREAGG_GRANULE as i32 || sm.has_lookup);
@@ -266,7 +266,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
             host_alloc_bytes(nu * size_of::<SiftDerivedSourcePart>(), false)
                 .cast::<SiftDerivedSourcePart>()
         };
-        let base_rel = sift_host_derived_base_rel(base);
+        let base_rel = sift_host_derived_base_rel(base.cast());
         let mut ok = true;
         for i in 0..n {
             if !ok {
@@ -407,7 +407,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     let before_bytes = (*build).ledger.header.total_derived_bytes;
                     let before_scanned = (*build).scanned_bytes;
                     let merged = sift_host_derived_ops_merge_or_build(
-                        ops,
+                        ops.cast(),
                         heap,
                         index,
                         base,

@@ -313,7 +313,7 @@ pub(crate) unsafe fn sift_f2s_lists_from_p1(
     let mut ok = false;
     let cfg = unsafe { &mut *cfg_ptr };
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_f2b_lists_from_p1(
                 !store.spec.parent.is_null(),
                 cfg.shape.nmeas,
@@ -323,7 +323,6 @@ pub(crate) unsafe fn sift_f2s_lists_from_p1(
                 store.ncols as u32,
                 lists,
                 &mut ok,
-                eb,
             )
         });
         if ok {
@@ -363,17 +362,11 @@ unsafe extern "C" fn list_scan_part_cb(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut p_ptr: *mut CScopeParts = ptr::null_mut();
-    let rs = unsafe { sift_pg_w4_cursor_part(ctx.cast(), si, &mut p_ptr, err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    crate::try_status!(unsafe { sift_pg_w4_cursor_part(ctx.cast(), si, &mut p_ptr, err) });
     let p = unsafe { &*p_ptr };
     let s = p.s;
     let mut part: *mut c_void = ptr::null_mut();
-    let rs = unsafe { sift_pg_over_slot_part(p_ptr.cast(), s.cast(), &mut part, err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    crate::try_status!(unsafe { sift_pg_over_slot_part(p_ptr.cast(), s.cast(), &mut part, err) });
     let pphys = match unsafe { phys_direct(p_ptr, s, i32::from(parent), err) } {
         Ok(v) => v,
         Err(st) => return st,
@@ -385,14 +378,12 @@ unsafe extern "C" fn list_scan_part_cb(
     let mut pv_exact = pphys >= 0 && vphys >= 0;
     if pv_exact {
         let (mut pe, mut ve) = (false, false);
-        let rs = unsafe { sift_pg_slot_leaf_exact(p_ptr.cast(), s.cast(), pphys, &mut pe, err) };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
-        let rs = unsafe { sift_pg_slot_leaf_exact(p_ptr.cast(), s.cast(), vphys, &mut ve, err) };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
+        crate::try_status!(unsafe {
+            sift_pg_slot_leaf_exact(p_ptr.cast(), s.cast(), pphys, &mut pe, err)
+        });
+        crate::try_status!(unsafe {
+            sift_pg_slot_leaf_exact(p_ptr.cast(), s.cast(), vphys, &mut ve, err)
+        });
         pv_exact = pe && ve;
     }
     let part_ncols =
@@ -420,10 +411,7 @@ unsafe extern "C" fn list_scan_part_cb(
             unsafe { *cand_exact.add(ci as usize) = false };
         }
         let mut dict: *const CPartDict = ptr::null();
-        let rs = unsafe { sift_pg_part_dict_load(p.rel, part, ephys, &mut dict, err) };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
+        crate::try_status!(unsafe { sift_pg_part_dict_load(p.rel, part, ephys, &mut dict, err) });
         if !dict.is_null() {
             let d = unsafe { &*dict };
             if d.n > SIFT_PAG_ENUM_SLOTS {
@@ -500,7 +488,7 @@ pub(crate) unsafe fn sift_f2s_lists_infer(
     unsafe { ptr::write_bytes(lists, 0, 1) };
     let nparts = unsafe { (*scan.input).nparts };
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_f2b_lists_infer(
                 !store.spec.parent.is_null(),
                 cfg.shape.nmeas,
@@ -510,7 +498,6 @@ pub(crate) unsafe fn sift_f2s_lists_infer(
                 scan_ptr.cast(),
                 list_scan_part_cb,
                 lists,
-                eb,
             )
         });
         if (*lists).n > 0 || sift_f2s_lists_possible(scan.store.cast(), cfg_ptr) {
@@ -539,10 +526,7 @@ pub(crate) unsafe fn for_each_matching_list(
                 {
                     continue;
                 }
-                let rs = f(m, eb);
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
+                crate::try_status!(f(m, eb));
             }
             SiftStatus::Ok
         });

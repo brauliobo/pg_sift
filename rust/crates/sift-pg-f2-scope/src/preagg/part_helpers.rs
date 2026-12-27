@@ -76,12 +76,12 @@ pub(crate) unsafe fn derived_part_share(rec: *const SiftDerivedRecord) -> f64 {
 
 /// Replaces `sift_derived_list_link_flags`.
 #[inline]
-pub(crate) unsafe fn derived_list_link_flags(section: *const c_void) -> u32 {
+pub(crate) unsafe fn derived_list_link_flags(section: *const CDerivedListHdr) -> u32 {
     if section.is_null() {
         return 0;
     }
     // SAFETY: `section` begins with `CDerivedListHdr`.
-    let hdr = unsafe { &*section.cast::<CDerivedListHdr>() };
+    let hdr = unsafe { &*section };
     if (hdr.flags & SIFT_DERIVED_LIST_REFS) != 0 {
         SIFT_DERIVED_LOOKUP_REFS
     } else {
@@ -273,10 +273,10 @@ pub(crate) unsafe fn preagg_part_cube_stats(pp: *const CPreaggPart, k: c_int) ->
 }
 
 /// Replaces `sift_preagg_inputs_att_bloom`.
-pub(crate) unsafe fn preagg_inputs_att_bloom(inputs: *const c_void, store: *const c_void) -> u64 {
+pub(crate) unsafe fn preagg_inputs_att_bloom(inputs: *const c_void, store: *const CF2Store) -> u64 {
     // SAFETY: `inputs` is a PG `Bitmapset`, `store` is `CF2Store`.
     unsafe {
-        let st = &*store.cast::<CF2Store>();
+        let st = &*store;
         let mut bloom = 0u64;
         let mut leaf: c_int = -1;
         loop {
@@ -471,10 +471,10 @@ unsafe fn u64set_free_table(s: &mut CSiftU64Set, key: *mut u64, used: *mut u64) 
     }
 }
 
-pub(crate) unsafe fn u64set_init(set: *mut c_void, n: u64) {
+pub(crate) unsafe fn u64set_init(set: *mut CSiftU64Set, n: u64) {
     // SAFETY: `set` points to a `SiftU64Set`.
     unsafe {
-        let s = &mut *set.cast::<CSiftU64Set>();
+        let s = &mut *set;
         let mut cap = s.stack_key.len() as u64;
         while cap < (1u64 << 28) && cap / 2 < n {
             cap *= 2;
@@ -485,10 +485,10 @@ pub(crate) unsafe fn u64set_init(set: *mut c_void, n: u64) {
     }
 }
 
-pub(crate) unsafe fn u64set_has(set: *const c_void, k: u64) -> bool {
+pub(crate) unsafe fn u64set_has(set: *const CSiftU64Set, k: u64) -> bool {
     // SAFETY: `set` was initialized with `u64set_init`.
     unsafe {
-        let s = &*set.cast::<CSiftU64Set>();
+        let s = &*set;
         if s.used.is_null() {
             return false;
         }
@@ -503,10 +503,10 @@ pub(crate) unsafe fn u64set_has(set: *const c_void, k: u64) -> bool {
     }
 }
 
-pub(crate) unsafe fn u64set_add(set: *mut c_void, k: u64) -> bool {
+pub(crate) unsafe fn u64set_add(set: *mut CSiftU64Set, k: u64) -> bool {
     // SAFETY: `set` was initialized with `u64set_init`.
     unsafe {
-        let s = &mut *set.cast::<CSiftU64Set>();
+        let s = &mut *set;
         let cap = s.mask + 1;
         if s.n * 2 >= cap {
             let old_cap = cap;
@@ -540,10 +540,10 @@ pub(crate) unsafe fn u64set_add(set: *mut c_void, k: u64) -> bool {
     }
 }
 
-pub(crate) unsafe fn u64set_free(set: *mut c_void) {
+pub(crate) unsafe fn u64set_free(set: *mut CSiftU64Set) {
     // SAFETY: `set` was initialized with `u64set_init`.
     unsafe {
-        let s = &mut *set.cast::<CSiftU64Set>();
+        let s = &mut *set;
         let (key, used) = (s.key, s.used);
         u64set_free_table(s, key, used);
     }

@@ -255,7 +255,7 @@ pub(crate) unsafe fn sift_rs_f2b_mm_key_append(
 /// # Safety
 /// `node`, `blk`, `hi_out`, `is64_out`, `err` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2b_handoff_patch_l1_node(
+pub(crate) unsafe fn sift_rs_f2b_handoff_patch_l1_node(
     node: *mut SiftScopeL1NodeC,
     blk: *mut u8,
     blk_len: u32,
@@ -498,7 +498,7 @@ pub(crate) unsafe fn sift_rs_f2b_dims_from_p1_select(
 ///
 /// # Safety
 /// `retired` covers `nret`; `events` covers `nev`.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_lineage_eval_folded(
+pub(crate) unsafe fn sift_rs_f2b_lineage_eval_folded(
     retired: *const u64,
     nret: u32,
     events: *const CSiftLineageEvent,

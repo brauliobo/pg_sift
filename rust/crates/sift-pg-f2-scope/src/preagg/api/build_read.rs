@@ -18,7 +18,6 @@ use crate::host::host_alloc_bytes;
 use crate::host::sift_derived_list_add;
 use crate::host::sift_derived_list_skip_granule;
 use crate::shared::CPreaggBuild;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::delta::{sift_rs_preagg_dv_granule_newly_dead, sift_rs_preagg_physical_columns};
 use super::super::distinct::SiftDictEnc;
@@ -98,15 +97,8 @@ pub(crate) unsafe extern "C" fn sift_preagg_physical_columns(
             ptr::null()
         };
         let phys_want = host_alloc_bytes(part_ncols.max(1) as usize, true).cast::<bool>();
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_preagg_physical_columns(
-                want,
-                store_ncols,
-                remap_phys,
-                part_ncols,
-                phys_want,
-                eb,
-            )
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_preagg_physical_columns(want, store_ncols, remap_phys, part_ncols, phys_want)
         });
         phys_want
     }
@@ -171,7 +163,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_granule_newly_dead(
         let (p_rows, p_ndead) = get(prior_dv, prior_slot);
         let (c_rows, c_ndead) = get(cur_dv, g);
         let mut ok = false;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_dv_granule_newly_dead(
                 p_rows,
                 p_ndead,
@@ -183,7 +175,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_granule_newly_dead(
                 diff_buf,
                 ndiff_out,
                 &mut ok,
-                eb,
             )
         });
         ok
@@ -195,7 +186,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_granule_newly_dead(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_preagg_dv_diff_excluded(
+pub(crate) unsafe fn sift_preagg_dv_diff_excluded(
     input: *const c_void,
     gd: *const CSiftGranuleDesc,
     g: u32,
@@ -267,7 +258,7 @@ unsafe extern "C" fn rem_want_cb(
 ) {
     // SAFETY: delegates directly to `sift_rs_preagg_compute_rem_want`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_compute_rem_want(
                 want,
                 pred_want,
@@ -276,7 +267,6 @@ unsafe extern "C" fn rem_want_cb(
                 ncols,
                 rem_out,
                 any_rem_out,
-                eb,
             )
         });
     }
@@ -327,7 +317,7 @@ pub(crate) unsafe fn sift_preagg_read_granule(
 ///
 /// # Safety
 /// `rel` and `part` must be valid.
-pub(crate) unsafe extern "C" fn sift_preagg_index_dictionary(
+pub(crate) unsafe fn sift_preagg_index_dictionary(
     rel: *mut c_void,
     part: *const c_void,
     leaf: c_int,
@@ -360,7 +350,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_index_dictionary(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe extern "C" fn sift_preagg_part_dicts(
+pub(crate) unsafe fn sift_preagg_part_dicts(
     rel: *mut c_void,
     part: *const c_void,
     remap: *const c_void,
@@ -400,7 +390,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_part_dicts(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_preagg_add_granule(
+pub(crate) unsafe fn sift_preagg_add_granule(
     pa: *mut CPreaggBuild,
     stream: *mut CPreaggStream,
     lookup: *mut c_void,

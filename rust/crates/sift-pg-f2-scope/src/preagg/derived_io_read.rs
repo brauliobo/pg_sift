@@ -1,4 +1,4 @@
-//! `ffi_guard!`-protected C-ABI export backing `sift_derived_dir_read`
+//! Operations for `sift_derived_dir_read`
 //! in `src/col/f2/derived/ledger_dir.c`.
 
 use core::ffi::{c_int, c_void};
@@ -17,7 +17,6 @@ use sift_f2_derived::host_io::ledger_queries::{
 use sift_host::SiftError;
 
 use crate::c_host::CAbiHost;
-use crate::ffi_guard;
 use crate::guard::opt_slice_mut;
 use crate::host::host_alloc_bytes;
 
@@ -140,74 +139,70 @@ pub(crate) unsafe fn sift_rs_derived_dir_read_io(
     ledger: *mut SiftDerivedLedger,
     pages_read_out: *mut u64,
     epoch_pages_read_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `host` and `ledger` are valid.
-        let (mut h, rec_ptr) = unsafe { (CPageHost(*host), (*ledger).records) };
-        let mut sink = CRecSink {
-            ctx: sink_ctx,
-            put_fn: sink_put,
-            records_ptr: rec_ptr,
-            pos: 0,
-        };
-        let res = read_dir_io(
-            &mut h,
-            &CAbiHost,
-            &mut sink,
-            root_blk,
-            root_gen,
-            nrecords as usize,
-            packed,
-            slices,
-            expect_v3,
-            expect_v4,
-            header_only,
-            !first_out.is_null(),
-        )?;
-        // SAFETY: active PG MemoryContext; `ledger`, `first_out`, and counter pointers are writable.
-        unsafe {
-            let led = &mut *ledger;
-            apply_decoded_root(led, &res.root);
-            if !res.epochs.is_empty() {
-                let ep_ptr =
-                    host_alloc_bytes(res.epochs.len() * size_of::<SiftDerivedEpoch>(), false)
-                        .cast::<SiftDerivedEpoch>();
-                let dst = opt_slice_mut(ep_ptr, res.epochs.len());
-                for (d, e) in dst.iter_mut().zip(res.epochs.iter()) {
-                    *d = from_wire_epoch(*e);
-                }
-                led.epochs = ep_ptr;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `host` and `ledger` are valid.
+    let (mut h, rec_ptr) = unsafe { (CPageHost(*host), (*ledger).records) };
+    let mut sink = CRecSink {
+        ctx: sink_ctx,
+        put_fn: sink_put,
+        records_ptr: rec_ptr,
+        pos: 0,
+    };
+    let res = read_dir_io(
+        &mut h,
+        &CAbiHost,
+        &mut sink,
+        root_blk,
+        root_gen,
+        nrecords as usize,
+        packed,
+        slices,
+        expect_v3,
+        expect_v4,
+        header_only,
+        !first_out.is_null(),
+    )?;
+    // SAFETY: active PG MemoryContext; `ledger`, `first_out`, and counter pointers are writable.
+    unsafe {
+        let led = &mut *ledger;
+        apply_decoded_root(led, &res.root);
+        if !res.epochs.is_empty() {
+            let ep_ptr = host_alloc_bytes(res.epochs.len() * size_of::<SiftDerivedEpoch>(), false)
+                .cast::<SiftDerivedEpoch>();
+            let dst = opt_slice_mut(ep_ptr, res.epochs.len());
+            for (d, e) in dst.iter_mut().zip(res.epochs.iter()) {
+                *d = from_wire_epoch(*e);
             }
-            if let Some(ref raw0) = res.first_record
-                && !first_out.is_null()
-            {
-                ptr::copy_nonoverlapping(raw0.as_ptr(), first_out.cast::<u8>(), 384);
-            }
-            if !header_only {
-                led.blocks = alloc_copy_slice(&res.blocks, true);
-                led.nblocks = res.blocks.len() as c_int;
-                led.leaf_end = alloc_copy_slice(&res.leaf_ends, true);
-                led.nleaves = res.leaf_ends.len() as c_int;
-                if !res.epoch_leaf_ends.is_empty() {
-                    led.epoch_leaf_end = alloc_copy_slice(&res.epoch_leaf_ends, false);
-                    led.epoch_nleaves = res.epoch_leaf_ends.len() as c_int;
-                }
-                led.epochs_rev = res.epochs_rev;
-                led.n = res.nrecords as c_int;
-                led.gens = res.gens;
-                led.has_batch_cd = res.has_batch_cd;
-                led.gens_valid = true;
-            }
-            if !pages_read_out.is_null() {
-                *pages_read_out = res.pages_read;
-            }
-            if !epoch_pages_read_out.is_null() {
-                *epoch_pages_read_out = res.epoch_pages_read;
-            }
+            led.epochs = ep_ptr;
         }
-        Ok(())
-    })
+        if let Some(ref raw0) = res.first_record
+            && !first_out.is_null()
+        {
+            ptr::copy_nonoverlapping(raw0.as_ptr(), first_out.cast::<u8>(), 384);
+        }
+        if !header_only {
+            led.blocks = alloc_copy_slice(&res.blocks, true);
+            led.nblocks = res.blocks.len() as c_int;
+            led.leaf_end = alloc_copy_slice(&res.leaf_ends, true);
+            led.nleaves = res.leaf_ends.len() as c_int;
+            if !res.epoch_leaf_ends.is_empty() {
+                led.epoch_leaf_end = alloc_copy_slice(&res.epoch_leaf_ends, false);
+                led.epoch_nleaves = res.epoch_leaf_ends.len() as c_int;
+            }
+            led.epochs_rev = res.epochs_rev;
+            led.n = res.nrecords as c_int;
+            led.gens = res.gens;
+            led.has_batch_cd = res.has_batch_cd;
+            led.gens_valid = true;
+        }
+        if !pages_read_out.is_null() {
+            *pages_read_out = res.pages_read;
+        }
+        if !epoch_pages_read_out.is_null() {
+            *epoch_pages_read_out = res.epoch_pages_read;
+        }
+    }
+    Ok(())
 }
 
 /// C-ABI fence output from `sift_rs_derived_cursor_read_node_io`.
@@ -247,196 +242,184 @@ pub(crate) unsafe fn sift_rs_derived_cursor_read_node_io(
     v2_branch_out: *mut u32,
     leaf_out: *mut SiftDerivedRecord,
     node_out: *mut SiftCursorNodeOutC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `host`, `shape`, `ledger` are readable.
-        let (mut h, sh, lm) = unsafe { (CPageHost(*host), *shape, (*ledger).header.link_mode) };
-        let res = read_cursor_node_io(
-            &mut h,
-            &CAbiHost,
-            blk,
-            root_gen,
-            sh.nrecords.max(0) as usize,
-            sh.levels.max(0) as usize,
-            sh.fan.max(0) as usize,
-            &sh.count,
-            sh.keyed,
-            sh.v3,
-            sh.v4,
-            lm,
-            packed,
-            slices,
-            if level < 0 {
-                None
-            } else {
-                Some(level as usize)
-            },
-            at.max(0) as usize,
-            wanted_gen,
-            wanted_granule,
-        )?;
-        // SAFETY: output pointers and `shape`/`ledger` are writable.
-        unsafe {
-            if let Some(ref dr) = res.root {
-                apply_decoded_root(&mut *ledger, dr);
-                let s = &mut *shape;
-                s.keyed = dr.keyed;
-                s.v3 = dr.v3;
-                s.v4 = dr.v4;
-                s.fan = dr.fan as c_int;
-                s.levels = dr.levels as c_int;
-                s.npages = dr.npages as c_int;
-                s.count = dr.count;
-                s.offset = dr.offset;
-            }
-            let cnt = if res.level > 0 {
-                if !res.v3_branches.is_empty() && !v3_branch_out.is_null() {
-                    let dst = opt_slice_mut(v3_branch_out, res.v3_branches.len());
-                    for (d, b) in dst.iter_mut().zip(res.v3_branches.iter()) {
-                        *d = DerivedBranchEntry {
-                            max_src_gen: b.max_src_gen,
-                            max_subkey: b.max_subkey,
-                            child_blk: b.child_blk,
-                            subtree_records: b.subtree_records,
-                        };
-                    }
-                    res.v3_branches.len() as c_int
-                } else if !res.v2_branches.is_empty() && !v2_branch_out.is_null() {
-                    opt_slice_mut(v2_branch_out, res.v2_branches.len())
-                        .copy_from_slice(&res.v2_branches);
-                    res.v2_branches.len() as c_int
-                } else {
-                    0
-                }
-            } else {
-                if res.store_leaf && !res.leaf_records.is_empty() && !leaf_out.is_null() {
-                    for (i, r) in res.leaf_records.iter().enumerate() {
-                        ptr::copy_nonoverlapping(r.as_ptr(), leaf_out.add(i).cast::<u8>(), 384);
-                    }
-                }
-                res.leaf_records.len() as c_int
-            };
-            *node_out = SiftCursorNodeOutC {
-                level: res.level as c_int,
-                count: cnt,
-                fence_first_gen: res.fence_first_gen,
-                fence_first_gran: res.fence_first_gran,
-                _pad0: 0,
-                fence_last_gen: res.fence_last_gen,
-                fence_last_end: res.fence_last_end,
-                store_leaf: res.store_leaf,
-                _pad1: [0; 7],
-                epoch_pages_read: res.epoch_pages_read,
-            };
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `host`, `shape`, `ledger` are readable.
+    let (mut h, sh, lm) = unsafe { (CPageHost(*host), *shape, (*ledger).header.link_mode) };
+    let res = read_cursor_node_io(
+        &mut h,
+        &CAbiHost,
+        blk,
+        root_gen,
+        sh.nrecords.max(0) as usize,
+        sh.levels.max(0) as usize,
+        sh.fan.max(0) as usize,
+        &sh.count,
+        sh.keyed,
+        sh.v3,
+        sh.v4,
+        lm,
+        packed,
+        slices,
+        if level < 0 {
+            None
+        } else {
+            Some(level as usize)
+        },
+        at.max(0) as usize,
+        wanted_gen,
+        wanted_granule,
+    )?;
+    // SAFETY: output pointers and `shape`/`ledger` are writable.
+    unsafe {
+        if let Some(ref dr) = res.root {
+            apply_decoded_root(&mut *ledger, dr);
+            let s = &mut *shape;
+            s.keyed = dr.keyed;
+            s.v3 = dr.v3;
+            s.v4 = dr.v4;
+            s.fan = dr.fan as c_int;
+            s.levels = dr.levels as c_int;
+            s.npages = dr.npages as c_int;
+            s.count = dr.count;
+            s.offset = dr.offset;
         }
-        Ok(())
-    })
+        let cnt = if res.level > 0 {
+            if !res.v3_branches.is_empty() && !v3_branch_out.is_null() {
+                let dst = opt_slice_mut(v3_branch_out, res.v3_branches.len());
+                for (d, b) in dst.iter_mut().zip(res.v3_branches.iter()) {
+                    *d = DerivedBranchEntry {
+                        max_src_gen: b.max_src_gen,
+                        max_subkey: b.max_subkey,
+                        child_blk: b.child_blk,
+                        subtree_records: b.subtree_records,
+                    };
+                }
+                res.v3_branches.len() as c_int
+            } else if !res.v2_branches.is_empty() && !v2_branch_out.is_null() {
+                opt_slice_mut(v2_branch_out, res.v2_branches.len())
+                    .copy_from_slice(&res.v2_branches);
+                res.v2_branches.len() as c_int
+            } else {
+                0
+            }
+        } else {
+            if res.store_leaf && !res.leaf_records.is_empty() && !leaf_out.is_null() {
+                for (i, r) in res.leaf_records.iter().enumerate() {
+                    ptr::copy_nonoverlapping(r.as_ptr(), leaf_out.add(i).cast::<u8>(), 384);
+                }
+            }
+            res.leaf_records.len() as c_int
+        };
+        *node_out = SiftCursorNodeOutC {
+            level: res.level as c_int,
+            count: cnt,
+            fence_first_gen: res.fence_first_gen,
+            fence_first_gran: res.fence_first_gran,
+            _pad0: 0,
+            fence_last_gen: res.fence_last_gen,
+            fence_last_end: res.fence_last_end,
+            store_leaf: res.store_leaf,
+            _pad1: [0; 7],
+            epoch_pages_read: res.epoch_pages_read,
+        };
+    }
+    Ok(())
 }
 
 /// Lower-bound search on a derived ledger (`sift_derived_lower` in `ledger.c`).
 ///
 /// # Safety
-/// `ledger`, `get_fn`, `pos_out`, `err` must be valid.
+/// `ledger`, `get_fn`, `pos_out` must be valid.
 pub(crate) unsafe fn sift_rs_derived_lower_io(
     ledger: *mut SiftDerivedLedger,
     get_fn: SiftRecGetTryFn,
     target_gen: u64,
     pos_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ledger` is valid.
-        let (n, hv, hp, hg) = unsafe {
-            let l = &*ledger;
-            (
-                l.n.max(0) as usize,
-                l.hint_valid,
-                l.hint_pos.max(0) as usize,
-                l.hint_gen,
-            )
-        };
-        let mut r = CRecReader {
-            ctx: ledger.cast::<c_void>(),
-            get_fn,
-        };
-        let pos = lower_bound_io(&mut r, n, hv, hp, hg, target_gen)?;
-        // SAFETY: `ledger` and `pos_out` are writable.
-        unsafe {
-            let l = &mut *ledger;
-            if n > 0 {
-                l.hint_pos = pos as c_int;
-                l.hint_gen = target_gen;
-                l.hint_valid = true;
-            }
-            *pos_out = pos as c_int;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ledger` is valid.
+    let (n, hv, hp, hg) = unsafe {
+        let l = &*ledger;
+        (
+            l.n.max(0) as usize,
+            l.hint_valid,
+            l.hint_pos.max(0) as usize,
+            l.hint_gen,
+        )
+    };
+    let mut r = CRecReader {
+        ctx: ledger.cast::<c_void>(),
+        get_fn,
+    };
+    let pos = lower_bound_io(&mut r, n, hv, hp, hg, target_gen)?;
+    // SAFETY: `ledger` and `pos_out` are writable.
+    unsafe {
+        let l = &mut *ledger;
+        if n > 0 {
+            l.hint_pos = pos as c_int;
+            l.hint_gen = target_gen;
+            l.hint_valid = true;
         }
-        Ok(())
-    })
+        *pos_out = pos as c_int;
+    }
+    Ok(())
 }
 
 /// Granule-record binary search on a derived ledger (`sift_derived_granule_record` in `ledger.c`).
 ///
 /// # Safety
-/// `ledger`, `get_fn`, `pos_out`, `err` must be valid.
+/// `ledger`, `get_fn`, `pos_out` must be valid.
 pub(crate) unsafe fn sift_rs_derived_granule_pos_io(
     ledger: *const SiftDerivedLedger,
     get_fn: SiftRecGetTryFn,
     src_gen: u64,
     granule: u32,
     pos_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ledger` is readable.
-        let n = unsafe { (*ledger).n.max(0) as usize };
-        let mut r = CRecReader {
-            ctx: ledger.cast_mut().cast::<c_void>(),
-            get_fn,
-        };
-        let pos = granule_record_pos_io(&mut r, n, src_gen, granule)?;
-        // SAFETY: `pos_out` is writable.
-        unsafe {
-            *pos_out = pos as c_int;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ledger` is readable.
+    let n = unsafe { (*ledger).n.max(0) as usize };
+    let mut r = CRecReader {
+        ctx: ledger.cast_mut().cast::<c_void>(),
+        get_fn,
+    };
+    let pos = granule_record_pos_io(&mut r, n, src_gen, granule)?;
+    // SAFETY: `pos_out` is writable.
+    unsafe {
+        *pos_out = pos as c_int;
+    }
+    Ok(())
 }
 
 /// Checks whether two ledgers have identical payloads or byte-identical records (`ledger.c`).
 ///
 /// # Safety
-/// `a`, `b`, `get_fn`, `same_out`, `err` must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_derived_ledgers_equal_io(
+/// `a`, `b`, `get_fn`, `same_out` must be valid.
+pub(crate) unsafe fn sift_rs_derived_ledgers_equal_io(
     a: *const SiftDerivedLedger,
     b: *const SiftDerivedLedger,
     get_fn: SiftRecGetTryFn,
     payloads_only: bool,
     same_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `a` and `b` are readable.
-        let n = unsafe { (*a).n.max(0) as usize };
-        let mut ra = CRecReader {
-            ctx: a.cast_mut().cast::<c_void>(),
-            get_fn,
-        };
-        let mut rb = CRecReader {
-            ctx: b.cast_mut().cast::<c_void>(),
-            get_fn,
-        };
-        let same = if payloads_only {
-            ledgers_payloads_identical_io(&mut ra, &mut rb, n)?
-        } else {
-            ledgers_same_records_io(&mut ra, &mut rb, n)?
-        };
-        // SAFETY: `same_out` is writable.
-        unsafe {
-            *same_out = same;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `a` and `b` are readable.
+    let n = unsafe { (*a).n.max(0) as usize };
+    let mut ra = CRecReader {
+        ctx: a.cast_mut().cast::<c_void>(),
+        get_fn,
+    };
+    let mut rb = CRecReader {
+        ctx: b.cast_mut().cast::<c_void>(),
+        get_fn,
+    };
+    let same = if payloads_only {
+        ledgers_payloads_identical_io(&mut ra, &mut rb, n)?
+    } else {
+        ledgers_same_records_io(&mut ra, &mut rb, n)?
+    };
+    // SAFETY: `same_out` is writable.
+    unsafe {
+        *same_out = same;
+    }
+    Ok(())
 }
 
 pub type SiftRetirePutFn =
@@ -492,31 +475,28 @@ pub(crate) unsafe fn sift_rs_derived_retirement_diff_io(
     get_fn: SiftRecGetTryFn,
     sink_ctx: *mut c_void,
     sink_put: SiftRetirePutFn,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ledger` and `previous` are readable.
-        let (cur_n, prev_n, lm) = unsafe {
-            (
-                (*ledger).n.max(0) as usize,
-                (*previous).n.max(0) as usize,
-                (*ledger).header.link_mode,
-            )
-        };
-        let mut cur_r = CRecReader {
-            ctx: ledger.cast_mut().cast::<c_void>(),
-            get_fn,
-        };
-        let mut prev_r = CRecReader {
-            ctx: previous.cast_mut().cast::<c_void>(),
-            get_fn,
-        };
-        let mut sink = CRetireSink {
-            ctx: sink_ctx,
-            put: sink_put,
-        };
-        retirement_diff_io(&mut cur_r, cur_n, &mut prev_r, prev_n, lm, &mut sink)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ledger` and `previous` are readable.
+    let (cur_n, prev_n, lm) = unsafe {
+        (
+            (*ledger).n.max(0) as usize,
+            (*previous).n.max(0) as usize,
+            (*ledger).header.link_mode,
+        )
+    };
+    let mut cur_r = CRecReader {
+        ctx: ledger.cast_mut().cast::<c_void>(),
+        get_fn,
+    };
+    let mut prev_r = CRecReader {
+        ctx: previous.cast_mut().cast::<c_void>(),
+        get_fn,
+    };
+    let mut sink = CRetireSink {
+        ctx: sink_ctx,
+        put: sink_put,
+    };
+    retirement_diff_io(&mut cur_r, cur_n, &mut prev_r, prev_n, lm, &mut sink)
 }
 
 /// C-ABI outcome for `sift_rs_derived_finish_source`.
@@ -555,9 +535,9 @@ impl From<sift_f2_derived::host_io::ledger_queries::FinishSourceOutcome> for Sif
 /// Computes accounting updates for `sift_derived_finish_source` (`ledger.c`).
 ///
 /// # Safety
-/// `out` and `err` must be valid.
+/// `out` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_derived_finish_source(
+pub(crate) unsafe fn sift_rs_derived_finish_source(
     is_preagg: bool,
     link_mode: u8,
     src_gen: u64,
@@ -573,37 +553,34 @@ pub(crate) unsafe extern "C" fn sift_rs_derived_finish_source(
     yield_granule: u32,
     budget_hit: bool,
     out: *mut SiftFinishSourceOutC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let r = compute_finish_source(
-            is_preagg,
-            link_mode,
-            src_gen,
-            src_nbytes,
-            src_ngranules,
-            has_old,
-            delta_bytes,
-            delta_written,
-            before_scanned,
-            cur_scanned,
-            merged,
-            build_yielded,
-            yield_granule,
-            budget_hit,
-        );
-        // SAFETY: `out` is writable.
-        unsafe {
-            *out = SiftFinishSourceOutC::from(r);
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let r = compute_finish_source(
+        is_preagg,
+        link_mode,
+        src_gen,
+        src_nbytes,
+        src_ngranules,
+        has_old,
+        delta_bytes,
+        delta_written,
+        before_scanned,
+        cur_scanned,
+        merged,
+        build_yielded,
+        yield_granule,
+        budget_hit,
+    );
+    // SAFETY: `out` is writable.
+    unsafe {
+        *out = SiftFinishSourceOutC::from(r);
+    }
+    Ok(())
 }
 
 /// Checks unsettled-DV carry eligibility across records for `src_gen` (`dirty_plan.c`).
 ///
 /// # Safety
-/// `previous`, `get_fn`, `out_ok`, `err` must be valid.
+/// `previous`, `get_fn`, `out_ok` must be valid.
 pub(crate) unsafe fn sift_rs_derived_unsettled_carry_ok(
     previous: *const SiftDerivedLedger,
     get_fn: SiftRecGetTryFn,
@@ -611,29 +588,25 @@ pub(crate) unsafe fn sift_rs_derived_unsettled_carry_ok(
     src_gen: u64,
     by_granule: bool,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `previous` is readable.
-        let n = unsafe { (*previous).n.max(0) as usize };
-        let mut r = CRecReader {
-            ctx: previous.cast_mut().cast::<c_void>(),
-            get_fn,
-        };
-        let ok =
-            records_unsettled_carry_ok(&mut r, n, start_pos.max(0) as usize, src_gen, by_granule)?;
-        // SAFETY: `out_ok` is writable.
-        unsafe {
-            *out_ok = ok;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `previous` is readable.
+    let n = unsafe { (*previous).n.max(0) as usize };
+    let mut r = CRecReader {
+        ctx: previous.cast_mut().cast::<c_void>(),
+        get_fn,
+    };
+    let ok = records_unsettled_carry_ok(&mut r, n, start_pos.max(0) as usize, src_gen, by_granule)?;
+    // SAFETY: `out_ok` is writable.
+    unsafe {
+        *out_ok = ok;
+    }
+    Ok(())
 }
 
 /// Evaluates `sift_derived_reclaim_pre` coarse checks (`idle_tail.c`).
 ///
 /// # Safety
-/// Output pointers and `err` must be valid.
+/// Output pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_reclaim_pre_coarse(
     blocks: u32,
@@ -648,56 +621,50 @@ pub(crate) unsafe fn sift_rs_derived_reclaim_pre_coarse(
     clean_out: *mut bool,
     need_bloat_out: *mut bool,
     q_bloat_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let (c, nb, qb) = eval_reclaim_pre_coarse(
-            blocks,
-            is_preagg,
-            reusable,
-            quarantine,
-            struct_pending,
-            total,
-            min_blocks,
-            pre_bloat_pct,
-            free_pct,
-        );
-        // SAFETY: output pointers are writable.
-        unsafe {
-            *clean_out = c;
-            *need_bloat_out = nb;
-            *q_bloat_out = qb;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let (c, nb, qb) = eval_reclaim_pre_coarse(
+        blocks,
+        is_preagg,
+        reusable,
+        quarantine,
+        struct_pending,
+        total,
+        min_blocks,
+        pre_bloat_pct,
+        free_pct,
+    );
+    // SAFETY: output pointers are writable.
+    unsafe {
+        *clean_out = c;
+        *need_bloat_out = nb;
+        *q_bloat_out = qb;
+    }
+    Ok(())
 }
 
 /// Evaluates `sift_derived_fresh_tail` (`idle_tail.c`).
 ///
 /// # Safety
-/// `out_fresh` and `err` must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_derived_is_fresh_tail(
+/// `out_fresh` must be valid.
+pub(crate) unsafe fn sift_rs_derived_is_fresh_tail(
     nblocks: u32,
     blocks_before: u32,
     high_water: u32,
     post_free: u64,
     min_blocks: u64,
     out_fresh: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `out_fresh` is writable.
-        unsafe {
-            *out_fresh = is_fresh_tail(nblocks, blocks_before, high_water, post_free, min_blocks);
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `out_fresh` is writable.
+    unsafe {
+        *out_fresh = is_fresh_tail(nblocks, blocks_before, high_water, post_free, min_blocks);
+    }
+    Ok(())
 }
 
 /// Evaluates final tail cut (`sift_derived_tail_cut` in `idle_tail.c`).
 ///
 /// # Safety
-/// `cut_out`, `ok_out`, `err` must be valid.
+/// `cut_out`, `ok_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_eval_tail_cut(
     eff_hw: u32,
@@ -711,37 +678,34 @@ pub(crate) unsafe fn sift_rs_derived_eval_tail_cut(
     move_blocks: u64,
     cut_out: *mut u32,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let res = eval_tail_cut_final(
-            eff_hw,
-            reusable,
-            avail2,
-            top,
-            rehome_cut,
-            min_blocks,
-            pieces_pct,
-            free_pct,
-            move_blocks,
-        );
-        // SAFETY: `cut_out` and `ok_out` are writable.
-        unsafe {
-            if let Some(c) = res {
-                *cut_out = c;
-                *ok_out = true;
-            } else {
-                *ok_out = false;
-            }
+) -> Result<(), sift_host::SiftError> {
+    let res = eval_tail_cut_final(
+        eff_hw,
+        reusable,
+        avail2,
+        top,
+        rehome_cut,
+        min_blocks,
+        pieces_pct,
+        free_pct,
+        move_blocks,
+    );
+    // SAFETY: `cut_out` and `ok_out` are writable.
+    unsafe {
+        if let Some(c) = res {
+            *cut_out = c;
+            *ok_out = true;
+        } else {
+            *ok_out = false;
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Computes `plan_set_full_part` dirty rows & reasons (`dirty_plan.c`).
 ///
 /// # Safety
-/// `dirty_rows_out`, `reasons_out`, `err` must be valid.
+/// `dirty_rows_out`, `reasons_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_full_part_dirty_rows(
     has_old: bool,
@@ -753,23 +717,20 @@ pub(crate) unsafe fn sift_rs_derived_full_part_dirty_rows(
     patched: bool,
     dirty_rows_out: *mut u64,
     reasons_out: *mut u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let (dr, r) = compute_full_part_dirty_rows(
-            has_old,
-            src_nrows,
-            src_ndead,
-            old_ndead,
-            lookup_dirty_granules,
-            rebuild_reasons,
-            patched,
-        );
-        // SAFETY: output pointers are writable.
-        unsafe {
-            *dirty_rows_out = dr;
-            *reasons_out = r;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let (dr, r) = compute_full_part_dirty_rows(
+        has_old,
+        src_nrows,
+        src_ndead,
+        old_ndead,
+        lookup_dirty_granules,
+        rebuild_reasons,
+        patched,
+    );
+    // SAFETY: output pointers are writable.
+    unsafe {
+        *dirty_rows_out = dr;
+        *reasons_out = r;
+    }
+    Ok(())
 }

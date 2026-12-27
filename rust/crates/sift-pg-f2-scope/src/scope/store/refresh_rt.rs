@@ -3,10 +3,10 @@
 //! `src/host_pg/f2_scope_pg_refresh.c`).
 
 pub(crate) use super::pg_host::{
-    sift_pg_limit_or_refresh_members, sift_pg_maint_request_scope, sift_pg_manifest_read_range,
-    sift_pg_pair_edits_count, sift_pg_register_latest_snap, sift_pg_scope_object_open,
-    sift_pg_temp_file_limit,
+    sift_pg_maint_request_scope, sift_pg_manifest_read_range, sift_pg_pair_edits_count,
+    sift_pg_register_latest_snap, sift_pg_scope_object_open,
 };
+use crate::scope::store::Phase;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
@@ -26,7 +26,7 @@ use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use super::SIFT_PAGE_PAYLOAD;
 use super::absorb_rt::{
     sift_f2b_hook_absorbable_rows, sift_f2s_diff_parts, sift_pg_f2_store_open, sift_pg_horizon_u64,
-    sift_pg_manifest_read_parts, sift_pg_phase_visit_abs, sift_pg_snap_unregister,
+    sift_pg_manifest_read_parts, sift_pg_snap_unregister,
 };
 use super::cfg_rt::{sift_f2b_hook_cfg_nscopes, sift_f2b_hook_cfg_supported};
 use super::cow_ext_rt::sift_f2b_hook_cow_obj_init;
@@ -57,7 +57,7 @@ use crate::f2::scope::common::{SIFT_SCOPE_FRESH, SIFT_SCOPE_URGENT, SIFT_SMETA_O
 
 /// Exact C ABI mirror of `SiftScopeBuildSpec` budget fields (offsets 2192..2216).
 #[repr(C)]
-struct BuildSpecBudgetPrefix {
+pub(crate) struct BuildSpecBudgetPrefix {
     _pad: [u8; 2192],
     mem_budget: u64,
     pool_limit: u64,
@@ -74,17 +74,13 @@ const _: () = {
     assert!(size_of::<CScopeNewPart>() == 32);
 };
 
-pub(crate) unsafe fn sift_f2b_hook_temp_file_limit() -> i32 {
-    unsafe { sift_pg_temp_file_limit() }
-}
+pub(crate) use super::pg_host::sift_pg_temp_file_limit as sift_f2b_hook_temp_file_limit;
 
 pub(crate) unsafe fn sift_f2b_hook_budget_member_cap_env(out: *mut u64) {
     unsafe { *out = sift_pg_mem_budget_maint(1, 64) };
 }
 
-pub(crate) unsafe fn sift_f2b_hook_budget_limit_or_members(val: u64) -> u64 {
-    unsafe { sift_pg_limit_or_refresh_members(val) }
-}
+pub(crate) use super::pg_host::sift_pg_limit_or_refresh_members as sift_f2b_hook_budget_limit_or_members;
 
 pub(crate) unsafe fn sift_f2b_hook_budget_pair_cap_base() -> u64 {
     unsafe { sift_pg_mem_budget_maint(1, 32) }
@@ -96,24 +92,21 @@ pub(crate) unsafe fn sift_f2b_hook_budget_attach(
     pb: *mut CSiftScopePoolBudget,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let rs = unsafe { sift_f2b_hook_cow_obj_init(obj_ptr, pl, err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    crate::try_status!(unsafe { sift_f2b_hook_cow_obj_init(obj_ptr.cast(), pl, err) });
     let obj = unsafe { &mut *obj_ptr.cast::<CScopeObjectOutput>() };
     unsafe { sift_scpool_attach_budget(&mut obj.pool, pb.cast()) };
     SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_f2b_hook_budget_bind_spec(
-    spec_ptr: *mut c_void,
+    spec_ptr: *mut BuildSpecBudgetPrefix,
     work: u64,
     pb: *mut CSiftScopePoolBudget,
     pl: u64,
     _tb: u64,
     _res: u64,
 ) {
-    let spec = unsafe { &mut *spec_ptr.cast::<BuildSpecBudgetPrefix>() };
+    let spec = unsafe { &mut *spec_ptr };
     spec.mem_budget = work;
     spec.pool_budget = pb;
     spec.pool_limit = pl;
@@ -147,30 +140,24 @@ unsafe fn read_input_part(
     }
     if file.is_null() {
         let cur = unsafe { sift_host_current_mcxt() };
-        let rs = unsafe {
+        crate::check_status(unsafe {
             sift_pg_fileset_open_parts_rd(
                 cur.cast(),
                 inp.files.as_ptr().cast_mut().cast(),
                 file,
                 err,
             )
-        };
-        if rs != SiftStatus::Ok {
-            return Err(rs);
-        }
+        })?;
     }
     let mut part: CScopeInputPart = unsafe { core::mem::zeroed() };
-    let rs = unsafe {
+    crate::check_status(unsafe {
         sift_pg_buffile_read_exact(
             *file,
             (&raw mut part).cast(),
             size_of::<CScopeInputPart>() as u64,
             err,
         )
-    };
-    if rs != SiftStatus::Ok {
-        return Err(rs);
-    }
+    })?;
     Ok(part)
 }
 
@@ -194,7 +181,7 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
         let mut tmp: CScopeCursor = unsafe { core::mem::zeroed() };
         tmp.rel = rel;
         tmp.cx = cx;
-        let rs = unsafe { sift_f2b_hook_capture_run((&raw mut tmp).cast(), mr, 0, err) };
+        let rs = unsafe { sift_f2b_hook_capture_run((&raw mut tmp).cast(), mr.cast(), 0, err) };
         let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast(), err) };
         if rs != SiftStatus::Ok {
             return rs;
@@ -223,10 +210,7 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
         };
         nbs.push(p.d.nbytes);
     }
-    let rs = unsafe { sift_pg_buffile_close(&mut inf, false, err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    crate::try_status!(unsafe { sift_pg_buffile_close(&mut inf, false, err) });
     let mut bytes = 0u64;
     let take = unsafe {
         sift_rs_f2b_input_slice_take(nbs.as_ptr(), sref.nparts, BLCKSZ as u64, cap, &mut bytes)
@@ -316,14 +300,8 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
     out.last_part_id = acc.last_part_id;
     out.ndistinct_parts = acc.ndistinct_parts;
     out.multi_part_ids = acc.multi_part_ids;
-    let rs = unsafe { sift_pg_buffile_close(&mut inf, false, err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
-    let rs = unsafe { sift_pg_fileset_export_close(&mut outf, err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    crate::try_status!(unsafe { sift_pg_buffile_close(&mut inf, false, err) });
+    crate::try_status!(unsafe { sift_pg_fileset_export_close(&mut outf, err) });
     unsafe {
         *partial_out = true;
         sift_f2b_hook_budget_log_slice(take, sref.nparts, bytes, cap, true);
@@ -338,10 +316,7 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut store: *mut c_void = ptr::null_mut();
-    let rs = unsafe { sift_pg_f2_store_open(rel, &mut store, err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    crate::try_status!(unsafe { sift_pg_f2_store_open(rel, &mut store, err) });
     let nscope = unsafe { sift_f2b_hook_cfg_nscopes(store) };
     unsafe { *ok_out = true };
     if nscope <= 0 {
@@ -496,20 +471,17 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
     let d = unsafe { &mut *d_ptr };
     let mut v3p: CV3DiffPlan = unsafe { core::mem::zeroed() };
     let mut v3f = false;
-    let rs = unsafe {
+    crate::try_status!(unsafe {
         sift_rs_f2b_v3_plan_diff(
-            old_ptr,
-            mr_ptr,
+            old_ptr.cast(),
+            mr_ptr.cast(),
             allow_v3_skip,
             (&raw mut v3p).cast(),
             d_ptr,
             &mut v3f,
             err,
         )
-    };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    });
     let nman = if v3f {
         v3p.dirty_nman
     } else {
@@ -530,38 +502,23 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
     let av_on = (old.hdr.flags & SIFT_SMETA_L2_ONLY) == 0;
     let mut av_rows: SiftScopeAbsorbedC = unsafe { core::mem::zeroed() };
     let mut av_hz = 0u64;
-    unsafe { sift_pg_phase_visit_abs(18) };
+    Phase::DiffPartsWithMode.visit();
     if av_on {
-        let rs = unsafe {
+        crate::try_status!(unsafe {
             sift_rs_f2a_scope_absorbed_read((&raw const old.absorbed).cast(), &mut av_rows, err)
-        };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
-        let rs = unsafe { sift_pg_horizon_u64(rel, &mut av_hz, err) };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
+        });
+        crate::try_status!(unsafe { sift_pg_horizon_u64(rel, &mut av_hz, err) });
     }
     if !v3f {
-        let rs = unsafe { sift_pg_meta_map(old_ptr, &mut named, err) };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
+        crate::try_status!(unsafe { sift_pg_meta_map(old_ptr, &mut named, err) });
     }
     let np_map: *const CGenMap = if v3f {
         &raw const v3p.named
     } else {
         &raw const named
     };
-    let rs = unsafe { sift_pg_gen_map_init(&mut live, nman.max(1), err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
-    let rs = unsafe { sift_pg_gen_map_init(&mut covered, nman.max(1), err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    crate::try_status!(unsafe { sift_pg_gen_map_init(&mut live, nman.max(1), err) });
+    crate::try_status!(unsafe { sift_pg_gen_map_init(&mut covered, nman.max(1), err) });
     d.retired = unsafe {
         crate::f2::scope::store::common::host_alloc_cur((nold as usize).max(1) * 8, false, err)
     }
@@ -593,11 +550,10 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
         let e = unsafe { &*mr.entries.add(k) };
         let pid = e.part_id;
         let (mut parts, mut np) = (ptr::null_mut::<CSiftPartDesc>(), 0i32);
-        let rs = unsafe { sift_pg_manifest_read_parts(rel, e, &mut parts, &mut np, err) };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
-        unsafe { sift_pg_phase_visit_abs(19) };
+        crate::try_status!(unsafe {
+            sift_pg_manifest_read_parts(rel, e, &mut parts, &mut np, err)
+        });
+        Phase::DiffPartitionParts.visit();
         for j in 0..np.max(0) as usize {
             let pd = unsafe { &*parts.add(j) };
             unsafe { sift_pg_gen_map_put(&mut live, pd.part_gen, 0) };
@@ -677,10 +633,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
             unsafe { (*v3p.runs.add(e as usize)).part_gen }
         } else {
             let mut pe: SiftScopePartMapEntryC = unsafe { core::mem::zeroed() };
-            let rs = unsafe { sift_f2a_scope_part_at(old_ptr, e, &mut pe, err) };
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            crate::try_status!(unsafe { sift_f2a_scope_part_at(old_ptr, e, &mut pe, err) });
             pe.part_gen
         };
         let mut at = 0u32;
@@ -696,7 +649,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
     d.nabsorbing = sort_dedup_u64_in_place(d.absorbing, d.nabsorbing);
     if d.nretired > 0 {
         let mut cov_ok = false;
-        let rs = unsafe {
+        crate::try_status!(unsafe {
             sift_pg_bridge_coverage(
                 rel,
                 d.retired,
@@ -708,10 +661,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
                 &mut cov_ok,
                 err,
             )
-        };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
+        });
         if cov_ok {
             d.nbridged = d.nretired;
             for i in 0..(d.nadded as usize) {

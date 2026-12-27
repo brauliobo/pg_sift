@@ -48,7 +48,7 @@ pub struct CScopeBuildStatsIn {
 ///
 /// # Safety
 /// `mode` (if non-null), `last`, `d_full`, `d_parts`, and `d_combined` must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_telemetry_note(
+pub(crate) unsafe fn sift_rs_f2b_telemetry_note(
     mode: *const c_char,
     built: bool,
     last: *const CScopeBuildStatsIn,
@@ -206,7 +206,7 @@ fn write_cstr_buf(s: &str, dst: *mut c_char, cap: usize) {
 ///
 /// # Safety
 /// `out_i64` (18 elements), `base_out` (4 elements), `mode_buf` (`mode_cap` bytes), and `cur_base` (4 elements) must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_telemetry_build_read(
+pub(crate) unsafe fn sift_rs_f2b_telemetry_build_read(
     reset: bool,
     cur_base: *const i32,
     out_i64: *mut i64,

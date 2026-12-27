@@ -127,7 +127,7 @@ pub(crate) unsafe fn em_dm_wire_len_inner(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: `sec` is valid.
-    let slen = unsafe { sift_f2a_section_len(sec) };
+    let slen = unsafe { sift_f2a_section_len(sec.cast()) };
     if entry_dmlen < SIFT_EM_DM_WIDE_LEN {
         *len_out = u32::from(entry_dmlen);
         return Ok(entry_dmlen == 0 || (off <= slen && u64::from(entry_dmlen) <= slen - off));
@@ -416,7 +416,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
         *ret_out = false;
     }
     // SAFETY: gets `&m->entity_month`.
-    let em_sec = unsafe { sift_f2a_meta_em_sec(m) };
+    let em_sec = unsafe { sift_f2a_meta_em_sec(m.cast()) };
     let mut hdr = SiftScopeEntityMonthHeaderC::default();
     let mut opened = false;
     // SAFETY: opens entity_month header via `SIFT_HOST_TRY`.

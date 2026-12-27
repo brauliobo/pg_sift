@@ -24,7 +24,7 @@ use crate::f2::cube::abi::SiftScopeTailC;
 ///
 /// # Safety
 /// `vals`, `nulls` must span `nr`; `at` (if non-null) and `out` must span `nsel`.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_decode_int_dim(
+pub(crate) unsafe fn sift_rs_f2b_decode_int_dim(
     vals: *const i64,
     nulls: *const bool,
     nr: u32,
@@ -50,7 +50,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2b_decode_int_dim(
 ///
 /// # Safety
 /// `codes`/`nulls` span `nr`; `cmap` spans `ndict`; `at` (if non-null) and `out` span `nsel`.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_decode_dict_coded(
+pub(crate) unsafe fn sift_rs_f2b_decode_dict_coded(
     codes: *const u32,
     nulls: *const bool,
     nr: u32,
@@ -165,7 +165,7 @@ pub(crate) unsafe fn sift_rs_f2b_decode_arr_flags_coded(
 /// # Safety
 /// All non-null pointers must span their declared lengths.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2b_decode_arr_flags_cells(
+pub(crate) unsafe fn sift_rs_f2b_decode_arr_flags_cells(
     eoff: *const u32,
     nr: u32,
     cells: *const CSiftStrCell,
@@ -214,10 +214,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2b_decode_arr_flags_cells(
 ///
 /// # Safety
 /// `tags` must span `nrows` when non-null.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_dim_slab_dict_exact(
-    tags: *const u8,
-    nrows: u32,
-) -> bool {
+pub(crate) unsafe fn sift_rs_f2b_dim_slab_dict_exact(tags: *const u8, nrows: u32) -> bool {
     // SAFETY: `tags` spans `nrows`.
     slab_dict_tags_exact(unsafe { opt_slice(tags, nrows as usize) })
 }
@@ -226,7 +223,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2b_dim_slab_dict_exact(
 ///
 /// # Safety
 /// `estart` spans `nrows + 1`; optional `ptags` spans `nrows`; optional `etags` spans `estart[nrows]`.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_dim_slab_arr_exact(
+pub(crate) unsafe fn sift_rs_f2b_dim_slab_arr_exact(
     nrows: u32,
     estart: *const u32,
     ptags: *const u8,
@@ -301,7 +298,7 @@ pub(crate) unsafe fn sift_rs_f2b_tail_ring_topk(
 ///
 /// # Safety
 /// `vals`/`nulls` span `n`; `out` spans at least `n`.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_dedup_nonnull_i64(
+pub(crate) unsafe fn sift_rs_f2b_dedup_nonnull_i64(
     vals: *const i64,
     nulls: *const u8,
     n: u32,
@@ -338,11 +335,7 @@ pub(crate) unsafe fn sift_rs_f2b_scale_i64_inplace(vals: *mut i64, n: u32, unit:
 ///
 /// # Safety
 /// `rows` must span `n` when non-null.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_has_u16_row(
-    rows: *const u16,
-    n: u32,
-    row: u32,
-) -> bool {
+pub(crate) unsafe fn sift_rs_f2b_has_u16_row(rows: *const u16, n: u32, row: u32) -> bool {
     // SAFETY: `rows` spans `n`.
     u16_in_sorted(unsafe { opt_slice(rows, n as usize) }, row)
 }
@@ -351,7 +344,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2b_has_u16_row(
 ///
 /// # Safety
 /// `ords` spans `nd`; `flags` spans `nrows`.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_mark_dead_flags(
+pub(crate) unsafe fn sift_rs_f2b_mark_dead_flags(
     ords: *const u16,
     nd: u32,
     flags: *mut u8,
@@ -373,7 +366,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2b_mark_dead_flags(
 ///
 /// # Safety
 /// `orig_null`/`out` span `nsel`; `tags` spans `nrows`; optional `at` spans `nsel`.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_rewrite_overflow_nulls(
+pub(crate) unsafe fn sift_rs_f2b_rewrite_overflow_nulls(
     orig_null: *const u8,
     tags: *const u8,
     nrows: u32,
@@ -514,7 +507,7 @@ pub(crate) unsafe fn sift_rs_f2b_slot_bisect(
 ///
 /// # Safety
 /// `replaced` spans `nreplaced`; `out` spans `cap`.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_extract_replaced_rows(
+pub(crate) unsafe fn sift_rs_f2b_extract_replaced_rows(
     replaced: *const u64,
     nreplaced: u32,
     g: u32,

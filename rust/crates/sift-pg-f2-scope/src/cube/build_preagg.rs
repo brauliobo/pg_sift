@@ -524,8 +524,8 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
     // SAFETY: reads `SiftScopeBuild` and `src` preagg eligibility fields.
     unsafe {
         sift_f2a_sbld_preagg_info(
-            b,
-            src,
+            b.cast(),
+            src.cast(),
             &mut has_part_preagg,
             &mut flags,
             &mut shape,
@@ -567,7 +567,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
     // SAFETY: reads mask fields.
     unsafe {
         sift_f2a_sbld_preagg_mask_info(
-            b,
+            b.cast(),
             &mut has_mask,
             &mut mask_all_lo,
             &mut mask_all_hi,
@@ -611,7 +611,8 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
     let mut heads = [SiftScopeGranHeadC::default(); SIFT_SCOPE_L1_CAP];
     for (g, head) in heads.iter_mut().take(ngranules as usize).enumerate() {
         // SAFETY: reads granule head in caller context.
-        let st = unsafe { sift_f2a_sbld_preagg_head(b, src, base_gidx + (g as u32), head, err) };
+        let st =
+            unsafe { sift_f2a_sbld_preagg_head(b.cast(), src, base_gidx + (g as u32), head, err) };
         if !st.is_ok() {
             // SAFETY: clears `in_granule` and restores caller context.
             unsafe {
@@ -690,7 +691,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
     // SAFETY: invokes `src->part_preagg` with `sift_f2a_preagg_emit_cell`.
     let st = unsafe {
         sift_f2a_sbld_preagg_call(
-            b,
+            b.cast(),
             src,
             base_gidx,
             ngranules,

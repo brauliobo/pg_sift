@@ -45,14 +45,13 @@ pub(super) unsafe fn read_rows(
                     return false;
                 }
                 let mut ok = false;
-                pg_rs_call(ptr::null_mut(), |eb| {
+                crate::pg_result(ptr::null_mut(), || {
                     sift_rs_preagg_normalize_dim(
                         cdr.dim_kind[d],
                         (*rv).dim[d].cast_mut(),
                         (*rv).dnull[d].cast_mut(),
                         n,
                         &mut ok,
-                        eb,
                     )
                 });
                 if !ok {
@@ -280,7 +279,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_contrib_patch_parts(
                 break 'done;
             }
             MemoryContextSwitchTo(outer);
-            pg_rs_call(ptr::null_mut(), |eb| {
+            crate::pg_result(ptr::null_mut(), || {
                 sift_rs_preagg_contrib_patch_sections(
                     &prior_in,
                     added_in,
@@ -289,7 +288,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_contrib_patch_parts(
                     nretired,
                     &mut result,
                     out_len,
-                    eb,
                 )
             });
         }

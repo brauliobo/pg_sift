@@ -278,10 +278,7 @@ unsafe fn take_evict_key(
         return Ok(None);
     }
     // SAFETY: checks interrupts before evicting key `idx`.
-    let st = unsafe { sift_host_check_interrupts(err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe { sift_host_check_interrupts(err) })?;
     // SAFETY: `idx` is a valid key index in `*v.keys_ptr`.
     Ok(Some(unsafe { *(*v.keys_ptr).add(idx as usize) }))
 }
@@ -411,7 +408,7 @@ unsafe fn envelope_room(b: *const c_void, used: usize) -> usize {
     let mut env_budget = 0usize;
     let mut env_soft = 0usize;
     // SAFETY: reads envelope memory stats.
-    if !unsafe { sift_f2a_bld_env_info(b, &mut env_used, &mut env_budget, &mut env_soft) } {
+    if !unsafe { sift_f2a_bld_env_info(b.cast(), &mut env_used, &mut env_budget, &mut env_soft) } {
         return usize::MAX;
     }
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -443,7 +440,7 @@ pub unsafe fn sift_rs_f2a_sbld_measure(b: *mut c_void) {
     // SAFETY: reads build memory contexts and envelope stats.
     unsafe {
         let v = bld_view(b);
-        let used = sift_f2a_bld_mem_used(b);
+        let used = sift_f2a_bld_mem_used(b.cast());
         let acc = sift_f2a_mcxt_mem_allocated(v.acc_cx, true);
         let gran = sift_f2a_mcxt_mem_allocated(v.gran_cx, true);
         *v.gran_peak = (*v.gran_peak).max(gran);
@@ -453,7 +450,7 @@ pub unsafe fn sift_rs_f2a_sbld_measure(b: *mut c_void) {
         let share = budget
             .saturating_sub(held)
             .min(evict_admit(room.saturating_sub(held)));
-        let eff = if sift_f2a_bld_mem_pressure_ok(b) {
+        let eff = if sift_f2a_bld_mem_pressure_ok(b.cast()) {
             share
         } else {
             share / 2
@@ -558,7 +555,7 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
     let (v, sp) = unsafe {
         let v = bld_view(b);
         let sp = bld_spec(&v);
-        sift_f2a_bld_testing_before_evict(b, *v.live);
+        sift_f2a_bld_testing_before_evict(b.cast(), *v.live);
         (v, sp)
     };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

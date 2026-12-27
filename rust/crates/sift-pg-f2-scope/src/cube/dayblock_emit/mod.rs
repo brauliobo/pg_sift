@@ -105,7 +105,7 @@ unsafe fn copy_or_rebind_cube(
         let mut c1: *mut SiftOptStreamCacheC = ptr::null_mut();
         // SAFETY: queries optional stream lengths.
         unsafe {
-            sift_f2a_meta_opt_info(m, &mut ds, &mut gs, &mut od, &mut c0, &mut c1);
+            sift_f2a_meta_opt_info(m.cast(), &mut ds, &mut gs, &mut od, &mut c0, &mut c1);
             (*ds).len == 0 && (*gs).len == 0
         }
     } else {
@@ -114,18 +114,14 @@ unsafe fn copy_or_rebind_cube(
     };
     if can_stream {
         // SAFETY: streams range verbatim.
-        let st = unsafe { sift_f2a_scope_stream_range(out, sec, off, u64::from(len), err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(unsafe {
+            sift_f2a_scope_stream_range(out, sec, off, u64::from(len), err)
+        })?;
         return Ok(len);
     }
     let mut cb = Vec::new();
     // SAFETY: rebinds cube into `cb`.
-    let st = unsafe { opt_rebind_cube_vec(&mut cb, m, sec, off, len, opt, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe { opt_rebind_cube_vec(&mut cb, m, sec, off, len, opt, err) })?;
     let out_len = cb.len() as u32;
     if out_len == len {
         // SAFETY: views section bytes.
@@ -139,10 +135,9 @@ unsafe fn copy_or_rebind_cube(
         }
         if same {
             // SAFETY: streams verbatim.
-            let st = unsafe { sift_f2a_scope_stream_range(out, sec, off, u64::from(len), err) };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            crate::check_status(unsafe {
+                sift_f2a_scope_stream_range(out, sec, off, u64::from(len), err)
+            })?;
             return Ok(out_len);
         }
     }
@@ -164,16 +159,15 @@ unsafe fn read_sec_footer(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: `s` is valid.
-    let slen = unsafe { sift_f2a_section_len(s) };
+    let slen = unsafe { sift_f2a_section_len(s.cast()) };
     if slen < 16 {
         return Ok(false);
     }
     let mut f = [0u32; 2];
     // SAFETY: reads footer count.
-    let st = unsafe { sift_f2a_bytes_read(s, slen - 16, 8, f.as_mut_ptr().cast::<c_void>(), err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe {
+        sift_f2a_bytes_read(s, slen - 16, 8, f.as_mut_ptr().cast::<c_void>(), err)
+    })?;
     // SAFETY: reads footer pool length.
     let st =
         unsafe { sift_f2a_bytes_read(s, slen - 8, 8, ptr::from_mut(pool).cast::<c_void>(), err) };
@@ -203,7 +197,7 @@ unsafe fn first_of_key(
         let mid = lo + (hi - lo) / 2;
         let mut ko = 0u32;
         // SAFETY: reads leading `key_ord` at record `mid`.
-        let st = unsafe {
+        crate::check_status(unsafe {
             sift_f2a_bytes_read(
                 s,
                 off + u64::from(mid) * size,
@@ -211,10 +205,7 @@ unsafe fn first_of_key(
                 ptr::from_mut(&mut ko).cast::<c_void>(),
                 err,
             )
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
         if ko < key_ord {
             lo = mid + 1;
         } else {
@@ -256,7 +247,7 @@ unsafe fn copy_dayblock_run(
             break;
         }
         // SAFETY: reads write offset.
-        let at = unsafe { sift_f2a_write_len(out) } - base;
+        let at = unsafe { sift_f2a_write_len(out.cast()) } - base;
         // SAFETY: streams dayblock bytes.
         crate::try_status!(unsafe {
             sift_f2a_scope_stream_range(out, s, e.off, u64::from(e.len), err)
@@ -287,9 +278,9 @@ unsafe fn copy_year_from_meta(
     let mut dayblocks: *const c_void = ptr::null();
     let mut excl: *const c_void = ptr::null();
     // SAFETY: queries sections from `m`.
-    unsafe { sift_f2a_meta_dayblock_emit_secs(m, &mut l2_year, &mut dayblocks, &mut excl) };
+    unsafe { sift_f2a_meta_dayblock_emit_secs(m.cast(), &mut l2_year, &mut dayblocks, &mut excl) };
     // SAFETY: `l2_year` is valid.
-    if unsafe { sift_f2a_section_len(l2_year) } == 0 {
+    if unsafe { sift_f2a_section_len(l2_year.cast()) } == 0 {
         return SiftStatus::Ok;
     }
     let y_sz = size_of::<SiftScopeYearCellC>() as u64;
@@ -320,7 +311,7 @@ unsafe fn copy_year_from_meta(
             break;
         }
         // SAFETY: reads write offset.
-        let at = unsafe { sift_f2a_write_len(out) } - base;
+        let at = unsafe { sift_f2a_write_len(out.cast()) } - base;
         // SAFETY: copies or rebinds year cube.
         let clen = match unsafe {
             copy_or_rebind_cube(out, m, l2_year, cell.cube_off, cell.cube_len, opt, err)
@@ -407,7 +398,7 @@ unsafe fn write_dir_tail<T>(
         return st;
     }
     // SAFETY: reads pool length.
-    let pool = unsafe { sift_f2a_write_len(out) } - base;
+    let pool = unsafe { sift_f2a_write_len(out.cast()) } - base;
     let mut st = SiftStatus::Ok;
     if n > 0 {
         // SAFETY: writes directory entries.
@@ -440,7 +431,7 @@ unsafe fn emit_dir_section<T>(
     mut emit_one: impl FnMut(u32, u64, *mut *mut T, *mut u32, *mut u32, *mut HostMemCtx) -> SiftStatus,
 ) -> SiftStatus {
     // SAFETY: reads starting offset and current MemoryContext.
-    let base = unsafe { sift_f2a_write_len(out) };
+    let base = unsafe { sift_f2a_write_len(out.cast()) };
     // SAFETY: queries `CurrentMemoryContext`.
     let mcxt = unsafe { sift_host_current_mcxt() };
     let mut dir: *mut T = ptr::null_mut();

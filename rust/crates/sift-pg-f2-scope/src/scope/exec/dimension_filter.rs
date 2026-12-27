@@ -105,7 +105,7 @@ pub unsafe fn sift_f2_scope_ext_pk_lookup(
     }
     let mut v = R3PkTableView::default();
     // SAFETY: `ext` is valid and `join_idx` is in bounds.
-    unsafe { r3_pg_scope_pk_table_view(ext, join_idx, &mut v) };
+    unsafe { r3_pg_scope_pk_table_view(ext.cast(), join_idx, &mut v) };
     if v.pk_used.is_null() || v.pk_keys.is_null() {
         return false;
     }
@@ -229,7 +229,7 @@ pub unsafe fn sift_f2_scope_ext_filter_matches(
     let mut fc_missing = false;
     if !ext.is_null() {
         // SAFETY: `ext` is valid and `j` is in bounds.
-        unsafe { r3_pg_scope_fclause_info(ext, j, &mut fc_code, &mut fc_missing) };
+        unsafe { r3_pg_scope_fclause_info(ext.cast(), j, &mut fc_code, &mut fc_missing) };
     }
     match eval_dim_fclause_cell(
         fc,
@@ -241,7 +241,9 @@ pub unsafe fn sift_f2_scope_ext_filter_matches(
         fc_missing,
         |idx, v| {
             // SAFETY: non-throwing lookup on `join_filter_refs[idx]`.
-            unsafe { r3_pg_scope_join_filter_match(sp, dx, ext, idx as i32, v) }
+            unsafe {
+                r3_pg_scope_join_filter_match(sp.cast(), dx.cast(), ext.cast(), idx as i32, v)
+            }
         },
     ) {
         None => {
@@ -277,7 +279,7 @@ pub unsafe fn sift_rs_scope_resolve_dim_out(
     for s in 0..info.ngroup_dims {
         let mut gm = R3DimGroupMeta::default();
         // SAFETY: `s < info.ngroup_dims`.
-        unsafe { r3_pg_scope_dim_group_meta(sp, sc, ext, s, &mut gm) };
+        unsafe { r3_pg_scope_dim_group_meta(sp.cast(), sc, ext.cast(), s, &mut gm) };
         // SAFETY: `dim_slot[gm.dim]` is a valid key index.
         let slot = unsafe { *dim_slot.add(gm.dim as usize) } as usize;
         // SAFETY: `keys[slot]` is valid.
@@ -289,7 +291,7 @@ pub unsafe fn sift_rs_scope_resolve_dim_out(
             crate::try_status!(unsafe {
                 r3_pg_scope_eval_derived_dim(
                     sc,
-                    ext,
+                    ext.cast(),
                     s,
                     keys,
                     dim_slot,
@@ -318,7 +320,7 @@ pub unsafe fn sift_rs_scope_resolve_dim_out(
             }
             // SAFETY: converts dim group datum under `SIFT_HOST_TRY`.
             crate::try_status!(unsafe {
-                r3_pg_scope_dim_group_datum(sp, sc, s, dv, &mut val, &mut isnull, err)
+                r3_pg_scope_dim_group_datum(sp.cast(), sc, s, dv, &mut val, &mut isnull, err)
             });
         } else {
             let attr_idx = gm.attr - 2;
@@ -528,9 +530,9 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
             // SAFETY: emits zero row via C hook under `SIFT_HOST_TRY`.
             return unsafe {
                 r3_pg_scope_emit_row_ext(
-                    sp,
+                    sp.cast(),
                     sc,
-                    ext,
+                    ext.cast(),
                     c.shape,
                     key,
                     bucket,
@@ -618,9 +620,9 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
             // SAFETY: emits row via C hook under `SIFT_HOST_TRY`.
             return unsafe {
                 r3_pg_scope_emit_row_ext(
-                    sp,
+                    sp.cast(),
                     sc,
-                    ext,
+                    ext.cast(),
                     c.shape,
                     key,
                     bucket,
@@ -644,7 +646,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
     for s in 0..ngd {
         let mut gm = R3DimGroupMeta::default();
         // SAFETY: `s < ngd`.
-        unsafe { r3_pg_scope_dim_group_meta(sp, sc, ext, s as i32, &mut gm) };
+        unsafe { r3_pg_scope_dim_group_meta(sp.cast(), sc, ext.cast(), s as i32, &mut gm) };
         gmetas.push(gm);
     }
 
@@ -780,9 +782,9 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
         // SAFETY: emits row via C hook under `SIFT_HOST_TRY`.
         crate::try_status!(unsafe {
             r3_pg_scope_emit_row_ext(
-                sp,
+                sp.cast(),
                 sc,
-                ext,
+                ext.cast(),
                 c.shape,
                 key,
                 bucket,

@@ -314,12 +314,9 @@ unsafe fn sub_cube_proj(
     let mut mask = 0u32;
     if !as_l1 || shape_equal_ref(dsh, ssh) {
         // SAFETY: subtracts `src` from `dst`.
-        let st = unsafe {
+        crate::check_status(unsafe {
             sift_rs_f2a_scube_sub_tracked(dst, src, need_all_mask(), loss, &mut mask, err)
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
         return Ok(mask);
     }
     // SAFETY: copies shallow struct view with zeroed dims/rollups/dsets.
@@ -434,7 +431,7 @@ unsafe fn old_member_owned(
         let mut nh = 0u32;
         let mut kind = 0u32;
         // SAFETY: queries entity route.
-        let st = unsafe {
+        crate::check_status(unsafe {
             sift_rs_f2a_scope_ent_route(
                 old.cast::<c_void>(),
                 member,
@@ -444,10 +441,7 @@ unsafe fn old_member_owned(
                 &mut kind,
                 err,
             )
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
         if kind != 0 && nh > 0 {
             return Ok(homes[0] == key);
         }
@@ -469,10 +463,9 @@ unsafe fn old_member_owned(
             }
             let mut has = false;
             // SAFETY: checks node member presence.
-            let st = unsafe { sift_rs_f2a_scope_node_has_member(old, nd, member, &mut has, err) };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            crate::check_status(unsafe {
+                sift_rs_f2a_scope_node_has_member(old, nd, member, &mut has, err)
+            })?;
             if (nd.flags & SIFT_L1_HAS_BLOOM) == 0 && nd.bloom_len > 0 {
                 return Ok(has);
             }
@@ -488,10 +481,7 @@ unsafe fn old_member_owned(
     }
     let mut owns = false;
     // SAFETY: checks current pairmap ownership.
-    let st = unsafe { sift_rs_f2a_spm_owns_key(pm, member, key, &mut owns, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe { sift_rs_f2a_spm_owns_key(pm, member, key, &mut owns, err) })?;
     Ok(owns)
 }
 

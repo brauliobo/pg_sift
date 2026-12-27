@@ -110,7 +110,6 @@ use sift_f2_derived::record::is_synthetic_gen;
 
 use crate::c_host::sift_host_free;
 use crate::host::host_alloc_bytes;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::api::abi::CColMetaPageData;
 use super::super::api::synopsis_kll::{
@@ -242,12 +241,12 @@ fn col_meta_base_size(m: &CColMetaPageData) -> usize {
 /// Extracts compact metadata from `SiftColMetaPageData` (`sift_host_derived_meta_info`).
 pub(super) unsafe fn sift_host_derived_meta_info(
     index: *mut c_void,
-    meta: *const c_void,
+    meta: *const CColMetaPageData,
     out: *mut CDerivedMetaInfo,
 ) {
     // SAFETY: `meta` and `out` are valid.
     unsafe {
-        let m = &*meta.cast::<CColMetaPageData>();
+        let m = &*meta;
         let kind = sift_host_derived_check_kind(index);
         let dir_mask =
             SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F23_DERIVED_DIR_V3 | SIFT_F25_DERIVED_EPOCH_TREE;
@@ -277,7 +276,7 @@ unsafe fn check_legacy_header(
             .cast::<CDerivedLinkPageHdr>();
         let hdr = &*p;
         let mut ok = false;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_derived_check_legacy_link_header(
                 page_used(page) as usize,
                 LINK_HEADER_SIZE,
@@ -287,7 +286,6 @@ unsafe fn check_legacy_header(
                 hdr.header.derived_state,
                 hdr.header.link_mode,
                 &mut ok,
-                eb,
             )
         });
         if !ok {
@@ -304,13 +302,13 @@ unsafe fn check_legacy_header(
 /// Reads the header and optional first record from a legacy F2.0 chain page.
 pub(super) unsafe fn sift_host_derived_chain_read_first(
     index: *mut c_void,
-    meta: *const c_void,
+    meta: *const CColMetaPageData,
     header: *mut SiftDerivedLinkHeader,
     first: *mut SiftDerivedRecord,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        let m = &*meta.cast::<CColMetaPageData>();
+        let m = &*meta;
         let blk = m.derived_link_blk;
         let mut page_buf = [0u8; 8192];
         let mut used: u32 = 0;
@@ -436,13 +434,13 @@ unsafe extern "C" fn legacy_read_page(
 /// Reads an entire legacy F2.0 derived link chain into `ledger`.
 pub(super) unsafe fn sift_host_derived_chain_read_full(
     index: *mut c_void,
-    meta: *const c_void,
+    meta: *const CColMetaPageData,
     ledger: *mut SiftDerivedLedger,
     stream: bool,
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        let m = &*meta.cast::<CColMetaPageData>();
+        let m = &*meta;
         let n = m.nderived_links;
         if (n as usize) > PG_MAX_ALLOC_SIZE / size_of::<SiftDerivedRecord>() {
             sift_host_derived_corrupt(
@@ -714,7 +712,7 @@ unsafe extern "C" fn ledger_write_body(arg: *mut c_void) {
             && (sift_format_version as u32) >= u32::from(SIFT_F2_FMT_2_4);
         let has_contrib = ledger_has_flag(ledger, SIFT_DERIVED_CONTRIB_NODE);
         let f25_ok = sift_f25_write_allowed();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_derived_ledger_publish_meta(
                 &mut meta.compat_flags,
                 &mut meta.ro_compat_flags,
@@ -733,7 +731,6 @@ unsafe extern "C" fn ledger_write_body(arg: *mut c_void) {
                 l.scope_absorbed,
                 f25_ok,
                 f24_ok,
-                eb,
             )
         });
         meta.derived_link_blk = blk;

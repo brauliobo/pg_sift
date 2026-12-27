@@ -481,16 +481,17 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
             }
             let ab = call_c(9, &[fcinfo, lo.as_mut_ptr().cast()], &[], &[12, 2])?;
             let mut cres = CCompactResult::default();
-            let mut co = SiftPdlArgs::default();
-            co.i[0] = 21;
-            co.i[1] = ng;
-            co.p[0] = rel;
-            co.p[1] = ab.u[0] as *mut c_void;
-            co.p[2] = gens;
-            co.p[3] = spec.as_mut_ptr().cast();
-            co.p[4] = (&raw mut cres).cast();
-            co.u[1] = u64::from(f2);
-            co.u[3] = args[1];
+            let mut co = SiftPdlArgs::new(
+                &[
+                    rel,
+                    ab.u[0] as *mut c_void,
+                    gens,
+                    spec.as_mut_ptr().cast(),
+                    (&raw mut cres).cast(),
+                ],
+                &[0, u64::from(f2), 0, args[1]],
+                &[21, ng],
+            );
             let run_r = leaf_c(9, &mut co);
             unsafe {
                 *remap_p = true;
@@ -514,11 +515,15 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
                 cres.writer_bytes,
             ];
             rel_close_op(3, rel, PDL_NO_LOCK)?;
-            let mut rr = SiftPdlArgs::default();
-            rr.i[0] = 7;
-            rr.p[0] = fcinfo;
-            rr.p[1] = v.as_ptr().cast_mut().cast();
-            rr.p[2] = [false; 13].as_ptr().cast_mut().cast();
+            let mut rr = SiftPdlArgs::new(
+                &[
+                    fcinfo,
+                    v.as_ptr().cast_mut().cast(),
+                    [false; 13].as_ptr().cast_mut().cast(),
+                ],
+                &[],
+                &[7],
+            );
             leaf_c(9, &mut rr)?;
             Ok(rr.u[0])
         }
@@ -568,17 +573,17 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
             let mut spec = [0u8; 176];
             let _sp = call_c(9, &[rel, spec.as_mut_ptr().cast()], &[1], &[11])?;
             let mut cres = CCompactResult::default();
-            let mut co = SiftPdlArgs::default();
-            co.i[0] = 21;
-            co.i[1] = ng;
-            co.p[0] = rel;
-            co.p[1] = lo.as_mut_ptr().cast();
-            co.p[2] = gens;
-            co.p[3] = spec.as_mut_ptr().cast();
-            co.p[4] = (&raw mut cres).cast();
-            co.u[1] = 1;
-            co.u[2] = 1;
-            co.u[3] = args[1];
+            let mut co = SiftPdlArgs::new(
+                &[
+                    rel,
+                    lo.as_mut_ptr().cast(),
+                    gens,
+                    spec.as_mut_ptr().cast(),
+                    (&raw mut cres).cast(),
+                ],
+                &[0, 1, 1, args[1]],
+                &[21, ng],
+            );
             let run_r = leaf_c(9, &mut co);
             unsafe {
                 *del_p = 0;

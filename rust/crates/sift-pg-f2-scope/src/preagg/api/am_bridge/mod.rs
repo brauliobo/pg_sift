@@ -177,7 +177,6 @@ use crate::shared::CLookupPlanCtx;
 use crate::shared::CSecInput;
 use crate::shared::SiftPartBuf;
 use crate::shared::SiftPartDesc;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::cond_io::{
     SiftPreaggCondEntry, SiftPreaggCondPart, SiftPreaggCondSecHdr, SiftPreaggCondStreamDesc,
@@ -255,7 +254,7 @@ pub unsafe extern "C" fn sift_preagg_reuse_part(
     // SAFETY: `source` and `old` are valid.
     unsafe {
         let part = &(*source).part;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_record_reusable(
                 (*old).link.flags,
                 (*old).link.src_dv_gen,
@@ -267,7 +266,6 @@ pub unsafe extern "C" fn sift_preagg_reuse_part(
                 (*source).patched,
                 sift_preagg_index_granularity(index) == SIFT_PREAGG_GLOBAL,
                 &mut reusable,
-                eb,
             )
         });
     }
@@ -297,7 +295,7 @@ pub unsafe extern "C" fn sift_preagg_packed_dv(
             &mut len,
         );
         let mut verdict: c_int = 0;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_packed_dv_check(
                 (*record).link.flags,
                 (*record).link.src_gen,
@@ -309,7 +307,6 @@ pub unsafe extern "C" fn sift_preagg_packed_dv(
                 ng,
                 rows,
                 &mut verdict,
-                eb,
             )
         });
         if verdict == 2 {
@@ -339,7 +336,7 @@ pub unsafe extern "C" fn sift_preagg_packed_dv(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe extern "C" fn sift_preagg_dv_slice(
+pub(crate) unsafe fn sift_preagg_dv_slice(
     dv: *const c_void,
     start: u32,
     ng: u32,

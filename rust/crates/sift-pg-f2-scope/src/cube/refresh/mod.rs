@@ -62,12 +62,9 @@ pub(super) unsafe fn load_node_and_hits(
         // SAFETY: `d` is non-null; checks if node hits any dirty member.
         let dr = unsafe { &*d };
         // SAFETY: checks if node hits dirty members.
-        let st = unsafe {
+        crate::check_status(unsafe {
             sift_rs_f2a_scope_node_hits_any(key_old, &nd, dr.members, dr.nmembers, &mut hits, err)
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
     }
     Ok((nd, hits))
 }

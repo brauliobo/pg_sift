@@ -82,7 +82,7 @@ pub unsafe fn sift_rs_f2a_em_out_init_budget(
     };
     eor.out = out;
     // SAFETY: reads `out->len`.
-    eor.base = unsafe { sift_f2a_write_len(out) };
+    eor.base = unsafe { sift_f2a_write_len(out.cast()) };
     // SAFETY: reads current PG memory context.
     let mcxt = unsafe { sift_host_current_mcxt() };
     // SAFETY: initializes `entries_pool`.
@@ -288,7 +288,7 @@ pub unsafe fn sift_rs_f2a_em_out_emit_cube(
     // SAFETY: `eo` and `cube` are valid.
     let (eor, cr) = unsafe { (&mut *eo, &*cube) };
     // SAFETY: reads `eor.out->len`.
-    let off = unsafe { sift_f2a_write_len(eor.out) } - eor.base;
+    let off = unsafe { sift_f2a_write_len(eor.out.cast()) } - eor.base;
     eor.scratch.len = 0;
     eor.scratch.cursor = 0;
     if !eor.scratch.data.is_null() {
@@ -337,7 +337,7 @@ pub unsafe fn sift_rs_f2a_em_out_finish(eo: *mut EmOutC, err: *mut SiftErrBuf) -
     crate::try_status!(unsafe { sift_f2a_scope_write_pad(eor.out, err) });
     let stream_and_close = |pool: *mut c_void| -> Result<u64, SiftStatus> {
         // SAFETY: reads `eor.out->len` and streams/closes `pool`.
-        let off = unsafe { sift_f2a_write_len(eor.out) } - eor.base;
+        let off = unsafe { sift_f2a_write_len(eor.out.cast()) } - eor.base;
         // SAFETY: streams and closes `pool`.
         let st = unsafe { sift_f2a_scpool_stream_and_close(eor.out, pool, err) };
         if st.is_ok() { Ok(off) } else { Err(st) }

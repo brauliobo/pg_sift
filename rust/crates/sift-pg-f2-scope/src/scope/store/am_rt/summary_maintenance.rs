@@ -697,7 +697,7 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
         let mut drop_refs: *mut CCowBlockRef = ptr::null_mut();
         let mut ndrop = 0u32;
         unsafe {
-            pg_rs_call(index, |eb| {
+            crate::pg_result(index, || {
                 sift_rs_f2b_diff_cow_superseded(
                     old_refs,
                     old_n,
@@ -706,7 +706,6 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
                     INVALID_BLOCK_NUMBER,
                     &mut drop_refs,
                     &mut ndrop,
-                    eb,
                 )
             });
             for i in 0..ndrop as usize {

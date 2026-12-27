@@ -557,7 +557,7 @@ pub unsafe fn emit_row(
     let st = unsafe { state_tail(st_ptr) };
     let sp = unsafe { &*st.spec };
     let d1m = if !st.merge.is_null() {
-        unsafe { crate::f2::scope::exec::merge::sift_scope_merge_dset1_meas(st.merge) }
+        unsafe { crate::f2::scope::exec::merge::sift_scope_merge_dset1_meas(st.merge.cast()) }
     } else if !st.sc.is_null() {
         unsafe { scope_view(st.sc).dset_filter_meas }
     } else {
@@ -774,7 +774,7 @@ pub unsafe fn add_row(
     }
     if !st.kr_mt.is_null() {
         if c.row_count > 0 {
-            let status = unsafe {
+            crate::check_status(unsafe {
                 crate::f2::cube::cube::sift_rs_f2a_smonth_merge_cube(
                     st.kr_mt.cast(),
                     *(&raw const c.shape).cast(),
@@ -783,10 +783,7 @@ pub unsafe fn add_row(
                     ptr::null_mut(),
                     err,
                 )
-            };
-            if status != SiftStatus::Ok {
-                return Err(status);
-            }
+            })?;
         }
         return Ok(());
     }
@@ -800,7 +797,7 @@ pub unsafe fn add_row(
             0
         };
         if sp.nlookups > 0 {
-            let status = unsafe {
+            crate::check_status(unsafe {
                 crate::f2::scope::exec::lookup_exec::sift_rs_scope_lookup_emit(
                     st.spec.cast(),
                     st.sc,
@@ -815,10 +812,7 @@ pub unsafe fn add_row(
                     &mut st.inexact,
                     err,
                 )
-            };
-            if status != SiftStatus::Ok {
-                return Err(status);
-            }
+            })?;
         } else if sp.has_dim_usage {
             let ext_p = if st.dim_ext.use_ext {
                 (&raw const st.dim_ext).cast()
@@ -830,7 +824,7 @@ pub unsafe fn add_row(
             } else {
                 sift_f2_agg::scope::exec::GRAIN_MONTH
             };
-            let status = unsafe {
+            crate::check_status(unsafe {
                 crate::f2::scope::exec::dimension_filter::sift_rs_scope_dim_emit_common(
                     st.spec.cast(),
                     st.sc,
@@ -845,19 +839,16 @@ pub unsafe fn add_row(
                     &mut st.inexact,
                     err,
                 )
-            };
-            if status != SiftStatus::Ok {
-                return Err(status);
-            }
+            })?;
         } else if !st.merge.is_null() {
             let d1m = if !st.sc.is_null() {
                 unsafe { scope_view(st.sc).dset_filter_meas }
             } else {
                 -1
             };
-            let status = unsafe {
+            crate::check_status(unsafe {
                 crate::f2::scope::exec::merge::sift_rs_scope_merge_add(
-                    st.merge,
+                    st.merge.cast(),
                     datum,
                     month,
                     st.spec.cast(),
@@ -865,10 +856,7 @@ pub unsafe fn add_row(
                     c,
                     err,
                 )
-            };
-            if status != SiftStatus::Ok {
-                return Err(status);
-            }
+            })?;
         } else {
             unsafe { emit_row(st_ptr, datum, month, c, err)? };
         }

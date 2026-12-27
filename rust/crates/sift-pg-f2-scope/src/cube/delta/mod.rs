@@ -424,10 +424,9 @@ unsafe fn replace_granule(
     let mut gross = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
     let mut live = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
     // SAFETY: reads granule gross cube.
-    let st = unsafe { granule_gross(m, r, gref, q, e, shape, gross.as_mut_ptr(), err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe {
+        granule_gross(m, r, gref, q, e, shape, gross.as_mut_ptr(), err)
+    })?;
     // SAFETY: reads granule live rows.
     let st = unsafe {
         rows_cube(
@@ -530,7 +529,7 @@ unsafe fn apply_dead(
     let shape = unsafe { (*acc).shape };
     let mut dead = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
     // SAFETY: reads dead rows into `dead`.
-    let st = unsafe {
+    crate::check_status(unsafe {
         rows_cube(
             m,
             r,
@@ -542,10 +541,7 @@ unsafe fn apply_dead(
             dead.as_mut_ptr(),
             err,
         )
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     // SAFETY: `dead` is initialized.
     let dead_rc = unsafe { (*dead.as_ptr()).row_count };
     let mut ok = true;

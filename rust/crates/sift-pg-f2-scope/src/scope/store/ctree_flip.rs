@@ -285,7 +285,7 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_find_hdr(
 /// # Safety
 /// All non-null pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2b_fast_flip_build_plan(
+pub(crate) unsafe fn sift_rs_f2b_fast_flip_build_plan(
     r: *const CScopeChunkReader,
     hlz4_len: u32,
     new_hot_hdr_crc: u32,

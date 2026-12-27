@@ -48,7 +48,7 @@ pub struct ListEnumLeafFfi {
 /// # Safety
 /// All non-null input/output slices must be valid for their counts.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2b_list_fold_granule(
+pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
     nrows: u32,
     at: *const u16,
     eoff: *const u32,
@@ -375,27 +375,24 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_clustering(
     first_key_cb: unsafe extern "C" fn(*const c_void, u32, *mut i64, *mut SiftErrBuf) -> SiftStatus,
     cb_arg: *const c_void,
     flags_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let flags = fuse_clustering_decide(
-            want_flags,
-            member_leads_key,
-            nmembers,
-            nkeys,
-            total_rows,
-            gran_rows,
-            |i| {
-                let mut v = -1i64;
-                let mut eb = SiftErrBuf::zeroed();
-                // SAFETY: `first_key_cb` wraps PG calls in `SIFT_HOST_TRY`.
-                let st = unsafe { first_key_cb(cb_arg, i, &mut v, &mut eb) };
-                super::status_to_err(st, &eb)?;
-                Ok::<_, sift_host::SiftError>(if v < 0 { None } else { Some(v as u32) })
-            },
-        )?;
-        // SAFETY: `flags_out` is valid.
-        unsafe { *flags_out = flags };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let flags = fuse_clustering_decide(
+        want_flags,
+        member_leads_key,
+        nmembers,
+        nkeys,
+        total_rows,
+        gran_rows,
+        |i| {
+            let mut v = -1i64;
+            let mut eb = SiftErrBuf::zeroed();
+            // SAFETY: `first_key_cb` wraps PG calls in `SIFT_HOST_TRY`.
+            let st = unsafe { first_key_cb(cb_arg, i, &mut v, &mut eb) };
+            super::status_to_err(st, &eb)?;
+            Ok::<_, sift_host::SiftError>(if v < 0 { None } else { Some(v as u32) })
+        },
+    )?;
+    // SAFETY: `flags_out` is valid.
+    unsafe { *flags_out = flags };
+    Ok(())
 }

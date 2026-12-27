@@ -21,7 +21,7 @@ use sift_pg_base::abi::engine::CMemTracker;
 
 /// Flat argument block shared with `src/host_pg/f2_cube_pg_leaf.c`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftF2aPgArgs {
     pub p: [*mut c_void; 8],
     pub u: [u64; 6],
@@ -30,15 +30,28 @@ pub struct SiftF2aPgArgs {
     pub b: [bool; 4],
 }
 
-impl Default for SiftF2aPgArgs {
-    fn default() -> Self {
+impl SiftF2aPgArgs {
+    pub(crate) fn new(numbers: &[u32], pointers: &[*mut c_void]) -> Self {
         Self {
-            p: [ptr::null_mut(); 8],
-            u: [0; 6],
-            i: [0; 4],
-            n: [0; 6],
-            b: [false; 4],
+            n: crate::pg_args::slots(numbers),
+            p: crate::pg_args::slots(pointers),
+            ..Self::default()
         }
+    }
+
+    pub(crate) fn unsigned(mut self, values: &[u64]) -> Self {
+        self.u = crate::pg_args::slots(values);
+        self
+    }
+
+    pub(crate) fn signed(mut self, values: &[i64]) -> Self {
+        self.i = crate::pg_args::slots(values);
+        self
+    }
+
+    pub(crate) fn flags(mut self, values: &[bool]) -> Self {
+        self.b = crate::pg_args::slots(values);
+        self
     }
 }
 
@@ -60,8 +73,7 @@ pub use crate::pg::externs::{BufFileClose, MemoryContextMemAllocated, sift_cf2_r
 
 #[inline]
 pub(crate) unsafe fn sift_buffile_close_unwind(fp: *mut *mut c_void) {
-    let mut a = SiftF2aPgArgs::default();
-    a.p[0] = fp.cast();
+    let mut a = SiftF2aPgArgs::new(&[], &[fp.cast()]);
     unsafe { f2a_q(12, &mut a) };
 }
 
@@ -340,10 +352,7 @@ impl KeyIdxTab {
             let old_slots = self.slots;
             let old_cap = self.cap;
             // SAFETY: allocates larger table in `cx`.
-            let st = unsafe { self.init(cx, new_cap, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { self.init(cx, new_cap, err) });
             let mask = self.cap - 1;
             for i in 0..old_cap as usize {
                 // SAFETY: `old_slots` has `old_cap` valid entries.

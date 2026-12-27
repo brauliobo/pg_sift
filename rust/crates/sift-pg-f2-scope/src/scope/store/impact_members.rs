@@ -11,7 +11,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::SIFT_SCOPE_CTREE_MAX_CHUNKS;
 
 use super::{MAX_ALLOC_SIZE, host_palloc};
-use crate::c_host::sift_host_check_interrupts;
 use crate::ffi_guard;
 
 /// Exact C ABI layout of `ScopeKeyRangeChunk` (80 bytes).
@@ -154,7 +153,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_mark_dirty_chunks(
     // SAFETY: reads `ocr` fields cleanly.
     unsafe {
         sift_f2b_hook_ocr_key_chunks(
-            ocr,
+            ocr.cast(),
             &mut total_chunks,
             &mut nkey_chunks,
             &mut kc_ptr,
@@ -283,20 +282,15 @@ pub(crate) unsafe fn sift_rs_f2b_am_plan_impact(
     plan: *const c_void,
     out: *mut CSiftScopeImpactPlan,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut ok = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: `sift_f2b_hook_impact_plan_run` runs inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_f2b_hook_impact_plan_run(heap, base, index, ledger, plan, out, &mut ok, eb)
-            }
-        })?;
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = ok };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut ok = false;
+    crate::guard::host_try(|eb| {
+        // SAFETY: `sift_f2b_hook_impact_plan_run` runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_f2b_hook_impact_plan_run(heap, base, index, ledger, plan, out, &mut ok, eb) }
+    })?;
+    // SAFETY: `ok_out` is writable.
+    unsafe { *ok_out = ok };
+    Ok(())
 }
 
 /* ---- members.c ---- */
@@ -361,61 +355,58 @@ pub(crate) unsafe fn sift_f2s_selected_key(r: *const CSiftF2MemberRead, key: i64
 /// Replaces `sift_f2s_member_add` (`src/col/f2/scope/members.c`).
 ///
 /// # Safety
-/// `r`, `key_ptr`, `ok_out`, and `err` must be valid.
+/// `r`, `key_ptr`, `ok_out` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_member_add(
     r_ptr: *mut CSiftF2MemberRead,
     member: i64,
     key_ptr: *const i64,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `r_ptr` and `key_ptr` are valid.
-        let (r, key_val) = unsafe { (&mut *r_ptr, *key_ptr) };
-        if r.last.weight > 0 && r.last.id == member {
-            if r.key == key_val {
-                // SAFETY: `ok_out` is writable.
-                unsafe { *ok_out = true };
-                return Ok(());
-            }
-            if !r.by_key {
-                r.last.weight += 1;
-                r.key = key_val;
-                // SAFETY: `ok_out` is writable.
-                unsafe { *ok_out = true };
-                return Ok(());
-            }
-        }
-        r.total += 1;
-        if r.total > r.limit {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `r_ptr` and `key_ptr` are valid.
+    let (r, key_val) = unsafe { (&mut *r_ptr, *key_ptr) };
+    if r.last.weight > 0 && r.last.id == member {
+        if r.key == key_val {
             // SAFETY: `ok_out` is writable.
-            unsafe { *ok_out = false };
+            unsafe { *ok_out = true };
             return Ok(());
         }
-        if r.last.weight > 0 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: guarded spool write inside `SIFT_HOST_TRY`.
-                unsafe { sift_f2b_hook_spool_write_row(r.rows, &raw const r.last, eb) }
-            })?;
+        if !r.by_key {
+            r.last.weight += 1;
+            r.key = key_val;
+            // SAFETY: `ok_out` is writable.
+            unsafe { *ok_out = true };
+            return Ok(());
         }
-        let group = if r.by_key {
-            // SAFETY: `key_ptr` lies inside `r.keys[0..r.nkeys)`.
-            (unsafe { key_ptr.offset_from(r.keys) }) as u32
-        } else {
-            0
-        };
-        r.last = CSiftF2MemberRow {
-            id: member,
-            group,
-            weight: 1,
-        };
-        // SAFETY: `r.out[group]` is within `groups` bounds.
-        unsafe { (*r.out.add(group as usize)).n += 1 };
-        r.key = key_val;
+    }
+    r.total += 1;
+    if r.total > r.limit {
         // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = true };
-        Ok(())
-    })
+        unsafe { *ok_out = false };
+        return Ok(());
+    }
+    if r.last.weight > 0 {
+        crate::guard::host_try(|eb| {
+            // SAFETY: guarded spool write inside `SIFT_HOST_TRY`.
+            unsafe { sift_f2b_hook_spool_write_row(r.rows, &raw const r.last, eb) }
+        })?;
+    }
+    let group = if r.by_key {
+        // SAFETY: `key_ptr` lies inside `r.keys[0..r.nkeys)`.
+        (unsafe { key_ptr.offset_from(r.keys) }) as u32
+    } else {
+        0
+    };
+    r.last = CSiftF2MemberRow {
+        id: member,
+        group,
+        weight: 1,
+    };
+    // SAFETY: `r.out[group]` is within `groups` bounds.
+    unsafe { (*r.out.add(group as usize)).n += 1 };
+    r.key = key_val;
+    // SAFETY: `ok_out` is writable.
+    unsafe { *ok_out = true };
+    Ok(())
 }
 
 /// Finishes `SiftF2MemberRead` (called by `sift_f2s_key_members`).
@@ -469,10 +460,7 @@ pub(crate) unsafe fn sift_rs_f2b_member_finish(
             unsafe { sift_f2b_hook_spool_rewind(r.rows, eb) }
         })?;
         for _ in 0..r.total {
-            crate::guard::host_try(|eb| {
-                // SAFETY: guarded interrupt check.
-                unsafe { sift_host_check_interrupts(eb) }
-            })?;
+            crate::pg::check_interrupts()?;
             let mut row = CSiftF2MemberRow::default();
             crate::guard::host_try(|eb| {
                 // SAFETY: guarded spool read inside `SIFT_HOST_TRY`.

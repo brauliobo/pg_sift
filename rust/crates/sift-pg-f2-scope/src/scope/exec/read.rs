@@ -63,7 +63,18 @@ pub unsafe fn sift_rs_scope_read_months(
         // SAFETY: delegates to year/quarter/week/day reader under `SIFT_HOST_TRY`.
         return unsafe {
             r3_pg_scope_read_non_month_grain(
-                sc, sp, grain, root, key, q, w, add_row, add_arg, inexact, ok_out, err,
+                sc,
+                sp.cast(),
+                grain,
+                root,
+                key,
+                q.cast(),
+                w,
+                add_row,
+                add_arg,
+                inexact,
+                ok_out,
+                err,
             )
         };
     }
@@ -72,7 +83,17 @@ pub unsafe fn sift_rs_scope_read_months(
     let mut nm: u32 = 0;
     // SAFETY: fetches key months under `SIFT_HOST_TRY`.
     crate::try_status!(unsafe {
-        r3_pg_scope_key_months(sc, root, key, q, w, &mut months_ptr, &mut nm, inexact, err)
+        r3_pg_scope_key_months(
+            sc,
+            root,
+            key,
+            q.cast(),
+            w,
+            &mut months_ptr,
+            &mut nm,
+            inexact,
+            err,
+        )
     });
     // SAFETY: `inexact` is valid.
     if unsafe { *inexact } {
@@ -129,7 +150,17 @@ pub unsafe fn sift_rs_scope_read_months(
         let mut got = false;
         // SAFETY: reads window month cube under `SIFT_HOST_TRY`.
         let st = unsafe {
-            r3_pg_scope_window_month_cube(sc, key, q, w, mo, &mut cube, inexact, &mut got, err)
+            r3_pg_scope_window_month_cube(
+                sc,
+                key,
+                q.cast(),
+                w,
+                mo,
+                &mut cube,
+                inexact,
+                &mut got,
+                err,
+            )
         };
         if st != SiftStatus::Ok {
             if !months_ptr.is_null() {
@@ -172,7 +203,7 @@ pub unsafe fn sift_rs_scope_read_months(
     // SAFETY: reads full-key cube with `SIFT_SCOPE_NO_MONTH` under `SIFT_HOST_TRY`.
     let st = unsafe {
         let _ = SIFT_SCOPE_NO_MONTH;
-        r3_pg_scope_key_cube_all(sc, key, q, &mut all, &mut exact, &mut got, err)
+        r3_pg_scope_key_cube_all(sc, key, q.cast(), &mut all, &mut exact, &mut got, err)
     };
     crate::try_status!(st);
     if !got {
@@ -305,7 +336,17 @@ pub unsafe fn sift_rs_scope_read_merged(
         };
         // SAFETY: reads cube under `SIFT_HOST_TRY`.
         let st = unsafe {
-            r3_pg_scope_read_cube_cb(sc, root_ptr, key, q, w, &mut c, inexact, &mut got, err)
+            r3_pg_scope_read_cube_cb(
+                sc,
+                root_ptr,
+                key,
+                q.cast(),
+                w,
+                &mut c,
+                inexact,
+                &mut got,
+                err,
+            )
         };
         if st != SiftStatus::Ok {
             if any {

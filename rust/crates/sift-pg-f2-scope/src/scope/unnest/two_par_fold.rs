@@ -709,7 +709,7 @@ fn fold_fact(p: &StreamParState, b: &mut ParBatch, w: &mut ParWorker, f: usize) 
         let total_cells: u32 = w.arms.iter().map(|a| a.cells.len() as u32).sum();
         if !b.outer.is_null() {
             // SAFETY: `b.outer` is owned exclusively by this batch slot.
-            unsafe { sift_two_stream_outer_begin_fact(b.outer, total_cells) };
+            unsafe { sift_two_stream_outer_begin_fact(b.outer.cast(), total_cells) };
         }
         let mut nres = 0usize;
         for (a, ac) in w.arms.iter().enumerate().take(narms) {
@@ -723,7 +723,12 @@ fn fold_fact(p: &StreamParState, b: &mut ParBatch, w: &mut ParWorker, f: usize) 
                 if !b.outer.is_null() {
                     // SAFETY: pure thread-safe `sift_two_stream_outer_add`.
                     unsafe {
-                        sift_two_stream_outer_add(b.outer, b.keys.as_ptr(), out, (f + 1) as u16);
+                        sift_two_stream_outer_add(
+                            b.outer.cast(),
+                            b.keys.as_ptr(),
+                            out,
+                            (f + 1) as u16,
+                        );
                     }
                 }
             }
@@ -824,8 +829,8 @@ fn fold_cont_batch(p: &StreamParState, b: &mut ParBatch) {
                 if !b.outer.is_null() {
                     // SAFETY: `b.outer` belongs exclusively to this batch.
                     unsafe {
-                        sift_two_stream_outer_reset(b.outer);
-                        sift_two_stream_outer_begin_fact(b.outer, total as u32);
+                        sift_two_stream_outer_reset(b.outer.cast());
+                        sift_two_stream_outer_begin_fact(b.outer.cast(), total as u32);
                     }
                 }
                 for (a, ac) in cont.arms.iter().enumerate() {
@@ -840,7 +845,7 @@ fn fold_cont_batch(p: &StreamParState, b: &mut ParBatch) {
                         finalize_cell_acc(info, &cell.acc, &mut out.agg, &mut out.agg_valid);
                         if !b.outer.is_null() {
                             // SAFETY: pure thread-safe `sift_two_stream_outer_add_words`.
-                            unsafe { sift_two_stream_outer_add_words(b.outer, &out, 1) };
+                            unsafe { sift_two_stream_outer_add_words(b.outer.cast(), &out, 1) };
                         }
                         b.cont_result.push(out);
                     }
@@ -869,7 +874,7 @@ pub(crate) fn fold_batch(p: &StreamParState, b: &mut ParBatch, worker: usize) {
     let mut w = p.workers[worker].lock().unwrap_or_else(|e| e.into_inner());
     if !b.outer.is_null() {
         // SAFETY: `b.outer` belongs exclusively to this batch.
-        unsafe { sift_two_stream_outer_reset(b.outer) };
+        unsafe { sift_two_stream_outer_reset(b.outer.cast()) };
     }
     for f in 0..usize::from(b.nfacts) {
         let rc = fold_fact(p, b, &mut w, f);

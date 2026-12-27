@@ -1,4 +1,4 @@
-//! `ffi_guard!`-protected C-ABI exports backing:
+//! Operations for:
 //! - `src/col/f2/preagg/merge.c` (`MergeGroups` state machine)
 //! - `src/col/f2/preagg/merge_subtract.c` (`pack_subtracted_cells`)
 
@@ -250,42 +250,39 @@ pub unsafe extern "C" fn sift_rs_preagg_merge_granule(
 /// Emits accumulated groups from `MergeGroupsState` into `cells` and `dist` and resets `handle`.
 ///
 /// # Safety
-/// `handle`, `dicts`, `cells`, `dist`, `ok_out`, and `err` must be valid.
+/// `handle`, `dicts`, `cells`, `dist`, `ok_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_merge_emit_groups(
-    handle: *mut c_void,
+    handle: *mut MergeGroupsState,
     dicts: *const SiftPreaggMergeDictsC,
     cells: *mut SiftPartBuf,
     dist: *mut SiftPartBuf,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `handle`, `cells`, `dist`, `ok_out` are valid.
-        unsafe {
-            let st = &mut *handle.cast::<MergeGroupsState>();
-            let cells_buf = &mut *cells;
-            let dist_buf = &mut *dist;
-            let dict_cb = |leaf: u16| -> Option<u32> { merge_dict_len(dicts, leaf) };
-            let mut cells_bytes = Vec::new();
-            let mut dist_bytes = Vec::new();
-            let emitted = st.emit_groups(
-                &dict_cb,
-                cells_buf.len,
-                dist_buf.len,
-                &mut cells_bytes,
-                &mut dist_bytes,
-            );
-            if emitted.is_some() {
-                let ok1 = cells_bytes.is_empty() || part_buf_append(cells_buf, &cells_bytes);
-                let ok2 = dist_bytes.is_empty() || part_buf_append(dist_buf, &dist_bytes);
-                *ok_out = ok1 && ok2;
-            } else {
-                *ok_out = false;
-            }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `handle`, `cells`, `dist`, `ok_out` are valid.
+    unsafe {
+        let st = &mut *handle;
+        let cells_buf = &mut *cells;
+        let dist_buf = &mut *dist;
+        let dict_cb = |leaf: u16| -> Option<u32> { merge_dict_len(dicts, leaf) };
+        let mut cells_bytes = Vec::new();
+        let mut dist_bytes = Vec::new();
+        let emitted = st.emit_groups(
+            &dict_cb,
+            cells_buf.len,
+            dist_buf.len,
+            &mut cells_bytes,
+            &mut dist_bytes,
+        );
+        if emitted.is_some() {
+            let ok1 = cells_bytes.is_empty() || part_buf_append(cells_buf, &cells_bytes);
+            let ok2 = dist_bytes.is_empty() || part_buf_append(dist_buf, &dist_bytes);
+            *ok_out = ok1 && ok2;
+        } else {
+            *ok_out = false;
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Packs live cells and repacks distinct refs for `sift_preagg_dv_subtract_section`.
@@ -304,49 +301,46 @@ pub unsafe fn sift_rs_preagg_pack_subtracted_cells(
     dist_out: *mut SiftPartBuf,
     nlive_out: *mut u32,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `cd` and `dist_out` are valid.
-        let (cd_r, dist_base) = unsafe { (c_cube_to_rust(&*cd), (*dist_out).len as u32) };
-        let total = (ncells as usize) * cd_r.cell_size();
-        let raw_slice = if total == 0 || cells_raw.is_null() {
-            &[][..]
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `cd` and `dist_out` are valid.
+    let (cd_r, dist_base) = unsafe { (c_cube_to_rust(&*cd), (*dist_out).len as u32) };
+    let total = (ncells as usize) * cd_r.cell_size();
+    let raw_slice = if total == 0 || cells_raw.is_null() {
+        &[][..]
+    } else {
+        // SAFETY: `cells_raw` covers `total` readable bytes.
+        unsafe { opt_slice(cells_raw, total) }
+    };
+    let mut read_dist_cb = |dref: PreaggDistRef| -> Result<Vec<u8>, SiftError> {
+        // SAFETY: caller guarantees `dist_read`, `free_fn`, and `io_ctx` are valid.
+        unsafe { read_dist_via_cb(dist_read, free_fn, io_ctx, dref) }
+    };
+    let mut c_bytes = Vec::new();
+    let mut d_bytes = Vec::new();
+    let res = pack_subtracted_cells(
+        &cd_r,
+        raw_slice,
+        ncells as usize,
+        dist_base,
+        &mut read_dist_cb,
+        &mut c_bytes,
+        &mut d_bytes,
+    )?;
+    // SAFETY: output pointers and buffers are writable.
+    unsafe {
+        if let Some((nlive, new_flags)) = res {
+            let ok1 = c_bytes.is_empty() || part_buf_append(&mut *cells_out, &c_bytes);
+            let ok2 = d_bytes.is_empty() || part_buf_append(&mut *dist_out, &d_bytes);
+            (*cd).flags = new_flags;
+            (*cd).max_groups_per_gran = nlive;
+            *nlive_out = nlive;
+            *ok_out = ok1 && ok2;
         } else {
-            // SAFETY: `cells_raw` covers `total` readable bytes.
-            unsafe { opt_slice(cells_raw, total) }
-        };
-        let mut read_dist_cb = |dref: PreaggDistRef| -> Result<Vec<u8>, SiftError> {
-            // SAFETY: caller guarantees `dist_read`, `free_fn`, and `io_ctx` are valid.
-            unsafe { read_dist_via_cb(dist_read, free_fn, io_ctx, dref) }
-        };
-        let mut c_bytes = Vec::new();
-        let mut d_bytes = Vec::new();
-        let res = pack_subtracted_cells(
-            &cd_r,
-            raw_slice,
-            ncells as usize,
-            dist_base,
-            &mut read_dist_cb,
-            &mut c_bytes,
-            &mut d_bytes,
-        )?;
-        // SAFETY: output pointers and buffers are writable.
-        unsafe {
-            if let Some((nlive, new_flags)) = res {
-                let ok1 = c_bytes.is_empty() || part_buf_append(&mut *cells_out, &c_bytes);
-                let ok2 = d_bytes.is_empty() || part_buf_append(&mut *dist_out, &d_bytes);
-                (*cd).flags = new_flags;
-                (*cd).max_groups_per_gran = nlive;
-                *nlive_out = nlive;
-                *ok_out = ok1 && ok2;
-            } else {
-                *nlive_out = 0;
-                *ok_out = false;
-            }
+            *nlive_out = 0;
+            *ok_out = false;
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// C-ABI mirror of `SiftCompactLineageSrc` in `src/col/f2/compact/lineage.h` (40 bytes).
@@ -573,83 +567,79 @@ pub unsafe fn sift_rs_preagg_build_gran_runs(
     runs_cap: u32,
     nruns_out: *mut c_int,
     any_rewrite_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `sources[..ns]`, `gmap[..ng]`, optional `gran_att_bloom[..ng]` and `folded_flags[..nfolded]` are valid.
-        let (src_vec, gmap_vec, bloom_opt, folded_opt) = unsafe {
-            let src_vec: Vec<LineageSrcMeta> = opt_slice(sources, ns as usize)
-                .iter()
-                .map(|s| LineageSrcMeta {
-                    src_gen: s.src_gen,
-                    dv_gen: s.dv_gen,
-                    ndead: s.ndead,
-                    ngranules: s.ngranules,
-                })
-                .collect();
-            let gmap_vec: Vec<LineageGranMeta> = opt_slice(gmap, ng as usize)
-                .iter()
-                .map(|g| LineageGranMeta {
-                    src_idx: g.src_idx,
-                    src_granule: g.src_granule,
-                    flags: g.flags,
-                })
-                .collect();
-            let bloom_opt =
-                (!gran_att_bloom.is_null()).then(|| opt_slice(gran_att_bloom, ng as usize));
-            let folded_opt =
-                (!folded_flags.is_null()).then(|| opt_slice(folded_flags, nfolded as usize));
-            (src_vec, gmap_vec, bloom_opt, folded_opt)
-        };
-        let mut host = CMergeRunHost {
-            ctx: cb_ctx,
-            find_rec,
-            dv_align,
-            lookup_slot,
-            cd_folded,
-            dict_remap,
-            recs: Vec::new(),
-        };
-        let opts = MergeRunPlanOpts {
-            has_lookup,
-            has_corrs_complete,
-            relevant_fold,
-            spec_att_bloom,
-            write_ceiling,
-        };
-        let res = build_gran_runs(&mut host, &src_vec, &gmap_vec, bloom_opt, folded_opt, opts)?;
-        // SAFETY: `runs_out[..runs_cap]`, `nruns_out`, `any_rewrite_out` are writable.
-        unsafe {
-            match res {
-                Some((planned, any_rw)) if planned.len() <= runs_cap as usize => {
-                    let out = crate::guard::opt_slice_mut(runs_out, planned.len());
-                    for (dst, r) in out.iter_mut().zip(planned.iter()) {
-                        *dst = SiftPlannedGranRunC {
-                            rec_ptr: r.rec_slot.map_or(core::ptr::null(), |idx| host.recs[idx]),
-                            src_gen: r.src_gen,
-                            src_idx: r.src_idx,
-                            src_gran: r.src_gran,
-                            out_gran: r.out_gran,
-                            slot_off: r.slot_off,
-                            span: r.span,
-                            needs_rewrite: r.needs_rewrite,
-                            needs_corr: r.needs_corr,
-                            apply_dv: r.apply_dv,
-                            apply_cd: r.apply_cd,
-                            route_changed: r.route_changed,
-                            dirty: r.dirty,
-                            _pad: [0; 2],
-                        };
-                    }
-                    *nruns_out = planned.len() as c_int;
-                    *any_rewrite_out = any_rw;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `sources[..ns]`, `gmap[..ng]`, optional `gran_att_bloom[..ng]` and `folded_flags[..nfolded]` are valid.
+    let (src_vec, gmap_vec, bloom_opt, folded_opt) = unsafe {
+        let src_vec: Vec<LineageSrcMeta> = opt_slice(sources, ns as usize)
+            .iter()
+            .map(|s| LineageSrcMeta {
+                src_gen: s.src_gen,
+                dv_gen: s.dv_gen,
+                ndead: s.ndead,
+                ngranules: s.ngranules,
+            })
+            .collect();
+        let gmap_vec: Vec<LineageGranMeta> = opt_slice(gmap, ng as usize)
+            .iter()
+            .map(|g| LineageGranMeta {
+                src_idx: g.src_idx,
+                src_granule: g.src_granule,
+                flags: g.flags,
+            })
+            .collect();
+        let bloom_opt = (!gran_att_bloom.is_null()).then(|| opt_slice(gran_att_bloom, ng as usize));
+        let folded_opt =
+            (!folded_flags.is_null()).then(|| opt_slice(folded_flags, nfolded as usize));
+        (src_vec, gmap_vec, bloom_opt, folded_opt)
+    };
+    let mut host = CMergeRunHost {
+        ctx: cb_ctx,
+        find_rec,
+        dv_align,
+        lookup_slot,
+        cd_folded,
+        dict_remap,
+        recs: Vec::new(),
+    };
+    let opts = MergeRunPlanOpts {
+        has_lookup,
+        has_corrs_complete,
+        relevant_fold,
+        spec_att_bloom,
+        write_ceiling,
+    };
+    let res = build_gran_runs(&mut host, &src_vec, &gmap_vec, bloom_opt, folded_opt, opts)?;
+    // SAFETY: `runs_out[..runs_cap]`, `nruns_out`, `any_rewrite_out` are writable.
+    unsafe {
+        match res {
+            Some((planned, any_rw)) if planned.len() <= runs_cap as usize => {
+                let out = crate::guard::opt_slice_mut(runs_out, planned.len());
+                for (dst, r) in out.iter_mut().zip(planned.iter()) {
+                    *dst = SiftPlannedGranRunC {
+                        rec_ptr: r.rec_slot.map_or(core::ptr::null(), |idx| host.recs[idx]),
+                        src_gen: r.src_gen,
+                        src_idx: r.src_idx,
+                        src_gran: r.src_gran,
+                        out_gran: r.out_gran,
+                        slot_off: r.slot_off,
+                        span: r.span,
+                        needs_rewrite: r.needs_rewrite,
+                        needs_corr: r.needs_corr,
+                        apply_dv: r.apply_dv,
+                        apply_cd: r.apply_cd,
+                        route_changed: r.route_changed,
+                        dirty: r.dirty,
+                        _pad: [0; 2],
+                    };
                 }
-                _ => {
-                    *nruns_out = -1;
-                    *any_rewrite_out = false;
-                }
+                *nruns_out = planned.len() as c_int;
+                *any_rewrite_out = any_rw;
+            }
+            _ => {
+                *nruns_out = -1;
+                *any_rewrite_out = false;
             }
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }

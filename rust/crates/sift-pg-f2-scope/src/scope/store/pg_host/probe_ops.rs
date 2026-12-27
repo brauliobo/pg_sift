@@ -101,10 +101,7 @@ pub(super) struct ProberState {
 }
 
 pub(super) unsafe fn rel_attr_meta(rel: *mut c_void, attnum: i16) -> AttrMeta {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 16;
-    a.p[0] = rel;
-    a.i[0] = i64::from(attnum);
+    let mut a = F2ScopeArgs::new(&[rel], &[16], &[i64::from(attnum)]);
     let _ = unsafe { pg_q(20, &mut a) };
     AttrMeta {
         attnum,
@@ -121,9 +118,7 @@ pub(super) unsafe fn rel_attr_meta(rel: *mut c_void, attnum: i16) -> AttrMeta {
 pub(crate) unsafe fn sift_pg_w5b_bms_to_bloom(attrs: *mut c_void) -> u64 {
     let mut bloom = 0u64;
     for bit in p_bms_members(attrs as usize as u64) {
-        let mut a = F2ScopeArgs::default();
-        a.u[0] = 7;
-        a.i[0] = i64::from(bit);
+        let mut a = F2ScopeArgs::new(&[], &[7], &[i64::from(bit)]);
         bloom |= unsafe { pg_q(29, &mut a) };
     }
     p_bms_free(attrs as usize as u64);
@@ -144,21 +139,18 @@ pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
     let mut ok = false;
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(rel, |eb| {
-            host_try_copy(
-                || {
-                    let mut prune: crate::shared::CSiftColDeltaPrune = core::mem::zeroed();
-                    prune.attnum_bloom = bloom;
-                    ok = crate::host::sift_col_delta_read_captured_chain(
-                        rel,
-                        entry.cast(),
-                        tail.cast(),
-                        version,
-                        &prune,
-                        (&raw mut chain).cast(),
-                    );
-                },
-                eb,
-            )
+            host_try_copy(eb, || {
+                let mut prune: crate::shared::CSiftColDeltaPrune = core::mem::zeroed();
+                prune.attnum_bloom = bloom;
+                ok = crate::host::sift_col_delta_read_captured_chain(
+                    rel,
+                    entry.cast(),
+                    tail.cast(),
+                    version,
+                    &prune,
+                    (&raw mut chain).cast(),
+                );
+            })
         });
     }
     if !ok {
@@ -169,10 +161,11 @@ pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
         if overlaps {
             break;
         }
-        let mut a = F2ScopeArgs::default();
-        a.u[0] = 7;
-        a.p[0] = (&raw const chain).cast_mut().cast();
-        a.i[0] = i64::from(i);
+        let mut a = F2ScopeArgs::new(
+            &[(&raw const chain).cast_mut().cast()],
+            &[7],
+            &[i64::from(i)],
+        );
         unsafe {
             sift_pg_base::pg::frame::pg_rs_call(rel, |eb| pg_b(20, &mut a, eb));
         }
@@ -193,17 +186,13 @@ pub(crate) unsafe fn sift_pg_w5b_deltas_clear_ex(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if gated {
-        let st = unsafe { sift_pg_f2_gate(7, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { sift_pg_f2_gate(7, err) });
     }
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 6;
-    a.u[1] = 1;
-    a.u[3] = version;
-    a.p[0] = rel;
-    a.p[2] = (&raw mut bloom).cast();
+    let mut a = F2ScopeArgs::new(
+        &[rel, core::ptr::null_mut(), (&raw mut bloom).cast()],
+        &[6, 1, 0, version],
+        &[],
+    );
     let st = unsafe { pg_a(30, &mut a, err) };
     if st == SiftStatus::Ok {
         unsafe { *clear_out = a.u[4] == 0 };
@@ -218,24 +207,15 @@ pub(super) unsafe fn lock_nowait_push(
     locks: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut a = F2ScopeArgs::default();
-    a.u[1] = u64::from(oid);
-    let st = unsafe { pg_b(1, &mut a, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    let mut a = F2ScopeArgs::new(&[], &[0, u64::from(oid)], &[]);
+    crate::check_status(unsafe { pg_b(1, &mut a, err) })?;
     if a.u[2] == 0 {
         return Ok(false);
     }
-    let mut la = F2ScopeArgs::default();
-    la.u[0] = 2;
-    la.p[0] = locks.cast();
-    la.u[1] = u64::from(oid);
+    let mut la = F2ScopeArgs::new(&[locks.cast()], &[2, u64::from(oid)], &[]);
     let st2 = unsafe { pg_b(3, &mut la, err) };
     if st2 != SiftStatus::Ok {
-        let mut ua = F2ScopeArgs::default();
-        ua.u[0] = 2;
-        ua.u[1] = u64::from(oid);
+        let mut ua = F2ScopeArgs::new(&[], &[2, u64::from(oid)], &[]);
         let _ = unsafe { pg_q(32, &mut ua) };
         return Err(st2);
     }
@@ -254,20 +234,13 @@ pub(super) unsafe fn lock_inputs_vec(
         if !unsafe { lock_nowait_push(oid, locks, err)? } {
             return Ok(false);
         }
-        let mut oa = F2ScopeArgs::default();
-        oa.u[0] = 4;
-        oa.u[1] = u64::from(oid);
-        let st = unsafe { pg_b(0, &mut oa, err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        let mut oa = F2ScopeArgs::new(&[], &[4, u64::from(oid)], &[]);
+        crate::check_status(unsafe { pg_b(0, &mut oa, err) })?;
         let rel = oa.p[0];
         if rel.is_null() {
             return Ok(false);
         }
-        let mut la = F2ScopeArgs::default();
-        la.u[0] = 6;
-        la.p[0] = rel;
+        let mut la = F2ScopeArgs::new(&[rel], &[6], &[]);
         let st2 = unsafe { pg_b(1, &mut la, err) };
         if st2 != SiftStatus::Ok {
             unsafe { sift_pg_w4_rel_close_nolock(rel) };
@@ -277,9 +250,7 @@ pub(super) unsafe fn lock_inputs_vec(
         let nc = p_list_len(children as usize as u64);
         for i in 0..nc {
             let ix = p_list_nth_oid(children as usize as u64, i);
-            let mut da = F2ScopeArgs::default();
-            da.u[0] = 4;
-            da.u[1] = u64::from(ix);
+            let mut da = F2ScopeArgs::new(&[], &[4, u64::from(ix)], &[]);
             let st3 = unsafe { pg_b(1, &mut da, err) };
             if st3 != SiftStatus::Ok {
                 p_list_free(children as usize as u64);
@@ -309,15 +280,12 @@ pub(super) unsafe fn push_input_table(
     name: *const c_char,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 1;
-    a.u[1] = u64::from(fact);
-    a.p[0] = schema.cast_mut().cast();
-    a.p[1] = name.cast_mut().cast();
-    let st = unsafe { pg_b(1, &mut a, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    let mut a = F2ScopeArgs::new(
+        &[schema.cast_mut().cast(), name.cast_mut().cast()],
+        &[1, u64::from(fact)],
+        &[],
+    );
+    crate::check_status(unsafe { pg_b(1, &mut a, err) })?;
     let oid = a.u[2] as u32;
     if oid != 0 && !tables.contains(&oid) {
         tables.push(oid);
@@ -336,13 +304,8 @@ pub(super) unsafe fn lock_scope_tables_inner(
         return Ok(true);
     }
     let s = unsafe { &*(*specs).s[ord as usize] };
-    let mut fa = F2ScopeArgs::default();
-    fa.u[0] = 7;
-    fa.p[0] = rel;
-    let st = unsafe { pg_b(0, &mut fa, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    let mut fa = F2ScopeArgs::new(&[rel], &[7], &[]);
+    crate::check_status(unsafe { pg_b(0, &mut fa, err) })?;
     let fact = fa.u[1] as u32;
     let mut tables = vec![fact];
     unsafe { push_input_table(&mut tables, fact, s.rel.schema, s.rel.name, err)? };
@@ -384,42 +347,26 @@ pub(crate) unsafe fn sift_pg_w5b_derived_lock_inputs(
         return unsafe { sift_pg_w5b_scope_tables_lock_nowait(index, 0, locks, locked_out, err) };
     }
     let fact = unsafe { sift_pg_rel_oid(heap) };
-    let mut ba = F2ScopeArgs::default();
-    ba.u[0] = 3;
-    ba.p[0] = heap;
-    ba.u[1] = u64::from(unsafe { sift_pg_rel_oid(index) });
-    let st = unsafe { pg_b(1, &mut ba, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    let mut ba = F2ScopeArgs::new(
+        &[heap],
+        &[3, u64::from(unsafe { sift_pg_rel_oid(index) })],
+        &[],
+    );
+    crate::try_status!(unsafe { pg_b(1, &mut ba, err) });
     let base = ba.u[2] as u32;
     let mut tables = Vec::new();
     let mut indexes = Vec::new();
     if base != 0 && base != fact {
         indexes.push(base);
     }
-    let mut ca = F2ScopeArgs::default();
-    ca.u[0] = 7;
-    let st_c = unsafe { pg_b(1, &mut ca, err) };
-    if st_c != SiftStatus::Ok {
-        return st_c;
-    }
+    let mut ca = F2ScopeArgs::new(&[], &[7], &[]);
+    crate::try_status!(unsafe { pg_b(1, &mut ca, err) });
     let preagg_am = ca.u[2] as u32;
-    let mut ra = F2ScopeArgs::default();
-    ra.u[0] = 2;
-    ra.u[1] = u64::from(unsafe { sift_pg_rel_oid(index) });
-    let st_r = unsafe { pg_b(1, &mut ra, err) };
-    if st_r != SiftStatus::Ok {
-        return st_r;
-    }
+    let mut ra = F2ScopeArgs::new(&[], &[2, u64::from(unsafe { sift_pg_rel_oid(index) })], &[]);
+    crate::try_status!(unsafe { pg_b(1, &mut ra, err) });
     if ra.u[2] as u32 == preagg_am {
-        let mut la = F2ScopeArgs::default();
-        la.u[0] = 5;
-        la.p[0] = index;
-        let st_l = unsafe { pg_b(1, &mut la, err) };
-        if st_l != SiftStatus::Ok {
-            return st_l;
-        }
+        let mut la = F2ScopeArgs::new(&[index], &[5], &[]);
+        crate::try_status!(unsafe { pg_b(1, &mut la, err) });
         if !la.p[1].is_null() {
             let d = unsafe { &*la.p[1].cast::<ListLookupDeclPrefix>() };
             if let Err(e) =
@@ -447,9 +394,7 @@ pub(crate) unsafe fn sift_pg_w5b_scope_tables_unlock(locks: *mut c_void) {
     let n = p_list_len(locks as usize as u64);
     for i in 0..n {
         let oid = p_list_nth_oid(locks as usize as u64, i);
-        let mut a = F2ScopeArgs::default();
-        a.u[0] = 2;
-        a.u[1] = u64::from(oid);
+        let mut a = F2ScopeArgs::new(&[], &[2, u64::from(oid)], &[]);
         let _ = unsafe { pg_q(32, &mut a) };
     }
     p_list_free(locks as usize as u64);
@@ -489,7 +434,7 @@ pub(crate) unsafe fn sift_pg_key_map_open_rel(
 pub(crate) unsafe fn sift_pg_build_pairs_leads(
     heap: *mut c_void,
     ix: *mut c_void,
-    sc_ptr: *const c_void,
+    sc_ptr: *const CScopeCfgFull,
     leads_out: *mut bool,
     reltuples_out: *mut f64,
     err: *mut SiftErrBuf,
@@ -498,7 +443,7 @@ pub(crate) unsafe fn sift_pg_build_pairs_leads(
         *leads_out = false;
         *reltuples_out = 0.0;
     }
-    let sc = unsafe { &*sc_ptr.cast::<CScopeCfgFull>() };
+    let sc = unsafe { &*sc_ptr };
     let (rel, bix, m, _k) = match unsafe { open_pair_rel_and_bt(heap, ix, sc.spec, err) } {
         Ok(v) => v,
         Err(st) => return st,
@@ -506,14 +451,10 @@ pub(crate) unsafe fn sift_pg_build_pairs_leads(
     let spec_full = unsafe { &*sc.spec.cast::<ScopeSpecFull>() };
     let mem_map = unsafe { super::super::mem_replace::sift_f2s_mem_map(sc.mem.cast()) };
     let tm = unsafe { rel_attr_meta(rel, m) }.typid;
-    let mut ka = F2ScopeArgs::default();
-    ka.u[0] = 14;
-    ka.p[0] = bix;
+    let mut ka = F2ScopeArgs::new(&[bix], &[14], &[]);
     let _ = unsafe { pg_q(20, &mut ka) };
     let ind0 = unsafe { *ka.p[1].cast::<i16>() };
-    let mut rta = F2ScopeArgs::default();
-    rta.u[0] = 15;
-    rta.p[0] = rel;
+    let mut rta = F2ScopeArgs::new(&[rel], &[15], &[]);
     let _ = unsafe { pg_q(20, &mut rta) };
     unsafe {
         *leads_out = spec_full.joined.is_null()
@@ -537,35 +478,28 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
 ) -> SiftStatus {
     let key = unsafe { rel_attr_meta(rel, key_att) };
     let mut def: *mut c_void = ptr::null_mut();
-    let st = unsafe { sift_pg_w6b_index_open_share(btree, &mut def, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_pg_w6b_index_open_share(btree, &mut def, err) });
     let mut sk = [0u64; 9];
-    let mut ska = F2ScopeArgs::default();
-    ska.u[0] = 4;
-    ska.p[0] = sk.as_mut_ptr().cast();
-    ska.i[0] = 1;
-    ska.u[1] = u64::from(key.typid);
-    ska.u[2] = u64::from(key.collation);
+    let mut ska = F2ScopeArgs::new(
+        &[sk.as_mut_ptr().cast()],
+        &[4, u64::from(key.typid), u64::from(key.collation)],
+        &[1],
+    );
     let st_sk = unsafe { pg_b(38, &mut ska, err) };
     if st_sk != SiftStatus::Ok {
         unsafe { sift_pg_w6b_index_close_share(def) };
         return st_sk;
     }
-    let mut fna = F2ScopeArgs::default();
-    fna.u[0] = 12;
-    fna.p[0] = sk.as_ptr().cast_mut().cast();
+    let mut fna = F2ScopeArgs::new(&[sk.as_ptr().cast_mut().cast()], &[12], &[]);
     let _ = unsafe { pg_b(38, &mut fna, err) };
     let eq_oid = fna.u[1] as u32;
 
     let check_leads = |ix: *mut c_void, err: *mut SiftErrBuf| -> Result<bool, SiftStatus> {
-        let mut a = F2ScopeArgs::default();
-        a.u[0] = 8;
-        a.p[0] = ix;
-        a.i[0] = i64::from(key.attnum);
-        a.u[1] = u64::from(key.collation);
-        a.u[2] = u64::from(eq_oid);
+        let mut a = F2ScopeArgs::new(
+            &[ix],
+            &[8, u64::from(key.collation), u64::from(eq_oid)],
+            &[i64::from(key.attnum)],
+        );
         let st = unsafe { pg_b(38, &mut a, err) };
         if st != SiftStatus::Ok {
             Err(st)
@@ -577,21 +511,12 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
         if cover_att == 0 {
             return Ok(true);
         }
-        let mut a1 = F2ScopeArgs::default();
-        a1.u[0] = 10;
-        a1.p[0] = ix;
-        a1.i[0] = i64::from(key.attnum);
-        let st1 = unsafe { pg_b(38, &mut a1, err) };
-        if st1 != SiftStatus::Ok {
-            return Err(st1);
-        }
+        let mut a1 = F2ScopeArgs::new(&[ix], &[10], &[i64::from(key.attnum)]);
+        crate::check_status(unsafe { pg_b(38, &mut a1, err) })?;
         if a1.i[1] <= 0 {
             return Ok(false);
         }
-        let mut a2 = F2ScopeArgs::default();
-        a2.u[0] = 10;
-        a2.p[0] = ix;
-        a2.i[0] = i64::from(cover_att);
+        let mut a2 = F2ScopeArgs::new(&[ix], &[10], &[i64::from(cover_att)]);
         let st2 = unsafe { pg_b(38, &mut a2, err) };
         if st2 != SiftStatus::Ok {
             Err(st2)
@@ -618,9 +543,7 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
         }
     }
     if best.is_null() {
-        let mut la = F2ScopeArgs::default();
-        la.u[0] = 6;
-        la.p[0] = rel;
+        let mut la = F2ScopeArgs::new(&[rel], &[6], &[]);
         let st_l = unsafe { pg_b(1, &mut la, err) };
         if st_l != SiftStatus::Ok {
             unsafe { sift_pg_w6b_index_close_share(def) };
@@ -722,14 +645,11 @@ pub(super) unsafe fn open_pair_rel_and_bt(
     let mut att_a = 0i16;
     let mut att_b = 0i16;
     let mut bt = 0u32;
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_pg_w5b_rel_index(
             heap, ix, spec, &mut rel, &mut att_a, &mut att_b, &mut bt, err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    })?;
     let mut bix: *mut c_void = ptr::null_mut();
     let st2 = unsafe { sift_pg_w6b_index_open_share(bt, &mut bix, err) };
     if st2 != SiftStatus::Ok {
@@ -747,12 +667,7 @@ pub(super) unsafe fn ixscan_key_op(
     u2: u64,
     err: *mut SiftErrBuf,
 ) -> Result<F2ScopeArgs, SiftStatus> {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = sub;
-    a.p[0] = km;
-    a.u[1] = u64::from(typid);
-    a.u[2] = u2;
-    a.i[0] = i0;
+    let mut a = F2ScopeArgs::new(&[km], &[sub, u64::from(typid), u2], &[i0]);
     let st = unsafe { pg_b(38, &mut a, err) };
     if st != SiftStatus::Ok { Err(st) } else { Ok(a) }
 }

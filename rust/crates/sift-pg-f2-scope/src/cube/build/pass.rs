@@ -90,7 +90,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         sift_f2a_mcxt_reset(v.gran_cx);
         *v.in_granule = true;
         sift_f2a_bld_source_active(
-            b,
+            b.cast(),
             &mut active_gen,
             &mut active_part_id,
             &mut has_source,
@@ -416,7 +416,7 @@ unsafe fn build_pass_common(
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_f2a_bld_progress_phase(c"scan".as_ptr(), total) };
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let has_preagg = unsafe { sift_f2a_bld_src_has_preagg(src) };
+    let has_preagg = unsafe { sift_f2a_bld_src_has_preagg(src.cast()) };
     let mut i = 0u32;
     while i < count {
         let gi = gran_at(i);

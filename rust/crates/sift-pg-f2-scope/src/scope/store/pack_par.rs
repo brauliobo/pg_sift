@@ -12,15 +12,11 @@ use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
 
 use super::chunk_pack::sift_scope_chunk_planes;
-use super::chunk_part_pack::{sift_f2b_hook_chunk_raw_read, sift_f2b_hook_write_mark};
-use super::chunk_planes_io::{sift_f2b_hook_scope_write, sift_f2b_hook_write_meta};
+use super::chunk_part_pack::sift_f2b_hook_write_mark;
+use super::chunk_planes_io::sift_f2b_hook_write_meta;
 use super::chunk_tree_types::{CScopeChunkReader, CScopeSubChunk, CScopeSubIndexPatch};
 use super::{CScopePlaneSpan, CSiftScopeSection, MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK, host_palloc};
-use crate::c_host::{
-    sift_host_check_interrupts, sift_host_colz_bound, sift_host_interrupt_pending,
-    sift_host_zstd_compress,
-};
-use crate::ffi_guard;
+use crate::c_host::{sift_host_colz_bound, sift_host_interrupt_pending, sift_host_zstd_compress};
 
 pub(crate) use sift_abi::format::SIFT_CC_ALG_ZSTD;
 pub(crate) const SIFT_SCOPE_PACK_WINDOW_MAX: usize = 64 << 20;
@@ -48,12 +44,7 @@ pub(crate) fn par_raw_read(
         unsafe { ptr::copy_nonoverlapping(sec.p.add(off as usize), dst.as_mut_ptr(), dst.len()) };
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: guarded raw read inside `SIFT_HOST_TRY`.
-        unsafe {
-            sift_f2b_hook_chunk_raw_read(s, off, dst.len() as u64, dst.as_mut_ptr().cast(), eb)
-        }
-    })
+    unsafe { super::read_section_into(s, off, dst.len() as u64, dst.as_mut_ptr().cast()) }
 }
 
 #[derive(Copy, Clone, Default)]
@@ -63,6 +54,22 @@ pub(crate) struct PackedSub {
     pub(crate) crc: u32,
     pub(crate) planes: bool,
     pub(crate) reused: bool,
+}
+
+impl PackedSub {
+    pub(crate) fn payload<'a>(
+        &self,
+        i: usize,
+        slots: &'a [u8],
+        cap: usize,
+        raw: &'a [u8],
+    ) -> &'a [u8] {
+        if self.clen != 0 {
+            &slots[i * cap..][..self.clen as usize]
+        } else {
+            &raw[i * SIFT_SCOPE_CHUNK_BYTES..][..self.len as usize]
+        }
+    }
 }
 
 pub(crate) struct PackWindow {
@@ -260,7 +267,7 @@ pub(crate) fn emit_sub(
     // SAFETY: reads `out` metadata.
     unsafe {
         sift_f2b_hook_write_meta(
-            out,
+            out.cast(),
             &mut sub_abs_off,
             &mut has_mark,
             &mut has_mark_reused,
@@ -295,23 +302,16 @@ pub(crate) fn emit_sub(
         write_src = fallback_buf.cast_const();
     }
     if take > 0 {
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded write.
-            unsafe { sift_f2b_hook_scope_write(out, write_src.cast(), u64::from(take), eb) }
-        })?;
+        unsafe { super::write_scope_data(out.cast(), write_src.cast(), u64::from(take)) }?;
         if has_mark {
-            crate::guard::host_try(|eb| {
-                // SAFETY: guarded `mark`.
-                unsafe {
-                    sift_f2b_hook_write_mark(
-                        out,
-                        sub_abs_off,
-                        u64::from(take),
-                        SEC_SCOPE_COW_CHUNK,
-                        eb,
-                    )
-                }
-            })?;
+            unsafe {
+                sift_f2b_hook_write_mark(
+                    out.cast(),
+                    sub_abs_off,
+                    u64::from(take),
+                    SEC_SCOPE_COW_CHUNK,
+                )
+            }?;
         }
     }
     Ok(CScopeSubChunk {
@@ -377,27 +377,18 @@ pub(crate) fn pack_subs_core(
     let (base_off, idx_off): (u64, u64);
     let mut si_len = 0u64;
     if !wr_out.is_null() {
-        let (mut cur, mut _a, mut _b, mut _c) = (0u64, false, false, false);
-        // SAFETY: reads `wr_out->len`.
-        unsafe { sift_f2b_hook_write_meta(wr_out, &mut cur, &mut _a, &mut _b, &mut _c) };
+        let (cur, _, _, _) = super::scope_write_meta(wr_out);
         base_off = cur;
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded write of `nsub`.
-            unsafe { sift_f2b_hook_scope_write(wr_out, (&raw const nsub).cast(), 4, eb) }
-        })?;
+        unsafe { super::write_scope_data(wr_out.cast(), (&raw const nsub).cast(), 4) }?;
         idx_off = base_off + 4;
         if nsub > 0 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: guarded write of zeroed index placeholder.
-                unsafe {
-                    sift_f2b_hook_scope_write(
-                        wr_out,
-                        index_ptr.cast(),
-                        u64::from(nsub) * (size_of::<CScopeSubChunk>() as u64),
-                        eb,
-                    )
-                }
-            })?;
+            unsafe {
+                super::write_scope_data(
+                    wr_out.cast(),
+                    index_ptr.cast(),
+                    u64::from(nsub) * (size_of::<CScopeSubChunk>() as u64),
+                )
+            }?;
         }
     } else {
         base_off = 0;
@@ -420,10 +411,7 @@ pub(crate) fn pack_subs_core(
 
     let mut first = 0u32;
     while first < nsub {
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded interrupt check.
-            unsafe { sift_host_check_interrupts(eb) }
-        })?;
+        crate::pg::check_interrupts()?;
         let off = u64::from(first) * chunk_b;
         let len = (u64::from(wsubs) * chunk_b).min(raw_len - off) as u32;
         par_raw_read(raw_obj, start + off, &mut raw[..len as usize])?;
@@ -445,33 +433,19 @@ pub(crate) fn pack_subs_core(
             old_blob_len: 0,
             slots: slots.as_mut_ptr(),
             cap,
-            planes: if planes.is_empty() {
-                ptr::null_mut()
-            } else {
-                planes.as_mut_ptr()
-            },
+            planes: crate::nullable_mut(&mut planes),
             level,
             subs: subs.as_mut_ptr(),
             next: AtomicU32::new(0),
             stop: AtomicBool::new(false),
         };
         run_pack_window(&mut w, nthreads.min(wnsub as i32))?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded interrupt check.
-            unsafe { sift_host_check_interrupts(eb) }
-        })?;
+        crate::pg::check_interrupts()?;
         for (i, sub) in subs.iter().enumerate().take(wnsub as usize) {
-            let compressed = sub.clen != 0;
-            let take = if compressed { sub.clen } else { sub.len };
-            let src = if compressed {
-                slots[i * cap..].as_ptr()
-            } else {
-                raw[i * SIFT_SCOPE_CHUNK_BYTES..].as_ptr()
-            };
+            let payload = sub.payload(i, &slots, cap, &raw);
+            let take = payload.len() as u32;
             let sub_off = if !wr_out.is_null() {
-                let (mut cur, mut _a, mut _b, mut _c) = (0u64, false, false, false);
-                // SAFETY: reads `wr_out->len`.
-                unsafe { sift_f2b_hook_write_meta(wr_out, &mut cur, &mut _a, &mut _b, &mut _c) };
+                let (cur, _, _, _) = super::scope_write_meta(wr_out);
                 cur - base_off
             } else {
                 si_len
@@ -479,7 +453,7 @@ pub(crate) fn pack_subs_core(
             index[(first as usize) + i] = CScopeSubChunk {
                 off: sub_off,
                 len: take
-                    | if compressed && sub.planes {
+                    | if sub.clen != 0 && sub.planes {
                         SIFT_SCOPE_SUB_PLANES
                     } else {
                         0
@@ -487,10 +461,7 @@ pub(crate) fn pack_subs_core(
                 crc: sub.crc,
             };
             if !wr_out.is_null() {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: guarded write.
-                    unsafe { sift_f2b_hook_scope_write(wr_out, src.cast(), u64::from(take), eb) }
-                })?;
+                super::scope_write_bytes(wr_out, payload)?;
             } else {
                 if si_len + u64::from(take) >= MAX_ALLOC_SIZE as u64 {
                     return Err(SiftError::Limit {
@@ -500,8 +471,7 @@ pub(crate) fn pack_subs_core(
                     });
                 }
                 if let Some(v) = vec_out.as_deref_mut() {
-                    // SAFETY: `src` points to `take` readable bytes in `slots` or `raw`.
-                    v.extend_from_slice(unsafe { slice::from_raw_parts(src, take as usize) });
+                    v.extend_from_slice(payload);
                 }
                 si_len += u64::from(take);
             }
@@ -540,9 +510,7 @@ pub(crate) fn pack_subs_core(
                 super::host_pfree(index_ptr.cast());
             }
         }
-        let (mut end_len, mut _a, mut _b, mut _c) = (0u64, false, false, false);
-        // SAFETY: reads `wr_out->len`.
-        unsafe { sift_f2b_hook_write_meta(wr_out, &mut end_len, &mut _a, &mut _b, &mut _c) };
+        let (end_len, _, _, _) = super::scope_write_meta(wr_out);
         return Ok(end_len - base_off);
     }
     if nsub > 0
@@ -573,25 +541,22 @@ pub(crate) unsafe fn sift_rs_f2b_pack_subs_to(
     raw_crc_out: *mut u32,
     patch: *mut CScopeSubIndexPatch,
     plen_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let plen = pack_subs_core(
-            raw_obj,
-            start,
-            raw_len,
-            spans,
-            nspans,
-            level,
-            None,
-            out,
-            raw_crc_out,
-            patch,
-        )?;
-        // SAFETY: `plen_out` is writable.
-        unsafe { *plen_out = plen };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let plen = pack_subs_core(
+        raw_obj,
+        start,
+        raw_len,
+        spans,
+        nspans,
+        level,
+        None,
+        out,
+        raw_crc_out,
+        patch,
+    )?;
+    // SAFETY: `plen_out` is writable.
+    unsafe { *plen_out = plen };
+    Ok(())
 }
 
 /// Replaces `sift_scope_pack_par_ready` (`src/col/f2/scope/pack_par.c`).

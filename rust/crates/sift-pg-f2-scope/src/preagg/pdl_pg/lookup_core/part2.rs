@@ -137,14 +137,15 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
             return Ok(false);
         }
         let mut val_buf = [0u8; 112]; // sizeof(SiftMemTracker) == 112
-        let mut mi = SiftPdlArgs::default();
-        mi.i[0] = 6;
-        mi.i[1] = 9;
-        mi.p[0] = val_buf.as_mut_ptr().cast();
-        mi.p[1] = c"sift lookup validation".as_ptr().cast_mut().cast();
-        mi.p[2] = lp.cx;
-        mi.u[0] = 1;
-        mi.u[1] = 0; // SIFT_BUDGET_WORK_MEM
+        let mut mi = SiftPdlArgs::new(
+            &[
+                val_buf.as_mut_ptr().cast(),
+                c"sift lookup validation".as_ptr().cast_mut().cast(),
+                lp.cx,
+            ],
+            &[1, 0],
+            &[6, 9],
+        ); // SIFT_BUDGET_WORK_MEM
         mi.i[2] = 1;
         mi.i[3] = 1;
         leaf_b(2, &mut mi)?;
@@ -273,12 +274,11 @@ pub unsafe fn sift_host_lookup_begin_for_index(
                         // SiftRows: nrows at offset 0, cols at offset 32; sizeof(SiftColIn) == 120.
                         let rnrows = unsafe { *(rows.cast::<c_int>()) };
                         let rcols = unsafe { *(rows.cast::<u8>().add(32).cast::<*const u8>()) };
-                        let mut sd = SiftPdlArgs::default();
-                        sd.i[0] = 6;
-                        sd.i[1] = 12;
-                        sd.p[0] = unsafe { rcols.add(c * 120) }.cast_mut().cast();
-                        sd.i[2] = i64::from(rnrows);
-                        sd.i[3] = SIFT_PAG_DERIVED_CARD as i64;
+                        let mut sd = SiftPdlArgs::new(
+                            &[unsafe { rcols.add(c * 120) }.cast_mut().cast()],
+                            &[],
+                            &[6, 12, i64::from(rnrows), SIFT_PAG_DERIVED_CARD as i64],
+                        );
                         leaf_b(2, &mut sd)?;
                         unsafe { *card.add(c) = sd.u[0] as u8 };
                     }
@@ -299,12 +299,11 @@ pub(crate) unsafe fn sift_host_lookup_entity_full_find(
     key: i64,
 ) -> *const c_void {
     pg_call_val(|| {
-        let mut hs = SiftPdlArgs::default();
-        hs.i[0] = 5;
-        hs.i[1] = 1;
-        hs.p[0] = entity_full;
-        hs.p[1] = (&raw const key).cast_mut().cast();
-        hs.i[2] = 0; // HASH_FIND
+        let mut hs = SiftPdlArgs::new(
+            &[entity_full, (&raw const key).cast_mut().cast()],
+            &[],
+            &[5, 1, 0],
+        ); // HASH_FIND
         leaf_b(2, &mut hs)?;
         if hs.p[2].is_null() {
             Ok(ENTITY_ATTR_NULL)
@@ -316,10 +315,7 @@ pub(crate) unsafe fn sift_host_lookup_entity_full_find(
 
 pub(crate) unsafe fn sift_host_lookup_free_estate(estate: *mut c_void) {
     pg_call(|| {
-        let mut a = SiftPdlArgs::default();
-        a.i[0] = 6;
-        a.i[1] = 3;
-        a.p[0] = estate;
+        let mut a = SiftPdlArgs::new(&[estate], &[], &[6, 3]);
         leaf_b(2, &mut a)
     });
 }

@@ -149,8 +149,8 @@ pub unsafe fn sift_rs_f2a_scope_dict_get(
     let mut n: u32 = 0;
     // SAFETY: queries dict metadata and reads 4-byte entry count via `SIFT_HOST_TRY`.
     let slen = unsafe {
-        sift_f2a_meta_dict_info(m, &mut sec, &mut wide);
-        let slen = sift_f2a_section_len(sec);
+        sift_f2a_meta_dict_info(m.cast(), &mut sec, &mut wide);
+        let slen = sift_f2a_section_len(sec.cast());
         crate::try_status!(sift_f2a_bytes_read(
             sec,
             0,
@@ -214,8 +214,8 @@ pub unsafe fn sift_rs_f2a_scope_dict_count(
     let mut wide = false;
     // SAFETY: queries dict section and reads count via `SIFT_HOST_TRY`.
     unsafe {
-        sift_f2a_meta_dict_info(m, &mut sec, &mut wide);
-        let slen = sift_f2a_section_len(sec);
+        sift_f2a_meta_dict_info(m.cast(), &mut sec, &mut wide);
+        let slen = sift_f2a_section_len(sec.cast());
         if slen < 4 {
             *out = 0;
             return SiftStatus::Ok;

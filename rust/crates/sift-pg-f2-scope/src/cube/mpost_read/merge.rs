@@ -29,7 +29,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
     // SAFETY: reads merge job mpost metadata.
     crate::try_status!(unsafe {
         sift_f2a_merge_job_mpost_info(
-            job,
+            job.cast(),
             &mut nsrc,
             &mut srcs,
             &mut metas,
@@ -225,7 +225,7 @@ unsafe fn decode_meta_part(
     let mut parts = vec![SiftScopePartMapEntryC::default(); mr.hdr.nparts as usize];
     let mut pids = vec![0u64; mr.hdr.nparts as usize];
     // SAFETY: copies part map and owners.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_f2a_v3_copy_parts(
             m,
             parts.as_mut_ptr(),
@@ -233,10 +233,7 @@ unsafe fn decode_meta_part(
             ptr::null_mut(),
             err,
         )
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     let mut pl = SiftMpostLayoutC {
         part_id: 0,
         gen_hash: 0,
@@ -283,10 +280,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
         |sec: &SiftScopeSectionC, hdr: &mut SiftMemberPostHdrC| -> Result<bool, SiftStatus> {
             let mut chk = false;
             // SAFETY: validates member postings section.
-            let st = unsafe { sift_rs_f2a_mpost_check(sec, &mut chk, err) };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            crate::check_status(unsafe { sift_rs_f2a_mpost_check(sec, &mut chk, err) })?;
             if !chk {
                 return Ok(false);
             }
@@ -311,7 +305,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
     let mut part_ids: *const u64 = ptr::null();
     let mut nparts = 0u32;
     // SAFETY: reads refresh job parts.
-    unsafe { sift_f2a_refresh_job_mpost_info(job, &mut parts, &mut part_ids, &mut nparts) };
+    unsafe { sift_f2a_refresh_job_mpost_info(job.cast(), &mut parts, &mut part_ids, &mut nparts) };
     if (!has_old && !has_fresh) || nparts == 0 {
         // SAFETY: `ok_out` is valid.
         unsafe { *ok_out = true };
@@ -328,7 +322,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
     let mut out_limit = 0u64;
     let mut out_shared: *mut SiftScopePoolBudgetC = ptr::null_mut();
     // SAFETY: reads `out_pool` metadata.
-    unsafe { sift_f2a_scpool_meta(out_pool, &mut out_limit, &mut out_shared) };
+    unsafe { sift_f2a_scpool_meta(out_pool.cast(), &mut out_limit, &mut out_shared) };
     let mut w = MaybeUninit::<SiftMpostWriterC>::zeroed();
     // SAFETY: gets current memory context.
     let mcxt = unsafe { sift_host_current_mcxt() };

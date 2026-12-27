@@ -415,10 +415,7 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_hash(index: *mut c_void, out: *mut c
             }
         }
         let cs = CString::new(s).unwrap_or_default();
-        let mut a = SiftPdlArgs::default();
-        a.i[0] = 20;
-        a.p[0] = out;
-        a.p[1] = cs.as_ptr().cast_mut().cast();
+        let mut a = SiftPdlArgs::new(&[out, cs.as_ptr().cast_mut().cast()], &[], &[20]);
         leaf_a(5, &mut a)
     });
 }
@@ -547,12 +544,11 @@ pub unsafe fn sift_derived_list_stamps_current(
                 STAMPS_PREFIX_LEN,
             );
         }
-        let mut hs = SiftPdlArgs::default();
-        hs.i[0] = 5;
-        hs.i[1] = 1;
-        hs.p[0] = unsafe { (*verdict).entries };
-        hs.p[1] = (&raw mut key).cast();
-        hs.i[2] = 1; // HASH_ENTER
+        let mut hs = SiftPdlArgs::new(
+            &[unsafe { (*verdict).entries }, (&raw mut key).cast()],
+            &[],
+            &[5, 1, 1],
+        ); // HASH_ENTER
         leaf_b(2, &mut hs)?;
         let entry = hs.p[2].cast::<JournalEntry>();
         if hs.u[0] == 0 {

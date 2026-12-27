@@ -119,10 +119,9 @@ unsafe fn old_member(
         let mut answered = false;
         let mut owns = false;
         // SAFETY: queries `e->old_owns` via `SIFT_HOST_TRY`.
-        let st = unsafe { sift_f2a_ent_old_owns(e, member, key, &mut answered, &mut owns, err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(unsafe {
+            sift_f2a_ent_old_owns(e, member, key, &mut answered, &mut owns, err)
+        })?;
         if answered {
             return Ok(if owns { OldMember::Yes } else { OldMember::No });
         }
@@ -132,16 +131,14 @@ unsafe fn old_member(
         for i in 0..rr.l1_count {
             let mut nd = SiftScopeL1NodeC::default();
             // SAFETY: reads L1 node.
-            let st = unsafe { sift_f2a_scope_node_at(m, rr.l1_first + i, &mut nd, err) };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            crate::check_status(unsafe {
+                sift_f2a_scope_node_at(m, rr.l1_first + i, &mut nd, err)
+            })?;
             let mut has = false;
             // SAFETY: probes node member filter.
-            let st = unsafe { sift_f2a_scope_node_has_member(m, &nd, member, &mut has, err) };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            crate::check_status(unsafe {
+                sift_f2a_scope_node_has_member(m, &nd, member, &mut has, err)
+            })?;
             if !has {
                 continue;
             }
@@ -274,16 +271,15 @@ pub(crate) unsafe fn for_each_node_part_gen(
     let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
     let mut n = 0u32;
     // SAFETY: reads node refs.
-    let st = unsafe { sift_f2a_scope_node_refs(m, nd, refs.as_mut_ptr(), &mut n, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe {
+        sift_f2a_scope_node_refs(m, nd, refs.as_mut_ptr(), &mut n, err)
+    })?;
     for gr in &refs[..n as usize] {
         let mut gen_val = 0u64;
         let mut id = 0u32;
         let mut found = false;
         // SAFETY: maps granule index to part.
-        let st = unsafe {
+        crate::check_status(unsafe {
             sift_f2a_scope_gidx_part(
                 m,
                 gr.global_granule_idx,
@@ -292,10 +288,7 @@ pub(crate) unsafe fn for_each_node_part_gen(
                 &mut found,
                 err,
             )
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
         if found && !on_gen(gr.global_granule_idx, gen_val)? {
             return Ok(false);
         }
@@ -314,20 +307,14 @@ unsafe fn node_has_dead(
         for_each_node_part_gen(m, nd, err, |gidx, gen_val| {
             let mut dirty = false;
             // SAFETY: checks if part is dirty.
-            let st = sift_f2a_ent_part_dirty(e, gen_val, &mut dirty, err);
-            if !st.is_ok() {
-                return Err(st);
-            }
+            crate::check_status(sift_f2a_ent_part_dirty(e, gen_val, &mut dirty, err))?;
             if !dirty {
                 return Ok(true);
             }
             let mut nrows = 0u32;
             let mut dead = 0u32;
             // SAFETY: queries dead count.
-            let st = sift_f2a_ent_dead_count(e, gidx, &mut nrows, &mut dead, err);
-            if !st.is_ok() {
-                return Err(st);
-            }
+            crate::check_status(sift_f2a_ent_dead_count(e, gidx, &mut nrows, &mut dead, err))?;
             Ok(dead == 0)
         })?
     };
@@ -441,22 +428,18 @@ unsafe fn nodes_cube(
 ) -> Result<bool, SiftStatus> {
     let l1_meas = (meta_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
     // SAFETY: checks L1 eligibility.
-    let l1_ok = unsafe { sift_f2a_scope_l1_can_serve(m, q) };
+    let l1_ok = unsafe { sift_f2a_scope_l1_can_serve(m.cast(), q) };
     // SAFETY: initializes `out`.
-    let st = unsafe { scube_init_inner(out, shape, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe { scube_init_inner(out, shape, err) })?;
     if !r.is_null() {
         // SAFETY: `r` is non-null.
         let rr = unsafe { &*r };
         for i in 0..rr.l1_count {
             let mut nd = SiftScopeL1NodeC::default();
             // SAFETY: reads L1 node.
-            let st = unsafe { sift_f2a_scope_node_at(m, rr.l1_first + i, &mut nd, err) };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            crate::check_status(unsafe {
+                sift_f2a_scope_node_at(m, rr.l1_first + i, &mut nd, err)
+            })?;
             let has_dv = if l1_ok {
                 // SAFETY: checks dead rows in node.
                 unsafe { node_has_dead(m, &nd, e, err)? }
@@ -466,12 +449,9 @@ unsafe fn nodes_cube(
             let has_rel = if l1_ok {
                 let mut hit = false;
                 // SAFETY: checks if node hits changed members.
-                let st = unsafe {
+                crate::check_status(unsafe {
                     sift_f2a_scope_node_hits_any(m, &nd, ed.changed, ed.nchanged, &mut hit, err)
-                };
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                })?;
                 hit
             } else {
                 false
@@ -480,20 +460,16 @@ unsafe fn nodes_cube(
             let cov = unsafe { sift_f2a_derived_classify_leaf(l1_ok, false, has_dv, has_rel) };
             if cov != SIFT_COV_DIRECT {
                 // SAFETY: scans live rows of node.
-                let st = unsafe { scan_node(m, meta_flags, slot_cut, rr, &nd, q, e, ed, out, err) };
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                crate::check_status(unsafe {
+                    scan_node(m, meta_flags, slot_cut, rr, &nd, q, e, ed, out, err)
+                })?;
             } else {
                 let mut c = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
                 let mut got = false;
                 // SAFETY: reads gross node cube.
-                let st = unsafe {
+                crate::check_status(unsafe {
                     sift_f2a_scope_node_gross_cube(m, &nd, q, c.as_mut_ptr(), &mut got, err)
-                };
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                })?;
                 if got {
                     // SAFETY: `c` initialized.
                     let mut c = unsafe { c.assume_init() };

@@ -4,8 +4,8 @@
 
 pub(crate) use super::pg_host::{
     sift_pg_mem_delete_release, sift_pg_partentry_at_watermark, sift_pg_pck2_iter_diff_live,
-    sift_pg_phase_visit_v3, sift_pg_reconcile_should_rebuild, sift_pg_v3_checkpoint_changes,
-    sift_pg_v3_load_pairs, sift_pg_v3_range_resume_start,
+    sift_pg_reconcile_should_rebuild, sift_pg_v3_checkpoint_changes, sift_pg_v3_load_pairs,
+    sift_pg_v3_range_resume_start,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -52,7 +52,7 @@ pub(crate) struct CV3DiffPlan {
 }
 
 #[repr(C)]
-pub(super) struct CV3RunIndex {
+pub(crate) struct CV3RunIndex {
     runs: *mut CScopeGenerationRunV3,
     nruns: u32,
     _pad0: u32,
@@ -109,7 +109,7 @@ pub(super) unsafe fn v3_can_skip(
         return Ok(false);
     }
     let mut p0: CScopePartitionV3 = unsafe { core::mem::zeroed() };
-    let rs = unsafe {
+    crate::check_status(unsafe {
         sift_f2b_hook_bytes_read(
             (&raw const old.part_dir).cast(),
             old.root_v3.directory_off,
@@ -117,10 +117,7 @@ pub(super) unsafe fn v3_can_skip(
             (&raw mut p0).cast(),
             err,
         )
-    };
-    if rs != SiftStatus::Ok {
-        return Err(rs);
-    }
+    })?;
     let single_zero =
         p0.partition_id == 0 && (mr.n > 1 || (mr.n == 1 && unsafe { (*mr.entries).part_id } != 0));
     Ok(!single_zero)
@@ -146,7 +143,7 @@ pub(super) unsafe fn v3_scan(
 ) -> Result<V3ScanOut, SiftStatus> {
     let npd = old.root_v3.npartitions as usize;
     let mut pd = vec![unsafe { core::mem::zeroed::<CScopePartitionV3>() }; npd];
-    let rs = unsafe {
+    crate::check_status(unsafe {
         sift_f2b_hook_bytes_read(
             (&raw const old.part_dir).cast(),
             old.root_v3.directory_off,
@@ -154,10 +151,7 @@ pub(super) unsafe fn v3_scan(
             pd.as_mut_ptr().cast(),
             err,
         )
-    };
-    if rs != SiftStatus::Ok {
-        return Err(rs);
-    }
+    })?;
     let mr_n = mr.n.max(0) as usize;
     let mut mi = Vec::with_capacity(mr_n.max(1));
     for k in 0..mr_n {
@@ -179,7 +173,7 @@ pub(super) unsafe fn v3_scan(
     let mut batches: *mut V3ReadBatchC = ptr::null_mut();
     let (mut nb, mut nruns, mut dp, mut sp, mut dn) = (0u32, 0u32, 0u32, 0u32, 0u32);
     let (mut sr, mut snp) = (0u64, 0u64);
-    let rs = unsafe {
+    crate::check_status(unsafe {
         sift_rs_f2b_v3_scan_plan(
             pd.as_ptr(),
             npd as u32,
@@ -200,10 +194,7 @@ pub(super) unsafe fn v3_scan(
             &mut snp,
             err,
         )
-    };
-    if rs != SiftStatus::Ok {
-        return Err(rs);
-    }
+    })?;
     let runs = if nruns > 0 {
         let bytes = (nruns as usize) * size_of::<CScopeGenerationRunV3>();
         let p = unsafe { crate::f2::scope::store::common::host_alloc_cur(bytes, false, err) }
@@ -255,17 +246,17 @@ pub(super) unsafe fn v3_scan(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_v3_plan_diff_run(
-    old_ptr: *const c_void,
-    mr_ptr: *const c_void,
+    old_ptr: *const SiftScopeMetaC,
+    mr_ptr: *const CManifestRead,
     ask: bool,
-    pl_ptr: *mut c_void,
+    pl_ptr: *mut CV3DiffPlan,
     d_ptr: *mut CSiftF2PartDiff,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { ptr::write_bytes(pl_ptr.cast::<CV3DiffPlan>(), 0, 1) };
-    let old = unsafe { &*old_ptr.cast::<SiftScopeMetaC>() };
-    let mr = unsafe { &*mr_ptr.cast::<CManifestRead>() };
+    unsafe { ptr::write_bytes(pl_ptr, 0, 1) };
+    let old = unsafe { &*old_ptr };
+    let mr = unsafe { &*mr_ptr };
     let ok = match unsafe { v3_can_skip(old, mr, ask, err) } {
         Ok(v) => v,
         Err(st) => return st,
@@ -279,7 +270,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_plan_diff_run(
         Err(st) => return st,
     };
     let d = unsafe { &mut *d_ptr };
-    let pl = unsafe { &mut *pl_ptr.cast::<CV3DiffPlan>() };
+    let pl = unsafe { &mut *pl_ptr };
     d.kept_rows += sc.sr;
     d.nkept += sc.snp as u32;
     pl.mr_dirty = sc.md;
@@ -288,10 +279,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_plan_diff_run(
     pl.dirty_parts = sc.dp;
     pl.skipped_parts = sc.sp;
     pl.dirty_nman = sc.dn;
-    let rs = unsafe { sift_pg_gen_map_init(&mut pl.named, sc.nruns.max(1), err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    crate::try_status!(unsafe { sift_pg_gen_map_init(&mut pl.named, sc.nruns.max(1), err) });
     for r in 0..sc.nruns {
         let g = unsafe { (*pl.runs.add(r as usize)).part_gen };
         let mut hv = 0u32;
@@ -314,15 +302,15 @@ unsafe fn free_ptrs_and_gen_map(a: *mut c_void, b: *mut c_void, gm: &CGenMap) {
     }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_v3_plan_diff_free(p_ptr: *mut c_void) {
+pub(crate) unsafe fn sift_f2b_hook_v3_plan_diff_free(p_ptr: *mut CV3DiffPlan) {
     // SAFETY: frees heap arrays owned by `CV3DiffPlan`.
-    let p = unsafe { &*p_ptr.cast::<CV3DiffPlan>() };
+    let p = unsafe { &*p_ptr };
     unsafe { free_ptrs_and_gen_map(p.mr_dirty.cast(), p.runs.cast(), &p.named) };
 }
 
-pub(crate) unsafe fn sift_f2b_hook_v3_runs_free(i_ptr: *mut c_void) {
+pub(crate) unsafe fn sift_f2b_hook_v3_runs_free(i_ptr: *mut CV3RunIndex) {
     // SAFETY: frees heap arrays owned by `CV3RunIndex`.
-    let i = unsafe { &*i_ptr.cast::<CV3RunIndex>() };
+    let i = unsafe { &*i_ptr };
     unsafe { free_ptrs_and_gen_map(i.runs.cast(), i.next.cast(), &i.head) };
 }
 
@@ -333,22 +321,22 @@ pub(crate) unsafe fn sift_f2b_hook_refresh_parts_free(p: *mut c_void) {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
-    old_ptr: *const c_void,
-    mr_ptr: *const c_void,
+    old_ptr: *const SiftScopeMetaC,
+    mr_ptr: *const CManifestRead,
     fp: *const u64,
     nfp: u32,
     al: bool,
-    idx_ptr: *mut c_void,
+    idx_ptr: *mut CV3RunIndex,
     mdo: *mut *mut bool,
     lro: *mut u64,
     lpo: *mut u32,
     zpo: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let idx = unsafe { &mut *idx_ptr.cast::<CV3RunIndex>() };
+    let idx = unsafe { &mut *idx_ptr };
     unsafe { ptr::write_bytes(idx, 0, 1) };
-    let old = unsafe { &*old_ptr.cast::<SiftScopeMetaC>() };
-    let mr = unsafe { &*mr_ptr.cast::<CManifestRead>() };
+    let old = unsafe { &*old_ptr };
+    let mr = unsafe { &*mr_ptr };
     let can = match unsafe { v3_can_skip(old, mr, al, err) } {
         Ok(v) => v,
         Err(st) => return st,
@@ -374,7 +362,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
                 return SiftStatus::ErrOom;
             }
             idx.runs = p;
-            let rs = unsafe {
+            crate::try_status!(unsafe {
                 sift_f2b_hook_bytes_read(
                     (&raw const old.part_dir).cast(),
                     ro,
@@ -382,10 +370,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
                     p.cast(),
                     err,
                 )
-            };
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            });
         }
         (ptr::null_mut(), nr, mr.n as u32, 0u32, 0u64)
     };
@@ -398,10 +383,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
             return SiftStatus::ErrOom;
         }
     }
-    let rs = unsafe { sift_pg_gen_map_init(&mut idx.head, nr.max(1), err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    crate::try_status!(unsafe { sift_pg_gen_map_init(&mut idx.head, nr.max(1), err) });
     for r in (0..nr).rev() {
         let g = unsafe { (*idx.runs.add(r as usize)).part_gen };
         if g == 0 {
@@ -476,7 +458,7 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
         if fnd {
             break;
         }
-        let rs = unsafe {
+        crate::try_status!(unsafe {
             sift_f2b_hook_bytes_read(
                 (&raw const m.part_dir).cast(),
                 m.root_v3.directory_off + pi * (size_of::<CScopePartitionV3>() as u64),
@@ -484,10 +466,7 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
                 (&raw mut sp).cast(),
                 err,
             )
-        };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
+        });
         let (mut lo, mut hi) = (0u64, sp.generation_runs_count);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
@@ -545,20 +524,16 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
             .cast::<crate::shared::CSiftPartitionEntry>()
             .add(mri as usize)
     };
-    let rs = unsafe { sift_pg_manifest_read_parts(p.rel, entry, &mut pts, &mut np, err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    crate::try_status!(unsafe {
+        sift_pg_manifest_read_parts(p.rel, entry, &mut pts, &mut np, err)
+    });
     let mut pdm = CGenMap {
         gen_arr: ptr::null_mut(),
         val_arr: ptr::null_mut(),
         mask: 0,
         _pad: 0,
     };
-    let rs = unsafe { sift_pg_gen_map_init(&mut pdm, (np.max(1)) as u32, err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    crate::try_status!(unsafe { sift_pg_gen_map_init(&mut pdm, (np.max(1)) as u32, err) });
     for j in 0..np.max(0) as usize {
         let pg = unsafe { (*pts.add(j)).part_gen };
         if pg != 0 {
@@ -586,7 +561,7 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
             let idx = p.n;
             let mut pos = idx as usize;
             let mut sl_ptr: *mut c_void = ptr::null_mut();
-            let rs = unsafe {
+            crate::try_status!(unsafe {
                 sift_pg_scan_parts_add(
                     p_ptr,
                     pts.add(pj as usize),
@@ -596,10 +571,7 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
                     &mut sl_ptr,
                     err,
                 )
-            };
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            });
             let sl = unsafe { &mut *sl_ptr.cast::<CScopeSlot>() };
             sl.phys_first = rn.physical_first;
             while pos > 0

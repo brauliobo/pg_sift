@@ -38,7 +38,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
     let mut sh = SiftScopeShapeC::default();
     let mut time_leaf = -1i16;
     // SAFETY: reads `b->spec.shape` and `b->spec.time_leaf`.
-    unsafe { sift_f2a_sbld_evict_l1_info(b, &mut sh, &mut time_leaf) };
+    unsafe { sift_f2a_sbld_evict_l1_info(b.cast(), &mut sh, &mut time_leaf) };
     let ht = time_leaf >= 0;
     // SAFETY: `k` and `rows` are valid.
     let (kr, rr) = unsafe { (&mut *k, &*rows) };

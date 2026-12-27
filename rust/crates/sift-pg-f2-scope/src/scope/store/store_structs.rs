@@ -15,12 +15,12 @@ pub(crate) use super::pg_host::{
     sift_pg_horizon_vac_begin, sift_pg_index_ready_ok, sift_pg_limit_exceeded_err,
     sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes, sift_pg_mcxt_create_exact,
     sift_pg_mcxt_parent, sift_pg_meta_map, sift_pg_part_blocks, sift_pg_part_move_tail,
-    sift_pg_part_move_tail_guarded, sift_pg_part_write_scope, sift_pg_phase_visit_store,
-    sift_pg_plan_cache_get, sift_pg_plan_cache_get_plan, sift_pg_read_next_fxid,
-    sift_pg_readiness_env, sift_pg_rel_locator_copy, sift_pg_rel_nblocks,
-    sift_pg_scan_build_on_granule, sift_pg_scan_build_try_preagg, sift_pg_scan_granule_done,
-    sift_pg_scan_parts_add, sift_pg_scan_parts_new, sift_pg_scan_sibling_preagg_open,
-    sift_pg_scan_source, sift_pg_scope_am_ref, sift_pg_scope_am_ref_header, sift_pg_source_next,
+    sift_pg_part_move_tail_guarded, sift_pg_part_write_scope, sift_pg_plan_cache_get,
+    sift_pg_plan_cache_get_plan, sift_pg_read_next_fxid, sift_pg_readiness_env,
+    sift_pg_rel_locator_copy, sift_pg_rel_nblocks, sift_pg_scan_build_on_granule,
+    sift_pg_scan_build_try_preagg, sift_pg_scan_granule_done, sift_pg_scan_parts_add,
+    sift_pg_scan_parts_new, sift_pg_scan_sibling_preagg_open, sift_pg_scan_source,
+    sift_pg_scope_am_ref, sift_pg_scope_am_ref_header, sift_pg_source_next,
     sift_pg_struct_walk_partitions, sift_pg_tail_blocks_from, sift_pg_tail_write_below_cut,
     sift_pg_tail_write_preferred, sift_pg_transform_part_blocks, sift_pg_uncommitted_track_extents,
     sift_pg_uncommitted_track_part_guard,
@@ -269,10 +269,7 @@ pub(crate) unsafe fn sift_pg_mem_budget_maint(div: i32, min_mb: i32) -> u64 {
     crate::host::sift_mem_budget_bytes(2, div, min_mb) as u64
 }
 
-#[inline]
-pub(crate) unsafe fn sift_pg_fsm_meta_move_set(rel: *mut c_void) -> *mut c_void {
-    unsafe { crate::host::sift_fsm_meta_move_set(rel) }
-}
+pub(crate) use crate::host::sift_fsm_meta_move_set as sift_pg_fsm_meta_move_set;
 
 #[inline]
 pub(crate) unsafe fn sift_pg_horizon_vac_end(rel: *mut c_void) {

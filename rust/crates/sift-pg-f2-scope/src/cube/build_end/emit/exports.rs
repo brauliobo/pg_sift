@@ -71,8 +71,8 @@ pub unsafe fn sift_rs_f2a_scope_build_end(
         if !pb.is_null() && (*pb).live_cx == v.mcxt.cast::<c_void>() {
             (*pb).live_cx = ptr::null_mut();
         }
-        sift_f2a_bld_mem_end(b);
-        sift_f2a_bld_stats_copy(b, stats);
+        sift_f2a_bld_mem_end(b.cast());
+        sift_f2a_bld_stats_copy(b.cast(), stats);
         *v.closed = true;
         sift_f2a_mcxt_delete(v.mcxt);
     }

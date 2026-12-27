@@ -6,11 +6,10 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 
 use super::MAX_ALLOC_SIZE;
 use super::spill_handoff::CSiftScopePoolBudget;
-use crate::ffi_guard;
 
 use sift_abi::pg::BLCKSZ;
 use sift_pg_agg_plan::plan::maint::inspect::SIFT_MEM_SOFT_PCT;
@@ -82,8 +81,7 @@ use super::refresh_rt::{
     sift_f2b_hook_budget_attach, sift_f2b_hook_budget_bind_spec,
     sift_f2b_hook_budget_limit_or_members, sift_f2b_hook_budget_log_slice,
     sift_f2b_hook_budget_member_cap_env, sift_f2b_hook_budget_pair_cap_base,
-    sift_f2b_hook_diff_parts_run, sift_f2b_hook_input_slice_budget_run,
-    sift_f2b_hook_part_shape_run, sift_f2b_hook_request_refresh_run, sift_f2b_hook_temp_file_limit,
+    sift_f2b_hook_input_slice_budget_run, sift_f2b_hook_temp_file_limit,
 };
 
 /* ---- 1. refresh_diff.c ---- */
@@ -155,45 +153,9 @@ pub(crate) unsafe fn sift_f2s_diff_unchanged(
         && diff.delta_partitions == 0
 }
 
-/// Replaces `sift_f2s_part_shape` (`src/col/f2/scope/refresh_diff.c`).
-///
-/// # Safety
-/// All pointers must be valid.
-pub(crate) unsafe fn sift_rs_f2b_part_shape(
-    rel: *mut c_void,
-    d: *const c_void,
-    part_id: u32,
-    ngranules: *mut u32,
-    nrows: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads part shape (opens part in scratch context if `ngranules == 0 && nrows > 0`).
-            unsafe { sift_f2b_hook_part_shape_run(rel, d, part_id, ngranules, nrows, eb) }
-        })
-    })
-}
+pub(crate) use super::refresh_rt::sift_f2b_hook_part_shape_run as sift_rs_f2b_part_shape;
 
-/// Replaces `sift_f2s_diff_parts_with_mode` (`src/col/f2/scope/refresh_diff.c`).
-///
-/// # Safety
-/// All pointers must be valid.
-pub(crate) unsafe fn sift_rs_f2b_diff_parts_with_mode(
-    rel: *mut c_void,
-    old: *const c_void,
-    mr: *const c_void,
-    allow_v3_skip: bool,
-    d: *mut CSiftF2PartDiff,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: computes part diff against `old` and `mr`.
-            unsafe { sift_f2b_hook_diff_parts_run(rel, old, mr, allow_v3_skip, d, eb) }
-        })
-    })
-}
+pub(crate) use super::refresh_rt::sift_f2b_hook_diff_parts_run as sift_rs_f2b_diff_parts_with_mode;
 
 /* ---- 2. budget.c ---- */
 
@@ -279,7 +241,7 @@ pub(crate) unsafe fn sift_f2s_refresh_budget_bind(
     // SAFETY: binds computed fields onto `SiftScopeBuildSpec`.
     unsafe {
         sift_f2b_hook_budget_bind_spec(
-            spec,
+            spec.cast(),
             work,
             &raw mut b.pool_budget,
             b.pool_limit,
@@ -310,9 +272,7 @@ pub(crate) unsafe fn sift_f2s_refresh_budget_init(
 ///
 /// # Safety
 /// `rb` may be null or a valid `SiftScopeRefreshBudget` pointer.
-pub(crate) unsafe extern "C" fn sift_f2s_refresh_member_cap(
-    rb: *const CSiftScopeRefreshBudget,
-) -> u32 {
+pub(crate) unsafe fn sift_f2s_refresh_member_cap(rb: *const CSiftScopeRefreshBudget) -> u32 {
     let mut base_raw = 0u64;
     // SAFETY: reads maintenance mem budget.
     unsafe { sift_f2b_hook_budget_member_cap_env(&mut base_raw) };
@@ -365,19 +325,16 @@ pub(crate) unsafe fn sift_f2s_refresh_pair_cap(rb: *const CSiftScopeRefreshBudge
 /// Replaces `sift_f2s_refresh_budget_attach` (`src/col/f2/scope/budget.c`).
 ///
 /// # Safety
-/// `rb`, `obj`, and `err` must be valid pointers.
+/// `rb`, `obj` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_refresh_budget_attach(
     rb: *mut CSiftScopeRefreshBudget,
     obj: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `rb` is valid.
-        let b = unsafe { &mut *rb };
-        crate::guard::host_try(|eb| {
-            // SAFETY: initializes object output and attaches pool budget.
-            unsafe { sift_f2b_hook_budget_attach(obj, b.pool_limit, &raw mut b.pool_budget, eb) }
-        })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `rb` is valid.
+    let b = unsafe { &mut *rb };
+    crate::guard::host_try(|eb| {
+        // SAFETY: initializes object output and attaches pool budget.
+        unsafe { sift_f2b_hook_budget_attach(obj, b.pool_limit, &raw mut b.pool_budget, eb) }
     })
 }
 
@@ -451,7 +408,7 @@ pub(crate) unsafe fn sift_f2s_refresh_hold_after(
 /// Replaces `sift_f2s_input_slice_budget` (`src/col/f2/scope/budget.c`).
 ///
 /// # Safety
-/// `rel`, `partial_out`, `out_ptr`, and `err` must be valid pointers.
+/// `rel`, `partial_out`, `out_ptr` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_input_slice_budget(
     rel: *mut c_void,
@@ -461,51 +418,33 @@ pub(crate) unsafe fn sift_rs_f2b_input_slice_budget(
     partial_out: *mut bool,
     total_out: *mut u32,
     out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: initializes output flags.
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: initializes output flags.
+    unsafe {
+        *partial_out = false;
+        if !total_out.is_null() {
+            *total_out = 0;
+        }
+        *out_ptr = ptr::null_mut();
+    }
+    if cap == 0 {
+        return Ok(());
+    }
+    crate::guard::host_try(|eb| {
+        // SAFETY: slices `SiftScopeInput` prefix within budget `cap`.
         unsafe {
-            *partial_out = false;
-            if !total_out.is_null() {
-                *total_out = 0;
-            }
-            *out_ptr = ptr::null_mut();
+            sift_f2b_hook_input_slice_budget_run(
+                rel,
+                full,
+                mr,
+                cap,
+                partial_out,
+                total_out,
+                out_ptr,
+                eb,
+            )
         }
-        if cap == 0 {
-            return Ok(());
-        }
-        crate::guard::host_try(|eb| {
-            // SAFETY: slices `SiftScopeInput` prefix within budget `cap`.
-            unsafe {
-                sift_f2b_hook_input_slice_budget_run(
-                    rel,
-                    full,
-                    mr,
-                    cap,
-                    partial_out,
-                    total_out,
-                    out_ptr,
-                    eb,
-                )
-            }
-        })
     })
 }
 
-/// Replaces `sift_f2_scope_request_refresh` (`src/col/f2/scope/budget.c`).
-///
-/// # Safety
-/// `rel`, `ok_out`, and `err` must be valid pointers.
-pub(crate) unsafe fn sift_rs_f2b_request_refresh(
-    rel: *mut c_void,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks all scopes on `rel` and queues P1/P2 maintenance refresh if due.
-            unsafe { sift_f2b_hook_request_refresh_run(rel, ok_out, eb) }
-        })
-    })
-}
+pub(crate) use super::refresh_rt::sift_f2b_hook_request_refresh_run as sift_rs_f2b_request_refresh;

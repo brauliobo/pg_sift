@@ -135,11 +135,15 @@ pub(super) fn f2t_srf_put_rs(
     vals: &[u64],
     nulls: &[bool],
 ) -> Result<(), SiftError> {
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = 6;
-    a.p[0] = rsi;
-    a.p[1] = vals.as_ptr().cast_mut().cast();
-    a.p[2] = nulls.as_ptr().cast_mut().cast();
+    let mut a = SiftPdlArgs::new(
+        &[
+            rsi,
+            vals.as_ptr().cast_mut().cast(),
+            nulls.as_ptr().cast_mut().cast(),
+        ],
+        &[],
+        &[6],
+    );
     leaf_c(9, &mut a)
 }
 

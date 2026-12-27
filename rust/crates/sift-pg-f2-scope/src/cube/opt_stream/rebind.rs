@@ -406,7 +406,7 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
             let mut c1: *mut SiftOptStreamCacheC = ptr::null_mut();
             // SAFETY: queries optional stream lengths.
             unsafe {
-                sift_f2a_meta_opt_info(src, &mut ds, &mut gs, &mut od, &mut c0, &mut c1);
+                sift_f2a_meta_opt_info(src.cast(), &mut ds, &mut gs, &mut od, &mut c0, &mut c1);
                 src_ext = (*ds).len > 0 || (*gs).len > 0;
             }
         }

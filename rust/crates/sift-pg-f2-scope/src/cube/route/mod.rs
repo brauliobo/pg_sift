@@ -216,13 +216,13 @@ pub(crate) unsafe fn ent_route_view_open_inner(
         return Ok(false);
     }
     // SAFETY: `s` is valid.
-    let slen = unsafe { sift_f2a_section_len(s.cast::<c_void>()) };
+    let slen = unsafe { sift_f2a_section_len(s) };
     let hsz = size_of::<SiftEntRouteHeaderC>() as u64;
     if slen < hsz {
         return Ok(false);
     }
     // SAFETY: reads route header.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_f2a_bytes_read(
             s.cast::<c_void>(),
             0,
@@ -230,10 +230,7 @@ pub(crate) unsafe fn ent_route_view_open_inner(
             ptr::from_mut(&mut v.h).cast::<c_void>(),
             err,
         )
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     let known = SIFT_ENT_ROUTE_HAS_PARTS | SIFT_ENT_ROUTE_MULT | SIFT_ENT_ROUTE_EXACT;
     let expect_fences = u64::from(v.h.nentities).div_ceil(u64::from(SIFT_ENT_ROUTE_FENCE));
     if v.h.magic != SIFT_ENT_ROUTE_MAGIC

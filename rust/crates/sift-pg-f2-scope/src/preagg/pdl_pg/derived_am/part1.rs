@@ -2,11 +2,11 @@
 
 use super::*;
 
-pub(crate) unsafe extern "C" fn sift_derived_async_build(index: *mut c_void) -> bool {
+pub(crate) unsafe fn sift_derived_async_build(index: *mut c_void) -> bool {
     derived_async_build_rs(index)
 }
 
-pub(crate) unsafe extern "C" fn sift_derived_refresh_mode(index: *mut c_void) -> c_int {
+pub(crate) unsafe fn sift_derived_refresh_mode(index: *mut c_void) -> c_int {
     derived_refresh_mode_rs(index)
 }
 
@@ -463,12 +463,15 @@ pub unsafe extern "C" fn sift_rs_pdl_ambuild(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_ambuildempty(index: *mut c_void) {
     pg_call(|| {
-        let mut mi = SiftPdlArgs::default();
-        mi.i[0] = 6;
-        mi.p[0] = index;
-        mi.u[0] = derived_kind_rs(rel_am(index)) as u64;
-        mi.u[1] = PDL_F21_DERIVED_INDEX;
-        mi.u[2] = 1;
+        let mut mi = SiftPdlArgs::new(
+            &[index],
+            &[
+                derived_kind_rs(rel_am(index)) as u64,
+                PDL_F21_DERIVED_INDEX,
+                1,
+            ],
+            &[6],
+        );
         leaf_a(6, &mut mi)
     });
 }

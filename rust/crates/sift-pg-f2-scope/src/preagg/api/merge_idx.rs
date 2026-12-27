@@ -348,7 +348,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_preagg_global_merge(
     index: *mut c_void,
-    spec: *const c_void,
+    spec: *const CPreaggIndexSpec,
     build: *mut SiftDerivedBuildPrefix,
     prior: *const SiftDerivedRecord,
     adjusted: *const c_void,
@@ -359,7 +359,7 @@ pub unsafe fn sift_preagg_global_merge(
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         const RUN_CAP: c_int = 16;
-        let cspec = spec.cast::<CPreaggIndexSpec>();
+        let cspec = spec;
         let ncols = (*cspec).plan.ncols;
         let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
         let batch = sift_mem_allocset_create(outer, c"sift global merge inputs".as_ptr());

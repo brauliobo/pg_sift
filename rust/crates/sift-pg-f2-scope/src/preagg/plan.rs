@@ -167,10 +167,7 @@ pub unsafe extern "C" fn sift_pag_sample_distinct(
 ///
 /// # Safety
 /// `c` must be valid; `d` may be null.
-pub(crate) unsafe extern "C" fn sift_pag_dict_codes_kept(
-    c: *const SiftColIn,
-    d: *const SiftDictEnc,
-) -> bool {
+pub(crate) unsafe fn sift_pag_dict_codes_kept(c: *const SiftColIn, d: *const SiftDictEnc) -> bool {
     if c.is_null() || d.is_null() {
         return false;
     }
@@ -305,7 +302,7 @@ unsafe fn col_info(rows: &SiftRows, dicts: *const *const SiftDictEnc, c: usize) 
 ///
 /// # Safety
 /// `col` must cover row `r`; `dict` must cover `r` if `col` is a string without `dcode`.
-pub(crate) unsafe extern "C" fn sift_pag_plan_key(
+pub(crate) unsafe fn sift_pag_plan_key(
     col: *const SiftColIn,
     dict: *const SiftDictEnc,
     kind: u32,
@@ -583,7 +580,7 @@ unsafe fn bucket_dist(
 ///
 /// # Safety
 /// `rows`, `dicts`, and `dist` (`SIFT_PREAGG_MAX_DIST` entries) must be valid.
-pub(crate) unsafe extern "C" fn sift_pag_derived_dist(
+pub(crate) unsafe fn sift_pag_derived_dist(
     rows: *const SiftRows,
     dicts: *const *const SiftDictEnc,
     ncols: c_int,

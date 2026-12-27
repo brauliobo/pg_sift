@@ -170,7 +170,7 @@ pub unsafe fn sift_rs_f2a_refresh_job_changed(
         p
     };
     // SAFETY: stores `changed` and `nchanged` on `job`.
-    unsafe { sift_f2a_rjob_set_changed(job, ptr, v.len() as u32) };
+    unsafe { sift_f2a_rjob_set_changed(job.cast(), ptr, v.len() as u32) };
     SiftStatus::Ok
 }
 

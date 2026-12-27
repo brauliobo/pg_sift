@@ -65,41 +65,38 @@ pub(crate) unsafe fn sift_rs_f2b_key_runs(
     owns_arg: *mut c_void,
     runs_out: *mut *mut u32,
     n_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: borrows all CSR and rowset slices.
-        let runs = unsafe {
-            let kv = opt_slice(key_val, nkeys as usize);
-            let ko = if key_off.is_null() || nkeys == 0 {
-                &[][..]
-            } else {
-                slice::from_raw_parts(key_off, (nkeys as usize) + 1)
-            };
-            let kr = opt_slice(key_run, nkey_run as usize);
-            let ms = opt_slice(members, nrows as usize);
-            let rf = if run_first.is_null() || nruns == 0 {
-                &[][..]
-            } else {
-                slice::from_raw_parts(run_first, (nruns as usize) + 1)
-            };
-            let pc = opt_slice(pair_changed, npair_changed as usize);
-            select_key_runs(kv, ko, kr, ms, rf, pc, key, |m| {
-                let mut owns = false;
-                let mut eb = SiftErrBuf::zeroed();
-                let st = owns_cb(owns_arg, m, key, &mut owns, &mut eb);
-                super::status_to_err(st, &eb)?;
-                Ok::<_, sift_host::SiftError>(owns)
-            })?
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: borrows all CSR and rowset slices.
+    let runs = unsafe {
+        let kv = opt_slice(key_val, nkeys as usize);
+        let ko = if key_off.is_null() || nkeys == 0 {
+            &[][..]
+        } else {
+            slice::from_raw_parts(key_off, (nkeys as usize) + 1)
         };
-        let buf = alloc_copy_min1(&runs)?;
-        // SAFETY: writes outputs.
-        unsafe {
-            *runs_out = buf;
-            *n_out = runs.len() as u32;
-        }
-        Ok(())
-    })
+        let kr = opt_slice(key_run, nkey_run as usize);
+        let ms = opt_slice(members, nrows as usize);
+        let rf = if run_first.is_null() || nruns == 0 {
+            &[][..]
+        } else {
+            slice::from_raw_parts(run_first, (nruns as usize) + 1)
+        };
+        let pc = opt_slice(pair_changed, npair_changed as usize);
+        select_key_runs(kv, ko, kr, ms, rf, pc, key, |m| {
+            let mut owns = false;
+            let mut eb = SiftErrBuf::zeroed();
+            let st = owns_cb(owns_arg, m, key, &mut owns, &mut eb);
+            super::status_to_err(st, &eb)?;
+            Ok::<_, sift_host::SiftError>(owns)
+        })?
+    };
+    let buf = alloc_copy_min1(&runs)?;
+    // SAFETY: writes outputs.
+    unsafe {
+        *runs_out = buf;
+        *n_out = runs.len() as u32;
+    }
+    Ok(())
 }
 
 /// Extracts and sorts non-null month IDs across `runs` (`sift_f2s_added_months`).
@@ -107,7 +104,7 @@ pub(crate) unsafe fn sift_rs_f2b_key_runs(
 /// # Safety
 /// All non-null slices must be valid for their counts.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2b_added_months(
+pub(crate) unsafe fn sift_rs_f2b_added_months(
     runs: *const u32,
     nruns_sel: u32,
     run_first: *const u32,
@@ -117,29 +114,26 @@ pub(crate) unsafe extern "C" fn sift_rs_f2b_added_months(
     nrows: u32,
     months_out: *mut *mut i32,
     n_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let months = if time.is_null() || time_null.is_null() || nruns_sel == 0 {
-            Vec::new()
-        } else {
-            // SAFETY: borrows run and time arrays.
-            unsafe {
-                let rs = opt_slice(runs, nruns_sel as usize);
-                let rf = slice::from_raw_parts(run_first, (nruns_total as usize) + 1);
-                let ts = opt_slice(time, nrows as usize);
-                let tn = opt_slice(time_null, nrows as usize);
-                collect_added_months(rs, rf, ts, tn)
-            }
-        };
-        let buf = alloc_copy_min1(&months)?;
-        // SAFETY: writes outputs.
+) -> Result<(), sift_host::SiftError> {
+    let months = if time.is_null() || time_null.is_null() || nruns_sel == 0 {
+        Vec::new()
+    } else {
+        // SAFETY: borrows run and time arrays.
         unsafe {
-            *months_out = buf;
-            *n_out = months.len() as u32;
+            let rs = opt_slice(runs, nruns_sel as usize);
+            let rf = slice::from_raw_parts(run_first, (nruns_total as usize) + 1);
+            let ts = opt_slice(time, nrows as usize);
+            let tn = opt_slice(time_null, nrows as usize);
+            collect_added_months(rs, rf, ts, tn)
         }
-        Ok(())
-    })
+    };
+    let buf = alloc_copy_min1(&months)?;
+    // SAFETY: writes outputs.
+    unsafe {
+        *months_out = buf;
+        *n_out = months.len() as u32;
+    }
+    Ok(())
 }
 
 /// Clamped overlay row budget for `object_rows` (`sift_f2s_overlay_rows`).
@@ -151,7 +145,7 @@ pub(crate) extern "C" fn sift_rs_f2b_overlay_rows(object_rows: u64) -> u64 {
 ///
 /// # Safety
 /// `gone` spans `ngone` sorted u16s; `live_out` has space for `nrows` u16s.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_live_granule_rows(
+pub(crate) unsafe fn sift_rs_f2b_live_granule_rows(
     nrows: u32,
     gone: *const u16,
     ngone: u32,
@@ -220,7 +214,7 @@ pub(crate) unsafe fn sift_rs_f2b_slab_path_exact(
 ///
 /// # Safety
 /// When `has_time && nrows > 0`, `time` and `time_null` must span `nrows` elements.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_cached_slab_count(
+pub(crate) unsafe fn sift_rs_f2b_cached_slab_count(
     nrows: u32,
     span: CSiftScopeSpan,
     has_time: bool,
@@ -318,7 +312,7 @@ pub(crate) fn sift_rs_f2b_slab_row_in_span(
 /// # Safety
 /// Input slices cover `nrows`; `members_out` and `rows_out` cover `nrows`; callback uses `SIFT_HOST_TRY`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2b_filter_added_granule(
+pub(crate) unsafe fn sift_rs_f2b_filter_added_granule(
     members: *const i64,
     member_null: *const u8,
     excluded: *const u8,

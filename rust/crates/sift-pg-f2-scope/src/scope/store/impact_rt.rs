@@ -87,7 +87,7 @@ unsafe fn plan_base_impact(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (mut delta_only, mut bloom) = (false, 0u64);
-    let st = unsafe {
+    crate::try_status!(unsafe {
         sift_pg_cur_delta_and_bloom(
             base,
             index,
@@ -97,18 +97,12 @@ unsafe fn plan_base_impact(
             &mut bloom,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     if delta_only {
         unsafe { (*out).delta_only_exempt = true };
         return SiftStatus::Ok;
     }
-    let st = unsafe { sift_pg_plan_ensure_inputs(base, &mut plan_ptr, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_pg_plan_ensure_inputs(base, &mut plan_ptr, err) });
     let plan = unsafe { &*plan_ptr.cast::<PlanSnapshotPrefixC>() };
     let mr = ManifestReadC {
         entries: plan.partitions,
@@ -117,7 +111,7 @@ unsafe fn plan_base_impact(
         version: plan.manifest_version,
     };
     let mut diff: CSiftF2PartDiff = unsafe { core::mem::zeroed() };
-    let st = unsafe {
+    crate::try_status!(unsafe {
         sift_rs_f2b_diff_parts_with_mode(
             base,
             (meta as *const SiftScopeMetaC).cast(),
@@ -126,10 +120,7 @@ unsafe fn plan_base_impact(
             &mut diff,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     let mut have_handoff = false;
     let mut extra_gens: *mut u64 = ptr::null_mut();
     let mut nextra = 0u32;

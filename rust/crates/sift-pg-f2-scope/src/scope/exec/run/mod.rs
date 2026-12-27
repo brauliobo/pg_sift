@@ -108,7 +108,7 @@ unsafe fn open_nth_source(
             st.km = ptr::null_mut();
         } else {
             let mut new_km = ptr::null_mut();
-            let status = unsafe {
+            crate::check_status(unsafe {
                 f2s_pg_rel_op(
                     6,
                     spec.summary_oid,
@@ -126,10 +126,7 @@ unsafe fn open_nth_source(
                     ptr::null_mut(),
                     err,
                 )
-            };
-            if status != SiftStatus::Ok {
-                return Err(status);
-            }
+            })?;
             st.km = new_km;
         }
     } else {
@@ -149,7 +146,7 @@ unsafe fn open_nth_source(
     let res = (|| -> Result<bool, SiftStatus> {
         let mut es_ptr = estate;
         let mut rr_dml = 0i64;
-        let status = unsafe {
+        crate::check_status(unsafe {
             f2s_pg_rel_op(
                 8,
                 0,
@@ -167,10 +164,7 @@ unsafe fn open_nth_source(
                 &mut rr_dml,
                 err,
             )
-        };
-        if status != SiftStatus::Ok {
-            return Err(status);
-        }
+        })?;
         if rr_dml != 0 {
             st.fallback = c"REPEATABLE READ after own DML".as_ptr();
             return Ok(false);
@@ -433,10 +427,7 @@ unsafe fn read_open_sources(
     };
     let mut merge: *mut c_void = ptr::null_mut();
     if opened.len() != 1 {
-        let status = unsafe { sift_rs_scope_merge_begin(spec, &mut merge, err) };
-        if status != SiftStatus::Ok {
-            return Err(status);
-        }
+        crate::check_status(unsafe { sift_rs_scope_merge_begin(spec, &mut merge, err) })?;
     }
     st.merge = merge;
     st.w_cur = w;
@@ -455,7 +446,7 @@ unsafe fn read_open_sources(
                 st.sc = ptr::null_mut();
                 st.merge = ptr::null_mut();
                 st.w_cur = ptr::null();
-                unsafe { sift_scope_merge_free(merge) };
+                unsafe { sift_scope_merge_free(merge.cast()) };
                 return Err(status);
             }
         }
@@ -468,10 +459,16 @@ unsafe fn read_open_sources(
     st.w_cur = w;
 
     let res = if ok && !merge.is_null() {
-        let d1m = unsafe { sift_scope_merge_dset1_meas(merge) };
+        let d1m = unsafe { sift_scope_merge_dset1_meas(merge.cast()) };
         st.dset1_meas = d1m;
         let status = unsafe {
-            sift_rs_scope_merge_emit_counted(merge, ptr::null(), st_ptr, ptr::null_mut(), err)
+            sift_rs_scope_merge_emit_counted(
+                merge.cast(),
+                ptr::null(),
+                st_ptr,
+                ptr::null_mut(),
+                err,
+            )
         };
         if status != SiftStatus::Ok {
             Err(status)
@@ -487,7 +484,7 @@ unsafe fn read_open_sources(
         }
     } else {
         if !merge.is_null() {
-            unsafe { sift_scope_merge_free(merge) };
+            unsafe { sift_scope_merge_free(merge.cast()) };
         }
         Ok(ok && !st.inexact)
     };

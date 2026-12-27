@@ -58,7 +58,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_plan_header_layout(
 /// # Safety
 /// All arrays cover `n` entries; `total_out` is writable.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2b_fuse_plan_dim_pack(
+pub(crate) unsafe fn sift_rs_f2b_fuse_plan_dim_pack(
     cur_size: usize,
     n: u32,
     ndicts: *const u32,
@@ -102,11 +102,7 @@ pub(crate) extern "C" fn sift_rs_f2b_fuse_builder_budget(
 ///
 /// # Safety
 /// `nkeys` and `order_out` cover `n` entries.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_fuse_flush_order(
-    nkeys: *const u32,
-    n: u32,
-    order_out: *mut i32,
-) {
+pub(crate) unsafe fn sift_rs_f2b_fuse_flush_order(nkeys: *const u32, n: u32, order_out: *mut i32) {
     let nu = n as usize;
     // SAFETY: slices cover `nu` entries.
     let ks = unsafe { opt_slice(nkeys, nu) };

@@ -68,8 +68,7 @@ pub unsafe fn sift_rs_f2a_mpost_init(
     budget: *mut SiftScopePoolBudgetC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: queries inline pool cap.
-    let inline_cap = unsafe { sift_f2a_scope_inline_pool_cap(SIFT_SCOPE_POOL_INLINE) };
+    let inline_cap = sift_f2a_scope_inline_pool_cap(SIFT_SCOPE_POOL_INLINE);
     let rsz = size_of::<SiftMpostRecC>() as u64;
     let mut lim = 65536u64.min(inline_cap / (2 * rsz));
     // SAFETY: zeroes `a`.
@@ -98,7 +97,7 @@ pub unsafe fn sift_rs_f2a_mpost_init(
         )
     });
     // SAFETY: reads sort capacity.
-    let cap = unsafe { sift_f2a_scsort_cap(ar.recs.as_ptr().cast::<c_void>()) };
+    let cap = unsafe { sift_f2a_scsort_cap((ar.recs.as_ptr()).cast()) };
     ar.rec_limit = lim.min(cap);
     SiftStatus::Ok
 }
@@ -209,7 +208,7 @@ unsafe fn find_coarse(a: &SiftMpostAccC, part_id: u64) -> Option<SiftMpostCoarse
 
 unsafe fn mpost_can_fit(a: &SiftMpostAccC, extra: u32) -> bool {
     // SAFETY: reads sort record count.
-    let rn = unsafe { sift_f2a_scsort_len(a.recs.as_ptr().cast::<c_void>()) };
+    let rn = unsafe { sift_f2a_scsort_len((a.recs.as_ptr()).cast()) };
     if rn + u64::from(extra) > a.rec_limit {
         return false;
     }
@@ -543,7 +542,7 @@ pub(crate) unsafe fn mw_push_block_inner(
     // SAFETY: records phase visit.
     unsafe { sift_f2a_phase_visit_mpost(7) };
     // SAFETY: reads current data pool length.
-    let data_off = unsafe { sift_f2a_scpool_len(w.data.as_ptr().cast::<c_void>()) };
+    let data_off = unsafe { sift_f2a_scpool_len((w.data.as_ptr()).cast()) };
     if len > 0 {
         // SAFETY: appends encoded block bytes to `w.data`.
         crate::try_status!(unsafe {

@@ -38,10 +38,8 @@ const _: () = assert!(size_of::<CSiftEntRoutePartsHdr>() == 16);
 
 use super::handoff_rt::{
     sift_f2b_hook_ent_route_invariant, sift_f2b_hook_ent_route_rewrite_hdr,
-    sift_f2b_hook_handoff_build_object_run, sift_f2b_hook_handoff_plan_swaps,
-    sift_f2b_hook_handoff_rewrite_mpost_run, sift_f2b_hook_scope_write_pad,
+    sift_f2b_hook_handoff_plan_swaps, sift_f2b_hook_scope_write_pad,
 };
-use super::pg_leaf::{sift_f2b_hook_bytes_read, sift_f2b_hook_scope_write};
 
 fn copy_section_stream(
     out: *mut c_void,
@@ -52,14 +50,8 @@ fn copy_section_stream(
     let mut buf = vec![0u8; LINEAGE_COPY_CHUNK];
     while len > 0 {
         let take = len.min(buf.len() as u64);
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads `take` bytes from `src`.
-            unsafe { sift_f2b_hook_bytes_read(src, off, take, buf.as_mut_ptr() as *mut c_void, eb) }
-        })?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: appends `take` bytes to `out`.
-            unsafe { sift_f2b_hook_scope_write(out, buf.as_ptr() as *const c_void, take, eb) }
-        })?;
+        unsafe { super::read_section_into(src, off, take, buf.as_mut_ptr() as *mut c_void) }?;
+        unsafe { super::write_scope_data(out.cast(), buf.as_ptr() as *const c_void, take) }?;
         off += take;
         len -= take;
     }
@@ -90,18 +82,9 @@ fn read_typed_vec<T: Copy + Default>(
 ) -> Result<Vec<T>, sift_host::SiftError> {
     let mut v = vec![T::default(); n];
     if n > 0 {
-        super::call_eb(|eb| {
-            // SAFETY: reads `n` plain `#[repr(C)]` items inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_f2b_hook_bytes_read(
-                    sec,
-                    off,
-                    (n * size_of::<T>()) as u64,
-                    v.as_mut_ptr().cast(),
-                    eb,
-                )
-            }
-        })?;
+        unsafe {
+            super::read_section_into(sec, off, (n * size_of::<T>()) as u64, v.as_mut_ptr().cast())
+        }?;
     }
     Ok(v)
 }
@@ -123,7 +106,12 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
         let mut new_max_gen = 0u64;
         // SAFETY: reads gen swap table and `new_max_gen` from `plan`.
         unsafe {
-            sift_f2b_hook_handoff_plan_swaps(plan, &mut swaps_ptr, &mut nswaps, &mut new_max_gen);
+            sift_f2b_hook_handoff_plan_swaps(
+                plan.cast(),
+                &mut swaps_ptr,
+                &mut nswaps,
+                &mut new_max_gen,
+            );
         }
         let swaps = if nswaps > 0 && !swaps_ptr.is_null() {
             // SAFETY: `swaps_ptr` has `nswaps` elements.
@@ -160,18 +148,14 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
             return Ok(());
         }
         let mut ph = CSiftEntRoutePartsHdr::default();
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads `SiftEntRoutePartsHdr`.
-            unsafe {
-                sift_f2b_hook_bytes_read(
-                    old_sec,
-                    base_len,
-                    size_of::<CSiftEntRoutePartsHdr>() as u64,
-                    &raw mut ph as *mut c_void,
-                    eb,
-                )
-            }
-        })?;
+        unsafe {
+            super::read_section_into(
+                old_sec,
+                base_len,
+                size_of::<CSiftEntRoutePartsHdr>() as u64,
+                &raw mut ph as *mut c_void,
+            )
+        }?;
         let gens_off = base_len + size_of::<CSiftEntRoutePartsHdr>() as u64;
         let triples_off = gens_off + u64::from(ph.nparts) * size_of::<u64>() as u64;
         let np = ph.nparts as usize;
@@ -231,54 +215,6 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
     })
 }
 
-/// Replaces `sift_f2s_handoff_rewrite_mpost`
-/// (`src/col/f2/scope/lineage_handoff_rewrite.c`).
-///
-/// # Safety
-/// All pointers must be valid.
-pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_mpost(
-    out: *mut c_void,
-    old: *const c_void,
-    plan: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: rewrites member postings layout hashes inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_handoff_rewrite_mpost_run(out, old, plan, eb) }
-        })
-    })
-}
+pub(crate) use super::handoff_rt::sift_f2b_hook_handoff_rewrite_mpost_run as sift_rs_f2b_handoff_rewrite_mpost;
 
-/// Replaces `sift_f2s_handoff_build_object`
-/// (`src/col/f2/scope/lineage_handoff_rewrite.c`).
-///
-/// # Safety
-/// All pointers must be valid (`summary`, `new_hdr_out`, `need_rewrite_out` may be null).
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f2b_handoff_build_object(
-    old: *const c_void,
-    plan: *const c_void,
-    summary: *const c_void,
-    sw: *mut c_void,
-    new_hdr_out: *mut c_void,
-    need_rewrite_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: streams and rewrites sections of the scope object inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_f2b_hook_handoff_build_object_run(
-                    old,
-                    plan,
-                    summary,
-                    sw,
-                    new_hdr_out,
-                    need_rewrite_out,
-                    eb,
-                )
-            }
-        })
-    })
-}
+pub(crate) use super::handoff_rt::sift_f2b_hook_handoff_build_object_run as sift_rs_f2b_handoff_build_object;

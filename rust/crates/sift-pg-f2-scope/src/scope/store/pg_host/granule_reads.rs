@@ -23,13 +23,11 @@ pub(crate) unsafe fn sift_pg_w5a_part_read_ranges<R>(
     buf: *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 3;
-    a.p[0] = rel;
-    a.p[1] = part;
-    a.p[2] = ranges.cast_mut().cast();
-    a.p[3] = buf.cast();
-    a.i[0] = i64::from(n);
+    let mut a = F2ScopeArgs::new(
+        &[rel, part, ranges.cast_mut().cast(), buf.cast()],
+        &[3],
+        &[i64::from(n)],
+    );
     unsafe { pg_b(16, &mut a, err) }
 }
 pub(crate) unsafe fn sift_pg_w5a_part_read_nonnull_rows(
@@ -67,12 +65,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_read_vers<V>(
     out: *mut *mut V,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 5;
-    a.p[0] = rel;
-    a.p[1] = part;
-    a.p[2] = dir.cast_mut().cast();
-    a.u[1] = u64::from(g);
+    let mut a = F2ScopeArgs::new(&[rel, part, dir.cast_mut().cast()], &[5, u64::from(g)], &[]);
     let st = unsafe { pg_b(16, &mut a, err) };
     unsafe { *out = a.p[3].cast() };
     st
@@ -85,11 +78,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_read_tstride(
     n_out: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 6;
-    a.p[0] = rel;
-    a.p[1] = part;
-    a.u[1] = u64::from(g);
+    let mut a = F2ScopeArgs::new(&[rel, part], &[6, u64::from(g)], &[]);
     let st = unsafe { pg_b(16, &mut a, err) };
     unsafe {
         *out = a.p[2].cast();
@@ -105,12 +94,7 @@ pub(crate) unsafe fn sift_pg_w6a_part_read_tids(
     out: *mut *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 7;
-    a.p[0] = rel;
-    a.p[1] = part;
-    a.p[2] = dir.cast_mut();
-    a.u[1] = u64::from(g);
+    let mut a = F2ScopeArgs::new(&[rel, part, dir.cast_mut()], &[7, u64::from(g)], &[]);
     let st = unsafe { pg_b(16, &mut a, err) };
     unsafe { *out = a.p[3].cast() };
     st
@@ -122,11 +106,7 @@ pub(crate) unsafe fn sift_pg_part_dict_load(
     out: *mut *const CPartDict,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 8;
-    a.p[0] = rel;
-    a.p[1] = part;
-    a.i[0] = i64::from(leaf);
+    let mut a = F2ScopeArgs::new(&[rel, part], &[8], &[i64::from(leaf)]);
     unsafe {
         *out = ptr::null();
         let st = pg_b(16, &mut a, err);
@@ -140,11 +120,7 @@ pub(crate) unsafe fn sift_pg_w5a_tier_host_prime(
     n: i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 9;
-    a.p[0] = rel;
-    a.p[1] = parts.cast_mut().cast();
-    a.i[0] = i64::from(n);
+    let mut a = F2ScopeArgs::new(&[rel, parts.cast_mut().cast()], &[9], &[i64::from(n)]);
     unsafe { pg_b(16, &mut a, err) }
 }
 pub(crate) unsafe fn sift_pg_w4_granule_open_part(
@@ -156,14 +132,7 @@ pub(crate) unsafe fn sift_pg_w4_granule_open_part(
     v_out: *mut CGranuleView,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.p[0] = rel;
-    a.p[1] = part;
-    a.p[2] = rec.cast_mut().cast();
-    a.p[3] = gd.cast_mut().cast();
-    a.p[4] = v_out.cast();
-    a.u[1] = u64::from(data_len);
-    unsafe { pg_b(17, &mut a, err) }
+    unsafe { super::granule_op(17, 0, rel, part, rec, gd, v_out, data_len, err) }
 }
 pub(crate) unsafe fn sift_pg_granule_ints(
     v: *const CGranuleView,
@@ -172,12 +141,11 @@ pub(crate) unsafe fn sift_pg_granule_ints(
     nulls: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 2;
-    a.p[0] = v.cast_mut().cast();
-    a.p[1] = vals.cast();
-    a.p[2] = nulls.cast();
-    a.i[0] = i64::from(col);
+    let mut a = F2ScopeArgs::new(
+        &[v.cast_mut().cast(), vals.cast(), nulls.cast()],
+        &[2],
+        &[i64::from(col)],
+    );
     unsafe { pg_b(17, &mut a, err) }
 }
 pub(crate) unsafe fn sift_pg_granule_f8(
@@ -187,12 +155,11 @@ pub(crate) unsafe fn sift_pg_granule_f8(
     nulls: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 3;
-    a.p[0] = v.cast_mut().cast();
-    a.p[1] = vals.cast();
-    a.p[2] = nulls.cast();
-    a.i[0] = i64::from(col);
+    let mut a = F2ScopeArgs::new(
+        &[v.cast_mut().cast(), vals.cast(), nulls.cast()],
+        &[3],
+        &[i64::from(col)],
+    );
     unsafe { pg_b(17, &mut a, err) }
 }
 pub(crate) unsafe fn sift_pg_granule_strs(
@@ -201,11 +168,7 @@ pub(crate) unsafe fn sift_pg_granule_strs(
     out: *mut CSiftStrCell,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 4;
-    a.p[0] = v.cast_mut().cast();
-    a.p[1] = out.cast();
-    a.i[0] = i64::from(col);
+    let mut a = F2ScopeArgs::new(&[v.cast_mut().cast(), out.cast()], &[4], &[i64::from(col)]);
     unsafe { pg_b(17, &mut a, err) }
 }
 pub(crate) unsafe fn sift_pg_granule_str_codes(
@@ -217,13 +180,16 @@ pub(crate) unsafe fn sift_pg_granule_str_codes(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 5;
-    a.p[0] = v.cast_mut().cast();
-    a.p[1] = codes.cast();
-    a.p[2] = nulls.cast();
-    a.p[3] = gd_out.cast();
-    a.i[0] = i64::from(col);
+    let mut a = F2ScopeArgs::new(
+        &[
+            v.cast_mut().cast(),
+            codes.cast(),
+            nulls.cast(),
+            gd_out.cast(),
+        ],
+        &[5],
+        &[i64::from(col)],
+    );
     unsafe {
         *ok_out = false;
         let st = pg_b(17, &mut a, err);
@@ -242,13 +208,11 @@ pub(crate) unsafe fn sift_pg_mem_read_strs(
     if at.is_null() {
         return unsafe { sift_pg_granule_strs(v.cast(), leaf, cells, err) };
     }
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 6;
-    a.p[0] = v.cast_mut();
-    a.p[1] = at.cast_mut().cast();
-    a.p[2] = cells.cast();
-    a.i[0] = i64::from(leaf);
-    a.u[1] = u64::from(n);
+    let mut a = F2ScopeArgs::new(
+        &[v.cast_mut(), at.cast_mut().cast(), cells.cast()],
+        &[6, u64::from(n)],
+        &[i64::from(leaf)],
+    );
     unsafe { pg_b(17, &mut a, err) }
 }
 unsafe fn granule_point_call(
@@ -302,11 +266,11 @@ pub(crate) unsafe fn sift_pg_w4_granule_tags(
     tags: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 9;
-    a.p[0] = v.cast_mut().cast();
-    a.p[1] = tags.cast();
-    a.i[0] = i64::from(phys);
+    let mut a = F2ScopeArgs::new(
+        &[v.cast_mut().cast(), tags.cast()],
+        &[9],
+        &[i64::from(phys)],
+    );
     unsafe { pg_b(17, &mut a, err) }
 }
 pub(crate) unsafe fn sift_pg_w5a_build_col_map(
@@ -316,11 +280,7 @@ pub(crate) unsafe fn sift_pg_w5a_build_col_map(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 10;
-    a.p[0] = store.cast_mut().cast();
-    a.p[1] = rel;
-    a.p[2] = part;
+    let mut a = F2ScopeArgs::new(&[store.cast_mut().cast(), rel, part], &[10], &[]);
     let st = unsafe { pg_b(17, &mut a, err) };
     unsafe { *out = a.p[3] };
     st
@@ -333,12 +293,9 @@ pub(crate) unsafe fn sift_pg_w4_decode_keyp(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        host_try_copy(
-            || {
-                *out = crate::host::sift_f2_decode_keyp(v.cast(), phys, nr as i32);
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *out = crate::host::sift_f2_decode_keyp(v.cast(), phys, nr as i32)
+        })
     }
 }
 pub(crate) unsafe fn sift_pg_w4_path_granule_exact<E>(
@@ -350,17 +307,10 @@ pub(crate) unsafe fn sift_pg_w4_path_granule_exact<E>(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        host_try_copy(
-            || {
-                *ok_out = crate::host::sift_f2_path_granule_exact(
-                    rel,
-                    part.cast(),
-                    gdir.cast(),
-                    exc.cast(),
-                );
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *ok_out =
+                crate::host::sift_f2_path_granule_exact(rel, part.cast(), gdir.cast(), exc.cast())
+        })
     }
 }
 pub(crate) unsafe fn sift_pg_w5a_tstride_build(
@@ -372,12 +322,9 @@ pub(crate) unsafe fn sift_pg_w5a_tstride_build(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        host_try_copy(
-            || {
-                *n_out = crate::host::sift_tstride_build(time, time_null, n, st_out.cast()) as i32;
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *n_out = crate::host::sift_tstride_build(time, time_null, n, st_out.cast()) as i32
+        })
     }
 }
 pub(crate) unsafe fn sift_pg_preagg_part_open(
@@ -388,13 +335,9 @@ pub(crate) unsafe fn sift_pg_preagg_part_open(
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null();
-        host_try_copy(
-            || {
-                *out = crate::f2::preagg::api::engine_v2::sift_preagg_part_open(rel, part.cast())
-                    .cast();
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *out = crate::f2::preagg::api::engine_v2::sift_preagg_part_open(rel, part.cast()).cast()
+        })
     }
 }
 pub(crate) unsafe fn sift_pg_w4_preagg_open<S>(
@@ -408,19 +351,16 @@ pub(crate) unsafe fn sift_pg_w4_preagg_open<S>(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        host_try_copy(
-            || {
-                *ok_out = crate::host::sift_preagg_stored_open(
-                    st_p.cast(),
-                    heap,
-                    base,
-                    oid,
-                    pred,
-                    map_group_leaf,
-                );
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *ok_out = crate::host::sift_preagg_stored_open(
+                st_p.cast(),
+                heap,
+                base,
+                oid,
+                pred,
+                map_group_leaf,
+            )
+        })
     }
 }
 pub(crate) unsafe fn sift_pg_w4_preagg_ensure_ledger<S>(
@@ -429,12 +369,9 @@ pub(crate) unsafe fn sift_pg_w4_preagg_ensure_ledger<S>(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        host_try_copy(
-            || {
-                *ok_out = crate::host::sift_preagg_stored_ensure_ledger(st_p.cast());
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *ok_out = crate::host::sift_preagg_stored_ensure_ledger(st_p.cast())
+        })
     }
 }
 pub(crate) unsafe fn sift_pg_w4_preagg_stored_part<S, R>(
@@ -444,12 +381,9 @@ pub(crate) unsafe fn sift_pg_w4_preagg_stored_part<S, R>(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        host_try_copy(
-            || {
-                *out = crate::host::sift_preagg_stored_part(st_p.cast(), d.cast()).cast();
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *out = crate::host::sift_preagg_stored_part(st_p.cast(), d.cast()).cast()
+        })
     }
 }
 pub(crate) unsafe fn sift_pg_w4_preagg_gran_rec<S, R>(
@@ -460,31 +394,28 @@ pub(crate) unsafe fn sift_pg_w4_preagg_gran_rec<S, R>(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        host_try_copy(
-            || {
-                let p = st_p.cast::<crate::shared::CSiftPreaggStored>();
-                if !crate::host::sift_preagg_stored_ensure_ledger(p) {
-                    *out = ptr::null();
-                } else if !(*p).cursor.is_null() {
-                    *out = crate::f2::preagg::derived_ledger_api::dir::sift_derived_cursor_find(
-                        (*p).cursor.cast(),
-                        (&raw const (*p).ledger).cast(),
-                        part_gen,
-                        g,
-                        false,
-                    )
-                    .cast();
-                } else {
-                    *out = crate::f2::preagg::derived_ledger_api::sift_derived_granule_record(
-                        (&raw const (*p).ledger).cast(),
-                        part_gen,
-                        g,
-                    )
-                    .cast();
-                }
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            let p = st_p.cast::<crate::shared::CSiftPreaggStored>();
+            if !crate::host::sift_preagg_stored_ensure_ledger(p) {
+                *out = ptr::null();
+            } else if !(*p).cursor.is_null() {
+                *out = crate::f2::preagg::derived_ledger_api::dir::sift_derived_cursor_find(
+                    (*p).cursor.cast(),
+                    (&raw const (*p).ledger).cast(),
+                    part_gen,
+                    g,
+                    false,
+                )
+                .cast();
+            } else {
+                *out = crate::f2::preagg::derived_ledger_api::sift_derived_granule_record(
+                    (&raw const (*p).ledger).cast(),
+                    part_gen,
+                    g,
+                )
+                .cast();
+            }
+        })
     }
 }
 pub(crate) unsafe fn sift_pg_w4_preagg_open_part_sec<P>(
@@ -495,26 +426,18 @@ pub(crate) unsafe fn sift_pg_w4_preagg_open_part_sec<P>(
     pp_out: *mut *mut P,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::default();
-    a.u[0] = 11;
-    a.p[0] = index;
-    let st = unsafe { pg_b(17, &mut a, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    let mut a = F2ScopeArgs::new(&[index], &[11], &[]);
+    crate::try_status!(unsafe { pg_b(17, &mut a, err) });
     let pid = a.u[1] as u32;
     unsafe {
-        host_try_copy(
-            || {
-                let ppart = crate::host::sift_part_open_desc(index, d.cast(), pid);
-                *ppart_out = ppart.cast();
-                *pp_out = crate::f2::preagg::api::engine_v2::sift_preagg_part_open_section(
-                    index, ppart, sec_tag,
-                )
-                .cast();
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            let ppart = crate::host::sift_part_open_desc(index, d.cast(), pid);
+            *ppart_out = ppart.cast();
+            *pp_out = crate::f2::preagg::api::engine_v2::sift_preagg_part_open_section(
+                index, ppart, sec_tag,
+            )
+            .cast();
+        })
     }
 }
 pub(crate) unsafe fn sift_pg_w4_preagg_gran_read<P, G>(
@@ -526,18 +449,15 @@ pub(crate) unsafe fn sift_pg_w4_preagg_gran_read<P, G>(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        host_try_copy(
-            || {
-                crate::f2::preagg::api::engine_v2::sift_preagg_gran_read(
-                    index,
-                    pp.cast(),
-                    cube,
-                    g,
-                    out.cast(),
-                );
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            crate::f2::preagg::api::engine_v2::sift_preagg_gran_read(
+                index,
+                pp.cast(),
+                cube,
+                g,
+                out.cast(),
+            );
+        })
     }
 }
 
@@ -553,13 +473,9 @@ pub(crate) unsafe fn sift_pg_w5a_dv_read_stream(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        host_try_copy(
-            || {
-                *out =
-                    crate::host::sift_dv_read_stream(rel, d.cast(), part_id, rows, len_out).cast();
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *out = crate::host::sift_dv_read_stream(rel, d.cast(), part_id, rows, len_out).cast()
+        })
     }
 }
 pub(crate) unsafe fn sift_pg_w5a_dv_visible_rows(
@@ -571,17 +487,14 @@ pub(crate) unsafe fn sift_pg_w5a_dv_visible_rows(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        host_try_copy(
-            || {
-                *n_out = u32::from(crate::host::sift_dv_visible_rows(
-                    dg.cast(),
-                    snap,
-                    out,
-                    cap as u16,
-                ));
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *n_out = u32::from(crate::host::sift_dv_visible_rows(
+                dg.cast(),
+                snap,
+                out,
+                cap as u16,
+            ))
+        })
     }
 }
 pub(crate) unsafe fn sift_pg_w5a_dv_stamp(
@@ -591,17 +504,14 @@ pub(crate) unsafe fn sift_pg_w5a_dv_stamp(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        host_try_copy(
-            || {
-                let st = crate::host::sift_dv_stamp(rel, blk);
-                ptr::copy_nonoverlapping(
-                    (&raw const st).cast::<u8>(),
-                    out.cast::<u8>(),
-                    core::mem::size_of::<CChainStamp>(),
-                );
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            let st = crate::host::sift_dv_stamp(rel, blk);
+            ptr::copy_nonoverlapping(
+                (&raw const st).cast::<u8>(),
+                out.cast::<u8>(),
+                core::mem::size_of::<CChainStamp>(),
+            );
+        })
     }
 }
 pub(crate) unsafe fn sift_pg_dv_refresh_dirty(
@@ -613,21 +523,18 @@ pub(crate) unsafe fn sift_pg_dv_refresh_dirty(
 ) -> SiftStatus {
     unsafe {
         *dg_out = 0;
-        host_try_copy(
-            || {
-                let _ = crate::host::sift_dv_refresh_desc(base, pd.cast());
-                if (*pd).dv_blk != super::super::INVALID_BLOCK_NUMBER {
-                    *dg_out = crate::host::sift_dv_dirty_granules(
-                        base,
-                        pd.cast(),
-                        ptr::null_mut(),
-                        ng,
-                        ptr::null_mut(),
-                    );
-                }
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            let _ = crate::host::sift_dv_refresh_desc(base, pd.cast());
+            if (*pd).dv_blk != super::super::INVALID_BLOCK_NUMBER {
+                *dg_out = crate::host::sift_dv_dirty_granules(
+                    base,
+                    pd.cast(),
+                    ptr::null_mut(),
+                    ng,
+                    ptr::null_mut(),
+                );
+            }
+        })
     }
 }
 pub(crate) unsafe fn sift_pg_w6a_dv_stream_len(
@@ -641,12 +548,9 @@ pub(crate) unsafe fn sift_pg_w6a_dv_stream_len(
             *len_out = 0;
             return SiftStatus::Ok;
         }
-        host_try_copy(
-            || {
-                *len_out = crate::host::sift_dv_stream_len(rel, dv_blk);
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *len_out = crate::host::sift_dv_stream_len(rel, dv_blk)
+        })
     }
 }
 pub(crate) unsafe fn sift_pg_w5a_pending_dead_head(
@@ -659,12 +563,9 @@ pub(crate) unsafe fn sift_pg_w5a_pending_dead_head(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        host_try_copy(
-            || {
-                *out = crate::host::sift_f2_pending_dead_head(rel, part_id, head, snap, n_out);
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *out = crate::host::sift_f2_pending_dead_head(rel, part_id, head, snap, n_out)
+        })
     }
 }
 pub(crate) unsafe fn sift_pg_w5a_pdel_idx_chain(
@@ -674,12 +575,9 @@ pub(crate) unsafe fn sift_pg_w5a_pdel_idx_chain(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        host_try_copy(
-            || {
-                *out = crate::host::sift_pdel_idx_chain(dead, ndead, ptr::null_mut()).cast();
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *out = crate::host::sift_pdel_idx_chain(dead, ndead, ptr::null_mut()).cast()
+        })
     }
 }
 pub(crate) unsafe fn sift_pg_w5b_pdel_idx_build(
@@ -689,12 +587,9 @@ pub(crate) unsafe fn sift_pg_w5b_pdel_idx_build(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        host_try_copy(
-            || {
-                *out = crate::host::sift_pdel_idx_build(tids, n).cast();
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *out = crate::host::sift_pdel_idx_build(tids, n).cast()
+        })
     }
 }
 pub(crate) unsafe fn sift_pg_w5a_pend_del_stamp(
@@ -705,16 +600,13 @@ pub(crate) unsafe fn sift_pg_w5a_pend_del_stamp(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        host_try_copy(
-            || {
-                let st = crate::host::sift_pend_del_stamp(rel, part_id, head, 0);
-                ptr::copy_nonoverlapping(
-                    (&raw const st).cast::<u8>(),
-                    out.cast::<u8>(),
-                    core::mem::size_of::<CChainStamp>(),
-                );
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            let st = crate::host::sift_pend_del_stamp(rel, part_id, head, 0);
+            ptr::copy_nonoverlapping(
+                (&raw const st).cast::<u8>(),
+                out.cast::<u8>(),
+                core::mem::size_of::<CChainStamp>(),
+            );
+        })
     }
 }

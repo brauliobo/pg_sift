@@ -87,7 +87,7 @@ use crate::f2::cube::ent_month::set_slot_dim_slot;
 ///
 /// # Safety
 /// `a` may be null or point to a valid `SiftEntityMonthAccC`.
-pub(crate) unsafe extern "C" fn sift_em_live(a: *const SiftEntityMonthAccC) -> bool {
+pub(crate) unsafe fn sift_em_live(a: *const SiftEntityMonthAccC) -> bool {
     if a.is_null() {
         return false;
     }
@@ -793,7 +793,7 @@ pub unsafe fn sift_rs_f2a_em_fold_rows(
     let mut has_rows = false;
     let mut has_cube = false;
     // SAFETY: checks `src->rows`.
-    unsafe { sift_f2a_gran_source_caps(src, &mut has_rows, &mut has_cube) };
+    unsafe { sift_f2a_gran_source_caps(src.cast(), &mut has_rows, &mut has_cube) };
     if !has_rows {
         // SAFETY: drops accumulator when source cannot supply rows.
         return unsafe { sift_f2a_em_drop(a, err) };

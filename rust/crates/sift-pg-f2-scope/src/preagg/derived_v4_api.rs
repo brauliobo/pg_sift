@@ -40,7 +40,6 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use crate::c_host::{sift_host_colz_available, sift_host_free};
 use crate::host::host_alloc_bytes;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::derived_abi::{DerivedBranchEntry, GRANULE_DIR_LEVELS, SiftDerivedLedger};
 use super::derived_io::{sift_rs_derived_v4_dir_write_cow, sift_rs_derived_v4_dir_write_stream};
@@ -140,7 +139,7 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
         let sort_ctx = unsafe { (*out_p).sort };
         // SAFETY: invokes streaming V4 writer via `pg_rs_call`.
         unsafe {
-            pg_rs_call(index, |eb| {
+            crate::pg_result(index, || {
                 sift_rs_derived_v4_dir_write_stream(
                     &host,
                     ledger,
@@ -151,7 +150,6 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
                     blocks,
                     nblocks,
                     &mut root,
-                    eb,
                 )
             });
         }
@@ -212,7 +210,7 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
 
     // SAFETY: invokes CoW V4 writer via `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
+        crate::pg_result(index, || {
             sift_rs_derived_v4_dir_write_cow(
                 &host,
                 ledger,
@@ -235,7 +233,6 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
                 nblocks,
                 &mut reused,
                 &mut root,
-                eb,
             )
         });
         if !root_branches.is_null() {

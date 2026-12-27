@@ -43,9 +43,9 @@ use super::abi::{
 use super::core_bridge::{dim_sets_prepare, sort_dedup_key_idx};
 use super::pg_leaf::{
     child_next, child_rescan, css_meta, datum_copy, f2s_pg_datum_op, f2s_pg_derived_init,
-    f2s_pg_plan_op, init_and_eval_expr, list_int_pair, list_len, list_nth, list_str, pg_alloc,
-    scope_dict_find, scope_dict_text, scope_key_cube, scope_view, scope_window_cube,
-    scube_distinct, scube_flatten_leaves, scube_free, scube_merge, slot_col, type_ops,
+    init_and_eval_expr, list_int_pair, list_len, list_nth, list_str, pg_alloc, scope_dict_find,
+    scope_dict_text, scope_key_cube, scope_view, scope_window_cube, scube_distinct,
+    scube_flatten_leaves, scube_free, scube_merge, slot_col, type_ops,
 };
 use super::time_member::dist_check;
 
@@ -112,36 +112,9 @@ unsafe fn prepare_one_dim_join(
     let mut out_byval = vec![false; n_out];
 
     if is_ext {
-        let mut natts_oid = 0u32;
-        let st = unsafe {
-            f2s_pg_plan_op(
-                2,
-                dps,
-                if n_out > 0 {
-                    out_len.as_mut_ptr().cast()
-                } else {
-                    ptr::null_mut()
-                },
-                if n_out > 0 {
-                    out_byval.as_mut_ptr().cast()
-                } else {
-                    ptr::null_mut()
-                },
-                1,
-                n_out as i32,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut natts_oid,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                err,
-            )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
-        if (natts_oid as usize) < 1 + n_out + n_flt {
+        let natts =
+            unsafe { super::pg_leaf::output_attrs(dps, 1, &mut out_len, &mut out_byval, err) }?;
+        if (natts as usize) < 1 + n_out + n_flt {
             return Ok(0);
         }
         if retry_active {

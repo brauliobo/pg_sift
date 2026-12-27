@@ -133,7 +133,7 @@ pub(crate) unsafe fn bld_spec(v: &SiftBuildViewC) -> SiftBuildSpecSnapC {
     let mut sp = MaybeUninit::<SiftBuildSpecSnapC>::zeroed();
     // SAFETY: `v.spec_ptr` points to a valid `SiftScopeBuildSpec`.
     unsafe {
-        sift_f2a_bld_spec_snap(v.spec_ptr, sp.as_mut_ptr());
+        sift_f2a_bld_spec_snap(v.spec_ptr.cast(), sp.as_mut_ptr());
         sp.assume_init()
     }
 }
@@ -185,7 +185,7 @@ pub(crate) unsafe fn sbld_hard_cap(
     let mut env_budget = 0usize;
     let mut env_soft = 0usize;
     // SAFETY: reads envelope budget/soft_limit.
-    if !unsafe { sift_f2a_bld_env_info(b, &mut env_used, &mut env_budget, &mut env_soft) } {
+    if !unsafe { sift_f2a_bld_env_info(b.cast(), &mut env_used, &mut env_budget, &mut env_soft) } {
         return budget;
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -456,13 +456,7 @@ unsafe fn spill_head_read(
     let mut len = 0u8;
     // SAFETY: reads 1-byte header length.
     crate::try_status!(unsafe {
-        sift_rs_f2a_scpool_read(
-            pool.cast::<c_void>(),
-            pos,
-            1,
-            ptr::from_mut(&mut len).cast::<c_void>(),
-            err,
-        )
+        sift_rs_f2a_scpool_read(pool, pos, 1, ptr::from_mut(&mut len).cast::<c_void>(), err)
     });
     if usize::from(len) > SPILL_HEAD_BYTES {
         return set_err(
@@ -475,7 +469,7 @@ unsafe fn spill_head_read(
     // SAFETY: reads `len` header bytes.
     crate::try_status!(unsafe {
         sift_rs_f2a_scpool_read(
-            pool.cast::<c_void>(),
+            pool,
             pos + 1,
             u64::from(len),
             buf.as_mut_ptr().cast::<c_void>(),
@@ -535,7 +529,7 @@ unsafe fn unspill_months(
     // SAFETY: reads directory.
     crate::try_status!(unsafe {
         sift_rs_f2a_scpool_read(
-            v.spills.cast::<c_void>(),
+            v.spills,
             pos,
             dir_bytes,
             dir.as_mut_ptr().cast::<c_void>(),
@@ -547,7 +541,7 @@ unsafe fn unspill_months(
         // SAFETY: reads spill payload bytes from `v.spills` at `pos`.
         unsafe {
             sift_rs_f2a_scpool_read(
-                v.spills.cast::<c_void>(),
+                v.spills,
                 pos,
                 dst.len() as u64,
                 dst.as_mut_ptr().cast::<c_void>(),

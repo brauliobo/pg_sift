@@ -1,6 +1,7 @@
 //! Pure-Rust COW reader/writer, repack, link, and `ctree_open` orchestration
 //! (replaces 100% of `src/host_pg/f2_scope_pg_cow.c` / `f2b_pg_hooks3.c`).
 
+use crate::scope::store::Phase;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
@@ -28,8 +29,7 @@ use super::pg_leaf::{
     sift_pg_mcxt_create, sift_pg_mcxt_switch, sift_pg_part_header_blk, sift_pg_part_open,
     sift_pg_part_open_desc, sift_pg_part_read_sec, sift_pg_part_read_sec_bytes,
     sift_pg_part_section, sift_pg_part_set_read_page_if_unset, sift_pg_part_write_cost,
-    sift_pg_part_write_one, sift_pg_phase_visit_cow, sift_pg_seg_corrupt,
-    sift_pg_uncommitted_track_part,
+    sift_pg_part_write_one, sift_pg_seg_corrupt, sift_pg_uncommitted_track_part,
 };
 use super::scan_storage::sift_rs_f2b_write_sections;
 use super::{
@@ -49,10 +49,7 @@ pub(crate) unsafe fn enter_mcxt(
     let mut cx: *mut c_void = ptr::null_mut();
     // SAFETY: creates a child MemoryContext under CurrentMemoryContext and switches to it.
     let cur = unsafe { sift_host_current_mcxt() };
-    let st = unsafe { sift_pg_mcxt_create(cur.cast(), name, small, &mut cx, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    crate::check_status(unsafe { sift_pg_mcxt_create(cur.cast(), name, small, &mut cx, err) })?;
     // SAFETY: switches into `cx`.
     let prev = unsafe { sift_pg_mcxt_switch(cx) };
     Ok((cx, prev))
@@ -134,7 +131,7 @@ unsafe fn cow_span_part(
 pub(crate) unsafe fn sift_f2b_hook_cow_open_raw(
     rel: *mut c_void,
     root: *const c_void,
-    data_sec: *const c_void,
+    data_sec: *const CSiftSecDirEntry,
     root_gen_out: *mut u64,
     root_blk_out: *mut u32,
     data_len_out: *mut u64,
@@ -174,7 +171,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_open_raw(
     unsafe {
         *root_gen_out = root_gen;
         *root_blk_out = sift_pg_part_header_blk(root);
-        *data_len_out = (*data_sec.cast::<CSiftSecDirEntry>()).len;
+        *data_len_out = (*data_sec).len;
         *sec_len_out = sec_len;
         *raw_out = ptr_c.cast::<u8>();
     }
@@ -182,18 +179,15 @@ pub(crate) unsafe fn sift_f2b_hook_cow_open_raw(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cow_reader_read(
-    r_ptr: *mut c_void,
+    r_ptr: *mut CScopeChunkReader,
     mut off: u64,
     mut len: u64,
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visits and reads `CScopeChunkReader`.
-    unsafe {
-        sift_pg_phase_visit_cow(0);
-        sift_pg_phase_visit_cow(1);
-    }
-    let r = unsafe { &mut *r_ptr.cast::<CScopeChunkReader>() };
+    Phase::SpanIndex.visit();
+    Phase::ScopeCowRead.visit();
+    let r = unsafe { &mut *r_ptr };
     let dir = unsafe { &*r.cow };
     // SAFETY: `CScopeCowSpan` array immediately follows `CScopeCowDir` header.
     let spans =
@@ -224,7 +218,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_reader_read(
         if off < s.off {
             let n = len.min(s.off - off);
             // SAFETY: reads inline payload from root part.
-            let st = unsafe {
+            crate::try_status!(unsafe {
                 sift_pg_part_read_sec_bytes(
                     r.rel,
                     r.part,
@@ -234,10 +228,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_reader_read(
                     to.cast(),
                     err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            });
             off += n;
             len -= n;
             to = unsafe { to.add(n as usize) };
@@ -252,7 +243,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_reader_read(
                 Ok(sc) => sc,
                 Err(st) => return st,
             };
-            let st = unsafe {
+            crate::try_status!(unsafe {
                 sift_pg_part_read_sec_bytes(
                     r.rel,
                     part,
@@ -262,10 +253,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_reader_read(
                     to.cast(),
                     err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            });
             off += n;
             len -= n;
             to = unsafe { to.add(n as usize) };
@@ -289,20 +277,20 @@ pub(crate) unsafe fn sift_f2b_hook_cow_reader_read(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cow_plan_read_packed(
-    packed: *const c_void,
+    packed: *const SiftScopeWriteC,
     off: u64,
     len: u64,
     dst: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `packed` is a valid `SiftScopeWriteC` with non-null `read` callback.
-    let w = unsafe { &*packed.cast::<SiftScopeWriteC>() };
+    let w = unsafe { &*packed };
     // SAFETY: invokes `w.read(w.arg, off, len, dst)` inside `SIFT_HOST_TRY`.
     unsafe { sift_pg_call_sec_read_raw(w.read, w.arg, off, len, dst.cast(), err) }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cow_same_payload(
-    old_ptr: *mut c_void,
+    old_ptr: *mut CScopeChunkReader,
     s_ptr: *const CScopeCowSpan,
     packed: *const c_void,
     packed_off: u64,
@@ -311,7 +299,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_same_payload(
 ) -> SiftStatus {
     // SAFETY: `same_out` is writable.
     unsafe { *same_out = true };
-    let old = unsafe { &mut *old_ptr.cast::<CScopeChunkReader>() };
+    let old = unsafe { &mut *old_ptr };
     let s = unsafe { &*s_ptr };
     let rel = old.rel;
     let part = match unsafe { cow_span_part(old, s, err) } {
@@ -327,7 +315,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_same_payload(
     let mut off = 0u64;
     while off < s.len {
         let n = (s.len - off).min(BLCKSZ as u64);
-        let st = unsafe {
+        crate::try_status!(unsafe {
             sift_pg_part_read_sec_bytes(
                 rel,
                 part,
@@ -337,16 +325,16 @@ pub(crate) unsafe fn sift_f2b_hook_cow_same_payload(
                 a.as_mut_ptr().cast(),
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let st2 = unsafe {
-            sift_f2b_hook_cow_plan_read_packed(packed, packed_off + off, n, b.as_mut_ptr(), err)
-        };
-        if st2 != SiftStatus::Ok {
-            return st2;
-        }
+        });
+        crate::try_status!(unsafe {
+            sift_f2b_hook_cow_plan_read_packed(
+                packed.cast(),
+                packed_off + off,
+                n,
+                b.as_mut_ptr(),
+                err,
+            )
+        });
         if a[..n as usize] != b[..n as usize] {
             unsafe { *same_out = false };
             break;
@@ -405,7 +393,9 @@ unsafe fn read_batch_into(
         let take = len.min(s.len - in_span);
         let st = if s.part_gen == 0 {
             // SAFETY: reads packed stream range.
-            unsafe { sift_f2b_hook_cow_plan_read_packed(b.packed, s.off + in_span, take, to, err) }
+            unsafe {
+                sift_f2b_hook_cow_plan_read_packed(b.packed.cast(), s.off + in_span, take, to, err)
+            }
         } else {
             // SAFETY: `b.parts` covers `s.part_slot`.
             let slot = unsafe { &mut *b.parts.add(s.part_slot as usize) };
@@ -470,10 +460,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
 ) -> SiftStatus {
     let mut part_gen = 0u64;
     // SAFETY: allocates next generation id.
-    let st = unsafe { sift_pg_manifest_new_gen(rel, 1, &mut part_gen, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_pg_manifest_new_gen(rel, 1, &mut part_gen, err) });
     let mut input = CowBatchIn {
         packed,
         rel,
@@ -492,17 +479,16 @@ pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
     ) = if maxalign(len) <= room {
         inline_buf.resize(len as usize, 0);
         // SAFETY: fills `inline_buf` via `read_batch_into` without longjmp.
-        let st_r = unsafe { read_batch_into(&mut input, 0, len, inline_buf.as_mut_ptr(), err) };
-        if st_r != SiftStatus::Ok {
-            return st_r;
-        }
+        crate::try_status!(unsafe {
+            read_batch_into(&mut input, 0, len, inline_buf.as_mut_ptr(), err)
+        });
         (inline_buf.as_ptr().cast(), None)
     } else {
         (ptr::null(), Some(cow_read_batch_cb))
     };
     let mut desc: CSiftPartDesc = unsafe { core::mem::zeroed() };
     // SAFETY: writes one COW batch part via thin leaf primitive.
-    let st = unsafe {
+    crate::try_status!(unsafe {
         sift_pg_part_write_one(
             rel,
             part_gen,
@@ -515,15 +501,11 @@ pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
             (&raw mut desc).cast(),
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     // SAFETY: tracks uncommitted part and updates maintenance/test counters.
-    let st = unsafe { sift_pg_uncommitted_track_part(build, (&raw const desc).cast(), 0, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe {
+        sift_pg_uncommitted_track_part(build, (&raw const desc).cast(), 0, err)
+    });
     unsafe {
         sift_pg_maint_objects(desc.nbytes);
         sift_pg_chunk_stats_add(7, desc.nbytes);
@@ -679,7 +661,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
                                     2,
                                     new_gen,
                                     nrows,
-                                    root,
+                                    root.cast(),
                                     &mut sref,
                                     err,
                                 )
@@ -707,16 +689,10 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut p1: *mut c_void = ptr::null_mut();
-    let st = unsafe { sift_pg_part_open_desc(rel, root, 0, &mut p1, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_pg_part_open_desc(rel, root, 0, &mut p1, err) });
     let mut dj = CScopeDeltaJournalHdr::default();
     let mut is_dj = false;
-    let st = unsafe { sift_rs_f2b_dj_read_hdr(rel, p1, &mut dj, &mut is_dj, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_rs_f2b_dj_read_hdr(rel, p1, &mut dj, &mut is_dj, err) });
     let frozen = unsafe { sift_pg_frozen_fxid() };
     if is_dj {
         let mut base_rec: SiftDerivedRecord = unsafe { core::mem::zeroed() };
@@ -730,19 +706,15 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
         base_rec.part.col_delta_blk = INVALID_BLOCK_NUMBER;
         base_rec.part.min_xid = frozen;
         base_rec.part.max_xid = frozen;
-        let st = unsafe { sift_pg_derived_append(build, (&raw const base_rec).cast(), err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let st = unsafe {
+        crate::try_status!(unsafe {
+            sift_pg_derived_append(build, (&raw const base_rec).cast(), err)
+        });
+        crate::try_status!(unsafe {
             sift_pg_part_open(rel, dj.base_header_blk, dj.base_part_gen, 0, &mut p1, err)
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        });
     }
     let mut d1: *const CScopeCowDir = ptr::null();
-    let st = unsafe {
+    crate::try_status!(unsafe {
         sift_rs_f2b_cow_open(
             rel,
             p1,
@@ -750,18 +722,12 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
             &mut d1,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     let mut d2: *const CScopeCowDir = ptr::null();
     if !staging.is_null() {
         let mut p2: *mut c_void = ptr::null_mut();
-        let st = unsafe { sift_pg_part_open_desc(rel, staging, 0, &mut p2, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let st = unsafe {
+        crate::try_status!(unsafe { sift_pg_part_open_desc(rel, staging, 0, &mut p2, err) });
+        crate::try_status!(unsafe {
             sift_rs_f2b_cow_open(
                 rel,
                 p2,
@@ -769,10 +735,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
                 &mut d2,
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        });
     }
     let mut all_spans: Vec<CScopeCowSpan> = Vec::new();
     if !d1.is_null() {
@@ -804,10 +767,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
         rec.part.col_delta_blk = INVALID_BLOCK_NUMBER;
         rec.part.min_xid = frozen;
         rec.part.max_xid = frozen;
-        let st = unsafe { sift_pg_derived_append(build, (&raw const rec).cast(), err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { sift_pg_derived_append(build, (&raw const rec).cast(), err) });
     }
     SiftStatus::Ok
 }
@@ -859,13 +819,13 @@ pub(crate) unsafe fn sift_f2b_hook_cow_root_open_dir(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn sift_f2b_hook_cow_root_close_cx(cx: *mut c_void, prev: *mut c_void) {
+pub(crate) unsafe fn sift_f2b_hook_cow_root_close_cx(cx: *mut HostMemCtx, prev: *mut c_void) {
     if !prev.is_null() {
         let _ = unsafe { sift_pg_mcxt_switch(prev) };
     }
     if !cx.is_null() {
         let mut eb = SiftErrBuf::zeroed();
-        let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast::<HostMemCtx>(), &mut eb) };
+        let _ = unsafe { sift_host_pg_mcxt_delete(cx, &mut eb) };
     }
 }
 
@@ -876,7 +836,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_stats_add(kind: u32) {
 }
 
 pub(crate) unsafe fn sift_f2b_phase_visit_cow_span_index() {
-    unsafe { sift_pg_phase_visit_cow(0) };
+    Phase::SpanIndex.visit();
 }
 
 pub(crate) use super::ctree_open_rt::{

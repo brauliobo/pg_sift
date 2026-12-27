@@ -374,10 +374,7 @@ pub(crate) unsafe fn lz4_wrap_read_ex_inner(
         // SAFETY: `is_sparse` is valid.
         unsafe { *is_sparse = alg == 3 };
     }
-    let st = require_lz4(err);
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(require_lz4(err))?;
     let mut rlen_bytes = [0u8; 4];
     // SAFETY: `len >= 5`.
     unsafe { ptr::copy_nonoverlapping(bytes.add(1).cast::<u8>(), rlen_bytes.as_mut_ptr(), 4) };

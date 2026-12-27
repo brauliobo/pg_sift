@@ -1,4 +1,5 @@
 use super::*;
+use crate::scope::store::Phase;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_par_worker_exit_cb() {
@@ -320,7 +321,7 @@ pub(super) unsafe fn pool_end(par: &mut CF2ScopePar) {
 }
 
 /// Replaces `sift_f2s_par_end` (`src/col/f2/scope/build_par.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_par_end(par: *mut CF2ScopePar) {
+pub(crate) unsafe fn sift_f2s_par_end(par: *mut CF2ScopePar) {
     if !par.is_null() && !unsafe { (*par).pool }.is_null() {
         unsafe { pool_end(&mut *par) };
     }
@@ -414,7 +415,7 @@ unsafe extern "C" fn finish_ranges_cb(job: *const SiftScopeMergeJobC, arg: *mut 
     let ldr = arg.cast::<CParLeader>();
     let sh = unsafe { (*ldr).shared.cast::<ParShared>() };
     unsafe {
-        sift_pg_w6b_phase_visit(12);
+        Phase::FinishRanges.visit();
         sift_scope_par_merge_worker(
             job.cast_mut(),
             &mut (*sh).merge_plan,
@@ -431,7 +432,7 @@ unsafe extern "C" fn finish_ranges_cb(job: *const SiftScopeMergeJobC, arg: *mut 
 }
 
 /// Replaces `sift_f2s_par_build` (`src/col/f2/scope/build_par.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_par_build(
+pub(crate) unsafe fn sift_f2s_par_build(
     par_ptr: *mut CF2ScopePar,
     cfg_ptr: *const CScopeCfgFull,
     excl_leaf: i32,
@@ -533,7 +534,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_par_build(
     let aborted = unsafe { sift_pg_w6a_maint_step_lock_waiter() };
     if !aborted {
         unsafe {
-            sift_pg_w6b_phase_visit(13);
+            Phase::CollectObjects.visit();
             sift_pg_w6b_par_barrier_lead((*pool).phase.as_mut_ptr().cast(), ev);
             if sh.report_progress {
                 sift_pg_w6b_progress_phase(SIFT_F2_PHASE_SCOPE);

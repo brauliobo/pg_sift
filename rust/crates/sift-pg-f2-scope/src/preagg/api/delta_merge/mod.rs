@@ -481,7 +481,7 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
                 rel: (*gran).rel,
                 gran,
             };
-            pg_rs_call((*gran).rel, |eb| {
+            crate::pg_result((*gran).rel, || {
                 sift_rs_preagg_v2_subtract_exec(
                     cd,
                     work,
@@ -503,7 +503,6 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
                     Some(sift_preagg_pfree_cb),
                     (&raw mut io).cast(),
                     &mut ok,
-                    eb,
                 )
             });
             if ok {
@@ -592,10 +591,8 @@ pub unsafe extern "C" fn sift_preagg_v2_repatch(
             );
         }
         let mut ok = false;
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_preagg_v2_repatch_exec(
-                cd, work, ncells, &rv, m, values, isnull, nrows, &mut ok, eb,
-            )
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_preagg_v2_repatch_exec(cd, work, ncells, &rv, m, values, isnull, nrows, &mut ok)
         });
         if ok && ncells > 0 {
             ptr::copy_nonoverlapping(
@@ -799,7 +796,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
                 };
                 let mut nlive = 0u32;
                 let mut ok = false;
-                pg_rs_call(index, |eb| {
+                crate::pg_result(index, || {
                     sift_rs_preagg_pack_subtracted_cells(
                         cd.add(k),
                         (*grans.add(k)).cells.cast(),
@@ -811,7 +808,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
                         &mut dist_buf,
                         &mut nlive,
                         &mut ok,
-                        eb,
                     )
                 });
                 if !ok {

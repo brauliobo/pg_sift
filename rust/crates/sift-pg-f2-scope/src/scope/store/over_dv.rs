@@ -3,7 +3,6 @@
 //! - `src/col/f2/scope/over_dv.c`
 
 use core::ffi::c_void;
-use core::mem::MaybeUninit;
 use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -15,8 +14,8 @@ use super::host_pfree;
 use super::hot_cache::CSiftScopeNeedMask;
 use super::misc_utils::{sift_scope_xs, xs_on};
 use super::over_core::{
-    CSiftF2sSink, sift_f2b_hook_scube_free, sift_rs_f2b_rowset_sink, sift_rs_f2b_sink_one,
-    sift_rs_f2b_sink_reset, span_empty, span_month, span_union,
+    CSiftF2sSink, sift_f2b_hook_scube_free, sift_rs_f2b_rowset_sink, span_empty, span_month,
+    span_union,
 };
 use crate::ffi_guard;
 
@@ -41,8 +40,8 @@ use super::query_rt::{
     sift_f2b_hook_gone_materialize_begin, sift_f2b_hook_gone_materialize_end,
     sift_f2b_hook_gone_materialize_gran, sift_f2b_hook_gone_meta_key_months,
     sift_f2b_hook_gone_rowset, sift_f2b_hook_gone_set_span, sift_f2b_hook_gone_slot_granules,
-    sift_f2b_hook_gone_state, sift_f2b_hook_parts_cfg, sift_f2b_hook_parts_slot_ptr,
-    sift_f2b_hook_slot_dirty_run, sift_pg_over_dv_delta_sink as sift_f2b_hook_dv_delta_sink,
+    sift_f2b_hook_gone_state, sift_f2b_hook_parts_slot_ptr,
+    sift_pg_over_dv_delta_sink as sift_f2b_hook_dv_delta_sink,
     sift_pg_over_granule_gone as sift_f2b_hook_granule_gone,
     sift_pg_over_prime_slots as sift_f2b_hook_gone_prime_batch,
 };
@@ -56,7 +55,7 @@ pub(crate) use super::query_rt::{sift_f2b_hook_sc_parts, sift_f2b_hook_scube_row
 /// `e` and `out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_dv_entry_rows(e: *const c_void, out: *mut c_void) {
     // SAFETY: copies slice pointers from `SiftDvDeltaEntry` to `SiftScopeRows`.
-    unsafe { sift_f2b_hook_dv_entry_rows(e, out) };
+    unsafe { sift_f2b_hook_dv_entry_rows(e.cast(), out.cast()) };
 }
 
 /// Replaces `sift_f2s_decode_dv_granules` (`src/col/f2/scope/over_dv_delta.c`).
@@ -72,77 +71,80 @@ pub unsafe fn sift_rs_f2b_decode_dv_granules(
     prefix: *const c_void,
     total: u32,
     out: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut ndirty = 0i32;
-        let mut prefix_nsel = 0u32;
-        let mut prefix_sel: *const u64 = ptr::null();
-        // SAFETY: reads DV dirty count and prefix selected array.
-        unsafe {
-            sift_f2b_hook_dv_info(dv, prefix, &mut ndirty, &mut prefix_nsel, &mut prefix_sel)
-        };
-        let prefix_slice = if prefix_sel.is_null() || prefix_nsel == 0 {
+) -> Result<(), sift_host::SiftError> {
+    let mut ndirty = 0i32;
+    let mut prefix_nsel = 0u32;
+    let mut prefix_sel: *const u64 = ptr::null();
+    // SAFETY: reads DV dirty count and prefix selected array.
+    unsafe {
+        sift_f2b_hook_dv_info(
+            dv.cast(),
+            prefix.cast(),
+            &mut ndirty,
+            &mut prefix_nsel,
+            &mut prefix_sel,
+        )
+    };
+    let prefix_slice = if prefix_sel.is_null() || prefix_nsel == 0 {
+        &[][..]
+    } else {
+        // SAFETY: `prefix_sel` spans `prefix_nsel` sorted keys.
+        unsafe { slice::from_raw_parts(prefix_sel, prefix_nsel as usize) }
+    };
+    let cap = (total as usize).min(8192);
+    let mut missing: Vec<u16> = Vec::with_capacity(cap);
+    let mut matches: Vec<i32> = Vec::with_capacity(cap);
+    let mut p_sel = 0usize;
+    let mut p_dec = 0u32;
+    for d in 0..ndirty {
+        // SAFETY: `d < ndirty`.
+        let g = unsafe { sift_f2b_hook_dv_gran_id(dv.cast(), d) };
+        let mut rows_ptr: *const u16 = ptr::null();
+        let mut ng = 0u32;
+        crate::guard::host_try(|eb| {
+            // SAFETY: fetches gone row ordinals for granule `g`.
+            unsafe { sift_f2b_hook_granule_gone(p, s, g, &mut rows_ptr, &mut ng, eb) }
+        })?;
+        let row_slice = if rows_ptr.is_null() || ng == 0 {
             &[][..]
         } else {
-            // SAFETY: `prefix_sel` spans `prefix_nsel` sorted keys.
-            unsafe { slice::from_raw_parts(prefix_sel, prefix_nsel as usize) }
+            // SAFETY: `rows_ptr` spans `ng` row ordinals.
+            unsafe { slice::from_raw_parts(rows_ptr, ng as usize) }
         };
-        let cap = (total as usize).min(8192);
-        let mut missing: Vec<u16> = Vec::with_capacity(cap);
-        let mut matches: Vec<i32> = Vec::with_capacity(cap);
-        let mut p_sel = 0usize;
-        let mut p_dec = 0u32;
-        for d in 0..ndirty {
-            // SAFETY: `d < ndirty`.
-            let g = unsafe { sift_f2b_hook_dv_gran_id(dv, d) };
-            let mut rows_ptr: *const u16 = ptr::null();
-            let mut ng = 0u32;
-            crate::guard::host_try(|eb| {
-                // SAFETY: fetches gone row ordinals for granule `g`.
-                unsafe { sift_f2b_hook_granule_gone(p, s, g, &mut rows_ptr, &mut ng, eb) }
-            })?;
-            let row_slice = if rows_ptr.is_null() || ng == 0 {
-                &[][..]
-            } else {
-                // SAFETY: `rows_ptr` spans `ng` row ordinals.
-                unsafe { slice::from_raw_parts(rows_ptr, ng as usize) }
-            };
-            dv_match_prefix_granule(
-                g,
-                row_slice,
-                prefix_slice,
-                &mut p_sel,
-                &mut p_dec,
-                &mut matches,
-                &mut missing,
-            );
-            if !missing.is_empty() && xs_on() {
-                // SAFETY: stats increment.
-                unsafe { (*sift_scope_xs.as_ptr()).dv_rows_decoded += missing.len() as u64 };
-            }
-            crate::guard::host_try(|eb| {
-                // SAFETY: decodes missing rows and appends into `out`.
-                unsafe {
-                    sift_f2b_hook_dv_apply_granule(
-                        p,
-                        s,
-                        g,
-                        need,
-                        prefix,
-                        rows_ptr,
-                        ng,
-                        matches.as_ptr(),
-                        missing.as_ptr(),
-                        missing.len() as u32,
-                        out,
-                        eb,
-                    )
-                }
-            })?;
+        dv_match_prefix_granule(
+            g,
+            row_slice,
+            prefix_slice,
+            &mut p_sel,
+            &mut p_dec,
+            &mut matches,
+            &mut missing,
+        );
+        if !missing.is_empty() && xs_on() {
+            // SAFETY: stats increment.
+            unsafe { (*sift_scope_xs.as_ptr()).dv_rows_decoded += missing.len() as u64 };
         }
-        Ok(())
-    })
+        crate::guard::host_try(|eb| {
+            // SAFETY: decodes missing rows and appends into `out`.
+            unsafe {
+                sift_f2b_hook_dv_apply_granule(
+                    p,
+                    s,
+                    g,
+                    need,
+                    prefix,
+                    rows_ptr,
+                    ng,
+                    matches.as_ptr(),
+                    missing.as_ptr(),
+                    missing.len() as u32,
+                    out.cast(),
+                    eb,
+                )
+            }
+        })?;
+    }
+    Ok(())
 }
 
 /* ---- 2. over_dv.c ---- */
@@ -182,13 +184,13 @@ fn gone_open(p: *mut c_void) -> Result<(), sift_host::SiftError> {
         let mut ng = 0u32;
         crate::guard::host_try(|eb| {
             // SAFETY: collects candidate dirty granules for slot `i`.
-            unsafe { sift_f2b_hook_gone_slot_granules(p, i, mask, &mut g_arr, &mut ng, eb) }
+            unsafe { sift_f2b_hook_gone_slot_granules(p, i, mask.cast(), &mut g_arr, &mut ng, eb) }
         })?;
         if ng == 0 {
             continue;
         }
         // SAFETY: gets `&p->s[i]`.
-        let slot_ptr = unsafe { sift_f2b_hook_parts_slot_ptr(p, i) };
+        let slot_ptr = unsafe { sift_f2b_hook_parts_slot_ptr(p.cast(), i) };
         for k in 0..(ng as usize) {
             // SAFETY: `k < ng`.
             let g = unsafe { *g_arr.add(k) };
@@ -297,7 +299,7 @@ fn read_gone_state(p: *const c_void) -> GoneState {
     // SAFETY: reads `p` gone state fields without throwing.
     unsafe {
         sift_f2b_hook_gone_state(
-            p,
+            p.cast(),
             &mut s.any_dirty,
             &mut s.gone_read,
             &mut s.gone_many,
@@ -316,7 +318,7 @@ fn gone_cover(p: *mut c_void, span: CSiftScopeSpan) -> Result<(), sift_host::Sif
         return Ok(());
     }
     // SAFETY: updates `p->gone_span`.
-    unsafe { sift_f2b_hook_gone_set_span(p, span_union(gs.gone_span, span)) };
+    unsafe { sift_f2b_hook_gone_set_span(p.cast(), span_union(gs.gone_span, span)) };
     gone_open(p)
 }
 
@@ -357,7 +359,7 @@ fn cache_has_key_span(
         // SAFETY: reads monthmap month_ids for `key`.
         unsafe {
             sift_f2b_hook_gone_meta_key_months(
-                p,
+                p.cast(),
                 key,
                 &mut has_meta,
                 &mut key_found,
@@ -410,7 +412,7 @@ fn cache_covers_exclusions(
     let mut ok_list = false;
     crate::guard::host_try(|eb| {
         // SAFETY: collects target keys.
-        unsafe { sift_f2b_hook_gone_excl_keys(p, &mut nkeys, &mut keys, &mut ok_list, eb) }
+        unsafe { sift_f2b_hook_gone_excl_keys(p.cast(), &mut nkeys, &mut keys, &mut ok_list, eb) }
     })?;
     if !ok_list {
         // SAFETY: frees `keys`.
@@ -439,23 +441,7 @@ fn cache_covers_exclusions(
     Ok(all_ok)
 }
 
-/// Replaces `sift_f2s_slot_dirty` (`src/col/f2/scope/over_dv.c`).
-///
-/// # Safety
-/// `p`, `s`, `dirty_out`, and `err` must be valid pointers.
-pub unsafe fn sift_rs_f2b_slot_dirty(
-    p: *mut c_void,
-    s: *mut c_void,
-    dirty_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks slot dirty/exclusion status.
-            unsafe { sift_f2b_hook_slot_dirty_run(p, s, dirty_out, eb) }
-        })
-    })
-}
+pub(crate) use super::query_rt::sift_f2b_hook_slot_dirty_run as sift_rs_f2b_slot_dirty;
 
 /// Replaces `sift_f2s_prepare_gone` (`src/col/f2/scope/over_dv.c`).
 ///
@@ -494,14 +480,14 @@ pub unsafe fn sift_rs_f2b_prepare_exclusions(
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: extracts `sc->entity.arg`.
-        let p = unsafe { sift_f2b_hook_sc_parts(sc) };
+        let p = unsafe { sift_f2b_hook_sc_parts(sc.cast()) };
         // SAFETY: updates `p->gone_span`.
-        unsafe { sift_f2b_hook_gone_set_span(p, span) };
+        unsafe { sift_f2b_hook_gone_set_span(p.cast(), span) };
         let gs = read_gone_state(p);
         if !gs.any_dirty {
             // SAFETY: marks clean.
             unsafe {
-                sift_f2b_hook_gone_mark_clean(p);
+                sift_f2b_hook_gone_mark_clean(p.cast());
                 *ok_out = true;
             }
             return Ok(());
@@ -519,55 +505,31 @@ pub unsafe fn sift_rs_f2b_prepare_exclusions(
     })
 }
 
-/// Replaces `sift_f2s_gone_sink` (`src/col/f2/scope/over_dv.c`).
-///
-/// # Safety
-/// `p`, `k`, `what_out`, and `err` must be valid pointers.
-pub unsafe fn sift_rs_f2b_gone_sink(
+pub(crate) unsafe fn sift_rs_f2b_gone_sink(
     p: *mut c_void,
     scope_key: i64,
     span: CSiftScopeSpan,
-    k: *mut CSiftF2sSink,
-    what_out: *mut i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let gs = read_gone_state(p);
-        let gone_read = gs.gone_read;
-        if !gone_read {
-            let mut dv_ok = false;
-            crate::guard::host_try(|eb| {
-                // SAFETY: attempts fast DV delta sink path.
-                unsafe { sift_f2b_hook_dv_delta_sink(p, scope_key, span, k, &mut dv_ok, eb) }
-            })?;
-            if dv_ok {
-                // SAFETY: writes result.
-                unsafe { *what_out = SIFT_GONE_ROWS };
-                return Ok(());
-            }
-        }
-        crate::guard::host_try(|eb| {
-            // SAFETY: resets sink before fallback.
-            unsafe { sift_rs_f2b_sink_reset(k, eb) }
+    sink: &mut CSiftF2sSink,
+) -> Result<i32, sift_host::SiftError> {
+    if !read_gone_state(p).gone_read {
+        let mut dv_ok = false;
+        crate::guard::host_try(|eb| unsafe {
+            sift_f2b_hook_dv_delta_sink(p, scope_key, span, sink, &mut dv_ok, eb)
         })?;
-        gone_cover(p, span)?;
-        if read_gone_state(p).gone_many {
-            // SAFETY: writes abort status.
-            unsafe { *what_out = SIFT_GONE_ABORT as i32 };
-            return Ok(());
+        if dv_ok {
+            return Ok(SIFT_GONE_ROWS);
         }
-        // SAFETY: reads `p->gone`.
-        let gone = unsafe { sift_f2b_hook_gone_rowset(p) };
-        if !gone.is_null() {
-            crate::guard::host_try(|eb| {
-                // SAFETY: feeds gone rows into `k`.
-                unsafe { sift_rs_f2b_rowset_sink(p, gone, scope_key, span, k, eb) }
-            })?;
-        }
-        // SAFETY: writes rows status.
-        unsafe { *what_out = SIFT_GONE_ROWS };
-        Ok(())
-    })
+    }
+    unsafe { sink.reset() }?;
+    gone_cover(p, span)?;
+    if read_gone_state(p).gone_many {
+        return Ok(SIFT_GONE_ABORT as i32);
+    }
+    let gone = unsafe { sift_f2b_hook_gone_rowset(p.cast()) };
+    if !gone.is_null() {
+        unsafe { sift_rs_f2b_rowset_sink(p, gone, scope_key, span, sink) }?;
+    }
+    Ok(SIFT_GONE_ROWS)
 }
 
 fn gone_one(
@@ -582,39 +544,25 @@ fn gone_one(
     if cacheable {
         let mut what = 0i32;
         let mut hit = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: looks up cached gone cube directly in Rust.
-            unsafe {
-                super::over_probe_cache::sift_rs_f2b_gone_cache_get(
-                    p, scope_key, span, out, &mut what, &mut hit, eb,
-                )
-            }
-        })?;
+        unsafe {
+            super::over_probe_cache::sift_rs_f2b_gone_cache_get(
+                p, scope_key, span, out, &mut what, &mut hit,
+            )
+        }?;
         if hit {
             return Ok(what);
         }
     }
-    let mut k = MaybeUninit::<CSiftF2sSink>::zeroed();
-    // SAFETY: gets `p->sc`.
-    let sc_cfg = unsafe { sift_f2b_hook_parts_cfg(p) };
-    crate::guard::host_try(|eb| {
-        // SAFETY: initializes single-cube sink.
-        unsafe { sift_rs_f2b_sink_one(out, sc_cfg, k.as_mut_ptr(), eb) }
-    })?;
-    // SAFETY: initialized.
-    let mut k = unsafe { k.assume_init() };
-    let mut gwhat = 0i32;
-    crate::guard::host_try(|eb| {
-        // SAFETY: populates sink with gone rows.
-        unsafe { sift_rs_f2b_gone_sink(p, scope_key, span, &mut k, &mut gwhat, eb) }
-    })?;
+    let mut sink =
+        unsafe { CSiftF2sSink::single(out, (*p.cast::<super::structs::CScopeParts>()).sc) }?;
+    let gwhat = unsafe { sift_rs_f2b_gone_sink(p, scope_key, span, &mut sink) }?;
     if gwhat == SIFT_GONE_ABORT as i32 {
         // SAFETY: frees cube on abort.
         unsafe { sift_f2b_hook_scube_free(out) };
         return Ok(many);
     }
     // SAFETY: reads `out->row_count`.
-    let what = if unsafe { sift_f2b_hook_scube_row_count(out) } > 0 {
+    let what = if unsafe { sift_f2b_hook_scube_row_count(out.cast()) } > 0 {
         SIFT_GONE_ROWS
     } else {
         // SAFETY: frees empty cube.
@@ -627,12 +575,9 @@ fn gone_one(
         } else {
             ptr::null()
         };
-        crate::guard::host_try(|eb| {
-            // SAFETY: stores gone cube in cache directly in Rust.
-            unsafe {
-                super::over_probe_cache::sift_rs_f2b_gone_cache_put(p, scope_key, span, put_ptr, eb)
-            }
-        })?;
+        unsafe {
+            super::over_probe_cache::sift_rs_f2b_gone_cache_put(p, scope_key, span, put_ptr)
+        }?;
     }
     Ok(what)
 }
@@ -640,43 +585,37 @@ fn gone_one(
 /// Replaces `sift_f2s_gone_span_cube` (`src/col/f2/scope/over_dv.c`).
 ///
 /// # Safety
-/// `p`, `out`, `what_out`, and `err` must be valid pointers.
+/// `p`, `out`, `what_out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_gone_span_cube(
     p: *mut c_void,
     scope_key: i64,
     span: CSiftScopeSpan,
     out: *mut c_void,
     what_out: *mut i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let what = if read_gone_state(p).any_dirty {
-            gone_one(p, scope_key, span, SIFT_GONE_ABORT as i32, out)?
-        } else {
-            SIFT_GONE_NONE
-        };
-        // SAFETY: writes output.
-        unsafe { *what_out = what };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let what = if read_gone_state(p).any_dirty {
+        gone_one(p, scope_key, span, SIFT_GONE_ABORT as i32, out)?
+    } else {
+        SIFT_GONE_NONE
+    };
+    // SAFETY: writes output.
+    unsafe { *what_out = what };
+    Ok(())
 }
 
 /// Replaces `sift_f2s_gone_cube` (`src/col/f2/scope/over_dv.c`).
 ///
 /// # Safety
-/// `arg`, `out`, `what_out`, and `err` must be valid pointers.
+/// `arg`, `out`, `what_out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_gone_cube(
     arg: *mut c_void,
     scope_key: i64,
     month: i32,
     out: *mut c_void,
     what_out: *mut i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let what = gone_one(arg, scope_key, span_month(month), SIFT_GONE_MANY, out)?;
-        // SAFETY: writes output.
-        unsafe { *what_out = what };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let what = gone_one(arg, scope_key, span_month(month), SIFT_GONE_MANY, out)?;
+    // SAFETY: writes output.
+    unsafe { *what_out = what };
+    Ok(())
 }

@@ -125,7 +125,7 @@ pub(super) unsafe fn check_part_lineage(
         {
             return false;
         }
-        let base_rel = sift_host_derived_base_rel(base);
+        let base_rel = sift_host_derived_base_rel(base.cast());
         let old = sift_f2c_current_mem_ctx().cast::<c_void>();
         let tmp = sift_mem_allocset_create(old, c"sift derived plan lineage".as_ptr());
         MemoryContextSwitchTo(tmp);
@@ -274,7 +274,7 @@ unsafe fn diff_dv_inner(
         let mut bpart_ng = 0u32;
         let mut bpart_nrows = 0u64;
         sift_host_derived_dv_diff_prep(
-            base,
+            base.cast(),
             bpart,
             spec,
             &mut remap,
@@ -291,7 +291,7 @@ unsafe fn diff_dv_inner(
                 *grows.add(g as usize) = (*dir.add(g as usize)).nrows;
             }
             sift_dv_read(
-                sift_host_derived_base_rel(base),
+                sift_host_derived_base_rel(base.cast()),
                 desc,
                 (*source).part_id,
                 grows,
@@ -358,7 +358,7 @@ unsafe fn diff_dv_inner(
             }
             let dicts_ok = if (r.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0 {
                 local.is_null()
-            } else if !sift_host_derived_dv_dicts_need_dpart(&r, spec, local) {
+            } else if !sift_host_derived_dv_dicts_need_dpart(&r, spec.cast(), local) {
                 true
             } else {
                 ce = dv_cache_get(&mut cache, &mut cache_len, &mut cache_cap, index, &r);
@@ -472,7 +472,7 @@ unsafe fn diff_dv_inner(
                             base,
                             bpart,
                             remap,
-                            spec,
+                            spec.cast(),
                             &mut pred_state,
                             dir.add(g as usize),
                             g,
@@ -497,7 +497,7 @@ unsafe fn diff_dv_inner(
             }
         }
         if !pred_state.is_null() {
-            sift_host_derived_dv_pred_end(pred_state);
+            sift_host_derived_dv_pred_end(pred_state.cast());
         }
         if covered < ng {
             mark_range_bits(dirty_bits, covered, ng - covered);
@@ -533,7 +533,7 @@ pub(super) unsafe fn diff_preagg_dv_bits(
 ) {
     // SAFETY: runs inside caller's temporary PG memory context; zero live `Drop` locals.
     unsafe {
-        let base_rel = sift_host_derived_base_rel(base);
+        let base_rel = sift_host_derived_base_rel(base.cast());
         let bpart = sift_part_open_desc(base_rel, &(*source).part, (*source).part_id);
         let dir = sift_part_granule_dir(base_rel, bpart);
         let _ = sift_plan_budget_charge(

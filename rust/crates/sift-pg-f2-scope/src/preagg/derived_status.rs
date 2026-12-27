@@ -29,7 +29,7 @@ pub(crate) unsafe fn sift_derived_dirty_add_part(
 
 /// # Safety
 /// `dirty` is readable.
-pub(crate) unsafe extern "C" fn sift_derived_dirty_quiet(dirty: *const SiftDerivedDirty) -> bool {
+pub(crate) unsafe fn sift_derived_dirty_quiet(dirty: *const SiftDerivedDirty) -> bool {
     // SAFETY: `dirty` is readable per the caller contract.
     unsafe { &*dirty }.quiet()
 }
@@ -52,7 +52,7 @@ pub(crate) fn sift_derived_within_diag_budget(
 
 /// # Safety
 /// `dirty` is readable.
-pub(crate) unsafe extern "C" fn sift_derived_cached_diag_applies(
+pub(crate) unsafe fn sift_derived_cached_diag_applies(
     ready: bool,
     dirty: *const SiftDerivedDirty,
     synced: u64,
@@ -66,7 +66,7 @@ pub(crate) unsafe extern "C" fn sift_derived_cached_diag_applies(
 ///
 /// # Safety
 /// `parts` covers `n` planned parts.
-pub(crate) unsafe extern "C" fn sift_derived_plan_is_incremental(
+pub(crate) unsafe fn sift_derived_plan_is_incremental(
     parts: *const SiftDerivedPartPlan,
     n: c_int,
     dirty_parts: u64,
@@ -81,7 +81,7 @@ pub(crate) unsafe extern "C" fn sift_derived_plan_is_incremental(
 
 /// # Safety
 /// `dirty` is readable.
-pub(crate) unsafe extern "C" fn sift_derived_lag_asks_refresh(
+pub(crate) unsafe fn sift_derived_lag_asks_refresh(
     dirty: *const SiftDerivedDirty,
     scope: bool,
 ) -> bool {
@@ -104,7 +104,7 @@ pub(crate) unsafe fn sift_derived_lag_asks_pairs(
 ///
 /// # Safety
 /// `dirty` is readable, `lookup_label` is null or a C string and `out` covers `cap` bytes.
-pub(crate) unsafe extern "C" fn sift_derived_lag_text(
+pub(crate) unsafe fn sift_derived_lag_text(
     dirty: *const SiftDerivedDirty,
     scope: bool,
     needs_refresh: bool,
@@ -176,7 +176,7 @@ pub(crate) unsafe fn sift_derived_slack_bytes(records: *const SiftDerivedRecord,
 ///
 /// # Safety
 /// `records` covers `n` entries and `out` room for `n` positions.
-pub(crate) unsafe extern "C" fn sift_derived_payload_reps(
+pub(crate) unsafe fn sift_derived_payload_reps(
     records: *const SiftDerivedRecord,
     n: c_int,
     routes: bool,

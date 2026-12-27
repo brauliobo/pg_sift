@@ -20,10 +20,7 @@ impl PairMapSource for FfiPairMapSrc<'_> {
     fn member_at(&self, pos: u32) -> Result<MemberSpan, SiftStatus> {
         let mut sp = SiftScopeMemberSpanC::default();
         // SAFETY: `self.pm` and `self.err` are valid for the duration of diffing.
-        let st = unsafe { spm_member_at_res(self.pm, pos, &mut sp, self.err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(unsafe { spm_member_at_res(self.pm, pos, &mut sp, self.err) })?;
         Ok(MemberSpan {
             id: sp.id,
             first: sp.first,
@@ -36,18 +33,14 @@ impl PairMapSource for FfiPairMapSrc<'_> {
         let mut out = 0i64;
         // SAFETY: reads ordinal and resolves key for `self.pm`.
         unsafe {
-            let st = spm_ordinal_at_res(self.pm, pos, &mut ord, self.err);
-            if !st.is_ok() {
-                return Err(st);
-            }
-            let st = if !self.pm.probe.is_null() && probe_meta(self.pm.probe).lazy_keys {
-                sift_f2a_probe_key_at(self.pm.probe, ord, &mut out, self.err)
-            } else {
-                spm_key_of_res(self.pm, ord, &mut out, self.err)
-            };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            crate::check_status(spm_ordinal_at_res(self.pm, pos, &mut ord, self.err))?;
+            crate::check_status(
+                if !self.pm.probe.is_null() && probe_meta(self.pm.probe).lazy_keys {
+                    sift_f2a_probe_key_at(self.pm.probe, ord, &mut out, self.err)
+                } else {
+                    spm_key_of_res(self.pm, ord, &mut out, self.err)
+                },
+            )?;
         }
         Ok(out)
     }
@@ -227,10 +220,7 @@ pub unsafe fn sift_rs_f2a_spm_range_hits(
 
 /// # Safety
 /// `pm` and `member` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_spm_first_multi(
-    pm: *const SiftScopePairMapC,
-    member: *mut i64,
-) -> bool {
+pub(crate) unsafe fn sift_spm_first_multi(pm: *const SiftScopePairMapC, member: *mut i64) -> bool {
     // SAFETY: `pm` and `member` are valid.
     unsafe {
         let pmr = &*pm;
@@ -315,7 +305,7 @@ pub unsafe fn sift_spm_has_repeat(pm: *const SiftScopePairMapC) -> bool {
 
 /// # Safety
 /// `pm` must be valid.
-pub(crate) unsafe extern "C" fn sift_spm_cluster_auto(pm: *const SiftScopePairMapC) -> u32 {
+pub(crate) unsafe fn sift_spm_cluster_auto(pm: *const SiftScopePairMapC) -> u32 {
     // SAFETY: `pm` is valid.
     unsafe {
         let pmr = &*pm;

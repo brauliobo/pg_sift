@@ -22,7 +22,6 @@ use crate::f2::scope::unnest::two_plan::{
 use crate::f2::scope::unnest::two_stream_core::sift_two_stream_outer_int_type;
 use crate::host::sift_clause_eval;
 use crate::host::sift_gather_width;
-use crate::host::sift_par_pool_drain;
 use crate::host::sift_par_pool_start;
 use crate::host::sift_par_pool_threads;
 use crate::host::sift_rs_two_fold_merge_vecs;
@@ -40,12 +39,12 @@ use sift_abi::agg::SVEC_STRVIEW;
 use sift_pg_base::abi::sift_types::CAggAcc;
 
 pub(crate) unsafe fn two_outer_plan_meta(
-    p_raw: *const c_void,
+    p_raw: *const StreamOuterPlan,
     meta: &mut COuterPlanMeta,
     key_map: &mut [[i8; SIFT_AGG_MAX_KEYS]; 32],
     const_word: &mut [[i64; SIFT_AGG_MAX_KEYS]; 32],
 ) {
-    let p = unsafe { &*p_raw.cast::<StreamOuterPlan>() };
+    let p = unsafe { &*p_raw };
     let plan = unsafe { &*p.plan };
     let spec = unsafe { &*plan.outer };
     *meta = COuterPlanMeta::default();
@@ -88,14 +87,14 @@ pub(crate) unsafe fn two_outer_plan_meta(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_outer_spine_probe(
-    p_raw: *const c_void,
+    p_raw: *const StreamOuterPlan,
     arm: u8,
     words: *const *mut CSiftVec,
     row: u16,
     dw: *const i64,
     kv: u32,
 ) -> i64 {
-    unsafe { spine_probe(&*p_raw.cast::<StreamOuterPlan>(), arm, words, row, dw, kv) }
+    unsafe { spine_probe(&*p_raw, arm, words, row, dw, kv) }
 }
 
 #[derive(Debug)]
@@ -106,9 +105,9 @@ pub(crate) struct OuterOutputs {
 }
 
 impl OuterOutputs {
-    pub(crate) unsafe fn for_plan(p_raw: *const c_void) -> Box<[Self]> {
+    pub(crate) unsafe fn for_plan(p_raw: *const StreamOuterPlan) -> Box<[Self]> {
         // SAFETY: the plan and all arm constants live through batch execution.
-        let plan = unsafe { &*(*p_raw.cast::<StreamOuterPlan>()).plan };
+        let plan = unsafe { &*(*p_raw).plan };
         plan.arms
             .iter()
             .map(|arm| {
@@ -135,7 +134,7 @@ impl OuterOutputs {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_outer_fill_outputs(
-    p_raw: *const c_void,
+    p_raw: *const StreamOuterPlan,
     arm_idx: u8,
     words: *const *mut CSiftVec,
     row: u16,
@@ -145,7 +144,7 @@ pub(crate) unsafe fn two_outer_fill_outputs(
     av_valid: u32,
     out: &mut OuterOutputs,
 ) {
-    let p = unsafe { &*p_raw.cast::<StreamOuterPlan>() };
+    let p = unsafe { &*p_raw };
     let plan = unsafe { &*p.plan };
     let arm = &plan.arms[usize::from(arm_idx)];
     let nkeys_arm = unsafe { (*(*arm.state).spec).nkeys };
@@ -183,13 +182,13 @@ pub(crate) unsafe fn two_outer_fill_outputs(
 }
 
 pub(crate) unsafe fn two_outer_direct_val(
-    p_raw: *const c_void,
+    p_raw: *const StreamOuterPlan,
     att_idx: i32,
     vals: *const Datum,
     nulls: *const bool,
     out_v: *mut Datum,
 ) -> bool {
-    let p = unsafe { &*p_raw.cast::<StreamOuterPlan>() };
+    let p = unsafe { &*p_raw };
     unsafe { sift_rs_two_fold_direct_value(p.inputs.cast(), att_idx, vals, nulls, out_v) }
 }
 
@@ -364,7 +363,7 @@ impl OuterKvecScratch {
 pub(crate) unsafe fn two_outer_emit_table(
     scratch: &mut Option<Box<OuterKvecScratch>>,
     fold: *mut c_void,
-    p_raw: *const c_void,
+    p_raw: *const StreamOuterPlan,
     codes: *const c_void,
     gkeys: &[i64],
     gvalid: &[u32],
@@ -376,7 +375,7 @@ pub(crate) unsafe fn two_outer_emit_table(
     daggs: &[u8],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &*p_raw.cast::<StreamOuterPlan>() };
+    let p = unsafe { &*p_raw };
     let s = unsafe { &*(*p.plan).outer };
     let nkeys = s.nkeys.max(0) as usize;
     if scratch
@@ -458,8 +457,8 @@ pub(crate) unsafe fn two_outer_emit_table(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn two_outer_mark_spine(p_raw: *const c_void, matched: &[u64]) {
-    let p = unsafe { &*p_raw.cast::<StreamOuterPlan>() };
+pub(crate) unsafe fn two_outer_mark_spine(p_raw: *const StreamOuterPlan, matched: &[u64]) {
+    let p = unsafe { &*p_raw };
     if p.spine.is_some()
         && !p.spine_hash.is_null()
         && unsafe { sift_two_hash_left(p.spine_hash.cast()) }
@@ -476,13 +475,13 @@ pub(crate) unsafe fn two_outer_mark_spine(p_raw: *const c_void, matched: &[u64])
 }
 
 pub(crate) unsafe fn two_cov_batch_view(
-    u_raw: *mut c_void,
-    b_raw: *const c_void,
+    u_raw: *mut CUnRun,
+    b_raw: *const CSiftF2ExtBatch,
     out: &mut CTwoCovBatchView,
 ) {
     *out = CTwoCovBatchView::default();
-    let u = unsafe { &mut *u_raw.cast::<CUnRun>() };
-    let b = unsafe { &*b_raw.cast::<CSiftF2ExtBatch>() };
+    let u = unsafe { &mut *u_raw };
+    let b = unsafe { &*b_raw };
     if u.two_cov.is_null() || b.part.is_null() || u.cov_date_col < 0 {
         return;
     }
@@ -515,11 +514,11 @@ pub(crate) unsafe fn two_cov_batch_view(
 /* ---- Replacements for `r3_pg_two_par_*` ---- */
 
 pub(crate) unsafe fn two_par_plan_info(
-    plan_raw: *const c_void,
-    op_raw: *const c_void,
+    plan_raw: *const StreamPlan,
+    op_raw: *const StreamOuterPlan,
     out: &mut CStreamParPlanInfo,
 ) {
-    let plan = unsafe { &*plan_raw.cast::<StreamPlan>() };
+    let plan = unsafe { &*plan_raw };
     let spec = plan.base_spec();
     let outer = unsafe { &*plan.outer };
     *out = CStreamParPlanInfo::default();
@@ -555,7 +554,7 @@ pub(crate) unsafe fn two_par_plan_info(
         }
     }
     if !op_raw.is_null() {
-        out.outer_disjoint = unsafe { (*op_raw.cast::<StreamOuterPlan>()).disjoint };
+        out.outer_disjoint = unsafe { (*op_raw).disjoint };
     }
     for k in 0..(spec.nkeys.max(0) as usize) {
         out.key_typid[k] = unsafe { (*spec.key.add(k)).typid };
@@ -569,14 +568,14 @@ pub(crate) unsafe fn two_par_plan_info(
     }
 }
 
-pub(crate) unsafe fn two_par_clone_outer_plan(op_raw: *const c_void) -> *mut c_void {
-    let cp = unsafe { (*op_raw.cast::<StreamOuterPlan>()).clone() };
+pub(crate) unsafe fn two_par_clone_outer_plan(op_raw: *const StreamOuterPlan) -> *mut c_void {
+    let cp = unsafe { (*op_raw).clone() };
     Box::into_raw(Box::new(cp)).cast()
 }
 
-pub(crate) unsafe fn two_par_drop_outer_plan(op_raw: *mut c_void) {
+pub(crate) unsafe fn two_par_drop_outer_plan(op_raw: *mut StreamOuterPlan) {
     if !op_raw.is_null() {
-        drop(unsafe { Box::from_raw(op_raw.cast::<StreamOuterPlan>()) });
+        drop(unsafe { Box::from_raw(op_raw) });
     }
 }
 
@@ -593,9 +592,7 @@ pub(crate) unsafe fn two_par_pool_start(
     unsafe { sift_par_pool_start(threads, wf, sf, arg) };
 }
 
-pub(crate) unsafe fn two_par_pool_drain() {
-    sift_par_pool_drain();
-}
+pub(crate) use crate::host::sift_par_pool_drain as two_par_pool_drain;
 
 pub(crate) fn two_par_accumulate(acc: &mut CAggAcc, avg: bool, score: f64, mr: i64) -> bool {
     two_stream_accumulate_acc(acc, avg, score, mr)
@@ -642,8 +639,8 @@ pub(crate) fn two_par_finalize(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_par_eval_filters(
-    plan_raw: *const c_void,
-    bs_raw: *const c_void,
+    plan_raw: *const StreamPlan,
+    bs_raw: *const CSiftBatchSel,
     args: *const *mut CSiftVec,
     keep_out: *mut u64,
     nraw_out: &mut u16,
@@ -656,8 +653,8 @@ pub(crate) unsafe fn two_par_eval_filters(
     n_out: &mut u16,
     nf_out: &mut u16,
 ) {
-    let plan = unsafe { &*plan_raw.cast::<StreamPlan>() };
-    let bs = unsafe { &*bs_raw.cast::<CSiftBatchSel>() };
+    let plan = unsafe { &*plan_raw };
+    let bs = unsafe { &*bs_raw };
     let spec = plan.base_spec();
     let fvec_off = (2 * spec.naggs) as usize;
     for j in 0..(spec.naggs.max(0) as usize) {
@@ -737,7 +734,11 @@ pub(crate) unsafe fn r3_pg_two_par_plan_info(
     out: *mut crate::f2::scope::unnest::two_par_fold::CStreamParPlanInfo,
 ) {
     unsafe {
-        crate::f2::scope::unnest::two_plan::helpers::two_par_plan_info(plan, outer_plan, &mut *out)
+        crate::f2::scope::unnest::two_plan::helpers::two_par_plan_info(
+            plan.cast(),
+            outer_plan.cast(),
+            &mut *out,
+        )
     };
 }
 pub(crate) unsafe fn r3_pg_two_par_clone_outer_plan(
@@ -746,7 +747,8 @@ pub(crate) unsafe fn r3_pg_two_par_clone_outer_plan(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        *out = crate::f2::scope::unnest::two_plan::helpers::two_par_clone_outer_plan(outer_plan)
+        *out =
+            crate::f2::scope::unnest::two_plan::helpers::two_par_clone_outer_plan(outer_plan.cast())
     };
     SiftStatus::Ok
 }
@@ -773,7 +775,7 @@ pub(crate) unsafe fn r3_pg_two_par_pool_start(
     SiftStatus::Ok
 }
 pub(crate) unsafe fn r3_pg_two_par_pool_drain() {
-    unsafe { crate::f2::scope::unnest::two_plan::helpers::two_par_pool_drain() };
+    crate::f2::scope::unnest::two_plan::helpers::two_par_pool_drain();
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn r3_pg_two_par_eval_filters(
@@ -794,8 +796,8 @@ pub(crate) unsafe fn r3_pg_two_par_eval_filters(
 ) -> SiftStatus {
     unsafe {
         crate::f2::scope::unnest::two_plan::helpers::two_par_eval_filters(
-            plan,
-            bs,
+            plan.cast(),
+            bs.cast(),
             args,
             keep_out,
             &mut *nraw_out,
@@ -933,6 +935,4 @@ pub(crate) unsafe fn r3_pg_two_par_call_serial(
 pub(crate) unsafe fn r3_pg_two_outer_word(v: *const CSiftVec, typid: u32, row: u16) -> i64 {
     unsafe { crate::f2::scope::unnest::two_plan::spine::two_stream_word(&*v, typid, row) }
 }
-pub(crate) unsafe fn r3_pg_two_par_vec_width(vtype: u32) -> usize {
-    crate::f2::scope::unnest::two_plan::helpers::two_par_vec_width(vtype)
-}
+pub(crate) use crate::f2::scope::unnest::two_plan::helpers::two_par_vec_width as r3_pg_two_par_vec_width;

@@ -20,7 +20,6 @@ use sift_f2_scope_store::cur_bridge_alg::{
 
 use super::over_core::CSiftMeasMask;
 use super::state::{alloc_copy_host, opt_slice};
-use crate::ffi_guard;
 
 #[inline]
 const fn to_mm(c: CSiftMeasMask) -> MeasMask {
@@ -42,10 +41,7 @@ pub struct CDualExclCand {
 ///
 /// # Safety
 /// `cands` must span `n` when non-null.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_select_dual_excl(
-    cands: *const CDualExclCand,
-    n: u32,
-) -> i16 {
+pub(crate) unsafe fn sift_rs_f2b_select_dual_excl(cands: *const CDualExclCand, n: u32) -> i16 {
     // SAFETY: `cands` spans `n`.
     let cs: Vec<DualExclCand> = unsafe { opt_slice(cands, n as usize) }
         .iter()
@@ -96,58 +92,55 @@ pub(crate) unsafe fn sift_rs_f2b_sum_part_runs_rows(
     gran_cb: unsafe extern "C" fn(*mut c_void, u32, u32, *mut u64, *mut SiftErrBuf) -> SiftStatus,
     cb_arg: *mut c_void,
     rows_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `slots` spans `n`.
-        let list: Vec<PartRunSlot> = unsafe { opt_slice(slots, n as usize) }
-            .iter()
-            .map(|s| PartRunSlot {
-                slot_idx: s.slot_idx,
-                part_gen: s.part_gen,
-                phys_first: s.phys_first,
-                ng: s.ng,
-            })
-            .collect();
-        let first_err: RefCell<Option<sift_host::SiftError>> = RefCell::new(None);
-        let total = sum_part_runs_rows(
-            &list,
-            |slot_idx| {
-                if first_err.borrow().is_some() {
-                    return (0, 0);
-                }
-                let (mut ng, mut rows) = (0u32, 0u64);
-                let mut eb = SiftErrBuf::zeroed();
-                // SAFETY: `shape_cb` uses `SIFT_HOST_TRY`.
-                let st = unsafe { shape_cb(cb_arg, slot_idx, &mut ng, &mut rows, &mut eb) };
-                if let Err(e) = super::status_to_err(st, &eb) {
-                    *first_err.borrow_mut() = Some(e);
-                    return (0, 0);
-                }
-                (ng, rows)
-            },
-            |slot_idx, g| {
-                if first_err.borrow().is_some() {
-                    return 0;
-                }
-                let mut rows = 0u64;
-                let mut eb = SiftErrBuf::zeroed();
-                // SAFETY: `gran_cb` uses `SIFT_HOST_TRY`.
-                let st = unsafe { gran_cb(cb_arg, slot_idx, g, &mut rows, &mut eb) };
-                if let Err(e) = super::status_to_err(st, &eb) {
-                    *first_err.borrow_mut() = Some(e);
-                    return 0;
-                }
-                rows
-            },
-        );
-        if let Some(e) = first_err.into_inner() {
-            return Err(e);
-        }
-        // SAFETY: `rows_out` is valid.
-        unsafe { *rows_out = total };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `slots` spans `n`.
+    let list: Vec<PartRunSlot> = unsafe { opt_slice(slots, n as usize) }
+        .iter()
+        .map(|s| PartRunSlot {
+            slot_idx: s.slot_idx,
+            part_gen: s.part_gen,
+            phys_first: s.phys_first,
+            ng: s.ng,
+        })
+        .collect();
+    let first_err: RefCell<Option<sift_host::SiftError>> = RefCell::new(None);
+    let total = sum_part_runs_rows(
+        &list,
+        |slot_idx| {
+            if first_err.borrow().is_some() {
+                return (0, 0);
+            }
+            let (mut ng, mut rows) = (0u32, 0u64);
+            let mut eb = SiftErrBuf::zeroed();
+            // SAFETY: `shape_cb` uses `SIFT_HOST_TRY`.
+            let st = unsafe { shape_cb(cb_arg, slot_idx, &mut ng, &mut rows, &mut eb) };
+            if let Err(e) = super::status_to_err(st, &eb) {
+                *first_err.borrow_mut() = Some(e);
+                return (0, 0);
+            }
+            (ng, rows)
+        },
+        |slot_idx, g| {
+            if first_err.borrow().is_some() {
+                return 0;
+            }
+            let mut rows = 0u64;
+            let mut eb = SiftErrBuf::zeroed();
+            // SAFETY: `gran_cb` uses `SIFT_HOST_TRY`.
+            let st = unsafe { gran_cb(cb_arg, slot_idx, g, &mut rows, &mut eb) };
+            if let Err(e) = super::status_to_err(st, &eb) {
+                *first_err.borrow_mut() = Some(e);
+                return 0;
+            }
+            rows
+        },
+    );
+    if let Some(e) = first_err.into_inner() {
+        return Err(e);
+    }
+    // SAFETY: `rows_out` is valid.
+    unsafe { *rows_out = total };
+    Ok(())
 }
 
 /// Computes page progress increment for granule `g` of `ng` (`sift_f2s_granule_done`).
@@ -259,7 +252,7 @@ pub(crate) fn sift_rs_f2b_part_dv_sig(
 ///
 /// # Safety
 /// `ext_starts` and `ext_nblocks` (interleaved `(u32, u32)`) must span `n`.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_extents_overlap(
+pub(crate) unsafe fn sift_rs_f2b_extents_overlap(
     extents_pairs: *const [u32; 2],
     n: u32,
     start: u32,
@@ -277,7 +270,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2b_extents_overlap(
 ///
 /// # Safety
 /// Arrays span `n`; each pointer in `old_ptrs`/`new_ptrs` spans `old_lens[i]`/`new_lens[i]`.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_bridge_propagate_named(
+pub(crate) unsafe fn sift_rs_f2b_bridge_propagate_named(
     old_ptrs: *const *const u64,
     old_lens: *const u32,
     new_ptrs: *const *const u64,
@@ -340,7 +333,7 @@ pub(crate) extern "C" fn sift_rs_f2b_bhold_remove(slot: i32) {
 ///
 /// # Safety
 /// `out` spans `cap`.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_bhold_drain(out: *mut i32, cap: u32) -> u32 {
+pub(crate) unsafe fn sift_rs_f2b_bhold_drain(out: *mut i32, cap: u32) -> u32 {
     let drained = BRIDGE_HOLDS.with(|h| h.borrow_mut().drain_all());
     let take = drained.len().min(cap as usize);
     if take > 0 {
@@ -396,33 +389,30 @@ pub(crate) unsafe fn sift_rs_f2b_diff_cow_superseded(
     invalid_blk: u32,
     out_refs: *mut *mut CCowBlockRef,
     n_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: slices valid for declared counts.
-        let (os, nb) = unsafe {
-            (
-                opt_slice(old_spans, nold as usize),
-                opt_slice(new_blks, nnew as usize),
-            )
-        };
-        let pairs: Vec<(u32, u64)> = os.iter().map(|r| (r.header_blk, r.part_gen)).collect();
-        let diff: Vec<CCowBlockRef> = diff_superseded_cow_spans(&pairs, nb, invalid_blk)
-            .into_iter()
-            .map(|(header_blk, part_gen)| CCowBlockRef {
-                header_blk,
-                pad: 0,
-                part_gen,
-            })
-            .collect();
-        let ptr = alloc_copy_host(&diff)?;
-        // SAFETY: outputs valid.
-        unsafe {
-            *out_refs = ptr;
-            *n_out = diff.len() as u32;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: slices valid for declared counts.
+    let (os, nb) = unsafe {
+        (
+            opt_slice(old_spans, nold as usize),
+            opt_slice(new_blks, nnew as usize),
+        )
+    };
+    let pairs: Vec<(u32, u64)> = os.iter().map(|r| (r.header_blk, r.part_gen)).collect();
+    let diff: Vec<CCowBlockRef> = diff_superseded_cow_spans(&pairs, nb, invalid_blk)
+        .into_iter()
+        .map(|(header_blk, part_gen)| CCowBlockRef {
+            header_blk,
+            pad: 0,
+            part_gen,
+        })
+        .collect();
+    let ptr = alloc_copy_host(&diff)?;
+    // SAFETY: outputs valid.
+    unsafe {
+        *out_refs = ptr;
+        *n_out = diff.len() as u32;
+    }
+    Ok(())
 }
 
 /// Looks up `btree_memo` cache (`col/scope/decl.c`).

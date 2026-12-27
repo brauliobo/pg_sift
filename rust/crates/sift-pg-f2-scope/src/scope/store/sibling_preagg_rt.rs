@@ -236,10 +236,7 @@ pub(super) unsafe fn match_cube(
         map_bin_cuts: map_bin_cuts.as_ptr(),
     };
     let mut out: SiblingMatchOutFfi = unsafe { core::mem::zeroed() };
-    let rs = unsafe { sift_rs_f2b_sibling_match_cube(&inp, &mut out, err) };
-    if rs != SiftStatus::Ok {
-        return Err(rs);
-    }
+    crate::check_status(unsafe { sift_rs_f2b_sibling_match_cube(&inp, &mut out, err) })?;
     if !out.matched {
         return Ok(false);
     }
@@ -386,7 +383,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                     let oid = *oids.add(i);
                     let mut cand: SiblingPreaggCand = core::mem::zeroed();
                     let mut opened = false;
-                    let rs = sift_pg_w4_preagg_open(
+                    crate::try_status!(sift_pg_w4_preagg_open(
                         &mut cand.stored,
                         heap,
                         base,
@@ -395,10 +392,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                         map_group_leaf,
                         &mut opened,
                         eb,
-                    );
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    ));
                     if !opened {
                         continue;
                     }
@@ -514,7 +508,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
 }
 
 /// Replaces `sift_f2s_sibling_preagg_close` (`src/col/f2/scope/sibling_preagg.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_sibling_preagg_close(sp_ptr: *mut CSiblingPreagg) {
+pub(crate) unsafe fn sift_f2s_sibling_preagg_close(sp_ptr: *mut CSiblingPreagg) {
     if sp_ptr.is_null() {
         return;
     }
@@ -542,7 +536,7 @@ pub(crate) unsafe fn sift_f2s_preagg_measures_to_leaves(
     let sh = unsafe { &*shape };
     let csz = unsafe { sift_pg_w4_pag_cell_size(cd) };
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_f2b_preagg_measures_to_leaves(
                 grp,
                 csz,
@@ -551,7 +545,6 @@ pub(crate) unsafe fn sift_f2s_preagg_measures_to_leaves(
                 sh.float_meas,
                 extra_zflags,
                 leaves,
-                eb,
             )
         });
     }

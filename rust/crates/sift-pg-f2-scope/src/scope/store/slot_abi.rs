@@ -1,22 +1,21 @@
 pub(crate) use super::pg_host::{
-    sift_pg_phase_visit_w5a, sift_pg_w5a_batch_alloc, sift_pg_w5a_batch_room,
-    sift_pg_w5a_build_col_map, sift_pg_w5a_cdi_changes, sift_pg_w5a_cdi_gran_remaps,
-    sift_pg_w5a_cdi_read_tids, sift_pg_w5a_cdi_snapshot_map, sift_pg_w5a_col_map_info,
-    sift_pg_w5a_dv_read_stream, sift_pg_w5a_dv_stamp, sift_pg_w5a_dv_visible_rows,
-    sift_pg_w5a_granule_point_f8, sift_pg_w5a_granule_point_ints, sift_pg_w5a_href_rows,
-    sift_pg_w5a_in_xact_xid, sift_pg_w5a_inc_gdir_loads, sift_pg_w5a_l0_bounds_wanted,
-    sift_pg_w5a_l0_slab_read, sift_pg_w5a_l0_slab_stamp, sift_pg_w5a_latest_snap,
-    sift_pg_w5a_mcxt_alloc_huge, sift_pg_w5a_note_decoded, sift_pg_w5a_note_window,
-    sift_pg_w5a_pag_single_day_check, sift_pg_w5a_part_granule_dir,
-    sift_pg_w5a_part_granule_hdrlen, sift_pg_w5a_part_read_granule_into,
-    sift_pg_w5a_part_read_nonnull_rows, sift_pg_w5a_part_read_ranges,
-    sift_pg_w5a_part_read_tstride, sift_pg_w5a_part_read_vers, sift_pg_w5a_part_set_read_page,
-    sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_idx_has, sift_pg_w5a_pdel_may_hit_part,
-    sift_pg_w5a_pend_del_stamp, sift_pg_w5a_pending_dead_head, sift_pg_w5a_proj_em_inc,
-    sift_pg_w5a_read_mask, sift_pg_w5a_rowbuf_copy_cells, sift_pg_w5a_rowbuf_new,
-    sift_pg_w5a_rowbuf_reparent, sift_pg_w5a_snap_is_mvcc, sift_pg_w5a_store_f2_rel,
-    sift_pg_w5a_store_time_cols, sift_pg_w5a_tier_host_prime, sift_pg_w5a_tstride_build,
-    sift_pg_w5a_xs_add, sift_pg_w5a_xs_bypass,
+    sift_pg_w5a_batch_alloc, sift_pg_w5a_batch_room, sift_pg_w5a_build_col_map,
+    sift_pg_w5a_cdi_changes, sift_pg_w5a_cdi_gran_remaps, sift_pg_w5a_cdi_read_tids,
+    sift_pg_w5a_cdi_snapshot_map, sift_pg_w5a_col_map_info, sift_pg_w5a_dv_read_stream,
+    sift_pg_w5a_dv_stamp, sift_pg_w5a_dv_visible_rows, sift_pg_w5a_granule_point_f8,
+    sift_pg_w5a_granule_point_ints, sift_pg_w5a_href_rows, sift_pg_w5a_in_xact_xid,
+    sift_pg_w5a_inc_gdir_loads, sift_pg_w5a_l0_bounds_wanted, sift_pg_w5a_l0_slab_read,
+    sift_pg_w5a_l0_slab_stamp, sift_pg_w5a_latest_snap, sift_pg_w5a_mcxt_alloc_huge,
+    sift_pg_w5a_note_decoded, sift_pg_w5a_note_window, sift_pg_w5a_pag_single_day_check,
+    sift_pg_w5a_part_granule_dir, sift_pg_w5a_part_granule_hdrlen,
+    sift_pg_w5a_part_read_granule_into, sift_pg_w5a_part_read_nonnull_rows,
+    sift_pg_w5a_part_read_ranges, sift_pg_w5a_part_read_tstride, sift_pg_w5a_part_read_vers,
+    sift_pg_w5a_part_set_read_page, sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_idx_has,
+    sift_pg_w5a_pdel_may_hit_part, sift_pg_w5a_pend_del_stamp, sift_pg_w5a_pending_dead_head,
+    sift_pg_w5a_proj_em_inc, sift_pg_w5a_read_mask, sift_pg_w5a_rowbuf_copy_cells,
+    sift_pg_w5a_rowbuf_new, sift_pg_w5a_rowbuf_reparent, sift_pg_w5a_snap_is_mvcc,
+    sift_pg_w5a_store_f2_rel, sift_pg_w5a_store_time_cols, sift_pg_w5a_tier_host_prime,
+    sift_pg_w5a_tstride_build, sift_pg_w5a_xs_add, sift_pg_w5a_xs_bypass,
 };
 use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
@@ -468,14 +467,7 @@ pub(crate) unsafe fn sift_pg_w5a_xid_cache_init(xc: *mut c_void, snap: *mut c_vo
     unsafe { crate::host::sift_xid_cache_init(xc.cast(), snap) };
 }
 
-#[inline]
-pub(crate) unsafe fn sift_pg_w5a_vis_inserted_cached(
-    xc: *mut c_void,
-    xmin: u32,
-    cmin: u32,
-) -> bool {
-    unsafe { crate::host::sift_vis_inserted_cached(xc, xmin, cmin) }
-}
+pub(crate) use crate::host::sift_vis_inserted_cached as sift_pg_w5a_vis_inserted_cached;
 
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_vis_granule_inserts_settled(
@@ -561,7 +553,7 @@ pub(crate) unsafe fn reset_parts_gcx(
     let gcx_slot = unsafe { &mut (*p).gcx };
     if gcx_slot.is_null() {
         let parent = unsafe { super::delta_rt::sift_pg_mcxt_of(p.cast()) };
-        let rs = unsafe {
+        crate::check_status(unsafe {
             super::pg_leaf::sift_pg_mcxt_create(
                 parent,
                 c"sift scope granule".as_ptr(),
@@ -569,15 +561,11 @@ pub(crate) unsafe fn reset_parts_gcx(
                 gcx_slot,
                 err,
             )
-        };
-        if rs != SiftStatus::Ok {
-            return Err(rs);
-        }
+        })?;
     } else {
-        let rs = unsafe { super::delta_rt::sift_host_pg_mcxt_reset((*gcx_slot).cast(), err) };
-        if rs != SiftStatus::Ok {
-            return Err(rs);
-        }
+        crate::check_status(unsafe {
+            super::delta_rt::sift_host_pg_mcxt_reset((*gcx_slot).cast(), err)
+        })?;
     }
     Ok(*gcx_slot)
 }

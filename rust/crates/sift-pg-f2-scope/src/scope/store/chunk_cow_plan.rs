@@ -9,13 +9,12 @@ use sift_host::SiftError;
 
 use super::chunk_cow::{
     CScopeCowDir, CScopeCowSpan, cow_spans, cow_spans_mut, sift_f2b_hook_cow_batch_cost,
-    sift_f2b_hook_cow_flush_batch, sift_f2b_hook_cow_link_run, sift_f2b_hook_cow_plan_read_packed,
+    sift_f2b_hook_cow_flush_batch, sift_f2b_hook_cow_plan_read_packed,
     sift_f2b_hook_cow_repack_run, sift_f2b_hook_cow_root_close_cx, sift_f2b_hook_cow_root_open_dir,
     sift_f2b_hook_cow_same_payload, sift_f2b_hook_cow_stats_add, sift_f2b_hook_ctree_cow_ptr,
-    sift_f2b_hook_scope_write, sift_f2b_hook_write_meta, sift_scope_cow_size,
+    sift_f2b_hook_write_meta, sift_scope_cow_size,
 };
 use super::{SEC_SCOPE_COW_CHUNK, host_palloc};
-use crate::c_host::sift_host_check_interrupts;
 use crate::ffi_guard;
 
 use crate::f2::scope::common::{SEC_SCOPE_COW_MM, SIFT_SCOPE_COW_VERSION};
@@ -167,12 +166,11 @@ fn copy_local(
         let n = (to - from).min(BLCKSZ as u64);
         crate::guard::host_try(|eb| {
             // SAFETY: guarded packed read.
-            unsafe { sift_f2b_hook_cow_plan_read_packed(packed, from, n, buf.as_mut_ptr(), eb) }
+            unsafe {
+                sift_f2b_hook_cow_plan_read_packed(packed.cast(), from, n, buf.as_mut_ptr(), eb)
+            }
         })?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded write to `local`.
-            unsafe { sift_f2b_hook_scope_write(local, buf.as_ptr().cast(), n, eb) }
-        })?;
+        unsafe { super::write_scope_data(local.cast(), buf.as_ptr().cast(), n) }?;
         from += n;
     }
     Ok(())
@@ -184,7 +182,13 @@ fn span_crc(packed: *const c_void, base_off: u64, len: u64) -> Result<u32, SiftE
         crate::guard::host_try(|eb| {
             // SAFETY: guarded packed read.
             unsafe {
-                sift_f2b_hook_cow_plan_read_packed(packed, base_off, len, buf.as_mut_ptr(), eb)
+                sift_f2b_hook_cow_plan_read_packed(
+                    packed.cast(),
+                    base_off,
+                    len,
+                    buf.as_mut_ptr(),
+                    eb,
+                )
             }
         })?;
         return Ok(crc32c(&buf[..len as usize]));
@@ -197,7 +201,7 @@ fn span_crc(packed: *const c_void, base_off: u64, len: u64) -> Result<u32, SiftE
             // SAFETY: guarded packed read.
             unsafe {
                 sift_f2b_hook_cow_plan_read_packed(
-                    packed,
+                    packed.cast(),
                     base_off + off,
                     n,
                     full[off as usize..].as_mut_ptr(),
@@ -237,7 +241,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
             ptr::null()
         } else {
             // SAFETY: reads `old->cow`.
-            unsafe { sift_f2b_hook_ctree_cow_ptr(old) }
+            unsafe { sift_f2b_hook_ctree_cow_ptr(old.cast()) }
         };
         let prior_spans: &[CScopeCowSpan] = if prior_ptr.is_null() {
             &[]
@@ -267,7 +271,9 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
         let mut packed_len = 0u64;
         let (mut hm, mut hmr, mut rr) = (false, false, false);
         // SAFETY: reads `packed->len`.
-        unsafe { sift_f2b_hook_write_meta(packed, &mut packed_len, &mut hm, &mut hmr, &mut rr) };
+        unsafe {
+            sift_f2b_hook_write_meta(packed.cast(), &mut packed_len, &mut hm, &mut hmr, &mut rr)
+        };
 
         let dir_sz = sift_scope_cow_size(n as u32) as usize;
         let dir = host_palloc(dir_sz, true)?.cast::<CScopeCowDir>();
@@ -281,10 +287,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
         let out_spans = unsafe { cow_spans_mut(dir) };
         let mut at = 0u64;
         for (i, &in_s) in in_spans.iter().enumerate() {
-            crate::guard::host_try(|eb| {
-                // SAFETY: guarded interrupt check.
-                unsafe { sift_host_check_interrupts(eb) }
-            })?;
+            crate::pg::check_interrupts()?;
             let s = &mut out_spans[i];
             *s = in_s;
             copy_local(packed, local, at, s.off)?;
@@ -313,7 +316,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
                             // SAFETY: guarded byte-for-byte payload compare.
                             unsafe {
                                 sift_f2b_hook_cow_same_payload(
-                                    old,
+                                    old.cast(),
                                     prev,
                                     packed,
                                     in_s.off,
@@ -436,7 +439,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_needs_repack(
         };
         // SAFETY: switches back to `prev` and deletes scratch `cx`.
         unsafe {
-            sift_f2b_hook_cow_root_close_cx(cx, prev);
+            sift_f2b_hook_cow_root_close_cx(cx.cast(), prev);
             *need_out = need;
         }
         Ok(())
@@ -446,36 +449,33 @@ pub(crate) unsafe fn sift_rs_f2b_cow_needs_repack(
 /// Replaces `sift_scope_cow_dead_bytes` (`src/col/f2/scope/chunk_cow.c`).
 ///
 /// # Safety
-/// `rel`, `root`, `dead_out`, `total_out`, and `err` must be valid.
+/// `rel`, `root`, `dead_out`, `total_out` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_cow_dead_bytes(
     rel: *mut c_void,
     root: *const c_void,
     dead_out: *mut u64,
     total_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut dir: *const CScopeCowDir = ptr::null();
-        let mut cx: *mut c_void = ptr::null_mut();
-        let mut prev: *mut c_void = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: opens root part + COW dir in scratch context inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, &mut prev, eb) }
-        })?;
-        let (dead, total) = if dir.is_null() {
-            (0, 0)
-        } else {
-            // SAFETY: `dir` is valid until `cx` is deleted below.
-            cow_dir_dead_bytes_slice(unsafe { cow_spans(dir) })
-        };
-        // SAFETY: restores context and writes outputs.
-        unsafe {
-            sift_f2b_hook_cow_root_close_cx(cx, prev);
-            *dead_out = dead;
-            *total_out = total;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut dir: *const CScopeCowDir = ptr::null();
+    let mut cx: *mut c_void = ptr::null_mut();
+    let mut prev: *mut c_void = ptr::null_mut();
+    crate::guard::host_try(|eb| {
+        // SAFETY: opens root part + COW dir in scratch context inside `SIFT_HOST_TRY`.
+        unsafe { sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, &mut prev, eb) }
+    })?;
+    let (dead, total) = if dir.is_null() {
+        (0, 0)
+    } else {
+        // SAFETY: `dir` is valid until `cx` is deleted below.
+        cow_dir_dead_bytes_slice(unsafe { cow_spans(dir) })
+    };
+    // SAFETY: restores context and writes outputs.
+    unsafe {
+        sift_f2b_hook_cow_root_close_cx(cx.cast(), prev);
+        *dead_out = dead;
+        *total_out = total;
+    }
+    Ok(())
 }
 
 /// Replaces `sift_scope_cow_repack` (`src/col/f2/scope/chunk_cow.c`).
@@ -489,45 +489,17 @@ pub(crate) unsafe fn sift_rs_f2b_cow_repack(
     publication_cost: u64,
     started: u64,
     done_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut done = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded COW repack inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_f2b_hook_cow_repack_run(
-                    rel,
-                    build,
-                    root,
-                    publication_cost,
-                    started,
-                    &mut done,
-                    eb,
-                )
-            }
-        })?;
-        // SAFETY: `done_out` is writable.
-        unsafe { *done_out = done };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut done = false;
+    crate::guard::host_try(|eb| {
+        // SAFETY: guarded COW repack inside `SIFT_HOST_TRY`.
+        unsafe {
+            sift_f2b_hook_cow_repack_run(rel, build, root, publication_cost, started, &mut done, eb)
+        }
+    })?;
+    // SAFETY: `done_out` is writable.
+    unsafe { *done_out = done };
+    Ok(())
 }
 
-/// Replaces `sift_scope_cow_link` (`src/col/f2/scope/chunk_cow.c`).
-///
-/// # Safety
-/// All non-optional pointers must be valid.
-pub(crate) unsafe fn sift_rs_f2b_cow_link(
-    rel: *mut c_void,
-    root: *const c_void,
-    staging: *const c_void,
-    build: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded COW link inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_cow_link_run(rel, root, staging, build, eb) }
-        })
-    })
-}
+pub(crate) use super::chunk_cow::sift_f2b_hook_cow_link_run as sift_rs_f2b_cow_link;

@@ -64,10 +64,7 @@ unsafe fn repair_l2_from_slices(
     }
     let mut repair = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
     // SAFETY: initializes `repair`.
-    let st = unsafe { scube_init_inner(repair.as_mut_ptr(), l2r.shape, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe { scube_init_inner(repair.as_mut_ptr(), l2r.shape, err) })?;
     // SAFETY: `repair` is initialized.
     let repair = unsafe { repair.assume_init_mut() };
     let mut seen = mm_zero();
@@ -223,7 +220,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
         // SAFETY: reads spec fields.
         unsafe {
             sift_f2a_spec_sub_info(
-                spec,
+                spec.cast(),
                 &mut spec_shape,
                 &mut old_src,
                 &mut bin_cut,
@@ -676,10 +673,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
     }
     if status.is_ok() && exact {
         // SAFETY: finishes partition contributions.
-        status = unsafe { sift_rs_f2a_psub_finish(psub, gone, l2, p, &mut exact, err) };
+        status = unsafe { sift_rs_f2a_psub_finish(psub.cast(), gone, l2, p, &mut exact, err) };
     }
     // SAFETY: frees partition subtract context.
-    unsafe { sift_psub_free(psub) };
+    unsafe { sift_psub_free(psub.cast()) };
 
     if status.is_ok() && exact {
         // SAFETY: moves `l2` into `p->kept_*`.

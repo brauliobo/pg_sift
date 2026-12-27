@@ -61,10 +61,14 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
         let shrink_blocked_by = info.p[1].cast::<c_char>();
         let busy = info.u[1] != 0;
         let tb = info.u[2] as i64;
-        let mut sx = SiftPdlArgs::default();
-        sx.i[0] = 11;
-        sx.p[0] = (&raw mut ctx).cast();
-        sx.p[1] = qa(1, ptr::null(), ptr::null(), 12) as *mut c_void; // CurrentMemoryContext
+        let mut sx = SiftPdlArgs::new(
+            &[
+                (&raw mut ctx).cast(),
+                qa(1, ptr::null(), ptr::null(), 12) as *mut c_void,
+            ],
+            &[],
+            &[11],
+        ); // CurrentMemoryContext
         leaf_a(6, &mut sx)?;
         let e = sx.p[0];
         let mut format_note: *const c_char = ptr::null();
@@ -141,14 +145,16 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
             | (u64::from(ctx.out.dirty.dirty_known) << 1)
             | (u64::from(is_scope) << 2)
             | (u64::from(busy) << 3);
-        let mut pw = SiftPdlArgs::default();
-        pw.i[0] = 3;
-        pw.i[1] = 3;
-        pw.p[0] = row;
-        pw.p[1] = (&raw const meta).cast_mut().cast();
-        pw.p[2] = vals.as_ptr().cast_mut().cast();
-        pw.p[3] = strs.as_ptr().cast_mut().cast();
-        pw.u[0] = fl;
+        let mut pw = SiftPdlArgs::new(
+            &[
+                row,
+                (&raw const meta).cast_mut().cast(),
+                vals.as_ptr().cast_mut().cast(),
+                strs.as_ptr().cast_mut().cast(),
+            ],
+            &[fl],
+            &[3, 3],
+        );
         leaf_c(7, &mut pw)
     });
 }
@@ -176,10 +182,7 @@ pub(crate) unsafe fn sift_host_derived_publish_hooks(
     pg_call(|| {
         if !after {
             if !info.is_null() {
-                let mut pp = SiftPdlArgs::default();
-                pp.i[0] = 1;
-                pp.i[1] = 4;
-                pp.u[0] = 12; // SIFT_F2_PHASE_WRITE
+                let mut pp = SiftPdlArgs::new(&[], &[12], &[1, 4]); // SIFT_F2_PHASE_WRITE
                 leaf_a(6, &mut pp)?;
             }
             let _cp = call_c(7, &[], &[u64::from(is_proj && has_prev)], &[4, 2])?;
@@ -209,11 +212,7 @@ pub(crate) unsafe fn sift_host_derived_now_and_io(io_snap_out: *mut c_void) -> i
 
 pub(crate) unsafe fn sift_host_derived_log_io_debug(has_io: bool, io_snap: *const c_void) {
     pg_call(|| {
-        let mut a = SiftPdlArgs::default();
-        a.i[0] = 4;
-        a.i[1] = 5;
-        a.u[0] = u64::from(has_io);
-        a.p[0] = io_snap.cast_mut();
+        let mut a = SiftPdlArgs::new(&[io_snap.cast_mut()], &[u64::from(has_io)], &[4, 5]);
         leaf_c(7, &mut a)
     });
 }

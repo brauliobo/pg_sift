@@ -4,13 +4,13 @@ use super::*;
 ///
 /// # Safety
 /// `arg` and `out` must be valid.
-pub unsafe fn sift_rs_f2a_cow_write_pck2(
-    arg: *mut c_void,
+pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
+    arg: *mut CowOverlayState,
     out: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `arg` is valid.
-    let p = unsafe { &*arg.cast::<CowOverlayState>() };
+    let p = unsafe { &*arg };
     if p.changed.is_empty() {
         // SAFETY: copies untouched checkpoint verbatim.
         return unsafe {
@@ -106,7 +106,7 @@ pub unsafe fn sift_rs_f2a_cow_write_pck2(
             // Untouched block: copy raw encoded bytes verbatim.
             let mut out_blk = blk;
             // SAFETY: reads current pool length.
-            out_blk.data_off = unsafe { sift_f2a_scpool_len(pool.as_ptr().cast::<c_void>()) };
+            out_blk.data_off = unsafe { sift_f2a_scpool_len((pool.as_ptr()).cast()) };
             if blk.data_len > 0 {
                 // SAFETY: streams raw block bytes into `pool`.
                 status = unsafe {
@@ -276,12 +276,14 @@ pub unsafe fn sift_rs_f2a_cow_materialize(
         // SAFETY: sets up writer targeting `p.mat_pool`.
         unsafe {
             sift_f2a_scpool_write_init(
-                sw.as_mut_ptr().cast::<c_void>(),
+                (sw.as_mut_ptr()).cast(),
                 p.mat_pool.as_mut_ptr().cast::<c_void>(),
             );
         }
         // SAFETY: writes CoW checkpoint into `p.mat_pool`.
-        let st = unsafe { sift_rs_f2a_cow_write_pck2(arg, sw.as_mut_ptr().cast::<c_void>(), err) };
+        let st = unsafe {
+            sift_rs_f2a_cow_write_pck2(arg.cast(), sw.as_mut_ptr().cast::<c_void>(), err)
+        };
         if !st.is_ok() {
             // SAFETY: restores context.
             unsafe { sift_f2a_mcxt_switch(oldcx) };
@@ -302,9 +304,9 @@ pub unsafe fn sift_rs_f2a_cow_materialize(
 ///
 /// # Safety
 /// `arg` must be a `Box<CowOverlayState>` pointer.
-pub unsafe fn sift_rs_f2a_cow_close(arg: *mut c_void) {
+pub(crate) unsafe fn sift_rs_f2a_cow_close(arg: *mut CowOverlayState) {
     // SAFETY: reclaims ownership of boxed `CowOverlayState`.
-    let mut p = unsafe { Box::from_raw(arg.cast::<CowOverlayState>()) };
+    let mut p = unsafe { Box::from_raw(arg) };
     let mut eb = SiftErrBuf::zeroed();
     if p.has_mat {
         // SAFETY: closes materialized pool.

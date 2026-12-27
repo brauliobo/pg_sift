@@ -3,6 +3,7 @@
 
 #![allow(private_interfaces)]
 
+use crate::scope::store::Phase;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -468,7 +469,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
             sift_pg_f2_store_open(fz.index, &mut store, eb)
         });
         pg_rs_call(fz.index, |eb| {
-            sift_pg_w6b_settled_manifest(fz.index, store, &mut mr, eb)
+            sift_pg_w6b_settled_manifest(fz.index, store.cast(), &mut mr, eb)
         });
     }
     let nscopes = unsafe { (*fz.h).nscopes };
@@ -550,7 +551,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
         spec.list_meas = lists_ptr;
         spec.output = &mut output;
         unsafe {
-            sift_pg_w6b_phase_visit(6);
+            Phase::MergeScope.visit();
             sift_f2s_fuse_parts_gen_map(parts.as_ptr().cast(), pn as u32, (&raw mut gm).cast());
             sift_f2s_fuse_srcs_open(
                 fz.h.cast(),
@@ -686,7 +687,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
 
 pub(super) unsafe fn fuse_close(fz: &mut CF2ScopeFuse, unwind: bool) {
     unsafe {
-        sift_pg_w6b_phase_visit(7);
+        Phase::FuseClose.visit();
         sift_pg_w6b_par_barrier_leave(fz.phase3.as_mut_ptr().cast());
         builders_close(fz, unwind);
     }

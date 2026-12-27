@@ -153,9 +153,9 @@ pub(crate) fn par_gen_fold(
     g: *mut c_void,
     sh: &CSiftParWordShape,
     plan: &UnParPlan,
-    row_raw: *const c_void,
+    row_raw: *const CSiftParGroupRow,
 ) {
-    let row = unsafe { &*row_raw.cast::<CSiftParGroupRow>() };
+    let row = unsafe { &*row_raw };
     let mut key = [0i64; SIFT_AGG_MAX_KEYS];
     let mut str_in = [CSiftAggStrIn {
         p: ptr::null(),

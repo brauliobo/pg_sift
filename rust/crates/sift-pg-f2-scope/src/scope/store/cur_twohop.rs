@@ -14,7 +14,6 @@ use sift_f2_scope_store::cur_twohop_exec::{
 use sift_host::SiftError;
 
 use super::CRelFileLocator;
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::shared::SiftMeasMaskC;
 
@@ -75,7 +74,7 @@ unsafe fn write_conn_stamps(dst_16: *mut u8, stamps: &[[u8; CONN_STAMP_BYTES]; S
 ///
 /// # Safety
 /// `meta_stamps_24` points to `SiftScopeStampImage[nj]`.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_watermark_ahead(
+pub(crate) unsafe fn sift_rs_f2b_watermark_ahead(
     loc: CRelFileLocator,
     gen_id: u64,
     meta_stamps_24: *const u8,
@@ -128,7 +127,7 @@ pub(crate) unsafe fn sift_rs_f2b_watermark_set(
 ///
 /// # Safety
 /// `stamps_16` holds `SiftConnStamp[3]` when `has_stamps` is true.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_range_resume_record(
+pub(crate) unsafe fn sift_rs_f2b_range_resume_record(
     loc: CRelFileLocator,
     ord: i32,
     gen_id: u64,
@@ -185,7 +184,7 @@ pub(crate) extern "C" fn sift_rs_f2b_range_resume_invalidate() {
 ///
 /// # Safety
 /// `keys` covers `n`; `kept` covers `n` when non-null.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_cur_filter_edits(
+pub(crate) unsafe fn sift_rs_f2b_cur_filter_edits(
     keys: *mut i64,
     kept: *const bool,
     n: u32,
@@ -211,7 +210,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2b_cur_filter_edits(
 /// # Safety
 /// `header_out` covers `hdr_len` bytes; `root_out` covers `root_len` bytes; `found_out` writable.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2b_am_root_cache_get(
+pub(crate) unsafe fn sift_rs_f2b_am_root_cache_get(
     loc: CRelFileLocator,
     link_blk: u32,
     nlinks: u32,
@@ -329,73 +328,70 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_coverage_walk(
     ncovered_out: *mut u32,
     unnamed_rows_out: *mut u64,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: slices bounded by caller counts.
-        let (ret, live_sl, named_sl) = unsafe {
-            (
-                opt_slice(retired, nretired as usize),
-                opt_slice(live_gens, nlive as usize),
-                opt_slice(named_gens, nnamed as usize),
-            )
-        };
-        let live: HashSet<u64> = live_sl.iter().copied().filter(|&g| g != 0).collect();
-        let named: HashSet<u64> = named_sl.iter().copied().filter(|&g| g != 0).collect();
-        let res = walk_bridge_coverage::<SiftError>(ret, &live, &named, max_hops, |gen_id| {
-            let mut found = false;
-            let mut old_gens = [0u64; 32];
-            let mut old_rows = [0u64; 32];
-            let mut new_gens = [0u64; 16];
-            let (mut nold, mut nnew) = (0u32, 0u32);
-            crate::guard::host_try(|eb| {
-                // SAFETY: invokes SIFT_HOST_TRY-guarded C lookup callback.
-                unsafe {
-                    lookup_cb(
-                        ctx,
-                        gen_id,
-                        &mut found,
-                        old_gens.as_mut_ptr(),
-                        old_rows.as_mut_ptr(),
-                        &mut nold,
-                        new_gens.as_mut_ptr(),
-                        &mut nnew,
-                        eb,
-                    )
-                }
-            })?;
-            if !found {
-                return Ok(None);
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: slices bounded by caller counts.
+    let (ret, live_sl, named_sl) = unsafe {
+        (
+            opt_slice(retired, nretired as usize),
+            opt_slice(live_gens, nlive as usize),
+            opt_slice(named_gens, nnamed as usize),
+        )
+    };
+    let live: HashSet<u64> = live_sl.iter().copied().filter(|&g| g != 0).collect();
+    let named: HashSet<u64> = named_sl.iter().copied().filter(|&g| g != 0).collect();
+    let res = walk_bridge_coverage::<SiftError>(ret, &live, &named, max_hops, |gen_id| {
+        let mut found = false;
+        let mut old_gens = [0u64; 32];
+        let mut old_rows = [0u64; 32];
+        let mut new_gens = [0u64; 16];
+        let (mut nold, mut nnew) = (0u32, 0u32);
+        crate::guard::host_try(|eb| {
+            // SAFETY: invokes SIFT_HOST_TRY-guarded C lookup callback.
+            unsafe {
+                lookup_cb(
+                    ctx,
+                    gen_id,
+                    &mut found,
+                    old_gens.as_mut_ptr(),
+                    old_rows.as_mut_ptr(),
+                    &mut nold,
+                    new_gens.as_mut_ptr(),
+                    &mut nnew,
+                    eb,
+                )
             }
-            let o = (0..(nold as usize).min(32))
-                .map(|i| (old_gens[i], old_rows[i]))
-                .collect();
-            let n = new_gens[..(nnew as usize).min(16)].to_vec();
-            Ok(Some(BridgeLookupRec {
-                old_gens: o,
-                new_gens: n,
-            }))
         })?;
-        match res {
-            Some((cov, unnamed)) => {
-                let ptr = super::state::alloc_copy_host(&cov)?;
-                // SAFETY: output pointers are writable.
-                unsafe {
-                    *covered_out = ptr;
-                    *ncovered_out = cov.len() as u32;
-                    *unnamed_rows_out = unnamed;
-                    *ok_out = true;
-                }
-            }
-            None => {
-                // SAFETY: output pointers are writable.
-                unsafe {
-                    *covered_out = core::ptr::null_mut();
-                    *ncovered_out = 0;
-                    *ok_out = false;
-                }
+        if !found {
+            return Ok(None);
+        }
+        let o = (0..(nold as usize).min(32))
+            .map(|i| (old_gens[i], old_rows[i]))
+            .collect();
+        let n = new_gens[..(nnew as usize).min(16)].to_vec();
+        Ok(Some(BridgeLookupRec {
+            old_gens: o,
+            new_gens: n,
+        }))
+    })?;
+    match res {
+        Some((cov, unnamed)) => {
+            let ptr = super::state::alloc_copy_host(&cov)?;
+            // SAFETY: output pointers are writable.
+            unsafe {
+                *covered_out = ptr;
+                *ncovered_out = cov.len() as u32;
+                *unnamed_rows_out = unnamed;
+                *ok_out = true;
             }
         }
-        Ok(())
-    })
+        None => {
+            // SAFETY: output pointers are writable.
+            unsafe {
+                *covered_out = core::ptr::null_mut();
+                *ncovered_out = 0;
+                *ok_out = false;
+            }
+        }
+    }
+    Ok(())
 }

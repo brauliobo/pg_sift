@@ -126,12 +126,9 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
         if has_time && !days.is_null() {
             let mut dok = false;
             // SAFETY: decodes L1 days blob.
-            let st = unsafe {
+            crate::check_status(unsafe {
                 sift_rs_f2a_l1_days_read(bytes.add(pos), hdr.days_len, days, &mut dok, err)
-            };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            })?;
             if !dok {
                 return Ok(false);
             }
@@ -140,10 +137,7 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
     }
     if hdr.excl_len > 0 && dual_excl && !excl.is_null() {
         // SAFETY: ensures `*excl` is allocated.
-        let st = unsafe { pcontrib_ensure_excl(excl, shape, err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(unsafe { pcontrib_ensure_excl(excl, shape, err) })?;
         // SAFETY: `*excl` is non-null.
         let ex = unsafe { &mut **excl };
         let mut ea = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
@@ -339,7 +333,7 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
     let mut lo = 0u32;
     let mut hi = 0u32;
     // SAFETY: looks up contribution span for `old_ord`.
-    let st = unsafe {
+    crate::check_status(unsafe {
         v3_contrib_span_inner(
             old,
             old_ord,
@@ -350,10 +344,7 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
             &mut hi,
             err,
         )
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     if lo == hi {
         // SAFETY: `r` is non-null.
         let rflags = unsafe { (*r).flags };
@@ -363,7 +354,7 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
         if !shape_needs_pcontrib(&shape) {
             let mut fok = false;
             // SAFETY: folds cold L1 nodes via `SIFT_HOST_TRY`.
-            let st = unsafe {
+            crate::check_status(unsafe {
                 sift_f2a_pcontrib_fold_cold_l1(
                     old,
                     r,
@@ -380,20 +371,16 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
                     &mut fok,
                     err,
                 )
-            };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            })?;
             if !fok {
                 return Ok(false);
             }
         } else {
             let mut pid = 0u64;
             // SAFETY: reads single part id.
-            let st = unsafe { sift_rs_f2a_pcontrib_single_part_id(old, r, &mut pid, err) };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            crate::check_status(unsafe {
+                sift_rs_f2a_pcontrib_single_part_id(old, r, &mut pid, err)
+            })?;
             if pid == 0 || u64_in_sorted(dirty_parts, ndirty_parts, pid) {
                 return Ok(true);
             }
@@ -484,14 +471,14 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
     } else {
         let mut any_blob_days = false;
         // SAFETY: `blob_sec` is valid.
-        let bsec_len = unsafe { sift_f2a_section_len(blob_sec) };
+        let bsec_len = unsafe { sift_f2a_section_len(blob_sec.cast()) };
         let bh_sz = size_of::<SiftScopePartContribBlobHdrC>();
         for i in lo..hi {
             let mut part_id = 0u64;
             let mut cube_off = 0u64;
             let mut cube_len = 0u32;
             // SAFETY: reads contribution entry `i`.
-            let st = unsafe {
+            crate::check_status(unsafe {
                 v3_contrib_entry_at_inner(
                     old,
                     is_v3,
@@ -502,20 +489,14 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
                     &mut cube_len,
                     err,
                 )
-            };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            })?;
             if u64_in_sorted(dirty_parts, ndirty_parts, part_id) {
                 continue;
             }
             // SAFETY: initializes kept containers.
-            let st = unsafe {
+            crate::check_status(unsafe {
                 pcontrib_init_kept(shape, has_time, kept_all, kept_months, kept_days, err)
-            };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            })?;
             if cube_off > bsec_len || u64::from(cube_len) > bsec_len - cube_off {
                 return Ok(false);
             }

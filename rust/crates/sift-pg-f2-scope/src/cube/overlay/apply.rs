@@ -10,10 +10,7 @@ unsafe fn parts_clean(
     for j in 0..r.l1_count {
         let mut nd = SiftScopeL1NodeC::default();
         // SAFETY: reads L1 node.
-        let st = unsafe { sift_f2a_scope_node_at(m, r.l1_first + j, &mut nd, err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(unsafe { sift_f2a_scope_node_at(m, r.l1_first + j, &mut nd, err) })?;
         // SAFETY: checks every referenced partition generation for dirtiness.
         let clean = unsafe {
             for_each_node_part_gen(m, &nd, err, |_, gen_val| {
@@ -22,10 +19,7 @@ unsafe fn parts_clean(
                 }
                 let mut dirty = false;
                 // SAFETY: checks if part is dirty.
-                let st = sift_f2a_ent_part_dirty(e, gen_val, &mut dirty, err);
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                crate::check_status(sift_f2a_ent_part_dirty(e, gen_val, &mut dirty, err))?;
                 if dirty {
                     return Ok(false);
                 }
@@ -178,10 +172,7 @@ unsafe fn strides_overlap(
     let mut st_ptr: *const SiftTimeStrideC = ptr::null();
     let mut n = 0u32;
     // SAFETY: queries granule time strides.
-    let st = unsafe { sift_f2a_ent_strides(e, gidx, &mut st_ptr, &mut n, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe { sift_f2a_ent_strides(e, gidx, &mut st_ptr, &mut n, err) })?;
     if n == 0 {
         return Ok(true);
     }
@@ -204,10 +195,7 @@ unsafe fn span_granules(
 ) -> Result<Vec<u32>, SiftStatus> {
     let mut ng = 0u32;
     // SAFETY: queries monthmap granule count.
-    let st = unsafe { sift_f2a_monthmap_ngranules(m, r, &mut ng, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe { sift_f2a_monthmap_ngranules(m, r, &mut ng, err) })?;
     let cap = ng.max(1);
     let mut ords = vec![0u32; cap as usize];
     let mut held = vec![0u8; nrefs as usize];
@@ -249,20 +237,18 @@ unsafe fn key_granules_slice(
 ) -> Result<u32, SiftStatus> {
     let mut nrefs = 0u32;
     // SAFETY: counts key refs.
-    let st = unsafe { sift_f2a_scope_key_refs(m, r, ptr::null_mut(), &mut nrefs, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe {
+        sift_f2a_scope_key_refs(m, r, ptr::null_mut(), &mut nrefs, err)
+    })?;
     if nrefs == 0 {
         return Ok(0);
     }
     let mut refs = vec![SiftScopeGranRefC::default(); nrefs as usize];
     let mut got = 0u32;
     // SAFETY: reads key refs.
-    let st = unsafe { sift_f2a_scope_key_refs(m, r, refs.as_mut_ptr(), &mut got, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe {
+        sift_f2a_scope_key_refs(m, r, refs.as_mut_ptr(), &mut got, err)
+    })?;
     // SAFETY: finds granules overlapping `span`.
     let want = unsafe { span_granules(m, r, span, nrefs, err)? };
     let unfilt = if q.is_null() {
@@ -295,10 +281,9 @@ unsafe fn key_granules_slice(
         let mut dead: *const u8 = ptr::null();
         let mut map: *const SiftScopeDictMapC = ptr::null();
         // SAFETY: reads granule rows.
-        let st = unsafe { sift_f2a_ent_granule_rows(e, gidx, rows, &mut dead, &mut map, err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(unsafe {
+            sift_f2a_ent_granule_rows(e, gidx, rows, &mut dead, &mut map, err)
+        })?;
         let rows = rows.as_rows();
         read += 1;
         for i in 0..rows.n {
@@ -325,16 +310,12 @@ unsafe fn key_granules_slice(
             }
             let mut owns = false;
             // SAFETY: checks ownership.
-            let st = unsafe { sift_f2a_ent_owns(e, mem, r.scope_key, &mut owns, err) };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            crate::check_status(unsafe { sift_f2a_ent_owns(e, mem, r.scope_key, &mut owns, err) })?;
             if owns {
                 // SAFETY: folds row into `acc`.
-                let st = unsafe { scube_add_row_inner(acc, rows, i, map, slot_cut, err) };
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                crate::check_status(unsafe {
+                    scube_add_row_inner(acc, rows, i, map, slot_cut, err)
+                })?;
             }
         }
     }

@@ -325,7 +325,7 @@ unsafe fn merge_excl_into(
 /// # Safety
 /// All non-null pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_join_merge_l2_sources(
+pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
     spec: *const c_void,
     src: *const SiftJoinSrcC,
     nsrc: u32,
@@ -340,7 +340,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_join_merge_l2_sources(
     let mut shape = SiftScopeShapeC::default();
     let mut flags = 0u32;
     // SAFETY: reads `spec->shape` and `spec->flags`.
-    unsafe { sift_f2a_spec_join_info(spec, &mut shape, &mut flags) };
+    unsafe { sift_f2a_spec_join_info(spec.cast(), &mut shape, &mut flags) };
 
     for s in 0..(nsrc as usize) {
         // SAFETY: `s < nsrc`.

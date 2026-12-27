@@ -208,8 +208,8 @@ unsafe fn copy_delta_payload(
     }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_dv_entry_nselected(val: *const c_void) -> u32 {
-    unsafe { (*val.cast::<CScopeDvDeltaEntry>()).nselected }
+pub(crate) unsafe fn sift_f2b_hook_dv_entry_nselected(val: *const CScopeDvDeltaEntry) -> u32 {
+    unsafe { (*val).nselected }
 }
 
 unsafe fn alloc_cache_blob(
@@ -229,10 +229,7 @@ unsafe fn alloc_cache_blob(
         return Ok(None);
     }
     let mut cx: *mut HostMemCtx = ptr::null_mut();
-    let st = unsafe { sift_pg_cache_create_cx(name, &mut cx, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    crate::check_status(unsafe { sift_pg_cache_create_cx(name, &mut cx, err) })?;
     let raw = unsafe { crate::f2::scope::store::common::host_alloc_in(cx, sz, true, err) };
     if raw.is_null() {
         return Err(SiftStatus::ErrOom);
@@ -241,13 +238,13 @@ unsafe fn alloc_cache_blob(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_dv_delta_copy_in(
-    val_ptr: *const c_void,
+    val_ptr: *const CScopeDvDeltaEntry,
     cx_out: *mut *mut HostMemCtx,
     copy_out: *mut *mut c_void,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let val = unsafe { &*val_ptr.cast::<CScopeDvDeltaEntry>() };
+    let val = unsafe { &*val_ptr };
     let layout = compute_delta_layout(val, None);
     let hdr_sz = maxalign(size_of::<CScopeDvDeltaEntry>());
     let sz = hdr_sz + delta_payload_bytes(&layout, false);
@@ -276,13 +273,13 @@ pub(crate) unsafe fn sift_f2b_hook_dv_delta_copy_in(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_slab_entry_copy_in(
-    val_ptr: *const c_void,
+    val_ptr: *const CScopeSlabCacheEntry,
     cx_out: *mut *mut HostMemCtx,
     copy_out: *mut *mut c_void,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let val = unsafe { &*val_ptr.cast::<CScopeSlabCacheEntry>() };
+    let val = unsafe { &*val_ptr };
     let layout = compute_delta_layout(&val.columns, Some(val));
     let hdr_sz = maxalign(size_of::<CScopeSlabCacheEntry>());
     let sz = hdr_sz + delta_payload_bytes(&layout, true);
@@ -366,15 +363,6 @@ pub(crate) unsafe fn sift_f2b_hook_live_cube_copy_in(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn sift_f2b_hook_scube_copy(
-    dst: *mut c_void,
-    src: *const c_void,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_scube_copy(dst.cast(), src.cast()) };
-    SiftStatus::Ok
-}
-
 pub(crate) unsafe fn sift_f2b_hook_scube_bytes(cube: *const c_void) -> usize {
     unsafe { sift_scube_bytes(cube.cast()) }
 }
@@ -430,13 +418,13 @@ pub(crate) unsafe fn sift_f2b_hook_scube_copy_in_cx(
 /* ---- 2. tid_memo & gone_parts_key ---- */
 
 pub(crate) unsafe fn sift_f2b_hook_tid_slot_info(
-    p_ptr: *mut c_void,
-    s_ptr: *mut c_void,
+    p_ptr: *mut CScopeParts,
+    s_ptr: *mut CScopeSlot,
     loc_out: *mut CRelFileLocator,
     part_gen_out: *mut u64,
     ng_out: *mut u32,
 ) {
-    let (p, s) = unsafe { (&*p_ptr.cast::<CScopeParts>(), &*s_ptr.cast::<CScopeSlot>()) };
+    let (p, s) = unsafe { (&*p_ptr, &*s_ptr) };
     let mut hash = 0u32;
     unsafe {
         sift_pg_rel_locator_hash(p.rel, loc_out, &mut hash);
@@ -464,10 +452,7 @@ pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
         *nhits_out = 0;
     }
     let mut part: *mut c_void = ptr::null_mut();
-    let st = unsafe { sift_pg_over_slot_part(p_ptr, s_ptr, &mut part, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part, err) });
     let (p, s) = unsafe { (&*p_ptr.cast::<CScopeParts>(), &*s_ptr.cast::<CScopeSlot>()) };
     if unsafe { sift_pg_part_section(part, SEC_TID_HASH).is_null() }
         || u64::from(nmiss) * 2 >= u64::from(s.ng)
@@ -493,8 +478,11 @@ pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
     st
 }
 
-pub(crate) unsafe fn sift_f2b_hook_gone_parts_key(p_ptr: *const c_void, out: *mut CGonePartsKey) {
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+pub(crate) unsafe fn sift_f2b_hook_gone_parts_key(
+    p_ptr: *const CScopeParts,
+    out: *mut CGonePartsKey,
+) {
+    let p = unsafe { &*p_ptr };
     let sc = unsafe { &*p.sc };
     let mut loc = CRelFileLocator::default();
     let mut hash = 0u32;

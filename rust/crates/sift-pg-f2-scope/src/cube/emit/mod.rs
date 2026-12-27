@@ -104,7 +104,7 @@ pub(crate) const fn bytes_fit(s: &SiftScopeSectionC, off: u64, len: u64) -> bool
 ///
 /// # Safety
 /// `n` must be valid.
-pub(crate) unsafe extern "C" fn sift_block_end(n: *const SiftScopeL1NodeC) -> u64 {
+pub(crate) unsafe fn sift_block_end(n: *const SiftScopeL1NodeC) -> u64 {
     // SAFETY: `n` is valid.
     let nr = unsafe { &*n };
     if nr.excl_len > 0 {
@@ -492,7 +492,7 @@ unsafe fn same_cube_inline(
 /// # Safety
 /// `blk`, `root`, `all`, and `months` must be valid; `opt` may be null.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_l2_block_ex(
+pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
     blk: *mut StringInfoDataC,
     root: *mut SiftScopeL2RootC,
     all: *const SiftScopeCubeAccC,

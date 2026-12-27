@@ -56,7 +56,6 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
 use crate::c_host::sift_host_free;
 use crate::host::host_alloc_bytes;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::derived_abi::{SiftDerivedLedger, SiftDerivedRecord};
 use super::super::derived_io_read::sift_rs_derived_eval_tail_cut;
@@ -185,7 +184,7 @@ unsafe fn live_tail_part(
             let rec = sift_derived_get(previous, rec_idx, item.as_mut_ptr());
             let part = sift_host_derived_open_part_rec(index, rec);
             let mut pi = CPartTailInfo::default();
-            sift_host_derived_part_tail_info(part, &mut pi);
+            sift_host_derived_part_tail_info(part.cast(), &mut pi);
             if sift_derived_live_tail_part_owns_hw(
                 ptype,
                 hw,
@@ -225,7 +224,7 @@ pub(crate) unsafe extern "C" fn sift_derived_part_touches_tail(
     let mut pi = CPartTailInfo::default();
     // SAFETY: `p` is valid.
     unsafe {
-        sift_host_derived_part_tail_info(p, &mut pi);
+        sift_host_derived_part_tail_info(p.cast(), &mut pi);
         let want = sift_host_derived_tail_blocks_from(pi.extents, pi.total_extents, cut);
         if !pwant.is_null() {
             pwant.write(want);
@@ -259,7 +258,7 @@ pub(crate) unsafe fn sift_derived_tail_take_extents(
         unsafe {
             let cap = (nto + 1).max(1) as usize;
             pto = host_alloc_bytes(cap * size_of::<SiftExtentC>(), false).cast::<SiftExtentC>();
-            pg_rs_call(ptr::null_mut(), |eb| {
+            crate::pg_result(ptr::null_mut(), || {
                 sift_rs_derived_tail_take_extents(
                     to,
                     nto,
@@ -269,7 +268,6 @@ pub(crate) unsafe fn sift_derived_tail_take_extents(
                     pto,
                     cap as c_int,
                     &mut n,
-                    eb,
                 )
             });
         }
@@ -288,15 +286,14 @@ pub(crate) unsafe fn sift_derived_part_hi_block(p: *const c_void) -> u32 {
     let mut hi = 0u32;
     // SAFETY: `p` is valid.
     unsafe {
-        sift_host_derived_part_tail_info(p, &mut pi);
-        pg_rs_call(ptr::null_mut(), |eb| {
+        sift_host_derived_part_tail_info(p.cast(), &mut pi);
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_derived_part_hi_block(
                 pi.header_blk,
                 pi.stream_hi,
                 pi.extlist_pages,
                 pi.nextlist_pages,
                 &mut hi,
-                eb,
             )
         });
     }
@@ -370,7 +367,7 @@ pub(crate) unsafe fn sift_derived_tail_cut(
             INVALID_BLOCK_NUMBER
         };
         let mut ok = false;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_derived_eval_tail_cut(
                 eff_hw,
                 reusable,
@@ -383,7 +380,6 @@ pub(crate) unsafe fn sift_derived_tail_cut(
                 SIFT_TAIL_MOVE_BLOCKS,
                 cut_out,
                 &mut ok,
-                eb,
             )
         });
         ok
@@ -436,7 +432,7 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                     continue;
                 }
                 let mut pi = CPartTailInfo::default();
-                sift_host_derived_part_tail_info(p, &mut pi);
+                sift_host_derived_part_tail_info(p.cast(), &mut pi);
                 parts.add(kept as usize).write(p);
                 kept += 1;
                 want_data += pwant;
@@ -484,13 +480,13 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                     let [te, eo, il] = alloc_u32_triples(np);
                     for i in 0..np {
                         let mut pi = CPartTailInfo::default();
-                        sift_host_derived_part_tail_info(*parts.add(i), &mut pi);
+                        sift_host_derived_part_tail_info((*parts.add(i)).cast(), &mut pi);
                         te.add(i).write(pi.total_extents);
                         eo.add(i).write(pi.extents_off);
                         il.add(i).write(pi.inline_meta_len);
                     }
                     let mut final_meta = dir_meta;
-                    pg_rs_call(ptr::null_mut(), |eb| {
+                    crate::pg_result(ptr::null_mut(), || {
                         sift_rs_derived_batch_meta_need(
                             te,
                             eo,
@@ -502,7 +498,6 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                             size_of::<SiftExtentC>() as u32,
                             SIFT_EXTLIST_CAP,
                             &mut final_meta,
-                            eb,
                         )
                     });
                     if !te.is_null() {
@@ -526,7 +521,7 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
             }
             let mut next_cut = cut;
             let mut cont = false;
-            pg_rs_call(ptr::null_mut(), |eb| {
+            crate::pg_result(ptr::null_mut(), || {
                 sift_rs_derived_next_tail_cut(
                     cut,
                     span_cut,
@@ -534,7 +529,6 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                     SIFT_TAIL_SHRINK_MIN_BLOCKS as u32,
                     &mut next_cut,
                     &mut cont,
-                    eb,
                 )
             });
             if !cont {
@@ -596,7 +590,7 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
         };
         let mut live_info = CPartTailInfo::default();
         if !part.is_null() {
-            sift_host_derived_part_tail_info(part, &mut live_info);
+            sift_host_derived_part_tail_info(part.cast(), &mut live_info);
         }
         let mut cands_vec: Vec<SiftIdleTailCandC> = Vec::new();
         let mut cand_parts_vec: Vec<*const c_void> = Vec::new();
@@ -615,7 +609,7 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
                 continue;
             }
             let mut pi = CPartTailInfo::default();
-            sift_host_derived_part_tail_info(p, &mut pi);
+            sift_host_derived_part_tail_info(p.cast(), &mut pi);
             cand_parts_vec.push(p);
             cands_vec.push(SiftIdleTailCandC {
                 part_gen: pi.part_gen,

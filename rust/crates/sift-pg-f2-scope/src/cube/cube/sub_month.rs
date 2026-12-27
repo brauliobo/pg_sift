@@ -311,7 +311,7 @@ pub unsafe extern "C" fn sift_smonth_init(t: *mut SiftScopeMonthTableC) {
 
 /// # Safety
 /// `t` must be valid.
-pub(crate) unsafe extern "C" fn sift_smonth_clear(t: *mut SiftScopeMonthTableC) {
+pub(crate) unsafe fn sift_smonth_clear(t: *mut SiftScopeMonthTableC) {
     // SAFETY: `t` is valid.
     let tr = unsafe { &mut *t };
     for i in 0..tr.n {
@@ -348,7 +348,9 @@ pub(crate) unsafe extern "C" fn sift_smonth_sort(ct: *const SiftScopeMonthTableC
     }
 }
 
-pub(crate) unsafe fn smonth_get_inner(
+/// # Safety
+/// `t` and `out` must be valid.
+pub unsafe fn sift_rs_f2a_smonth_get(
     t: *mut SiftScopeMonthTableC,
     month_id: i32,
     shape: SiftScopeShapeC,
@@ -412,20 +414,7 @@ pub(crate) unsafe fn smonth_get_inner(
     SiftStatus::Ok
 }
 
-/// FFI entrypoint for `sift_smonth_get`.
-///
-/// # Safety
-/// `t` and `out` must be valid.
-pub unsafe fn sift_rs_f2a_smonth_get(
-    t: *mut SiftScopeMonthTableC,
-    month_id: i32,
-    shape: SiftScopeShapeC,
-    out: *mut *mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: delegates to `smonth_get_inner`.
-    unsafe { smonth_get_inner(t, month_id, shape, out, err) }
-}
+pub(crate) use self::sift_rs_f2a_smonth_get as smonth_get_inner;
 
 /// # Safety
 /// `t` must be valid.

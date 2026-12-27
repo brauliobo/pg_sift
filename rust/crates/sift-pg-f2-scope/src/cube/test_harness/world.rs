@@ -54,50 +54,44 @@ unsafe fn sift_f2a_test_build_object(req: *mut TestBuildReq, err: *mut SiftErrBu
         src.head = (r.head_fn as usize) as *const c_void;
         src.rows = (r.rows_fn as usize) as *const c_void;
         let mut b: *mut c_void = ptr::null_mut();
-        let st = crate::f2::cube::build::sift_rs_f2a_scope_build_begin(
+        crate::try_status!(crate::f2::cube::build::sift_rs_f2a_scope_build_begin(
             (&raw const spec).cast(),
             r.pm,
             &mut b,
             err,
-        );
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        ));
         for p in 0..r.nparts {
             let mut pb = 0u32;
-            let st_p = crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(
-                b,
-                u64::from(p) + 1,
-                r.granules_per_part,
-                u64::from(p) + 1,
-                &mut pb,
-                err,
+            crate::try_status!(
+                crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(
+                    b,
+                    u64::from(p) + 1,
+                    r.granules_per_part,
+                    u64::from(p) + 1,
+                    &mut pb,
+                    err,
+                )
             );
-            if st_p != SiftStatus::Ok {
-                return st_p;
-            }
         }
         let total = r.nparts * r.granules_per_part;
         for g in 0..total {
-            let st_g = crate::f2::cube::build::pass::sift_rs_f2a_scope_build_on_granule(
-                b,
-                (&raw const src).cast(),
-                g,
-                err,
+            crate::try_status!(
+                crate::f2::cube::build::pass::sift_rs_f2a_scope_build_on_granule(
+                    b,
+                    (&raw const src).cast(),
+                    g,
+                    err,
+                )
             );
-            if st_g != SiftStatus::Ok {
-                return st_g;
-            }
         }
-        let st_e = crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(
-            b,
-            r.out_buf,
-            stats.as_mut_ptr().cast(),
-            err,
+        crate::try_status!(
+            crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(
+                b,
+                r.out_buf,
+                stats.as_mut_ptr().cast(),
+                err,
+            )
         );
-        if st_e != SiftStatus::Ok {
-            return st_e;
-        }
         *r.evictions_out = stats[9];
         *r.l1_flushes_out = stats[8];
         *r.spilled_keys_out = stats[10];

@@ -741,7 +741,7 @@ pub unsafe extern "C" fn sift_gran_deps_finish(
 ///
 /// # Safety
 /// `dlp` must be valid.
-pub(crate) unsafe extern "C" fn sift_lookup_deps_has_map(
+pub(crate) unsafe fn sift_lookup_deps_has_map(
     dlp: *const SiftDerivedListPart,
     g: u32,
     map_hash: i64,

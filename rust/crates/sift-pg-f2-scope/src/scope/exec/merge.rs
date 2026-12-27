@@ -125,10 +125,9 @@ fn take_dset(
         let mut n_out = 0u32;
         let mut ptr_out: *const i64 = ptr::null();
         // SAFETY: C helper calls `sift_scube_distinct` under `SIFT_HOST_TRY`.
-        let st = unsafe { r3_pg_merge_scube_distinct(cube, src_d, &mut n_out, &mut ptr_out, err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        crate::check_status(unsafe {
+            r3_pg_merge_scube_distinct(cube, src_d, &mut n_out, &mut ptr_out, err)
+        })?;
         (n_out, ptr_out)
     } else {
         (ds.n, ds.ids as *const i64)
@@ -151,13 +150,12 @@ fn fill_cube_dsets(
     for d in 0..usize::from(ndsets).min(2) {
         if overflow[d] {
             // SAFETY: C helper appends overflow sentinel under `SIFT_HOST_TRY`.
-            let st = unsafe { r3_pg_merge_scube_dset_append(dst, d as u32, ptr::null(), 1, err) };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            crate::check_status(unsafe {
+                r3_pg_merge_scube_dset_append(dst, d as u32, ptr::null(), 1, err)
+            })?;
         } else if !ids[d].is_empty() {
             // SAFETY: `ids[d]` is a valid slice of `i64`.
-            let st = unsafe {
+            crate::check_status(unsafe {
                 r3_pg_merge_scube_dset_append(
                     dst,
                     d as u32,
@@ -165,10 +163,7 @@ fn fill_cube_dsets(
                     ids[d].len() as u32,
                     err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            })?;
         }
     }
     Ok(())
@@ -264,12 +259,12 @@ pub unsafe fn sift_rs_scope_merge_begin(
 ///
 /// # Safety
 /// `merge` must be a valid `ScopeMergeState` pointer returned by `sift_rs_scope_merge_begin`.
-pub unsafe fn sift_scope_merge_dset1_meas(merge: *const c_void) -> i32 {
+pub unsafe fn sift_scope_merge_dset1_meas(merge: *const ScopeMergeState) -> i32 {
     if merge.is_null() {
         return -1;
     }
     // SAFETY: `merge` is a valid `ScopeMergeState`.
-    unsafe { (*merge.cast::<ScopeMergeState>()).dset1_meas }
+    unsafe { (*merge).dset1_meas }
 }
 
 /// Adds one cube slice to `merge` (`sift_scope_merge_add`).
@@ -277,7 +272,7 @@ pub unsafe fn sift_scope_merge_dset1_meas(merge: *const c_void) -> i32 {
 /// # Safety
 /// `merge`, `spec`, `cube`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_scope_merge_add(
-    merge: *mut c_void,
+    merge: *mut ScopeMergeState,
     key: Datum,
     month: i32,
     spec: *const c_void,
@@ -289,7 +284,7 @@ pub unsafe fn sift_rs_scope_merge_add(
         return SiftStatus::Ok;
     }
     // SAFETY: caller passes valid `ScopeMergeState` and `SiftScopeCubeAccC`.
-    let m = unsafe { &mut *merge.cast::<ScopeMergeState>() };
+    let m = unsafe { &mut *merge };
     // SAFETY: caller passes valid `cube`.
     let c = unsafe { &*cube };
     if c.row_count == 0 {
@@ -842,7 +837,7 @@ fn emit_in_memory(
 /// # Safety
 /// `merge` must be a valid `ScopeMergeState` pointer (consumed on return).
 pub unsafe fn sift_rs_scope_merge_emit_counted(
-    merge: *mut c_void,
+    merge: *mut ScopeMergeState,
     emit_fn: *const c_void,
     arg: *mut c_void,
     nkeys_out: *mut i64,
@@ -852,7 +847,7 @@ pub unsafe fn sift_rs_scope_merge_emit_counted(
         return SiftStatus::Ok;
     }
     // SAFETY: takes ownership of `ScopeMergeState` allocated in `sift_rs_scope_merge_begin`.
-    let mut state = unsafe { Box::from_raw(merge.cast::<ScopeMergeState>()) };
+    let mut state = unsafe { Box::from_raw(merge) };
     let st = if state.spilled {
         emit_spilled(&mut state, emit_fn, arg, nkeys_out, err)
     } else {
@@ -867,12 +862,12 @@ pub unsafe fn sift_rs_scope_merge_emit_counted(
 ///
 /// # Safety
 /// `merge` must be null or a valid `ScopeMergeState` pointer.
-pub unsafe fn sift_scope_merge_free(merge: *mut c_void) {
+pub unsafe fn sift_scope_merge_free(merge: *mut ScopeMergeState) {
     if merge.is_null() {
         return;
     }
     // SAFETY: takes ownership and frees PG context + Rust `ScopeMergeState`.
-    let state = unsafe { Box::from_raw(merge.cast::<ScopeMergeState>()) };
+    let state = unsafe { Box::from_raw(merge) };
     // SAFETY: frees PG context cleanly (non-throwing cleanup).
     unsafe { r3_pg_merge_ctx_free(state.pg_ctx) };
 }

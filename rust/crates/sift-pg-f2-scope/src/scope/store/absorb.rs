@@ -6,12 +6,8 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use super::host_palloc;
 use super::over_core::CSiftMeasMask;
-use super::refresh_budget::CSiftF2PartDiff;
-use crate::ffi_guard;
 
 use crate::abi::consts::SIFT_CDCOL_IS_NULL;
 use crate::f2::consts::{SIFT_SMETA_CODED_MEM, SIFT_SMETA_DUAL_EXCL};
@@ -57,15 +53,12 @@ const _: () = assert!(size_of::<CSiftScopeRowHit>() == 16);
 const _: () = assert!(size_of::<CSiftScopeRowHits>() == 16);
 
 use super::absorb_delta_rt::{
-    sift_f2b_hook_absorb_deltas_run, sift_f2b_hook_absorbed_verify_run,
-    sift_f2b_hook_diff_deltas_run, sift_f2b_hook_gran_counted_run,
     sift_f2b_hook_patch_counted_info, sift_f2b_hook_patch_counted_meas_ptrs,
-    sift_f2b_hook_plan_deltas_unread_run,
 };
 use super::absorb_rt::{
-    sift_f2b_hook_absorb_run, sift_f2b_hook_absorbed_rows_get, sift_f2b_hook_exclude_absorbed_info,
-    sift_f2b_hook_moved_run, sift_f2b_hook_parts_meta_run, sift_f2b_hook_rows_set_excluded,
-    sift_f2b_hook_view_counts_cells, sift_f2b_hook_view_source_init,
+    sift_f2b_hook_absorbed_rows_get, sift_f2b_hook_exclude_absorbed_info,
+    sift_f2b_hook_rows_set_excluded, sift_f2b_hook_view_counts_cells,
+    sift_f2b_hook_view_source_init,
 };
 
 /* ---- 1. absorb.c ---- */
@@ -75,62 +68,11 @@ pub(crate) fn sift_f2s_absorbs(smeta_flags: u32) -> bool {
     (smeta_flags & (SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_CODED_MEM)) == 0
 }
 
-/// Replaces `sift_f2s_absorb` (`src/col/f2/scope/absorb.c`).
-///
-/// # Safety
-/// All pointers must be valid.
-pub(crate) unsafe fn sift_rs_f2b_absorb(
-    p: *mut c_void,
-    rel: *mut c_void,
-    diff: *const CSiftF2PartDiff,
-    hits: *mut CSiftScopeRowHits,
-    out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: runs settled delete/delta absorption inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_absorb_run(p, rel, diff, hits, out_ptr, eb) }
-        })
-    })
-}
+pub(crate) use super::absorb_rt::sift_f2b_hook_absorb_run as sift_rs_f2b_absorb;
 
-/// Replaces `sift_f2s_moved` (`src/col/f2/scope/absorb.c`).
-///
-/// # Safety
-/// All pointers must be valid.
-pub(crate) unsafe fn sift_rs_f2b_moved(
-    p: *mut c_void,
-    s: *mut c_void,
-    rows: *mut u64,
-    n: u32,
-    hits: *mut CSiftScopeRowHits,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: decodes moved rows and appends row hits inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_moved_run(p, s, rows, n, hits, eb) }
-        })
-    })
-}
+pub(crate) use super::absorb_rt::sift_f2b_hook_moved_run as sift_rs_f2b_moved;
 
-/// Replaces `sift_f2s_parts_meta` (`src/col/f2/scope/absorb.c`).
-///
-/// # Safety
-/// `p`, `meta`, and `err` must be valid pointers.
-pub(crate) unsafe fn sift_rs_f2b_parts_meta(
-    p: *mut c_void,
-    meta: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads absorbed section into `p`'s memory context.
-            unsafe { sift_f2b_hook_parts_meta_run(p, meta, eb) }
-        })
-    })
-}
+pub(crate) use super::absorb_rt::sift_f2b_hook_parts_meta_run as sift_rs_f2b_parts_meta;
 
 /// Replaces `sift_f2s_view_counts_cells` (`src/col/f2/scope/absorb.c`).
 ///
@@ -138,7 +80,7 @@ pub(crate) unsafe fn sift_rs_f2b_parts_meta(
 /// `p` and `s` must be valid pointers.
 pub(crate) unsafe fn sift_f2s_view_counts_cells(p: *const c_void, s: *const c_void) -> bool {
     // SAFETY: checks absorbed delta presence (infallible).
-    unsafe { sift_f2b_hook_view_counts_cells(p, s) }
+    unsafe { sift_f2b_hook_view_counts_cells(p, s.cast()) }
 }
 
 /// Replaces `sift_f2s_without_absorbed` (`src/col/f2/scope/absorb.c`).
@@ -154,7 +96,7 @@ pub(crate) unsafe fn sift_rs_f2b_without_absorbed(
 ) -> u32 {
     let mut na = 0u32;
     // SAFETY: returns sorted ascending `u16` slice of length `na`.
-    let a = unsafe { sift_f2b_hook_absorbed_rows_get(p, s, g, &mut na) };
+    let a = unsafe { sift_f2b_hook_absorbed_rows_get(p, s.cast(), g, &mut na) };
     let mut w = 0usize;
     let mut j = 0usize;
     let na_usize = na as usize;
@@ -206,56 +148,60 @@ pub(crate) unsafe fn sift_rs_f2b_exclude_absorbed(
     at: *const u16,
     n: u32,
     r: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut view = SIFT_F2S_VIEW_NEW;
-        let (mut a, mut t, mut m) = (ptr::null(), ptr::null(), ptr::null());
-        let (mut na, mut nt, mut nm) = (0u32, 0u32, 0u32);
-        let mut ex: *mut u8 = ptr::null_mut();
-        // SAFETY: gathers absorbed/taken/moved row lists and existing `r->excluded`.
-        unsafe {
-            sift_f2b_hook_exclude_absorbed_info(
-                p, s, g, r, &mut view, &mut a, &mut na, &mut t, &mut nt, &mut m, &mut nm, &mut ex,
-            );
+) -> Result<(), sift_host::SiftError> {
+    let mut view = SIFT_F2S_VIEW_NEW;
+    let (mut a, mut t, mut m) = (ptr::null(), ptr::null(), ptr::null());
+    let (mut na, mut nt, mut nm) = (0u32, 0u32, 0u32);
+    let mut ex: *mut u8 = ptr::null_mut();
+    // SAFETY: gathers absorbed/taken/moved row lists and existing `r->excluded`.
+    unsafe {
+        sift_f2b_hook_exclude_absorbed_info(
+            p,
+            s,
+            g,
+            r.cast(),
+            &mut view,
+            &mut a,
+            &mut na,
+            &mut t,
+            &mut nt,
+            &mut m,
+            &mut nm,
+            &mut ex,
+        );
+    }
+    if na == 0 && view != SIFT_F2S_VIEW_TAKEN {
+        return Ok(());
+    }
+    if ex.is_null() {
+        ex = host_palloc((n as usize).max(1), true)? as *mut u8;
+        // SAFETY: attaches `ex` to `r->excluded`.
+        unsafe { sift_f2b_hook_rows_set_excluded(r.cast(), ex) };
+    }
+    for i in 0..(n as usize) {
+        let row = if at.is_null() {
+            i as u32
+        } else {
+            // SAFETY: `i < n`.
+            u32::from(unsafe { *at.add(i) })
+        };
+        if has_u16(a, na, row)
+            || (view == SIFT_F2S_VIEW_TAKEN && !has_u16(t, nt, row) && !has_u16(m, nm, row))
+        {
+            // SAFETY: `i < n`.
+            unsafe { *ex.add(i) = 1 };
         }
-        if na == 0 && view != SIFT_F2S_VIEW_TAKEN {
-            return Ok(());
-        }
-        if ex.is_null() {
-            ex = host_palloc((n as usize).max(1), true)? as *mut u8;
-            // SAFETY: attaches `ex` to `r->excluded`.
-            unsafe { sift_f2b_hook_rows_set_excluded(r, ex) };
-        }
-        for i in 0..(n as usize) {
-            let row = if at.is_null() {
-                i as u32
-            } else {
-                // SAFETY: `i < n`.
-                u32::from(unsafe { *at.add(i) })
-            };
-            if has_u16(a, na, row)
-                || (view == SIFT_F2S_VIEW_TAKEN && !has_u16(t, nt, row) && !has_u16(m, nm, row))
-            {
-                // SAFETY: `i < n`.
-                unsafe { *ex.add(i) = 1 };
-            }
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Replaces `sift_f2s_view_source` (`src/col/f2/scope/absorb.c`).
 ///
 /// # Safety
 /// `p` and `out` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_view_source(
-    p: *mut c_void,
-    view: i32,
-    out: *mut c_void,
-) {
+pub(crate) unsafe fn sift_rs_f2b_view_source(p: *mut c_void, view: i32, out: *mut c_void) {
     // SAFETY: initializes `SiftScopeGranSource` view wrapper.
-    unsafe { sift_f2b_hook_view_source_init(p, view, out) };
+    unsafe { sift_f2b_hook_view_source_init(p.cast(), view, out.cast()) };
 }
 
 /// Replaces `sift_f2s_absorbed_count` (`src/col/f2/scope/absorb.c`).
@@ -266,28 +212,12 @@ pub(crate) unsafe fn sift_f2s_absorbed_count(p: *const c_void, s: *const c_void,
     let mut n = 0u32;
     // SAFETY: queries absorbed row count (infallible).
     unsafe {
-        let _ = sift_f2b_hook_absorbed_rows_get(p, s, g, &mut n);
+        let _ = sift_f2b_hook_absorbed_rows_get(p, s.cast(), g, &mut n);
     }
     n
 }
 
-/// Replaces `sift_f2s_absorbed_verify` (`src/col/f2/scope/absorb.c`).
-///
-/// # Safety
-/// All pointers must be valid.
-pub(crate) unsafe fn sift_rs_f2b_absorbed_verify(
-    index: *mut c_void,
-    base: *mut c_void,
-    m: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: verifies every absorbed row against base part deletion vectors.
-            unsafe { sift_f2b_hook_absorbed_verify_run(index, base, m, eb) }
-        })
-    })
-}
+pub(crate) use super::absorb_delta_rt::sift_f2b_hook_absorbed_verify_run as sift_rs_f2b_absorbed_verify;
 
 /* ---- 2. absorb_delta.c ---- */
 
@@ -308,7 +238,9 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
     let mut nc = 0u32;
     let mut cells_ptr: *const CSiftScopeAbsorbedCell = ptr::null();
     // SAFETY: reads absorbed cell slice for `(part_gen, g)` and base measure count.
-    unsafe { sift_f2b_hook_patch_counted_info(p, s, g, &mut base_meas, &mut nc, &mut cells_ptr) };
+    unsafe {
+        sift_f2b_hook_patch_counted_info(p, s.cast(), g, &mut base_meas, &mut nc, &mut cells_ptr)
+    };
     if nc == 0 {
         return;
     }
@@ -323,7 +255,14 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
         let mut null_ptr: *mut u8 = ptr::null_mut();
         // SAFETY: reads delta attnum and measure/null output buffers.
         unsafe {
-            sift_f2b_hook_patch_counted_meas_ptrs(p, r, m, &mut att, &mut meas_ptr, &mut null_ptr);
+            sift_f2b_hook_patch_counted_meas_ptrs(
+                p.cast(),
+                r.cast(),
+                m,
+                &mut att,
+                &mut meas_ptr,
+                &mut null_ptr,
+            );
         }
         if meas_ptr.is_null() {
             continue;
@@ -363,87 +302,10 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
     }
 }
 
-/// Replaces `sift_f2s_gran_counted` (`src/col/f2/scope/absorb_delta.c`).
-///
-/// # Safety
-/// All pointers must be valid.
-pub(crate) unsafe fn sift_rs_f2b_gran_counted(
-    p: *mut c_void,
-    s: *mut c_void,
-    gm: *const c_void,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks if granule patches match absorbed cells.
-            unsafe { sift_f2b_hook_gran_counted_run(p, s, gm, ok_out, eb) }
-        })
-    })
-}
+pub(crate) use super::absorb_delta_rt::sift_f2b_hook_gran_counted_run as sift_rs_f2b_gran_counted;
 
-/// Replaces `sift_f2s_absorb_deltas` (`src/col/f2/scope/absorb_delta.c`).
-///
-/// # Safety
-/// All pointers must be valid.
-pub(crate) unsafe fn sift_rs_f2b_absorb_deltas(
-    p: *mut c_void,
-    a: *mut c_void,
-    horizon: u64,
-    hits: *mut CSiftScopeRowHits,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: absorbs settled plain-measure column deltas inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_absorb_deltas_run(p, a, horizon, hits, eb) }
-        })
-    })
-}
+pub(crate) use super::absorb_delta_rt::sift_f2b_hook_absorb_deltas_run as sift_rs_f2b_absorb_deltas;
 
-/// Replaces `sift_f2s_diff_deltas` (`src/col/f2/scope/absorb_delta.c`).
-///
-/// # Safety
-/// All pointers must be valid.
-pub(crate) unsafe fn sift_rs_f2b_diff_deltas(
-    rel: *mut c_void,
-    store: *const c_void,
-    sc: *const c_void,
-    old: *const c_void,
-    mr: *const c_void,
-    d: *mut CSiftF2PartDiff,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: appends partitions with unread settled column deltas into `d`.
-            unsafe { sift_f2b_hook_diff_deltas_run(rel, store, sc, old, mr, d, eb) }
-        })
-    })
-}
+pub(crate) use super::absorb_delta_rt::sift_f2b_hook_diff_deltas_run as sift_rs_f2b_diff_deltas;
 
-/// Replaces `sift_f2s_plan_deltas_unread` (`src/col/f2/scope/absorb_delta.c`).
-///
-/// # Safety
-/// All pointers must be valid.
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f2b_plan_deltas_unread(
-    base: *mut c_void,
-    index: *mut c_void,
-    meta: *const c_void,
-    plan: *const c_void,
-    min_absorb: u64,
-    unread_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks plan partitions for unread deltas or absorbable deletes.
-            unsafe {
-                sift_f2b_hook_plan_deltas_unread_run(
-                    base, index, meta, plan, min_absorb, unread_out, eb,
-                )
-            }
-        })
-    })
-}
+pub(crate) use super::absorb_delta_rt::sift_f2b_hook_plan_deltas_unread_run as sift_rs_f2b_plan_deltas_unread;

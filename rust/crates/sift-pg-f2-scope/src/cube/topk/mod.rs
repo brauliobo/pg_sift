@@ -143,7 +143,7 @@ pub(crate) unsafe fn sift_topk_read(
 
 /// # Safety
 /// `hdr` must be valid.
-pub(crate) unsafe extern "C" fn sift_hdr_rings(hdr: *const SiftScopeMetaHeaderC) -> u32 {
+pub(crate) unsafe fn sift_hdr_rings(hdr: *const SiftScopeMetaHeaderC) -> u32 {
     // SAFETY: `hdr` is valid.
     let hr = unsafe { &*hdr };
     if (hr.flags & SIFT_SMETA_MULTI_TOPK) == 0 {
@@ -293,7 +293,7 @@ pub(super) unsafe fn meta_topk_info(m: *const c_void) -> MetaTopkInfo {
     // SAFETY: queries topk metadata.
     unsafe {
         sift_f2a_meta_topk_full(
-            m,
+            m.cast(),
             hdr_flags,
             ntopk_rings,
             topk_packed,

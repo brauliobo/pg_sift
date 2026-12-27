@@ -191,7 +191,7 @@ unsafe fn view_probe_and_where(base: *const u8) -> (usize, *const core::ffi::c_c
 ///
 /// # Safety
 /// `view` may be null or a valid `SiftDerivedListBuildView`.
-pub(crate) unsafe extern "C" fn sift_derived_list_view_pack_size(view: *const c_void) -> usize {
+pub(crate) unsafe fn sift_derived_list_view_pack_size(view: *const c_void) -> usize {
     if view.is_null() {
         return 0;
     }

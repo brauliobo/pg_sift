@@ -764,7 +764,7 @@ pub(super) unsafe fn release_key_acc(k: *mut KeyAccC) {
 /// `b` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_stream_room(b: *mut c_void) -> u64 {
     // SAFETY: computes per-pool stream budget.
-    let used = unsafe { sift_f2a_bld_mem_used(b) };
+    let used = unsafe { sift_f2a_bld_mem_used(b.cast()) };
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let room = unsafe { sift_rs_f2a_sbld_room(b, used) };
     ((room - used.min(room)) / SIFT_EMIT_STREAM_NPOOLS).max(BLCKSZ) as u64
@@ -777,7 +777,7 @@ pub(super) unsafe fn update_stream_room(
 ) {
     // SAFETY: computes available stream pool cap and shares across stream pools.
     unsafe {
-        let total = sift_f2a_bld_mem_used(b) as u64;
+        let total = sift_f2a_bld_mem_used(b.cast()) as u64;
         let room = sift_rs_f2a_sbld_room(b, total as usize) as u64;
         let st_used = sift_emit_stream_mem_used(st);
         let non_st = total.saturating_sub(st_used);

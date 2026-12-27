@@ -34,7 +34,6 @@ use crate::host::sift_col_delta_gran_map;
 use crate::shared::CPartIn;
 use crate::shared::CSecInput;
 use crate::shared::SiftPartDesc;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::derived_abi::{SiftDerivedBuildPrefix, SiftDerivedRecord};
 use super::super::derived_budget::sift_derived_progress_carried;
@@ -536,7 +535,7 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                         &mut selected,
                     );
                     if read_ok {
-                        pg_rs_call(ptr::null_mut(), |eb| {
+                        crate::pg_result(ptr::null_mut(), || {
                             sift_rs_preagg_filter_selected_rows(
                                 selected,
                                 u32::from(gdesc.nrows),
@@ -544,7 +543,6 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                                 ndiff,
                                 rows,
                                 &mut n,
-                                eb,
                             )
                         });
                     }

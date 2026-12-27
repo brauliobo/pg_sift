@@ -433,9 +433,9 @@ pub fn spec_has_member_lookup(sp: &CScopeSpec) -> bool {
 /// # Safety
 /// `sp_p` must be a valid `CScopeSpec` with `0 <= j < sp.naggs`.
 #[inline]
-pub unsafe fn read_agg_desc(sp_p: *const c_void, j: i32, out: &mut R3ScopeAggDesc) {
+pub unsafe fn read_agg_desc(sp_p: *const CScopeSpec, j: i32, out: &mut R3ScopeAggDesc) {
     // SAFETY: `sp_p` and `j` are valid.
-    let sp = unsafe { &*sp_p.cast::<CScopeSpec>() };
+    let sp = unsafe { &*sp_p };
     // SAFETY: `j < sp.naggs`.
     let a = unsafe { &*sp.agg.add(j as usize) };
     *out = R3ScopeAggDesc {
@@ -454,9 +454,9 @@ pub unsafe fn read_agg_desc(sp_p: *const c_void, j: i32, out: &mut R3ScopeAggDes
 /// # Safety
 /// `sp_p` must be a valid `CScopeSpec` with `0 <= i < sp.ncols`.
 #[inline]
-pub unsafe fn read_col_at(sp_p: *const c_void, i: i32) -> i32 {
+pub unsafe fn read_col_at(sp_p: *const CScopeSpec, i: i32) -> i32 {
     // SAFETY: `sp_p` and `i` are valid.
-    unsafe { *(*sp_p.cast::<CScopeSpec>()).col.add(i as usize) }
+    unsafe { *(*sp_p).col.add(i as usize) }
 }
 
 /// Direct Rust reader replacing `r3_pg_scope_dim_filter_desc`.
@@ -464,16 +464,16 @@ pub unsafe fn read_col_at(sp_p: *const c_void, i: i32) -> i32 {
 /// # Safety
 /// `sp_p`, `sc_p`, `dx_p` must be valid pointers with `0 <= f < sp.ndim_filters`.
 pub unsafe fn read_dim_filter_desc(
-    sp_p: *const c_void,
+    sp_p: *const CScopeSpec,
     sc_p: *const c_void,
-    dx_p: *const c_void,
+    dx_p: *const CSiftScopeDimExec,
     f: i32,
     out: &mut R3ScopeDimFilterDesc,
 ) {
     const SDFLT_JOIN_KEYS: u8 = 4;
     // SAFETY: caller guarantees valid pointers.
-    let sp = unsafe { &*sp_p.cast::<CScopeSpec>() };
-    let dx = unsafe { &*dx_p.cast::<CSiftScopeDimExec>() };
+    let sp = unsafe { &*sp_p };
+    let dx = unsafe { &*dx_p };
     let sv = unsafe { super::pg_leaf::scope_view(sc_p) };
     let flt = unsafe { &*sp.dim_filters.add(f as usize) };
     let fe = unsafe { &*dx.filters.add(f as usize) };
@@ -503,9 +503,9 @@ pub unsafe fn read_dim_filter_desc(
 ///
 /// # Safety
 /// `sp_p` must be valid with `0 <= k < sp.nlookups`.
-pub unsafe fn read_lookup_join_spec(sp_p: *const c_void, k: i32, out: &mut R3LookupJoinSpec) {
+pub unsafe fn read_lookup_join_spec(sp_p: *const CScopeSpec, k: i32, out: &mut R3LookupJoinSpec) {
     // SAFETY: `sp_p` and `k` are valid.
-    let sp = unsafe { &*sp_p.cast::<CScopeSpec>() };
+    let sp = unsafe { &*sp_p };
     let lk = unsafe { &*sp.lookups.add(k as usize) };
     *out = R3LookupJoinSpec {
         nkeys: lk.nkeys,
@@ -524,9 +524,9 @@ pub unsafe fn read_lookup_join_spec(sp_p: *const c_void, k: i32, out: &mut R3Loo
 ///
 /// # Safety
 /// `sp_p` must be valid with `0 <= s < sp.nlookup_groups`.
-pub unsafe fn read_lookup_group_spec(sp_p: *const c_void, s: i32, out: &mut R3LookupGroupSpec) {
+pub unsafe fn read_lookup_group_spec(sp_p: *const CScopeSpec, s: i32, out: &mut R3LookupGroupSpec) {
     // SAFETY: `sp_p` and `s` are valid.
-    let sp = unsafe { &*sp_p.cast::<CScopeSpec>() };
+    let sp = unsafe { &*sp_p };
     let lg = unsafe { &*sp.lookup_groups.add(s as usize) };
     *out = R3LookupGroupSpec {
         lookup: lg.lookup,
@@ -542,9 +542,9 @@ pub unsafe fn read_lookup_group_spec(sp_p: *const c_void, s: i32, out: &mut R3Lo
 ///
 /// # Safety
 /// `sp_p` must be a valid `CScopeSpec`.
-pub unsafe fn spec_has_agg_kind(sp_p: *const c_void, distinct: bool) -> bool {
+pub unsafe fn spec_has_agg_kind(sp_p: *const CScopeSpec, distinct: bool) -> bool {
     // SAFETY: `sp_p` is valid.
-    let sp = unsafe { &*sp_p.cast::<CScopeSpec>() };
+    let sp = unsafe { &*sp_p };
     for j in 0..(sp.naggs.max(0) as usize) {
         // SAFETY: `j < sp.naggs`.
         let a = unsafe { &*sp.agg.add(j) };
@@ -565,9 +565,9 @@ pub unsafe fn spec_has_agg_kind(sp_p: *const c_void, distinct: bool) -> bool {
 /// # Safety
 /// `sp_p` must be a valid `CScopeSpec`.
 #[inline]
-pub unsafe fn spec_is_scalar(sp_p: *const c_void) -> bool {
+pub unsafe fn spec_is_scalar(sp_p: *const CScopeSpec) -> bool {
     // SAFETY: `sp_p` is valid.
-    let sp = unsafe { &*sp_p.cast::<CScopeSpec>() };
+    let sp = unsafe { &*sp_p };
     !sp.topk
         && !sp.by_key
         && !sp.by_member

@@ -130,11 +130,9 @@ pub(crate) fn table_tuple_hash(
         } else {
             let mut hv = 0u32;
             // SAFETY: hashes text datum under `SIFT_HOST_TRY`.
-            let st =
-                unsafe { r3_pg_lookup_text_hash(pg_ctx, tbl.key_coll[j], tk[j], &mut hv, err) };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            crate::check_status(unsafe {
+                r3_pg_lookup_text_hash(pg_ctx.cast(), tbl.key_coll[j], tk[j], &mut hv, err)
+            })?;
             hv
         };
         hash = mix_hash_component(
@@ -163,19 +161,16 @@ pub(crate) fn table_tuple_eq(
         } else {
             let mut eq = false;
             // SAFETY: compares text datums under `SIFT_HOST_TRY`.
-            let st = unsafe {
+            crate::check_status(unsafe {
                 r3_pg_lookup_text_eq(
-                    pg_ctx,
+                    pg_ctx.cast(),
                     tbl.key_coll[j],
                     tbl.tkeys[base + j],
                     tk[j],
                     &mut eq,
                     err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            })?;
             if !eq {
                 return Ok(false);
             }
@@ -279,7 +274,7 @@ pub unsafe fn sift_f2_scope_lookup_free(ls_ptr: *mut *mut c_void) {
     unsafe {
         *ls_ptr = ptr::null_mut();
         let state = Box::from_raw(raw.cast::<LookupState>());
-        r3_pg_lookup_ctx_free(state.pg_ctx);
+        r3_pg_lookup_ctx_free(state.pg_ctx.cast());
     }
 }
 
@@ -302,7 +297,9 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
     let mut budget = 0usize;
     let mut pg_ctx: *mut c_void = ptr::null_mut();
     // SAFETY: creates PG lookup MemoryContext under `SIFT_HOST_TRY`.
-    crate::try_status!(unsafe { r3_pg_lookup_ctx_new(css, sp, &mut budget, &mut pg_ctx, err) });
+    crate::try_status!(unsafe {
+        r3_pg_lookup_ctx_new(css, sp.cast(), &mut budget, &mut pg_ctx, err)
+    });
 
     let nlookups = info.nlookups.max(0) as usize;
     let nlg = info.nlookup_groups.max(0) as usize;
@@ -312,11 +309,12 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
     if info.map_each && nmap > 0 {
         used_bytes += nmap * size_of::<Datum>();
         // SAFETY: populates `map_key_datums` under `SIFT_HOST_TRY`.
-        let st =
-            unsafe { r3_pg_lookup_map_keys_init(pg_ctx, sp, map_key_datums.as_mut_ptr(), err) };
+        let st = unsafe {
+            r3_pg_lookup_map_keys_init(pg_ctx.cast(), sp.cast(), map_key_datums.as_mut_ptr(), err)
+        };
         if st != SiftStatus::Ok {
             // SAFETY: cleanup PG context.
-            unsafe { r3_pg_lookup_ctx_free(pg_ctx) };
+            unsafe { r3_pg_lookup_ctx_free(pg_ctx.cast()) };
             return st;
         }
     }
@@ -338,10 +336,11 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         used_bytes += init_bytes;
         let mut tbl_ok = false;
         // SAFETY: validates child tupledesc & type cache under `SIFT_HOST_TRY`.
-        let st = unsafe { r3_pg_lookup_begin_table(pg_ctx, css, sp, k as i32, &mut tbl_ok, err) };
+        let st =
+            unsafe { r3_pg_lookup_begin_table(pg_ctx, css, sp.cast(), k as i32, &mut tbl_ok, err) };
         if st != SiftStatus::Ok {
             // SAFETY: cleanup PG context.
-            unsafe { r3_pg_lookup_ctx_free(pg_ctx) };
+            unsafe { r3_pg_lookup_ctx_free(pg_ctx.cast()) };
             return st;
         }
         if !tbl_ok {
@@ -373,30 +372,22 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         loop {
             if let Err(st) = check_interrupts(err) {
                 // SAFETY: cleanup PG context.
-                unsafe { r3_pg_lookup_ctx_free(pg_ctx) };
+                unsafe { r3_pg_lookup_ctx_free(pg_ctx.cast()) };
                 return st;
             }
             let mut row_st = 0i32;
             // SAFETY: reads next lookup child tuple under `SIFT_HOST_TRY`.
             let st = unsafe {
                 r3_pg_lookup_next_row(
-                    pg_ctx,
-                    sp,
+                    pg_ctx.cast(),
+                    sp.cast(),
                     k as i32,
                     mk_ptr,
                     nmap as i32,
                     ik.as_mut_ptr(),
                     tk.as_mut_ptr(),
-                    if ov.is_empty() {
-                        ptr::null_mut()
-                    } else {
-                        ov.as_mut_ptr()
-                    },
-                    if on.is_empty() {
-                        ptr::null_mut()
-                    } else {
-                        on.as_mut_ptr()
-                    },
+                    crate::nullable_mut(&mut ov),
+                    crate::nullable_mut(&mut on),
                     &mut used_bytes,
                     budget,
                     &mut row_st,
@@ -405,7 +396,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
             };
             if st != SiftStatus::Ok {
                 // SAFETY: cleanup PG context.
-                unsafe { r3_pg_lookup_ctx_free(pg_ctx) };
+                unsafe { r3_pg_lookup_ctx_free(pg_ctx.cast()) };
                 return st;
             }
             match row_st {
@@ -434,7 +425,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
                         }
                         Err(st) => {
                             // SAFETY: cleanup PG context.
-                            unsafe { r3_pg_lookup_ctx_free(pg_ctx) };
+                            unsafe { r3_pg_lookup_ctx_free(pg_ctx.cast()) };
                             return st;
                         }
                     }
@@ -453,7 +444,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
     if failed {
         // SAFETY: cleanup PG context.
         unsafe {
-            r3_pg_lookup_ctx_free(pg_ctx);
+            r3_pg_lookup_ctx_free(pg_ctx.cast());
             *ok_out = false;
         }
         return SiftStatus::Ok;
@@ -472,32 +463,24 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
     // SAFETY: initializes lookup group hash/eq cache and non-map null expressions under `SIFT_HOST_TRY`.
     let st = unsafe {
         r3_pg_lookup_init_groups(
-            pg_ctx,
+            pg_ctx.cast(),
             css,
-            sp,
-            if group_null_val.is_empty() {
-                ptr::null_mut()
-            } else {
-                group_null_val.as_mut_ptr()
-            },
-            if group_null_isnull.is_empty() {
-                ptr::null_mut()
-            } else {
-                group_null_isnull.as_mut_ptr()
-            },
+            sp.cast(),
+            crate::nullable_mut(&mut group_null_val),
+            crate::nullable_mut(&mut group_null_isnull),
             &mut grp_ok,
             err,
         )
     };
     if st != SiftStatus::Ok {
         // SAFETY: cleanup PG context.
-        unsafe { r3_pg_lookup_ctx_free(pg_ctx) };
+        unsafe { r3_pg_lookup_ctx_free(pg_ctx.cast()) };
         return st;
     }
     if !grp_ok {
         // SAFETY: cleanup PG context.
         unsafe {
-            r3_pg_lookup_ctx_free(pg_ctx);
+            r3_pg_lookup_ctx_free(pg_ctx.cast());
             *ok_out = false;
         }
         return SiftStatus::Ok;
@@ -518,7 +501,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
             // SAFETY: evaluates per-map-slot null expression under `SIFT_HOST_TRY`.
             let st = unsafe {
                 r3_pg_lookup_eval_map_null(
-                    pg_ctx,
+                    pg_ctx.cast(),
                     css,
                     sp,
                     s as i32,
@@ -530,7 +513,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
             };
             if st != SiftStatus::Ok {
                 // SAFETY: cleanup PG context.
-                unsafe { r3_pg_lookup_ctx_free(pg_ctx) };
+                unsafe { r3_pg_lookup_ctx_free(pg_ctx.cast()) };
                 return st;
             }
         }

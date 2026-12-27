@@ -36,7 +36,6 @@ use crate::kll::sift_kll_merge_wire;
 use crate::shared::CPreaggGran;
 use crate::shared::CPreaggPart;
 use crate::shared::SiftPartDesc;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::corr::{
     SiftPreaggCostSynopsisC, SiftPreaggCostSynopsisHdrC, sift_rs_preagg_synopsis_cube_wire_size,
@@ -415,7 +414,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                     cur = dec;
                 }
             }
-            pg_rs_call(ptr::null_mut(), |eb| {
+            crate::pg_result(ptr::null_mut(), || {
                 sift_rs_preagg_synopsis_may_carry(
                     lr.n,
                     has_cur,
@@ -426,7 +425,6 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                     cur.hdr.link_hdr.total_derived_bytes,
                     lr.header.total_derived_bytes,
                     &mut may_carry,
-                    eb,
                 )
             });
             if may_carry {
@@ -525,8 +523,8 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                 );
             }
             if has_fm {
-                pg_rs_call(ptr::null_mut(), |eb| {
-                    sift_rs_preagg_synopsis_from_family_meta(&fm, is_global, out, eb)
+                crate::pg_result(ptr::null_mut(), || {
+                    sift_rs_preagg_synopsis_from_family_meta(&fm, is_global, out)
                 });
             }
         }
@@ -540,7 +538,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
 ///
 /// # Safety
 /// `page` must be valid.
-pub(crate) unsafe extern "C" fn sift_preagg_cost_synopsis_apply(
+pub(crate) unsafe fn sift_preagg_cost_synopsis_apply(
     page: *mut c_void,
     syn: *const SiftPreaggCostSynopsisC,
     has_syn: bool,
@@ -614,13 +612,12 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_decode(
             return false;
         }
         let mut cube_size = 0usize;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_synopsis_cube_wire_size(
                 hdr.version,
                 hdr.ncubes,
                 tail_len,
                 &mut cube_size,
-                eb,
             )
         });
         let crc_from = offset_of!(SiftPreaggCostSynopsisHdrC, derived_link_gen);
@@ -695,8 +692,8 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_to_family_meta(
 ) {
     // SAFETY: delegates directly to `sift_rs_preagg_synopsis_to_family_meta`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_preagg_synopsis_to_family_meta(syn, out, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_preagg_synopsis_to_family_meta(syn, out)
         });
     }
 }

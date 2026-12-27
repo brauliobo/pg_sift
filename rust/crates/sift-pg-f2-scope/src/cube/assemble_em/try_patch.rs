@@ -94,8 +94,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
     let mut sinfo = MaybeUninit::<SiftRefreshSpecInfoC>::zeroed();
     // SAFETY: reads job snapshot and spec info.
     let (snap, sinfo) = unsafe {
-        sift_f2a_rjob_get(job, snap.as_mut_ptr());
-        sift_f2a_rjob_spec_info(job, sinfo.as_mut_ptr());
+        sift_f2a_rjob_get(job.cast(), snap.as_mut_ptr());
+        sift_f2a_rjob_spec_info(job.cast(), sinfo.as_mut_ptr());
         (snap.assume_init(), sinfo.assume_init())
     };
     let out = sinfo.output;

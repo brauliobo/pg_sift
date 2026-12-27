@@ -31,7 +31,7 @@ use super::{CScopeDeltaJournalHdr, CSiftScopeSection};
 /// Prefix of `SiftPartDesc` for reading `part_gen` (first `u64` field).
 #[repr(C)]
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-struct PartDescGenPrefix {
+pub(crate) struct PartDescGenPrefix {
     part_gen: u64,
 }
 
@@ -49,8 +49,8 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_build(
     let mut ok = false;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_f2b_plan_synopsis_build(index, ledger, out, &mut ok, eb)
+        crate::pg_result(index, || {
+            sift_rs_f2b_plan_synopsis_build(index, ledger, out, &mut ok)
         });
     }
     ok
@@ -67,8 +67,8 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_apply(
 ) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_plan_synopsis_apply(page, syn, has_syn, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_f2b_plan_synopsis_apply(page, syn, has_syn)
         });
     }
 }
@@ -85,13 +85,12 @@ pub unsafe fn sift_scope_plan_synopsis_read_meta(
     let mut meta = MaybeUninit::<SiftColMetaPageData>::zeroed();
     // SAFETY: initializes `meta` via `sift_rs_f2b_plan_synopsis_read_meta`.
     unsafe {
-        pg_rs_call(index, |eb| {
+        crate::pg_result(index, || {
             sift_rs_f2b_plan_synopsis_read_meta(
                 index,
                 syn_out,
                 has_syn_out,
                 meta.as_mut_ptr().cast(),
-                eb,
             )
         });
         meta.assume_init()
@@ -117,7 +116,7 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_fill_layout(
     let mut ok = false;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(owner, |eb| {
+        crate::pg_result(owner, || {
             sift_rs_f2b_plan_synopsis_fill_layout(
                 rel,
                 owner,
@@ -130,7 +129,6 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_fill_layout(
                 topk,
                 rings,
                 &mut ok,
-                eb,
             )
         });
     }
@@ -179,7 +177,7 @@ pub(crate) unsafe fn sift_scope_dj_write(
     // SAFETY: reads `storage->summaries` and invokes Rust implementation under `pg_rs_call`.
     unsafe {
         let rel = (*storage).summaries;
-        pg_rs_call(rel, |eb| {
+        crate::pg_result(rel, || {
             sift_rs_f2b_dj_write(
                 storage.cast(),
                 ord,
@@ -193,7 +191,6 @@ pub(crate) unsafe fn sift_scope_dj_write(
                 summary,
                 started,
                 &mut wrote,
-                eb,
             )
         });
     }
@@ -206,7 +203,7 @@ pub(crate) unsafe fn sift_scope_dj_write(
 /// `rel` must be valid.
 pub(crate) unsafe fn sift_f2s_unnamed_written(rel: *mut c_void) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
-    unsafe { pg_rs_call(rel, |eb| sift_rs_f2b_unnamed_written(rel, eb)) };
+    unsafe { crate::pg_result(rel, || sift_rs_f2b_unnamed_written(rel)) };
 }
 
 /// Emits EXPLAIN stats for scope execution (`sift_scope_xs_explain`).
@@ -216,7 +213,7 @@ pub(crate) unsafe fn sift_f2s_unnamed_written(rel: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_xs_explain(x: *const CSiftScopeExecStats, es: *mut c_void) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_f2b_xs_explain(x, es, eb)) };
+    unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_xs_explain(x, es)) };
 }
 
 /// Opens a v2 pair checkpoint cursor (`sift_scope_pck2_cursor_open`).
@@ -228,14 +225,14 @@ pub(crate) unsafe fn sift_scope_pck2_cursor_open(
     s: *const CSiftScopeSection,
 ) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_f2b_pck2_cursor_open(c, s, eb)) };
+    unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_pck2_cursor_open(c, s)) };
 }
 
 /// Looks up one member in a v2 pair checkpoint cursor (`sift_scope_pck2_cursor_lookup`).
 ///
 /// # Safety
 /// `c` and `keys` (`max` entries) must be valid.
-pub(crate) unsafe extern "C" fn sift_scope_pck2_cursor_lookup(
+pub(crate) unsafe fn sift_scope_pck2_cursor_lookup(
     c: *mut CSiftScopePck2Cursor,
     member: i64,
     keys: *mut i64,
@@ -244,8 +241,8 @@ pub(crate) unsafe extern "C" fn sift_scope_pck2_cursor_lookup(
     let mut cnt = 0u32;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_pck2_cursor_lookup(c, member, keys, max, &mut cnt, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_f2b_pck2_cursor_lookup(c, member, keys, max, &mut cnt)
         });
     }
     cnt
@@ -268,9 +265,9 @@ pub unsafe extern "C" fn sift_scope_route_members_keys(
 ) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_f2b_route_members_keys(
-                m, members, nmembers, keys, nkeys, multi, keyless, nkeyless, eb,
+                m, members, nmembers, keys, nkeys, multi, keyless, nkeyless,
             )
         });
     }
@@ -290,8 +287,8 @@ pub unsafe extern "C" fn sift_scope_member_mask_multi(
 ) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_member_mask_multi(m, keys, nkeys, multi, mask, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_f2b_member_mask_multi(m, keys, nkeys, multi, mask)
         });
     }
 }
@@ -323,13 +320,13 @@ pub(crate) unsafe fn sift_f2s_bridge_mark_replacements(
 pub(crate) unsafe fn sift_f2s_bridge_mark_unnamed(
     owner: *const c_void,
     cx: *mut c_void,
-    desc: *const c_void,
+    desc: *const PartDescGenPrefix,
     part_id: u64,
     dead: *const c_void,
 ) {
     // SAFETY: reads `desc->part_gen` and invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        let part_gen = (*desc.cast::<PartDescGenPrefix>()).part_gen;
+        let part_gen = (*desc).part_gen;
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_f2b_bridge_mark_unnamed(owner, cx, desc.cast(), part_gen, part_id, dead, eb)
         });
@@ -351,8 +348,8 @@ pub(crate) unsafe fn sift_scope_am_plan_impact(
     let mut ok = false;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_f2b_am_plan_impact(heap, base, index, ledger, plan, out, &mut ok, eb)
+        crate::pg_result(index, || {
+            sift_rs_f2b_am_plan_impact(heap, base, index, ledger, plan, out, &mut ok)
         });
     }
     ok
@@ -370,8 +367,8 @@ pub(crate) unsafe fn sift_f2s_member_add(
     let mut ok = false;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_member_add(r, member, key, &mut ok, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_f2b_member_add(r, member, key, &mut ok)
         })
     };
     ok

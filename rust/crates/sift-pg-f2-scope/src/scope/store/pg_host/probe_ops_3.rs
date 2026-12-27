@@ -2,6 +2,7 @@
 //! spooling, table/index conditional locking, covering-index search, and
 //! journal probing loops from `f2_scope_pg_w5b_leaf.c` & `f2_scope_pg_v3_leaf.c`.
 
+use crate::scope::store::Phase;
 use core::ffi::c_void;
 use core::ptr;
 
@@ -13,9 +14,7 @@ use crate::f2::cube::abi::{SiftScopeMemberKeyC, SiftScopePairMapC};
 use super::super::cfg_structs::CScopeCfgFull;
 use super::super::spool::ScopeSpool;
 use super::super::structs::CScopeParts;
-use super::phase_stats::{
-    sift_pg_phase_visit_w5b, sift_pg_w4_index_close_nolock, sift_pg_w4_table_close_nolock,
-};
+use super::phase_stats::{sift_pg_w4_index_close_nolock, sift_pg_w4_table_close_nolock};
 use super::{F2ScopeArgs, host_try_copy, pg_b, pg_q};
 
 use super::probe_ops::*;
@@ -35,7 +34,7 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
     visits_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_pg_phase_visit_w5b(4) };
+    Phase::ProbeVia.visit();
     let mut pr = match unsafe {
         ProberState::init(
             via,
@@ -55,22 +54,15 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
     let mut cur_key = 0i64;
     let mut more = false;
     let mut st = unsafe {
-        host_try_copy(
-            || {
-                super::super::cow_api::sift_scope_spool_sort(groups);
-                more = super::super::cow_api::sift_scope_spool_next(
-                    groups,
-                    &mut cur_grp,
-                    &mut cur_key,
-                );
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            super::super::cow_api::sift_scope_spool_sort(groups);
+            more = super::super::cow_api::sift_scope_spool_next(groups, &mut cur_grp, &mut cur_key);
+        })
     };
     let mut end = 0u64;
     while st == SiftStatus::Ok && more {
         let g = cur_grp;
-        unsafe { sift_pg_phase_visit_w5b(1) };
+        Phase::NextGroup.visit();
         let start = end;
         while st == SiftStatus::Ok && more && cur_grp == g {
             st = unsafe { sift_host_check_interrupts(err) };
@@ -79,16 +71,13 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
             }
             end += 1;
             st = unsafe {
-                host_try_copy(
-                    || {
-                        more = super::super::cow_api::sift_scope_spool_next(
-                            groups,
-                            &mut cur_grp,
-                            &mut cur_key,
-                        );
-                    },
-                    err,
-                )
+                host_try_copy(err, || {
+                    more = super::super::cow_api::sift_scope_spool_next(
+                        groups,
+                        &mut cur_grp,
+                        &mut cur_key,
+                    );
+                })
             };
         }
         if st != SiftStatus::Ok {
@@ -102,36 +91,21 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
                     if !filter_allows(filter, nfilter, code) {
                         return SiftStatus::Ok;
                     }
-                    sift_pg_phase_visit_w5b(2);
-                    let st_sk = host_try_copy(
-                        || {
-                            super::super::cow_api::sift_scope_spool_seek(groups, start);
-                        },
-                        eb,
-                    );
-                    if st_sk != SiftStatus::Ok {
-                        return st_sk;
-                    }
+                    Phase::EmitKeys.visit();
+                    crate::try_status!(host_try_copy(eb, || {
+                        super::super::cow_api::sift_scope_spool_seek(groups, start);
+                    }));
                     let mut prev = 0i64;
                     for i in start..end {
-                        let st_i = sift_host_check_interrupts(eb);
-                        if st_i != SiftStatus::Ok {
-                            return st_i;
-                        }
+                        crate::try_status!(sift_host_check_interrupts(eb));
                         let mut sg = 0i64;
                         let mut sk = 0i64;
                         let mut ok = false;
-                        let st_n = host_try_copy(
-                            || {
-                                ok = super::super::cow_api::sift_scope_spool_next(
-                                    groups, &mut sg, &mut sk,
-                                );
-                            },
-                            eb,
-                        );
-                        if st_n != SiftStatus::Ok {
-                            return st_n;
-                        }
+                        crate::try_status!(host_try_copy(eb, || {
+                            ok = super::super::cow_api::sift_scope_spool_next(
+                                groups, &mut sg, &mut sk,
+                            );
+                        }));
                         if !ok {
                             return super::phase_stats::sift_pg_invariant_fail(
                                 c"short scope group run".as_ptr(),
@@ -140,25 +114,16 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
                         }
                         if i == start || sk != prev {
                             let (k0, k1) = if reverse { (sk, code) } else { (code, sk) };
-                            let st_p = host_try_copy(
-                                || {
-                                    super::super::cow_api::sift_scope_spool_put(pairs, k0, k1);
-                                },
-                                eb,
-                            );
-                            if st_p != SiftStatus::Ok {
-                                return st_p;
-                            }
+                            crate::try_status!(host_try_copy(eb, || {
+                                super::super::cow_api::sift_scope_spool_put(pairs, k0, k1);
+                            }));
                         }
                         prev = sk;
                     }
                     if has_more {
-                        return host_try_copy(
-                            || {
-                                super::super::cow_api::sift_scope_spool_seek(groups, end + 1);
-                            },
-                            eb,
-                        );
+                        return host_try_copy(eb, || {
+                            super::super::cow_api::sift_scope_spool_seek(groups, end + 1);
+                        });
                     }
                     SiftStatus::Ok
                 },
@@ -177,19 +142,12 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_journal_row_cb(arg: *mut c_void, slot: *mut c_void) -> bool {
     let j = unsafe { &mut *arg.cast::<JournalCtx>() };
-    let mut ta = F2ScopeArgs::default();
-    ta.u[0] = 1;
-    ta.p[0] = (&raw mut j.pred).cast();
-    ta.p[1] = slot;
+    let mut ta = F2ScopeArgs::new(&[(&raw mut j.pred).cast(), slot], &[1], &[]);
     unsafe { sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| pg_b(39, &mut ta, eb)) };
     if ta.u[1] == 0 {
         return true;
     }
-    let mut ga = F2ScopeArgs::default();
-    ga.u[0] = 2;
-    ga.p[0] = slot;
-    ga.i[0] = i64::from(j.att_a);
-    ga.i[1] = i64::from(j.att_b);
+    let mut ga = F2ScopeArgs::new(&[slot], &[2], &[i64::from(j.att_a), i64::from(j.att_b)]);
     unsafe { sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| pg_b(39, &mut ga, eb)) };
     if ga.u[3] != 0 {
         return true;
@@ -244,10 +202,7 @@ pub(crate) unsafe fn sift_pg_w5b_journal_probe(
     visits_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let st1 = unsafe { keymap_hold_opt(ma, true, err) };
-    if st1 != SiftStatus::Ok {
-        return st1;
-    }
+    crate::try_status!(unsafe { keymap_hold_opt(ma, true, err) });
     let st2 = unsafe { keymap_hold_opt(mb, true, err) };
     if st2 != SiftStatus::Ok {
         let _ = unsafe { keymap_hold_opt(ma, false, err) };
@@ -272,17 +227,18 @@ pub(crate) unsafe fn sift_pg_w5b_journal_probe(
     } else {
         ptr::null_mut()
     };
-    let mut a = F2ScopeArgs::default();
-    a.p[0] = rel;
-    a.p[1] = snap;
-    a.p[2] = codec;
-    a.p[3] = (&raw mut ctx.pred).cast();
-    a.p[4] = keys.cast_mut().cast();
-    a.p[5] = (&raw mut ctx).cast();
-    a.u[1] = u64::from(journal);
-    a.u[2] = u64::from(btree);
-    a.u[3] = u64::from(n);
-    a.i[0] = i64::from(probe_att);
+    let mut a = F2ScopeArgs::new(
+        &[
+            rel,
+            snap,
+            codec,
+            (&raw mut ctx.pred).cast(),
+            keys.cast_mut().cast(),
+            (&raw mut ctx).cast(),
+        ],
+        &[0, u64::from(journal), u64::from(btree), u64::from(n)],
+        &[i64::from(probe_att)],
+    );
     let st = unsafe { pg_b(39, &mut a, err) };
     let _ = unsafe { keymap_hold_opt(mb, false, err) };
     let _ = unsafe { keymap_hold_opt(ma, false, err) };
@@ -291,13 +247,13 @@ pub(crate) unsafe fn sift_pg_w5b_journal_probe(
 }
 
 pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
-    p_ptr: *mut c_void,
+    p_ptr: *mut CScopeParts,
     obj: *const SiftScopePairMapC,
     out: *mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out = ptr::null_mut() };
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+    let p = unsafe { &*p_ptr };
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
     let ow = if sc.owner.is_null() { p.rel } else { sc.owner };
     let (prel, ix, att_a, att_b) =
@@ -307,9 +263,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
         };
     let ma = unsafe { rel_attr_meta(prel, att_a) };
     let ka = unsafe { rel_attr_meta(prel, att_b) };
-    let mut inda = F2ScopeArgs::default();
-    inda.u[0] = 14;
-    inda.p[0] = ix;
+    let mut inda = F2ScopeArgs::new(&[ix], &[14], &[]);
     let nkey = unsafe { pg_q(20, &mut inda) as i32 };
     let vals = inda.p[1].cast::<i16>();
     let find_att = |att: i16| -> i16 {
@@ -354,22 +308,18 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
     let mut sk = [[0u64; 9]; 2]; // ScanKeyData (72 bytes each)
     let msk_idx = usize::from(!bm);
     let ksk_idx = usize::from(bm);
-    let mut ia = F2ScopeArgs::default();
-    ia.p[0] = scan.as_mut_ptr().cast();
-    ia.p[1] = prel;
-    ia.p[2] = ix;
-    ia.p[3] = p.snap;
-    ia.i[0] = if bm { 1 } else { 2 };
-    ia.i[1] = i64::from(att_a);
-    ia.i[2] = i64::from(att_b);
+    let mut ia = F2ScopeArgs::new(
+        &[scan.as_mut_ptr().cast(), prel, ix, p.snap],
+        &[],
+        &[if bm { 1 } else { 2 }, i64::from(att_a), i64::from(att_b)],
+    );
     let mut ret_st = unsafe { pg_b(38, &mut ia, err) };
     let init_skey = |sk_ptr: *mut c_void, pos: i16, meta: AttrMeta, err: *mut SiftErrBuf| {
-        let mut s = F2ScopeArgs::default();
-        s.u[0] = 4;
-        s.p[0] = sk_ptr;
-        s.i[0] = i64::from(pos);
-        s.u[1] = u64::from(meta.typid);
-        s.u[2] = u64::from(meta.collation);
+        let mut s = F2ScopeArgs::new(
+            &[sk_ptr],
+            &[4, u64::from(meta.typid), u64::from(meta.collation)],
+            &[i64::from(pos)],
+        );
         unsafe { pg_b(38, &mut s, err) }
     };
     let set_skey_id = |sk_ptr: *mut c_void,
@@ -379,10 +329,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
                        err: *mut SiftErrBuf|
      -> Result<u64, SiftStatus> {
         let d = unsafe { ixscan_key_datum(typid, km, id, err) }?;
-        let mut s = F2ScopeArgs::default();
-        s.u[0] = 11;
-        s.p[0] = sk_ptr;
-        s.u[1] = d;
+        let mut s = F2ScopeArgs::new(&[sk_ptr], &[11, d], &[]);
         let _ = unsafe { pg_b(38, &mut s, err) };
         Ok(d)
     };
@@ -472,9 +419,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
             unsafe { sift_host_free(md as usize as *mut c_void) };
         }
     }
-    let mut ea = F2ScopeArgs::default();
-    ea.u[0] = 3;
-    ea.p[0] = scan.as_mut_ptr().cast();
+    let mut ea = F2ScopeArgs::new(&[scan.as_mut_ptr().cast()], &[3], &[]);
     let _ = unsafe { pg_b(38, &mut ea, err) };
     let _ = unsafe { keymap_hold_opt(p.km, false, err) };
     let _ = unsafe { keymap_hold_opt(mm, false, err) };
@@ -495,18 +440,15 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
     };
     let u = nw.len() as u32;
     let st_p = unsafe {
-        host_try_copy(
-            || {
-                *out = crate::f2::cube::api_io::sift_spm_patched(
-                    obj,
-                    p.pair_changed,
-                    p.npair_changed,
-                    nw_ptr,
-                    u,
-                );
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *out = crate::f2::cube::api_io::sift_spm_patched(
+                obj,
+                p.pair_changed,
+                p.npair_changed,
+                nw_ptr,
+                u,
+            )
+        })
     };
     drop(nw);
     st_p

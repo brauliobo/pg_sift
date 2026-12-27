@@ -89,18 +89,12 @@ pub(super) unsafe fn spm_iter_next_key(
     let mut more = false;
     // SAFETY: advances iterator and resolves key.
     unsafe {
-        let st = diff::spm_next_res(it, &mut ord, &mut more, err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(diff::spm_next_res(it, &mut ord, &mut more, err))?;
         if !more {
             return Ok(None);
         }
         let mut kv = 0i64;
-        let st = spm_key_of_res(pmr, ord, &mut kv, err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(spm_key_of_res(pmr, ord, &mut kv, err))?;
         Ok(Some(kv))
     }
 }
@@ -184,7 +178,7 @@ unsafe fn alloc_huge_copy<T: Copy>(src: &[T]) -> *mut T {
 
 /// # Safety
 /// `pairs` must be valid for `n` elements when `n > 0`.
-pub(crate) unsafe extern "C" fn sift_spm_build(
+pub(crate) unsafe fn sift_spm_build(
     pairs: *mut SiftScopeMemberKeyC,
     n: u64,
     multiset: bool,

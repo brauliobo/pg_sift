@@ -249,7 +249,7 @@ unsafe fn get_payload(
         let mut nrollups_meta = 0u8;
         let mut rdefs = [SiftScopeRollupDefC::default(); SIFT_SCOPE_ROLLUPS_CAP];
         // SAFETY: queries rollup definitions from `SiftScopeMeta`.
-        unsafe { sift_f2a_meta_rollups_info(m, &mut nrollups_meta, rdefs.as_mut_ptr()) };
+        unsafe { sift_f2a_meta_rollups_info(m.cast(), &mut nrollups_meta, rdefs.as_mut_ptr()) };
         if nrollups_meta == s.nrollups {
             for (r, def) in rdefs.iter().enumerate().take(usize::from(s.nrollups)) {
                 ar.shape.rollup[r] = *def;
@@ -330,7 +330,7 @@ pub(crate) unsafe fn scube_read_header_inner(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: `s` is valid.
-    let slen = unsafe { sift_f2a_section_len(s) };
+    let slen = unsafe { sift_f2a_section_len(s.cast()) };
     if (len as usize) < size_of::<u16>() || off > slen || u64::from(len) > slen - off {
         return Ok(false);
     }
@@ -348,12 +348,9 @@ pub(crate) unsafe fn scube_read_header_inner(
         let mut hbuf = [0u8; 32];
         let take = (len as usize).min(hbuf.len());
         // SAFETY: reads compact header prefix.
-        let st = unsafe {
+        crate::check_status(unsafe {
             sift_f2a_bytes_read(s, off, take as u64, hbuf.as_mut_ptr().cast::<c_void>(), err)
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
         // SAFETY: `take >= 2` so `hbuf.as_ptr().add(2)` is in bounds.
         let mut c = WireCurC::from_raw(unsafe { hbuf.as_ptr().add(2).cast::<c_char>() }, take - 2);
         *h = SiftScopeCubeHeaderC::default();
@@ -398,7 +395,7 @@ pub(crate) unsafe fn scube_read_header_inner(
             return Ok(false);
         }
         // SAFETY: reads fixed 24-byte header.
-        let st = unsafe {
+        crate::check_status(unsafe {
             sift_f2a_bytes_read(
                 s,
                 off,
@@ -406,10 +403,7 @@ pub(crate) unsafe fn scube_read_header_inner(
                 ptr::from_mut(h).cast::<c_void>(),
                 err,
             )
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
         *hdr_len = hsz;
     }
     if (h.flags & !SIFT_SCUBE_KNOWN) != 0

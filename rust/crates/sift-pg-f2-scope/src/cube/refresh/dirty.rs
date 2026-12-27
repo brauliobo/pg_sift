@@ -73,7 +73,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
     let mut sinfo = MaybeUninit::<SiftRefreshSpecInfoC>::zeroed();
     // SAFETY: reads spec info and borrows `old`.
     let (sinfo, oldr) = unsafe {
-        sift_f2a_refresh_spec_info_raw(spec, sinfo.as_mut_ptr());
+        sift_f2a_refresh_spec_info_raw(spec.cast(), sinfo.as_mut_ptr());
         (sinfo.assume_init(), &*old)
     };
     let np = oldr.hdr.nparts;
@@ -152,7 +152,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
     }
     .cast::<SiftCubeKeyPlanC>();
     // SAFETY: gets pointer to `job->sub_granules`.
-    let sub_g_ptr = unsafe { sift_f2a_rjob_sub_granules_ptr(job) };
+    let sub_g_ptr = unsafe { sift_f2a_rjob_sub_granules_ptr(job.cast()) };
     let mut keys = Vec::with_capacity(ndirty as usize);
     if status.is_ok() {
         for (k, hit_k) in hits.iter().enumerate().take(ndirty as usize) {
@@ -228,7 +228,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
         // SAFETY: populates `job` fields and records changed members.
         unsafe {
             sift_f2a_rjob_init_fields(
-                job,
+                job.cast(),
                 old,
                 spec,
                 sub,
@@ -260,7 +260,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
     }
     if status.is_ok() {
         // SAFETY: flushes optional SIFT_TESTING counters into `stats`.
-        unsafe { sift_f2a_rjob_flush_stats(job, stats) };
+        unsafe { sift_f2a_rjob_flush_stats(job.cast(), stats) };
     }
 
     // Cleanup
@@ -272,9 +272,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
             let _ = sift_rs_f2a_spm_free(sub, &mut eb_c);
         }
         pfree(pass.cast::<c_void>());
-        sift_f2a_rjob_set_plans(job, plans, ndirty);
+        sift_f2a_rjob_set_plans(job.cast(), plans, ndirty);
         let _ = sift_rs_f2a_refresh_free_plans(job, &mut eb_c);
-        sift_f2a_rjob_get(job, snap.as_mut_ptr());
+        sift_f2a_rjob_get(job.cast(), snap.as_mut_ptr());
         let sn = snap.assume_init();
         pfree(parts.cast::<c_void>());
         pfree(part_ids.cast::<c_void>());
@@ -676,7 +676,7 @@ pub(super) unsafe fn prepare_part_swap(
     // SAFETY: initializes `job` with prepared part arrays and kept pool.
     unsafe {
         sift_f2a_rjob_init_fields(
-            job,
+            job.cast(),
             old,
             spec,
             ptr::null_mut(),

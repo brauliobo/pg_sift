@@ -97,8 +97,8 @@ unsafe fn derived_needs_refresh_impl(
             same =
                 identity_ok && ledger.header.synced_base_manifest_version == bsnap.manifest_version;
         }
-        let has_build_op = sift_host_derived_ops_has_build(ops);
-        let kind = sift_host_derived_ops_kind(ops);
+        let has_build_op = sift_host_derived_ops_has_build(ops.cast());
+        let kind = sift_host_derived_ops_kind(ops.cast());
         if identity_ok && !has_build_op {
             let base_guarded = sift_horizon_read_guard(base_rel);
             let mut mver = 0u64;
@@ -159,7 +159,13 @@ unsafe fn derived_needs_refresh_impl(
             let mut trows = 0u64;
             let plan = sift_host_derived_plan_get(base_rel, false, false, &mut mver, &mut trows);
             same = (same || sift_host_derived_scope_delta_only(base_rel, index, &ledger, plan))
-                && !sift_host_derived_ops_refresh_needed(ops, base_rel, index, &ledger, false);
+                && !sift_host_derived_ops_refresh_needed(
+                    ops.cast(),
+                    base_rel,
+                    index,
+                    &ledger,
+                    false,
+                );
             sift_horizon_read_unguard(index, guarded);
             sift_horizon_read_unguard(base_rel, base_guarded);
         }
@@ -229,7 +235,7 @@ unsafe fn derived_step_impl(indexoid: u32, res: *mut CManifestMaintainResult) ->
         } else if !sift_host_derived_index_quarantined(open.index) {
             let began = sift_host_derived_progress_begin_rollup(open.index);
             let is_preagg =
-                sift_host_derived_ops_kind(sift_derived_ops(open.index)) == SIFT_AM_PREAGG;
+                sift_host_derived_ops_kind(sift_derived_ops(open.index).cast()) == SIFT_AM_PREAGG;
             let pre = if !res.is_null() {
                 derived_reclaim_pre(open.index, blocks_before, is_preagg)
             } else {

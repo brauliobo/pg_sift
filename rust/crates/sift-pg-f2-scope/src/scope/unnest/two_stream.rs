@@ -291,7 +291,7 @@ impl StreamFoldState {
             if total_cells > 0 {
                 // SAFETY: `self.outer` is a valid `StreamOuterBatchState`.
                 let fits = self.outer_fact != u16::MAX
-                    && unsafe { sift_two_stream_outer_can_fit(self.outer, total_cells) };
+                    && unsafe { sift_two_stream_outer_can_fit(self.outer.cast(), total_cells) };
                 if !fits {
                     let mut ok = false;
                     // SAFETY: emits outer batch under `SIFT_HOST_TRY`.
@@ -299,7 +299,7 @@ impl StreamFoldState {
                         sift_rs_two_stream_outer_emit(
                             &mut self.outer_scratch,
                             self.fold,
-                            self.outer,
+                            self.outer.cast(),
                             self.codes,
                             &mut ok,
                             self.err,
@@ -310,14 +310,14 @@ impl StreamFoldState {
                         return;
                     }
                     // SAFETY: resets outer batch.
-                    unsafe { sift_two_stream_outer_reset(self.outer) };
+                    unsafe { sift_two_stream_outer_reset(self.outer.cast()) };
                     self.outer_fact = 0;
                 }
                 self.outer_fact = self.outer_fact.wrapping_add(1);
                 let fact = self.outer_fact;
                 for a in 0..narms {
                     // SAFETY: `self.outer` is valid.
-                    if unsafe { sift_two_stream_outer_full(self.outer) } {
+                    if unsafe { sift_two_stream_outer_full(self.outer.cast()) } {
                         break;
                     }
                     if ((self.active_arms >> a) & 1) == 0 {
@@ -325,7 +325,7 @@ impl StreamFoldState {
                     }
                     for c in 0..self.arms[a].cells.len() {
                         // SAFETY: `self.outer` is valid.
-                        if unsafe { sift_two_stream_outer_full(self.outer) } {
+                        if unsafe { sift_two_stream_outer_full(self.outer.cast()) } {
                             break;
                         }
                         let cell = self.arms[a].cells[c];
@@ -338,7 +338,7 @@ impl StreamFoldState {
                         };
                         let st = unsafe {
                             ts_finalize_cell(
-                                self.plan,
+                                self.plan.cast(),
                                 self.codes,
                                 self.coded,
                                 cell.key.as_ptr(),
@@ -357,11 +357,11 @@ impl StreamFoldState {
                             return;
                         }
                         // SAFETY: adds words to Rust-owned `StreamOuterBatch`.
-                        unsafe { sift_two_stream_outer_add_words(self.outer, &row, fact) };
+                        unsafe { sift_two_stream_outer_add_words(self.outer.cast(), &row, fact) };
                     }
                 }
                 // SAFETY: `self.outer` is valid.
-                if !unsafe { sift_two_stream_outer_full(self.outer) } {
+                if !unsafe { sift_two_stream_outer_full(self.outer.cast()) } {
                     for ac in &mut self.arms {
                         ac.reset();
                     }
@@ -369,7 +369,7 @@ impl StreamFoldState {
                     return;
                 }
                 // SAFETY: resets overflowed outer batch and falls through to direct fold.
-                unsafe { sift_two_stream_outer_reset(self.outer) };
+                unsafe { sift_two_stream_outer_reset(self.outer.cast()) };
                 self.outer_fact = 0;
             }
         }
@@ -383,7 +383,7 @@ impl StreamFoldState {
                     let mut key_d = [0usize; SIFT_AGG_MAX_KEYS];
                     let st = unsafe {
                         ts_finalize_cell(
-                            self.plan,
+                            self.plan.cast(),
                             self.codes,
                             self.coded,
                             cell.key.as_ptr(),
@@ -429,7 +429,7 @@ impl StreamFoldState {
     ) -> SiftStatus {
         unsafe {
             ts_fold_output(
-                self.plan,
+                self.plan.cast(),
                 self.fold,
                 self.inputs,
                 self.spine,
@@ -464,7 +464,7 @@ impl StreamFoldState {
         let mut key_d = [0usize; SIFT_AGG_MAX_KEYS];
         unsafe {
             ts_emit_par_row(
-                self.plan,
+                self.plan.cast(),
                 self.codes,
                 self.coded,
                 row,

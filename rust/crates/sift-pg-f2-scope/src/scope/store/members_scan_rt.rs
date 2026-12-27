@@ -60,7 +60,7 @@ use crate::f2::scope::store::ent_cb_rt::sift_scube_add_row;
 /// Pure-Rust `SIFT_HOST_TRY`-safe replacement for `sift_pg_member_mask_probe`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn member_mask_probe_rust(
-    p_ptr: *mut c_void,
+    p_ptr: *mut CScopeParts,
     part: *mut c_void,
     leaf: i32,
     local: u32,
@@ -70,14 +70,14 @@ pub(crate) unsafe fn member_mask_probe_rust(
     keep: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+    let p = unsafe { &*p_ptr };
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
     let store = unsafe { &*p.store.cast::<CF2Store>() };
     let def = unsafe { (*store.schema).cols.add(sc.member_leaf as usize) }.cast::<c_void>();
     let mem = sc.mem;
     let cx = unsafe { sift_host_current_mcxt() }.cast::<c_void>();
     let mut batch: *mut c_void = ptr::null_mut();
-    let rs = unsafe {
+    crate::try_status!(unsafe {
         sift_pg_mcxt_create(
             cx,
             c"sift scope filter batch".as_ptr(),
@@ -85,10 +85,7 @@ pub(crate) unsafe fn member_mask_probe_rust(
             &mut batch,
             err,
         )
-    };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    });
     let rs = unsafe { sift_rs_f2b_mem_hold(mem.cast(), err) };
     if rs != SiftStatus::Ok {
         let mut eb2 = SiftErrBuf::zeroed();
@@ -236,16 +233,13 @@ pub(crate) unsafe fn members_cubes_scan_rust(
     let mut cx: *mut c_void = ptr::null_mut();
     unsafe {
         pg_rs_call(p.rel, |eb| {
-            let rs = sift_pg_mcxt_create(
+            crate::try_status!(sift_pg_mcxt_create(
                 out_cx,
                 c"sift scope member part".as_ptr(),
                 false,
                 &mut cx,
                 eb,
-            );
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            ));
             sift_pg_mc_key_plan(
                 p.rel,
                 p.store.cast(),

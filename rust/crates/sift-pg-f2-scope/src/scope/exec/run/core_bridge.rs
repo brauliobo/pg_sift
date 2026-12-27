@@ -25,8 +25,8 @@ use sift_pg_base::pg::frame::pg_rs_call;
 use super::abi::{CSiftScopeDimExec, SDFLT_IN_SET, SIFT_L2_HAS_TOPK, SIFT_L2_TOPK_PARTIAL};
 use super::pg_leaf::{
     child_next, css_meta, deconstruct_array_raw, eval_expr, f2s_pg_entity_op,
-    f2s_pg_live_key_members, f2s_pg_plan_op, f2s_pg_rel_op, init_and_eval_expr, list_nth, pg_alloc,
-    pg_pfree, rel_close, rel_info, rel_open, scope_dict_count, scope_dict_find, scope_dict_get_raw,
+    f2s_pg_live_key_members, f2s_pg_rel_op, init_and_eval_expr, list_nth, pg_alloc, pg_pfree,
+    rel_close, rel_info, rel_open, scope_dict_count, scope_dict_find, scope_dict_get_raw,
     scope_l2_find, scope_view, scube_free, sift_f2e_pg_varlena_bytes, slot_col,
 };
 
@@ -218,33 +218,16 @@ unsafe fn prepare_set(
         let Some((s_ptr, len, owned)) = (unsafe { scope_dict_get_raw(sv.meta, code, err)? }) else {
             continue;
         };
-        let mut r_ptr = ptr::null_mut();
-        let mut r_len_d: Datum = 0;
-        let mut r_null = false;
-        let mut c_oid = collid;
-        let st = unsafe {
-            f2s_pg_plan_op(
-                11,
-                s_ptr.cast_mut().cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                funcid as i32,
-                len as i32,
-                &mut r_ptr,
-                &mut r_len_d,
-                &mut r_null,
-                &mut c_oid,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                err,
-            )
-        };
+        let args = crate::shared::F2AggLeafArgs::default()
+            .ws_arr([3, funcid, collid])
+            .ss_arr([len as i32])
+            .ps([s_ptr.cast_mut().cast()]);
+        let (status, result) = unsafe { args.run_a(crate::shared::A_FUNC_TZ_OP, err) };
         unsafe { pg_pfree(owned.cast()) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
-        if !r_null {
-            let rsl = unsafe { crate::guard::opt_slice(r_ptr.cast::<u8>(), r_len_d) };
+        crate::check_status(status)?;
+        if !result.b[0] {
+            let rsl =
+                unsafe { crate::guard::opt_slice(result.p[0].cast::<u8>(), result.u[0] as usize) };
             if targets.binary_search_by(|t| t.as_slice().cmp(rsl)).is_ok() {
                 matched.push(i64::from(code));
             }
@@ -358,7 +341,7 @@ pub unsafe fn meta_topk_in_reach_impl(
         }
         let mut ring = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
         let mut rk = 0u32;
-        let st = unsafe {
+        crate::check_status(unsafe {
             crate::f2::cube::topk::sift_rs_f2a_scope_topk_get_ring(
                 meta.cast(),
                 r,
@@ -367,10 +350,7 @@ pub unsafe fn meta_topk_in_reach_impl(
                 &mut rk,
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        })?;
         if rk == 0
             || ring[(rk - 1) as usize].time <= hi
             || ((rk as usize) < SIFT_SCOPE_TOPK_CAP && (rr.flags & SIFT_L2_TOPK_PARTIAL) == 0)
@@ -378,18 +358,15 @@ pub unsafe fn meta_topk_in_reach_impl(
             continue;
         }
         let mut nb = 0u32;
-        let st = unsafe {
+        crate::check_status(unsafe {
             crate::f2::cube::topk::sift_rs_f2a_scope_monthmap_nmonths(meta.cast(), r, &mut nb, err)
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        })?;
         if nb == 0 {
             continue;
         }
         let mut bk = vec![SiftScopeMonthBucketC::default(); nb as usize];
         let mut got_nb = 0u32;
-        let st = unsafe {
+        crate::check_status(unsafe {
             crate::f2::cube::topk::sift_rs_f2a_scope_monthmap_buckets(
                 meta.cast(),
                 r,
@@ -398,10 +375,7 @@ pub unsafe fn meta_topk_in_reach_impl(
                 &mut got_nb,
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        })?;
         let mut rows_above = 0u64;
         for b in &bk[..(got_nb as usize)] {
             if b.month_id < hi_month {
@@ -409,7 +383,7 @@ pub unsafe fn meta_topk_in_reach_impl(
             }
             let mut mc: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
             let mut has = false;
-            let st = unsafe {
+            crate::check_status(unsafe {
                 crate::f2::cube::object::sift_rs_f2a_scope_key_cube_mask_stored(
                     meta,
                     r,
@@ -419,10 +393,7 @@ pub unsafe fn meta_topk_in_reach_impl(
                     &mut has,
                     err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            })?;
             if !has {
                 continue;
             }

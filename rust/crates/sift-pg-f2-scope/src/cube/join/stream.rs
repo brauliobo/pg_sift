@@ -286,7 +286,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
     // SAFETY: reads needed fields from `spec`.
     unsafe {
         sift_f2a_spec_join_full_info(
-            spec,
+            spec.cast(),
             spec_shape.as_mut_ptr(),
             &mut spec_flags,
             &mut spec_time_leaf,

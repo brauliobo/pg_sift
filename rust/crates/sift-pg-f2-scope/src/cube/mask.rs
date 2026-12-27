@@ -210,7 +210,7 @@ unsafe fn prepare_rmask<'a>(
     let (mut total_granules, mut meta_nkeys, mut nparts) = (0u64, 0u32, 0u32);
     // SAFETY: queries meta counts and allocates mask buffer.
     unsafe {
-        sift_f2a_meta_rmask_counts(m, &mut total_granules, &mut meta_nkeys, &mut nparts);
+        sift_f2a_meta_rmask_counts(m.cast(), &mut total_granules, &mut meta_nkeys, &mut nparts);
         let or = &mut *out;
         let words = alloc_mask(total_granules, or);
         (or, words, meta_nkeys, nparts)

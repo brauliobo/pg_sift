@@ -67,7 +67,7 @@ pub unsafe fn sift_f2_scope_build_slot_groups(
                 true
             } else {
                 // SAFETY: `sp` is valid and `i`, `rep` are in bounds.
-                unsafe { r3_pg_scope_map_slot_lists_equal(sp, i, rep) }
+                unsafe { r3_pg_scope_map_slot_lists_equal(sp.cast(), i, rep) }
             };
             if eq {
                 found = g;
@@ -234,17 +234,9 @@ pub unsafe fn sift_f2_scope_dim_setup(
     // SAFETY: fills `fdims` and `gdims`.
     unsafe {
         r3_pg_scope_dim_filter_and_group_dims(
-            sp,
-            if fdims.is_empty() {
-                ptr::null_mut()
-            } else {
-                fdims.as_mut_ptr()
-            },
-            if gdims.is_empty() {
-                ptr::null_mut()
-            } else {
-                gdims.as_mut_ptr()
-            },
+            sp.cast(),
+            crate::nullable_mut(&mut fdims),
+            crate::nullable_mut(&mut gdims),
         );
     }
     if !check_dim_slots_present(&ds, &fdims, &gdims, &agg_fclauses, !ext.is_null()) {
@@ -366,10 +358,7 @@ fn read_exact_dset_count(
     let mut n = 0u32;
     let mut ids: *const i64 = ptr::null();
     // SAFETY: computes distinct count under `SIFT_HOST_TRY`.
-    let st = unsafe { r3_pg_scope_dset_ids(c, slot, &mut n, &mut ids, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    crate::check_status(unsafe { r3_pg_scope_dset_ids(c, slot, &mut n, &mut ids, err) })?;
     Ok(Some(u64::from(n)))
 }
 
@@ -397,10 +386,7 @@ fn accumulate_presence_dist(
         let mut skip = SiftMeasMaskC::default();
         let mut unknown = false;
         let mut hit = false;
-        let st = probe(id, &mut present, &mut skip, &mut unknown, &mut hit);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        crate::check_status(probe(id, &mut present, &mut skip, &mut unknown, &mut hit))?;
         if !hit {
             if unknown {
                 *inexact = true;
@@ -608,10 +594,7 @@ fn compute_map_each_dist(
         let mut ids_ptr: *const i64 = ptr::null();
         let mut nent = 0u32;
         // SAFETY: fetches distinct IDs under `SIFT_HOST_TRY`.
-        let st = unsafe { r3_pg_scope_dset_ids(c, 0, &mut nent, &mut ids_ptr, err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        crate::check_status(unsafe { r3_pg_scope_dset_ids(c, 0, &mut nent, &mut ids_ptr, err) })?;
         let ids = if nent > 0 && !ids_ptr.is_null() {
             // SAFETY: `ids_ptr` holds `nent` valid `i64`s.
             unsafe { slice::from_raw_parts(ids_ptr, nent as usize) }
@@ -718,7 +701,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
         // SAFETY: `sp` is valid.
         if unsafe { r3_pg_scope_is_scalar(sp) } {
             // SAFETY: emits zero row under `SIFT_HOST_TRY`.
-            return unsafe { r3_pg_scope_emit_zero_map(sp, key, emit_fn, arg, err) };
+            return unsafe { r3_pg_scope_emit_zero_map(sp.cast(), key, emit_fn, arg, err) };
         }
         return SiftStatus::Ok;
     }
@@ -859,7 +842,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
         crate::try_status!(unsafe {
             r3_pg_scope_emit_map_each_group(
                 sc,
-                sp,
+                sp.cast(),
                 w,
                 grain,
                 d1m,
@@ -892,7 +875,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
     // SAFETY: `sp` is valid.
     if !emitted && unsafe { r3_pg_scope_is_scalar(sp) } {
         // SAFETY: emits zero row under `SIFT_HOST_TRY`.
-        return unsafe { r3_pg_scope_emit_zero_map(sp, key, emit_fn, arg, err) };
+        return unsafe { r3_pg_scope_emit_zero_map(sp.cast(), key, emit_fn, arg, err) };
     }
     SiftStatus::Ok
 }

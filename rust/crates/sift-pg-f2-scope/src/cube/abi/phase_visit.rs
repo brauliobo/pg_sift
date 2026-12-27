@@ -7,8 +7,7 @@ use super::{SiftF2aPgArgs, f2a_q};
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_phase_visit(id: u32) {
-    let mut a = SiftF2aPgArgs::default();
-    a.n[0] = id;
+    let mut a = SiftF2aPgArgs::new(&[id], &[]);
     // SAFETY: non-throwing phase visit query op 0.
     unsafe { f2a_q(0, &mut a) };
 }

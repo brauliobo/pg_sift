@@ -168,7 +168,7 @@ pub(crate) unsafe fn sift_preagg_cond_canonicalize(pred: *mut SiftPreaggCondPred
 ///
 /// # Safety
 /// `a` and `b` must be valid.
-pub(crate) unsafe extern "C" fn sift_preagg_cond_pred_equal(
+pub(crate) unsafe fn sift_preagg_cond_pred_equal(
     a: *const SiftPreaggCondPred,
     b: *const SiftPreaggCondPred,
 ) -> bool {

@@ -28,7 +28,6 @@ use crate::shared::CSecInput;
 use crate::shared::CSiftCompactLineageGran;
 use crate::shared::CSiftCompactLineageView;
 use crate::shared::SiftPartDesc;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::derived_abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
 use super::super::derived_budget::sift_derived_progress_carried;
@@ -44,10 +43,7 @@ use super::super::lookup_read_api::{
 use super::super::merge::{
     SiftCompactLineageSrcC, SiftPlannedGranRunC, sift_rs_preagg_build_gran_runs,
 };
-use super::super::ops::{
-    SiftCompactLineageGranC, sift_rs_preagg_merge_gran_dv_clean,
-    sift_rs_preagg_validate_col_lineage_grans,
-};
+use super::super::ops::{SiftCompactLineageGranC, sift_rs_preagg_validate_col_lineage_grans};
 #[cfg(feature = "testing")]
 use super::super::sift_preagg_refresh_stats;
 use super::super::spec::sift_rs_preagg_build_concat_gmap;
@@ -148,19 +144,12 @@ pub unsafe fn sift_merge_gran_dv_clean(
         } else {
             0
         };
-        let mut clean = false;
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_preagg_merge_gran_dv_clean(
-                (*r).link.src_dv_gen,
-                (*r).link.src_ndead,
-                (*gmap.add(out_gran as usize)).flags,
-                has_folded,
-                folded_flags,
-                &mut clean,
-                eb,
-            )
-        });
-        clean
+        sift_f2_preagg::merge_plan::is_gran_dv_clean(
+            (*r).link.src_dv_gen,
+            (*r).link.src_ndead,
+            (*gmap.add(out_gran as usize)).flags,
+            has_folded.then_some(folded_flags),
+        )
     }
 }
 
@@ -280,7 +269,7 @@ pub unsafe fn sift_merge_build_gran_runs(
         let mut any_rw = false;
         let corrs_complete =
             !corrs.is_null() && (*corrs.cast::<super::abi::CTransformPreaggCorrs>()).complete;
-        pg_rs_call(index, |eb| {
+        crate::pg_result(index, || {
             sift_rs_preagg_build_gran_runs(
                 (*lin).sources.cast(),
                 ns,
@@ -304,7 +293,6 @@ pub unsafe fn sift_merge_build_gran_runs(
                 ng,
                 &mut nruns,
                 &mut any_rw,
-                eb,
             )
         });
         for i in 0..(nruns.max(0) as usize) {
@@ -418,7 +406,7 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
         }
         let mut col_lin_ok = false;
         let mut si = 0u32;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_validate_col_lineage_grans(
                 (*lin).grans.cast(),
                 (*lin).gran_att_bloom,
@@ -427,7 +415,6 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
                 att_bloom,
                 &mut col_lin_ok,
                 &mut si,
-                eb,
             )
         });
         if !col_lin_ok {
@@ -714,14 +701,13 @@ pub unsafe fn sift_merge_lineage_gmap(
         let gmap = host_alloc_bytes((ng as usize) * size_of::<CSiftCompactLineageGran>(), false)
             .cast::<CSiftCompactLineageGran>();
         let mut ok = false;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_build_concat_gmap(
                 sng,
                 ns,
                 ng,
                 gmap.cast::<SiftCompactLineageGranC>(),
                 &mut ok,
-                eb,
             )
         });
         sift_host_free(sng.cast());

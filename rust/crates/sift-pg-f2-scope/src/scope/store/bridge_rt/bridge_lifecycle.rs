@@ -6,8 +6,9 @@ use super::super::pg_host::{
     sift_pg_w6a_bridge_cv_sleep, sift_pg_w6a_bridge_lock, sift_pg_w6a_bridge_register_exit,
     sift_pg_w6a_bridge_register_xact, sift_pg_w6a_bridge_shm_cached, sift_pg_w6a_bridge_stripe,
     sift_pg_w6a_bridge_unlock, sift_pg_w6a_cur_subxid, sift_pg_w6a_dv_stream_len,
-    sift_pg_w6a_part_read_tids, sift_pg_w6a_phase_visit, sift_pg_w6a_proc_self,
+    sift_pg_w6a_part_read_tids, sift_pg_w6a_proc_self,
 };
+use crate::scope::store::Phase;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -181,7 +182,7 @@ pub(crate) unsafe fn sift_f2s_bridge_coverage(
     let mut added_unnamed = 0u64;
     let mut ok = false;
     unsafe {
-        pg_rs_call(rel, |eb| {
+        crate::pg_result(rel, || {
             sift_rs_f2b_bridge_coverage_walk(
                 retired,
                 nretired,
@@ -196,7 +197,6 @@ pub(crate) unsafe fn sift_f2s_bridge_coverage(
                 &mut ncov,
                 &mut added_unnamed,
                 &mut ok,
-                eb,
             )
         });
         if ok {
@@ -240,7 +240,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
     let mut eb = SiftErrBuf::zeroed();
     let st = (|| -> SiftStatus {
         let mut part: *mut c_void = ptr::null_mut();
-        let rs = unsafe {
+        crate::try_status!(unsafe {
             super::super::pg_leaf::sift_pg_part_open_desc(
                 rel,
                 desc_ptr.cast(),
@@ -248,22 +248,16 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
                 &mut part,
                 &mut eb,
             )
-        };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
+        });
         let mut dir: *const crate::shared::CGranuleDesc = ptr::null();
-        let rs = unsafe {
+        crate::try_status!(unsafe {
             super::super::slot_abi::sift_pg_w5a_part_granule_dir(
                 rel,
                 part,
                 (&raw mut dir).cast(),
                 &mut eb,
             )
-        };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
+        });
         let mut dv: *mut super::super::structs::CScopeDv = ptr::null_mut();
         let rs = unsafe {
             super::super::absorb_rt::sift_pg_dv_read_for_part(
@@ -284,7 +278,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
         for i in 0..ndirty.max(0) as usize {
             let gr = unsafe { (*dv).gran.add(i) };
             let mut n = 0u32;
-            let rs = unsafe {
+            crate::try_status!(unsafe {
                 super::super::slot_abi::sift_pg_w5a_dv_visible_rows(
                     gr,
                     snap,
@@ -293,10 +287,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
                     &mut n,
                     &mut eb,
                 )
-            };
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            });
             if n == 0 {
                 continue;
             }
@@ -305,7 +296,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
                 break;
             }
             let mut tids: *mut u64 = ptr::null_mut();
-            let rs = unsafe {
+            crate::try_status!(unsafe {
                 sift_pg_w6a_part_read_tids(
                     rel,
                     part,
@@ -314,10 +305,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
                     &mut tids,
                     &mut eb,
                 )
-            };
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            });
             if d.n + n > d.cap {
                 let cap = SIFT_SCOPE_OVERLAY_MAX_ROWS
                     .min((d.n + n).max(64u32.max(d.cap.saturating_mul(2))));
@@ -399,7 +387,7 @@ pub(super) unsafe fn bridge_build_release_slot(slot: i32) {
 pub unsafe extern "C" fn sift_rs_f2b_bridge_exit_cb() {
     let mut slots = [0i32; SIFT_BRIDGE_STRIPES * SIFT_BRIDGE_STRIPE_BUILDS];
     let n = unsafe { sift_rs_f2b_bhold_drain(slots.as_mut_ptr(), slots.len() as u32) };
-    unsafe { sift_pg_w6a_phase_visit(3) };
+    Phase::BuildExitCb.visit();
     for &sl in &slots[..n as usize] {
         unsafe { bridge_build_release_slot(sl) };
     }
@@ -419,7 +407,7 @@ pub unsafe extern "C" fn sift_rs_f2b_bridge_subxact_cb(
     parent_subid: u32,
 ) {
     let mut rel = [0i32; SIFT_BRIDGE_STRIPES * SIFT_BRIDGE_STRIPE_BUILDS];
-    unsafe { sift_pg_w6a_phase_visit(4) };
+    Phase::BuildSubxactCb.visit();
     let n = unsafe {
         sift_rs_f2b_bhold_subxact(
             is_abort,
@@ -436,7 +424,7 @@ pub unsafe extern "C" fn sift_rs_f2b_bridge_subxact_cb(
 
 /// Replaces `sift_f2s_bridge_build_begin` (`src/col/f2/scope/bridge.c`).
 pub(crate) unsafe extern "C" fn sift_f2s_bridge_build_begin(rel: *mut c_void) -> i32 {
-    unsafe { sift_pg_w6a_phase_visit(5) };
+    Phase::BuildBegin.visit();
     let s = unsafe { bridge_get(true) };
     if s.is_null() || !sift_rs_f2b_bhold_has_room() {
         return -1;
@@ -481,7 +469,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_bridge_build_begin(rel: *mut c_void) ->
 
 /// Replaces `sift_f2s_bridge_build_end` (`src/col/f2/scope/bridge.c`).
 pub(crate) unsafe extern "C" fn sift_f2s_bridge_build_end(slot: i32, defer_to_xact: bool) {
-    unsafe { sift_pg_w6a_phase_visit(6) };
+    Phase::BuildEnd.visit();
     if slot < 0 {
         return;
     }

@@ -156,7 +156,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_preagg_f24_append_sections(
+pub(crate) unsafe fn sift_preagg_f24_append_sections(
     index: *mut c_void,
     spec: *const c_void,
     input: *const c_void,

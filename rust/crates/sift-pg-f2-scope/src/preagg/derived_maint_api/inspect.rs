@@ -269,7 +269,14 @@ unsafe fn derived_dirty_summary(
             return dirty;
         }
         let mut mi = CInspectMetaInfo::default();
-        sift_host_derived_inspect_meta_info(index, meta, binding, ledger, state, &mut mi);
+        sift_host_derived_inspect_meta_info(
+            index,
+            meta.cast(),
+            binding.cast(),
+            ledger,
+            state,
+            &mut mi,
+        );
         let lr = &*ledger;
         let ep_pages = if lr.v3 && lr.validated.head != sift_abi::pg::INVALID_BLOCK_NUMBER {
             sift_derived_epoch_pages(lr.validated.count)
@@ -346,7 +353,7 @@ unsafe fn derived_dirty_summary(
             binding,
             &full,
             state,
-            spec,
+            spec.cast(),
             lplanner_buf.as_mut_ptr().cast(),
             &mut dirty,
             plan_is_inc_cb,
@@ -382,7 +389,7 @@ unsafe extern "C" fn status_read_cb(
         let mut mi = CInspectMetaInfo::default();
         sift_host_derived_inspect_meta_info(
             index,
-            meta,
+            meta.cast(),
             binding_buf.as_ptr().cast(),
             &ledger,
             0,

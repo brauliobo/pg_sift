@@ -23,7 +23,7 @@ use sift_pg_core::sys::root::col::abi::SiftColValue;
 ///
 /// # Safety
 /// `records` covers `n` entries; `granules` and `rows` are writable.
-pub(crate) unsafe extern "C" fn sift_derived_source_extent(
+pub(crate) unsafe fn sift_derived_source_extent(
     records: *const SiftDerivedRecord,
     n: c_int,
     from: c_int,
@@ -48,7 +48,7 @@ pub(crate) unsafe extern "C" fn sift_derived_source_extent(
 
 /// # Safety
 /// `ledger` is readable.
-pub(crate) unsafe extern "C" fn sift_derived_granules_agree(
+pub(crate) unsafe fn sift_derived_granules_agree(
     base: u32,
     packed: u32,
     gen_: u64,
@@ -323,7 +323,7 @@ pub(crate) extern "C" fn sift_derived_missing_base_corrupt(
 /// # Safety
 /// Output pointers are writable.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_derived_plan_dv_check_extent(
+pub(crate) unsafe fn sift_derived_plan_dv_check_extent(
     batch_dv: bool,
     has_delvec_sec: bool,
     dv_base_matches: bool,

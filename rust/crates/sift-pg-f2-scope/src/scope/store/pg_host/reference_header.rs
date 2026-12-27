@@ -16,16 +16,13 @@ pub(crate) unsafe fn sift_pg_scope_am_ref_header(
 ) -> SiftStatus {
     unsafe {
         *has_ref_out = false;
-        super::host_try_copy(
-            || {
-                *has_ref_out = super::super::am_rt::sift_scope_am_ref_header(
-                    st.cast(),
-                    sref.cast(),
-                    hdr.cast(),
-                    found_out,
-                );
-            },
-            err,
-        )
+        super::host_try_copy(err, || {
+            *has_ref_out = super::super::am_rt::sift_scope_am_ref_header(
+                st.cast(),
+                sref.cast(),
+                hdr.cast(),
+                found_out,
+            )
+        })
     }
 }

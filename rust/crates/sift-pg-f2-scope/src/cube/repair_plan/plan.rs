@@ -101,7 +101,7 @@ struct PartSubEntry {
     st: SiftKeySubStateC,
 }
 
-struct PartSubCtx {
+pub(crate) struct PartSubCtx {
     old: *const SiftScopeMetaC,
     blob_sec: *const SiftScopeSectionC,
     dir_off: u64,
@@ -217,7 +217,7 @@ unsafe fn psub_find_or_load(
             return Ok(None);
         }
         // SAFETY: initializes `entry.st`.
-        let st = unsafe {
+        crate::check_status(unsafe {
             sift_rs_f2a_scope_sub_state_init(
                 &mut entry.st,
                 ctx.shape,
@@ -226,10 +226,7 @@ unsafe fn psub_find_or_load(
                 ctx.null_filt,
                 err,
             )
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
         let mut owned: *mut c_char = ptr::null_mut();
         let mut bytes: *const c_char = ptr::null();
         // SAFETY: views contribution blob.
@@ -295,7 +292,7 @@ unsafe fn psub_find_or_load(
 }
 
 unsafe fn psub_with_entry(
-    ctx_v: *mut c_void,
+    ctx_v: *mut PartSubCtx,
     pid: u64,
     n: u32,
     ok_out: *mut bool,
@@ -308,7 +305,7 @@ unsafe fn psub_with_entry(
         return SiftStatus::Ok;
     }
     // SAFETY: `ctx_v` was created by `sift_rs_f2a_psub_begin`.
-    let ctx = unsafe { &mut *ctx_v.cast::<PartSubCtx>() };
+    let ctx = unsafe { &mut *ctx_v };
     // SAFETY: finds or loads partition entry.
     let e = match unsafe { psub_find_or_load(ctx, pid, err) } {
         Ok(Some(v)) => v,
@@ -346,11 +343,11 @@ pub unsafe fn sift_rs_f2a_psub_sub_many(
 ) -> SiftStatus {
     // SAFETY: looks up partition entry and subtracts `grans[..ng]`.
     unsafe {
-        psub_with_entry(ctx_v, pid, ng, ok_out, err, |e| {
+        psub_with_entry(ctx_v.cast(), pid, ng, ok_out, err, |e| {
             for i in 0..(ng as usize) {
                 let mut sok = false;
                 // SAFETY: subtracts `grans[i]` from partition state.
-                let st = sift_rs_f2a_scope_sub_gran_into(
+                crate::check_status(sift_rs_f2a_scope_sub_gran_into(
                     &mut e.st,
                     grans.add(i),
                     &mut e.loss_all,
@@ -364,10 +361,7 @@ pub unsafe fn sift_rs_f2a_psub_sub_many(
                     e.has_days,
                     &mut sok,
                     err,
-                );
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                ))?;
                 if !sok {
                     return Ok(false);
                 }
@@ -432,13 +426,10 @@ pub unsafe fn sift_rs_f2a_psub_add_many(
     unsafe { sift_f2a_phase_visit_repair_plan() };
     // SAFETY: looks up partition entry and adds `adds[..n]`.
     unsafe {
-        psub_with_entry(ctx_v, pid, n, ok_out, err, |e| {
+        psub_with_entry(ctx_v.cast(), pid, n, ok_out, err, |e| {
             for i in 0..(n as usize) {
                 // SAFETY: adds `adds[i]` into `e.st`.
-                let st = sift_rs_f2a_scope_add_gran_into(&mut e.st, adds.add(i), err);
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                crate::check_status(sift_rs_f2a_scope_add_gran_into(&mut e.st, adds.add(i), err))?;
             }
             Ok(true)
         })
@@ -460,8 +451,8 @@ fn psub_has_loss(e: &PartSubEntry) -> bool {
 ///
 /// # Safety
 /// `ctx_v` (or null), `l2`, `p`, and `ok_out` must be valid.
-pub unsafe fn sift_rs_f2a_psub_finish(
-    ctx_v: *mut c_void,
+pub(crate) unsafe fn sift_rs_f2a_psub_finish(
+    ctx_v: *mut PartSubCtx,
     gone: *const SiftDsetGoneC,
     l2: *const SiftKeySubStateC,
     p: *mut SiftCubeKeyPlanC,
@@ -474,7 +465,7 @@ pub unsafe fn sift_rs_f2a_psub_finish(
         return SiftStatus::Ok;
     }
     // SAFETY: `ctx_v`, `l2`, `p` are valid.
-    let (ctx, l2r, pr) = unsafe { (&mut *ctx_v.cast::<PartSubCtx>(), &*l2, &mut *p) };
+    let (ctx, l2r, pr) = unsafe { (&mut *ctx_v, &*l2, &mut *p) };
     if ctx.parts.is_empty() {
         // SAFETY: `ok_out` is valid.
         unsafe { *ok_out = true };
@@ -631,12 +622,12 @@ pub unsafe fn sift_rs_f2a_psub_finish(
 ///
 /// # Safety
 /// `ctx_v` must be null or a pointer returned by `sift_rs_f2a_psub_begin`.
-pub unsafe fn sift_psub_free(ctx_v: *mut c_void) {
+pub(crate) unsafe fn sift_psub_free(ctx_v: *mut PartSubCtx) {
     if ctx_v.is_null() {
         return;
     }
     // SAFETY: reclaims ownership of boxed `PartSubCtx`.
-    let mut ctx = unsafe { Box::from_raw(ctx_v.cast::<PartSubCtx>()) };
+    let mut ctx = unsafe { Box::from_raw(ctx_v) };
     for e in &mut ctx.parts {
         if e.loaded {
             // SAFETY: frees loaded sub-state.

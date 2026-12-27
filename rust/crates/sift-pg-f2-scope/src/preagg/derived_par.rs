@@ -62,7 +62,7 @@ pub(crate) unsafe fn sift_derived_par_dirty_record_cap(
 
 /// # Safety
 /// `parts` covers `n` source parts and `shape` is writable.
-pub(crate) unsafe extern "C" fn sift_derived_par_build_shape(
+pub(crate) unsafe fn sift_derived_par_build_shape(
     parts: *const SiftDerivedSourcePart,
     n: c_int,
     requested: c_int,
@@ -94,7 +94,7 @@ pub(crate) unsafe extern "C" fn sift_derived_par_build_shape(
 ///
 /// # Safety
 /// `shape` is readable and `range_bytes` writable.
-pub(crate) unsafe extern "C" fn sift_derived_par_build_bytes(
+pub(crate) unsafe fn sift_derived_par_build_bytes(
     shape: *const SiftDerivedBuildShape,
     n: u32,
     share: u64,
@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_derived_par_splits_ranges(
 ///
 /// # Safety
 /// `scan`, `lineage` and `next` are valid.
-pub(crate) unsafe extern "C" fn sift_derived_par_outcome(
+pub(crate) unsafe fn sift_derived_par_outcome(
     scan: *const SiftDerivedRefreshScan,
     lineage: *const SiftDerivedResumeCursor,
     lineage_left: bool,
@@ -208,7 +208,7 @@ pub(crate) unsafe fn sift_derived_par_is_prior_payload(
 ///
 /// # Safety
 /// `ledger` is writable and its `records` covers `n` entries.
-pub(crate) unsafe extern "C" fn sift_derived_order_ledger(ledger: *mut SiftDerivedLedger) {
+pub(crate) unsafe fn sift_derived_order_ledger(ledger: *mut SiftDerivedLedger) {
     // SAFETY: `ledger` is writable per the caller contract.
     let l = unsafe { &mut *ledger };
     // SAFETY: `records` holds `n` entries.

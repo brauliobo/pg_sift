@@ -4,6 +4,7 @@
 #![allow(private_interfaces)]
 
 use super::super::pg_host::sift_pg_w4_xs_fallback;
+use crate::scope::store::Phase;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -37,12 +38,12 @@ use super::super::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_
 use super::super::slot_abi::{
     CPlanSnapshot, CScopeRowSetFull, CScopeRowsFull, CScopeSlotFull, OFF_PARTS_LIST_MEAS,
     OFF_PARTS_LIVE_OVERLAY, OFF_PARTS_PX_BUILT, OFF_PARTS_PX_PART, OFF_PARTS_READ_SLAB,
-    OFF_PARTS_XC, parts_field, reset_parts_gcx, sift_pg_phase_visit_w5a,
-    sift_pg_w5a_bridge_is_replacement, sift_pg_w5a_bridge_unnamed, sift_pg_w5a_entry_overlaps,
-    sift_pg_w5a_l0_bounds_wanted, sift_pg_w5a_part_open_desc, sift_pg_w5a_part_overlaps,
-    sift_pg_w5a_part_read_vers, sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_may_hit_part,
-    sift_pg_w5a_pending_dead_head, sift_pg_w5a_store_f2_rel, sift_pg_w5a_store_time_cols,
-    sift_pg_w5a_vis_granule_inserts_settled, sift_pg_w5a_vis_inserted_cached, slot_part_open,
+    OFF_PARTS_XC, parts_field, reset_parts_gcx, sift_pg_w5a_bridge_is_replacement,
+    sift_pg_w5a_bridge_unnamed, sift_pg_w5a_entry_overlaps, sift_pg_w5a_l0_bounds_wanted,
+    sift_pg_w5a_part_open_desc, sift_pg_w5a_part_overlaps, sift_pg_w5a_part_read_vers,
+    sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_may_hit_part, sift_pg_w5a_pending_dead_head,
+    sift_pg_w5a_store_f2_rel, sift_pg_w5a_store_time_cols, sift_pg_w5a_vis_granule_inserts_settled,
+    sift_pg_w5a_vis_inserted_cached, slot_part_open,
 };
 use super::super::slot_meta_rt::{
     sift_f2s_granule_excl, sift_f2s_parts_visibility_begin, sift_f2s_slot_gdir, sift_f2s_slot_zone,
@@ -297,7 +298,7 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
         }
     }
     // load_partitions
-    unsafe { sift_pg_phase_visit_w5a(12) };
+    Phase::LoadPartitions.visit();
     let p = unsafe { &*p_ptr };
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
     let xmin = unsafe { sift_pg_vis_snap_xmin(p.snap) };
@@ -432,7 +433,7 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
         let mut idx: *const c_void = ptr::null();
         unsafe {
             pg_rs_call(p.rel, |eb| {
-                let rs = sift_pg_w5a_pending_dead_head(
+                crate::try_status!(sift_pg_w5a_pending_dead_head(
                     p.rel,
                     e.part_id,
                     tail.pd_head,
@@ -440,10 +441,7 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
                     &mut dead,
                     &mut ndead,
                     eb,
-                );
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
+                ));
                 let rs = sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx, eb);
                 if !dead.is_null() {
                     sift_host_free(dead.cast());

@@ -62,7 +62,6 @@ use crate::host::sift_fsm_release_part_quiet;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 
 use crate::host::host_alloc_bytes;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::derived_abi::{
     DerivedBranchEntry, DirShape, GRANULE_DIR_LEVELS, SiftDerivedBuildPrefix, SiftDerivedLedger,
@@ -243,9 +242,9 @@ pub(crate) unsafe fn derived_tree_shape_levels(
 ) {
     // SAFETY: delegates to `sift_rs_derived_tree_shape_levels`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_derived_tree_shape_levels(
-                fan, max_levels, leaves, count, offset, levels_out, npages_out, eb,
+                fan, max_levels, leaves, count, offset, levels_out, npages_out,
             )
         });
     }
@@ -384,7 +383,7 @@ unsafe fn read_cursor_node(
         let v3_ptr = (*cursor).branch.v3[slot_lvl].as_mut_ptr();
         let v2_ptr = (*cursor).branch.v2[slot_lvl].as_mut_ptr();
         let leaf_ptr = cursor_leaf_ptr(cursor);
-        pg_rs_call(index, |eb| {
+        crate::pg_result(index, || {
             sift_rs_derived_cursor_read_node_io(
                 &host,
                 blk,
@@ -401,7 +400,6 @@ unsafe fn read_cursor_node(
                 v2_ptr,
                 leaf_ptr,
                 &mut out,
-                eb,
             )
         });
         #[cfg(feature = "testing")]
@@ -461,7 +459,7 @@ pub unsafe extern "C" fn sift_derived_cursor_open(
     // SAFETY: zero live `Drop` locals across PG allocations / I/O.
     unsafe {
         let mut mi = CDerivedMetaInfo::default();
-        sift_host_derived_meta_info(index, meta, &mut mi);
+        sift_host_derived_meta_info(index, meta.cast(), &mut mi);
         let v4 = (mi.compat_flags & SIFT_F25_DERIVED_EPOCH_TREE) != 0;
         let leaf_cap = if v4 { V4_LEAF_LZ4_CAP } else { LEAF_CAP };
         let alloc_sz = size_of::<CSiftDerivedCursor>() + leaf_cap * size_of::<SiftDerivedRecord>();
@@ -565,8 +563,8 @@ pub unsafe extern "C" fn sift_derived_cursor_find(
                 let entries = (*cursor).branch.v3[(level - 1) as usize].as_ptr();
                 let n = (*cursor).branch_n[(level - 1) as usize];
                 let mut lo: c_int = -1;
-                pg_rs_call(ptr::null_mut(), |eb| {
-                    sift_rs_derived_v3_branch_bsearch(entries, n, pgen, granule, &mut lo, eb)
+                crate::pg_result(ptr::null_mut(), || {
+                    sift_rs_derived_v3_branch_bsearch(entries, n, pgen, granule, &mut lo)
                 });
                 if lo < 0 {
                     return ptr::null();
@@ -599,7 +597,7 @@ pub unsafe extern "C" fn sift_derived_cursor_find(
                 seek_node(cursor, lr, 0, at);
             }
             let mut cmp: c_int = 0;
-            pg_rs_call(ptr::null_mut(), |eb| {
+            crate::pg_result(ptr::null_mut(), || {
                 sift_rs_derived_fence_compare(
                     (*f).first,
                     (*f).start,
@@ -608,7 +606,6 @@ pub unsafe extern "C" fn sift_derived_cursor_find(
                     pgen,
                     granule,
                     &mut cmp,
-                    eb,
                 )
             });
             if cmp == 0 {
@@ -644,7 +641,7 @@ pub unsafe extern "C" fn sift_derived_dir_read(
     // SAFETY: zero live `Drop` locals across PG allocations / I/O.
     unsafe {
         let mut mi = CDerivedMetaInfo::default();
-        sift_host_derived_meta_info(index, meta, &mut mi);
+        sift_host_derived_meta_info(index, meta.cast(), &mut mi);
         let n = mi.derived_links;
         if (n as usize) > PG_MAX_ALLOC_SIZE / size_of::<SiftDerivedRecord>() {
             sift_host_derived_corrupt(
@@ -677,7 +674,7 @@ pub unsafe extern "C" fn sift_derived_dir_read(
         } else {
             Some(sift_host_derived_dir_spool_put_try)
         };
-        pg_rs_call(index, |eb| {
+        crate::pg_result(index, || {
             sift_rs_derived_dir_read_io(
                 &host,
                 mi.derived_link_blk,
@@ -694,7 +691,6 @@ pub unsafe extern "C" fn sift_derived_dir_read(
                 ledger,
                 &mut pg_read,
                 &mut ep_read,
-                eb,
             )
         });
         #[cfg(feature = "testing")]

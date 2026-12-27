@@ -17,12 +17,8 @@ pub unsafe fn sift_f2a_scope_write_borrow(
     borrowed_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::default();
-    a.n[0] = 12;
-    a.p[0] = out.cast();
-    a.p[1] = sec.cast_mut().cast();
-    a.u[0] = off;
-    a.u[1] = len;
+    let mut a =
+        SiftF2aPgArgs::new(&[12], &[out.cast(), sec.cast_mut().cast()]).unsigned(&[off, len]);
     let st = unsafe { f2a_op(15, &mut a, err) };
     if st == SiftStatus::Ok {
         unsafe { *borrowed_out = a.b[0] };
@@ -39,9 +35,7 @@ pub unsafe fn sift_f2a_l0_dir_debug_log(
 ) {
     #[cfg(feature = "testing")]
     unsafe {
-        let mut a = SiftF2aPgArgs::default();
-        a.n[0] = 2;
-        a.p[0] = em.cast_mut().cast();
+        let mut a = SiftF2aPgArgs::new(&[2], &[em.cast_mut().cast()]);
         f2a_q(6, &mut a);
         let msg = format!(
             "scope directory pid={} visited={} memberships={} bytes={} written={} read={} spill={} merge={} hash={}\0",
@@ -55,9 +49,7 @@ pub unsafe fn sift_f2a_l0_dir_debug_log(
             i32::from(a.b[1]),
             entry_hash
         );
-        let mut la = SiftF2aPgArgs::default();
-        la.n[0] = 0;
-        la.p[0] = msg.as_ptr().cast_mut().cast();
+        let mut la = SiftF2aPgArgs::new(&[0], &[msg.as_ptr().cast_mut().cast()]);
         f2a_q(6, &mut la);
     }
     #[cfg(not(feature = "testing"))]
@@ -66,13 +58,13 @@ pub unsafe fn sift_f2a_l0_dir_debug_log(
 
 #[inline]
 pub unsafe fn sift_f2a_part_source_info(
-    source: *const c_void,
+    source: *const SiftScopePartSourceC,
     nparts_out: *mut u32,
     max_gen_out: *mut u64,
     has_owners_out: *mut bool,
 ) {
     unsafe {
-        let s = &*source.cast::<SiftScopePartSourceC>();
+        let s = &*source;
         *nparts_out = s.nparts;
         *max_gen_out = s.max_gen;
         *has_owners_out = !s.write_owners.is_null();
@@ -85,10 +77,7 @@ pub unsafe fn sift_f2a_part_source_write(
     out: *mut SiftScopeWriteC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::default();
-    a.n[0] = 13;
-    a.p[0] = source.cast_mut();
-    a.p[1] = out.cast();
+    let mut a = SiftF2aPgArgs::new(&[13], &[source.cast_mut(), out.cast()]);
     unsafe { f2a_op(15, &mut a, err) }
 }
 
@@ -99,10 +88,7 @@ pub unsafe fn sift_f2a_map_meas_write(
     wrote_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::default();
-    a.n[0] = 3;
-    a.p[0] = buf.cast();
-    a.p[1] = map_meas.cast_mut();
+    let mut a = SiftF2aPgArgs::new(&[3], &[buf.cast(), map_meas.cast_mut()]);
     let st = unsafe { f2a_op(16, &mut a, err) };
     if st == SiftStatus::Ok {
         unsafe { *wrote_out = a.b[0] };
@@ -117,10 +103,7 @@ pub unsafe fn sift_f2a_base_bins_write(
     wrote_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::default();
-    a.n[0] = 4;
-    a.p[0] = buf.cast();
-    a.p[1] = base_bins.cast_mut();
+    let mut a = SiftF2aPgArgs::new(&[4], &[buf.cast(), base_bins.cast_mut()]);
     let st = unsafe { f2a_op(16, &mut a, err) };
     if st == SiftStatus::Ok {
         unsafe { *wrote_out = a.b[0] };
@@ -135,10 +118,7 @@ pub unsafe fn sift_f2a_list_meas_write(
     wrote_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::default();
-    a.n[0] = 5;
-    a.p[0] = buf.cast();
-    a.p[1] = list_meas.cast_mut();
+    let mut a = SiftF2aPgArgs::new(&[5], &[buf.cast(), list_meas.cast_mut()]);
     let st = unsafe { f2a_op(16, &mut a, err) };
     if st == SiftStatus::Ok {
         unsafe { *wrote_out = a.b[0] };
@@ -154,12 +134,7 @@ pub unsafe fn sift_f2a_opt_writers_emit_v2(
     nsec: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::default();
-    a.n[0] = 6;
-    a.p[0] = opt.cast();
-    a.p[1] = out.cast();
-    a.p[2] = dir.cast();
-    a.p[3] = nsec.cast();
+    let mut a = SiftF2aPgArgs::new(&[6], &[opt.cast(), out.cast(), dir.cast(), nsec.cast()]);
     unsafe { f2a_op(16, &mut a, err) }
 }
 
@@ -169,13 +144,8 @@ pub unsafe fn sift_f2a_spill_stream_to_write(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut ma = SiftF2aPgArgs::default();
-        ma.n[0] = 7;
-        ma.p[0] = spill.cast();
-        let st = f2a_op(14, &mut ma, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        let mut ma = SiftF2aPgArgs::new(&[7], &[spill.cast()]);
+        crate::try_status!(f2a_op(14, &mut ma, err));
         let nblks = ma.n[1];
         let blk = ma.n[2];
         let wlen = ma.n[3];
@@ -193,21 +163,21 @@ pub unsafe fn sift_f2a_spill_stream_to_write(
         }
         let mut b = 0u32;
         while res == SiftStatus::Ok && b < nblks {
-            let mut cfi = SiftF2aPgArgs::default();
-            cfi.n[0] = 8;
+            let mut cfi = SiftF2aPgArgs::new(&[8], &[]);
             res = f2a_op(14, &mut cfi, err);
             if res != SiftStatus::Ok {
                 break;
             }
             let len = u64::from(blk).min(raw_len - u64::from(b) * u64::from(blk)) as u32;
-            let mut ra = SiftF2aPgArgs::default();
-            ra.n[0] = 5;
-            ra.n[1] = b;
-            ra.n[2] = len;
-            ra.p[0] = spill.cast();
-            ra.p[1] = raw.cast();
-            ra.p[2] = (&raw mut compressed).cast();
-            ra.p[3] = (&raw mut capacity).cast();
+            let mut ra = SiftF2aPgArgs::new(
+                &[5, b, len],
+                &[
+                    spill.cast(),
+                    raw.cast(),
+                    (&raw mut compressed).cast(),
+                    (&raw mut capacity).cast(),
+                ],
+            );
             res = f2a_op(14, &mut ra, err);
             if res == SiftStatus::Ok {
                 res = sift_f2a_scope_write(out.cast(), raw.cast(), u64::from(len), err);
@@ -249,12 +219,15 @@ pub unsafe fn sift_f2a_join_call_ref_fn(
     out: *mut SiftScopeGranRefC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::default();
-    a.n[0] = 2;
-    a.p[0] = fn_ptr.cast_mut();
-    a.p[1] = arg;
-    a.p[2] = (&raw const rf).cast_mut().cast();
-    a.p[3] = out.cast();
+    let mut a = SiftF2aPgArgs::new(
+        &[2],
+        &[
+            fn_ptr.cast_mut(),
+            arg,
+            (&raw const rf).cast_mut().cast(),
+            out.cast(),
+        ],
+    );
     unsafe { f2a_op(15, &mut a, err) }
 }
 
@@ -279,7 +252,7 @@ pub unsafe fn sift_f2a_src_map_gidx(
 
 #[inline]
 pub unsafe fn sift_f2a_spec_join_full_info(
-    spec: *const c_void,
+    spec: *const SiftScopeBuildSpecC,
     shape_out: *mut SiftScopeShapeC,
     flags_out: *mut u32,
     time_leaf_out: *mut i16,
@@ -287,7 +260,7 @@ pub unsafe fn sift_f2a_spec_join_full_info(
     legacy_f2_out: *mut bool,
 ) {
     unsafe {
-        let sp = &*spec.cast::<SiftScopeBuildSpecC>();
+        let sp = &*spec;
         *shape_out = sp.shape;
         *flags_out = sp.flags;
         *time_leaf_out = sp.time_leaf;
@@ -345,12 +318,7 @@ pub unsafe fn sift_f2a_merge_spec_info(
 ) {
     unsafe {
         let sp = &*(*job).spec.cast::<SiftScopeBuildSpecC>();
-        let mut a = SiftF2aPgArgs::default();
-        a.n[0] = 3;
-        a.n[1] = 1;
-        a.n[2] = 8;
-        a.u[0] = sp.mem_budget;
-        a.u[1] = sp.pool_limit;
+        let mut a = SiftF2aPgArgs::new(&[3, 1, 8], &[]).unsigned(&[sp.mem_budget, sp.pool_limit]);
         f2a_q(8, &mut a);
         *total_out = sift_f2a_scope_merge_granules(job);
         *part_budget_out = a.u[2] as usize;
@@ -383,15 +351,18 @@ pub unsafe fn sift_f2a_merge_call_keys_fn(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::default();
-    a.n[0] = 8;
-    a.b[0] = wide;
-    a.p[0] = keys_fn.cast_mut();
-    a.p[1] = job.cast_mut().cast();
-    a.p[2] = slice_base.cast_mut().cast();
-    a.p[3] = st;
-    a.p[4] = root_cx.cast();
-    a.p[5] = arg;
+    let mut a = SiftF2aPgArgs::new(
+        &[8],
+        &[
+            keys_fn.cast_mut(),
+            job.cast_mut().cast(),
+            slice_base.cast_mut().cast(),
+            st,
+            root_cx.cast(),
+            arg,
+        ],
+    )
+    .flags(&[wide]);
     unsafe { f2a_op(15, &mut a, err) }
 }
 
@@ -402,11 +373,7 @@ pub unsafe fn sift_f2a_merge_call_months_fn(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::default();
-    a.n[0] = 9;
-    a.p[0] = months_fn.cast_mut();
-    a.p[1] = out.cast();
-    a.p[2] = arg;
+    let mut a = SiftF2aPgArgs::new(&[9], &[months_fn.cast_mut(), out.cast(), arg]);
     unsafe { f2a_op(15, &mut a, err) }
 }
 
@@ -418,11 +385,7 @@ pub unsafe fn sift_f2a_slc_merge(
     has_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::default();
-    a.n[0] = 7;
-    a.n[1] = nsrc;
-    a.p[0] = srcs.cast_mut().cast();
-    a.p[1] = buf.cast();
+    let mut a = SiftF2aPgArgs::new(&[7, nsrc], &[srcs.cast_mut().cast(), buf.cast()]);
     let st = unsafe { f2a_op(16, &mut a, err) };
     if st == SiftStatus::Ok {
         unsafe { *has_out = a.b[0] };
@@ -497,12 +460,8 @@ pub unsafe fn sift_f2a_par_worker_budgets(
     unsafe {
         let j = &*job;
         let sp = &*j.spec.cast::<SiftScopeBuildSpecC>();
-        let mut a = SiftF2aPgArgs::default();
-        a.n[0] = 3;
-        a.n[1] = j.nsrc.max(1);
-        a.n[2] = 16;
-        a.u[0] = sp.mem_budget;
-        a.u[1] = sp.pool_limit;
+        let mut a = SiftF2aPgArgs::new(&[3, j.nsrc.max(1), 16], &[])
+            .unsigned(&[sp.mem_budget, sp.pool_limit]);
         f2a_q(8, &mut a);
         *part_budget_out = a.u[2] as usize;
         *shard_lim_out = 8192u64.max(a.u[3].min(SIFT_EMIT_STREAM_POOL_CAP));
@@ -549,10 +508,7 @@ pub unsafe fn sift_f2a_handoff_finish(
     len_out: *mut SiftHandoffLenC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::default();
-    a.n[0] = 12;
-    a.p[0] = hw;
-    a.p[1] = len_out.cast();
+    let mut a = SiftF2aPgArgs::new(&[12], &[hw, len_out.cast()]);
     unsafe { f2a_op(16, &mut a, err) }
 }
 
@@ -573,13 +529,16 @@ pub unsafe fn sift_f2a_handoff_reader_open(
     name: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::default();
-    a.n[0] = 13;
-    a.p[0] = hr;
-    a.p[1] = slot_shm.cast();
-    a.p[2] = fs;
-    a.p[3] = name.cast_mut().cast();
-    a.p[4] = (&raw const slen).cast_mut().cast();
+    let mut a = SiftF2aPgArgs::new(
+        &[13],
+        &[
+            hr,
+            slot_shm.cast(),
+            fs,
+            name.cast_mut().cast(),
+            (&raw const slen).cast_mut().cast(),
+        ],
+    );
     unsafe { f2a_op(16, &mut a, err) }
 }
 
@@ -591,12 +550,7 @@ pub unsafe fn sift_f2a_handoff_read(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::default();
-    a.n[0] = 14;
-    a.p[0] = hr;
-    a.p[1] = dst;
-    a.u[0] = off;
-    a.u[1] = len;
+    let mut a = SiftF2aPgArgs::new(&[14], &[hr, dst]).unsigned(&[off, len]);
     unsafe { f2a_op(16, &mut a, err) }
 }
 
@@ -611,10 +565,7 @@ pub unsafe fn sift_f2a_handoff_delete_file(
     name: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::default();
-    a.n[0] = 15;
-    a.p[0] = fs;
-    a.p[1] = name.cast_mut().cast();
+    let mut a = SiftF2aPgArgs::new(&[15], &[fs, name.cast_mut().cast()]);
     unsafe { f2a_op(16, &mut a, err) }
 }
 
@@ -623,9 +574,7 @@ pub unsafe fn sift_f2a_merge_job_range_done(
     job: *const SiftScopeMergeJobC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::default();
-    a.n[0] = 10;
-    a.p[0] = job.cast_mut().cast();
+    let mut a = SiftF2aPgArgs::new(&[10], &[job.cast_mut().cast()]);
     unsafe { f2a_op(15, &mut a, err) }
 }
 
@@ -634,9 +583,7 @@ pub unsafe fn sift_f2a_merge_job_await_ranges(
     job: *const SiftScopeMergeJobC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::default();
-    a.n[0] = 11;
-    a.p[0] = job.cast_mut().cast();
+    let mut a = SiftF2aPgArgs::new(&[11], &[job.cast_mut().cast()]);
     unsafe { f2a_op(15, &mut a, err) }
 }
 
@@ -646,9 +593,6 @@ pub unsafe fn sift_f2a_par_stitch_hook(
     info: *const SiftEmitStreamStitchC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::default();
-    a.n[0] = 16;
-    a.n[1] = idx;
-    a.p[0] = info.cast_mut().cast();
+    let mut a = SiftF2aPgArgs::new(&[16, idx], &[info.cast_mut().cast()]);
     unsafe { f2a_op(15, &mut a, err) }
 }

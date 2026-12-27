@@ -176,12 +176,9 @@ unsafe fn decode_one_list(
         Ok(x) => x,
         Err(st) => return st,
     };
-    let rs = unsafe {
+    crate::try_status!(unsafe {
         sift_rs_f2b_list_elem_offsets(len.as_ptr(), len_null.as_ptr(), nr, eoff.as_mut_ptr(), err)
-    };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    });
     let n = eoff[nr as usize];
     let mut vnull = vec![false; n.max(1) as usize];
     let mut fvals = Vec::new();
@@ -197,20 +194,14 @@ unsafe fn decode_one_list(
     if n > 0 {
         if is_float {
             fvals.resize(n as usize, 0.0);
-            let rs = unsafe {
+            crate::try_status!(unsafe {
                 sift_pg_granule_f8(v, vphys, fvals.as_mut_ptr(), vnull.as_mut_ptr(), err)
-            };
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            });
         } else {
             ivals.resize(n as usize, 0);
-            let rs = unsafe {
+            crate::try_status!(unsafe {
                 sift_pg_granule_ints(v, vphys, ivals.as_mut_ptr(), vnull.as_mut_ptr(), err)
-            };
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            });
         }
         vtags = match unsafe { read_chunk_tags(v, vphys, n, err) } {
             Ok(x) => x,
@@ -247,7 +238,7 @@ unsafe fn decode_one_list(
             el_ffi[k].cnull = cnull_vecs[k].as_ptr();
             let mut gd: CSiftGranuleDict = unsafe { core::mem::zeroed() };
             let mut coded = false;
-            let rs = unsafe {
+            crate::try_status!(unsafe {
                 sift_pg_granule_str_codes(
                     v,
                     ephys,
@@ -257,25 +248,18 @@ unsafe fn decode_one_list(
                     &mut coded,
                     err,
                 )
-            };
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            });
             if coded {
                 let gd_part = gd.part;
                 let mut pd: *const CPartDict = ptr::null();
                 if gd_part {
                     let mut part: *mut c_void = ptr::null_mut();
-                    let rs = unsafe {
+                    crate::try_status!(unsafe {
                         sift_pg_over_slot_part(p_ptr.cast(), s_ptr.cast(), &mut part, err)
-                    };
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
-                    let rs = unsafe { sift_pg_part_dict_load(p.rel, part, ephys, &mut pd, err) };
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    });
+                    crate::try_status!(unsafe {
+                        sift_pg_part_dict_load(p.rel, part, ephys, &mut pd, err)
+                    });
                 }
                 el_ffi[k].is_code = true;
                 for j in 0..nenums {
@@ -292,10 +276,9 @@ unsafe fn decode_one_list(
                     }
                 }
             } else {
-                let rs = unsafe { sift_pg_granule_strs(v, ephys, cell_vecs[k].as_mut_ptr(), err) };
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
+                crate::try_status!(unsafe {
+                    sift_pg_granule_strs(v, ephys, cell_vecs[k].as_mut_ptr(), err)
+                });
                 el_ffi[k].cells = cell_vecs[k].as_ptr();
             }
         }
@@ -365,7 +348,7 @@ pub(crate) unsafe fn sift_f2s_lists_decode(
 }
 
 /// Replaces `sift_f2s_leaf_path_exact` (`src/col/f2/scope/list_meas.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_leaf_path_exact(
+pub(crate) unsafe fn sift_f2s_leaf_path_exact(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
     leaf: i32,
@@ -388,24 +371,25 @@ pub(crate) unsafe extern "C" fn sift_f2s_leaf_path_exact(
                 return rs;
             }
             let (mut exc, mut nexc) = (ptr::null::<CVariantExcSummary>(), 0u32);
-            let rs = sift_pg_w4_slot_exc(p_ptr, s_ptr, &mut exc, &mut nexc, eb);
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            crate::try_status!(sift_pg_w4_slot_exc(p_ptr, s_ptr, &mut exc, &mut nexc, eb));
             let (mut part, mut gdir) = (ptr::null_mut::<c_void>(), ptr::null::<c_void>());
             for e in 0..nexc as usize {
                 let ex_e = &*exc.add(e);
                 if i32::from(ex_e.col) == phys {
                     if part.is_null() {
-                        let rs = sift_pg_over_slot_part(p_ptr.cast(), s_ptr.cast(), &mut part, eb);
-                        if rs != SiftStatus::Ok {
-                            return rs;
-                        }
+                        crate::try_status!(sift_pg_over_slot_part(
+                            p_ptr.cast(),
+                            s_ptr.cast(),
+                            &mut part,
+                            eb
+                        ));
                         let mut gd_p: *const sift_abi::ffi::CSiftGranuleDesc = ptr::null();
-                        let rs = sift_pg_over_slot_gdir(p_ptr.cast(), s_ptr.cast(), &mut gd_p, eb);
-                        if rs != SiftStatus::Ok {
-                            return rs;
-                        }
+                        crate::try_status!(sift_pg_over_slot_gdir(
+                            p_ptr.cast(),
+                            s_ptr.cast(),
+                            &mut gd_p,
+                            eb
+                        ));
                         gdir = gd_p.cast();
                     }
                     let mut ok = false;
@@ -427,7 +411,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_leaf_path_exact(
 }
 
 /// Replaces `sift_f2s_list_part_exact` (`src/col/f2/scope/list_meas.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_list_part_exact(
+pub(crate) unsafe fn sift_f2s_list_part_exact(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
     list_mask: CSiftMeasMask,
@@ -444,10 +428,13 @@ pub(crate) unsafe extern "C" fn sift_f2s_list_part_exact(
             };
             let mut pe = false;
             if pphys >= 0 {
-                let rs = sift_pg_slot_leaf_exact(p_ptr.cast(), s_ptr.cast(), pphys, &mut pe, eb);
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
+                crate::try_status!(sift_pg_slot_leaf_exact(
+                    p_ptr.cast(),
+                    s_ptr.cast(),
+                    pphys,
+                    &mut pe,
+                    eb
+                ));
             }
             if pphys < 0 || !pe || !sift_f2s_leaf_path_exact(p_ptr, s_ptr, i32::from(m.val_leaf)) {
                 res = false;

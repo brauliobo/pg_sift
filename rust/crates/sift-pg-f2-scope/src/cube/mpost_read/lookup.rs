@@ -532,7 +532,7 @@ pub(super) unsafe fn decode_part_to_acc(
                 }
                 if !msrc.is_null() {
                     // SAFETY: remaps source granule index.
-                    gidx = unsafe { sift_f2a_mpost_map_gidx(msrc, gidx) };
+                    gidx = unsafe { sift_f2a_mpost_map_gidx(msrc.cast(), gidx) };
                 }
                 // SAFETY: notes `(part_id, cur_mem, gidx)`.
                 status = unsafe { sift_rs_f2a_mpost_note(acc, sp.part_id, cur_mem, gidx, err) };

@@ -170,7 +170,7 @@ fn to_ref_ids(sl: &[F2bScopeRefIdC]) -> Vec<ScopeRefId> {
 ///
 /// # Safety
 /// `cur` covers `ncur`; `expect` covers `nexpect`.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_scope_refs_cas_match(
+pub(crate) unsafe fn sift_rs_f2b_scope_refs_cas_match(
     cur: *const F2bScopeRefIdC,
     ncur: u32,
     expect: *const F2bScopeRefIdC,
@@ -359,21 +359,21 @@ pub(crate) unsafe fn sift_rs_f2b_cfg_is_plain_leaf(c: *const F2bCfgColMetaC) -> 
 
 /// # Safety
 /// `c` is a valid pointer.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_cfg_ring_kind(c: *const F2bCfgColMetaC) -> i32 {
+pub(crate) unsafe fn sift_rs_f2b_cfg_ring_kind(c: *const F2bCfgColMetaC) -> i32 {
     // SAFETY: `c` is valid.
     classify_ring_kind(&to_cfg_meta(unsafe { &*c }))
 }
 
 /// # Safety
 /// `c` is a valid pointer.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_cfg_is_path_leaf(c: *const F2bCfgColMetaC) -> bool {
+pub(crate) unsafe fn sift_rs_f2b_cfg_is_path_leaf(c: *const F2bCfgColMetaC) -> bool {
     // SAFETY: `c` is valid.
     is_path_leaf(&to_cfg_meta(unsafe { &*c }))
 }
 
 /// # Safety
 /// `c` is a valid pointer.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_cfg_is_measure_leaf(c: *const F2bCfgColMetaC) -> bool {
+pub(crate) unsafe fn sift_rs_f2b_cfg_is_measure_leaf(c: *const F2bCfgColMetaC) -> bool {
     // SAFETY: `c` is valid.
     is_measure_leaf(&to_cfg_meta(unsafe { &*c }))
 }
@@ -400,7 +400,7 @@ pub(crate) unsafe fn sift_rs_f2b_cfg_is_member_ok(
 /// # Safety
 /// `input` is a valid NUL-terminated C string; output pointers are writable.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2b_cfg_parse_measure_token(
+pub(crate) unsafe fn sift_rs_f2b_cfg_parse_measure_token(
     input: *const c_char,
     name_start_out: *mut usize,
     name_len_out: *mut usize,

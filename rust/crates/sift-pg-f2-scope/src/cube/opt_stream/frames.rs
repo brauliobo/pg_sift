@@ -31,7 +31,7 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
         let ok = if use_dir {
             let mut r = false;
             // SAFETY: reads v2 directory footer.
-            let st = unsafe {
+            crate::check_status(unsafe {
                 sift_f2a_opt_dir_read_footer(
                     dir_sec.cast::<c_void>(),
                     expect_magic,
@@ -39,10 +39,7 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
                     &mut r,
                     err,
                 )
-            };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            })?;
             r
         } else {
             // SAFETY: reads v1 footer.
@@ -68,7 +65,7 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
     if !cache.block_valid || cache.block != block {
         let cnt = SIFT_OPT_STREAM_RESTART.min(cache.ft.nframes - block * SIFT_OPT_STREAM_RESTART);
         // SAFETY: reads block start offset.
-        let st = unsafe {
+        crate::check_status(unsafe {
             sift_f2a_bytes_read(
                 dir_sec.cast::<c_void>(),
                 cache.ft.restarts_off + u64::from(block) * 8,
@@ -76,12 +73,9 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
                 ptr::from_mut(&mut cache.block_off).cast::<c_void>(),
                 err,
             )
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
         // SAFETY: reads block frame lengths.
-        let st = unsafe {
+        crate::check_status(unsafe {
             sift_f2a_bytes_read(
                 dir_sec.cast::<c_void>(),
                 cache.ft.lengths_off + u64::from(block) * u64::from(SIFT_OPT_STREAM_RESTART) * 4,
@@ -89,10 +83,7 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
                 cache.lens.as_mut_ptr().cast::<c_void>(),
                 err,
             )
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
         cache.block = block;
         cache.block_valid = true;
     }

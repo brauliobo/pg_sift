@@ -259,7 +259,7 @@ pub struct SiftIdleTailCandC {
 /// # Safety
 /// `cands` and `kept_idx_out` cover `ncands`; `cut_io` and `nkept_out` are writable.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_derived_plan_idle_tail_cands(
+pub(crate) unsafe fn sift_derived_plan_idle_tail_cands(
     cands: *const SiftIdleTailCandC,
     ncands: c_int,
     live_part_tail_blocks: u64,
@@ -326,7 +326,7 @@ pub(crate) fn sift_derived_tail_attempt_write_pages(
 /// # Safety
 /// `dir_blocks` covers `ndir`; `rec_gens` covers `nrecs`; `rec_idx_out` is writable.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_derived_classify_live_tail_page(
+pub(crate) unsafe fn sift_derived_classify_live_tail_page(
     ptype: u16,
     page_gen: u64,
     skip_gen_from: u64,
@@ -355,7 +355,7 @@ pub(crate) unsafe extern "C" fn sift_derived_classify_live_tail_page(
 /// # Safety
 /// `extlist_pages` covers `nextlist_pages` entries when non-null.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_derived_live_tail_part_owns_hw(
+pub(crate) unsafe fn sift_derived_live_tail_part_owns_hw(
     ptype: u16,
     hw: u32,
     is_packed: bool,

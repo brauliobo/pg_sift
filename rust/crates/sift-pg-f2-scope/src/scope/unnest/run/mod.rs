@@ -778,7 +778,7 @@ unsafe fn open_run_with_router(
     star: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let st = unsafe {
+    crate::check_status(unsafe {
         unnest_open_run_inner(
             u,
             spec.cast(),
@@ -793,10 +793,7 @@ unsafe fn open_run_with_router(
             star,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    })?;
     if u.where_empty || (!star.is_null() && unsafe { sift_agg_star_joins_none(star) }) {
         return Ok(false);
     }

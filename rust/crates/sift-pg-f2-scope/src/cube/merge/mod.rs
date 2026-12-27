@@ -109,7 +109,7 @@ unsafe fn merge_sample_peak(job: &SiftScopeMergeJobC, root_cx: *mut HostMemCtx) 
     }
 }
 
-struct MergeL0 {
+pub(crate) struct MergeL0 {
     job: *const SiftScopeMergeJobC,
     n: u32,
     source: u32,
@@ -121,21 +121,21 @@ struct MergeL0 {
 ///
 /// # Safety
 /// `arg` and `dst` (for `len` bytes) must be valid.
-pub unsafe fn sift_rs_f2a_merge_entries_read(
-    arg: *mut c_void,
+pub(crate) unsafe fn sift_rs_f2a_merge_entries_read(
+    arg: *mut MergeL0,
     off: u64,
     mut len: u64,
-    dst: *mut c_void,
+    dst: *mut SiftScopeL0SliceEntryC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: records phase visit and borrows `l0`.
     let l0 = unsafe {
         sift_f2a_phase_visit_merge(0);
-        &mut *arg.cast::<MergeL0>()
+        &mut *arg
     };
     let esz = size_of::<SiftScopeL0SliceEntryC>() as u64;
     let mut pos = (off / esz) as u32;
-    let mut e = dst.cast::<SiftScopeL0SliceEntryC>();
+    let mut e = dst;
     if pos == 0 {
         l0.source = 0;
         l0.first = 0;
@@ -340,7 +340,7 @@ unsafe fn find_first_root_ge(
 
 /* ---- Sequential read windows for stream-backed sections ---- */
 
-struct MergeSecWin {
+pub(crate) struct MergeSecWin {
     orig: SiftScopeSectionC,
     min_off: u64,
     max_end: u64,
@@ -371,7 +371,7 @@ impl MergeSecWin {
     }
 }
 
-struct MergeSrcWin {
+pub(crate) struct MergeSrcWin {
     l2: MergeSecWin,
     l1_nodes: MergeSecWin,
     l1_hi: MergeSecWin,
@@ -409,8 +409,8 @@ impl MergeSrcWin {
 ///
 /// # Safety
 /// `arg` and `dst` (for `len` bytes) must be valid.
-pub unsafe fn sift_rs_f2a_merge_sec_win_read(
-    arg: *mut c_void,
+pub(crate) unsafe fn sift_rs_f2a_merge_sec_win_read(
+    arg: *mut MergeSecWin,
     abs_off: u64,
     len: u64,
     dst: *mut c_void,
@@ -419,7 +419,7 @@ pub unsafe fn sift_rs_f2a_merge_sec_win_read(
     // SAFETY: records phase visit and borrows window.
     let w = unsafe {
         sift_f2a_phase_visit_merge(2);
-        &mut *arg.cast::<MergeSecWin>()
+        &mut *arg
     };
     if len == 0 {
         return SiftStatus::Ok;
@@ -480,8 +480,8 @@ pub unsafe fn sift_rs_f2a_merge_sec_win_read(
 ///
 /// # Safety
 /// `arg` and `dst` (for `len` bytes) must be valid.
-pub unsafe fn sift_rs_f2a_merge_win_l1_read(
-    arg: *mut c_void,
+pub(crate) unsafe fn sift_rs_f2a_merge_win_l1_read(
+    arg: *mut MergeSrcWin,
     off: u64,
     len: u64,
     dst: *mut c_void,
@@ -490,7 +490,7 @@ pub unsafe fn sift_rs_f2a_merge_win_l1_read(
     // SAFETY: records phase visit and borrows `sw`.
     let sw = unsafe {
         sift_f2a_phase_visit_merge(3);
-        &mut *arg.cast::<MergeSrcWin>()
+        &mut *arg
     };
     if off < sw.nodes_abs {
         // SAFETY: reads payload bytes directly via original reader.
@@ -498,25 +498,11 @@ pub unsafe fn sift_rs_f2a_merge_win_l1_read(
     } else if !sw.has_l1_hi || off < sw.hi_abs {
         // SAFETY: reads L1 node descriptor through window.
         unsafe {
-            sift_rs_f2a_merge_sec_win_read(
-                ptr::from_mut(&mut sw.l1_nodes).cast::<c_void>(),
-                off,
-                len,
-                dst,
-                err,
-            )
+            sift_rs_f2a_merge_sec_win_read(ptr::from_mut(&mut sw.l1_nodes), off, len, dst, err)
         }
     } else {
         // SAFETY: reads L1 high-offset through window.
-        unsafe {
-            sift_rs_f2a_merge_sec_win_read(
-                ptr::from_mut(&mut sw.l1_hi).cast::<c_void>(),
-                off,
-                len,
-                dst,
-                err,
-            )
-        }
+        unsafe { sift_rs_f2a_merge_sec_win_read(ptr::from_mut(&mut sw.l1_hi), off, len, dst, err) }
     }
 }
 
@@ -524,8 +510,8 @@ pub unsafe fn sift_rs_f2a_merge_win_l1_read(
 ///
 /// # Safety
 /// `arg` and `dst` (for `len` bytes) must be valid.
-pub unsafe fn sift_rs_f2a_merge_win_excl_read(
-    arg: *mut c_void,
+pub(crate) unsafe fn sift_rs_f2a_merge_win_excl_read(
+    arg: *mut MergeSrcWin,
     off: u64,
     len: u64,
     dst: *mut c_void,
@@ -534,7 +520,7 @@ pub unsafe fn sift_rs_f2a_merge_win_excl_read(
     // SAFETY: records phase visit and borrows `sw`.
     let sw = unsafe {
         sift_f2a_phase_visit_merge(4);
-        &mut *arg.cast::<MergeSrcWin>()
+        &mut *arg
     };
     let fsz = size_of::<SiftScopeExclFooterC>() as u64;
     if !sw.has_excl_ft && off == sw.excl_ft_abs && len == fsz {
@@ -578,15 +564,7 @@ pub unsafe fn sift_rs_f2a_merge_win_excl_read(
         return SiftStatus::Ok;
     }
     // SAFETY: reads excl keys through window.
-    unsafe {
-        sift_rs_f2a_merge_sec_win_read(
-            ptr::from_mut(&mut sw.excl_keys).cast::<c_void>(),
-            off,
-            len,
-            dst,
-            err,
-        )
-    }
+    unsafe { sift_rs_f2a_merge_sec_win_read(ptr::from_mut(&mut sw.excl_keys), off, len, dst, err) }
 }
 
 unsafe fn merge_win_setup(m: &mut SiftScopeMetaC, sw: *mut MergeSrcWin) {

@@ -37,20 +37,14 @@ pub(crate) unsafe fn u_pg_heap_fetch_qual(
     let mut ft = F2AggLeafArgs::ws(10, 0)
         .us_arr([tid])
         .ps([(&raw mut ur.vet).cast()]);
-    let st = unsafe { call_b(100, &mut ft, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { call_b(100, &mut ft, err) });
     unsafe { *found_out = ft.b[0] };
     if !ur.econtext.is_null() {
         let vet_slot = unsafe { *(&raw const ur.vet).cast::<*mut c_void>().add(3) };
         let mut cp = F2AggLeafArgs::ws(9, 17)
             .bs_arr([true])
             .ps([ur.hrow, vet_slot]);
-        let st = unsafe { call_c(200, &mut cp, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { call_c(200, &mut cp, err) });
         let mut se = F2AggLeafArgs::ws(9, 21).ps([ur.econtext, cp.p[0]]);
         unsafe { call_c(200, &mut se, err) };
         // Copy `tts_tid` (ItemPointerData, 6 bytes) — keep exact via `leaf_c` or `ExecCopySlot` already copies `tts_tid`!
@@ -96,10 +90,7 @@ pub(crate) unsafe fn u_pg_heap_open(
     let ust = &ur.st[s as usize];
     let (d, isnull) = if !ust.arr.is_null() {
         let mut ev = F2AggLeafArgs::ws(2, 5).ps([ust.arr, ur.econtext]);
-        let st = unsafe { call_c(201, &mut ev, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { call_c(201, &mut ev, err) });
         (ev.u[0], ev.b[0])
     } else {
         let vet_slot = unsafe { *(&raw const ur.vet).cast::<*mut c_void>().add(3) };
@@ -137,10 +128,7 @@ pub(crate) unsafe fn u_pg_heap_open(
             .ss_arr([i32::from(ust.typlen), i32::from(ust.typalign)])
             .bs_arr([ust.typbyval])
             .us_arr([d]);
-        let st = unsafe { call_a(A_ARRAY_OP, &mut ai, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { call_a(A_ARRAY_OP, &mut ai, err) });
         unsafe { (*h).it = ai.p[0] };
     }
     SiftStatus::Ok
@@ -173,10 +161,7 @@ pub(crate) unsafe fn u_pg_heap_next(
     let mut n = 0u32;
     while n < SIFT_VEC_LEN as u32 {
         let mut it = F2AggLeafArgs::ws(5, 0).ps([hr.it]);
-        let st = unsafe { call_a(A_ARRAY_OP, &mut it, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { call_a(A_ARRAY_OP, &mut it, err) });
         if !it.b[0] {
             break;
         }
@@ -184,10 +169,7 @@ pub(crate) unsafe fn u_pg_heap_next(
             unsafe { *ev0.valid.add((n >> 6) as usize) |= 1u64 << (n & 63) };
             if is_str {
                 let mut dt = F2AggLeafArgs::ws(3, 0).us_arr([it.u[0]]);
-                let st = unsafe { call_a(A_DATUM_OP, &mut dt, err) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe { call_a(A_DATUM_OP, &mut dt, err) });
                 unsafe {
                     *ev0.data.cast::<CSiftStrView>().add(n as usize) =
                         crate::host::sift_vx_strview(dt.p[0].cast(), dt.w[0]);
@@ -286,20 +268,14 @@ pub(crate) unsafe fn u_pg_heap_val(
 ) -> SiftStatus {
     let (d, isnull) = if !es.is_null() {
         let mut ev = F2AggLeafArgs::ws(2, 5).ps([es, ec]);
-        let st = unsafe { call_c(201, &mut ev, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { call_c(201, &mut ev, err) });
         (ev.u[0], ev.b[0])
     } else {
         let mut ga = F2AggLeafArgs::default()
             .ws_arr([2])
             .ss_arr([7, i32::from(att)])
             .ps([slot]);
-        let st = unsafe { call_c(201, &mut ga, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { call_c(201, &mut ga, err) });
         (ga.u[0], ga.b[0])
     };
     unsafe { *valid_out = !isnull };
@@ -437,10 +413,7 @@ pub(crate) unsafe fn u_pg_op_strategy(
 ) -> SiftStatus {
     if !comm_out.is_null() {
         let mut cm = F2AggLeafArgs::default().ws_arr([8, opno]);
-        let st = unsafe { call_a(A_TYPE_OP, &mut cm, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { call_a(A_TYPE_OP, &mut cm, err) });
         unsafe { *comm_out = cm.w[0] };
     }
     let mut a = F2AggLeafArgs::default();
@@ -460,20 +433,14 @@ pub(crate) unsafe fn u_pg_op_strategy(
     a.s[0] = i32::from(att);
     a.p[0] = host;
     a.p[1] = store.cast_mut();
-    let st = unsafe { call_a(A_TYPE_OP, &mut a, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { call_a(A_TYPE_OP, &mut a, err) });
     let fam = a.w[0];
     let mut strat = a.s[1];
     if strat == 0 && fam != 0 {
         let mut pr = F2AggLeafArgs::default()
             .ws_arr([10, fam, opno])
             .bs_arr([false, true]);
-        let st = unsafe { call_a(A_TYPE_OP, &mut pr, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { call_a(A_TYPE_OP, &mut pr, err) });
         strat = pr.s[0];
     }
     unsafe { *strat_out = strat };
@@ -537,10 +504,7 @@ pub(crate) unsafe fn u_pg_where_array_ops(
         }
         _ => {
             let mut at = F2AggLeafArgs::default().ws_arr([2, elemtype]);
-            let st = unsafe { call_a(A_TYPE_OP, &mut at, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { call_a(A_TYPE_OP, &mut at, err) });
             unsafe { *at_out = at.w[0] };
             if at.w[0] == 0 {
                 return SiftStatus::Ok;
@@ -569,10 +533,7 @@ pub(crate) unsafe fn u_pg_rel_meta(
 ) -> SiftStatus {
     if open_store {
         let mut sm = F2AggLeafArgs::default().ps([host]).bs_arr([true]);
-        let st = unsafe { call_a(A_STORE_META, &mut sm, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { call_a(A_STORE_META, &mut sm, err) });
         unsafe { *store_io = sm.p[3] };
         if !hdrless_out.is_null() {
             unsafe { *hdrless_out = sm.b[2] };

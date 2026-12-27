@@ -15,7 +15,6 @@ use crate::host::sift_lookup_plan_part;
 use crate::shared::CDerivedListBuildView;
 use crate::shared::CLookupPartImpact;
 use crate::shared::CLookupPlanCtx;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::api::am_bridge::sift_preagg_validate_lookup;
 use super::super::derived_abi::{
@@ -130,7 +129,7 @@ unsafe fn plan_set_full_part(
         };
         let mut dr = 0u64;
         let mut rr = (*pp).rebuild_reasons;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_derived_full_part_dirty_rows(
                 !old.is_null(),
                 (*source).part.nrows,
@@ -141,7 +140,6 @@ unsafe fn plan_set_full_part(
                 (*source).patched,
                 &mut dr,
                 &mut rr,
-                eb,
             )
         });
         (*pp).dirty_rows = dr;
@@ -297,7 +295,7 @@ unsafe fn plan_one_part(
             }
             return;
         }
-        if sift_host_derived_ops_has_merge(ops)
+        if sift_host_derived_ops_has_merge(ops.cast())
             && old.is_null()
             && check_part_lineage(
                 base,

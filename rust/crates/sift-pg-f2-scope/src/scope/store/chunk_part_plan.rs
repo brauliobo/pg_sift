@@ -63,7 +63,6 @@ pub struct CScopeStreamSeg {
 }
 
 pub(crate) use super::dj_rt::sift_f2b_hook_preserve_check;
-pub(crate) use super::pg_leaf::sift_f2b_hook_chunk_raw_read;
 
 #[inline]
 pub(crate) fn ceil_div_u64(a: u64, b: u64) -> u64 {
@@ -120,7 +119,7 @@ pub(crate) fn raw_read(
         }
         return Ok(());
     }
-    super::section_read_bytes(obj, off, dst, true)
+    super::section_read_bytes(obj, off, dst)
 }
 
 pub(crate) fn read_footer_meta_inner(

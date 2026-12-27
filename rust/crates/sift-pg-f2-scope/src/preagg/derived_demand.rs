@@ -83,11 +83,7 @@ pub(crate) unsafe fn sift_derived_demand_next(after: u32, out: *mut SiftDerivedD
 ///
 /// # Safety
 /// `out` has room for 16 OIDs.
-pub(crate) unsafe extern "C" fn sift_derived_deps_get(
-    base: u32,
-    generation: u64,
-    out: *mut u32,
-) -> c_int {
+pub(crate) unsafe fn sift_derived_deps_get(base: u32, generation: u64, out: *mut u32) -> c_int {
     let found = DEPS.with_borrow(|r| r.find(|k| *k == (base, generation)));
     found.map_or(-1, |deps| {
         // SAFETY: `out` holds `DEPS_MAX` entries per the caller contract.
@@ -112,7 +108,7 @@ pub(crate) unsafe fn sift_derived_deps_put(base: u32, generation: u64, oids: *co
 
 /// # Safety
 /// `base` is writable.
-pub(crate) unsafe extern "C" fn sift_derived_plan_base_get(
+pub(crate) unsafe fn sift_derived_plan_base_get(
     index: u32,
     heap: u32,
     inval: u64,

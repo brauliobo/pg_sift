@@ -160,10 +160,7 @@ pub(crate) unsafe fn sift_f2b_hook_prebuildable_run(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut st_ptr: *mut c_void = ptr::null_mut();
-    let rs = unsafe { super::absorb_rt::sift_pg_f2_store_open(rel, &mut st_ptr, err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    crate::try_status!(unsafe { super::absorb_rt::sift_pg_f2_store_open(rel, &mut st_ptr, err) });
     let st = unsafe { &*st_ptr.cast::<CF2Store>() };
     let ns = unsafe { sift_f2b_hook_cfg_nscopes(st_ptr) };
     unsafe { *ok_out = false };
@@ -172,10 +169,9 @@ pub(crate) unsafe fn sift_f2b_hook_prebuildable_run(
             continue;
         }
         let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
-        let rs = unsafe { sift_f2b_hook_cfg_build(rel, st_ptr, s, (&raw mut cfg).cast(), err) };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
+        crate::try_status!(unsafe {
+            sift_f2b_hook_cfg_build(rel, st_ptr, s, (&raw mut cfg).cast(), err)
+        });
         let col = unsafe { (*st.schema).cols.add(cfg.member_leaf as usize) };
         if !unsafe { sift_f2b_hook_mem_leaf(col.cast()) }
             && !unsafe { sift_pg_pairs_multiset(rel, cfg.spec.cast()) }
@@ -288,7 +284,7 @@ unsafe fn fast_flip_inplace(
     } {
         return Ok(false);
     }
-    let rs = unsafe {
+    crate::check_status(unsafe {
         sift_pg_fast_flip_xlog_patch(
             rel,
             (r as *const CScopeChunkReader).cast(),
@@ -299,10 +295,7 @@ unsafe fn fast_flip_inplace(
             inl,
             err,
         )
-    };
-    if rs != SiftStatus::Ok {
-        return Err(rs);
-    }
+    })?;
     let mut loc = sift_abi::ffi::CRelFileLocator::default();
     unsafe {
         sift_pg_rel_locator_copy(rel, &mut loc);
@@ -311,12 +304,9 @@ unsafe fn fast_flip_inplace(
     #[cfg(feature = "testing")]
     {
         if (sec.flags & SIFT_SEC_FLAG_NO_CRC) == 0 && sec.len <= (64u64 << 20) {
-            let rs = unsafe {
+            crate::check_status(unsafe {
                 sift_pg_fast_flip_verify_crc(rel, pt.header_blk, pt.hdr.part_gen, sec.len, err)
-            };
-            if rs != SiftStatus::Ok {
-                return Err(rs);
-            }
+            })?;
         }
         super::prebuilt_lineage::sift_rs_f2b_fast_flip_note(0, 0);
     }
@@ -335,7 +325,7 @@ unsafe fn fast_flip_write(
     rel: *mut c_void,
     ord: i32,
     old: &SiftScopeMetaC,
-    spec_ptr: *const c_void,
+    spec_ptr: *const CBuildSpecStampsPrefix,
     gen_id: u64,
     nkeys: u32,
     sref: &mut CSiftManifestScopeRef,
@@ -372,7 +362,7 @@ unsafe fn fast_flip_write(
     } else {
         hraw.as_mut_ptr()
     };
-    let rs = unsafe {
+    crate::check_status(unsafe {
         sift_f2b_hook_ctree_packed_read(
             old.chunk_reader.cast(),
             u64::from(r.hdr.hot_hdr_off),
@@ -380,21 +370,15 @@ unsafe fn fast_flip_write(
             dst_ptr.cast(),
             err,
         )
-    };
-    if rs != SiftStatus::Ok {
-        return Err(rs);
-    }
+    })?;
     if compressed {
-        let rs = unsafe {
+        crate::check_status(unsafe {
             sift_pg_colz_require(
                 i32::from(SIFT_CC_ALG_LZ4),
                 c"scope hot header".as_ptr(),
                 err,
             )
-        };
-        if rs != SiftStatus::Ok {
-            return Err(rs);
-        }
+        })?;
         if !unsafe {
             sift_pg_lz4_decompress(
                 pk.as_ptr().cast(),
@@ -449,7 +433,7 @@ unsafe fn fast_flip_write(
         );
     }
     mh.meta_epoch = gen_id;
-    let spec_stamps = unsafe { &(*spec_ptr.cast::<CBuildSpecStampsPrefix>()).stamps };
+    let spec_stamps = unsafe { &(*spec_ptr).stamps };
     unsafe {
         ptr::copy_nonoverlapping(
             spec_stamps.as_ptr().cast::<u8>(),
@@ -465,17 +449,14 @@ unsafe fn fast_flip_write(
     let mut cth = r.hdr;
     cth.hot_hdr_crc = crc32c(&hraw);
     let mut hlz4: StringInfoDataC = unsafe { core::mem::zeroed() };
-    let rs = unsafe {
+    crate::check_status(unsafe {
         sift_rs_f2b_lz4_pack(
             hraw.as_ptr(),
             u64::from(r.hdr.hot_hdr_raw_len),
             (&raw mut hlz4).cast(),
             err,
         )
-    };
-    if rs != SiftStatus::Ok {
-        return Err(rs);
-    }
+    })?;
     cth.hot_hdr_len = hlz4.len as u32;
     if r.nextents != 0 {
         let rs = unsafe {

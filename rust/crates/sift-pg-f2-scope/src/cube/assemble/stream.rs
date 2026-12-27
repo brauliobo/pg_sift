@@ -568,7 +568,7 @@ pub(super) unsafe fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) ->
         if own_scratch {
             sift_scpool_close(scratch_pool);
         }
-        sift_f2a_rjob_set_base_order(job, ptr::null_mut());
+        sift_f2a_rjob_set_base_order(job.cast(), ptr::null_mut());
         pfree(base_order.cast::<c_void>());
     }
     status

@@ -44,7 +44,7 @@ pub(super) unsafe fn rel_schema_first(
 ) -> Result<(*const crate::shared::CColDef, *const i32, *const i16), SiftStatus> {
     let (mut cols_p, mut first_p, mut indkey_p) =
         (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-    let st = unsafe {
+    crate::check_status(unsafe {
         f2s_pg_rel_op(
             3,
             0,
@@ -62,10 +62,7 @@ pub(super) unsafe fn rel_schema_first(
             ptr::null_mut(),
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    })?;
     Ok((cols_p.cast(), first_p.cast(), indkey_p.cast()))
 }
 
@@ -246,17 +243,14 @@ pub unsafe fn known_timed(
         return Ok(false);
     }
     let mut added_nt = false;
-    let st = unsafe {
+    crate::check_status(unsafe {
         crate::f2::scope::store::added_rows::sift_rs_f2b_added_null_time(
             sc,
             key,
             &mut added_nt,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    })?;
     if added_nt {
         return Ok(false);
     }
@@ -284,17 +278,14 @@ unsafe fn time_never_null(
         && (m.hdr.flags & SIFT_SMETA_NULL_FILTERED) == 0;
     if sv.nchanged == 0 && (unsafe { (*root).flags } & SIFT_L2_NULL_TIME_KNOWN) != 0 {
         let mut added_nt = false;
-        let st = unsafe {
+        crate::check_status(unsafe {
             crate::f2::scope::store::added_rows::sift_rs_f2b_added_null_time(
                 sc,
                 key,
                 &mut added_nt,
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        })?;
         if (unsafe { (*root).flags } & SIFT_L2_HAS_NULL_TIME) != 0 || added_nt {
             return Ok(false);
         }
@@ -334,7 +325,7 @@ unsafe fn time_never_null(
         let mut c: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
         let got = if stored {
             let mut h = false;
-            let st = unsafe {
+            crate::check_status(unsafe {
                 crate::f2::cube::object::sift_rs_f2a_scope_key_cube_mask_stored(
                     sv.meta,
                     root,
@@ -344,10 +335,7 @@ unsafe fn time_never_null(
                     &mut h,
                     err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            })?;
             h
         } else {
             let mut exact = false;
@@ -412,7 +400,7 @@ unsafe fn topn_collect_key(
     }
     if ring != 0 && edited {
         let mut arank = false;
-        let st = unsafe {
+        crate::check_status(unsafe {
             crate::f2::scope::store::delta_serve::sift_rs_f2b_scope_added_rank(
                 sc,
                 key,
@@ -422,10 +410,7 @@ unsafe fn topn_collect_key(
                 &mut arank,
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        })?;
         if arank {
             unsafe {
                 *why = c"rows the summary lacks rank among the newest of a ring the pair edits leave unchecked".as_ptr();
@@ -457,7 +442,7 @@ unsafe fn topn_collect_key(
             } else {
                 ptr::null_mut()
             };
-            let st = unsafe {
+            crate::check_status(unsafe {
                 crate::f2::cube::topk::sift_rs_f2a_scope_latest_ring(
                     sv.meta.cast(),
                     root,
@@ -471,10 +456,7 @@ unsafe fn topn_collect_key(
                     &mut got,
                     err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            })?;
             let got_u = got as usize;
             complete = got < req || (got_u > 0 && rows[got_u - 1].time < lo);
             let last_got_time = if got_u > 0 { rows[got_u - 1].time } else { 0 };
@@ -507,7 +489,7 @@ unsafe fn topn_collect_key(
         let cut_time = flat[flat.len() - 1].time;
         let mut ties_ptr: *mut SiftScopeNewestC = ptr::null_mut();
         let mut nties = 0u32;
-        let st = unsafe {
+        crate::check_status(unsafe {
             crate::f2::cube::topk::sift_rs_f2a_scope_ring_ties(
                 sv.meta.cast(),
                 root,
@@ -518,10 +500,7 @@ unsafe fn topn_collect_key(
                 &mut nties,
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        })?;
         let keep = flat.iter().take_while(|r| r.time != cut_time).count();
         let total = keep + nties as usize;
         if total < flat.len() {
@@ -540,7 +519,7 @@ unsafe fn topn_collect_key(
     if edited && !flat.is_empty() {
         let mut m: Vec<CSiftF2ScopeCell> = vec![unsafe { core::mem::zeroed() }; flat.len()];
         let ml = sv.member_leaf;
-        let st = unsafe {
+        crate::check_status(unsafe {
             crate::f2::scope::store::map_cells::sift_rs_f2b_scope_cells(
                 sc,
                 flat.as_ptr().cast(),
@@ -550,21 +529,15 @@ unsafe fn topn_collect_key(
                 m.as_mut_ptr(),
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        })?;
         let mut ow = 0usize;
         for i in 0..flat.len() {
             let mut owns = false;
-            let st = unsafe {
+            crate::check_status(unsafe {
                 crate::f2::scope::store::mem_replace::sift_rs_f2b_owns_cell(
                     sc, &m[i], key, &mut owns, err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            })?;
             if owns {
                 flat[ow] = flat[i];
                 ow += 1;
@@ -582,7 +555,7 @@ unsafe fn topn_collect_key(
     let mut added_ptr: *mut crate::f2::scope::store::added_rows::CSiftF2ScopeAdded =
         ptr::null_mut();
     let mut nadded = 0u32;
-    let st = unsafe {
+    crate::check_status(unsafe {
         crate::f2::scope::store::added_rows::sift_rs_f2b_added_top_ring(
             sc,
             key,
@@ -594,10 +567,7 @@ unsafe fn topn_collect_key(
             &mut nadded,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    })?;
     if nadded == u32::MAX {
         unsafe {
             *why = c"the rows the summary lacks at the cut of the key exceed the overlay limit"
@@ -709,7 +679,7 @@ unsafe fn topn_collect_key(
             i64::MIN
         };
         let mut ed: SiftScopeEditC = unsafe { core::mem::zeroed() };
-        let st = unsafe {
+        crate::check_status(unsafe {
             crate::f2::cube::overlay::sift_rs_f2a_scope_overlay_classify(
                 sv.meta.cast(),
                 root,
@@ -721,10 +691,7 @@ unsafe fn topn_collect_key(
                 &mut ed,
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        })?;
         let (gained, ng) = if ed.exact {
             (ed.added, ed.nadded as usize)
         } else {
@@ -791,7 +758,7 @@ pub(super) unsafe fn topn_multi(
 ) -> Result<Option<(Vec<CSiftF2ScopeCell>, Vec<i64>)>, SiftStatus> {
     let mut rings_ok = false;
     let mut ring_u = 0u32;
-    let st = unsafe {
+    crate::check_status(unsafe {
         f2s_pg_entity_op(
             sc,
             14,
@@ -805,10 +772,7 @@ pub(super) unsafe fn topn_multi(
             &mut rings_ok,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    })?;
     let ring = ring_u as i32;
     if !rings_ok || ring < 0 || (keys.len() as u32) > TOPK_KEY_LIMIT {
         unsafe {
@@ -862,7 +826,7 @@ pub(super) unsafe fn topn_multi(
     let mut cr: Vec<CSiftF2ScopeCell> = vec![unsafe { core::mem::zeroed() }; rr.len() * nleaves];
     let mut ca: Vec<CSiftF2ScopeCell> = vec![unsafe { core::mem::zeroed() }; aa.len() * nleaves];
     if !rr.is_empty() {
-        let st = unsafe {
+        crate::check_status(unsafe {
             crate::f2::scope::store::map_cells::sift_rs_f2b_scope_cells(
                 sc,
                 rr.as_ptr().cast(),
@@ -872,13 +836,10 @@ pub(super) unsafe fn topn_multi(
                 cr.as_mut_ptr(),
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        })?;
     }
     if !aa.is_empty() {
-        let st = unsafe {
+        crate::check_status(unsafe {
             crate::f2::scope::store::added_rows::sift_rs_f2b_added_cells(
                 sc,
                 aa.as_ptr(),
@@ -888,10 +849,7 @@ pub(super) unsafe fn topn_multi(
                 ca.as_mut_ptr(),
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        })?;
     }
     let mut out: Vec<CSiftF2ScopeCell> =
         vec![unsafe { core::mem::zeroed() }; merged.len() * nleaves];

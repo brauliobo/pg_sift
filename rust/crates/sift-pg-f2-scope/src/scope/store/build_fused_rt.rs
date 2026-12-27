@@ -364,7 +364,7 @@ pub(super) unsafe fn decide_one(
     let pm = unsafe { fuse_pm_view(fz.h, fs) };
     let mut cl_flags = 0u32;
     unsafe {
-        pg_rs_call(fz.index, |eb| {
+        crate::pg_result(fz.index, || {
             sift_rs_f2b_fuse_clustering(
                 sift_spm_cluster_auto(&pm),
                 (*store).nkey > 0 && i32::from((*store).key_cols[0]) == cfg.member_leaf,
@@ -375,7 +375,6 @@ pub(super) unsafe fn decide_one(
                 fuse_first_key_cb,
                 (&raw const pm).cast(),
                 &mut cl_flags,
-                eb,
             )
         });
     }

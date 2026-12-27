@@ -1,7 +1,7 @@
 //! C-ABI adapter for `sift_f2_scope_store::scope_open` over the primitives of
 //! `src/col/f2/scope/open.c`.
 
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_char};
 use core::mem::size_of;
 use core::ptr;
 
@@ -16,7 +16,6 @@ use sift_host::SiftError;
 
 use super::over_core::CSiftMeasMask;
 use super::status_to_err;
-use crate::ffi_guard;
 
 const ROLLUPS_CAP: usize = 4;
 const DIMS_CAP: usize = 8;
@@ -99,7 +98,7 @@ const _: () = assert!(size_of::<COpenMaskInputs>() == 128);
 const _: () = assert!(size_of::<COpenNeed>() == 96);
 
 use super::open_rt::{
-    sift_f2b_open_apply_masks, sift_f2b_open_configure, sift_f2b_open_dirty_keys,
+    F2bScopeOpen, sift_f2b_open_apply_masks, sift_f2b_open_configure, sift_f2b_open_dirty_keys,
     sift_f2b_open_drop_edits, sift_f2b_open_dset_meas, sift_f2b_open_finish,
     sift_f2b_open_has_reference, sift_f2b_open_incomplete_maps, sift_f2b_open_key_bins,
     sift_f2b_open_key_unmoved, sift_f2b_open_manifest_moved, sift_f2b_open_maps_match,
@@ -119,12 +118,12 @@ const fn cmask(m: MeasMask) -> CSiftMeasMask {
     CSiftMeasMask { w: m.w }
 }
 
-struct Host(*mut c_void);
+struct Host(*mut F2bScopeOpen);
 
 impl Host {
     fn call(
         &self,
-        f: impl FnOnce(*mut c_void, *mut SiftErrBuf) -> SiftStatus,
+        f: impl FnOnce(*mut F2bScopeOpen, *mut SiftErrBuf) -> SiftStatus,
     ) -> Result<(), SiftError> {
         let mut eb = SiftErrBuf::zeroed();
         let st = f(self.0, &mut eb);
@@ -134,7 +133,7 @@ impl Host {
     /// A call that answers one value through an out pointer.
     fn ask<T: Default>(
         &self,
-        f: unsafe fn(*mut c_void, *mut T, *mut SiftErrBuf) -> SiftStatus,
+        f: unsafe fn(*mut F2bScopeOpen, *mut T, *mut SiftErrBuf) -> SiftStatus,
     ) -> Result<T, SiftError> {
         let mut out = T::default();
         // SAFETY: the context is a live `F2bScopeOpen` and `out` is writable.
@@ -144,7 +143,7 @@ impl Host {
 
     fn run(
         &self,
-        f: unsafe fn(*mut c_void, *mut SiftErrBuf) -> SiftStatus,
+        f: unsafe fn(*mut F2bScopeOpen, *mut SiftErrBuf) -> SiftStatus,
     ) -> Result<(), SiftError> {
         // SAFETY: the context is a live `F2bScopeOpen`.
         self.call(|o, e| unsafe { f(o, e) })
@@ -352,46 +351,43 @@ impl ScopeOpenHost for Host {
 ///
 /// # Safety
 /// `open` is a live `F2bScopeOpen`, `req` is readable and `out` writable.
-pub(crate) unsafe fn sift_rs_f2b_scope_open(
-    open: *mut c_void,
+pub(super) unsafe fn sift_rs_f2b_scope_open(
+    open: *mut F2bScopeOpen,
     req: *const COpenRequest,
     out: *mut COpenResult,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes a live request.
-        let r = unsafe { &*req };
-        let request = OpenRequest {
-            live: r.live,
-            distinct: r.distinct,
-            complete_maps: r.complete_maps,
-            dim_bins: r.dim_bins,
-            measures: mask(r.measures),
-            dim_mask: r.dim_mask,
-            nkeys: r.nkeys,
-            retried: r.retried,
-        };
-        let mut result = COpenResult {
-            why: ptr::null(),
-            missing: 0,
-            state: SERVED,
-        };
-        match open_scope(&mut Host(open), &request)? {
-            Opened::Served => {}
-            Opened::Refused(why) => {
-                result.why = CStr::as_ptr(why);
-                result.state = REFUSED;
-            }
-            Opened::Retry => result.state = RETRY,
-            Opened::Stale(Stale::Schema) => result.state = STALE_SCHEMA,
-            Opened::Stale(Stale::Replaced(missing)) => {
-                result.missing = missing;
-                result.state = STALE_REPLACED;
-            }
-            Opened::Stale(Stale::NullFilter) => result.state = STALE_NULL_FILTER,
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes a live request.
+    let r = unsafe { &*req };
+    let request = OpenRequest {
+        live: r.live,
+        distinct: r.distinct,
+        complete_maps: r.complete_maps,
+        dim_bins: r.dim_bins,
+        measures: mask(r.measures),
+        dim_mask: r.dim_mask,
+        nkeys: r.nkeys,
+        retried: r.retried,
+    };
+    let mut result = COpenResult {
+        why: ptr::null(),
+        missing: 0,
+        state: SERVED,
+    };
+    match open_scope(&mut Host(open), &request)? {
+        Opened::Served => {}
+        Opened::Refused(why) => {
+            result.why = CStr::as_ptr(why);
+            result.state = REFUSED;
         }
-        // SAFETY: `out` is writable.
-        unsafe { ptr::write(out, result) };
-        Ok(())
-    })
+        Opened::Retry => result.state = RETRY,
+        Opened::Stale(Stale::Schema) => result.state = STALE_SCHEMA,
+        Opened::Stale(Stale::Replaced(missing)) => {
+            result.missing = missing;
+            result.state = STALE_REPLACED;
+        }
+        Opened::Stale(Stale::NullFilter) => result.state = STALE_NULL_FILTER,
+    }
+    // SAFETY: `out` is writable.
+    unsafe { ptr::write(out, result) };
+    Ok(())
 }

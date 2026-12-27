@@ -68,10 +68,10 @@ struct OfferRowInfo {
 }
 
 #[inline]
-unsafe fn offer_info(o: *const c_void) -> OfferRowInfo {
+unsafe fn offer_info(o: *const CF2GranOffer) -> OfferRowInfo {
     // SAFETY: `o` is a valid `SiftF2GranOffer`.
     unsafe {
-        let offer = &*o.cast::<CF2GranOffer>();
+        let offer = &*o;
         let gm = if offer.vis == SIFT_GVIS_HEAP {
             offer.patch
         } else {
@@ -99,7 +99,7 @@ unsafe fn offer_info(o: *const c_void) -> OfferRowInfo {
 /// `o` must be a valid `SiftF2GranOffer`.
 pub unsafe fn sift_preagg_has_pending_row(o: *const c_void) -> bool {
     // SAFETY: `o` is valid.
-    let info = unsafe { offer_info(o) };
+    let info = unsafe { offer_info(o.cast()) };
     if !info.pend_hit && !(info.has_px && info.gran_remaps) {
         return false;
     }
@@ -134,7 +134,7 @@ pub unsafe fn sift_preagg_pending_mask(o: *const c_void, dead: *mut u64) -> bool
 /// `o` and `dead[..PREAGG_DEAD_MAX]` must be valid.
 pub unsafe fn sift_preagg_dead_rows(o: *const c_void, dead: *mut u16) -> c_int {
     // SAFETY: `o` is valid.
-    let info = unsafe { offer_info(o) };
+    let info = unsafe { offer_info(o.cast()) };
     if !info.has_gd {
         return 0;
     }
@@ -189,7 +189,7 @@ pub unsafe fn sift_preagg_excl_rows(o: *const c_void, excl: *mut u16) -> c_int {
         return -1;
     }
     // SAFETY: `o` is valid.
-    let info = unsafe { offer_info(o) };
+    let info = unsafe { offer_info(o.cast()) };
     if !info.is_per_row {
         if ndead > 0 {
             // SAFETY: `excl` holds at least `PREAGG_DEAD_MAX` u16s.

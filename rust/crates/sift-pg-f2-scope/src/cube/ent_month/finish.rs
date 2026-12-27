@@ -236,7 +236,7 @@ pub unsafe fn sift_rs_f2a_em_get(
 /// # Safety
 /// `src` must be valid; `a` and `map` may be null.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_em_add_cube_map(
+pub(crate) unsafe fn sift_rs_f2a_em_add_cube_map(
     a: *mut SiftEntityMonthAccC,
     entity_id: i64,
     month_id: i32,
@@ -297,10 +297,7 @@ unsafe fn em_accept_entity(
     if (ar.calls & (EM_CHECK_STRIDE as u32 - 1)) == 0 {
         let mut ab = false;
         // SAFETY: checks abort flag and interrupts.
-        let st = unsafe { sift_rs_f2a_em_aborted(a, &mut ab, err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(unsafe { sift_rs_f2a_em_aborted(a, &mut ab, err) })?;
         if ab {
             return Ok(false);
         }
@@ -319,10 +316,7 @@ unsafe fn try_fold_rows_used(
 ) -> Result<bool, SiftStatus> {
     let mut folded = false;
     // SAFETY: tries folding individual rows.
-    let st = unsafe { fold_rows(a, src, gidx, entity_id, is_excl, &mut folded, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe { fold_rows(a, src, gidx, entity_id, is_excl, &mut folded, err) })?;
     if folded {
         // SAFETY: `used_rows_out` is valid.
         unsafe { *used_rows_out = true };
@@ -351,7 +345,7 @@ pub unsafe fn sift_rs_f2a_em_add_cube(
 /// # Safety
 /// `r` must be valid; `a` and `map` may be null.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_em_add_row_map(
+pub(crate) unsafe fn sift_rs_f2a_em_add_row_map(
     a: *mut SiftEntityMonthAccC,
     entity_id: i64,
     r: *const SiftScopeRowsC,
@@ -406,7 +400,7 @@ unsafe fn fold_rows(
     let mut has_rows = false;
     let mut has_cube = false;
     // SAFETY: checks `src->rows`.
-    unsafe { sift_f2a_gran_source_caps(src, &mut has_rows, &mut has_cube) };
+    unsafe { sift_f2a_gran_source_caps(src.cast(), &mut has_rows, &mut has_cube) };
     if !has_rows {
         return SiftStatus::Ok;
     }

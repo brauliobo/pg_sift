@@ -47,7 +47,7 @@ struct TopKCache {
 
 #[repr(C)]
 #[derive(Debug)]
-struct TopKBlocks {
+pub(crate) struct TopKBlocks {
     disk: SiftScopeSectionC,
     cx: *mut HostMemCtx,
     parent_cx: *mut HostMemCtx,
@@ -248,7 +248,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
 ) -> SiftStatus {
     let n = nrecs.div_ceil(SIFT_SCOPE_KEY_BLOCK);
     // SAFETY: reads starting write offset.
-    let start = unsafe { sift_f2a_write_len(out) };
+    let start = unsafe { sift_f2a_write_len(out.cast()) };
     let rec_sl = if nrecs == 0 {
         &mut [][..]
     } else {
@@ -277,7 +277,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
         let first = (i * SIFT_SCOPE_KEY_BLOCK) as usize;
         let cnt = (nrecs as usize - first).min(SIFT_SCOPE_KEY_BLOCK as usize);
         // SAFETY: reads current write offset.
-        let stored_off = unsafe { sift_f2a_write_len(out) } - start;
+        let stored_off = unsafe { sift_f2a_write_len(out.cast()) } - start;
         dir[i as usize] = SiftScopeTopKBlock64C {
             raw_off: raw,
             stored_off,
@@ -302,7 +302,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
         crate::try_status!(unsafe { crate::f2::cube::write_bytes_st(out, &block, err) });
     }
     // SAFETY: reads final write offset.
-    let end_stored = unsafe { sift_f2a_write_len(out) } - start;
+    let end_stored = unsafe { sift_f2a_write_len(out.cast()) } - start;
     dir[n as usize] = SiftScopeTopKBlock64C {
         raw_off: raw,
         stored_off: end_stored,
@@ -338,7 +338,7 @@ unsafe fn unpack_block(
     // SAFETY: `i < b.count`.
     let stored_off = unsafe { (*b.fences.add(i as usize)).stored_off };
     // SAFETY: views compressed block bytes.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_f2a_bytes_view(
             ptr::from_ref(&b.disk).cast::<c_void>(),
             stored_off,
@@ -347,10 +347,7 @@ unsafe fn unpack_block(
             &mut packed,
             err,
         )
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     let st = require_lz4(err);
     if !st.is_ok() {
         if !owned.is_null() {
@@ -410,7 +407,7 @@ unsafe fn topk_load_fences(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result<b
     .cast::<SiftScopeTopKBlock64C>();
     if b.wide {
         // SAFETY: reads 64-bit fences.
-        let st = unsafe {
+        crate::check_status(unsafe {
             sift_f2a_bytes_read(
                 ptr::from_ref(&b.disk).cast::<c_void>(),
                 dir,
@@ -418,14 +415,11 @@ unsafe fn topk_load_fences(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result<b
                 b.fences.cast::<c_void>(),
                 err,
             )
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
     } else {
         let mut small = vec![SiftScopeTopKBlockC::default(); n as usize + 1];
         // SAFETY: reads 32-bit fences.
-        let st = unsafe {
+        crate::check_status(unsafe {
             sift_f2a_bytes_read(
                 ptr::from_ref(&b.disk).cast::<c_void>(),
                 dir,
@@ -433,10 +427,7 @@ unsafe fn topk_load_fences(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result<b
                 small.as_mut_ptr().cast::<c_void>(),
                 err,
             )
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
         for (i, sm) in small.iter().enumerate() {
             // SAFETY: `i <= n`.
             unsafe {
@@ -464,10 +455,7 @@ unsafe fn topk_load_fences(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result<b
             return Ok(false);
         }
         if stored < raw {
-            let st = require_lz4(err);
-            if !st.is_ok() {
-                return Err(st);
-            }
+            crate::check_status(require_lz4(err))?;
         }
     }
     b.loaded = true;

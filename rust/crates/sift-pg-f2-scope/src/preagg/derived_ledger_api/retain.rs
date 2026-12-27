@@ -11,7 +11,6 @@ use sift_f2_derived::record::{SIFT_DERIVED_CONTRIB_GEN_BASE, is_synthetic_gen};
 use crate::c_host::sift_host_free;
 use crate::host::host_alloc_bytes;
 use crate::shared::SiftPartDesc;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::derived_abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
 use super::super::derived_epochs::{SiftDerivedEpoch, SiftDerivedWatermark};
@@ -220,7 +219,7 @@ pub(crate) unsafe fn derived_retain_superseded(
                 }
             }
             let mut nkept: c_int = 0;
-            pg_rs_call(ptr::null_mut(), |eb| {
+            crate::pg_result(ptr::null_mut(), || {
                 sift_rs_derived_filter_retained(
                     cur_gens,
                     (*cur).n,
@@ -231,7 +230,6 @@ pub(crate) unsafe fn derived_retain_superseded(
                     SIFT_DERIVED_CONTRIB_GEN_BASE,
                     indices,
                     &mut nkept,
-                    eb,
                 )
             });
             for k in 0..nkept {

@@ -14,12 +14,9 @@ unsafe fn emit_stream_alloc_init(
 ) -> Result<*mut SiftEmitStreamState, SiftStatus> {
     let mut mcxt: *mut HostMemCtx = ptr::null_mut();
     // SAFETY: creates exact allocset under `parent`.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_f2a_allocset_exact_create(parent, c"scope emit stream".as_ptr(), &mut mcxt, err)
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     // SAFETY: switches into `mcxt`.
     unsafe { sift_f2a_mcxt_switch(mcxt) };
     // SAFETY: reads `temp_file_limit`.

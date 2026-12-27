@@ -325,10 +325,7 @@ pub(crate) unsafe fn t_pg_slot_ops(
 ) -> SiftStatus {
     if op == 3 {
         let mut mk = F2AggLeafArgs::ws(9, 15).ps([ad]);
-        let st = unsafe { call_c(200, &mut mk, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { call_c(200, &mut mk, err) });
         let mut an = F2AggLeafArgs::ws(9, 24).ps([mk.p[0]]);
         let st = unsafe { call_c(200, &mut an, err) };
         if st == SiftStatus::Ok {

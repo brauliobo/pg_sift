@@ -12,7 +12,7 @@ use super::hot_cache::{
     HotHead, LiveCubeSlot, SlabSlot, build_hot_vis, ensure_hot_registered, hot_claim_adopted,
     hot_finish_commit, hot_hit, mvcc_matches, need_covers, settled_visible, sift_cache_adopt,
     sift_cache_delete_context, sift_cache_room, sift_f2b_hook_dv_delta_copy_in,
-    sift_f2b_hook_dv_entry_nselected, sift_f2b_hook_live_cube_copy_in, sift_f2b_hook_scube_copy,
+    sift_f2b_hook_dv_entry_nselected, sift_f2b_hook_live_cube_copy_in,
     sift_f2b_hook_slab_entry_copy_in, slot_live, sub_drop, with_hot,
 };
 use super::misc_utils::{sift_scope_xs, xs_on};
@@ -84,7 +84,7 @@ pub(crate) unsafe fn sift_scope_dv_delta_get(
                 0
             } else {
                 // SAFETY: `e.val` is non-null.
-                unsafe { sift_f2b_hook_dv_entry_nselected(e.val) }
+                unsafe { sift_f2b_hook_dv_entry_nselected(e.val.cast()) }
             };
             if nsel > 0
                 && e.key.dv_pages < key.dv_pages
@@ -135,9 +135,9 @@ pub(crate) unsafe fn sift_scope_dv_delta_get(
 ///
 /// # Safety
 /// All pointers must be valid.
-fn copy_in_with_vis(
-    copy_fn: CopyInFn,
-    val: *const c_void,
+fn copy_in_with_vis<V>(
+    copy_fn: CopyInFn<V>,
+    val: *const V,
     snap: *const c_void,
     settled: bool,
     settled_after: u64,
@@ -162,8 +162,8 @@ fn copy_in_with_vis(
     Ok(Some((cx, copy, mv)))
 }
 
-type CopyInFn = unsafe fn(
-    *const c_void,
+type CopyInFn<V> = unsafe fn(
+    *const V,
     *mut *mut HostMemCtx,
     *mut *mut c_void,
     *mut bool,
@@ -174,7 +174,8 @@ type SameFn = unsafe extern "C" fn(*const SiftCacheSlot, *const c_void) -> bool;
 
 trait MvccPutSlot: Sized {
     type Key: Copy;
-    fn callbacks() -> (CopyInFn, SameFn);
+    type Value;
+    fn callbacks() -> (CopyInFn<Self::Value>, SameFn);
     fn pool_of(st: &mut super::hot_cache::HotState) -> *mut SiftPinCache;
     fn key_meta(k: &Self::Key) -> (CRelFileLocator, u32, bool);
     fn head_ptr(p: *mut Self) -> *mut super::hot_cache::HotHead;
@@ -191,7 +192,8 @@ trait MvccPutSlot: Sized {
 
 impl MvccPutSlot for DvSlot {
     type Key = CSiftDvDeltaKey;
-    fn callbacks() -> (CopyInFn, SameFn) {
+    type Value = super::structs::CScopeDvDeltaEntry;
+    fn callbacks() -> (CopyInFn<Self::Value>, SameFn) {
         (sift_f2b_hook_dv_delta_copy_in, dv_same)
     }
     fn pool_of(st: &mut super::hot_cache::HotState) -> *mut SiftPinCache {
@@ -224,7 +226,8 @@ impl MvccPutSlot for DvSlot {
 
 impl MvccPutSlot for SlabSlot {
     type Key = CSiftSlabCacheKey;
-    fn callbacks() -> (CopyInFn, SameFn) {
+    type Value = super::structs::CScopeSlabCacheEntry;
+    fn callbacks() -> (CopyInFn<Self::Value>, SameFn) {
         (sift_f2b_hook_slab_entry_copy_in, slab_same)
     }
     fn pool_of(st: &mut super::hot_cache::HotState) -> *mut SiftPinCache {
@@ -246,7 +249,8 @@ impl MvccPutSlot for SlabSlot {
 
 impl MvccPutSlot for LiveCubeSlot {
     type Key = CSiftLiveCubeKey;
-    fn callbacks() -> (CopyInFn, SameFn) {
+    type Value = c_void;
+    fn callbacks() -> (CopyInFn<Self::Value>, SameFn) {
         (sift_f2b_hook_live_cube_copy_in, live_same)
     }
     fn pool_of(st: &mut super::hot_cache::HotState) -> *mut SiftPinCache {
@@ -271,7 +275,7 @@ fn put_mvcc_slot<T: MvccPutSlot>(
     snap: *const c_void,
     settled: bool,
     settled_after: u64,
-    val: *const c_void,
+    val: *const T::Value,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -354,7 +358,14 @@ pub(crate) unsafe fn sift_rs_f2b_dv_delta_put(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `key_ptr` is valid.
-    put_mvcc_slot::<DvSlot>(unsafe { *key_ptr }, snap, settled, settled_after, val, err)
+    put_mvcc_slot::<DvSlot>(
+        unsafe { *key_ptr },
+        snap,
+        settled,
+        settled_after,
+        val.cast(),
+        err,
+    )
 }
 
 fn slab_key_eq(a: &CSiftSlabCacheKey, b: &CSiftSlabCacheKey) -> bool {
@@ -442,7 +453,14 @@ pub(crate) unsafe fn sift_rs_f2b_slab_cache_put(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `key_ptr` is valid.
-    put_mvcc_slot::<SlabSlot>(unsafe { *key_ptr }, snap, settled, settled_after, val, err)
+    put_mvcc_slot::<SlabSlot>(
+        unsafe { *key_ptr },
+        snap,
+        settled,
+        settled_after,
+        val.cast(),
+        err,
+    )
 }
 
 fn live_key_base_eq(a: &CSiftLiveCubeKey, b: &CSiftLiveCubeKey) -> bool {
@@ -479,52 +497,46 @@ pub(crate) unsafe fn sift_rs_f2b_live_cube_get(
     out: *mut c_void,
     is_empty: *mut bool,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `key_ptr` is valid.
-        let key = unsafe { &*key_ptr };
-        let cube_opt: Option<*mut c_void> = with_hot(|st| {
-            let hit = st
-                .live_slots
-                .iter_mut()
-                .find(|e| {
-                    slot_live(&e.h.slot)
-                        && live_key_base_eq(&e.key, key)
-                        && need_covers(&e.key.need, &key.need)
-                        && {
-                            // SAFETY: `snap` is valid.
-                            unsafe { mvcc_matches(&e.mv, snap, snap_xmin) }
-                        }
-                })
-                .map_or(ptr::null_mut(), |e| e as *mut LiveCubeSlot);
-            let pool = &raw mut *st.live_cache;
-            let xs = sift_scope_xs.as_ptr();
-            // SAFETY: raw pointers to single-threaded PG backend stats struct.
-            let (lh, lm) = unsafe { (&raw mut (*xs).live_cube.hit, &raw mut (*xs).live_cube.miss) };
-            if !finish_mvcc_hit(st, pool, hit, lh, lm, ptr::null_mut()) {
-                return None;
-            }
-            // SAFETY: `hit` is non-null.
-            Some(unsafe { (*hit).cube })
-        });
-        let Some(cube) = cube_opt else {
-            // SAFETY: `found_out` is writable.
-            unsafe { *found_out = false };
-            return Ok(());
-        };
-        // SAFETY: `is_empty` is writable.
-        unsafe { *is_empty = cube.is_null() };
-        if !cube.is_null() {
-            crate::guard::host_try(|eb| {
-                // SAFETY: guarded `sift_scube_copy`.
-                unsafe { sift_f2b_hook_scube_copy(out, cube, eb) }
-            })?;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `key_ptr` is valid.
+    let key = unsafe { &*key_ptr };
+    let cube_opt: Option<*mut c_void> = with_hot(|st| {
+        let hit = st
+            .live_slots
+            .iter_mut()
+            .find(|e| {
+                slot_live(&e.h.slot)
+                    && live_key_base_eq(&e.key, key)
+                    && need_covers(&e.key.need, &key.need)
+                    && {
+                        // SAFETY: `snap` is valid.
+                        unsafe { mvcc_matches(&e.mv, snap, snap_xmin) }
+                    }
+            })
+            .map_or(ptr::null_mut(), |e| e as *mut LiveCubeSlot);
+        let pool = &raw mut *st.live_cache;
+        let xs = sift_scope_xs.as_ptr();
+        // SAFETY: raw pointers to single-threaded PG backend stats struct.
+        let (lh, lm) = unsafe { (&raw mut (*xs).live_cube.hit, &raw mut (*xs).live_cube.miss) };
+        if !finish_mvcc_hit(st, pool, hit, lh, lm, ptr::null_mut()) {
+            return None;
         }
+        // SAFETY: `hit` is non-null.
+        Some(unsafe { (*hit).cube })
+    });
+    let Some(cube) = cube_opt else {
         // SAFETY: `found_out` is writable.
-        unsafe { *found_out = true };
-        Ok(())
-    })
+        unsafe { *found_out = false };
+        return Ok(());
+    };
+    // SAFETY: `is_empty` is writable.
+    unsafe { *is_empty = cube.is_null() };
+    if !cube.is_null() {
+        unsafe { crate::cube::cube::sift_scube_copy(out.cast(), cube.cast()) };
+    }
+    // SAFETY: `found_out` is writable.
+    unsafe { *found_out = true };
+    Ok(())
 }
 
 /// Replaces `sift_scope_live_cube_put` (`src/col/f2/scope/hot_cache.c`).

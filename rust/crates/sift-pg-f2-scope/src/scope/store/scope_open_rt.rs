@@ -239,11 +239,7 @@ pub unsafe fn sift_f2_scope_keymap(rel: *mut c_void, ord: i32) -> *mut c_void {
 }
 
 /// Replaces `sift_f2s_ready` (`src/col/f2/scope/scope.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_ready(
-    rel: *mut c_void,
-    store: *const CF2Store,
-    ord: i32,
-) -> bool {
+pub(crate) unsafe fn sift_f2s_ready(rel: *mut c_void, store: *const CF2Store, ord: i32) -> bool {
     let ok = unsafe { sift_f2s_supported(rel, store.cast(), ord) };
     if !ok || !unsafe { sift_pg_store_is_table(store.cast()) } {
         return ok;
@@ -258,7 +254,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_ready(
 }
 
 /// Replaces `sift_f2s_cfg_rings_of` (`src/col/f2/scope/scope.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_cfg_rings_of(
+pub(crate) unsafe fn sift_f2s_cfg_rings_of(
     cfg_ptr: *mut CScopeCfgFull,
     store_ptr: *const CF2Store,
     m_ptr: *const SiftScopeMetaC,
@@ -503,10 +499,7 @@ pub unsafe extern "C" fn sift_f2_scope_open_storage(
     if summary != rel {
         unsafe {
             pg_rs_call(rel, |eb| {
-                let s1 = sift_pg_w4_horizon_begin(rel, eb);
-                if s1 != SiftStatus::Ok {
-                    return s1;
-                }
+                crate::try_status!(sift_pg_w4_horizon_begin(rel, eb));
                 let s2 = sift_pg_w4_horizon_begin(summary, eb);
                 if s2 != SiftStatus::Ok {
                     sift_pg_w4_horizon_end(rel);

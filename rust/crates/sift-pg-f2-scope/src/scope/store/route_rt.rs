@@ -285,8 +285,8 @@ pub(super) unsafe extern "C" fn route_scope_read(
     out: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_route_reader_read(arg, off, len, out.cast(), eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_f2b_route_reader_read(arg, off, len, out.cast())
         })
     };
 }
@@ -358,7 +358,7 @@ pub(super) unsafe fn route_meta_acquire(
     if !sec.is_null() {
         let (mut ro_ok, mut rawlen, mut handle) = (false, 0u64, ptr::null_mut::<c_void>());
         unsafe {
-            pg_rs_call(rel, |eb| {
+            crate::pg_result(rel, || {
                 sift_rs_f2b_route_reader_open(
                     rel,
                     part,
@@ -370,7 +370,6 @@ pub(super) unsafe fn route_meta_acquire(
                     &mut ro_ok,
                     &mut rawlen,
                     &mut handle,
-                    eb,
                 )
             });
         }

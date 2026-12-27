@@ -479,8 +479,8 @@ pub unsafe fn sift_host_derived_check_scope_part(
 /// Populates inspection metadata (`sift_host_derived_inspect_meta_info`).
 pub unsafe fn sift_host_derived_inspect_meta_info(
     index: *mut c_void,
-    meta: *const c_void,
-    base: *const c_void,
+    meta: *const CColMetaPageData,
+    base: *const CDerivedBase,
     ledger: *const SiftDerivedLedger,
     state: u8,
     out: *mut CInspectMetaInfo,
@@ -488,14 +488,14 @@ pub unsafe fn sift_host_derived_inspect_meta_info(
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         ptr::write_bytes(out, 0, 1);
-        let m = &*meta.cast::<CColMetaPageData>();
+        let m = &*meta;
         let o = &mut *out;
         o.derived_links = m.nderived_links;
         o.is_scope = sift_host_derived_check_kind(index) == SIFT_AM_SCOPE;
         o.granule_rows = sift_f2_granule_rows().max(1) as u64;
         o.has_lookup_opt = sift_host_derived_index_has_lookup(index);
         if !base.is_null() {
-            let b = &*base.cast::<CDerivedBase>();
+            let b = &*base;
             if !b.rel.is_null() {
                 let bmeta = sift_col_meta_read(b.rel);
                 let guarded = sift_horizon_read_guard(b.rel);
@@ -692,7 +692,7 @@ pub unsafe fn sift_host_derived_step_close(
     wal_before: u64,
     fresh_tail: bool,
     have_meta_after: bool,
-    meta_after_buf: *const c_void,
+    meta_after_buf: *const CColMetaPageData,
     blocks_after_out: *mut u32,
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.
@@ -700,7 +700,7 @@ pub unsafe fn sift_host_derived_step_close(
         let o = &*open;
         let blocks_after = sift_host_derived_rel_nblocks(o.index);
         let m_after = if have_meta_after {
-            *meta_after_buf.cast::<CColMetaPageData>()
+            *meta_after_buf
         } else {
             sift_col_meta_read(o.index)
         };

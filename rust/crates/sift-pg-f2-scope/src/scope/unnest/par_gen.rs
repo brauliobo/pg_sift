@@ -110,13 +110,13 @@ unsafe fn slot_to_src(u: &CUnRun, ps: c_int, typid: u32) -> Option<CUnParSrc> {
 }
 
 pub(super) fn build_par_plan(
-    u_ptr: *const c_void,
+    u_ptr: *const CUnRun,
     sh: &mut CSiftParWordShape,
 ) -> Option<UnParPlan> {
     if u_ptr.is_null() {
         return None;
     }
-    let u = unsafe { &*u_ptr.cast::<CUnRun>() };
+    let u = unsafe { &*u_ptr };
     if u.pipe.is_null() {
         return None;
     }
@@ -324,7 +324,7 @@ pub(crate) unsafe fn sift_f2_unnest_par_ok(u_ptr: *const c_void) -> bool {
     if unsafe { sift_par_unnest_shape(u.spec.cast(), (&raw mut sh).cast()) } {
         return true;
     }
-    build_par_plan(u_ptr, &mut sh).is_some()
+    build_par_plan(u_ptr.cast(), &mut sh).is_some()
 }
 
 #[inline]
@@ -642,7 +642,7 @@ pub(super) fn par_gen_fill(
     left: bool,
     w: &mut UnParWorker,
     sl: &UnParSlotFull,
-    out_raw: *mut c_void,
+    out_raw: *mut CSiftParGroupBatch,
     err: *mut c_void,
 ) -> bool {
     if sl.serial_only {
@@ -865,7 +865,7 @@ pub(super) fn par_gen_fill(
         }
     }
     // SAFETY: populates `CSiftParGroupBatch` directly.
-    let out = unsafe { &mut *out_raw.cast::<CSiftParGroupBatch>() };
+    let out = unsafe { &mut *out_raw };
     out.n = out_n as u32;
     for (dst_k, (src_k, (dst_s, src_s))) in out.key.iter_mut().zip(
         w.key

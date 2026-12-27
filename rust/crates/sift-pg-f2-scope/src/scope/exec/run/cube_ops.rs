@@ -121,7 +121,7 @@ pub unsafe fn smonth_add_row(
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let mut mc_ptr = ptr::null_mut();
-    let st = unsafe {
+    crate::check_status(unsafe {
         crate::f2::cube::cube::sift_rs_f2a_smonth_get(
             mt,
             mo,
@@ -129,10 +129,7 @@ pub unsafe fn smonth_add_row(
             &mut mc_ptr,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    })?;
     let st = unsafe {
         crate::f2::cube::cube::sift_rs_f2a_scube_add_row(mc_ptr, rows, idx, dmap, cut, err)
     };
@@ -168,7 +165,7 @@ pub unsafe fn scope_months_live_vec(
     err: *mut SiftErrBuf,
 ) -> Result<Vec<i32>, SiftStatus> {
     let (mut m_ptr, mut nm) = (ptr::null_mut::<i32>(), 0u32);
-    let st = unsafe {
+    crate::check_status(unsafe {
         crate::f2::cube::delta::sift_rs_f2a_scope_months_live(
             meta,
             root,
@@ -177,10 +174,7 @@ pub unsafe fn scope_months_live_vec(
             &mut nm,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    })?;
     let out = unsafe { crate::guard::opt_slice(m_ptr, nm as usize) }.to_vec();
     unsafe { pg_pfree(m_ptr.cast()) };
     Ok(out)
@@ -441,7 +435,7 @@ pub unsafe fn scope_entity_months_vec(
 ) -> Result<Vec<i32>, SiftStatus> {
     let mut mbuf = [0i32; 512];
     let mut ngot = 0u32;
-    let st = unsafe {
+    crate::check_status(unsafe {
         crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_months(
             meta,
             eid,
@@ -452,16 +446,13 @@ pub unsafe fn scope_entity_months_vec(
             &mut ngot,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    })?;
     if (ngot as usize) <= mbuf.len() {
         return Ok(mbuf[..ngot as usize].to_vec());
     }
     let mut big = vec![0i32; ngot as usize];
     let mut g2 = 0u32;
-    let st = unsafe {
+    crate::check_status(unsafe {
         crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_months(
             meta,
             eid,
@@ -472,10 +463,7 @@ pub unsafe fn scope_entity_months_vec(
             &mut g2,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    })?;
     big.truncate(g2 as usize);
     Ok(big)
 }

@@ -18,7 +18,7 @@ use super::map_cells::{
 use super::over_core::{
     CSiftF2sSink, CSiftPendDelIndex, sift_rs_f2b_keys_mask, sift_rs_f2b_px_may_hit,
     sift_rs_f2b_rowset_index, sift_rs_f2b_rowset_run_sink, sift_rs_f2b_rowset_sink,
-    sift_rs_f2b_sink_add, sift_rs_f2b_sink_one, sift_rs_f2b_slot_pending,
+    sift_rs_f2b_sink_add, sift_rs_f2b_slot_pending,
 };
 use super::over_dv::{
     sift_rs_f2b_decode_dv_granules, sift_rs_f2b_dv_entry_rows, sift_rs_f2b_gone_cube,
@@ -33,24 +33,21 @@ use crate::f2::scope::store::common::parts_rel;
 /// `p` and `a` must be valid.
 pub(crate) unsafe fn sift_f2s_rowset_index(p: *mut c_void, a: *mut c_void) {
     // SAFETY: reads `p->rel` and invokes Rust FFI via `pg_rs_call`.
-    unsafe { pg_rs_call(parts_rel(p), |eb| sift_rs_f2b_rowset_index(p, a, eb)) };
+    unsafe { crate::pg_result(parts_rel(p.cast()), || sift_rs_f2b_rowset_index(p, a)) };
 }
 
 /// Creates a single-cube overlay sink (`sift_f2s_sink_one`).
 ///
 /// # Safety
 /// `o` and `s` must be valid.
-pub(crate) unsafe extern "C" fn sift_f2s_sink_one(
-    o: *mut c_void,
-    s: *const c_void,
-) -> CSiftF2sSink {
-    let mut r = MaybeUninit::<CSiftF2sSink>::zeroed();
-    // SAFETY: initializes `r` via `sift_rs_f2b_sink_one`.
+pub(crate) unsafe fn sift_f2s_sink_one(o: *mut c_void, s: *const c_void) -> CSiftF2sSink {
+    let mut sink = MaybeUninit::uninit();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_sink_one(o, s, r.as_mut_ptr(), eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sink.write(CSiftF2sSink::single(o, s.cast())?);
+            Ok(())
         });
-        r.assume_init()
+        sink.assume_init()
     }
 }
 
@@ -58,21 +55,16 @@ pub(crate) unsafe extern "C" fn sift_f2s_sink_one(
 ///
 /// # Safety
 /// `k` and `r` must be valid.
-pub(crate) unsafe extern "C" fn sift_f2s_sink_add(
-    k: *mut CSiftF2sSink,
-    r: *const c_void,
-    i: u32,
-    t: i64,
-) {
+pub(crate) unsafe fn sift_f2s_sink_add(k: *mut CSiftF2sSink, r: *const c_void, i: u32, t: i64) {
     // SAFETY: invokes Rust FFI via `pg_rs_call`.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_f2b_sink_add(k, r, i, t, eb)) };
+    unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_sink_add(k, r, i, t)) };
 }
 
 /// Sinks a single rowset run (`sift_f2s_rowset_run_sink`).
 ///
 /// # Safety
 /// `a` and `k` must be valid.
-pub(crate) unsafe extern "C" fn sift_f2s_rowset_run_sink(
+pub(crate) unsafe fn sift_f2s_rowset_run_sink(
     a: *const c_void,
     r: u32,
     sp: CSiftScopeSpan,
@@ -80,9 +72,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_rowset_run_sink(
 ) {
     // SAFETY: invokes Rust FFI via `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_rowset_run_sink(a, r, sp, k, eb)
-        });
+        crate::pg_result(ptr::null_mut(), || sift_rs_f2b_rowset_run_sink(a, r, sp, k));
     }
 }
 
@@ -90,7 +80,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_rowset_run_sink(
 ///
 /// # Safety
 /// `p`, `a`, and `sk` must be valid.
-pub(crate) unsafe extern "C" fn sift_f2s_rowset_sink(
+pub(crate) unsafe fn sift_f2s_rowset_sink(
     p: *mut c_void,
     a: *mut c_void,
     k: i64,
@@ -99,8 +89,8 @@ pub(crate) unsafe extern "C" fn sift_f2s_rowset_sink(
 ) {
     // SAFETY: reads `p->rel` and invokes Rust FFI via `pg_rs_call`.
     unsafe {
-        pg_rs_call(parts_rel(p), |eb| {
-            sift_rs_f2b_rowset_sink(p, a, k, sp, sk, eb)
+        crate::pg_result(parts_rel(p.cast()), || {
+            sift_rs_f2b_rowset_sink(p, a, k, sp, sk)
         });
     }
 }
@@ -117,8 +107,8 @@ pub(crate) unsafe fn sift_f2s_slot_pending(
     let mut r: *const CSiftPendDelIndex = ptr::null();
     // SAFETY: reads `p->rel` and invokes Rust FFI via `pg_rs_call`.
     unsafe {
-        pg_rs_call(parts_rel(p), |eb| {
-            sift_rs_f2b_slot_pending(p, s, pd, &mut r, eb)
+        crate::pg_result(parts_rel(p.cast()), || {
+            sift_rs_f2b_slot_pending(p, s, pd, &mut r)
         });
     }
     r
@@ -128,7 +118,7 @@ pub(crate) unsafe fn sift_f2s_slot_pending(
 ///
 /// # Safety
 /// `p`, `s`, and `t` must be valid.
-pub(crate) unsafe extern "C" fn sift_f2s_px_may_hit(
+pub(crate) unsafe fn sift_f2s_px_may_hit(
     p: *mut c_void,
     s: *mut c_void,
     g: u32,
@@ -137,8 +127,8 @@ pub(crate) unsafe extern "C" fn sift_f2s_px_may_hit(
     let mut r = false;
     // SAFETY: reads `p->rel` and invokes Rust FFI via `pg_rs_call`.
     unsafe {
-        pg_rs_call(parts_rel(p), |eb| {
-            sift_rs_f2b_px_may_hit(p, s, g, t, &mut r, eb)
+        crate::pg_result(parts_rel(p.cast()), || {
+            sift_rs_f2b_px_may_hit(p, s, g, t, &mut r)
         });
     }
     r
@@ -154,7 +144,11 @@ pub(crate) unsafe extern "C" fn sift_f2s_keys_mask(
 ) -> *const c_void {
     let mut r: *const c_void = ptr::null();
     // SAFETY: reads `p->rel` and invokes Rust FFI via `pg_rs_call`.
-    unsafe { pg_rs_call(parts_rel(p), |eb| sift_rs_f2b_keys_mask(p, sp, &mut r, eb)) };
+    unsafe {
+        pg_rs_call(parts_rel(p.cast()), |eb| {
+            sift_rs_f2b_keys_mask(p, sp, &mut r, eb)
+        })
+    };
     r
 }
 
@@ -165,7 +159,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_keys_mask(
 pub unsafe fn sift_f2s_map_strings(p: *mut c_void) -> *const CMapDispatch {
     let mut r: *const CMapDispatch = ptr::null();
     // SAFETY: reads `p->rel` and invokes Rust FFI via `pg_rs_call`.
-    unsafe { pg_rs_call(parts_rel(p), |eb| sift_rs_f2b_map_strings(p, &mut r, eb)) };
+    unsafe { crate::pg_result(parts_rel(p.cast()), || sift_rs_f2b_map_strings(p, &mut r)) };
     r
 }
 
@@ -182,8 +176,8 @@ pub unsafe fn sift_f2s_map_part_code(
     let mut r = -1i32;
     // SAFETY: reads `p->rel` and invokes Rust FFI via `pg_rs_call`.
     unsafe {
-        pg_rs_call(parts_rel(p), |eb| {
-            sift_rs_f2b_map_part_code(p, s, m, kl, &mut r, eb)
+        crate::pg_result(parts_rel(p.cast()), || {
+            sift_rs_f2b_map_part_code(p, s, m, kl, &mut r)
         });
     }
     r
@@ -204,8 +198,8 @@ pub(crate) unsafe fn sift_f2s_map_accum_cells(
     let mut r = false;
     // SAFETY: invokes Rust FFI via `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_f2b_map_accum_cells(rel, pp, c, dn, cnt, ix, &mut r, eb)
+        crate::pg_result(rel, || {
+            sift_rs_f2b_map_accum_cells(rel, pp, c, dn, cnt, ix, &mut r)
         });
     }
     r
@@ -215,7 +209,7 @@ pub(crate) unsafe fn sift_f2s_map_accum_cells(
 ///
 /// # Safety
 /// `e` must be valid.
-pub(crate) unsafe extern "C" fn sift_f2s_dv_entry_rows(e: *const c_void) -> SiftScopeRowsFullC {
+pub(crate) unsafe fn sift_f2s_dv_entry_rows(e: *const c_void) -> SiftScopeRowsFullC {
     let mut o = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
     // SAFETY: `sift_rs_f2b_dv_entry_rows` fully initializes `o`.
     unsafe {
@@ -228,7 +222,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_dv_entry_rows(e: *const c_void) -> Sift
 ///
 /// # Safety
 /// Pointers must be valid per C contract.
-pub(crate) unsafe extern "C" fn sift_f2s_decode_dv_granules(
+pub(crate) unsafe fn sift_f2s_decode_dv_granules(
     p: *mut c_void,
     s: *mut c_void,
     dv: *const c_void,
@@ -239,8 +233,8 @@ pub(crate) unsafe extern "C" fn sift_f2s_decode_dv_granules(
 ) {
     // SAFETY: reads `p->rel` and invokes Rust FFI via `pg_rs_call`.
     unsafe {
-        pg_rs_call(parts_rel(p), |eb| {
-            sift_rs_f2b_decode_dv_granules(p, s, dv, nd, pr, t, o, eb)
+        crate::pg_result(parts_rel(p.cast()), || {
+            sift_rs_f2b_decode_dv_granules(p, s, dv, nd, pr, t, o)
         });
     }
 }
@@ -252,7 +246,11 @@ pub(crate) unsafe extern "C" fn sift_f2s_decode_dv_granules(
 pub(crate) unsafe fn sift_f2s_slot_dirty(p: *mut c_void, s: *mut c_void) -> bool {
     let mut r = false;
     // SAFETY: reads `p->rel` and invokes Rust FFI via `pg_rs_call`.
-    unsafe { pg_rs_call(parts_rel(p), |eb| sift_rs_f2b_slot_dirty(p, s, &mut r, eb)) };
+    unsafe {
+        crate::pg_status(parts_rel(p.cast()), |eb| {
+            sift_rs_f2b_slot_dirty(p, s, &mut r, eb)
+        })
+    };
     r
 }
 
@@ -269,8 +267,8 @@ pub(crate) unsafe extern "C" fn sift_f2s_gone_cube(
     let mut r = 0i32;
     // SAFETY: invokes Rust FFI via `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_gone_cube(arg, k, m, o, &mut r, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_f2b_gone_cube(arg, k, m, o, &mut r)
         });
     }
     r
@@ -280,7 +278,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_gone_cube(
 ///
 /// # Safety
 /// Pointers must be valid per C contract.
-pub(crate) unsafe extern "C" fn sift_f2s_added_keyset(
+pub(crate) unsafe fn sift_f2s_added_keyset(
     p: *mut c_void,
     mr: *const c_void,
     f: *const c_void,
@@ -290,8 +288,8 @@ pub(crate) unsafe extern "C" fn sift_f2s_added_keyset(
     let mut r = false;
     // SAFETY: reads `p->rel` and invokes Rust FFI via `pg_rs_call`.
     unsafe {
-        pg_rs_call(parts_rel(p), |eb| {
-            sift_rs_f2b_added_keyset(p, mr, f, ks, em, &mut r, eb)
+        crate::pg_result(parts_rel(p.cast()), || {
+            sift_rs_f2b_added_keyset(p, mr, f, ks, em, &mut r)
         });
     }
     r

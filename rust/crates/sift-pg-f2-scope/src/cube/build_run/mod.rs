@@ -178,7 +178,7 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(b: *mut c_void, err: *mut SiftErrBuf)
     };
     // SAFETY: initializes run-lifetime room/limits and pool budget.
     unsafe {
-        let used = sift_f2a_bld_mem_used(b);
+        let used = sift_f2a_bld_mem_used(b.cast());
         let room = sift_rs_f2a_sbld_room(b, used);
         *v.room = room;
         *v.env_cap = room;
@@ -306,7 +306,7 @@ pub unsafe fn sift_rs_f2a_sbld_run_begin(b: *mut c_void, err: *mut SiftErrBuf) -
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let old = unsafe { sift_f2a_mcxt_switch(v.acc_cx) };
     // SAFETY: initializes `key_index` and `excl_cx` in PG.
-    let st = unsafe { sift_f2a_bld_run_init_pg(b, err) };
+    let st = unsafe { sift_f2a_bld_run_init_pg(b.cast(), err) };
     if st.is_ok() {
         // SAFETY: allocates run arrays and initializes max-heaps.
         unsafe {
@@ -448,7 +448,9 @@ pub unsafe fn sift_rs_f2a_sbld_key_acc(
     let mut idx = unsafe { *v.nactive };
     let mut found = false;
     // SAFETY: looks up or inserts `ord` in `b.key_index`.
-    crate::try_status!(unsafe { sift_f2a_bld_key_index_insert(b, ord, &mut idx, &mut found, err) });
+    crate::try_status!(unsafe {
+        sift_f2a_bld_key_index_insert(b.cast(), ord, &mut idx, &mut found, err)
+    });
     if found {
         // SAFETY: `idx < nactive`.
         unsafe { *out = *(*v.keys_ptr).add(idx as usize) };
@@ -483,7 +485,7 @@ pub unsafe fn sift_rs_f2a_scope_ring_depth(spec: *const c_void, nkeys: u32, ring
     let mut sp = MaybeUninit::<SiftBuildSpecSnapC>::zeroed();
     // SAFETY: snapshots `spec`.
     let sp = unsafe {
-        sift_f2a_bld_spec_snap(spec, sp.as_mut_ptr());
+        sift_f2a_bld_spec_snap(spec.cast(), sp.as_mut_ptr());
         sp.assume_init()
     };
     if sp.topk != 0 {

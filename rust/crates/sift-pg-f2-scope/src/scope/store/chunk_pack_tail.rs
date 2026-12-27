@@ -18,9 +18,7 @@ use super::chunk_pack::{
 use super::chunk_pack_main::out_len_of;
 use super::chunk_part_pack::sift_f2b_hook_write_mark;
 use super::chunk_part_plan::CSiftScopeSecEntry;
-use super::chunk_planes_io::{
-    sift_f2b_hook_scpool_same_source, sift_f2b_hook_write_add_len, sift_f2b_hook_write_mark_reused,
-};
+use super::chunk_planes_io::{sift_f2b_hook_write_add_len, sift_f2b_hook_write_mark_reused};
 use super::chunk_tree_types::{
     CScopeChunkReader, CScopeChunkTreeHdr, CScopePackedRange, CScopeSubChunk, CScopeSubIndexPatch,
 };
@@ -51,7 +49,7 @@ fn pack_aux_subs(
         return Ok(true);
     }
     // SAFETY: checks `out->stop`.
-    if unsafe { sift_f2b_hook_write_stopped(out) } {
+    if unsafe { sift_f2b_hook_write_stopped(out.cast()) } {
         return Ok(false);
     }
     *out_off = out_len_of(out);
@@ -178,7 +176,7 @@ pub(crate) fn pack_tail_and_patch(
     // Section 4: route, dset, lazy_groups, opt_dir, em, dict, monthmap
     let stopped = || {
         // SAFETY: checks `out->stop`.
-        unsafe { sift_f2b_hook_write_stopped(out) }
+        unsafe { sift_f2b_hook_write_stopped(out.cast()) }
     };
     if route_raw_len > 0 && has_mark && !stopped() {
         let r_lvl = if !small_stream(route_raw_len) {
@@ -186,24 +184,20 @@ pub(crate) fn pack_tail_and_patch(
         } else {
             stream_level(route_raw_len)
         };
-        crate::guard::host_try(|eb| {
-            // SAFETY: calls our own `sift_rs_f2b_pack_route_subs`.
-            unsafe {
-                sift_rs_f2b_pack_route_subs(
-                    raw_obj,
-                    dir.as_ptr(),
-                    nsec as u32,
-                    route_start,
-                    route_raw_len,
-                    r_lvl,
-                    out,
-                    old_ctree.cast(),
-                    &mut cth.reserved[0],
-                    &mut cth.reserved[1],
-                    eb,
-                )
-            }
-        })?;
+        unsafe {
+            sift_rs_f2b_pack_route_subs(
+                raw_obj,
+                dir.as_ptr(),
+                nsec as u32,
+                route_start,
+                route_raw_len,
+                r_lvl,
+                out,
+                old_ctree.cast(),
+                &mut cth.reserved[0],
+                &mut cth.reserved[1],
+            )
+        }?;
     } else {
         let (oo, ol, os, orl) = if !old_ctree.is_null() {
             // SAFETY: `old_ctree` is valid.
@@ -264,29 +258,25 @@ pub(crate) fn pack_tail_and_patch(
             .map(|d| (d.blob_off, d.blob_len, d.raw_off, d.raw_len))
             .unwrap_or((0, 0, 0, 0));
         let mut patch = CScopeSubIndexPatch::default();
-        super::call_eb(|eb| {
-            // SAFETY: direct Rust call to `sift_rs_f2b_pack_opt_subs`.
-            unsafe {
-                super::pack_par_opt::sift_rs_f2b_pack_opt_subs(
-                    raw_obj,
-                    rng.raw_off,
-                    rng.raw_len,
-                    (opt_dir_rng as *const CScopePackedRange).cast(),
-                    magic,
-                    lvl,
-                    out,
-                    old_ctree.cast(),
-                    obo,
-                    obl,
-                    oro,
-                    orl,
-                    &mut rng.blob_off,
-                    &mut patch,
-                    &mut rng.blob_len,
-                    eb,
-                )
-            }
-        })?;
+        unsafe {
+            super::pack_par_opt::sift_rs_f2b_pack_opt_subs(
+                raw_obj,
+                rng.raw_off,
+                rng.raw_len,
+                (opt_dir_rng as *const CScopePackedRange).cast(),
+                magic,
+                lvl,
+                out,
+                old_ctree.cast(),
+                obo,
+                obl,
+                oro,
+                orl,
+                &mut rng.blob_off,
+                &mut patch,
+                &mut rng.blob_len,
+            )
+        }?;
         if !patch.index.is_null() {
             patches.push(patch);
         }
@@ -303,21 +293,17 @@ pub(crate) fn pack_tail_and_patch(
     pack_opt_rng(dset_rng, SIFT_OPT_STREAM_MAGIC_DSET, old_dset)?;
     pack_opt_rng(lazy_rng, SIFT_OPT_STREAM_MAGIC_GROUP, old_lazy)?;
     if opt_dir_rng.raw_len > 0 && !stopped() {
-        crate::guard::host_try(|eb| {
-            // SAFETY: calls our own `sift_rs_f2b_pack_opt_dir`.
-            unsafe {
-                sift_rs_f2b_pack_opt_dir(
-                    raw_obj,
-                    opt_dir_rng.raw_off,
-                    opt_dir_rng.raw_len,
-                    out,
-                    old_ctree.cast(),
-                    &mut opt_dir_rng.blob_off,
-                    &mut opt_dir_rng.blob_len,
-                    eb,
-                )
-            }
-        })?;
+        unsafe {
+            sift_rs_f2b_pack_opt_dir(
+                raw_obj,
+                opt_dir_rng.raw_off,
+                opt_dir_rng.raw_len,
+                out,
+                old_ctree.cast(),
+                &mut opt_dir_rng.blob_off,
+                &mut opt_dir_rng.blob_len,
+            )
+        }?;
     }
     let mut pack_aux_region = |start: u64,
                                raw_len: u64,
@@ -368,22 +354,18 @@ pub(crate) fn pack_tail_and_patch(
     };
     if em_raw_len > 0 && has_mark {
         em_off = out_len_of(out);
-        crate::guard::host_try(|eb| {
-            // SAFETY: calls our own `sift_rs_f2b_em_pack`.
-            unsafe {
-                sift_rs_f2b_em_pack(
-                    raw_obj,
-                    em_start,
-                    em_raw_len,
-                    em_sec_len,
-                    pair_data,
-                    old_ctree.cast(),
-                    out,
-                    &mut em_len,
-                    eb,
-                )
-            }
-        })?;
+        unsafe {
+            sift_rs_f2b_em_pack(
+                raw_obj,
+                em_start,
+                em_raw_len,
+                em_sec_len,
+                pair_data,
+                old_ctree.cast(),
+                out,
+                &mut em_len,
+            )
+        }?;
     } else if !pack_aux_region(em_start, em_raw_len, old_em_quad, &mut em_off, &mut em_len)? {
         return Ok(false);
     }
@@ -406,28 +388,21 @@ pub(crate) fn pack_tail_and_patch(
                 && oct.monthmap.raw_len == monthmap.raw_len
                 && oct.monthmap.blob_len > 0
             {
-                let mut same = false;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: guarded `sift_scpool_same_source`.
-                    unsafe {
-                        sift_f2b_hook_scpool_same_source(
-                            raw_obj,
-                            monthmap.raw_off,
-                            monthmap.raw_len,
-                            old_ctree.cast(),
-                            oct.monthmap.raw_off,
-                            &mut same,
-                            eb,
-                        )
-                    }
-                })?;
+                let same = unsafe {
+                    crate::cube::pool::sift_scpool_find_source(
+                        raw_obj.cast(),
+                        monthmap.raw_off,
+                        monthmap.raw_len,
+                        old_ctree.cast(),
+                    )
+                } == Some(oct.monthmap.raw_off);
                 if same {
                     let mut ok = false;
                     crate::guard::host_try(|eb| {
                         // SAFETY: guarded `mark_reused`.
                         unsafe {
                             sift_f2b_hook_write_mark_reused(
-                                out,
+                                out.cast(),
                                 oct.monthmap.blob_off,
                                 oct.monthmap.blob_len,
                                 SEC_SCOPE_COW_MM,
@@ -439,7 +414,7 @@ pub(crate) fn pack_tail_and_patch(
                     if ok {
                         monthmap.blob_len = oct.monthmap.blob_len;
                         // SAFETY: advances `out->len`.
-                        unsafe { sift_f2b_hook_write_add_len(out, monthmap.blob_len) };
+                        unsafe { sift_f2b_hook_write_add_len(out.cast(), monthmap.blob_len) };
                         reused_mm = true;
                     }
                 }
@@ -447,24 +422,20 @@ pub(crate) fn pack_tail_and_patch(
         }
         if !reused_mm {
             let mut patch = CScopeSubIndexPatch::default();
-            crate::guard::host_try(|eb| {
-                // SAFETY: direct Rust call to `sift_rs_f2b_pack_subs_to`.
-                unsafe {
-                    super::pack_par::sift_rs_f2b_pack_subs_to(
-                        raw_obj,
-                        monthmap.raw_off,
-                        monthmap.raw_len,
-                        ptr::null(),
-                        0,
-                        SIFT_SCOPE_BULK_LEVEL,
-                        out,
-                        ptr::null_mut(),
-                        &mut patch,
-                        &mut monthmap.blob_len,
-                        eb,
-                    )
-                }
-            })?;
+            unsafe {
+                super::pack_par::sift_rs_f2b_pack_subs_to(
+                    raw_obj,
+                    monthmap.raw_off,
+                    monthmap.raw_len,
+                    ptr::null(),
+                    0,
+                    SIFT_SCOPE_BULK_LEVEL,
+                    out,
+                    ptr::null_mut(),
+                    &mut patch,
+                    &mut monthmap.blob_len,
+                )
+            }?;
             if stopped() {
                 if !patch.index.is_null() {
                     patches.push(patch);
@@ -475,24 +446,20 @@ pub(crate) fn pack_tail_and_patch(
             if !patch.index.is_null() {
                 patches.push(patch);
             }
-            crate::guard::host_try(|eb| {
-                // SAFETY: guarded `mark`.
-                unsafe {
-                    sift_f2b_hook_write_mark(
-                        out,
-                        monthmap.blob_off,
-                        monthmap.blob_len,
-                        SEC_SCOPE_COW_MM,
-                        eb,
-                    )
-                }
-            })?;
+            unsafe {
+                sift_f2b_hook_write_mark(
+                    out.cast(),
+                    monthmap.blob_off,
+                    monthmap.blob_len,
+                    SEC_SCOPE_COW_MM,
+                )
+            }?;
         }
         crate::guard::host_try(|eb| {
             // SAFETY: patches `monthmap` metadata in-place.
             unsafe {
                 sift_f2b_hook_write_at_or_si(
-                    out,
+                    out.cast(),
                     monthmap_meta,
                     (monthmap as *const CScopePackedRange).cast(),
                     size_of::<CScopePackedRange>() as u64,
@@ -506,7 +473,7 @@ pub(crate) fn pack_tail_and_patch(
     let patch_at = |off: u64, ptr_data: *const c_void, plen: u64| -> Result<(), SiftError> {
         let mut peb = SiftErrBuf::zeroed();
         // SAFETY: guarded `write_at` / StringInfo patch.
-        let st = unsafe { sift_f2b_hook_write_at_or_si(out, off, ptr_data, plen, &mut peb) };
+        let st = unsafe { sift_f2b_hook_write_at_or_si(out.cast(), off, ptr_data, plen, &mut peb) };
         status_to_err(st, &peb)
     };
     patch_at(

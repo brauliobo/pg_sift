@@ -40,7 +40,9 @@ pub unsafe fn sift_rs_f2a_em_split(
     let mut nsrc = 0u32;
     let mut metas: *const *const SiftScopeMetaC = ptr::null();
     // SAFETY: extracts source meta pointers from merge job.
-    crate::try_status!(unsafe { sift_f2a_merge_job_em_metas(job, &mut nsrc, &mut metas, err) });
+    crate::try_status!(unsafe {
+        sift_f2a_merge_job_em_metas(job.cast(), &mut nsrc, &mut metas, err)
+    });
     let mut largest: *const SiftScopeSectionC = ptr::null();
     let mut hdr = SiftScopeEntityMonthHeaderC::default();
     let mut sources = 0u32;
@@ -115,7 +117,7 @@ pub unsafe fn sift_rs_f2a_em_stitch(
         &mut *eo
     };
     // SAFETY: computes current relative base offset.
-    let base = unsafe { sift_f2a_write_len(eor.out) } - eor.base;
+    let base = unsafe { sift_f2a_write_len(eor.out.cast()) } - eor.base;
     let mut c = EmSecCur::new(sec);
     let mut ok = false;
     // SAFETY: opens shard header.
@@ -343,7 +345,7 @@ unsafe fn em_merge_sections_impl(
 
         if heap.is_empty() || em_key_cmp(&cur[heap[0]].k, &best) != Ordering::Equal {
             // SAFETY: reads `eo.out->len`.
-            let off = unsafe { sift_f2a_write_len(eo.out) } - eo.base;
+            let off = unsafe { sift_f2a_write_len(eo.out.cast()) } - eo.base;
             let dm_bytes = match read_dm_len(&cur[s0], &e0) {
                 Ok(v) => v,
                 Err(st) => {
@@ -488,7 +490,7 @@ pub unsafe fn sift_rs_f2a_em_merge_sections(
 /// # Safety
 /// `secs` (for `nsecs`) and `out` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_em_merge_range_budget(
+pub(crate) unsafe fn sift_rs_f2a_em_merge_range_budget(
     secs: *const SiftScopeSectionC,
     nsecs: u32,
     lo: *const i64,
@@ -522,7 +524,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_em_merge_range_budget(
 /// # Safety
 /// `extras` (for `nextras`) and `out` must be valid; other pointers may be null.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_em_merge_filtered_parts(
+pub(crate) unsafe fn sift_rs_f2a_em_merge_filtered_parts(
     old_sec: *const SiftScopeSectionC,
     drop_ents: *const i64,
     ndrop: u32,

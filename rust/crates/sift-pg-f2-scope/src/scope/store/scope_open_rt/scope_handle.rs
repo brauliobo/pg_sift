@@ -213,21 +213,16 @@ pub unsafe fn sift_f2_scope_layout_storage(
             } else {
                 unsafe {
                     pg_rs_call(owner, |eb| {
-                        let st = sift_pg_w4_horizon_begin(owner, eb);
-                        if st != SiftStatus::Ok {
-                            return st;
-                        }
+                        crate::try_status!(sift_pg_w4_horizon_begin(owner, eb));
                         let st = (|| -> SiftStatus {
-                            let s1 = sift_pg_w4_plan_cache_get(rel, &mut plan, eb);
-                            if s1 != SiftStatus::Ok {
-                                return s1;
-                            }
+                            crate::try_status!(sift_pg_w4_plan_cache_get(rel, &mut plan, eb));
                             owner_plan = plan;
                             if owner != rel {
-                                let s2 = sift_pg_w4_plan_cache_get(owner, &mut owner_plan, eb);
-                                if s2 != SiftStatus::Ok {
-                                    return s2;
-                                }
+                                crate::try_status!(sift_pg_w4_plan_cache_get(
+                                    owner,
+                                    &mut owner_plan,
+                                    eb
+                                ));
                             }
                             let sref2 = sift_scope_storage_ref(storage_ptr.cast(), plan, ord);
                             if sref2.is_null() {

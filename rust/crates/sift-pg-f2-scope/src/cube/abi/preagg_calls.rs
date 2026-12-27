@@ -6,42 +6,13 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use super::*;
 
-#[inline]
-pub(crate) unsafe fn sift_f2a_sbld_preagg_account(
-    b: *mut c_void,
-    k: *mut KeyAccC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe { crate::f2::cube::evict::sift_rs_f2a_sbld_account(b, k, err) }
-}
+pub(crate) use crate::f2::cube::evict::sift_rs_f2a_sbld_account as sift_f2a_sbld_preagg_account;
 
-#[inline]
-pub(crate) unsafe fn sift_f2a_sbld_preagg_key_acc(
-    b: *mut c_void,
-    ord: u32,
-    out: *mut *mut KeyAccC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe { crate::f2::cube::build_run::sift_rs_f2a_sbld_key_acc(b, ord, out, err) }
-}
+pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_sbld_key_acc as sift_f2a_sbld_preagg_key_acc;
 
-#[inline]
-pub(crate) unsafe fn sift_f2a_sbld_preagg_part_switch(
-    b: *mut c_void,
-    k: *mut KeyAccC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe { crate::f2::cube::part_contrib::fold::sift_rs_f2a_sbld_part_switch(b, k, err) }
-}
+pub(crate) use crate::f2::cube::part_contrib::fold::sift_rs_f2a_sbld_part_switch as sift_f2a_sbld_preagg_part_switch;
 
-#[inline]
-pub(crate) unsafe fn sift_f2a_sbld_preagg_ref_append(k: *mut KeyAccC, gidx: u32, slice: u32) {
-    // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe { crate::f2::cube::build::sift_rs_f2a_sbld_ref_append(k, gidx, slice) }
-}
+pub(crate) use crate::f2::cube::build::sift_rs_f2a_sbld_ref_append as sift_f2a_sbld_preagg_ref_append;
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_cube_live(
@@ -69,25 +40,7 @@ pub(crate) unsafe fn sift_f2a_scope_cube_live(
     }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_f2a_scope_cube_patch(
-    acc: *mut SiftScopeCubeAccC,
-    q: *const SiftScopeQueryNeedsC,
-    e: *const c_void,
-    added: *const i64,
-    nadded: u32,
-    removed: *const i64,
-    nremoved: u32,
-    res_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe {
-        crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_patch(
-            acc, q, e, added, nadded, removed, nremoved, res_out, err,
-        )
-    }
-}
+pub(crate) use crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_patch as sift_f2a_scope_cube_patch;
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_excl_merge_key(
@@ -109,11 +62,7 @@ pub(crate) unsafe fn sift_f2a_scope_excl_merge_key(
     }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_f2a_scope_free_taken(p: *mut SiftCubeKeyPlanC) {
-    // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe { crate::f2::cube::row_delta::patch::sift_scope_free_taken(p) }
-}
+pub(crate) use crate::f2::cube::row_delta::patch::sift_scope_free_taken as sift_f2a_scope_free_taken;
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_gidx_part(
@@ -137,11 +86,7 @@ pub(crate) unsafe fn sift_f2a_scope_gidx_part(
     }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_f2a_scope_inline_pool_cap(budget_bytes: u64) -> u64 {
-    // SAFETY: direct intra-crate call replacing C bounce-back.
-    crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap(budget_bytes)
-}
+pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap as sift_f2a_scope_inline_pool_cap;
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_key_cube(
@@ -292,11 +237,7 @@ pub(crate) unsafe fn sift_f2a_scope_node_refs(
     }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_f2a_scope_ring_depth(spec: *const c_void, nkeys: u32, ring: u32) -> u32 {
-    // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe { crate::f2::cube::build_run::sift_rs_f2a_scope_ring_depth(spec, nkeys, ring) }
-}
+pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_ring_depth as sift_f2a_scope_ring_depth;
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_root_ordinal(
@@ -336,20 +277,7 @@ pub(crate) unsafe fn sift_f2a_scope_stream_range(
     }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_f2a_scope_topk_get_ring(
-    meta: *const c_void,
-    r: *const SiftScopeL2RootC,
-    ring: u32,
-    out: *mut SiftScopeNewestC,
-    n_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe {
-        crate::f2::cube::topk::sift_rs_f2a_scope_topk_get_ring(meta, r, ring, out, n_out, err)
-    }
-}
+pub(crate) use crate::f2::cube::topk::sift_rs_f2a_scope_topk_get_ring as sift_f2a_scope_topk_get_ring;
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_write_months_ex(
@@ -459,7 +387,7 @@ pub(crate) unsafe fn sift_f2a_scpool_read(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe { crate::f2::cube::pool::sort::sift_rs_f2a_scpool_read(p, off, len, dst, err) }
+    unsafe { crate::f2::cube::pool::sort::sift_rs_f2a_scpool_read(p.cast(), off, len, dst, err) }
 }
 
 #[inline]
@@ -520,57 +448,11 @@ pub(crate) unsafe fn sift_f2a_v3_copy_parts(
     }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_f2a_v3_excl_cube(
-    meta: *const c_void,
-    key_ord: u32,
-    month: i32,
-    distinct: bool,
-    out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe {
-        crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_excl_cube(
-            meta, key_ord, month, distinct, out, ok_out, err,
-        )
-    }
-}
+pub(crate) use crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_excl_cube as sift_f2a_v3_excl_cube;
 
-#[inline]
-pub(crate) unsafe fn sift_f2a_v3_excl_months(
-    meta: *const c_void,
-    key_ord: u32,
-    months: *mut *mut i32,
-    n_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe {
-        crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_excl_months(
-            meta, key_ord, months, n_out, err,
-        )
-    }
-}
+pub(crate) use crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_excl_months as sift_f2a_v3_excl_months;
 
-#[inline]
-pub(crate) unsafe fn sift_f2a_v3_excl_year_cube(
-    meta: *const c_void,
-    key_ord: u32,
-    year: i32,
-    distinct: bool,
-    out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe {
-        crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_excl_year_cube(
-            meta, key_ord, year, distinct, out, ok_out, err,
-        )
-    }
-}
+pub(crate) use crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_excl_year_cube as sift_f2a_v3_excl_year_cube;
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_v3_key_cube_needs(
@@ -905,12 +787,9 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_fold_key(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates directly to `sift_rs_f2a_sbld_fold_gran_cube` and `sift_rs_f2a_sbld_member_note`.
-    let st = unsafe {
+    crate::try_status!(unsafe {
         crate::f2::cube::evict::fold::sift_rs_f2a_sbld_fold_gran_cube(b, k, gc, false, err)
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     // SAFETY: `k` is valid.
     unsafe { crate::f2::cube::build::sift_rs_f2a_sbld_member_note(k, member, coded, err) }
 }

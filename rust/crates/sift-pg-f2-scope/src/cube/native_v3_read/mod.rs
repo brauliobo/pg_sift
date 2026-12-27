@@ -169,14 +169,13 @@ where
     let mut lo = 0u32;
     let mut hi = 0u32;
     // SAFETY: finds route entry range for `key_ord`.
-    let st = unsafe { v3_route_key_range_inner(m, &hdr, key_ord, &mut lo, &mut hi, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe {
+        v3_route_key_range_inner(m, &hdr, key_ord, &mut lo, &mut hi, err)
+    })?;
     // SAFETY: queries v3 sections.
     let info = unsafe { query_v3_info(m) };
     // SAFETY: `info.part_cubes` is valid.
-    let cubes_len = unsafe { sift_f2a_section_len(info.part_cubes) };
+    let cubes_len = unsafe { sift_f2a_section_len(info.part_cubes.cast()) };
     let e_sz = size_of::<ScopeKeyPartEntryC>() as u64;
     let bh_sz = size_of::<SiftScopePartContribBlobHdrC>() as u64;
     let _b_sz = size_of::<SiftScopePartContribBoundsC>() as u64;
@@ -300,7 +299,7 @@ unsafe fn v3_key_cube_common(
                     let mut c = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
                     let mut ok = false;
                     // SAFETY: decodes all-time cube directly from `part_cubes`.
-                    let st = sift_rs_f2a_scube_read_needs(
+                    crate::check_status(sift_rs_f2a_scube_read_needs(
                         part_cubes,
                         payload_off,
                         bh.all_len,
@@ -309,10 +308,7 @@ unsafe fn v3_key_cube_common(
                         c.as_mut_ptr(),
                         &mut ok,
                         err,
-                    );
-                    if !st.is_ok() {
-                        return Err(st);
-                    }
+                    ))?;
                     if !ok {
                         return Ok(false);
                     }
@@ -534,10 +530,7 @@ unsafe fn v3_days_scan(
     }
     let mut r = SiftScopeL2RootC::default();
     // SAFETY: reads L2 root `key_ord`.
-    let st = unsafe { sift_f2a_scope_root_at(m, key_ord, &mut r, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe { sift_f2a_scope_root_at(m, key_ord, &mut r, err) })?;
     let mut days = core::mem::MaybeUninit::<SiftScopeDayTableC>::zeroed();
     // SAFETY: initializes day table.
     unsafe { sift_sday_init(days.as_mut_ptr()) };

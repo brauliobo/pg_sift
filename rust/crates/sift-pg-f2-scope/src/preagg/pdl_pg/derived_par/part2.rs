@@ -320,10 +320,7 @@ pub(crate) unsafe fn sift_derived_schedule(
                     (*s).whole = ptr::null_mut();
                 }
             }
-            let mut wc = SiftPdlArgs::default();
-            wc.i[0] = 5;
-            wc.i[1] = 26;
-            wc.p[0] = walk_buf.as_mut_ptr().cast();
+            let mut wc = SiftPdlArgs::new(&[walk_buf.as_mut_ptr().cast()], &[], &[5, 26]);
             leaf_c(7, &mut wc)
         })();
         if !unsafe { (*s).whole }.is_null() {

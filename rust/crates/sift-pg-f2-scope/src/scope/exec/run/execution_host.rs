@@ -15,8 +15,8 @@ use crate::shared::SiftScopeCubeAccC;
 use crate::shared::SiftScopeShapeC;
 
 use super::abi::{
-    CSiftScopeDimExec, CSiftScopeDimExt, flat_need, read_agg_desc, read_col_at,
-    read_dim_filter_desc, read_spec_info, spec_is_scalar,
+    CSiftScopeDimExec, CSiftScopeDimExt, read_agg_desc, read_col_at, read_dim_filter_desc,
+    read_spec_info, spec_is_scalar,
 };
 use super::core_bridge::{bucket_ok, date_utc_bucket_safe, switch_cx};
 use super::dim_fetch::dim_input_datum;
@@ -25,7 +25,7 @@ use super::pg_leaf::{
     PV_MAP_DIM, PV_MERGE_SORT, cmp2_c_coll, datum_copy, eq2_coll, f2s_pg_merge_op,
     f2s_pg_merge_sort_io, f2s_pg_phase_visit, hash1_coll, list_int_pair, pg_alloc, pg_mcxt_create,
     pg_mcxt_delete, pg_mcxt_reset, pg_pfree, scope_view, scube_distinct, scube_dset_append,
-    scube_flatten_leaves, scube_free, scube_init, scube_merge, scube_none,
+    scube_flatten_leaves, scube_free, scube_init, scube_merge,
 };
 use super::time_member::{key_months, read_non_month_grain};
 
@@ -42,12 +42,12 @@ pub(crate) unsafe fn r3_pg_scope_spec_info(
 
 #[inline]
 pub(crate) unsafe fn r3_pg_scope_agg_desc(sp: *const c_void, j: i32, out: *mut R3ScopeAggDesc) {
-    unsafe { read_agg_desc(sp, j, &mut *out) };
+    unsafe { read_agg_desc(sp.cast(), j, &mut *out) };
 }
 
 #[inline]
 pub(crate) unsafe fn r3_pg_scope_col_at(sp: *const c_void, i: i32) -> i32 {
-    unsafe { read_col_at(sp, i) }
+    unsafe { read_col_at(sp.cast(), i) }
 }
 
 #[inline]
@@ -58,17 +58,17 @@ pub(crate) unsafe fn r3_pg_scope_dim_filter_desc(
     f: i32,
     out: *mut R3ScopeDimFilterDesc,
 ) {
-    unsafe { read_dim_filter_desc(sp, sc, dx, f, &mut *out) };
+    unsafe { read_dim_filter_desc(sp.cast(), sc, dx.cast(), f, &mut *out) };
 }
 
 #[inline]
 pub(crate) unsafe fn r3_pg_scope_fclause_info(
-    ext: *const c_void,
+    ext: *const CSiftScopeDimExt,
     j: i32,
     code_out: *mut i64,
     missing_out: *mut bool,
 ) {
-    let ex = unsafe { &*ext.cast::<CSiftScopeDimExt>() };
+    let ex = unsafe { &*ext };
     unsafe {
         *code_out = if ex.fclause_code.is_null() {
             0
@@ -80,15 +80,15 @@ pub(crate) unsafe fn r3_pg_scope_fclause_info(
 }
 
 pub(crate) unsafe fn r3_pg_scope_join_filter_match(
-    sp_p: *const c_void,
-    dx_p: *const c_void,
-    ext_p: *const c_void,
+    sp_p: *const CScopeSpec,
+    dx_p: *const CSiftScopeDimExec,
+    ext_p: *const CSiftScopeDimExt,
     idx: i32,
     v: i64,
 ) -> bool {
-    let sp = unsafe { &*sp_p.cast::<CScopeSpec>() };
-    let dx = unsafe { &*dx_p.cast::<CSiftScopeDimExec>() };
-    let ext = unsafe { &*ext_p.cast::<CSiftScopeDimExt>() };
+    let sp = unsafe { &*sp_p };
+    let dx = unsafe { &*dx_p };
+    let ext = unsafe { &*ext_p };
     let (jk, slot) = unsafe { list_int_pair(sp.join_filter_refs, idx) };
     let djk = unsafe { &*dx.joins.add(jk as usize) };
     let eje = unsafe { &*ext.joins.add(jk as usize) };
@@ -119,7 +119,7 @@ pub(crate) unsafe fn r3_pg_scope_pfree(ptr: *mut c_void) {
 
 #[inline]
 pub(crate) unsafe fn r3_pg_scope_is_scalar(sp: *const c_void) -> bool {
-    unsafe { spec_is_scalar(sp) }
+    unsafe { spec_is_scalar(sp.cast()) }
 }
 
 #[inline]
@@ -135,27 +135,29 @@ pub(crate) unsafe fn r3_pg_scope_work_mem_half() -> usize {
 }
 
 #[inline]
-pub(crate) unsafe fn r3_pg_scope_ext_w_cur(ext: *const c_void) -> *const ScopeMonthWindowC {
+pub(crate) unsafe fn r3_pg_scope_ext_w_cur(
+    ext: *const CSiftScopeDimExt,
+) -> *const ScopeMonthWindowC {
     if ext.is_null() {
         ptr::null()
     } else {
-        unsafe { (*ext.cast::<CSiftScopeDimExt>()).w_cur }
+        unsafe { (*ext).w_cur }
     }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_pg_scope_ext_lookup_ptr(ext: *const c_void) -> *const c_void {
+pub(crate) unsafe fn r3_pg_scope_ext_lookup_ptr(ext: *const CSiftScopeDimExt) -> *const c_void {
     if ext.is_null() {
         ptr::null()
     } else {
-        unsafe { (*ext.cast::<CSiftScopeDimExt>()).lookup.cast_const() }
+        unsafe { (*ext).lookup.cast_const() }
     }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_pg_scope_bucket_ok(sp: *const c_void, grain: u32, bucket: i32) -> bool {
+pub(crate) unsafe fn r3_pg_scope_bucket_ok(sp: *const CScopeSpec, grain: u32, bucket: i32) -> bool {
     let mut eb = SiftErrBuf::uninit_header();
-    unsafe { bucket_ok(&*sp.cast::<CScopeSpec>(), grain, bucket, eb.as_mut_ptr()) }.unwrap_or(false)
+    unsafe { bucket_ok(&*sp, grain, bucket, eb.as_mut_ptr()) }.unwrap_or(false)
 }
 
 #[inline]
@@ -164,20 +166,14 @@ pub(crate) unsafe fn r3_pg_scope_date_utc_safe(grain: u32, bucket: i32) -> bool 
     unsafe { date_utc_bucket_safe(grain, bucket, eb.as_mut_ptr()) }.unwrap_or(false)
 }
 
-#[inline]
-pub(crate) unsafe fn r3_pg_scope_flat_need(q: *const c_void) -> bool {
-    unsafe { flat_need(q) }
-}
+pub(crate) use super::abi::flat_need as r3_pg_scope_flat_need;
 
 #[inline]
 pub(crate) unsafe fn r3_pg_scope_flatten_leaves(cube: *mut SiftScopeCubeAccC) {
     unsafe { scube_flatten_leaves(cube) };
 }
 
-#[inline]
-pub(crate) unsafe fn r3_pg_scope_scube_none() -> *const SiftScopeCubeAccC {
-    scube_none()
-}
+pub(crate) use super::pg_leaf::scube_none as r3_pg_scope_scube_none;
 
 pub(crate) unsafe fn r3_pg_scope_scratch_enter(
     name: *const c_char,
@@ -351,7 +347,7 @@ pub(crate) unsafe fn r3_pg_merge_sort_put(
     let mut got = false;
     unsafe {
         f2s_pg_merge_sort_io(
-            ptr,
+            ptr.cast(),
             true,
             has_key,
             &mut key,
@@ -396,7 +392,15 @@ pub(crate) unsafe fn r3_pg_merge_sort_next(
 ) -> SiftStatus {
     unsafe {
         f2s_pg_merge_sort_io(
-            ptr, false, has_key, key_out, mo_out, pay_out, pay_len, got_out, err,
+            ptr.cast(),
+            false,
+            has_key,
+            key_out,
+            mo_out,
+            pay_out,
+            pay_len,
+            got_out,
+            err,
         )
     }
 }
@@ -487,11 +491,11 @@ pub(crate) unsafe fn r3_pg_merge_emit_cb(
 // ---- `scope_run_ext` & `scope_read` & `scope_map_*` replacements ----
 
 pub(crate) unsafe fn r3_pg_scope_pk_table_view(
-    ext_p: *const c_void,
+    ext_p: *const CSiftScopeDimExt,
     j: i32,
     out: *mut R3PkTableView,
 ) {
-    let je = unsafe { &*(*ext_p.cast::<CSiftScopeDimExt>()).joins.add(j as usize) };
+    let je = unsafe { &*(*ext_p).joins.add(j as usize) };
     unsafe {
         *out = R3PkTableView {
             n_out: je.n_out,
@@ -505,19 +509,19 @@ pub(crate) unsafe fn r3_pg_scope_pk_table_view(
 }
 
 pub(crate) unsafe fn r3_pg_scope_dim_group_meta(
-    sp_p: *const c_void,
+    sp_p: *const CScopeSpec,
     sc_p: *const c_void,
-    ext_p: *const c_void,
+    ext_p: *const CSiftScopeDimExt,
     s: i32,
     out: *mut R3DimGroupMeta,
 ) {
-    let sp = unsafe { &*sp_p.cast::<CScopeSpec>() };
+    let sp = unsafe { &*sp_p };
     let dg = unsafe { &*sp.dim_groups.add(s as usize) };
     let sv = unsafe { scope_view(sc_p) };
     let is_dict = unsafe { (*sv.meta).dim_desc[dg.dim as usize].kind } == 1;
     let left_join = dg.join >= 0 && unsafe { (*sp.dim_joins.add(dg.join as usize)).left };
     let (null_val, null_isnull) = if !ext_p.is_null() {
-        let ex = unsafe { &*ext_p.cast::<CSiftScopeDimExt>() };
+        let ex = unsafe { &*ext_p };
         if !ex.groups.is_null() {
             let g = unsafe { &*ex.groups.add(s as usize) };
             (g.null_val, g.null_isnull)
@@ -543,7 +547,7 @@ pub(crate) unsafe fn r3_pg_scope_dim_group_meta(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn r3_pg_scope_eval_derived_dim(
     sc: *const c_void,
-    ext: *const c_void,
+    ext: *const CSiftScopeDimExt,
     slot: i32,
     keys: *const i64,
     dim_slot: *const i32,
@@ -555,17 +559,7 @@ pub(crate) unsafe fn r3_pg_scope_eval_derived_dim(
     let mut ds = [-1i32; SIFT_SCOPE_DIMS_CAP];
     ds.copy_from_slice(unsafe { slice::from_raw_parts(dim_slot, SIFT_SCOPE_DIMS_CAP) });
     let mut inex = unsafe { *inexact };
-    let r = unsafe {
-        eval_derived_dim(
-            sc,
-            &*ext.cast::<CSiftScopeDimExt>(),
-            slot as usize,
-            keys,
-            &ds,
-            &mut inex,
-            err,
-        )
-    };
+    let r = unsafe { eval_derived_dim(sc, &*ext, slot as usize, keys, &ds, &mut inex, err) };
     unsafe { *inexact |= inex };
     match r {
         Ok((v, n)) => {
@@ -580,7 +574,7 @@ pub(crate) unsafe fn r3_pg_scope_eval_derived_dim(
 }
 
 pub(crate) unsafe fn r3_pg_scope_dim_group_datum(
-    sp_p: *const c_void,
+    sp_p: *const CScopeSpec,
     sc: *const c_void,
     s: i32,
     gkey: i64,
@@ -588,7 +582,7 @@ pub(crate) unsafe fn r3_pg_scope_dim_group_datum(
     n: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let dg = unsafe { &*(*sp_p.cast::<CScopeSpec>()).dim_groups.add(s as usize) };
+    let dg = unsafe { &*(*sp_p).dim_groups.add(s as usize) };
     match unsafe { dim_input_datum(sc, dg.dim, dg.r#type, gkey, err) } {
         Ok((dv, dn)) => {
             unsafe {
@@ -602,13 +596,13 @@ pub(crate) unsafe fn r3_pg_scope_dim_group_datum(
 }
 
 pub(crate) unsafe fn r3_pg_scope_ext_group_hash(
-    ext: *const c_void,
+    ext: *const CSiftScopeDimExt,
     s: i32,
     val: Datum,
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let g = unsafe { &*(*ext.cast::<CSiftScopeDimExt>()).groups.add(s as usize) };
+    let g = unsafe { &*(*ext).groups.add(s as usize) };
     match unsafe { hash1_coll(g.hash, g.coll, val, err) } {
         Ok(h) => {
             unsafe { *out = h };
@@ -619,14 +613,14 @@ pub(crate) unsafe fn r3_pg_scope_ext_group_hash(
 }
 
 pub(crate) unsafe fn r3_pg_scope_ext_group_eq(
-    ext: *const c_void,
+    ext: *const CSiftScopeDimExt,
     s: i32,
     a: Datum,
     b: Datum,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let g = unsafe { &*(*ext.cast::<CSiftScopeDimExt>()).groups.add(s as usize) };
+    let g = unsafe { &*(*ext).groups.add(s as usize) };
     match unsafe { eq2_coll(g.eq, g.coll, a, b, err) } {
         Ok(eq) => {
             unsafe { *out = eq };
@@ -638,9 +632,9 @@ pub(crate) unsafe fn r3_pg_scope_ext_group_eq(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn r3_pg_scope_emit_row_ext(
-    sp_p: *const c_void,
+    sp_p: *const CScopeSpec,
     sc: *const c_void,
-    ext_p: *const c_void,
+    ext_p: *const CSiftScopeDimExt,
     shape: SiftScopeShapeC,
     key: Datum,
     bucket: i32,
@@ -654,8 +648,8 @@ pub(crate) unsafe fn r3_pg_scope_emit_row_ext(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sp = unsafe { &*sp_p.cast::<CScopeSpec>() };
-    let ext = unsafe { ext_p.cast::<CSiftScopeDimExt>().as_ref() };
+    let sp = unsafe { &*sp_p };
+    let ext = unsafe { ext_p.as_ref() };
     let ov_sl = unsafe { crate::guard::opt_slice(ov, sp.ngroup_dims.max(0) as usize) };
     let on_sl = unsafe { crate::guard::opt_slice(on, sp.ngroup_dims.max(0) as usize) };
     let aggs_sl = unsafe { crate::guard::opt_slice(aggs, sp.naggs.max(0) as usize) };
@@ -672,11 +666,11 @@ pub(crate) unsafe fn r3_pg_scope_emit_row_ext(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn r3_pg_scope_read_non_month_grain(
     sc: *mut c_void,
-    sp_p: *const c_void,
+    sp_p: *const CScopeSpec,
     grain: u32,
     root: *const c_void,
     key: i64,
-    q: *const c_void,
+    q: *const CSiftScopeQueryNeeds,
     w: *const ScopeMonthWindowC,
     _add_row_fn: *const c_void,
     add_arg: *mut c_void,
@@ -691,11 +685,11 @@ pub(crate) unsafe fn r3_pg_scope_read_non_month_grain(
     let res = unsafe {
         read_non_month_grain(
             sc,
-            &*sp_p.cast::<CScopeSpec>(),
+            &*sp_p,
             grain,
             root.cast(),
             key,
-            *q.cast::<CSiftScopeQueryNeeds>(),
+            *q,
             &*w,
             &mut inex,
             &mut cb,
@@ -718,7 +712,7 @@ pub(crate) unsafe fn r3_pg_scope_key_months(
     sc: *mut c_void,
     root: *const c_void,
     key: i64,
-    q: *const c_void,
+    q: *const CSiftScopeQueryNeeds,
     w: *const ScopeMonthWindowC,
     m_out: *mut *mut i32,
     nm_out: *mut u32,
@@ -726,17 +720,7 @@ pub(crate) unsafe fn r3_pg_scope_key_months(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut inex = unsafe { *inexact };
-    let res = unsafe {
-        key_months(
-            sc,
-            root.cast(),
-            key,
-            &*q.cast::<CSiftScopeQueryNeeds>(),
-            w.as_ref(),
-            &mut inex,
-            err,
-        )
-    };
+    let res = unsafe { key_months(sc, root.cast(), key, &*q, w.as_ref(), &mut inex, err) };
     unsafe { *inexact |= inex };
     match res {
         Ok(ms) => {

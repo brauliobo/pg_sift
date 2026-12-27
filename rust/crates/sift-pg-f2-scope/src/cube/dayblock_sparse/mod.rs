@@ -361,10 +361,7 @@ pub(crate) unsafe fn sparse_read_day_inner(
     if want {
         let ts = dstart + (toff as i64);
         // SAFETY: initializes `cube_out`.
-        let st = unsafe { scube_init_inner(cube_out, *sh, err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(unsafe { scube_init_inner(cube_out, *sh, err) })?;
         // SAFETY: `cube_out` is initialized.
         let cr = unsafe { &mut *cube_out };
         cr.row_count = 1;

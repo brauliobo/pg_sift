@@ -752,7 +752,7 @@ unsafe fn build_end_emit(
                 pfree(l2.data.cast::<c_void>());
             } else {
                 sift_scpool_close(v.end_time_block);
-                sift_f2a_bld_zero_time_runs(b);
+                sift_f2a_bld_zero_time_runs(b.cast());
             }
             if has_time {
                 sift_syear_free(l2_years);

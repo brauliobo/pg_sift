@@ -2,14 +2,14 @@ use super::*;
 
 pub(crate) unsafe fn sift_host_derived_plan_has_col_delta(
     ops: *const c_void,
-    plan: *const c_void,
+    plan: *const CPlanSnapshot,
     nparts_out: *mut c_int,
     cd_parts_out: *mut *mut u32,
     ncd_out: *mut c_int,
 ) -> bool {
     // SAFETY: inspects `CPlanSnapshot.tails`.
     unsafe {
-        let pl = plan.cast::<CPlanSnapshot>();
+        let pl = plan;
         *nparts_out = (*pl).npartitions;
         *cd_parts_out = ptr::null_mut();
         *ncd_out = 0;
@@ -55,7 +55,7 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
         let mut spec: *const c_void = ptr::null();
         let mut bloom = 0u64;
         if o.col_delta_bloom.is_some() || (o.kind == SIFT_AM_PREAGG && sync_stamps) {
-            spec = sift_host_derived_ops_prepare(ops, heap, index, base);
+            spec = sift_host_derived_ops_prepare(ops.cast(), heap, index, base);
             if spec.is_null() {
                 return false;
             }
@@ -80,7 +80,7 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
                     sift_test_derived_l1_parts_walked += 1;
                 }
                 count += 1;
-                if !unchanged.is_null() && sift_u64set_has(unchanged, (*part).part_gen) {
+                if !unchanged.is_null() && sift_u64set_has(unchanged.cast(), (*part).part_gen) {
                     continue;
                 }
                 let old = sift_derived_record(ledger, (*part).part_gen);
@@ -89,7 +89,7 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
                 }
                 let src = sift_derived_source_part(
                     base_rel,
-                    plan,
+                    plan.cast(),
                     i,
                     part.cast(),
                     bloom,
@@ -143,10 +143,10 @@ pub(crate) unsafe fn sift_host_derived_plan_hydrate(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_host_derived_scope_snapshot_end(build: *mut c_void) {
+pub(crate) unsafe fn sift_host_derived_scope_snapshot_end(build: *mut SiftDerivedBuildPrefix) {
     // SAFETY: ends `build.mem` if present.
     unsafe {
-        let m = (*build.cast::<SiftDerivedBuildPrefix>()).mem;
+        let m = (*build).mem;
         if !m.is_null() {
             sift_mem_end(m.cast());
         }
@@ -180,11 +180,11 @@ pub(crate) unsafe fn sift_host_derived_scope_pre_publish(
 pub(crate) unsafe fn sift_host_derived_scope_post_publish(
     index: *mut c_void,
     superseded: *const SiftPartDesc,
-    build: *const c_void,
+    build: *const SiftDerivedBuildPrefix,
 ) {
     // SAFETY: direct call.
     unsafe {
-        let rec = (*build.cast::<SiftDerivedBuildPrefix>()).ledger.records;
+        let rec = (*build).ledger.records;
         sift_scope_am_release_superseded(index, superseded, &(*rec).part);
     }
 }
@@ -192,11 +192,11 @@ pub(crate) unsafe fn sift_host_derived_scope_post_publish(
 #[inline]
 pub(crate) unsafe fn sift_host_derived_scope_needs_repack(
     index: *mut c_void,
-    build: *const c_void,
+    build: *const SiftDerivedBuildPrefix,
 ) -> bool {
     // SAFETY: direct call.
     unsafe {
-        let rec = (*build.cast::<SiftDerivedBuildPrefix>()).ledger.records;
+        let rec = (*build).ledger.records;
         sift_scope_cow_needs_repack(index, &(*rec).part)
     }
 }

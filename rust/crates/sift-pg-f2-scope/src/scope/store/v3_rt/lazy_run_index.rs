@@ -2,7 +2,7 @@
 //! diff, and refresh_parts runtime orchestration (replaces part 1 of
 //! `src/host_pg/f2_scope_pg_v3.c`).
 
-use super::super::pg_host::sift_pg_phase_visit_v3;
+use crate::scope::store::Phase;
 use core::ffi::c_void;
 use core::{ptr, slice};
 
@@ -29,16 +29,16 @@ use super::*;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_v3_attach_lazy_run(
-    p_ptr: *mut c_void,
+    p_ptr: *mut CScopeParts,
     old: *const c_void,
-    mr_ptr: *const c_void,
+    mr_ptr: *const CManifestRead,
     md: *mut bool,
     lr: u64,
     scap: i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &mut *p_ptr.cast::<CScopeParts>() };
-    let mr = unsafe { &*mr_ptr.cast::<CManifestRead>() };
+    let p = unsafe { &mut *p_ptr };
+    let mr = unsafe { &*mr_ptr };
     p.lazy_v3 = true;
     p.lazy_old = old;
     p.lazy_extra_rows = lr;
@@ -57,10 +57,9 @@ pub(crate) unsafe fn sift_f2b_hook_v3_attach_lazy_run(
     for i in 0..p.n.max(0) {
         unsafe { *p.slot_order.add(i as usize) = i };
     }
-    let rs = unsafe { sift_pg_gen_map_init(&mut p.part_id_map, (mr.n.max(1)) as u32, err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    crate::try_status!(unsafe {
+        sift_pg_gen_map_init(&mut p.part_id_map, (mr.n.max(1)) as u32, err)
+    });
     for k in 0..mr.n.max(0) as usize {
         let pid = unsafe { (*mr.entries.add(k)).part_id };
         unsafe { sift_pg_gen_map_put(&mut p.part_id_map, pid + 1, k as u32) };
@@ -124,10 +123,9 @@ pub(super) unsafe fn refresh_parts_in_cx(
     };
     let scap = (mr_parts + old.hdr.nparts + nadded) as i32;
     let mut p_ptr: *mut c_void = ptr::null_mut();
-    let rs = unsafe { sift_pg_scan_parts_new(rel, st, h, cfg, sn, pm, scap, &mut p_ptr, err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    crate::try_status!(unsafe {
+        sift_pg_scan_parts_new(rel, st, h, cfg, sn, pm, scap, &mut p_ptr, err)
+    });
     let iv3 = is_native_v3(old);
     let mut named = CGenMap {
         gen_arr: ptr::null_mut(),
@@ -153,10 +151,10 @@ pub(super) unsafe fn refresh_parts_in_cx(
         }
         let allow_lazy =
             diff_ptr.is_null() || unsafe { !(*diff_ptr).partial && !(*diff_ptr).no_v3_skip };
-        let rs = unsafe {
+        crate::try_status!(unsafe {
             sift_f2b_hook_v3_runs_build_run(
-                old_ptr,
-                mr_ptr,
+                old_ptr.cast(),
+                mr_ptr.cast(),
                 if fp.is_empty() {
                     ptr::null()
                 } else {
@@ -171,15 +169,9 @@ pub(super) unsafe fn refresh_parts_in_cx(
                 &mut zp,
                 err,
             )
-        };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
+        });
     } else {
-        let rs = unsafe { sift_pg_meta_map(old_ptr, &mut named, err) };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
+        crate::try_status!(unsafe { sift_pg_meta_map(old_ptr, &mut named, err) });
     }
     let has_add = nadded > 0;
     let mut abase: Vec<u64> = Vec::new();
@@ -195,10 +187,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
         let mut nxt = old.hdr.total_granules;
         abase.resize(nadded as usize, 0);
         anext.resize(nadded as usize, u32::MAX);
-        let rs = unsafe { sift_pg_gen_map_init(&mut ahead, nadded.max(1), err) };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
+        crate::try_status!(unsafe { sift_pg_gen_map_init(&mut ahead, nadded.max(1), err) });
         for i in 0..(nadded as usize) {
             let np = unsafe { *df.added.cast::<CScopeNewPart>().add(i) };
             if nxt > u64::from(u32::MAX) - u64::from(np.ngranules) {
@@ -224,7 +213,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
             unsafe { sift_pg_gen_map_put(&mut ahead, pg, i as u32) };
         }
     }
-    unsafe { sift_pg_phase_visit_v3(2) };
+    Phase::RefreshParts.visit();
     let nm_map: *const CGenMap = if iv3 {
         &raw const v3i.head
     } else {
@@ -237,11 +226,8 @@ pub(super) unsafe fn refresh_parts_in_cx(
         let e = unsafe { &*mr.entries.add(k) };
         let mut pts: *mut CSiftPartDesc = ptr::null_mut();
         let mut np = 0i32;
-        let rs = unsafe { sift_pg_manifest_read_parts(rel, e, &mut pts, &mut np, err) };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
-        unsafe { sift_pg_phase_visit_v3(3) };
+        crate::try_status!(unsafe { sift_pg_manifest_read_parts(rel, e, &mut pts, &mut np, err) });
+        Phase::RefreshManifestPart.visit();
         for j in 0..np.max(0) as usize {
             let pd = unsafe { &*pts.add(j) };
             let at_wm = (old.hdr.flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2;
@@ -249,7 +235,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
                 continue;
             }
             let (mut ng, mut nr) = (0u32, 0u64);
-            let rs = unsafe {
+            crate::try_status!(unsafe {
                 sift_f2b_hook_part_shape_run(
                     rel,
                     (pd as *const CSiftPartDesc).cast(),
@@ -258,22 +244,19 @@ pub(super) unsafe fn refresh_parts_in_cx(
                     &mut nr,
                     err,
                 )
-            };
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            });
             if ng == 0 {
                 continue;
             }
             let mut at = 0u32;
             if unsafe { sift_pg_gen_map_find(nm_map.cast(), pd.part_gen, &mut at) } {
                 if iv3 {
-                    unsafe { sift_pg_phase_visit_v3(4) };
+                    Phase::AddV3Slots.visit();
                     let mut r = at;
                     while r != u32::MAX {
                         let rn = unsafe { *v3i.runs.add(r as usize) };
                         let mut sl_ptr: *mut c_void = ptr::null_mut();
-                        let rs = unsafe {
+                        crate::try_status!(unsafe {
                             sift_pg_scan_parts_add(
                                 p_ptr,
                                 pd,
@@ -283,21 +266,17 @@ pub(super) unsafe fn refresh_parts_in_cx(
                                 &mut sl_ptr,
                                 err,
                             )
-                        };
-                        if rs != SiftStatus::Ok {
-                            return rs;
-                        }
+                        });
                         unsafe { (*sl_ptr.cast::<CScopeSlot>()).phys_first = rn.physical_first };
                         r = unsafe { *v3i.next.add(r as usize) };
                     }
                 } else {
                     let mut pe: SiftScopePartMapEntryC = unsafe { core::mem::zeroed() };
-                    let rs = unsafe { sift_f2a_scope_part_at(old_ptr, at, &mut pe, err) };
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    crate::try_status!(unsafe {
+                        sift_f2a_scope_part_at(old_ptr, at, &mut pe, err)
+                    });
                     let mut sl_ptr: *mut c_void = ptr::null_mut();
-                    let rs = unsafe {
+                    crate::try_status!(unsafe {
                         sift_pg_scan_parts_add(
                             p_ptr,
                             pd,
@@ -307,10 +286,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
                             &mut sl_ptr,
                             err,
                         )
-                    };
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    });
                 }
             }
             if has_add
@@ -321,7 +297,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
                 while i != u32::MAX {
                     let ad = unsafe { *df.added.cast::<CScopeNewPart>().add(i as usize) };
                     let mut sl_ptr: *mut c_void = ptr::null_mut();
-                    let rs = unsafe {
+                    crate::try_status!(unsafe {
                         sift_pg_scan_parts_add(
                             p_ptr,
                             pd,
@@ -331,10 +307,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
                             &mut sl_ptr,
                             err,
                         )
-                    };
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    });
                     unsafe { (*sl_ptr.cast::<CScopeSlot>()).phys_first = ad.phys_first };
                     i = anext[i as usize];
                 }
@@ -350,8 +323,17 @@ pub(super) unsafe fn refresh_parts_in_cx(
         sl.sort_by_key(|s| s.base);
     }
     if zp > 0 {
-        let rs =
-            unsafe { sift_f2b_hook_v3_attach_lazy_run(p_ptr, old_ptr, mr_ptr, md, lr, scap, err) };
+        let rs = unsafe {
+            sift_f2b_hook_v3_attach_lazy_run(
+                p_ptr.cast(),
+                old_ptr,
+                mr_ptr.cast(),
+                md,
+                lr,
+                scap,
+                err,
+            )
+        };
         if rs != SiftStatus::Ok {
             return rs;
         }

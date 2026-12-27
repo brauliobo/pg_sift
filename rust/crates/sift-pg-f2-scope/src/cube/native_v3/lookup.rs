@@ -145,7 +145,9 @@ pub unsafe fn sift_rs_f2a_v3_copy_parts(
             });
             let obytes = u64::from(info.nparts) * 8;
             // SAFETY: `info.part_owner` is valid.
-            if !owners.is_null() && unsafe { sift_f2a_section_len(info.part_owner) } == obytes {
+            if !owners.is_null()
+                && unsafe { sift_f2a_section_len(info.part_owner.cast()) } == obytes
+            {
                 // SAFETY: reads owner ids.
                 crate::try_status!(unsafe {
                     sift_f2a_bytes_read(info.part_owner, 0, obytes, owners.cast::<c_void>(), err)
@@ -225,7 +227,7 @@ unsafe fn v3_part_dir_find_at_inner(
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
         // SAFETY: reads partition entry `mid`.
-        let st = unsafe {
+        crate::check_status(unsafe {
             sift_f2a_bytes_read(
                 info.part_dir,
                 info.root_v3.directory_off + mid * p_sz,
@@ -233,10 +235,7 @@ unsafe fn v3_part_dir_find_at_inner(
                 ptr::from_mut(out).cast::<c_void>(),
                 err,
             )
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
         match out.partition_id.cmp(&partition_id) {
             Ordering::Equal => {
                 if !pidx_out.is_null() {
@@ -532,7 +531,7 @@ pub unsafe fn sift_rs_f2a_v3_unreachable_bytes(
     let info = unsafe { query_v3_info(m) };
     if info.is_v3 {
         // SAFETY: `info.part_cubes` is valid.
-        let cubes_len = unsafe { sift_f2a_section_len(info.part_cubes) };
+        let cubes_len = unsafe { sift_f2a_section_len(info.part_cubes.cast()) };
         let mut hdr = ScopeKeyPartRouteHdrC::default();
         // SAFETY: reads route header.
         let ok = match unsafe { v3_route_read_hdr_inner(m, &mut hdr, err) } {

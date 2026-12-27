@@ -90,7 +90,7 @@ unsafe fn sbld_l1_info(b: *mut c_void) -> SbldL1Info {
     // SAFETY: reads `SiftScopeBuild` L1 fields.
     unsafe {
         sift_f2a_sbld_l1_info(
-            b,
+            b.cast(),
             shape,
             time_leaf,
             l1_meas_only,
@@ -236,7 +236,7 @@ pub unsafe fn sift_rs_f2a_sbld_encode_l1_node(
     nr.part_id = kr.open_part_id;
     nr.part_gen = kr.open_part_gen;
     // SAFETY: bumps `b->stats.l1_flushes`.
-    unsafe { sift_f2a_sbld_bump_l1_flushes(b) };
+    unsafe { sift_f2a_sbld_bump_l1_flushes(b.cast()) };
     kr.member_total += u64::from(nr.d.member_count);
     SiftStatus::Ok
 }
@@ -444,7 +444,7 @@ pub unsafe fn sift_rs_f2a_sbld_flush_l1(
         return st;
     }
     // SAFETY: appends encoded block to `l1pool`.
-    n.block_off = unsafe { sift_f2a_scpool_len(l1pool) };
+    n.block_off = unsafe { sift_f2a_scpool_len(l1pool.cast()) };
     // SAFETY: appends bytes to `l1pool`.
     let st =
         unsafe { sift_f2a_scpool_append(l1pool, blk.data.cast::<c_void>(), blk.len as u64, err) };
@@ -453,5 +453,5 @@ pub unsafe fn sift_rs_f2a_sbld_flush_l1(
     crate::try_status!(st);
     let _ = size_of::<NodeRecC>();
     // SAFETY: appends `n` to `b->nodes`.
-    unsafe { sift_f2a_sbld_append_node(b, &n, err) }
+    unsafe { sift_f2a_sbld_append_node(b.cast(), &n, err) }
 }

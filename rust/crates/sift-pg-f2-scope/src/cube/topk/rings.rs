@@ -204,18 +204,16 @@ unsafe fn read_key_refs(
 ) -> Result<Vec<SiftScopeGranRefC>, SiftStatus> {
     let mut nrefs = 0u32;
     // SAFETY: counts key refs.
-    let st = unsafe { sift_f2a_scope_key_refs(m, r, ptr::null_mut(), &mut nrefs, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe {
+        sift_f2a_scope_key_refs(m, r, ptr::null_mut(), &mut nrefs, err)
+    })?;
     let mut refs = vec![SiftScopeGranRefC::default(); nrefs as usize];
     let mut got = 0u32;
     if nrefs > 0 {
         // SAFETY: reads key refs.
-        let st = unsafe { sift_f2a_scope_key_refs(m, r, refs.as_mut_ptr(), &mut got, err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(unsafe {
+            sift_f2a_scope_key_refs(m, r, refs.as_mut_ptr(), &mut got, err)
+        })?;
     }
     Ok(refs)
 }
@@ -295,7 +293,7 @@ unsafe fn ring_granules(
         let mut zmax = 0i64;
         let mut ok = false;
         // SAFETY: queries granule ring zone.
-        let st = unsafe {
+        crate::check_status(unsafe {
             sift_f2a_ent_ring_zone(
                 e,
                 gr.global_granule_idx,
@@ -305,10 +303,7 @@ unsafe fn ring_granules(
                 &mut ok,
                 err,
             )
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
         if !ok || zmax < lo || zmin > hi || bound.is_some_and(|b| zmin > b.time) {
             continue;
         }
@@ -397,16 +392,15 @@ unsafe fn latest_ring_raw(
         let mut slot = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
         let mut k = 0u32;
         // SAFETY: reads ring entries.
-        let st = unsafe { scope_topk_get_ring_inner(m, r, ring, slot.as_mut_ptr(), &mut k, err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(unsafe {
+            scope_topk_get_ring_inner(m, r, ring, slot.as_mut_ptr(), &mut k, err)
+        })?;
         // SAFETY: checks `e->meta_excl_covered`.
         let excl_cov = unsafe { sift_f2a_ent_meta_excl_covered(e) };
         let mut excl_mask = 0u64;
         if excl_cov {
             // SAFETY: reads ring exclusion mask.
-            let st = unsafe {
+            crate::check_status(unsafe {
                 sift_rs_f2a_scope_ring_excl_mask(
                     m,
                     ptr::from_ref(r).cast::<c_void>(),
@@ -414,10 +408,7 @@ unsafe fn latest_ring_raw(
                     &mut excl_mask,
                     err,
                 )
-            };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            })?;
         }
         // SAFETY: checks partial flag.
         let partial = unsafe { sift_scope_ring_partial(r, ring) };
@@ -431,10 +422,9 @@ unsafe fn latest_ring_raw(
             let row = slot[idx as usize];
             let mut is_live = false;
             // SAFETY: checks liveness.
-            let st = unsafe { sift_f2a_ent_live(e, row.gidx, row.row_ord, &mut is_live, err) };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            crate::check_status(unsafe {
+                sift_f2a_ent_live(e, row.gidx, row.row_ord, &mut is_live, err)
+            })?;
             if is_live {
                 // SAFETY: `set_n < n`.
                 unsafe { *out.add(set_n) = row };
@@ -454,7 +444,7 @@ unsafe fn latest_ring_raw(
         let rest_sl = unsafe { slice::from_raw_parts_mut(out.add(set_n), rem) };
         let mut rest = NewestSet { e: rest_sl, n: 0 };
         let b_opt = if bounded { Some(&last) } else { None };
-        let st = if ring == 0 {
+        crate::check_status(if ring == 0 {
             // SAFETY: checks monthmap granule count.
             let ng = unsafe { monthmap_ngranules_inner(m, r, err)? };
             if ng > 0 {
@@ -466,10 +456,7 @@ unsafe fn latest_ring_raw(
         } else {
             // SAFETY: walks extra ring granules.
             unsafe { ring_walk(m, r, ring, e, b_opt, &mut rest, err) }
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
         set_n += rest.n;
     }
     Ok(set_n as u32)
@@ -705,7 +692,7 @@ pub(crate) unsafe fn sift_scope_rings_pick(
     let mut member_leaf = 0i16;
     let mut time_leaf = 0i16;
     // SAFETY: reads `member_leaf` and `time_leaf` from `spec`.
-    unsafe { sift_f2a_spec_rings_info(spec, &mut member_leaf, &mut time_leaf) };
+    unsafe { sift_f2a_spec_rings_info(spec.cast(), &mut member_leaf, &mut time_leaf) };
     let mut ok: Vec<SiftScopeRingCandC> = Vec::with_capacity(ncand as usize);
     for i in 0..ncand {
         // SAFETY: `i < ncand`.
@@ -740,6 +727,6 @@ pub(crate) unsafe fn sift_scope_rings_pick(
         }
     }
     // SAFETY: updates `spec->extra_leaf` and `spec->ntopk_rings`.
-    unsafe { sift_f2a_spec_rings_set(spec, rings as u8, extra.as_ptr()) };
+    unsafe { sift_f2a_spec_rings_set(spec.cast(), rings as u8, extra.as_ptr()) };
     rings
 }

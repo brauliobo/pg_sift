@@ -5,9 +5,9 @@
 
 pub(crate) use super::pg_host::{
     sift_pg_dsa_get_addr, sift_pg_fsm_note_orphans, sift_pg_horizon_vac_begin,
-    sift_pg_mcxt_create_exact, sift_pg_part_move_tail, sift_pg_part_open_desc,
-    sift_pg_part_read_sec, sift_pg_plan_cache_get, sift_pg_rel_is_index, sift_pg_rel_locator,
-    sift_pg_rel_oid, sift_pg_scope_njournals, sift_pg_scope_spec_at, sift_pg_snap_unregister,
+    sift_pg_mcxt_create_exact, sift_pg_part_open_desc, sift_pg_part_read_sec,
+    sift_pg_plan_cache_get, sift_pg_rel_is_index, sift_pg_rel_locator, sift_pg_rel_oid,
+    sift_pg_scope_njournals, sift_pg_scope_spec_at, sift_pg_snap_unregister,
     sift_pg_temp_file_limit, sift_pg_uncommitted_track_part_guard, sift_pg_w4_scope_am_options,
     sift_pg_w4_table_close_nolock, sift_pg_w6a_bridge_cv_cancel, sift_pg_w6a_col_meta_ro_compat,
     sift_pg_w6a_derived_identity, sift_pg_w6a_derived_ledger_read,
@@ -28,14 +28,14 @@ pub(crate) use super::pg_host::{
     sift_pg_w6b_max_par_maint_workers, sift_pg_w6b_mcxt_set_parent, sift_pg_w6b_note_stat,
     sift_pg_w6b_opt_stream_v2_allowed, sift_pg_w6b_pace_pay, sift_pg_w6b_par_barrier_event,
     sift_pg_w6b_par_enter, sift_pg_w6b_par_launch, sift_pg_w6b_par_setup,
-    sift_pg_w6b_par_worker_num, sift_pg_w6b_par_worker_reg_exit, sift_pg_w6b_phase_visit,
-    sift_pg_w6b_pool_detach_register, sift_pg_w6b_progress_incr_part_done,
-    sift_pg_w6b_progress_par_incr_part, sift_pg_w6b_progress_set_parts_total,
-    sift_pg_w6b_rel_uses_local_bufs, sift_pg_w6b_repalloc_huge, sift_pg_w6b_scan_progress,
-    sift_pg_w6b_scope_keystores, sift_pg_w6b_settled_manifest, sift_pg_w6b_sfs_attach,
-    sift_pg_w6b_sfs_init, sift_pg_w6b_table_open_fact_nowait, sift_pg_w6b_tbl_flush_and_fold,
-    sift_pg_w6b_top_xact_mcxt, sift_pg_w6b_transform_repoint, sift_pg_w6b_try_settled_manifest,
-    sift_pg_w6b_tx_snapshot, sift_pg_w6b_unreg_snap_owner, sift_pg_w6b_vacuum_delay_point,
+    sift_pg_w6b_par_worker_num, sift_pg_w6b_par_worker_reg_exit, sift_pg_w6b_pool_detach_register,
+    sift_pg_w6b_progress_incr_part_done, sift_pg_w6b_progress_par_incr_part,
+    sift_pg_w6b_progress_set_parts_total, sift_pg_w6b_rel_uses_local_bufs,
+    sift_pg_w6b_repalloc_huge, sift_pg_w6b_scan_progress, sift_pg_w6b_scope_keystores,
+    sift_pg_w6b_settled_manifest, sift_pg_w6b_sfs_attach, sift_pg_w6b_sfs_init,
+    sift_pg_w6b_table_open_fact_nowait, sift_pg_w6b_tbl_flush_and_fold, sift_pg_w6b_top_xact_mcxt,
+    sift_pg_w6b_transform_repoint, sift_pg_w6b_try_settled_manifest, sift_pg_w6b_tx_snapshot,
+    sift_pg_w6b_unreg_snap_owner, sift_pg_w6b_vacuum_delay_point,
 };
 pub(crate) use crate::f2::preagg::pdl_pg::derived_am::sift_derived_refresh_mode;
 
@@ -46,9 +46,8 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::f2::cube::abi::{
     SiftScopeL2RootC, SiftScopeMemberSpanC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC,
     SiftScopeParMergePlanC, SiftScopePartMapEntryC, SiftScopePartSwapC, SiftScopeSectionC,
-    SiftScopeShapeC, SiftScopeWriteC, StringInfoDataC, sift_f2a_bytes_read,
-    sift_f2a_l2_month_dir_off, sift_f2a_scope_part_at, sift_f2a_scope_root_at,
-    sift_f2a_scope_write,
+    SiftScopeShapeC, SiftScopeWriteC, StringInfoDataC, sift_f2a_bytes_read, sift_f2a_scope_part_at,
+    sift_f2a_scope_root_at, sift_f2a_scope_write,
 };
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_free;
 use crate::host::sift_mem_budget_bytes;
@@ -71,9 +70,9 @@ use crate::host::sift_progress_in_build;
 use crate::shared::SiftPartDesc;
 use sift_pg_base::pg::frame::pg_rs_call;
 
-use super::pg_leaf::{sift_pg_derived_append, sift_pg_manifest_new_gen, sift_pg_stringinfo_init};
+use super::pg_leaf::{sift_pg_derived_append, sift_pg_stringinfo_init};
 use super::store_abi::{
-    CDerivedBuild, CDerivedLedger, CDerivedLinkHeader, CDerivedRecord, CMemTracker, CPartMove,
+    CDerivedBuild, CDerivedLedger, CDerivedLinkHeader, CDerivedRecord, CMemTracker,
     CScopeBuildSpec, CScopeStorageFull,
 };
 use core::sync::atomic::{AtomicU64, Ordering, fence};
@@ -301,12 +300,6 @@ pub(crate) unsafe fn scope_write(sw: *mut SiftScopeWriteC, data: *const c_void, 
     };
 }
 
-#[cfg_attr(not(feature = "testing"), allow(dead_code))]
-#[inline]
-pub(crate) unsafe fn scope_l2_month_dir_off(r: *const SiftScopeL2RootC) -> u64 {
-    unsafe { sift_f2a_l2_month_dir_off(r) }
-}
-
 #[inline]
 pub(crate) const fn scope_rebuild_cost(
     dirty_granules: u64,
@@ -469,15 +462,7 @@ pub(crate) unsafe fn sift_pg_w6a_derived_append(
     unsafe { sift_pg_derived_append(build.cast(), rec.cast(), err) }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_pg_w6b_manifest_new_gen(
-    rel: *mut c_void,
-    n: u64,
-    gen_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_pg_manifest_new_gen(rel, n, gen_out, err) }
-}
+pub(crate) use super::pg_leaf::sift_pg_manifest_new_gen as sift_pg_w6b_manifest_new_gen;
 
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_si_init_w6b(d: *mut StringInfoDataC) {
@@ -519,18 +504,7 @@ pub(crate) unsafe fn sift_pg_w6b_gate(gate_id: i32, err: *mut SiftErrBuf) -> Sif
     unsafe { super::store_structs::sift_pg_f2_gate(if gate_id == 0 { 5 } else { 6 }, err) }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_pg_w6b_part_move_tail(
-    rel: *mut c_void,
-    part: *const c_void,
-    cut: u32,
-    to: *const c_void,
-    nto: i32,
-    mv_out: *mut CPartMove,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_pg_part_move_tail(rel, part, cut, to, nto, mv_out, err) }
-}
+pub(crate) use super::pg_host::sift_pg_part_move_tail as sift_pg_w6b_part_move_tail;
 
 mod calls;
 pub(crate) use calls::*;

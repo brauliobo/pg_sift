@@ -160,8 +160,7 @@ pub unsafe fn sift_cache_cx_bytes(cx: *mut HostMemCtx) -> usize {
 pub use crate::host::sift_r3_uniq_cache_limit_bytes as sift_cache_limit_bytes;
 
 pub(crate) use super::delta_rt::{
-    sift_f2b_hook_gone_parts_key, sift_f2b_hook_scube_bytes, sift_f2b_hook_scube_copy,
-    sift_f2b_hook_scube_copy_in_cx,
+    sift_f2b_hook_gone_parts_key, sift_f2b_hook_scube_bytes, sift_f2b_hook_scube_copy_in_cx,
     sift_pg_cache_create_cx as sift_f2b_hook_cache_create_cx_in_current,
     sift_pg_probe_env as sift_f2b_hook_probe_env,
     sift_pg_probe_register_syscache as sift_f2b_hook_probe_register_syscache,
@@ -353,7 +352,9 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
         let mut part_gen = 0u64;
         let mut ng = 0u32;
         // SAFETY: reads slot fields cleanly.
-        unsafe { sift_f2b_hook_tid_slot_info(p, s, &mut locator, &mut part_gen, &mut ng) };
+        unsafe {
+            sift_f2b_hook_tid_slot_info(p.cast(), s.cast(), &mut locator, &mut part_gen, &mut ng)
+        };
 
         let mut tids: Vec<u64> = if n_in == 0 || tids_ptr.is_null() {
             Vec::new()

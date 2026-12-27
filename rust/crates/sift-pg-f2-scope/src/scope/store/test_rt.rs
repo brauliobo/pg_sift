@@ -17,7 +17,7 @@ use sift_abi::pg::USECS_PER_DAY;
 use crate::f2::cube::abi::{
     SiftScopeCubeAccC, SiftScopeGranRefC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthBucketC,
     SiftScopeMonthCellC, SiftScopeNeedMaskC, SiftScopeNewestC, SiftScopePairMapC,
-    SiftScopeQueryNeedsC, SiftScopeTopKDescC, StringInfoDataC,
+    SiftScopeQueryNeedsC, SiftScopeTopKDescC, StringInfoDataC, sift_f2a_l2_month_dir_off,
 };
 use crate::f2::cube::cube::{sift_scube_free, sift_scube_free_tables};
 use crate::f2::cube::dayblock::sift_scope_year_of;
@@ -53,8 +53,7 @@ use super::storage_api::{
 };
 use super::store_abi::{CScopeOptions, CScopeStorageFull, with_refreshes};
 use super::store_host::{
-    scope_bytes_read as sift_scope_bytes_read,
-    scope_l2_month_dir_off as sift_scope_l2_month_dir_off, scope_root_at as sift_scope_root_at,
+    scope_bytes_read as sift_scope_bytes_read, scope_root_at as sift_scope_root_at,
 };
 use super::store_structs::CManifestRead;
 use super::structs::{CScopeHandle, CScopeParts};
@@ -221,7 +220,7 @@ unsafe fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
             unsafe { *v3_months.add(i) }
         } else {
             let mut cell: SiftScopeMonthCellC = unsafe { core::mem::zeroed() };
-            let off = unsafe { sift_scope_l2_month_dir_off(r) }
+            let off = unsafe { sift_f2a_l2_month_dir_off(r) }
                 + (i * size_of::<SiftScopeMonthCellC>()) as u64;
             unsafe {
                 sift_scope_bytes_read(
@@ -300,10 +299,7 @@ unsafe fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
 }
 
 /// Rust core for `sift_test_f2_scope_digest`.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_test_digest(
-    m_ptr: *const SiftScopeMetaC,
-    hex_out: *mut c_char,
-) {
+pub(crate) unsafe fn sift_rs_f2b_test_digest(m_ptr: *const SiftScopeMetaC, hex_out: *mut c_char) {
     let m = unsafe { &*m_ptr };
     let mut d: StringInfoDataC = unsafe { core::mem::zeroed() };
     unsafe {
@@ -341,7 +337,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2b_test_digest(
 }
 
 /// Rust core for `sift_test_f2_scope_info` formatting.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_test_info_fmt(
+pub(crate) unsafe fn sift_rs_f2b_test_info_fmt(
     sc_ptr: *const CScopeHandle,
     out: *mut StringInfoDataC,
 ) {
@@ -401,7 +397,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2b_test_info_fmt(
 }
 
 /// Rust core for `sift_test_scope_storage` (returns false if an invariant fails with `err_out`).
-pub(crate) unsafe extern "C" fn sift_rs_f2b_test_storage(
+pub(crate) unsafe fn sift_rs_f2b_test_storage(
     storage_ptr: *const CScopeStorageFull,
     fact: *mut c_void,
     options_ptr: *const CScopeOptions,

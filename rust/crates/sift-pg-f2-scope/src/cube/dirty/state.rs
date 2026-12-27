@@ -317,7 +317,7 @@ pub(super) unsafe fn load_node_months(
         }
         let mut mc = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
         // SAFETY: decodes month cube.
-        let st = unsafe {
+        crate::check_status(unsafe {
             sift_rs_f2a_scube_read_bytes(
                 blk.add((cell.cube_off - cbase) as usize),
                 cell.cube_len,
@@ -327,10 +327,7 @@ pub(super) unsafe fn load_node_months(
                 &mut ok,
                 err,
             )
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
         if ok {
             // SAFETY: projects and merges into `months`.
             let st = unsafe { project_cube_to_shape(mc.as_mut_ptr(), l1_sh, err) };
@@ -365,7 +362,7 @@ pub(super) unsafe fn load_node_months(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_load_l1_node_state(
+pub(crate) unsafe fn sift_rs_f2a_scope_load_l1_node_state(
     old: *const SiftScopeMetaC,
     nd: *const SiftScopeL1NodeC,
     l1_sh: SiftScopeShapeC,

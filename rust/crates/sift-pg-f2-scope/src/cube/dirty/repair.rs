@@ -134,7 +134,7 @@ unsafe fn apply_day_table_repair(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_repair_l2_from_l1(
+pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
     old: *const SiftScopeMetaC,
     p: *const SiftCubeKeyPlanC,
     patched: *const SiftKeyNodeRecC,

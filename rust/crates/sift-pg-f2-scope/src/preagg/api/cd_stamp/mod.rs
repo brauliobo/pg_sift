@@ -117,7 +117,6 @@ use crate::host::sift_granule_state_find;
 use crate::host::sift_granule_state_project_digest;
 use crate::host::sift_part_section;
 use crate::shared::CSecInput;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::contrib_cd::{
     SiftGranuleStateC, SiftPreaggCdDigestC, sift_rs_preagg_cd_build_entries,
@@ -226,8 +225,8 @@ pub unsafe extern "C" fn sift_preagg_cd_read(
         }
         let mut upgraded: *mut c_void = ptr::null_mut();
         let mut ok = false;
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_preagg_cd_upgrade_legacy(legacy.cast(), len, &mut upgraded, &mut ok, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_preagg_cd_upgrade_legacy(legacy.cast(), len, &mut upgraded, &mut ok)
         });
         sift_host_free(legacy);
         if !ok {
@@ -299,9 +298,9 @@ pub(crate) unsafe fn sift_preagg_cd_serialize(
         let entries = host_alloc_bytes((ng as usize) * size_of::<SiftGranuleStateC>(), false)
             .cast::<SiftGranuleStateC>();
         let mut count = 0u32;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_cd_build_entries(
-                digests, dv_ndead, dv_gen, dv_settled, ng, entries, &mut count, has_delta, eb,
+                digests, dv_ndead, dv_gen, dv_settled, ng, entries, &mut count, has_delta,
             )
         });
         if !dv_ndead.is_null() {
@@ -455,7 +454,7 @@ pub(crate) unsafe fn sift_preagg_cd_folded_matches(
         let rlen = record_granule_span(rr);
         let phys_start = record_slice_offset(rr);
         let mut verdict: c_int = 0;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_cd_folded_header_check(
                 rr.link.derived_gen,
                 rr.link.flags,
@@ -472,7 +471,6 @@ pub(crate) unsafe fn sift_preagg_cd_folded_matches(
                 dv_aligned,
                 !folded_gs.is_null(),
                 &mut verdict,
-                eb,
             )
         });
         if verdict >= 0 {
@@ -518,7 +516,7 @@ pub(crate) unsafe fn sift_preagg_cd_folded_matches(
                     break;
                 }
             }
-            pg_rs_call(ptr::null_mut(), |eb| {
+            crate::pg_result(ptr::null_mut(), || {
                 sift_rs_preagg_cd_folded_gran_matches(
                     f_has,
                     if !f.is_null() { (*f).flags as u16 } else { 0 },
@@ -531,7 +529,6 @@ pub(crate) unsafe fn sift_preagg_cd_folded_matches(
                     if !a.is_null() { (*a).hash_lo } else { 0 },
                     if !a.is_null() { (*a).hash_hi } else { 0 },
                     &mut ok,
-                    eb,
                 )
             });
             if !ok {

@@ -299,12 +299,11 @@ pub(super) fn scan_entity_fallback(c: *mut CDerivedListCache) -> Result<bool, Si
             break;
         }
         let key = entity_pk_i64(pk_type, pk_val);
-        let mut hs = SiftPdlArgs::default();
-        hs.i[0] = 5;
-        hs.i[1] = 1;
-        hs.p[0] = entity_full;
-        hs.p[1] = (&raw const key).cast_mut().cast();
-        hs.i[2] = 1; // HASH_ENTER
+        let mut hs = SiftPdlArgs::new(
+            &[entity_full, (&raw const key).cast_mut().cast()],
+            &[],
+            &[5, 1, 1],
+        ); // HASH_ENTER
         leaf_b(2, &mut hs)?;
         if hs.u[0] != 0 {
             ok = false;
@@ -352,11 +351,7 @@ pub(super) fn entity_ensure_scan(
         )?;
         unsafe { *init_flag = true };
     }
-    let mut rs = SiftPdlArgs::default();
-    rs.i[0] = 4;
-    rs.i[1] = 1;
-    rs.p[0] = scan_ptr;
-    rs.p[1] = sk;
+    let mut rs = SiftPdlArgs::new(&[scan_ptr, sk], &[], &[4, 1]);
     leaf_b(2, &mut rs)
 }
 

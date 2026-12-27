@@ -15,7 +15,6 @@ use crate::f2::preagg::derived_ledger_api::dir::sift_derived_previous;
 use crate::f2::preagg::derived_ledger_api::sift_derived_get;
 use crate::f2::preagg::derived_sched_tail::sift_derived_precheck_tail_pinned;
 use crate::host::host_alloc_bytes;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::tail::{
     CDerivedPreReclaim, CTailCoarse, SIFT_DERIVED_PRE_BLOAT_PCT, SIFT_MSTEP_DEFERRED,
@@ -64,7 +63,7 @@ pub(crate) unsafe fn derived_reclaim_pre(
         let mut clean = false;
         let mut need_bloat = false;
         let mut q_bloat = false;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_derived_reclaim_pre_coarse(
                 blocks,
                 is_preagg,
@@ -78,7 +77,6 @@ pub(crate) unsafe fn derived_reclaim_pre(
                 &mut clean,
                 &mut need_bloat,
                 &mut q_bloat,
-                eb,
             )
         });
         CDerivedPreReclaim {
@@ -106,10 +104,18 @@ pub(crate) unsafe fn derived_fresh_tail(
         let mut post = CTailCoarse::default();
         if nblocks > blocks_before {
             let mut nb = 0u32;
-            sift_host_derived_tail_coarse(index, false, 0, meta_out, &mut hw, &mut nb, &mut post);
+            sift_host_derived_tail_coarse(
+                index,
+                false,
+                0,
+                meta_out.cast(),
+                &mut hw,
+                &mut nb,
+                &mut post,
+            );
         }
         let mut fresh = false;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_derived_is_fresh_tail(
                 nblocks,
                 blocks_before,
@@ -117,7 +123,6 @@ pub(crate) unsafe fn derived_fresh_tail(
                 post.reusable + post.quarantine + post.struct_pending + post.beyond_hw,
                 SIFT_TAIL_SHRINK_MIN_BLOCKS,
                 &mut fresh,
-                eb,
             )
         });
         fresh

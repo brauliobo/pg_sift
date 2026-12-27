@@ -34,8 +34,8 @@ pub(crate) mod sort;
 pub(crate) use sort::{
     sift_rs_f2a_scope_sections_equal, sift_rs_f2a_scpool_append_section, sift_rs_f2a_scpool_read,
     sift_rs_f2a_scpool_seal, sift_rs_f2a_scsort_finish, sift_rs_f2a_scsort_put, sift_scpool_close,
-    sift_scpool_close_unwind, sift_scpool_find_source, sift_scpool_same_source,
-    sift_scpool_section, sift_scsort_close, sift_scsort_init,
+    sift_scpool_close_unwind, sift_scpool_find_source, sift_scpool_section, sift_scsort_close,
+    sift_scsort_init,
 };
 
 use sift_abi::pg::BLCKSZ;
@@ -266,7 +266,7 @@ pub unsafe fn sift_rs_f2a_scpool_init_entries(
 ///
 /// # Safety
 /// `p` must be valid; `budget` may be null.
-pub(crate) unsafe extern "C" fn sift_scpool_attach_budget(
+pub(crate) unsafe fn sift_scpool_attach_budget(
     p: *mut SiftScopePoolC,
     budget: *mut SiftScopePoolBudgetC,
 ) {

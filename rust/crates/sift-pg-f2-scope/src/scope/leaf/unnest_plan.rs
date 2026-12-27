@@ -9,7 +9,6 @@ use crate::f2::scope::unnest::run::abi::{
 use crate::host::call_a;
 use crate::host::call_b;
 use crate::host::call_c;
-use crate::host::pg_list_nth_int;
 use crate::host::pg_mcxt_alloc;
 use crate::host::pg_mcxt_current;
 use crate::host::pg_mcxt_parent;
@@ -160,9 +159,7 @@ pub(crate) unsafe fn u_pg_globals(wm_kb: *mut u64, hm_bytes: *mut u64, exact_f: 
     }
 }
 
-pub(crate) unsafe fn u_pg_list_nth_int(l: *const c_void, idx: c_int) -> c_int {
-    unsafe { pg_list_nth_int(l, idx) }
-}
+pub(crate) use crate::host::pg_list_nth_int as u_pg_list_nth_int;
 
 pub(crate) unsafe fn u_pg_type_meta(
     typid: u32,
@@ -357,10 +354,7 @@ pub(crate) unsafe fn u_pg_bq_open(
     let mut ii = F2AggLeafArgs::ws(0, 1)
         .bs_arr([!ur.table])
         .ps([inp.as_mut_ptr().cast(), ur.host]);
-    let st = unsafe { call_c(202, &mut ii, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { call_c(202, &mut ii, err) });
     let mut a = F2AggLeafArgs::ws(0, 3).ps([
         u.cast(),
         inp.as_mut_ptr().cast(),

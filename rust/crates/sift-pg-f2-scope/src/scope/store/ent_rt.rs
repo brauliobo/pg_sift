@@ -3,6 +3,7 @@
 
 #![allow(private_interfaces)]
 
+use crate::scope::store::Phase;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -24,8 +25,8 @@ use super::cfg_structs::{
 use super::delta_rt::sift_pg_mcxt_of;
 use super::dims_decode_rt::{sift_f2s_dims_decode, sift_f2s_dims_want};
 use super::dims_ent_slot::{
-    CLeafShapeAcc, sift_rs_f2b_has_u16_row, sift_rs_f2b_leaf_shape_step,
-    sift_rs_f2b_rewrite_overflow_nulls, sift_rs_f2b_scale_i64_inplace,
+    CLeafShapeAcc, sift_rs_f2b_leaf_shape_step, sift_rs_f2b_rewrite_overflow_nulls,
+    sift_rs_f2b_scale_i64_inplace,
 };
 use super::dims_slot_ent::{
     F2bDecodeSelInC, F2bDecodeSelPlanC, sift_rs_f2b_invert_nulls, sift_rs_f2b_plan_decode_sel,
@@ -42,9 +43,9 @@ use super::pg_leaf::{sift_pg_invariant_fail, sift_pg_mcxt_switch};
 use super::slot_abi::{
     CGranViewWrap, CScopeExcl, CScopeRowsFull, CScopeSlotFull, OFF_PARTS_BATCH_SLOT,
     OFF_PARTS_DEC_SLOT, OFF_PARTS_HAS_MEM_GIDX, OFF_PARTS_MEM_GIDX, OFF_PARTS_MEM_NULLS,
-    OFF_PARTS_MEM_VALS, OFF_PARTS_XCACHE, parts_field, sift_pg_phase_visit_w5a,
-    sift_pg_w5a_col_map_info, sift_pg_w5a_granule_point_f8, sift_pg_w5a_granule_point_ints,
-    sift_pg_w5a_latest_snap, sift_pg_w5a_note_decoded, sift_pg_w5a_proj_em_inc, slot_part_open,
+    OFF_PARTS_MEM_VALS, OFF_PARTS_XCACHE, parts_field, sift_pg_w5a_col_map_info,
+    sift_pg_w5a_granule_point_f8, sift_pg_w5a_granule_point_ints, sift_pg_w5a_latest_snap,
+    sift_pg_w5a_note_decoded, sift_pg_w5a_proj_em_inc, slot_part_open,
 };
 use super::slot_meta_rt::{sift_f2s_slot_gdir, sift_f2s_slot_phys, sift_f2s_slot_zone};
 use super::slot_rt::{
@@ -143,10 +144,7 @@ pub(crate) unsafe fn parts_pairs(p_ptr: *mut CScopeParts) -> *mut SiftScopePairM
             pg_rs_call(p.rel, |eb| {
                 let mut snap = p.snap;
                 if snap.is_null() {
-                    let rs = sift_pg_w5a_latest_snap(&mut snap, eb);
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    crate::try_status!(sift_pg_w5a_latest_snap(&mut snap, eb));
                 }
                 sift_pg_v3_load_pairs(
                     p.heap,
@@ -172,7 +170,7 @@ pub(crate) unsafe fn sift_f2s_pairs(p: *mut CScopeParts) -> *mut SiftScopePairMa
 }
 
 /// Replaces `sift_f2s_parts_add` (`src/col/f2/scope/ent.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_parts_add(
+pub(crate) unsafe fn sift_f2s_parts_add(
     p_ptr: *mut CScopeParts,
     d: *const CSiftPartDesc,
     part_id: u64,
@@ -306,7 +304,7 @@ pub(crate) unsafe fn sift_f2s_project_want(
     excl_phys: i32,
     want: *mut bool,
 ) {
-    unsafe { sift_pg_phase_visit_w5a(8) };
+    Phase::ProjectWant.visit();
     let sc = unsafe { &*sc_ptr };
     let part = unsafe { slot_part_open(p_ptr, s_ptr) };
     let ncols = u32::from(unsafe { (*part.cast::<CSiftPart>()).hdr.ncols });
@@ -396,7 +394,7 @@ pub(crate) unsafe fn decode_sel(
     dflags: u32,
     r_ptr: *mut CScopeRowsFull,
 ) {
-    unsafe { sift_pg_phase_visit_w5a(9) };
+    Phase::DecodeSel.visit();
     let p = unsafe { &*p_ptr };
     let s = unsafe { &*s_ptr.cast::<CScopeSlotFull>() };
     let ph = unsafe { phys_cfg(p_ptr, s_ptr) };
@@ -438,7 +436,7 @@ pub(crate) unsafe fn decode_sel(
         -1
     };
     unsafe {
-        sift_pg_phase_visit_w5a(10);
+        Phase::ProjectDecodeSel.visit();
         sift_f2s_project_want(
             p_ptr,
             s_ptr,
@@ -744,7 +742,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_leaf_shape(
 }
 
 /// Replaces `sift_f2s_leaf_direct` (`src/col/f2/scope/ent.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_leaf_direct(p_ptr: *mut CScopeParts, leaf: i32) -> bool {
+pub(crate) unsafe fn sift_f2s_leaf_direct(p_ptr: *mut CScopeParts, leaf: i32) -> bool {
     let p = unsafe { &*p_ptr };
     if !unsafe { sift_pg_store_is_table(p.store) } {
         return true;
@@ -787,10 +785,7 @@ pub(crate) unsafe fn sift_f2s_parts_exact(p_ptr: *mut CScopeParts) -> bool {
     true
 }
 
-/// Replaces `sift_f2s_has_row` (`src/col/f2/scope/ent.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_has_row(rows: *const u16, n: u32, row: u32) -> bool {
-    unsafe { sift_rs_f2b_has_u16_row(rows, n, row) }
-}
+pub(crate) use super::dims_ent_slot::sift_rs_f2b_has_u16_row as sift_f2s_has_row;
 
 /// Replaces `sift_f2s_owns` (`src/col/f2/scope/ent.c`).
 pub(crate) unsafe fn sift_f2s_owns(p: *mut CScopeParts, member: i64, key: i64) -> bool {

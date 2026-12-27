@@ -90,7 +90,7 @@ impl CowBlockBuf {
     }
 }
 
-struct CowOverlayState {
+pub(crate) struct CowOverlayState {
     mcxt: *mut HostMemCtx,
     sec: SiftScopeSectionC,
     h: SiftPairCkptV2HdrC,
@@ -200,8 +200,8 @@ impl CowOverlayState {
 ///
 /// # Safety
 /// `arg`, `first`, `end`, and `found_out` must be valid.
-pub unsafe fn sift_rs_f2a_cow_lookup_member(
-    arg: *mut c_void,
+pub(crate) unsafe fn sift_rs_f2a_cow_lookup_member(
+    arg: *mut CowOverlayState,
     member: i64,
     first: *mut u64,
     end: *mut u64,
@@ -211,7 +211,7 @@ pub unsafe fn sift_rs_f2a_cow_lookup_member(
     // SAFETY: `arg` and `found_out` are valid.
     let p = unsafe {
         *found_out = false;
-        &mut *arg.cast::<CowOverlayState>()
+        &mut *arg
     };
     p.cur_keys.clear();
     if !p.changed.is_empty() && p.changed.binary_search(&member).is_ok() {
@@ -274,9 +274,9 @@ pub fn sift_rs_f2a_cow_ordinal_at(_arg: *mut c_void, pos: u64) -> u32 {
 ///
 /// # Safety
 /// `arg` must be valid.
-pub unsafe fn sift_rs_f2a_cow_key_at(arg: *mut c_void, pos: u32) -> i64 {
+pub(crate) unsafe fn sift_rs_f2a_cow_key_at(arg: *mut CowOverlayState, pos: u32) -> i64 {
     // SAFETY: `arg` is valid.
-    let p = unsafe { &*arg.cast::<CowOverlayState>() };
+    let p = unsafe { &*arg };
     p.cur_keys[pos as usize]
 }
 
@@ -330,8 +330,8 @@ unsafe fn cow_walk_blocks_range(
 ///
 /// # Safety
 /// `arg` and `hit_out` must be valid.
-pub unsafe fn sift_rs_f2a_cow_range_hits(
-    arg: *mut c_void,
+pub(crate) unsafe fn sift_rs_f2a_cow_range_hits(
+    arg: *mut CowOverlayState,
     lo: i64,
     hi: i64,
     hit_out: *mut bool,
@@ -340,7 +340,7 @@ pub unsafe fn sift_rs_f2a_cow_range_hits(
     // SAFETY: `arg` and `hit_out` are valid.
     let p = unsafe {
         *hit_out = false;
-        &mut *arg.cast::<CowOverlayState>()
+        &mut *arg
     };
     if !p.edits.is_null() {
         let mut h = false;
@@ -374,8 +374,8 @@ pub unsafe fn sift_rs_f2a_cow_range_hits(
 ///
 /// # Safety
 /// `arg` and `cb` must be valid.
-pub unsafe fn sift_rs_f2a_cow_scan_range(
-    arg: *mut c_void,
+pub(crate) unsafe fn sift_rs_f2a_cow_scan_range(
+    arg: *mut CowOverlayState,
     lo: i64,
     hi: i64,
     cb: *const c_void,
@@ -383,7 +383,7 @@ pub unsafe fn sift_rs_f2a_cow_scan_range(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `arg` is valid.
-    let p = unsafe { &mut *arg.cast::<CowOverlayState>() };
+    let p = unsafe { &mut *arg };
     if !p.edits.is_null() {
         // SAFETY: `p.edits` is valid.
         let edr = unsafe { &*p.edits };
@@ -423,10 +423,7 @@ pub unsafe fn sift_rs_f2a_cow_scan_range(
                     let mult = p.cblk.mults[r];
                     for _ in 0..mult {
                         // SAFETY: invokes scan callback.
-                        let st = sift_f2a_cow_call_scan_cb(cb, ctx, m, k, err);
-                        if !st.is_ok() {
-                            return Err(st);
-                        }
+                        crate::check_status(sift_f2a_cow_call_scan_cb(cb, ctx, m, k, err))?;
                     }
                 }
             }

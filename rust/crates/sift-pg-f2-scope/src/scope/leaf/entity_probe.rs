@@ -154,27 +154,18 @@ pub(crate) unsafe fn f2s_pg_btree_op(
             let mut rm = F2AggLeafArgs::default().ps([if !p0.is_null() { p0 } else { uix }]);
             unsafe { call_a(A_REL_META, &mut rm, err) };
             let mut to = F2AggLeafArgs::default().ws_arr([0, rm.w[2]]).ss_arr([1]);
-            let st = unsafe { call_a(A_REL_OPEN_CLOSE, &mut to, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { call_a(A_REL_OPEN_CLOSE, &mut to, err) });
             to.p[0]
         } else {
             p0
         };
         let mut sl = F2AggLeafArgs::ws(9, 14).ps([heap]);
-        let st = unsafe { call_c(200, &mut sl, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { call_c(200, &mut sl, err) });
         let mut sc = F2AggLeafArgs::default()
             .ws_arr([5])
             .ss_arr([17, 1])
             .ps([heap, uix, snap]);
-        let st = unsafe { call_c(201, &mut sc, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { call_c(201, &mut sc, err) });
         let null_slot = if p0.is_null() {
             let mut ns = F2AggLeafArgs::ws(9, 14).ps([heap]);
             let _ = unsafe { call_c(200, &mut ns, err) };
@@ -205,10 +196,7 @@ pub(crate) unsafe fn f2s_pg_btree_op(
             .ss_arr([16])
             .us_arr([d0 as u64])
             .ps([r.scan, r.slot]);
-        let st = unsafe { call_c(201, &mut a, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { call_c(201, &mut a, err) });
         unsafe {
             *b_out = a.b[0];
             *p0.cast::<*mut c_void>() = r.slot;
@@ -243,10 +231,7 @@ pub(crate) unsafe fn f2s_pg_btree_op(
         .ws_arr([2])
         .ss_arr([7, att])
         .ps([p0]);
-    let st = unsafe { call_c(201, &mut ga, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { call_c(201, &mut ga, err) });
     if ga.b[0] {
         unsafe { *b_out = false };
         return SiftStatus::Ok;
@@ -404,20 +389,14 @@ pub(crate) unsafe fn f2s_pg_two_op(
             let indpred = unsafe { *p_out.add(2) };
             if !indpred.is_null() {
                 let mut mp = F2AggLeafArgs::ws(5, 11).ps([a0, b0, indpred]);
-                let st = unsafe { call_c(201, &mut mp, err) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe { call_c(201, &mut mp, err) });
                 let pred = mp.p[0];
                 let mut rest: *mut c_void = ptr::null_mut();
                 let nw = unsafe { pg_list_len(where_l) };
                 for idx in 0..nw {
                     let q = unsafe { pg_list_nth(where_l, idx) };
                     let mut imp = F2AggLeafArgs::default().bs_arr([true]).ps([q, pred]);
-                    let st = unsafe { call_a(A_EXPR_PRED, &mut imp, err) };
-                    if st != SiftStatus::Ok {
-                        return st;
-                    }
+                    crate::try_status!(unsafe { call_a(A_EXPR_PRED, &mut imp, err) });
                     if !imp.b[0] {
                         let mut ap = F2AggLeafArgs::ws(5, 0).ps([rest, q]);
                         let _ = unsafe { call_a(A_LIST_OP, &mut ap, err) };
@@ -435,7 +414,7 @@ pub(crate) unsafe fn f2s_pg_two_op(
             };
             let mut qstate = 0u32;
             let mut npo = 0i32;
-            let st = unsafe {
+            crate::try_status!(unsafe {
                 crate::f2::scope::unnest::where_eval::sift_rs_unnest_parse_quals(
                     a0,
                     (&raw const r).cast(),
@@ -447,10 +426,7 @@ pub(crate) unsafe fn f2s_pg_two_op(
                     &mut qstate,
                     err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            });
             set_i(i64::from(npo));
             let mut ok = qstate == 0; // SIFT_UNNEST_QUALS_EXACT
             let vq = if ok && !ispec.vqual.is_null() {

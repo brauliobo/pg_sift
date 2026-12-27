@@ -164,16 +164,13 @@ pub(super) unsafe fn delta_park(
         unsafe { read_snap_fields(snap) };
     unsafe {
         pg_rs_call(rel, |eb| {
-            let rs = sift_pg_mcxt_create(
+            crate::try_status!(sift_pg_mcxt_create(
                 sift_pg_w5b_top_xact_cx(),
                 c"sift scope pair delta".as_ptr(),
                 false,
                 &mut cx,
                 eb,
-            );
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            ));
             d_ptr = sift_host_alloc(
                 cx.cast(),
                 ptr::null_mut(),
@@ -369,7 +366,7 @@ pub(crate) unsafe fn sift_f2s_refresh_edits(
 }
 
 /// Replaces `sift_f2s_pair_journals_current` (`src/col/f2/scope/cur.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_pair_journals_current(
+pub(crate) unsafe fn sift_f2s_pair_journals_current(
     rel: *mut c_void,
     ord: i32,
     m: *const SiftScopeMetaC,
@@ -452,7 +449,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_pair_journals_current(
 }
 
 /// Replaces `sift_f2s_checkpoint_changed` (`src/col/f2/scope/cur.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_checkpoint_changed(
+pub(crate) unsafe fn sift_f2s_checkpoint_changed(
     owner: *mut c_void,
     heap: *mut c_void,
     cfg_ptr: *const CScopeCfgFull,
@@ -539,7 +536,7 @@ pub(crate) unsafe fn sift_f2s_checkpoint_changes(
 }
 
 /// Replaces `sift_f2s_range_resume_record` (`src/col/f2/scope/cur.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_range_resume_record(
+pub(crate) unsafe fn sift_f2s_range_resume_record(
     owner: *mut c_void,
     ord: i32,
     part_gen: u64,
@@ -616,13 +613,7 @@ pub(crate) unsafe fn sift_f2s_range_resume_start(
     true
 }
 
-/// Replaces `sift_f2s_schema_matches` (`src/col/f2/scope/cur.c`).
-pub(crate) unsafe fn sift_f2s_schema_matches(
-    store: *const CF2Store,
-    m: *const SiftScopeMetaC,
-) -> bool {
-    unsafe { super::super::scope_open_rt::schema_matches_store(store, m) }
-}
+pub(crate) use super::super::scope_open_rt::schema_matches_store as sift_f2s_schema_matches;
 
 /// Replaces `sift_f2s_fresh_snapshot` (`src/col/f2/scope/cur.c`).
 #[unsafe(no_mangle)]

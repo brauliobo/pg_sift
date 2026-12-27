@@ -46,7 +46,7 @@ pub(super) unsafe fn rs_out<T: Copy>(
 ///
 /// # Safety
 /// `m` must be valid.
-pub(crate) unsafe extern "C" fn sift_scope_member_keys_exact(m: *const SiftScopeMetaC) -> bool {
+pub(crate) unsafe fn sift_scope_member_keys_exact(m: *const SiftScopeMetaC) -> bool {
     // SAFETY: delegates via `rs_out`.
     unsafe {
         rs_out(false, |o, eb| {
@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_scope_topk_get(
 ///
 /// # Safety
 /// `m` and `r` must be valid.
-pub(crate) unsafe extern "C" fn sift_scope_monthmap_nmonths(
+pub(crate) unsafe fn sift_scope_monthmap_nmonths(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
 ) -> u32 {
@@ -147,7 +147,7 @@ pub(crate) unsafe extern "C" fn sift_scope_monthmap_nmonths(
 ///
 /// # Safety
 /// `m` and `r` must be valid.
-pub(crate) unsafe extern "C" fn sift_scope_monthmap_ngranules(
+pub(crate) unsafe fn sift_scope_monthmap_ngranules(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
 ) -> u32 {
@@ -183,7 +183,7 @@ pub(crate) unsafe fn sift_scope_monthmap_buckets(
 ///
 /// # Safety
 /// Pointers must be valid per C contract.
-pub(crate) unsafe extern "C" fn sift_scope_monthmap_bucket_granules(
+pub(crate) unsafe fn sift_scope_monthmap_bucket_granules(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     b: *const SiftScopeMonthBucketC,
@@ -227,7 +227,7 @@ pub(crate) unsafe fn sift_scope_latest(
 /// # Safety
 /// Pointers must be valid per C contract.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_scope_latest_ring(
+pub(crate) unsafe fn sift_scope_latest_ring(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     ring: u32,

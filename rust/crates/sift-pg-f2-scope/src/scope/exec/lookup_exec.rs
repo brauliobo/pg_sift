@@ -46,7 +46,7 @@ impl LookupAccum {
             ptr::null()
         } else {
             // SAFETY: `ext` is non-null and valid.
-            unsafe { r3_pg_scope_ext_lookup_ptr(ext) }
+            unsafe { r3_pg_scope_ext_lookup_ptr(ext.cast()) }
         };
         if ls_ptr.is_null() {
             *inexact = true;
@@ -283,7 +283,7 @@ impl LookupAccum {
         err: *mut SiftErrBuf,
     ) -> Result<(), SiftStatus> {
         // SAFETY: `ext` is valid and `ext->lookup` is a live `LookupState *`.
-        let ls_ptr = unsafe { r3_pg_scope_ext_lookup_ptr(ext) };
+        let ls_ptr = unsafe { r3_pg_scope_ext_lookup_ptr(ext.cast()) };
         if ls_ptr.is_null() {
             *inexact = true;
             return Ok(());
@@ -342,7 +342,7 @@ impl LookupAccum {
                 if info.ngroup_dims > 0 {
                     let mut ok_dim = false;
                     // SAFETY: resolves dim outputs under `SIFT_HOST_TRY`.
-                    let st = unsafe {
+                    crate::check_status(unsafe {
                         sift_rs_scope_resolve_dim_out(
                             sp,
                             sc,
@@ -355,10 +355,7 @@ impl LookupAccum {
                             &mut ok_dim,
                             err,
                         )
-                    };
-                    if st != SiftStatus::Ok {
-                        return Err(st);
-                    }
+                    })?;
                     if *inexact {
                         return Ok(());
                     }
@@ -494,7 +491,7 @@ impl LookupAccum {
             // SAFETY: `sp` is valid.
             if unsafe { r3_pg_scope_is_scalar(sp) } {
                 // SAFETY: emits zero row under `SIFT_HOST_TRY`.
-                return unsafe { r3_pg_lookup_emit_zero(sp, self.key, emit_fn, arg, err) };
+                return unsafe { r3_pg_lookup_emit_zero(sp.cast(), self.key, emit_fn, arg, err) };
             }
             return SiftStatus::Ok;
         }
@@ -505,8 +502,8 @@ impl LookupAccum {
             // SAFETY: emits lookup bucket row under `SIFT_HOST_TRY`.
             crate::try_status!(unsafe {
                 r3_pg_lookup_emit_bucket(
-                    sp,
-                    ext,
+                    sp.cast(),
+                    ext.cast(),
                     self.key,
                     self.grain,
                     self.float_meas,
@@ -628,7 +625,7 @@ unsafe extern "C" fn member_lookup_trampoline(
     }
     // SAFETY: `ctx.sp` is valid.
     let bucket_bad =
-        ctx.info.by_month && !unsafe { r3_pg_scope_bucket_ok(ctx.sp, ctx.grain, bucket) };
+        ctx.info.by_month && !unsafe { r3_pg_scope_bucket_ok(ctx.sp.cast(), ctx.grain, bucket) };
     if bucket_bad {
         // SAFETY: sets fallback string and inexact flag.
         unsafe {
@@ -708,7 +705,7 @@ pub unsafe fn sift_rs_scope_lookup_read_member(
         crate::try_status!(unsafe {
             r3_pg_scope_read_member_cb(
                 sc,
-                sp,
+                sp.cast(),
                 grain,
                 w,
                 key,

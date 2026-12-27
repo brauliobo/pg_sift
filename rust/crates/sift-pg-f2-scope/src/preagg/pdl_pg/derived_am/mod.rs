@@ -264,16 +264,16 @@ pub(super) fn derived_uses_lookup(index: *const c_void) -> bool {
 }
 
 #[repr(C)]
-pub(super) struct BuildingSubCtx {
+pub(crate) struct BuildingSubCtx {
     kind: i32,
     building: bool,
     index: *mut c_void,
 }
 
-pub(crate) fn subxact_is_building(arg: *mut c_void) {
+pub(crate) fn subxact_is_building(arg: *mut BuildingSubCtx) {
     pg_call(|| {
         // SAFETY: `arg` points to stack-pinned `BuildingSubCtx`.
-        let ctx = unsafe { &mut *arg.cast::<BuildingSubCtx>() };
+        let ctx = unsafe { &mut *arg };
         let g = call_a(6, &[ctx.index], &[], &[16, 0])?;
         let guarded = g.u[0] != 0;
         let mut meta = unsafe { core::mem::zeroed::<CColMetaPageData>() };
@@ -336,11 +336,7 @@ pub(crate) fn derived_request_rs(index: *mut c_void) -> Result<(), SiftError> {
         },
         ..CPdlRefreshPolicy::default()
     };
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = 12;
-    a.i[1] = 1;
-    a.p[0] = index;
-    a.p[1] = (&raw const pol).cast_mut().cast();
+    let mut a = SiftPdlArgs::new(&[index, (&raw const pol).cast_mut().cast()], &[], &[12, 1]);
     leaf_a(6, &mut a)
 }
 
@@ -400,17 +396,17 @@ pub(super) fn populate_index(
 }
 
 #[repr(C)]
-pub(super) struct VacCheckCtx {
+pub(crate) struct VacCheckCtx {
     kind: i32,
     needed: bool,
     heap: *mut c_void,
     index: *mut c_void,
 }
 
-pub(crate) fn subxact_vac_check(arg: *mut c_void) {
+pub(crate) fn subxact_vac_check(arg: *mut VacCheckCtx) {
     pg_call(|| {
         // SAFETY: `arg` points to stack-pinned `VacCheckCtx`.
-        let ctx = unsafe { &mut *arg.cast::<VacCheckCtx>() };
+        let ctx = unsafe { &mut *arg };
         let mut eb = sift_abi::SiftErrBuf::zeroed();
         let res = unsafe {
             crate::f2::preagg::host_try::host_try(&mut eb, || {
@@ -428,14 +424,14 @@ pub(crate) fn subxact_vac_check(arg: *mut c_void) {
 }
 
 #[repr(C)]
-pub(super) struct VacStepCtx {
+pub(crate) struct VacStepCtx {
     kind: i32,
     indexoid: u32,
 }
 
-pub(crate) fn subxact_vac_step(arg: *mut c_void) {
+pub(crate) fn subxact_vac_step(arg: *mut VacStepCtx) {
     pg_call(|| {
-        let oid = unsafe { (*arg.cast::<VacStepCtx>()).indexoid };
+        let oid = unsafe { (*arg).indexoid };
         let mut eb = sift_abi::SiftErrBuf::zeroed();
         let st = unsafe {
             crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
@@ -450,15 +446,15 @@ pub(crate) fn subxact_vac_step(arg: *mut c_void) {
 }
 
 #[repr(C)]
-pub(super) struct MetaRowsCtx {
+pub(crate) struct MetaRowsCtx {
     kind: i32,
     index: *mut c_void,
     total_rows: u64,
 }
 
-pub(crate) fn subxact_meta_rows(arg: *mut c_void) {
+pub(crate) fn subxact_meta_rows(arg: *mut MetaRowsCtx) {
     pg_call(|| {
-        let ctx = unsafe { &mut *arg.cast::<MetaRowsCtx>() };
+        let ctx = unsafe { &mut *arg };
         let mut meta = unsafe { core::mem::zeroed::<CColMetaPageData>() };
         let _ma = call_a(6, &[ctx.index, (&raw mut meta).cast()], &[], &[7])?;
         ctx.total_rows = meta.total_rows;
@@ -524,9 +520,7 @@ pub(super) fn visit_derived_deps(
     let mut res: Result<(), SiftError> = Ok(());
     for i in 0..nidx {
         let oid = list_nth_oid(indexes, i);
-        let mut am_a = SiftPdlArgs::default();
-        am_a.i[0] = 2;
-        am_a.u[0] = u64::from(oid);
+        let mut am_a = SiftPdlArgs::new(&[], &[u64::from(oid)], &[2]);
         if let Err(e) = leaf_a(4, &mut am_a) {
             res = Err(e);
             break;

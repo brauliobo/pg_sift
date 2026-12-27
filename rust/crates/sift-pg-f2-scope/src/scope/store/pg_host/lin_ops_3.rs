@@ -43,85 +43,65 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
     let mut part_to_aff: CGenMap = unsafe { core::mem::zeroed() };
     let mut retired_set = [0u64; 135]; // SiftU64Set (1080 bytes)
     let mut added_set = [0u64; 135];
-    let st = unsafe {
-        host_try_copy(
-            || {
-                super::super::slot_rt::sift_f2s_gen_map_init(&mut part_to_aff, naff.max(4));
-                for a in 0..naff {
-                    super::super::slot_rt::sift_f2s_gen_map_put(
-                        &mut part_to_aff,
-                        (*aff.add(a as usize)).part_id + 1,
-                        a,
-                    );
-                }
-            },
-            err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe {
+        host_try_copy(err, || {
+            super::super::slot_rt::sift_f2s_gen_map_init(&mut part_to_aff, naff.max(4));
+            for a in 0..naff {
+                super::super::slot_rt::sift_f2s_gen_map_put(
+                    &mut part_to_aff,
+                    (*aff.add(a as usize)).part_id + 1,
+                    a,
+                );
+            }
+        })
+    });
     let d = unsafe { &*diff };
-    let st1 = unsafe {
+    crate::try_status!(unsafe {
         super::pg_u64set_op(
             4,
             retired_set.as_mut_ptr().cast(),
             u64::from(d.nretired.max(4)),
             err,
         )
-    };
-    if st1 != SiftStatus::Ok {
-        return st1;
-    }
-    let st2 = unsafe {
+    });
+    crate::try_status!(unsafe {
         super::pg_u64set_op(
             4,
             added_set.as_mut_ptr().cast(),
             u64::from(d.nadded.max(4)),
             err,
         )
-    };
-    if st2 != SiftStatus::Ok {
-        return st2;
-    }
+    });
     for i in 0..d.nretired as usize {
-        let st_r = unsafe {
+        crate::try_status!(unsafe {
             super::pg_u64set_op(5, retired_set.as_mut_ptr().cast(), *d.retired.add(i), err)
-        };
-        if st_r != SiftStatus::Ok {
-            return st_r;
-        }
+        });
     }
     for i in 0..d.nadded as usize {
-        let mut aa = F2ScopeArgs::default();
-        aa.u[0] = 5;
-        aa.p[0] = added_set.as_mut_ptr().cast();
-        aa.u[1] = unsafe { (*d.added.add(i)).part_gen };
-        let st_a = unsafe { pg_b(31, &mut aa, err) };
-        if st_a != SiftStatus::Ok {
-            return st_a;
-        }
+        let mut aa = F2ScopeArgs::new(
+            &[added_set.as_mut_ptr().cast()],
+            &[5, unsafe { (*d.added.add(i)).part_gen }],
+            &[],
+        );
+        crate::try_status!(unsafe { pg_b(31, &mut aa, err) });
     }
     let st3 = unsafe {
-        host_try_copy(
-            || {
-                *ok_out = super::super::lineage_api::sift_f2s_lineage_plan_remap(
-                    old.cast(),
-                    diff.cast(),
-                    log.cast(),
-                    aff.cast(),
-                    naff,
-                    naff_runs,
-                    runs.cast(),
-                    (&raw const part_to_aff).cast(),
-                    retired_set.as_ptr().cast(),
-                    added_set.as_ptr().cast(),
-                    read_bloom,
-                    out.cast(),
-                );
-            },
-            err,
-        )
+        host_try_copy(err, || {
+            *ok_out = super::super::lineage_api::sift_f2s_lineage_plan_remap(
+                old.cast(),
+                diff.cast(),
+                log.cast(),
+                aff.cast(),
+                naff,
+                naff_runs,
+                runs.cast(),
+                (&raw const part_to_aff).cast(),
+                retired_set.as_ptr().cast(),
+                added_set.as_ptr().cast(),
+                read_bloom,
+                out.cast(),
+            )
+        })
     };
     unsafe {
         if !part_to_aff.gen_arr.is_null() {
@@ -130,13 +110,9 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
         if !part_to_aff.val_arr.is_null() {
             sift_host_free(part_to_aff.val_arr.cast());
         }
-        let mut f1 = F2ScopeArgs::default();
-        f1.u[0] = 6;
-        f1.p[0] = retired_set.as_mut_ptr().cast();
+        let mut f1 = F2ScopeArgs::new(&[retired_set.as_mut_ptr().cast()], &[6], &[]);
         let _ = pg_b(31, &mut f1, err);
-        let mut f2 = F2ScopeArgs::default();
-        f2.u[0] = 6;
-        f2.p[0] = added_set.as_mut_ptr().cast();
+        let mut f2 = F2ScopeArgs::new(&[added_set.as_mut_ptr().cast()], &[6], &[]);
         let _ = pg_b(31, &mut f2, err);
     }
     st3
@@ -149,17 +125,11 @@ pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut oids: *mut c_void = ptr::null_mut();
-    let st = unsafe {
-        host_try_copy(
-            || {
-                oids = crate::host::sift_preagg_stored_candidates(heap, 0, ptr::null());
-            },
-            err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe {
+        host_try_copy(err, || {
+            oids = crate::host::sift_preagg_stored_candidates(heap, 0, ptr::null());
+        })
+    });
     let n = p_list_len(oids as usize as u64);
     let arr = if n > 0 {
         let p = unsafe {
@@ -191,12 +161,8 @@ pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut pa = F2ScopeArgs::default();
-    pa.p[0] = derived;
-    let st = unsafe { pg_b(2, &mut pa, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    let mut pa = F2ScopeArgs::new(&[derived], &[], &[]);
+    crate::try_status!(unsafe { pg_b(2, &mut pa, err) });
     let pp = pa.p[1];
     if scope_pred.is_null() {
         unsafe { *ok_out = pp.is_null() };
@@ -206,19 +172,13 @@ pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
         unsafe { *ok_out = false };
         return SiftStatus::Ok;
     }
-    let mut a1 = F2ScopeArgs::default();
-    a1.u[0] = 3;
-    a1.p[0] = pp;
-    a1.p[1] = scope_pred.cast_mut();
+    let mut a1 = F2ScopeArgs::new(&[pp, scope_pred.cast_mut()], &[3], &[]);
     let st1 = unsafe { pg_b(2, &mut a1, err) };
     if st1 != SiftStatus::Ok || a1.u[1] == 0 {
         unsafe { *ok_out = false };
         return st1;
     }
-    let mut a2 = F2ScopeArgs::default();
-    a2.u[0] = 3;
-    a2.p[0] = scope_pred.cast_mut();
-    a2.p[1] = pp;
+    let mut a2 = F2ScopeArgs::new(&[scope_pred.cast_mut(), pp], &[3], &[]);
     let st2 = unsafe { pg_b(2, &mut a2, err) };
     unsafe { *ok_out = st2 == SiftStatus::Ok && a2.u[1] != 0 };
     st2
@@ -238,32 +198,18 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
         *ok_out = false;
     }
     let specs = unsafe { pg_q_p(20, 23, index) as usize as *const ScopeSpecsPrefix };
-    let mut ea = F2ScopeArgs::default();
-    ea.u[0] = 1;
-    ea.p[0] = index;
-    let st = unsafe { pg_b(2, &mut ea, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    let mut ea = F2ScopeArgs::new(&[index], &[1], &[]);
+    crate::try_status!(unsafe { pg_b(2, &mut ea, err) });
     let exprs = ea.p[1];
-    let mut pa = F2ScopeArgs::default();
-    pa.p[0] = index;
-    let st2 = unsafe { pg_b(2, &mut pa, err) };
-    if st2 != SiftStatus::Ok {
-        return st2;
-    }
+    let mut pa = F2ScopeArgs::new(&[index], &[], &[]);
+    crate::try_status!(unsafe { pg_b(2, &mut pa, err) });
     let pred = pa.p[1];
     let nkey = unsafe { pg_q_p(20, 19, index) as i32 };
     let pairs = unsafe { sift_scope_am_pairs(index) };
     let mut pred_ok = true;
     if !pred.is_null() {
-        let mut pok = F2ScopeArgs::default();
-        pok.u[0] = 4;
-        pok.p[0] = pred;
-        let st3 = unsafe { pg_b(2, &mut pok, err) };
-        if st3 != SiftStatus::Ok {
-            return st3;
-        }
+        let mut pok = F2ScopeArgs::new(&[pred], &[4], &[]);
+        crate::try_status!(unsafe { pg_b(2, &mut pok, err) });
         pred_ok = pok.u[1] != 0;
     }
     let reason: Option<&core::ffi::CStr> = if !exprs.is_null() || nkey > 2 {
@@ -290,10 +236,9 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
     }
     let mut atts: *mut i32 = ptr::null_mut();
     let mut nvars = 0i32;
-    let st4 = unsafe { super::pred_ops::sift_pg_pull_var_attnos(pred, &mut atts, &mut nvars, err) };
-    if st4 != SiftStatus::Ok {
-        return st4;
-    }
+    crate::try_status!(unsafe {
+        super::pred_ops::sift_pg_pull_var_attnos(pred, &mut atts, &mut nvars, err)
+    });
     let n = nvars.min(max_attnos).max(0) as usize;
     for i in 0..n {
         unsafe { *pred_attnos.add(i) = *atts.add(i) as i16 };
@@ -313,16 +258,10 @@ pub(crate) unsafe fn sift_pg_w6a_part_blocks_add(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut cp: *mut c_void = ptr::null_mut();
-    let st = unsafe { sift_pg_part_open(index, hdr, gen_val, 0, &mut cp, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_pg_part_open(index, hdr, gen_val, 0, &mut cp, err) });
     let mut cb = 0i32;
     let mut cext: *mut CSiftExtent = ptr::null_mut();
-    let st2 = unsafe { sift_pg_part_blocks(cp, &mut cb, &mut cext, err) };
-    if st2 != SiftStatus::Ok {
-        return st2;
-    }
+    crate::try_status!(unsafe { sift_pg_part_blocks(cp, &mut cb, &mut cext, err) });
     for k in 0..cb.max(0) as usize {
         let e = unsafe { *cext.add(k) };
         let st3 =
@@ -373,17 +312,11 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_rel_flags(
     unsafe { *is_scoped_out = scoped };
     if !scoped {
         let mut scopes: *mut c_void = ptr::null_mut();
-        let st = unsafe {
-            host_try_copy(
-                || {
-                    scopes = super::super::lineage_api::sift_f2s_scope_dependents(rel);
-                },
-                err,
-            )
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe {
+            host_try_copy(err, || {
+                scopes = super::super::lineage_api::sift_f2s_scope_dependents(rel);
+            })
+        });
         unsafe { *has_deps_out = !scopes.is_null() };
         p_list_free(scopes as usize as u64);
     }
@@ -405,22 +338,16 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents<D>(
         *blocks_out = ptr::null_mut();
         *nblocks_out = 0;
     }
-    let st = unsafe {
-        host_try_copy(
-            || {
-                *ndv_out = crate::host::sift_dv_extents(rel, desc.cast(), dvext_out.cast());
-            },
-            err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe {
+        host_try_copy(err, || {
+            *ndv_out = crate::host::sift_dv_extents(rel, desc.cast(), dvext_out.cast())
+        })
+    });
     let d = unsafe { &*desc.cast::<CSiftPartDesc>() };
     // SIFT_PART_EXT_REMOTE = 1 << 0 (0x01)
     if (d.ext_flags & 1) == 0 {
         let mut part: *mut c_void = ptr::null_mut();
-        let st2 = unsafe {
+        crate::try_status!(unsafe {
             super::part_manifest::sift_pg_part_open_desc(
                 rel,
                 (d as *const CSiftPartDesc).cast(),
@@ -428,10 +355,7 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents<D>(
                 &mut part,
                 err,
             )
-        };
-        if st2 != SiftStatus::Ok {
-            return st2;
-        }
+        });
         if !unsafe { (*(part.cast::<CSiftPart>())).is_packed } {
             return unsafe { sift_pg_part_blocks(part, nblocks_out, blocks_out, err) };
         }

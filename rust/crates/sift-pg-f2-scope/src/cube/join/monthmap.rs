@@ -102,7 +102,7 @@ pub(super) unsafe fn decode_node_block(
             let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
             let mut ok = false;
             // SAFETY: decodes cube from L1 node block.
-            let st = unsafe {
+            crate::check_status(unsafe {
                 sift_rs_f2a_scube_read_ext(
                     meta.cast::<c_void>(),
                     ptr::from_ref(&bsec).cast::<c_void>(),
@@ -113,10 +113,7 @@ pub(super) unsafe fn decode_node_block(
                     &mut ok,
                     err,
                 )
-            };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            })?;
             if !ok {
                 return Err(set_err(err, SiftStatus::ErrInvariant, msg));
             }

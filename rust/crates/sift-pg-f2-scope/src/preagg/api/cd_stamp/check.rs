@@ -358,8 +358,8 @@ pub(crate) unsafe fn sift_preagg_dicts_match(
             let stored = sift_part_dict_load(index, part, leaf, SIFT_DICT_KIND_STR as i32);
             crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_SAME_DICT);
             let mut same = false;
-            pg_rs_call(ptr::null_mut(), |eb| {
-                sift_rs_preagg_same_dictionary(stored, *dicts.add(leaf as usize), &mut same, eb)
+            crate::pg_result(ptr::null_mut(), || {
+                sift_rs_preagg_same_dictionary(stored, *dicts.add(leaf as usize), &mut same)
             });
             if !same {
                 all_same = false;
@@ -411,14 +411,13 @@ pub(crate) unsafe extern "C" fn sift_preagg_image_deletes_preserved(
                     return false;
                 }
                 let mut sub_ok = false;
-                pg_rs_call(ptr::null_mut(), |eb| {
+                crate::pg_result(ptr::null_mut(), || {
                     sift_rs_preagg_sorted_u16_subset(
                         dg.rows,
                         dg.ndead,
                         (*bg).rows,
                         (*bg).ndead,
                         &mut sub_ok,
-                        eb,
                     )
                 });
                 if !sub_ok {

@@ -74,9 +74,7 @@ pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_check_i
 
 pub(crate) unsafe fn sift_host_preagg_fail_corrupt(msg: *const c_char) -> ! {
     pg_call(|| {
-        let mut a = SiftPdlArgs::default();
-        a.i[0] = 6;
-        a.p[0] = msg.cast_mut().cast();
+        let mut a = SiftPdlArgs::new(&[msg.cast_mut().cast()], &[], &[6]);
         leaf_a(2, &mut a)
     });
     unreachable!()
@@ -96,11 +94,7 @@ pub(crate) unsafe fn sift_host_preagg_repalloc(old: *mut c_void, bytes: usize) -
 
 pub(crate) unsafe fn sift_host_preagg_mem_commit(batch: *mut c_void, charge: u64) {
     pg_call(|| {
-        let mut a = SiftPdlArgs::default();
-        a.i[0] = 6;
-        a.i[1] = 11;
-        a.p[0] = batch;
-        a.u[0] = charge;
+        let mut a = SiftPdlArgs::new(&[batch], &[charge], &[6, 11]);
         leaf_b(2, &mut a)
     });
 }
@@ -132,11 +126,7 @@ pub(crate) unsafe fn sift_host_f25_write_allowed() -> bool {
 
 pub(crate) unsafe fn sift_host_stat_add(kind: c_int, n: i64) {
     pg_call(|| {
-        let mut a = SiftPdlArgs::default();
-        a.i[0] = 5;
-        a.i[1] = 1;
-        a.i[2] = i64::from(kind);
-        a.i[3] = n;
+        let mut a = SiftPdlArgs::new(&[], &[], &[5, 1, i64::from(kind), n]);
         leaf_b(3, &mut a)
     });
 }

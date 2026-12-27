@@ -150,7 +150,7 @@ pub(crate) unsafe fn sift_rs_f2b_verify_absorbed_subset(
 ///
 /// # Safety
 /// Slices cover declared counts; output pointers writable.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_diff_absorbed_cells(
+pub(crate) unsafe fn sift_rs_f2b_diff_absorbed_cells(
     old_cells: *const CSiftScopeAbsorbedCell,
     nold: u32,
     new_cells: *const CSiftScopeAbsorbedCell,

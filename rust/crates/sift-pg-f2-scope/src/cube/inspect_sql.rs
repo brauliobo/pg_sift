@@ -21,16 +21,16 @@ unsafe fn inspect_row(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut m = MaybeUninit::<SiftScopeMetaC>::zeroed();
-    let mut a = SiftF2aPgArgs::default();
-    a.n[0] = 3;
-    a.p[0] = rel;
-    a.p[1] = (sref as *const SiftManifestScopeRef).cast_mut().cast();
-    a.p[2] = m.as_mut_ptr().cast();
+    let mut a = SiftF2aPgArgs::new(
+        &[3],
+        &[
+            rel,
+            (sref as *const SiftManifestScopeRef).cast_mut().cast(),
+            m.as_mut_ptr().cast(),
+        ],
+    );
     // SAFETY: opens scope part via `SIFT_HOST_TRY` op 17/3.
-    let st = unsafe { f2a_op(17, &mut a, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { f2a_op(17, &mut a, err) });
     let bytes = a.u[0];
     let mm_blob_len = a.u[1];
     let em_len = a.u[2];
@@ -51,19 +51,19 @@ unsafe fn inspect_row(
             return st_k;
         }
     }
-    let mut ea = SiftF2aPgArgs::default();
-    ea.n[0] = 4;
-    ea.p[0] = rsi;
-    ea.p[1] = rel;
-    ea.p[2] = base;
-    ea.p[3] = (sref as *const SiftManifestScopeRef).cast_mut().cast();
-    ea.p[4] = m.as_mut_ptr().cast();
-    ea.b[0] = section_sizes;
-    ea.b[1] = mm_null;
-    ea.u[0] = bytes;
-    ea.u[1] = mm_blob_len;
-    ea.u[2] = em_len;
-    ea.i[0] = i64::from(topk_keys);
+    let mut ea = SiftF2aPgArgs::new(
+        &[4],
+        &[
+            rsi,
+            rel,
+            base,
+            (sref as *const SiftManifestScopeRef).cast_mut().cast(),
+            m.as_mut_ptr().cast(),
+        ],
+    )
+    .unsigned(&[bytes, mm_blob_len, em_len])
+    .signed(&[i64::from(topk_keys)])
+    .flags(&[section_sizes, mm_null]);
     // SAFETY: emits row and closes `SiftScopeMeta` via `SIFT_HOST_TRY` op 17/4.
     unsafe { f2a_op(17, &mut ea, err) }
 }
@@ -80,10 +80,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
     a.p[..2].copy_from_slice(&[fcinfo, api_rel.as_mut_ptr().cast()]);
     a.b[0] = section_sizes;
     // SAFETY: initializes SRF and opens relation via op 17/0.
-    let st = unsafe { f2a_op(17, &mut a, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { f2a_op(17, &mut a, err) });
     let kind = a.n[1];
     let rsi = a.p[2];
     let rel = a.p[3];
@@ -93,11 +90,16 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
     let mut res = SiftStatus::Ok;
     if kind == 1 {
         let mut sref = SiftManifestScopeRef::default();
-        let mut ba = SiftF2aPgArgs::default();
-        ba.n[0] = 1;
-        ba.p[0] = api_rel.as_mut_ptr().cast();
-        ba.p[1] = derived_base.as_mut_ptr().cast();
-        ba.p[4] = (&raw mut sref).cast();
+        let mut ba = SiftF2aPgArgs::new(
+            &[1],
+            &[
+                api_rel.as_mut_ptr().cast(),
+                derived_base.as_mut_ptr().cast(),
+                core::ptr::null_mut(),
+                core::ptr::null_mut(),
+                (&raw mut sref).cast(),
+            ],
+        );
         // SAFETY: binds derived base and reads scope ref via op 17/1.
         res = unsafe { f2a_op(17, &mut ba, err) };
         heap = ba.p[2];
@@ -108,9 +110,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
             res = unsafe { inspect_row(rsi, rel, base_rel, &sref, section_sizes, err) };
         }
     } else if kind == 2 {
-        let mut ra = SiftF2aPgArgs::default();
-        ra.n[0] = 2;
-        ra.p[0] = api_rel.as_mut_ptr().cast();
+        let mut ra = SiftF2aPgArgs::new(&[2], &[api_rel.as_mut_ptr().cast()]);
         // SAFETY: reads manifest scope refs via op 17/2.
         res = unsafe { f2a_op(17, &mut ra, err) };
         if res == SiftStatus::Ok {
@@ -131,16 +131,19 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
             }
         }
     }
-    let mut ca = SiftF2aPgArgs::default();
-    ca.n[0] = 5;
-    ca.p[0] = api_rel.as_mut_ptr().cast();
-    ca.p[1] = if heap.is_null() {
-        ptr::null_mut()
-    } else {
-        derived_base.as_mut_ptr().cast()
-    };
-    ca.p[2] = heap;
-    ca.b[0] = vac_began;
+    let mut ca = SiftF2aPgArgs::new(
+        &[5],
+        &[
+            api_rel.as_mut_ptr().cast(),
+            if heap.is_null() {
+                ptr::null_mut()
+            } else {
+                derived_base.as_mut_ptr().cast()
+            },
+            heap,
+        ],
+    )
+    .flags(&[vac_began]);
     let mut ig = SiftErrBuf::zeroed();
     // SAFETY: releases vacuum read guard, derived base, heap, and api_rel.
     let _ = unsafe { f2a_op(17, &mut ca, &mut ig) };

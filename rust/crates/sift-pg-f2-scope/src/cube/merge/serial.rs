@@ -5,7 +5,7 @@ use super::*;
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_merge_key_range(
+pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
     job: *const SiftScopeMergeJobC,
     slice_base: *const u32,
     depth: *const u32,
@@ -455,7 +455,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         if !spec_source.is_null() {
             let mut _np = 0u32;
             let mut _mg = 0u64;
-            sift_f2a_part_source_info(spec_source, &mut _np, &mut _mg, &mut src_has_owners);
+            sift_f2a_part_source_info(spec_source.cast(), &mut _np, &mut _mg, &mut src_has_owners);
         }
         if !jr.part_ids.is_null() && !src_has_owners {
             p.part_owners = jr.part_ids;
@@ -605,7 +605,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             let mut _mg = 0u64;
             // SAFETY: queries part source ownership.
             unsafe {
-                sift_f2a_part_source_info(spec_source, &mut _np, &mut _mg, &mut src_has_owners)
+                sift_f2a_part_source_info(
+                    spec_source.cast(),
+                    &mut _np,
+                    &mut _mg,
+                    &mut src_has_owners,
+                )
             };
         }
         if !em.part_owners.is_null() || src_has_owners {

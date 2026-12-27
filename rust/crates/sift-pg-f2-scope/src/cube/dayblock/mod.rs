@@ -123,7 +123,7 @@ pub unsafe extern "C" fn sift_sday_init(t: *mut SiftScopeDayTableC) {
 
 /// # Safety
 /// `t` must be valid.
-pub(crate) unsafe extern "C" fn sift_sday_clear(t: *mut SiftScopeDayTableC) {
+pub(crate) unsafe fn sift_sday_clear(t: *mut SiftScopeDayTableC) {
     // SAFETY: `t` is valid.
     let tr = unsafe { &mut *t };
     tr.n = 0;
@@ -220,16 +220,13 @@ unsafe fn sday_slot(
     }
     let slot = tr.n;
     // SAFETY: prepares insertion slot `at`.
-    let st = unsafe {
+    crate::check_status(unsafe {
         crate::f2::cube::topk::IdixTable::from_days(tr).prepare_insert(
             &mut at,
             SDAY_SORTED_MAX,
             err,
         )
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     tr.n += 1;
     // SAFETY: `at < tr.n <= tr.cap`.
     let de = unsafe { tr.e.add(at as usize) };

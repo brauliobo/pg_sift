@@ -52,7 +52,7 @@ unsafe fn merge_added_cube_opt(
     sc: &CScopeHandle,
     key: i64,
     span: CSiftScopeSpan,
-    out_ptr: *mut c_void,
+    out_ptr: *mut SiftScopeCubeAccC,
     hv: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -80,7 +80,7 @@ unsafe fn merge_added_cube_opt(
         unsafe { sift_scube_free(&mut a) };
         return st;
     }
-    unsafe { ptr::write(out_ptr.cast::<SiftScopeCubeAccC>(), a) };
+    unsafe { ptr::write(out_ptr, a) };
     *hv = true;
     SiftStatus::Ok
 }
@@ -89,7 +89,7 @@ unsafe fn merge_added_cube_opt(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_delta_key_ctx(
-    sc_ptr: *mut c_void,
+    sc_ptr: *mut CScopeHandle,
     key: i64,
     sh: *mut CSiftScopeShape,
     ue: *mut bool,
@@ -97,12 +97,12 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_ctx(
     nch: *mut u32,
     ha: *mut bool,
     hr: *mut bool,
-    rb: *mut c_void,
+    rb: *mut SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sc = unsafe { &*sc_ptr.cast::<CScopeHandle>() };
+    let sc = unsafe { &*sc_ptr };
     let p = unsafe { &*sc.entity.arg.cast::<CScopeParts>() };
-    let rs = rb.cast::<SiftScopeL2RootC>();
+    let rs = rb;
     let mut r: *const SiftScopeL2RootC = ptr::null();
     let st =
         unsafe { sift_rs_f2a_scope_l2_find_ord(&sc.meta, key, rs, ptr::null_mut(), &mut r, err) };
@@ -136,8 +136,8 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_ctx(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
-    sc_ptr: *mut c_void,
-    rb: *const c_void,
+    sc_ptr: *mut CScopeHandle,
+    rb: *const SiftScopeL2RootC,
     hr: bool,
     key: i64,
     qq_ptr: *const CSiftScopeQueryNeeds,
@@ -146,7 +146,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
     have: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sc = unsafe { &*sc_ptr.cast::<CScopeHandle>() };
+    let sc = unsafe { &*sc_ptr };
     let qq = unsafe { &*qq_ptr };
     unsafe { *ex = true };
     let span = span_month_c(qq.month);
@@ -170,7 +170,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
     let mp = sc.entity.arg;
     let mut hv = false;
     let mut hit = false;
-    let st = unsafe {
+    crate::try_status!(unsafe {
         sift_pg_over_live_cube_lookup(
             mp,
             key,
@@ -182,16 +182,13 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
             &mut hit,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     if !hit {
         let mut dstats = SiftScopeDeltaStatsC::default();
-        let st = unsafe {
+        crate::try_status!(unsafe {
             sift_rs_f2a_scope_object_cube_live(
                 &sc.meta,
-                rb.cast::<SiftScopeL2RootC>(),
+                rb,
                 qq_ptr.cast::<SiftScopeQueryNeedsC>(),
                 (&raw const sc.entity).cast(),
                 out_ptr.cast::<SiftScopeCubeAccC>(),
@@ -199,16 +196,13 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
                 &mut hv,
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        });
         let is_exact = !dstats.aborted;
         unsafe { *ex = is_exact };
         if is_exact && (dstats.node_descents > 0 || dstats.granule_scans > 0 || dstats.surgical > 0)
         {
             let store_p = if hv { out_ptr } else { ptr::null() };
-            let st = unsafe {
+            crate::try_status!(unsafe {
                 sift_pg_over_live_cube_store(
                     mp,
                     key,
@@ -218,28 +212,24 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
                     store_p,
                     err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            });
         }
     }
     if !unsafe { *ex } {
         unsafe { *have = false };
         return SiftStatus::Ok;
     }
-    let st = unsafe { merge_added_cube_opt(sc, key, span, out_ptr, &mut hv, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe {
+        merge_added_cube_opt(sc, key, span, out_ptr.cast(), &mut hv, err)
+    });
     unsafe { *have = hv };
     SiftStatus::Ok
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_changed(
-    sc_ptr: *mut c_void,
-    rb: *const c_void,
+    sc_ptr: *mut CScopeHandle,
+    rb: *const SiftScopeL2RootC,
     hr: bool,
     key: i64,
     qq_ptr: *const CSiftScopeQueryNeeds,
@@ -250,15 +240,11 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_changed(
     have: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sc = unsafe { &*sc_ptr.cast::<CScopeHandle>() };
+    let sc = unsafe { &*sc_ptr };
     let sh = unsafe { (*(*sc.entity.arg.cast::<CScopeParts>()).sc).shape };
-    let r_ptr = if hr {
-        rb.cast::<SiftScopeL2RootC>()
-    } else {
-        ptr::null()
-    };
+    let r_ptr = if hr { rb } else { ptr::null() };
     let mut ed: SiftScopeEditC = unsafe { core::mem::zeroed() };
-    let st = unsafe {
+    crate::try_status!(unsafe {
         sift_rs_f2a_scope_overlay_classify(
             (&raw const sc.meta).cast(),
             r_ptr,
@@ -270,10 +256,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_changed(
             &mut ed,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     let mut has = false;
     let st = unsafe {
         sift_rs_f2a_scope_overlay_key_cube(
@@ -301,25 +284,19 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_changed(
         return SiftStatus::Ok;
     }
     if !has {
-        let st = unsafe { sift_rs_f2a_scube_init(out_ptr.cast(), sh, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { sift_rs_f2a_scube_init(out_ptr.cast(), sh, err) });
     }
     let mut hv_inited = true;
-    let st = unsafe {
+    crate::try_status!(unsafe {
         merge_added_cube_opt(
             sc,
             key,
             span_month_c((*qq_ptr).month),
-            out_ptr,
+            out_ptr.cast(),
             &mut hv_inited,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     if unsafe { (*out_ptr.cast::<SiftScopeCubeAccC>()).row_count > 0 } {
         unsafe { *have = true };
     } else {
@@ -333,29 +310,23 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_changed(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_delta_slice_cube(
-    sc_ptr: *mut c_void,
+    sc_ptr: *mut CScopeHandle,
     key: i64,
     q_ptr: *const CSiftScopeQueryNeeds,
     lo: i64,
     hi: i64,
-    out_ptr: *mut c_void,
+    out_ptr: *mut SiftScopeCubeAccC,
     has: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sc = unsafe { &*sc_ptr.cast::<CScopeHandle>() };
+    let sc = unsafe { &*sc_ptr };
     let sh = unsafe { (*(*sc.entity.arg.cast::<CScopeParts>()).sc).shape };
-    let st = unsafe { sift_rs_f2a_scube_init(out_ptr.cast(), sh, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_rs_f2a_scube_init(out_ptr.cast(), sh, err) });
     let mut s_buf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
     let mut r: *const SiftScopeL2RootC = ptr::null();
-    let st = unsafe {
+    crate::try_status!(unsafe {
         sift_rs_f2a_scope_l2_find_ord(&sc.meta, key, &mut s_buf, ptr::null_mut(), &mut r, err)
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     let span = SiftScopeSpanC {
         lo,
         hi,
@@ -363,7 +334,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_slice_cube(
         hi_open: false,
     };
     let mut read_n = 0u32;
-    let st = unsafe {
+    crate::try_status!(unsafe {
         sift_rs_f2a_scope_overlay_slice(
             (&raw const sc.meta).cast(),
             r,
@@ -377,11 +348,8 @@ pub(crate) unsafe fn sift_f2b_hook_delta_slice_cube(
             &mut read_n,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let got = unsafe { (*out_ptr.cast::<SiftScopeCubeAccC>()).row_count > 0 };
+    });
+    let got = unsafe { (*out_ptr).row_count > 0 };
     unsafe { *has = got };
     if !got {
         unsafe { sift_scube_free(out_ptr.cast()) };
@@ -390,14 +358,14 @@ pub(crate) unsafe fn sift_f2b_hook_delta_slice_cube(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_delta_months_live(
-    sc_ptr: *mut c_void,
+    sc_ptr: *mut CScopeHandle,
     key: i64,
     nch: *mut u32,
     ms: *mut *mut i32,
     nm: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sc = unsafe { &*sc_ptr.cast::<CScopeHandle>() };
+    let sc = unsafe { &*sc_ptr };
     unsafe {
         *nch = sc.nchanged;
         *ms = ptr::null_mut();
@@ -410,12 +378,9 @@ pub(crate) unsafe fn sift_f2b_hook_delta_months_live(
     let mut fb: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
     fb.scope_key = key;
     let mut r: *const SiftScopeL2RootC = ptr::null();
-    let st = unsafe {
+    crate::try_status!(unsafe {
         sift_rs_f2a_scope_l2_find_ord(&sc.meta, key, &mut s_buf, ptr::null_mut(), &mut r, err)
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     let r_use = if r.is_null() { &fb } else { r };
     unsafe {
         sift_rs_f2a_scope_months_live(&sc.meta, r_use, (&raw const sc.entity).cast(), ms, nm, err)
@@ -424,7 +389,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_months_live(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_delta_range_meta_info(
-    sc_ptr: *const c_void,
+    sc_ptr: *const CScopeHandle,
     ue: *mut bool,
     tl: *mut i32,
     hdb: *mut bool,
@@ -436,7 +401,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_meta_info(
     hex: *mut bool,
     ha: *mut bool,
 ) {
-    let sc = unsafe { &*sc_ptr.cast::<CScopeHandle>() };
+    let sc = unsafe { &*sc_ptr };
     let p = unsafe { &*sc.entity.arg.cast::<CScopeParts>() };
     let m = &sc.meta;
     unsafe {
@@ -459,22 +424,19 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_meta_info(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_delta_find_root_ord(
-    sc_ptr: *mut c_void,
+    sc_ptr: *mut CScopeHandle,
     key: i64,
     found: *mut bool,
     ord: *mut u32,
-    rb: *mut c_void,
+    rb: *mut SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sc = unsafe { &*sc_ptr.cast::<CScopeHandle>() };
-    let rs = rb.cast::<SiftScopeL2RootC>();
+    let sc = unsafe { &*sc_ptr };
+    let rs = rb;
     let mut r_out: *const SiftScopeL2RootC = ptr::null();
-    let st = unsafe {
+    crate::try_status!(unsafe {
         sift_rs_f2a_scope_l2_find_ord(&sc.meta, key, rs, ptr::null_mut(), &mut r_out, err)
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     unsafe { *found = !r_out.is_null() };
     if !r_out.is_null() {
         if r_out != rs {
@@ -487,20 +449,20 @@ pub(crate) unsafe fn sift_f2b_hook_delta_find_root_ord(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
-    sc_ptr: *mut c_void,
+    sc_ptr: *mut CScopeHandle,
     kind: i32,
-    rb: *const c_void,
+    rb: *const SiftScopeL2RootC,
     ord: u32,
     a: i32,
     b: i32,
     need: super::hot_cache::CSiftScopeNeedMask,
     ue: bool,
     hex: bool,
-    out_ptr: *mut c_void,
+    out_ptr: *mut SiftScopeCubeAccC,
     have: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sc = unsafe { &*sc_ptr.cast::<CScopeHandle>() };
+    let sc = unsafe { &*sc_ptr };
     let m = &sc.meta;
     let m_v: *const c_void = (&raw const sc.meta).cast();
     let need_c: SiftScopeNeedMaskC = unsafe { ptr::read((&raw const need).cast()) };
@@ -529,15 +491,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
         }
     } else if kind == 1 {
         let s1 = unsafe {
-            sift_rs_f2a_scope_key_cube_mask_stored(
-                m,
-                rb.cast::<SiftScopeL2RootC>(),
-                a,
-                need_c,
-                out_ptr.cast(),
-                &mut hv,
-                err,
-            )
+            sift_rs_f2a_scope_key_cube_mask_stored(m, rb, a, need_c, out_ptr.cast(), &mut hv, err)
         };
         if s1 == SiftStatus::Ok && ue && hex {
             unsafe {
@@ -573,7 +527,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
                 return st;
             }
         } else {
-            unsafe { ptr::write(out_ptr.cast::<SiftScopeCubeAccC>(), ex) };
+            unsafe { ptr::write(out_ptr, ex) };
             hv = true;
         }
     }
@@ -582,17 +536,17 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_delta_dset_cand_ids(
-    sc_ptr: *const c_void,
-    cand_ptr: *const c_void,
-    out_ptr: *mut c_void,
+    sc_ptr: *const CScopeHandle,
+    cand_ptr: *const SiftScopeCubeAccC,
+    out_ptr: *mut SiftScopeCubeAccC,
     ids: *mut *const i64,
     nent: *mut u32,
     d1m: *mut i32,
     ok: *mut bool,
 ) {
-    let sc = unsafe { &*sc_ptr.cast::<CScopeHandle>() };
+    let sc = unsafe { &*sc_ptr };
     let p = unsafe { &*sc.entity.arg.cast::<CScopeParts>() };
-    let cand = unsafe { &*cand_ptr.cast::<SiftScopeCubeAccC>() };
+    let cand = unsafe { &*cand_ptr };
     let d0 = cand.dset[0];
     let can_use =
         !(cand.shape.ndsets == 0 || d0.is_null() || unsafe { (*d0).overflow || (*d0).n > 512 });
@@ -600,7 +554,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_dset_cand_ids(
     if !can_use {
         return;
     }
-    let out = unsafe { &mut *out_ptr.cast::<SiftScopeCubeAccC>() };
+    let out = unsafe { &mut *out_ptr };
     unsafe {
         *ids = sift_scube_dset_ids(cand, 0, nent);
         out.shape.ndsets = (*p.sc).shape.ndsets;
@@ -614,7 +568,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_dset_cand_ids(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_delta_em_day_presence(
-    sc_ptr: *const c_void,
+    sc_ptr: *const CScopeHandle,
     eid: i64,
     d0: i32,
     d1: i32,
@@ -626,7 +580,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_em_day_presence(
     un: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sc = unsafe { &*sc_ptr.cast::<CScopeHandle>() };
+    let sc = unsafe { &*sc_ptr };
     let mm_c = SiftMeasMaskC { w: mm.w };
     let mut found = false;
     unsafe {
@@ -654,7 +608,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_em_day_presence(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_added_keyset_info(
-    p_ptr: *const c_void,
+    p_ptr: *const CScopeParts,
     f: *const c_void,
     nk: *mut i32,
     kc0: *mut i32,
@@ -664,7 +618,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_info(
     sp: *mut CSiftScopeSpan,
     cmp: *mut bool,
 ) {
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+    let p = unsafe { &*p_ptr };
     let sc = unsafe { &*p.sc };
     let (mut nkey, mut col0) = (0i32, -1i32);
     unsafe {
@@ -685,7 +639,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_info(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_added_keyset_time(
-    p_ptr: *mut c_void,
+    p_ptr: *mut CScopeParts,
     f: *const c_void,
     tl: i32,
     hlo: bool,
@@ -696,7 +650,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_time(
     ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let rel = unsafe { (*p_ptr.cast::<CScopeParts>()).rel };
+    let rel = unsafe { (*p_ptr).rel };
     unsafe { sift_pg_f2_key_set_bounds(rel, f, tl, hlo, lo, hhi, hi, ks, ok, err) }
 }
 
@@ -712,8 +666,8 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_pm(
         *mids = ptr::null();
     }
     let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
-    let mut need =
-        p.nadd > 0 || unsafe { super::query_rt::sift_f2b_hook_pend_need_mask(p_ptr, mr_ptr) };
+    let mut need = p.nadd > 0
+        || unsafe { super::query_rt::sift_f2b_hook_pend_need_mask(p_ptr.cast(), mr_ptr) };
     if !need {
         let mr_n = unsafe { *mr_ptr.cast::<u8>().add(8).cast::<i32>() };
         for k in 0..(mr_n.max(0) as usize) {
@@ -726,10 +680,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_pm(
     }
     let pm = if need {
         let mut pm_out: *mut SiftScopePairMapC = ptr::null_mut();
-        let st = unsafe { sift_pg_over_pairs_get(p_ptr, &mut pm_out, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { sift_pg_over_pairs_get(p_ptr, &mut pm_out, err) });
         pm_out.cast_const()
     } else {
         p.pm.cast::<SiftScopePairMapC>().cast_const()
@@ -748,7 +699,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_pm(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_apply(
-    p_ptr: *mut c_void,
+    p_ptr: *mut CScopeParts,
     f: *const c_void,
     ml: i32,
     use_in: bool,
@@ -760,7 +711,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_apply(
     any: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let rel = unsafe { (*p_ptr.cast::<CScopeParts>()).rel };
+    let rel = unsafe { (*p_ptr).rel };
     if use_in {
         let mut cv = Vec::with_capacity(nvals as usize);
         for i in 0..nvals as usize {
@@ -777,13 +728,13 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_apply(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_added_run_time_null(
-    a_ptr: *const c_void,
+    a_ptr: *const CScopeRowSet,
     r: u32,
     f: *mut u32,
     l: *mut u32,
     tn: *mut *const u8,
 ) {
-    let a = unsafe { &*a_ptr.cast::<CScopeRowSet>() };
+    let a = unsafe { &*a_ptr };
     unsafe {
         *f = *a.run_first.add(r as usize);
         *l = *a.run_first.add(r as usize + 1);
@@ -792,7 +743,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_run_time_null(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_added_keys_info(
-    p_ptr: *const c_void,
+    p_ptr: *const CScopeParts,
     nke: *mut u32,
     st: *mut usize,
     ep: *mut *const u8,
@@ -800,7 +751,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keys_info(
     kv: *mut *const i64,
     ko: *mut *const u32,
 ) {
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+    let p = unsafe { &*p_ptr };
     unsafe {
         *nke = p.nkey_edits;
         *st = size_of::<SiftScopeDirtyC>();
@@ -820,7 +771,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keys_info(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_added_top_ring_info(
-    p_ptr: *const c_void,
+    p_ptr: *const CScopeParts,
     ring: i32,
     nr: *mut i32,
     v: *mut *const i64,
@@ -830,7 +781,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_top_ring_info(
     g: *mut *const u32,
     row: *mut *const u32,
 ) {
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+    let p = unsafe { &*p_ptr };
     let a = unsafe { &*p.added };
     let nrings = unsafe { (*p.sc).nrings };
     unsafe {
@@ -871,7 +822,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
         let old = unsafe { sift_pg_mcxt_switch(cx.cast()) };
         let st = unsafe {
             sift_pg_over_cached_slab_cells(
-                p_ptr,
+                p_ptr.cast(),
                 g0.src & !SIFT_F2S_SRC_CACHED_SLAB,
                 grp,
                 cnt,

@@ -42,7 +42,7 @@ unsafe fn prev_node_matches_bucket(
             derived_gens[i] = ch.rec.link.derived_gen;
         }
         let mut matched = false;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_contrib_prev_matches(
                 contrib_node_nchildren(&*prev),
                 (*prev).lookup_stamp[0].lineage,
@@ -54,7 +54,6 @@ unsafe fn prev_node_matches_bucket(
                 (*children).src_gen_lo,
                 (*children.add(nu - 1)).src_gen_hi,
                 &mut matched,
-                eb,
             )
         });
         matched
@@ -156,7 +155,7 @@ unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
                     .write((*prev_lvl[lvl].add(i)).lookup_stamp[1].lineage);
             }
             let mut nbuckets: c_int = 0;
-            pg_rs_call(ptr::null_mut(), |eb| {
+            crate::pg_result(ptr::null_mut(), || {
                 sift_rs_preagg_contrib_plan_buckets(
                     cur_lo,
                     cur_hi,
@@ -167,7 +166,6 @@ unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
                     buckets,
                     max_buckets,
                     &mut nbuckets,
-                    eb,
                 )
             });
             let next = host_alloc_bytes(
@@ -324,8 +322,8 @@ pub(crate) unsafe fn sift_preagg_record_mergeable(r: *const SiftDerivedRecord) -
     let mut ok = false;
     // SAFETY: `r` is non-null.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_preagg_record_mergeable((*r).link.derived_gen, (*r).link.flags, &mut ok, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_preagg_record_mergeable((*r).link.derived_gen, (*r).link.flags, &mut ok)
         });
     }
     ok

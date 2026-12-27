@@ -100,7 +100,6 @@ use crate::f2::preagg::derived_sched_tail::{
 };
 use crate::host::host_alloc_bytes;
 use crate::shared::SiftPartDesc;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 const CLAIM_CAP: usize = 16;
 const LEDGER_BYTES: usize = 104 * 1024;
@@ -194,7 +193,7 @@ pub struct CSchedule {
 }
 
 #[repr(C)]
-struct CManifestWalk {
+pub(crate) struct CManifestWalk {
     rel: *mut c_void,
     _mid: [u8; 24],
     version: u64,
@@ -503,8 +502,8 @@ unsafe fn least_loaded(s: *const CSchedule) -> c_int {
     // SAFETY: calls Rust scheduler helper.
     unsafe {
         sift_host_sched_phase_visit(2);
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_derived_least_loaded((*s).loads, (*s).participants, &mut at, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_derived_least_loaded((*s).loads, (*s).participants, &mut at)
         });
     }
     at
@@ -519,7 +518,7 @@ unsafe fn assign_split(s: *mut CSchedule, src: *const SiftDerivedSourcePart) {
         let claims =
             host_alloc_bytes(cap_n * size_of::<SiftSplitClaimC>(), false).cast::<SiftSplitClaimC>();
         let mut nclaims: c_int = 0;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_derived_plan_split_claims(
                 ng,
                 (*s).loads,
@@ -528,7 +527,6 @@ unsafe fn assign_split(s: *mut CSchedule, src: *const SiftDerivedSourcePart) {
                 (*s).vst.split,
                 claims,
                 &mut nclaims,
-                eb,
             )
         });
         for i in 0..(nclaims as usize) {
@@ -639,9 +637,9 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
 }
 
 /// Dispatches whole + split parts across participants (`dispatch`).
-pub unsafe fn sift_rs_derived_sched_dispatch(
+pub(crate) unsafe fn sift_rs_derived_sched_dispatch(
     s: *mut CSchedule,
-    walk: *const c_void,
+    walk: *const CManifestWalk,
     use_sort: bool,
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.
@@ -652,7 +650,7 @@ pub unsafe fn sift_rs_derived_sched_dispatch(
         let n = (*s).participants as usize;
         let out = host_alloc_bytes(size_of::<CDerivedOutput>(), true).cast::<CDerivedOutput>();
         let ledger = &raw mut (*(*s).build).ledger;
-        let mw = walk.cast::<CManifestWalk>();
+        let mw = walk;
         (*ledger).epochs = host_alloc_bytes(
             ((*s).vst.nparts.max(1) as usize) * size_of::<SiftDerivedEpoch>(),
             false,
@@ -662,8 +660,8 @@ pub unsafe fn sift_rs_derived_sched_dispatch(
         (*out).pending = sift_spool_budget(8192);
         (*ledger).output = out.cast();
         (*s).loads = MemoryContextAllocZero((*s).scratch.cast(), n * size_of::<u64>()).cast();
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_derived_claim_worker_cap((*s).vst.total, (*s).participants, &mut (*s).cap, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_derived_claim_worker_cap((*s).vst.total, (*s).participants, &mut (*s).cap)
         });
         (*s).tail = MemoryContextAlloc((*s).scratch.cast(), n * size_of::<c_int>()).cast();
         let head = window_head(w);

@@ -194,8 +194,8 @@ pub unsafe fn sift_rs_two_stream_par_new(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe fn sift_rs_two_stream_par_batch(
-    par: *mut c_void,
+pub(crate) unsafe fn sift_rs_two_stream_par_batch(
+    par: *mut StreamParState,
     bs: *const c_void,
     keys: *const *mut CSiftVec,
     args: *const *mut CSiftVec,
@@ -203,7 +203,7 @@ pub unsafe fn sift_rs_two_stream_par_batch(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `par` is a live `StreamParState`.
-    let p = unsafe { &mut *par.cast::<StreamParState>() };
+    let p = unsafe { &mut *par };
     let nkeys = p.info.nkeys as usize;
     let naggs = p.info.naggs as usize;
     for k in 0..nkeys {
@@ -410,8 +410,8 @@ pub unsafe fn sift_rs_two_stream_par_batch(
 ///
 /// # Safety
 /// `par` may be null or a valid `StreamParState *`.
-pub unsafe fn sift_rs_two_stream_par_flush(
-    par: *mut c_void,
+pub(crate) unsafe fn sift_rs_two_stream_par_flush(
+    par: *mut StreamParState,
     finish: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -419,7 +419,7 @@ pub unsafe fn sift_rs_two_stream_par_flush(
         return SiftStatus::Ok;
     }
     // SAFETY: `par` is a live `StreamParState`.
-    let p = unsafe { &mut *par.cast::<StreamParState>() };
+    let p = unsafe { &mut *par };
     let cur = p.stage_idx;
     // SAFETY: `p.rejected_ptr` is valid.
     let rej = unsafe { *p.rejected_ptr };
@@ -472,12 +472,12 @@ pub unsafe fn sift_rs_two_stream_par_flush(
 ///
 /// # Safety
 /// `par` must be null or returned by `sift_rs_two_stream_par_new`.
-pub unsafe fn sift_two_stream_par_close(par: *mut c_void) {
+pub(crate) unsafe fn sift_two_stream_par_close(par: *mut StreamParState) {
     if par.is_null() {
         return;
     }
     // SAFETY: drains pool before dropping `StreamParState`.
-    let state = unsafe { Box::from_raw(par.cast::<StreamParState>()) };
+    let state = unsafe { Box::from_raw(par) };
     if state.started {
         // SAFETY: signals workers to stop and waits for pool drain.
         unsafe {
@@ -488,11 +488,13 @@ pub unsafe fn sift_two_stream_par_close(par: *mut c_void) {
     for b in &state.pool {
         if !b.outer.is_null() {
             // SAFETY: frees Rust-owned `StreamOuterBatch`.
-            unsafe { sift_two_stream_outer_free(b.outer) };
+            unsafe { sift_two_stream_outer_free(b.outer.cast()) };
         }
     }
     unsafe {
-        crate::f2::scope::unnest::two_plan::helpers::two_par_drop_outer_plan(state.outer_plan_box)
+        crate::f2::scope::unnest::two_plan::helpers::two_par_drop_outer_plan(
+            state.outer_plan_box.cast(),
+        )
     };
 }
 
@@ -500,10 +502,10 @@ pub unsafe fn sift_two_stream_par_close(par: *mut c_void) {
 ///
 /// # Safety
 /// `par` must be null or a valid `StreamParState *`.
-pub unsafe fn sift_two_stream_par_batches(par: *const c_void) -> u64 {
+pub(crate) unsafe fn sift_two_stream_par_batches(par: *const StreamParState) -> u64 {
     if par.is_null() {
         return 0;
     }
     // SAFETY: `par` is a valid `StreamParState`.
-    unsafe { (*par.cast::<StreamParState>()).batches }
+    unsafe { (*par).batches }
 }

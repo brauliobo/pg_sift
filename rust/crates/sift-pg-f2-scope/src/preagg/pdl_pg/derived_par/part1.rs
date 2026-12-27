@@ -147,10 +147,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                     let _pw = call_c(7, &[ldr], &[], &[5, 8])?;
                     #[cfg(feature = "testing")]
                     {
-                        let mut tp = SiftPdlArgs::default();
-                        tp.i[0] = 4;
-                        tp.i[1] = 3;
-                        tp.u[0] = 141; // SIFT_TEST_PHASE_DERIVED_COLLECT
+                        let mut tp = SiftPdlArgs::new(&[], &[141], &[4, 3]); // SIFT_TEST_PHASE_DERIVED_COLLECT
                         leaf_c(7, &mut tp)?;
                     }
                     let pid = derived_part_id_rs(index);
@@ -196,29 +193,21 @@ pub(crate) unsafe fn sift_host_sched_phase_visit(which: c_int) {
 
 pub(crate) unsafe fn sift_host_sched_barrier_lead(phase: *mut c_void) {
     pg_call(|| {
-        let mut a = SiftPdlArgs::default();
-        a.i[0] = 5;
-        a.i[1] = 16;
-        a.p[0] = phase;
+        let mut a = SiftPdlArgs::new(&[phase], &[], &[5, 16]);
         leaf_c(7, &mut a)
     });
 }
 
 pub(crate) unsafe fn sift_host_sched_barrier_finish(phase: *mut c_void) {
     pg_call(|| {
-        let mut a = SiftPdlArgs::default();
-        a.i[0] = 5;
-        a.i[1] = 17;
-        a.p[0] = phase;
+        let mut a = SiftPdlArgs::new(&[phase], &[], &[5, 17]);
         leaf_c(7, &mut a)
     });
 }
 
 pub(crate) unsafe fn sift_host_sched_build_gate(_completed: u64) {
     pg_call(|| {
-        let mut a = SiftPdlArgs::default();
-        a.i[0] = 5;
-        a.i[1] = 28;
+        let mut a = SiftPdlArgs::new(&[], &[], &[5, 28]);
         leaf_c(7, &mut a)
     });
 }
@@ -422,10 +411,7 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(seg: *mut c_void, toc: *
         if rel != heap {
             rel_close_op(3, rel, PDL_ACCESS_SHARE_LOCK)?;
         }
-        let mut we = SiftPdlArgs::default();
-        we.i[0] = 5;
-        we.i[1] = 11;
-        we.p[0] = w_buf;
+        let mut we = SiftPdlArgs::new(&[w_buf], &[], &[5, 11]);
         leaf_c(7, &mut we)
     });
 }

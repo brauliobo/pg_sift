@@ -49,7 +49,7 @@ use sift_pg_base::abi::sift_types::CAggAcc;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ts_fold_output(
-    plan_raw: *const c_void,
+    plan_raw: *const StreamPlan,
     fold: *mut c_void,
     inputs: *const c_void,
     spine: *mut c_void,
@@ -65,7 +65,7 @@ pub(crate) unsafe fn ts_fold_output(
     agg_valid: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let plan = unsafe { &*plan_raw.cast::<StreamPlan>() };
+    let plan = unsafe { &*plan_raw };
     let arm = &plan.arms[arm_idx as usize];
     let nkeys = unsafe { (*(*arm.state).spec).nkeys };
     let mut values = [0usize; SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS];
@@ -210,7 +210,7 @@ pub(crate) unsafe fn ts_fold_output(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ts_emit_par_row(
-    plan_raw: *const c_void,
+    plan_raw: *const StreamPlan,
     codes: *const c_void,
     coded: u32,
     row: u16,
@@ -219,7 +219,7 @@ pub(crate) unsafe fn ts_emit_par_row(
     valid: u32,
     out: *mut Datum,
 ) {
-    let spec = unsafe { (*plan_raw.cast::<StreamPlan>()).base_spec() };
+    let spec = unsafe { (*plan_raw).base_spec() };
     let mut m = valid;
     while m != 0 {
         let k = m.trailing_zeros() as usize;
@@ -236,7 +236,7 @@ pub(crate) unsafe fn ts_emit_par_row(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ts_finalize_cell(
-    plan_raw: *const c_void,
+    plan_raw: *const StreamPlan,
     codes: *const c_void,
     coded: u32,
     cell_keys: *const Datum,
@@ -249,7 +249,7 @@ pub(crate) unsafe fn ts_finalize_cell(
     key_d: *mut Datum,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let spec = unsafe { (*plan_raw.cast::<StreamPlan>()).base_spec() };
+    let spec = unsafe { (*plan_raw).base_spec() };
     let naggs = spec.naggs.max(0) as usize;
     if for_outer {
         let ro = unsafe { &mut *row_out };
@@ -317,8 +317,8 @@ pub(crate) unsafe fn ts_finalize_cell(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ts_serial_rows(
-    plan_raw: *const c_void,
-    bs_raw: *const c_void,
+    plan_raw: *const StreamPlan,
+    bs_raw: *const CSiftBatchSel,
     keys: *const *mut CSiftVec,
     args: *const *mut CSiftVec,
     keep_in: *const u64,
@@ -326,8 +326,8 @@ pub(crate) unsafe fn ts_serial_rows(
     ctx: *mut c_void,
     row_cb: unsafe extern "C" fn(*mut c_void, *const Datum, u32, u32, *const f64) -> bool,
 ) {
-    let plan = unsafe { &*plan_raw.cast::<StreamPlan>() };
-    let bs = unsafe { &*bs_raw.cast::<CSiftBatchSel>() };
+    let plan = unsafe { &*plan_raw };
+    let bs = unsafe { &*bs_raw };
     let spec = plan.base_spec();
     let naggs = spec.naggs.max(0) as usize;
     let nkeys = spec.nkeys.max(0) as usize;
@@ -447,16 +447,16 @@ pub(crate) unsafe fn ts_genkeys_prep(
 }
 
 pub(crate) unsafe fn ts_first_row_id(
-    plan_raw: *const c_void,
-    bs_raw: *const c_void,
+    plan_raw: *const StreamPlan,
+    bs_raw: *const CSiftBatchSel,
     keys: *const *mut CSiftVec,
     coded: u32,
     has_row: *mut bool,
     id_valid: *mut bool,
     id_out: *mut Datum,
 ) {
-    let plan = unsafe { &*plan_raw.cast::<StreamPlan>() };
-    let bs = unsafe { &*bs_raw.cast::<CSiftBatchSel>() };
+    let plan = unsafe { &*plan_raw };
+    let bs = unsafe { &*bs_raw };
     let first_r = if bs.has_sel {
         (bs.n_active > 0).then(|| bs.sel[0])
     } else if bs.all_active {
@@ -535,11 +535,11 @@ unsafe extern "C" fn stream_cov_gran_skip(arg: *mut c_void, offer: *const c_void
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ts_scan_driver(
-    plan_raw: *const c_void,
+    plan_raw: *const StreamPlan,
     fold: *mut c_void,
     spine: *mut c_void,
     spine_keys: *const c_void,
-    cov_raw: *const c_void,
+    cov_raw: *const CUnnestCoverage,
     complete: bool,
     cx: *mut c_void,
     ctx: *mut c_void,
@@ -557,7 +557,7 @@ pub(crate) unsafe fn ts_scan_driver(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let plan = unsafe { &*plan_raw.cast::<StreamPlan>() };
+    let plan = unsafe { &*plan_raw };
     let ast_p = plan.base().state;
     let ast = unsafe { &mut *ast_p };
     let src = unsafe { &*ast.sources };
@@ -655,7 +655,7 @@ pub(crate) unsafe fn ts_scan_driver(
         }
         return st;
     }
-    let cov = cov_raw.cast::<CUnnestCoverage>();
+    let cov = cov_raw;
     if !cov.is_null() {
         let cr = unsafe { &*cov };
         u.two_cov = cov;

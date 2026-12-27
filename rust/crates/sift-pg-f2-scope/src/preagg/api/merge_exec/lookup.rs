@@ -268,7 +268,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         record.part.level = desc.level;
         record.link.flags = SIFT_DERIVED_BATCH_DV
             | SIFT_DERIVED_PART_PARTIALS
-            | sift_derived_list_link_flags(sec[0].data)
+            | sift_derived_list_link_flags((sec[0].data).cast())
             | if deps_refs {
                 SIFT_DERIVED_LOOKUP_REFS
             } else {

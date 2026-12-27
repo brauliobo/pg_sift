@@ -19,7 +19,6 @@ use super::state::alloc_copy_host;
 use super::{host_out, host_palloc, host_pfree};
 use crate::c_host::sift_host_realloc;
 use crate::f2::cube::abi::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, SiftScopeRowsFullC};
-use crate::ffi_guard;
 use crate::guard::{err_from_uninit, opt_slice, opt_slice_mut};
 use crate::shared::SiftMeasMaskC;
 use crate::shared::SiftScopeNeedMaskC;
@@ -191,7 +190,7 @@ fn grow_rowset_inner(
 /// Grows all active columns of `SiftF2ScopeRowSet` to hold at least `a->n + extra` rows.
 ///
 /// # Safety
-/// `a` and `err` must be valid pointers.
+/// `a` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_rowset_room(
     a: *mut CSiftF2ScopeRowSet,
     extra: u32,
@@ -199,20 +198,17 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_room(
     nrings: u32,
     ndims: u16,
     nmeas: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `a` is a valid mutable pointer to `SiftF2ScopeRowSet`.
-        let rs = unsafe { &mut *a };
-        grow_rowset_inner(
-            rs,
-            extra,
-            has_time,
-            nrings as usize,
-            usize::from(ndims),
-            usize::from(nmeas),
-        )
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `a` is a valid mutable pointer to `SiftF2ScopeRowSet`.
+    let rs = unsafe { &mut *a };
+    grow_rowset_inner(
+        rs,
+        extra,
+        has_time,
+        nrings as usize,
+        usize::from(ndims),
+        usize::from(nmeas),
+    )
 }
 
 /// Appends one or a batch of decoded granule rows from `r` into `a`.
@@ -288,104 +284,101 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_put_rows(
 /// shrinks allocations to exact size `n`, and fills `a->rows`.
 ///
 /// # Safety
-/// `a` and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_rowset_finish_cols(
+/// `a` must be valid.
+pub(crate) unsafe fn sift_rs_f2b_rowset_finish_cols(
     a: *mut CSiftF2ScopeRowSet,
     nrings: u32,
     ndims: u16,
     nmeas: u16,
     dset_filter_meas_p1: u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `a` is a valid mutable `SiftF2ScopeRowSet` allocated in PG context.
-        unsafe {
-            let rs = &mut *a;
-            let n = rs.n as usize;
-            let nr = (nrings as usize).min(SIFT_SCOPE_TOPK_EXTRA + 1);
-            let nd = usize::from(ndims).min(SIFT_SCOPE_DIMS_CAP);
-            let nm = usize::from(nmeas).min(SIFT_SCOPE_MEAS_CAP as usize);
-            let members = opt_slice(rs.member, n);
-            let perm = rowset_sort_perm(members);
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `a` is a valid mutable `SiftF2ScopeRowSet` allocated in PG context.
+    unsafe {
+        let rs = &mut *a;
+        let n = rs.n as usize;
+        let nr = (nrings as usize).min(SIFT_SCOPE_TOPK_EXTRA + 1);
+        let nd = usize::from(ndims).min(SIFT_SCOPE_DIMS_CAP);
+        let nm = usize::from(nmeas).min(SIFT_SCOPE_MEAS_CAP as usize);
+        let members = opt_slice(rs.member, n);
+        let perm = rowset_sort_perm(members);
 
-            let mut cols: Vec<(*mut *mut u8, usize)> = Vec::with_capacity(64);
-            cols.push(((&mut rs.member as *mut *mut i64).cast(), size_of::<i64>()));
-            cols.push(((&mut rs.src as *mut *mut u32).cast(), size_of::<u32>()));
-            cols.push(((&mut rs.g as *mut *mut u32).cast(), size_of::<u32>()));
-            cols.push(((&mut rs.row as *mut *mut u32).cast(), size_of::<u32>()));
-            if !rs.tid.is_null() {
-                cols.push(((&mut rs.tid as *mut *mut u64).cast(), size_of::<u64>()));
-            }
-            if !rs.time.is_null() {
-                cols.push(((&mut rs.time as *mut *mut i64).cast(), size_of::<i64>()));
-                cols.push(((&mut rs.time_null as *mut *mut u8).cast(), 1));
-            }
-            for q in 1..nr {
-                if !rs.ring[q - 1].is_null() {
-                    cols.push((
-                        (&mut rs.ring[q - 1] as *mut *mut i64).cast(),
-                        size_of::<i64>(),
-                    ));
-                    cols.push(((&mut rs.ring_null[q - 1] as *mut *mut u8).cast(), 1));
-                }
-            }
-            for d in 0..nd {
-                if !rs.dim[d].is_null() {
-                    cols.push(((&mut rs.dim[d] as *mut *mut i64).cast(), size_of::<i64>()));
-                }
-            }
-            for m in 0..nm {
-                if !rs.meas[m].is_null() {
-                    cols.push(((&mut rs.meas[m] as *mut *mut i64).cast(), size_of::<i64>()));
-                    cols.push(((&mut rs.meas_null[m] as *mut *mut u8).cast(), 1));
-                }
-            }
-            if n > 0 {
-                for &(ptr_slot, width) in &cols {
-                    let base = *ptr_slot;
-                    if !base.is_null() {
-                        let buf = opt_slice_mut(base, n * width);
-                        permute_column_in_place(buf, width, &perm);
-                    }
-                }
-            }
-            let sorted_members = opt_slice(rs.member, n);
-            let rf = compute_run_first(sorted_members);
-            let rf_ptr = host_palloc((n + 1) * size_of::<u32>(), false)?.cast::<u32>();
-            opt_slice_mut(rf_ptr, rf.len()).copy_from_slice(&rf);
-            rs.run_first = rf_ptr;
-            rs.nruns = rf.len().saturating_sub(1) as u32;
-
-            let shrink_n = n.max(1);
-            for &(ptr_slot, width) in &cols {
-                let p = host_repalloc((*ptr_slot).cast(), shrink_n * width)?;
-                *ptr_slot = p.cast::<u8>();
-            }
-            rs.cap = rs.n;
-            ptr::write_bytes(&mut rs.rows as *mut SiftScopeRowsFullC, 0, 1);
-            rs.rows.n = rs.n;
-            rs.rows.member = rs.member;
-            rs.rows.time = rs.time;
-            rs.rows.time_null = rs.time_null;
-            rs.rows.dset_filter_meas_p1 = dset_filter_meas_p1;
-            for d in 0..nd {
-                rs.rows.dim[d] = rs.dim[d];
-            }
-            for m in 0..nm {
-                rs.rows.meas[m] = rs.meas[m];
-                rs.rows.meas_null[m] = rs.meas_null[m];
-            }
-            Ok(())
+        let mut cols: Vec<(*mut *mut u8, usize)> = Vec::with_capacity(64);
+        cols.push(((&mut rs.member as *mut *mut i64).cast(), size_of::<i64>()));
+        cols.push(((&mut rs.src as *mut *mut u32).cast(), size_of::<u32>()));
+        cols.push(((&mut rs.g as *mut *mut u32).cast(), size_of::<u32>()));
+        cols.push(((&mut rs.row as *mut *mut u32).cast(), size_of::<u32>()));
+        if !rs.tid.is_null() {
+            cols.push(((&mut rs.tid as *mut *mut u64).cast(), size_of::<u64>()));
         }
-    })
+        if !rs.time.is_null() {
+            cols.push(((&mut rs.time as *mut *mut i64).cast(), size_of::<i64>()));
+            cols.push(((&mut rs.time_null as *mut *mut u8).cast(), 1));
+        }
+        for q in 1..nr {
+            if !rs.ring[q - 1].is_null() {
+                cols.push((
+                    (&mut rs.ring[q - 1] as *mut *mut i64).cast(),
+                    size_of::<i64>(),
+                ));
+                cols.push(((&mut rs.ring_null[q - 1] as *mut *mut u8).cast(), 1));
+            }
+        }
+        for d in 0..nd {
+            if !rs.dim[d].is_null() {
+                cols.push(((&mut rs.dim[d] as *mut *mut i64).cast(), size_of::<i64>()));
+            }
+        }
+        for m in 0..nm {
+            if !rs.meas[m].is_null() {
+                cols.push(((&mut rs.meas[m] as *mut *mut i64).cast(), size_of::<i64>()));
+                cols.push(((&mut rs.meas_null[m] as *mut *mut u8).cast(), 1));
+            }
+        }
+        if n > 0 {
+            for &(ptr_slot, width) in &cols {
+                let base = *ptr_slot;
+                if !base.is_null() {
+                    let buf = opt_slice_mut(base, n * width);
+                    permute_column_in_place(buf, width, &perm);
+                }
+            }
+        }
+        let sorted_members = opt_slice(rs.member, n);
+        let rf = compute_run_first(sorted_members);
+        let rf_ptr = host_palloc((n + 1) * size_of::<u32>(), false)?.cast::<u32>();
+        opt_slice_mut(rf_ptr, rf.len()).copy_from_slice(&rf);
+        rs.run_first = rf_ptr;
+        rs.nruns = rf.len().saturating_sub(1) as u32;
+
+        let shrink_n = n.max(1);
+        for &(ptr_slot, width) in &cols {
+            let p = host_repalloc((*ptr_slot).cast(), shrink_n * width)?;
+            *ptr_slot = p.cast::<u8>();
+        }
+        rs.cap = rs.n;
+        ptr::write_bytes(&mut rs.rows as *mut SiftScopeRowsFullC, 0, 1);
+        rs.rows.n = rs.n;
+        rs.rows.member = rs.member;
+        rs.rows.time = rs.time;
+        rs.rows.time_null = rs.time_null;
+        rs.rows.dset_filter_meas_p1 = dset_filter_meas_p1;
+        for d in 0..nd {
+            rs.rows.dim[d] = rs.dim[d];
+        }
+        for m in 0..nm {
+            rs.rows.meas[m] = rs.meas[m];
+            rs.rows.meas_null[m] = rs.meas_null[m];
+        }
+        Ok(())
+    }
 }
 
 /// Copies a cached added-part entry `c` into rowset `a` (`sift_f2s_added_part_cached`).
 ///
 /// # Safety
-/// `a`, `c`, and `err` must be valid pointers.
+/// `a`, `c` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2b_rowset_copy_cached_part(
+pub(crate) unsafe fn sift_rs_f2b_rowset_copy_cached_part(
     a: *mut CSiftF2ScopeRowSet,
     c: *const CSiftSlabCacheEntry,
     slot: i32,
@@ -393,90 +386,87 @@ pub(crate) unsafe extern "C" fn sift_rs_f2b_rowset_copy_cached_part(
     nrings: u32,
     ndims: u16,
     nmeas: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `a` and `c` are valid pointers.
-        unsafe {
-            let rs = &mut *a;
-            let ce = &*c;
-            let n = ce.columns.nrows as usize;
-            if n == 0 {
-                return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `a` and `c` are valid pointers.
+    unsafe {
+        let rs = &mut *a;
+        let ce = &*c;
+        let n = ce.columns.nrows as usize;
+        if n == 0 {
+            return Ok(());
+        }
+        let at = rs.n as usize;
+        grow_rowset_inner(
+            rs,
+            ce.columns.nrows,
+            has_time,
+            nrings as usize,
+            usize::from(ndims),
+            usize::from(nmeas),
+        )?;
+        let copy_typed = |dst: *mut u8, src: *const u8, bytes: usize| {
+            if !dst.is_null() && !src.is_null() {
+                ptr::copy_nonoverlapping(src, dst, bytes);
             }
-            let at = rs.n as usize;
-            grow_rowset_inner(
-                rs,
-                ce.columns.nrows,
-                has_time,
-                nrings as usize,
-                usize::from(ndims),
-                usize::from(nmeas),
-            )?;
-            let copy_typed = |dst: *mut u8, src: *const u8, bytes: usize| {
-                if !dst.is_null() && !src.is_null() {
-                    ptr::copy_nonoverlapping(src, dst, bytes);
-                }
-            };
+        };
+        copy_typed(
+            rs.member.add(at).cast(),
+            ce.columns.member.cast(),
+            n * size_of::<i64>(),
+        );
+        copy_typed(rs.g.add(at).cast(), ce.granule.cast(), n * size_of::<u32>());
+        copy_typed(
+            rs.row.add(at).cast(),
+            ce.raw_row.cast(),
+            n * size_of::<u32>(),
+        );
+        if !rs.tid.is_null() {
+            copy_typed(rs.tid.add(at).cast(), ce.tid.cast(), n * size_of::<u64>());
+        }
+        if !rs.time.is_null() {
             copy_typed(
-                rs.member.add(at).cast(),
-                ce.columns.member.cast(),
+                rs.time.add(at).cast(),
+                ce.columns.time.cast(),
                 n * size_of::<i64>(),
             );
-            copy_typed(rs.g.add(at).cast(), ce.granule.cast(), n * size_of::<u32>());
-            copy_typed(
-                rs.row.add(at).cast(),
-                ce.raw_row.cast(),
-                n * size_of::<u32>(),
-            );
-            if !rs.tid.is_null() {
-                copy_typed(rs.tid.add(at).cast(), ce.tid.cast(), n * size_of::<u64>());
-            }
-            if !rs.time.is_null() {
+            copy_typed(rs.time_null.add(at), ce.columns.time_null, n);
+        }
+        for q in 1..usize::from(ce.nrings).min(SIFT_SCOPE_TOPK_EXTRA + 1) {
+            if !rs.ring[q - 1].is_null() {
                 copy_typed(
-                    rs.time.add(at).cast(),
-                    ce.columns.time.cast(),
+                    rs.ring[q - 1].add(at).cast(),
+                    ce.ring[q - 1].cast(),
                     n * size_of::<i64>(),
                 );
-                copy_typed(rs.time_null.add(at), ce.columns.time_null, n);
+                copy_typed(rs.ring_null[q - 1].add(at), ce.ring_null[q - 1], n);
             }
-            for q in 1..usize::from(ce.nrings).min(SIFT_SCOPE_TOPK_EXTRA + 1) {
-                if !rs.ring[q - 1].is_null() {
-                    copy_typed(
-                        rs.ring[q - 1].add(at).cast(),
-                        ce.ring[q - 1].cast(),
-                        n * size_of::<i64>(),
-                    );
-                    copy_typed(rs.ring_null[q - 1].add(at), ce.ring_null[q - 1], n);
-                }
-            }
-            for d in 0..usize::from(ce.columns.ndims).min(SIFT_SCOPE_DIMS_CAP) {
-                if !rs.dim[d].is_null() {
-                    copy_typed(
-                        rs.dim[d].add(at).cast(),
-                        ce.columns.dim[d].cast(),
-                        n * size_of::<i64>(),
-                    );
-                }
-            }
-            for m in 0..usize::from(ce.columns.nmeas).min(SIFT_SCOPE_MEAS_CAP as usize) {
-                if !rs.meas[m].is_null() {
-                    copy_typed(
-                        rs.meas[m].add(at).cast(),
-                        ce.columns.meas[m].cast(),
-                        n * size_of::<i64>(),
-                    );
-                    copy_typed(rs.meas_null[m].add(at), ce.columns.meas_null[m], n);
-                }
-            }
-            let src_val = SIFT_F2S_SRC_PART | (slot as u32);
-            for s in opt_slice_mut(rs.src.add(at), n) {
-                *s = src_val;
-            }
-            rs.n += ce.columns.nrows;
-            Ok(())
         }
-    })
+        for d in 0..usize::from(ce.columns.ndims).min(SIFT_SCOPE_DIMS_CAP) {
+            if !rs.dim[d].is_null() {
+                copy_typed(
+                    rs.dim[d].add(at).cast(),
+                    ce.columns.dim[d].cast(),
+                    n * size_of::<i64>(),
+                );
+            }
+        }
+        for m in 0..usize::from(ce.columns.nmeas).min(SIFT_SCOPE_MEAS_CAP as usize) {
+            if !rs.meas[m].is_null() {
+                copy_typed(
+                    rs.meas[m].add(at).cast(),
+                    ce.columns.meas[m].cast(),
+                    n * size_of::<i64>(),
+                );
+                copy_typed(rs.meas_null[m].add(at), ce.columns.meas_null[m], n);
+            }
+        }
+        let src_val = SIFT_F2S_SRC_PART | (slot as u32);
+        for s in opt_slice_mut(rs.src.add(at), n) {
+            *s = src_val;
+        }
+        rs.n += ce.columns.nrows;
+        Ok(())
+    }
 }
 
 /// Builds a `SiftSlabCacheEntry` slice view over `a[at..a->n]` (`sift_f2s_cache_added_part`).
@@ -544,7 +534,7 @@ pub type SlabOwnsAnyFn = unsafe extern "C" fn(
 /// Appends span- and key-filtered rows from cached slab `c` into rowset `a` (`append_cached_slab`).
 ///
 /// # Safety
-/// `a`, `c`, and `err` must be valid pointers.
+/// `a`, `c` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_rowset_append_cached_slab(
     a: *mut CSiftF2ScopeRowSet,
@@ -558,132 +548,126 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_append_cached_slab(
     nrings: u32,
     ndims: u16,
     nmeas: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `a` and `c` are valid pointers; `owns_cb` is SIFT_HOST_TRY-guarded.
-        unsafe {
-            let rs = &mut *a;
-            let ce = &*c;
-            grow_rowset_inner(
-                rs,
-                matched,
-                has_time,
-                nrings as usize,
-                usize::from(ndims),
-                usize::from(nmeas),
-            )?;
-            let sb = SpanBounds {
-                all: span.all,
-                hi_open: span.hi_open,
-                lo: span.lo,
-                hi: span.hi,
-            };
-            let nr_sc = (nrings as usize).min(SIFT_SCOPE_TOPK_EXTRA + 1);
-            let nr_c = usize::from(ce.nrings);
-            let nd_sc = usize::from(ndims).min(SIFT_SCOPE_DIMS_CAP);
-            let nd_c = usize::from(ce.columns.ndims);
-            let nm_sc = usize::from(nmeas).min(SIFT_SCOPE_MEAS_CAP as usize);
-            let nm_c = usize::from(ce.columns.nmeas);
-            let check_keys = !rs.only_keys.is_null();
-            let mut eb = SiftErrBuf::uninit_header();
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `a` and `c` are valid pointers; `owns_cb` is SIFT_HOST_TRY-guarded.
+    unsafe {
+        let rs = &mut *a;
+        let ce = &*c;
+        grow_rowset_inner(
+            rs,
+            matched,
+            has_time,
+            nrings as usize,
+            usize::from(ndims),
+            usize::from(nmeas),
+        )?;
+        let sb = SpanBounds {
+            all: span.all,
+            hi_open: span.hi_open,
+            lo: span.lo,
+            hi: span.hi,
+        };
+        let nr_sc = (nrings as usize).min(SIFT_SCOPE_TOPK_EXTRA + 1);
+        let nr_c = usize::from(ce.nrings);
+        let nd_sc = usize::from(ndims).min(SIFT_SCOPE_DIMS_CAP);
+        let nd_c = usize::from(ce.columns.ndims);
+        let nm_sc = usize::from(nmeas).min(SIFT_SCOPE_MEAS_CAP as usize);
+        let nm_c = usize::from(ce.columns.nmeas);
+        let check_keys = !rs.only_keys.is_null();
+        let mut eb = SiftErrBuf::uninit_header();
 
-            for i in 0..(ce.columns.nrows as usize) {
-                if !sb.all && ce.columns.has_time {
-                    let tn = *ce.columns.time_null.add(i);
-                    let tv = *ce.columns.time.add(i);
-                    if tn != 0 || !sb.has(tv, false) {
-                        continue;
-                    }
+        for i in 0..(ce.columns.nrows as usize) {
+            if !sb.all && ce.columns.has_time {
+                let tn = *ce.columns.time_null.add(i);
+                let tv = *ce.columns.time.add(i);
+                if tn != 0 || !sb.has(tv, false) {
+                    continue;
                 }
-                let mem = *ce.columns.member.add(i);
-                if check_keys && let Some(cb) = owns_cb {
-                    let mut owned = false;
-                    let st = cb(owns_arg, mem, &mut owned, eb.as_mut_ptr());
-                    if st != SiftStatus::Ok {
-                        // SAFETY: `cb` returned a non-Ok status and populated initialized prefixes in `eb`.
-                        return Err(err_from_uninit(st, &eb));
-                    }
-                    if !owned {
-                        continue;
-                    }
-                }
-                let k = rs.n as usize;
-                *rs.member.add(k) = mem;
-                *rs.src.add(k) = SIFT_F2S_SRC_CACHED_SLAB | cidx;
-                *rs.g.add(k) = 0;
-                *rs.row.add(k) = *ce.raw_row.add(i);
-                if !rs.tid.is_null() {
-                    *rs.tid.add(k) = *ce.tid.add(i);
-                }
-                if !rs.time.is_null() && !ce.columns.time.is_null() {
-                    *rs.time.add(k) = *ce.columns.time.add(i);
-                    *rs.time_null.add(k) = *ce.columns.time_null.add(i);
-                }
-                for q in 1..nr_sc {
-                    if !rs.ring[q - 1].is_null() && q < nr_c && !ce.ring[q - 1].is_null() {
-                        *rs.ring[q - 1].add(k) = *ce.ring[q - 1].add(i);
-                        *rs.ring_null[q - 1].add(k) = *ce.ring_null[q - 1].add(i);
-                    }
-                }
-                for d in 0..nd_sc {
-                    if !rs.dim[d].is_null() && d < nd_c && !ce.columns.dim[d].is_null() {
-                        *rs.dim[d].add(k) = *ce.columns.dim[d].add(i);
-                    }
-                }
-                for m in 0..nm_sc {
-                    if !rs.meas[m].is_null() && m < nm_c && !ce.columns.meas[m].is_null() {
-                        *rs.meas[m].add(k) = *ce.columns.meas[m].add(i);
-                        *rs.meas_null[m].add(k) = *ce.columns.meas_null[m].add(i);
-                    }
-                }
-                rs.n += 1;
             }
-            Ok(())
+            let mem = *ce.columns.member.add(i);
+            if check_keys && let Some(cb) = owns_cb {
+                let mut owned = false;
+                let st = cb(owns_arg, mem, &mut owned, eb.as_mut_ptr());
+                if st != SiftStatus::Ok {
+                    // SAFETY: `cb` returned a non-Ok status and populated initialized prefixes in `eb`.
+                    return Err(err_from_uninit(st, &eb));
+                }
+                if !owned {
+                    continue;
+                }
+            }
+            let k = rs.n as usize;
+            *rs.member.add(k) = mem;
+            *rs.src.add(k) = SIFT_F2S_SRC_CACHED_SLAB | cidx;
+            *rs.g.add(k) = 0;
+            *rs.row.add(k) = *ce.raw_row.add(i);
+            if !rs.tid.is_null() {
+                *rs.tid.add(k) = *ce.tid.add(i);
+            }
+            if !rs.time.is_null() && !ce.columns.time.is_null() {
+                *rs.time.add(k) = *ce.columns.time.add(i);
+                *rs.time_null.add(k) = *ce.columns.time_null.add(i);
+            }
+            for q in 1..nr_sc {
+                if !rs.ring[q - 1].is_null() && q < nr_c && !ce.ring[q - 1].is_null() {
+                    *rs.ring[q - 1].add(k) = *ce.ring[q - 1].add(i);
+                    *rs.ring_null[q - 1].add(k) = *ce.ring_null[q - 1].add(i);
+                }
+            }
+            for d in 0..nd_sc {
+                if !rs.dim[d].is_null() && d < nd_c && !ce.columns.dim[d].is_null() {
+                    *rs.dim[d].add(k) = *ce.columns.dim[d].add(i);
+                }
+            }
+            for m in 0..nm_sc {
+                if !rs.meas[m].is_null() && m < nm_c && !ce.columns.meas[m].is_null() {
+                    *rs.meas[m].add(k) = *ce.columns.meas[m].add(i);
+                    *rs.meas_null[m].add(k) = *ce.columns.meas_null[m].add(i);
+                }
+            }
+            rs.n += 1;
         }
-    })
+        Ok(())
+    }
 }
 
 /// Allocates all columnar buffers for `SiftSlabCacheEntry` (`cache_slab_entry`).
 ///
 /// # Safety
-/// `val` and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_slab_entry_alloc(
+/// `val` must be valid.
+pub(crate) unsafe fn sift_rs_f2b_slab_entry_alloc(
     val: *mut CSiftSlabCacheEntry,
     cap: u32,
     has_time: bool,
     nrings: u32,
     ndims: u16,
     nbase: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if cap == 0 {
-            return Ok(());
-        }
-        let n = cap as usize;
-        // SAFETY: `val` is a valid mutable `SiftSlabCacheEntry`.
-        let v = unsafe { &mut *val };
-        v.columns.member = host_palloc(n * size_of::<i64>(), false)?.cast();
-        v.tid = host_palloc(n * size_of::<u64>(), false)?.cast();
-        v.raw_row = host_palloc(n * size_of::<u32>(), false)?.cast();
-        if has_time {
-            v.columns.time = host_palloc(n * size_of::<i64>(), false)?.cast();
-            v.columns.time_null = host_palloc(n, false)?.cast();
-        }
-        for q in 1..(nrings as usize).min(SIFT_SCOPE_TOPK_EXTRA + 1) {
-            v.ring[q - 1] = host_palloc(n * size_of::<i64>(), false)?.cast();
-            v.ring_null[q - 1] = host_palloc(n, false)?.cast();
-        }
-        for d in 0..usize::from(ndims).min(SIFT_SCOPE_DIMS_CAP) {
-            v.columns.dim[d] = host_palloc(n * size_of::<i64>(), false)?.cast();
-        }
-        for m in 0..usize::from(nbase).min(SIFT_SCOPE_MEAS_CAP as usize) {
-            v.columns.meas[m] = host_palloc(n * size_of::<i64>(), false)?.cast();
-            v.columns.meas_null[m] = host_palloc(n, false)?.cast();
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    if cap == 0 {
+        return Ok(());
+    }
+    let n = cap as usize;
+    // SAFETY: `val` is a valid mutable `SiftSlabCacheEntry`.
+    let v = unsafe { &mut *val };
+    v.columns.member = host_palloc(n * size_of::<i64>(), false)?.cast();
+    v.tid = host_palloc(n * size_of::<u64>(), false)?.cast();
+    v.raw_row = host_palloc(n * size_of::<u32>(), false)?.cast();
+    if has_time {
+        v.columns.time = host_palloc(n * size_of::<i64>(), false)?.cast();
+        v.columns.time_null = host_palloc(n, false)?.cast();
+    }
+    for q in 1..(nrings as usize).min(SIFT_SCOPE_TOPK_EXTRA + 1) {
+        v.ring[q - 1] = host_palloc(n * size_of::<i64>(), false)?.cast();
+        v.ring_null[q - 1] = host_palloc(n, false)?.cast();
+    }
+    for d in 0..usize::from(ndims).min(SIFT_SCOPE_DIMS_CAP) {
+        v.columns.dim[d] = host_palloc(n * size_of::<i64>(), false)?.cast();
+    }
+    for m in 0..usize::from(nbase).min(SIFT_SCOPE_MEAS_CAP as usize) {
+        v.columns.meas[m] = host_palloc(n * size_of::<i64>(), false)?.cast();
+        v.columns.meas_null[m] = host_palloc(n, false)?.cast();
+    }
+    Ok(())
 }
 
 /// Frees all columnar buffers allocated by `sift_rs_f2b_slab_entry_alloc`.
@@ -732,43 +716,40 @@ pub(crate) unsafe fn sift_rs_f2b_slab_entry_free(
 /// Allocates columnar buffers for `SiftDvDeltaEntry` (`build_part_dv_entry`).
 ///
 /// # Safety
-/// `out` and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_dv_entry_alloc(
+/// `out` must be valid.
+pub(crate) unsafe fn sift_rs_f2b_dv_entry_alloc(
     out: *mut CSiftDvDeltaEntry,
     total: u32,
     retain_selection: bool,
     need: SiftScopeNeedMaskC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if total == 0 {
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    if total == 0 {
+        return Ok(());
+    }
+    let n = total as usize;
+    // SAFETY: `out` is a valid mutable `SiftDvDeltaEntry`.
+    let e = unsafe { &mut *out };
+    if retain_selection {
+        e.selected = host_palloc(n * size_of::<u64>(), false)?.cast();
+    }
+    e.member = host_palloc(n * size_of::<i64>(), false)?.cast();
+    if e.has_time {
+        e.time = host_palloc(n * size_of::<i64>(), false)?.cast();
+        e.time_null = host_palloc(n, false)?.cast();
+    }
+    for d in 0..usize::from(e.ndims).min(SIFT_SCOPE_DIMS_CAP) {
+        if ((need.dim_mask >> d) & 1) != 0 {
+            e.dim[d] = host_palloc(n * size_of::<i64>(), false)?.cast();
         }
-        let n = total as usize;
-        // SAFETY: `out` is a valid mutable `SiftDvDeltaEntry`.
-        let e = unsafe { &mut *out };
-        if retain_selection {
-            e.selected = host_palloc(n * size_of::<u64>(), false)?.cast();
+    }
+    let mm = need.meas_mask.to_wire().or(need.map_mask.to_wire());
+    for m in 0..usize::from(e.nmeas).min(SIFT_SCOPE_MEAS_CAP as usize) {
+        if mm.test(m as u32) {
+            e.meas[m] = host_palloc(n * size_of::<i64>(), false)?.cast();
+            e.meas_null[m] = host_palloc(n, false)?.cast();
         }
-        e.member = host_palloc(n * size_of::<i64>(), false)?.cast();
-        if e.has_time {
-            e.time = host_palloc(n * size_of::<i64>(), false)?.cast();
-            e.time_null = host_palloc(n, false)?.cast();
-        }
-        for d in 0..usize::from(e.ndims).min(SIFT_SCOPE_DIMS_CAP) {
-            if ((need.dim_mask >> d) & 1) != 0 {
-                e.dim[d] = host_palloc(n * size_of::<i64>(), false)?.cast();
-            }
-        }
-        let mm = need.meas_mask.to_wire().or(need.map_mask.to_wire());
-        for m in 0..usize::from(e.nmeas).min(SIFT_SCOPE_MEAS_CAP as usize) {
-            if mm.test(m as u32) {
-                e.meas[m] = host_palloc(n * size_of::<i64>(), false)?.cast();
-                e.meas_null[m] = host_palloc(n, false)?.cast();
-            }
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Matches wanted TIDs against `rb_tids`, writing matched row indices into `at_out`.
@@ -776,7 +757,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2b_dv_entry_alloc(
 ///
 /// # Safety
 /// All non-null pointers must be valid for their declared lengths.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_match_slab_tids(
+pub(crate) unsafe fn sift_rs_f2b_match_slab_tids(
     want_tids: *const u64,
     nwant: u32,
     rb_tids: *const u64,
@@ -882,76 +863,70 @@ pub(crate) unsafe fn sift_rs_f2b_route_probe_members(
     edited_cb: RouteEditedOwnsFn,
     ckpt_cb: RouteCkptLookupFn,
     keep_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid input and output slices.
-        let (ks, ch, ms, keep) = unsafe {
-            (
-                opt_slice(keys, nkeys as usize),
-                opt_slice(changed, nchanged as usize),
-                opt_slice(members, nmembers as usize),
-                opt_slice_mut(keep_out, nmembers as usize),
-            )
-        };
-        let mut cbuf: Vec<i64> = vec![0i64; 64];
-        let res = probe_members_against_keys::<SiftError, _, _>(
-            ks,
-            ch,
-            ms,
-            |mem, skeys| {
-                let n = skeys.len() as u32;
-                host_out(|hit, eb| {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid input and output slices.
+    let (ks, ch, ms, keep) = unsafe {
+        (
+            opt_slice(keys, nkeys as usize),
+            opt_slice(changed, nchanged as usize),
+            opt_slice(members, nmembers as usize),
+            opt_slice_mut(keep_out, nmembers as usize),
+        )
+    };
+    let mut cbuf: Vec<i64> = vec![0i64; 64];
+    let res = probe_members_against_keys::<SiftError, _, _>(
+        ks,
+        ch,
+        ms,
+        |mem, skeys| {
+            let n = skeys.len() as u32;
+            host_out(|hit, eb| {
+                // SAFETY: invokes SIFT_HOST_TRY-guarded C callback.
+                unsafe { edited_cb(cb_ctx, mem, skeys.as_ptr(), n, hit, eb) }
+            })
+        },
+        |mem, skeys| {
+            let lookup = |buf: &mut [i64]| {
+                let (ptr, cap) = (buf.as_mut_ptr(), buf.len() as u32);
+                host_out(|got: &mut u32, eb| {
                     // SAFETY: invokes SIFT_HOST_TRY-guarded C callback.
-                    unsafe { edited_cb(cb_ctx, mem, skeys.as_ptr(), n, hit, eb) }
+                    unsafe { ckpt_cb(cb_ctx, mem, ptr, cap, got, eb) }
                 })
-            },
-            |mem, skeys| {
-                let lookup = |buf: &mut [i64]| {
-                    let (ptr, cap) = (buf.as_mut_ptr(), buf.len() as u32);
-                    host_out(|got: &mut u32, eb| {
-                        // SAFETY: invokes SIFT_HOST_TRY-guarded C callback.
-                        unsafe { ckpt_cb(cb_ctx, mem, ptr, cap, got, eb) }
-                    })
-                };
-                let mut got = lookup(&mut cbuf)? as usize;
-                if got > cbuf.len() {
-                    cbuf.resize(got, 0);
-                    got = lookup(&mut cbuf)? as usize;
-                }
-                Ok(cbuf[..got]
-                    .iter()
-                    .any(|&ck| skeys.binary_search(&ck).is_ok()))
-            },
-        )?;
-        keep.copy_from_slice(&res);
-        Ok(())
-    })
+            };
+            let mut got = lookup(&mut cbuf)? as usize;
+            if got > cbuf.len() {
+                cbuf.resize(got, 0);
+                got = lookup(&mut cbuf)? as usize;
+            }
+            Ok(cbuf[..got]
+                .iter()
+                .any(|&ck| skeys.binary_search(&ck).is_ok()))
+        },
+    )?;
+    keep.copy_from_slice(&res);
+    Ok(())
 }
 
 /// Filters non-null IN-list values, sorts and deduplicates them, and allocates
 /// the result in the current PG memory context (`member_list_router` in `route.c`).
 ///
 /// # Safety
-/// `vals` and `nulls` cover `n` entries; `out_ptr`, `out_n`, and `err` are valid.
+/// `vals` and `nulls` cover `n` entries; `out_ptr`, `out_n`, must be valid.
 pub(crate) unsafe fn sift_rs_f2b_route_collect_members(
     vals: *const i64,
     nulls: *const bool,
     n: u32,
     out_ptr: *mut *mut i64,
     out_n: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid input slices.
-        let (vs, nls) = unsafe { (opt_slice(vals, n as usize), opt_slice(nulls, n as usize)) };
-        let uniq = collect_unique_sorted_nonnull_i64(vs, nls);
-        let ptr = alloc_copy_host(&uniq)?;
-        // SAFETY: `out_ptr` and `out_n` are writable.
-        unsafe {
-            *out_ptr = ptr;
-            *out_n = uniq.len() as u32;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid input slices.
+    let (vs, nls) = unsafe { (opt_slice(vals, n as usize), opt_slice(nulls, n as usize)) };
+    let uniq = collect_unique_sorted_nonnull_i64(vs, nls);
+    let ptr = alloc_copy_host(&uniq)?;
+    // SAFETY: `out_ptr` and `out_n` are writable.
+    unsafe {
+        *out_ptr = ptr;
+        *out_n = uniq.len() as u32;
+    }
+    Ok(())
 }

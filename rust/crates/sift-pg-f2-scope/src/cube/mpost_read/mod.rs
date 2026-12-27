@@ -57,7 +57,7 @@ unsafe fn mpost_read_hdr(
         return Ok(false);
     }
     // SAFETY: reads header bytes.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_f2a_bytes_read(
             ptr::from_ref(s).cast::<c_void>(),
             0,
@@ -65,10 +65,7 @@ unsafe fn mpost_read_hdr(
             ptr::from_mut(h).cast::<c_void>(),
             err,
         )
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     let valid_ver = (h.magic == SIFT_MPOST_MAGIC && h.version == SIFT_MPOST_VER)
         || (h.magic == SIFT_MPOST_V2_MAGIC && h.version == SIFT_MPOST_V2_VER);
     if !valid_ver

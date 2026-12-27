@@ -63,7 +63,7 @@ impl StreamParState {
                     crate::f2::scope::unnest::two_outer::sift_rs_two_stream_outer_emit(
                         &mut self.outer_scratch,
                         self.fold,
-                        b.outer,
+                        b.outer.cast(),
                         self.codes,
                         &mut ok,
                         err,
@@ -104,7 +104,7 @@ impl StreamParState {
                 crate::f2::scope::unnest::two_outer::sift_rs_two_stream_outer_emit(
                     &mut self.outer_scratch,
                     self.fold,
-                    b.outer,
+                    b.outer.cast(),
                     self.codes,
                     &mut outer_emitted,
                     err,
@@ -250,10 +250,7 @@ impl StreamParState {
         exclude: usize,
         err: *mut SiftErrBuf,
     ) -> Result<Option<usize>, SiftStatus> {
-        let st = self.retire_ready(err);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        crate::check_status(self.retire_ready(err))?;
         // SAFETY: `self.rejected_ptr` is valid.
         if unsafe { *self.rejected_ptr } {
             return Ok(None);
@@ -264,10 +261,7 @@ impl StreamParState {
             .unwrap_or_else(|e| e.into_inner())
             .inflight;
         if inflight >= self.nslots {
-            let st = self.reclaim(self.nslots - 1, err);
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            crate::check_status(self.reclaim(self.nslots - 1, err))?;
         }
         // SAFETY: `self.rejected_ptr` is valid.
         if unsafe { *self.rejected_ptr } {
@@ -484,8 +478,7 @@ impl StreamParState {
         for k in 0..(self.info.nkeys as usize) {
             // SAFETY: `keys[k]` is valid.
             let kv = unsafe { &**keys.add(k) };
-            // SAFETY: pure gather width lookup.
-            let w = unsafe { r3_pg_two_par_vec_width(kv.r#type) };
+            let w = r3_pg_two_par_vec_width(kv.r#type);
             b.keyvec[k].r#type = kv.r#type;
             b.keyvec[k].all_valid = kv.all_valid;
             b.keyvec[k].len = nraw;

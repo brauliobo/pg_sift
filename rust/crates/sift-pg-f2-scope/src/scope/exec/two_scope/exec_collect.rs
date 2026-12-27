@@ -331,7 +331,7 @@ unsafe fn collect_dim_groups(
         )
     };
     if !ok_col {
-        unsafe { sift_rs_two_scope_collector_drop(handle) };
+        unsafe { sift_rs_two_scope_collector_drop(handle.cast()) };
         return Ok(false);
     }
     let ng = ngroups as usize;
@@ -343,16 +343,16 @@ unsafe fn collect_dim_groups(
             )
         };
         if let Err(s) = unsafe { tp.stage.write_bytes(gb, err) } {
-            unsafe { sift_rs_two_scope_collector_drop(handle) };
+            unsafe { sift_rs_two_scope_collector_drop(handle.cast()) };
             return Err(s);
         }
     }
     if !tp.need_dist_ent || ng == 0 {
-        unsafe { sift_rs_two_scope_collector_drop(handle) };
+        unsafe { sift_rs_two_scope_collector_drop(handle.cast()) };
         return Ok(true);
     }
     let Some((mo_lo, mo_hi)) = (unsafe { ent_month_fallback_ok(sc, c, spans) }) else {
-        unsafe { sift_rs_two_scope_collector_drop(handle) };
+        unsafe { sift_rs_two_scope_collector_drop(handle.cast()) };
         return Ok(false);
     };
     let sv = unsafe { scope_view(sc) };
@@ -415,7 +415,7 @@ unsafe fn collect_dim_groups(
         let mut nmatched = 0u32;
         let mok = unsafe {
             sift_rs_two_scope_ent_month_match(
-                handle,
+                handle.cast(),
                 &ec,
                 esd,
                 enk,
@@ -443,7 +443,7 @@ unsafe fn collect_dim_groups(
             break;
         }
     }
-    unsafe { sift_rs_two_scope_collector_drop(handle) };
+    unsafe { sift_rs_two_scope_collector_drop(handle.cast()) };
     ret
 }
 

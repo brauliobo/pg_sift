@@ -277,7 +277,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_begin(
 /// # Safety
 /// All array pointers must satisfy the C `sift_preagg_cond_build_add_granule` contract.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_preagg_cond_build_add_granule(
+pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
     cb: *mut SiftPreaggCondBuild,
     g: u32,
     cubes: *const SiftPreaggCubeDesc,

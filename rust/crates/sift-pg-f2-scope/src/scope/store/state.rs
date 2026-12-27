@@ -207,7 +207,7 @@ pub(crate) unsafe fn sift_rs_f2b_gen_map_find(
 ///
 /// # Safety
 /// `exc_cols` (for `nexc`) and `mask_out` must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_exact_mask(
+pub(crate) unsafe fn sift_rs_f2b_exact_mask(
     exc_cols: *const u32,
     nexc: u32,
     phys: u32,

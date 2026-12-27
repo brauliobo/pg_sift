@@ -54,17 +54,15 @@ pub(super) unsafe fn load_node_refs_and_pid(
     let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
     let mut nr = 0u32;
     // SAFETY: reads node refs.
-    let st = unsafe { sift_rs_f2a_scope_node_refs(old, nd, refs.as_mut_ptr(), &mut nr, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe {
+        sift_rs_f2a_scope_node_refs(old, nd, refs.as_mut_ptr(), &mut nr, err)
+    })?;
     let mut pid = 0u64;
     if !psub.is_null() {
         // SAFETY: reads node partition id.
-        let st = unsafe { sift_f2a_scope_node_part_id(old.cast::<c_void>(), nd, &mut pid, err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(unsafe {
+            sift_f2a_scope_node_part_id(old.cast::<c_void>(), nd, &mut pid, err)
+        })?;
     }
     Ok((refs, nr, pid))
 }
@@ -240,7 +238,7 @@ impl Delta {
         let mut taken = MaybeUninit::<SiftKeySubStateC>::zeroed();
         let mut live = MaybeUninit::<SiftKeySubStateC>::zeroed();
         // SAFETY: initializes `taken`.
-        let st = unsafe {
+        crate::check_status(unsafe {
             sift_rs_f2a_scope_sub_state_init(
                 taken.as_mut_ptr(),
                 self.shape,
@@ -249,10 +247,7 @@ impl Delta {
                 false,
                 err,
             )
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
         // SAFETY: initializes `live`.
         let st = unsafe {
             sift_rs_f2a_scope_sub_state_init(

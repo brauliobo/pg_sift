@@ -121,7 +121,7 @@ pub(crate) unsafe fn ctree_verify_part(
     let mut m: SiftScopeMetaC = unsafe { core::mem::zeroed() };
     let mut opened = false;
     // SAFETY: opens `part` into `m`.
-    let st = unsafe {
+    crate::try_status!(unsafe {
         sift_rs_f2b_scope_open_part(
             rel,
             part,
@@ -130,10 +130,7 @@ pub(crate) unsafe fn ctree_verify_part(
             &mut opened,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     if !opened {
         // SAFETY: raises `SIFT_SEG_CORRUPT`.
         return unsafe {
@@ -249,7 +246,7 @@ pub(crate) unsafe fn ctree_verify_part(
 /// Pure-Rust replacement for `sift_f2b_hook_syn_collect`.
 pub(crate) unsafe fn syn_collect(
     index: *mut c_void,
-    ledger_ptr: *const c_void,
+    ledger_ptr: *const SiftDerivedLedger,
     raw_out: *mut CPlanSynopsisBuildRaw,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -265,7 +262,7 @@ pub(crate) unsafe fn syn_collect(
         return SiftStatus::Ok;
     }
     // SAFETY: `ledger_ptr` and `raw_out` are valid.
-    let (ledger, raw) = unsafe { (&*ledger_ptr.cast::<SiftDerivedLedger>(), &mut *raw_out) };
+    let (ledger, raw) = unsafe { (&*ledger_ptr, &mut *raw_out) };
     raw.eligible = true;
     // SAFETY: `SiftDerivedLinkHeader` in `derived_abi` and `sift_f2_wire::caps` have identical C layout.
     unsafe {
@@ -497,13 +494,13 @@ pub(crate) unsafe fn syn_apply(
 
 /// Pure-Rust replacement for `sift_f2b_hook_syn_links_match`.
 pub(crate) unsafe fn syn_links_match(
-    meta: *const c_void,
+    meta: *const SiftColMetaPageData,
     link_gen: u64,
     link_blk: u32,
     nlinks: u32,
 ) -> bool {
     // SAFETY: `meta` is a valid `SiftColMetaPageData`.
-    let m = unsafe { &*meta.cast::<SiftColMetaPageData>() };
+    let m = unsafe { &*meta };
     link_gen == m.derived_link_gen && link_blk == m.derived_link_blk && nlinks == m.nderived_links
 }
 
@@ -552,9 +549,9 @@ pub(crate) unsafe fn syn_fill_layout_apply(
     store: *const c_void,
     time_leaf: i32,
     syn_ptr: *const CScopePlanSynopsis,
-    dims_layout_ptr: *mut c_void,
+    dims_layout_ptr: *mut CSiftF2ScopeLayout,
     has_base_bins: *mut bool,
-    base_bins_ptr: *mut c_void,
+    base_bins_ptr: *mut SiftScopeBaseBinsC,
     summary_gen: *mut u64,
     topk: *mut i32,
     rings: *mut *mut c_void,
@@ -580,12 +577,7 @@ pub(crate) unsafe fn syn_fill_layout_apply(
         );
     }
     // SAFETY: `syn_ptr` and `dims_layout_ptr` are valid.
-    let (syn, layout) = unsafe {
-        (
-            &*syn_ptr,
-            &mut *dims_layout_ptr.cast::<CSiftF2ScopeLayout>(),
-        )
-    };
+    let (syn, layout) = unsafe { (&*syn_ptr, &mut *dims_layout_ptr) };
     if syn.hdr.link_hdr.base_relnumber != loc.rel_number
         || syn.hdr.link_hdr.base_spc_oid != loc.spc_oid
         || u64::from(syn.hdr.link_hdr.base_schema_hash) != shash
@@ -631,10 +623,7 @@ pub(crate) unsafe fn syn_fill_layout_apply(
     if syn.hdr.nrings > 0 && time_leaf >= 0 && time_leaf < ncols {
         let attno = i32::from(cols[time_leaf as usize].attno);
         // SAFETY: updates `rings` bitmapset.
-        let st = unsafe { sift_pg_bms_add_member(*rings, attno, rings, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { sift_pg_bms_add_member(*rings, attno, rings, err) });
     }
     let lim = usize::from(syn.hdr.nrings).min(usize::from(SIFT_SCOPE_TOPK_RINGS_CAP));
     for q in 1..lim {
@@ -642,10 +631,7 @@ pub(crate) unsafe fn syn_fill_layout_apply(
         if lf >= 0 && lf < ncols {
             let attno = i32::from(cols[lf as usize].attno);
             // SAFETY: updates `rings` bitmapset.
-            let st = unsafe { sift_pg_bms_add_member(*rings, attno, rings, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sift_pg_bms_add_member(*rings, attno, rings, err) });
         }
     }
     // SAFETY: reads `*rings` and writes `base_bins`.
@@ -653,7 +639,7 @@ pub(crate) unsafe fn syn_fill_layout_apply(
         layout.ring_cols = *rings;
         if (syn.hdr.flags & SIFT_SSYN_HAS_BASE_BINS) != 0 {
             *has_base_bins = true;
-            let bb = &mut *base_bins_ptr.cast::<SiftScopeBaseBinsC>();
+            let bb = &mut *base_bins_ptr;
             bb.bin_meas.w[0] = u64::from(syn.hdr.base_bin_meas);
             bb.bin_meas.w[1] = 0;
             for m in 0..SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS {

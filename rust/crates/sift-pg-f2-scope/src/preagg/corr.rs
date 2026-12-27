@@ -1,4 +1,4 @@
-//! `ffi_guard!`-protected C-ABI exports backing:
+//! Operations for:
 //! - `src/col/f2/preagg/corr_apply.c` (entire `sift_preagg_apply_corrections`)
 //! - `src/col/f2/preagg/contrib_patch.c` (`sift_preagg_contrib_patch_parts`)
 //! - `src/col/f2/preagg/cost_synopsis.c` (`sift_preagg_cost_synopsis_decode`, `to_family_meta`)
@@ -8,7 +8,6 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_preagg::corr_apply::{
     ContribPatchPart, CorrFilter, CorrRecord, apply_corrections_section, patch_contrib_sections,
     synopsis_cube_wire_size,
@@ -17,12 +16,10 @@ use sift_f2_preagg::delta::subtract_cell;
 use sift_f2_preagg::merge::merge_cell;
 use sift_f2_preagg::wire::{PreaggCell, SIFT_PREAGG_MAX_CUBES, WireLayout};
 
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::host_alloc_bytes;
 use crate::shared::CSiftTransformPreaggCorrs;
 use crate::shared::SiftPreaggCubeDesc;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::derived_abi::SiftDerivedLinkHeader;
 use super::distinct::SiftDictEnc;
@@ -278,7 +275,7 @@ pub(crate) unsafe fn sift_preagg_apply_corrections(
     let mut ok = false;
     // SAFETY: delegates to `sift_rs_preagg_apply_corrections` via `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_apply_corrections(
                 pa_data.cast::<u8>(),
                 pa_len,
@@ -296,7 +293,6 @@ pub(crate) unsafe fn sift_preagg_apply_corrections(
                 out_data,
                 out_len,
                 &mut ok,
-                eb,
             )
         });
     }
@@ -326,49 +322,46 @@ pub(crate) unsafe fn sift_rs_preagg_apply_corrections(
     out_data: *mut *mut c_void,
     out_len: *mut u64,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: output pointers and input slices are valid per caller contract.
-        let (pa_sl, corr_sl, pay_sl, flt_sl, od, ol, ok_p) = unsafe {
-            (
-                opt_slice(pa_data, pa_len as usize),
-                opt_slice(corrs, ncorrs as usize),
-                opt_slice(payload, payload_bytes as usize),
-                opt_slice(filters, nfilters.max(0) as usize),
-                &mut *out_data,
-                &mut *out_len,
-                &mut *out_ok,
-            )
-        };
-        *od = ptr::null_mut();
-        *ol = 0;
-        *ok_p = false;
-        // SAFETY: `dicts` covers `ncols` nullable pointers.
-        let safe_dicts = unsafe { extract_dict_enc_tables(dicts, ncols.max(0) as usize) };
-        let safe_corrs: Vec<CorrRecord> = corr_sl.iter().map(CorrRecord::from).collect();
-        let safe_filters: Vec<CorrFilter> = flt_sl.iter().map(CorrFilter::from).collect();
-        if let Some(sec) = apply_corrections_section(
-            pa_sl,
-            group_leaf,
-            &safe_dicts,
-            ngranules,
-            by_granule,
-            &safe_corrs,
-            pay_sl,
-            &safe_filters,
-            format_24_ext_write_allowed(),
-        ) {
-            // SAFETY: active PG memory context.
-            let p = unsafe { copy_vec_to_host(&sec) };
-            if !p.is_null() {
-                *od = p;
-                *ol = sec.len() as u64;
-                *ok_p = true;
-            }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: output pointers and input slices are valid per caller contract.
+    let (pa_sl, corr_sl, pay_sl, flt_sl, od, ol, ok_p) = unsafe {
+        (
+            opt_slice(pa_data, pa_len as usize),
+            opt_slice(corrs, ncorrs as usize),
+            opt_slice(payload, payload_bytes as usize),
+            opt_slice(filters, nfilters.max(0) as usize),
+            &mut *out_data,
+            &mut *out_len,
+            &mut *out_ok,
+        )
+    };
+    *od = ptr::null_mut();
+    *ol = 0;
+    *ok_p = false;
+    // SAFETY: `dicts` covers `ncols` nullable pointers.
+    let safe_dicts = unsafe { extract_dict_enc_tables(dicts, ncols.max(0) as usize) };
+    let safe_corrs: Vec<CorrRecord> = corr_sl.iter().map(CorrRecord::from).collect();
+    let safe_filters: Vec<CorrFilter> = flt_sl.iter().map(CorrFilter::from).collect();
+    if let Some(sec) = apply_corrections_section(
+        pa_sl,
+        group_leaf,
+        &safe_dicts,
+        ngranules,
+        by_granule,
+        &safe_corrs,
+        pay_sl,
+        &safe_filters,
+        format_24_ext_write_allowed(),
+    ) {
+        // SAFETY: active PG memory context.
+        let p = unsafe { copy_vec_to_host(&sec) };
+        if !p.is_null() {
+            *od = p;
+            *ol = sec.len() as u64;
+            *ok_p = true;
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Performs exact signed patching `(prior + added - retired)` of contrib `PAG2` sections
@@ -385,213 +378,198 @@ pub(crate) unsafe fn sift_rs_preagg_contrib_patch_sections(
     nretired: c_int,
     out_data: *mut *mut c_void,
     out_len: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: pointers and slices are valid per caller contract.
-        let (pr_ref, add_sl, ret_sl, od, ol) = unsafe {
-            (
-                &*prior,
-                opt_slice(added, nadded.max(0) as usize),
-                opt_slice(retired, nretired.max(0) as usize),
-                &mut *out_data,
-                &mut *out_len,
-            )
-        };
-        *od = ptr::null_mut();
-        *ol = 0;
-        let to_part = |inp: &SiftContribPatchInputC| -> ContribPatchPart<'_> {
-            // SAFETY: `inp.sec_data` covers `inp.sec_len` bytes; `inp.dicts` covers `inp.ndicts`.
-            unsafe {
-                ContribPatchPart {
-                    sec_bytes: opt_slice(inp.sec_data, inp.sec_len as usize),
-                    dicts: extract_part_dict_tables(inp.dicts, inp.ndicts.max(0) as usize),
-                }
-            }
-        };
-        let safe_prior = to_part(pr_ref);
-        let safe_added: Vec<ContribPatchPart<'_>> = add_sl.iter().map(to_part).collect();
-        let safe_retired: Vec<ContribPatchPart<'_>> = ret_sl.iter().map(to_part).collect();
-        if let Some(sec) = patch_contrib_sections(
-            &safe_prior,
-            &safe_added,
-            &safe_retired,
-            format_24_ext_write_allowed(),
-        ) {
-            // SAFETY: active PG memory context.
-            let p = unsafe { copy_vec_to_host(&sec) };
-            if !p.is_null() {
-                *od = p;
-                *ol = sec.len() as u64;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: pointers and slices are valid per caller contract.
+    let (pr_ref, add_sl, ret_sl, od, ol) = unsafe {
+        (
+            &*prior,
+            opt_slice(added, nadded.max(0) as usize),
+            opt_slice(retired, nretired.max(0) as usize),
+            &mut *out_data,
+            &mut *out_len,
+        )
+    };
+    *od = ptr::null_mut();
+    *ol = 0;
+    let to_part = |inp: &SiftContribPatchInputC| -> ContribPatchPart<'_> {
+        // SAFETY: `inp.sec_data` covers `inp.sec_len` bytes; `inp.dicts` covers `inp.ndicts`.
+        unsafe {
+            ContribPatchPart {
+                sec_bytes: opt_slice(inp.sec_data, inp.sec_len as usize),
+                dicts: extract_part_dict_tables(inp.dicts, inp.ndicts.max(0) as usize),
             }
         }
-        Ok(())
-    })
+    };
+    let safe_prior = to_part(pr_ref);
+    let safe_added: Vec<ContribPatchPart<'_>> = add_sl.iter().map(to_part).collect();
+    let safe_retired: Vec<ContribPatchPart<'_>> = ret_sl.iter().map(to_part).collect();
+    if let Some(sec) = patch_contrib_sections(
+        &safe_prior,
+        &safe_added,
+        &safe_retired,
+        format_24_ext_write_allowed(),
+    ) {
+        // SAFETY: active PG memory context.
+        let p = unsafe { copy_vec_to_host(&sec) };
+        if !p.is_null() {
+            *od = p;
+            *ol = sec.len() as u64;
+        }
+    }
+    Ok(())
 }
 
 /// Folds or subtracts one AoS cell into another (`sift_preagg_cell_merge` / `sift_preagg_cell_subtract`).
 ///
 /// # Safety
-/// `cd`, `dst`, `src`, `out_ok`, and `err` must be valid (`dst`/`src` cover `cd.cell_size()` bytes).
+/// `cd`, `dst`, `src`, `out_ok` must be valid (`dst`/`src` cover `cd.cell_size()` bytes).
 pub(crate) unsafe fn sift_rs_preagg_combine_cell(
     cd: *const SiftPreaggCubeDesc,
     dst: *mut u8,
     src: *const u8,
     subtract: bool,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `cd`, `dst`, `src`, `out_ok` are valid per caller contract.
-        let (c_cd, ok_p) = unsafe { (&*cd, &mut *out_ok) };
-        let r_cd = c_cd.to_rust();
-        let csize = r_cd.cell_size();
-        // SAFETY: `dst` and `src` each cover `csize` valid cell bytes.
-        let (dst_sl, src_sl) = unsafe { (opt_slice_mut(dst, csize), opt_slice(src, csize)) };
-        let mut dst_cell = PreaggCell::decode_aos(&r_cd, WireLayout::LegacyRc8, dst_sl)?;
-        let src_cell = PreaggCell::decode_aos(&r_cd, WireLayout::LegacyRc8, src_sl)?;
-        let ok = if subtract {
-            subtract_cell(&r_cd, &mut dst_cell, &src_cell)
-        } else {
-            merge_cell(&r_cd, &mut dst_cell, &src_cell)
-        };
-        if ok {
-            let mut enc = Vec::with_capacity(csize);
-            dst_cell.encode_aos_into(&r_cd, WireLayout::LegacyRc8, &mut enc);
-            if enc.len() != csize {
-                *ok_p = false;
-                return Ok(());
-            }
-            dst_sl.copy_from_slice(&enc);
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `cd`, `dst`, `src`, `out_ok` are valid per caller contract.
+    let (c_cd, ok_p) = unsafe { (&*cd, &mut *out_ok) };
+    let r_cd = c_cd.to_rust();
+    let csize = r_cd.cell_size();
+    // SAFETY: `dst` and `src` each cover `csize` valid cell bytes.
+    let (dst_sl, src_sl) = unsafe { (opt_slice_mut(dst, csize), opt_slice(src, csize)) };
+    let mut dst_cell = PreaggCell::decode_aos(&r_cd, WireLayout::LegacyRc8, dst_sl)?;
+    let src_cell = PreaggCell::decode_aos(&r_cd, WireLayout::LegacyRc8, src_sl)?;
+    let ok = if subtract {
+        subtract_cell(&r_cd, &mut dst_cell, &src_cell)
+    } else {
+        merge_cell(&r_cd, &mut dst_cell, &src_cell)
+    };
+    if ok {
+        let mut enc = Vec::with_capacity(csize);
+        dst_cell.encode_aos_into(&r_cd, WireLayout::LegacyRc8, &mut enc);
+        if enc.len() != csize {
+            *ok_p = false;
+            return Ok(());
         }
-        *ok_p = ok;
-        Ok(())
-    })
+        dst_sl.copy_from_slice(&enc);
+    }
+    *ok_p = ok;
+    Ok(())
 }
 
 /// Returns the per-cube wire size of a `SiftPreaggCostSynopsis` tail (`cost_synopsis.c`).
 ///
 /// # Safety
-/// `out_sz` and `err` must be valid.
+/// `out_sz` must be valid.
 pub(crate) unsafe fn sift_rs_preagg_synopsis_cube_wire_size(
     version: u16,
     ncubes: u16,
     tail_len: usize,
     out_sz: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `out_sz` is writable.
-        unsafe {
-            *out_sz = synopsis_cube_wire_size(
-                version,
-                ncubes,
-                tail_len,
-                size_of::<SiftPreaggCostSynopsisHdrC>(),
-                40,
-                48,
-                size_of::<SiftPreaggCostSynopsisCubeC>(),
-            );
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `out_sz` is writable.
+    unsafe {
+        *out_sz = synopsis_cube_wire_size(
+            version,
+            ncubes,
+            tail_len,
+            size_of::<SiftPreaggCostSynopsisHdrC>(),
+            40,
+            48,
+            size_of::<SiftPreaggCostSynopsisCubeC>(),
+        );
+    }
+    Ok(())
 }
 
 /// Converts a `SiftPreaggCostSynopsis` into a `SiftPreaggFamilyMeta` (`cost_synopsis.c`).
 ///
 /// # Safety
-/// `syn` (optional), `out`, and `err` must be valid.
+/// `syn` (optional), `out` must be valid.
 pub(crate) unsafe fn sift_rs_preagg_synopsis_to_family_meta(
     syn: *const SiftPreaggCostSynopsisC,
     out: *mut SiftPreaggFamilyMeta,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `out` is writable; zero-initializing `SiftPreaggFamilyMeta`.
-        let out_ref = unsafe {
-            ptr::write_bytes(out, 0, 1);
-            &mut *out
-        };
-        // SAFETY: `syn` is null or valid per caller contract.
-        let Some(s) = (unsafe { syn.as_ref() }) else {
-            return Ok(());
-        };
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `out` is writable; zero-initializing `SiftPreaggFamilyMeta`.
+    let out_ref = unsafe {
+        ptr::write_bytes(out, 0, 1);
+        &mut *out
+    };
+    // SAFETY: `syn` is null or valid per caller contract.
+    let Some(s) = (unsafe { syn.as_ref() }) else {
+        return Ok(());
+    };
 
-        use crate::f2::consts::SIFT_PAG_FAMILY_META_MAGIC;
+    use crate::f2::consts::SIFT_PAG_FAMILY_META_MAGIC;
 
-        use crate::f2::consts::SIFT_PAG_FAMILY_META_VERSION;
-        if (s.hdr.flags & SIFT_PSYN_HAS_FAMILY_META) == 0
-            || s.hdr.ncubes == 0
-            || usize::from(s.hdr.ncubes) > SIFT_PREAGG_MAX_CUBES
-        {
-            return Ok(());
-        }
-        out_ref.hdr.magic = SIFT_PAG_FAMILY_META_MAGIC;
-        out_ref.hdr.version = SIFT_PAG_FAMILY_META_VERSION;
-        out_ref.hdr.ncubes = s.hdr.ncubes;
-        out_ref.hdr.grain = s.hdr.fm_grain;
-        out_ref.hdr.ncond_preds = s.hdr.fm_ncond_preds;
-        out_ref.hdr.flags = s.hdr.fm_flags;
-        out_ref.hdr.total_stream_bytes = s.hdr.fm_total_stream_bytes;
-        for k in 0..usize::from(s.hdr.ncubes) {
-            let sc = &s.cube[k];
-            let dc = &mut out_ref.cube[k];
-            dc.cube_idx = k as u8;
-            dc.ndims = sc.fm_ndims;
-            dc.nmeasures = sc.fm_nmeasures;
-            dc.ncond_streams = sc.fm_ncond_streams;
-            dc.cell_count = sc.fm_cell_count;
-            dc.elem_count = sc.fm_elem_count;
-            dc.member_row_count = sc.fm_member_row_count;
-            dc.stream_bytes = sc.fm_stream_bytes;
-            dc.block_count = sc.fm_block_count;
-        }
-        Ok(())
-    })
+    use crate::f2::consts::SIFT_PAG_FAMILY_META_VERSION;
+    if (s.hdr.flags & SIFT_PSYN_HAS_FAMILY_META) == 0
+        || s.hdr.ncubes == 0
+        || usize::from(s.hdr.ncubes) > SIFT_PREAGG_MAX_CUBES
+    {
+        return Ok(());
+    }
+    out_ref.hdr.magic = SIFT_PAG_FAMILY_META_MAGIC;
+    out_ref.hdr.version = SIFT_PAG_FAMILY_META_VERSION;
+    out_ref.hdr.ncubes = s.hdr.ncubes;
+    out_ref.hdr.grain = s.hdr.fm_grain;
+    out_ref.hdr.ncond_preds = s.hdr.fm_ncond_preds;
+    out_ref.hdr.flags = s.hdr.fm_flags;
+    out_ref.hdr.total_stream_bytes = s.hdr.fm_total_stream_bytes;
+    for k in 0..usize::from(s.hdr.ncubes) {
+        let sc = &s.cube[k];
+        let dc = &mut out_ref.cube[k];
+        dc.cube_idx = k as u8;
+        dc.ndims = sc.fm_ndims;
+        dc.nmeasures = sc.fm_nmeasures;
+        dc.ncond_streams = sc.fm_ncond_streams;
+        dc.cell_count = sc.fm_cell_count;
+        dc.elem_count = sc.fm_elem_count;
+        dc.member_row_count = sc.fm_member_row_count;
+        dc.stream_bytes = sc.fm_stream_bytes;
+        dc.block_count = sc.fm_block_count;
+    }
+    Ok(())
 }
 
 /// Records the scaled family metadata of the sampled parts in the synopsis
 /// (`cost_synopsis.c`).
 ///
 /// # Safety
-/// `fm`, `syn`, and `err` must be valid.
+/// `fm`, `syn` must be valid.
 pub unsafe fn sift_rs_preagg_synopsis_from_family_meta(
     fm: *const SiftPreaggFamilyMeta,
     is_global: bool,
     syn: *mut SiftPreaggCostSynopsisC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: both structs are valid per the caller contract.
-        let (fm, out) = unsafe { (&*fm, &mut *syn) };
-        let ncubes = fm.hdr.ncubes;
-        if ncubes == 0 || usize::from(ncubes) > SIFT_PREAGG_MAX_CUBES {
-            return Ok(());
-        }
-        if out.hdr.ncubes == 0 {
-            out.hdr.ncubes = ncubes;
-        }
-        if ncubes != out.hdr.ncubes {
-            return Ok(());
-        }
-        out.hdr.flags |= SIFT_PSYN_HAS_FAMILY_META;
-        if is_global {
-            out.hdr.flags |= SIFT_PSYN_IS_GLOBAL;
-        }
-        out.hdr.fm_total_stream_bytes = fm.hdr.total_stream_bytes;
-        out.hdr.fm_grain = fm.hdr.grain;
-        out.hdr.fm_ncond_preds = fm.hdr.ncond_preds;
-        out.hdr.fm_flags = fm.hdr.flags;
-        for (dc, sc) in out.cube.iter_mut().zip(&fm.cube).take(usize::from(ncubes)) {
-            dc.fm_cell_count = sc.cell_count;
-            dc.fm_elem_count = sc.elem_count;
-            dc.fm_member_row_count = sc.member_row_count;
-            dc.fm_stream_bytes = sc.stream_bytes;
-            dc.fm_block_count = sc.block_count;
-            dc.fm_ndims = sc.ndims;
-            dc.fm_nmeasures = sc.nmeasures;
-            dc.fm_ncond_streams = sc.ncond_streams;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: both structs are valid per the caller contract.
+    let (fm, out) = unsafe { (&*fm, &mut *syn) };
+    let ncubes = fm.hdr.ncubes;
+    if ncubes == 0 || usize::from(ncubes) > SIFT_PREAGG_MAX_CUBES {
+        return Ok(());
+    }
+    if out.hdr.ncubes == 0 {
+        out.hdr.ncubes = ncubes;
+    }
+    if ncubes != out.hdr.ncubes {
+        return Ok(());
+    }
+    out.hdr.flags |= SIFT_PSYN_HAS_FAMILY_META;
+    if is_global {
+        out.hdr.flags |= SIFT_PSYN_IS_GLOBAL;
+    }
+    out.hdr.fm_total_stream_bytes = fm.hdr.total_stream_bytes;
+    out.hdr.fm_grain = fm.hdr.grain;
+    out.hdr.fm_ncond_preds = fm.hdr.ncond_preds;
+    out.hdr.fm_flags = fm.hdr.flags;
+    for (dc, sc) in out.cube.iter_mut().zip(&fm.cube).take(usize::from(ncubes)) {
+        dc.fm_cell_count = sc.cell_count;
+        dc.fm_elem_count = sc.elem_count;
+        dc.fm_member_row_count = sc.member_row_count;
+        dc.fm_stream_bytes = sc.stream_bytes;
+        dc.fm_block_count = sc.block_count;
+        dc.fm_ndims = sc.ndims;
+        dc.fm_nmeasures = sc.nmeasures;
+        dc.fm_ncond_streams = sc.ncond_streams;
+    }
+    Ok(())
 }

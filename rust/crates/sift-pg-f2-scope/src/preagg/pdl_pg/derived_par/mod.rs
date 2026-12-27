@@ -70,13 +70,11 @@ pub(crate) unsafe fn sift_host_par_spill_range(
 ) {
     pg_call(|| {
         let nm = CString::new(format!("granules-{at}")).unwrap_or_default();
-        let mut a = SiftPdlArgs::default();
-        a.i[0] = 5;
-        a.i[1] = 0;
-        a.p[0] = files;
-        a.p[1] = nm.as_ptr().cast_mut().cast();
-        a.p[2] = data.cast_mut();
-        a.u[0] = len as u64;
+        let mut a = SiftPdlArgs::new(
+            &[files, nm.as_ptr().cast_mut().cast(), data.cast_mut()],
+            &[len as u64],
+            &[5, 0],
+        );
         leaf_c(7, &mut a)
     });
 }
@@ -108,15 +106,16 @@ pub(crate) unsafe fn sift_host_par_write_links(
         let rows = unsafe { (*build).base_rows_rescanned };
         let n = unsafe { (*build).ledger.n };
         let recs = unsafe { (*build).ledger.records };
-        let mut a = SiftPdlArgs::default();
-        a.i[0] = 5;
-        a.i[1] = 0;
-        a.p[0] = files;
-        a.p[1] = nm.as_ptr().cast_mut().cast();
-        a.p[2] = (&raw const rows).cast_mut().cast();
-        a.u[0] = size_of::<u64>() as u64;
-        a.p[3] = (&raw const n).cast_mut().cast();
-        a.u[1] = size_of::<c_int>() as u64;
+        let mut a = SiftPdlArgs::new(
+            &[
+                files,
+                nm.as_ptr().cast_mut().cast(),
+                (&raw const rows).cast_mut().cast(),
+                (&raw const n).cast_mut().cast(),
+            ],
+            &[size_of::<u64>() as u64, size_of::<c_int>() as u64],
+            &[5, 0],
+        );
         if n > 0 {
             a.p[4] = recs.cast();
             a.u[2] = ((n as usize) * size_of::<SiftDerivedRecord>()) as u64;
@@ -344,27 +343,17 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
             if st != SiftStatus::Ok {
                 return Err(crate::guard::err_from_buf(st, &eb));
             }
-            let mut gd = SiftPdlArgs::default();
-            gd.i[0] = 6;
-            gd.i[1] = 21;
-            gd.p[0] = guard_ptr;
+            let mut gd = SiftPdlArgs::new(&[guard_ptr], &[], &[6, 21]);
             leaf_c(7, &mut gd)
         })();
         if let Err(_e) = body_res {
-            let mut gr = SiftPdlArgs::default();
-            gr.i[0] = 6;
-            gr.i[1] = 22;
-            gr.p[0] = guard_ptr;
-            gr.u[0] = 0;
+            let mut gr = SiftPdlArgs::new(&[guard_ptr], &[0], &[6, 22]);
             return leaf_c(7, &mut gr);
         }
         if rel != w_heap {
             rel_close_op(3, rel, PDL_ACCESS_SHARE_LOCK)?;
         }
-        let mut we = SiftPdlArgs::default();
-        we.i[0] = 5;
-        we.i[1] = 11;
-        we.p[0] = w_buf;
+        let mut we = SiftPdlArgs::new(&[w_buf], &[], &[5, 11]);
         leaf_c(7, &mut we)
     });
 }

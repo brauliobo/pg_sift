@@ -396,7 +396,7 @@ pub unsafe extern "C" fn sift_rs_lookup_cache_reset_cb(arg: *mut c_void) {
 }
 
 /// No-op legacy init symbol (`sift_derived_lookup_cache_init`).
-pub(crate) unsafe extern "C" fn sift_derived_lookup_cache_init(_c: *mut c_void) {}
+pub(crate) unsafe fn sift_derived_lookup_cache_init(_c: *mut c_void) {}
 
 /// Looks up a key in the Rust lookup LRU (`sift_rs_lookup_find_entry`).
 pub unsafe fn sift_rs_lookup_find_entry(

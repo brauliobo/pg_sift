@@ -74,7 +74,7 @@ unsafe fn sbld_time_info(b: *mut c_void) -> SbldTimeInfo {
     // SAFETY: reads `b->end_work.time` and budget fields.
     unsafe {
         sift_f2a_sbld_time_info(
-            b,
+            b.cast(),
             &mut shape,
             &mut budget,
             &mut pool_budget,
@@ -128,7 +128,7 @@ unsafe fn save_time(
     for i in 0..(mn + dn) {
         let is_day = i >= mn;
         // SAFETY: reads current pool length.
-        let off = unsafe { sift_f2a_scpool_len(cubes) };
+        let off = unsafe { sift_f2a_scpool_len(cubes.cast()) };
         let mut cell = TimeCellC {
             off,
             len: 0,
@@ -224,7 +224,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_cut(
         key_used += excl_time + unsafe { sift_scube_bytes(&ex.all) };
     }
     // SAFETY: reads current sort record count.
-    let order_n = unsafe { sift_f2a_scsort_len(order) };
+    let order_n = unsafe { sift_f2a_scsort_len(order.cast()) };
     if (used == 0 || (used <= budget / 2 && key_used <= budget * 3 / 4))
         && (!finish || order_n == 0)
     {
@@ -309,7 +309,7 @@ unsafe fn end_year(out: &mut TimeOutput, excl: bool, err: *mut SiftErrBuf) -> Si
     // SAFETY: `out.st.nkeys` and `out.root` are valid.
     let (key_ord, root_nm) = unsafe { (*out.st.nkeys, (*out.root).nmonths) };
     // SAFETY: reads writer length.
-    let cube_off = unsafe { sift_f2a_write_len(wr) };
+    let cube_off = unsafe { sift_f2a_write_len(wr.cast()) };
     let mut status = SiftStatus::Ok;
     if excl || root_nm > 1 {
         let mut cube_len = 0u32;
@@ -398,7 +398,7 @@ unsafe fn end_month(
         });
         if excl {
             // SAFETY: reads excl writer length.
-            let cube_off = unsafe { sift_f2a_write_len(out.st.excl_wr) };
+            let cube_off = unsafe { sift_f2a_write_len(out.st.excl_wr.cast()) };
             let mut cube_len = 0u32;
             // SAFETY: writes excl month cube.
             crate::try_status!(unsafe { write_cube(out.st.excl_wr, cube, &mut cube_len, err) });
@@ -421,7 +421,7 @@ unsafe fn end_month(
         } else {
             let block_wr_ptr = out.block_wr.as_mut_ptr().cast::<c_void>();
             // SAFETY: reads block writer length.
-            let cube_off = unsafe { sift_f2a_write_len(block_wr_ptr) } as u32;
+            let cube_off = unsafe { sift_f2a_write_len(block_wr_ptr.cast()) } as u32;
             let mut cube_len = 0u32;
             // SAFETY: writes primary month cube.
             crate::try_status!(unsafe { write_cube(block_wr_ptr, cube, &mut cube_len, err) });
@@ -660,7 +660,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
     // SAFETY: populates `out.st` and `out.block_wr`.
     unsafe {
         sift_f2a_emit_stream_stitch_info(st_stream, &mut out.st);
-        sift_f2a_scpool_write_init(out.block_wr.as_mut_ptr().cast::<c_void>(), blk_pool);
+        sift_f2a_scpool_write_init((out.block_wr.as_mut_ptr()).cast(), blk_pool);
     }
     // SAFETY: gets current memory context.
     let mcxt = unsafe { sift_host_current_mcxt() };
@@ -669,7 +669,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
     // SAFETY: adjusts limit when `temp_file_limit == 0`.
     if unsafe { sift_f2a_temp_file_limit() } == 0 {
         // SAFETY: sets directory pool limit.
-        unsafe { sift_f2a_scpool_set_limit(dir_pool, budget as u64) };
+        unsafe { sift_f2a_scpool_set_limit(dir_pool.cast(), budget as u64) };
     }
     // SAFETY: attaches pool budget to `dir_pool`.
     unsafe { sift_f2a_scpool_attach_budget(dir_pool, pool_budget) };
@@ -697,7 +697,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
         // SAFETY: reads key ordinal and writer lengths.
         out.excl.key_ord = unsafe { *out.st.nkeys };
         // SAFETY: reads excl writer length.
-        out.excl.all_off = unsafe { sift_f2a_write_len(out.st.excl_wr) };
+        out.excl.all_off = unsafe { sift_f2a_write_len(out.st.excl_wr.cast()) };
         // SAFETY: writes excl all cube.
         crate::try_status!(unsafe {
             write_cube(out.st.excl_wr, &ex.all, &mut out.excl.all_len, err)
@@ -741,7 +741,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
     // SAFETY: gets section view of `dir_pool`.
     unsafe { sift_f2a_scpool_section(dir_pool, &mut dir_sec) };
     // SAFETY: reads block length.
-    let blk_len0 = unsafe { sift_f2a_write_len(block_wr_ptr) };
+    let blk_len0 = unsafe { sift_f2a_write_len(block_wr_ptr.cast()) };
     if blk_len0 + dir_sec.len > u64::from(u32::MAX) {
         return set_err_hint(
             err,
@@ -770,7 +770,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
     // SAFETY: gets section view of `blk_pool` and sets `rec->l2section` / `rec->l2block_len`.
     unsafe {
         sift_f2a_scpool_section(blk_pool, &mut blk_sec);
-        let final_len = sift_f2a_write_len(block_wr_ptr) as u32;
+        let final_len = sift_f2a_write_len(block_wr_ptr.cast()) as u32;
         sift_f2a_sbld_key_rec_set_l2(rec, &blk_sec, final_len);
     }
     // SAFETY: closes temporary pools and sort.
@@ -825,5 +825,5 @@ pub(crate) unsafe extern "C" fn sift_scope_build_reset_cb(arg: *mut c_void) {
 /// `arg` must point to a valid `SiftScopeBuild`.
 pub(crate) unsafe extern "C" fn sift_scope_build_run_reset_cb(arg: *mut c_void) {
     // SAFETY: unwind-closes run files if build is open.
-    unsafe { sift_f2a_sbld_run_close_files(arg) };
+    unsafe { sift_f2a_sbld_run_close_files(arg.cast()) };
 }

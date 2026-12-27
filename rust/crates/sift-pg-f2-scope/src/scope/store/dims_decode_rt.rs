@@ -3,6 +3,7 @@
 
 #![allow(private_interfaces)]
 
+use crate::scope::store::Phase;
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
@@ -28,7 +29,6 @@ use super::dims_rt::{
     doc_present_leaf, sift_f2s_plan_dict_find, sift_pg_w4_cdict_create, sift_pg_w4_cdict_intern,
     sift_pg_w4_decode_keyp,
 };
-use super::handoff_exec_rt::sift_pg_phase_visit_w4;
 use super::list_meas_rt::CScopeRows;
 use super::map_cells::{CSiftGranuleDict, CSiftStrCell};
 use super::pg_leaf::{sift_pg_invariant_fail, sift_pg_mcxt_switch};
@@ -61,21 +61,15 @@ unsafe fn for_each_selected_dim(
                 }
                 let desc = &sc.dim_desc[d];
                 let mut phys = -1i32;
-                let rs = sift_pg_slot_phys_direct(
+                crate::try_status!(sift_pg_slot_phys_direct(
                     p_ptr.cast(),
                     s_ptr.cast(),
                     i32::from(desc.leaf),
                     false,
                     &mut phys,
                     eb,
-                );
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
-                let rs = f(d, desc, phys, eb);
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
+                ));
+                crate::try_status!(f(d, desc, phys, eb));
             }
             SiftStatus::Ok
         });
@@ -104,17 +98,14 @@ pub(crate) unsafe fn sift_f2s_dims_want(
             };
             if extra_leaf >= 0 {
                 let mut pphys = -1i32;
-                let rs = sift_pg_slot_phys_direct(
+                crate::try_status!(sift_pg_slot_phys_direct(
                     p_ptr.cast(),
                     s_ptr.cast(),
                     extra_leaf,
                     false,
                     &mut pphys,
                     eb,
-                );
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
+                ));
                 if pphys >= 0 {
                     *want.add(pphys as usize) = true;
                 }
@@ -132,7 +123,7 @@ unsafe fn canon_plan(p_ptr: *mut CScopeParts) -> *const CSiftScopeDimPlan {
         let mut plan_ptr: *mut CSiftScopeDimPlan = ptr::null_mut();
         unsafe {
             pg_rs_call(p.rel, |eb| {
-                sift_pg_phase_visit_w4(11);
+                Phase::CanonPlanOf.visit();
                 let pl = crate::f2::scope::store::common::host_alloc_cur(
                     size_of::<CSiftScopeDimPlan>(),
                     true,
@@ -143,14 +134,8 @@ unsafe fn canon_plan(p_ptr: *mut CScopeParts) -> *const CSiftScopeDimPlan {
                     return SiftStatus::ErrOom;
                 }
                 let mut n = 0u32;
-                let rs = sift_rs_f2a_scope_dict_count(p.meta.cast(), &mut n, eb);
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
-                let rs = sift_pg_w4_cdict_create(cx, &mut (*pl).lookup, eb);
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
+                crate::try_status!(sift_rs_f2a_scope_dict_count(p.meta.cast(), &mut n, eb));
+                crate::try_status!(sift_pg_w4_cdict_create(cx, &mut (*pl).lookup, eb));
                 let cap = n.max(1) as usize;
                 let ds = crate::f2::scope::store::common::host_alloc_cur(
                     cap * size_of::<*mut c_char>(),
@@ -168,23 +153,23 @@ unsafe fn canon_plan(p_ptr: *mut CScopeParts) -> *const CSiftScopeDimPlan {
                 for c in 0..n {
                     let (mut owned, mut s_p, mut slen) =
                         (ptr::null_mut::<c_char>(), ptr::null::<c_char>(), 0u32);
-                    let rs = sift_rs_f2a_scope_dict_get(
+                    crate::try_status!(sift_rs_f2a_scope_dict_get(
                         p.meta.cast(),
                         c,
                         &mut slen,
                         &mut owned,
                         &mut s_p,
                         eb,
-                    );
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    ));
                     *dl.add(c as usize) = slen;
                     let mut interned = 0u32;
-                    let rs = sift_pg_w4_cdict_intern((*pl).lookup, s_p, slen, &mut interned, eb);
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    crate::try_status!(sift_pg_w4_cdict_intern(
+                        (*pl).lookup,
+                        s_p,
+                        slen,
+                        &mut interned,
+                        eb
+                    ));
                     if interned != c {
                         return sift_pg_invariant_fail(
                             c"scope object: repeated dictionary string".as_ptr(),
@@ -275,10 +260,13 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
                     }
                     let mut all = vec![0i64; nr.max(1) as usize];
                     let mut nl = vec![false; nr.max(1) as usize];
-                    let rs = sift_pg_granule_ints(v, phys, all.as_mut_ptr(), nl.as_mut_ptr(), eb);
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    crate::try_status!(sift_pg_granule_ints(
+                        v,
+                        phys,
+                        all.as_mut_ptr(),
+                        nl.as_mut_ptr(),
+                        eb
+                    ));
                     sift_rs_f2b_decode_int_dim(all.as_ptr(), nl.as_ptr(), nr, at, nsel, out);
                     r.dim[d] = out;
                 }
@@ -348,39 +336,30 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
                         return SiftStatus::ErrOom;
                     }
                     let mut kp: *mut bool = ptr::null_mut();
-                    let rs = sift_pg_w4_decode_keyp(v, phys, nr, &mut kp, eb);
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    crate::try_status!(sift_pg_w4_decode_keyp(v, phys, nr, &mut kp, eb));
                     let pleaf = doc_present_leaf(store, i32::from(desc.leaf));
                     let mut pphys = -1i32;
                     if pleaf >= 0 {
-                        let rs = sift_pg_slot_phys_direct(
+                        crate::try_status!(sift_pg_slot_phys_direct(
                             p_ptr.cast(),
                             s_ptr.cast(),
                             pleaf,
                             false,
                             &mut pphys,
                             eb,
-                        );
-                        if rs != SiftStatus::Ok {
-                            return rs;
-                        }
+                        ));
                     }
                     let mut pnl = Vec::new();
                     if pphys >= 0 {
                         let mut pvals = vec![0i64; nr.max(1) as usize];
                         pnl.resize(nr.max(1) as usize, false);
-                        let rs = sift_pg_granule_ints(
+                        crate::try_status!(sift_pg_granule_ints(
                             v,
                             pphys,
                             pvals.as_mut_ptr(),
                             pnl.as_mut_ptr(),
                             eb,
-                        );
-                        if rs != SiftStatus::Ok {
-                            return rs;
-                        }
+                        ));
                     }
                     sift_rs_f2b_decode_key_exists(
                         kp,
@@ -402,17 +381,14 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
                     );
                     let mut pphys = -1i32;
                     if parent >= 0 {
-                        let rs = sift_pg_slot_phys_direct(
+                        crate::try_status!(sift_pg_slot_phys_direct(
                             p_ptr.cast(),
                             s_ptr.cast(),
                             parent,
                             false,
                             &mut pphys,
                             eb,
-                        );
-                        if rs != SiftStatus::Ok {
-                            return rs;
-                        }
+                        ));
                     }
                     if pphys < 0 {
                         return SiftStatus::Ok;

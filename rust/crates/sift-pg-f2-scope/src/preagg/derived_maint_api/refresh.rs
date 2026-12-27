@@ -199,7 +199,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
     // SAFETY: zero live `Drop` locals across PG/ops calls.
     unsafe {
         let ops = sift_derived_ops(index);
-        let spec = sift_host_derived_ops_prepare(ops, heap, index, base);
+        let spec = sift_host_derived_ops_prepare(ops.cast(), heap, index, base);
         if spec.is_null() {
             (*build).ledger.header.derived_state = SIFT_DERIVED_DETACHED;
             return SIFT_MSTEP_DONE;
@@ -208,8 +208,8 @@ pub(super) unsafe extern "C" fn build_parts_cb(
         (*build).plan = plan;
         let mut lstatus: c_int = 0;
         if sift_host_derived_spec_prepare_lookup(
-            ops,
-            spec,
+            ops.cast(),
+            spec.cast(),
             info.is_null(),
             build.cast(),
             &mut lstatus,
@@ -224,8 +224,8 @@ pub(super) unsafe extern "C" fn build_parts_cb(
         }
         sift_host_derived_progress_subphase(c"source_collect".as_ptr());
         let sorted = sift_host_derived_collect_sorted_sources(
-            base,
-            ops,
+            base.cast(),
+            ops.cast(),
             spec,
             plan,
             (*build).budget,
@@ -275,7 +275,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
             dplan.candidate_rows,
         );
 
-        let par_allowed = sift_host_derived_ops_parallel_ok(ops, spec);
+        let par_allowed = sift_host_derived_ops_parallel_ok(ops.cast(), spec);
         let mut parts: *mut SiftDerivedSourcePart = ptr::null_mut();
         let mut parallel_n: c_int = 0;
         if (!info.is_null() || (building && (previous.is_null() || (*previous).n == 0)))
@@ -297,7 +297,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
             }
             parallel_n = sift_derived_parallel_admission(parts, n, !info.is_null(), cap, par_w);
         }
-        let kind = sift_host_derived_ops_kind(ops);
+        let kind = sift_host_derived_ops_kind(ops.cast());
         let phase = if kind == SIFT_AM_PROJ {
             SIFT_PHASE_PROJ_REFRESH
         } else {
@@ -488,7 +488,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
                     let before_rows = (*build).progress_rows;
                     let before_rescanned = (*build).base_rows_rescanned;
                     let merged = sift_host_derived_ops_build_or_merge_one(
-                        ops,
+                        ops.cast(),
                         heap,
                         index,
                         base,
@@ -561,7 +561,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
             if !pending.is_null() {
                 if !busy {
                     derived_retain_superseded(
-                        sift_host_derived_base_rel(base),
+                        sift_host_derived_base_rel(base.cast()),
                         previous,
                         build,
                         pending,
@@ -606,12 +606,12 @@ pub(super) unsafe extern "C" fn build_parts_cb(
         }
         (*build).partial_step = run.more;
         if sift_derived_should_run_finish(
-            sift_host_derived_ops_has_finish(ops),
+            sift_host_derived_ops_has_finish(ops.cast()),
             run.more,
             building,
-            sift_host_derived_spec_is_global(ops, spec),
+            sift_host_derived_spec_is_global(ops.cast(), spec.cast()),
         ) {
-            sift_host_derived_ops_finish(ops, index, spec, previous, build.cast());
+            sift_host_derived_ops_finish(ops.cast(), index, spec, previous, build.cast());
         }
         let lv = (*build).lookup_view.cast::<CDerivedListBuildView>();
         if sift_derived_should_certify_lookup(
@@ -668,7 +668,13 @@ pub(super) unsafe extern "C" fn checked_epochs_cb(
         let mut nparts = 0;
         let mut cd_parts: *mut u32 = ptr::null_mut();
         let mut ncd = 0;
-        if sift_host_derived_plan_has_col_delta(ops, plan, &mut nparts, &mut cd_parts, &mut ncd) {
+        if sift_host_derived_plan_has_col_delta(
+            ops,
+            plan.cast(),
+            &mut nparts,
+            &mut cd_parts,
+            &mut ncd,
+        ) {
             if !cd_parts.is_null() {
                 sift_host_free(cd_parts.cast());
             }
@@ -679,7 +685,7 @@ pub(super) unsafe extern "C" fn checked_epochs_cb(
         }
         sift_host_derived_capture_epochs_pg(
             base_rel,
-            plan,
+            plan.cast(),
             check,
             super::super::derived_ledger_api::derived_epoch_cmp_qsort,
         );
@@ -711,8 +717,13 @@ pub(super) unsafe extern "C" fn unchanged_sources_cb(
         let mut nparts = 0;
         let mut cd_parts: *mut u32 = ptr::null_mut();
         let mut ncd = 0;
-        let _ =
-            sift_host_derived_plan_has_col_delta(ops, plan, &mut nparts, &mut cd_parts, &mut ncd);
+        let _ = sift_host_derived_plan_has_col_delta(
+            ops,
+            plan.cast(),
+            &mut nparts,
+            &mut cd_parts,
+            &mut ncd,
+        );
         if nparts < 0 {
             if !cd_parts.is_null() {
                 sift_host_free(cd_parts.cast());
@@ -724,7 +735,7 @@ pub(super) unsafe extern "C" fn unchanged_sources_cb(
         let mut nkept = 0u32;
         if fcount > 0 {
             kept = host_alloc_bytes((fcount as usize) * size_of::<u64>(), false).cast::<u64>();
-            pg_rs_call(ptr::null_mut(), |eb| {
+            crate::pg_result(ptr::null_mut(), || {
                 sift_rs_derived_unchanged_sources(
                     (*previous).epochs,
                     (*previous).validated.count,
@@ -734,7 +745,6 @@ pub(super) unsafe extern "C" fn unchanged_sources_cb(
                     ncd,
                     kept,
                     &mut nkept,
-                    eb,
                 )
             });
         }

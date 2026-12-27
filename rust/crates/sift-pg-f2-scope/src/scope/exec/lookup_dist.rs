@@ -68,10 +68,9 @@ fn probe_lookup_table(
                 let mut td = 0usize;
                 let mut found = false;
                 // SAFETY: converts scope dict entry to text datum under `SIFT_HOST_TRY`.
-                let st = unsafe { r3_pg_lookup_dict_text(sc, dv as u32, &mut td, &mut found, err) };
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
+                crate::check_status(unsafe {
+                    r3_pg_lookup_dict_text(sc, dv as u32, &mut td, &mut found, err)
+                })?;
                 if !found {
                     return Ok(None);
                 }
@@ -181,11 +180,9 @@ fn lookup_bucket_hash(
         } else {
             let mut hv = 0u32;
             // SAFETY: hashes lookup group datum under `SIFT_HOST_TRY`.
-            let st =
-                unsafe { r3_pg_lookup_group_hash(ls.pg_ctx, i as i32, lvals[i], &mut hv, err) };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            crate::check_status(unsafe {
+                r3_pg_lookup_group_hash(ls.pg_ctx.cast(), i as i32, lvals[i], &mut hv, err)
+            })?;
             hv
         };
         hash = mix_hash_component(
@@ -248,14 +245,16 @@ pub(crate) fn find_or_add_bucket(
                 if !lnulls[i] {
                     let mut eq = false;
                     // SAFETY: compares lookup group datums under `SIFT_HOST_TRY`.
-                    let st = unsafe {
+                    crate::check_status(unsafe {
                         r3_pg_lookup_group_eq(
-                            ls.pg_ctx, i as i32, b.lvals[i], lvals[i], &mut eq, err,
+                            ls.pg_ctx.cast(),
+                            i as i32,
+                            b.lvals[i],
+                            lvals[i],
+                            &mut eq,
+                            err,
                         )
-                    };
-                    if st != SiftStatus::Ok {
-                        return Err(st);
-                    }
+                    })?;
                     if !eq {
                         same = false;
                         break;
@@ -467,9 +466,9 @@ impl LookupAccum {
         err: *mut SiftErrBuf,
     ) -> Result<bool, SiftStatus> {
         // SAFETY: `ext` is valid.
-        let ls = unsafe { &*r3_pg_scope_ext_lookup_ptr(ext).cast::<LookupState>() };
+        let ls = unsafe { &*r3_pg_scope_ext_lookup_ptr(ext.cast()).cast::<LookupState>() };
         // SAFETY: `ext` is valid.
-        let w_cur = unsafe { r3_pg_scope_ext_w_cur(ext) };
+        let w_cur = unsafe { r3_pg_scope_ext_w_cur(ext.cast()) };
         let Some(prep) = crate::f2::scope::exec::map_dim::query_ent_month_dist(
             sp, sc, w_cur, grain, bucket, cube, err,
         )?

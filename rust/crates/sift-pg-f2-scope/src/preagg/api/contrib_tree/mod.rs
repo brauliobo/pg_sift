@@ -46,7 +46,6 @@ use crate::shared::CPartIn;
 use crate::shared::CPreaggGran;
 use crate::shared::CPreaggPart;
 use crate::shared::CSecInput;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::contrib_cd::{
     SiftContribBucketC, SiftContribDiffPlanC, SiftPreaggContribChildC, SiftPreaggKeyBoundC,
@@ -371,13 +370,12 @@ unsafe fn build_contrib_node(
             total_rows += ch.rec.part.nrows;
         }
         let mut chash = 0u64;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_contrib_children_hash(
                 cur_ids.as_ptr(),
                 cur_gens.as_ptr(),
                 nchildren,
                 &mut chash,
-                eb,
             )
         });
         let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
@@ -412,14 +410,13 @@ unsafe fn build_contrib_node(
             let mut pn: c_int = 0;
             let mut dec_ok = false;
             if !raw.is_null() {
-                pg_rs_call(ptr::null_mut(), |eb| {
+                crate::pg_result(ptr::null_mut(), || {
                     sift_rs_preagg_contrib_decode_children(
                         raw.cast(),
                         raw_len,
                         pchildren.as_mut_ptr(),
                         &mut pn,
                         &mut dec_ok,
-                        eb,
                     )
                 });
             }
@@ -431,7 +428,7 @@ unsafe fn build_contrib_node(
                     pgens[i] = pchildren[i].derived_gen;
                 }
                 let mut dp = MaybeUninit::<SiftContribDiffPlanC>::zeroed().assume_init();
-                pg_rs_call(ptr::null_mut(), |eb| {
+                crate::pg_result(ptr::null_mut(), || {
                     sift_rs_preagg_contrib_diff_children(
                         pids.as_ptr(),
                         pgens.as_ptr(),
@@ -441,7 +438,6 @@ unsafe fn build_contrib_node(
                         nchildren,
                         stream_caps,
                         &mut dp,
-                        eb,
                     )
                 });
                 if dp.mode == 1 {
@@ -534,7 +530,7 @@ unsafe fn build_contrib_node(
                 + 256
                 + (ncols as usize) * size_of::<*const u32>()) as u64;
             let mut bud_ok = false;
-            pg_rs_call(ptr::null_mut(), |eb| {
+            crate::pg_result(ptr::null_mut(), || {
                 sift_rs_preagg_contrib_budget_ok(
                     (*build).budget,
                     child_bytes.as_ptr(),
@@ -542,7 +538,6 @@ unsafe fn build_contrib_node(
                     fixed,
                     BLCKSZ as u64,
                     &mut bud_ok,
-                    eb,
                 )
             });
             if !bud_ok {
@@ -597,7 +592,7 @@ unsafe fn build_contrib_node(
             let mut key_hi = MaybeUninit::<SiftPreaggKeyBoundC>::zeroed().assume_init();
             let mut contrib_data: *mut c_void = ptr::null_mut();
             let mut contrib_len = 0u64;
-            pg_rs_call(ptr::null_mut(), |eb| {
+            crate::pg_result(ptr::null_mut(), || {
                 sift_rs_preagg_contrib_serialize(
                     level,
                     logical_id,
@@ -615,7 +610,6 @@ unsafe fn build_contrib_node(
                     nchildren,
                     &mut contrib_data,
                     &mut contrib_len,
-                    eb,
                 )
             });
             sec[nsections as usize] = CSecInput {

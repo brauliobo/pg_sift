@@ -1,56 +1,33 @@
 use super::*;
 
-/// C-ABI export for `sift_scpool_find_source`.
-///
-/// # Safety
-/// `s` and `source_off` must be valid.
-pub(crate) unsafe extern "C" fn sift_scpool_find_source(
+pub(crate) unsafe fn sift_scpool_find_source(
     s: *const SiftScopeSectionC,
     mut off: u64,
     len: u64,
     source: *const c_void,
-    source_off: *mut u64,
-) -> bool {
+) -> Option<u64> {
     // SAFETY: `s` is valid.
     let sr = unsafe { &*s };
     // SAFETY: returns the static `sift_scpool_read` C callback pointer.
     if sr.read != unsafe { sift_f2a_scpool_read_fn() } || len == 0 {
-        return false;
+        return None;
     }
     // SAFETY: `sr.arg` is `SiftScopePoolC`.
     let p = unsafe { &*sr.arg.cast::<SiftScopePoolC>() };
     if p.borrow_source != source {
-        return false;
+        return None;
     }
     off += sr.off;
     let i = next_pool_ref(p, off);
     if i == p.nrefs {
-        return false;
+        return None;
     }
     // SAFETY: `i < p.nrefs`.
     let r = unsafe { &*p.refs.add(i as usize) };
     if off < r.off || len > r.off + r.len - off {
-        return false;
+        return None;
     }
-    // SAFETY: `source_off` is valid.
-    unsafe { *source_off = r.source.off + (off - r.off) };
-    true
-}
-
-/// C-ABI export for `sift_scpool_same_source`.
-///
-/// # Safety
-/// `s` must be valid.
-pub(crate) unsafe fn sift_scpool_same_source(
-    s: *const SiftScopeSectionC,
-    off: u64,
-    len: u64,
-    source: *const c_void,
-    source_off: u64,
-) -> bool {
-    let mut found = 0u64;
-    // SAFETY: delegates to `sift_scpool_find_source`.
-    unsafe { sift_scpool_find_source(s, off, len, source, &mut found) && found == source_off }
+    Some(r.source.off + (off - r.off))
 }
 
 /// FFI entrypoint for `sift_scpool_append_section`.
@@ -153,14 +130,14 @@ unsafe fn pool_read_owned(
 /// # Safety
 /// `arg` and `dst` (for `len` bytes) must be valid.
 pub unsafe fn sift_rs_f2a_scpool_read(
-    arg: *mut c_void,
+    arg: *mut SiftScopePoolC,
     mut off: u64,
     mut len: u64,
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `arg` points to `SiftScopePoolC`.
-    let p = unsafe { &mut *arg.cast::<SiftScopePoolC>() };
+    let p = unsafe { &mut *arg };
     let mut out = dst.cast::<u8>();
     let mut i = next_pool_ref(p, off);
     while len > 0 {
@@ -209,7 +186,7 @@ pub unsafe fn sift_rs_f2a_scpool_read(
 ///
 /// # Safety
 /// `p` must be valid.
-pub(crate) unsafe extern "C" fn sift_scpool_section(p: *const SiftScopePoolC) -> SiftScopeSectionC {
+pub(crate) unsafe fn sift_scpool_section(p: *const SiftScopePoolC) -> SiftScopeSectionC {
     // SAFETY: `p` is valid.
     let pr = unsafe { &*p };
     if !pr.spill.file.is_null() || pr.nrefs > 0 {
@@ -319,7 +296,7 @@ pub unsafe extern "C" fn sift_scpool_close(p: *mut SiftScopePoolC) {
 ///
 /// # Safety
 /// `p` must be valid.
-pub(crate) unsafe extern "C" fn sift_scpool_close_unwind(p: *mut SiftScopePoolC) {
+pub(crate) unsafe fn sift_scpool_close_unwind(p: *mut SiftScopePoolC) {
     // SAFETY: unwind-closes spill file and frees pool.
     unsafe {
         let pr = &mut *p;
@@ -605,13 +582,7 @@ unsafe fn sort_merge(s: &mut SiftScopeSortC, err: *mut SiftErrBuf) -> SiftStatus
                 if len > 0 {
                     // SAFETY: reads first record of run `i`.
                     crate::try_status!(unsafe {
-                        sift_rs_f2a_scpool_read(
-                            src_ptr.cast::<c_void>(),
-                            pos,
-                            sz,
-                            heads[i].cast::<c_void>(),
-                            err,
-                        )
+                        sift_rs_f2a_scpool_read(src_ptr, pos, sz, heads[i].cast::<c_void>(), err)
                     });
                 }
             }
@@ -647,13 +618,7 @@ unsafe fn sort_merge(s: &mut SiftScopeSortC, err: *mut SiftErrBuf) -> SiftStatus
             if at[i] < end[i] {
                 // SAFETY: reads next record from run `i`.
                 crate::try_status!(unsafe {
-                    sift_rs_f2a_scpool_read(
-                        src_ptr.cast::<c_void>(),
-                        at[i],
-                        sz,
-                        heads[i].cast::<c_void>(),
-                        err,
-                    )
+                    sift_rs_f2a_scpool_read(src_ptr, at[i], sz, heads[i].cast::<c_void>(), err)
                 });
             }
         }

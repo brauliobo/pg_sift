@@ -22,10 +22,7 @@ unsafe fn dset_fold(dst: *mut SiftScopeCubeAccC, src: *const SiftScopeCubeAccC, 
 
 /// # Safety
 /// `dst` and `src` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_scube_copy(
-    dst: *mut SiftScopeCubeAccC,
-    src: *const SiftScopeCubeAccC,
-) {
+pub(crate) unsafe fn sift_scube_copy(dst: *mut SiftScopeCubeAccC, src: *const SiftScopeCubeAccC) {
     // SAFETY: sorts `src` before deep copy.
     unsafe { sift_scube_sort(src) };
     // SAFETY: copies struct header.
@@ -74,7 +71,7 @@ pub(crate) unsafe extern "C" fn sift_scube_copy(
 
 /// # Safety
 /// `a` must be valid.
-pub(crate) unsafe extern "C" fn sift_scube_bytes(a: *const SiftScopeCubeAccC) -> usize {
+pub(crate) unsafe fn sift_scube_bytes(a: *const SiftScopeCubeAccC) -> usize {
     // SAFETY: `a` is valid.
     let ar = unsafe { &*a };
     let live_leaves = (u32::from(ar.shape.nmeas) - mm_popcount(ar.null_leaves)) as usize;
@@ -163,7 +160,7 @@ pub unsafe extern "C" fn sift_scube_dset_append(
 
 /// # Safety
 /// `a` and `n_out` must be valid.
-pub(crate) unsafe extern "C" fn sift_scube_dset_ids(
+pub(crate) unsafe fn sift_scube_dset_ids(
     a: *const SiftScopeCubeAccC,
     d: u32,
     n_out: *mut u32,
@@ -245,7 +242,9 @@ pub(crate) unsafe fn dim_note_row_checked(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn scube_add_row_inner(
+/// # Safety
+/// `a` and `r` must be valid; `map` and `bin_cut` may be null.
+pub unsafe fn sift_rs_f2a_scube_add_row(
     a: *mut SiftScopeCubeAccC,
     r: *const SiftScopeRowsC,
     row: u32,
@@ -334,21 +333,7 @@ pub(crate) unsafe fn scube_add_row_inner(
     SiftStatus::Ok
 }
 
-/// FFI entrypoint for `sift_scube_add_row`.
-///
-/// # Safety
-/// `a` and `r` must be valid; `map` and `bin_cut` may be null.
-pub unsafe fn sift_rs_f2a_scube_add_row(
-    a: *mut SiftScopeCubeAccC,
-    r: *const SiftScopeRowsC,
-    row: u32,
-    map: *const SiftScopeDictMapC,
-    bin_cut: *const [f64; 2],
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: delegates to `scube_add_row_inner`.
-    unsafe { scube_add_row_inner(a, r, row, map, bin_cut, err) }
-}
+pub(crate) use self::sift_rs_f2a_scube_add_row as scube_add_row_inner;
 
 /// FFI entrypoint for `sift_scube_add_rows`.
 ///
@@ -417,18 +402,16 @@ pub(super) unsafe fn scube_align(
     let (d_sh, s_sh) = unsafe { ((*dst).shape, (*src).shape) };
     if d_sh.nmeas < s_sh.nmeas {
         // SAFETY: widens `dst` to `src.shape`.
-        let st = unsafe { crate::f2::cube::dim::scube_widen_inner(&mut *dst, &s_sh, err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(unsafe {
+            crate::f2::cube::dim::scube_widen_inner(&mut *dst, &s_sh, err)
+        })?;
     } else if s_sh.nmeas < d_sh.nmeas {
         // SAFETY: copies `src` to `tmp` and widens `tmp`.
         src = unsafe { scube_own_copy(src, tmp, copied) };
         // SAFETY: widens `tmp`.
-        let st = unsafe { crate::f2::cube::dim::scube_widen_inner(&mut *tmp, &d_sh, err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(unsafe {
+            crate::f2::cube::dim::scube_widen_inner(&mut *tmp, &d_sh, err)
+        })?;
     }
     // SAFETY: re-reads shapes after widening.
     let (d_sh2, s_sh2) = unsafe { ((*dst).shape, (*src).shape) };
@@ -614,7 +597,9 @@ pub(crate) unsafe fn scube_fold_leaves_and_time(
     dr.row_count += sr.row_count;
 }
 
-pub(crate) unsafe fn scube_merge_inner(
+/// # Safety
+/// `dst` and `src` must be valid; `map` may be null.
+pub unsafe fn sift_rs_f2a_scube_merge(
     dst: *mut SiftScopeCubeAccC,
     src_in: *const SiftScopeCubeAccC,
     map: *const SiftScopeDictMapC,
@@ -713,16 +698,4 @@ pub(crate) unsafe fn scube_merge_inner(
     SiftStatus::Ok
 }
 
-/// FFI entrypoint for `sift_scube_merge`.
-///
-/// # Safety
-/// `dst` and `src` must be valid; `map` may be null.
-pub unsafe fn sift_rs_f2a_scube_merge(
-    dst: *mut SiftScopeCubeAccC,
-    src: *const SiftScopeCubeAccC,
-    map: *const SiftScopeDictMapC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: delegates to `scube_merge_inner`.
-    unsafe { scube_merge_inner(dst, src, map, err) }
-}
+pub(crate) use self::sift_rs_f2a_scube_merge as scube_merge_inner;

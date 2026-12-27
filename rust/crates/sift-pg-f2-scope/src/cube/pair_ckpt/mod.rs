@@ -126,12 +126,9 @@ pub(crate) unsafe fn pck2_find_block_opt(
     let mut bidx = 0u64;
     let mut found = false;
     // SAFETY: locates block for `member`.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_rs_f2a_pck2_find_block(s, h, member, &mut bidx, ptr::null_mut(), &mut found, err)
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     Ok(found.then_some(bidx))
 }
 
@@ -346,7 +343,7 @@ pub unsafe fn sift_rs_f2a_pck2_exact(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_pck2_stage_flush(
+pub(crate) unsafe fn sift_rs_f2a_pck2_stage_flush(
     st: *mut SiftPck2StageC,
     pool: *mut c_void,
     buf: *mut StringInfoDataC,
@@ -419,7 +416,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_pck2_stage_flush(
     }
 
     // SAFETY: reads `pool->len`.
-    let data_off = unsafe { sift_f2a_scpool_len(pool) };
+    let data_off = unsafe { sift_f2a_scpool_len(pool.cast()) };
     let blk = SiftPairBlockV2C {
         first_member: str_m.members[0],
         data_off,
@@ -497,7 +494,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_write_assembled(
         });
     }
     // SAFETY: streams pool payload if non-empty.
-    let plen = unsafe { sift_f2a_scpool_len(pool) };
+    let plen = unsafe { sift_f2a_scpool_len(pool.cast()) };
     if plen > 0 {
         let mut dsec = crate::f2::cube::empty_section();
         // SAFETY: gets pool section and streams it.

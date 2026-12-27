@@ -4,21 +4,18 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{ScopeEmSpan, decode_em_span};
 use sift_host::SiftError;
 
 use super::chunk_part_pack::sift_f2b_hook_write_mark;
 use super::chunk_planes_io::{
     bytes_read, le_u16, le_u32, le_u64, sift_f2b_hook_chunk_stats_add, sift_f2b_hook_cow_has_range,
-    sift_f2b_hook_ctree_em_info, sift_f2b_hook_ctree_has_cow, sift_f2b_hook_scope_write,
-    sift_f2b_hook_scpool_find_source, sift_f2b_hook_scpool_same_source, sift_f2b_hook_write_meta,
+    sift_f2b_hook_ctree_em_info, sift_f2b_hook_ctree_has_cow, sift_f2b_hook_write_meta,
 };
 use super::{
     CScopeEmSpan, CSiftScopeEntityMonthEntry, CSiftScopeSection, SEC_SCOPE_COW_CHUNK,
     SEC_SCOPE_COW_EM, SIFT_SCOPE_CHUNK_BYTES,
 };
-use crate::ffi_guard;
 
 const EM_MEMBER_RANGE: u64 = 64;
 const EM_ENTRY_SIZE: usize = size_of::<CSiftScopeEntityMonthEntry>();
@@ -71,7 +68,7 @@ impl<'a> EmPackCtx<'a> {
         let mut rr = false;
         // SAFETY: `self.out` is a valid `SiftScopeWrite *`.
         unsafe {
-            sift_f2b_hook_write_meta(self.out, &mut len, &mut hm, &mut hmr, &mut rr);
+            sift_f2b_hook_write_meta(self.out.cast(), &mut len, &mut hm, &mut hmr, &mut rr);
         }
         len
     }
@@ -83,7 +80,7 @@ impl<'a> EmPackCtx<'a> {
         let mut rr = false;
         // SAFETY: `self.out` is a valid `SiftScopeWrite *`.
         unsafe {
-            sift_f2b_hook_write_meta(self.out, &mut len, &mut hm, &mut hmr, &mut rr);
+            sift_f2b_hook_write_meta(self.out.cast(), &mut len, &mut hm, &mut hmr, &mut rr);
         }
         hmr
     }
@@ -192,14 +189,8 @@ impl<'a> EmPackCtx<'a> {
             ptr::null_mut(),
         )?;
         let packed_len = plen as u32;
-        crate::guard::host_try(|eb| {
-            // SAFETY: writes packed bytes to `self.out` under `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_scope_write(self.out, packed.as_ptr().cast(), plen, eb) }
-        })?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: marks written range on `self.out` under `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_write_mark(self.out, off, plen, self.tag, eb) }
-        })?;
+        unsafe { super::write_scope_data(self.out.cast(), packed.as_ptr().cast(), plen) }?;
+        unsafe { sift_f2b_hook_write_mark(self.out.cast(), off, plen, self.tag) }?;
         self.spans.push(CScopeEmSpan {
             raw_off,
             blob_off: off - self.packed_start,
@@ -214,34 +205,20 @@ impl<'a> EmPackCtx<'a> {
         Ok(())
     }
 
-    fn find_source(&self, off: u64, len: u64) -> Result<Option<u64>, SiftError> {
+    fn find_source(&self, off: u64, len: u64) -> Option<u64> {
         if self.old_ctree.is_null() || self.old_spans.is_empty() {
-            return Ok(None);
+            return None;
         }
-        let mut src_off = 0u64;
-        let mut found = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: `sift_f2b_hook_scpool_find_source` guards the C call in `SIFT_HOST_TRY`.
-            unsafe {
-                sift_f2b_hook_scpool_find_source(
-                    self.raw,
-                    off,
-                    len,
-                    self.old_ctree,
-                    &mut src_off,
-                    &mut found,
-                    eb,
-                )
-            }
-        })?;
-        Ok(found.then_some(src_off))
+        unsafe {
+            crate::cube::pool::sift_scpool_find_source(self.raw.cast(), off, len, self.old_ctree)
+        }
     }
 
     fn emit_raw(&mut self, mut lo: u64, hi: u64, is_cube: bool) -> Result<(), SiftError> {
         let max_step = (16 * SIFT_SCOPE_CHUNK_BYTES) as u64;
         while lo < hi {
             let n = (hi - lo).min(max_step) as u32;
-            if let Some(src_off) = self.find_source(self.em_start + lo, u64::from(n))?
+            if let Some(src_off) = self.find_source(self.em_start + lo, u64::from(n))
                 && src_off >= self.old_em_start
             {
                 let old_s = self.old_span_at(src_off - self.old_em_start, n, false);
@@ -293,7 +270,14 @@ impl<'a> EmPackCtx<'a> {
         super::call_eb(|eb| {
             // SAFETY: `sift_f2b_hook_cow_has_range` guards the C call in `SIFT_HOST_TRY`.
             unsafe {
-                sift_f2b_hook_cow_has_range(self.old_ctree, abs_off, len, self.tag, &mut ok, eb)
+                sift_f2b_hook_cow_has_range(
+                    self.old_ctree.cast(),
+                    abs_off,
+                    len,
+                    self.tag,
+                    &mut ok,
+                    eb,
+                )
             }
         })?;
         Ok(ok)
@@ -351,8 +335,7 @@ impl<'a> EmPackCtx<'a> {
             let raw_len = (i - first) * (EM_ENTRY_SIZE as u32);
             let cubes_len = (last_e.cube_off + u64::from(last_e.cube_len)).wrapping_sub(cube_base);
             if has_part {
-                if let Some(src_off) =
-                    self.find_source(self.em_start + raw_off, u64::from(raw_len))?
+                if let Some(src_off) = self.find_source(self.em_start + raw_off, u64::from(raw_len))
                     && src_off >= self.old_em_start
                 {
                     let old_s = self.old_span_at(src_off - self.old_em_start, raw_len, false);
@@ -364,7 +347,7 @@ impl<'a> EmPackCtx<'a> {
             } else {
                 if cubes_len > 0
                     && let Some(src_off) =
-                        self.find_source(self.em_start + cubes_off + cube_base, cubes_len)?
+                        self.find_source(self.em_start + cubes_off + cube_base, cubes_len)
                     && src_off >= self.old_em_start + self.old_cubes_off
                 {
                     let old_cube_base = src_off - self.old_em_start - self.old_cubes_off;
@@ -388,21 +371,14 @@ impl<'a> EmPackCtx<'a> {
         {
             return Ok(false);
         }
-        let mut same = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: `sift_f2b_hook_scpool_same_source` guards the C call in `SIFT_HOST_TRY`.
-            unsafe {
-                sift_f2b_hook_scpool_same_source(
-                    self.raw,
-                    self.em_start,
-                    section_len,
-                    self.old_ctree,
-                    self.old_em_start,
-                    &mut same,
-                    eb,
-                )
-            }
-        })?;
+        let same = unsafe {
+            crate::cube::pool::sift_scpool_find_source(
+                self.raw.cast(),
+                self.em_start,
+                section_len,
+                self.old_ctree,
+            )
+        } == Some(self.old_em_start);
         if !same {
             return Ok(false);
         }
@@ -456,22 +432,15 @@ impl<'a> EmPackCtx<'a> {
         let n = self.spans.len() as u32;
         let span_bytes = (self.spans.len() * size_of::<CScopeEmSpan>()) as u64;
         if span_bytes > 0 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: `sift_f2b_hook_scope_write` guards PG write in `SIFT_HOST_TRY`.
-                unsafe {
-                    sift_f2b_hook_scope_write(
-                        self.out,
-                        self.spans.as_ptr().cast::<c_void>(),
-                        span_bytes,
-                        eb,
-                    )
-                }
-            })?;
+            unsafe {
+                super::write_scope_data(
+                    self.out.cast(),
+                    self.spans.as_ptr().cast::<c_void>(),
+                    span_bytes,
+                )
+            }?;
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: writes 4-byte `n` trailer via `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_scope_write(self.out, (&raw const n).cast::<c_void>(), 4, eb) }
-        })?;
+        unsafe { super::write_scope_data(self.out.cast(), (&raw const n).cast::<c_void>(), 4) }?;
         Ok(self.out_len() - self.packed_start)
     }
 }
@@ -479,7 +448,7 @@ impl<'a> EmPackCtx<'a> {
 /// Replaces `sift_scope_em_pack` (`src/col/f2/scope/chunk_em.c`).
 ///
 /// # Safety
-/// `raw`, `out`, `bytes_out`, and `err` must be valid pointers; `old_ctree` may be null.
+/// `raw`, `out`, `bytes_out` must be valid pointers; `old_ctree` may be null.
 pub(crate) unsafe fn sift_rs_f2b_em_pack(
     raw: *const CSiftScopeSection,
     start: u64,
@@ -489,106 +458,103 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
     old_ctree: *mut c_void,
     out: *mut c_void,
     bytes_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut old_em_start = 0u64;
-        let mut old_em_off = 0u64;
-        let mut old_spans_ptr: *const CScopeEmSpan = ptr::null();
-        let mut old_nspans = 0u32;
-        let old_has_cow = if !old_ctree.is_null() {
-            // SAFETY: `old_ctree` is a valid `ScopeChunkReader *`.
-            unsafe {
-                sift_f2b_hook_ctree_em_info(
-                    old_ctree,
-                    &mut old_em_start,
-                    &mut old_em_off,
-                    &mut old_spans_ptr,
-                    &mut old_nspans,
-                );
-                sift_f2b_hook_ctree_has_cow(old_ctree)
-            }
-        } else {
-            false
-        };
-        let old_spans: &[CScopeEmSpan] = if !old_spans_ptr.is_null() && old_nspans > 0 {
-            // SAFETY: `old_ctree->em_spans` holds `old_nspans` valid `ScopeEmSpan` records.
-            unsafe { slice::from_raw_parts(old_spans_ptr, old_nspans as usize) }
-        } else {
-            &[]
-        };
-        let mut packed_start = 0u64;
-        let mut hm = false;
-        let mut hmr = false;
-        let mut rr = false;
-        // SAFETY: `out` is a valid `SiftScopeWrite *`.
+) -> Result<(), sift_host::SiftError> {
+    let mut old_em_start = 0u64;
+    let mut old_em_off = 0u64;
+    let mut old_spans_ptr: *const CScopeEmSpan = ptr::null();
+    let mut old_nspans = 0u32;
+    let old_has_cow = if !old_ctree.is_null() {
+        // SAFETY: `old_ctree` is a valid `ScopeChunkReader *`.
         unsafe {
-            sift_f2b_hook_write_meta(out, &mut packed_start, &mut hm, &mut hmr, &mut rr);
+            sift_f2b_hook_ctree_em_info(
+                old_ctree.cast(),
+                &mut old_em_start,
+                &mut old_em_off,
+                &mut old_spans_ptr,
+                &mut old_nspans,
+            );
+            sift_f2b_hook_ctree_has_cow(old_ctree.cast())
         }
-        let mut ctx = EmPackCtx {
-            raw,
-            old_ctree,
-            old_has_cow,
-            old_em_start,
-            old_em_off,
-            old_spans,
-            old_cubes_off: 0,
-            old_ent_lo: 0,
-            old_ent_hi: 0,
-            out,
-            em_start: start,
-            packed_start,
-            tag: SEC_SCOPE_COW_EM,
-            spans: Vec::new(),
-        };
-        if ctx.try_reuse_whole_em(section_len)? {
-            let total = ctx.finish(section_len, len, section_len, pair_data)?;
-            // SAFETY: caller provides writable `bytes_out`.
-            unsafe { *bytes_out = total };
-            return Ok(());
-        }
-        if !old_spans.is_empty() {
-            let mut lo = 0usize;
-            while lo < old_spans.len() && old_spans[lo].entries == 0 {
-                lo += 1;
-            }
-            ctx.old_ent_lo = lo;
-            while lo < old_spans.len() && old_spans[lo].entries != 0 {
-                lo += 1;
-            }
-            ctx.old_ent_hi = lo;
-        }
-        let mut hdr = [0u8; 40];
-        bytes_read(raw, start + section_len - 40, &mut hdr)?;
-        let nentries = le_u32(&hdr, 4);
-        let entries_off = le_u64(&hdr, 24);
-        let cubes_off = le_u64(&hdr, 32);
-        let mut cube_start = 0u64;
-        let mut cubes_end = 0u64;
-        let mut range = 0u64;
-        for i in 0..nentries {
-            let e = ctx.entry_at(entries_off, i)?;
-            let bucket = member_range(e.entity_id);
-            if i > 0 && bucket != range {
-                ctx.emit_raw(cube_start, cubes_off + e.cube_off, true)?;
-                cube_start = cubes_off + e.cube_off;
-            }
-            cubes_end = cubes_off + e.cube_off + u64::from(e.cube_len);
-            range = bucket;
-        }
-        ctx.emit_raw(cube_start, cubes_end, true)?;
-        ctx.emit_raw(cubes_end.max(cube_start), entries_off, false)?;
-        ctx.emit_entries(cubes_off, entries_off, nentries)?;
-        let total = ctx.finish(
-            entries_off + u64::from(nentries) * (EM_ENTRY_SIZE as u64),
-            len,
-            section_len,
-            pair_data,
-        )?;
+    } else {
+        false
+    };
+    let old_spans: &[CScopeEmSpan] = if !old_spans_ptr.is_null() && old_nspans > 0 {
+        // SAFETY: `old_ctree->em_spans` holds `old_nspans` valid `ScopeEmSpan` records.
+        unsafe { slice::from_raw_parts(old_spans_ptr, old_nspans as usize) }
+    } else {
+        &[]
+    };
+    let mut packed_start = 0u64;
+    let mut hm = false;
+    let mut hmr = false;
+    let mut rr = false;
+    // SAFETY: `out` is a valid `SiftScopeWrite *`.
+    unsafe {
+        sift_f2b_hook_write_meta(out.cast(), &mut packed_start, &mut hm, &mut hmr, &mut rr);
+    }
+    let mut ctx = EmPackCtx {
+        raw,
+        old_ctree,
+        old_has_cow,
+        old_em_start,
+        old_em_off,
+        old_spans,
+        old_cubes_off: 0,
+        old_ent_lo: 0,
+        old_ent_hi: 0,
+        out,
+        em_start: start,
+        packed_start,
+        tag: SEC_SCOPE_COW_EM,
+        spans: Vec::new(),
+    };
+    if ctx.try_reuse_whole_em(section_len)? {
+        let total = ctx.finish(section_len, len, section_len, pair_data)?;
         // SAFETY: caller provides writable `bytes_out`.
         unsafe { *bytes_out = total };
-        Ok(())
-    })
+        return Ok(());
+    }
+    if !old_spans.is_empty() {
+        let mut lo = 0usize;
+        while lo < old_spans.len() && old_spans[lo].entries == 0 {
+            lo += 1;
+        }
+        ctx.old_ent_lo = lo;
+        while lo < old_spans.len() && old_spans[lo].entries != 0 {
+            lo += 1;
+        }
+        ctx.old_ent_hi = lo;
+    }
+    let mut hdr = [0u8; 40];
+    bytes_read(raw, start + section_len - 40, &mut hdr)?;
+    let nentries = le_u32(&hdr, 4);
+    let entries_off = le_u64(&hdr, 24);
+    let cubes_off = le_u64(&hdr, 32);
+    let mut cube_start = 0u64;
+    let mut cubes_end = 0u64;
+    let mut range = 0u64;
+    for i in 0..nentries {
+        let e = ctx.entry_at(entries_off, i)?;
+        let bucket = member_range(e.entity_id);
+        if i > 0 && bucket != range {
+            ctx.emit_raw(cube_start, cubes_off + e.cube_off, true)?;
+            cube_start = cubes_off + e.cube_off;
+        }
+        cubes_end = cubes_off + e.cube_off + u64::from(e.cube_len);
+        range = bucket;
+    }
+    ctx.emit_raw(cube_start, cubes_end, true)?;
+    ctx.emit_raw(cubes_end.max(cube_start), entries_off, false)?;
+    ctx.emit_entries(cubes_off, entries_off, nentries)?;
+    let total = ctx.finish(
+        entries_off + u64::from(nentries) * (EM_ENTRY_SIZE as u64),
+        len,
+        section_len,
+        pair_data,
+    )?;
+    // SAFETY: caller provides writable `bytes_out`.
+    unsafe { *bytes_out = total };
+    Ok(())
 }
 
 /// Replaces `sift_scope_em_decode` (`src/col/f2/scope/chunk_em.c`) directly via

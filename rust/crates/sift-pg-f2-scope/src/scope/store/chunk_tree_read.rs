@@ -35,7 +35,7 @@ use super::pg_leaf::{
 #[inline]
 pub(crate) fn part_gen_of(r: &CScopeChunkReader) -> u64 {
     // SAFETY: reads `r->part->hdr.part_gen`.
-    unsafe { sift_f2b_hook_part_gen(r.part) }
+    unsafe { sift_f2b_hook_part_gen(r.part.cast()) }
 }
 
 pub(crate) fn seg_corrupt(r: &CScopeChunkReader, msg: &CStr) -> Result<(), SiftError> {

@@ -200,7 +200,7 @@ pub(crate) fn derived_cache_open_rs(
         if view.probe.is_null() {
             return Ok(false);
         }
-        derived_lookup_open_probe_rs(c, view.probe)?;
+        derived_lookup_open_probe_rs(c, view.probe.cast())?;
         let btree = unsafe { *ptrs[5].cast::<*mut c_void>() };
         if btree.is_null() && rel_nblocks(r.heap[1]) > DERIVED_LOOKUP_HEAP_PAGES {
             return Ok(false);
@@ -256,11 +256,7 @@ pub(crate) fn walk_native_table_ref(node: *mut c_void, ctx: *mut c_void) -> bool
             && o[1] == 0
             && (o[2] as u32) == unsafe { *ctx.cast::<u32>() };
     }
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = 2;
-    a.i[1] = 4;
-    a.p[0] = node;
-    a.p[1] = ctx;
+    let mut a = SiftPdlArgs::new(&[node, ctx], &[], &[2, 4]);
     leaf_b(1, &mut a).map(|()| a.u[0] != 0).unwrap_or(false)
 }
 
@@ -268,10 +264,7 @@ pub(crate) fn check_old_lookup_dep(relid: u32, raw: *mut c_void) -> bool {
     f2c_phase_visit(161);
     let old = unsafe { &*raw.cast::<OldLookupDeps>() };
     let table = if old.standalone {
-        let mut hr = SiftPdlArgs::default();
-        hr.i[0] = 1;
-        hr.u[0] = u64::from(relid);
-        hr.u[1] = 1;
+        let mut hr = SiftPdlArgs::new(&[], &[u64::from(relid), 1], &[1]);
         leaf_a(4, &mut hr).map(|()| hr.u[0] as u32).unwrap_or(0)
     } else {
         0
@@ -293,11 +286,7 @@ pub(super) fn clear_lookup_columns(
     old: *const OldLookupDeps,
 ) -> Result<(), SiftError> {
     f2c_phase_visit(162);
-    let mut a = SiftPdlArgs::default();
-    a.i[0] = 1;
-    a.i[1] = 3;
-    a.p[0] = index;
-    a.p[1] = old.cast_mut().cast();
+    let mut a = SiftPdlArgs::new(&[index, old.cast_mut().cast()], &[], &[1, 3]);
     leaf_b(2, &mut a)
 }
 
@@ -419,11 +408,7 @@ pub unsafe fn sift_host_lookup_seg_corrupt(
         fmt
     };
     pg_call(|| {
-        let mut a = SiftPdlArgs::default();
-        a.i[0] = 4;
-        a.p[0] = rel;
-        a.u[0] = gen_v;
-        a.p[1] = msg.cast_mut().cast();
+        let mut a = SiftPdlArgs::new(&[rel, msg.cast_mut().cast()], &[gen_v], &[4]);
         leaf_a(2, &mut a)
     });
     unreachable!()

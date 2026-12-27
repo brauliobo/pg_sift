@@ -426,7 +426,7 @@ pub unsafe fn sift_pcw_abort(w: *mut SiftPartContribWriterC) {
     let wr = unsafe { &*w };
     if wr.inited && !wr.p.is_null() {
         // SAFETY: unwind-closes pool BufFiles.
-        unsafe { sift_f2a_pcw_pools_abort(wr.p) };
+        unsafe { sift_f2a_pcw_pools_abort(wr.p.cast()) };
     }
 }
 
@@ -452,7 +452,7 @@ unsafe fn pcw_push_entry(
     unsafe {
         sift_f2a_phase_visit_pcontrib(5);
         sift_f2a_pcw_pools_fields(
-            wr.p,
+            wr.p.cast(),
             &mut blob_pool,
             &mut dir_pool,
             &mut entry_sort,
@@ -487,7 +487,7 @@ pub unsafe fn sift_rs_f2a_pcw_add_bytes(
     // SAFETY: gets blob pool pointer.
     let (blob_pool, _, _, _) = unsafe { flush::pcw_pools_fields(wr.p) };
     // SAFETY: reads blob pool length and appends bytes.
-    let off = unsafe { sift_f2a_scpool_len(blob_pool) };
+    let off = unsafe { sift_f2a_scpool_len(blob_pool.cast()) };
     // SAFETY: appends bytes to blob pool.
     crate::try_status!(unsafe {
         sift_f2a_scpool_append(blob_pool, bytes.cast::<c_void>(), u64::from(len), err)
@@ -517,7 +517,7 @@ pub unsafe fn sift_rs_f2a_pcw_copy_section(
     // SAFETY: gets blob pool pointer.
     let (blob_pool, _, _, _) = unsafe { flush::pcw_pools_fields(wr.p) };
     // SAFETY: reads blob pool length.
-    let dst_off = unsafe { sift_f2a_scpool_len(blob_pool) };
+    let dst_off = unsafe { sift_f2a_scpool_len(blob_pool.cast()) };
     // SAFETY: streams section range into blob pool.
     crate::try_status!(unsafe {
         sift_f2a_scpool_append_section(blob_pool, sec.cast::<c_void>(), off, u64::from(len), err)

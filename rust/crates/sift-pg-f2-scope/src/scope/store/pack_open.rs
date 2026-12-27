@@ -14,10 +14,7 @@ use crate::f2::scope::common::SIFT_SCOPEREF_ACTIVE;
 
 pub use sift_abi::ffi::CSiftManifestScopeRef;
 
-use super::cow_rt::{
-    sift_f2b_hook_ctree_open_run, sift_f2b_hook_scope_open_part_run,
-    sift_f2b_hook_scope_open_ref_run,
-};
+use super::cow_rt::{sift_f2b_hook_ctree_open_run, sift_f2b_hook_scope_open_part_run};
 use super::pg_leaf::sift_pg_plan_scopes as sift_f2b_hook_plan_scopes;
 
 /// Replaces `sift_f2_scope_ref` (`src/col/f2/scope/pack.c`).
@@ -71,29 +68,26 @@ pub(crate) unsafe fn sift_rs_f2b_scope_file_seek(
 /// Replaces `sift_f2_scope_file_read` (`src/col/f2/scope/pack.c`).
 ///
 /// # Safety
-/// `file`, `out` (`len` bytes), and `err` must be valid pointers.
+/// `file`, `out` (`len` bytes) must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_scope_file_read(
     file: *mut c_void,
     off: u64,
     len: u64,
     out: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let fileno = (off / (1u64 << 30)) as i32;
-        let offset = (off % (1u64 << 30)) as i64;
+) -> Result<(), sift_host::SiftError> {
+    let fileno = (off / (1u64 << 30)) as i32;
+    let offset = (off % (1u64 << 30)) as i64;
+    crate::guard::host_try(|eb| {
+        // SAFETY: guarded seek.
+        unsafe { sift_host_buffile_seek(file.cast(), fileno, offset, 0, eb) }
+    })?;
+    if len > 0 {
         crate::guard::host_try(|eb| {
-            // SAFETY: guarded seek.
-            unsafe { sift_host_buffile_seek(file.cast(), fileno, offset, 0, eb) }
+            // SAFETY: guarded read into `out` (`len` bytes).
+            unsafe { sift_host_buffile_read_exact(file.cast(), out, len as usize, eb) }
         })?;
-        if len > 0 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: guarded read into `out` (`len` bytes).
-                unsafe { sift_host_buffile_read_exact(file.cast(), out, len as usize, eb) }
-            })?;
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Replaces `sift_f2_scope_open_part` (`src/col/f2/scope/pack.c`).
@@ -120,24 +114,7 @@ pub(crate) unsafe fn sift_rs_f2b_scope_open_part(
     })
 }
 
-/// Replaces `sift_f2_scope_open_ref` (`src/col/f2/scope/pack.c`).
-///
-/// # Safety
-/// `rel`, `sref`, `m`, and `err` must be valid pointers.
-pub(crate) unsafe fn sift_rs_f2b_scope_open_ref(
-    rel: *mut c_void,
-    sref: *const CSiftManifestScopeRef,
-    m: *mut c_void,
-    flags: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded open_ref inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_scope_open_ref_run(rel, sref, m, flags, eb) }
-        })
-    })
-}
+pub(crate) use super::cow_rt::sift_f2b_hook_scope_open_ref_run as sift_rs_f2b_scope_open_ref;
 
 /// Replaces `sift_scope_ctree_open` (`src/col/f2/scope/chunk_tree_open.c`).
 ///

@@ -20,7 +20,6 @@ use sift_host::SiftError;
 use super::host_palloc;
 use super::over_core::CSiftScopeNewest;
 use crate::f2::cube::abi::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, SiftScopeRowsFullC};
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::shared::SiftMeasMaskC;
 
@@ -78,7 +77,7 @@ pub(super) fn to_dim_meta(c: &DimColMetaFfi) -> DimColMeta {
 ///
 /// # Safety
 /// `col` must be a valid pointer.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_dim_zones(
+pub(crate) unsafe fn sift_rs_f2b_dim_zones(
     col: *const DimColMetaFfi,
     leaf: i32,
     member_leaf: i32,
@@ -95,7 +94,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2b_dim_zones(
 ///
 /// # Safety
 /// `col` must be a valid pointer.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_dim_reads(
+pub(crate) unsafe fn sift_rs_f2b_dim_reads(
     col: *const DimColMetaFfi,
     has_key_leaf_array: bool,
 ) -> bool {
@@ -380,29 +379,26 @@ pub(crate) unsafe fn sift_rs_f2b_ent_scan_stride(
     owns_arg: *mut c_void,
     out: *mut CSiftScopeNewest,
     n_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: slices cover `n` / `ndead` entries.
-        let cols = unsafe {
-            ent_columns(
-                n,
-                times,
-                time_null,
-                excluded,
-                dead,
-                ndead,
-                members,
-                member_null,
-            )
-        };
-        let rows = scan_stride_entries::<SiftError>(gidx, stride, impure, &cols, |m| {
-            call_ent_owns(owns_cb, owns_arg, m, key)
-        })?;
-        // SAFETY: `out` has capacity for at least one stride (256) entries; `n_out` is writable.
-        unsafe { write_newest_entries(&rows, out, n_out) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: slices cover `n` / `ndead` entries.
+    let cols = unsafe {
+        ent_columns(
+            n,
+            times,
+            time_null,
+            excluded,
+            dead,
+            ndead,
+            members,
+            member_null,
+        )
+    };
+    let rows = scan_stride_entries::<SiftError>(gidx, stride, impure, &cols, |m| {
+        call_ent_owns(owns_cb, owns_arg, m, key)
+    })?;
+    // SAFETY: `out` has capacity for at least one stride (256) entries; `n_out` is writable.
+    unsafe { write_newest_entries(&rows, out, n_out) };
+    Ok(())
 }
 
 /// Scans an extra ring of a decoded granule (`ent_scan_ring` in `ent.c`).
@@ -410,7 +406,7 @@ pub(crate) unsafe fn sift_rs_f2b_ent_scan_stride(
 /// # Safety
 /// All non-null pointers must be valid for their declared lengths.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2b_ent_scan_ring(
+pub(crate) unsafe fn sift_rs_f2b_ent_scan_ring(
     gidx: u32,
     impure: bool,
     key: i64,
@@ -428,29 +424,26 @@ pub(crate) unsafe extern "C" fn sift_rs_f2b_ent_scan_ring(
     owns_arg: *mut c_void,
     out: *mut CSiftScopeNewest,
     n_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: slices cover `n` / `ngone` entries.
-        let cols = unsafe {
-            ent_columns(
-                n,
-                vals,
-                val_null,
-                excluded,
-                gone,
-                ngone,
-                members,
-                member_null,
-            )
-        };
-        let rows = scan_ring_entries::<SiftError>(gidx, impure, lo, hi, &cols, |m| {
-            call_ent_owns(owns_cb, owns_arg, m, key)
-        })?;
-        // SAFETY: `out` holds up to `n` entries; `n_out` is writable.
-        unsafe { write_newest_entries(&rows, out, n_out) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: slices cover `n` / `ngone` entries.
+    let cols = unsafe {
+        ent_columns(
+            n,
+            vals,
+            val_null,
+            excluded,
+            gone,
+            ngone,
+            members,
+            member_null,
+        )
+    };
+    let rows = scan_ring_entries::<SiftError>(gidx, impure, lo, hi, &cols, |m| {
+        call_ent_owns(owns_cb, owns_arg, m, key)
+    })?;
+    // SAFETY: `out` holds up to `n` entries; `n_out` is writable.
+    unsafe { write_newest_entries(&rows, out, n_out) };
+    Ok(())
 }
 
 /// Selects row indices for `ent_granule_cube` (`ent.c`).
@@ -533,9 +526,9 @@ fn gather_col<T: Copy>(
 /// current PG memory context (`dead_rows_of` in `ent.c`).
 ///
 /// # Safety
-/// `all`, `ords`, `out_ptr`, and `err` must be valid pointers.
+/// `all`, `ords`, `out_ptr` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2b_gather_dead_rows(
+pub(crate) unsafe fn sift_rs_f2b_gather_dead_rows(
     all: *const SiftScopeRowsFullC,
     ords: *const u16,
     nd: u32,
@@ -543,42 +536,38 @@ pub(crate) unsafe extern "C" fn sift_rs_f2b_gather_dead_rows(
     ndims: u16,
     nmeas: u16,
     out_ptr: *mut *mut SiftScopeRowsFullC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let nd_u = nd as usize;
-        // SAFETY: `all` and `ords` are valid caller pointers.
-        let (src, ord_sl) = unsafe { (&*all, opt_slice(ords, nd_u)) };
-        let r_ptr =
-            host_palloc(size_of::<SiftScopeRowsFullC>(), true)?.cast::<SiftScopeRowsFullC>();
-        // SAFETY: `r_ptr` is newly zero-allocated `SiftScopeRowsFullC`.
-        let r = unsafe { &mut *r_ptr };
-        r.n = nd;
-        r.dset_filter_meas_p1 = src.dset_filter_meas_p1;
-        r.member = gather_col(src.member, ord_sl, few, nd_u)?;
-        r.member_null = gather_col(src.member_null, ord_sl, few, nd_u)?;
-        if !src.excluded.is_null() {
-            r.excluded = gather_col(src.excluded, ord_sl, few, nd_u)?;
+) -> Result<(), sift_host::SiftError> {
+    let nd_u = nd as usize;
+    // SAFETY: `all` and `ords` are valid caller pointers.
+    let (src, ord_sl) = unsafe { (&*all, opt_slice(ords, nd_u)) };
+    let r_ptr = host_palloc(size_of::<SiftScopeRowsFullC>(), true)?.cast::<SiftScopeRowsFullC>();
+    // SAFETY: `r_ptr` is newly zero-allocated `SiftScopeRowsFullC`.
+    let r = unsafe { &mut *r_ptr };
+    r.n = nd;
+    r.dset_filter_meas_p1 = src.dset_filter_meas_p1;
+    r.member = gather_col(src.member, ord_sl, few, nd_u)?;
+    r.member_null = gather_col(src.member_null, ord_sl, few, nd_u)?;
+    if !src.excluded.is_null() {
+        r.excluded = gather_col(src.excluded, ord_sl, few, nd_u)?;
+    }
+    if !src.time.is_null() {
+        r.time = gather_col(src.time, ord_sl, few, nd_u)?;
+        r.time_null = gather_col(src.time_null, ord_sl, few, nd_u)?;
+    }
+    for d in 0..usize::from(ndims).min(SIFT_SCOPE_DIMS_CAP) {
+        if !src.dim[d].is_null() {
+            r.dim[d] = gather_col(src.dim[d], ord_sl, few, nd_u)?;
         }
-        if !src.time.is_null() {
-            r.time = gather_col(src.time, ord_sl, few, nd_u)?;
-            r.time_null = gather_col(src.time_null, ord_sl, few, nd_u)?;
+    }
+    for m in 0..usize::from(nmeas).min(SIFT_SCOPE_MEAS_CAP as usize) {
+        if !src.meas[m].is_null() {
+            r.meas[m] = gather_col(src.meas[m], ord_sl, few, nd_u)?;
+            r.meas_null[m] = gather_col(src.meas_null[m], ord_sl, few, nd_u)?;
         }
-        for d in 0..usize::from(ndims).min(SIFT_SCOPE_DIMS_CAP) {
-            if !src.dim[d].is_null() {
-                r.dim[d] = gather_col(src.dim[d], ord_sl, few, nd_u)?;
-            }
-        }
-        for m in 0..usize::from(nmeas).min(SIFT_SCOPE_MEAS_CAP as usize) {
-            if !src.meas[m].is_null() {
-                r.meas[m] = gather_col(src.meas[m], ord_sl, few, nd_u)?;
-                r.meas_null[m] = gather_col(src.meas_null[m], ord_sl, few, nd_u)?;
-            }
-        }
-        // SAFETY: `out_ptr` is writable.
-        unsafe { *out_ptr = r_ptr };
-        Ok(())
-    })
+    }
+    // SAFETY: `out_ptr` is writable.
+    unsafe { *out_ptr = r_ptr };
+    Ok(())
 }
 
 /// C-ABI input for `sift_rs_f2b_plan_decode_sel` (`decode_sel` in `ent.c`).
@@ -665,7 +654,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_decode_sel(
 ///
 /// # Safety
 /// `enl` and `out` cover `n` bytes.
-pub(crate) unsafe extern "C" fn sift_rs_f2b_invert_nulls(enl: *const u8, n: u32, out: *mut u8) {
+pub(crate) unsafe fn sift_rs_f2b_invert_nulls(enl: *const u8, n: u32, out: *mut u8) {
     let nu = n as usize;
     // SAFETY: slices cover `nu` bytes.
     let (s, d) = unsafe { (opt_slice(enl, nu), opt_slice_mut(out, nu)) };
@@ -677,7 +666,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2b_invert_nulls(enl: *const u8, n: u32,
 /// # Safety
 /// Slices cover declared lengths.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2b_ent_owns_count_mem(
+pub(crate) unsafe fn sift_rs_f2b_ent_owns_count_mem(
     member_ids: *const i64,
     nmembers: u32,
     offsets: *const u64,

@@ -814,7 +814,7 @@ pub unsafe fn sift_derived_list_refs_match(
             );
         }
         let itr = it.assume_init_mut();
-        if sift_host_lookup_cache_has_entity_idx(cache) {
+        if sift_host_lookup_cache_has_entity_idx(cache.cast()) {
             let (fks_pg, nfks, pref_corrupt) = {
                 let rlen = (itr.end as usize).saturating_sub(itr.ptr as usize);
                 let rbytes = opt_slice(itr.ptr, rlen);

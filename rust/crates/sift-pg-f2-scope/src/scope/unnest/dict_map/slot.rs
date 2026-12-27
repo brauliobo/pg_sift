@@ -258,9 +258,9 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                             dr.vtype,
                             dr.typlen,
                             dr.typbyval,
-                            sl.drv_data[k],
+                            (sl.drv_data[k]).cast(),
                             c,
-                            dr.data,
+                            dr.data.cast(),
                             c,
                             err,
                         )
@@ -290,9 +290,9 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                             dd.dim_ktype,
                             dd.dim_ktyplen,
                             dd.dim_ktypbyval,
-                            sl.kexpr[d].data,
+                            (sl.kexpr[d].data).cast(),
                             c,
-                            dd.kexpr_data,
+                            dd.kexpr_data.cast(),
                             c,
                             err,
                         )

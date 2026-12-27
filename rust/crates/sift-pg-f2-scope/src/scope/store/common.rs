@@ -1,6 +1,6 @@
 //! Shared ABI types, constants, and host wrappers for `f2::scope::store`.
 
-use super::{chunk_cow, chunk_part_plan, chunk_planes_io, map_cells, scan_storage};
+use super::{chunk_cow, chunk_planes_io, map_cells, scan_storage};
 
 use core::ffi::c_void;
 use core::ptr;
@@ -237,79 +237,56 @@ pub(crate) unsafe fn host_grow_buf(
     Ok(())
 }
 
-/// Shared `SIFT_HOST_TRY` section read helper (`raw=true` calls chunk raw read).
 pub(crate) fn section_read_bytes(
     obj: *const CSiftScopeSection,
     off: u64,
     dst: &mut [u8],
-    raw: bool,
 ) -> Result<(), SiftError> {
-    if dst.is_empty() {
-        return Ok(());
-    }
-    call_eb(|eb| {
-        if raw {
-            // SAFETY: guarded raw callback read inside `SIFT_HOST_TRY`.
-            unsafe {
-                chunk_part_plan::sift_f2b_hook_chunk_raw_read(
-                    obj,
-                    off,
-                    dst.len() as u64,
-                    dst.as_mut_ptr().cast(),
-                    eb,
-                )
-            }
-        } else {
-            // SAFETY: guarded section bytes read inside `SIFT_HOST_TRY`.
-            unsafe {
-                chunk_planes_io::sift_f2b_hook_bytes_read(
-                    obj,
-                    off,
-                    dst.len() as u64,
-                    dst.as_mut_ptr().cast(),
-                    eb,
-                )
-            }
-        }
+    unsafe { read_section_into(obj, off, dst.len() as u64, dst.as_mut_ptr().cast()) }
+}
+
+pub(super) unsafe fn read_section_into(
+    obj: *const CSiftScopeSection,
+    off: u64,
+    len: u64,
+    dst: *mut c_void,
+) -> Result<(), SiftError> {
+    crate::guard::host_try(|err| unsafe {
+        super::pg_leaf::sift_f2b_hook_bytes_read(obj, off, len, dst, err)
     })
 }
 
-/// Writes `data` to `SiftScopeWrite *` via `sift_f2b_hook_scope_write`.
+pub(super) unsafe fn write_scope_data(
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+    data: *const c_void,
+    len: u64,
+) -> Result<(), SiftError> {
+    crate::guard::host_try(|err| unsafe {
+        super::pg_leaf::sift_f2b_hook_scope_write(out, data, len, err)
+    })
+}
+
 pub(crate) fn scope_write_bytes(out: *mut c_void, data: &[u8]) -> Result<(), SiftError> {
-    if data.is_empty() {
-        return Ok(());
-    }
-    call_eb(|eb| {
-        // SAFETY: guarded scope write inside `SIFT_HOST_TRY`.
-        unsafe {
-            chunk_cow::sift_f2b_hook_scope_write(out, data.as_ptr().cast(), data.len() as u64, eb)
-        }
-    })
+    scope_write_slice(out, data)
 }
 
-/// Writes a slice of plain `#[repr(C)]` items to `SiftScopeWrite *`.
 pub(crate) fn scope_write_slice<T>(out: *mut c_void, items: &[T]) -> Result<(), SiftError> {
-    if items.is_empty() {
-        return Ok(());
+    unsafe {
+        write_scope_data(
+            out.cast(),
+            items.as_ptr().cast(),
+            core::mem::size_of_val(items) as u64,
+        )
     }
-    call_eb(|eb| {
-        // SAFETY: guarded scope write inside `SIFT_HOST_TRY`.
-        unsafe {
-            chunk_cow::sift_f2b_hook_scope_write(
-                out,
-                items.as_ptr().cast(),
-                core::mem::size_of_val(items) as u64,
-                eb,
-            )
-        }
-    })
 }
 
 /// Reads `(len, has_mark, has_mark_reused, reference_reused)` from `SiftScopeWrite *`.
 pub(crate) fn scope_write_meta(out: *const c_void) -> (u64, bool, bool, bool) {
     let (mut len, mut hm, mut hmr, mut rr) = (0u64, false, false, false);
     // SAFETY: reads `SiftScopeWrite` header metadata.
-    unsafe { chunk_cow::sift_f2b_hook_write_meta(out, &mut len, &mut hm, &mut hmr, &mut rr) };
+    unsafe {
+        chunk_cow::sift_f2b_hook_write_meta(out.cast(), &mut len, &mut hm, &mut hmr, &mut rr)
+    };
     (len, hm, hmr, rr)
 }
 
@@ -346,12 +323,19 @@ pub(crate) fn scope_write_try_mark_reused(
     call_eb(|eb| {
         // SAFETY: guarded `mark_reused` inside `SIFT_HOST_TRY`.
         unsafe {
-            chunk_planes_io::sift_f2b_hook_write_mark_reused(out, old_off, len, tag, &mut ok, eb)
+            chunk_planes_io::sift_f2b_hook_write_mark_reused(
+                out.cast(),
+                old_off,
+                len,
+                tag,
+                &mut ok,
+                eb,
+            )
         }
     })?;
     if ok {
         // SAFETY: advances `out->len` after accepted COW mark.
-        unsafe { chunk_planes_io::sift_f2b_hook_write_add_len(out, len) };
+        unsafe { chunk_planes_io::sift_f2b_hook_write_add_len(out.cast(), len) };
     }
     Ok(ok)
 }
@@ -363,17 +347,17 @@ pub(crate) struct ScopePartsRelPrefix {
 }
 
 #[inline]
-pub(crate) unsafe fn parts_rel(p: *const c_void) -> *mut c_void {
+pub(crate) unsafe fn parts_rel(p: *const ScopePartsRelPrefix) -> *mut c_void {
     if p.is_null() {
         ptr::null_mut()
     } else {
         // SAFETY: `p` is a valid `SiftF2ScopeParts` whose 2nd pointer field is `Relation rel`.
-        unsafe { (*p.cast::<ScopePartsRelPrefix>()).rel }
+        unsafe { (*p).rel }
     }
 }
 
 #[repr(C)]
-struct ScopeCursorRelPrefix {
+pub(crate) struct ScopeCursorRelPrefix {
     _input: *mut c_void,
     _file: *mut c_void,
     _cx: *mut c_void,
@@ -381,28 +365,28 @@ struct ScopeCursorRelPrefix {
 }
 
 #[inline]
-pub(crate) unsafe fn cursor_rel(s: *const c_void) -> *mut c_void {
+pub(crate) unsafe fn cursor_rel(s: *const ScopeCursorRelPrefix) -> *mut c_void {
     if s.is_null() {
         ptr::null_mut()
     } else {
         // SAFETY: `s` is a valid `SiftScopeCursor` whose 4th pointer field is `Relation rel`.
-        unsafe { (*s.cast::<ScopeCursorRelPrefix>()).rel }
+        unsafe { (*s).rel }
     }
 }
 
 #[repr(C)]
-struct ScopeFuseIndexPrefix {
+pub(crate) struct ScopeFuseIndexPrefix {
     _heap: *mut c_void,
     index: *mut c_void,
 }
 
 #[inline]
-pub(crate) unsafe fn fuse_index(fz: *const c_void) -> *mut c_void {
+pub(crate) unsafe fn fuse_index(fz: *const ScopeFuseIndexPrefix) -> *mut c_void {
     if fz.is_null() {
         ptr::null_mut()
     } else {
         // SAFETY: `fz` is a valid `SiftF2ScopeFuse` whose 2nd pointer field is `Relation index`.
-        unsafe { (*fz.cast::<ScopeFuseIndexPrefix>()).index }
+        unsafe { (*fz).index }
     }
 }
 
@@ -596,10 +580,7 @@ pub(crate) unsafe fn horizon_begin_pair(rel: *mut c_void, summary: *mut c_void) 
         // SAFETY: begins horizon read on `rel` and `summary`, rolling back `rel` on failure.
         unsafe {
             sift_pg_base::pg::frame::pg_rs_call(rel, |eb| {
-                let s1 = super::pg_host::sift_pg_horizon_vac_begin(rel, eb);
-                if s1 != SiftStatus::Ok {
-                    return s1;
-                }
+                crate::try_status!(super::pg_host::sift_pg_horizon_vac_begin(rel, eb));
                 let s2 = super::pg_host::sift_pg_horizon_vac_begin(summary, eb);
                 if s2 != SiftStatus::Ok {
                     crate::host::sift_horizon_vacuum_read_end(rel);

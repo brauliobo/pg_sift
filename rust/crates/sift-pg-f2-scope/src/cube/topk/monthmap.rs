@@ -129,10 +129,7 @@ unsafe fn monthmap_implicit(
     }
     let mut nd = SiftScopeL1NodeC::default();
     // SAFETY: reads single L1 node.
-    let st = unsafe { sift_f2a_scope_node_at(m, r.l1_first, &mut nd, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe { sift_f2a_scope_node_at(m, r.l1_first, &mut nd, err) })?;
     Ok(nd.nrefs == 1)
 }
 
@@ -144,7 +141,7 @@ unsafe fn monthmap_header(
     // SAFETY: queries `monthmap_sec`.
     let sec = unsafe { meta_topk_info(m) }.monthmap_sec;
     // SAFETY: computes monthmap base offset.
-    let base = unsafe { sift_f2a_monthmap_offset(m, r) };
+    let base = unsafe { sift_f2a_monthmap_offset(m.cast(), r) };
     // SAFETY: reads monthmap header.
     let h: SiftScopeMonthMapHeaderC =
         unsafe { crate::f2::cube::read_pod(sec.cast::<c_void>(), base, err)? };
@@ -177,10 +174,9 @@ unsafe fn monthmap_implicit_months(
     let mut ne = 0u32;
     if ord != u32::MAX {
         // SAFETY: reads excluded months.
-        let st = unsafe { sift_rs_f2a_scope_excl_months(m, ord, &mut excl, &mut ne, err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(unsafe {
+            sift_rs_f2a_scope_excl_months(m, ord, &mut excl, &mut ne, err)
+        })?;
     }
     let mut mo = Vec::with_capacity((nc + ne) as usize);
     let mut i = nc;
@@ -319,7 +315,7 @@ pub(super) unsafe fn monthmap_buckets_inner(
             // SAFETY: queries `monthmap_sec` and offset.
             let monthmap_sec = unsafe { meta_topk_info(m) }.monthmap_sec;
             // SAFETY: computes monthmap offset.
-            let off = unsafe { sift_f2a_monthmap_offset(m, r) }
+            let off = unsafe { sift_f2a_monthmap_offset(m.cast(), r) }
                 + size_of::<SiftScopeMonthMapHeaderC>() as u64;
             // SAFETY: reads buckets.
             unsafe {

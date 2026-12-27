@@ -57,7 +57,7 @@ unsafe fn rebuild_affected_em(
     let mut has_rows = false;
     let mut has_cube = false;
     // SAFETY: queries `src` capabilities.
-    unsafe { sift_f2a_gran_source_caps(src, &mut has_rows, &mut has_cube) };
+    unsafe { sift_f2a_gran_source_caps(src.cast(), &mut has_rows, &mut has_cube) };
 
     let mut status = SiftStatus::Ok;
     let mut aborted_no_rows = false;
@@ -125,7 +125,7 @@ unsafe fn rebuild_affected_em(
                                 // SAFETY: bumps optional SIFT_TESTING counter.
                                 unsafe {
                                     sift_f2a_rjob_add_stats(
-                                        job.cast_mut(),
+                                        (job.cast_mut()).cast(),
                                         0,
                                         0,
                                         0,
@@ -153,7 +153,7 @@ unsafe fn rebuild_affected_em(
                                 // SAFETY: bumps optional SIFT_TESTING counter.
                                 unsafe {
                                     sift_f2a_rjob_add_stats(
-                                        job.cast_mut(),
+                                        (job.cast_mut()).cast(),
                                         0,
                                         0,
                                         0,
@@ -316,7 +316,7 @@ unsafe fn finish_em_merge_into_pool(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f2a_refresh_part_local_em(
+pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
     job: *const c_void,
     fresh: *const SiftScopeMetaC,
     src: *const c_void,
@@ -333,8 +333,8 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_refresh_part_local_em(
     let mut sinfo = MaybeUninit::<SiftRefreshSpecInfoC>::zeroed();
     // SAFETY: reads job snapshot and spec info.
     let (snap, sinfo) = unsafe {
-        sift_f2a_rjob_get(job, snap.as_mut_ptr());
-        sift_f2a_rjob_spec_info(job, sinfo.as_mut_ptr());
+        sift_f2a_rjob_get(job.cast(), snap.as_mut_ptr());
+        sift_f2a_rjob_spec_info(job.cast(), sinfo.as_mut_ptr());
         (snap.assume_init(), sinfo.assume_init())
     };
     let nwords = (u64::from(snap.all_lo).div_ceil(64) as usize).max(1);
@@ -447,8 +447,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
     let mut sinfo = MaybeUninit::<SiftRefreshSpecInfoC>::zeroed();
     // SAFETY: reads job snapshot and spec info.
     let (snap, sinfo) = unsafe {
-        sift_f2a_rjob_get(job, snap.as_mut_ptr());
-        sift_f2a_rjob_spec_info(job, sinfo.as_mut_ptr());
+        sift_f2a_rjob_get(job.cast(), snap.as_mut_ptr());
+        sift_f2a_rjob_spec_info(job.cast(), sinfo.as_mut_ptr());
         (snap.assume_init(), sinfo.assume_init())
     };
     // SAFETY: `snap.old` is valid.

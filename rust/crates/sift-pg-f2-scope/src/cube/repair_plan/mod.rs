@@ -33,10 +33,10 @@ use crate::f2::cube::{palloc, pfree};
 
 pub mod plan;
 
+pub(crate) use plan::{sift_psub_free, sift_rs_f2a_psub_finish};
 pub use plan::{
-    sift_psub_free, sift_rs_f2a_psub_add_many, sift_rs_f2a_psub_begin, sift_rs_f2a_psub_finish,
-    sift_rs_f2a_psub_sub, sift_rs_f2a_psub_sub_many, sift_rs_f2a_scope_add_gran_into,
-    sift_rs_f2a_scope_sub_dsets_exact,
+    sift_rs_f2a_psub_add_many, sift_rs_f2a_psub_begin, sift_rs_f2a_psub_sub,
+    sift_rs_f2a_psub_sub_many, sift_rs_f2a_scope_add_gran_into, sift_rs_f2a_scope_sub_dsets_exact,
 };
 
 #[inline]
@@ -131,10 +131,9 @@ unsafe fn estimate_part_local(
             unsafe { crate::f2::cube::scope_node_at_val(old.cast::<c_void>(), l1_first + i, err)? };
         let mut pid = 0u64;
         // SAFETY: gets partition id.
-        let st = unsafe { sift_f2a_scope_node_part_id(old.cast::<c_void>(), &nd, &mut pid, err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(unsafe {
+            sift_f2a_scope_node_part_id(old.cast::<c_void>(), &nd, &mut pid, err)
+        })?;
         if pid == 0 {
             return Ok(false);
         }
@@ -234,7 +233,7 @@ unsafe fn plan_meas_only_repair(
     let sub_cost = exact_grans + exact_live;
     let mut try_repair = |force_part: Option<bool>| -> Result<bool, SiftStatus> {
         let mut ok = false;
-        let st = match force_part {
+        crate::check_status(match force_part {
             // SAFETY: tries part-local repair.
             Some(force) => unsafe {
                 sift_f2a_plan_drops_part_local(old, spec, p, force, &mut ok, err)
@@ -255,10 +254,7 @@ unsafe fn plan_meas_only_repair(
                     err,
                 )
             },
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        })?;
         if !ok {
             // SAFETY: restores masks.
             unsafe { restore_dirty_masks(pr, &saved_node, saved_refs.as_deref()) };

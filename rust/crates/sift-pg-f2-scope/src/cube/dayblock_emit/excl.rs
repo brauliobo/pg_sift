@@ -50,7 +50,7 @@ unsafe fn copy_excl_from_meta(
     let mut dayblocks: *const c_void = ptr::null();
     let mut excl: *const c_void = ptr::null();
     // SAFETY: queries sections from `m`.
-    unsafe { sift_f2a_meta_dayblock_emit_secs(m, &mut l2_year, &mut dayblocks, &mut excl) };
+    unsafe { sift_f2a_meta_dayblock_emit_secs(m.cast(), &mut l2_year, &mut dayblocks, &mut excl) };
     // SAFETY: reads trailing excl footer.
     let Some((slen, ft)) =
         (match unsafe { crate::f2::cube::read_sec_tail_pod::<SiftScopeExclFooterC>(excl, err) } {
@@ -88,7 +88,7 @@ unsafe fn copy_excl_from_meta(
         return SiftStatus::Ok;
     }
     // SAFETY: reads write offset.
-    let at = unsafe { sift_f2a_write_len(out) } - base;
+    let at = unsafe { sift_f2a_write_len(out.cast()) } - base;
     // SAFETY: reads `ny` and `nm`.
     let (y_base, m_base) = unsafe { (*ny, *nm) };
     // SAFETY: copies or rebinds all-time excluded cube.
@@ -188,7 +188,7 @@ impl ExclCopyCtx {
                 Err(st) => return st,
             };
             // SAFETY: reads write offset.
-            let at = unsafe { sift_f2a_write_len(self.out) } - self.base;
+            let at = unsafe { sift_f2a_write_len(self.out.cast()) } - self.base;
             let (off, len) = get_cube(&cell);
             // SAFETY: copies or rebinds cell cube.
             let new_len = match unsafe {
@@ -250,7 +250,7 @@ unsafe fn stream_cube_at(
     err: *mut SiftErrBuf,
 ) -> Result<(u64, u32), SiftStatus> {
     // SAFETY: reads write offset.
-    let at = unsafe { sift_f2a_write_len(out) } - base;
+    let at = unsafe { sift_f2a_write_len(out.cast()) } - base;
     // SAFETY: streams cube.
     let clen = unsafe { stream_cube(out, cube, opt, err) }?;
     Ok((at, clen))
@@ -351,7 +351,7 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
         );
     }
     // SAFETY: reads write offset.
-    ek.all_off = unsafe { sift_f2a_write_len(out) } - base;
+    ek.all_off = unsafe { sift_f2a_write_len(out.cast()) } - base;
     // SAFETY: streams all-time excluded cube.
     ek.all_len = match unsafe { stream_cube(out, &ex.all, opt, err) } {
         Ok(v) => v,
@@ -407,7 +407,7 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_excl(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: reads starting offset and current MemoryContext.
-    let base = unsafe { sift_f2a_write_len(out) };
+    let base = unsafe { sift_f2a_write_len(out.cast()) };
     // SAFETY: queries `CurrentMemoryContext`.
     let mcxt = unsafe { sift_host_current_mcxt() };
     let mut keys: *mut SiftScopeExclKeyC = ptr::null_mut();
@@ -478,7 +478,7 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_excl(
                 break;
             }
             // SAFETY: reads write length.
-            *off_slot = unsafe { sift_f2a_write_len(out) } - base;
+            *off_slot = unsafe { sift_f2a_write_len(out.cast()) } - base;
             if bytes > 0 {
                 // SAFETY: writes directory bytes.
                 st = unsafe { sift_f2a_scope_write(out, data, bytes, err) };

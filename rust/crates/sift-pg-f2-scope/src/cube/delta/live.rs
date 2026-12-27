@@ -227,10 +227,9 @@ unsafe fn node_live(
 ) -> Result<bool, SiftStatus> {
     let mut have = false;
     // SAFETY: reads L1 node gross cube.
-    let st = unsafe { sift_rs_f2a_scope_node_gross_cube(m, nd, q, out, &mut have, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe {
+        sift_rs_f2a_scope_node_gross_cube(m, nd, q, out, &mut have, err)
+    })?;
     if !have {
         return Ok(false);
     }
@@ -430,12 +429,9 @@ unsafe fn gone_taken_out(
     let mut gone = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
     let mut what = 0u32;
     // SAFETY: calls `e->gone_cube` via `SIFT_HOST_TRY`.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_f2a_ent_gone_cube(e, r.scope_key, q.month, gone.as_mut_ptr(), &mut what, err)
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     st_out.aborted = what == SIFT_GONE_ABORT;
     if what == SIFT_GONE_NONE as u32 {
         return Ok(true);
@@ -458,10 +454,9 @@ unsafe fn gone_taken_out(
         unsafe { sift_scube_free(out) };
         let mut dummy = false;
         // SAFETY: reloads gross cube.
-        let st = unsafe { sift_rs_f2a_scope_key_gross_cube(m, r, q, out, &mut dummy, err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        crate::check_status(unsafe {
+            sift_rs_f2a_scope_key_gross_cube(m, r, q, out, &mut dummy, err)
+        })?;
     }
     Ok(false)
 }

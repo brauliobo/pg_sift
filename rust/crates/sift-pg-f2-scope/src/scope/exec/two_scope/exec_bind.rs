@@ -223,7 +223,7 @@ pub(super) unsafe fn check_inner_joins_common(
                         let mut peq = false;
                         let oa = unsafe { *dim.rng_ord.add(a as usize) } as i32;
                         let ob = unsafe { *dim.rng_ord.add(b as usize) } as i32;
-                        let st = unsafe {
+                        crate::check_status(unsafe {
                             f2s_pg_two_op(
                                 7,
                                 t.rdim.cast_mut().cast(),
@@ -238,10 +238,7 @@ pub(super) unsafe fn check_inner_joins_common(
                                 &mut peq,
                                 err,
                             )
-                        };
-                        if st != SiftStatus::Ok {
-                            return Err(st);
-                        }
+                        })?;
                         if peq {
                             return Ok(false);
                         }
@@ -421,7 +418,7 @@ pub(super) unsafe fn bind_list_and_aggs(
                 let mut sp_bytes = ptr::null_mut();
                 let mut sp_len = 0i64;
                 let mut cl_ok = false;
-                let st = unsafe {
+                crate::check_status(unsafe {
                     f2s_pg_two_op(
                         11,
                         tp.inner_spec.cast_mut().cast(),
@@ -436,10 +433,7 @@ pub(super) unsafe fn bind_list_and_aggs(
                         &mut cl_ok,
                         err,
                     )
-                };
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
+                })?;
                 if !cl_ok {
                     return Ok(false);
                 }
@@ -536,7 +530,7 @@ pub(super) unsafe fn bind_quals_and_dims(
     let mut p_arr = [ptr::null_mut(), ptr::null_mut(), tp.cfg.predicate, keys];
     let mut npred_i = 0i64;
     let mut ok_q = false;
-    let st = unsafe {
+    crate::check_status(unsafe {
         f2s_pg_two_op(
             12,
             tp.index,
@@ -551,10 +545,7 @@ pub(super) unsafe fn bind_quals_and_dims(
             &mut ok_q,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    })?;
     if !ok_q {
         return Ok(false);
     }
@@ -574,7 +565,7 @@ pub(super) unsafe fn bind_quals_and_dims(
         {
             let attno = i32::from(unsafe { (*cols.add(pr.col as usize)).attno });
             let mut ex_ok = false;
-            let st = unsafe {
+            crate::check_status(unsafe {
                 f2s_pg_two_op(
                     5,
                     tp.index,
@@ -589,10 +580,7 @@ pub(super) unsafe fn bind_quals_and_dims(
                     &mut ex_ok,
                     err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            })?;
             if ex_ok {
                 tp.excl_col = attno;
                 continue;
@@ -713,7 +701,7 @@ pub(super) unsafe fn scope_members_match(
         member: ptr::null_mut(),
         nkeys: ptr::null_mut(),
     };
-    let st = unsafe {
+    crate::check_status(unsafe {
         f2s_pg_two_op(
             8,
             sc.cast_mut(),
@@ -728,10 +716,7 @@ pub(super) unsafe fn scope_members_match(
             ptr::null_mut(),
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    })?;
     if members.member.is_null() || members.n != dim.nexact {
         return Ok(false);
     }

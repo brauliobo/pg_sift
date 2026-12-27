@@ -30,10 +30,26 @@ use super::{F2ScopeArgs, pg_a, pg_b, pg_q, pg_q_p, pg_t};
 
 use super::test_sql::*;
 
+unsafe fn emit_cube_row<const N: usize>(
+    rel: *mut c_void,
+    rsi: *mut c_void,
+    values: &[usize; N],
+    nulls: &[bool; N],
+) {
+    let mut row = F2ScopeArgs::new(
+        &[
+            rsi,
+            values.as_ptr().cast_mut().cast(),
+            nulls.as_ptr().cast_mut().cast(),
+        ],
+        &[1],
+        &[],
+    );
+    unsafe { pg_rs_call(rel, |eb| pg_t(2, &mut row, eb)) };
+}
+
 pub(super) unsafe fn test_scope_totals(fcinfo: *mut c_void) -> usize {
-    let mut ba = F2ScopeArgs::default();
-    ba.u[0] = 8;
-    ba.p[0] = fcinfo;
+    let mut ba = F2ScopeArgs::new(&[fcinfo], &[8], &[]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut ba, eb)) };
     let base = ba.p[1];
     let soid = unsafe { rel_must_exist(arg_u64(fcinfo, 5, 1) as u32) };
@@ -43,14 +59,14 @@ pub(super) unsafe fn test_scope_totals(fcinfo: *mut c_void) -> usize {
             super::part_manifest::sift_pg_w6b_index_open_share(soid, &mut summary, eb)
         })
     };
-    let mut sa = F2ScopeArgs::default();
-    sa.p[0] = fcinfo;
+    let mut sa = F2ScopeArgs::new(&[fcinfo], &[], &[]);
     unsafe { pg_rs_call(base, |eb| pg_t(2, &mut sa, eb)) };
     let rsi = sa.p[1];
-    let mut ia = F2ScopeArgs::default();
-    ia.u[0] = 10;
-    ia.u[1] = u64::from(unsafe { sift_pg_rel_oid(summary) });
-    ia.p[0] = c"sift_scope".as_ptr().cast_mut().cast();
+    let mut ia = F2ScopeArgs::new(
+        &[c"sift_scope".as_ptr().cast_mut().cast()],
+        &[10, u64::from(unsafe { sift_pg_rel_oid(summary) })],
+        &[],
+    );
     unsafe { pg_rs_call(base, |eb| pg_t(2, &mut ia, eb)) };
     unsafe {
         pg_rs_call(base, |eb| {
@@ -97,13 +113,8 @@ pub(super) unsafe fn test_scope_totals(fcinfo: *mut c_void) -> usize {
             unsafe { (*cube.leaf).sum.lo } as usize,
         ];
         let n = [false; 3];
-        let mut pa = F2ScopeArgs::default();
-        pa.u[0] = 1;
-        pa.p[0] = rsi;
-        pa.p[1] = v.as_ptr().cast_mut().cast();
-        pa.p[2] = n.as_ptr().cast_mut().cast();
         unsafe {
-            pg_rs_call(base, |eb| pg_t(2, &mut pa, eb));
+            emit_cube_row(base, rsi, &v, &n);
             sift_scube_free(&mut cube);
         }
     }
@@ -141,8 +152,7 @@ pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut c_void) -> usize {
             });
         }
     }
-    let mut cur = F2ScopeArgs::default();
-    cur.u[0] = 18;
+    let mut cur = F2ScopeArgs::new(&[], &[18], &[]);
     let cur_cx = unsafe {
         pg_q(1, &mut cur);
         cur.p[0]
@@ -181,9 +191,7 @@ pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut c_void) -> usize {
     let released = unsafe { sift_pg_mcxt_allocated(cx) } == bytes;
     unsafe {
         let _ = sift_pg_mcxt_switch(old);
-        let mut da = F2ScopeArgs::default();
-        da.u[0] = 5;
-        da.p[0] = cx;
+        let mut da = F2ScopeArgs::new(&[cx], &[5], &[]);
         pg_rs_call(index, |eb| pg_a(10, &mut da, eb));
         sift_pg_w6b_index_close_share(index);
     }
@@ -192,19 +200,13 @@ pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut c_void) -> usize {
 
 pub(super) unsafe fn test_scope_storage(fcinfo: *mut c_void) -> usize {
     let base_oid = unsafe { rel_must_exist(arg_u64(fcinfo, 5, 0) as u32) };
-    let mut boa = F2ScopeArgs::default();
-    boa.u[0] = 8;
-    boa.u[1] = u64::from(base_oid);
+    let mut boa = F2ScopeArgs::new(&[], &[8, u64::from(base_oid)], &[]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_b(0, &mut boa, eb)) };
     let base = boa.p[0];
     let fact = if unsafe { super::phase_stats::sift_pg_rel_is_index(base) } {
-        let mut ha = F2ScopeArgs::default();
-        ha.u[0] = 4;
-        ha.u[1] = u64::from(base_oid);
+        let mut ha = F2ScopeArgs::new(&[], &[4, u64::from(base_oid)], &[]);
         unsafe { pg_rs_call(base, |eb| pg_t(2, &mut ha, eb)) };
-        let mut fo = F2ScopeArgs::default();
-        fo.u[0] = 5;
-        fo.u[1] = ha.u[2];
+        let mut fo = F2ScopeArgs::new(&[], &[5, ha.u[2]], &[]);
         unsafe { pg_rs_call(base, |eb| pg_t(2, &mut fo, eb)) };
         fo.p[0]
     } else {
@@ -222,8 +224,7 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut c_void) -> usize {
             super::part_manifest::sift_pg_w6b_index_open_share(foid, &mut filter, eb)
         });
     }
-    let mut pa = F2ScopeArgs::default();
-    pa.p[0] = filter;
+    let mut pa = F2ScopeArgs::new(&[filter], &[], &[]);
     unsafe { pg_rs_call(base, |eb| pg_b(2, &mut pa, eb)) };
     let options = CScopeOptions {
         member: 1,
@@ -291,8 +292,7 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut c_void) -> usize {
 
 pub(super) unsafe fn test_scope_keys(fcinfo: *mut c_void) -> usize {
     let rel = unsafe { test_open_scoped_rel(fcinfo) };
-    let mut sa = F2ScopeArgs::default();
-    sa.p[0] = fcinfo;
+    let mut sa = F2ScopeArgs::new(&[fcinfo], &[], &[]);
     unsafe { pg_rs_call(rel, |eb| pg_t(2, &mut sa, eb)) };
     let rsi = sa.p[1];
     let ord = unsafe { arg_i64(fcinfo, 3, 1) as i32 };
@@ -365,13 +365,8 @@ pub(super) unsafe fn test_scope_keys(fcinfo: *mut c_void) -> usize {
             arr,
         ];
         let n = [false, false, !cube.has_time, !cube.has_time, false];
-        let mut pa = F2ScopeArgs::default();
-        pa.u[0] = 1;
-        pa.p[0] = rsi;
-        pa.p[1] = v.as_ptr().cast_mut().cast();
-        pa.p[2] = n.as_ptr().cast_mut().cast();
         unsafe {
-            pg_rs_call(rel, |eb| pg_t(2, &mut pa, eb));
+            emit_cube_row(rel, rsi, &v, &n);
             sift_scube_free(&mut cube);
         }
     }

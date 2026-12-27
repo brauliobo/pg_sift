@@ -278,7 +278,7 @@ where
     let mut delta = MemberDeltaBuf::default();
     let mut nruns = 0u32;
     if !sv.added.is_null() {
-        let st = unsafe {
+        crate::check_status(unsafe {
             f2s_pg_entity_op(
                 sc,
                 6,
@@ -292,10 +292,7 @@ where
                 ptr::null_mut(),
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        })?;
     }
     let incl_excl = sp.excl_col == 0;
     let mut members: Vec<i64> = Vec::new();
@@ -308,7 +305,7 @@ where
         };
         let mut base_all: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
         let mut got = false;
-        let st = unsafe {
+        crate::check_status(unsafe {
             crate::f2::cube::delta::sift_rs_f2a_scope_key_gross_cube(
                 sv.meta,
                 r,
@@ -317,10 +314,7 @@ where
                 &mut got,
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        })?;
         if got {
             if base_all.shape.ndsets == 0
                 || (!base_all.dset[0].is_null() && unsafe { (*base_all.dset[0]).overflow })
@@ -374,7 +368,7 @@ where
     let nm = members.len();
     if sv.any_dirty() && !r.is_null() {
         let mut nrefs = 0u32;
-        let st = unsafe {
+        crate::check_status(unsafe {
             crate::f2::cube::object::sift_rs_f2a_scope_key_refs(
                 sv.meta,
                 r,
@@ -382,13 +376,10 @@ where
                 &mut nrefs,
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        })?;
         let mut refs = vec![SiftScopeGranRefC::default(); nrefs.max(1) as usize];
         if nrefs > 0 {
-            let st = unsafe {
+            crate::check_status(unsafe {
                 crate::f2::cube::object::sift_rs_f2a_scope_key_refs(
                     sv.meta,
                     r,
@@ -396,10 +387,7 @@ where
                     &mut nrefs,
                     err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            })?;
         }
         unsafe {
             init_delta_vecs(
@@ -423,7 +411,7 @@ where
         }
         for rf in &refs[..(nrefs as usize)] {
             let (mut part_gen, mut pid, mut found_g) = (0u64, 0u32, false);
-            let st = unsafe {
+            crate::check_status(unsafe {
                 crate::f2::cube::object::sift_rs_f2a_scope_gidx_part(
                     sv.meta,
                     rf.global_granule_idx,
@@ -432,15 +420,12 @@ where
                     &mut found_g,
                     err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            })?;
             if !found_g {
                 continue;
             }
             let mut dirty = false;
-            let st = unsafe {
+            crate::check_status(unsafe {
                 f2s_pg_entity_op(
                     sc,
                     3,
@@ -454,15 +439,12 @@ where
                     &mut dirty,
                     err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            })?;
             if !dirty {
                 continue;
             }
             let (mut nr, mut dc) = (0u32, 0u32);
-            let st = unsafe {
+            crate::check_status(unsafe {
                 f2s_pg_entity_op(
                     sc,
                     4,
@@ -476,10 +458,7 @@ where
                     ptr::null_mut(),
                     err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            })?;
             if dc == 0 {
                 continue;
             }
@@ -490,7 +469,7 @@ where
             }
             let mut drows: SiftScopeRowsC = unsafe { core::mem::zeroed() };
             let mut dmap: *const SiftScopeDictMapC = ptr::null();
-            let st = unsafe {
+            crate::check_status(unsafe {
                 f2s_pg_entity_op(
                     sc,
                     5,
@@ -504,10 +483,7 @@ where
                     ptr::null_mut(),
                     err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            })?;
             drows.dset_filter_meas_p1 = 0;
             for i in 0..(drows.n as usize) {
                 if (!drows.excluded.is_null() && unsafe { *drows.excluded.add(i) != 0 })
@@ -846,7 +822,7 @@ pub unsafe fn read_ent_cube(
         unsafe { scube_free(&mut gone) };
     }
     if !sv.added.is_null() {
-        let st = unsafe {
+        crate::check_status(unsafe {
             f2s_pg_entity_op(
                 sc,
                 7,
@@ -860,10 +836,7 @@ pub unsafe fn read_ent_cube(
                 ptr::null_mut(),
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        })?;
     }
     Ok(())
 }

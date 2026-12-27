@@ -251,10 +251,7 @@ unsafe fn compact_kept<E: Copy, V>(
             let mut e = *entries.add(i as usize);
             let (part_gen, off, len) = get_meta(&e);
             let mut ok = false;
-            let st = sift_f2a_call_keep_part(keep, arg, part_gen, &mut ok, err);
-            if !st.is_ok() {
-                return Err(st);
-            }
+            crate::check_status(sift_f2a_call_keep_part(keep, arg, part_gen, &mut ok, err))?;
             if !ok {
                 continue;
             }
@@ -300,7 +297,7 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_read(
         sift_f2a_phase_visit_row_delta(18);
         ptr::write_bytes(out, 0, 1);
         let or = &mut *out;
-        let slen = sift_f2a_section_len(sec);
+        let slen = sift_f2a_section_len(sec.cast());
         if slen == 0 {
             return SiftStatus::Ok;
         }
@@ -399,7 +396,7 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_write(
 
 /// # Safety
 /// `n_out` must be valid; `a` may be null.
-pub(crate) unsafe extern "C" fn sift_scope_absorbed_rows(
+pub(crate) unsafe fn sift_scope_absorbed_rows(
     a: *const SiftScopeAbsorbedC,
     part_gen: u64,
     granule: u32,

@@ -32,8 +32,8 @@ use super::spill_handoff::{
     sift_rs_f2b_lz4r_read, sift_rs_f2b_lz4w_finish, sift_rs_f2b_lz4w_init, sift_rs_f2b_lz4w_write,
 };
 use super::spool::{
-    ScopeSpool, sift_rs_f2b_spool_new, sift_rs_f2b_spool_next, sift_rs_f2b_spool_put,
-    sift_rs_f2b_spool_seek, sift_rs_f2b_spool_sort,
+    ScopeSpool, sift_rs_f2b_spool_new, sift_rs_f2b_spool_put, sift_rs_f2b_spool_seek,
+    sift_rs_f2b_spool_sort,
 };
 
 /* ---- chunk_part_pack / chunk_cow / pack_open / chunk_tree ---- */
@@ -84,8 +84,8 @@ pub unsafe extern "C" fn sift_scope_cow_dead_bytes(
 ) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_f2b_cow_dead_bytes(rel, root, dead_bytes, total_bytes, eb)
+        crate::pg_result(rel, || {
+            sift_rs_f2b_cow_dead_bytes(rel, root, dead_bytes, total_bytes)
         });
     }
 }
@@ -104,8 +104,8 @@ pub(crate) unsafe fn sift_scope_cow_repack(
     let mut done = true;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_f2b_cow_repack(rel, build, root, publication_cost, started, &mut done, eb)
+        crate::pg_result(rel, || {
+            sift_rs_f2b_cow_repack(rel, build, root, publication_cost, started, &mut done)
         });
     }
     done
@@ -115,7 +115,7 @@ pub(crate) unsafe fn sift_scope_cow_repack(
 ///
 /// # Safety
 /// `rel`, `root`, and `build` must be valid; `staging` may be null.
-pub(crate) unsafe extern "C" fn sift_scope_cow_link(
+pub(crate) unsafe fn sift_scope_cow_link(
     rel: *mut c_void,
     root: *const c_void,
     staging: *const c_void,
@@ -123,7 +123,7 @@ pub(crate) unsafe extern "C" fn sift_scope_cow_link(
 ) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_cow_link(rel, root, staging, build, eb)
         })
     };
@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_f2_scope_open_ref(
 ) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_scope_open_ref(rel, sref, m, flags, eb)
         })
     };
@@ -194,17 +194,10 @@ pub(crate) unsafe extern "C" fn sift_ctree_read(
 ///
 /// # Safety
 /// `mem` must be valid.
-pub(crate) unsafe extern "C" fn sift_scope_spool_new(
-    mem: *mut c_void,
-    kind: i32,
-) -> *mut ScopeSpool {
+pub(crate) unsafe fn sift_scope_spool_new(mem: *mut c_void, kind: i32) -> *mut ScopeSpool {
     let mut s: *mut ScopeSpool = ptr::null_mut();
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_spool_new(mem, kind, &mut s, eb)
-        })
-    };
+    unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_spool_new(mem, kind, &mut s)) };
     s
 }
 
@@ -214,7 +207,7 @@ pub(crate) unsafe extern "C" fn sift_scope_spool_new(
 /// `s` must be valid.
 pub(crate) unsafe extern "C" fn sift_scope_spool_put(s: *mut ScopeSpool, a: i64, b: i64) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_f2b_spool_put(s, a, b, eb)) };
+    unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_spool_put(s, a, b)) };
 }
 
 /// Sorts a pair spool (`sift_scope_spool_sort`).
@@ -224,7 +217,7 @@ pub(crate) unsafe extern "C" fn sift_scope_spool_put(s: *mut ScopeSpool, a: i64,
 pub(crate) unsafe fn sift_scope_spool_sort(s: *mut ScopeSpool) -> *mut ScopeSpool {
     let mut k: *mut ScopeSpool = ptr::null_mut();
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_f2b_spool_sort(s, &mut k, eb)) };
+    unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_spool_sort(s, &mut k)) };
     k
 }
 
@@ -234,7 +227,7 @@ pub(crate) unsafe fn sift_scope_spool_sort(s: *mut ScopeSpool) -> *mut ScopeSpoo
 /// `s` must be valid.
 pub(crate) unsafe fn sift_scope_spool_seek(s: *mut ScopeSpool, row: u64) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_f2b_spool_seek(s, row, eb)) };
+    unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_spool_seek(s, row)) };
 }
 
 /// Reads the next pair from a spool (`sift_scope_spool_next`).
@@ -247,12 +240,16 @@ pub(crate) unsafe extern "C" fn sift_scope_spool_next(
     b: *mut i64,
 ) -> bool {
     let mut has = false;
-    // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_spool_next(s, a, b, &mut has, eb)
-        })
-    };
+        crate::pg_result(ptr::null_mut(), || {
+            if let Some((member, key)) = (*s).next_pair()? {
+                *a = member;
+                *b = key;
+                has = true;
+            }
+            Ok(())
+        });
+    }
     has
 }
 
@@ -262,7 +259,7 @@ pub(crate) unsafe extern "C" fn sift_scope_spool_next(
 /// `w`, `f`, and `mcxt` must be valid.
 pub(crate) unsafe fn sift_lz4w_init(w: *mut c_void, f: *mut HostBufFile, mcxt: *mut c_void) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_f2b_lz4w_init(w, f, mcxt, eb)) };
+    unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_lz4w_init(w, f, mcxt)) };
 }
 
 /// Writes bytes to an LZ4 stream writer (`sift_lz4w_write`).
@@ -272,7 +269,7 @@ pub(crate) unsafe fn sift_lz4w_init(w: *mut c_void, f: *mut HostBufFile, mcxt: *
 pub(crate) unsafe extern "C" fn sift_lz4w_write(arg: *mut c_void, bytes: *const c_void, len: u64) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_status(ptr::null_mut(), |eb| {
             sift_rs_f2b_lz4w_write(arg, bytes, len, eb)
         })
     };
@@ -286,7 +283,7 @@ pub(crate) unsafe fn sift_lz4w_finish(w: *mut c_void) -> u64 {
     let mut total = 0u64;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_status(ptr::null_mut(), |eb| {
             sift_rs_f2b_lz4w_finish(w, &mut total, eb)
         })
     };
@@ -300,7 +297,7 @@ pub(crate) unsafe fn sift_lz4w_finish(w: *mut c_void) -> u64 {
 pub(crate) unsafe fn sift_lz4r_open(r: *mut c_void, f: *mut HostBufFile, disk_len: u64) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_status(ptr::null_mut(), |eb| {
             sift_rs_f2b_lz4r_open(r, f, disk_len, eb)
         })
     };
@@ -318,7 +315,7 @@ pub(crate) unsafe extern "C" fn sift_lz4r_read(
 ) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::pg_status(ptr::null_mut(), |eb| {
             sift_rs_f2b_lz4r_read(arg, off, len, dst, eb)
         })
     };
@@ -330,7 +327,7 @@ pub(crate) unsafe extern "C" fn sift_lz4r_read(
 /// `r` must be valid.
 pub(crate) unsafe fn sift_lz4r_close(r: *mut c_void) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_f2b_lz4r_close(r, eb)) };
+    unsafe { crate::pg_status(ptr::null_mut(), |eb| sift_rs_f2b_lz4r_close(r, eb)) };
 }
 
 /// Writes to a handoff writer (`sift_handoff_write`).
@@ -341,8 +338,8 @@ pub(crate) unsafe fn sift_lz4r_close(r: *mut c_void) {
 pub unsafe extern "C" fn sift_handoff_write(arg: *mut c_void, bytes: *const c_void, len: u64) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_handoff_write(arg.cast::<CSiftHandoffWriter>(), bytes.cast(), len, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_f2b_handoff_write(arg.cast::<CSiftHandoffWriter>(), bytes.cast(), len)
         });
     }
 }
@@ -356,8 +353,8 @@ pub unsafe extern "C" fn sift_handoff_finish(w: *mut CSiftHandoffWriter) -> CSif
     let mut out = MaybeUninit::<CSiftHandoffLen>::zeroed();
     // SAFETY: initializes `out` via `sift_rs_f2b_handoff_finish`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_handoff_finish(w, out.as_mut_ptr(), eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_f2b_handoff_finish(w, out.as_mut_ptr())
         });
         out.assume_init()
     }
@@ -377,8 +374,8 @@ pub unsafe extern "C" fn sift_handoff_reader_open(
 ) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_handoff_reader_open(r, shm.cast(), len, fs, name, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_f2b_handoff_reader_open(r, shm.cast(), len, fs, name)
         });
     }
 }
@@ -391,8 +388,8 @@ pub unsafe extern "C" fn sift_handoff_reader_open(
 pub unsafe extern "C" fn sift_handoff_read(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_handoff_read(arg.cast::<CSiftHandoffReader>(), off, len, dst, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_f2b_handoff_read(arg.cast::<CSiftHandoffReader>(), off, len, dst)
         });
     }
 }
@@ -401,13 +398,9 @@ pub unsafe extern "C" fn sift_handoff_read(arg: *mut c_void, off: u64, len: u64,
 ///
 /// # Safety
 /// `r` must be valid.
-pub(crate) unsafe extern "C" fn sift_handoff_reader_close(r: *mut CSiftHandoffReader) {
+pub(crate) unsafe fn sift_handoff_reader_close(r: *mut CSiftHandoffReader) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_handoff_reader_close(r, eb)
-        })
-    };
+    unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_handoff_reader_close(r)) };
 }
 
 /* ---- MVCC hot caches / tid_granules / probe_cache ---- */
@@ -416,7 +409,7 @@ pub(crate) unsafe extern "C" fn sift_handoff_reader_close(r: *mut CSiftHandoffRe
 ///
 /// # Safety
 /// `key`, `snap`, and `val` must be valid.
-pub(crate) unsafe extern "C" fn sift_scope_dv_delta_put(
+pub(crate) unsafe fn sift_scope_dv_delta_put(
     key: *const CSiftDvDeltaKey,
     snap: *const c_void,
     settled: bool,
@@ -454,7 +447,7 @@ pub(crate) unsafe fn sift_scope_slab_cache_put(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe extern "C" fn sift_scope_live_cube_get(
+pub(crate) unsafe fn sift_scope_live_cube_get(
     key: *const CSiftLiveCubeKey,
     snap: *const c_void,
     snap_xmin: u64,
@@ -464,8 +457,8 @@ pub(crate) unsafe extern "C" fn sift_scope_live_cube_get(
     let mut found = false;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_live_cube_get(key, snap, snap_xmin, out, is_empty, &mut found, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_f2b_live_cube_get(key, snap, snap_xmin, out, is_empty, &mut found)
         });
     }
     found
@@ -508,10 +501,8 @@ pub(crate) unsafe fn sift_f2s_probe_cache_get(
     let mut hit = false;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_f2b_probe_cache_get(
-                rel, ix, a_att, b_att, key, snap, vals, n, pin, &mut hit, eb,
-            )
+        crate::pg_result(rel, || {
+            sift_rs_f2b_probe_cache_get(rel, ix, a_att, b_att, key, snap, vals, n, pin, &mut hit)
         });
     }
     hit

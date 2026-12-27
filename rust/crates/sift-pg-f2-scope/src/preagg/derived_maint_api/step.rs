@@ -166,8 +166,8 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
         let c = &mut *arg.cast::<RefreshTryCtx>();
         let build = &mut *c.build;
         let prev = &*c.previous;
-        let has_build_op = sift_host_derived_ops_has_build(c.ops);
-        let kind = sift_host_derived_ops_kind(c.ops);
+        let has_build_op = sift_host_derived_ops_has_build(c.ops.cast());
+        let kind = sift_host_derived_ops_kind(c.ops.cast());
         let mut superseded = MaybeUninit::<SiftPartDesc>::zeroed().assume_init();
         let mut has_superseded = false;
 
@@ -212,7 +212,7 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
             if !has_build_op && !c.current && build.ledger.epochs.is_null() {
                 sift_host_derived_capture_epochs_pg(
                     c.base_rel,
-                    c.plan,
+                    c.plan.cast(),
                     &mut build.ledger,
                     super::super::derived_ledger_api::derived_epoch_cmp_qsort,
                 );
@@ -295,7 +295,13 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
             && sift_host_derived_scope_delta_only(c.base_rel, c.index, c.previous, c.plan);
         let op_refresh_needed = has_build_op
             && !c.plan.is_null()
-            && sift_host_derived_ops_refresh_needed(c.ops, c.base_rel, c.index, c.previous, true);
+            && sift_host_derived_ops_refresh_needed(
+                c.ops.cast(),
+                c.base_rel,
+                c.index,
+                c.previous,
+                true,
+            );
         let need_step = sift_derived_needs_refresh_step(
             !build.ledger.output.is_null(),
             c.scope_snapshot,
@@ -359,7 +365,7 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
                 sift_maint_stage(SCOPE_REFRESH_PHASE, 0, 1);
             }
             scope = sift_host_derived_ops_call_build(
-                c.ops,
+                c.ops.cast(),
                 c.heap,
                 c.index,
                 c.base,
@@ -552,9 +558,9 @@ pub(crate) unsafe fn sift_derived_refresh(
         let refresh_start = sift_host_derived_now_and_io(io_snap.as_mut_ptr().cast());
         let mut previous = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
         let build = sift_host_derived_alloc_build();
-        let base_rel = sift_host_derived_base_rel(base);
-        let kind = sift_host_derived_ops_kind(ops);
-        let has_build_op = sift_host_derived_ops_has_build(ops);
+        let base_rel = sift_host_derived_base_rel(base.cast());
+        let kind = sift_host_derived_ops_kind(ops.cast());
+        let has_build_op = sift_host_derived_ops_has_build(ops.cast());
         let guarded = !base_rel.is_null() && populate && sift_horizon_read_guard(base_rel);
         let bridge_pin = if !base_rel.is_null() && populate && kind == SIFT_AM_SCOPE {
             sift_f2s_bridge_build_begin(base_rel)

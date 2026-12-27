@@ -483,10 +483,9 @@ pub(crate) unsafe extern "C" fn src_runs(arg: *mut c_void, gidx: u32, out: *mut 
         pg_rs_call(p.rel, |eb| {
             for i in 0..n as usize {
                 let (mut key, mut multi) = (0i64, false);
-                let rs = sift_rs_f2a_spm_primary_key(pm, m_buf[i], &mut multi, &mut key, eb);
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
+                crate::try_status!(sift_rs_f2a_spm_primary_key(
+                    pm, m_buf[i], &mut multi, &mut key, eb
+                ));
                 *out.add(i) = CEntHome {
                     entity_id: m_buf[i],
                     home: key,
@@ -578,25 +577,16 @@ pub(crate) unsafe extern "C" fn ent_owns_count(
     unsafe {
         pg_rs_call((*p_ptr).rel, |eb| {
             let mut it: SiftScopeOwnersC = core::mem::zeroed();
-            let rs = sift_rs_f2a_spm_owners(pm_ptr, member, &mut it, eb);
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            crate::try_status!(sift_rs_f2a_spm_owners(pm_ptr, member, &mut it, eb));
             if it.end - it.pos <= u64::from(nkeys) {
                 while !(semi && owners > 0) {
                     let (mut ord, mut has) = (0u32, false);
-                    let rs = sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has, eb);
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    crate::try_status!(sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has, eb));
                     if !has {
                         break;
                     }
                     let mut k = 0i64;
-                    let rs = sift_rs_f2a_spm_key_of(pm_ptr, ord, &mut k, eb);
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    crate::try_status!(sift_rs_f2a_spm_key_of(pm_ptr, ord, &mut k, eb));
                     if sift_rs_f2b_i64_in_sorted(keys, nkeys, k) {
                         owners += 1;
                     }
@@ -607,10 +597,13 @@ pub(crate) unsafe extern "C" fn ent_owns_count(
                         break;
                     }
                     let mut hit = false;
-                    let rs = sift_rs_f2a_spm_owns_key(pm_ptr, member, *keys.add(j), &mut hit, eb);
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    crate::try_status!(sift_rs_f2a_spm_owns_key(
+                        pm_ptr,
+                        member,
+                        *keys.add(j),
+                        &mut hit,
+                        eb
+                    ));
                     if hit {
                         owners += 1;
                     }

@@ -276,10 +276,7 @@ pub(crate) unsafe fn view_l1_node_span(
 ) -> Result<(*mut c_char, *const c_char), SiftStatus> {
     let mut l1b = 0u64;
     // SAFETY: computes L1 base.
-    let st = unsafe { sift_rs_f2a_scope_l1_base(old, nd, &mut l1b, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    crate::check_status(unsafe { sift_rs_f2a_scope_l1_base(old, nd, &mut l1b, err) })?;
     // SAFETY: `old` is valid; views L1 bytes.
     unsafe {
         crate::f2::cube::bytes_view(
@@ -303,7 +300,7 @@ pub(crate) unsafe fn load_member_keys_vec(
     let mut local = [0i64; 16];
     let mut n = 0u32;
     // SAFETY: looks up member keys.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_rs_f2a_scope_member_keys(
             old.cast::<c_void>(),
             member,
@@ -312,17 +309,14 @@ pub(crate) unsafe fn load_member_keys_vec(
             &mut n,
             err,
         )
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     if n <= 16 {
         return Ok(local[..n as usize].to_vec());
     }
     let mut big = vec![0i64; n as usize];
     let mut dummy = 0u32;
     // SAFETY: reads all member keys.
-    let st = unsafe {
+    crate::check_status(unsafe {
         sift_rs_f2a_scope_member_keys(
             old.cast::<c_void>(),
             member,
@@ -331,10 +325,7 @@ pub(crate) unsafe fn load_member_keys_vec(
             &mut dummy,
             err,
         )
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    })?;
     Ok(big)
 }
 

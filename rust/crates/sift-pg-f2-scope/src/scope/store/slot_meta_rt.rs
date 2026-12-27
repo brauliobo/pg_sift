@@ -3,6 +3,7 @@
 
 #![allow(private_interfaces)]
 
+use crate::scope::store::Phase;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -31,13 +32,13 @@ use super::sibling_preagg_rt::CPreaggPart;
 use super::slot_abi::{
     CPlanSnapshot, CScopeExcl, CScopeSlotFull, CSiftZone, OFF_PARTS_CD, OFF_PARTS_CD_SLOT,
     OFF_PARTS_LIVE_OVERLAY, OFF_PARTS_PX_BUILT, OFF_PARTS_PX_PART, OFF_PARTS_XC, OFF_PARTS_XCACHE,
-    OFF_PARTS_XCX, OFF_PARTS_XSCRATCH, ensure_parts_cx, parts_field, sift_pg_phase_visit_w5a,
-    sift_pg_w5a_build_col_map, sift_pg_w5a_cdi_changes, sift_pg_w5a_cdi_snapshot_map,
-    sift_pg_w5a_col_map_info, sift_pg_w5a_corrupt, sift_pg_w5a_dv_granule,
-    sift_pg_w5a_dv_read_stream, sift_pg_w5a_dv_visible_rows, sift_pg_w5a_inc_gdir_loads,
-    sift_pg_w5a_note_window, sift_pg_w5a_pag_single_day_check, sift_pg_w5a_part_granule_dir,
-    sift_pg_w5a_part_open_desc, sift_pg_w5a_part_read_nonnull_rows, sift_pg_w5a_part_section,
-    sift_pg_w5a_seg_corrupt, sift_pg_w5a_xid_cache_init, slot_part_open,
+    OFF_PARTS_XCX, OFF_PARTS_XSCRATCH, ensure_parts_cx, parts_field, sift_pg_w5a_build_col_map,
+    sift_pg_w5a_cdi_changes, sift_pg_w5a_cdi_snapshot_map, sift_pg_w5a_col_map_info,
+    sift_pg_w5a_corrupt, sift_pg_w5a_dv_granule, sift_pg_w5a_dv_read_stream,
+    sift_pg_w5a_dv_visible_rows, sift_pg_w5a_inc_gdir_loads, sift_pg_w5a_note_window,
+    sift_pg_w5a_pag_single_day_check, sift_pg_w5a_part_granule_dir, sift_pg_w5a_part_open_desc,
+    sift_pg_w5a_part_read_nonnull_rows, sift_pg_w5a_part_section, sift_pg_w5a_seg_corrupt,
+    sift_pg_w5a_xid_cache_init, slot_part_open,
 };
 use super::slot_rt::{
     sift_f2s_gen_map_find, sift_f2s_gen_map_init, sift_f2s_gen_map_put, sift_f2s_slot_leaf_exact,
@@ -153,7 +154,7 @@ unsafe fn granule_excl_mode(
     rows: *mut *const u16,
     for_summary: bool,
 ) -> u32 {
-    unsafe { sift_pg_phase_visit_w5a(6) };
+    Phase::GranuleExclMode.visit();
     let p = unsafe { &*p_ptr };
     let s = unsafe { &*s_ptr.cast::<CScopeSlotFull>() };
     let slot = unsafe { s_ptr.offset_from(p.s) as i32 };
@@ -262,7 +263,7 @@ unsafe fn granule_excl_mode(
 }
 
 /// Replaces `sift_f2s_granule_excl` (`src/col/f2/scope/slot.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_granule_excl(
+pub(crate) unsafe fn sift_f2s_granule_excl(
     p: *mut CScopeParts,
     s: *mut CScopeSlot,
     g: u32,
@@ -272,7 +273,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_granule_excl(
 }
 
 /// Replaces `sift_f2s_granule_gone` (`src/col/f2/scope/slot.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_granule_gone(
+pub(crate) unsafe fn sift_f2s_granule_gone(
     p: *mut CScopeParts,
     s: *mut CScopeSlot,
     g: u32,
@@ -404,7 +405,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_preagg_single_day(
 }
 
 /// Replaces `sift_f2s_slot_gdir` (`src/col/f2/scope/slot.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_slot_gdir(
+pub(crate) unsafe fn sift_f2s_slot_gdir(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
 ) -> *const CSiftGranuleDesc {
@@ -431,7 +432,7 @@ pub(crate) unsafe fn sift_f2s_slot_gdesc(
     s_ptr: *mut CScopeSlot,
     g: u32,
 ) -> *const CSiftGranuleDesc {
-    unsafe { sift_pg_phase_visit_w5a(7) };
+    Phase::SlotGdesc.visit();
     let s = unsafe { &mut *s_ptr.cast::<CScopeSlotFull>() };
     if s.scan.is_null() {
         return unsafe { sift_f2s_slot_gdir(p_ptr, s_ptr).add(g as usize) };
@@ -458,10 +459,7 @@ pub(crate) unsafe fn sift_f2s_slot_gdesc(
                 if s.count != 0 {
                     sift_pg_w5a_note_window(s.scan);
                 }
-                let rs = sift_host_pg_mcxt_reset(s.window.cast(), eb);
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
+                crate::try_status!(sift_host_pg_mcxt_reset(s.window.cast(), eb));
                 s.zones = ptr::null_mut();
                 s.first = g;
                 s.count = (s.end - g).min(SLOT_BATCH_MAX_GRANS as u32);
@@ -472,7 +470,7 @@ pub(crate) unsafe fn sift_f2s_slot_gdesc(
                     return SiftStatus::ErrOom;
                 }
                 s.gdir = buf;
-                let rs = sift_pg_part_read_sec_bytes(
+                crate::try_status!(sift_pg_part_read_sec_bytes(
                     (*p_ptr).rel,
                     part,
                     sec,
@@ -480,10 +478,7 @@ pub(crate) unsafe fn sift_f2s_slot_gdesc(
                     bytes as u64,
                     buf.cast(),
                     eb,
-                );
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
+                ));
                 if g == 0 {
                     sift_pg_w5a_inc_gdir_loads();
                 }
@@ -495,7 +490,7 @@ pub(crate) unsafe fn sift_f2s_slot_gdesc(
 }
 
 /// Replaces `sift_f2s_slot_phys` (`src/col/f2/scope/slot.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_slot_phys(
+pub(crate) unsafe fn sift_f2s_slot_phys(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
     leaf: i32,
@@ -575,7 +570,7 @@ unsafe fn slot_col_zones(
                 }
                 *s.zones.add(phys as usize) = zp;
                 let off = (phys as u64) * (bytes as u64) + u64::from(s.first) * (zsz as u64);
-                let rs = sift_pg_part_read_sec_bytes(
+                crate::try_status!(sift_pg_part_read_sec_bytes(
                     (*p_ptr).rel,
                     part,
                     sec,
@@ -583,10 +578,7 @@ unsafe fn slot_col_zones(
                     len as u64,
                     zp.cast(),
                     eb,
-                );
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
+                ));
             }
             SiftStatus::Ok
         });
@@ -701,7 +693,7 @@ pub(crate) unsafe fn sift_f2s_plan_part_map(plan_ptr: *const CPlanSnapshot, gm: 
 }
 
 /// Replaces `sift_f2s_parts_visibility_begin` (`src/col/f2/scope/slot.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_parts_visibility_begin(
+pub(crate) unsafe fn sift_f2s_parts_visibility_begin(
     p_ptr: *mut CScopeParts,
     plan_ptr: *const CPlanSnapshot,
 ) {
@@ -757,7 +749,7 @@ pub(crate) unsafe fn sift_f2s_stored_visibility(
 }
 
 /// Replaces `sift_f2s_slot_gran_map` (`src/col/f2/scope/slot.c`).
-pub(crate) unsafe extern "C" fn sift_f2s_slot_gran_map(
+pub(crate) unsafe fn sift_f2s_slot_gran_map(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
     g: u32,
@@ -775,16 +767,13 @@ pub(crate) unsafe extern "C" fn sift_f2s_slot_gran_map(
                 let mut cx = p.cd_cx;
                 if cx.is_null() {
                     let parent = sift_pg_mcxt_of(p_ptr.cast());
-                    let rs = super::pg_leaf::sift_pg_mcxt_create(
+                    crate::try_status!(super::pg_leaf::sift_pg_mcxt_create(
                         parent,
                         c"sift scope remaps".as_ptr(),
                         false,
                         &mut cx,
                         eb,
-                    );
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    ));
                     p.cd_cx = cx;
                 }
                 let old = sift_pg_mcxt_switch(cx);
@@ -883,10 +872,9 @@ pub(crate) unsafe fn sift_f2s_parts_of_manifest(
             for i in 0..mr.n.max(0) as usize {
                 let e = &*mr.entries.add(i);
                 let (mut parts, mut np) = (ptr::null_mut::<CSiftPartDesc>(), 0i32);
-                let rs = sift_pg_manifest_read_parts(p.rel, e, &mut parts, &mut np, eb);
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
+                crate::try_status!(sift_pg_manifest_read_parts(
+                    p.rel, e, &mut parts, &mut np, eb
+                ));
                 for k in 0..np.max(0) as usize {
                     let pd = &*parts.add(k);
                     let at_wm = (flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2;
@@ -894,10 +882,13 @@ pub(crate) unsafe fn sift_f2s_parts_of_manifest(
                         continue;
                     }
                     let mut part: *mut c_void = ptr::null_mut();
-                    let rs = sift_pg_w5a_part_open_desc(p.rel, pd, e.part_id as u32, &mut part, eb);
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    crate::try_status!(sift_pg_w5a_part_open_desc(
+                        p.rel,
+                        pd,
+                        e.part_id as u32,
+                        &mut part,
+                        eb
+                    ));
                     let ng = (*part.cast::<CSiftPart>()).hdr.ngranules;
                     if ng == 0 {
                         continue;

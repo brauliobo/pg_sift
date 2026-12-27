@@ -6,8 +6,9 @@ use super::pg_host::{
     sift_pg_w6a_bridge_lock, sift_pg_w6a_bridge_part_extents, sift_pg_w6a_bridge_rel_flags,
     sift_pg_w6a_bridge_shm, sift_pg_w6a_bridge_shm_cached, sift_pg_w6a_bridge_stripe,
     sift_pg_w6a_bridge_unlock, sift_pg_w6a_dv_stream_len, sift_pg_w6a_ext_vec_add,
-    sift_pg_w6a_phase_visit, sift_pg_w6a_proc_alive, sift_pg_w6a_proc_self, sift_pg_w6a_top_fxid,
+    sift_pg_w6a_proc_alive, sift_pg_w6a_proc_self, sift_pg_w6a_top_fxid,
 };
+use crate::scope::store::Phase;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -152,7 +153,7 @@ pub(super) unsafe fn owner_alive(e: &BridgeEntry) -> bool {
 }
 
 pub(super) unsafe fn bridge_reap_dead_builds(st: &mut BridgeStripeState) {
-    unsafe { sift_pg_w6a_phase_visit(0) };
+    Phase::ReapDeadBuilds.visit();
     for b in &mut st.builds {
         if b.in_use && !unsafe { sift_pg_w6a_proc_alive(b.owner_pid, b.owner_procno) } {
             b.in_use = false;
@@ -162,7 +163,7 @@ pub(super) unsafe fn bridge_reap_dead_builds(st: &mut BridgeStripeState) {
 
 pub(super) unsafe fn bridge_min_build_serial(st: &BridgeStripeState, loc: CRelFileLocator) -> u64 {
     let mut min_serial = u64::MAX;
-    unsafe { sift_pg_w6a_phase_visit(1) };
+    Phase::MinBuildSerial.visit();
     for b in &st.builds {
         if b.in_use
             && loc_eq(b.locator, loc)
@@ -337,7 +338,7 @@ pub unsafe extern "C" fn sift_f2s_bridge_begin(
     outputs: *const SiftPartDesc,
     nnew: i32,
 ) -> i32 {
-    unsafe { sift_pg_w6a_phase_visit(2) };
+    Phase::BridgeBegin.visit();
     if nold <= 0 || nold as usize > SIFT_BRIDGE_MAX_OLD || nnew as usize > SIFT_BRIDGE_MAX_NEW {
         return -1;
     }

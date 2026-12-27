@@ -13,7 +13,6 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use crate::c_host::sift_host_free;
 use crate::host::host_alloc_bytes;
 use crate::host::sift_bsort_end;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::derived_abi::{
     DerivedBranchEntry, DirShape, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
@@ -68,16 +67,8 @@ pub(crate) unsafe fn derived_read_epochs(
     // SAFETY: zero live `Drop` locals across PG I/O.
     unsafe {
         let host = sift_derived_io_host_make(io.as_mut_ptr(), index, ptr::null_mut());
-        pg_rs_call(index, |eb| {
-            sift_rs_derived_read_epochs_io(
-                &host,
-                mark,
-                check,
-                ledger,
-                &mut same,
-                &mut pages_read,
-                eb,
-            )
+        crate::pg_result(index, || {
+            sift_rs_derived_read_epochs_io(&host, mark, check, ledger, &mut same, &mut pages_read)
         });
         #[cfg(feature = "testing")]
         {
@@ -105,7 +96,7 @@ pub(crate) unsafe fn derived_read_epoch_tree(
     // SAFETY: zero live `Drop` locals across PG I/O.
     unsafe {
         let host = sift_derived_io_host_make(io.as_mut_ptr(), index, ptr::null_mut());
-        pg_rs_call(index, |eb| {
+        crate::pg_result(index, || {
             sift_rs_derived_read_epoch_tree_io(
                 &host,
                 mark,
@@ -115,7 +106,6 @@ pub(crate) unsafe fn derived_read_epoch_tree(
                 ledger,
                 &mut same,
                 &mut pages_read,
-                eb,
             )
         });
         #[cfg(feature = "testing")]
@@ -176,7 +166,7 @@ pub(crate) unsafe fn derived_epochs_current(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe extern "C" fn sift_derived_ledger_first(
+pub(crate) unsafe fn sift_derived_ledger_first(
     index: *mut c_void,
     meta: *const c_void,
     header: *mut SiftDerivedLinkHeader,
@@ -186,7 +176,7 @@ pub(crate) unsafe extern "C" fn sift_derived_ledger_first(
     unsafe {
         header.write(SiftDerivedLinkHeader::default());
         let mut mi = CDerivedMetaInfo::default();
-        sift_host_derived_meta_info(index, meta, &mut mi);
+        sift_host_derived_meta_info(index, meta.cast(), &mut mi);
         if mi.derived_link_blk == INVALID_BLOCK_NUMBER {
             return false;
         }
@@ -196,7 +186,7 @@ pub(crate) unsafe extern "C" fn sift_derived_ledger_first(
             header.write(ledger.header);
             return mi.derived_links > 0;
         }
-        sift_host_derived_chain_read_first(index, meta, header, first)
+        sift_host_derived_chain_read_first(index, meta.cast(), header, first)
     }
 }
 
@@ -241,7 +231,7 @@ unsafe fn read_ledger(
     // SAFETY: zero live `Drop` locals across PG allocations / I/O.
     unsafe {
         let mut mi = CDerivedMetaInfo::default();
-        sift_host_derived_meta_info(index, meta, &mut mi);
+        sift_host_derived_meta_info(index, meta.cast(), &mut mi);
         ptr::write_bytes(ledger, 0, 1);
         (*ledger).links_base_rows = (mi.ro_compat_flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS) != 0;
         (*ledger).scope_absorbed = (mi.compat_flags & SIFT_F24_SCOPE_ABSORBED) != 0;
@@ -270,7 +260,7 @@ unsafe fn read_ledger(
             }
             return;
         }
-        sift_host_derived_chain_read_full(index, meta, ledger, stream);
+        sift_host_derived_chain_read_full(index, meta.cast(), ledger, stream);
     }
 }
 
@@ -301,7 +291,7 @@ pub(crate) unsafe fn sift_derived_previous(
     // SAFETY: `index` and `meta` are valid.
     unsafe {
         let mut mi = CDerivedMetaInfo::default();
-        sift_host_derived_meta_info(index, meta, &mut mi);
+        sift_host_derived_meta_info(index, meta.cast(), &mut mi);
         read_ledger(index, meta, ledger, false, !mi.is_scope);
     }
 }
@@ -326,8 +316,8 @@ pub unsafe fn sift_rs_derived_retirement_diff_build(
         let sort = sift_host_derived_bsort_begin(sift_host_derived_maint_budget_div(8));
         let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
         let put_fn: SiftRetirePutFn = sift_host_derived_retire_put_try;
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_derived_retirement_diff_io(ledger, previous, get_fn, sort, put_fn, eb)
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_derived_retirement_diff_io(ledger, previous, get_fn, sort, put_fn)
         });
         sift_bsort_finish(sort);
         sort
@@ -475,8 +465,8 @@ pub(crate) unsafe extern "C" fn sift_derived_ledger_write_below(
             && (*ledger).header.total_derived_bytes == (*previous).header.total_derived_bytes
         {
             let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
-            pg_rs_call(ptr::null_mut(), |eb| {
-                sift_rs_derived_ledgers_equal_io(ledger, previous, get_fn, true, &mut reuse_syn, eb)
+            crate::pg_result(ptr::null_mut(), || {
+                sift_rs_derived_ledgers_equal_io(ledger, previous, get_fn, true, &mut reuse_syn)
             });
         }
         sift_host_derived_ledger_write_below_pg(index, ledger, previous, parts, below, reuse_syn);
@@ -526,16 +516,8 @@ pub(crate) unsafe fn derived_dir_touched_pages(
             }
         }
         let mut touched: u32 = 1;
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_derived_dir_touched_pages(
-                previous,
-                records,
-                gens,
-                nmoved,
-                below,
-                &mut touched,
-                eb,
-            )
+        crate::pg_result(ptr::null_mut(), || {
+            sift_rs_derived_dir_touched_pages(previous, records, gens, nmoved, below, &mut touched)
         });
         if !gens.is_null() {
             sift_host_free(gens.cast());
@@ -645,7 +627,7 @@ pub(crate) unsafe extern "C" fn sift_derived_dir_write(
         } else {
             Some(sift_derived_rec_get_try)
         };
-        pg_rs_call(index, |eb| {
+        crate::pg_result(index, || {
             sift_rs_derived_v2_v3_dir_write(
                 &host,
                 ledger,
@@ -667,7 +649,6 @@ pub(crate) unsafe extern "C" fn sift_derived_dir_write(
                 nblocks,
                 &mut reused,
                 &mut root,
-                eb,
             )
         });
         if !root_branches.is_null() {
