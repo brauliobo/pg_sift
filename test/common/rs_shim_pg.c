@@ -926,3 +926,16 @@ rs_disarm_drop_handle(void *handle)
 	if (handle != NULL)
 		((RsShimDropCb *) handle)->ptr = NULL;
 }
+
+__attribute__((weak)) SiftStatus
+sift_pg_try_call(void (*fn) (void *), void *arg, SiftErrBuf *err)
+{
+	SiftStatus	st;
+
+	RS_SHIM_TRY(err, st)
+	{
+		fn(arg);
+	}
+	RS_SHIM_CATCH();
+	return st;
+}

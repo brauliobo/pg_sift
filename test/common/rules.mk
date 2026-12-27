@@ -104,7 +104,7 @@ HOST_PG_SRCS := $$(filter-out $$(ROOT)/postgres/rt/err.c $$(ROOT)/postgres/rt/ut
 HOST_PG_OBJS := $$(patsubst $$(ROOT)/%.c,$(2)/%.o,$$(HOST_PG_SRCS))
 HOST_PG_LIB  := $(1)/libhost_pg.a
 
-$$(filter $(2)/postgres/test/%,$$(HOST_PG_OBJS)): private CFLAGS += -DSIFT_TESTING
+$$(HOST_PG_OBJS): private CFLAGS += $$(if $$(SIFT_TESTING),-DSIFT_TESTING)
 
 $$(HOST_PG_LIB): $$(HOST_PG_OBJS)
 	@mkdir -p $$(@D)/weak_host_pg

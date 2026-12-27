@@ -118,11 +118,10 @@ sql_entry!(sift_in_follow_refresh_entry, |_fc, d, _n, _err| {
     *d = usize::from(misc::sift_crt_in_follow_refresh());
     SiftStatus::Ok
 });
-sql_entry!(sift_check_raise_entry, |fc, _d, _n, _err| unsafe {
+sql_entry!(sift_check_raise_entry, |fc, _d, _n, err| unsafe {
     let relid = pg::sift_crt_pg_arg(fc, 0) as u32;
     let heapall = pg::sift_crt_pg_arg(fc, 1) != 0;
-    memory_transactions::sift_check_relation(ptr::null_mut(), relid, heapall);
-    SiftStatus::Ok
+    crate::crt::errctx_extlock::sift_rs_r3_check_relation(ptr::null_mut(), relid, heapall, err)
 });
 sql_entry!(sift_check_one_entry, |fc, _d, _n, err| unsafe {
     let relid = pg::sift_crt_pg_arg(fc, 0) as u32;
