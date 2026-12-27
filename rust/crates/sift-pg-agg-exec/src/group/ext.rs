@@ -25,7 +25,7 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use crate::abi::agg::CAggAcc;
 use crate::abi::agg::CSiftAggGroup;
 use crate::abi::spec::CSiftAggCall;
-use crate::common::{set_err, vec_int_at, vec_is_valid};
+use crate::common::{status, vec_int_at, vec_is_valid};
 use crate::consts::{BOOLOID, FLOAT4OID, FLOAT8OID, SAGG_BOOL_OR, SAGG_MIN, SAGG_STDDEV_SAMP};
 use crate::group::gid_fold::{fsum_has_nan, gid_fsum_deposit};
 
@@ -34,8 +34,9 @@ const SIFT_TSLOT_INLINE_MAX: usize = 8;
 const SIFT_AGG_FSUM_POS_ZERO: u64 = 8;
 const SIFT_AGG_FSUM_FLAG_SHIFT: u32 = 56;
 
-use crate::leaf::sift_agg1_tarena_resize_safe;
+use crate::abi::{agg::CSiftTextArena, handles::resize_text};
 use crate::vexpr::ordered_set_scan::osa_accum_fused_val;
+use sift_host::SiftError;
 
 unsafe extern "C" {
     fn fma(x: f64, y: f64, z: f64) -> f64;
@@ -255,29 +256,17 @@ unsafe fn tslot_bytes(s: &CAggAcc) -> (*const u8, usize) {
 }
 
 unsafe fn tslot_set(
-    ar: *mut c_void,
+    ar: &mut CSiftTextArena,
     s: &mut CAggAcc,
     p: *const u8,
     len: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let room = ((s.aux as u64) >> 8) as usize;
     if len <= SIFT_TSLOT_INLINE_MAX {
         if room > 0 {
-            let mut out = ptr::null_mut();
-            // SAFETY: frees previous arena chunk via `SIFT_HOST_TRY`.
-            let st = unsafe {
-                sift_agg1_tarena_resize_safe(
-                    ar,
-                    s.v0 as usize as *mut c_void,
-                    room,
-                    0,
-                    &mut out,
-                    err,
-                )
-            };
-            if !st.is_ok() {
-                return st;
+            // SAFETY: The old chunk has exactly room bytes in this arena.
+            unsafe {
+                resize_text(ar, s.v0 as usize as *mut c_void, room, 0)?;
             }
         }
         s.v0 = 0;
@@ -287,40 +276,34 @@ unsafe fn tslot_set(
             unsafe { ptr::copy_nonoverlapping(p, ptr::from_mut(&mut s.v0).cast::<u8>(), len) };
         }
         s.v1 = len as i64;
-        return SiftStatus::Ok;
+        return Ok(());
     }
     let dst = if room >= len {
         s.v0 as usize as *mut u8
     } else {
-        let mut out = ptr::null_mut();
         let old = if room != 0 {
             s.v0 as usize as *mut c_void
         } else {
             ptr::null_mut()
         };
-        // SAFETY: grows chunk via `SIFT_HOST_TRY`.
-        let st = unsafe { sift_agg1_tarena_resize_safe(ar, old, room, len, &mut out, err) };
-        if !st.is_ok() {
-            return st;
-        }
-        out.cast::<u8>()
+        // SAFETY: A non-null old pointer belongs to this arena.
+        unsafe { resize_text(ar, old, room, len)?.cast::<u8>() }
     };
     s.v0 = dst as usize as u64;
     s.aux = (room.max(len) as i64) << 8;
     // SAFETY: `dst` has at least `len` writable bytes.
     unsafe { ptr::copy_nonoverlapping(p, dst, len) };
     s.v1 = len as i64;
-    SiftStatus::Ok
+    Ok(())
 }
 
 unsafe fn tslot_offer(
-    ar: *mut c_void,
+    ar: &mut CSiftTextArena,
     s: &mut CAggAcc,
     is_min: bool,
     p: *const u8,
     len: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     if s.n > 0 {
         // SAFETY: reads current winner bytes.
         let (wp, wlen) = unsafe { tslot_bytes(s) };
@@ -336,26 +319,23 @@ unsafe fn tslot_offer(
         };
         if skip {
             s.n += 1;
-            return SiftStatus::Ok;
+            return Ok(());
         }
     }
     // SAFETY: stores new winner into `s`.
-    let st = unsafe { tslot_set(ar, s, p, len, err) };
-    if st.is_ok() {
-        s.n += 1;
-    }
-    st
+    unsafe { tslot_set(ar, s, p, len)? };
+    s.n += 1;
+    Ok(())
 }
 
 unsafe fn string_append(
-    ar: *mut c_void,
+    ar: &mut CSiftTextArena,
     s: &mut CAggAcc,
     sep_ptr: *const u8,
     p: *const u8,
     len: usize,
     add_n: i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let (sep_b, seplen) = if s.n == 0 || sep_ptr.is_null() {
         (ptr::null(), 0usize)
     } else {
@@ -366,8 +346,7 @@ unsafe fn string_append(
     let need = oldlen + seplen + len;
     let room = ((s.aux as u64) >> 8) as usize;
     if need > PG_MAX_ALLOC_SIZE - (VARHDRSZ as usize) {
-        set_err(err, SiftStatus::ErrLimit, "string_agg result is over 1 GB");
-        return SiftStatus::ErrLimit;
+        return Err(SiftError::limit("string_agg result is over 1 GB", ""));
     }
     if need > room.max(SIFT_TSLOT_INLINE_MAX) {
         let grow = need.max((PG_MAX_ALLOC_SIZE - (VARHDRSZ as usize)).min(room.saturating_mul(2)));
@@ -376,13 +355,8 @@ unsafe fn string_append(
         } else {
             ptr::null_mut()
         };
-        let mut out = ptr::null_mut();
-        // SAFETY: resizes chunk via `SIFT_HOST_TRY`.
-        let st = unsafe { sift_agg1_tarena_resize_safe(ar, old, room, grow, &mut out, err) };
-        if !st.is_ok() {
-            return st;
-        }
-        let dst = out.cast::<u8>();
+        // SAFETY: A non-null old pointer belongs to this arena.
+        let dst = unsafe { resize_text(ar, old, room, grow)?.cast::<u8>() };
         if room == 0 && oldlen > 0 {
             // SAFETY: copies inline bytes out of `s.v0`.
             unsafe { ptr::copy_nonoverlapping(ptr::from_ref(&s.v0).cast::<u8>(), dst, oldlen) };
@@ -407,7 +381,7 @@ unsafe fn string_append(
     }
     s.v1 = need as i64;
     s.n += add_n;
-    SiftStatus::Ok
+    Ok(())
 }
 
 /// Folds one row into an extended aggregate accumulator (`sift_rs_group_ext_fold_row`).
@@ -422,14 +396,28 @@ pub unsafe fn sift_rs_group_ext_fold_row(
     r: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `g_raw`, `a_raw`, `acc_raw`, and `v_raw` are valid.
-    let g = unsafe { &mut *g_raw.cast::<CSiftAggGroup>() };
-    // SAFETY: `a_raw` is valid.
-    let a = unsafe { &*a_raw.cast::<CSiftAggCall>() };
-    // SAFETY: `acc_raw` is valid.
-    let acc = unsafe { &mut *acc_raw };
-    // SAFETY: `v_raw` is valid.
-    let v = unsafe { &*v_raw };
+    // SAFETY: The caller provides the matching aggregate state, call, and vector.
+    unsafe {
+        status(
+            fold_row(
+                &mut (*g_raw.cast::<CSiftAggGroup>()).tx,
+                &*a_raw.cast(),
+                &mut *acc_raw,
+                &*v_raw,
+                r,
+            ),
+            err,
+        )
+    }
+}
+
+unsafe fn fold_row(
+    ar: &mut CSiftTextArena,
+    a: &CSiftAggCall,
+    acc: &mut CAggAcc,
+    v: &CSiftVec,
+    r: u16,
+) -> Result<(), SiftError> {
     let kind = a.kind;
     let ru = usize::from(r);
     match kind {
@@ -439,7 +427,7 @@ pub unsafe fn sift_rs_group_ext_fold_row(
             let fused = osa_accum_fused_val();
             // SAFETY: updates moment accumulator.
             unsafe { mom_add(acc, x, fused) };
-            SiftStatus::Ok
+            Ok(())
         }
         SAGG_BOOL_OR | SAGG_BOOL_AND => {
             // SAFETY: reads integer boolean at `ru`.
@@ -453,12 +441,12 @@ pub unsafe fn sift_rs_group_ext_fold_row(
                 acc.v0 & x
             };
             acc.n += 1;
-            SiftStatus::Ok
+            Ok(())
         }
         SAGG_COUNT_ROWS => {
             // SAFETY: reads integer row key at `ru`.
             count_row(acc, unsafe { vec_int_at(v, ru) });
-            SiftStatus::Ok
+            Ok(())
         }
         _ => {
             let (p, len) = if v.r#type == SVEC_DICT32 {
@@ -477,14 +465,14 @@ pub unsafe fn sift_rs_group_ext_fold_row(
                 let b = unsafe { sv.as_bytes() };
                 (b.as_ptr(), b.len())
             };
-            let ar = ptr::from_mut(&mut g.tx).cast::<c_void>();
+
             if kind == SAGG_STRING_AGG {
                 let sep = a.sep.cast::<u8>();
                 // SAFETY: appends string with separator.
-                unsafe { string_append(ar, acc, sep, p, len, 1, err) }
+                unsafe { string_append(ar, acc, sep, p, len, 1) }
             } else {
                 // SAFETY: offers candidate string to MIN/MAX slot.
-                unsafe { tslot_offer(ar, acc, kind == SAGG_MIN, p, len, err) }
+                unsafe { tslot_offer(ar, acc, kind == SAGG_MIN, p, len) }
             }
         }
     }
@@ -504,62 +492,51 @@ pub unsafe fn sift_rs_group_ext_plain(
     n_raw: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `v` is valid.
-    let v_ref = unsafe { &*v };
-    for r in 0..usize::from(n_raw) {
-        // SAFETY: `take` covers word `r >> 6`.
-        if ((unsafe { *take.add(r >> 6) } >> (r & 63)) & 1) != 0
-            // SAFETY: `v_ref` covers `r`.
-            && unsafe { vec_is_valid(v_ref, r) }
-        {
-            // SAFETY: folds row `r`.
-            let st = unsafe { sift_rs_group_ext_fold_row(g_raw, a_raw, acc, v, r as u16, err) };
-            if !st.is_ok() {
-                return st;
+    // SAFETY: The vector, selection mask and accumulator cover the active batch.
+    unsafe {
+        let tx = &mut (*g_raw.cast::<CSiftAggGroup>()).tx;
+        let call = &*a_raw.cast::<CSiftAggCall>();
+        let batch = (0..usize::from(n_raw)).try_for_each(|r| {
+            if (*take.add(r >> 6) >> (r & 63)) & 1 != 0 && vec_is_valid(&*v, r) {
+                fold_row(tx, call, &mut *acc, &*v, r as u16)?;
             }
-        }
+            Ok(())
+        });
+        status(batch, err)
     }
-    SiftStatus::Ok
 }
 
-/// Merges a deserialized text state into `d` (`sift_rs_group_ext_merge_text`).
-///
-/// # Safety
-/// All pointers must be valid.
-pub unsafe fn sift_rs_group_ext_merge_text(
-    g_raw: *mut c_void,
-    a_raw: *const c_void,
-    d_raw: *mut CAggAcc,
-    s_raw: *const CAggAcc,
+unsafe fn merge_text(
+    ar: &mut CSiftTextArena,
+    a: &CSiftAggCall,
+    d: &mut CAggAcc,
+    s: &CAggAcc,
     bytes: *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `s_raw` and `d_raw` are valid.
-    let s = unsafe { &*s_raw };
+) -> Result<(), SiftError> {
     if s.n == 0 {
-        return SiftStatus::Ok;
+        return Ok(());
     }
-    // SAFETY: `d_raw` is valid.
-    // SAFETY: `d_raw`, `g_raw`, and `a_raw` are valid.
-    let d = unsafe { &mut *d_raw };
-    // SAFETY: `g_raw` is valid.
-    let g = unsafe { &mut *g_raw.cast::<CSiftAggGroup>() };
-    // SAFETY: `a_raw` is valid.
-    let a = unsafe { &*a_raw.cast::<CSiftAggCall>() };
-    let kind = a.kind;
-    let ar = ptr::from_mut(&mut g.tx).cast::<c_void>();
-    if kind == SAGG_STRING_AGG {
-        let sep = a.sep.cast::<u8>();
-        // SAFETY: appends text slice.
-        unsafe { string_append(ar, d, sep, bytes, s.v1 as usize, s.n, err) }
-    } else {
-        // SAFETY: offers text candidate and adds remaining count.
-        let st = unsafe { tslot_offer(ar, d, kind == SAGG_MIN, bytes, s.v1 as usize, err) };
-        if st.is_ok() {
+    // SAFETY: The source text covers s.v1 bytes, including when stored inline.
+    unsafe {
+        if a.kind == SAGG_STRING_AGG {
+            string_append(ar, d, a.sep.cast(), bytes, s.v1 as usize, s.n)
+        } else {
+            tslot_offer(ar, d, a.kind == SAGG_MIN, bytes, s.v1 as usize)?;
             d.n += s.n - 1;
+            Ok(())
         }
-        st
     }
+}
+
+pub(crate) unsafe fn group_ext_merge_text(
+    g: *mut CSiftAggGroup,
+    a: *const CSiftAggCall,
+    d: *mut CAggAcc,
+    s: *const CAggAcc,
+    bytes: *const core::ffi::c_char,
+) -> Result<(), SiftError> {
+    // SAFETY: The spill decoder supplies the bytes for the current source state.
+    unsafe { merge_text(&mut (*g).tx, &*a, &mut *d, &*s, bytes.cast()) }
 }
 
 /// Merges two extended aggregate states (`sift_rs_group_ext_merge`).
@@ -573,16 +550,28 @@ pub unsafe fn sift_rs_group_ext_merge(
     s_raw: *const CAggAcc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `a_raw` is valid.
-    let kind = unsafe { (*a_raw.cast::<CSiftAggCall>()).kind };
-    // SAFETY: `d_raw` and `s_raw` are valid.
-    let d = unsafe { &mut *d_raw };
-    // SAFETY: `s_raw` is valid.
-    let s = unsafe { &*s_raw };
+    // SAFETY: The caller provides disjoint source and destination states.
+    unsafe {
+        status(
+            group_ext_merge(g_raw.cast(), a_raw.cast(), d_raw, s_raw),
+            err,
+        )
+    }
+}
+
+pub(crate) unsafe fn group_ext_merge(
+    g: *mut CSiftAggGroup,
+    a: *const CSiftAggCall,
+    d: *mut CAggAcc,
+    s: *const CAggAcc,
+) -> Result<(), SiftError> {
+    // SAFETY: The caller provides disjoint source and destination states.
+    let (a, d, s) = unsafe { (&*a, &mut *d, &*s) };
+    let kind = a.kind;
     match kind {
         SAGG_STDDEV_POP | SAGG_STDDEV_SAMP | SAGG_VAR_POP | SAGG_VAR_SAMP => {
             mom_merge(d, s);
-            SiftStatus::Ok
+            Ok(())
         }
         SAGG_BOOL_OR | SAGG_BOOL_AND => {
             if s.n != 0 {
@@ -596,21 +585,20 @@ pub unsafe fn sift_rs_group_ext_merge(
                 };
                 d.n += s.n;
             }
-            SiftStatus::Ok
+            Ok(())
         }
         SAGG_COUNT_ROWS => {
             merge_rows(d, s);
-            SiftStatus::Ok
+            Ok(())
         }
         _ => {
             if s.n == 0 {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             // SAFETY: reads bytes from `s`.
-            let (p, len) = unsafe { tslot_bytes(s) };
-            let _ = len;
+            let (p, _) = unsafe { tslot_bytes(s) };
             // SAFETY: merges text state into `d`.
-            unsafe { sift_rs_group_ext_merge_text(g_raw, a_raw, d_raw, s_raw, p, err) }
+            unsafe { merge_text(&mut (*g).tx, a, d, s, p) }
         }
     }
 }

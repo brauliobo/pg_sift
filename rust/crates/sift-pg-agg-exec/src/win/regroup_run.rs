@@ -5,8 +5,9 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
+use sift_abi::HostMemCtx;
 use sift_abi::pg::NUMERICOID;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_agg_exec::win::regroup::WinRegroup;
 use sift_host::SiftError;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
@@ -16,7 +17,6 @@ use crate::abi::vec::{
 };
 use crate::c_host::sift_host_limit_get;
 use crate::consts::{FLOAT8OID, INT8OID, TEXTOID};
-use crate::guard::host_try;
 use crate::host::sift_genkey_bytes;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
@@ -26,10 +26,9 @@ use crate::win::partsort::{
     SIFT_CELL_STATE_NAN, SIFT_CELL_STATE_NULL, SIFT_CELL_STATE_VALUE,
 };
 use crate::win::regroup::{
-    CRegroupOrdKey, sift_rs_win_rg_drain_to_spill, sift_rs_win_rg_drop, sift_rs_win_rg_ensure_room,
-    sift_rs_win_rg_fits, sift_rs_win_rg_memory_batch, sift_rs_win_rg_new, sift_rs_win_rg_push_row,
-    sift_rs_win_rg_seal_vec, sift_rs_win_rg_sort_rows, sift_rs_win_rg_spill_peers,
-    sift_rs_win_rg_type_ok,
+    CRegroupOrdKey, drain_to_spill, sift_rs_win_rg_drop, sift_rs_win_rg_fits,
+    sift_rs_win_rg_memory_batch, sift_rs_win_rg_new, sift_rs_win_rg_push_row,
+    sift_rs_win_rg_seal_vec, sift_rs_win_rg_spill_peers, sift_rs_win_rg_type_ok,
 };
 
 use crate::abi::par::PG_TC_CMP_PROC_FINFO;
@@ -133,7 +132,7 @@ struct Regroup {
     tmp_cx: *mut HostMemCtx,
     spill_cx: *mut HostMemCtx,
     spec: RegroupSpec,
-    rs: *mut c_void,
+    rs: *mut WinRegroup,
     own: *mut c_void,
     esz: [usize; SIFT_AGG_MAX_COLS],
     typlen: [i16; SIFT_AGG_MAX_COLS],
@@ -271,87 +270,41 @@ unsafe fn genkey_total_bytes(g: *const Regroup) -> u64 {
     }
 }
 
-unsafe extern "C" fn rg_cmp_str_cb(
-    arg: *mut c_void,
-    ord_k: c_int,
-    a: *const u8,
-    alen: u32,
-    b: *const u8,
-    blen: u32,
-    out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: runs inside `run_ffi`.
+unsafe fn ensure_room(g: &Regroup, bytes: u64) -> Result<bool, SiftError> {
+    // SAFETY: Ordering metadata and column types match the live regroup buffer.
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let g = &*arg.cast::<Regroup>();
-            let coll = (*g.spec.ord.add(ord_k as usize)).collid;
-            let r = c_try(|| varstr_cmp(a.cast(), alen as i32, b.cast(), blen as i32, coll))?;
-            *out = if r < 0 { -1 } else { i32::from(r > 0) };
-            Ok(())
-        })
-    }
-}
-
-unsafe extern "C" fn rg_cmp_datum_cb(
-    arg: *mut c_void,
-    ord_k: c_int,
-    a: u64,
-    b: u64,
-    out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: runs inside `run_ffi`.
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let g = &*arg.cast::<Regroup>();
-            let fl = g
-                .ord_cmp
-                .add((ord_k as usize) * FMGR_INFO_SIZE)
-                .cast::<c_void>();
-            let coll = (*g.spec.ord.add(ord_k as usize)).collid;
-            let r = c_try(|| FunctionCall2Coll(fl, coll, a, b))? as i32;
-            *out = if r < 0 { -1 } else { i32::from(r > 0) };
-            Ok(())
-        })
-    }
-}
-
-unsafe extern "C" fn rg_datum_size_cb(
-    arg: *mut c_void,
-    col: c_int,
-    d: u64,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: runs inside `run_ffi`.
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let g = &*arg.cast::<Regroup>();
-            let c = col as usize;
-            *out = if g.typbyval[c] {
-                0
-            } else {
-                let tl = i32::from(g.typlen[c]);
-                c_try(|| datumGetSize(d, false, tl))? as u64
-            };
-            Ok(())
-        })
-    }
-}
-
-unsafe extern "C" fn rg_spill_put_cb(
-    ctx: *mut c_void,
-    tag: u64,
-    states: *const u8,
-    cells: *const *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: runs inside `run_ffi`.
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            c_try(|| sift_win_spill_put(ctx.cast(), tag, states, cells))
-        })
+        let rg = &mut *g.rs;
+        if rg.has_row_room(bytes) {
+            return Ok(true);
+        }
+        rg.keep_best(
+            bytes,
+            |k, a, b| {
+                let coll = (*g.spec.ord.add(k)).collid;
+                let r = c_try(|| {
+                    varstr_cmp(
+                        a.as_ptr().cast(),
+                        a.len() as i32,
+                        b.as_ptr().cast(),
+                        b.len() as i32,
+                        coll,
+                    )
+                })?;
+                Ok(r.signum())
+            },
+            |k, a, b| {
+                let fl = g.ord_cmp.add(k * FMGR_INFO_SIZE).cast();
+                let coll = (*g.spec.ord.add(k)).collid;
+                Ok((c_try(|| FunctionCall2Coll(fl, coll, a, b))? as i32).signum())
+            },
+            |col, datum| {
+                if g.typbyval[col] {
+                    return Ok(0);
+                }
+                let len = i32::from(g.typlen[col]);
+                Ok(c_try(|| datumGetSize(datum, false, len))? as u64)
+            },
+        )
     }
 }
 
@@ -403,8 +356,10 @@ unsafe fn start_spill(g: *mut Regroup) -> Result<(), SiftError> {
         let cx = (*g).cx;
         let max_b = (*g).spec.max_bytes;
         (*g).sp = c_try(|| sift_win_spill_begin(cx, &raw const ps, max_b))?;
-        let sp = (*g).sp.cast::<c_void>();
-        host_try(|eb| sift_rs_win_rg_drain_to_spill((*g).rs, sp, rg_spill_put_cb, eb))?;
+        let sp = (*g).sp;
+        drain_to_spill(&mut *(*g).rs, |tag, states, cells| {
+            sift_win_spill_put(sp, tag, states, cells)
+        })?;
         free_genkeys(g)?;
         if !(*g).data_cx.is_null() {
             c_try(|| MemoryContextReset(((*g).data_cx).cast()))?;
@@ -425,7 +380,7 @@ unsafe fn spill_row(g: *mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(), 
         }
         let sp = (*g).sp;
         let tag = *b.tag.add(r);
-        c_try(|| sift_win_spill_put(sp, tag, state.as_ptr(), cell.as_ptr()))
+        sift_win_spill_put(sp, tag, state.as_ptr(), cell.as_ptr())
     }
 }
 
@@ -434,20 +389,7 @@ unsafe fn append_row(g: *mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(),
     unsafe {
         let gkb = genkey_total_bytes(g);
         if (*g).sp.is_null() {
-            let mut fits = false;
-            host_try(|eb| {
-                sift_rs_win_rg_ensure_room(
-                    (*g).rs,
-                    gkb,
-                    g.cast(),
-                    Some(rg_cmp_str_cb),
-                    Some(rg_cmp_datum_cb),
-                    Some(rg_datum_size_cb),
-                    &raw mut fits,
-                    eb,
-                )
-            })?;
-            if !fits {
+            if !ensure_room(&*g, gkb)? {
                 start_spill(g)?;
             }
         }
@@ -520,7 +462,7 @@ unsafe fn drain_regroup(g: *mut Regroup) -> Result<(), SiftError> {
             let sp = (*g).sp;
             c_try(|| sift_win_spill_sort(sp))?;
         } else {
-            sift_rs_win_rg_sort_rows((*g).rs);
+            (*(*g).rs).sort_by_partition();
         }
     }
     Ok(())
@@ -798,7 +740,7 @@ pub unsafe fn sift_win_regroup_over(
                 max_g,
             );
             let rs_p = (*g).rs;
-            (*g).own = c_try(|| sift_rs_own(cx, rs_p, sift_rs_win_rg_drop))?;
+            (*g).own = c_try(|| sift_rs_own(cx, rs_p.cast(), sift_rs_win_rg_drop))?;
             (*g).src = CSiftAggSource {
                 next: Some(rg_next_cb),
                 skip: None,

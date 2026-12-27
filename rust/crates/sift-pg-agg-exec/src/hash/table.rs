@@ -3,16 +3,19 @@ use crate::abi::vec::CSiftStrView;
 use crate::abi::vec::{
     CSiftAggSlot64, CSiftDistSet, CSiftSaltedHT, SIFT_HT_EXT_ALIGN, SIFT_HT_GROUP_WIDTH,
     SIFT_HT_MAX_LOAD_DEN, SIFT_HT_MAX_LOAD_NUM, SIFT_HT_MIN_SLOTS, SIFT_HT_NO_EXT, align_up,
-    host_alloc_huge, sift_host_current_mcxt, sift_host_mem_release_os, write_err_buf,
+    allocate, sift_host_current_mcxt,
 };
 use crate::c_host::sift_host_free;
+use crate::common::ht_bytes;
+
 use crate::hash::dist::sift_dist_free;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use core::slice;
 use core::sync::atomic::{AtomicBool, Ordering};
-use sift_abi::{SiftErrBuf, SiftStatus};
+
+use sift_host::SiftError;
 use sift_ht::hash::{hash_bytes, hash_salt};
 
 /// Runtime SIMD toggle exported for inline helpers in `src/agg/ht/ht.h`.
@@ -138,13 +141,6 @@ pub extern "C" fn sift_rs_ht_set_simd(use_simd: bool, use_avx2: bool) {
 }
 
 #[inline]
-fn ht_bytes_of(ht: &CSiftSaltedHT) -> u64 {
-    u64::from(ht.capacity) * (size_of::<CSiftAggSlot64>() as u64 + 1)
-        + u64::from(ht.ext_cap) * u64::from(ht.ext_stride)
-        + ht.arena_cap
-}
-
-#[inline]
 fn ht_new_gen(ht: &mut CSiftSaltedHT) {
     ht.gen_id = ht.gen_id.wrapping_add(1);
     if ht.gen_id == 0 {
@@ -196,17 +192,13 @@ unsafe fn ht_free_sets(ht: &mut CSiftSaltedHT) {
     }
 }
 
-unsafe fn ht_alloc(
-    ht: &mut CSiftSaltedHT,
-    capacity: u32,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+unsafe fn ht_alloc(ht: &mut CSiftSaltedHT, capacity: u32) -> Result<(), SiftError> {
     let slots_bytes = (capacity as usize) * size_of::<CSiftAggSlot64>();
     let ctrl_bytes = (capacity as usize) + SIFT_HT_GROUP_WIDTH;
     // SAFETY: allocates 64B-aligned slots and zeroed ctrl in `ht.cxt`.
     unsafe {
-        let slots = host_alloc_huge(ht.cxt, slots_bytes, 64, false, err)?.cast::<CSiftAggSlot64>();
-        let ctrl = match host_alloc_huge(ht.cxt, ctrl_bytes, 16, true, err) {
+        let slots = allocate(ht.cxt, slots_bytes, 64, false)?.cast::<CSiftAggSlot64>();
+        let ctrl = match allocate(ht.cxt, ctrl_bytes, 16, true) {
             Ok(p) => p.cast::<u8>(),
             Err(st) => {
                 sift_host_free(slots.cast());
@@ -248,36 +240,28 @@ fn ht_clamp_cap(min_slots: u32) -> u32 {
 
 #[cold]
 #[inline(never)]
-fn ht_err_limit(err: *mut SiftErrBuf) -> SiftStatus {
-    write_err_buf(
-        err,
-        SiftStatus::ErrLimit,
+fn ht_err_limit() -> SiftError {
+    SiftError::limit(
         "an aggregate has more groups than one group table holds",
-        None,
-        Some("Group by fewer keys, or run the statement with sift.enable_agg = off."),
-    );
-    SiftStatus::ErrLimit
+        "Group by fewer keys, or run the statement with sift.enable_agg = off.",
+    )
 }
 
-fn ht_capacity_for(mut cap: u32, n: u64, err: *mut SiftErrBuf) -> Result<u32, SiftStatus> {
+fn ht_capacity_for(mut cap: u32, n: u64) -> Result<u32, SiftError> {
     while n > (u64::from(cap) * SIFT_HT_MAX_LOAD_NUM) / SIFT_HT_MAX_LOAD_DEN {
         if cap > u32::MAX / 2 {
-            return Err(ht_err_limit(err));
+            return Err(ht_err_limit());
         }
         cap <<= 1;
     }
     Ok(cap)
 }
 
-unsafe fn ht_grow(
-    ht: &mut CSiftSaltedHT,
-    capacity: u32,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+unsafe fn ht_grow(ht: &mut CSiftSaltedHT, capacity: u32) -> Result<(), SiftError> {
     let (old_ctrl, old_slots, old_cap) = (ht.ctrl, ht.slots, ht.capacity);
     // SAFETY: allocates new arrays, rehashes occupied slots, and frees old arrays.
     unsafe {
-        ht_alloc(ht, capacity, err)?;
+        ht_alloc(ht, capacity)?;
         ht_new_gen(ht);
         for i in 0..old_cap as usize {
             if (*old_ctrl.add(i) & 0x80) != 0 {
@@ -294,15 +278,11 @@ unsafe fn ht_grow(
     Ok(())
 }
 
-unsafe fn ext_resize(
-    ht: &mut CSiftSaltedHT,
-    cap: u32,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+unsafe fn ext_resize(ht: &mut CSiftSaltedHT, cap: u32) -> Result<(), SiftError> {
     let bytes = (cap as usize) * (ht.ext_stride as usize);
     // SAFETY: allocates 64B-aligned zeroed slab, copies existing entries, frees old slab.
     unsafe {
-        let slab = host_alloc_huge(ht.cxt, bytes, SIFT_HT_EXT_ALIGN, true, err)?.cast::<u8>();
+        let slab = allocate(ht.cxt, bytes, SIFT_HT_EXT_ALIGN, true)?.cast::<u8>();
         if !ht.ext_slab.is_null() {
             ptr::copy_nonoverlapping(
                 ht.ext_slab,
@@ -317,10 +297,10 @@ unsafe fn ext_resize(
     Ok(())
 }
 
-unsafe fn ht_ext_new(ht: &mut CSiftSaltedHT, err: *mut SiftErrBuf) -> Result<u32, SiftStatus> {
+unsafe fn ht_ext_new(ht: &mut CSiftSaltedHT) -> Result<u32, SiftError> {
     if ht.ext_used == ht.ext_cap {
         if ht.ext_cap > u32::MAX / 2 {
-            return Err(ht_err_limit(err));
+            return Err(ht_err_limit());
         }
         let next = if ht.ext_cap != 0 {
             ht.ext_cap << 1
@@ -328,7 +308,7 @@ unsafe fn ht_ext_new(ht: &mut CSiftSaltedHT, err: *mut SiftErrBuf) -> Result<u32
             SIFT_HT_MIN_SLOTS
         };
         // SAFETY: resizes extended state slab.
-        unsafe { ext_resize(ht, next, err) }?;
+        unsafe { ext_resize(ht, next) }?;
     }
     let idx = ht.ext_used;
     // SAFETY: zeroes the new state block.
@@ -349,8 +329,7 @@ unsafe fn ht_arena_put(
     len: u32,
     tail: *const u8,
     tail_len: u32,
-    err: *mut SiftErrBuf,
-) -> Result<*mut WideKeyHdr, SiftStatus> {
+) -> Result<*mut WideKeyHdr, SiftError> {
     let total = (len as usize) + (tail_len as usize);
     let need = align_up(WIDE_KEY_BYTES_OFF + total, 8);
     let mut chunk = ht.arena.cast::<HtChunkHdr>();
@@ -364,7 +343,7 @@ unsafe fn ht_arena_put(
             };
             let cap = need.max(def_cap);
             let alloc_sz = size_of::<HtChunkHdr>() + cap;
-            let new_chunk = host_alloc_huge(ht.cxt, alloc_sz, 8, false, err)?.cast::<HtChunkHdr>();
+            let new_chunk = allocate(ht.cxt, alloc_sz, 8, false)?.cast::<HtChunkHdr>();
             *new_chunk = HtChunkHdr {
                 next: chunk,
                 cap,
@@ -393,7 +372,7 @@ unsafe fn ht_arena_put(
 }
 
 #[derive(Copy, Clone)]
-enum InsertKey {
+pub(crate) enum InsertKey {
     Inline([u64; 2]),
     Wide(*const u8, u32, *const u8, u32, u64),
 }
@@ -438,16 +417,15 @@ unsafe fn ht_insert_miss(
     k: InsertKey,
     grow_on_miss: bool,
     lock_at: u32,
-    err: *mut SiftErrBuf,
-) -> Result<*mut CSiftAggSlot64, SiftStatus> {
+) -> Result<*mut CSiftAggSlot64, SiftError> {
     if lock_at != 0 && ht.count >= lock_at {
         return Ok(ptr::null_mut());
     }
     // SAFETY: grows table if needed, allocates key/ext state, and writes the new slot.
     unsafe {
         let dst_at = if grow_on_miss && ht.count >= ht.grow_at {
-            let cap = ht_capacity_for(ht.capacity, u64::from(ht.count) + 1, err)?;
-            ht_grow(ht, cap, err)?;
+            let cap = ht_capacity_for(ht.capacity, u64::from(ht.count) + 1)?;
+            ht_grow(ht, cap)?;
             ht_find_empty(ht, hash)
         } else {
             at
@@ -455,7 +433,7 @@ unsafe fn ht_insert_miss(
         let key = match k {
             InsertKey::Inline(inl) => inl,
             InsertKey::Wide(bytes, len, tail, tail_len, nulls) => [
-                ht_arena_put(ht, bytes, len, tail, tail_len, err)? as usize as u64,
+                ht_arena_put(ht, bytes, len, tail, tail_len)? as usize as u64,
                 nulls,
             ],
         };
@@ -466,7 +444,7 @@ unsafe fn ht_insert_miss(
             ht.ext_used += 1;
             idx
         } else {
-            ht_ext_new(ht, err)?
+            ht_ext_new(ht)?
         };
         let s = ht.slots.add(dst_at as usize);
         *s = CSiftAggSlot64 {
@@ -490,20 +468,8 @@ unsafe fn ht_upsert_inline_slow(
     key: *const [u64; 2],
     found: *mut bool,
     out: *mut *mut CSiftAggSlot64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: caller forwards validated C-ABI pointers.
-    unsafe {
-        ht_probe_insert(
-            &mut *ht,
-            hash,
-            InsertKey::Inline(*key),
-            false,
-            found,
-            out,
-            err,
-        )
-    }
+) -> Result<(), SiftError> {
+    unsafe { ht_probe_insert(&mut *ht, hash, InsertKey::Inline(*key), false, found, out) }
 }
 
 #[cold]
@@ -515,12 +481,11 @@ unsafe fn ht_upsert_lenpfx_slow(
     len: u32,
     found: *mut bool,
     out: *mut *mut CSiftAggSlot64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let len_bytes = len.to_ne_bytes();
     let k = InsertKey::Wide(len_bytes.as_ptr(), 4, p.cast::<u8>(), len, 0);
     // SAFETY: caller forwards validated C-ABI pointers.
-    unsafe { ht_probe_insert(&mut *ht, hash, k, true, found, out, err) }
+    unsafe { ht_probe_insert(&mut *ht, hash, k, true, found, out) }
 }
 
 /// First-group SSE2 match mask on `x86_64` using 64-bit broadcast multiply.
@@ -539,25 +504,18 @@ unsafe fn sse2_first_group_mask(ctrl: *const u8, pos: u32, hash: u64) -> u32 {
 }
 
 #[inline(always)]
-unsafe fn ht_probe_insert(
+pub(crate) unsafe fn ht_probe_insert(
     ht: &mut CSiftSaltedHT,
     hash: u64,
     k: InsertKey,
     lazy: bool,
     found: *mut bool,
     out: *mut *mut CSiftAggSlot64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: handles eager grow, long keys (> 32B), and scalar/non-x86_64 probing.
+) -> Result<(), SiftError> {
+    // SAFETY: handles eager grow, long keys and scalar probing on valid table storage.
     unsafe {
         if !lazy && ht.count >= ht.grow_at {
-            let cap = match ht_capacity_for(ht.capacity, u64::from(ht.count) + 1, err) {
-                Ok(c) => c,
-                Err(st) => return st,
-            };
-            if let Err(st) = ht_grow(ht, cap, err) {
-                return st;
-            }
+            reserve(ht, 1)?;
         }
         let (salt, mask, ctrl, slots) = (hash_salt(hash), ht.mask, ht.ctrl, ht.slots);
         let (mut pos, mut step) = ((hash as u32) & mask, SIFT_HT_GROUP_WIDTH as u32);
@@ -590,7 +548,7 @@ unsafe fn ht_probe_insert(
                 if hit {
                     *found = true;
                     *out = s;
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
             }
             let e = match16_fast(ctrl.add(pos as usize), 0);
@@ -601,28 +559,19 @@ unsafe fn ht_probe_insert(
             step += SIFT_HT_GROUP_WIDTH as u32;
         };
         let lock_at = if lazy { ht.lock_at } else { 0 };
-        match ht_insert_miss(ht, at, hash, k, lazy, lock_at, err) {
-            Ok(slot) => {
-                *found = false;
-                *out = slot;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
+        *out = ht_insert_miss(ht, at, hash, k, lazy, lock_at)?;
+        *found = false;
+        Ok(())
     }
 }
 
-/// Initializes a `SiftSaltedHT` (`sift_ht_init_ex`).
-/// # Safety
-/// `ht`, `err` valid.
-pub unsafe extern "C" fn sift_rs_ht_init_ex(
+pub(crate) unsafe fn init(
     ht: *mut CSiftSaltedHT,
     min_slots: u32,
     wide_key: bool,
     ext_stride: u32,
     ext_dist_off: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let cap = ht_clamp_cap(min_slots);
     // SAFETY: queries `CurrentMemoryContext`, zeroes and initializes `ht`.
     unsafe {
@@ -631,7 +580,7 @@ pub unsafe extern "C" fn sift_rs_ht_init_ex(
         let t = &mut *ht;
         (t.gen_id, t.cxt, t.key_is_wide, t.ext_dist_off) = (1, cxt, wide_key, ext_dist_off);
         t.ext_stride = align_up(ext_stride as usize, 16) as u32;
-        ht_alloc(t, cap, err).err().unwrap_or(SiftStatus::Ok)
+        ht_alloc(t, cap)
     }
 }
 
@@ -646,7 +595,7 @@ pub unsafe extern "C" fn sift_ht_destroy(ht: *mut CSiftSaltedHT) {
     // SAFETY: `ht` is valid; frees distinct sets, slots, ctrl, ext_slab, and arena.
     unsafe {
         let t = &mut *ht;
-        let bytes = ht_bytes_of(t);
+        let bytes = ht_bytes(t);
         ht_free_sets(t);
         sift_host_free(t.ctrl.cast());
         sift_host_free(t.slots.cast());
@@ -655,7 +604,7 @@ pub unsafe extern "C" fn sift_ht_destroy(ht: *mut CSiftSaltedHT) {
         }
         ht_arena_clear(t);
         ptr::write_bytes(ht, 0, 1);
-        sift_host_mem_release_os(bytes);
+        crate::host::sift_mem_release_os(bytes as usize);
     }
 }
 
@@ -674,73 +623,43 @@ pub unsafe extern "C" fn sift_ht_clear(ht: *mut CSiftSaltedHT) {
     }
 }
 
-/// Shrinks a cleared `SiftSaltedHT` down to `min_slots`.
-/// # Safety
-/// `ht`, `err` valid; `count == 0`.
-pub unsafe extern "C" fn sift_rs_ht_shrink_to(
-    ht: *mut CSiftSaltedHT,
-    min_slots: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn shrink_to(t: &mut CSiftSaltedHT, min_slots: u32) -> Result<(), SiftError> {
     let cap = ht_clamp_cap(min_slots);
     // SAFETY: `ht` is valid; frees ext slab, arena, and shrinks ctrl/slots if oversized.
     unsafe {
-        let t = &mut *ht;
         if !t.ext_slab.is_null() {
             sift_host_free(t.ext_slab.cast());
         }
         ht_arena_clear(t);
         (t.ext_slab, t.ext_cap) = (ptr::null_mut(), 0);
         if t.capacity <= cap {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         sift_host_free(t.ctrl.cast());
         sift_host_free(t.slots.cast());
-        ht_alloc(t, cap, err).err().unwrap_or(SiftStatus::Ok)
+        ht_alloc(t, cap)
     }
 }
 
-/// Reserves room for `n` more groups.
-/// # Safety
-/// `ht`, `err` valid.
-pub unsafe extern "C" fn sift_rs_ht_reserve(
-    ht: *mut CSiftSaltedHT,
-    n: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `ht` is valid; grows table if required capacity exceeds current capacity.
-    unsafe {
-        let t = &mut *ht;
-        match ht_capacity_for(t.capacity, u64::from(t.count) + u64::from(n), err) {
-            Ok(cap) if cap != t.capacity => ht_grow(t, cap, err).err().unwrap_or(SiftStatus::Ok),
-            Ok(_) => SiftStatus::Ok,
-            Err(st) => st,
-        }
+pub(crate) unsafe fn reserve(t: &mut CSiftSaltedHT, n: u32) -> Result<(), SiftError> {
+    let cap = ht_capacity_for(t.capacity, u64::from(t.count) + u64::from(n))?;
+    if cap != t.capacity {
+        unsafe { ht_grow(t, cap)? };
     }
+    Ok(())
 }
 
-/// Reserves room for a batch of up to `n` groups respecting `lock_at`.
-/// # Safety
-/// `ht`, `err` valid.
-pub unsafe extern "C" fn sift_rs_ht_reserve_batch(
-    ht: *mut CSiftSaltedHT,
-    mut n: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `ht` is valid; delegates to `sift_rs_ht_reserve`.
-    unsafe {
-        let t = &*ht;
-        if t.lock_at != 0 {
-            n = n.min(t.lock_at.saturating_sub(t.count));
-        }
-        sift_rs_ht_reserve(ht, n, err)
+pub(crate) unsafe fn reserve_batch(t: &mut CSiftSaltedHT, mut n: u32) -> Result<(), SiftError> {
+    if t.lock_at != 0 {
+        n = n.min(t.lock_at.saturating_sub(t.count));
     }
+    unsafe { reserve(t, n) }
 }
 
-/// First-group SSE2 hit probe on `x86_64`; returns `SiftStatus::Ok` on hit.
+/// Probe the first SSE2 group before entering the cold insertion path.
 #[cfg(target_arch = "x86_64")]
 macro_rules! sse2_first_group_hit {
-    ($t:expr, $hash:expr, $found:expr, $out:expr, |$s:ident| $eq:expr) => {{
+    ($t:expr, $hash:expr, $found:expr, $out:expr, $hit:expr, |$s:ident| $eq:expr) => {{
         let mask = $t.mask;
         let pos = ($hash as u32) & mask;
         let mut m = sse2_first_group_mask($t.ctrl, pos, $hash);
@@ -752,71 +671,63 @@ macro_rules! sse2_first_group_hit {
             if (*$s).hash64 == $hash && $eq {
                 *$found = true;
                 *$out = $s;
-                return SiftStatus::Ok;
+                return $hit;
             }
         }
     }};
 }
 
-/// Upserts an inline 16-byte key.
-/// # Safety
-/// pointers valid.
-pub unsafe extern "C" fn sift_rs_ht_upsert(
+#[inline]
+pub(crate) unsafe fn upsert_inline(
     ht: *mut CSiftSaltedHT,
     hash: u64,
     key: *const [u64; 2],
     found: *mut bool,
     out: *mut *mut CSiftAggSlot64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `ht`, `key`, `found`, `out`, and `err` are valid caller pointers.
+) -> Result<(), SiftError> {
+    // SAFETY: `ht`, `key`, `found`, `out`, and the table are valid caller pointers.
     unsafe {
         #[cfg(target_arch = "x86_64")]
         if (*ht).count < (*ht).grow_at && sift_ht_use_simd.load(Ordering::Relaxed) {
             let key_v = *key;
-            sse2_first_group_hit!(&*ht, hash, found, out, |s| (*s).key == key_v);
+            sse2_first_group_hit!(&*ht, hash, found, out, Ok(()), |s| (*s).key == key_v);
         }
-        ht_upsert_inline_slow(ht, hash, key, found, out, err)
+        ht_upsert_inline_slow(ht, hash, key, found, out)
     }
 }
 
-/// Upserts a wide key (eager or lazy-grow).
-/// # Safety
-/// pointers valid.
-pub unsafe extern "C" fn sift_rs_ht_upsert_wide(
+pub(crate) unsafe fn upsert_wide(
     ht: *mut CSiftSaltedHT,
     hash: u64,
-    key: *const c_void,
+    key: *const u8,
     len: u32,
     nulls: u64,
     lazy: bool,
     found: *mut bool,
     out: *mut *mut CSiftAggSlot64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let k = InsertKey::Wide(key.cast::<u8>(), len, ptr::null(), 0, nulls);
+) -> Result<(), SiftError> {
+    let k = InsertKey::Wide(key, len, ptr::null(), 0, nulls);
     // SAFETY: caller forwards valid table, key and output pointers.
-    unsafe { ht_probe_insert(&mut *ht, hash, k, lazy, found, out, err) }
+    unsafe { ht_probe_insert(&mut *ht, hash, k, lazy, found, out) }
 }
 
 /// Upserts a length-prefixed string key lazily.
 /// # Safety
 /// pointers valid.
-pub unsafe extern "C" fn sift_rs_ht_upsert_lenpfx_lazy(
+pub(crate) unsafe fn upsert_lenpfx_lazy(
     ht: *mut CSiftSaltedHT,
     hash: u64,
     p: *const c_void,
     len: u32,
     found: *mut bool,
     out: *mut *mut CSiftAggSlot64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: `ht`, `p`, `found`, `out`, and `err` are valid caller pointers.
     unsafe {
         #[cfg(target_arch = "x86_64")]
         if len <= 32 && sift_ht_use_simd.load(Ordering::Relaxed) {
             let pp = p.cast::<u8>();
-            sse2_first_group_hit!(&*ht, hash, found, out, |s| {
+            sse2_first_group_hit!(&*ht, hash, found, out, Ok(()), |s| {
                 if (*s).key[1] != 0 {
                     false
                 } else {
@@ -828,34 +739,20 @@ pub unsafe extern "C" fn sift_rs_ht_upsert_lenpfx_lazy(
                 }
             });
         }
-        ht_upsert_lenpfx_slow(ht, hash, p, len, found, out, err)
+        ht_upsert_lenpfx_slow(ht, hash, p, len, found, out)
     }
 }
 
-/// Upserts a `SiftStrView` into a text-keyed `SiftSaltedHT`.
-/// # Safety
-/// pointers valid.
-pub unsafe extern "C" fn sift_rs_ht_upsert_str(
-    ht: *mut CSiftSaltedHT,
-    v: *const CSiftStrView,
+pub(crate) unsafe fn upsert_str(
+    t: &mut CSiftSaltedHT,
+    v: &CSiftStrView,
     found: *mut bool,
     out: *mut *mut CSiftAggSlot64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `v` is valid; delegates to eager wide upsert.
+) -> Result<(), SiftError> {
     unsafe {
-        let b = (*v).as_bytes();
-        sift_rs_ht_upsert_wide(
-            ht,
-            hash_bytes(b),
-            b.as_ptr().cast(),
-            b.len() as u32,
-            0,
-            false,
-            found,
-            out,
-            err,
-        )
+        let bytes = v.as_bytes();
+        let key = InsertKey::Wide(bytes.as_ptr(), v.len, ptr::null(), 0, 0);
+        ht_probe_insert(t, hash_bytes(bytes), key, false, found, out)
     }
 }
 
@@ -901,26 +798,15 @@ pub unsafe extern "C" fn sift_ht_find(
     unsafe { probe_inline_slot(&*ht, hash, *key).0 }
 }
 
-/// Upserts a batch of `n` inline keys.
-/// # Safety
-/// all pointers valid for `n` elements.
-pub unsafe extern "C" fn sift_rs_ht_upsert_batch(
-    ht: *mut CSiftSaltedHT,
+pub(crate) unsafe fn upsert_batch(
+    t: &mut CSiftSaltedHT,
     hashes: *const u64,
     keys: *const [u64; 2],
     n: u32,
     out: *mut *mut CSiftAggSlot64,
-    created: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `ht`, `hashes`, `keys`, `out`, `created`, and `err` are valid pointers.
+) -> Result<(), SiftError> {
     unsafe {
-        let t = &mut *ht;
-        let before = t.count;
-        let st = sift_rs_ht_reserve_batch(ht, n, err);
-        if !st.is_ok() {
-            return st;
-        }
+        reserve_batch(t, n)?;
         let (lock_at, n_us) = (t.lock_at, n as usize);
         for i in 0..n_us {
             #[cfg(target_arch = "x86_64")]
@@ -938,13 +824,9 @@ pub unsafe extern "C" fn sift_rs_ht_upsert_batch(
             *out.add(i) = if !hit.is_null() {
                 hit
             } else {
-                match ht_insert_miss(t, at, h, InsertKey::Inline(key_v), false, lock_at, err) {
-                    Ok(s) => s,
-                    Err(e) => return e,
-                }
+                ht_insert_miss(t, at, h, InsertKey::Inline(key_v), false, lock_at)?
             };
         }
-        *created = t.count - before;
-        SiftStatus::Ok
+        Ok(())
     }
 }

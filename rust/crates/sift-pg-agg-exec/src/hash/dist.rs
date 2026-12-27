@@ -1,25 +1,19 @@
-//! Live C-ABI exports for `src/agg/ht/dist.h`, replacing `src/agg/ht/dist.c`.
-//!
-//! Backed by `sift_ht::hash::{hash1, hash_bytes}` and PG MemoryContext huge allocations
-//! via `sift_host_alloc_huge` / `sift_host_realloc_huge` (zero `siglongjmp` through Rust).
+//! Distinct sets backed by PostgreSQL memory contexts.
 
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use core::slice;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_group::keytab_ops::{
     dist_cells_insert_u64, dist_cells_next_u64, dist_cells_next_wide,
 };
-use sift_ht::hash::{hash_bytes, hash1};
+use sift_ht::hash::hash1;
 
-use crate::abi::vec::write_err_buf;
 use crate::c_host::sift_host_free;
 
-use crate::abi::vec::{
-    CSiftDistSet, align_up, host_alloc_huge, host_realloc_huge, sift_host_current_mcxt,
-};
+use sift_host::SiftError;
+
+use crate::abi::vec::{CSiftDistSet, align_up, allocate, resize};
 
 const DIST_MIN_CELLS: u32 = 16;
 const DIST_MIN_ARENA: u64 = 128;
@@ -71,15 +65,11 @@ unsafe fn home_of(s: &CSiftDistSet, cell_value: u64, mask: u32) -> u32 {
     (h as u32) & mask
 }
 
-unsafe fn dist_resize(
-    s: &mut CSiftDistSet,
-    cap: u32,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+unsafe fn dist_resize(s: &mut CSiftDistSet, cap: u32) -> Result<(), SiftError> {
     let mask = cap - 1;
     let bytes = (cap as usize) * size_of::<u64>();
     // SAFETY: `s.cxt` is a valid PG `MemoryContext`.
-    let new_cells = unsafe { host_alloc_huge(s.cxt, bytes, 8, true, err) }?.cast::<u64>();
+    let new_cells = unsafe { allocate(s.cxt, bytes, 8, true) }?.cast::<u64>();
     // SAFETY: `new_cells` has `cap` zeroed `u64`s.
     let dst = unsafe { slice::from_raw_parts_mut(new_cells, cap as usize) };
     // SAFETY: `s.cells` has `s.cap` readable `u64`s.
@@ -102,35 +92,27 @@ unsafe fn dist_resize(
     Ok(())
 }
 
-unsafe fn dist_grow(s: &mut CSiftDistSet, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+unsafe fn dist_grow(s: &mut CSiftDistSet) -> Result<(), SiftError> {
     if s.cap > u32::MAX / 2 {
-        write_err_buf(
-            err,
-            SiftStatus::ErrLimit,
+        return Err(SiftError::limit(
             "a group of an aggregate has more distinct values than one set holds",
-            None,
-            Some("Run the statement with sift.enable_agg = off."),
-        );
-        return Err(SiftStatus::ErrLimit);
+            "Run the statement with sift.enable_agg = off.",
+        ));
     }
     // SAFETY: `s` is valid and `s.cap << 1` does not overflow.
-    unsafe { dist_resize(s, s.cap << 1, err) }
+    unsafe { dist_resize(s, s.cap << 1) }
 }
 
 #[inline]
-unsafe fn dist_reserve(s: &mut CSiftDistSet, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+unsafe fn dist_reserve(s: &mut CSiftDistSet) -> Result<(), SiftError> {
     if (u64::from(s.used) + 1) * 4 > u64::from(s.cap) * 3 {
         // SAFETY: `s` is valid.
-        unsafe { dist_grow(s, err) }?;
+        unsafe { dist_grow(s) }?;
     }
     Ok(())
 }
 
-unsafe fn arena_room(
-    s: &mut CSiftDistSet,
-    size: u64,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+unsafe fn arena_room(s: &mut CSiftDistSet, size: u64) -> Result<(), SiftError> {
     if s.nchunk > 0 && s.arena_used + size <= s.arena_cap {
         return Ok(());
     }
@@ -144,7 +126,7 @@ unsafe fn arena_room(
         // SAFETY: `s.chunk[last]` is a valid huge allocation.
         let old_p = unsafe { *s.chunk.add(last) };
         // SAFETY: reallocates last chunk with `MCXT_ALLOC_HUGE`.
-        let new_p = unsafe { host_realloc_huge(old_p.cast(), cap as usize, err) }?.cast::<u8>();
+        let new_p = unsafe { resize(old_p.cast(), cap as usize) }?.cast::<u8>();
         // SAFETY: `last < s.nchunk`.
         unsafe { *s.chunk.add(last) = new_p };
         s.arena_bytes += cap - s.arena_cap;
@@ -157,17 +139,17 @@ unsafe fn arena_room(
         let new_bytes = (new_cap as usize) * size_of::<*mut u8>();
         let new_arr = if s.chunk.is_null() {
             // SAFETY: allocates chunk pointer array in `s.cxt`.
-            unsafe { host_alloc_huge(s.cxt, new_bytes, 8, false, err) }?
+            unsafe { allocate(s.cxt, new_bytes, 8, false) }?
         } else {
             // SAFETY: reallocates chunk pointer array.
-            unsafe { host_realloc_huge(s.chunk.cast(), new_bytes, err) }?
+            unsafe { resize(s.chunk.cast(), new_bytes) }?
         }
         .cast::<*mut u8>();
         s.chunk = new_arr;
         s.chunk_cap = new_cap;
     }
     // SAFETY: allocates new arena chunk in `s.cxt`.
-    let chunk_p = unsafe { host_alloc_huge(s.cxt, cap as usize, 8, false, err) }?.cast::<u8>();
+    let chunk_p = unsafe { allocate(s.cxt, cap as usize, 8, false) }?.cast::<u8>();
     // SAFETY: `s.nchunk < s.chunk_cap`.
     unsafe { *s.chunk.add(s.nchunk as usize) = chunk_p };
     s.nchunk += 1;
@@ -177,16 +159,11 @@ unsafe fn arena_room(
     Ok(())
 }
 
-unsafe fn arena_put(
-    s: &mut CSiftDistSet,
-    hash: u64,
-    bytes: &[u8],
-    err: *mut SiftErrBuf,
-) -> Result<u64, SiftStatus> {
+unsafe fn arena_put(s: &mut CSiftDistSet, hash: u64, bytes: &[u8]) -> Result<u64, SiftError> {
     let hdr_sz = size_of::<DistEntryHdr>();
     let size = align_up(hdr_sz + bytes.len(), 8) as u64;
     // SAFETY: ensures arena space for `size` bytes.
-    unsafe { arena_room(s, size, err) }?;
+    unsafe { arena_room(s, size) }?;
     let chunk_idx = (s.nchunk - 1) as u64;
     let at = (chunk_idx << DIST_CHUNK_BITS) + s.arena_used;
     // SAFETY: `chunk_idx < s.nchunk` and `s.arena_used + size <= s.arena_cap`.
@@ -211,39 +188,18 @@ unsafe fn arena_put(
     Ok(at)
 }
 
-/// Allocates a new `SiftDistSet` in `CurrentMemoryContext`.
-///
-/// # Safety
-/// `out` and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_dist_new(
-    out: *mut *mut CSiftDistSet,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: queries `CurrentMemoryContext`.
-    let cxt = unsafe { sift_host_current_mcxt() };
-    // SAFETY: allocates zeroed `CSiftDistSet`.
-    let s_ptr = match unsafe { host_alloc_huge(cxt, size_of::<CSiftDistSet>(), 8, true, err) } {
-        Ok(p) => p.cast::<CSiftDistSet>(),
-        Err(st) => return st,
-    };
-    let cells_bytes = (DIST_MIN_CELLS as usize) * size_of::<u64>();
-    // SAFETY: allocates zeroed initial cells array.
-    let cells = match unsafe { host_alloc_huge(cxt, cells_bytes, 8, true, err) } {
-        Ok(p) => p.cast::<u64>(),
-        Err(st) => {
-            // SAFETY: frees partially initialized set.
-            unsafe { sift_host_free(s_ptr.cast()) };
-            return st;
-        }
-    };
-    // SAFETY: `s_ptr` is newly allocated and valid.
+pub(crate) unsafe fn new_set(
+    cxt: *mut sift_abi::HostMemCtx,
+) -> Result<*mut CSiftDistSet, SiftError> {
     unsafe {
-        (*s_ptr).cxt = cxt;
-        (*s_ptr).cap = DIST_MIN_CELLS;
-        (*s_ptr).cells = cells;
-        *out = s_ptr;
+        let set = allocate(cxt, size_of::<CSiftDistSet>(), 8, true)?.cast::<CSiftDistSet>();
+        let bytes = DIST_MIN_CELLS as usize * size_of::<u64>();
+        let cells = allocate(cxt, bytes, 8, true).inspect_err(|_| sift_host_free(set.cast()))?;
+        (*set).cxt = cxt;
+        (*set).cap = DIST_MIN_CELLS;
+        (*set).cells = cells.cast();
+        Ok(set)
     }
-    SiftStatus::Ok
 }
 
 /// Frees a `SiftDistSet` (`sift_dist_free`).
@@ -286,66 +242,27 @@ pub unsafe extern "C" fn sift_dist_bytes(s: *const CSiftDistSet) -> u64 {
         + set.arena_bytes
 }
 
-/// Adds a `u64` value to `SiftDistSet`.
-///
-/// # Safety
-/// `s`, `added`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_dist_add(
-    s: *mut CSiftDistSet,
-    v: u64,
-    added: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `s` is a valid `CSiftDistSet`.
-    let set = unsafe { &mut *s };
+pub(crate) unsafe fn add(set: &mut CSiftDistSet, v: u64) -> Result<bool, SiftError> {
     if v == 0 {
-        let fresh = !set.has_zero;
-        set.has_zero = true;
-        // SAFETY: `added` is writable.
-        unsafe { *added = fresh };
-        return SiftStatus::Ok;
+        return Ok(!core::mem::replace(&mut set.has_zero, true));
     }
-    // SAFETY: ensures load factor headroom and probes `set.cells`.
-    let inserted = unsafe {
-        if let Err(st) = dist_reserve(set, err) {
-            return st;
-        }
+    // SAFETY: the reserved cell array covers the full hash table.
+    unsafe {
+        dist_reserve(set)?;
         let cells = slice::from_raw_parts_mut(set.cells, set.cap as usize);
-        dist_cells_insert_u64(cells, v)
-    };
-    if inserted {
-        set.used += 1;
+        let inserted = dist_cells_insert_u64(cells, v);
+        set.used += u32::from(inserted);
+        Ok(inserted)
     }
-    // SAFETY: `added` is writable.
-    unsafe { *added = inserted };
-    SiftStatus::Ok
 }
 
-/// Adds a pre-hashed byte slice to `SiftDistSet`.
-///
-/// # Safety
-/// `s`, `bytes` (when `len > 0`), `added`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_dist_add_hashed(
-    s: *mut CSiftDistSet,
+pub(super) unsafe fn add_hashed(
+    set: &mut CSiftDistSet,
     hash: u64,
-    bytes: *const c_void,
-    len: u32,
-    added: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `s` is a valid `CSiftDistSet`.
-    let set = unsafe { &mut *s };
+    bytes: &[u8],
+) -> Result<bool, SiftError> {
     set.wide = true;
-    // SAFETY: ensures load factor headroom.
-    if let Err(st) = unsafe { dist_reserve(set, err) } {
-        return st;
-    }
-    let slice_b = if len == 0 || bytes.is_null() {
-        &[]
-    } else {
-        // SAFETY: `bytes` has `len` readable bytes.
-        unsafe { slice::from_raw_parts(bytes.cast::<u8>(), len as usize) }
-    };
+    unsafe { dist_reserve(set)? };
     let mask = set.cap - 1;
     let mut i = (hash as u32) & mask;
     loop {
@@ -357,46 +274,15 @@ pub unsafe extern "C" fn sift_rs_dist_add_hashed(
         // SAFETY: `cell` is an occupied wide entry.
         let hdr = unsafe { entry_hdr_at(set, cell) };
         // SAFETY: `hdr` and its payload bytes are valid.
-        if unsafe { (*hdr).hash == hash && (*hdr).len == len && entry_bytes_at(hdr) == slice_b } {
-            // SAFETY: `added` is writable.
-            unsafe { *added = false };
-            return SiftStatus::Ok;
+        if unsafe { (*hdr).hash == hash && entry_bytes_at(hdr) == bytes } {
+            return Ok(false);
         }
         i = (i + 1) & mask;
     }
-    // SAFETY: appends entry to wide arena.
-    let at = match unsafe { arena_put(set, hash, slice_b, err) } {
-        Ok(pos) => pos,
-        Err(st) => return st,
-    };
-    // SAFETY: `i < set.cap`.
+    let at = unsafe { arena_put(set, hash, bytes)? };
     unsafe { *set.cells.add(i as usize) = at + 1 };
     set.used += 1;
-    // SAFETY: `added` is writable.
-    unsafe { *added = true };
-    SiftStatus::Ok
-}
-
-/// Adds a byte slice to `SiftDistSet`, hashing it with `sift_ht::hash::hash_bytes`.
-///
-/// # Safety
-/// `s`, `bytes` (when `len > 0`), `added`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_dist_add_bytes(
-    s: *mut CSiftDistSet,
-    bytes: *const c_void,
-    len: u32,
-    added: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let slice_b = if len == 0 || bytes.is_null() {
-        &[]
-    } else {
-        // SAFETY: `bytes` has `len` readable bytes.
-        unsafe { slice::from_raw_parts(bytes.cast::<u8>(), len as usize) }
-    };
-    let h = hash_bytes(slice_b);
-    // SAFETY: delegates to `sift_rs_dist_add_hashed`.
-    unsafe { sift_rs_dist_add_hashed(s, h, bytes, len, added, err) }
+    Ok(true)
 }
 
 /// Returns total distinct count (`sift_dist_count`).
@@ -455,65 +341,4 @@ pub unsafe extern "C" fn sift_dist_next_bytes(
         *len = (*hdr).len;
         true
     }
-}
-
-/// Merges `src` into `dst`.
-///
-/// # Safety
-/// `dst`, `src`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_dist_merge(
-    dst: *mut CSiftDistSet,
-    src: *const CSiftDistSet,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `dst` is a valid `CSiftDistSet`.
-    let d = unsafe { &mut *dst };
-    // SAFETY: `src` is a valid `CSiftDistSet`.
-    let s = unsafe { &*src };
-    let want = (u64::from(d.used) + u64::from(s.used)) * 4 / 3 + 1;
-    if want > u64::from(d.cap) && want <= u64::from(u32::MAX / 2) {
-        let next_p2 = (want as u32).next_power_of_two();
-        // SAFETY: resizes `dst` before bulk insert.
-        if let Err(st) = unsafe { dist_resize(d, next_p2, err) } {
-            return st;
-        }
-    }
-    let mut added = false;
-    if s.wide {
-        // SAFETY: `s.cells` has `s.cap` elements.
-        let cells = unsafe { slice::from_raw_parts(s.cells, s.cap as usize) };
-        for &cv in cells {
-            if cv == 0 {
-                continue;
-            }
-            // SAFETY: `cv` is a valid wide entry cell in `s`.
-            let hdr = unsafe { entry_hdr_at(s, cv) };
-            // SAFETY: reads entry hash/len/payload and inserts into `dst`.
-            let st = unsafe {
-                sift_rs_dist_add_hashed(
-                    dst,
-                    (*hdr).hash,
-                    hdr.cast::<u8>().add(size_of::<DistEntryHdr>()).cast(),
-                    (*hdr).len,
-                    &mut added,
-                    err,
-                )
-            };
-            if !st.is_ok() {
-                return st;
-            }
-        }
-    } else {
-        let mut pos = 0u32;
-        let mut v = 0u64;
-        // SAFETY: iterates all u64 values in `s`.
-        while unsafe { sift_dist_next(src, &mut pos, &mut v) } {
-            // SAFETY: inserts `v` into `dst`.
-            let st = unsafe { sift_rs_dist_add(dst, v, &mut added, err) };
-            if !st.is_ok() {
-                return st;
-            }
-        }
-    }
-    SiftStatus::Ok
 }

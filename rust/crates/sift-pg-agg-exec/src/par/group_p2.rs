@@ -19,12 +19,11 @@ use crate::par::tseries::CSiftErr;
 
 use crate::abi::agg::CSiftParArenas;
 use crate::par::group::{
-    ARENAS_ELEM_SIZE, ARENAS_OFF_STATE, ARENAS_OFF_W, ARENAS_OFF_WORK, CSiftParGroup,
-    CSiftParGroupHooks, FOLD_CHUNK, GroupWalk, GroupWorker, PG_CACHE_LINE_SIZE, SIFT_ARENA_ALIGN,
-    SIFT_ERR_INVALID_PARAM, SIFT_ERR_UNSUPPORTED, SIFT_PAR_GROUP_MAX_KEYS, SIFT_RADIX_PARTS,
-    SiftTopEnt, TAB_FIRST, deliver_table, ent_better, ent_store, fail_mem, group_phase1,
-    group_prepare, group_seal, minmax_mask, tab_open, table_each, top_ent_bytes, top_ent_key,
-    words_hash,
+    CSiftParGroup, CSiftParGroupHooks, FOLD_CHUNK, GroupWalk, GroupWorker, PG_CACHE_LINE_SIZE,
+    SIFT_ARENA_ALIGN, SIFT_ERR_INVALID_PARAM, SIFT_ERR_UNSUPPORTED, SIFT_PAR_GROUP_MAX_KEYS,
+    SIFT_RADIX_PARTS, SiftTopEnt, TAB_FIRST, deliver_table, ent_better, ent_store, fail_mem,
+    group_phase1, group_prepare, group_seal, minmax_mask, tab_open, table_each, top_ent_bytes,
+    top_ent_key, words_hash,
 };
 use crate::par::group_dict::{dict_fast_records, drain_worker_dict, finish_dict_fast};
 use crate::par::rows::{CSiftParOps, CSiftParTopK};
@@ -399,13 +398,13 @@ unsafe extern "C" fn group_overflow(vg: *mut c_void, left: *const c_void, nleft:
 }
 
 pub unsafe fn alloc_boot_state<S, W>(
-    ar: *mut u8,
+    ar: *mut CSiftParArenas,
     align: usize,
     err: *mut CSiftErr,
     msg: &'static core::ffi::CStr,
 ) -> Option<(*mut S, *mut W, usize, *mut CSiftArena)> {
     // SAFETY: `ar` points to a valid `SiftParArenas`.
-    let arenas = unsafe { &mut *ar.cast::<CSiftParArenas>() };
+    let arenas = unsafe { &mut *ar };
     let nw = arenas.n as usize;
     let boot = &mut arenas.w[0].state;
     let s_ptr = boot.alloc(size_of::<S>(), align, true).cast::<S>();
@@ -512,7 +511,7 @@ pub unsafe extern "C" fn sift_par_group_create(
         }
         return ptr::null_mut();
     }
-    let ar = ar_raw.cast::<u8>();
+    let ar = ar_raw.cast::<CSiftParArenas>();
     // SAFETY: allocates `CSiftParGroup` and worker array in worker 0's boot arena.
     let Some((g_ptr, w_ptr, nw, boot_ptr)) = (unsafe {
         alloc_boot_state::<CSiftParGroup, GroupWorker>(
@@ -571,17 +570,8 @@ pub unsafe extern "C" fn sift_par_group_create(
     }
     for t in 0..nw {
         // SAFETY: `&ar->w[t].state`, `&ar->w[t].work`, `&g.w[t]`.
-        let state = unsafe {
-            &mut *ar
-                .add(ARENAS_OFF_W + t * ARENAS_ELEM_SIZE + ARENAS_OFF_STATE)
-                .cast::<CSiftArena>()
-        };
-        // SAFETY: `&ar->w[t].work`.
-        let work = unsafe {
-            &mut *ar
-                .add(ARENAS_OFF_W + t * ARENAS_ELEM_SIZE + ARENAS_OFF_WORK)
-                .cast::<CSiftArena>()
-        };
+        let worker = unsafe { &mut (*ar).w[t] };
+        let (state, work) = (&mut worker.state, &mut worker.work);
         if state.cap > (u32::MAX as usize) - 8 || work.cap > (u32::MAX as usize) - 8 {
             // SAFETY: fills `SiftErr`.
             unsafe {

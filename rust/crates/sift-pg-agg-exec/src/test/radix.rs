@@ -12,11 +12,12 @@ use sift_ht::{hash_bytes, hash1};
 use crate::abi::vec::{CSiftAggSlot64, CSiftRadixShape, CSiftSaltedHT};
 use crate::group::dist_tiered::sift_ht_ext_ptr;
 use crate::hash::dist::sift_dist_count;
-use crate::hash::table::{sift_ht_destroy, sift_rs_ht_init_ex};
+use crate::hash::table::sift_ht_destroy;
 use crate::par::exec_bridges::{
     CRadixOutRec, CSiftI128Radix, CSiftStateSum128, sift_rs_radix_test_gen_row,
     sift_rs_radix_test_verify, sift_rs_radix_test_wide_key,
 };
+use crate::vexpr::host::sift_ht_init_ex;
 
 use crate::test::pg_host::{SiftTestPgArgs, TestResult, fc_i32, fc_i64, form_tuple, pg_op};
 
@@ -336,14 +337,12 @@ unsafe fn radix_merge_parts(
             ext_copy: 0,
         };
         unsafe {
-            let mut err = SiftErrBuf::default();
-            let _ = sift_rs_ht_init_ex(
+            sift_ht_init_ex(
                 &mut ht,
                 SIFT_HT_MIN_SLOTS,
                 sh.wide_key,
                 sh.ext_stride,
                 sh.ext_dist_off,
-                &mut err,
             );
             ht.inline_ext = sh.inline_ext;
             sift_radix_scan_part(

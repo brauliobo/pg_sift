@@ -20,7 +20,7 @@ use crate::abi::pg_leaves::{
     alloc_null_safe_cstr, c_try, contain_volatile_functions, cstr_from_ptr, equal, exprCollation,
     exprType, fast, get_attname, get_sortgroupclause_expr, get_sortgroupclause_tle, getBaseType,
     lappend, lappend_int, list_len, list_member, list_nth_ptr, makeString, node_fields, node_tag,
-    p_u64, plan_op, pwt_pg_entry, quote_identifier, u64_p,
+    p_u64, plan_op, quote_identifier, u64_p,
 };
 use crate::abi::win_topn::{CTwoArm, CTwoPlan};
 use crate::host::sift_agg_doc_chain;
@@ -346,147 +346,142 @@ unsafe fn agg_label(t: *const CTwoPlan, n: *mut c_void) -> Result<*mut c_char, S
     }
 }
 
-pub unsafe fn sift_two_labels(t: *const CTwoPlan) -> *mut c_void {
-    // SAFETY: runs inside `pwt_pg_entry`.
+pub(super) unsafe fn sift_two_labels(t: *const CTwoPlan) -> Result<*mut c_void, SiftError> {
     unsafe {
-        pwt_pg_entry(|| {
-            let kl = keys_label(t)?;
-            let cl_s = cells_label(t)?;
-            let cl = c_try(|| makeString(cl_s))?;
-            let mut al: *mut c_void = ptr::null_mut();
-            let nk = (*(*t).spec).nkeys;
-            let na = (*(*t).spec).naggs;
-            for j in 0..na {
-                let te = list_nth_ptr((*t).scan_tlist, nk + j);
-                let expr: *mut c_void = u64_p(node_fields(8, te)?[0]);
-                let lbl = agg_label(t, expr)?;
-                let sn = c_try(|| makeString(lbl))?;
-                al = c_try(|| lappend(al, sn))?;
-            }
-            c_try(|| lappend(lappend(lappend(ptr::null_mut(), kl), cl), al))
-        })
+        let kl = keys_label(t)?;
+        let cl_s = cells_label(t)?;
+        let cl = c_try(|| makeString(cl_s))?;
+        let mut al: *mut c_void = ptr::null_mut();
+        let nk = (*(*t).spec).nkeys;
+        let na = (*(*t).spec).naggs;
+        for j in 0..na {
+            let te = list_nth_ptr((*t).scan_tlist, nk + j);
+            let expr: *mut c_void = u64_p(node_fields(8, te)?[0]);
+            let lbl = agg_label(t, expr)?;
+            let sn = c_try(|| makeString(lbl))?;
+            al = c_try(|| lappend(al, sn))?;
+        }
+        c_try(|| lappend(lappend(lappend(ptr::null_mut(), kl), cl), al))
     }
 }
 
-pub unsafe fn sift_two_plan_sort(t: *mut CTwoPlan) {
-    // SAFETY: runs inside `pwt_pg_entry`.
+pub(super) unsafe fn sift_two_plan_sort(t: *mut CTwoPlan) -> Result<(), SiftError> {
     unsafe {
-        pwt_pg_entry(|| {
-            let rt_f = node_fields(19, (*t).root)?;
-            let rt_e = node_fields(21, (*t).root)?;
-            let qf = node_fields(20, u64_p(rt_f[0]))?;
-            (*t).sort_clauses = if (*t).sorted {
-                u64_p(rt_e[0])
-            } else {
-                ptr::null_mut()
-            };
-            let sc: *mut c_void = u64_p(qf[3]);
-            if (qf[1] & 32) != 0 || sc.is_null() {
-                return Ok(());
+        let rt_f = node_fields(19, (*t).root)?;
+        let rt_e = node_fields(21, (*t).root)?;
+        let qf = node_fields(20, u64_p(rt_f[0]))?;
+        (*t).sort_clauses = if (*t).sorted {
+            u64_p(rt_e[0])
+        } else {
+            ptr::null_mut()
+        };
+        let sc: *mut c_void = u64_p(qf[3]);
+        if (qf[1] & 32) != 0 || sc.is_null() {
+            return Ok(());
+        }
+        let proc_tl: *mut c_void = u64_p(rt_e[1]);
+        let mut keys: *mut c_void = ptr::null_mut();
+        let mut all_matched = true;
+        let nsc = list_len(sc);
+        let nst = list_len((*t).scan_tlist);
+        for i in 0..nsc {
+            let sgc = list_nth_ptr(sc, i);
+            let sf = node_fields(12, sgc)?;
+            let sortop = sf[0] as u32;
+            let nf = sf[1] != 0;
+            let tle = c_try(|| get_sortgroupclause_tle(sgc, proc_tl))?;
+            if tle.is_null() || sortop == 0 {
+                all_matched = false;
+                break;
             }
-            let proc_tl: *mut c_void = u64_p(rt_e[1]);
-            let mut keys: *mut c_void = ptr::null_mut();
-            let mut all_matched = true;
-            let nsc = list_len(sc);
-            let nst = list_len((*t).scan_tlist);
-            for i in 0..nsc {
-                let sgc = list_nth_ptr(sc, i);
-                let sf = node_fields(12, sgc)?;
-                let sortop = sf[0] as u32;
-                let nf = sf[1] != 0;
-                let tle = c_try(|| get_sortgroupclause_tle(sgc, proc_tl))?;
-                if tle.is_null() || sortop == 0 {
-                    all_matched = false;
+            let te_expr: *mut c_void = u64_p(node_fields(8, tle)?[0]);
+            if node_tag(te_expr) == PWT_TAG_CONST && node_fields(1, te_expr)?[1] == 0 {
+                continue;
+            }
+            let mut matched: *mut c_void = ptr::null_mut();
+            for j in 0..nst {
+                let stle = list_nth_ptr((*t).scan_tlist, j);
+                let sexpr: *mut c_void = u64_p(node_fields(8, stle)?[0]);
+                if c_try(|| equal(sexpr, te_expr))? {
+                    matched = stle;
                     break;
                 }
-                let te_expr: *mut c_void = u64_p(node_fields(8, tle)?[0]);
-                if node_tag(te_expr) == PWT_TAG_CONST && node_fields(1, te_expr)?[1] == 0 {
-                    continue;
-                }
-                let mut matched: *mut c_void = ptr::null_mut();
-                for j in 0..nst {
-                    let stle = list_nth_ptr((*t).scan_tlist, j);
-                    let sexpr: *mut c_void = u64_p(node_fields(8, stle)?[0]);
-                    if c_try(|| equal(sexpr, te_expr))? {
-                        matched = stle;
-                        break;
-                    }
-                }
-                if matched.is_null() {
-                    all_matched = false;
-                    break;
-                }
-                let mf = node_fields(8, matched)?;
-                let mexpr: *mut c_void = u64_p(mf[0]);
-                let resno = mf[1] as i64 as i32;
-                let coll = c_try(|| exprCollation(mexpr))?;
-                let klist = c_try(|| {
+            }
+            if matched.is_null() {
+                all_matched = false;
+                break;
+            }
+            let mf = node_fields(8, matched)?;
+            let mexpr: *mut c_void = u64_p(mf[0]);
+            let resno = mf[1] as i64 as i32;
+            let coll = c_try(|| exprCollation(mexpr))?;
+            let klist = c_try(|| {
+                lappend_int(
                     lappend_int(
-                        lappend_int(
-                            lappend_int(lappend_int(ptr::null_mut(), resno), sortop as i32),
-                            coll as i32,
-                        ),
-                        i32::from(nf),
-                    )
-                })?;
-                keys = c_try(|| lappend(keys, klist))?;
-            }
-            let act = sift_rs_two_plan_sort_decision(
-                false,
-                true,
-                all_matched,
-                list_len(keys),
-                (qf[1] & 64) != 0,
-                (qf[1] & 2) != 0,
-            );
-            if act == 1 {
-                (*t).sort = keys;
-                (*t).sort_clauses = sc;
-                (*t).sorted = true;
-            } else if act == 2 {
-                (*t).sort = ptr::null_mut();
-                (*t).sort_clauses = ptr::null_mut();
-                (*t).sorted = false;
-            }
-            Ok(())
-        });
+                        lappend_int(lappend_int(ptr::null_mut(), resno), sortop as i32),
+                        coll as i32,
+                    ),
+                    i32::from(nf),
+                )
+            })?;
+            keys = c_try(|| lappend(keys, klist))?;
+        }
+        let act = sift_rs_two_plan_sort_decision(
+            false,
+            true,
+            all_matched,
+            list_len(keys),
+            (qf[1] & 64) != 0,
+            (qf[1] & 2) != 0,
+        );
+        if act == 1 {
+            (*t).sort = keys;
+            (*t).sort_clauses = sc;
+            (*t).sorted = true;
+        } else if act == 2 {
+            (*t).sort = ptr::null_mut();
+            (*t).sort_clauses = ptr::null_mut();
+            (*t).sorted = false;
+        }
+        Ok(())
     }
 }
 
-pub unsafe fn sift_two_dist_fuse_key(t: *mut CTwoPlan, a: *const c_void, typid: u32) -> i16 {
-    // SAFETY: runs inside `pwt_pg_entry`.
+pub(super) unsafe fn sift_two_dist_fuse_key(
+    t: *mut CTwoPlan,
+    a: *const c_void,
+    typid: u32,
+) -> Result<i16, SiftError> {
     unsafe {
-        pwt_pg_entry(|| {
-            if !sift_rs_two_dist_fuse_class_ok(crate::common::agg_class_of_oid(typid)) {
-                return Ok(0);
+        if !sift_rs_two_dist_fuse_class_ok(crate::common::agg_class_of_oid(typid)) {
+            return Ok(0);
+        }
+        let af = node_fields(14, a)?;
+        let te0 = list_nth_ptr(u64_p(af[3]), 0);
+        let mut base = stripped(u64_p(node_fields(8, te0)?[0]))?;
+        if node_tag(base) == PWT_TAG_CASEEXPR {
+            let cf = node_fields(7, base)?;
+            let cargs: *mut c_void = u64_p(cf[1]);
+            let defres: *mut c_void = u64_p(cf[2]);
+            let def_ok = defres.is_null()
+                || (node_tag(defres) == PWT_TAG_CONST && node_fields(1, defres)?[1] != 0);
+            if cf[0] == 0 && list_len(cargs) == 1 && def_ok {
+                let cw = list_nth_ptr(cargs, 0);
+                base = stripped(u64_p(node_fields(22, cw)?[0]))?;
             }
-            let af = node_fields(14, a)?;
-            let te0 = list_nth_ptr(u64_p(af[3]), 0);
-            let mut base = stripped(u64_p(node_fields(8, te0)?[0]))?;
-            if node_tag(base) == PWT_TAG_CASEEXPR {
-                let cf = node_fields(7, base)?;
-                let cargs: *mut c_void = u64_p(cf[1]);
-                let defres: *mut c_void = u64_p(cf[2]);
-                let def_ok = defres.is_null()
-                    || (node_tag(defres) == PWT_TAG_CONST && node_fields(1, defres)?[1] != 0);
-                if cf[0] == 0 && list_len(cargs) == 1 && def_ok {
-                    let cw = list_nth_ptr(cargs, 0);
-                    base = stripped(u64_p(node_fields(22, cw)?[0]))?;
-                }
+        }
+        let bt = c_try(|| getBaseType(exprType(base)))?;
+        if bt != typid || c_try(|| contain_volatile_functions(base))? {
+            return Ok(0);
+        }
+        let n = list_len((*t).dist_bases);
+        for i in 0..n {
+            let seen = list_nth_ptr((*t).dist_bases, i);
+            if c_try(|| equal(seen, base))? {
+                return Ok((i + 1) as i16);
             }
-            let bt = c_try(|| getBaseType(exprType(base)))?;
-            if bt != typid || c_try(|| contain_volatile_functions(base))? {
-                return Ok(0);
-            }
-            let n = list_len((*t).dist_bases);
-            for i in 0..n {
-                let seen = list_nth_ptr((*t).dist_bases, i);
-                if c_try(|| equal(seen, base))? {
-                    return Ok((i + 1) as i16);
-                }
-            }
-            (*t).dist_bases = c_try(|| lappend((*t).dist_bases, base))?;
-            Ok(list_len((*t).dist_bases) as i16)
-        })
+        }
+        (*t).dist_bases = c_try(|| lappend((*t).dist_bases, base))?;
+        Ok(list_len((*t).dist_bases) as i16)
     }
 }

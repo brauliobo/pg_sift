@@ -1,6 +1,9 @@
 //! Rust CustomScan execution engine for Sift Two-Level Aggregate
 //! (replaces `src/host_pg/agg_exec_two_exec.c`, 966 LOC).
 
+use crate::abi::pg_leaves::list_len;
+use crate::abi::pg_leaves::list_nth_i32;
+use crate::abi::pg_leaves::list_nth_ptr;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -8,20 +11,17 @@ use sift_pg_base::pg::frame::pg_rs_call;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_alloc;
+use super::ops_exec;
+use crate::abi::pg_leaves::{mcxt_alloc, mcxt_cur};
+use crate::common::{pg_run, pg_run_void};
 use crate::group::summary::{
     sift_agg_group_budget, sift_agg_group_bytes, sift_agg_group_spill_parts,
     sift_agg_group_spill_stats,
 };
 use crate::host::sift_two_stream_explain;
 use crate::host::{explain_int, explain_text, explain_uint, mcxt_delete};
-use crate::shared::pg_host::{
-    CTgvIo, TWO_OP_EXEC, TWO_OP_EXPLAIN, TWO_OP_STATE_CSS, TWO_OP_TSORT, VX_OP_EXPLAIN_META,
-};
-use crate::two::abi::{
-    pg_hash_probe_each, pg_list_len, pg_list_nth, pg_list_nth_int, state_tail, two_call,
-    two_pg_ptr_call,
-};
+use crate::shared::pg_host::{CTgvIo, TWO_OP_EXEC, TWO_OP_STATE_CSS, VX_OP_EXPLAIN_META};
+use crate::two::abi::{pg_hash_probe_each, state_tail, two_call, two_pg_ptr_call};
 use crate::two::fold::{
     TwoFold, sift_two_fold_cells, sift_two_fold_group, sift_two_fold_stream_parallel_batches,
 };
@@ -75,10 +75,10 @@ pub unsafe fn sift_two_note_inner_group(st_ptr: *mut c_void, g: *const c_void) {
 pub unsafe fn sift_two_drop_fold(st_ptr: *mut c_void) -> *mut TwoFold {
     let st = unsafe { state_tail(st_ptr) };
     if !st.group.is_null() {
-        let mut io = CTgvIo::default();
-        io.i[0] = 15; // sift_agg_group_free(st->group)
-        io.p[0] = st.group;
-        let _ = unsafe { two_call(TWO_OP_EXEC, &mut io, ptr::null_mut()) };
+        let _ = unsafe {
+            super::ops::free_group(st.group)
+                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e))
+        };
         st.group = ptr::null_mut();
     }
     ptr::null_mut()
@@ -89,21 +89,20 @@ pub unsafe fn two_open_fold_inner(
     eb: *mut SiftErrBuf,
 ) -> Result<*mut TwoFold, SiftStatus> {
     let st = unsafe { state_tail(st_ptr) };
-    let mut cio = CTgvIo::default();
-    cio.p[0] = st_ptr;
+    let mut cio = CTgvIo::default().pointers(&[st_ptr]);
     unsafe { two_call(TWO_OP_STATE_CSS, &mut cio, eb) }?;
-    let mut fio = CTgvIo::default();
-    fio.i[0] = 12;
-    fio.p = [
-        st.spec.cast(),
-        st.inputs,
-        st.fold_cx,
-        st.gcx.cast(),
-        cio.p[2],
-        ptr::null_mut(),
-    ];
-    unsafe { two_call(TWO_OP_EXEC, &mut fio, eb) }?;
-    let fold = fio.p[5].cast::<TwoFold>();
+    let new_fold = unsafe {
+        let [_, _, descriptor, ..] = cio.p;
+        super::direct::new_fold(
+            st.spec.cast(),
+            st.inputs,
+            st.fold_cx,
+            st.gcx.cast(),
+            descriptor,
+        )
+        .map_err(|e| crate::guard::write_error(eb, &e))
+    }?;
+    let fold = new_fold;
     st.group = unsafe { sift_two_fold_group(fold) };
     Ok(fold)
 }
@@ -126,21 +125,18 @@ unsafe fn drain_inner_group_inner(
     fold: *mut TwoFold,
     eb: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let mut fin = CTgvIo::default();
-    fin.i[0] = 16; // sift_agg_group_finish(igroup)
-    fin.p[0] = igroup;
-    unsafe { two_call(TWO_OP_EXEC, &mut fin, eb) }?;
+    unsafe { super::ops::finish_group(igroup).map_err(|e| crate::guard::write_error(eb, &e)) }?;
     loop {
-        let mut nio = CTgvIo::default();
-        nio.i[0] = 17; // step igroup -> project through css & sub -> out_slot
-        nio.p[0] = igroup;
-        nio.p[1] = css;
-        nio.p[2] = sub;
+        let mut nio = CTgvIo::default()
+            .integers(&[17])
+            .pointers(&[igroup, css, sub]);
         unsafe { two_call(TWO_OP_EXEC, &mut nio, eb) }?;
-        if !nio.b[0] {
+        let [has_row, ..] = nio.b;
+        if !has_row {
             break;
         }
-        let out_slot = nio.p[3];
+        let [_, _, _, projected, ..] = nio.p;
+        let out_slot = projected;
         if !hash.is_null() {
             unsafe {
                 pg_hash_probe_each(hash, out_slot, eb, |sp| {
@@ -148,11 +144,14 @@ unsafe fn drain_inner_group_inner(
                 })
             }?;
         } else {
-            let mut fio = CTgvIo::default();
-            fio.i[0] = 1; // sift_two_fold_cell(fold, out_slot, NULL)
-            fio.p[0] = fold.cast();
-            fio.p[1] = out_slot;
-            unsafe { two_call(TWO_OP_EXEC, &mut fio, eb) }?;
+            unsafe {
+                super::abi::check(super::fold::sift_rs_two_fold_cell(
+                    fold,
+                    out_slot,
+                    core::ptr::null_mut(),
+                    eb,
+                ))
+            }?;
         }
     }
     Ok(())
@@ -183,27 +182,29 @@ pub unsafe fn sift_two_drain_inner_group(
 
 unsafe fn sort_groups(st_ptr: *mut c_void, eb: *mut SiftErrBuf) -> Result<(), SiftStatus> {
     let st = unsafe { state_tail(st_ptr) };
-    let n = unsafe { pg_list_len(st.sort, eb) }?;
+    let n = list_len(st.sort);
     let mut att = Vec::with_capacity(n.max(1) as usize);
     let mut op = Vec::with_capacity(n.max(1) as usize);
     let mut coll = Vec::with_capacity(n.max(1) as usize);
     let mut nf = Vec::with_capacity(n.max(1) as usize);
     for i in 0..n {
-        let k = unsafe { pg_list_nth(st.sort, i, eb) }?;
-        att.push(unsafe { pg_list_nth_int(k, 0, eb) }? as i16);
-        op.push(unsafe { pg_list_nth_int(k, 1, eb) }? as u32);
-        coll.push(unsafe { pg_list_nth_int(k, 2, eb) }? as u32);
-        nf.push(unsafe { pg_list_nth_int(k, 3, eb) }? != 0);
+        let k = list_nth_ptr(st.sort, i);
+        att.push(list_nth_i32(k, 0) as i16);
+        op.push(list_nth_i32(k, 1) as u32);
+        coll.push(list_nth_i32(k, 2) as u32);
+        nf.push(list_nth_i32(k, 3) != 0);
     }
-    let mut io = CTgvIo::default();
-    io.i[0] = 0; // tuplesort_begin_heap + drain arm_groups & group + performsort
-    io.p[0] = st_ptr;
-    io.p[1] = att.as_ptr().cast_mut().cast();
-    io.p[2] = op.as_ptr().cast_mut().cast();
-    io.p[3] = coll.as_ptr().cast_mut().cast();
-    io.p[4] = nf.as_ptr().cast_mut().cast();
-    io.i[1] = i64::from(n);
-    unsafe { two_call(TWO_OP_TSORT, &mut io, eb) }
+    unsafe {
+        super::ops_exec::sort_groups(
+            st_ptr,
+            att.as_ptr().cast_mut().cast(),
+            op.as_ptr().cast_mut().cast(),
+            coll.as_ptr().cast_mut().cast(),
+            nf.as_ptr().cast_mut().cast(),
+            i64::from(n),
+        )
+        .map_err(|e| crate::guard::write_error(eb, &e))
+    }
 }
 
 unsafe fn two_run(
@@ -212,12 +213,10 @@ unsafe fn two_run(
     eb: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let st = unsafe { state_tail(st_ptr) };
-    let mut init = CTgvIo::default();
-    init.i[0] = 28; // create gcx in es_query_cxt + alloc arm_groups
-    init.p[0] = st_ptr;
-    init.p[1] = estate;
-    unsafe { two_call(TWO_OP_EXEC, &mut init, eb) }?;
-    let old_cx = init.p[2];
+    let old_context = unsafe {
+        super::ops_exec::init_groups(st_ptr).map_err(|e| crate::guard::write_error(eb, &e))
+    }?;
+    let old_cx = old_context;
     st.preagg_grans = 0;
     st.stored_preagg_arms = 0;
     st.fallback_reason = ptr::null();
@@ -234,22 +233,20 @@ unsafe fn two_run(
                 0
             };
             if sift_rs_two_stream_fallback_ok(st.ndims, dk0, !st.post.is_null()) {
-                let mut sio = CTgvIo::default();
-                sio.i[0] = 29; // sift_two_stream fallback over st->arms
-                sio.p[0] = st_ptr;
-                unsafe { two_call(TWO_OP_EXEC, &mut sio, eb) }?;
-                fold = sio.p[1].cast::<TwoFold>();
+                let fallback_group = unsafe {
+                    ops_exec::stream_fallback(st_ptr).map_err(|e| crate::guard::write_error(eb, &e))
+                }?;
+                fold = fallback_group.cast::<TwoFold>();
             }
             if fold.is_null() {
                 fold = unsafe { two_open_fold_inner(st_ptr, eb) }?;
                 unsafe { two_fold_arms(st_ptr, fold, eb) }?;
             }
         }
-        let mut fin = CTgvIo::default();
-        fin.i[0] = 14; // sift_two_fold_finish(fold)
-        fin.p[0] = fold.cast();
-        unsafe { two_call(TWO_OP_EXEC, &mut fin, eb) }?;
-        st.group = fin.p[1];
+        let folded_group = unsafe {
+            super::abi::output(|out| super::fold::sift_rs_two_fold_finish(fold, out, eb))
+        }?;
+        st.group = folded_group;
         st.stream_parallel_batches = unsafe { sift_two_fold_stream_parallel_batches(fold) };
         st.cells += unsafe { sift_two_fold_cells(fold) };
         st.ran = true;
@@ -258,39 +255,36 @@ unsafe fn two_run(
         }
         Ok(())
     })();
-    let mut sw = CTgvIo::default();
-    sw.i[0] = 30; // MemoryContextSwitchTo(old_cx)
-    sw.p[0] = old_cx;
-    let _ = unsafe { two_call(TWO_OP_EXEC, &mut sw, ptr::null_mut()) };
+    crate::abi::pg_leaves::mcxt_switch(old_cx.cast());
     res
 }
 
 unsafe fn two_reset(st_ptr: *mut c_void) {
     let st = unsafe { state_tail(st_ptr) };
     if !st.sorted.is_null() {
-        let mut tio = CTgvIo::default();
-        tio.i[0] = 1; // tuplesort_end
-        tio.p[0] = st.sorted;
-        let _ = unsafe { two_call(TWO_OP_TSORT, &mut tio, ptr::null_mut()) };
+        let _ = unsafe {
+            super::ops_exec::end_sort(st.sorted)
+                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e))
+        };
         st.sorted = ptr::null_mut();
     }
     for &g in
         unsafe { sift_pg_base::guard::opt_slice(st.arm_groups, st.n_arm_groups.max(0) as usize) }
     {
         if !g.is_null() {
-            let mut fio = CTgvIo::default();
-            fio.i[0] = 15;
-            fio.p[0] = g;
-            let _ = unsafe { two_call(TWO_OP_EXEC, &mut fio, ptr::null_mut()) };
+            let _ = unsafe {
+                super::ops::free_group(g)
+                    .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e))
+            };
         }
     }
     st.n_arm_groups = 0;
     st.arm_group_at = 0;
     if !st.group.is_null() {
-        let mut fio = CTgvIo::default();
-        fio.i[0] = 15;
-        fio.p[0] = st.group;
-        let _ = unsafe { two_call(TWO_OP_EXEC, &mut fio, ptr::null_mut()) };
+        let _ = unsafe {
+            super::ops::free_group(st.group)
+                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e))
+        };
     }
     if !st.gcx.is_null() {
         unsafe { mcxt_delete(st.gcx.cast()) };
@@ -311,10 +305,7 @@ unsafe fn two_reset(st_ptr: *mut c_void) {
     st.inner_spill_bytes = 0;
     st.inner_spill_parts = 0;
     st.ran = false;
-    let mut rio = CTgvIo::default();
-    rio.i[0] = 31; // ResetExprContext(st->fold_cx)
-    rio.p[0] = st.fold_cx;
-    let _ = unsafe { two_call(TWO_OP_EXEC, &mut rio, ptr::null_mut()) };
+    let _ = crate::abi::pg_leaves::plan_op(11, &[0, crate::abi::pg_leaves::p_u64(st.fold_cx)]);
 }
 
 // ---- `CustomExecMethods` Direct Rust Entrypoints ----
@@ -325,61 +316,26 @@ unsafe fn two_reset(st_ptr: *mut c_void) {
 /// All PostgreSQL executor pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_begin(node: *mut c_void, estate: *mut c_void, eflags: c_int) {
-    // SAFETY: executes inside `pg_rs_call` with zero live `Drop` locals.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            let mut io = CTgvIo::default();
-            io.i[0] = 1; // two_begin PG init (spec_unpack, copyObject, fix_opfuncids, ExecInitNode, ExprContexts)
-            io.p[0] = node;
-            io.p[1] = estate;
-            io.i[1] = i64::from(eflags);
-            if let Err(st) = two_call(TWO_OP_STATE_CSS, &mut io, eb) {
-                return st;
-            }
+    // SAFETY: PostgreSQL passes a live TwoState to this executor callback.
+    pg_run_void(|| unsafe {
+        let mut io = CTgvIo::default()
+            .integers(&[1, i64::from(eflags)])
+            .pointers(&[node, estate]);
+        ops_exec::state_op(&mut io)?;
+        let st = state_tail(node);
+        let first_kind = if st.ndims > 0 { *st.dim_kind } else { 0 };
+        if sift_rs_two_need_dim_slot(st.ndims, first_kind) {
+            let bytes = st.ndims as usize * size_of::<c_int>();
+            let cx = mcxt_cur();
+            st.dim_off = mcxt_alloc(cx, bytes)?.cast();
+            st.dim_ncols = mcxt_alloc(cx, bytes)?.cast();
+            ops_exec::dimension_widths(node)?;
             let st = state_tail(node);
-            let dk0 = if st.ndims > 0 { *st.dim_kind } else { 0 };
-            if sift_rs_two_need_dim_slot(st.ndims, dk0) {
-                let nd = st.ndims as usize;
-                let off_raw = sift_host_alloc(
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    nd * size_of::<c_int>(),
-                    0,
-                    false,
-                    eb,
-                );
-                let nc_raw = sift_host_alloc(
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    nd * size_of::<c_int>(),
-                    0,
-                    false,
-                    eb,
-                );
-                if off_raw.is_null() || nc_raw.is_null() {
-                    return SiftStatus::ErrOom;
-                }
-                st.dim_off = off_raw.cast::<c_int>();
-                st.dim_ncols = nc_raw.cast::<c_int>();
-                let mut dio = CTgvIo::default();
-                dio.i[0] = 2; // populate dim_ncols[0..ndims]
-                dio.p[0] = node;
-                if let Err(s) = two_call(TWO_OP_STATE_CSS, &mut dio, eb) {
-                    return s;
-                }
-                let tot = sift_rs_two_compute_dim_offsets(st.dim_ncols, st.ndims, st.dim_off);
-                let mut sio = CTgvIo::default();
-                sio.i[0] = 3; // create combined dim_slot TupleDesc & ExtraTupleSlot
-                sio.p[0] = node;
-                sio.p[1] = estate;
-                sio.i[1] = i64::from(tot);
-                if let Err(s) = two_call(TWO_OP_STATE_CSS, &mut sio, eb) {
-                    return s;
-                }
-            }
-            SiftStatus::Ok
-        });
-    }
+            let width = sift_rs_two_compute_dim_offsets(st.dim_ncols, st.ndims, st.dim_off);
+            ops_exec::init_slot(node, estate, i64::from(width))?;
+        }
+        Ok(())
+    });
 }
 
 /// Callback invoked by `ExecScan` inside `sift_tgv_two_exec`.
@@ -392,17 +348,14 @@ pub unsafe extern "C" fn sift_tgv_two_next(ss: *mut c_void) -> *mut c_void {
         two_pg_ptr_call(|eb| {
             let st = state_tail(ss);
             if !st.ran {
-                let mut eio = CTgvIo::default();
-                eio.i[0] = 4;
-                eio.p[0] = ss;
+                let mut eio = CTgvIo::default().integers(&[4]).pointers(&[ss]);
                 two_call(TWO_OP_STATE_CSS, &mut eio, eb)?;
-                two_run(ss, eio.p[1], eb)?;
+                let [_, estate, ..] = eio.p;
+                two_run(ss, estate, eb)?;
             }
-            let mut nio = CTgvIo::default();
-            nio.i[0] = 5;
-            nio.p[0] = ss;
-            two_call(TWO_OP_STATE_CSS, &mut nio, eb)?;
-            Ok(nio.p[1])
+            let next_slot =
+                super::ops_exec::next_row(ss).map_err(|e| crate::guard::write_error(eb, &e))?;
+            Ok(next_slot)
         })
     }
 }
@@ -413,15 +366,13 @@ pub unsafe extern "C" fn sift_tgv_two_next(ss: *mut c_void) -> *mut c_void {
 /// `node` must be a valid `TwoState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_exec(node: *mut c_void) -> *mut c_void {
-    unsafe {
-        two_pg_ptr_call(|eb| {
-            let mut io = CTgvIo::default();
-            io.i[0] = 6;
-            io.p[0] = node;
-            two_call(TWO_OP_STATE_CSS, &mut io, eb)?;
-            Ok(io.p[1])
-        })
-    }
+    // SAFETY: PostgreSQL passes a live TwoState to this executor callback.
+    pg_run(ptr::null_mut(), || unsafe {
+        let mut io = CTgvIo::default().integers(&[6]).pointers(&[node]);
+        ops_exec::state_op(&mut io)?;
+        let [_, tuple_slot, ..] = io.p;
+        Ok(tuple_slot)
+    })
 }
 
 /// `EndCustomScan` for `Sift Two-Level Aggregate`.
@@ -430,19 +381,12 @@ pub unsafe extern "C" fn sift_tgv_two_exec(node: *mut c_void) -> *mut c_void {
 /// `node` must be a valid `TwoState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_end(node: *mut c_void) {
-    // SAFETY: runs inside `pg_rs_call` with zero live `Drop` locals.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            let mut io = CTgvIo::default();
-            io.i[0] = 7; // ExecEndNode over arms + custom_ps
-            io.p[0] = node;
-            if let Err(s) = two_call(TWO_OP_STATE_CSS, &mut io, eb) {
-                return s;
-            }
-            two_reset(node);
-            SiftStatus::Ok
-        });
-    }
+    // SAFETY: PostgreSQL passes a live TwoState to this executor callback.
+    pg_run_void(|| unsafe {
+        ops_exec::end_arms(node)?;
+        two_reset(node);
+        Ok(())
+    });
 }
 
 /// `ShutdownCustomScan` for `Sift Two-Level Aggregate`.
@@ -451,18 +395,8 @@ pub unsafe extern "C" fn sift_tgv_two_end(node: *mut c_void) {
 /// `node` must be a valid `TwoState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_shutdown(node: *mut c_void) {
-    // SAFETY: runs inside `pg_rs_call` with zero live `Drop` locals.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            let mut io = CTgvIo::default();
-            io.i[0] = 8; // ExecShutdownNode over arms
-            io.p[0] = node;
-            match two_call(TWO_OP_STATE_CSS, &mut io, eb) {
-                Ok(()) => SiftStatus::Ok,
-                Err(s) => s,
-            }
-        });
-    }
+    // SAFETY: PostgreSQL passes a live TwoState to this executor callback.
+    pg_run_void(|| unsafe { ops_exec::shutdown_arms(node) });
 }
 
 /// `ReScanCustomScan` for `Sift Two-Level Aggregate`.
@@ -471,19 +405,11 @@ pub unsafe extern "C" fn sift_tgv_two_shutdown(node: *mut c_void) {
 /// `node` must be a valid `TwoState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_rescan(node: *mut c_void) {
-    // SAFETY: runs inside `pg_rs_call` with zero live `Drop` locals.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            two_reset(node);
-            let mut io = CTgvIo::default();
-            io.i[0] = 9; // sift_agg_rescan_child over arms + sift_cscan_rescan(node)
-            io.p[0] = node;
-            match two_call(TWO_OP_STATE_CSS, &mut io, eb) {
-                Ok(()) => SiftStatus::Ok,
-                Err(s) => s,
-            }
-        });
-    }
+    // SAFETY: PostgreSQL passes a live TwoState to this executor callback.
+    pg_run_void(|| unsafe {
+        two_reset(node);
+        ops_exec::rescan_arms(node)
+    });
 }
 
 /// `ExplainCustomScan` for `Sift Two-Level Aggregate`.
@@ -500,111 +426,100 @@ pub unsafe extern "C" fn sift_tgv_two_explain(
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let st = state_tail(node);
-            let narms = match pg_list_len(st.arms, eb) {
-                Ok(n) => n,
-                Err(s) => return s,
-            };
-            let s0 = explain_int(
+            let narms = list_len(st.arms);
+            crate::try_status!(explain_int(
                 es,
                 c"Input Aggregate Count".as_ptr(),
                 ptr::null(),
                 i64::from(narms),
                 eb,
-            );
-            if s0 != SiftStatus::Ok {
-                return s0;
-            }
-            let mut eio = CTgvIo::default();
-            eio.i[0] = 4; // emit keys (sift_agg_explain_grouping), cells, aggs from st->labels
-            eio.p[0] = node;
-            eio.p[1] = es;
-            eio.i[1] = i64::from(TWOL_KEYS);
-            eio.i[2] = i64::from(TWOL_CELLS);
-            eio.i[3] = i64::from(TWOL_AGGS);
-            if let Err(s) = two_call(TWO_OP_EXPLAIN, &mut eio, eb) {
+            ));
+            if let Err(s) = super::explain::explain_labels(
+                node,
+                es,
+                i64::from(TWOL_KEYS),
+                i64::from(TWOL_CELLS),
+                i64::from(TWOL_AGGS),
+            )
+            .map_err(|e| crate::guard::write_error(eb, &e))
+            {
                 return s;
             }
-            let mut em = CTgvIo::default();
-            em.p[0] = es;
-            let em_st = crate::shared::externs::sift_tgv_vx_op(VX_OP_EXPLAIN_META, &mut em, eb);
-            if em_st != SiftStatus::Ok {
-                return em_st;
-            }
-            let analyze = em.b[0];
-            let text_fmt = em.b[1];
-            let verbose = em.b[2];
+            let mut em = CTgvIo::default().pointers(&[es]);
+            crate::try_status!(crate::shared::externs::sift_tgv_vx_op(
+                VX_OP_EXPLAIN_META,
+                &mut em,
+                eb
+            ));
+            let [analyze_value, text_fmt_value, verbose_value, ..] = em.b;
+            let analyze = analyze_value;
+            let text_fmt = text_fmt_value;
+            let verbose = verbose_value;
             if let Err(s) = two_explain_routes(node, es, analyze, eb) {
                 return s;
             }
             if analyze {
                 if st.scope_served {
-                    let s1 =
-                        explain_text(es, c"Scope Source".as_ptr(), c"Stored summary".as_ptr(), eb);
-                    if s1 != SiftStatus::Ok {
-                        return s1;
-                    }
+                    crate::try_status!(explain_text(
+                        es,
+                        c"Scope Source".as_ptr(),
+                        c"Stored summary".as_ptr(),
+                        eb
+                    ));
                     let cov = if st.scope_dirty {
                         c"Corrected with changes"
                     } else {
                         c"Current"
                     };
-                    let s2 = explain_text(es, c"Summary Coverage".as_ptr(), cov.as_ptr(), eb);
-                    if s2 != SiftStatus::Ok {
-                        return s2;
-                    }
+                    crate::try_status!(explain_text(
+                        es,
+                        c"Summary Coverage".as_ptr(),
+                        cov.as_ptr(),
+                        eb
+                    ));
                 }
-                let s3 = explain_uint(
+                crate::try_status!(explain_uint(
                     es,
                     c"Intermediate Groups".as_ptr(),
                     ptr::null(),
                     st.cells,
                     eb,
-                );
-                if s3 != SiftStatus::Ok {
-                    return s3;
-                }
+                ));
                 sift_two_stream_explain(st.streamed, st.stream_parallel_batches, es);
                 if st.disjoint_folds > 0 {
-                    let s4 = explain_int(
+                    crate::try_status!(explain_int(
                         es,
                         c"Disjoint Arms".as_ptr(),
                         ptr::null(),
                         i64::from(st.disjoint_folds),
                         eb,
-                    );
-                    if s4 != SiftStatus::Ok {
-                        return s4;
-                    }
+                    ));
                 }
                 if st.preagg_grans > 0 {
-                    let s5 = explain_uint(
+                    crate::try_status!(explain_uint(
                         es,
                         c"Pre-Aggregated Granules".as_ptr(),
                         ptr::null(),
                         st.preagg_grans,
                         eb,
-                    );
-                    if s5 != SiftStatus::Ok {
-                        return s5;
-                    }
+                    ));
                 }
                 if st.stored_preagg_arms > 0 {
-                    let s6 = explain_int(
+                    crate::try_status!(explain_int(
                         es,
                         c"Stored Preaggregate Arms".as_ptr(),
                         ptr::null(),
                         i64::from(st.stored_preagg_arms),
                         eb,
-                    );
-                    if s6 != SiftStatus::Ok {
-                        return s6;
-                    }
+                    ));
                 }
                 if !st.fallback_reason.is_null() {
-                    let s7 = explain_text(es, c"Fallback Reason".as_ptr(), st.fallback_reason, eb);
-                    if s7 != SiftStatus::Ok {
-                        return s7;
-                    }
+                    crate::try_status!(explain_text(
+                        es,
+                        c"Fallback Reason".as_ptr(),
+                        st.fallback_reason,
+                        eb
+                    ));
                 }
                 if let Err(s) = two_explain_arms(node, es, text_fmt, verbose, eb) {
                     return s;

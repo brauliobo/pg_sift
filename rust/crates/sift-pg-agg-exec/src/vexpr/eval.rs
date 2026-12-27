@@ -14,7 +14,7 @@ use crate::c_host::sift_host_free;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::vexpr::kern::CVexprFail;
 
-use crate::abi::vec::host_alloc_huge;
+use crate::abi::vec::allocate;
 use crate::filter::eval::{CSiftInSet, sift_in_set_has_row};
 use crate::vexpr::ops::{
     SCMP_NE, esize, exec_arith_f64, exec_arith_i32, exec_arith_i64, exec_arith_i128,
@@ -30,6 +30,7 @@ use crate::vexpr::types::{
     VOP_MASK_OR, VOP_MASK_UNKNOWN, VOP_MOD, VOP_MUL, VOP_NEG, VOP_RESCALE, VOP_SKIP_IF_EMPTY,
     VOP_STR_CONCAT, VOP_STR_MATCH, VOP_STR_SUBSTR, VOP_STR_UNARY, VOP_SUB,
 };
+use sift_host::SiftError;
 
 use crate::consts::VEC_PAD;
 const REG_BYTES_NARROW: usize = VEC_LEN * 8 + VEC_PAD;
@@ -170,16 +171,11 @@ unsafe fn put_nan(
     c.regs[dst].nan = c.nan[dst].as_ptr();
 }
 
-unsafe fn alloc_bufs(
-    c: &mut CSiftVexprCtx,
-    reg_bytes: usize,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+unsafe fn alloc_bufs(c: &mut CSiftVexprCtx, reg_bytes: usize) -> Result<(), SiftError> {
     // SAFETY: allocates 64-byte aligned zeroed register buffers in `c.cxt`.
-    let bufs = unsafe { host_alloc_huge(c.cxt, reg_bytes * SIFT_VEXPR_MAX_REGS, 64, true, err) }?
-        .cast::<u8>();
+    let bufs = unsafe { allocate(c.cxt, reg_bytes * SIFT_VEXPR_MAX_REGS, 64, true) }?.cast::<u8>();
     // SAFETY: allocates 64-byte aligned zeroed scratch buffer in `c.cxt`.
-    let scratch = match unsafe { host_alloc_huge(c.cxt, reg_bytes, 64, true, err) } {
+    let scratch = match unsafe { allocate(c.cxt, reg_bytes, 64, true) } {
         Ok(p) => p.cast::<u8>(),
         Err(st) => {
             // SAFETY: frees `bufs` on failure.
@@ -209,25 +205,23 @@ pub unsafe extern "C" fn sift_rs_vexpr_ctx_new(
     out: *mut *mut CSiftVexprCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: allocates 64-byte aligned zeroed `CSiftVexprCtx`.
-    let p =
-        match unsafe { host_alloc_huge(cxt, core::mem::size_of::<CSiftVexprCtx>(), 64, true, err) }
-        {
-            Ok(ptr) => ptr.cast::<CSiftVexprCtx>(),
-            Err(st) => return st,
-        };
-    // SAFETY: `p` is newly allocated and valid.
-    let ctx = unsafe { &mut *p };
-    ctx.cxt = cxt;
-    // SAFETY: allocates initial narrow register file.
-    if let Err(st) = unsafe { alloc_bufs(ctx, REG_BYTES_NARROW, err) } {
-        // SAFETY: frees `p` on failure.
-        unsafe { sift_host_free(p.cast()) };
-        return st;
+    match unsafe { new_context(cxt) } {
+        Ok(ctx) => {
+            unsafe { *out = ctx };
+            SiftStatus::Ok
+        }
+        Err(e) => unsafe { crate::guard::write_error(err, &e) },
     }
-    // SAFETY: `out` is writable.
-    unsafe { *out = p };
-    SiftStatus::Ok
+}
+
+pub(crate) unsafe fn new_context(cxt: *mut HostMemCtx) -> Result<*mut CSiftVexprCtx, SiftError> {
+    // SAFETY: the context owns the aligned, zero-initialized register file.
+    unsafe {
+        let ctx = allocate(cxt, size_of::<CSiftVexprCtx>(), 64, true)?.cast::<CSiftVexprCtx>();
+        (*ctx).cxt = cxt;
+        alloc_bufs(&mut *ctx, REG_BYTES_NARROW).inspect_err(|_| sift_host_free(ctx.cast()))?;
+        Ok(ctx)
+    }
 }
 
 /// Frees buffers and struct of `SiftVexprCtx` (after C deletes `batch_cxt`).
@@ -250,27 +244,14 @@ pub unsafe extern "C" fn sift_rs_vexpr_ctx_free_mem(c: *mut CSiftVexprCtx) {
     }
 }
 
-/// Initializes a `CSiftVexprRun` and widens register buffers if `prog.wide`.
-///
-/// # Safety
-/// `c`, `prog`, `active`, `run`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_vexpr_begin(
-    c: *mut CSiftVexprCtx,
-    prog: *const CSiftVexprProg,
+pub(super) unsafe fn begin(
+    ctx: &mut CSiftVexprCtx,
+    prog: &CSiftVexprProg,
     active: *const u64,
     n: u16,
-    run: *mut CSiftVexprRun,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `c` is valid.
-    let ctx = unsafe { &mut *c };
-    // SAFETY: `prog` is valid.
-    let p = unsafe { &*prog };
-    if p.wide && ctx.reg_bytes < REG_BYTES_WIDE {
-        // SAFETY: widens register file to 16 bytes/lane.
-        if let Err(st) = unsafe { alloc_bufs(ctx, REG_BYTES_WIDE, err) } {
-            return st;
-        }
+) -> Result<CSiftVexprRun, SiftError> {
+    if prog.wide && ctx.reg_bytes < REG_BYTES_WIDE {
+        unsafe { alloc_bufs(ctx, REG_BYTES_WIDE)? };
     }
     let nw = usize::from(n).div_ceil(64);
     let tail = if n == 0 {
@@ -287,21 +268,13 @@ pub unsafe extern "C" fn sift_rs_vexpr_begin(
         ctx.m[0].v[w] = act_w & mask_w;
         ctx.m[0].k[w] = mask_w;
     }
-    // SAFETY: `run` is valid and writable.
-    unsafe {
-        (*run).pc = 0;
-        (*run).n = n;
-        (*run).nw = nw;
-        (*run).tail = tail;
-        (*run).fail = CVexprFail {
-            row: i32::MAX,
-            kind: 0,
-            at: 0,
-            host: ptr::null_mut(),
-        };
-        (*run).cal_src = ptr::null();
-    }
-    SiftStatus::Ok
+    // SAFETY: the scratch vectors and mask words start empty.
+    let mut run: CSiftVexprRun = unsafe { core::mem::zeroed() };
+    run.n = n;
+    run.nw = nw;
+    run.tail = tail;
+    run.fail.row = i32::MAX;
+    Ok(run)
 }
 
 /// Finalizes compare mask slot after an external comparison (`VX_ACT_EXT_CMP_NUM`/`STR`).

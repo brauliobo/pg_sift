@@ -227,10 +227,9 @@ unsafe fn group_close(se: &mut CSiftStreamExec, err: *mut SiftErrBuf) -> SiftSta
         && let Some(emit_fn) = se.emit_group
     {
         // SAFETY: `sift_r3_stream_call_emit_group` wraps callback in `SIFT_HOST_TRY`.
-        let st = unsafe { sift_r3_stream_call_emit_group(emit_fn, se.arg, &se.cur_group, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(unsafe {
+            sift_r3_stream_call_emit_group(emit_fn, se.arg, &se.cur_group, err)
+        });
     }
     finish_one(se);
     SiftStatus::Ok
@@ -346,10 +345,7 @@ unsafe fn feed(
             && let Some(emit_fn) = se.emit_row
         {
             // SAFETY: trampoline wraps `emit_row` in `SIFT_HOST_TRY`.
-            let st = unsafe { sift_r3_stream_call_emit_row(emit_fn, se.arg, r, err) };
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(unsafe { sift_r3_stream_call_emit_row(emit_fn, se.arg, r, err) });
         }
         finish_one(se);
         return SiftStatus::Ok;
@@ -357,10 +353,7 @@ unsafe fn feed(
     // SAFETY: `se` and `r` have valid key arrays.
     if se.has_cur_group && !unsafe { group_is(se, r) } {
         // SAFETY: `se` and `err` are valid.
-        let st = unsafe { group_close(se, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(unsafe { group_close(se, err) });
     }
     if se.done {
         return SiftStatus::Ok;
@@ -398,11 +391,9 @@ unsafe fn cursor_head(
         if let Some(next_fn) = c.next {
             let mut got = false;
             // SAFETY: trampoline wraps `next_fn` in `SIFT_HOST_TRY`.
-            let st =
-                unsafe { sift_r3_stream_call_next(next_fn, c.src, &mut c.batch, &mut got, err) };
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(unsafe {
+                sift_r3_stream_call_next(next_fn, c.src, &mut c.batch, &mut got, err)
+            });
             c.live = got;
         } else {
             c.live = false;
@@ -447,10 +438,7 @@ unsafe fn cursor_consume(
             }
         }
         // SAFETY: `batch` and `row` are valid.
-        let st = unsafe { feed(se, &batch, usize::from(pos), row, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(unsafe { feed(se, &batch, usize::from(pos), row, err) });
         // SAFETY: `c_idx < se.n_parts`.
         unsafe { (*se.cursors.add(c_idx)).pos += 1 };
     }
@@ -623,10 +611,9 @@ pub unsafe fn sift_rs_stream_step(
     for i in 0..nparts {
         let mut found = false;
         // SAFETY: `i < nparts`, cursor pointer is valid.
-        let st = unsafe { cursor_head(nkeys, &mut *s.cursors.add(i), &mut head, &mut found, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(unsafe {
+            cursor_head(nkeys, &mut *s.cursors.add(i), &mut head, &mut found, err)
+        });
         if !found {
             continue;
         }
@@ -661,10 +648,7 @@ pub unsafe fn sift_rs_stream_step(
     };
     let bound = if have_second { Some(&second) } else { None };
     // SAFETY: `fidx < nparts`, `head` is valid.
-    let st = unsafe { cursor_consume(s, fidx, bound, &mut head, err) };
-    if !st.is_ok() {
-        return st;
-    }
+    crate::try_status!(unsafe { cursor_consume(s, fidx, bound, &mut head, err) });
     // SAFETY: `more_out` is valid.
     unsafe { *more_out = true };
     SiftStatus::Ok

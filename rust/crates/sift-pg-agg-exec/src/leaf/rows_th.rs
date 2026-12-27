@@ -12,54 +12,35 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use crate::two::hash::{CTwoHash, HashRow};
 
 use crate::leaf::{
-    LOP_BUFFILE_READ_MAYBE_EOF, LOP_EXEC_PROC_NODE, LOP_ROWS_BSORT, LOP_ROWS_DATUM, LOP_ROWS_INIT,
-    LOP_TARENA_RESIZE, LOP_TH_CALL_EMIT, LOP_TH_EQ, LOP_TH_EVAL_SPINE, LOP_TH_INIT,
-    LOP_TH_PROBE_EVAL, LOP_TH_PUT_CELL, LOP_TH_RESTORE_ROW, LOP_TH_SAVE_ROW, LOP_TH_SPILL_OP,
-    LOP_TH_SPILL_ROW, LQ_BSORT_END, LQ_DROP_SLOT, LQ_F4_DATUM_WIDE, LQ_INT_KEY_DATUM,
-    LQ_ROWS_TEXT_WORST, LQ_STORE_MIN_TUP, LQ_TH_CLOSE_PG, LQ_TH_FINISH_EVAL, LQ_TH_PLAN_ROWS,
-    LQ_TH_SPILL_DROP, LQ_TH_STORE_SLOT, SiftAggLeafArgs, leaf_op, leaf_q,
+    LOP_EXEC_PROC_NODE, LOP_ROWS_BSORT, LOP_ROWS_DATUM, LOP_ROWS_INIT, LOP_TH_EQ,
+    LOP_TH_EVAL_SPINE, LOP_TH_INIT, LOP_TH_PROBE_EVAL, LOP_TH_PUT_CELL, LOP_TH_RESTORE_ROW,
+    LOP_TH_SAVE_ROW, LOP_TH_SPILL_ROW, LQ_BSORT_END, LQ_DROP_SLOT, LQ_F4_DATUM_WIDE,
+    LQ_INT_KEY_DATUM, LQ_ROWS_TEXT_WORST, LQ_STORE_MIN_TUP, LQ_TH_CLOSE_PG, LQ_TH_FINISH_EVAL,
+    LQ_TH_PLAN_ROWS, LQ_TH_SPILL_DROP, LQ_TH_STORE_SLOT, SiftAggLeafArgs, leaf_op, leaf_q,
 };
 
 // ---- 0. `agg1_exec_ffi` helpers (`group_ext`, `spill_set`) ----
 
-pub unsafe fn sift_agg1_tarena_resize_safe(
-    ar: *mut c_void,
-    p: *mut c_void,
-    room: usize,
-    need: usize,
-    out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::default();
-    a.p[0] = ar;
-    a.p[1] = p;
-    a.u[0] = room as u64;
-    a.u[1] = need as u64;
-    let st = unsafe { leaf_op(LOP_TARENA_RESIZE, &mut a, err) };
-    if st.is_ok() {
-        unsafe { *out_ptr = a.p[2] };
-    }
-    st
-}
-
-pub unsafe fn sift_agg1_buffile_read_maybe_eof(
+pub(crate) unsafe fn buffile_read_maybe_eof(
     f: *mut HostBufFile,
     dst: *mut u8,
     len: usize,
     eof_ok: bool,
     nread_out: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::default();
-    a.p[0] = f.cast();
-    a.p[1] = dst.cast();
-    a.u[0] = len as u64;
-    a.u[1] = u64::from(eof_ok);
-    let st = unsafe { leaf_op(LOP_BUFFILE_READ_MAYBE_EOF, &mut a, err) };
-    if st.is_ok() {
-        unsafe { *nread_out = a.u[2] as usize };
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        super::direct::try_out(
+            || {
+                super::direct::BufFileReadMaybeEOF(
+                    f.cast::<c_void>(),
+                    dst.cast::<c_void>(),
+                    len,
+                    eof_ok,
+                ) as u64
+            },
+            |nread| *nread_out = nread as usize,
+        )
     }
-    st
 }
 
 // ---- 1. `topn_rows` ----
@@ -92,14 +73,26 @@ pub unsafe fn sift_r3_rows_init_pg(
     } {
         Ok(a) => {
             unsafe {
-                *text_items_out = a.u[2] as u32;
-                *simd_key0_out = a.u[3] != 0;
-                *desc_out = a.u[4] != 0;
-                *desc_tup_out = a.p[3];
-                *sort_out = a.p[4];
-                *in_out = a.p[5];
-                *out_slot_out = a.p[6];
-                *tmp_out = a.p[7].cast();
+                let [_, _, text_count, simd_first, descending, ..] = a.u;
+                *text_items_out = text_count as u32;
+                *simd_key0_out = simd_first != 0;
+                *desc_out = descending != 0;
+                let [
+                    _,
+                    _,
+                    _,
+                    tuple_desc,
+                    sort_state,
+                    input_slot,
+                    output_slot,
+                    temp_context,
+                    ..,
+                ] = a.p;
+                *desc_tup_out = tuple_desc;
+                *sort_out = sort_state;
+                *in_out = input_slot;
+                *out_slot_out = output_slot;
+                *tmp_out = temp_context.cast();
             }
             SiftStatus::Ok
         }
@@ -119,10 +112,7 @@ pub unsafe fn sift_r3_rows_sort_put(
 }
 
 pub unsafe fn sift_r3_rows_sort_finish(sort: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::default();
-    a.u[0] = 1;
-    a.p[0] = sort;
-    unsafe { leaf_op(LOP_ROWS_BSORT, &mut a, err) }
+    unsafe { super::leaf_void(LOP_ROWS_BSORT, &[sort], &[1], &[], err) }
 }
 
 pub unsafe fn sift_r3_rows_sort_next(
@@ -135,14 +125,17 @@ pub unsafe fn sift_r3_rows_sort_next(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::leaf::leaf_out_bool(
+        crate::leaf::leaf_output(
             LOP_ROWS_BSORT,
             &[sort, out_slot, values.cast(), isnull.cast()],
             &[2],
             &[i64::from(n)],
-            1,
             got_out,
             err,
+            |args| {
+                let [_, value, ..] = args.u;
+                value != 0
+            },
         )
     }
 }
@@ -152,11 +145,7 @@ pub unsafe fn sift_r3_rows_sort_skip(
     n: i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::default();
-    a.u[0] = 3;
-    a.p[0] = sort;
-    a.i[0] = n;
-    unsafe { leaf_op(LOP_ROWS_BSORT, &mut a, err) }
+    unsafe { super::leaf_void(LOP_ROWS_BSORT, &[sort], &[3], &[n], err) }
 }
 
 pub unsafe fn sift_r3_rows_sort_end(
@@ -178,14 +167,17 @@ pub unsafe fn sift_r3_rows_text_datum(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::default();
-    a.u[0] = 0;
-    a.p[0] = p.cast_mut().cast();
-    a.p[1] = sbuf.cast();
-    a.u[1] = u64::from(len);
+    let mut a = SiftAggLeafArgs::new(
+        &[p.cast_mut().cast(), sbuf.cast()],
+        &[0, u64::from(len)],
+        &[],
+    );
     let st = unsafe { leaf_op(LOP_ROWS_DATUM, &mut a, err) };
     if st.is_ok() {
-        unsafe { *out = a.u[2] };
+        unsafe {
+            let [_, _, text_datum, ..] = a.u;
+            *out = text_datum
+        };
     }
     st
 }
@@ -211,8 +203,9 @@ pub unsafe fn sift_r3_rows_key_datum(
             err,
         )
         .map(|a| {
-            *val_out = a.u[3];
-            *isnull_out = a.u[4] != 0;
+            let [_, _, _, datum, null_flag, ..] = a.u;
+            *val_out = datum;
+            *isnull_out = null_flag != 0;
         })
         .err()
         .unwrap_or(SiftStatus::Ok)
@@ -270,13 +263,15 @@ pub unsafe fn sift_r3_th_init_pg(
     h: *mut CTwoHash,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::default();
-    a.p[0] = dim;
-    a.p[1] = ps;
-    a.p[2] = econtext;
-    a.p[3] = cx.cast();
-    a.p[4] = h.cast();
-    unsafe { leaf_op(LOP_TH_INIT, &mut a, err) }
+    unsafe {
+        super::leaf_void(
+            LOP_TH_INIT,
+            &[dim, ps, econtext, cx.cast(), h.cast()],
+            &[],
+            &[],
+            err,
+        )
+    }
 }
 
 pub unsafe fn sift_r3_th_exec_proc_node(
@@ -284,11 +279,13 @@ pub unsafe fn sift_r3_th_exec_proc_node(
     slot_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::default();
-    a.p[0] = ps;
+    let mut a = SiftAggLeafArgs::new(&[ps], &[], &[]);
     let st = unsafe { leaf_op(LOP_EXEC_PROC_NODE, &mut a, err) };
     if st.is_ok() {
-        unsafe { *slot_out = a.p[1] };
+        unsafe {
+            let [_, tuple_slot, ..] = a.p;
+            *slot_out = tuple_slot
+        };
     }
     st
 }
@@ -308,17 +305,17 @@ pub unsafe fn sift_r3_th_eval_spine_row(
     keep_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::default();
-    a.p[0] = h.cast();
-    a.p[1] = slot;
+    let mut a = SiftAggLeafArgs::new(&[h.cast(), slot], &[], &[]);
     let st = unsafe { leaf_op(LOP_TH_EVAL_SPINE, &mut a, err) };
     if st.is_ok() {
         unsafe {
-            *hash_out = a.u[0];
-            *tup_out = a.p[2];
-            *tlen_out = a.u[1] as u32;
-            *bytes_out = a.u[2] as usize;
-            *keep_out = a.u[3] != 0;
+            let [row_hash, tuple_len, byte_count, keep_row, ..] = a.u;
+            *hash_out = row_hash;
+            let [_, _, tuple, ..] = a.p;
+            *tup_out = tuple;
+            *tlen_out = tuple_len as u32;
+            *bytes_out = byte_count as usize;
+            *keep_out = keep_row != 0;
         }
     }
     st
@@ -331,40 +328,38 @@ pub unsafe fn sift_r3_th_save_row_in_rows_cx(
     dst_row: *mut HashRow,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::default();
-    a.p[0] = h.cast();
-    a.p[1] = tmp_tup;
-    a.p[2] = dst_row.cast();
-    a.u[0] = u64::from(tlen);
-    unsafe { leaf_op(LOP_TH_SAVE_ROW, &mut a, err) }
+    unsafe {
+        super::leaf_void(
+            LOP_TH_SAVE_ROW,
+            &[h.cast(), tmp_tup, dst_row.cast()],
+            &[u64::from(tlen)],
+            &[],
+            err,
+        )
+    }
 }
 
 pub unsafe fn sift_r3_th_finish_eval(h: *mut CTwoHash) {
     unsafe { leaf_q(LQ_TH_FINISH_EVAL, h.cast(), ptr::null(), 0) };
 }
 
-pub unsafe fn sift_r3_th_spine_rows_eq(
-    h: *const CTwoHash,
-    r0: *const HashRow,
-    r1: *const HashRow,
-    eq_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::leaf::leaf_out_bool(
-            LOP_TH_EQ,
-            &[
-                h.cast_mut().cast(),
-                r0.cast_mut().cast(),
-                r1.cast_mut().cast(),
-            ],
-            &[0],
-            &[],
-            1,
-            eq_out,
-            err,
-        )
-    }
+pub(crate) unsafe fn spine_rows_equal(
+    hash: &CTwoHash,
+    left: &HashRow,
+    right: &HashRow,
+) -> Result<bool, sift_host::SiftError> {
+    let args = SiftAggLeafArgs::new(
+        &[
+            ptr::from_ref(hash).cast_mut().cast(),
+            ptr::from_ref(left).cast_mut().cast(),
+            ptr::from_ref(right).cast_mut().cast(),
+        ],
+        &[0],
+        &[],
+    );
+    // SAFETY: The equality operation reads both rows using the hash's comparison state.
+    let [_, equal, ..] = unsafe { args.dispatch(LOP_TH_EQ)? }.u;
+    Ok(equal != 0)
 }
 
 pub unsafe fn sift_r3_th_row_equals_probe(
@@ -373,13 +368,13 @@ pub unsafe fn sift_r3_th_row_equals_probe(
     eq_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::default();
-    a.u[0] = 1;
-    a.p[0] = h.cast_mut().cast();
-    a.p[1] = r.cast_mut().cast();
+    let mut a = SiftAggLeafArgs::new(&[h.cast_mut().cast(), r.cast_mut().cast()], &[1], &[]);
     let st = unsafe { leaf_op(LOP_TH_EQ, &mut a, err) };
     if st.is_ok() {
-        unsafe { *eq_out = a.u[1] != 0 };
+        unsafe {
+            let [_, equal, ..] = a.u;
+            *eq_out = equal != 0
+        };
     }
     st
 }
@@ -390,13 +385,13 @@ pub unsafe fn sift_r3_th_eval_match(
     match_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::default();
-    a.u[0] = 2;
-    a.p[0] = h.cast();
-    a.p[1] = tup;
+    let mut a = SiftAggLeafArgs::new(&[h.cast(), tup], &[2], &[]);
     let st = unsafe { leaf_op(LOP_TH_EQ, &mut a, err) };
     if st.is_ok() {
-        unsafe { *match_out = a.u[1] != 0 };
+        unsafe {
+            let [_, matched, ..] = a.u;
+            *match_out = matched != 0
+        };
     }
     st
 }
@@ -411,12 +406,13 @@ pub unsafe fn sift_r3_th_probe_eval(
     can_match_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::default();
-    a.p[0] = h.cast();
-    a.p[1] = cell;
+    let mut a = SiftAggLeafArgs::new(&[h.cast(), cell], &[], &[]);
     let st = unsafe { leaf_op(LOP_TH_PROBE_EVAL, &mut a, err) };
     if st.is_ok() {
-        unsafe { *can_match_out = a.u[0] != 0 };
+        unsafe {
+            let [can_match, ..] = a.u;
+            *can_match_out = can_match != 0
+        };
     }
     st
 }
@@ -426,10 +422,15 @@ pub unsafe fn sift_r3_th_spill_row(
     r: *const HashRow,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::default();
-    a.p[0] = h.cast();
-    a.p[1] = r.cast_mut().cast();
-    unsafe { leaf_op(LOP_TH_SPILL_ROW, &mut a, err) }
+    unsafe {
+        super::leaf_void(
+            LOP_TH_SPILL_ROW,
+            &[h.cast(), r.cast_mut().cast()],
+            &[],
+            &[],
+            err,
+        )
+    }
 }
 
 pub unsafe fn sift_r3_th_spill_create(
@@ -438,15 +439,13 @@ pub unsafe fn sift_r3_th_spill_create(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::default();
-    a.u[0] = 0;
-    a.p[0] = cx.cast();
-    a.u[1] = u64::from(nparts);
-    let st = unsafe { leaf_op(LOP_TH_SPILL_OP, &mut a, err) };
-    if st.is_ok() {
-        unsafe { *out = a.p[1] };
+    unsafe {
+        super::direct::pg_out(
+            err,
+            || crate::abi::handles::sift_spill_create(cx.cast(), nparts).cast(),
+            |result_out| *out = result_out,
+        )
     }
-    st
 }
 
 pub unsafe fn sift_r3_th_put_cell_pg(
@@ -454,10 +453,7 @@ pub unsafe fn sift_r3_th_put_cell_pg(
     cell: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::default();
-    a.p[0] = h.cast();
-    a.p[1] = cell;
-    unsafe { leaf_op(LOP_TH_PUT_CELL, &mut a, err) }
+    unsafe { super::leaf_void(LOP_TH_PUT_CELL, &[h.cast(), cell], &[], &[], err) }
 }
 
 pub unsafe fn sift_r3_th_close_pg(h: *mut CTwoHash) {
@@ -465,11 +461,13 @@ pub unsafe fn sift_r3_th_close_pg(h: *mut CTwoHash) {
 }
 
 pub unsafe fn sift_r3_th_spill_rewind(sp: *mut c_void, p: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::default();
-    a.u[0] = 1;
-    a.p[0] = sp;
-    a.u[1] = u64::from(p);
-    unsafe { leaf_op(LOP_TH_SPILL_OP, &mut a, err) }
+    // SAFETY: The two-level hash owns this partitioned spill set.
+    unsafe {
+        crate::common::status(
+            (*sp.cast::<crate::abi::handles::CSiftSpillSet>()).rewind(p),
+            err,
+        )
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -484,20 +482,27 @@ pub unsafe fn sift_r3_th_spill_get(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::leaf::leaf_call(
-            LOP_TH_SPILL_OP,
-            &[sp, buf_io.cast(), cap_io.cast()],
-            &[2, u64::from(p)],
-            &[],
+        super::direct::pg_out(
             err,
+            || {
+                let mut hash = 0;
+                let mut len = 0;
+                let got = crate::abi::handles::sift_spill_get_in(
+                    sp.cast(),
+                    p,
+                    &mut hash,
+                    buf_io,
+                    cap_io,
+                    &mut len,
+                );
+                (hash, len, got)
+            },
+            |(hash, len, got)| {
+                *hash_out = hash;
+                *len_out = len;
+                *got_out = got;
+            },
         )
-        .map(|a| {
-            *hash_out = a.u[2];
-            *len_out = a.u[3] as u32;
-            *got_out = a.u[4] != 0;
-        })
-        .err()
-        .unwrap_or(SiftStatus::Ok)
     }
 }
 
@@ -509,14 +514,11 @@ pub unsafe fn sift_r3_th_spill_put_raw(
     len: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::default();
-    a.u[0] = 3;
-    a.p[0] = sp;
-    a.p[1] = data.cast_mut().cast();
-    a.u[1] = u64::from(p);
-    a.u[2] = hash;
-    a.u[3] = u64::from(len);
-    unsafe { leaf_op(LOP_TH_SPILL_OP, &mut a, err) }
+    unsafe {
+        super::direct::try_pg_err(err, || {
+            super::direct::sift_spill_put(sp, p, hash, data.cast_mut().cast::<c_void>(), len);
+        })
+    }
 }
 
 pub unsafe fn sift_r3_th_spill_drop(sp: *mut c_void, p: u32) {
@@ -543,11 +545,15 @@ pub unsafe fn sift_r3_th_restore_spilled_row(
     dst_row: *mut HashRow,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::default();
-    a.p[0] = h.cast();
-    a.p[1] = dst_row.cast();
-    a.u[0] = hash;
-    unsafe { leaf_op(LOP_TH_RESTORE_ROW, &mut a, err) }
+    unsafe {
+        super::leaf_void(
+            LOP_TH_RESTORE_ROW,
+            &[h.cast(), dst_row.cast()],
+            &[hash],
+            &[],
+            err,
+        )
+    }
 }
 
 pub unsafe fn sift_r3_th_store_min_tup(buf: *const u8, slot: *mut c_void) {
@@ -561,10 +567,9 @@ pub unsafe fn sift_r3_th_call_emit(
     spine_slot: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::default();
-    a.p[0] = emit as *const () as *mut c_void;
-    a.p[1] = arg;
-    a.p[2] = cell_slot;
-    a.p[3] = spine_slot;
-    unsafe { leaf_op(LOP_TH_CALL_EMIT, &mut a, err) }
+    unsafe {
+        super::direct::try_pg_err(err, || {
+            emit(arg, cell_slot, spine_slot);
+        })
+    }
 }

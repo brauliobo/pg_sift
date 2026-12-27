@@ -199,10 +199,7 @@ unsafe fn take_row(
     }
     if w.n_recv - w.pend_first >= u64::from(w.cap) {
         // SAFETY: grows or spills ring.
-        let st = unsafe { grow_ring(w, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(unsafe { grow_ring(w, err) });
     }
     let row = slot_of(w, w.n_recv);
     // SAFETY: zeroes row slot and fills header.
@@ -390,10 +387,7 @@ unsafe fn row_step(
     let peer_start = pstart || ostart;
     if pstart {
         // SAFETY: closes previous partition.
-        let st = unsafe { close_partition(w, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(unsafe { close_partition(w, err) });
         if !wants_row(w) {
             *advanced_out = false;
             return SiftStatus::Ok;
@@ -402,15 +396,9 @@ unsafe fn row_step(
         unsafe { reset_partition(w, i) };
     } else if ostart && w.has_range {
         // SAFETY: finishes previous peer group and drains ready rows.
-        let st = unsafe { finish_peer(w, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(unsafe { finish_peer(w, err) });
         // SAFETY: drains ready rows.
-        let st = unsafe { drain(w, false, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(unsafe { drain(w, false, err) });
         if !wants_row(w) {
             *advanced_out = false;
             return SiftStatus::Ok;
@@ -445,15 +433,9 @@ unsafe fn row_step(
         }
         if w.spec.mode == SWIN_MODE_DISTINCT_FIRST {
             // SAFETY: emits first row and skips remaining partition rows.
-            let st = unsafe { emit_row(w, w.distinct_row, err) };
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(unsafe { emit_row(w, w.distinct_row, err) });
             // SAFETY: skips partition.
-            let st = unsafe { skip_partition(w, err) };
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(unsafe { skip_partition(w, err) });
         } else {
             w.has_cand = true;
             w.n_recv += 1;
@@ -463,25 +445,16 @@ unsafe fn row_step(
         && unsafe { topk_value(w, peer_start) } > w.spec.topk.k
     {
         // SAFETY: skips partition past Top-K threshold.
-        let st = unsafe { skip_partition(w, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(unsafe { skip_partition(w, err) });
     } else {
         // SAFETY: processes row `i`.
-        let st = unsafe { take_row(w, i, peer_start, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(unsafe { take_row(w, i, peer_start, err) });
         if w.spec.topk.active {
             // SAFETY: `w.spec.topk.func` is valid.
             let tk_kind = unsafe { (*w.spec.funcs.add(w.spec.topk.func as usize)).kind };
             if tk_kind == SWIN_ROW_NUMBER && (w.n_recv as i64) >= w.spec.topk.k {
                 // SAFETY: skips remainder of partition after K rows.
-                let st = unsafe { skip_partition(w, err) };
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(unsafe { skip_partition(w, err) });
             }
         }
     }
@@ -622,10 +595,13 @@ pub unsafe fn sift_rs_window_create(
                 return SiftStatus::ErrUnsupported;
             }
             w.max_bytes = max_bytes.max(w.fixed_bytes + 128 * (w.row_size as u64));
-            let st = sift_r3_win_frame_create(cxt, spec, w.max_bytes, &mut w.fb, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(sift_r3_win_frame_create(
+                cxt,
+                spec,
+                w.max_bytes,
+                &mut w.fb,
+                err
+            ));
             w.frame_row = alloc_or_oom!(w.row_size, 16, true).cast();
             *out = w_ptr;
             return SiftStatus::Ok;
@@ -794,10 +770,7 @@ pub unsafe fn sift_rs_window_step(
     while wants_row(w) {
         if w.frame_draining {
             // SAFETY: drains frame buffer.
-            let st = unsafe { drain(w, true, err) };
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(unsafe { drain(w, true, err) });
             // SAFETY: checks whether frame buffer finished draining.
             if !unsafe { sift_win_frame_draining(w.fb.cast()) } {
                 // SAFETY: resets frame buffer.
@@ -814,17 +787,11 @@ pub unsafe fn sift_rs_window_step(
         }
         if w.spill_rewound {
             // SAFETY: replays spilled rows.
-            let st = unsafe { replay_spill(w, err) };
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(unsafe { replay_spill(w, err) });
         }
         if w.spec.mode == SWIN_MODE_WINDOW {
             // SAFETY: drains ready ring rows.
-            let st = unsafe { drain(w, false, err) };
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(unsafe { drain(w, false, err) });
         }
         if !wants_row(w) {
             break;
@@ -856,37 +823,26 @@ pub unsafe fn sift_rs_window_step(
             } else {
                 let mut advanced = false;
                 // SAFETY: processes row `i`.
-                let st = unsafe { row_step(w, i, pstart, ostart, &mut advanced, err) };
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(unsafe { row_step(w, i, pstart, ostart, &mut advanced, err) });
                 if advanced {
                     w.pos += 1;
                 }
             }
         } else if w.eof {
             // SAFETY: closes final partition.
-            let st = unsafe { close_partition(w, err) };
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(unsafe { close_partition(w, err) });
             break;
         } else {
             // SAFETY: checks interrupts via `SIFT_HOST_TRY`.
-            let st = unsafe { sift_host_check_interrupts(err) };
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(unsafe { sift_host_check_interrupts(err) });
             w.batch.n = 0;
             w.pos = 0;
             let mut got = false;
             if let Some(next_fn) = w.next {
                 // SAFETY: trampoline wraps `next_fn` in `SIFT_HOST_TRY`.
-                let st =
-                    unsafe { sift_r3_win_call_next(next_fn, w.src, &mut w.batch, &mut got, err) };
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(unsafe {
+                    sift_r3_win_call_next(next_fn, w.src, &mut w.batch, &mut got, err)
+                });
             }
             w.eof = !got;
             // SAFETY: compacts incoming batch.

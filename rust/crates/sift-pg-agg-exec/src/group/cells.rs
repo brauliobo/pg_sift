@@ -106,8 +106,8 @@ unsafe fn sift_r3_cells_dist_plain(
 use crate::leaf::{
     group_filter_take_c, group_row_takes_c, sift_r3_agg_set_bytes, sift_r3_agg_set_ext,
     sift_r3_cells_enter_pg, sift_r3_cells_fold_row, sift_r3_cells_grouped_slots,
-    sift_r3_cells_leave_pg, sift_r3_cells_merge_acc, sift_r3_cells_table_only_pg,
-    sift_r3_fmasks_rows, sift_r3_group_set_needs_check,
+    sift_r3_cells_leave_pg, sift_r3_cells_merge_acc, sift_r3_fmasks_rows,
+    sift_r3_group_set_needs_check,
 };
 
 #[inline]
@@ -161,16 +161,20 @@ pub unsafe fn sift_rs_group_table_only(
     set: *mut CAggSet,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    unsafe { crate::common::status(native_group_table_only(g, set), err) }
+}
+
+pub(crate) unsafe fn native_group_table_only(
+    g: *mut CSiftAggGroup,
+    set: *mut CAggSet,
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: updates `set->ht.lock_at`, `set->cmp_off` and calls PG trampoline.
     unsafe {
         (*set).ht.lock_at = 0;
-        let st = sift_r3_cells_table_only_pg(g, set, err);
-        if !st.is_ok() {
-            return st;
-        }
+        crate::leaf::first_cells::sift_r3_cells_table_only_pg(g, set)?;
         (*set).cmp_off = true;
     }
-    SiftStatus::Ok
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -206,11 +210,14 @@ unsafe fn dist_nan(
                     let r = (w << 6) + bits.trailing_zeros() as usize;
                     bits &= bits - 1;
                     if acc_nan_row(vref, r) {
-                        let st =
-                            sift_r3_cells_fold_row(g, a, plain.add(agg as usize), v, r as u16, err);
-                        if !st.is_ok() {
-                            return st;
-                        }
+                        crate::try_status!(sift_r3_cells_fold_row(
+                            g,
+                            a,
+                            plain.add(agg as usize),
+                            v,
+                            r as u16,
+                            err
+                        ));
                     }
                 }
             }
@@ -224,10 +231,7 @@ unsafe fn dist_nan(
                 let acc = sift_ht_ext_ptr(ht, g_ref.slots[k])
                     .add(agg_off)
                     .cast::<CAggAcc>();
-                let st = sift_r3_cells_fold_row(g, a, acc, v, r, err);
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(sift_r3_cells_fold_row(g, a, acc, v, r, err));
             }
         }
     }
@@ -284,10 +288,13 @@ unsafe fn cells_merge_chunk(
                             .add(agg_off)
                             .cast::<CAggAcc>()
                     };
-                    let st = sift_r3_cells_merge_acc(g, a, dst, acc.add(r * naggs + j), err);
-                    if !st.is_ok() {
-                        return st;
-                    }
+                    crate::try_status!(sift_r3_cells_merge_acc(
+                        g,
+                        a,
+                        dst,
+                        acc.add(r * naggs + j),
+                        err
+                    ));
                 }
             }
         }
@@ -339,10 +346,7 @@ unsafe fn cells_for_chunks(
         let sel = (*g).sel.as_mut_ptr();
         let n = mask_to_sel16(sel, (*bs).mask.as_ptr(), (*bs).n_raw);
         let row_cap = group_batch_chunk_cap(g);
-        let st = sift_rs_group_table_only(g, set, err);
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(sift_rs_group_table_only(g, set, err));
         if n == 0 {
             return SiftStatus::Ok;
         }
@@ -357,10 +361,7 @@ unsafe fn cells_for_chunks(
             let ht = &(*set).ht;
             let was_near = ht.count + u32::from(row_cap) > ht.grow_at;
             if (*g).spilled && ht.count + u32::from(chunk) > ht.grow_at {
-                let st = sift_r3_cells_spill_if_over(g, err);
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(sift_r3_cells_spill_if_over(g, err));
             }
             if row_cap < n {
                 ptr::copy_nonoverlapping(
@@ -369,10 +370,7 @@ unsafe fn cells_for_chunks(
                     usize::from(chunk),
                 );
             }
-            let st = sift_r3_cells_grouped_slots(g, set, chunk, keyvec, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(sift_r3_cells_grouped_slots(g, set, chunk, keyvec, err));
             match kind {
                 ChunkKind::Merge {
                     bs: mbs,
@@ -380,10 +378,9 @@ unsafe fn cells_for_chunks(
                     filters,
                     agg_mode,
                 } => {
-                    let st = cells_merge_chunk(g, set, *mbs, *acc, *filters, *agg_mode, chunk, err);
-                    if !st.is_ok() {
-                        return st;
-                    }
+                    crate::try_status!(cells_merge_chunk(
+                        g, set, *mbs, *acc, *filters, *agg_mode, chunk, err
+                    ));
                 }
                 ChunkKind::Dist { aggs, argvec } => {
                     let g_ref = &*g;
@@ -397,7 +394,7 @@ unsafe fn cells_for_chunks(
                         if f >= 0 {
                             let arms = dist_cell_arms(g_ref, f, aggs, i);
                             if arms != 0 {
-                                let st = sift_r3_cells_dist_fused_group_arms(
+                                crate::try_status!(sift_r3_cells_dist_fused_group_arms(
                                     g,
                                     set,
                                     f,
@@ -405,13 +402,10 @@ unsafe fn cells_for_chunks(
                                     arms,
                                     chunk,
                                     err,
-                                );
-                                if !st.is_ok() {
-                                    return st;
-                                }
+                                ));
                             }
                         } else {
-                            let st = dist_nan(
+                            crate::try_status!(dist_nan(
                                 g,
                                 set,
                                 agg,
@@ -420,25 +414,17 @@ unsafe fn cells_for_chunks(
                                 0,
                                 chunk,
                                 err,
-                            );
-                            if !st.is_ok() {
-                                return st;
-                            }
-                            let st =
-                                sift_r3_cells_dist_group_rows(g, set, agg, *argvec, chunk, err);
-                            if !st.is_ok() {
-                                return st;
-                            }
+                            ));
+                            crate::try_status!(sift_r3_cells_dist_group_rows(
+                                g, set, agg, *argvec, chunk, err
+                            ));
                         }
                     }
                 }
             }
             off += chunk;
             if off < n && sift_r3_group_set_needs_check(g, set, ht_b, was_near, row_cap) {
-                let st = sift_r3_cells_spill_if_over(g, err);
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(sift_r3_cells_spill_if_over(g, err));
             }
         }
     }
@@ -485,7 +471,7 @@ pub unsafe fn sift_rs_cells_update(
         let chunk_cap = group_batch_chunk_cap(g);
         let eval_filters = !argvec.is_null() && eval_fclause_mask != 0;
         let mut old_cx = ptr::null_mut();
-        let st = sift_r3_cells_enter_pg(
+        crate::try_status!(sift_r3_cells_enter_pg(
             g,
             bs,
             &mut keyvec,
@@ -494,10 +480,7 @@ pub unsafe fn sift_rs_cells_update(
             eval_filters,
             &mut old_cx,
             err,
-        );
-        if !st.is_ok() {
-            return st;
-        }
+        ));
         (*g).codes_in_flight = !(*g).gkeys.is_null();
 
         let only = if (*g).fold >= 0 && !(*g).fold_off {

@@ -2,6 +2,9 @@
 //! (replaces `src/host_pg/agg_exec_two_plan.c`, 869 LOC).
 
 use crate::abi::misc::sift_enable_agg;
+use crate::abi::pg_leaves::list_len;
+use crate::abi::pg_leaves::list_nth_i32;
+use crate::abi::pg_leaves::list_nth_ptr;
 use crate::abi::pg_sys::cpu_operator_cost;
 use crate::abi::pg_sys::cpu_tuple_cost;
 use core::ffi::{c_char, c_int, c_void};
@@ -12,25 +15,22 @@ use sift_pg_base::sys::pg_layout;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::abi::spec::CSiftAggSpec;
-use crate::shared::pg_host::{CTgvIo, TWO_OP_AGG_CALL, TWO_OP_PLAN};
+use crate::shared::pg_host::{CTgvIo, TWO_OP_PLAN};
 use crate::two::abi::{
     CTwoPlan, TWO_ARM_RAW, TWO_ARM_STORED, pg_bms_free, pg_bms_next_member, pg_lappend,
-    pg_lappend_int, pg_list_concat, pg_list_copy, pg_list_free, pg_list_len, pg_list_nth,
-    pg_list_nth_int, two_call, two_pg_ptr_call,
+    pg_lappend_int, pg_list_concat, pg_list_copy, pg_list_free, two_call, two_pg_ptr_call,
 };
 use crate::two::compile::{arms_of, compile_aggs, compile_keys, compile_sets, refused};
 use crate::two::disjoint::{two_arm_cost, two_arm_read_inner, two_arms_stream, two_disjoint_arms};
 use crate::two::plan_bridges::CTwoSummaryMemo;
 use crate::two::plan_exports::{
     sift_rs_two_accum_arm_costs, sift_rs_two_combine_arm_dim_costs, sift_rs_two_finalize_path_cost,
-    sift_rs_two_fold_cost,
 };
 use crate::two::spine::{two_candidates, two_from, two_outer_parallel_safe, two_pack_dims};
 use sift_agg_two::plan_cost::{TwoArmCostEntry, TwoArmCostSummary, TwoDimCostEntry};
 
 pub use crate::two::compile::two_phvs;
 
-const SIFT_AGG_ARM_TWO_LEVEL: u32 = 3;
 use sift_pg_base::abi::consts::AGG_REFUSE_GROUP_MEMORY;
 use sift_pg_base::abi::consts::AGG_REFUSE_NONE;
 
@@ -51,18 +51,22 @@ unsafe fn spine_private(t: &CTwoPlan, eb: *mut SiftErrBuf) -> Result<*mut c_void
             }
             il = unsafe { pg_lappend_int(il, m, eb) }?;
         }
-        let mut io = CTgvIo::default();
-        io.i[0] = 29; // list_make5(makeInteger(kind), il, cell_keys, spine_keys, list_make4(ops, colls, null_safe, match_quals))
-        io.i[1] = i64::from(dm.kind);
-        io.p[0] = il;
-        io.p[1] = dm.cell_keys;
-        io.p[2] = dm.spine_keys;
-        io.p[3] = dm.ops;
-        io.p[4] = dm.colls;
-        io.p[5] = dm.null_safe;
-        io.u[0] = dm.match_quals as usize as u64;
+        let mut io = CTgvIo::default()
+            .integers(&[29, i64::from(dm.kind)])
+            .pointers(&[
+                il,
+                dm.cell_keys,
+                dm.spine_keys,
+                dm.ops,
+                dm.colls,
+                dm.null_safe,
+            ])
+            .unsigned(&[dm.match_quals as usize as u64]);
         unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
-        dims = unsafe { pg_lappend(dims, io.p[0], eb) }?;
+        dims = unsafe {
+            let [dimension, ..] = io.p;
+            pg_lappend(dims, dimension, eb)
+        }?;
     }
     let mut out = unsafe { pg_lappend(ptr::null_mut(), dims, eb) }?;
     out = unsafe { pg_lappend(out, t.post_quals, eb) }?;
@@ -76,10 +80,7 @@ unsafe fn build_two_path(
     groups: f64,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let mut sio = CTgvIo::default();
-    sio.i[0] = 10; // sift_two_plan_sort(t)
-    sio.p[0] = (t as *mut CTwoPlan).cast();
-    unsafe { two_call(TWO_OP_AGG_CALL, &mut sio, eb) }?;
+    unsafe { super::labels::sift_two_plan_sort(t).map_err(|e| crate::guard::write_error(eb, &e)) }?;
     let sorted = t.sorted && !t.sort.is_null();
     let mut parallel_safe = unsafe { two_outer_parallel_safe(t, output_rel, having, eb) }?;
     let mut memo = CTwoSummaryMemo {
@@ -133,11 +134,10 @@ unsafe fn build_two_path(
             }?;
             stored_arms = unsafe { pg_lappend_int(stored_arms, i, eb) }?;
         }
-        let mut pio = CTgvIo::default();
-        pio.i[0] = 30; // arm.path->rows, arm.rel->rows, arm.path->parallel_safe, group && group->path.parallel_aware
-        pio.p[0] = arm.path;
-        pio.p[1] = arm.rel;
-        pio.p[2] = group.cast_mut();
+        let mut pio =
+            CTgvIo::default()
+                .integers(&[30])
+                .pointers(&[arm.path, arm.rel, group.cast_mut()]);
         unsafe { two_call(TWO_OP_PLAN, &mut pio, eb) }?;
         arm_entries.push(TwoArmCostEntry {
             path_rows: pio.f[0],
@@ -150,25 +150,25 @@ unsafe fn build_two_path(
             read,
             sum_oid,
         });
+        let [arm_parallel_safe, has_grouping, ..] = pio.b;
         if (read == TWO_ARM_RAW || read == TWO_ARM_STORED)
             && !ispec.is_null()
-            && !pio.b[1]
+            && !has_grouping
             && stream_specs.len() < 32
         {
             stream_specs.push(ispec.cast_const());
         }
-        parallel_safe &= pio.b[0];
+        parallel_safe &= arm_parallel_safe;
         arms = unsafe { pg_lappend(arms, arm.path, eb) }?;
     }
     let mut sum = TwoArmCostSummary::default();
     unsafe { sift_rs_two_accum_arm_costs(arm_entries.as_ptr(), t.narms, &mut sum) };
     if t.narms > 1 && !stored_arms.is_null() {
-        let mut cio = CTgvIo::default();
-        cio.i[0] = 11; // sift_two_cohort_worth_stored(t, stored_arms)
-        cio.p[0] = (t as *mut CTwoPlan).cast();
-        cio.p[1] = stored_arms;
-        unsafe { two_call(TWO_OP_AGG_CALL, &mut cio, eb) }?;
-        if !cio.b[0] {
+        let worth_storing = unsafe {
+            super::stored_cost::sift_two_cohort_worth_stored(t, stored_arms)
+                .map_err(|e| crate::guard::write_error(eb, &e))
+        }?;
+        if !worth_storing {
             unsafe { pg_list_free(stored_arms) };
             stored_arms = ptr::null_mut();
         }
@@ -177,23 +177,20 @@ unsafe fn build_two_path(
     for d in 0..t.ndims {
         // SAFETY: `t.dim` covers `t.ndims`.
         let dm = unsafe { &*t.dim.add(d as usize) };
-        let mut dio = CTgvIo::default();
-        dio.i[0] = 31; // path->total_cost, path->rows, path->parallel_safe
-        dio.p[0] = dm.path;
+        let mut dio = CTgvIo::default().integers(&[31]).pointers(&[dm.path]);
         unsafe { two_call(TWO_OP_PLAN, &mut dio, eb) }?;
         dim_entries.push(TwoDimCostEntry {
             total_cost: dio.f[0],
             rows: dio.f[1],
-            npairs: unsafe { pg_list_len(dm.cell_keys, eb) }?,
+            npairs: list_len(dm.cell_keys),
             _pad: 0,
         });
-        parallel_safe &= dio.b[0];
+        let [dimension_parallel_safe, ..] = dio.b;
+        parallel_safe &= dimension_parallel_safe;
     }
-    let mut cost_io = CTgvIo::default();
-    cost_io.i[0] = 12; // shared_savings, dim_cost, input->rows
-    cost_io.p[0] = arms;
-    cost_io.p[1] = t.input;
-    unsafe { two_call(TWO_OP_AGG_CALL, &mut cost_io, eb) }?;
+    let (savings, dimension_cost, input_rows) = unsafe {
+        super::ops::dimension_cost(arms, t.input).map_err(|e| crate::guard::write_error(eb, &e))
+    }?;
     let mut startup = 0.0f64;
     let mut cells = 0.0f64;
     let mut fold_cells = 0.0f64;
@@ -203,15 +200,15 @@ unsafe fn build_two_path(
             &sum,
             !stored_arms.is_null(),
             can_stream,
-            cost_io.f[0],
-            cost_io.f[1],
+            savings,
+            dimension_cost,
             if dim_entries.is_empty() {
                 ptr::null()
             } else {
                 dim_entries.as_ptr()
             },
             t.ndims,
-            f64::from_bits(cost_io.u[0]),
+            f64::from_bits(input_rows),
             cpu_tuple_cost,
             cpu_operator_cost,
             &mut startup,
@@ -223,13 +220,10 @@ unsafe fn build_two_path(
         // SAFETY: `t.dim` covers `t.ndims`.
         arms = unsafe { pg_lappend(arms, (*t.dim.add(d as usize)).path, eb) }?;
     }
-    let mut gio = CTgvIo::default();
-    gio.i[0] = 13; // sift_agg_spec_has_gen && !sift_two_gen_fits
-    gio.p[0] = (t as *mut CTwoPlan).cast();
-    gio.f[0] = cells;
-    gio.f[1] = groups;
-    unsafe { two_call(TWO_OP_AGG_CALL, &mut gio, eb) }?;
-    if gio.b[0] {
+    let over_budget = unsafe {
+        super::ops::exceeds_budget(t, cells, groups).map_err(|e| crate::guard::write_error(eb, &e))
+    }?;
+    if over_budget {
         let _ = unsafe {
             refused(
                 t,
@@ -245,25 +239,10 @@ unsafe fn build_two_path(
         let mq = unsafe { pg_list_copy((*t.dim.add(d as usize)).match_quals, eb) }?;
         jquals = unsafe { pg_list_concat(jquals, mq, eb) }?;
     }
-    let mut fio = CTgvIo::default();
-    fio.i[0] = 14; // fold_cost PG inputs: join/test QualCost, having_sel, spill_cost
-    fio.p[0] = (t as *mut CTwoPlan).cast();
-    fio.p[1] = jquals;
-    fio.p[2] = having;
-    fio.f[0] = fold_cells;
-    fio.f[1] = groups;
-    unsafe { two_call(TWO_OP_AGG_CALL, &mut fio, eb) }?;
-    let fold_extra = sift_rs_two_fold_cost(
-        f64::from_bits(fio.u[0]),
-        f64::from_bits(fio.u[1]),
-        f64::from_bits(fio.u[2]),
-        f64::from_bits(fio.u[3]),
-        !having.is_null(),
-        fio.f[0],
-        fold_cells,
-        groups,
-        fio.f[1],
-    );
+    let fold_extra = unsafe {
+        super::ops::fold_cost(t, jquals, having, fold_cells, groups)
+            .map_err(|e| crate::guard::write_error(eb, &e))
+    }?;
     let mut total = 0.0f64;
     unsafe {
         sift_rs_two_finalize_path_cost(
@@ -285,7 +264,7 @@ unsafe fn build_two_path(
     let mut arm_id_attnos: *mut c_void = ptr::null_mut();
     let disjoint = unsafe { two_disjoint_arms(t, &mut arm_id_attnos, eb) }?;
     let single_id = if t.narms == 1 {
-        unsafe { pg_list_nth_int(arm_id_attnos, 0, eb) }?
+        list_nth_i32(arm_id_attnos, 0)
     } else {
         0
     };
@@ -300,28 +279,26 @@ unsafe fn build_two_path(
     }
     unsafe { pg_bms_free(disjoint) };
     let sp_priv = unsafe { spine_private(t, eb) }?;
-    let mut bio = CTgvIo::default();
-    bio.i[0] = 15; // finalize CustomPath via sift_agg_make_path + sift_two_labels + spec_pack
-    bio.p[0..6].copy_from_slice(&[
-        (t as *mut CTwoPlan).cast(),
-        output_rel,
-        having,
-        arms,
-        sp_priv,
-        disjoint_arms,
-    ]);
-    bio.u[0..4].copy_from_slice(&[
-        arm_id_attnos as usize as u64,
-        stored_arms as usize as u64,
-        startup.to_bits(),
-        total.to_bits(),
-    ]);
-    bio.f[0] = groups;
-    bio.i[1] = i64::from(single_id);
-    bio.b[0] = sorted;
-    bio.b[1] = parallel_safe;
-    unsafe { two_call(TWO_OP_AGG_CALL, &mut bio, eb) }?;
-    Ok(bio.p[0])
+    let custom_path = unsafe {
+        super::ops::build_path(
+            t,
+            output_rel,
+            having,
+            arms,
+            sp_priv,
+            disjoint_arms,
+            arm_id_attnos,
+            stored_arms,
+            startup,
+            total,
+            groups,
+            single_id,
+            sorted,
+            parallel_safe,
+        )
+        .map_err(|e| crate::guard::write_error(eb, &e))
+    }?;
+    Ok(custom_path)
 }
 
 unsafe fn compile_two_path(
@@ -333,16 +310,14 @@ unsafe fn compile_two_path(
 ) -> Result<*mut c_void, SiftStatus> {
     let mut spec: CSiftAggSpec = unsafe { core::mem::zeroed() };
     t.spec = &raw mut spec;
-    let mut gio = CTgvIo::default();
-    gio.i[0] = 16; // sift_agg_group_exprs_of(root) + concat(output_rel->reltarget->exprs, having)
-    gio.p[0] = t.root;
-    gio.p[1] = output_rel;
-    gio.p[2] = having;
-    unsafe { two_call(TWO_OP_AGG_CALL, &mut gio, eb) }?;
-    t.group_exprs = gio.p[3];
+    let (group_exprs, aggregate_exprs) = unsafe {
+        super::ops::group_expressions(t.root, output_rel, having)
+            .map_err(|e| crate::guard::write_error(eb, &e))
+    }?;
+    t.group_exprs = group_exprs;
     if !unsafe { compile_keys(t, eb) }?
         || !unsafe { compile_sets(t, eb) }?
-        || !unsafe { compile_aggs(t, gio.p[4], eb) }?
+        || !unsafe { compile_aggs(t, aggregate_exprs, eb) }?
     {
         return Ok(ptr::null_mut());
     }
@@ -369,16 +344,14 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
     // SAFETY: runs inside `pg_rs_call` with zero live `Drop` locals.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut io = CTgvIo::default();
-            io.i[0] = 32; // pre-check hasAggs/IS_DUMMY_REL, extract having, price_distinct_sorts, cheapest_total
-            io.p[0] = root;
-            io.p[1] = input_rel;
-            io.p[2] = output_rel;
-            io.p[3] = extra;
+            let mut io = CTgvIo::default()
+                .integers(&[32])
+                .pointers(&[root, input_rel, output_rel, extra]);
             if let Err(st) = two_call(TWO_OP_PLAN, &mut io, eb) {
                 return st;
             }
-            if !io.b[0] {
+            let [eligible, ..] = io.b;
+            if !eligible {
                 return SiftStatus::Ok;
             }
             let cands = match two_candidates(root, input_rel, eb) {
@@ -388,29 +361,23 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
             if cands.is_null() {
                 return SiftStatus::Ok;
             }
-            let mut mio = CTgvIo::default();
-            mio.i[0] = 33; // price_distinct_sorts + cheapest_total(output_rel, &groups)
-            mio.p[0] = root;
-            mio.p[1] = output_rel;
-            if let Err(st) = two_call(TWO_OP_PLAN, &mut mio, eb) {
-                return st;
-            }
-            let having = io.p[4];
-            let normal = mio.f[0];
-            let groups = mio.f[1];
-            let nc = match pg_list_len(cands, eb) {
-                Ok(n) => n,
+            let (normal_cost, group_count) = match super::ops::cheapest_cost(root, output_rel)
+                .map_err(|e| crate::guard::write_error(eb, &e))
+            {
+                Ok(v) => v,
                 Err(st) => return st,
             };
+            let [_, _, _, _, having_clause, ..] = io.p;
+            let having = having_clause;
+            let normal = normal_cost;
+            let groups = group_count;
+            let nc = list_len(cands);
             let mut best: *mut c_void = ptr::null_mut();
             let mut best_cost = f64::INFINITY;
             let mut why: *mut c_char = ptr::null_mut();
             let mut why_code = AGG_REFUSE_NONE;
             for i in 0..nc {
-                let cand = match pg_list_nth(cands, i, eb) {
-                    Ok(c) => c,
-                    Err(st) => return st,
-                };
+                let cand = list_nth_ptr(cands, i);
                 let mut t = CTwoPlan {
                     root,
                     input: input_rel,
@@ -443,9 +410,7 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
                     }
                     continue;
                 }
-                let mut cio = CTgvIo::default();
-                cio.i[0] = 9; // path->total_cost
-                cio.p[0] = cp;
+                let mut cio = CTgvIo::default().integers(&[9]).pointers(&[cp]);
                 if let Err(st) = two_call(TWO_OP_PLAN, &mut cio, eb) {
                     return st;
                 }
@@ -454,12 +419,9 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
                     best_cost = cio.f[0];
                 }
             }
-            let mut fin = CTgvIo::default();
-            fin.i[0] = 17; // add_path + arm_priced/force_price or refuse
-            fin.p[0..3].copy_from_slice(&[output_rel, best, why.cast()]);
-            fin.f[0] = normal;
-            fin.u[0..2].copy_from_slice(&[u64::from(why_code), u64::from(SIFT_AGG_ARM_TWO_LEVEL)]);
-            match two_call(TWO_OP_AGG_CALL, &mut fin, eb) {
+            match super::ops::submit_path(output_rel, best, why.cast(), normal, u64::from(why_code))
+                .map_err(|e| crate::guard::write_error(eb, &e))
+            {
                 Ok(()) => SiftStatus::Ok,
                 Err(st) => st,
             }
@@ -474,27 +436,25 @@ unsafe fn two_plan_path_inner(
     custom_plans: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let mut io = CTgvIo::default();
-    io.i[0] = 34; // extract best->custom_private & arm_used
-    io.p[0] = root;
-    io.p[1] = best;
+    let mut io = CTgvIo::default().integers(&[34]).pointers(&[root, best]);
     unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
-    let priv_l = io.p[2];
-    let rest = unsafe { pg_list_nth(priv_l, 4, eb) }?;
-    let dims0 = unsafe { pg_list_nth(rest, 2, eb) }?;
-    let mut inputs = unsafe { pg_list_nth(priv_l, 3, eb) }?;
-    let ncp = unsafe { pg_list_len(custom_plans, eb) }?;
+    let [_, _, private_data, ..] = io.p;
+    let priv_l = private_data;
+    let rest = list_nth_ptr(priv_l, 4);
+    let dims0 = list_nth_ptr(rest, 2);
+    let mut inputs = list_nth_ptr(priv_l, 3);
+    let ncp = list_len(custom_plans);
     let ndims = if dims0.is_null() {
         0
     } else {
-        unsafe { pg_list_len(pg_list_nth(dims0, 0, eb)?, eb) }?
+        list_len(list_nth_ptr(dims0, 0))
     };
     let dims = unsafe { two_pack_dims(dims0, ncp - ndims, custom_plans, &mut inputs, eb) }?;
-    let mut mk = CTgvIo::default();
-    mk.i[0] = 35; // build CustomScan node
+    let mut mk = CTgvIo::default().integers(&[35]); // build CustomScan node
     mk.p = [best, tlist, custom_plans, inputs, dims, rest];
     unsafe { two_call(TWO_OP_PLAN, &mut mk, eb) }?;
-    Ok(mk.p[0])
+    let [custom_scan, ..] = mk.p;
+    Ok(custom_scan)
 }
 
 /// `PlanCustomPath` callback for `sift_agg_two_path_methods`.

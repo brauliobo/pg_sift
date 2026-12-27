@@ -2,7 +2,7 @@
 //! (replaces Part 1 of `src/host_pg/agg_exec_par_pin.c`).
 
 use core::ffi::c_void;
-use core::mem::{offset_of, size_of};
+use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 
@@ -723,9 +723,4 @@ pub unsafe fn sift_agg_par_unit_excluded(
             stop,
         )
     }
-}
-
-#[allow(dead_code)]
-fn _keep_offset_check() -> usize {
-    offset_of!(UnitsHdr, files)
 }

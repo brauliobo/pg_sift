@@ -4,6 +4,7 @@ use crate::generic::eval::*;
 use sift_pg_base::sys::pg_layout;
 
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
+    let [index, option, ..] = r.i;
     match entry {
         60 => {
             // SAFETY: valid `spec`.
@@ -14,7 +15,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         61 => {
             // SAFETY: valid `spec`.
             let s = unsafe { &*(r.a[0] as usize as *const CSiftAggSpec) };
-            let v = r.i[0] as c_int;
+            let v = index as c_int;
             let mut hit = false;
             for (j, c) in unsafe { sift_pg_base::guard::opt_slice(s.agg, s.naggs.max(0) as usize) }
                 .iter()
@@ -315,7 +316,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         }
         67 => {
             let (ag_u64, acc, argvec) = (r.a[0], r.a[1] as usize as *mut CAggAcc, r.a[2]);
-            let (j, row) = (r.i[0] as c_int, r.i[1] as u16);
+            let (j, row) = (index as c_int, option as u16);
             // SAFETY: `ag_u64` and `ga` are valid.
             let (ag, ga) = unsafe {
                 let ag = &*(ag_u64 as usize as *const CAggGen);
@@ -414,7 +415,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         }
         68 => gen_combine(
             r.a[0],
-            r.i[0] as c_int,
+            index as c_int,
             r.a[1] as usize as *mut CAggAcc,
             r.a[2] as usize as *const CAggAcc,
         )?,
@@ -426,7 +427,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 (
                     ag,
                     &*(acc_u64 as usize as *const CAggAcc),
-                    *ag.agg.add(r.i[0] as usize) as usize as u64,
+                    *ag.agg.add(index as usize) as usize as u64,
                 )
             };
             if (acc.n & AGGGEN_DONE) != 0 {
@@ -544,7 +545,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         }
         71 => {
             let (ag, acc, out_a, buf) = (r.a[0], r.a[1] as usize as *const CAggAcc, r.a[2], r.a[3]);
-            let (j, first) = (r.i[0] as c_int, r.i[1] != 0);
+            let (j, first) = (index as c_int, option != 0);
             // SAFETY: valid `CAggGen` and `ga`.
             let ga = unsafe { *(*(ag as usize as *const CAggGen)).agg.add(j as usize) };
             if unsafe { (*ga).sorted } {
@@ -569,14 +570,14 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         }
         72 => gen_state_put(
             r.a[0],
-            r.i[0] as c_int,
+            index as c_int,
             r.a[1] as usize as *const CAggAcc,
             r.a[2],
         )?,
         73 => {
             r.out[0] = gen_state_take(
                 r.a[0],
-                r.i[0] as c_int,
+                index as c_int,
                 r.a[1] as usize as *mut CAggAcc,
                 r.a[2] as usize as *const CAggAcc,
                 r.a[3],
@@ -653,15 +654,15 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             r.a[1],
             r.a[2] as usize as *mut CAggAcc,
             r.a[3],
-            r.i[0] != 0,
+            index != 0,
         )?,
-        82 => r.out[0] = gensort_begin(r.a[0], r.a[1], r.i[0] as c_int)?,
+        82 => r.out[0] = gensort_begin(r.a[0], r.a[1], index as c_int)?,
         83 => gensort_put_weighted(
             r.a[0],
             r.a[1] as u32,
             r.a[2] as usize as *const u64,
             r.a[3] as usize as *const bool,
-            r.i[0],
+            index,
         )?,
         84 => {
             let sort = s1_exec_6(7, [r.a[1], 0, 0, 0, 0, 0], 4, 0)?[0];
@@ -670,7 +671,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 r.a[1],
                 sort,
                 r.a[2] as usize as *const *mut CAggAcc,
-                r.i[0] as u32,
+                index as u32,
             )?;
         }
         85 => gensort_each(r.a[0], r.a[1], r.a[2])?,

@@ -5,11 +5,11 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::slice;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::win::regroup::{
     CELL_VALUE, RegroupOrdKey, VEC_STRVIEW, WinRegroup, regroup_fits, regroup_type_ok,
     seal_cell_states,
 };
+use sift_host::SiftError;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use crate::abi::vec::CSiftStrView;
@@ -25,28 +25,6 @@ pub struct CRegroupOrdKey {
     pub nulls_first: bool,
     pub non_c_coll: bool,
 }
-
-type CmpStrFn = unsafe extern "C" fn(
-    *mut c_void,
-    c_int,
-    *const u8,
-    u32,
-    *const u8,
-    u32,
-    *mut c_int,
-    *mut SiftErrBuf,
-) -> SiftStatus;
-type CmpDatumFn =
-    unsafe extern "C" fn(*mut c_void, c_int, u64, u64, *mut c_int, *mut SiftErrBuf) -> SiftStatus;
-type DatumSizeFn =
-    unsafe extern "C" fn(*mut c_void, c_int, u64, *mut u64, *mut SiftErrBuf) -> SiftStatus;
-type SpillPutRowFn = unsafe extern "C" fn(
-    *mut c_void,
-    u64,
-    *const u8,
-    *const *const c_char,
-    *mut SiftErrBuf,
-) -> SiftStatus;
 
 /// Checks whether a vector type is supported by partition regrouping.
 pub fn sift_rs_win_rg_type_ok(t: u32) -> bool {
@@ -93,7 +71,7 @@ pub unsafe fn sift_rs_win_rg_new(
     max_bytes: u64,
     max_rows_limit: u64,
     max_groups_limit: u64,
-) -> *mut c_void {
+) -> *mut WinRegroup {
     // SAFETY: caller guarantees `types` and `ord` cover `ncols` and `n_ord`.
     let (ts, ords) = unsafe {
         let ts = if ncols <= 0 || types.is_null() {
@@ -125,7 +103,7 @@ pub unsafe fn sift_rs_win_rg_new(
         max_rows_limit as usize,
         max_groups_limit as usize,
     );
-    Box::into_raw(Box::new(rg)).cast()
+    Box::into_raw(Box::new(rg))
 }
 
 /// Drops a Rust-owned `WinRegroup` handle.
@@ -139,78 +117,6 @@ pub unsafe extern "C" fn sift_rs_win_rg_drop(p: *mut c_void) {
     }
 }
 
-/// Checks if another row fits; if not and `keep > 0`, runs `keep_best` pruning.
-/// Sets `*fits_out = true` if the row can be stored in memory, `false` if caller must spill.
-///
-/// # Safety
-/// `p`, `fits_out`, and `err` must be valid pointers.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_win_rg_ensure_room(
-    p: *mut c_void,
-    genkey_bytes: u64,
-    cb_arg: *mut c_void,
-    cmp_str: Option<CmpStrFn>,
-    cmp_datum: Option<CmpDatumFn>,
-    datum_size: Option<DatumSizeFn>,
-    fits_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `p` is a valid `WinRegroup` handle.
-    let rg = unsafe { &mut *p.cast::<WinRegroup>() };
-    if rg.has_row_room(genkey_bytes) {
-        if !fits_out.is_null() {
-            // SAFETY: `fits_out` is writable.
-            unsafe { *fits_out = true };
-        }
-        return SiftStatus::Ok;
-    }
-    let res = rg.keep_best(
-        genkey_bytes,
-        |ord_k, a, b| {
-            let Some(f) = cmp_str else { return Ok(0) };
-            let mut out = 0i32;
-            // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C `varstr_cmp` trampoline.
-            let st = unsafe {
-                f(
-                    cb_arg,
-                    ord_k as c_int,
-                    a.as_ptr(),
-                    a.len() as u32,
-                    b.as_ptr(),
-                    b.len() as u32,
-                    &mut out,
-                    err,
-                )
-            };
-            if st.is_ok() { Ok(out) } else { Err(st) }
-        },
-        |ord_k, a, b| {
-            let Some(f) = cmp_datum else { return Ok(0) };
-            let mut out = 0i32;
-            // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C `FunctionCall2Coll` trampoline.
-            let st = unsafe { f(cb_arg, ord_k as c_int, a, b, &mut out, err) };
-            if st.is_ok() { Ok(out) } else { Err(st) }
-        },
-        |col, d| {
-            let Some(f) = datum_size else { return Ok(0) };
-            let mut out = 0u64;
-            // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C `datumGetSize` trampoline.
-            let st = unsafe { f(cb_arg, col as c_int, d, &mut out, err) };
-            if st.is_ok() { Ok(out) } else { Err(st) }
-        },
-    );
-    match res {
-        Ok(fits) => {
-            if !fits_out.is_null() {
-                // SAFETY: `fits_out` is writable.
-                unsafe { *fits_out = fits };
-            }
-            SiftStatus::Ok
-        }
-        Err(st) => st,
-    }
-}
-
 /// Interns `(key, nulls)` into partition table and appends row cells from `cols`.
 /// Returns `true` on success, `false` if adding a new partition exceeded limits (must spill).
 ///
@@ -218,7 +124,7 @@ pub unsafe fn sift_rs_win_rg_ensure_room(
 /// All pointers must be valid for `n_part` / `ncols` elements.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_win_rg_push_row(
-    p: *mut c_void,
+    p: *mut WinRegroup,
     tag: u64,
     key: *const i64,
     nulls: *const bool,
@@ -229,7 +135,7 @@ pub unsafe fn sift_rs_win_rg_push_row(
 ) -> bool {
     // SAFETY: `p`, `key`, `nulls`, `states`, and `cells` cover their declared lengths.
     let (rg, key_s, nulls_s, states_s, cells_s) = unsafe {
-        let rg = &mut *p.cast::<WinRegroup>();
+        let rg = &mut *p;
         let n_part = rg.n_part;
         let ncols = rg.ncols;
         (
@@ -271,18 +177,10 @@ pub unsafe fn sift_rs_win_rg_push_row(
     true
 }
 
-/// Drains all buffered rows to `put_fn` for spilling and clears in-memory storage.
-///
-/// # Safety
-/// `p` must be a valid `WinRegroup` handle; `put_fn` must be valid.
-pub unsafe fn sift_rs_win_rg_drain_to_spill(
-    p: *mut c_void,
-    put_ctx: *mut c_void,
-    put_fn: SpillPutRowFn,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `p` is a valid `WinRegroup` handle.
-    let rg = unsafe { &mut *p.cast::<WinRegroup>() };
+pub(super) fn drain_to_spill(
+    rg: &mut WinRegroup,
+    mut put: impl FnMut(u64, *const u8, *const *const c_char) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
     let nc = rg.ncols;
     let n = rg.nrows();
     let mut states = [0u8; 64];
@@ -303,23 +201,10 @@ pub unsafe fn sift_rs_win_rg_drain_to_spill(
                 ptrs[c] = rg.raw_cell_at(c, i).as_ptr().cast::<c_char>();
             }
         }
-        // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C `sift_win_spill_put` trampoline.
-        let st = unsafe { put_fn(put_ctx, rg.tags[i], states.as_ptr(), ptrs.as_ptr(), err) };
-        if !st.is_ok() {
-            return st;
-        }
+        put(rg.tags[i], states.as_ptr(), ptrs.as_ptr())?;
     }
     rg.clear_for_spill();
-    SiftStatus::Ok
-}
-
-/// Sorts buffered rows by partition ID for sequential emission.
-///
-/// # Safety
-/// `p` must be a valid `WinRegroup` handle.
-pub unsafe fn sift_rs_win_rg_sort_rows(p: *mut c_void) {
-    // SAFETY: `p` is a valid `WinRegroup` handle.
-    unsafe { (*p.cast::<WinRegroup>()).sort_by_partition() };
+    Ok(())
 }
 
 /// Emits the next `<= VEC_LEN` memory-buffered rows into caller-owned batch buffers.
@@ -327,14 +212,14 @@ pub unsafe fn sift_rs_win_rg_sort_rows(p: *mut c_void) {
 /// # Safety
 /// All output buffers must cover `ncols` columns and `VEC_LEN` rows.
 pub unsafe fn sift_rs_win_rg_memory_batch(
-    p: *mut c_void,
+    p: *mut WinRegroup,
     obuf: *const *mut u8,
     ostate: *const *mut u8,
     opart: *mut i64,
     otag: *mut u64,
 ) -> u32 {
     // SAFETY: `p` and output arrays are valid per caller contract.
-    let rg = unsafe { &mut *p.cast::<WinRegroup>() };
+    let rg = unsafe { &mut *p };
     let rem = rg.nrows().saturating_sub(rg.pos);
     let m = rem.min(VEC_LEN);
     if m == 0 {
@@ -387,7 +272,7 @@ pub unsafe fn sift_rs_win_rg_memory_batch(
 /// # Safety
 /// `p`, `peer_cols[..n_part]` (each covering `m`), and `opart[..m]` must be valid.
 pub unsafe fn sift_rs_win_rg_spill_peers(
-    p: *mut c_void,
+    p: *mut WinRegroup,
     peer_cols: *const *const i64,
     m: u32,
     opart: *mut i64,
@@ -398,7 +283,7 @@ pub unsafe fn sift_rs_win_rg_spill_peers(
     }
     // SAFETY: `p`, `peer_cols`, and `opart` cover their declared counts.
     let (rg, opart_s, cols) = unsafe {
-        let rg = &mut *p.cast::<WinRegroup>();
+        let rg = &mut *p;
         let ptrs = slice::from_raw_parts(peer_cols, rg.n_part);
         let mut cols = [&[][..]; 64];
         for (k, &cp) in ptrs.iter().enumerate() {

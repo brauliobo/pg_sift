@@ -2,7 +2,7 @@
 
 use core::ffi::c_int;
 use core::ffi::c_void;
-use core::ptr;
+
 use sift_agg_vexpr::stream_ops::StreamAggSpec;
 use sift_agg_vexpr::stream_ops::StreamValSpec;
 
@@ -91,7 +91,7 @@ impl From<&sift_agg_vexpr::stream_ops::StreamBinSpec> for CStreamBinSpec {
 
 /// C-ABI argument/result block exchanged with `sift_agg_stream_host` (`SIFT_HOST_TRY`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Default, Copy, Clone, Debug)]
 pub struct CStreamArgs {
     pub ctx: *mut c_void,
     pub ptr_a: *mut c_void,
@@ -108,26 +108,4 @@ pub struct CStreamArgs {
     pub i64_b: i64,
     pub flag_a: bool,
     pub flag_b: bool,
-}
-
-impl Default for CStreamArgs {
-    fn default() -> Self {
-        Self {
-            ctx: ptr::null_mut(),
-            ptr_a: ptr::null_mut(),
-            ptr_b: ptr::null_mut(),
-            ptr_c: ptr::null_mut(),
-            i32_a: 0,
-            i32_b: 0,
-            i32_c: 0,
-            i32_d: 0,
-            u32_a: 0,
-            u32_b: 0,
-            u32_c: 0,
-            i64_a: 0,
-            i64_b: 0,
-            flag_a: false,
-            flag_b: false,
-        }
-    }
 }

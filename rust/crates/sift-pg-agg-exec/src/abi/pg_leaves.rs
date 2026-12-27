@@ -2,9 +2,9 @@
 
 pub use crate::abi::externs::*;
 pub use crate::abi::inline::*;
-use crate::abi::par::*;
+
 pub use crate::abi::pg_sys::*;
-use crate::abi::win_topn::*;
+
 use crate::guard::host_try;
 use crate::pg::externs::CurrentMemoryContext;
 use crate::pg::externs::MyProcPid;
@@ -14,6 +14,7 @@ use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
+use sift_pg_base::sys as pg;
 
 pub use sift_abi::pg::{BLCKSZ, PG_MAX_ALLOC_SIZE};
 
@@ -273,17 +274,27 @@ pub fn invariant_check(cond: bool, msg: &str) -> Result<(), SiftError> {
 
 #[inline]
 pub fn list_len(l: *const c_void) -> i32 {
-    fast(7, p_u64(l), 0, 0) as i32
+    unsafe { pg::pg_list_len(l.cast()) as i32 }
 }
 
 #[inline]
 pub fn list_nth_ptr(l: *const c_void, i: i32) -> *mut c_void {
-    u64_p(fast(8, p_u64(l), i as u64, 0))
+    unsafe { pg::pg_list_nth_ptr(l.cast(), i as usize).expect("valid list index") }
 }
 
 #[inline]
 pub fn list_nth_i32(l: *const c_void, i: i32) -> i32 {
-    fast(9, p_u64(l), i as u64, 0) as i32
+    unsafe { pg::pg_cell_int(list_cell(l, i)) }
+}
+
+#[inline]
+pub(crate) fn list_nth_oid(l: *const c_void, i: i32) -> u32 {
+    unsafe { pg::pg_cell_oid(list_cell(l, i)) }
+}
+
+#[inline]
+fn list_cell(l: *const c_void, i: i32) -> *mut pg::ListCell {
+    unsafe { pg::pg_list_nth_cell(l.cast(), i as usize).expect("valid list index") }
 }
 
 #[inline]
@@ -354,29 +365,6 @@ pub fn alloc_null_safe_cstr(s: &str) -> Result<*mut c_char, SiftError> {
 /// Runs a `Result<T, SiftError>` body inside `pg_rs_call` + `run_ffi`, guaranteeing
 /// zero live `Drop` locals across `sift_pg_raise_status`.
 #[inline]
-pub unsafe fn pwt_pg_entry<T: Default>(f: impl FnOnce() -> Result<T, SiftError>) -> T {
-    let mut out = T::default();
-    // SAFETY: `pg_rs_call` + `run_ffi` drop all Rust locals before raising PG ERROR.
-    unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
-            crate::guard::run_ffi(eb, || {
-                out = f()?;
-                Ok(())
-            })
-        });
-    }
-    out
-}
-
-/// Dummy signature anchor for `sift_agg_arm_refused_by` string-name variant used by window_node.
-pub fn _keep_imports() -> usize {
-    core::mem::size_of::<CSiftAggParNode>()
-        + core::mem::size_of::<CSiftAggParDsmHdr>()
-        + core::mem::size_of::<CSiftAggScanSrc>()
-        + core::mem::size_of::<CSiftF2Bound>()
-        + core::mem::size_of::<CSiftMorsel>()
-        + core::mem::size_of::<CSiftParPartHdr>()
-        + core::mem::size_of::<CSiftParPlan>()
-        + core::mem::size_of::<CSiftSpoolArena>()
-        + core::mem::size_of::<CSiftAggTopNSource>()
+pub unsafe fn pwt_pg_entry<T: Default + Copy>(f: impl FnOnce() -> Result<T, SiftError>) -> T {
+    crate::common::pg_run(T::default(), f)
 }

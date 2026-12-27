@@ -25,9 +25,9 @@ use crate::abi::par::{
 use crate::abi::pg_leaves::{
     PG_MAX_ALLOC_SIZE, c_try, ereport_err, group_dist_add_dkey, group_dist_count, group_dist_fast,
     group_dist_fused_merge_batch, group_dist_gflat_flush, group_dist_put_slot_prefix,
-    group_dist_tiered_finish, group_spill_if_over, mcxt_alloc0, mcxt_switch, phase_visit,
-    pwt_pg_entry, sift_bytes_init, sift_bytes_put, sift_bytes_reset, sift_bytes_room,
-    sift_dist_cache_seen, sift_rs_own,
+    group_dist_tiered_finish, group_spill_if_over, mcxt_alloc0, phase_visit, pwt_pg_entry,
+    sift_bytes_init, sift_bytes_put, sift_bytes_reset, sift_bytes_room, sift_dist_cache_seen,
+    sift_rs_own,
 };
 use crate::host::{sift_agg_group_scan_sink, sift_agg_key_generic};
 use crate::pipe::pg_exec::{
@@ -649,9 +649,4 @@ pub unsafe fn sift_agg_par_dist_count(d: *mut CSiftAggParDist, sl: u32) -> u64 {
 pub unsafe fn sift_agg_par_dist_reset(d: *mut CSiftAggParDist) {
     // SAFETY: resets Rust batcher buffers.
     unsafe { (*(*d).rs).reset() };
-}
-
-#[allow(dead_code)]
-pub fn _keep_dist_mcxt(_cx: *mut sift_abi::HostMemCtx) {
-    let _ = mcxt_switch;
 }

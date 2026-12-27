@@ -2,7 +2,7 @@
 //! (replaces Part 1 of `src/host_pg/agg_exec_topn_plan.c`).
 
 use crate::shared::plan_expr_lower::CSiftAggInput;
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
@@ -601,6 +601,3 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_plan_path(
         })
     }
 }
-
-#[allow(dead_code)]
-fn _keep_cstr(_: &CStr) {}

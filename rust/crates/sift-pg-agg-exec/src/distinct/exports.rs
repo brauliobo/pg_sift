@@ -1,11 +1,11 @@
 //! C-ABI exports for `RsDistinct` (`src/agg/distinct/distinct.h`).
 
-use crate::spill::set::{sift_rs_spill_drop, sift_rs_spill_get};
+use crate::spill::set::{sift_rs_spill_drop, spill_get};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::slice;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 
 use crate::c_host::sift_host_free;
 use crate::host::sift_rs_bsort_next_raw;
@@ -14,41 +14,9 @@ use crate::shared::plan_order_bsort::CSiftBlockSort;
 
 use crate::distinct::exact::{
     CSiftDistinctFullStats, DIST_MIN_BUDGET, DIST_NO_PART, DIST_PACK_MAX, DIST_RESET_CAP,
-    GroupHashFn, KeyEqualSafeFn, RsDistinct, SIFT_DIST_CACHE_BYTES, dist_group_bytes, dist_unpack,
+    RsDistinct, SIFT_DIST_CACHE_BYTES, dist_group_bytes, dist_unpack,
 };
 use crate::par::distinct::CSiftDistCache;
-
-pub fn key_equal_with(
-    equal_fn: Option<KeyEqualSafeFn>,
-    equal_arg: *mut c_void,
-    a: &[u8],
-    b: &[u8],
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
-    if a == b {
-        return Ok(true);
-    }
-    if let Some(eq_fn) = equal_fn {
-        let mut eq = false;
-        // SAFETY: `eq_fn` wraps PG equality inside `SIFT_HOST_TRY`.
-        let st = unsafe {
-            eq_fn(
-                equal_arg,
-                a.as_ptr(),
-                a.len() as u32,
-                b.as_ptr(),
-                b.len() as u32,
-                &mut eq,
-                err,
-            )
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
-        return Ok(eq);
-    }
-    Ok(false)
-}
 
 #[inline]
 pub fn next_staged<'a, T>(items: &'a [T], pos: &mut usize) -> Option<&'a T> {
@@ -75,12 +43,11 @@ impl SpillReadBuf {
         &mut self,
         spill: *mut c_void,
         part: u32,
-        err: *mut SiftErrBuf,
-    ) -> Result<Option<(u64, &[u8])>, SiftStatus> {
+    ) -> Result<Option<(u64, &[u8])>, sift_host::SiftError> {
         let (mut tag, mut len, mut found, mut _ci) = (0u64, 0u32, false, false);
         // SAFETY: reads next spilled record into `self.ptr`/`self.cap`.
-        let st = unsafe {
-            sift_rs_spill_get(
+        unsafe {
+            spill_get(
                 spill,
                 part,
                 &mut tag,
@@ -89,12 +56,8 @@ impl SpillReadBuf {
                 &mut len,
                 &mut found,
                 &mut _ci,
-                err,
             )
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        }?;
         if !found {
             return Ok(None);
         }
@@ -108,7 +71,7 @@ impl SpillReadBuf {
 impl Drop for SpillReadBuf {
     fn drop(&mut self) {
         if !self.ptr.is_null() {
-            // SAFETY: frees host buffer allocated by `sift_rs_spill_get`.
+            // SAFETY: frees host buffer allocated by `spill_get`.
             unsafe { sift_host_free(self.ptr.cast()) };
         }
     }
@@ -118,16 +81,14 @@ impl Drop for SpillReadBuf {
 pub struct BsortGuard(pub *mut CSiftBlockSort);
 
 impl BsortGuard {
-    pub unsafe fn next_raw<'a>(
-        &self,
-        err: *mut SiftErrBuf,
-    ) -> Result<Option<&'a [u8]>, SiftStatus> {
+    pub unsafe fn next_raw<'a>(&self) -> Result<Option<&'a [u8]>, sift_host::SiftError> {
         let (mut rptr, mut rlen, mut has_row) = (ptr::null(), 0u32, false);
         // SAFETY: streams next sorted record from active `CSiftBlockSort`.
-        let st = unsafe { sift_rs_bsort_next_raw(self.0, &mut rptr, &mut rlen, &mut has_row, err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        unsafe {
+            crate::guard::host_try(|err| {
+                sift_rs_bsort_next_raw(self.0, &mut rptr, &mut rlen, &mut has_row, err)
+            })
+        }?;
         if !has_row {
             return Ok(None);
         }
@@ -200,23 +161,6 @@ pub unsafe extern "C" fn sift_rs_distinct_set_budget(p: *mut c_void, budget: u64
     unsafe { (*p.cast::<RsDistinct>()).budget = budget.max(DIST_MIN_BUDGET) };
 }
 
-/// Configures group key hash & safe equality callbacks (`sift_rs_distinct_group_keys`).
-///
-/// # Safety
-/// `p` must be valid.
-pub unsafe extern "C" fn sift_rs_distinct_group_keys(
-    p: *mut c_void,
-    group_hash: Option<GroupHashFn>,
-    equal_fn: Option<KeyEqualSafeFn>,
-    equal_arg: *mut c_void,
-) {
-    // SAFETY: `p` is valid.
-    let d = unsafe { &mut *p.cast::<RsDistinct>() };
-    d.group_hash = group_hash;
-    d.equal_fn = equal_fn;
-    d.equal_arg = equal_arg;
-}
-
 /// Configures valued slots bitmask (`sift_rs_distinct_visit_values`).
 ///
 /// # Safety
@@ -238,17 +182,12 @@ pub unsafe extern "C" fn sift_rs_distinct_visit_values(
     d.has_value_visit = has_visit;
 }
 
-/// Adds a key to `slot` (`sift_rs_distinct_add`).
-///
-/// # Safety
-/// `p`, `key` (when `len > 0`), and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_distinct_add(
+pub(crate) unsafe fn distinct_add(
     p: *mut c_void,
     slot: u32,
     key: *const u8,
     len: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: `p` is valid.
     let d = unsafe { &mut *p.cast::<RsDistinct>() };
     let bytes = if len > 0 {
@@ -257,7 +196,7 @@ pub unsafe extern "C" fn sift_rs_distinct_add(
     } else {
         &[]
     };
-    d.add_key(slot, bytes, err)
+    d.add_key(slot, bytes)
 }
 
 /// Resets `RsDistinct` for reuse across partitions (`sift_rs_distinct_reset`).
@@ -297,17 +236,10 @@ pub unsafe extern "C" fn sift_rs_distinct_reset(p: *mut c_void) {
     d.value_pos = 0;
 }
 
-/// Finishes `RsDistinct` and stages all group/value emits (`sift_rs_distinct_finish`).
-///
-/// # Safety
-/// `p` and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_distinct_finish(
-    p: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn distinct_finish(p: *mut c_void) -> Result<(), sift_host::SiftError> {
     // SAFETY: `p` is valid.
     let d = unsafe { &mut *p.cast::<RsDistinct>() };
-    d.finish_all(err)
+    d.finish_all()
 }
 
 /// Pops next staged group count emit (`sift_rs_distinct_next_group`).
@@ -407,7 +339,7 @@ pub unsafe extern "C" fn dist_packed_cmp(
     let mut ub = [0u8; DIST_PACK_MAX];
     let ka = dist_unpack(sa, &mut ua);
     let kb = dist_unpack(sb, &mut ub);
-    if d.equal_fn.is_none() {
+    if d.key_set.is_null() {
         return ka.cmp(kb) as c_int;
     }
     let c = ka[..4].cmp(&kb[..4]);

@@ -1,40 +1,10 @@
 //! Live C-ABI exports for `src/agg/batch_source.h`, replacing `src/agg/batch_source.c` (45 LOC).
 
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::abi::agg::CSiftAggVexpr;
-use crate::common::alloc_pg_bytes;
 use crate::consts::{TIMESTAMPOID, TIMESTAMPTZOID};
 use crate::shared::plan_expr_lower::CSiftAggInput;
 use crate::win::carry::CSiftAggBatch;
-
-/// Copies a `SiftAggVexpr` into `cx` (`sift_rs_agg_vexpr_dup`).
-///
-/// # Safety
-/// `cx`, `quals`, `out_ptr`, and `err` must be valid pointers.
-pub unsafe fn sift_rs_agg_vexpr_dup(
-    cx: *mut HostMemCtx,
-    quals: *const u8,
-    out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let vexpr_size = size_of::<CSiftAggVexpr>();
-    // SAFETY: allocates `size_of::<CSiftAggVexpr>()` bytes in `cx` via `SIFT_HOST_TRY`.
-    let dst = unsafe { alloc_pg_bytes(cx, vexpr_size, 8, false, err) };
-    if dst.is_null() {
-        return SiftStatus::ErrOom;
-    }
-    // SAFETY: `quals` and `dst` cover `vexpr_size` bytes.
-    unsafe {
-        ptr::copy_nonoverlapping(quals, dst.cast::<u8>(), vexpr_size);
-        *out_ptr = dst;
-    }
-    SiftStatus::Ok
-}
+use core::ffi::c_void;
 
 /// Computes the `[lo, hi]` timestamp range of a batch for `zone_cover`
 /// (`sift_rs_agg_vexpr_ts_bounds`). Returns `true` when `quals->zone != NULL` and `lo <= hi`.

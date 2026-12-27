@@ -12,8 +12,8 @@ use sift_agg_vexpr::stream_ops::{
 use sift_host::SiftError;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
+use crate::abi::pg_leaves::check_interrupts;
 use crate::abi::vec::CSiftBatchSel;
-use crate::c_host::sift_host_check_interrupts;
 use crate::guard::{host_try, opt_slice};
 use crate::host::sift_agg_input_bind;
 use crate::host::sift_col_nan_numeric;
@@ -145,7 +145,7 @@ pub unsafe extern "C" fn sift_stream_feed_next_rs(
         if !na.b0 {
             return Ok(());
         }
-        host_try(|e| sift_host_check_interrupts(e))?;
+        check_interrupts()?;
         let sp = &*fd.spec;
         let nkeys = sp.nkeys.max(0) as usize;
         for i in 0..nkeys {
@@ -539,9 +539,7 @@ unsafe fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
         f.src = st.src;
         f.spec = &raw const st.spec;
         f.filters = filters;
-        let mut vctx = ptr::null_mut();
-        host_try(|e| crate::vexpr::eval::sift_rs_vexpr_ctx_new(st.cx.cast(), &mut vctx, e))?;
-        f.vctx = vctx.cast::<c_void>();
+        f.vctx = crate::vexpr::eval::new_context(st.cx.cast())?.cast();
         let nb = st.spec.nbins.max(0) as usize;
         let nk = st.spec.nkeys.max(0) as usize;
         let nf = st.spec.nfilters.max(0) as usize;
@@ -605,7 +603,7 @@ pub unsafe extern "C" fn sift_stream_next_rs(ss: *mut c_void) -> *mut c_void {
                 out = ga.p0;
                 return Ok(());
             }
-            host_try(|e| sift_host_check_interrupts(e))?;
+            check_interrupts()?;
             let mut sa = SiftCoreBArgs {
                 p0: (&raw mut (*st.run).se).cast::<c_void>(),
                 b0: true,

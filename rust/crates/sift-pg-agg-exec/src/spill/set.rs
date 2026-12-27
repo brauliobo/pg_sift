@@ -16,8 +16,6 @@ use crate::c_host::{
     sift_host_buffile_seek, sift_host_buffile_write, sift_host_free,
 };
 
-use crate::common::{alloc_pg_bytes, set_err};
-
 use crate::consts::SIFT_SPILL_MIN_PARTS;
 const SIFT_SPILL_CHECK_EVERY: u32 = 1024;
 const SPILL_LONG: u32 = 127;
@@ -26,7 +24,7 @@ const SPILL_STAGE_BYTES: usize = 8 * 1024;
 const SPILL_STAGE_SLOTS: usize = 4;
 pub use sift_pg_base::abi::consts::SEEK_SET;
 
-use crate::leaf::sift_agg1_buffile_read_maybe_eof;
+use crate::leaf::buffile_read_maybe_eof;
 
 #[derive(Debug)]
 struct SpillStage {
@@ -62,6 +60,36 @@ impl Drop for RsSpillSet {
     }
 }
 
+pub(crate) fn temp_file() -> Result<*mut HostBufFile, sift_host::SiftError> {
+    let mut file = ptr::null_mut();
+    // SAFETY: The host initializes the handle before a successful return.
+    crate::guard::host_try(|err| unsafe { sift_host_buffile_create_temp(false, &mut file, err) })?;
+    Ok(file)
+}
+
+pub(crate) unsafe fn rewind_file(file: *mut HostBufFile) -> Result<(), sift_host::SiftError> {
+    // SAFETY: The caller owns the open file.
+    crate::guard::host_try(|err| unsafe { sift_host_buffile_seek(file, 0, 0, SEEK_SET, err) })
+}
+
+pub(crate) unsafe fn write_bytes(
+    file: *mut HostBufFile,
+    bytes: *const u8,
+    len: usize,
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: The source spans len bytes and the file is open.
+    crate::guard::host_try(|err| unsafe { sift_host_buffile_write(file, bytes, len, err) })
+}
+
+pub(crate) unsafe fn read_bytes(
+    file: *mut HostBufFile,
+    bytes: *mut u8,
+    len: usize,
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: The destination spans len writable bytes and the file is open.
+    crate::guard::host_try(|err| unsafe { sift_host_buffile_read_exact(file, bytes, len, err) })
+}
+
 impl RsSpillSet {
     fn write_part(
         &mut self,
@@ -69,43 +97,31 @@ impl RsSpillSet {
         hdr: &[u8],
         body: *const u8,
         body_len: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus {
+    ) -> Result<(), sift_host::SiftError> {
         let p = part as usize;
         if self.file[p].is_null() {
-            let mut bf = ptr::null_mut();
-            // SAFETY: creates temp BufFile inside `SIFT_HOST_TRY`.
-            let st = unsafe { sift_host_buffile_create_temp(false, &mut bf, err) };
-            if !st.is_ok() {
-                return st;
-            }
-            self.file[p] = bf;
+            self.file[p] = temp_file()?;
         }
-        if !hdr.is_empty() {
-            // SAFETY: writes header bytes inside `SIFT_HOST_TRY`.
-            let st = unsafe { sift_host_buffile_write(self.file[p], hdr.as_ptr(), hdr.len(), err) };
-            if !st.is_ok() {
-                return st;
+        // SAFETY: The header and body each cover their encoded byte count.
+        unsafe {
+            if !hdr.is_empty() {
+                write_bytes(self.file[p], hdr.as_ptr(), hdr.len())?;
+            }
+            if body_len > 0 {
+                write_bytes(self.file[p], body, body_len)?;
             }
         }
-        if body_len > 0 {
-            // SAFETY: writes body bytes inside `SIFT_HOST_TRY`.
-            let st = unsafe { sift_host_buffile_write(self.file[p], body, body_len, err) };
-            if !st.is_ok() {
-                return st;
-            }
-        }
-        SiftStatus::Ok
+        Ok(())
     }
 
-    fn flush_slot(&mut self, slot_idx: usize, err: *mut SiftErrBuf) -> SiftStatus {
+    fn flush_slot(&mut self, slot_idx: usize) -> Result<(), sift_host::SiftError> {
         if let Some(st_buf) = self.stage[slot_idx].take() {
             let used = st_buf.used;
             let part = st_buf.part;
             let res = if used > 0 {
-                self.write_part(part, &st_buf.bytes[..used], ptr::null(), 0, err)
+                self.write_part(part, &st_buf.bytes[..used], ptr::null(), 0)
             } else {
-                SiftStatus::Ok
+                Ok(())
             };
             self.stage[slot_idx] = Some(SpillStage {
                 part,
@@ -114,7 +130,7 @@ impl RsSpillSet {
             });
             return res;
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 
@@ -183,7 +199,7 @@ pub unsafe extern "C" fn sift_rs_spill_nparts_of(p: *const c_void) -> u32 {
     unsafe { (*p.cast::<RsSpillSet>()).nparts }
 }
 
-/// Appends one record to partition `part` (`sift_rs_spill_put`).
+/// Appends one record to partition `part` (`spill_put`).
 /// Sets `*check_int = true` every `SIFT_SPILL_CHECK_EVERY` operations.
 ///
 /// # Safety
@@ -198,6 +214,17 @@ pub unsafe extern "C" fn sift_rs_spill_put(
     check_int: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    unsafe { crate::common::status(spill_put(p, part, tag, bytes, len, check_int), err) }
+}
+
+pub(crate) unsafe fn spill_put(
+    p: *mut c_void,
+    part: u32,
+    tag: u64,
+    bytes: *const u8,
+    len: u32,
+    check_int: *mut bool,
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: `p` is valid.
     let s = unsafe { &mut *p.cast::<RsSpillSet>() };
     s.ops = s.ops.wrapping_add(1);
@@ -234,19 +261,13 @@ pub unsafe extern "C" fn sift_rs_spill_put(
         None => false,
     };
     if need_flush {
-        let st = s.flush_slot(slot_idx, err);
-        if !st.is_ok() {
-            return st;
-        }
+        s.flush_slot(slot_idx)?;
     }
     if len_u > SPILL_STAGE_BYTES - hn {
         if let Some(b) = &mut s.stage[slot_idx] {
             b.part = part;
         }
-        let st = s.write_part(part, &hdr[..hn], bytes, len_u, err);
-        if !st.is_ok() {
-            return st;
-        }
+        s.write_part(part, &hdr[..hn], bytes, len_u)?;
     } else if let Some(b) = &mut s.stage[slot_idx] {
         b.part = part;
         b.bytes[b.used..b.used + hn].copy_from_slice(&hdr[..hn]);
@@ -259,34 +280,23 @@ pub unsafe extern "C" fn sift_rs_spill_put(
     }
     s.nrec[part as usize] += 1;
     s.nbytes[part as usize] += (hn + len_u) as u64;
-    SiftStatus::Ok
+    Ok(())
 }
 
-/// Flushes and frees all staging buffers (`sift_rs_spill_flush`).
-///
-/// # Safety
-/// `p` and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_spill_flush(p: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn spill_flush(p: *mut c_void) -> Result<(), sift_host::SiftError> {
     // SAFETY: `p` is valid.
     let s = unsafe { &mut *p.cast::<RsSpillSet>() };
     for i in 0..SPILL_STAGE_SLOTS {
         if let Some(b) = s.stage[i].take()
             && b.used > 0
         {
-            let st = s.write_part(b.part, &b.bytes[..b.used], ptr::null(), 0, err);
-            if !st.is_ok() {
-                return st;
-            }
+            s.write_part(b.part, &b.bytes[..b.used], ptr::null(), 0)?;
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
 
-/// Flushes and rewinds partition `part` (`sift_rs_spill_rewind`).
-///
-/// # Safety
-/// `p` and `err` must be valid pointers.
-pub unsafe fn sift_rs_spill_rewind(p: *mut c_void, part: u32, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn spill_rewind(p: *mut c_void, part: u32) -> Result<(), sift_host::SiftError> {
     // SAFETY: `p` is valid.
     let s = unsafe { &mut *p.cast::<RsSpillSet>() };
     let slot_idx = (part as usize) % SPILL_STAGE_SLOTS;
@@ -294,28 +304,19 @@ pub unsafe fn sift_rs_spill_rewind(p: *mut c_void, part: u32, err: *mut SiftErrB
         && let Some(b) = s.stage[slot_idx].take()
         && b.used > 0
     {
-        let st = s.write_part(b.part, &b.bytes[..b.used], ptr::null(), 0, err);
-        if !st.is_ok() {
-            return st;
-        }
+        s.write_part(b.part, &b.bytes[..b.used], ptr::null(), 0)?;
     }
     let bf = s.file[part as usize];
     if !bf.is_null() {
         // SAFETY: seeks `bf` to start inside `SIFT_HOST_TRY`.
-        let st = unsafe { sift_host_buffile_seek(bf, 0, 0, SEEK_SET, err) };
-        if !st.is_ok() {
-            set_err(
-                err,
-                st,
-                "spill: could not rewind the temporary file of partition",
-            );
-            return st;
+        unsafe {
+            rewind_file(bf)?;
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
 
-/// Reads the next record from partition `part` (`sift_rs_spill_get`).
+/// Reads the next record from partition `part` (`spill_get`).
 ///
 /// # Safety
 /// All pointers must be valid.
@@ -332,6 +333,26 @@ pub unsafe extern "C" fn sift_rs_spill_get(
     check_int: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    unsafe {
+        crate::common::status(
+            spill_get(
+                p, part, tag_out, buf_io, cap_io, len_out, found_out, check_int,
+            ),
+            err,
+        )
+    }
+}
+
+pub(crate) unsafe fn spill_get(
+    p: *mut c_void,
+    part: u32,
+    tag_out: *mut u64,
+    buf_io: *mut *mut u8,
+    cap_io: *mut u32,
+    len_out: *mut u32,
+    found_out: *mut bool,
+    check_int: *mut bool,
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: `p` is valid.
     let s = unsafe { &mut *p.cast::<RsSpillSet>() };
     s.ops = s.ops.wrapping_add(1);
@@ -342,36 +363,27 @@ pub unsafe extern "C" fn sift_rs_spill_get(
     }
     let bf = s.file[part as usize];
     if bf.is_null() {
-        return SiftStatus::Ok;
+        return Ok(());
     }
     let mut first = 0u8;
     let mut nread = 0usize;
     // SAFETY: reads 1 byte with EOF allowed inside `SIFT_HOST_TRY`.
-    let st = unsafe { sift_agg1_buffile_read_maybe_eof(bf, &mut first, 1, true, &mut nread, err) };
-    if !st.is_ok() {
-        return st;
-    }
+    unsafe { buffile_read_maybe_eof(bf, &mut first, 1, true, &mut nread) }?;
     if nread == 0 {
-        return SiftStatus::Ok;
+        return Ok(());
     }
     let mut n = u32::from(first >> 1);
     if n == SPILL_LONG {
         let mut lb = [0u8; 4];
         // SAFETY: reads 4-byte length.
-        let st = unsafe { sift_host_buffile_read_exact(bf, lb.as_mut_ptr(), 4, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        unsafe { read_bytes(bf, lb.as_mut_ptr(), 4) }?;
         n = u32::from_ne_bytes(lb);
     }
     let mut tag = 0u64;
     if (first & 1) != 0 {
         let mut tb = [0u8; 8];
         // SAFETY: reads 8-byte tag.
-        let st = unsafe { sift_host_buffile_read_exact(bf, tb.as_mut_ptr(), 8, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        unsafe { read_bytes(bf, tb.as_mut_ptr(), 8) }?;
         tag = u64::from_ne_bytes(tb);
     }
     // SAFETY: `tag_out` is writable.
@@ -395,10 +407,7 @@ pub unsafe extern "C" fn sift_rs_spill_get(
             *cap_io = 0;
         }
         // SAFETY: allocates huge buffer inside `s.cx`.
-        let nb = unsafe { alloc_pg_bytes(s.cx, ncap, 8, false, err) }.cast::<u8>();
-        if nb.is_null() {
-            return SiftStatus::ErrOom;
-        }
+        let nb = unsafe { crate::abi::vec::allocate(s.cx, ncap, 8, false)? }.cast::<u8>();
         // SAFETY: stores new buffer and capacity.
         unsafe {
             *buf_io = nb;
@@ -407,17 +416,14 @@ pub unsafe extern "C" fn sift_rs_spill_get(
     }
     if n > 0 {
         // SAFETY: reads `n` bytes into `*buf_io`.
-        let st = unsafe { sift_host_buffile_read_exact(bf, *buf_io, n as usize, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        unsafe { read_bytes(bf, *buf_io, n as usize) }?;
     }
     // SAFETY: writes `len_out` and `found_out`.
     unsafe {
         *len_out = n;
         *found_out = true;
     }
-    SiftStatus::Ok
+    Ok(())
 }
 
 /// Drops partition `part` (`sift_rs_spill_drop_part`).

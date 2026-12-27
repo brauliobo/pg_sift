@@ -5,30 +5,16 @@ use core::mem::size_of;
 use core::ptr;
 use core::slice;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
 
-use crate::common::set_err;
 use crate::win::datebin::{
     CSiftWinxBatch, CSiftWinxSpec, CSiftWinxStats, CSiftWinxVal, SWX_LAG, SWX_LEAD,
 };
-use crate::win::winx::{
-    RsWinx, WINX_STEP_CHECK_INT, WINX_STEP_DONE, WINX_STEP_EMIT, WINX_STEP_ERR,
-    WINX_STEP_NEED_BATCH, WinxCell, WinxKey, WinxState, sift_winx_lead_fits, winx_has_cell,
-};
+use crate::win::winx::{RsWinx, WinxCell, WinxKey, WinxState, sift_winx_lead_fits, winx_has_cell};
 
-/// Creates a `RsWinx` executor (`sift_rs_winx_create`).
-///
-/// # Safety
-/// `spec` and `out_ptr` must be valid; `err` valid or null.
-pub unsafe fn sift_rs_winx_create(
-    spec: *const CSiftWinxSpec,
-    out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `spec` and `spec.func` are valid.
-    let s = unsafe { &*spec };
+pub(crate) unsafe fn create(s: &CSiftWinxSpec) -> Result<Box<RsWinx>, SiftError> {
     // SAFETY: `s.func` covers `s.nfuncs`.
     let funcs = unsafe { slice::from_raw_parts(s.func, s.nfuncs as usize) }.to_vec();
     let nfuncs = funcs.len();
@@ -55,15 +41,12 @@ pub unsafe fn sift_rs_winx_create(
     let max_pending = s
         .max_pending
         .min((PG_MAX_ALLOC_SIZE / (size_of::<WinxCell>() * ncells.max(1))) as u64);
-    // SAFETY: `spec` is valid.
-    if has_lead && !unsafe { sift_winx_lead_fits(spec) } {
-        // SAFETY: `err` is valid or null.
-        set_err(
-            err,
-            SiftStatus::ErrLimit,
-            "window: LEAD looks more rows ahead than work_mem holds",
-        );
-        return SiftStatus::ErrLimit;
+    if has_lead && !unsafe { sift_winx_lead_fits(s) } {
+        return Err(SiftError::Limit {
+            msg: "window: LEAD looks more rows ahead than work_mem holds".into(),
+            detail: String::new(),
+            hint: String::new(),
+        });
     }
     let lcap = if has_lead { (max_lead + 1) as usize } else { 0 };
     let mut w = Box::new(RsWinx {
@@ -123,15 +106,13 @@ pub unsafe fn sift_rs_winx_create(
     w.batch.ord = w.batch_ord.as_mut_ptr();
     w.batch.arg = w.batch_arg.as_mut_ptr();
     w.batch.filter = w.batch_filter.as_mut_ptr();
-    // SAFETY: `out_ptr` is writable.
-    unsafe { *out_ptr = Box::into_raw(w).cast() };
-    SiftStatus::Ok
+    Ok(w)
 }
 
 /// Drops a `RsWinx` executor (`sift_rs_winx_drop`).
 ///
 /// # Safety
-/// `p` must be null or returned by `sift_rs_winx_create`.
+/// `p` must be null or a live boxed `RsWinx`.
 pub unsafe fn sift_rs_winx_drop(p: *mut c_void) {
     if !p.is_null() {
         // SAFETY: `p` was created via `Box::into_raw`.
@@ -142,7 +123,7 @@ pub unsafe fn sift_rs_winx_drop(p: *mut c_void) {
 /// Drops a `RsWinx` executor's Rust heap memory without closing PG `BufFile`s.
 ///
 /// # Safety
-/// `p` must be null or returned by `sift_rs_winx_create`.
+/// `p` must be null or a live boxed `RsWinx`.
 pub unsafe fn sift_rs_winx_drop_mem(p: *mut c_void) {
     if !p.is_null() {
         // SAFETY: `p` was created via `Box::into_raw`; detach `pspill` before drop.
@@ -152,48 +133,24 @@ pub unsafe fn sift_rs_winx_drop_mem(p: *mut c_void) {
     }
 }
 
-/// Returns mutable pointer to the batch descriptor for C `next()` callback (`sift_rs_winx_batch_ptr`).
-///
-/// # Safety
-/// `p` must be a valid `RsWinx` handle.
-pub unsafe fn sift_rs_winx_batch_ptr(p: *mut c_void) -> *mut CSiftWinxBatch {
-    // SAFETY: `p` is valid.
-    let w = unsafe { &mut *p.cast::<RsWinx>() };
-    w.batch.n = 0;
-    w.pos = 0;
-    &mut w.batch
+#[derive(Debug)]
+pub(crate) enum Step<'a> {
+    Done,
+    Emit(u64, &'a [CSiftWinxVal]),
+    NeedBatch,
+    CheckInterrupts,
 }
 
-/// Marks the source as EOF after `next()` returns false (`sift_rs_winx_set_eof`).
-///
-/// # Safety
-/// `p` must be a valid `RsWinx` handle.
-pub unsafe fn sift_rs_winx_set_eof(p: *mut c_void) {
-    // SAFETY: `p` is valid.
-    unsafe { (*p.cast::<RsWinx>()).eof = true };
-}
-
-/// Advances `RsWinx` until one row is emitted, a batch is needed, or EOF (`sift_rs_winx_step`).
-///
-/// # Safety
-/// `p`, `tag_out`, `res_out`, and `err` must be valid pointers.
-pub unsafe fn sift_rs_winx_step(
-    p: *mut c_void,
-    tag_out: *mut u64,
-    res_out: *mut *const CSiftWinxVal,
-    err: *mut SiftErrBuf,
-) -> i32 {
-    // SAFETY: `p` is valid.
-    let w = unsafe { &mut *p.cast::<RsWinx>() };
+pub(crate) unsafe fn step(w: &mut RsWinx) -> Result<Step<'_>, SiftError> {
     let until = w.st.rows + 1;
 
     while !w.eof && w.st.rows < until {
         if w.need_int_check {
             w.need_int_check = false;
-            return WINX_STEP_CHECK_INT;
+            return Ok(Step::CheckInterrupts);
         }
         if w.pos == w.batch.n {
-            return WINX_STEP_NEED_BATCH;
+            return Ok(Step::NeedBatch);
         }
         let r = w.pos as usize;
         if !w.batch.mask.is_null()
@@ -212,12 +169,8 @@ pub unsafe fn sift_rs_winx_step(
             // SAFETY: `w.batch_ord` covers `r`.
             !unsafe { RsWinx::keys_match(&w.batch_ord[..w.n_ord], &w.prev_ord, r) }
         };
-        if new_part || new_peer {
-            match w.flush_one(until, err) {
-                Ok(true) => {}
-                Ok(false) => break,
-                Err(()) => return WINX_STEP_ERR,
-            }
+        if (new_part || new_peer) && !w.flush_one(until)? {
+            break;
         }
         if new_part {
             while w.lcount > 0 && w.st.rows < until {
@@ -251,49 +204,24 @@ pub unsafe fn sift_rs_winx_step(
         // SAFETY: extracts LAG/LEAD cells and folds row `r`.
         unsafe { w.row_cells(r) };
         // SAFETY: folds row `r`.
-        if unsafe { w.row_fold(r, err) }.is_err() {
-            return WINX_STEP_ERR;
-        }
+        unsafe { w.row_fold(r)? };
         if w.range_frame {
-            if w.pend_row(tag, w.part_idx, err).is_err() {
-                return WINX_STEP_ERR;
-            }
-        } else if w.emit_row(tag, w.part_idx, true, None, err).is_err() {
-            return WINX_STEP_ERR;
+            w.pend_row(tag, w.part_idx)?;
+        } else {
+            w.emit_row(tag, w.part_idx, true, None)?;
         }
         w.pos += 1;
     }
 
-    if w.eof && w.st.rows < until {
-        match w.flush_one(until, err) {
-            Ok(true) => {
-                while w.lcount > 0 && w.st.rows < until {
-                    w.lead_pop();
-                }
-            }
-            Ok(false) => {}
-            Err(()) => return WINX_STEP_ERR,
+    if w.eof && w.st.rows < until && w.flush_one(until)? {
+        while w.lcount > 0 && w.st.rows < until {
+            w.lead_pop();
         }
     }
-
     if w.emit_ready {
         w.emit_ready = false;
-        // SAFETY: `tag_out` and `res_out` are writable.
-        unsafe {
-            *tag_out = w.emit_tag;
-            *res_out = w.emit_buf.as_ptr();
-        }
-        WINX_STEP_EMIT
+        Ok(Step::Emit(w.emit_tag, &w.emit_buf))
     } else {
-        WINX_STEP_DONE
+        Ok(Step::Done)
     }
-}
-
-/// Returns pointer to `SiftWinxStats` (`sift_winx_stats`).
-///
-/// # Safety
-/// `p` must be a valid `RsWinx` handle.
-pub unsafe fn sift_rs_winx_stats(p: *const c_void) -> *const CSiftWinxStats {
-    // SAFETY: `p` is valid.
-    unsafe { &(*p.cast::<RsWinx>()).st }
 }

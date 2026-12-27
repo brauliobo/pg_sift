@@ -30,7 +30,6 @@ use crate::host::{zone_cover, zone_local_offset, zone_offset_at};
 use crate::shared::plan_group_distinct_tiered::SiftRsTieredSet;
 use crate::shared::plan_group_distinct_u64::SiftRsDistinctU64;
 use crate::shared::plan_group_du64_grouped::SiftRsDu64G;
-use crate::shared::plan_group_rawkey::SiftRsRawKeys;
 use crate::shared::sys_root_zoneoff::ZoneOff;
 use sift_pg_base::pg::frame::pg_rs_call;
 
@@ -347,8 +346,6 @@ pub unsafe fn vcal_extract_impl(
 // ============================================================================
 // 3. Raw byte-slice key interner (`agg/ht/rawkey.h`)
 // ============================================================================
-
-pub type CSiftRawKeys = CSiftOwnedHandle<SiftRsRawKeys>;
 
 // ============================================================================
 // 4. Exact distinct u64, grouped du64g, and 3-tier distinct (`agg/distinct/`)

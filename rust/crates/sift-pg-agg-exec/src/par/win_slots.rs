@@ -5,8 +5,8 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::slice;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::par::win_slots::{ParWinSlotRing, par_win_wanted};
+use sift_host::SiftError;
 
 use crate::common::opt_slice;
 
@@ -236,28 +236,11 @@ pub unsafe fn sift_rs_par_win_push_row(
     st.ring.part_bytes > max_part_bytes
 }
 
-type SpillRowCb = unsafe extern "C" fn(
-    *mut c_void,
-    u64,
-    *const i64,
-    *const u8,
-    *const i64,
-    *const u8,
-    *mut SiftErrBuf,
-) -> SiftStatus;
-
-/// Spills the trailing oversized partition of `slot_idx` via `SIFT_HOST_TRY`-wrapped `cb`
-/// and truncates it from the slot.
-///
-/// # Safety
-/// `p` and `err` must be valid pointers.
-pub unsafe fn sift_rs_par_win_spill_trailing(
+pub(super) unsafe fn spill_trailing(
     p: *mut c_void,
     slot_idx: u32,
-    cb_ctx: *mut c_void,
-    cb: SpillRowCb,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+    mut put: impl FnMut(u64, *const i64, *const u8, *const i64, *const u8) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
     // SAFETY: `p` is a valid `RsParWinRing` handle.
     let st = unsafe { &mut *p.cast::<RsParWinRing>() };
     let no = st.ring.n_ord;
@@ -280,24 +263,16 @@ pub unsafe fn sift_rs_par_win_spill_trailing(
                 an[f] = slot.arg_null[f][j];
             }
         }
-        // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C `sift_par_win_spill_put` trampoline.
-        let r = unsafe {
-            cb(
-                cb_ctx,
-                slot.tag[j],
-                ov.as_ptr(),
-                on.as_ptr(),
-                av.as_ptr(),
-                an.as_ptr(),
-                err,
-            )
-        };
-        if !r.is_ok() {
-            return r;
-        }
+        put(
+            slot.tag[j],
+            ov.as_ptr(),
+            on.as_ptr(),
+            av.as_ptr(),
+            an.as_ptr(),
+        )?;
     }
-    let _ = slot.truncate_trailing_partition();
-    SiftStatus::Ok
+    slot.truncate_trailing_partition();
+    Ok(())
 }
 
 /// Seals `slot_idx`, populates `item_out` pointers, and returns `slot.n`.

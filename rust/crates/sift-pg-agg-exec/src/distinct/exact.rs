@@ -8,10 +8,9 @@
 
 use crate::shared::plan_spill_host::SIFT_SPILL_MAX_PARTS;
 use crate::spill::set::{
-    sift_rs_spill_create, sift_rs_spill_drop, sift_rs_spill_drop_part, sift_rs_spill_flush,
-    sift_rs_spill_mem_bytes, sift_rs_spill_nparts_of, sift_rs_spill_part_bytes,
-    sift_rs_spill_part_records, sift_rs_spill_put, sift_rs_spill_rewind, sift_rs_spill_total_bytes,
-    sift_rs_spill_total_records,
+    sift_rs_spill_create, sift_rs_spill_drop, sift_rs_spill_drop_part, sift_rs_spill_mem_bytes,
+    sift_rs_spill_nparts_of, sift_rs_spill_part_bytes, sift_rs_spill_part_records,
+    sift_rs_spill_total_bytes, sift_rs_spill_total_records, spill_flush, spill_put, spill_rewind,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -19,7 +18,7 @@ use core::ptr;
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::hash::fmix64;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
 use crate::c_host::sift_host_hash_bytes_ext;
@@ -27,7 +26,6 @@ use crate::host::{sift_rs_bsort_begin_raw, sift_rs_bsort_finish, sift_rs_bsort_p
 use crate::shared::plan_order_bsort::CSiftBlockSort;
 
 use crate::abi::agg::CSiftDistinctStats;
-use crate::common::set_err;
 use crate::distinct::exports::dist_packed_cmp;
 use crate::par::distinct::CSiftDistCache;
 
@@ -41,16 +39,8 @@ const SIFT_DISTINCT_MAX_LEVEL: u32 = 6;
 pub use crate::abi::par::SIFT_DIST_CACHE_SLOTS;
 pub use crate::consts::SIFT_DIST_CACHE_BYTES;
 
-pub type GroupHashFn = unsafe extern "C" fn(*const u8) -> u64;
-pub type KeyEqualSafeFn = unsafe extern "C" fn(
-    *mut c_void,
-    *const u8,
-    u32,
-    *const u8,
-    u32,
-    *mut bool,
-    *mut SiftErrBuf,
-) -> SiftStatus;
+use crate::group::abi::CAggSet;
+use crate::group::dist::{group_dist_key_hash, group_key_equal};
 
 /// C-ABI mirror of `SiftDistinctStats` (`src/agg/distinct/distinct.h`, size 48).
 #[repr(C)]
@@ -144,9 +134,7 @@ pub struct RsDistinct {
     pub resident: u32,
     pub by_group: bool,
     pub has_emit: bool,
-    pub group_hash: Option<GroupHashFn>,
-    pub equal_fn: Option<KeyEqualSafeFn>,
-    pub equal_arg: *mut c_void,
+    pub key_set: *const CAggSet,
     pub value_slots: Vec<u64>,
     pub has_value_visit: bool,
     pub finished: bool,
@@ -185,9 +173,7 @@ impl RsDistinct {
             resident: DIST_NO_PART,
             by_group: false,
             has_emit,
-            group_hash: None,
-            equal_fn: None,
-            equal_arg: ptr::null_mut(),
+            key_set: ptr::null(),
             value_slots: Vec::new(),
             has_value_visit: false,
             finished: false,
@@ -240,10 +226,10 @@ impl RsDistinct {
     fn hash_key(&self, slot: u32, key: &[u8]) -> u64 {
         let mut seed = u64::from(self.level);
         let mut prefix = 0usize;
-        if let Some(gh) = self.group_hash {
+        if !self.key_set.is_null() {
             prefix = dist_group_bytes(key);
             // SAFETY: `group_hash` is pure read-only hash function.
-            seed ^= unsafe { gh(key.as_ptr()) };
+            seed ^= unsafe { group_dist_key_hash(key.as_ptr()) };
         }
         let tail = &key[prefix..];
         // SAFETY: calls PG `hash_bytes_extended`.
@@ -254,9 +240,9 @@ impl RsDistinct {
     }
 
     fn group_part(&self, key: &[u8]) -> u32 {
-        let h = if let Some(gh) = self.group_hash {
+        let h = if !self.key_set.is_null() {
             // SAFETY: pure read-only hash function.
-            let g = unsafe { gh(key.as_ptr()) };
+            let g = unsafe { group_dist_key_hash(key.as_ptr()) };
             fmix64(g.wrapping_add(u64::from(self.level).wrapping_mul(SIFT_FIB64)))
         } else {
             let gb = dist_group_bytes(key);
@@ -330,59 +316,44 @@ impl RsDistinct {
         hash: u64,
         slot: u32,
         key: &[u8],
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus {
+    ) -> Result<(), sift_host::SiftError> {
         if self.cache_seen(hash, slot, key) {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if (key.len() as u64) + 4 + DIST_SORT_EXTRA > PG_MAX_ALLOC_SIZE as u64 {
-            set_err(
-                err,
-                SiftStatus::ErrLimit,
-                "a COUNT(DISTINCT) value is over 1 GB",
-            );
-            return SiftStatus::ErrLimit;
+            return Err(sift_host::SiftError::Limit {
+                msg: "a COUNT(DISTINCT) value is over 1 GB".into(),
+                detail: String::new(),
+                hint: String::new(),
+            });
         }
         let n = 4 + key.len();
         self.rec_tmp.clear();
-        let mut _ci = false;
         if n > DIST_PACK_MAX {
             self.rec_tmp.reserve(n + 1);
             self.rec_tmp.push(u8::MAX);
-            self.rec_tmp.extend_from_slice(&slot.to_ne_bytes());
-            self.rec_tmp.extend_from_slice(key);
-            // SAFETY: writes record into `self.spill`.
-            unsafe {
-                sift_rs_spill_put(
-                    self.spill,
-                    part,
-                    0,
-                    self.rec_tmp.as_ptr(),
-                    self.rec_tmp.len() as u32,
-                    &mut _ci,
-                    err,
-                )
-            }
+        }
+        self.rec_tmp.extend_from_slice(&slot.to_ne_bytes());
+        self.rec_tmp.extend_from_slice(key);
+        let record = if n > DIST_PACK_MAX {
+            &self.rec_tmp
         } else {
-            self.rec_tmp.extend_from_slice(&slot.to_ne_bytes());
-            self.rec_tmp.extend_from_slice(key);
             dist_pack(&mut self.pack_tmp, &self.rec_tmp);
-            // SAFETY: writes packed record into `self.spill`.
-            unsafe {
-                sift_rs_spill_put(
-                    self.spill,
-                    part,
-                    0,
-                    self.pack_tmp.as_ptr(),
-                    self.pack_tmp.len() as u32,
-                    &mut _ci,
-                    err,
-                )
-            }
+            &self.pack_tmp
+        };
+        unsafe {
+            spill_put(
+                self.spill,
+                part,
+                0,
+                record.as_ptr(),
+                record.len() as u32,
+                &mut false,
+            )
         }
     }
 
-    fn evict(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
+    fn evict(&mut self) -> Result<(), sift_host::SiftError> {
         if self.spill.is_null() {
             let np = self.nparts_plan();
             // SAFETY: creates Rust-owned `RsSpillSet`.
@@ -428,10 +399,7 @@ impl RsDistinct {
             if p == keep {
                 survivors.push(e);
             } else {
-                let st = self.put_spill(p, e.hash, e.slot, &e.key, err);
-                if !st.is_ok() {
-                    return st;
-                }
+                self.put_spill(p, e.hash, e.slot, &e.key)?;
                 if !self.has_emit {
                     self.count[e.slot as usize] -= 1;
                 }
@@ -455,20 +423,20 @@ impl RsDistinct {
             }
         }
         self.note_peak();
-        SiftStatus::Ok
+        Ok(())
     }
 
-    fn same_key(&self, a: &[u8], b: &[u8], err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
-        crate::distinct::exports::key_equal_with(self.equal_fn, self.equal_arg, a, b, err)
+    fn same_key(&self, a: &[u8], b: &[u8]) -> Result<bool, sift_host::SiftError> {
+        unsafe { group_key_equal(self.key_set, a, b) }
     }
 
-    pub fn add_key(&mut self, slot: u32, key: &[u8], err: *mut SiftErrBuf) -> SiftStatus {
+    pub fn add_key(&mut self, slot: u32, key: &[u8]) -> Result<(), sift_host::SiftError> {
         let h = self.hash_key(slot, key);
         self.st.adds += 1;
         if !self.spill.is_null() {
             let part = self.part_of(h, key);
             if part != self.resident {
-                return self.put_spill(part, h, slot, key, err);
+                return self.put_spill(part, h, slot, key);
             }
         }
         if !self.tab.is_empty() {
@@ -476,10 +444,8 @@ impl RsDistinct {
             let mut i = (h as usize) & mask;
             while let Some(e) = &self.tab[i] {
                 if e.hash == h && e.slot == slot {
-                    match self.same_key(&e.key, key, err) {
-                        Ok(true) => return SiftStatus::Ok,
-                        Ok(false) => {}
-                        Err(st) => return st,
+                    if self.same_key(&e.key, key)? {
+                        return Ok(());
                     }
                 }
                 i = (i + 1) & mask;
@@ -496,13 +462,10 @@ impl RsDistinct {
                 && self.nent > 0
                 && self.bytes_used() + extra > self.budget
             {
-                let st = self.evict(err);
-                if !st.is_ok() {
-                    return st;
-                }
+                self.evict()?;
                 let part = self.part_of(h, key);
                 if part != self.resident {
-                    return self.put_spill(part, h, slot, key, err);
+                    return self.put_spill(part, h, slot, key);
                 }
                 continue;
             }
@@ -540,7 +503,7 @@ impl RsDistinct {
             }
             self.count[su] += 1;
         }
-        SiftStatus::Ok
+        Ok(())
     }
 
     fn emit_in_memory(&mut self) {
@@ -602,9 +565,9 @@ impl RsDistinct {
     }
 
     pub fn group_hash_of(&self, g: &[u8]) -> u64 {
-        if let Some(ghf) = self.group_hash {
+        if !self.key_set.is_null() {
             // SAFETY: pure read-only group hash.
-            unsafe { ghf(g.as_ptr()) }
+            unsafe { group_dist_key_hash(g.as_ptr()) }
         } else {
             // SAFETY: calls PG `hash_bytes_extended`.
             unsafe { sift_host_hash_bytes_ext(g.as_ptr(), g.len(), 0) }
@@ -635,48 +598,42 @@ impl RsDistinct {
         p: u32,
         child_budget: u64,
         buf: &mut crate::distinct::exports::SpillReadBuf,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus {
+    ) -> Result<(), sift_host::SiftError> {
         let mut sort_raw: *mut CSiftBlockSort = ptr::null_mut();
         // SAFETY: initializes bounded external sort over `self.cx`.
-        let st = unsafe {
-            sift_rs_bsort_begin_raw(
-                self.cx.cast(),
-                child_budget.max(DIST_MIN_BUDGET),
-                -1,
-                false,
-                true,
-                Some(dist_packed_cmp),
-                ptr::from_ref(self).cast_mut().cast(),
-                &mut sort_raw,
-                err,
-            )
-        };
-        if !st.is_ok() {
-            return st;
-        }
+        unsafe {
+            crate::guard::host_try(|err| {
+                sift_rs_bsort_begin_raw(
+                    self.cx.cast(),
+                    child_budget.max(DIST_MIN_BUDGET),
+                    -1,
+                    false,
+                    true,
+                    Some(dist_packed_cmp),
+                    ptr::from_ref(self).cast_mut().cast(),
+                    &mut sort_raw,
+                    err,
+                )
+            })
+        }?;
         let sort = crate::distinct::exports::BsortGuard(sort_raw);
         loop {
             // SAFETY: reads next spilled record from `p`.
-            let rec = match unsafe { buf.next_rec(self.spill, p, err) } {
-                Ok(Some((_, r))) => r,
-                Ok(None) => break,
-                Err(st) => return st,
+            let rec = match unsafe { buf.next_rec(self.spill, p) }? {
+                Some((_, r)) => r,
+                None => break,
             };
             // SAFETY: feeds packed record to bounded external sort.
-            let st =
-                unsafe { sift_rs_bsort_put_raw(sort.0, 0, rec.as_ptr(), rec.len() as u32, err) };
-            if !st.is_ok() {
-                return st;
-            }
+            unsafe {
+                crate::guard::host_try(|err| {
+                    sift_rs_bsort_put_raw(sort.0, 0, rec.as_ptr(), rec.len() as u32, err)
+                })
+            }?;
         }
         // SAFETY: drops partition `p`.
         unsafe { sift_rs_spill_drop_part(self.spill, p) };
         // SAFETY: finalizes external sort runs for reading.
-        let st = unsafe { sift_rs_bsort_finish(sort.0, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        unsafe { crate::guard::host_try(|err| sift_rs_bsort_finish(sort.0, err)) }?;
         let mut scratch = [0u8; DIST_PACK_MAX];
         let mut cur_head: Option<(u32, u64)> = None;
         let mut block_groups: Vec<(Vec<u8>, u64, u64)> = Vec::new();
@@ -685,10 +642,9 @@ impl RsDistinct {
         let mut has_val = false;
         loop {
             // SAFETY: streams next sorted record from `sort`.
-            let raw = match unsafe { sort.next_raw(err) } {
-                Ok(Some(r)) => r,
-                Ok(None) => break,
-                Err(st) => return st,
+            let raw = match unsafe { sort.next_raw() }? {
+                Some(r) => r,
+                None => break,
             };
             let k = dist_unpack(raw, &mut scratch);
             let slot = u32::from_ne_bytes([k[0], k[1], k[2], k[3]]);
@@ -716,13 +672,9 @@ impl RsDistinct {
             }
             let mut g_idx = None;
             for (gi, bg) in block_groups.iter().enumerate() {
-                match self.same_key(&bg.0, g_bytes, err) {
-                    Ok(true) => {
-                        g_idx = Some(gi);
-                        break;
-                    }
-                    Ok(false) => {}
-                    Err(st) => return st,
+                if self.same_key(&bg.0, g_bytes)? {
+                    g_idx = Some(gi);
+                    break;
                 }
             }
             let gi = match g_idx {
@@ -749,27 +701,24 @@ impl RsDistinct {
         // SAFETY: reads sort spill bytes from active `sort`.
         self.st.spilled_bytes += unsafe { sort.spilled_bytes() };
         self.st.passes += 1;
-        SiftStatus::Ok
+        Ok(())
     }
 
-    pub fn finish_all(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
+    pub fn finish_all(&mut self) -> Result<(), sift_host::SiftError> {
         if self.finished {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         self.finished = true;
         self.emit_in_memory();
         if self.spill.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         self.tab = Vec::new();
         self.nent = 0;
         self.arena_bytes = 0;
         self.cache = Vec::new();
         // SAFETY: flushes spill staging buffers.
-        let st = unsafe { sift_rs_spill_flush(self.spill, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        unsafe { spill_flush(self.spill) }?;
         // SAFETY: reads totals from `self.spill`.
         let nparts = unsafe { sift_rs_spill_nparts_of(self.spill) };
         // SAFETY: reads total spilled records.
@@ -797,46 +746,31 @@ impl RsDistinct {
             };
             let part_need = records.saturating_mul(24).saturating_add(pbytes);
             // SAFETY: rewinds partition `p`.
-            let st = unsafe { sift_rs_spill_rewind(self.spill, p, err) };
-            if !st.is_ok() {
-                return st;
-            }
+            unsafe { spill_rewind(self.spill, p) }?;
             if self.level >= SIFT_DISTINCT_MAX_LEVEL - 1
                 || part_need > child_budget
                 || (self.by_group && records >= total - total / 4 && pbytes > self.budget)
             {
-                let st = self.finish_sorted_partition(p, child_budget, &mut buf, err);
-                if !st.is_ok() {
-                    return st;
-                }
+                self.finish_sorted_partition(p, child_budget, &mut buf)?;
                 continue;
             }
             let mut child = RsDistinct::new(self.cx, self.level + 1, child_budget, self.has_emit);
-            child.group_hash = self.group_hash;
-            child.equal_fn = self.equal_fn;
-            child.equal_arg = self.equal_arg;
+            child.key_set = self.key_set;
             child.value_slots = self.value_slots.clone();
             child.has_value_visit = self.has_value_visit;
             loop {
                 // SAFETY: reads next record from `p`.
-                let raw = match unsafe { buf.next_rec(self.spill, p, err) } {
-                    Ok(Some((_, r))) => r,
-                    Ok(None) => break,
-                    Err(st) => return st,
+                let raw = match unsafe { buf.next_rec(self.spill, p) }? {
+                    Some((_, r)) => r,
+                    None => break,
                 };
                 let k = dist_unpack(raw, &mut scratch);
                 let slot = u32::from_ne_bytes([k[0], k[1], k[2], k[3]]);
-                let st = child.add_key(slot, &k[4..], err);
-                if !st.is_ok() {
-                    return st;
-                }
+                child.add_key(slot, &k[4..])?;
             }
             // SAFETY: drops partition `p`.
             unsafe { sift_rs_spill_drop_part(self.spill, p) };
-            let st = child.finish_all(err);
-            if !st.is_ok() {
-                return st;
-            }
+            child.finish_all()?;
             // Merge child counts, stats, and staged emits.
             for (s, &c_val) in child.count.iter().enumerate() {
                 if c_val == 0 {
@@ -860,6 +794,6 @@ impl RsDistinct {
         // SAFETY: drops `self.spill`.
         unsafe { sift_rs_spill_drop(self.spill) };
         self.spill = ptr::null_mut();
-        SiftStatus::Ok
+        Ok(())
     }
 }

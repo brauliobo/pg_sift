@@ -38,58 +38,6 @@ pub const AGGA_SUM_F64_ROW: i32 = 6;
 pub use crate::consts::AGG_RESET_RECYCLE;
 pub use crate::consts::SIFT_GPU_OFF;
 
-pub const SIZEOF_AGG_SET: usize = 2616;
-pub const SIZEOF_AGG_CALL: usize = 424;
-
-// SiftAggGroup offsets
-pub const G_SPEC: usize = 0;
-pub const G_GKEYS: usize = 8;
-pub const G_MERGE_CELLS: usize = 17;
-pub const G_CX: usize = 24;
-pub const G_NSETS: usize = 32;
-pub const G_SET: usize = 40;
-pub const G_FOLD: usize = 48;
-pub const G_NDIST: usize = 76;
-pub const G_BUDGET: usize = 208;
-pub const G_SPILLED: usize = 480;
-pub const G_MAY_OVERFLOW: usize = 481;
-pub const G_MERGE_RAISES: usize = 483;
-pub const G_OWN_RECS: usize = 485;
-pub const G_SEL: usize = 1472;
-pub const G_SLOTS: usize = 54736;
-pub const G_TX: usize = 71152;
-pub const G_GEN: usize = 71176;
-pub const G_FROZEN: usize = 71192;
-pub const G_ROWS: usize = 71200;
-pub const G_ROW_PREPARE: usize = 71208;
-pub const G_ROW_PREPARE_ARG: usize = 71216;
-
-// AggSet offsets
-pub const SET_NK: usize = 12;
-pub const SET_KIDX: usize = 16;
-pub const SET_HT: usize = 192;
-pub const SET_TLHT: usize = 304;
-pub const SET_FROZEN: usize = 2608;
-
-// SiftSaltedHT offsets
-pub const HT_COUNT: usize = 24;
-pub const HT_LOCK_AT: usize = 32;
-
-// SiftTextArena
-pub const TARENA_CAP: usize = 16;
-
-// SiftAggSpec / SiftAggCall
-pub const SPEC_NKEYS: usize = 104;
-pub const SPEC_NAGGS: usize = 120;
-pub const SPEC_AGG: usize = 128;
-pub const SPEC_EXT: usize = 6904;
-pub const CALL_KIND: usize = 0;
-pub const CALL_ARG_TYPID: usize = 8;
-
-// SiftGranuleDict
-pub const GDICT_OFF: usize = 8;
-pub const GDICT_BYTES: usize = 16;
-
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
 pub struct SiftHugeBytes {
@@ -227,60 +175,15 @@ pub unsafe fn sift_agg_genkeys_vec_hash(
 }
 
 pub use crate::leaf::{
-    sift_r3_rw_acc_op, sift_r3_rw_alloc_rows, sift_r3_rw_buffile_read_rec,
-    sift_r3_rw_compact_flush, sift_r3_rw_free_resources, sift_r3_rw_gpu_mode,
-    sift_r3_rw_group_finish, sift_r3_rw_hbytes_align, sift_r3_rw_hbytes_init, sift_r3_rw_held_next,
-    sift_r3_rw_hold_groups, sift_r3_rw_init_slot, sift_r3_rw_put_datum_byref,
-    sift_r3_rw_row_prepare, sift_r3_rw_sets_unfold, sift_r3_rw_sort_begin, sift_r3_rw_sort_end,
+    sift_r3_rw_acc_op, sift_r3_rw_buffile_read_rec, sift_r3_rw_free_resources, sift_r3_rw_gpu_mode,
+    sift_r3_rw_group_finish, sift_r3_rw_hbytes_align, sift_r3_rw_held_next, sift_r3_rw_hold_groups,
+    sift_r3_rw_put_datum_byref, sift_r3_rw_row_prepare, sift_r3_rw_sort_begin, sift_r3_rw_sort_end,
     sift_r3_rw_sort_get_bytea, sift_r3_rw_sort_perform, sift_r3_rw_sort_put_bytea,
     sift_r3_rw_spec_nvec, sift_r3_rw_update_set, sift_r3_sp_hbytes_put,
     sift_r3_sp_hbytes_room_zero,
 };
 
-#[inline]
-pub unsafe fn rd<T: Copy>(base: *const c_void, off: usize) -> T {
-    // SAFETY: Caller supplies valid pointer and measured field offset.
-    unsafe { ptr::read(base.cast::<u8>().add(off).cast::<T>()) }
-}
-
-#[inline]
-pub unsafe fn wr<T>(base: *mut c_void, off: usize, val: T) {
-    // SAFETY: Caller supplies valid mutable pointer and measured field offset.
-    unsafe { ptr::write(base.cast::<u8>().add(off).cast::<T>(), val) }
-}
-
-#[inline]
-pub unsafe fn fp(base: *const c_void, off: usize) -> *const c_void {
-    // SAFETY: Caller supplies valid pointer and offset within struct.
-    unsafe { base.cast::<u8>().add(off).cast::<c_void>() }
-}
-
-#[inline]
-pub unsafe fn set_at(g: *const c_void, s: i32) -> *const c_void {
-    // SAFETY: s is in 0..g.nsets.
-    unsafe {
-        rd::<*const u8>(g, G_SET)
-            .add((s as usize) * SIZEOF_AGG_SET)
-            .cast()
-    }
-}
-
-#[inline]
-pub unsafe fn set_at_mut(g: *mut c_void, s: i32) -> *mut c_void {
-    // SAFETY: s is in 0..g.nsets.
-    unsafe {
-        rd::<*mut u8>(g, G_SET)
-            .add((s as usize) * SIZEOF_AGG_SET)
-            .cast()
-    }
-}
-
-#[inline]
-pub fn aggk_hash1(mut x: u64) -> u64 {
-    x = (x ^ (x >> 32)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    x = (x ^ (x >> 29)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    x ^ (x >> 32)
-}
+pub use crate::spill::group_abi::{aggk_hash1, set_at, set_at_mut};
 
 #[inline]
 pub fn prevpower2_32(x: u32) -> u32 {
@@ -360,8 +263,9 @@ pub unsafe fn string_of(v: *const SiftVec, r: u16) -> (*const u8, u32) {
             (strview_bytes(s), (*s).len)
         } else {
             let dict = vv.dict;
-            let off: *const u32 = rd(dict, GDICT_OFF);
-            let bytes: *const u8 = rd(dict, GDICT_BYTES);
+            let dict = &*dict.cast::<crate::abi::vec::CSiftGranuleDict>();
+            let off = dict.off;
+            let bytes = dict.bytes.cast::<u8>();
             let code = *vv.data.cast::<u32>().add(r as usize) as usize;
             let len = *off.add(code + 1) - *off.add(code);
             (bytes.add(*off.add(code) as usize), len)

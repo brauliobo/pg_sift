@@ -19,7 +19,7 @@ use crate::abi::pg_sys::{
 };
 use crate::abi::spec::CSiftAggSpec;
 use crate::abi::win_topn::{CSiftStoreOps, CSiftTournOps};
-use crate::group::abi::CSiftRadixShape;
+
 use crate::host::sift_mem_allocset_create;
 use crate::host::{
     sift_agg_input_bind, sift_agg_input_init_rel, sift_agg_input_init_table, sift_agg_vexpr_quals,
@@ -65,21 +65,6 @@ unsafe fn commit_arm_fold(st: *mut c_void, afold: *mut c_void) -> Result<(), Sif
 const CB_ERR_FOVF: u64 = 1;
 const CB_ERR_FUNF: u64 = 2;
 const CB_ERR_FDIV0: u64 = 3;
-
-#[repr(C)]
-struct CSiftRecMergeHead {
-    shape: *const CSiftRadixShape,
-}
-
-#[repr(C)]
-struct CRecAct {
-    action: u32,
-    has_merge: bool,
-    slot: *mut c_void,
-    dst_ext: *mut u8,
-    src_ext: *const u8,
-    src_slot: crate::abi::vec::CSiftAggSlot64,
-}
 
 #[inline]
 pub fn try_cb_core(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftError>> {
@@ -129,73 +114,6 @@ pub fn try_cb_core(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftErro
                 Ok(())
             }
         })()),
-        9 => Some(unsafe {
-            let (p0, p1, u0, b0) = (a.p0, a.p1, a.u0 as u32, a.b0);
-            c_try(|| {
-                if b0 {
-                    crate::host::sift_gspill_put_bucket_ht(p0, u0, p1.cast());
-                } else {
-                    crate::host::sift_gspill_put_ht(p0, p1.cast());
-                }
-            })
-        }),
-        10 => Some(unsafe {
-            let u0 = a.u0;
-            let (p0, p1, p2, p3, p4) = (a.p0, a.p1, a.p2, a.p3, a.p4);
-            let (u1, u2) = (a.u1, a.u2 as u32);
-            c_try(|| match u0 {
-                1 => {
-                    let sh = &*p0.cast::<CSiftRadixShape>();
-                    let f: unsafe extern "C" fn(
-                        *const c_void,
-                        *mut c_void,
-                        *mut c_void,
-                        *const c_void,
-                        *mut c_void,
-                    ) = crate::abi::pg_leaves::fn_ptr(sh.flush);
-                    f(p0, p1, p2, p3, p4);
-                }
-                2 => {
-                    let f: unsafe extern "C" fn(*mut c_void, u64, *const c_void, u32) =
-                        crate::abi::pg_leaves::fn_ptr(p0);
-                    f(p1, u1, p2, u2);
-                }
-                3 => {
-                    let sh = &*(*p0.cast::<CSiftRecMergeHead>()).shape;
-                    let act = &*p1.cast::<CRecAct>();
-                    let f: unsafe extern "C" fn(*const CSiftRadixShape, *mut c_void, *mut u8) =
-                        crate::abi::pg_leaves::fn_ptr(sh.init);
-                    f(sh, act.slot, act.dst_ext);
-                }
-                4 => {
-                    let sh = &*(*p0.cast::<CSiftRecMergeHead>()).shape;
-                    let act = &*p1.cast::<CRecAct>();
-                    let f: unsafe extern "C" fn(
-                        *const CSiftRadixShape,
-                        *mut c_void,
-                        *mut u8,
-                        *const crate::abi::vec::CSiftAggSlot64,
-                        *const u8,
-                    ) = crate::abi::pg_leaves::fn_ptr(sh.merge);
-                    f(
-                        sh,
-                        act.slot,
-                        act.dst_ext,
-                        &raw const act.src_slot,
-                        act.src_ext,
-                    );
-                }
-                _ => {
-                    let sh = &*(*p0.cast::<CSiftRecMergeHead>()).shape;
-                    let f: unsafe extern "C" fn(
-                        *const CSiftRadixShape,
-                        *mut c_void,
-                        *const c_void,
-                    ) = crate::abi::pg_leaves::fn_ptr(sh.merge_rec);
-                    f(sh, p0, p2);
-                }
-            })
-        }),
         13 => Some(unsafe {
             let (u0, p0) = (a.u0, a.p0);
             c_try(|| match u0 {

@@ -107,8 +107,8 @@ pub struct CSiftWinFrameBuf {
 pub use crate::common::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 pub use crate::leaf::sift_r3_win_var_read;
 use crate::leaf::{
-    sift_r3_cstring_to_text_in, sift_r3_datum_copy_in, sift_r3_datum_size, sift_r3_get_typlenbyval,
-    sift_r3_mcxt_create_allocset, sift_r3_win_dict_intern, sift_r3_win_dict_spill,
+    create_allocset, sift_r3_cstring_to_text_in, sift_r3_datum_copy_in, sift_r3_datum_size,
+    sift_r3_get_typlenbyval, sift_r3_win_dict_intern, sift_r3_win_dict_spill,
     sift_r3_win_var_write,
 };
 
@@ -254,14 +254,11 @@ pub unsafe extern "C" fn sift_rs_win_frame_create(
         let fb = &mut *fb_ptr;
         fb.spec = *sp;
         fb.cxt = cxt;
-        let st = sift_r3_mcxt_create_allocset(cxt, 0, &mut fb.part_cx, err);
-        if !st.is_ok() {
-            return st;
-        }
-        let st = sift_r3_mcxt_create_allocset(cxt, 1, &mut fb.emit_cx, err);
-        if !st.is_ok() {
-            return st;
-        }
+        let contexts = create_allocset(cxt, 0).and_then(|part| {
+            fb.part_cx = part;
+            create_allocset(cxt, 1).map(|emit| fb.emit_cx = emit)
+        });
+        crate::try_status!(crate::common::status(contexts, err));
         let nf = sp.n_funcs.max(0) as usize;
         fb.row_size = 16 + nf * size_of::<FrameCell>();
         fb.max_bytes = max_bytes.max(64 * (fb.row_size as u64));
@@ -281,15 +278,12 @@ pub unsafe extern "C" fn sift_rs_win_frame_create(
             let fn_spec = &*sp.funcs.add(f);
             let ff = &mut *fb.func.add(f);
             if fn_spec.arg_type == SVEC_DATUM && fn_spec.arg_typid != 0 {
-                let st = sift_r3_get_typlenbyval(
+                crate::try_status!(sift_r3_get_typlenbyval(
                     fn_spec.arg_typid,
                     &mut ff.typlen,
                     &mut ff.typbyval,
                     err,
-                );
-                if !st.is_ok() {
-                    return st;
-                }
+                ));
             }
             ff.is_varlena = fn_spec.arg_type == SVEC_STRVIEW
                 || (fn_spec.arg_type == SVEC_DATUM && !ff.typbyval);
@@ -538,7 +532,7 @@ unsafe fn read_arg_cell(
                 if !fb.spilled && ff.use_dict {
                     let mut added = 0u64;
                     let mut code = 0u32;
-                    let st = sift_r3_win_dict_intern(
+                    crate::try_status!(sift_r3_win_dict_intern(
                         &mut ff.dict,
                         fb.part_cx,
                         p,
@@ -546,19 +540,13 @@ unsafe fn read_arg_cell(
                         &mut added,
                         &mut code,
                         err,
-                    );
-                    if !st.is_ok() {
-                        return st;
-                    }
+                    ));
                     cell.arg = CSiftWinVal::from_i64(i64::from(code));
                     fb.mem_bytes += added;
                 } else {
                     let dst_cx = if fb.spilled { fb.emit_cx } else { fb.part_cx };
                     let mut d = 0u64;
-                    let st = sift_r3_cstring_to_text_in(dst_cx, p, sv.len, &mut d, err);
-                    if !st.is_ok() {
-                        return st;
-                    }
+                    crate::try_status!(sift_r3_cstring_to_text_in(dst_cx, p, sv.len, &mut d, err));
                     cell.arg = CSiftWinVal::from_i64(d as i64);
                     if !fb.spilled {
                         fb.mem_bytes += (VARHDRSZ as u64) + u64::from(sv.len);
@@ -570,17 +558,18 @@ unsafe fn read_arg_cell(
                 let ff = &*fb.func.add(f);
                 let dst_cx = if fb.spilled { fb.emit_cx } else { fb.part_cx };
                 let mut copied = 0u64;
-                let st = sift_r3_datum_copy_in(dst_cx, d, ff.typbyval, ff.typlen, &mut copied, err);
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(sift_r3_datum_copy_in(
+                    dst_cx,
+                    d,
+                    ff.typbyval,
+                    ff.typlen,
+                    &mut copied,
+                    err
+                ));
                 cell.arg = CSiftWinVal::from_i64(copied as i64);
                 if !fb.spilled && !ff.typbyval {
                     let mut sz = 0usize;
-                    let st = sift_r3_datum_size(d, ff.typbyval, ff.typlen, &mut sz, err);
-                    if !st.is_ok() {
-                        return st;
-                    }
+                    crate::try_status!(sift_r3_datum_size(d, ff.typbyval, ff.typlen, &mut sz, err));
                     fb.mem_bytes += sz as u64;
                 }
             }
@@ -654,16 +643,15 @@ pub unsafe extern "C" fn sift_rs_win_frame_push(
             if fb.npeers == fb.peer_cap {
                 let cap = (fb.peer_cap * 2).max(64);
                 let mut cap32 = fb.peer_cap as u32;
-                let st = crate::group::topk::grow_pg_array(
-                    fb.cxt,
-                    &mut fb.peers,
-                    &mut cap32,
-                    cap as u32,
-                    err,
-                );
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(crate::common::status(
+                    crate::group::topk::grow_pg_array(
+                        fb.cxt,
+                        &mut fb.peers,
+                        &mut cap32,
+                        cap as u32
+                    ),
+                    err
+                ));
                 fb.peer_cap = u64::from(cap32);
             }
             *fb.peers.add(fb.npeers as usize) = PeerSpan {
@@ -702,10 +690,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_push(
                     || next_bytes > fb.max_bytes
                     || cap_bytes > PG_MAX_ALLOC_SIZE as u64
                 {
-                    let st = spill_start(fb, err);
-                    if !st.is_ok() {
-                        return st;
-                    }
+                    crate::try_status!(spill_start(fb, err));
                 } else if fb.nrows == fb.cap {
                     let ptr = if fb.rows.is_null() {
                         alloc_pg_bytes(fb.part_cx, cap_bytes as usize, 16, false, err)
@@ -724,10 +709,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_push(
         for f in 0..nf {
             let fn_spec = &*fb.spec.funcs.add(f);
             if !(*b.arg.add(f)).is_null() {
-                let st = read_arg_cell(fb, f, b, r, fr, err);
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(read_arg_cell(fb, f, b, r, fr, err));
             }
             if fn_spec.kind == SWIN_NTH_VALUE && !fn_spec.nth_const {
                 let v2p = *b.arg2.add(f);
@@ -746,7 +728,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_push(
                 let cell = &mut *frame_row_cell_ptr_mut(fr, f);
                 if ff.is_varlena && !(cell.null || cell.nan) {
                     let mut loc = CSiftWinVarLoc::default();
-                    let st = sift_r3_win_var_write(
+                    crate::try_status!(sift_r3_win_var_write(
                         fb.cxt,
                         &mut fb.var_spill,
                         &mut fb.var_off,
@@ -757,10 +739,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_push(
                         true,
                         &mut loc,
                         err,
-                    );
-                    if !st.is_ok() {
-                        return st;
-                    }
+                    ));
                     cell.arg = CSiftWinVal::default();
                     ptr::copy_nonoverlapping(
                         (&loc as *const CSiftWinVarLoc).cast::<u8>(),
@@ -824,10 +803,7 @@ pub unsafe fn load_row(
 ) -> SiftStatus {
     // SAFETY: loads metadata and resolves dict codes or spilled varlena values.
     unsafe {
-        let st = load_row_meta(fb, idx, out, err);
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(load_row_meta(fb, idx, out, err));
         let nf = fb.spec.n_funcs as usize;
         if !fb.spilled {
             for f in 0..nf {
@@ -854,17 +830,14 @@ pub unsafe fn load_row(
                 size_of::<CSiftWinVarLoc>(),
             );
             let mut d = 0u64;
-            let st = sift_r3_win_var_read(
+            crate::try_status!(sift_r3_win_var_read(
                 fb.var_spill,
                 &loc,
                 (*fb.spec.funcs.add(f)).arg_type == SVEC_STRVIEW,
                 tmp_cx,
                 &mut d,
                 err,
-            );
-            if !st.is_ok() {
-                return st;
-            }
+            ));
             cell.arg = CSiftWinVal::from_i64(d as i64);
         }
     }

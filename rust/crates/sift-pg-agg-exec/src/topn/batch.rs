@@ -5,21 +5,21 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
+use sift_abi::HostMemCtx;
 use sift_abi::pg::NUMERICOID;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::common::agg_class_of_oid;
 use crate::consts::SAGG_C_TEXT;
 use crate::group::topk::CSiftAggTopKItem;
-use crate::guard::host_try;
+
 use crate::host::sift_agg_vec_type;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::topn::rows::{sift_agg_rows_end, sift_agg_rows_key};
-use crate::topn::scan::{sift_rs_topn_datum_order_i64, sift_rs_topn_tbl_scan_batch};
 use crate::win::partsort::{CSiftAggBatch, CSiftAggSource};
+use sift_agg_exec::topn_scan::datum_order_i64;
 
 use crate::abi::entry::{sift_agg_rows_finish, sift_agg_rows_new, sift_agg_rows_next};
 use crate::abi::par::{
@@ -42,7 +42,7 @@ use crate::host::{
 use crate::pg::externs::{get_op_opfamily_strategy, pfree, table_close};
 use crate::shared::plan_abi_unnest::CSiftAggInCol;
 use crate::shared::plan_expr_lower::CSiftAggInput;
-use crate::topn::tourn::{sift_tourn_offer, sift_tourn_push, sift_tourn_theta};
+use crate::topn::tourn::{sift_tourn_offer, sift_tourn_push};
 use sift_pg_base::abi::externs::MemoryContextDelete;
 
 const BT_LESS_STRAT: i32 = 1;
@@ -208,41 +208,6 @@ unsafe extern "C" fn tbl_seed_cb(_vsrc: *mut c_void, t: *mut c_void) {
 
 unsafe extern "C" fn tbl_expand_cb(_vsrc: *mut c_void, _t: *mut c_void, _tok: *const c_void) {}
 
-#[repr(C)]
-struct TblScanCbCtx {
-    t: *mut c_void,
-    nkeys: c_int,
-}
-
-unsafe extern "C" fn tbl_offer_cb(
-    arg: *mut c_void,
-    tid: u64,
-    keys: *const i64,
-    nulls: u8,
-    acc_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: runs inside `run_ffi`.
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let c = &*arg.cast::<TblScanCbCtx>();
-            let mut row = CSiftTopNWinRow {
-                tid,
-                nulls,
-                ..Default::default()
-            };
-            ptr::copy_nonoverlapping(keys, row.key.as_mut_ptr(), c.nkeys as usize);
-            *acc_out = c_try(|| sift_tourn_offer(c.t.cast(), (&raw const row).cast()))?;
-            Ok(())
-        })
-    }
-}
-
-unsafe extern "C" fn tbl_theta_cb(arg: *mut c_void, th_val: *mut i64, th_null: *mut bool) -> bool {
-    // SAFETY: reads tournament theta.
-    unsafe { sift_tourn_theta(((*arg.cast::<TblScanCbCtx>()).t).cast(), th_val, th_null) }
-}
-
 unsafe extern "C" fn tbl_scan_cb(vsrc: *mut c_void, t: *mut c_void, _tok: *const c_void) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
@@ -253,10 +218,6 @@ unsafe extern "C" fn tbl_scan_cb(vsrc: *mut c_void, t: *mut c_void, _tok: *const
                 return tbl_scan_pruned_exec(s, t);
             }
             let allow_tie = spec.nkeys > 1 || spec.with_ties;
-            let mut cb = TblScanCbCtx {
-                t,
-                nkeys: spec.nkeys,
-            };
             let mut ktyps = [0u32; SIFT_TOURN_MAX_KEYS];
             for k in 0..(spec.nkeys as usize) {
                 ktyps[k] = spec.key[k].typid;
@@ -270,23 +231,18 @@ unsafe extern "C" fn tbl_scan_cb(vsrc: *mut c_void, t: *mut c_void, _tok: *const
                 for k in 0..(spec.nkeys as usize) {
                     kvecs[k] = b.col.add((*s).key_slot[k] as usize);
                 }
-                host_try(|eb| {
-                    sift_rs_topn_tbl_scan_batch(
-                        u32::from(b.n),
-                        b.mask,
-                        b.tag,
-                        spec.nkeys,
-                        kvecs.as_ptr(),
-                        ktyps.as_ptr(),
-                        spec.order[0].desc,
-                        spec.order[0].nulls_first,
-                        allow_tie,
-                        (&raw mut cb).cast(),
-                        tbl_offer_cb,
-                        tbl_theta_cb,
-                        eb,
-                    )
-                })?;
+                super::scan::scan_batch(
+                    u32::from(b.n),
+                    b.mask,
+                    b.tag,
+                    spec.nkeys,
+                    kvecs.as_ptr(),
+                    ktyps.as_ptr(),
+                    spec.order[0].desc,
+                    spec.order[0].nulls_first,
+                    allow_tie,
+                    t,
+                )?;
             }
             Ok(())
         });
@@ -394,7 +350,7 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
                     if isnull {
                         row.nulls |= 1u8 << k;
                     } else {
-                        row.key[k] = sift_rs_topn_datum_order_i64(d, spec.key[k].typid);
+                        row.key[k] = datum_order_i64(d, spec.key[k].typid);
                     }
                 }
                 let _ = c_try(|| sift_tourn_offer(t.cast(), (&raw const row).cast()))?;

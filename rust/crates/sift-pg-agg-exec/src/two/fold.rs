@@ -6,26 +6,8 @@
 //! `sift_agg_group_*`, `ExecProcNode`, `MemoryContext*`) run behind
 //! `SIFT_HOST_TRY` trampolines in `src/agg/exec/r3_aex_shells_w7b.c`.
 
-use crate::spill::group_abi::SET_CMP;
-use crate::spill::group_abi::SET_DSTATE_DIST;
-use crate::spill::group_abi::SET_DSTATE_GFLAT;
-use crate::spill::group_abi::SET_PLAIN_ROW;
-use crate::spill::group_abi::SET_SPILL;
-use crate::spill::rows_abi::G_FROZEN;
-use crate::spill::rows_abi::G_MERGE_CELLS;
-use crate::spill::rows_abi::G_NSETS;
-use crate::spill::rows_abi::G_ROWS;
-use crate::spill::rows_abi::G_SET;
-use crate::spill::rows_abi::G_SPEC;
-use crate::spill::rows_abi::G_SPILLED;
-use crate::spill::rows_abi::HT_COUNT;
-use crate::spill::rows_abi::SET_HT;
-use crate::spill::rows_abi::SET_NK;
-use crate::spill::rows_abi::SET_TLHT;
-use crate::spill::rows_abi::SIZEOF_AGG_CALL;
-use crate::spill::rows_abi::SIZEOF_AGG_SET;
-use crate::spill::rows_abi::SPEC_AGG;
-use crate::spill::rows_abi::SPEC_NAGGS;
+use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
+use crate::group::abi::CSiftAggGroup;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::SIFT_VEC_LEN;
@@ -53,19 +35,6 @@ const STWO_BOP_GT: i32 = 6;
 const STWO_AGG_FACT_COUNT_INT: i32 = sift_abi::agg::FACT_COUNT as i32;
 
 const SIZEOF_TWO_PLAN_AGG: usize = 64;
-
-// SiftAggGroup offsets
-const G_DIST_COUNT_PIECES: usize = 104;
-const G_DIST_DONE: usize = 112;
-const G_BULK: usize = 71184;
-
-// AggSet offsets
-const SET_DSTATE_DPAIRS: usize = 488;
-const SET_DSTATE_TIERED: usize = 496;
-const SET_DSTATE_FUSED: usize = 504;
-
-// SiftAggSpec offsets
-const SPEC_CONSTANT_GROUPS: usize = 26480;
 
 // SiftTwoExtPlan offsets
 const PLAN_REWRITE_DIST_ID: usize = 152;
@@ -133,22 +102,16 @@ fn sift_r3_tf_f4_wide(d: usize) -> f64 {
 }
 
 use crate::leaf::{
-    sift_r3_tf_alloc_outer_spec, sift_r3_tf_datum_copy, sift_r3_tf_eval_expr,
-    sift_r3_tf_exec_arm_next, sift_r3_tf_flush, sift_r3_tf_group_finish, sift_r3_tf_hash_next,
-    sift_r3_tf_hash_probe, sift_r3_tf_merge_cells, sift_r3_tf_merge_dist, sift_r3_tf_put_strview,
-    sift_r3_tf_run_raw, sift_r3_tf_set_outer_tuple, sift_r3_tf_slot_getattr,
+    eval_fold_expr, sift_r3_tf_alloc_outer_spec, sift_r3_tf_datum_copy, sift_r3_tf_exec_arm_next,
+    sift_r3_tf_flush, sift_r3_tf_group_finish, sift_r3_tf_hash_next, sift_r3_tf_hash_probe,
+    sift_r3_tf_merge_cells, sift_r3_tf_merge_dist, sift_r3_tf_put_strview, sift_r3_tf_run_raw,
+    sift_r3_tf_set_outer_tuple, sift_r3_tf_slot_getattr,
 };
 
 #[inline]
 unsafe fn rd<T: Copy>(base: *const c_void, off: usize) -> T {
     // SAFETY: Caller supplies valid pointer and measured field offset.
     unsafe { ptr::read(base.cast::<u8>().add(off).cast::<T>()) }
-}
-
-#[inline]
-unsafe fn wr<T>(base: *mut c_void, off: usize, val: T) {
-    // SAFETY: Caller supplies valid mutable pointer and measured field offset.
-    unsafe { ptr::write(base.cast::<u8>().add(off).cast::<T>(), val) }
 }
 
 fn direct_compare(t: &TwoDirectTest, values: *const usize, nulls: *const bool) -> bool {
@@ -289,10 +252,13 @@ unsafe fn put_val(inp: &TwoIn, r: u16, d: usize, err: *mut SiftErrBuf) -> SiftSt
             SVEC_STRVIEW => sift_r3_tf_put_strview(inp.data, r, d, err),
             SVEC_DATUM => {
                 let mut copied: usize = 0;
-                let st = sift_r3_tf_datum_copy(d, inp.typbyval, inp.typlen, &mut copied, err);
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(sift_r3_tf_datum_copy(
+                    d,
+                    inp.typbyval,
+                    inp.typlen,
+                    &mut copied,
+                    err
+                ));
                 *inp.data.cast::<usize>().add(r as usize) = copied;
                 SiftStatus::Ok
             }
@@ -351,7 +317,7 @@ unsafe fn flush_fold(f: *mut TwoFold, err: *mut SiftErrBuf) -> SiftStatus {
                 ..SiftVec::default()
             };
         }
-        let st = sift_r3_tf_flush(
+        crate::try_status!(sift_r3_tf_flush(
             (*f).group,
             (*f).bs,
             n,
@@ -360,10 +326,7 @@ unsafe fn flush_fold(f: *mut TwoFold, err: *mut SiftErrBuf) -> SiftStatus {
             (*f).bcx,
             (*f).econtext,
             err,
-        );
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        ));
         (*f).n = 0;
         SiftStatus::Ok
     }
@@ -377,41 +340,36 @@ pub unsafe fn sift_two_fold_empty(f: *const TwoFold) -> bool {
         if f.is_null() || (*f).cells != 0 || (*f).n != 0 {
             return false;
         }
-        let g = (*f).group.cast::<c_void>();
-        if rd::<u64>(g, G_DIST_COUNT_PIECES) != 0
-            || rd::<bool>(g, G_MERGE_CELLS)
-            || rd::<bool>(g, G_SPILLED)
-            || rd::<bool>(g, G_FROZEN)
-            || rd::<bool>(g, G_DIST_DONE)
-            || !rd::<*const c_void>(g, G_BULK).is_null()
-            || !rd::<*const c_void>(g, G_ROWS).is_null()
+        let g = &*(*f).group.cast::<CSiftAggGroup>();
+        if g.dist_count_pieces != 0
+            || g.merge_cells
+            || g.spilled
+            || g.frozen
+            || g.dist_done
+            || !g.bulk.is_null()
+            || !g.rows.is_null()
         {
             return false;
         }
-        let nsets: i32 = rd(g, G_NSETS);
-        let sets_base: *const u8 = rd(g, G_SET);
-        let spec: *const c_void = rd(g, G_SPEC);
-        let const_groups: bool = rd(spec, SPEC_CONSTANT_GROUPS);
-        for s in 0..nsets {
-            let set = sets_base
-                .add((s as usize) * SIZEOF_AGG_SET)
-                .cast::<c_void>();
-            if rd::<i32>(set, SET_NK) == 0 {
-                if rd::<bool>(set, SET_PLAIN_ROW) && const_groups {
+        let const_groups = (*g.spec).constant_groups;
+        for s in 0..g.nsets {
+            let set = &*g.set.add(s as usize);
+            if set.nk == 0 {
+                if set.plain_row && const_groups {
                     return false;
                 }
-            } else if rd::<u32>(set.cast::<u8>().add(SET_HT).cast(), HT_COUNT) != 0
-                || !rd::<*const c_void>(set, SET_CMP).is_null()
-                || !rd::<*const c_void>(set, SET_TLHT).is_null()
-                || !rd::<*const c_void>(set, SET_SPILL).is_null()
+            } else if set.ht.count != 0
+                || !set.cmp.is_null()
+                || !set.tlht.is_null()
+                || !set.spill.is_null()
             {
                 return false;
             }
-            if !rd::<*const c_void>(set, SET_DSTATE_DIST).is_null()
-                || !rd::<*const c_void>(set, SET_DSTATE_GFLAT).is_null()
-                || !rd::<*const c_void>(set, SET_DSTATE_TIERED).is_null()
-                || !rd::<*const c_void>(set, SET_DSTATE_FUSED).is_null()
-                || !rd::<*const c_void>(set, SET_DSTATE_DPAIRS).is_null()
+            if !set.dstate.dist.is_null()
+                || !set.dstate.gflat.is_null()
+                || !set.dstate.tiered.is_null()
+                || !set.dstate.fused.is_null()
+                || !set.dstate.dpairs.is_null()
             {
                 return false;
             }
@@ -426,8 +384,8 @@ pub unsafe fn sift_two_fold_partials(f: *mut TwoFold, disjoint: u32) {
     // SAFETY: f points to an empty TwoFold.
     unsafe {
         let g = (*f).group;
-        wr::<bool>(g, G_MERGE_CELLS, true);
-        wr::<u64>(g, G_DIST_COUNT_PIECES, disjoint as u64);
+        (*g.cast::<CSiftAggGroup>()).merge_cells = true;
+        (*g.cast::<CSiftAggGroup>()).dist_count_pieces = disjoint as u64;
     }
 }
 
@@ -450,24 +408,24 @@ unsafe fn eval_spine_slot(
         }
         let mut isnull = true;
         if inp.spine_expr {
-            let st = sift_r3_tf_eval_expr(
+            (*d_out, isnull) = match eval_fold_expr(
                 (*f).econtext,
                 ptr::null_mut(),
                 if reset_ecxt { spine } else { ptr::null_mut() },
                 (*(*f).inp.add(idx)).expr,
                 reset_ecxt,
+            ) {
+                Ok(pair) => pair,
+                Err(e) => return crate::guard::write_error(err, &e),
+            };
+        } else if inp.has_var && inp.varno == pg_layout().outer_var {
+            crate::try_status!(sift_r3_tf_slot_getattr(
+                spine,
+                inp.varattno,
                 d_out,
                 &mut isnull,
-                err,
-            );
-            if st != SiftStatus::Ok {
-                return st;
-            }
-        } else if inp.has_var && inp.varno == pg_layout().outer_var {
-            let st = sift_r3_tf_slot_getattr(spine, inp.varattno, d_out, &mut isnull, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+                err
+            ));
         }
         *nonnull_out = !isnull;
         SiftStatus::Ok
@@ -489,10 +447,16 @@ pub unsafe fn sift_rs_two_fold_eval_spine(
     unsafe {
         let inp = &*inputs.add(input as usize);
         let mut nonnull = false;
-        let st = eval_spine_slot(f, inp, input as usize, spine, true, out, &mut nonnull, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(eval_spine_slot(
+            f,
+            inp,
+            input as usize,
+            spine,
+            true,
+            out,
+            &mut nonnull,
+            err
+        ));
         if !nonnull && !inp.otherwise_node.is_null() {
             *out = inp.otherwise_val;
             nonnull = !inp.otherwise_null;
@@ -519,18 +483,12 @@ pub unsafe fn sift_rs_two_fold_merge_vecs(
         if n == 0 {
             return SiftStatus::Ok;
         }
-        let st = flush_fold(f, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let st = if distinct >= 0 {
+        crate::try_status!(flush_fold(f, err));
+        crate::try_status!(if distinct >= 0 {
             sift_r3_tf_merge_dist((*f).group, distinct, keyvec, dist_arg, n, err)
         } else {
             sift_r3_tf_merge_cells((*f).group, keyvec, acc, n, err)
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        });
         (*f).cells += cells;
         SiftStatus::Ok
     }
@@ -587,10 +545,16 @@ pub unsafe fn sift_rs_two_fold_values(
         fold_row_in_bcx(f, err, |i, d_out, isnull_out| {
             let inp = &*inputs.add(i);
             let mut nonnull = false;
-            let st = eval_spine_slot(f, inp, i, spine, false, d_out, &mut nonnull, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(eval_spine_slot(
+                f,
+                inp,
+                i,
+                spine,
+                false,
+                d_out,
+                &mut nonnull,
+                err
+            ));
             let mut isnull = !nonnull;
             if isnull
                 && inp.has_var
@@ -626,14 +590,9 @@ pub unsafe fn sift_rs_two_fold_cell(
     // SAFETY: Caller supplies valid pointers.
     unsafe {
         fold_row_in_bcx(f, err, |i, d_out, isnull_out| {
-            sift_r3_tf_eval_expr(
-                (*f).econtext,
-                cell,
-                spine,
-                (*(*f).inp.add(i)).expr,
-                false,
-                d_out,
-                isnull_out,
+            crate::common::status(
+                eval_fold_expr((*f).econtext, cell, spine, (*(*f).inp.add(i)).expr, false)
+                    .map(|pair| (*d_out, *isnull_out) = pair),
                 err,
             )
         })
@@ -649,14 +608,8 @@ pub unsafe fn sift_rs_two_fold_finish(
 ) -> SiftStatus {
     // SAFETY: f points to a valid TwoFold.
     unsafe {
-        let st = flush_fold(f, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let st = sift_r3_tf_group_finish((*f).group, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(flush_fold(f, err));
+        crate::try_status!(sift_r3_tf_group_finish((*f).group, err));
         *out_group = (*f).group;
         SiftStatus::Ok
     }
@@ -707,11 +660,14 @@ pub unsafe fn sift_rs_two_fold_outer_spec(
     unsafe {
         let mut outer_spec: *mut c_void = ptr::null_mut();
         let mut outer_aggs: *mut c_void = ptr::null_mut();
-        let st = sift_r3_tf_alloc_outer_spec(spec, cx, &mut outer_spec, &mut outer_aggs, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let naggs: i32 = rd(outer_spec, SPEC_NAGGS);
+        crate::try_status!(sift_r3_tf_alloc_outer_spec(
+            spec,
+            cx,
+            &mut outer_spec,
+            &mut outer_aggs,
+            err
+        ));
+        let naggs: i32 = (*outer_spec.cast::<CSiftAggSpec>()).naggs;
         let rewrite_dist_id: u64 = rd(plan, PLAN_REWRITE_DIST_ID);
         let plan_aggs = plan.cast::<u8>().add(PLAN_AGG);
         for j in 0..naggs {
@@ -722,17 +678,10 @@ pub unsafe fn sift_rs_two_fold_outer_spec(
                 } else {
                     SAGG_COUNT
                 };
-                wr::<i32>(
-                    outer_aggs
-                        .cast::<u8>()
-                        .add((j as usize) * SIZEOF_AGG_CALL)
-                        .cast(),
-                    0,
-                    kind as i32,
-                );
+                (*outer_aggs.cast::<CSiftAggCall>().add(j as usize)).kind = kind;
             }
         }
-        wr(outer_spec, SPEC_AGG, outer_aggs);
+        (*outer_spec.cast::<CSiftAggSpec>()).agg = outer_aggs.cast();
         *out_spec = outer_spec;
         SiftStatus::Ok
     }
@@ -750,36 +699,21 @@ pub unsafe fn sift_rs_two_fold_arm(
     unsafe {
         loop {
             let mut cell: *mut c_void = ptr::null_mut();
-            let st = sift_r3_tf_exec_arm_next(arm, &mut cell, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(sift_r3_tf_exec_arm_next(arm, &mut cell, err));
             if cell.is_null() {
                 return SiftStatus::Ok;
             }
             if hash.is_null() {
-                let st = sift_rs_two_fold_cell(fold, cell, ptr::null_mut(), err);
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(sift_rs_two_fold_cell(fold, cell, ptr::null_mut(), err));
             } else {
-                let st = sift_r3_tf_hash_probe(hash, cell, err);
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(sift_r3_tf_hash_probe(hash, cell, err));
                 loop {
                     let mut spine: *mut c_void = ptr::null_mut();
-                    let st = sift_r3_tf_hash_next(hash, &mut spine, err);
-                    if st != SiftStatus::Ok {
-                        return st;
-                    }
+                    crate::try_status!(sift_r3_tf_hash_next(hash, &mut spine, err));
                     if spine.is_null() {
                         break;
                     }
-                    let st = sift_rs_two_fold_cell(fold, cell, spine, err);
-                    if st != SiftStatus::Ok {
-                        return st;
-                    }
+                    crate::try_status!(sift_rs_two_fold_cell(fold, cell, spine, err));
                 }
             }
         }
@@ -794,8 +728,8 @@ pub unsafe extern "C" fn sift_two_fold_add_dist_pieces(f: *mut TwoFold, rewrite_
     unsafe {
         if !f.is_null() && rewrite_ids != 0 {
             let g = (*f).group;
-            let prev: u64 = rd(g, G_DIST_COUNT_PIECES);
-            wr::<u64>(g, G_DIST_COUNT_PIECES, prev | rewrite_ids);
+            let prev: u64 = (*g.cast::<CSiftAggGroup>()).dist_count_pieces;
+            (*g.cast::<CSiftAggGroup>()).dist_count_pieces = prev | rewrite_ids;
         }
     }
 }

@@ -5,7 +5,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::HostMemCtx;
-use sift_ht::FUSED_MAX_ARMS;
+
 use sift_ht::distinct::fused_ops::{
     FUSED_BUCKET_FIRST_CAP, FUSED_BUCKETS, FUSED_FIRST_CAP, FusedSlot, du_pack_h32,
     fused_bucket_hash_dedup, fused_bucket_of, fused_bucket_of_h32, fused_bucket_sort_dedup,
@@ -20,11 +20,35 @@ use sift_planner::distinct_u64::SiftDuStats;
 use crate::abi::vec::host_alloc_in;
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Debug, Default)]
 struct FusedBucket {
     p: *mut FusedSlot,
     n: u32,
     cap: u32,
+}
+
+impl FusedBucket {
+    #[inline]
+    fn push(&mut self, entry: FusedSlot) {
+        assert!(self.n < self.cap);
+        // SAFETY: Only the prefix before n is initialized. The next slot is reserved.
+        unsafe { self.p.add(self.n as usize).write(entry) };
+        self.n += 1;
+    }
+
+    fn entries(&mut self) -> &mut [FusedSlot] {
+        // SAFETY: Each successful push initializes exactly one more slot.
+        unsafe { opt_slice_mut(self.p, self.n as usize) }
+    }
+
+    fn release(&mut self) -> u64 {
+        let old = core::mem::take(self);
+        if !old.p.is_null() {
+            // SAFETY: This bucket owns the allocation until it is released.
+            unsafe { sift_host_free(old.p.cast()) };
+        }
+        u64::from(old.cap) * size_of::<FusedSlot>() as u64
+    }
 }
 
 /// Opaque C-ABI backing struct for `SiftFusedDistinct` (`src/agg/distinct/fused.h`).
@@ -85,9 +109,7 @@ unsafe fn bucket_ordered(b: &mut FusedBucket, stats: *mut SiftDuStats) {
     if b.n <= 1 || b.p.is_null() {
         return;
     }
-    // SAFETY: `b.p` holds `b.n` readable/writable `FusedSlot` items.
-    let slice = unsafe { opt_slice_mut(b.p, b.n as usize) };
-    let (out, cmps, sort_bound) = fused_bucket_sort_dedup(slice);
+    let (out, cmps, sort_bound) = fused_bucket_sort_dedup(b.entries());
     b.n = out as u32;
     // SAFETY: `stats` is null or valid writable.
     if let Some(st) = unsafe { stats.as_mut() } {
@@ -98,8 +120,9 @@ unsafe fn bucket_ordered(b: &mut FusedBucket, stats: *mut SiftDuStats) {
 }
 
 unsafe fn bucket_dedup(f: &mut CSiftFusedDistinct, bi: usize, is_final: bool, window: u64) -> bool {
-    // SAFETY: `f.bk` holds `FUSED_BUCKETS` valid `FusedBucket`s.
-    let bn = unsafe { opt_slice(f.bk, FUSED_BUCKETS)[bi].n };
+    // SAFETY: The bucket directory stays fixed while scratch storage grows.
+    let bucket = unsafe { &mut opt_slice_mut(f.bk, FUSED_BUCKETS)[bi] };
+    let bn = bucket.n;
     // SAFETY: `f.stats` is null or valid writable.
     if let Some(st) = unsafe { f.stats.as_mut() } {
         st.visits += u64::from(bn);
@@ -108,57 +131,47 @@ unsafe fn bucket_dedup(f: &mut CSiftFusedDistinct, bi: usize, is_final: bool, wi
         return true;
     }
     let cap = (u64::from(bn) * 2).max(64).next_power_of_two();
-    let scratch_add = cap * (size_of::<u32>() as u64);
-    if cap > window
-        || (cap > f.scratch_cap && !admit(f, fused_bytes_of(f).saturating_add(scratch_add)))
-    {
-        if !is_final {
-            return false;
+    if cap > window || (cap > f.scratch_cap && !unsafe { grow_scratch(f, cap, is_final) }) {
+        if is_final {
+            // SAFETY: Sorting uses only the initialized bucket prefix and optional stats.
+            unsafe { bucket_ordered(bucket, f.stats) };
         }
-        // SAFETY: `f.bk` holds `FUSED_BUCKETS` valid buckets.
-        unsafe { bucket_ordered(&mut opt_slice_mut(f.bk, FUSED_BUCKETS)[bi], f.stats) };
-        return true;
-    }
-    if cap > f.scratch_cap {
-        let bytes = (cap as usize) * size_of::<u32>();
-        // SAFETY: allocates scratch hash table in `f.cx` via `SIFT_HOST_TRY`.
-        let new_scratch = unsafe { host_alloc_in(f.cx, bytes, 8, false) }.cast::<u32>();
-        if new_scratch.is_null() {
-            if !is_final {
-                return false;
-            }
-            // SAFETY: `f.bk` holds `FUSED_BUCKETS` valid buckets.
-            unsafe { bucket_ordered(&mut opt_slice_mut(f.bk, FUSED_BUCKETS)[bi], f.stats) };
-            return true;
-        }
-        if !f.scratch.is_null() {
-            // SAFETY: `f.scratch` was allocated via `sift_host_alloc`.
-            unsafe { sift_host_free(f.scratch.cast()) };
-        }
-        f.scratch = new_scratch;
-        f.scratch_cap = cap;
-        // SAFETY: `f.stats` is null or valid writable.
-        if is_final && let Some(st) = unsafe { f.stats.as_mut() } {
-            st.allocated = st.allocated.max(cap);
-        }
+        return is_final;
     }
     // SAFETY: `f.stats` is null or valid writable.
     if is_final && let Some(st) = unsafe { f.stats.as_mut() } {
         st.used = st.used.max(cap);
     }
-    // SAFETY: `f.bk[bi].p[..n]` and `f.scratch[..cap]` are valid disjoint writable slices.
-    let (out, probes) = unsafe {
-        let b = &mut opt_slice_mut(f.bk, FUSED_BUCKETS)[bi];
-        let entries = opt_slice_mut(b.p, b.n as usize);
-        let slots = opt_slice_mut(f.scratch, cap as usize);
-        let res = fused_bucket_hash_dedup(entries, slots);
-        b.n = res.0 as u32;
-        res
-    };
-    let _ = out;
+    // SAFETY: Scratch holds at least cap initialized slots disjoint from bucket storage.
+    let slots = unsafe { opt_slice_mut(f.scratch, cap as usize) };
+    let (out, probes) = fused_bucket_hash_dedup(bucket.entries(), slots);
+    bucket.n = out as u32;
     // SAFETY: `f.stats` is null or valid writable.
     if let Some(st) = unsafe { f.stats.as_mut() } {
         st.probes += probes;
+    }
+    true
+}
+
+unsafe fn grow_scratch(f: &mut CSiftFusedDistinct, cap: u64, is_final: bool) -> bool {
+    let bytes = cap * size_of::<u32>() as u64;
+    if !admit(f, fused_bytes_of(f).saturating_add(bytes)) {
+        return false;
+    }
+    // SAFETY: Allocate initialized slots before replacing the previous allocation.
+    unsafe {
+        let slots = host_alloc_in(f.cx, bytes as usize, 8, true).cast::<u32>();
+        if slots.is_null() {
+            return false;
+        }
+        if !f.scratch.is_null() {
+            sift_host_free(f.scratch.cast());
+        }
+        f.scratch = slots;
+        f.scratch_cap = cap;
+        if is_final && let Some(st) = f.stats.as_mut() {
+            st.allocated = st.allocated.max(cap);
+        }
     }
     true
 }
@@ -230,9 +243,7 @@ unsafe fn bucket_put(f: &mut CSiftFusedDistinct, mut entry: FusedSlot, h: u64) -
                 let b = &mut opt_slice_mut(f.bk, FUSED_BUCKETS)[bi];
                 if !b.p.is_null() {
                     if b.n > 0 {
-                        let old_s = opt_slice(b.p, b.n as usize);
-                        let new_s = opt_slice_mut(new_p, b.n as usize);
-                        new_s.copy_from_slice(old_s);
+                        ptr::copy_nonoverlapping(b.p, new_p, b.n as usize);
                     }
                     sift_host_free(b.p.cast());
                 }
@@ -254,12 +265,8 @@ unsafe fn bucket_put(f: &mut CSiftFusedDistinct, mut entry: FusedSlot, h: u64) -
         }
     }
     entry.h32 = du_pack_h32(h);
-    // SAFETY: `b.n < b.cap` and `b.p` has capacity `b.cap`.
-    unsafe {
-        let b = &mut opt_slice_mut(f.bk, FUSED_BUCKETS)[bi];
-        opt_slice_mut(b.p, b.cap as usize)[b.n as usize] = entry;
-        b.n += 1;
-    }
+    // SAFETY: bi selects a live bucket in the fixed directory.
+    unsafe { (*f.bk.add(bi)).push(entry) };
     f.fresh += 1;
     f.reduced = false;
     true
@@ -296,10 +303,7 @@ unsafe fn convert_to_buckets(f: &mut CSiftFusedDistinct) -> bool {
             .cast::<FusedSlot>();
         if p.is_null() {
             for bj in &mut bk_slice[..i] {
-                if !bj.p.is_null() {
-                    // SAFETY: freeing previously allocated buckets on OOM rollback.
-                    unsafe { sift_host_free(bj.p.cast()) };
-                }
+                bj.release();
             }
             // SAFETY: freeing `bk` on OOM rollback.
             unsafe { sift_host_free(bk.cast()) };
@@ -316,9 +320,7 @@ unsafe fn convert_to_buckets(f: &mut CSiftFusedDistinct) -> bool {
             continue;
         }
         let b = &mut bk_slice[fused_bucket_of_h32(e.h32)];
-        // SAFETY: `b.p` has capacity `b.cap >= counts[bi]`.
-        unsafe { opt_slice_mut(b.p, b.cap as usize)[b.n as usize] = e };
-        b.n += 1;
+        b.push(e);
     }
     if !f.tab.is_null() {
         // SAFETY: `f.tab` was allocated via `sift_host_alloc`.
@@ -444,25 +446,19 @@ unsafe fn bucket_put_fast(
     let bi = fused_bucket_of(h);
     // SAFETY: `f.bk` holds `FUSED_BUCKETS` valid buckets.
     unsafe {
-        let b = f.bk.add(bi);
-        if f.fresh < thresh && (*b).n < (*b).cap {
-            *(*b).p.add((*b).n as usize) = FusedSlot {
-                val,
-                mask,
-                gid1: gid.wrapping_add(1),
-                h32: du_pack_h32(h),
-            };
-            (*b).n += 1;
-            f.fresh += 1;
-            f.reduced = false;
-            return true;
-        }
+        let b = &mut *f.bk.add(bi);
         let e = FusedSlot {
             val,
             mask,
             gid1: gid.wrapping_add(1),
-            h32: 0,
+            h32: du_pack_h32(h),
         };
+        if f.fresh < thresh && b.n < b.cap {
+            b.push(e);
+            f.fresh += 1;
+            f.reduced = false;
+            return true;
+        }
         bucket_put(f, e, h)
     }
 }
@@ -515,11 +511,10 @@ pub unsafe extern "C" fn sift_fused_create_ex(
     budget_bytes: u64,
     radix_cap: u64,
 ) -> *mut CSiftFusedDistinct {
-    let _ = FUSED_MAX_ARMS;
     // SAFETY: allocates in `cx` via `SIFT_HOST_TRY`.
     let f = unsafe { host_alloc_in(cx, size_of::<CSiftFusedDistinct>(), 8, true) }
         .cast::<CSiftFusedDistinct>();
-    // SAFETY: `f` is freshly allocated and exclusively owned (null-checked).
+    // SAFETY: f is either null or freshly allocated.
     let Some(fd) = (unsafe { f.as_mut() }) else {
         return ptr::null_mut();
     };
@@ -565,7 +560,6 @@ pub unsafe extern "C" fn sift_fused_add(
         return true;
     }
     // SAFETY: null-checked valid pointer.
-    // SAFETY: `f` is freshly allocated and exclusively owned (null-checked).
     let Some(fd) = (unsafe { f.as_mut() }) else {
         return false;
     };
@@ -793,11 +787,7 @@ pub unsafe extern "C" fn sift_fused_iter_next(
             return true;
         }
         if cur.drain && !b.p.is_null() {
-            let cap_bytes = (b.cap as u64) * (size_of::<FusedSlot>() as u64);
-            // SAFETY: `b.p` was allocated via `sift_host_alloc`.
-            unsafe { sift_host_free(b.p.cast()) };
-            *b = FusedBucket::default();
-            fd.bk_bytes = fd.bk_bytes.saturating_sub(cap_bytes);
+            fd.bk_bytes = fd.bk_bytes.saturating_sub(b.release());
         }
         cur.bucket += 1;
         cur.idx = 0;
@@ -833,7 +823,6 @@ unsafe fn write_fused_entry(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fused_free(f: *mut CSiftFusedDistinct) {
     // SAFETY: null-checked; `f` and its internal buffers were allocated via `sift_host_alloc`.
-    // SAFETY: `f` is freshly allocated and exclusively owned (null-checked).
     let Some(fd) = (unsafe { f.as_mut() }) else {
         return;
     };
@@ -841,10 +830,7 @@ pub unsafe extern "C" fn sift_fused_free(f: *mut CSiftFusedDistinct) {
     unsafe {
         if !fd.bk.is_null() {
             for b in opt_slice_mut(fd.bk, FUSED_BUCKETS) {
-                if !b.p.is_null() {
-                    sift_host_free(b.p.cast());
-                    b.p = ptr::null_mut();
-                }
+                b.release();
             }
             sift_host_free(fd.bk.cast());
             fd.bk = ptr::null_mut();

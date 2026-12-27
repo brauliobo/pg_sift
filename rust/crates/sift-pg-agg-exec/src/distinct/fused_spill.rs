@@ -6,10 +6,9 @@
 
 use crate::shared::plan_spill_host::SIFT_SPILL_MAX_PARTS;
 use crate::spill::set::{
-    sift_rs_spill_create, sift_rs_spill_drop, sift_rs_spill_drop_part, sift_rs_spill_flush,
-    sift_rs_spill_mem_bytes, sift_rs_spill_nparts_of, sift_rs_spill_part_records,
-    sift_rs_spill_put, sift_rs_spill_rewind, sift_rs_spill_total_bytes,
-    sift_rs_spill_total_records,
+    sift_rs_spill_create, sift_rs_spill_drop, sift_rs_spill_drop_part, sift_rs_spill_mem_bytes,
+    sift_rs_spill_nparts_of, sift_rs_spill_part_records, sift_rs_spill_total_bytes,
+    sift_rs_spill_total_records, spill_flush, spill_put, spill_rewind,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -17,7 +16,7 @@ use core::ptr;
 use core::slice;
 use sift_abi::hash::fmix64;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
 use crate::c_host::sift_host_hash_bytes_ext;
@@ -33,16 +32,8 @@ const FS_MIN_BUDGET: u64 = 32 * 1024;
 const SIFT_AMEM_SPILL: usize = 5;
 const FS_REC_HDR: usize = 16;
 
-type GroupHashFn = unsafe extern "C" fn(*const u8) -> u64;
-type KeyEqualSafeFn = unsafe extern "C" fn(
-    *mut c_void,
-    *const u8,
-    u32,
-    *const u8,
-    u32,
-    *mut bool,
-    *mut SiftErrBuf,
-) -> SiftStatus;
+use crate::group::abi::CAggSet;
+use crate::group::dist::{group_dist_key_hash, group_key_equal};
 
 #[inline]
 fn fs_nparts(budget: u64) -> u32 {
@@ -92,9 +83,7 @@ pub struct RsFusedSpill {
     spill: *mut c_void,
     exec_budget: *mut CSiftAggBudget,
     reserved: u64,
-    group_hash: Option<GroupHashFn>,
-    equal_fn: Option<KeyEqualSafeFn>,
-    equal_arg: *mut c_void,
+    key_set: *const CAggSet,
     scratch: Vec<u8>,
     spilled_records: u64,
     spilled_bytes: u64,
@@ -171,9 +160,9 @@ impl RsFusedSpill {
         if gkey.is_empty() {
             return 0;
         }
-        if let Some(f) = self.group_hash {
+        if !self.key_set.is_null() {
             // SAFETY: `group_hash` is a pure read-only hash function (`group_dist_key_hash`).
-            unsafe { f(gkey.as_ptr()) }
+            unsafe { group_dist_key_hash(gkey.as_ptr()) }
         } else {
             // SAFETY: calls PG `hash_bytes_extended`.
             unsafe { sift_host_hash_bytes_ext(gkey.as_ptr(), gkey.len(), 0) }
@@ -186,22 +175,20 @@ impl RsFusedSpill {
         fmix64(h)
     }
 
-    fn gkey_equal(&self, a: &[u8], b: &[u8], err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
-        crate::distinct::exports::key_equal_with(self.equal_fn, self.equal_arg, a, b, err)
+    fn gkey_equal(&self, a: &[u8], b: &[u8]) -> Result<bool, sift_host::SiftError> {
+        unsafe { group_key_equal(self.key_set, a, b) }
     }
 }
 
 /// Creates a `RsFusedSpill` handle (`sift_rs_fused_spill_create`).
 ///
 /// # Safety
-/// `cx` must be valid; `exec_budget`, `group_hash`, `equal_fn`, `equal_arg` may be null.
-pub unsafe extern "C" fn sift_rs_fused_spill_create(
+/// `cx` must be valid; `exec_budget` and `key_set` may be null.
+pub(crate) unsafe fn sift_rs_fused_spill_create(
     cx: *mut HostMemCtx,
     budget: u64,
     exec_budget: *mut CSiftAggBudget,
-    group_hash: Option<GroupHashFn>,
-    equal_fn: Option<KeyEqualSafeFn>,
-    equal_arg: *mut c_void,
+    key_set: *const CAggSet,
 ) -> *mut c_void {
     let nparts = fs_nparts(budget.max(FS_MIN_BUDGET));
     // SAFETY: creates Rust-owned `RsSpillSet`.
@@ -211,9 +198,7 @@ pub unsafe extern "C" fn sift_rs_fused_spill_create(
         spill,
         exec_budget,
         reserved: 0,
-        group_hash,
-        equal_fn,
-        equal_arg,
+        key_set,
         scratch: Vec::new(),
         spilled_records: 0,
         spilled_bytes: 0,
@@ -256,23 +241,18 @@ pub unsafe extern "C" fn sift_rs_fused_spill_drop_mem(p: *mut c_void) {
     }
 }
 
-/// Spills one fused `(gkey, val, mask)` record (`sift_rs_fused_spill_put`).
-///
-/// # Safety
-/// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_fused_spill_put(
+pub(crate) unsafe fn fused_spill_put(
     p: *mut c_void,
     gkey_ptr: *const u8,
     gkey_len: u32,
     val: u64,
     mask: u64,
     check_int: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     if mask == 0 {
         // SAFETY: `check_int` is writable.
         unsafe { *check_int = false };
-        return SiftStatus::Ok;
+        return Ok(());
     }
     // SAFETY: `p` is valid.
     let fs = unsafe { &mut *p.cast::<RsFusedSpill>() };
@@ -293,37 +273,26 @@ pub unsafe extern "C" fn sift_rs_fused_spill_put(
     fs.scratch.extend_from_slice(&mask.to_ne_bytes());
     fs.scratch.extend_from_slice(gkey);
     // SAFETY: writes record into `fs.spill`.
-    let st = unsafe {
-        sift_rs_spill_put(
+    unsafe {
+        spill_put(
             fs.spill,
             part,
             h,
             fs.scratch.as_ptr(),
             rlen as u32,
             check_int,
-            err,
         )
-    };
-    if !st.is_ok() {
-        return st;
-    }
+    }?;
     fs.sync_budget(0);
-    SiftStatus::Ok
+    Ok(())
 }
 
-/// Finishes partition `part` (flushing spill on `part == 0`), merges duplicate `(gkey, val)` masks,
-/// and stages merged records into `fs.emits` (`sift_rs_fused_spill_finish_part`).
-/// Returns `nparts` via `nparts_out` when `part == 0`.
-///
-/// # Safety
-/// `p`, `nparts_out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_fused_spill_finish_part(
+pub(crate) unsafe fn fused_spill_finish_part(
     p: *mut c_void,
     part: u32,
     budget: u64,
     nparts_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: `p` is valid.
     let fs = unsafe { &mut *p.cast::<RsFusedSpill>() };
     fs.emits.clear();
@@ -333,14 +302,11 @@ pub unsafe extern "C" fn sift_rs_fused_spill_finish_part(
         if fs.finished {
             // SAFETY: `nparts_out` is writable.
             unsafe { *nparts_out = 0 };
-            return SiftStatus::Ok;
+            return Ok(());
         }
         fs.finished = true;
         // SAFETY: flushes all staging buffers.
-        let st = unsafe { sift_rs_spill_flush(fs.spill, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        unsafe { spill_flush(fs.spill) }?;
         fs.sync_budget(0);
         // SAFETY: reads totals from `fs.spill`.
         unsafe {
@@ -357,12 +323,12 @@ pub unsafe extern "C" fn sift_rs_fused_spill_finish_part(
         unsafe { sift_rs_spill_drop(fs.spill) };
         fs.spill = ptr::null_mut();
         fs.sync_budget(0);
-        return SiftStatus::Ok;
+        return Ok(());
     }
     // SAFETY: reads record count for `part`.
     let records = unsafe { sift_rs_spill_part_records(fs.spill, part) };
     if records == 0 {
-        return SiftStatus::Ok;
+        return Ok(());
     }
     let open_bufs = u64::from(nparts - part) * 8192;
     let room = if budget > open_bufs + FS_MIN_BUDGET {
@@ -374,10 +340,7 @@ pub unsafe extern "C" fn sift_rs_fused_spill_finish_part(
 
     // Rewind partition and hash-merge in bounded memory (or sort-merge on overflow).
     // SAFETY: rewinds `part`.
-    let st = unsafe { sift_rs_spill_rewind(fs.spill, part, err) };
-    if !st.is_ok() {
-        return st;
-    }
+    unsafe { spill_rewind(fs.spill, part) }?;
 
     let mut buf = crate::distinct::exports::SpillReadBuf::new();
     let mut cap = 256usize;
@@ -388,10 +351,9 @@ pub unsafe extern "C" fn sift_rs_fused_spill_finish_part(
 
     loop {
         // SAFETY: reads next record from `part`.
-        let (tag, rec) = match unsafe { buf.next_rec(fs.spill, part, err) } {
-            Ok(Some(v)) => v,
-            Ok(None) => break,
-            Err(st) => return st,
+        let (tag, rec) = match unsafe { buf.next_rec(fs.spill, part) }? {
+            Some(v) => v,
+            None => break,
         };
         let val = read_u64_ne(&rec[0..8]);
         let mask = read_u64_ne(&rec[8..16]);
@@ -401,14 +363,10 @@ pub unsafe extern "C" fn sift_rs_fused_spill_finish_part(
         let mut merged = false;
         while let Some(existing) = &mut tab[slot] {
             if existing.hash == tag && existing.val == val {
-                match fs.gkey_equal(&existing.gkey, gkey, err) {
-                    Ok(true) => {
-                        existing.mask |= mask;
-                        merged = true;
-                        break;
-                    }
-                    Ok(false) => {}
-                    Err(st) => return st,
+                if fs.gkey_equal(&existing.gkey, gkey)? {
+                    existing.mask |= mask;
+                    merged = true;
+                    break;
                 }
             }
             slot = (slot + 1) & (cap - 1);
@@ -467,36 +425,31 @@ pub unsafe extern "C" fn sift_rs_fused_spill_finish_part(
         // Fallback: bounded external sort-merge by `(group_hash, val, gkey)`.
         drop(tab);
         // SAFETY: rewinds `part`.
-        let st = unsafe { sift_rs_spill_rewind(fs.spill, part, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        unsafe { spill_rewind(fs.spill, part) }?;
         let mut sort_raw: *mut CSiftBlockSort = ptr::null_mut();
         // SAFETY: initializes bounded external sort over `fs.cx`.
-        let st = unsafe {
-            sift_rs_bsort_begin_raw(
-                fs.cx.cast(),
-                room.max(FS_MIN_BUDGET),
-                -1,
-                false,
-                true,
-                Some(sift_bsort_bytes_cmp),
-                ptr::null_mut(),
-                &mut sort_raw,
-                err,
-            )
-        };
-        if !st.is_ok() {
-            return st;
-        }
+        unsafe {
+            crate::guard::host_try(|err| {
+                sift_rs_bsort_begin_raw(
+                    fs.cx.cast(),
+                    room.max(FS_MIN_BUDGET),
+                    -1,
+                    false,
+                    true,
+                    Some(sift_bsort_bytes_cmp),
+                    ptr::null_mut(),
+                    &mut sort_raw,
+                    err,
+                )
+            })
+        }?;
         let sort = crate::distinct::exports::BsortGuard(sort_raw);
         let mut scratch: Vec<u8> = Vec::new();
         loop {
             // SAFETY: reads next record.
-            let rec = match unsafe { buf.next_rec(fs.spill, part, err) } {
-                Ok(Some((_, r))) => r,
-                Ok(None) => break,
-                Err(st) => return st,
+            let rec = match unsafe { buf.next_rec(fs.spill, part) }? {
+                Some((_, r)) => r,
+                None => break,
             };
             let val = u64::from_ne_bytes([
                 rec[0], rec[1], rec[2], rec[3], rec[4], rec[5], rec[6], rec[7],
@@ -509,28 +462,23 @@ pub unsafe extern "C" fn sift_rs_fused_spill_finish_part(
             scratch.extend_from_slice(&rec[8..16]);
             scratch.extend_from_slice(gkey);
             // SAFETY: feeds packed record to active external `sort`.
-            let st = unsafe {
-                sift_rs_bsort_put_bytes(sort.0, scratch.as_ptr(), scratch.len() as u32, err)
-            };
-            if !st.is_ok() {
-                return st;
-            }
+            unsafe {
+                crate::guard::host_try(|err| {
+                    sift_rs_bsort_put_bytes(sort.0, scratch.as_ptr(), scratch.len() as u32, err)
+                })
+            }?;
         }
         // SAFETY: drops completed partition.
         unsafe { sift_rs_spill_drop_part(fs.spill, part) };
         // SAFETY: finalizes external sort runs for reading.
-        let st = unsafe { sift_rs_bsort_finish(sort.0, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        unsafe { crate::guard::host_try(|err| sift_rs_bsort_finish(sort.0, err)) }?;
         let mut cur_key: Option<(u64, u64)> = None;
         let mut run_groups: Vec<(Vec<u8>, u64)> = Vec::new();
         loop {
             // SAFETY: reads next sorted record from active `sort`.
-            let rec = match unsafe { sort.next_raw(err) } {
-                Ok(Some(r)) => r,
-                Ok(None) => break,
-                Err(st) => return st,
+            let rec = match unsafe { sort.next_raw() }? {
+                Some(r) => r,
+                None => break,
             };
             let gh = read_u64_be(&rec[0..8]);
             let val = read_u64_be(&rec[8..16]);
@@ -544,14 +492,10 @@ pub unsafe extern "C" fn sift_rs_fused_spill_finish_part(
             }
             let mut hit = false;
             for (eg, em) in &mut run_groups {
-                match fs.gkey_equal(eg, gkey, err) {
-                    Ok(true) => {
-                        *em |= mask;
-                        hit = true;
-                        break;
-                    }
-                    Ok(false) => {}
-                    Err(st) => return st,
+                if fs.gkey_equal(eg, gkey)? {
+                    *em |= mask;
+                    hit = true;
+                    break;
                 }
             }
             if !hit {
@@ -567,7 +511,7 @@ pub unsafe extern "C" fn sift_rs_fused_spill_finish_part(
 
     fs.passes += 1;
     fs.sync_budget(0);
-    SiftStatus::Ok
+    Ok(())
 }
 
 /// Pops the next merged `(prefix, plen, mask)` entry from `fs` (`sift_rs_fused_spill_next_emit`).
@@ -604,19 +548,6 @@ pub unsafe extern "C" fn sift_rs_fused_spill_next_emit(
         }
     }
     true
-}
-
-/// Returns current memory bytes (`sift_rs_fused_spill_mem_bytes`).
-///
-/// # Safety
-/// `p` must be null or a valid `RsFusedSpill` handle.
-pub unsafe extern "C" fn sift_rs_fused_spill_mem_bytes(p: *const c_void) -> u64 {
-    if p.is_null() {
-        0
-    } else {
-        // SAFETY: `p` is valid.
-        unsafe { (*p.cast::<RsFusedSpill>()).mem_bytes() }
-    }
 }
 
 /// Accumulates spill stats (`sift_rs_fused_spill_stats`).

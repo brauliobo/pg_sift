@@ -76,7 +76,7 @@ pub use crate::leaf::{
     sift_r3_th_exec_proc_node, sift_r3_th_finish_eval, sift_r3_th_init_pg, sift_r3_th_plan_rows,
     sift_r3_th_probe_eval, sift_r3_th_put_cell_pg, sift_r3_th_row_equals_probe,
     sift_r3_th_save_row_in_rows_cx, sift_r3_th_spill_create, sift_r3_th_spill_row,
-    sift_r3_th_spine_rows_eq, sift_r3_th_store_slot,
+    sift_r3_th_store_slot,
 };
 
 #[inline]
@@ -121,13 +121,9 @@ pub unsafe fn build_buckets(h: &mut CTwoHash, err: *mut SiftErrBuf) -> SiftStatu
             let b = ((*ri).hash & h.mask) as usize;
             let mut j = *h.bucket.add(b);
             while h.unique_keys && j >= 0 {
-                let mut eq = false;
-                let st = sift_r3_th_spine_rows_eq(h, ri, h.row.add(j as usize), &mut eq, err);
-                if !st.is_ok() {
-                    return st;
-                }
-                if eq {
-                    h.unique_keys = false;
+                match crate::leaf::spine_rows_equal(h, &*ri, &*h.row.add(j as usize)) {
+                    Ok(equal) => h.unique_keys = !equal,
+                    Err(e) => return crate::guard::write_error(err, &e),
                 }
                 j = (*h.row.add(j as usize)).next;
             }
@@ -156,15 +152,9 @@ unsafe fn spill_begin(
         let expect = ((h.bytes as u64) * 2)
             .max((plan_rows * (row_bytes as f64)).min((u64::MAX / 2) as f64) as u64);
         h.nparts = two_spill_nparts(expect, budget);
-        let st = sift_r3_th_spill_create(h.cx, h.nparts, &mut h.spill, err);
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(sift_r3_th_spill_create(h.cx, h.nparts, &mut h.spill, err));
         for i in 0..h.nrows {
-            let st = sift_r3_th_spill_row(h, h.row.add(i as usize), err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(sift_r3_th_spill_row(h, h.row.add(i as usize), err));
         }
         sift_r3_mcxt_reset(h.rows_cx);
         h.row = ptr::null_mut();
@@ -196,10 +186,7 @@ pub unsafe fn sift_rs_two_hash_new(
         let h = &mut *h_ptr;
         h.allow_spill = allow_spill;
         h.cx = cx;
-        let st = sift_r3_th_init_pg(dim, ps, econtext, cx, h_ptr, err);
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(sift_r3_th_init_pg(dim, ps, econtext, cx, h_ptr, err));
         let mut cap = 64i64;
         let rows = alloc_pg_bytes(
             h.rows_cx,
@@ -216,17 +203,11 @@ pub unsafe fn sift_rs_two_hash_new(
 
         loop {
             let mut slot = ptr::null_mut();
-            let st = sift_r3_th_exec_proc_node(ps, &mut slot, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(sift_r3_th_exec_proc_node(ps, &mut slot, err));
             if slot.is_null() {
                 break;
             }
-            let st = sift_host_check_interrupts(err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(sift_host_check_interrupts(err));
             let mut hash = 0u64;
             let mut tmp_tup = ptr::null_mut();
             let mut tlen = 0u32;
@@ -304,10 +285,7 @@ pub unsafe fn sift_rs_two_hash_new(
             }
         }
         if h.spill.is_null() {
-            let st = build_buckets(h, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(build_buckets(h, err));
         }
         *out = h_ptr;
     }
@@ -327,10 +305,7 @@ pub unsafe fn sift_rs_two_hash_probe(
     unsafe {
         let h = &mut *h_ptr;
         let mut can_match = false;
-        let st = sift_r3_th_probe_eval(h_ptr, cell, &mut can_match, err);
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(sift_r3_th_probe_eval(h_ptr, cell, &mut can_match, err));
         h.at = if h.nrows == 0 || !can_match {
             -1
         } else {
@@ -357,18 +332,12 @@ pub unsafe fn sift_rs_two_hash_next(
             let r = h.row.add(idx);
             h.at = (*r).next;
             let mut eq = false;
-            let st = sift_r3_th_row_equals_probe(h_ptr, r, &mut eq, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(sift_r3_th_row_equals_probe(h_ptr, r, &mut eq, err));
             if !eq {
                 continue;
             }
             let mut matched = false;
-            let st = sift_r3_th_eval_match(h_ptr, (*r).tuple, &mut matched, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(sift_r3_th_eval_match(h_ptr, (*r).tuple, &mut matched, err));
             if !matched {
                 continue;
             }
@@ -403,19 +372,13 @@ pub unsafe fn sift_rs_two_hash_collect(
             let r = h.row.add(idx as usize);
             h.at = (*r).next;
             let mut eq = false;
-            let st = sift_r3_th_row_equals_probe(h_ptr, r, &mut eq, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(sift_r3_th_row_equals_probe(h_ptr, r, &mut eq, err));
             if !eq {
                 continue;
             }
             if h.has_match {
                 let mut matched = false;
-                let st = sift_r3_th_eval_match(h_ptr, (*r).tuple, &mut matched, err);
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(sift_r3_th_eval_match(h_ptr, (*r).tuple, &mut matched, err));
                 if !matched {
                     continue;
                 }

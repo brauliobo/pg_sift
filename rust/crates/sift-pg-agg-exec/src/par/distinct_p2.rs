@@ -15,7 +15,6 @@ use sift_pg_core::sys::runtime::shm_par::sift_radix_scan;
 
 use sift_ht::hash::du64_pair_hash;
 
-use crate::abi::agg::CSiftParArenas;
 use crate::par::distinct::{CSiftParDistinct, DistOut, DistWorker};
 use crate::par::group::CSiftRadixOut;
 
@@ -417,7 +416,7 @@ unsafe fn keys_out(p: &P2) -> bool {
     let bytes = (p.k2.count as usize) * (p.k2.ew as usize) * size_of::<u64>();
     // SAFETY: `d->ar->w[t].state` is valid.
     let state_arena = unsafe {
-        let ar = (*p.d).ar.cast::<CSiftParArenas>();
+        let ar = (*p.d).ar;
         &mut (*ar).w[p.t].state
     };
     let o_raw = state_arena.alloc(size_of::<DistOut>() + bytes, size_of::<u64>(), false);

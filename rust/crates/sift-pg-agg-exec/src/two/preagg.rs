@@ -1,18 +1,20 @@
 //! Rust preaggregate arm orchestration for Sift Two-Level Aggregate,
 //! split from `two_exec_api.rs`.
 
+use crate::abi::pg_leaves::list_len;
+use crate::abi::pg_leaves::list_nth_i32;
+use crate::abi::pg_leaves::list_nth_ptr;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_alloc;
-use crate::shared::pg_host::{CTgvIo, TWO_OP_EXEC, TWO_OP_EXTPLAN, TWO_OP_NODE, TWO_OP_STATE_CSS};
+use crate::shared::pg_host::{CTgvIo, TWO_OP_EXEC, TWO_OP_EXTPLAN, TWO_OP_STATE_CSS};
 use crate::two::abi::{
     CTwoStateTail, SIFT_AGG_MAX_KEYS, TWO_DIM_SPINE_LEFT, pg_bms_add_member, pg_bms_del_member,
     pg_bms_free, pg_bms_is_member, pg_bms_next_member, pg_bms_num_members, pg_expr_type_info,
-    pg_lappend, pg_lappend_int, pg_list_free, pg_list_len, pg_list_nth, pg_list_nth_int,
-    state_tail, two_call,
+    pg_lappend, pg_lappend_int, pg_list_free, state_tail, two_call,
 };
 use crate::two::disjoint::two_find_per_gran_pair;
 use crate::two::exec::{sift_two_drop_fold, two_open_fold_inner};
@@ -46,48 +48,53 @@ unsafe fn preagg_arm_plan(
     if id_attno < 0 {
         return Ok(false);
     }
-    let mut io = CTgvIo::default();
-    io.i[0] = 7; // unwrap arm SubqueryScanState/CustomScanState -> inspect SiftAggState flags
-    io.p[0] = arm;
-    unsafe { two_call(TWO_OP_EXTPLAN, &mut io, eb) }?;
-    if !io.b[0] {
+    let Some((subplan, custom_scan)) = super::ops_exec::inspect_arm(arm)
+        .map_err(|e| unsafe { crate::guard::write_error(eb, &e) })?
+    else {
         return Ok(false);
-    }
-    let f = io.u[0];
+    };
+    let state = unsafe { crate::abi::state::agg_state_tail(custom_scan) };
+    let Some(spec) = (unsafe { state.spec.as_ref() }) else {
+        return Ok(false);
+    };
+    let Some(ext) = (unsafe { spec.ext.as_ref() }) else {
+        return Ok(false);
+    };
     if !sift_rs_two_preagg_arm_state_ok(
         id_attno,
-        (f & 1) != 0,
-        (f & 2) != 0,
-        (f & 4) != 0,
-        (f & 8) != 0,
-        (f & 16) != 0,
-        (f & 32) != 0,
-        io.i[1] as c_int,
-        (f & 64) != 0,
-        (f & 128) != 0,
-        io.i[2],
-        io.i[3] as c_int,
+        state.ran,
+        state.arm.started,
+        !state.fallback.is_null(),
+        true,
+        true,
+        ext.unnest,
+        spec.par_strategy,
+        spec.text_indexoid != 0,
+        spec.rows,
+        i64::from(spec.topk),
+        state.nsources,
     ) {
         return Ok(false);
     }
-    let mut pio = CTgvIo::default();
-    pio.i[0] = 8; // check sources ops + sift_agg_two_ext_plan_f2 + dead_lookup + jexpr_cache
-    pio.p[0] = st_ptr;
-    pio.p[1] = estate;
-    pio.p[2] = io.p[1]; // sub
-    pio.p[3] = io.p[2]; // css
-    pio.p[4] = spine_cell_keys;
-    pio.p[5] = spine_join_keys;
-    pio.u[0] = plan_ptr as usize as u64;
-    pio.i[1] = i64::from(arm_idx);
-    pio.i[2] = i64::from(id_attno);
+    let mut pio = CTgvIo::default()
+        .integers(&[8, i64::from(arm_idx), i64::from(id_attno)])
+        .pointers(&[
+            st_ptr,
+            estate,
+            subplan,
+            custom_scan,
+            spine_cell_keys,
+            spine_join_keys,
+        ])
+        .unsigned(&[plan_ptr as usize as u64]);
     unsafe { two_call(TWO_OP_EXTPLAN, &mut pio, eb) }?;
-    if !pio.b[0] {
+    let [eligible_value, ..] = pio.b;
+    if !eligible_value {
         return Ok(false);
     }
-    *sub_out = io.p[1];
-    *css_out = io.p[2];
-    *ist_out = io.p[2];
+    *sub_out = subplan;
+    *css_out = custom_scan;
+    *ist_out = custom_scan;
     Ok(true)
 }
 
@@ -101,7 +108,7 @@ unsafe fn two_spine_unique_for_outer(
     }
     // SAFETY: `st.spec` is valid.
     let spec = unsafe { &*st.spec };
-    let nin = unsafe { pg_list_len(st.inputs, eb) }?;
+    let nin = list_len(st.inputs);
     let mut exprs: *mut c_void = ptr::null_mut();
     let mut colls = [0u32; SIFT_AGG_MAX_KEYS];
     let mut n = 0usize;
@@ -114,14 +121,12 @@ unsafe fn two_spine_unique_for_outer(
         {
             continue;
         }
-        let mut bio = CTgvIo::default();
-        bio.i[0] = 14; // sift_agg_key_bin(spec, k) == NULL && spine_outer_expr_ok(e)
-        bio.p[0] = st.spec.cast();
-        bio.i[1] = i64::from(k);
-        let e = unsafe { pg_list_nth(st.inputs, c_int::from(key.attno) - 1, eb) }?;
-        bio.p[1] = e;
-        unsafe { two_call(TWO_OP_NODE, &mut bio, eb) }?;
-        if !bio.b[0] {
+        let e = list_nth_ptr(st.inputs, c_int::from(key.attno) - 1);
+        let usable = unsafe {
+            super::ops::spine_expr_ok(st.spec.cast(), i64::from(k), e)
+                .map_err(|e| crate::guard::write_error(eb, &e))
+        }?;
+        if !usable {
             continue;
         }
         let (ety, _, _, ecoll) = unsafe { pg_expr_type_info(e, eb) }?;
@@ -135,15 +140,12 @@ unsafe fn two_spine_unique_for_outer(
         colls[n] = if key.collid != 0 { key.collid } else { ecoll };
         n += 1;
     }
-    let mut uio = CTgvIo::default();
-    uio.i[0] = 18; // sift_two_hash_unique_for_exprs(hash, exprs, colls)
-    uio.p[0] = hash.cast();
-    uio.p[1] = exprs;
-    uio.p[2] = colls.as_mut_ptr().cast();
-    let res = unsafe { two_call(TWO_OP_EXEC, &mut uio, eb) };
+    let res = unsafe {
+        super::ops_exec::unique_keys(hash.cast(), exprs, colls.as_mut_ptr().cast())
+            .map_err(|e| crate::guard::write_error(eb, &e))
+    };
     unsafe { pg_list_free(exprs) };
-    res?;
-    Ok(uio.b[0])
+    res
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -160,20 +162,22 @@ unsafe fn run_preagg_arm(
     allow_bail: bool,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut io = CTgvIo::default();
-    io.i[0] = 19; // run_preagg_arm loop over ist->sources (PG_TRY around icx + drain_inner_group on fallback)
-    io.p[0] = st_ptr;
-    io.p[1] = estate;
-    io.p[2] = sub;
-    io.p[3] = css;
-    io.p[4] = ist;
-    io.p[5] = outer_spec.cast_mut().cast();
-    io.u[0] = plan as usize as u64;
-    io.u[1] = hash as usize as u64;
-    io.u[2] = fold as usize as u64;
-    io.b[0] = allow_bail;
-    unsafe { two_call(TWO_OP_EXEC, &mut io, eb) }?;
-    Ok(io.b[1])
+    let completed = unsafe {
+        super::ops_exec::preaggregate(
+            st_ptr,
+            estate,
+            sub,
+            css,
+            ist,
+            outer_spec.cast_mut().cast(),
+            plan as usize as u64,
+            hash as usize as u64,
+            fold as usize as u64,
+            allow_bail,
+        )
+        .map_err(|e| crate::guard::write_error(eb, &e))
+    }?;
+    Ok(completed)
 }
 
 pub unsafe fn two_run_preagg(
@@ -183,7 +187,7 @@ pub unsafe fn two_run_preagg(
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let st = unsafe { state_tail(st_ptr) };
-    let narms = unsafe { pg_list_len(st.arms, eb) }?;
+    let narms = list_len(st.arms);
     if narms < 1 {
         return Ok(false);
     }
@@ -191,13 +195,13 @@ pub unsafe fn two_run_preagg(
     let mut spine_cell_keys: *mut c_void = ptr::null_mut();
     let mut spine_join_keys: *mut c_void = ptr::null_mut();
     let dm0 = if st.ndims == 1 {
-        unsafe { pg_list_nth(st.dims, 0, eb) }?
+        list_nth_ptr(st.dims, 0)
     } else {
         ptr::null_mut()
     };
     let has_mq = if !dm0.is_null() {
-        let ops = unsafe { pg_list_nth(dm0, 3, eb) }?;
-        !unsafe { pg_list_nth(ops, 3, eb) }?.is_null()
+        let ops = list_nth_ptr(dm0, 3);
+        !list_nth_ptr(ops, 3).is_null()
     } else {
         false
     };
@@ -210,8 +214,8 @@ pub unsafe fn two_run_preagg(
         return Ok(false);
     }
     if !dm0.is_null() {
-        spine_cell_keys = unsafe { pg_list_nth(dm0, 1, eb) }?;
-        spine_join_keys = unsafe { pg_list_nth(dm0, 2, eb) }?;
+        spine_cell_keys = list_nth_ptr(dm0, 1);
+        spine_join_keys = list_nth_ptr(dm0, 2);
     }
     let mut non_disjoint: *mut c_void = ptr::null_mut();
     for a in 0..narms {
@@ -223,10 +227,10 @@ pub unsafe fn two_run_preagg(
     let mut subs = vec![ptr::null_mut(); narms as usize];
     let mut csss = vec![ptr::null_mut(); narms as usize];
     let mut ists = vec![ptr::null_mut(); narms as usize];
-    let mut sz_io = CTgvIo::default();
-    sz_io.i[0] = 9; // sizeof(SiftTwoExtPlan)
+    let mut sz_io = CTgvIo::default().integers(&[9]); // sizeof(SiftTwoExtPlan)
     unsafe { two_call(TWO_OP_EXTPLAN, &mut sz_io, eb) }?;
-    let plan_sz = sz_io.u[0] as usize;
+    let [plan_size, ..] = sz_io.u;
+    let plan_sz = plan_size as usize;
     let plans_raw = unsafe {
         sift_host_alloc(
             st.gcx,
@@ -247,28 +251,24 @@ pub unsafe fn two_run_preagg(
     };
     let arm_id_attnos = st.arm_id_attnos;
     let st_arms = st.arms;
-    let arm_id_of = |a: c_int, eb_i: *mut SiftErrBuf| -> Result<c_int, SiftStatus> {
-        let len = unsafe { pg_list_len(arm_id_attnos, eb_i) }?;
-        if a >= 0 && a < len {
-            unsafe { pg_list_nth_int(arm_id_attnos, a, eb_i) }
+    let len = list_len(arm_id_attnos);
+    let arm_id_of = |a: c_int| {
+        if (0..len).contains(&a) {
+            list_nth_i32(arm_id_attnos, a)
         } else {
-            Ok(0)
+            0
         }
     };
     let mut eligible: *mut c_void = ptr::null_mut();
     for a in 0..narms {
         let arm_disjoint = !multi || unsafe { pg_bms_is_member(a, st.disjoint_arms) };
-        let raw_id = if !multi {
-            st.id_attno
-        } else {
-            arm_id_of(a, eb)?
-        };
+        let raw_id = if !multi { st.id_attno } else { arm_id_of(a) };
         let id_att = if arm_disjoint || candidate_pair {
             raw_id
         } else {
             0
         };
-        let arm = unsafe { pg_list_nth(st.arms, a, eb) }?;
+        let arm = list_nth_ptr(st.arms, a);
         if unsafe {
             preagg_arm_plan(
                 st_ptr,
@@ -298,7 +298,7 @@ pub unsafe fn two_run_preagg(
                           ists: &mut [*mut c_void],
                           eb_i: *mut SiftErrBuf|
      -> Result<bool, SiftStatus> {
-        let arm = unsafe { pg_list_nth(st_arms, a, eb_i) }?;
+        let arm = list_nth_ptr(st_arms, a);
         if !unsafe {
             preagg_arm_plan(
                 st_ptr,
@@ -317,11 +317,10 @@ pub unsafe fn two_run_preagg(
         }? {
             return Ok(false);
         }
-        let mut rio = CTgvIo::default();
-        rio.i[0] = 10; // read plan->base.rewrite_dist_id
-        rio.p[0] = plan_at(a);
+        let mut rio = CTgvIo::default().integers(&[10]).pointers(&[plan_at(a)]);
         unsafe { two_call(TWO_OP_EXTPLAN, &mut rio, eb_i) }?;
-        Ok(rio.u[0] == 0)
+        let [rewrite_id, ..] = rio.u;
+        Ok(rewrite_id == 0)
     };
     if multi && unsafe { pg_bms_num_members(non_disjoint) } > 0 {
         has_pair = unsafe {
@@ -350,15 +349,14 @@ pub unsafe fn two_run_preagg(
                 if !unsafe { pg_bms_is_member(a, eligible) } {
                     continue;
                 }
-                let mut rio = CTgvIo::default();
-                rio.i[0] = 10;
-                rio.p[0] = plan_at(a);
+                let mut rio = CTgvIo::default().integers(&[10]).pointers(&[plan_at(a)]);
                 unsafe { two_call(TWO_OP_EXTPLAN, &mut rio, eb) }?;
-                if rio.u[0] == 0 {
+                let [rewrite_id, ..] = rio.u;
+                if rewrite_id == 0 {
                     continue;
                 }
                 if !replan_no_dist(a, &mut subs, &mut csss, &mut ists, eb)? {
-                    eligible = unsafe { pg_bms_del_member(eligible, a) };
+                    eligible = unsafe { pg_bms_del_member(eligible, a, eb)? };
                 }
             }
         }
@@ -379,24 +377,28 @@ pub unsafe fn two_run_preagg(
     let mut rem_ids: *mut c_void = ptr::null_mut();
     let mut bailed = false;
 
-    let mut cio = CTgvIo::default();
-    cio.i[0] = 0; // css.custom_ps, scan_desc
-    cio.p[0] = st_ptr;
+    let mut cio = CTgvIo::default().integers(&[0]).pointers(&[st_ptr]);
     unsafe { two_call(TWO_OP_STATE_CSS, &mut cio, eb) }?;
-    let custom_ps = cio.p[1];
-    let scan_desc = cio.p[2];
+    let [_, custom_plans, descriptor, ..] = cio.p;
+    let custom_ps = custom_plans;
+    let scan_desc = descriptor;
 
     let run_res = (|| -> Result<(), SiftStatus> {
         if st.ndims == 1 {
-            let mut hio = CTgvIo::default();
-            hio.i[0] = 11; // sift_two_hash_new
-            hio.p[0] = dm0;
-            hio.p[1] = unsafe { pg_list_nth(custom_ps, 0, eb) }?;
-            hio.p[2] = st.hash_cx;
-            hio.p[3] = st.gcx.cast();
-            hio.b[0] = true;
-            unsafe { two_call(TWO_OP_EXEC, &mut hio, eb) }?;
-            hash = hio.p[4].cast::<CTwoHash>();
+            let new_hash = unsafe {
+                super::abi::output(|out| {
+                    super::hash::sift_rs_two_hash_new(
+                        dm0,
+                        list_nth_ptr(custom_ps, 0),
+                        st.hash_cx,
+                        st.gcx.cast(),
+                        true,
+                        out,
+                        eb,
+                    )
+                })
+            }?;
+            hash = new_hash;
             if unsafe { sift_two_hash_spilled(hash) } {
                 eligible = ptr::null_mut();
                 has_pair = false;
@@ -405,14 +407,13 @@ pub unsafe fn two_run_preagg(
                 if !unique_spine {
                     for a in 0..narms {
                         if unsafe { pg_bms_is_member(a, eligible) } {
-                            let mut rio = CTgvIo::default();
-                            rio.i[0] = 10;
-                            rio.p[0] = plan_at(a);
+                            let mut rio = CTgvIo::default().integers(&[10]).pointers(&[plan_at(a)]);
                             unsafe { two_call(TWO_OP_EXTPLAN, &mut rio, eb) }?;
-                            if rio.u[0] != 0
+                            let [rewrite_id, ..] = rio.u;
+                            if rewrite_id != 0
                                 && !replan_no_dist(a, &mut subs, &mut csss, &mut ists, eb)?
                             {
-                                eligible = unsafe { pg_bms_del_member(eligible, a) };
+                                eligible = unsafe { pg_bms_del_member(eligible, a, eb)? };
                             }
                         }
                     }
@@ -421,8 +422,9 @@ pub unsafe fn two_run_preagg(
                     && (!unsafe { pg_bms_is_member(pair_a0, eligible) }
                         || !unsafe { pg_bms_is_member(pair_a1, eligible) })
                 {
-                    eligible =
-                        unsafe { pg_bms_del_member(pg_bms_del_member(eligible, pair_a0), pair_a1) };
+                    eligible = unsafe {
+                        pg_bms_del_member(pg_bms_del_member(eligible, pair_a0, eb)?, pair_a1, eb)?
+                    };
                     has_pair = false;
                 }
             }
@@ -447,38 +449,41 @@ pub unsafe fn two_run_preagg(
                         eb,
                     )
                 }?;
-                let mut pio = CTgvIo::default();
-                pio.i[0] = 11; // wire pair_ok_grans / pair_check_grans / pair_disjoint_ecol / pair_rollup_ok
-                pio.p[0] = ists[pair_a0 as usize];
-                pio.p[1] = plan_at(pair_a0);
-                pio.p[2] = plan_at(pair_a1);
-                pio.p[3] = st.gcx.cast();
-                pio.i[1] = i64::from(pair_sub_ecol);
-                pio.b[0] = rok;
+                let mut pio = CTgvIo::default()
+                    .integers(&[11, i64::from(pair_sub_ecol)])
+                    .pointers(&[
+                        ists[pair_a0 as usize],
+                        plan_at(pair_a0),
+                        plan_at(pair_a1),
+                        st.gcx.cast(),
+                    ])
+                    .flags(&[rok]);
                 unsafe { two_call(TWO_OP_EXTPLAN, &mut pio, eb) }?;
             }
             if !multi || unsafe { pg_bms_num_members(eligible) } >= 2 {
-                let mut coh = CTgvIo::default();
-                coh.i[0] = 20; // sift_two_run_preagg_cohorts
-                coh.p[0] = st_ptr;
-                coh.p[1] = estate;
-                coh.p[2] = order.as_ptr().cast_mut().cast();
-                coh.p[3] = eligible;
-                coh.p[4] = subs.as_mut_ptr().cast();
-                coh.p[5] = csss.as_mut_ptr().cast();
-                coh.u[0] = ists.as_mut_ptr() as usize as u64;
-                coh.u[1] = plans_raw as usize as u64;
-                coh.u[2] = hash as usize as u64;
-                coh.u[3] = (&raw mut fold) as usize as u64;
-                coh.u[4] = (&raw mut shared_done) as usize as u64;
-                coh.u[5] = (&raw mut shared_bailed) as usize as u64;
-                coh.i[1] = i64::from(nord);
-                coh.i[2] = i64::from(narms);
-                coh.i[3] = i64::from(pair_a0);
-                coh.i[4] = i64::from(pair_a1);
-                coh.b[0] = has_pair;
-                unsafe { two_call(TWO_OP_EXEC, &mut coh, eb) }?;
-                if !multi && !coh.b[1] {
+                let preopened = unsafe {
+                    super::ops_exec::run_cohorts(
+                        st_ptr,
+                        estate,
+                        order.as_ptr().cast_mut().cast(),
+                        eligible,
+                        subs.as_mut_ptr().cast(),
+                        csss.as_mut_ptr().cast(),
+                        ists.as_mut_ptr() as usize as u64,
+                        plans_raw as usize as u64,
+                        hash as usize as u64,
+                        (&raw mut fold) as usize as u64,
+                        (&raw mut shared_done) as usize as u64,
+                        (&raw mut shared_bailed) as usize as u64,
+                        i64::from(nord),
+                        i64::from(narms),
+                        i64::from(pair_a0),
+                        i64::from(pair_a1),
+                        has_pair,
+                    )
+                    .map_err(|e| crate::guard::write_error(eb, &e))
+                }?;
+                if !multi && !preopened {
                     unsafe { pg_bms_free(shared_bailed) };
                     shared_bailed = ptr::null_mut();
                 }
@@ -506,42 +511,46 @@ pub unsafe fn two_run_preagg(
                     );
                 }
                 if run_preagg && dec.defer && data_bailed && !rem_arms.is_null() {
-                    let arm = unsafe { pg_list_nth(st.arms, a, eb) }?;
-                    let mut cio2 = CTgvIo::default();
-                    cio2.i[0] = 21; // !projection_raises && stream_can_add
-                    cio2.p[0] = rem_arms;
-                    cio2.p[1] = rem_ids;
-                    cio2.p[2] = arm;
-                    cio2.p[3] = st.gcx.cast();
-                    cio2.i[1] = i64::from(arm_id_of(a, eb)?);
-                    unsafe { two_call(TWO_OP_EXEC, &mut cio2, eb) }?;
-                    if cio2.b[0] {
+                    let arm = list_nth_ptr(st.arms, a);
+                    let can_add = unsafe {
+                        super::ops_exec::stream_can_add(
+                            rem_arms,
+                            rem_ids,
+                            arm,
+                            st.gcx.cast(),
+                            i64::from(arm_id_of(a)),
+                        )
+                        .map_err(|e| crate::guard::write_error(eb, &e))
+                    }?;
+                    if can_add {
                         run_preagg = false;
                     }
                 }
-                let mut bio = CTgvIo::default();
-                bio.i[0] = 12; // set plan->data_bailed, star_open, bind_plan_hash
-                bio.p[0] = st_ptr;
-                bio.p[1] = ists[a as usize];
-                bio.p[2] = plan_at(a);
-                bio.p[3] = (&raw mut data_bailed).cast();
-                bio.p[4] = hash.cast();
-                bio.i[1] = i64::from(a);
-                bio.b[0] = run_preagg;
+                let mut bio = CTgvIo::default()
+                    .integers(&[12, i64::from(a)])
+                    .pointers(&[
+                        st_ptr,
+                        ists[a as usize],
+                        plan_at(a),
+                        (&raw mut data_bailed).cast(),
+                        hash.cast(),
+                    ])
+                    .flags(&[run_preagg]);
                 unsafe { two_call(TWO_OP_EXTPLAN, &mut bio, eb) }?;
                 if run_preagg {
                     opened_arm = a;
-                    run_preagg = bio.b[1];
+                    let [_, should_run, ..] = bio.b;
+                    run_preagg = should_run;
                 }
                 if !run_preagg {
                     dec.mode = 0;
                 }
                 let run_with_bail =
                     |f: *mut TwoFold, eb_in: *mut SiftErrBuf| -> Result<bool, SiftStatus> {
-                        let mut bnc = CTgvIo::default();
-                        bnc.i[0] = 13;
-                        bnc.p[0] = plan_at(a);
-                        bnc.b[0] = dec.bail_no_cube;
+                        let mut bnc = CTgvIo::default()
+                            .integers(&[13])
+                            .pointers(&[plan_at(a)])
+                            .flags(&[dec.bail_no_cube]);
                         unsafe { two_call(TWO_OP_EXTPLAN, &mut bnc, eb_in) }?;
                         unsafe {
                             run_preagg_arm(
@@ -564,15 +573,19 @@ pub unsafe fn two_run_preagg(
                         if fold.is_null() {
                             fold = unsafe { two_open_fold_inner(st_ptr, eb) }?;
                         }
-                        let mut r0 = CTgvIo::default();
-                        r0.i[0] = 10;
-                        r0.p[0] = plan_at(pair_a0);
+                        let mut r0 = CTgvIo::default()
+                            .integers(&[10])
+                            .pointers(&[plan_at(pair_a0)]);
                         unsafe { two_call(TWO_OP_EXTPLAN, &mut r0, eb) }?;
-                        let mut r1 = CTgvIo::default();
-                        r1.i[0] = 10;
-                        r1.p[0] = plan_at(pair_a1);
+                        let mut r1 = CTgvIo::default()
+                            .integers(&[10])
+                            .pointers(&[plan_at(pair_a1)]);
                         unsafe { two_call(TWO_OP_EXTPLAN, &mut r1, eb) }?;
-                        unsafe { sift_two_fold_add_dist_pieces(fold, r0.u[0] | r1.u[0]) };
+                        unsafe {
+                            let [left_id, ..] = r0.u;
+                            let [right_id, ..] = r1.u;
+                            sift_two_fold_add_dist_pieces(fold, left_id | right_id)
+                        };
                     }
                     run_preagg = run_with_bail(fold, eb)?;
                     if !run_preagg {
@@ -587,34 +600,34 @@ pub unsafe fn two_run_preagg(
                         fold = unsafe { sift_two_drop_fold(st_ptr) };
                     }
                 } else if dec.mode == 3 {
-                    let mut m3 = CTgvIo::default();
-                    m3.i[0] = 22; // outer_spec + afold + set bail_no_cube
-                    m3.p[0] = st_ptr;
-                    m3.p[1] = plan_at(a);
-                    m3.p[2] = scan_desc;
-                    m3.b[0] = st.ndims == 1 && dk0 == TWO_DIM_SPINE_LEFT;
-                    m3.b[1] = dec.bail_no_cube;
+                    let mut m3 = CTgvIo::default()
+                        .integers(&[22])
+                        .pointers(&[st_ptr, plan_at(a), scan_desc])
+                        .flags(&[st.ndims == 1 && dk0 == TWO_DIM_SPINE_LEFT, dec.bail_no_cube]);
                     unsafe { two_call(TWO_OP_EXEC, &mut m3, eb) }?;
-                    let outer_spec = m3.p[3].cast::<crate::abi::spec::CSiftAggSpec>();
-                    let afold = m3.p[4].cast::<TwoFold>();
+                    let [_, _, _, spec_ptr, fold_ptr, ..] = m3.p;
+                    let outer_spec = spec_ptr.cast::<crate::abi::spec::CSiftAggSpec>();
+                    let afold = fold_ptr.cast::<TwoFold>();
                     active_grp = unsafe { sift_two_fold_group(afold) };
                     if !multi {
                         fold = afold;
                         st.group = active_grp;
                     }
-                    let mut sc = CTgvIo::default();
-                    sc.i[0] = 23; // two_try_scope
-                    sc.p[0] = st_ptr;
-                    sc.p[1] = estate;
-                    sc.p[2] = ists[a as usize];
-                    sc.p[3] = csss[a as usize];
-                    sc.p[4] = outer_spec.cast();
-                    sc.p[5] = active_grp;
-                    sc.u[0] = plan_at(a) as usize as u64;
-                    sc.u[1] = hash as usize as u64;
-                    sc.u[2] = unsafe { pg_list_nth(st.arms, a, eb) }? as usize as u64;
-                    unsafe { two_call(TWO_OP_EXEC, &mut sc, eb) }?;
-                    run_preagg = sc.b[0]
+                    let used_scope = unsafe {
+                        super::ops_exec::scope_level(
+                            st_ptr,
+                            estate,
+                            ists[a as usize],
+                            csss[a as usize],
+                            outer_spec.cast(),
+                            active_grp,
+                            plan_at(a) as usize as u64,
+                            hash as usize as u64,
+                            list_nth_ptr(st.arms, a) as usize as u64,
+                        )
+                        .map_err(|e| crate::guard::write_error(eb, &e))
+                    }?;
+                    run_preagg = used_scope
                         || unsafe {
                             run_preagg_arm(
                                 st_ptr,
@@ -635,102 +648,108 @@ pub unsafe fn two_run_preagg(
                             fold = ptr::null_mut();
                         }
                         st.group = ptr::null_mut();
-                        let mut fio = CTgvIo::default();
-                        fio.i[0] = 15;
-                        fio.p[0] = active_grp;
-                        unsafe { two_call(TWO_OP_EXEC, &mut fio, eb) }?;
+                        unsafe {
+                            super::ops::free_group(active_grp)
+                                .map_err(|e| crate::guard::write_error(eb, &e))
+                        }?;
                     }
                     if run_preagg && multi {
-                        let mut fin = CTgvIo::default();
-                        fin.i[0] = 14;
-                        fin.p[0] = afold.cast();
-                        unsafe { two_call(TWO_OP_EXEC, &mut fin, eb) }?;
+                        let folded_group = unsafe {
+                            super::abi::output(|out| {
+                                super::fold::sift_rs_two_fold_finish(afold, out, eb)
+                            })
+                        }?;
                         st.cells += unsafe { sift_two_fold_cells(afold) };
                         let idx = st.n_arm_groups as usize;
-                        unsafe { *st.arm_groups.add(idx) = fin.p[1] };
+                        unsafe { *st.arm_groups.add(idx) = folded_group };
                         st.n_arm_groups += 1;
                     }
                     active_grp = ptr::null_mut();
                 }
                 if opened_arm >= 0 {
-                    let mut clo = CTgvIo::default();
-                    clo.i[0] = 14; // clear_star if !run_preagg + star_close if run_preagg || !star_preopened
-                    clo.p[0] = ists[a as usize];
-                    clo.b[0] = run_preagg;
-                    unsafe { two_call(TWO_OP_EXTPLAN, &mut clo, eb) }?;
+                    unsafe {
+                        super::ops_exec::clear_star(ists[a as usize], run_preagg)
+                            .map_err(|e| crate::guard::write_error(eb, &e))
+                    }?;
                     opened_arm = -1;
                 }
                 if !run_preagg {
-                    let arm = unsafe { pg_list_nth(st.arms, a, eb) }?;
+                    let arm = list_nth_ptr(st.arms, a);
                     if !multi && hash.is_null() {
                         bailed = true;
                         break;
                     }
                     if has_pair && a == pair_a0 {
-                        eligible = unsafe { pg_bms_del_member(eligible, pair_a1) };
+                        eligible = unsafe { pg_bms_del_member(eligible, pair_a1, eb)? };
                     }
-                    let mut pr = CTgvIo::default();
-                    pr.i[0] = 24; // sift_two_fold_arm_projection_raises(arm)
-                    pr.p[0] = arm;
-                    unsafe { two_call(TWO_OP_EXEC, &mut pr, eb) }?;
+                    let raises = unsafe {
+                        super::ops_exec::projection_raises(arm)
+                            .map_err(|e| crate::guard::write_error(eb, &e))
+                    }?;
                     if (dec.defer || (multi && unsafe { pg_bms_is_member(a, shared_bailed) }))
-                        && !pr.b[0]
+                        && !raises
                     {
                         rem_arms = unsafe { pg_lappend(rem_arms, arm, eb) }?;
-                        rem_ids = unsafe { pg_lappend_int(rem_ids, arm_id_of(a, eb)?, eb) }?;
+                        rem_ids = unsafe { pg_lappend_int(rem_ids, arm_id_of(a), eb) }?;
                         continue;
                     }
                     for &ob in order.iter().take(nord as usize).skip(oi + 1) {
                         if unsafe { pg_bms_is_member(ob, eligible) } {
-                            let mut det = CTgvIo::default();
-                            det.i[0] = 25; // sift_agg_fuse_detach(&ists[ob]->arm)
-                            det.p[0] = ists[ob as usize];
-                            unsafe { two_call(TWO_OP_EXEC, &mut det, eb) }?;
+                            unsafe {
+                                super::ops_exec::detach_arm(ists[ob as usize])
+                                    .map_err(|e| crate::guard::write_error(eb, &e))
+                            }?;
                         }
                     }
                     if fold.is_null() {
                         fold = unsafe { two_open_fold_inner(st_ptr, eb) }?;
                     }
-                    let nrem = unsafe { pg_list_len(rem_arms, eb) }?;
+                    let nrem = list_len(rem_arms);
                     for ri in 0..nrem {
-                        let pend = unsafe { pg_list_nth(rem_arms, ri, eb) }?;
-                        let mut fa = CTgvIo::default();
-                        fa.i[0] = 26; // sift_two_fold_arm(fold, pend, hash)
-                        fa.p[0] = fold.cast();
-                        fa.p[1] = pend;
-                        fa.p[2] = hash.cast();
-                        unsafe { two_call(TWO_OP_EXEC, &mut fa, eb) }?;
+                        let pend = list_nth_ptr(rem_arms, ri);
+                        unsafe {
+                            super::abi::check(super::fold::sift_rs_two_fold_arm(
+                                fold,
+                                pend,
+                                hash.cast(),
+                                eb,
+                            ))
+                        }?;
                     }
                     unsafe { pg_list_free(rem_arms) };
                     unsafe { pg_list_free(rem_ids) };
                     rem_arms = ptr::null_mut();
                     rem_ids = ptr::null_mut();
-                    let mut fa = CTgvIo::default();
-                    fa.i[0] = 26;
-                    fa.p[0] = fold.cast();
-                    fa.p[1] = arm;
-                    fa.p[2] = hash.cast();
-                    unsafe { two_call(TWO_OP_EXEC, &mut fa, eb) }?;
+                    unsafe {
+                        super::abi::check(super::fold::sift_rs_two_fold_arm(
+                            fold,
+                            arm,
+                            hash.cast(),
+                            eb,
+                        ))
+                    }?;
                 }
             }
             if !bailed {
-                let nrem = unsafe { pg_list_len(rem_arms, eb) }?;
+                let nrem = list_len(rem_arms);
                 let mut stream_fold: *mut TwoFold = ptr::null_mut();
                 if nrem >= 2 {
-                    let mut sio = CTgvIo::default();
-                    sio.i[0] = 27; // sift_two_stream / sift_two_stream_cov
-                    sio.p[0] = st_ptr;
-                    sio.p[1] = rem_arms;
-                    sio.p[2] = rem_ids;
-                    sio.p[3] = if !hash.is_null() {
-                        dm0
-                    } else {
-                        ptr::null_mut()
-                    };
-                    sio.p[4] = hash.cast();
-                    sio.p[5] = fold.cast();
-                    unsafe { two_call(TWO_OP_EXEC, &mut sio, eb) }?;
-                    stream_fold = sio.p[0].cast::<TwoFold>();
+                    let stream_group = unsafe {
+                        super::ops_exec::run_stream(
+                            st_ptr,
+                            rem_arms,
+                            rem_ids,
+                            if !hash.is_null() {
+                                dm0
+                            } else {
+                                ptr::null_mut()
+                            },
+                            hash.cast(),
+                            fold.cast(),
+                        )
+                        .map_err(|e| crate::guard::write_error(eb, &e))
+                    }?;
+                    stream_fold = stream_group.cast::<TwoFold>();
                 }
                 if !stream_fold.is_null() {
                     fold = stream_fold;
@@ -739,13 +758,15 @@ pub unsafe fn two_run_preagg(
                         fold = unsafe { two_open_fold_inner(st_ptr, eb) }?;
                     }
                     for ri in 0..nrem {
-                        let arm = unsafe { pg_list_nth(rem_arms, ri, eb) }?;
-                        let mut fa = CTgvIo::default();
-                        fa.i[0] = 26;
-                        fa.p[0] = fold.cast();
-                        fa.p[1] = arm;
-                        fa.p[2] = hash.cast();
-                        unsafe { two_call(TWO_OP_EXEC, &mut fa, eb) }?;
+                        let arm = list_nth_ptr(rem_arms, ri);
+                        unsafe {
+                            super::abi::check(super::fold::sift_rs_two_fold_arm(
+                                fold,
+                                arm,
+                                hash.cast(),
+                                eb,
+                            ))
+                        }?;
                     }
                 }
                 st.group = unsafe { sift_two_fold_group(fold) };
@@ -758,19 +779,19 @@ pub unsafe fn two_run_preagg(
     })();
 
     if !active_grp.is_null() && active_grp != st.group {
-        let mut fio = CTgvIo::default();
-        fio.i[0] = 15;
-        fio.p[0] = active_grp;
-        let _ = unsafe { two_call(TWO_OP_EXEC, &mut fio, ptr::null_mut()) };
+        let _ = unsafe {
+            super::ops::free_group(active_grp)
+                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e))
+        };
     }
     if !hash.is_null() {
         unsafe { sift_two_hash_close(hash) };
     }
     if opened_arm >= 0 {
-        let mut clo = CTgvIo::default();
-        clo.i[0] = 15; // star_close unconditionally
-        clo.p[0] = ists[opened_arm as usize];
-        let _ = unsafe { two_call(TWO_OP_EXTPLAN, &mut clo, ptr::null_mut()) };
+        let _ = unsafe {
+            super::ops_exec::close_star(ists[opened_arm as usize])
+                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e))
+        };
     }
     unsafe { pg_list_free(rem_arms) };
     unsafe { pg_list_free(rem_ids) };

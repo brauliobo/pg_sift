@@ -221,13 +221,13 @@ unsafe extern "C" fn h_open_plan(
 ) -> SiftStatus {
     // SAFETY: `a` points to live `ScanHostCtx`.
     let h = unsafe { &mut *a.cast::<ScanHostCtx>() };
-    let mut io = CTgvIo::default();
-    io.i[0] = 0; // plan
-    io.p[0] = h.q.cast_mut().cast();
-    io.p[1] = h.cx.cast();
+    let mut io = CTgvIo::default()
+        .integers(&[0])
+        .pointers(&[h.q.cast_mut().cast(), h.cx.cast()]);
     // SAFETY: invokes `q->ops->plan` under `SIFT_HOST_TRY`.
     try_status!(unsafe { sift_tgv_gpu_op(GPU_OP_PLAN_CALL, &mut io, err) });
-    let p = io.p[2].cast::<CSiftGpuPlan>();
+    let [_, _, plan_ptr, ..] = io.p;
+    let p = plan_ptr.cast::<CSiftGpuPlan>();
     h.plan = p;
     // SAFETY: writes plan pointer to `h.run` and fills `pv`.
     unsafe {
@@ -259,9 +259,7 @@ unsafe extern "C" fn h_free_plan(a: *mut c_void) {
     // SAFETY: checks and frees `h.run->plan`.
     unsafe {
         if !(*h.run).plan.is_null() {
-            let mut io = CTgvIo::default();
-            io.i[0] = 1; // free
-            io.p[0] = (*h.run).plan;
+            let mut io = CTgvIo::default().integers(&[1]).pointers(&[(*h.run).plan]);
             let _ = sift_tgv_gpu_op(GPU_OP_PLAN_CALL, &mut io, ptr::null_mut());
             (*h.run).plan = ptr::null_mut();
             h.plan = ptr::null_mut();
@@ -278,18 +276,17 @@ unsafe extern "C" fn h_open_units(
 ) -> SiftStatus {
     // SAFETY: `a` points to live `ScanHostCtx`.
     let h = unsafe { &mut *a.cast::<ScanHostCtx>() };
-    let mut io = CTgvIo::default();
-    io.p[0] = h.q.cast_mut().cast();
-    io.p[1] = h.plan.cast();
-    io.p[2] = h.cx.cast();
+    let mut io = CTgvIo::default().pointers(&[h.q.cast_mut().cast(), h.plan.cast(), h.cx.cast()]);
     // SAFETY: calls `sift_gpu_units` under `SIFT_HOST_TRY`.
     try_status!(unsafe { sift_tgv_gpu_op(GPU_OP_UNITS_OPEN, &mut io, err) });
-    h.units = io.p[3].cast::<CSiftGpuUnits>();
+    let [_, _, _, units_ptr, ..] = io.p;
+    h.units = units_ptr.cast::<CSiftGpuUnits>();
     // SAFETY: writes outputs.
     unsafe {
         *nu = if h.units.is_null() { 0 } else { (*h.units).n };
         *to_run = sift_gpu_units_to_run(h.units.cast()) as u32;
-        *why = io.p[4].cast::<c_char>().cast_const();
+        let [_, _, _, _, reason, ..] = io.p;
+        *why = reason.cast::<c_char>().cast_const();
     }
     SiftStatus::Ok
 }
@@ -469,10 +466,9 @@ unsafe extern "C" fn h_open_conn(
             };
             h.keys = keys;
             h.resident = res;
-            let mut io = CTgvIo::default();
-            io.i[0] = 2; // plan->ops->keys
-            io.p[0] = h.plan.cast();
-            io.p[1] = keys.cast();
+            let mut io = CTgvIo::default()
+                .integers(&[2])
+                .pointers(&[h.plan.cast(), keys.cast()]);
             try_status!(sift_tgv_gpu_op(GPU_OP_PLAN_CALL, &mut io, err));
             *caps_out = gpu_conn_caps(conn);
             *shared_out = gpu_conn_shared(conn);
@@ -577,26 +573,29 @@ unsafe extern "C" fn h_run_job_range(
 ) -> SiftStatus {
     // SAFETY: `a` points to live `ScanHostCtx`.
     let h = unsafe { &mut *a.cast::<ScanHostCtx>() };
-    let mut lio = CTgvIo::default();
-    lio.i[0] = 3; // plan->ops->load
-    lio.p[0] = h.plan.cast();
-    lio.p[1] = if elide {
-        h.resident.cast()
-    } else {
-        ptr::null_mut()
-    };
-    lio.u[0] = u64::from(g0);
-    lio.u[1] = u64::from(gmax);
-    lio.u[2] = limit;
+    let mut lio = CTgvIo::default()
+        .integers(&[3])
+        .pointers(&[
+            h.plan.cast(),
+            if elide {
+                h.resident.cast()
+            } else {
+                ptr::null_mut()
+            },
+        ])
+        .unsigned(&[u64::from(g0), u64::from(gmax), limit]);
     // SAFETY: loads granule chunks under `SIFT_HOST_TRY`.
     try_status!(unsafe { sift_tgv_gpu_op(GPU_OP_PLAN_CALL, &mut lio, err) });
-    let g1 = lio.u[3] as u32;
+    let [_, _, _, end_granule, ..] = lio.u;
+    let g1 = end_granule as u32;
     // SAFETY: writes `why` and `g1_out`.
     unsafe {
-        *why = lio.p[2].cast::<c_char>().cast_const();
+        let [_, _, reason, ..] = lio.p;
+        *why = reason.cast::<c_char>().cast_const();
         *g1_out = g1;
     }
-    if !lio.b[0] {
+    let [loaded, ..] = lio.b;
+    if !loaded {
         // SAFETY: sets decode status.
         unsafe { *st_out = SIFT_VK_DECODE };
         return SiftStatus::Ok;
@@ -606,12 +605,10 @@ unsafe extern "C" fn h_run_job_range(
     unsafe {
         j.gran = (*h.plan).gran.add(g0 as usize).cast();
         j.ngran = g1 - g0;
-        let mut tio = CTgvIo::default();
-        tio.i[0] = 4; // plan->ops->tab_key
-        tio.p[0] = h.plan.cast();
-        tio.p[1] = (&raw mut j.tab).cast();
-        tio.u[0] = u64::from(g0);
-        tio.u[1] = u64::from(g1);
+        let mut tio = CTgvIo::default()
+            .integers(&[4])
+            .pointers(&[h.plan.cast(), (&raw mut j.tab).cast()])
+            .unsigned(&[u64::from(g0), u64::from(g1)]);
         try_status!(sift_tgv_gpu_op(GPU_OP_PLAN_CALL, &mut tio, err));
     }
     let mut sw = StreamWrap {
@@ -623,9 +620,7 @@ unsafe extern "C" fn h_run_job_range(
         if has_take { Some(h_stream_sink) } else { None };
     // SAFETY: runs stream job on GPU connection.
     let run_res = unsafe { gpu_conn_run_stream(h.conn, j, r_out, sink, (&raw mut sw).cast(), err) };
-    let mut uio = CTgvIo::default();
-    uio.i[0] = 5; // plan->ops->unload
-    uio.p[0] = h.plan.cast();
+    let mut uio = CTgvIo::default().integers(&[5]).pointers(&[h.plan.cast()]);
     // SAFETY: unloads granule chunks regardless of run status.
     let _ = unsafe { sift_tgv_gpu_op(GPU_OP_PLAN_CALL, &mut uio, ptr::null_mut()) };
     match run_res {
@@ -649,24 +644,29 @@ unsafe extern "C" fn h_fold_group(
 ) -> SiftStatus {
     // SAFETY: `a` points to live `ScanHostCtx`.
     let h = unsafe { &mut *a.cast::<ScanHostCtx>() };
-    let mut io = CTgvIo::default();
-    io.p[0] = h.q.cast_mut().cast();
-    io.p[1] = h.plan.cast();
-    io.p[2] = h.units.cast();
-    io.p[3] = h.unit.cast_mut().cast();
-    io.p[4] = key.cast_mut().cast();
-    io.p[5] = accs.cast_mut().cast();
-    io.u[0] = nulls;
-    io.u[1] = u64::from(naggs);
-    io.u[2] = u64::from(h.jobs[0].nkeys);
-    io.u[3] = h.em.cast::<c_void>() as usize as u64;
-    io.u[4] = h.cx as usize as u64;
-    io.u[5] = h.desc as usize as u64;
-    io.i[0] = h.g as usize as i64;
-    io.b[0] = chk;
+    let mut io = CTgvIo::default()
+        .pointers(&[
+            h.q.cast_mut().cast(),
+            h.plan.cast(),
+            h.units.cast(),
+            h.unit.cast_mut().cast(),
+            key.cast_mut().cast(),
+            accs.cast_mut().cast(),
+        ])
+        .unsigned(&[
+            nulls,
+            u64::from(naggs),
+            u64::from(h.jobs[0].nkeys),
+            h.em.cast::<c_void>() as usize as u64,
+            h.cx as usize as u64,
+            h.desc as usize as u64,
+        ])
+        .integers(&[h.g as usize as i64])
+        .flags(&[chk]);
     // SAFETY: folds GPU group into `h.g` under `SIFT_HOST_TRY`.
     try_status!(unsafe { sift_tgv_gpu_op(GPU_OP_FOLD_GROUP, &mut io, err) });
-    h.g = io.i[0] as usize as *mut c_void;
+    let [group_addr, ..] = io.i;
+    h.g = group_addr as usize as *mut c_void;
     SiftStatus::Ok
 }
 
@@ -679,17 +679,18 @@ unsafe extern "C" fn h_locate_gran(
 ) {
     // SAFETY: `a` points to live `ScanHostCtx`.
     let h = unsafe { &*a.cast::<ScanHostCtx>() };
-    let mut io = CTgvIo::default();
-    io.i[0] = 6; // plan->ops->locate
-    io.p[0] = h.plan.cast();
-    io.u[0] = u64::from(gi);
+    let mut io = CTgvIo::default()
+        .integers(&[6])
+        .pointers(&[h.plan.cast()])
+        .unsigned(&[u64::from(gi)]);
     // SAFETY: invokes `plan->ops->locate`.
     let _ = unsafe { sift_tgv_gpu_op(GPU_OP_PLAN_CALL, &mut io, ptr::null_mut()) };
     // SAFETY: writes outputs.
     unsafe {
-        *pid = io.u[1] as u32;
-        *pgen = io.u[2];
-        *g = io.u[3] as u32;
+        let [_, partition, generation, granule, ..] = io.u;
+        *pid = partition as u32;
+        *pgen = generation;
+        *g = granule as u32;
     }
 }
 
@@ -824,16 +825,15 @@ unsafe fn report_diag(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     if d.prog_err_sqlstate != 0 {
-        let mut io = CTgvIo::default();
-        io.u[0] = u64::from(d.prog_err_sqlstate);
-        io.p[0] = d.prog_err_msg.cast_mut().cast();
+        let mut io = CTgvIo::default()
+            .unsigned(&[u64::from(d.prog_err_sqlstate)])
+            .pointers(&[d.prog_err_msg.cast_mut().cast()]);
         // SAFETY: raises PG program error via `SIFT_HOST_TRY` so it propagates cleanly.
         return unsafe { sift_tgv_gpu_op(GPU_OP_DIAG_ERR, &mut io, eb) };
     }
     if d.warn_cpu_fallback {
-        let mut io = CTgvIo::default();
-        // SAFETY: `run->why` is NUL-terminated.
-        io.p[0] = unsafe { (*run).why.as_ptr().cast_mut().cast() };
+        let mut io =
+            CTgvIo::default().pointers(&[unsafe { (*run).why.as_ptr().cast_mut().cast() }]);
         // SAFETY: emits PG `WARNING`.
         return unsafe { sift_tgv_gpu_op(GPU_OP_DIAG_WARN, &mut io, eb) };
     }
@@ -918,20 +918,22 @@ pub unsafe fn gpu_agg_run(
                     eb,
                 )
             })?;
-            let mut gio = CTgvIo::default();
+
             if !(*h.run).used {
                 if !h.g.is_null() {
-                    (gio.i[0], gio.p[0]) = (1, h.g);
+                    let mut gio = CTgvIo::default().integers(&[1]).pointers(&[h.g]);
                     let _ = sift_tgv_gpu_op(GPU_OP_GROUP_NEW_FREE, &mut gio, ptr::null_mut());
                 }
                 h.g = ptr::null_mut();
             } else if h.g.is_null() {
-                (gio.p[0], gio.p[1], gio.p[2]) = ((*q).spec.cast_mut().cast(), gcx.cast(), desc);
+                let mut gio =
+                    CTgvIo::default().pointers(&[(*q).spec.cast_mut().cast(), gcx.cast(), desc]);
                 let gs = sift_tgv_gpu_op(GPU_OP_GROUP_NEW_FREE, &mut gio, eb);
                 if gs != SiftStatus::Ok {
                     return Err(gs);
                 }
-                h.g = gio.p[3];
+                let [_, _, _, group_ptr, ..] = gio.p;
+                h.g = group_ptr;
             }
         }
     }

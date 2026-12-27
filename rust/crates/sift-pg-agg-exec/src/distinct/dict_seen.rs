@@ -42,11 +42,6 @@ impl SiftRsDictSeen {
         self.cursor_idx = 0;
         self.cursor_off = 0;
     }
-
-    fn push_emit(&mut self, bytes: &[u8]) {
-        self.pending_data.extend_from_slice(bytes);
-        self.pending_lens.push(bytes.len() as u32);
-    }
 }
 
 unsafe fn to_dict_src<'a>(src: *const CSiftDictSrc) -> Option<DictSrc<'a>> {
@@ -287,9 +282,4 @@ pub unsafe extern "C" fn sift_rs_dictseen_count(d: *const SiftRsDictSeen) -> u64
 pub unsafe extern "C" fn sift_rs_dictseen_bytes(d: *const SiftRsDictSeen) -> u64 {
     // SAFETY: `d` is null or a valid `SiftRsDictSeen`.
     unsafe { d.as_ref() }.map_or(0, |st| st.inner.memory_bytes() as u64)
-}
-
-#[allow(dead_code)]
-fn _keep_push_emit(st: &mut SiftRsDictSeen, b: &[u8]) {
-    st.push_emit(b);
 }

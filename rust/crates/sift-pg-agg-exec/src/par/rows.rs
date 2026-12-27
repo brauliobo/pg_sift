@@ -4,9 +4,6 @@
 //! zero `ereport`, zero C shell needed.
 
 use crate::par::distinct::SIFT_ERR_WORK_MEM;
-use crate::par::group::ARENAS_ELEM_SIZE;
-use crate::par::group::ARENAS_OFF_W;
-use crate::par::group::ARENAS_OFF_WORK;
 use crate::par::group::SIFT_ARENA_ALIGN;
 use crate::par::group::SIFT_ERR_INVALID_PARAM;
 use core::ffi::{c_int, c_void};
@@ -165,7 +162,7 @@ struct RowEnt {
 struct CSiftParRows {
     sp: CSiftParRowsSpec,
     hooks: CSiftParRowsHooks,
-    ar: *mut u8,
+    ar: *mut CSiftParArenas,
     nw: c_int,
     bound: u64,
     merge: CSiftArena,
@@ -589,11 +586,11 @@ pub unsafe extern "C" fn sift_par_rows_create(
     hooks: *const CSiftParRowsHooks,
     err: *mut CSiftErr,
 ) -> *mut c_void {
-    let ar = ar_raw.cast::<u8>();
+    let ar = ar_raw.cast::<CSiftParArenas>();
     // SAFETY: `spec` and `ar_raw` are valid.
     let sp = unsafe { &*spec };
     // SAFETY: `ar_raw` points to a valid `SiftParArenas`.
-    let arenas = unsafe { &mut *ar_raw.cast::<CSiftParArenas>() };
+    let arenas = unsafe { &mut *ar };
     let nw = arenas.n as usize;
     let boot = &mut arenas.w[0].state;
     // SAFETY: reads limits.
@@ -666,11 +663,7 @@ pub unsafe extern "C" fn sift_par_rows_create(
     let has_text = sp.is_str[..usize::from(sp.nkeys)].iter().any(|&b| b);
     for t in 0..nw {
         // SAFETY: `&ar->w[t].work`.
-        let work = unsafe {
-            &mut *ar
-                .add(ARENAS_OFF_W + t * ARENAS_ELEM_SIZE + ARENAS_OFF_WORK)
-                .cast::<CSiftArena>()
-        };
+        let work = unsafe { &mut (*ar).w[t].work };
         let str_bytes = if has_text {
             (STR_BYTES_MAX * usize::from(sp.k)).min(work.cap / 2)
         } else {

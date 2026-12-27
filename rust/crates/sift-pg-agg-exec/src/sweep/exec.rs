@@ -16,18 +16,14 @@ use crate::abi::pg_leaves::{
 };
 use crate::abi::pg_sys::ExplainPropertyBool;
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
-use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT, CSiftTwoLevelHT, SIFT_TWOLEVEL_BUCKETS};
 use crate::abi::vec::{CSiftBatchSel, SVEC_I32, SVEC_I64};
+use crate::abi::vec::{CSiftSaltedHT, CSiftTwoLevelHT, SIFT_TWOLEVEL_BUCKETS};
 use crate::abi::win_topn::{CSiftAggScanSrc, CSiftStoreParOps};
 use crate::group::abi::{CAggSet, CSiftAggGroup};
-use crate::group::cells::sift_rs_group_table_only;
-use crate::group::compact_emit::{
-    group_compact_acc, sift_rs_compact_next_slot, sift_rs_compact_upsert,
-};
+use crate::group::compact_emit::{compact_upsert, group_compact_acc, sift_rs_compact_next_slot};
 use crate::group::dist_tiered::sift_ht_ext_ptr;
-use crate::group::rec::{CSiftAggStrIn, sift_rs_group_rec_state};
+use crate::group::rec::{CSiftAggStrIn, group_rec_state};
 use crate::group::summary::sift_agg_group_spill_stats;
-use crate::guard::host_try;
 use crate::host::sift_agg_key_generic;
 use crate::host::sift_mem_allocset_create;
 use crate::host::{
@@ -40,8 +36,8 @@ use crate::pg::externs::{MemoryContextMemAllocated, get_hash_memory_limit, pfree
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::f2_scan_unit_zones::CSiftUnitZone;
 use crate::shared::plan_group_order::SWEEP_GROUP_BYTES;
-use crate::spill::group::{group_slot_keys, sift_rs_group_slot_of};
-use crate::spill::group_ops::{sift_rs_group_spill_if_over, sift_rs_group_spill_next};
+use crate::spill::group::{group_slot_keys, group_slot_of};
+use crate::spill::group_ops::spill_next;
 use crate::sweep::state::{
     CSiftAggSweepLead, sift_agg_sweep_lead_col, sift_rs_sweep_advance_read,
     sift_rs_sweep_band_meta, sift_rs_sweep_dist_agg, sift_rs_sweep_info, sift_rs_sweep_next_unit,
@@ -125,35 +121,19 @@ unsafe fn rec_absorb_table(
             let acc = sift_ht_ext_ptr(ht, s).cast::<CAggAcc>();
             let dst: *mut CAggAcc = if !(*is).tlht.is_null() {
                 if (*(*into).set).nk > 0 {
-                    host_try(|eb| sift_rs_group_table_only(into, (*into).set, eb))?;
+                    crate::group::cells::native_group_table_only(into, (*into).set)?;
                 }
-                let mut st_ptr: *mut u8 = ptr::null_mut();
-                host_try(|eb| {
-                    sift_rs_group_rec_state(
-                        into.cast(),
-                        key.as_ptr(),
-                        str_in.as_ptr().cast(),
-                        nulls,
-                        &raw mut st_ptr,
-                        eb,
-                    )
-                })?;
-                st_ptr.cast()
+                group_rec_state(into, key.as_ptr(), str_in.as_ptr().cast(), nulls)?.cast()
             } else {
-                let mut slot_out: *mut c_void = ptr::null_mut();
-                host_try(|eb| {
-                    sift_rs_group_slot_of(
-                        into.cast(),
-                        is.cast(),
-                        (&raw mut (*is).ht).cast(),
-                        key.as_ptr(),
-                        str_in.as_ptr().cast(),
-                        nulls,
-                        &raw mut slot_out,
-                        eb,
-                    )
-                })?;
-                sift_ht_ext_ptr(&raw const (*is).ht, slot_out.cast()).cast()
+                let slot = group_slot_of(
+                    into,
+                    is,
+                    &raw mut (*is).ht,
+                    key.as_ptr(),
+                    str_in.as_ptr().cast(),
+                    nulls,
+                )?;
+                sift_ht_ext_ptr(&raw const (*is).ht, slot).cast()
             };
             for j in 0..naggs {
                 c_try(|| {
@@ -178,10 +158,7 @@ unsafe fn compact_absorb_local(into: *mut CAggSet, from: *const CAggSet) -> Resu
             if slot.is_null() {
                 break;
             }
-            let mut out_s: *mut CSiftAggSlot64 = ptr::null_mut();
-            host_try(|eb| {
-                sift_rs_compact_upsert(g.cast(), into.cast(), c.cast(), slot, &raw mut out_s, eb)
-            })?;
+            let out_s = compact_upsert(g, into, &*c.cast(), slot)?;
             let dst = sift_ht_ext_ptr(&raw const (*into).ht, out_s).cast::<CAggAcc>();
             group_compact_acc((*from).owner.cast(), from.cast(), slot, acc);
             for j in 0..((*(*g).spec).naggs as usize) {
@@ -217,7 +194,7 @@ unsafe fn agg_group_absorb_local(
                 }
                 (*is).plain_row |= (*fs).plain_row;
             } else {
-                host_try(|eb| sift_rs_group_table_only(into, is, eb))?;
+                crate::group::cells::native_group_table_only(into, is)?;
                 if !(*fs).cmp.is_null() {
                     compact_absorb_local(is, fs)?;
                 } else if !(*fs).tlht.is_null() {
@@ -229,18 +206,17 @@ unsafe fn agg_group_absorb_local(
                     }
                 } else if !(*fs).it.is_null() {
                     loop {
-                        let mut ht: *const c_void = ptr::null();
-                        host_try(|eb| sift_rs_group_spill_next(fs.cast(), &raw mut ht, eb))?;
+                        let ht = spill_next(fs)?;
                         if ht.is_null() {
                             break;
                         }
-                        rec_absorb_table(into, is, from, fs, ht.cast())?;
+                        rec_absorb_table(into, is, from, fs, ht)?;
                     }
                 } else {
                     rec_absorb_table(into, is, from, fs, &raw const (*fs).ht)?;
                 }
             }
-            host_try(|eb| sift_rs_group_spill_if_over(into.cast(), eb))?;
+            crate::spill::group_ops::native_group_spill_if_over(into.cast())?;
             Ok(())
         })();
         mcxt_switch(old);

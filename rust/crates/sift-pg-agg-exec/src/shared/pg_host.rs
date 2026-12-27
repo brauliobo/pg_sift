@@ -1,11 +1,10 @@
 //! C-ABI data shared by aggregate execution and `sift-ffi` (pg host).
 
 use core::ffi::c_void;
-use core::ptr;
 
 /// Shared flat transfer buffer for `sift_tgv_*_op` leaf dispatchers.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Default, Copy, Clone, Debug)]
 pub struct CTgvIo {
     pub p: [*mut c_void; 6],
     pub i: [i64; 6],
@@ -14,18 +13,25 @@ pub struct CTgvIo {
     pub b: [bool; 6],
 }
 
-impl Default for CTgvIo {
-    fn default() -> Self {
-        Self {
-            p: [ptr::null_mut(); 6],
-            i: [0; 6],
-            u: [0; 6],
-            f: [0.0; 2],
-            b: [false; 6],
-        }
+#[cfg(feature = "host-pg")]
+impl CTgvIo {
+    pub(crate) fn pointers(mut self, values: &[*mut c_void]) -> Self {
+        crate::common::copy_prefix(&mut self.p, values);
+        self
+    }
+    pub(crate) fn integers(mut self, values: &[i64]) -> Self {
+        crate::common::copy_prefix(&mut self.i, values);
+        self
+    }
+    pub(crate) fn unsigned(mut self, values: &[u64]) -> Self {
+        crate::common::copy_prefix(&mut self.u, values);
+        self
+    }
+    pub(crate) fn flags(mut self, values: &[bool]) -> Self {
+        crate::common::copy_prefix(&mut self.b, values);
+        self
     }
 }
-
 pub const ORD_RANK_CXT_NEW: u32 = 9;
 
 pub const VX_OP_TEXT_PARTS: u32 = 7;
@@ -94,10 +100,6 @@ pub const GPU_OP_INDEX_OPFAMILY: u32 = 27;
 
 pub const GPU_OP_NODE_TAG_GPU: u32 = 28;
 
-pub const TWO_OP_LIST: u32 = 1;
-
-pub const TWO_OP_BMS: u32 = 2;
-
 pub const TWO_OP_NODE: u32 = 3;
 
 pub const TWO_OP_CAT: u32 = 4;
@@ -106,14 +108,8 @@ pub const TWO_OP_PLAN: u32 = 5;
 
 pub const TWO_OP_EXEC: u32 = 6;
 
-pub const TWO_OP_TSORT: u32 = 7;
-
-pub const TWO_OP_STORE: u32 = 8;
-
 pub const TWO_OP_EXTPLAN: u32 = 9;
 
 pub const TWO_OP_AGG_CALL: u32 = 10;
-
-pub const TWO_OP_EXPLAIN: u32 = 11;
 
 pub const TWO_OP_STATE_CSS: u32 = 12;

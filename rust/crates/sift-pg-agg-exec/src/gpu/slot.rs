@@ -217,10 +217,7 @@ pub unsafe fn sift_rs_gpu_slot_claim(
             }
         }
         // SAFETY: trampoline wraps `WaitLatch` + `ResetLatch` + `CHECK_FOR_INTERRUPTS`.
-        let st = unsafe { sift_r3_gpu_wait_slice(WAIT_SLICE_MS, false, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(unsafe { sift_r3_gpu_wait_slice(WAIT_SLICE_MS, false, err) });
         waited += WAIT_SLICE_MS;
     }
     // SAFETY: `idx_out` is valid.
@@ -260,10 +257,7 @@ pub unsafe fn sift_rs_gpu_slot_wait(
             return SiftStatus::Ok;
         }
         // SAFETY: trampoline wraps `WaitLatch` + `ResetLatch` + `CHECK_FOR_INTERRUPTS`.
-        let wst = unsafe { sift_r3_gpu_wait_slice(WAIT_SLICE_MS, false, err) };
-        if !wst.is_ok() {
-            return wst;
-        }
+        crate::try_status!(unsafe { sift_r3_gpu_wait_slice(WAIT_SLICE_MS, false, err) });
     }
 }
 
@@ -301,10 +295,7 @@ pub unsafe fn sift_rs_gpu_slot_handoff(
             return SiftStatus::Ok;
         }
         // SAFETY: trampoline resets latch, waits slice, checks interrupts.
-        let st = unsafe { sift_r3_gpu_wait_slice(WAIT_SLICE_MS, true, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(unsafe { sift_r3_gpu_wait_slice(WAIT_SLICE_MS, true, err) });
     }
 }
 
@@ -349,7 +340,7 @@ unsafe fn stream_part_feed(
         len -= take as u64;
         if sp.carry == sp.rec_bytes {
             // SAFETY: trampoline wraps `sink` in `SIFT_HOST_TRY`.
-            let st = unsafe {
+            crate::try_status!(unsafe {
                 sift_r3_gpu_call_sink(
                     sink,
                     sp.kind,
@@ -359,10 +350,7 @@ unsafe fn stream_part_feed(
                     arg,
                     err,
                 )
-            };
-            if !st.is_ok() {
-                return st;
-            }
+            });
             sp.rec_idx += 1;
             sp.carry = 0;
         }
@@ -371,11 +359,9 @@ unsafe fn stream_part_feed(
         let nrec = (len / rb) as u32;
         let nbytes = u64::from(nrec) * rb;
         // SAFETY: trampoline wraps `sink` in `SIFT_HOST_TRY`.
-        let st =
-            unsafe { sift_r3_gpu_call_sink(sink, sp.kind, src.cast(), nrec, sp.rec_idx, arg, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(unsafe {
+            sift_r3_gpu_call_sink(sink, sp.kind, src.cast(), nrec, sp.rec_idx, arg, err)
+        });
         sp.rec_idx += u64::from(nrec);
         // SAFETY: `nbytes <= len`.
         src = unsafe { src.add(nbytes as usize) };
@@ -474,7 +460,7 @@ pub unsafe fn sift_rs_gpu_slot_stream(
             let chunk = (n - pos).min(part_rem);
             if let Some(sink_fn) = sink {
                 // SAFETY: `stage + pos` covers `chunk` bytes.
-                let st = unsafe {
+                crate::try_status!(unsafe {
                     stream_part_feed(
                         &mut parts[pi],
                         stage.add(pos as usize),
@@ -483,10 +469,7 @@ pub unsafe fn sift_rs_gpu_slot_stream(
                         arg,
                         err,
                     )
-                };
-                if !st.is_ok() {
-                    return st;
-                }
+                });
             }
             pos += chunk;
             part_rem -= chunk;
@@ -503,10 +486,7 @@ pub unsafe fn sift_rs_gpu_slot_stream(
             unsafe { sift_r3_gpu_set_latch((*shm).worker_procno) };
             let mut wstate = 0u32;
             // SAFETY: waits for worker response page.
-            let st = unsafe { sift_rs_gpu_slot_wait(shm, s, gen_id, &mut wstate, err) };
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(unsafe { sift_rs_gpu_slot_wait(shm, s, gen_id, &mut wstate, err) });
             // SAFETY: reads `s->status`.
             let slot_status = unsafe { (*s).status };
             if wstate == SIFT_GPU_S_FREE || !result_has_data(slot_status) {
@@ -553,10 +533,9 @@ pub unsafe fn sift_rs_gpu_result_feed(
         ];
         for (kind, ptr_part, cnt) in parts {
             if !ptr_part.is_null() && cnt > 0 {
-                let st = sift_r3_gpu_call_sink(sink, kind, ptr_part, cnt, 0, arg, err);
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(sift_r3_gpu_call_sink(
+                    sink, kind, ptr_part, cnt, 0, arg, err
+                ));
             }
         }
     }
@@ -617,10 +596,7 @@ pub unsafe fn sift_rs_gpu_slot_result(
                 }
                 sift_r3_gpu_set_latch((*shm).worker_procno);
                 let mut wstate = 0u32;
-                let st = sift_rs_gpu_slot_wait(shm, s, gen_id, &mut wstate, err);
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(sift_rs_gpu_slot_wait(shm, s, gen_id, &mut wstate, err));
                 if wstate == SIFT_GPU_S_FREE || !result_has_data((*s).status) {
                     *ok_out = false;
                     return SiftStatus::Ok;

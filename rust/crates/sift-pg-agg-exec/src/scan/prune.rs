@@ -14,9 +14,8 @@ use sift_cost::plan_cost::part_prune_start_share;
 use sift_host::SiftError;
 use sift_planner::analytical_plan::part_prune_outcome;
 
+use crate::abi::pg_leaves::check_interrupts;
 use crate::abi::spec::CSiftAggSpec;
-use crate::c_host::sift_host_check_interrupts;
-use crate::guard::host_try;
 
 use crate::abi::core_args::{SiftCoreBArgs, cb_prune};
 use crate::common::{pg_bms_count, pg_bms_next, pg_list_len, pg_list_nth, pg_run_void};
@@ -261,7 +260,7 @@ unsafe fn part_prune_keep_unit(
                 cb_prune(PRUNE_OP_KEEP_MATCH_STEP, &mut ms)?;
             } else if has_slot {
                 for i in 0..arr_len {
-                    host_try(|e| unsafe { sift_host_check_interrupts(e) })?;
+                    check_interrupts()?;
                     let mut ap = SiftCoreBArgs {
                         p0: kctx,
                         p1: lv,

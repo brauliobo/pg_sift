@@ -3,11 +3,9 @@
 //! 100% pure Rust compute-thread parallel radix `COUNT(DISTINCT)` (phase 1, prepare, seal,
 //! finish, and input/output iteration): zero PG allocations, zero `ereport`, zero C shell.
 
+use crate::abi::agg::CSiftParArenas;
 use crate::distinct::exact::SIFT_DIST_CACHE_BYTES;
 use crate::distinct::exact::SIFT_DIST_CACHE_SLOTS;
-use crate::par::group::ARENAS_ELEM_SIZE;
-use crate::par::group::ARENAS_OFF_STATE;
-use crate::par::group::ARENAS_OFF_W;
 use crate::par::group::SIFT_ARENA_ALIGN;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -144,7 +142,7 @@ pub struct DistWorker {
 pub struct CSiftParDistinct {
     pub sp: CSiftParDistinctSpec,
     pub hooks: CSiftParDistinctHooks,
-    pub ar: *mut u8,
+    pub ar: *mut CSiftParArenas,
     pub nw: c_int,
     pub grouped: bool,
     pub direct: bool,
@@ -307,7 +305,7 @@ pub unsafe extern "C" fn sift_par_distinct_create(
     hooks: *const CSiftParDistinctHooks,
     err: *mut CSiftErr,
 ) -> *mut c_void {
-    let ar = ar_raw.cast::<u8>();
+    let ar = ar_raw.cast::<CSiftParArenas>();
     // SAFETY: allocates `CSiftParDistinct` and worker array in worker 0's boot arena.
     let Some((d_ptr, w_ptr, nw, _)) = (unsafe {
         crate::par::group_p2::alloc_boot_state::<CSiftParDistinct, DistWorker>(
@@ -343,11 +341,7 @@ pub unsafe extern "C" fn sift_par_distinct_create(
 
     for t in 0..nw {
         // SAFETY: `&ar->w[t].state` and `&d.w[t]`.
-        let state = unsafe {
-            &mut *ar
-                .add(ARENAS_OFF_W + t * ARENAS_ELEM_SIZE + ARENAS_OFF_STATE)
-                .cast::<CSiftArena>()
-        };
+        let state = unsafe { &mut (*ar).w[t].state };
         // SAFETY: `d.w` covers `t`.
         let wt = unsafe { &mut *d.w.add(t) };
         wt.cache = state

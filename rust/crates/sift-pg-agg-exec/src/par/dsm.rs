@@ -10,9 +10,7 @@ use crate::pg::externs::parallel_leader_participation;
 use core::ffi::{c_int, c_void};
 use core::mem::{align_of, offset_of, size_of};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::common::set_err;
+use sift_host::SiftError;
 
 const BLOCK_ALIGN: usize = 256;
 use crate::abi::par::SIFT_RADIX_CHUNK_SIZE;
@@ -264,18 +262,10 @@ pub unsafe fn sift_agg_par_admit_fits(sh_raw: *const c_void, plan_window: usize)
     available >= min_pool && available - min_pool >= priv_b
 }
 
-/// Admits and sizes a parallel aggregate DSM layout (`sift_rs_agg_par_admit`).
-///
-/// # Safety
-/// `sh_raw`, `dsm_bytes_out`, and `err` must be valid pointers.
-pub unsafe fn sift_rs_agg_par_admit(
-    sh_raw: *mut c_void,
+pub(crate) unsafe fn admit(
+    sh: &mut CSiftAggParShape,
     plan_window: usize,
-    dsm_bytes_out: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: caller guarantees `sh_raw` points to a valid `SiftAggParShape`.
-    let sh = unsafe { &mut *sh_raw.cast::<CSiftAggParShape>() };
+) -> Result<usize, SiftError> {
     // SAFETY: computes admission bounds.
     let (bytes, pool, fixed, min_pool, mut private_bytes, consumers) =
         unsafe { admit_bounds(sh, plan_window) };
@@ -283,12 +273,12 @@ pub unsafe fn sift_rs_agg_par_admit(
     let mem_budget = sh.mem_budget as usize;
     let available = mem_budget.saturating_sub(fixed);
     if available < min_pool || available - min_pool < private_bytes {
-        set_err(
-            err,
-            SiftStatus::ErrLimit,
-            "parallel aggregate cannot fit its shared state and participants in memory budget",
-        );
-        return SiftStatus::ErrLimit;
+        return Err(SiftError::Limit {
+            msg: "parallel aggregate cannot fit its shared state and participants in memory budget"
+                .into(),
+            detail: String::new(),
+            hint: String::new(),
+        });
     }
     let strategy = sh.strategy;
     let n_aggs = sh.n_aggs;
@@ -318,11 +308,7 @@ pub unsafe fn sift_rs_agg_par_admit(
     }
     sh.max_chunks = max_chunks;
     sh.radix_nparts = radix_nparts;
-    // SAFETY: `dsm_bytes_out` is writable.
-    unsafe {
-        *dsm_bytes_out = bytes - pool + (max_chunks as usize) * SIFT_RADIX_CHUNK_SIZE;
-    }
-    SiftStatus::Ok
+    Ok(bytes - pool + (max_chunks as usize) * SIFT_RADIX_CHUNK_SIZE)
 }
 
 /// Aligns raw DSM chunk pointer to `SIFT_PAR_SHM_ALIGN` (`sift_agg_par_dsm_block`).

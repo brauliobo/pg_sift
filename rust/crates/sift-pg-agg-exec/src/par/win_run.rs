@@ -23,8 +23,8 @@ use crate::par::tseries::CSiftErr;
 use crate::par::win_slots::{
     sift_rs_par_win_push_row, sift_rs_par_win_ring_drop, sift_rs_par_win_ring_new,
     sift_rs_par_win_seal_slot, sift_rs_par_win_slot_clear, sift_rs_par_win_slot_n,
-    sift_rs_par_win_slot_shrink, sift_rs_par_win_spill_trailing, sift_rs_par_win_start_part,
-    sift_rs_par_win_starts_part, sift_rs_par_win_wanted,
+    sift_rs_par_win_slot_shrink, sift_rs_par_win_start_part, sift_rs_par_win_starts_part,
+    sift_rs_par_win_wanted, spill_trailing,
 };
 use crate::par::winpart::{
     CSiftParWinItem, CSiftParWinKey, CSiftParWinSpec, sift_par_win_func_ok, sift_par_win_run,
@@ -234,40 +234,38 @@ pub unsafe fn sift_par_win_spill_put(
     ord_null: *const u8,
     arg: *const i64,
     arg_null: *const u8,
-) {
-    // SAFETY: runs inside `pwt_pg_entry`.
+) -> Result<(), SiftError> {
+    // SAFETY: The live slot supplies one value and null indicator per order and argument column.
     unsafe {
-        pwt_pg_entry(|| {
-            let mut state = [0u8; SIFT_AGG_MAX_COLS];
-            let mut cell = [0i64; SIFT_AGG_MAX_COLS];
-            let mut cp = [ptr::null::<c_char>(); SIFT_AGG_MAX_COLS];
-            for k in 0..((*s).win.n_ord as usize) {
-                let c = *(*s).ord_col.add(k) as usize;
-                state[c] = sift_rs_par_win_cell_of(
-                    (*s).vtype[c],
-                    *ord.add(k),
-                    *ord_null.add(k) != 0,
-                    &raw mut cell[c],
+        let mut state = [0u8; SIFT_AGG_MAX_COLS];
+        let mut cell = [0i64; SIFT_AGG_MAX_COLS];
+        let mut cp = [ptr::null::<c_char>(); SIFT_AGG_MAX_COLS];
+        for k in 0..((*s).win.n_ord as usize) {
+            let c = *(*s).ord_col.add(k) as usize;
+            state[c] = sift_rs_par_win_cell_of(
+                (*s).vtype[c],
+                *ord.add(k),
+                *ord_null.add(k) != 0,
+                &raw mut cell[c],
+            );
+        }
+        for f in 0..((*s).win.n_funcs as usize) {
+            let c = *(*s).arg_col.add(f);
+            if c >= 0 {
+                let cu = c as usize;
+                state[cu] = sift_rs_par_win_cell_of(
+                    (*s).vtype[cu],
+                    *arg.add(f),
+                    *arg_null.add(f) != 0,
+                    &raw mut cell[cu],
                 );
             }
-            for f in 0..((*s).win.n_funcs as usize) {
-                let c = *(*s).arg_col.add(f);
-                if c >= 0 {
-                    let cu = c as usize;
-                    state[cu] = sift_rs_par_win_cell_of(
-                        (*s).vtype[cu],
-                        *arg.add(f),
-                        *arg_null.add(f) != 0,
-                        &raw mut cell[cu],
-                    );
-                }
-            }
-            for c in 0..((*s).ncols as usize) {
-                cp[c] = (&raw const cell[c]).cast();
-            }
-            let sp = (*s).sp;
-            c_try(|| sift_win_spill_put(sp, tag, state.as_ptr(), cp.as_ptr()))
-        });
+        }
+        for c in 0..((*s).ncols as usize) {
+            cp[c] = (&raw const cell[c]).cast();
+        }
+        let sp = (*s).sp;
+        sift_win_spill_put(sp, tag, state.as_ptr(), cp.as_ptr())
     }
 }
 
@@ -564,23 +562,6 @@ unsafe fn seal_slot(w: *mut CSiftAggParWinRun, item: u32) {
     }
 }
 
-unsafe extern "C" fn spill_row_cb(
-    ctx: *mut c_void,
-    tag: u64,
-    ord: *const i64,
-    ord_null: *const u8,
-    arg: *const i64,
-    arg_null: *const u8,
-    err: *mut sift_abi::SiftErrBuf,
-) -> sift_abi::SiftStatus {
-    // SAFETY: runs inside `run_ffi` delegating to `sift_par_win_spill_put`.
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            c_try(|| sift_par_win_spill_put(ctx.cast(), tag, ord, ord_null, arg, arg_null))
-        })
-    }
-}
-
 unsafe extern "C" fn win_feed_cb(ctx: *mut c_void, item: u32) -> bool {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
@@ -643,9 +624,9 @@ unsafe extern "C" fn win_feed_cb(ctx: *mut c_void, item: u32) -> bool {
                             )
                         })?;
                         (*w).has_spill = true;
-                        let sp = (*s).spill.cast::<c_void>();
-                        crate::guard::host_try(|eb| {
-                            sift_rs_par_win_spill_trailing((*w).ring, item, sp, spill_row_cb, eb)
+                        let sp = (*s).spill;
+                        spill_trailing((*w).ring, item, |tag, ord, on, arg, an| {
+                            sift_par_win_spill_put(sp, tag, ord, on, arg, an)
                         })?;
                         (*w).cpos += 1;
                         seal_slot(w, item);
@@ -896,16 +877,14 @@ pub unsafe fn sift_agg_par_win_step(w: *mut CSiftAggParWinRun) -> bool {
                                 read_row_vals(w, r);
                                 let sp = (*s).spill;
                                 let tag = *(*w).cur.tag.add(r as usize);
-                                c_try(|| {
-                                    sift_par_win_spill_put(
-                                        sp,
-                                        tag,
-                                        (*w).tmp_ord,
-                                        (*w).tmp_ord_null,
-                                        (*w).tmp_arg,
-                                        (*w).tmp_arg_null,
-                                    );
-                                })?;
+                                sift_par_win_spill_put(
+                                    sp,
+                                    tag,
+                                    (*w).tmp_ord,
+                                    (*w).tmp_ord_null,
+                                    (*w).tmp_arg,
+                                    (*w).tmp_arg_null,
+                                )?;
                                 (*w).stats.rows_in += 1;
                                 (*w).cpos += 1;
                             }

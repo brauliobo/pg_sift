@@ -138,10 +138,7 @@ pub unsafe fn sift_rs_un_elem_eval_chunks(
         let (cnt, words) = init_chunk_mask(lo, hi, at, act_opt, &mut chunk);
         for k in 0..nsteps {
             // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C step evaluator.
-            let st = unsafe { step_cb(cb_ctx, k, ev, at, cnt, chunk.as_mut_ptr(), err) };
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(unsafe { step_cb(cb_ctx, k, ev, at, cnt, chunk.as_mut_ptr(), err) });
         }
         let base_w = (at / 64) as usize;
         keep_s[base_w..base_w + (words as usize)].copy_from_slice(&chunk[..words as usize]);
@@ -277,10 +274,9 @@ unsafe fn eval_keep_cmps(
     for g_idx in 0..n_ors {
         bitset_fill_range(&mut buf.any, lo, hi, 0);
         // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C evaluator for OR-arm `g_idx`.
-        let st = unsafe { or_cb(cb_ctx, k, g_idx, ev, lo, hi, buf.any.as_mut_ptr(), err) };
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(unsafe {
+            or_cb(cb_ctx, k, g_idx, ev, lo, hi, buf.any.as_mut_ptr(), err)
+        });
         apply_cmp_group(buf, g_idx + 1, true);
         bitset_and_range(&mut buf.keep, &buf.any, lo, hi);
     }
@@ -401,7 +397,7 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
 
         for i in 0..np_k {
             // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C part qual evaluator.
-            let st = unsafe {
+            crate::try_status!(unsafe {
                 part_cb(
                     cb_ctx,
                     k as c_int,
@@ -412,12 +408,9 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
                     buf.keep.as_mut_ptr(),
                     err,
                 )
-            };
-            if !st.is_ok() {
-                return st;
-            }
+            });
             // SAFETY: evaluates comparisons and OR groups.
-            let st2 = unsafe {
+            crate::try_status!(unsafe {
                 eval_keep_cmps(
                     buf,
                     x,
@@ -432,13 +425,10 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
                     or_cb,
                     err,
                 )
-            };
-            if !st2.is_ok() {
-                return st2;
-            }
+            });
             if xt.dim >= 0 {
                 // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C dim residual evaluator.
-                let st3 = unsafe {
+                crate::try_status!(unsafe {
                     dim_cb(
                         cb_ctx,
                         k as c_int,
@@ -451,10 +441,7 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
                         buf.keep.as_mut_ptr(),
                         err,
                     )
-                };
-                if !st3.is_ok() {
-                    return st3;
-                }
+                });
             }
             let r_in = if i == 0 { rows } else { buf.prior.as_ptr() };
             let kn_out = if i == 0 {
@@ -539,12 +526,11 @@ pub unsafe fn sift_rs_un_row_test_one(
 
     for i in 0..nparts_k {
         // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C part qual evaluator.
-        let st = unsafe { part_cb(cb_ctx, k, i, ev, 0, nel, buf.keep.as_mut_ptr(), err) };
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(unsafe {
+            part_cb(cb_ctx, k, i, ev, 0, nel, buf.keep.as_mut_ptr(), err)
+        });
         // SAFETY: evaluates comparisons and OR groups.
-        let st2 = unsafe {
+        crate::try_status!(unsafe {
             eval_keep_cmps(
                 buf,
                 x,
@@ -559,13 +545,10 @@ pub unsafe fn sift_rs_un_row_test_one(
                 or_cb,
                 err,
             )
-        };
-        if !st2.is_ok() {
-            return st2;
-        }
+        });
         if xt.dim >= 0 {
             // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C dim residual evaluator.
-            let st3 = unsafe {
+            crate::try_status!(unsafe {
                 dim_cb(
                     cb_ctx,
                     k,
@@ -578,10 +561,7 @@ pub unsafe fn sift_rs_un_row_test_one(
                     buf.keep.as_mut_ptr(),
                     err,
                 )
-            };
-            if !st3.is_ok() {
-                return st3;
-            }
+            });
         }
         match find_first_pass_or_late_err(&buf.keep, nel, late_flags.as_deref()) {
             Ok(true) => {}
@@ -643,7 +623,7 @@ pub unsafe fn sift_rs_un_dim_filter_on(
         let mut isnull_ptr: *const bool = ptr::null();
         let mut vals_ptr: *const usize = ptr::null();
         // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C `eval_pred` callback.
-        let st = unsafe {
+        crate::try_status!(unsafe {
             eval_cb(
                 cb_ctx,
                 obs_mask.as_ptr(),
@@ -651,10 +631,7 @@ pub unsafe fn sift_rs_un_dim_filter_on(
                 &mut vals_ptr,
                 err,
             )
-        };
-        if !st.is_ok() {
-            return st;
-        }
+        });
         // SAFETY: `isnull_ptr` and `vals_ptr` cover `cnt` PG Datum entries.
         let (nul_s, val_s) = unsafe {
             (

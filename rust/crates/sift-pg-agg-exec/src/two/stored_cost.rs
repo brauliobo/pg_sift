@@ -20,7 +20,7 @@ use crate::abi::par::{
 use crate::abi::pg_leaves::{
     c_try, estimate_num_groups, exprType, exprTypmod, fast, get_typavgwidth, getBaseType, list_len,
     list_nth_i32, list_nth_ptr, node_fields, node_tag, p_u64, pg_op, pg_type_len_byval, plan_op,
-    pwt_pg_entry, relation_open, u64_p,
+    relation_open, u64_p,
 };
 use crate::abi::win_topn::CTwoPlan;
 use crate::generic::exports::sift_agg_gen_fits;
@@ -117,84 +117,84 @@ unsafe fn input_avg_width(
     }
 }
 
-pub unsafe fn sift_two_gen_fits(t: *const CTwoPlan, cells: f64, groups: f64) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
+pub(super) unsafe fn sift_two_gen_fits(
+    t: *const CTwoPlan,
+    cells: f64,
+    groups: f64,
+) -> Result<bool, SiftError> {
     unsafe {
-        pwt_pg_entry(|| {
-            let spec = (*t).spec;
-            if two_gen_can_spill(spec)? {
-                return Ok(true);
+        let spec = (*t).spec;
+        if two_gen_can_spill(spec)? {
+            return Ok(true);
+        }
+        let keyed_sets = if (*spec).nsets == 0 {
+            i32::from((*spec).nkeys > 0)
+        } else {
+            let mut ks = 0i32;
+            for s in 0..((*spec).nsets as usize) {
+                ks += i32::from(*(*spec).set_mask.add(s) != 0);
             }
-            let keyed_sets = if (*spec).nsets == 0 {
-                i32::from((*spec).nkeys > 0)
+            ks
+        };
+        let mut has_gen_key = false;
+        for i in 0..((*spec).nkeys as usize) {
+            has_gen_key |= sift_agg_key_generic(spec, (*spec).key.add(i));
+        }
+        let mut has_dist = false;
+        for j in 0..((*spec).naggs as usize) {
+            has_dist |= is_distinct_kind((*(*spec).agg.add(j)).kind);
+        }
+        let avail = sift_rs_two_gen_avail_mem(get_hash_memory_limit() as u64, work_mem, has_dist);
+        let ngen = list_len((*spec).genref);
+        if keyed_sets == 0 {
+            return Ok(sift_rs_two_gen_unkeyed_fits(ngen, (*spec).nsets, avail)
+                && c_try(|| sift_agg_gen_fits(spec.cast(), f64::from((*spec).nsets.max(1))))?);
+        }
+        if !has_gen_key {
+            let est = c_try(|| {
+                estimate_num_groups(
+                    (*t).root,
+                    (*t).group_exprs,
+                    cells.max(1.0),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                )
+            })? * f64::from((*spec).nsets.max(1));
+            return c_try(|| sift_agg_gen_fits(spec.cast(), groups.max(est)));
+        }
+        let mut keys = [CTwoGenKeyMeta {
+            is_generic: false,
+            is_text: false,
+            typbyval: true,
+            avg_width: 0,
+        }; SIFT_AGG_MAX_KEYS];
+        for i in 0..((*spec).nkeys as usize) {
+            let k = (*spec).key.add(i);
+            let e = list_nth_ptr((*t).inputs, i32::from((*k).attno) - 1);
+            let typid = c_try(|| getBaseType(exprType(e)))?;
+            let is_gen = sift_agg_key_generic(spec, k);
+            let bv = if is_gen {
+                pg_type_len_byval(typid)?.1
             } else {
-                let mut ks = 0i32;
-                for s in 0..((*spec).nsets as usize) {
-                    ks += i32::from(*(*spec).set_mask.add(s) != 0);
-                }
-                ks
+                true
             };
-            let mut has_gen_key = false;
-            for i in 0..((*spec).nkeys as usize) {
-                has_gen_key |= sift_agg_key_generic(spec, (*spec).key.add(i));
-            }
-            let mut has_dist = false;
-            for j in 0..((*spec).naggs as usize) {
-                has_dist |= is_distinct_kind((*(*spec).agg.add(j)).kind);
-            }
-            let avail =
-                sift_rs_two_gen_avail_mem(get_hash_memory_limit() as u64, work_mem, has_dist);
-            let ngen = list_len((*spec).genref);
-            if keyed_sets == 0 {
-                return Ok(sift_rs_two_gen_unkeyed_fits(ngen, (*spec).nsets, avail)
-                    && c_try(|| sift_agg_gen_fits(spec.cast(), f64::from((*spec).nsets.max(1))))?);
-            }
-            if !has_gen_key {
-                let est = c_try(|| {
-                    estimate_num_groups(
-                        (*t).root,
-                        (*t).group_exprs,
-                        cells.max(1.0),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                    )
-                })? * f64::from((*spec).nsets.max(1));
-                return c_try(|| sift_agg_gen_fits(spec.cast(), groups.max(est)));
-            }
-            let mut keys = [CTwoGenKeyMeta {
-                is_generic: false,
-                is_text: false,
-                typbyval: true,
-                avg_width: 0,
-            }; SIFT_AGG_MAX_KEYS];
-            for i in 0..((*spec).nkeys as usize) {
-                let k = (*spec).key.add(i);
-                let e = list_nth_ptr((*t).inputs, i32::from((*k).attno) - 1);
-                let typid = c_try(|| getBaseType(exprType(e)))?;
-                let is_gen = sift_agg_key_generic(spec, k);
-                let bv = if is_gen {
-                    pg_type_len_byval(typid)?.1
-                } else {
-                    true
-                };
-                keys[i] = CTwoGenKeyMeta {
-                    is_generic: is_gen,
-                    is_text: crate::common::agg_class_of_oid(typid) == SAGG_C_TEXT,
-                    typbyval: bv,
-                    avg_width: input_avg_width(t, e, typid)?,
-                };
-            }
-            Ok(sift_rs_two_gen_fits_generic(
-                keyed_sets,
-                (*spec).naggs,
-                ngen,
-                cells,
-                groups,
-                avail,
-                keys.as_ptr(),
-                (*spec).nkeys,
-            ))
-        })
+            keys[i] = CTwoGenKeyMeta {
+                is_generic: is_gen,
+                is_text: crate::common::agg_class_of_oid(typid) == SAGG_C_TEXT,
+                typbyval: bv,
+                avg_width: input_avg_width(t, e, typid)?,
+            };
+        }
+        Ok(sift_rs_two_gen_fits_generic(
+            keyed_sets,
+            (*spec).naggs,
+            ngen,
+            cells,
+            groups,
+            avail,
+            keys.as_ptr(),
+            (*spec).nkeys,
+        ))
     }
 }
 
@@ -313,49 +313,47 @@ unsafe fn dead_lookup_probe_cost(
     Ok(best)
 }
 
-pub unsafe fn sift_two_cohort_worth_stored(t: *const CTwoPlan, stored_arms: *const c_void) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
+pub(super) unsafe fn sift_two_cohort_worth_stored(
+    t: *const CTwoPlan,
+    stored_arms: *const c_void,
+) -> Result<bool, SiftError> {
     unsafe {
-        pwt_pg_entry(|| {
-            let mut stored_specs = [ptr::null::<CSiftAggSpec>(); 64];
-            let mut first_group: *const c_void = ptr::null();
-            let mut nstored = 0usize;
-            let n = list_len(stored_arms);
-            for i in 0..n {
-                if nstored >= stored_specs.len() {
-                    break;
+        let mut stored_specs = [ptr::null::<CSiftAggSpec>(); 64];
+        let mut first_group: *const c_void = ptr::null();
+        let mut nstored = 0usize;
+        let n = list_len(stored_arms);
+        for i in 0..n {
+            if nstored >= stored_specs.len() {
+                break;
+            }
+            let si = list_nth_i32(stored_arms, i) as usize;
+            let arm = &*(*t).arm.add(si);
+            let mut g: *const c_void = ptr::null();
+            let mut sp: *mut CSiftAggSpec = ptr::null_mut();
+            let rd =
+                c_try(|| sift_two_arm_read(arm.path, !arm.id.is_null(), &raw mut g, &raw mut sp))?;
+            if rd == TWO_ARM_STORED && !sp.is_null() {
+                if first_group.is_null() {
+                    first_group = g;
                 }
-                let si = list_nth_i32(stored_arms, i) as usize;
-                let arm = &*(*t).arm.add(si);
-                let mut g: *const c_void = ptr::null();
-                let mut sp: *mut CSiftAggSpec = ptr::null_mut();
-                let rd = c_try(|| {
-                    sift_two_arm_read(arm.path, !arm.id.is_null(), &raw mut g, &raw mut sp)
-                })?;
-                if rd == TWO_ARM_STORED && !sp.is_null() {
-                    if first_group.is_null() {
-                        first_group = g;
-                    }
-                    stored_specs[nstored] = sp;
-                    nstored += 1;
-                }
+                stored_specs[nstored] = sp;
+                nstored += 1;
             }
-            if nstored == 0 {
-                return Ok(true);
-            }
-            let sp0 = &*stored_specs[0];
-            let ops = sift_store_ops_for_oid(sp0.relid, sp0.is_table)
-                .cast::<crate::abi::win_topn::CSiftStoreOps>();
-            if ops.is_null() || (*ops).preagg.is_null() {
-                return Ok(true);
-            }
-            let Some(worth_fn) = (*(*ops).preagg).cohort_worth_stored else {
-                return Ok(true);
-            };
-            let star_sel = two_arm_star_sel(first_group, stored_specs[0])?;
-            let probe_cost =
-                dead_lookup_probe_cost((*t).root, first_group, &stored_specs[..nstored])?;
-            c_try(|| worth_fn(stored_specs.as_ptr(), nstored as i32, star_sel, probe_cost))
-        })
+        }
+        if nstored == 0 {
+            return Ok(true);
+        }
+        let sp0 = &*stored_specs[0];
+        let ops = sift_store_ops_for_oid(sp0.relid, sp0.is_table)
+            .cast::<crate::abi::win_topn::CSiftStoreOps>();
+        if ops.is_null() || (*ops).preagg.is_null() {
+            return Ok(true);
+        }
+        let Some(worth_fn) = (*(*ops).preagg).cohort_worth_stored else {
+            return Ok(true);
+        };
+        let star_sel = two_arm_star_sel(first_group, stored_specs[0])?;
+        let probe_cost = dead_lookup_probe_cost((*t).root, first_group, &stored_specs[..nstored])?;
+        c_try(|| worth_fn(stored_specs.as_ptr(), nstored as i32, star_sel, probe_cost))
     }
 }

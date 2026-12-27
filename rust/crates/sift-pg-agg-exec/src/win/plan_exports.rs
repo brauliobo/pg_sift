@@ -6,19 +6,16 @@ use crate::win::stream_step::{sift_window_free, sift_window_stats};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::slice;
 
-use sift_agg_exec::topn::tourn::{TOURN_MAX_KEYS, TournBound, TournUnitKind};
-use sift_agg_exec::topn_test_harness::{
-    test_topn_bound_of, test_topn_expand_plan, test_topn_frontier_next, test_topn_row_of,
-};
+use sift_agg_exec::topn::tourn::TOURN_MAX_KEYS;
 use sift_agg_exec::win::plan_helpers::{
     WinZoneEntry, topn_index_key_type_ok, topn_int_order_type, topn_table_key_type_ok,
     win_func_arg_vec_ok, win_func_is_value_kind, win_parse_frame_options, win_prefix_func_ok,
-    win_result_vec_type, win_tail_tie_first, winx_arg_oid_ok, winx_kind_by_name, winx_order_free,
-    winx_pow10, winx_result_oid, winx_value_oid_ok,
+    win_tail_tie_first, winx_arg_oid_ok, winx_kind_by_name, winx_order_free, winx_pow10,
+    winx_result_oid, winx_value_oid_ok,
 };
 
 use crate::win::datebin::CSiftWinxSpec;
-use crate::win::stream_abi::{CSiftWinFrame, CSiftWinFuncSpec};
+use crate::win::stream_abi::CSiftWinFrame;
 
 /// C-ABI mirror of `SiftWinZone` (`src/agg/window.h`).
 #[repr(C)]
@@ -53,43 +50,7 @@ pub struct CSiftTopNWinRow {
     pub nulls: u8,
 }
 
-type TestPushFn = unsafe extern "C" fn(
-    *mut core::ffi::c_void,
-    u32,
-    u32,
-    u32,
-    u32,
-    *const CSiftTournBound,
-    *const CSiftTournBound,
-);
-
-type TestOfferFn = unsafe extern "C" fn(*mut core::ffi::c_void, *const CSiftTopNWinRow);
-
-#[inline]
-fn to_c_bound(b: TournBound) -> CSiftTournBound {
-    CSiftTournBound {
-        known: b.known,
-        has_null: b.has_null,
-        all_null: b.all_null,
-        min: b.min,
-        max: b.max,
-    }
-}
-
 /* ---- Direct C-ABI exports (0 C lines!) ---- */
-
-/// Direct C-ABI export of `sift_win_result_type` (`src/agg/window.h`).
-///
-/// # Safety
-/// `f` must point to a valid `SiftWinFuncSpec`.
-pub unsafe extern "C" fn sift_win_result_type(f: *const CSiftWinFuncSpec) -> u32 {
-    if f.is_null() {
-        return 1;
-    }
-    // SAFETY: caller provides a valid `SiftWinFuncSpec`.
-    let spec = unsafe { &*f };
-    win_result_vec_type(spec.kind, spec.arg_type)
-}
 
 /// Direct C-ABI export of `sift_win_tail_tie_first` (`src/agg/window.h`).
 ///
@@ -243,201 +204,6 @@ pub fn sift_rs_topn_table_key_type_ok(typid: u32) -> bool {
 
 pub fn sift_rs_topn_index_key_type_ok(typid: u32, vec_type: u32) -> bool {
     topn_index_key_type_ok(typid, vec_type)
-}
-
-#[inline]
-fn unit_kind_from_u32(k: u32) -> TournUnitKind {
-    match k {
-        1 => TournUnitKind::Partition,
-        2 => TournUnitKind::Part,
-        3 => TournUnitKind::Granule,
-        4 => TournUnitKind::KeyFrontier,
-        _ => TournUnitKind::L0Slab,
-    }
-}
-
-/// Computes `bound_of` and calls `push_cb` for `test_expand` / `test_frontier_next` (`topn/test.c`).
-///
-/// # Safety
-/// `key_vals` and `key_nulls` must cover `nkeys` arrays each of length `nrows`.
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_test_topn_push_range(
-    nkeys: c_int,
-    nrows: c_int,
-    unit_rows: c_int,
-    key_vals: *const *const i64,
-    key_nulls: *const *const bool,
-    kind: u32,
-    slot: u32,
-    g: u32,
-    from: c_int,
-    to: c_int,
-    tourn_ctx: *mut core::ffi::c_void,
-    push_cb: TestPushFn,
-) {
-    let n = nrows.max(0) as usize;
-    let ur = unit_rows.max(0) as usize;
-    // SAFETY: caller provides `nkeys >= 1` arrays each of length `n`.
-    let (v0, n0) = unsafe {
-        (
-            slice::from_raw_parts(*key_vals, n),
-            slice::from_raw_parts(*key_nulls, n),
-        )
-    };
-    let b0 = to_c_bound(test_topn_bound_of(
-        v0,
-        n0,
-        from.max(0) as usize,
-        to.max(0) as usize,
-        ur,
-    ));
-    if nkeys > 1 {
-        // SAFETY: `nkeys > 1` guarantees index 1 is valid.
-        let (v1, n1) = unsafe {
-            (
-                slice::from_raw_parts(*key_vals.add(1), n),
-                slice::from_raw_parts(*key_nulls.add(1), n),
-            )
-        };
-        let b1 = to_c_bound(test_topn_bound_of(
-            v1,
-            n1,
-            from.max(0) as usize,
-            to.max(0) as usize,
-            ur,
-        ));
-        // SAFETY: invokes C `sift_tourn_push` wrapper.
-        unsafe { push_cb(tourn_ctx, kind, slot, g, 0, &b0, &b1) };
-    } else {
-        // SAFETY: invokes C `sift_tourn_push` wrapper.
-        unsafe { push_cb(tourn_ctx, kind, slot, g, 0, &b0, core::ptr::null()) };
-    }
-}
-
-/// Runs `test_expand` or `test_frontier_next` for `src/agg/topn/test.c`.
-///
-/// # Safety
-/// `key_vals` and `key_nulls` must cover `nkeys` arrays each of length `nrows`.
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_test_topn_expand(
-    is_frontier_next: bool,
-    tok_kind: u32,
-    part_slot: u32,
-    local_g: u32,
-    nkeys: c_int,
-    nrows: c_int,
-    unit_rows: c_int,
-    granule_rows: c_int,
-    granules_per_part: c_int,
-    parts_per_partition: c_int,
-    frontier: bool,
-    desc0: bool,
-    key_vals: *const *const i64,
-    key_nulls: *const *const bool,
-    tourn_ctx: *mut core::ffi::c_void,
-    push_cb: TestPushFn,
-) {
-    let pushes = if is_frontier_next {
-        test_topn_frontier_next(
-            part_slot,
-            local_g,
-            granule_rows.max(1) as usize,
-            granules_per_part.max(1) as usize,
-            unit_rows.max(0) as usize,
-            desc0,
-        )
-        .into_iter()
-        .collect()
-    } else {
-        test_topn_expand_plan(
-            unit_kind_from_u32(tok_kind),
-            part_slot,
-            granule_rows.max(1) as usize,
-            granules_per_part.max(1) as usize,
-            parts_per_partition.max(1) as usize,
-            unit_rows.max(0) as usize,
-            frontier,
-            desc0,
-        )
-    };
-    for p in pushes {
-        // SAFETY: forwards valid slices to `sift_rs_test_topn_push_range`.
-        unsafe {
-            sift_rs_test_topn_push_range(
-                nkeys,
-                nrows,
-                unit_rows,
-                key_vals,
-                key_nulls,
-                p.kind as u32,
-                p.slot,
-                p.g,
-                p.from as c_int,
-                p.to as c_int,
-                tourn_ctx,
-                push_cb,
-            );
-        }
-    }
-}
-
-/// Runs `test_scan` over a granule or L0 slab (`src/agg/topn/test.c`).
-///
-/// # Safety
-/// `key_vals`, `key_nulls`, and `keep` must cover `nrows` rows.
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_test_topn_scan(
-    tok_kind: u32,
-    local_g: u32,
-    nkeys: c_int,
-    nrows: c_int,
-    unit_rows: c_int,
-    granule_rows: c_int,
-    granules_per_part: c_int,
-    key_vals: *const *const i64,
-    key_nulls: *const *const bool,
-    keep: *const bool,
-    tourn_ctx: *mut core::ffi::c_void,
-    offer_cb: TestOfferFn,
-) {
-    let nk = nkeys.clamp(0, TOURN_MAX_KEYS as c_int) as usize;
-    let n = nrows.max(0) as usize;
-    let ur = unit_rows.max(0) as usize;
-    let gr = granule_rows.max(1) as usize;
-    let gpp = granules_per_part.max(1) as usize;
-    let (from, to) = if tok_kind == TournUnitKind::L0Slab as u32 {
-        (ur, n)
-    } else {
-        let f = (local_g as usize) * gr;
-        (f, (f + gr).min(ur))
-    };
-    // SAFETY: caller provides `nk` arrays and `keep` of length `n`.
-    let keep_s = unsafe { slice::from_raw_parts(keep, n) };
-    let mut vals_arr: [&[i64]; TOURN_MAX_KEYS] = [&[]; TOURN_MAX_KEYS];
-    let mut nulls_arr: [&[bool]; TOURN_MAX_KEYS] = [&[]; TOURN_MAX_KEYS];
-    for j in 0..nk {
-        // SAFETY: `key_vals[j]` and `key_nulls[j]` cover `n`.
-        unsafe {
-            vals_arr[j] = slice::from_raw_parts(*key_vals.add(j), n);
-            nulls_arr[j] = slice::from_raw_parts(*key_nulls.add(j), n);
-        }
-    }
-    for (r, &kept) in keep_s.iter().enumerate().take(to).skip(from) {
-        if !kept {
-            continue;
-        }
-        let row = test_topn_row_of(nk, &vals_arr[..nk], &nulls_arr[..nk], r, gr, gpp);
-        let crow = CSiftTopNWinRow {
-            key: row.key,
-            tid: row.tid,
-            part_slot: row.part_slot,
-            local_g: row.local_g,
-            row_ord: row.row_ord,
-            nulls: row.nulls,
-        };
-        // SAFETY: invokes C `sift_tourn_offer` wrapper.
-        unsafe { offer_cb(tourn_ctx, &crow) };
-    }
 }
 
 /* ---- Window runner direct exports (`src/agg/win/window.h`) ---- */

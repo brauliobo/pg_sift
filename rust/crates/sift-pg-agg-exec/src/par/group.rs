@@ -3,6 +3,7 @@
 //! 100% pure Rust compute-thread parallel grouped aggregation: zero PG allocations,
 //! zero `ereport`, zero C shell needed.
 
+use crate::abi::agg::CSiftParArenas;
 use crate::par::distinct::SIFT_ERR_WORK_MEM;
 use crate::par::distinct::SIFT_PAR_GROUP_KEY_WORDS;
 use core::ffi::{c_int, c_void};
@@ -45,11 +46,6 @@ pub const FOLD_CHUNK: usize = 16;
 
 pub use sift_pg_core::sys::runtime::arena::SIFT_ERR_INVALID_PARAM;
 pub use sift_pg_core::sys::runtime::arena::SIFT_ERR_UNSUPPORTED;
-
-pub const ARENAS_OFF_W: usize = 128;
-pub const ARENAS_ELEM_SIZE: usize = 128;
-pub const ARENAS_OFF_STATE: usize = 32;
-pub const ARENAS_OFF_WORK: usize = 64;
 
 /// C-ABI mirror of `SiftRadixStream` (`src/core/par/radix.h`, size 24).
 #[repr(C)]
@@ -144,7 +140,7 @@ pub struct DoneFlag {
 pub struct CSiftParGroup {
     pub sp: CSiftParGroupSpec,
     pub hooks: CSiftParGroupHooks,
-    pub ar: *mut u8,
+    pub ar: *mut CSiftParArenas,
     pub nw: c_int,
     pub proto: CSiftCompact,
     pub radix: AtomicBool,
@@ -740,10 +736,7 @@ pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut
         return true;
     }
     // SAFETY: `&g.ar->w[0].work`.
-    let work = unsafe {
-        g.ar.add(ARENAS_OFF_W + ARENAS_OFF_WORK)
-            .cast::<CSiftArena>()
-    };
+    let work = unsafe { &raw mut (*g.ar).w[0].work };
     // SAFETY: marks `work->used`.
     let mark = unsafe { (*work).used };
     let mut groups = 0u64;

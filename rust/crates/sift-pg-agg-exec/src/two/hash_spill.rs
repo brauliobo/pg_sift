@@ -100,18 +100,12 @@ unsafe fn load_spilled_chunk(
                 h.row = nr.cast();
             }
             let dst = h.row.add(h.nrows as usize);
-            let st = sift_r3_th_restore_spilled_row(h, hash, dst, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(sift_r3_th_restore_spilled_row(h, hash, dst, err));
             h.nrows += 1;
             h.bytes += bytes;
         }
         if h.nrows > 0 {
-            let st = build_buckets(h, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(build_buckets(h, err));
         }
         *loaded_out = h.nrows > 0;
     }
@@ -160,10 +154,7 @@ unsafe fn repartition_stream(
             };
             let q = sift_r3_th_spill_level_part(hash, level + 1, nsub);
             if filter_sp.is_null() || sift_spill_part_records(filter_sp, q) > 0 {
-                let st = sift_r3_th_spill_put_raw(dst_sp, q, hash, *buf, len, err);
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(sift_r3_th_spill_put_raw(dst_sp, q, hash, *buf, len, err));
             }
         }
         sift_r3_th_spill_drop(src_sp, p);
@@ -208,10 +199,7 @@ unsafe fn emit_unmatched_spilled(
                 Err(st) => return st,
             }
             sift_r3_th_store_min_tup(h.buf, h.slot);
-            let st = sift_r3_th_call_emit(emit, arg, none_slot, h.slot, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(sift_r3_th_call_emit(emit, arg, none_slot, h.slot, err));
         }
     }
 }
@@ -233,13 +221,10 @@ unsafe fn join_spilled_part_chunks(
     let mut pending_len = 0u32;
     // SAFETY: joins `sp[p]` with `cell_sp[p]` in budget-sized chunks.
     unsafe {
-        let st = sift_r3_th_spill_rewind(sp, p, err);
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(sift_r3_th_spill_rewind(sp, p, err));
         loop {
             let mut loaded = false;
-            let st = load_spilled_chunk(
+            crate::try_status!(load_spilled_chunk(
                 h,
                 sp,
                 p,
@@ -248,10 +233,7 @@ unsafe fn join_spilled_part_chunks(
                 &mut pending_len,
                 &mut loaded,
                 err,
-            );
-            if !st.is_ok() {
-                return st;
-            }
+            ));
             if !loaded {
                 break;
             }
@@ -265,28 +247,16 @@ unsafe fn join_spilled_part_chunks(
                     Ok(None) => break,
                     Err(st) => return st,
                 }
-                let st = sift_host_check_interrupts(err);
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(sift_host_check_interrupts(err));
                 sift_r3_th_store_min_tup(h.cell_buf, cell_slot);
-                let st = sift_rs_two_hash_probe(h, cell_slot, err);
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(sift_rs_two_hash_probe(h, cell_slot, err));
                 loop {
                     let mut sr = ptr::null_mut();
-                    let st = sift_rs_two_hash_next(h, &mut sr, err);
-                    if !st.is_ok() {
-                        return st;
-                    }
+                    crate::try_status!(sift_rs_two_hash_next(h, &mut sr, err));
                     if sr.is_null() {
                         break;
                     }
-                    let st = sift_r3_th_call_emit(emit, arg, cell_slot, sr, err);
-                    if !st.is_ok() {
-                        return st;
-                    }
+                    crate::try_status!(sift_r3_th_call_emit(emit, arg, cell_slot, sr, err));
                 }
             }
             if h.left {
@@ -294,10 +264,7 @@ unsafe fn join_spilled_part_chunks(
                     let r = &*h.row.add(i as usize);
                     if !r.matched {
                         let s = sift_r3_th_store_slot(h, r.tuple);
-                        let st = sift_r3_th_call_emit(emit, arg, none_slot, s, err);
-                        if !st.is_ok() {
-                            return st;
-                        }
+                        crate::try_status!(sift_r3_th_call_emit(emit, arg, none_slot, s, err));
                     }
                 }
             }
@@ -332,10 +299,7 @@ unsafe fn repartition_spilled_part(
     let mut cell_sub = ptr::null_mut();
     // SAFETY: splits oversized partition `p` across `nsub` child partitions.
     unsafe {
-        let st = sift_r3_th_spill_create(h.cx, nsub, &mut sp_sub, err);
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(sift_r3_th_spill_create(h.cx, nsub, &mut sp_sub, err));
         let st = sift_r3_th_spill_create(h.cx, nsub, &mut cell_sub, err);
         if !st.is_ok() {
             sift_spill_free(sp_sub);
@@ -439,10 +403,7 @@ unsafe fn join_spilled_set(
     unsafe {
         let nparts = sift_spill_nparts_of(sp);
         for p in 0..nparts {
-            let st = sift_host_check_interrupts(err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(sift_host_check_interrupts(err));
             let nsp = sift_spill_part_records(sp, p);
             let ncell = if !cell_sp.is_null() {
                 sift_spill_part_records(cell_sp, p)
@@ -457,10 +418,7 @@ unsafe fn join_spilled_set(
                 continue;
             }
             if ncell == 0 {
-                let st = emit_unmatched_spilled(h, sp, p, none_slot, emit, arg, err);
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(emit_unmatched_spilled(h, sp, p, none_slot, emit, arg, err));
                 sift_r3_th_spill_drop(sp, p);
                 if !cell_sp.is_null() {
                     sift_r3_th_spill_drop(cell_sp, p);
@@ -470,20 +428,15 @@ unsafe fn join_spilled_set(
             if level < TWO_HASH_MAX_LEVEL && nsp > 1 {
                 let est = part_est_bytes(h, sp, p);
                 if est > h.budget {
-                    let st = repartition_spilled_part(
+                    crate::try_status!(repartition_spilled_part(
                         h, sp, cell_sp, p, level, est, cell_slot, none_slot, emit, arg, err,
-                    );
-                    if !st.is_ok() {
-                        return st;
-                    }
+                    ));
                     continue;
                 }
             }
-            let st =
-                join_spilled_part_chunks(h, sp, cell_sp, p, cell_slot, none_slot, emit, arg, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(join_spilled_part_chunks(
+                h, sp, cell_sp, p, cell_slot, none_slot, emit, arg, err
+            ));
         }
     }
     SiftStatus::Ok

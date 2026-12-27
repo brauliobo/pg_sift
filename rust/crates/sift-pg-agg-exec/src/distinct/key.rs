@@ -12,20 +12,17 @@ use sift_abi::pg::{
     NUMERICOID, OIDOID, TEXTOID, TIMEOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
 };
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_ht::hash::canon_f64_bits;
 
-use crate::abi::vec::write_err_buf;
 use crate::abi::vec::{
     CSiftI128, CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64,
     SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW, SVEC_UUID,
 };
 use crate::c_host::sift_host_free;
 use crate::shared::exec_abi_vec::CSiftVec;
+use sift_host::SiftError;
 
-use crate::abi::vec::{
-    CSiftBytes, CSiftGranuleDict, PG_MAX_ALLOC_SIZE, host_alloc_huge, host_realloc_huge,
-};
+use crate::abi::vec::{CSiftBytes, CSiftGranuleDict, PG_MAX_ALLOC_SIZE, allocate, resize};
 
 // Standard PostgreSQL built-in type OIDs (`catalog/pg_type_d.h`).
 
@@ -109,22 +106,15 @@ pub unsafe extern "C" fn sift_dkey_free(k: *mut CSiftBytes) {
     };
 }
 
-pub unsafe fn bytes_append(
-    k: &mut CSiftBytes,
-    data: &[u8],
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+pub(crate) unsafe fn append(k: &mut CSiftBytes, data: &[u8]) -> Result<(), SiftError> {
     let need = u64::from(k.len) + (data.len() as u64);
     if need > u64::from(k.cap) {
         if need > PG_MAX_ALLOC_SIZE as u64 {
-            write_err_buf(
-                err,
-                SiftStatus::ErrLimit,
-                "a key of over 1 GB exceeds PostgreSQL allocation limit",
-                None,
-                Some("Group by or count a shorter value."),
-            );
-            return Err(SiftStatus::ErrLimit);
+            return Err(SiftError::Limit {
+                msg: "a key of over 1 GB exceeds PostgreSQL allocation limit".into(),
+                detail: String::new(),
+                hint: "Group by or count a shorter value.".into(),
+            });
         }
         let ncap = (u64::from(k.cap) * 2)
             .max(need)
@@ -132,10 +122,10 @@ pub unsafe fn bytes_append(
             .min(PG_MAX_ALLOC_SIZE as u64) as usize;
         let new_buf = if k.buf.is_null() {
             // SAFETY: allocates inside `k.cx`.
-            unsafe { host_alloc_huge(k.cx, ncap, 8, false, err) }?
+            unsafe { allocate(k.cx, ncap, 8, false) }?
         } else {
             // SAFETY: reallocates existing buffer inside `k.cx`.
-            unsafe { host_realloc_huge(k.buf.cast(), ncap, err) }?
+            unsafe { resize(k.buf.cast(), ncap) }?
         }
         .cast::<u8>();
         k.buf = new_buf;
@@ -151,231 +141,97 @@ pub unsafe fn bytes_append(
     Ok(())
 }
 
-/// Appends NULL tag (0) to `SiftDistinctKey`.
-///
-/// # Safety
-/// `k` and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_dkey_null(k: *mut CSiftBytes, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: `k` is valid.
-    match unsafe { bytes_append(&mut *k, &[0u8], err) } {
-        Ok(()) => SiftStatus::Ok,
-        Err(st) => st,
-    }
-}
-
-/// Appends `i64` tag (1) + 8 bytes to `SiftDistinctKey`.
-///
-/// # Safety
-/// `k` and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_dkey_i64(
-    k: *mut CSiftBytes,
-    v: i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn integer(k: &mut CSiftBytes, v: i64) -> Result<(), SiftError> {
     let mut tmp = [0u8; 9];
     tmp[0] = 1;
-    tmp[1..9].copy_from_slice(&v.to_ne_bytes());
-    // SAFETY: `k` is valid.
-    match unsafe { bytes_append(&mut *k, &tmp, err) } {
-        Ok(()) => SiftStatus::Ok,
-        Err(st) => st,
-    }
+    tmp[1..].copy_from_slice(&v.to_ne_bytes());
+    unsafe { append(k, &tmp) }
 }
-
-/// Appends canonicalized `f64` bits to `SiftDistinctKey`.
-///
-/// # Safety
-/// `k` and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_dkey_f64(
-    k: *mut CSiftBytes,
-    v: f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: delegates to `sift_rs_dkey_i64` with canonicalized bits.
-    unsafe { sift_rs_dkey_i64(k, canon_f64_bits(v) as i64, err) }
-}
-
-/// Appends byte-slice tag (2) + `len: u32` + `len` bytes to `SiftDistinctKey`.
-///
-/// # Safety
-/// `k`, `p` (when `len > 0`), and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_dkey_bytes(
-    k: *mut CSiftBytes,
+pub(crate) unsafe fn bytes(
+    k: &mut CSiftBytes,
     p: *const c_void,
     len: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `k` is valid.
-    let kb = unsafe { &mut *k };
+) -> Result<(), SiftError> {
     let mut hdr = [0u8; 5];
     hdr[0] = 2;
-    hdr[1..5].copy_from_slice(&len.to_ne_bytes());
-    // SAFETY: appends header.
-    if let Err(st) = unsafe { bytes_append(kb, &hdr, err) } {
-        return st;
-    }
-    if len > 0 && !p.is_null() {
-        // SAFETY: `p` has `len` readable bytes.
-        let s = unsafe { slice::from_raw_parts(p.cast::<u8>(), len as usize) };
-        // SAFETY: appends payload.
-        if let Err(st) = unsafe { bytes_append(kb, s, err) } {
-            return st;
+    hdr[1..].copy_from_slice(&len.to_ne_bytes());
+    unsafe {
+        append(k, &hdr)?;
+        if len > 0 && !p.is_null() {
+            append(k, slice::from_raw_parts(p.cast(), len as usize))?;
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
-
-/// Appends fixed-width 16-byte UUID (tag 1 + 16 bytes) to `SiftDistinctKey`.
-///
-/// # Safety
-/// `k`, `bytes`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_dkey_uuid16(
-    k: *mut CSiftBytes,
-    bytes: *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn fixed16(k: &mut CSiftBytes, bytes: &[u8; 16]) -> Result<(), SiftError> {
     let mut tmp = [0u8; 17];
     tmp[0] = 1;
-    // SAFETY: `bytes` has 16 readable bytes.
-    unsafe { ptr::copy_nonoverlapping(bytes, tmp.as_mut_ptr().add(1), 16) };
-    // SAFETY: `k` is valid.
-    match unsafe { bytes_append(&mut *k, &tmp, err) } {
-        Ok(()) => SiftStatus::Ok,
-        Err(st) => st,
-    }
+    tmp[1..].copy_from_slice(bytes);
+    unsafe { append(k, &tmp) }
 }
 
-/// Encodes one vector row into `SiftDistinctKey`; sets `*need_datum_out = true` when `v->type == SVEC_DATUM`
-/// so C calls `sift_dkey_datum` without crossing back through Rust.
-///
-/// # Safety
-/// `k`, `v`, `need_datum_out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_dkey_vec(
-    k: *mut CSiftBytes,
-    v: *const CSiftVec,
+pub(crate) unsafe fn vector(
+    k: &mut CSiftBytes,
+    v: &CSiftVec,
     row: u32,
     slab: *const c_char,
-    need_datum_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `need_datum_out` is writable.
-    unsafe { *need_datum_out = false };
-    // SAFETY: `k` is valid.
-    let kb = unsafe { &mut *k };
-    // SAFETY: `v` is valid.
-    let vec = unsafe { &*v };
+) -> Result<bool, SiftError> {
     let r = row as usize;
-
-    // Check `sift_vec_state_at`: NaN first (only valid when `nan` bitmap is set), else NULL if !valid.
-    if !vec.nan.is_null() {
-        // SAFETY: `vec.nan` covers `r >> 6`.
-        let is_nan = ((unsafe { *vec.nan.add(r >> 6) } >> (r & 63)) & 1) != 0;
-        if is_nan {
-            // SAFETY: appends NaN tag (3).
-            return match unsafe { bytes_append(kb, &[3u8], err) } {
-                Ok(()) => SiftStatus::Ok,
-                Err(st) => st,
-            };
-        }
-    }
-    // SAFETY: `r` is a valid row of `vec`.
-    if !unsafe { vec.valid_at(r) } {
-        // SAFETY: appends NULL tag (0).
-        return unsafe { sift_rs_dkey_null(k, err) };
-    }
-
-    match vec.r#type {
-        SVEC_I32 => {
-            // SAFETY: `vec.data` holds `i32` lanes.
-            let val = unsafe { *vec.data.cast::<i32>().add(r) };
-            // SAFETY: appends `i64`.
-            unsafe { sift_rs_dkey_i64(k, i64::from(val), err) }
-        }
-        SVEC_BOOL => {
-            // SAFETY: `vec.data` holds `u8` lanes.
-            let val = unsafe { *vec.data.cast::<u8>().add(r) };
-            // SAFETY: appends `i64`.
-            unsafe { sift_rs_dkey_i64(k, i64::from(val), err) }
-        }
-        SVEC_I64 | SVEC_NUM64 => {
-            // SAFETY: `vec.data` holds `i64` lanes.
-            let val = unsafe { *vec.data.cast::<i64>().add(r) };
-            // SAFETY: appends `i64`.
-            unsafe { sift_rs_dkey_i64(k, val, err) }
-        }
-        SVEC_NUM128 => {
-            // SAFETY: `vec.data` holds `CSiftI128` lanes.
-            let val = unsafe { *vec.data.cast::<CSiftI128>().add(r) };
-            let mut tmp = [0u8; 17];
-            tmp[0] = 1;
-            tmp[1..9].copy_from_slice(&val.lo.to_ne_bytes());
-            tmp[9..17].copy_from_slice(&val.hi.to_ne_bytes());
-            // SAFETY: appends 17-byte `i128` key.
-            match unsafe { bytes_append(kb, &tmp, err) } {
-                Ok(()) => SiftStatus::Ok,
-                Err(st) => st,
+    // SAFETY: the caller supplies a valid row and the vector tag determines its lane layout.
+    unsafe {
+        if !v.nan.is_null() && (*v.nan.add(r >> 6) >> (r & 63)) & 1 != 0 {
+            append(k, &[3])?;
+        } else if !v.valid_at(r) {
+            append(k, &[0])?;
+        } else {
+            match v.r#type {
+                SVEC_I32 => integer(k, i64::from(*v.data.cast::<i32>().add(r)))?,
+                SVEC_BOOL => integer(k, i64::from(*v.data.cast::<u8>().add(r)))?,
+                SVEC_I64 | SVEC_NUM64 => integer(k, *v.data.cast::<i64>().add(r))?,
+                SVEC_F64 => integer(k, canon_f64_bits(*v.data.cast::<f64>().add(r)) as i64)?,
+                SVEC_NUM128 => {
+                    let val = *v.data.cast::<CSiftI128>().add(r);
+                    let mut tmp = [0; 16];
+                    tmp[..8].copy_from_slice(&val.lo.to_ne_bytes());
+                    tmp[8..].copy_from_slice(&val.hi.to_ne_bytes());
+                    fixed16(k, &tmp)?;
+                }
+                SVEC_UUID => {
+                    let val = *v.data.cast::<CSiftUuid16>().add(r);
+                    let mut tmp = [0; 16];
+                    tmp[..8].copy_from_slice(&val.hi.to_be_bytes());
+                    tmp[8..].copy_from_slice(&val.lo.to_be_bytes());
+                    fixed16(k, &tmp)?;
+                }
+                SVEC_DICT32 => {
+                    let dict = &*v.dict.cast::<CSiftGranuleDict>();
+                    let code = *v.data.cast::<u32>().add(r) as usize;
+                    let off = *dict.off.add(code);
+                    bytes(
+                        k,
+                        dict.bytes.add(off as usize).cast(),
+                        *dict.off.add(code + 1) - off,
+                    )?;
+                }
+                SVEC_STRVIEW => {
+                    let sv = &*v.data.cast::<CSiftStrView>().add(r);
+                    let p = if sv.len <= 12 {
+                        ptr::addr_of!(sv.prefix).cast()
+                    } else if !slab.is_null() {
+                        slab.add(sv.u.offset as usize).cast()
+                    } else {
+                        sv.u.ptr.cast()
+                    };
+                    bytes(k, p, sv.len)?;
+                }
+                SVEC_DATUM => return Ok(true),
+                _ => {
+                    return Err(SiftError::Invariant {
+                        msg: "count distinct: unsupported vector type in sift_dkey_vec".into(),
+                    });
+                }
             }
         }
-        SVEC_F64 => {
-            // SAFETY: `vec.data` holds `f64` lanes.
-            let val = unsafe { *vec.data.cast::<f64>().add(r) };
-            // SAFETY: appends canonical `f64`.
-            unsafe { sift_rs_dkey_f64(k, val, err) }
-        }
-        SVEC_UUID => {
-            // SAFETY: `vec.data` holds `CSiftUuid16` lanes.
-            let u = unsafe { *vec.data.cast::<CSiftUuid16>().add(r) };
-            let mut bytes = [0u8; 16];
-            bytes[0..8].copy_from_slice(&u.hi.to_be_bytes());
-            bytes[8..16].copy_from_slice(&u.lo.to_be_bytes());
-            // SAFETY: appends 16-byte UUID.
-            unsafe { sift_rs_dkey_uuid16(k, bytes.as_ptr(), err) }
-        }
-        SVEC_DICT32 => {
-            // SAFETY: `vec.dict` is a valid `CSiftGranuleDict` and `vec.data` holds `u32` codes.
-            let (p, len) = unsafe {
-                let dict = &*vec.dict.cast::<CSiftGranuleDict>();
-                let c = *vec.data.cast::<u32>().add(r) as usize;
-                let off = *dict.off.add(c) as usize;
-                let next_off = *dict.off.add(c + 1) as usize;
-                (
-                    dict.bytes.add(off).cast::<c_void>(),
-                    (next_off - off) as u32,
-                )
-            };
-            // SAFETY: appends dictionary string bytes.
-            unsafe { sift_rs_dkey_bytes(k, p, len, err) }
-        }
-        SVEC_STRVIEW => {
-            // SAFETY: `vec.data` holds `CSiftStrView` lanes.
-            let sv = unsafe { &*vec.data.cast::<CSiftStrView>().add(r) };
-            let len = sv.len;
-            let p: *const c_void = if len <= 12 {
-                ptr::addr_of!(sv.prefix).cast()
-            } else if !slab.is_null() {
-                // SAFETY: `slab` base + `u.offset` when `slab != NULL`.
-                unsafe { slab.add(sv.u.offset as usize) }.cast()
-            } else {
-                // SAFETY: `u.ptr` when `slab == NULL` and `len > 12`.
-                unsafe { sv.u.ptr }.cast()
-            };
-            // SAFETY: appends string view bytes.
-            unsafe { sift_rs_dkey_bytes(k, p, len, err) }
-        }
-        SVEC_DATUM => {
-            // SAFETY: signal C shell to call `sift_dkey_datum`.
-            unsafe { *need_datum_out = true };
-            SiftStatus::Ok
-        }
-        _ => {
-            write_err_buf(
-                err,
-                SiftStatus::ErrInvariant,
-                "count distinct: unsupported vector type in sift_dkey_vec",
-                None,
-                None,
-            );
-            SiftStatus::ErrInvariant
-        }
     }
+    Ok(false)
 }

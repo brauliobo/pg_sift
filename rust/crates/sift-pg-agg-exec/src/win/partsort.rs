@@ -160,8 +160,7 @@ pub struct CPartSort {
 
 pub use crate::common::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 pub use crate::leaf::{
-    sift_r3_datum_copy_in, sift_r3_datum_size, sift_r3_mcxt_create_allocset,
-    sift_r3_ps_collate_is_c, sift_r3_ps_datum_cmp, sift_r3_ps_init_datum_col,
+    sift_r3_datum_copy_in, sift_r3_datum_size, sift_r3_ps_collate_is_c, sift_r3_ps_datum_cmp,
     sift_r3_ps_spill_begin, sift_r3_ps_spill_end, sift_r3_ps_spill_put, sift_r3_ps_spill_read,
     sift_r3_ps_spill_sort, sift_r3_ps_src_close, sift_r3_ps_src_next, sift_r3_ps_varstr_cmp,
     sift_r3_ps_vtable,

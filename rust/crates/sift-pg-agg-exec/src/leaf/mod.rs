@@ -7,7 +7,7 @@
 //! Rust modules directly inside `sift-ffi`.
 
 #[cfg(feature = "host-pg")]
-mod direct;
+pub(crate) mod direct;
 #[cfg(feature = "host-pg")]
 mod direct_q;
 pub mod dist;
@@ -33,20 +33,25 @@ pub use win_topk::*;
 
 /// Unified argument carrier for `sift_agg_leaf_op` (`src/host_pg/agg_exec_leaf_ops.c`).
 #[repr(C)]
-#[derive(Debug, Copy, Clone)]
+#[derive(Default, Debug, Copy, Clone)]
 pub struct SiftAggLeafArgs {
     pub p: [*mut c_void; 10],
     pub u: [u64; 8],
     pub i: [i64; 4],
 }
 
-impl Default for SiftAggLeafArgs {
-    fn default() -> Self {
-        Self {
-            p: [core::ptr::null_mut(); 10],
-            u: [0; 8],
-            i: [0; 4],
-        }
+impl SiftAggLeafArgs {
+    fn new(p: &[*mut c_void], u: &[u64], i: &[i64]) -> Self {
+        let mut args = Self::default();
+        crate::common::copy_prefix(&mut args.p, p);
+        crate::common::copy_prefix(&mut args.u, u);
+        crate::common::copy_prefix(&mut args.i, i);
+        args
+    }
+    unsafe fn dispatch(mut self, op: u32) -> Result<Self, sift_host::SiftError> {
+        // SAFETY: Each typed leaf supplies the fields required by its C operation.
+        crate::guard::host_try(|err| unsafe { sift_agg_leaf_op(op, &mut self, err) })?;
+        Ok(self)
     }
 }
 
@@ -73,37 +78,8 @@ pub unsafe fn leaf_take(
     st
 }
 
-/// Drains the distinct set `set` through `cb`, which reads `ctx`.
-///
-/// # Safety
-/// `set` and `ctx` must match what `op` and `cb` expect.
-pub unsafe fn leaf_drain<C>(
-    op: u32,
-    set: *mut c_void,
-    cb: *const (),
-    ctx: &mut C,
-    mode: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: forwarded to the caller's contract.
-    unsafe {
-        leaf_void(
-            op,
-            &[set, cb as *mut c_void, core::ptr::from_mut(ctx).cast()],
-            &[mode],
-            &[],
-            err,
-        )
-    }
-}
-
 #[inline]
 pub unsafe fn leaf_op(op: u32, a: &mut SiftAggLeafArgs, err: *mut SiftErrBuf) -> SiftStatus {
-    #[cfg(feature = "host-pg")]
-    if let Some(st) = unsafe { direct::try_direct_op(op, a, err) } {
-        return st;
-    }
-    // SAFETY: `sift_agg_leaf_op` wraps PG calls inside `SIFT_HOST_TRY`.
     unsafe { sift_agg_leaf_op(op, a, err) }
 }
 
@@ -125,16 +101,7 @@ pub unsafe fn leaf_call(
     i: &[i64],
     err: *mut SiftErrBuf,
 ) -> Result<SiftAggLeafArgs, SiftStatus> {
-    let mut a = SiftAggLeafArgs::default();
-    for (idx, &v) in p.iter().enumerate() {
-        a.p[idx] = v;
-    }
-    for (idx, &v) in u.iter().enumerate() {
-        a.u[idx] = v;
-    }
-    for (idx, &v) in i.iter().enumerate() {
-        a.i[idx] = v;
-    }
+    let mut a = SiftAggLeafArgs::new(p, u, i);
     let st = unsafe { leaf_op(op, &mut a, err) };
     if st.is_ok() { Ok(a) } else { Err(st) }
 }
@@ -153,82 +120,23 @@ pub unsafe fn leaf_void(
     }
 }
 
-#[inline]
-pub unsafe fn leaf_out_ptr(
+pub(super) unsafe fn leaf_output<T>(
     op: u32,
     p: &[*mut c_void],
     u: &[u64],
     i: &[i64],
-    out_idx: usize,
-    out: *mut *mut c_void,
+    out: *mut T,
     err: *mut SiftErrBuf,
+    decode: impl FnOnce(SiftAggLeafArgs) -> T,
 ) -> SiftStatus {
     match unsafe { leaf_call(op, p, u, i, err) } {
-        Ok(a) => {
-            unsafe { *out = a.p[out_idx] };
+        Ok(args) => {
+            unsafe { *out = decode(args) };
             SiftStatus::Ok
         }
         Err(st) => st,
     }
 }
-
-#[inline]
-pub unsafe fn leaf_out_bool(
-    op: u32,
-    p: &[*mut c_void],
-    u: &[u64],
-    i: &[i64],
-    out_idx: usize,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    match unsafe { leaf_call(op, p, u, i, err) } {
-        Ok(a) => {
-            unsafe { *out = a.u[out_idx] != 0 };
-            SiftStatus::Ok
-        }
-        Err(st) => st,
-    }
-}
-
-#[inline]
-pub unsafe fn leaf_out_u32(
-    op: u32,
-    p: &[*mut c_void],
-    u: &[u64],
-    i: &[i64],
-    out_idx: usize,
-    out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    match unsafe { leaf_call(op, p, u, i, err) } {
-        Ok(a) => {
-            unsafe { *out = a.u[out_idx] as u32 };
-            SiftStatus::Ok
-        }
-        Err(st) => st,
-    }
-}
-
-#[inline]
-pub unsafe fn leaf_out_i32(
-    op: u32,
-    p: &[*mut c_void],
-    u: &[u64],
-    i: &[i64],
-    out_idx: usize,
-    out: *mut i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    match unsafe { leaf_call(op, p, u, i, err) } {
-        Ok(a) => {
-            unsafe { *out = a.i[out_idx] as i32 };
-            SiftStatus::Ok
-        }
-        Err(st) => st,
-    }
-}
-
 #[inline]
 pub unsafe fn drop_tx_guarded(
     rs: *mut c_void,
@@ -256,14 +164,28 @@ pub unsafe fn call_group_acc_fn(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        leaf_out_bool(
-            LOP_GROUP_CALL_CB,
-            &[fn_cb, g.cast_mut(), acc.cast_mut()],
-            &[3, u64::from(mask)],
-            &[],
-            2,
-            found_out,
+        crate::common::status(
+            native_call_group_acc_fn(fn_cb, g, acc, mask, found_out),
             err,
+        )
+    }
+}
+
+pub(crate) unsafe fn native_call_group_acc_fn(
+    fn_cb: *mut c_void,
+    g: *const c_void,
+    acc: *const c_void,
+    mask: u32,
+    found_out: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        crate::leaf::direct::try_out(
+            || {
+                let f: unsafe extern "C" fn(*mut c_void, u32, *mut c_void) -> bool =
+                    crate::abi::pg_leaves::fn_ptr(fn_cb);
+                u64::from(f(g.cast_mut(), mask, acc.cast_mut()))
+            },
+            |value| *found_out = value != 0,
         )
     }
 }
@@ -301,19 +223,15 @@ pub unsafe fn resolve_genkeys_if_any(
     values: *mut u64,
     isnull: *mut bool,
     want: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     if gkeys.is_null() {
-        return SiftStatus::Ok;
+        return Ok(());
     }
+    // SAFETY: The key vectors match the live generic key descriptor.
     unsafe {
-        leaf_void(
-            LOP_GENKEYS_OP,
-            &[gkeys, values.cast(), isnull.cast()],
-            &[4, u64::from(want)],
-            &[],
-            err,
-        )
+        crate::abi::pg_leaves::c_try(|| {
+            crate::host::sift_agg_genkeys_resolve(gkeys.cast(), values.cast(), isnull.cast(), want)
+        })
     }
 }
 
@@ -369,56 +287,36 @@ pub const LQ_CHECK_INTERRUPTS: u32 = 52;
 
 // ---- Throwing PG leaf opcodes (`sift_agg_leaf_op`) ----
 pub const LOP_MCXT_CREATE: u32 = 1;
-pub const LOP_GET_TYPLENBYVAL: u32 = 2;
-pub const LOP_DATUM_COPY: u32 = 3;
-pub const LOP_DATUM_SIZE: u32 = 4;
-pub const LOP_CSTRING_TO_TEXT: u32 = 5;
-pub const LOP_BUFFILE_READ_MAYBE_EOF: u32 = 6;
-pub const LOP_BUFFILE_READ_REC: u32 = 7;
-pub const LOP_TARENA_RESIZE: u32 = 8;
-pub const LOP_TX_RESET: u32 = 9;
-pub const LOP_WIN_VAR_WRITE: u32 = 10;
-pub const LOP_WIN_VAR_READ: u32 = 11;
+
 pub const LOP_EXEC_PROC_NODE: u32 = 12;
-pub const LOP_TUPLESORT_PERFORM: u32 = 13;
-pub const LOP_TUPLESORT_END: u32 = 14;
+
 pub const LOP_PUT_DATUM_BYREF: u32 = 15;
-pub const LOP_GENKEYS_OP: u32 = 16;
-pub const LOP_AGG_GEN_OP: u32 = 17;
-pub const LOP_DU64_OP: u32 = 18;
+
 pub const LOP_DU64G_OP: u32 = 19;
-pub const LOP_DICTSEEN_OP: u32 = 20;
-pub const LOP_TIERED_OP: u32 = 21;
+
 pub const LOP_FUSED_OP: u32 = 22;
 pub const LOP_HBYTES_OP: u32 = 23;
-pub const LOP_DKEY_DATUM: u32 = 24;
+
 pub const LOP_MEM_OP: u32 = 25;
-pub const LOP_TLHT_GSPILL_OP: u32 = 26;
+
 pub const LOP_CELLS_ENTER: u32 = 27;
-pub const LOP_CELLS_GROUPED_SLOTS: u32 = 28;
-pub const LOP_CELLS_PRESIZE: u32 = 29;
-pub const LOP_OWN_PUT_CB: u32 = 30;
-pub const LOP_RW_ALLOC_ROWS: u32 = 31;
+
 pub const LOP_RW_INIT_SLOT: u32 = 32;
 pub const LOP_RW_SORT_OP: u32 = 33;
 pub const LOP_RW_FIFO_OP: u32 = 34;
-pub const LOP_RW_PREPARE_CB: u32 = 35;
-pub const LOP_GROUP_LIFECYCLE: u32 = 36;
+
 pub const LOP_FIRST_INIT: u32 = 41;
 pub const LOP_FIRST_PASS_NEW: u32 = 42;
 pub const LOP_FIRST_ROW_HASH: u32 = 43;
 pub const LOP_FIRST_SAME_HELD: u32 = 44;
 pub const LOP_FIRST_BEFORE_HELD: u32 = 45;
-pub const LOP_FIRST_COPY_MIN: u32 = 46;
-pub const LOP_FIRST_SPILL_PUT: u32 = 47;
+
 pub const LOP_FIRST_SORT_OFFER: u32 = 48;
 pub const LOP_FIRST_SORT_NEXT: u32 = 49;
 pub const LOP_FIRST_TSTORE_GET: u32 = 50;
-pub const LOP_PS_VARSTR_CMP: u32 = 53;
-pub const LOP_PS_DATUM_CMP: u32 = 54;
+
 pub const LOP_PS_INIT_DATUM_COL: u32 = 55;
-pub const LOP_PS_SRC_NEXT: u32 = 56;
-pub const LOP_PS_SPILL_OP: u32 = 57;
+
 pub const LOP_GTOPK_INIT: u32 = 58;
 pub const LOP_GTOPK_CMP: u32 = 59;
 pub const LOP_GTOPK_ROW: u32 = 60;
@@ -435,20 +333,16 @@ pub const LOP_TH_PROBE_EVAL: u32 = 70;
 pub const LOP_TH_SPILL_ROW: u32 = 71;
 pub const LOP_TH_PUT_CELL: u32 = 72;
 pub const LOP_TH_RESTORE_ROW: u32 = 73;
-pub const LOP_TH_CALL_EMIT: u32 = 74;
-pub const LOP_TH_SPILL_OP: u32 = 75;
+
 pub const LOP_TF_PUT_STRVIEW: u32 = 76;
-pub const LOP_TF_FLUSH: u32 = 77;
+
 pub const LOP_TF_EVAL_EXPR: u32 = 78;
 pub const LOP_TF_SLOT_GETATTR: u32 = 79;
-pub const LOP_TF_ALLOC_OUTER_SPEC: u32 = 80;
-pub const LOP_TF_RUN_RAW: u32 = 81;
+
 pub const LOP_WIN_CB: u32 = 82;
-pub const LOP_STREAM_CB: u32 = 83;
+
 pub const LOP_VET_OP: u32 = 84;
 pub const LOP_GPU_OP: u32 = 85;
 pub const LOP_GROUP_DATUM_OP: u32 = 86;
-pub const LOP_GROUP_CALL_CB: u32 = 88;
-pub const LOP_GROUP_FILTER_TAKE: u32 = 92;
+
 pub const LOP_DIST_CALLBACK_OP: u32 = 94;
-pub const LOP_GROUP_HT_OVERFLOW: u32 = 95;

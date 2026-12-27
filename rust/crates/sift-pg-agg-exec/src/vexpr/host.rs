@@ -2,7 +2,7 @@
 //! `sift_vexpr_eval` (`src/host_pg/agg_exec_shells_ext.c`).
 
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
+
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 
@@ -11,41 +11,29 @@ use sift_abi::pg::BPCHAROID;
 use sift_abi::{SIFT_CPU_AVX2, SIFT_SIMD_AVX2, SIFT_SIMD_SCALAR};
 use sift_host::SiftError;
 
+use crate::abi::pg_leaves::c_try;
+use crate::abi::pg_leaves::check_interrupts;
 use crate::abi::vec::CSiftStrView;
 use crate::abi::vec::{
     CSiftAggSlot64, CSiftDistSet, CSiftRadixShape, CSiftRecBuf, CSiftRecMerge, CSiftSaltedHT,
     CSiftTwoLevelHT, SIFT_HT_NO_EXT, SIFT_TWOLEVEL_BUCKETS,
 };
-use crate::c_host::sift_host_check_interrupts;
+use crate::common::pg_run;
 use crate::distinct::dict_seen::{
     CSiftDictSrc, SiftRsDictSeen, sift_rs_dictseen_batch, sift_rs_dictseen_bytes,
     sift_rs_dictseen_count, sift_rs_dictseen_create, sift_rs_dictseen_drain, sift_rs_dictseen_drop,
     sift_rs_dictseen_exact, sift_rs_dictseen_next_emit, sift_rs_dictseen_part,
 };
-use crate::guard::host_try;
-use crate::hash::dist::{sift_rs_dist_add, sift_rs_dist_new};
-use crate::hash::rec::{
-    CSiftRecFlushState, CSiftRecMergeAction, sift_rs_rec_distinct_count, sift_rs_rec_flush_next,
-    sift_rs_rec_merge_distinct_finish, sift_rs_rec_merge_state_prep, sift_rs_rec_merge_step,
-};
-use crate::hash::table::{
-    sift_ht_clear, sift_rs_ht_init_ex, sift_rs_ht_reserve, sift_rs_ht_reserve_batch,
-    sift_rs_ht_set_simd, sift_rs_ht_shrink_to, sift_rs_ht_upsert, sift_rs_ht_upsert_batch,
-    sift_rs_ht_upsert_str, sift_rs_ht_upsert_wide,
-};
-use crate::hash::twolevel::{
-    sift_rs_tlht_convert, sift_rs_tlht_finish_evict_bucket, sift_rs_tlht_init,
-    sift_rs_tlht_init_from_ht, sift_rs_tlht_plan_evict, sift_rs_tlht_upsert,
-    sift_rs_tlht_upsert_batch,
-};
+use crate::hash::rec;
+use crate::hash::table::{self, sift_ht_clear, sift_rs_ht_set_simd};
+use crate::hash::twolevel::{plan_evict, sift_rs_tlht_finish_evict_bucket};
+use crate::hash::{dist, twolevel};
 use sift_pg_base::guard::cstr_or_empty;
-use sift_pg_base::pg::frame::pg_rs_call;
+
 use sift_pg_core::sys::runtime::cpu_api::CSiftCpu;
 use sift_pg_core::sys::runtime::cpu_api::sift_cpu_register;
 
-use crate::abi::core_args::{
-    CB_COLL_INFO, CB_GSPILL_PUT, CB_INVOKE_DICTSEEN_EMIT, CB_REC_CB, SiftCoreBArgs, cb_core,
-};
+use crate::abi::core_args::{CB_COLL_INFO, CB_INVOKE_DICTSEEN_EMIT, SiftCoreBArgs, cb_core};
 use crate::common::{
     CSiftOwnedHandle, alloc_owned_wrapper, free_owned_handle, pg_coll_det, pg_run_void,
 };
@@ -67,7 +55,7 @@ unsafe fn dictseen_flush_pending(
     // SAFETY: `d` is valid; `emit` runs inside `SIFT_HOST_TRY`.
     while unsafe { sift_rs_dictseen_next_emit((*d).rs, &mut bytes, &mut len) } {
         if (i & 4095) == 0 {
-            host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
+            check_interrupts()?;
         }
         i = i.wrapping_add(1);
         let mut a = SiftCoreBArgs {
@@ -174,17 +162,15 @@ pub unsafe fn sift_dictseen_free(d: *mut CSiftDictSeen) {
 // ============================================================================
 
 pub fn sift_dist_new() -> *mut CSiftDistSet {
-    let mut out = ptr::null_mut();
-    // SAFETY: runs under `pg_rs_call`.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_dist_new(&mut out, eb)) };
-    out
+    // SAFETY: The backend has an active memory context.
+    pg_run(ptr::null_mut(), || unsafe {
+        dist::new_set(crate::abi::vec::sift_host_current_mcxt())
+    })
 }
 
 pub unsafe fn sift_dist_add(s: *mut CSiftDistSet, v: u64) -> bool {
-    let mut added = false;
-    // SAFETY: runs under `pg_rs_call`.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_dist_add(s, v, &mut added, eb)) };
-    added
+    // SAFETY: The caller supplies live table storage and valid arguments for this operation.
+    pg_run(false, || unsafe { dist::add(&mut *s, v) })
 }
 
 // ============================================================================
@@ -221,12 +207,8 @@ pub unsafe extern "C" fn sift_ht_init_ex(
     ext_stride: u32,
     ext_dist_off: u32,
 ) {
-    // SAFETY: runs under `pg_rs_call`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_ht_init_ex(ht, min_slots, wide_key, ext_stride, ext_dist_off, eb)
-        });
-    }
+    // SAFETY: The caller supplies live table storage and valid arguments for this operation.
+    pg_run_void(|| unsafe { table::init(ht, min_slots, wide_key, ext_stride, ext_dist_off) });
 }
 
 #[unsafe(no_mangle)]
@@ -302,7 +284,7 @@ pub unsafe fn sift_ht_init_str(
                 hint: "Group them in PostgreSQL, or with a deterministic collation.".into(),
             });
         }
-        host_try(|e| sift_rs_ht_init_ex(ht, min_slots, true, ext_stride, ext_dist_off, e))?;
+        table::init(ht, min_slots, true, ext_stride, ext_dist_off)?;
         (*ht).key_is_text = true;
         Ok(())
     });
@@ -317,14 +299,14 @@ pub unsafe extern "C" fn sift_ht_shrink_to(ht: *mut CSiftSaltedHT, min_slots: u3
                 msg: "sift: a table shrinks only when it is cleared".into(),
             });
         }
-        host_try(|e| sift_rs_ht_shrink_to(ht, min_slots, e))
+        table::shrink_to(&mut *ht, min_slots)
     });
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ht_reserve(ht: *mut CSiftSaltedHT, n: u32) {
-    // SAFETY: runs under `pg_rs_call`.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_ht_reserve(ht, n, eb)) };
+    // SAFETY: The caller supplies live table storage and valid arguments for this operation.
+    pg_run_void(|| unsafe { table::reserve(&mut *ht, n) });
 }
 
 pub unsafe fn sift_ht_reserve_batch(ht: *mut CSiftSaltedHT, n: u32) {
@@ -335,7 +317,7 @@ pub unsafe fn sift_ht_reserve_batch(ht: *mut CSiftSaltedHT, n: u32) {
                 msg: "a locked group table holds more groups than its lock".into(),
             });
         }
-        host_try(|e| sift_rs_ht_reserve_batch(ht, n, e))
+        table::reserve_batch(&mut *ht, n)
     });
 }
 
@@ -352,14 +334,12 @@ pub unsafe extern "C" fn sift_ht_upsert(
     key: *const [u64; 2],
     found: *mut bool,
 ) -> *mut CSiftAggSlot64 {
-    let mut out = ptr::null_mut();
-    // SAFETY: runs under `pg_rs_call`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_ht_upsert(ht, hash, key, found, &mut out, eb)
-        });
-    }
-    out
+    // SAFETY: The caller supplies live table storage and valid arguments for this operation.
+    pg_run(ptr::null_mut(), || unsafe {
+        let mut out = ptr::null_mut();
+        table::upsert_inline(ht, hash, key, found, &mut out)?;
+        Ok(out)
+    })
 }
 
 pub unsafe fn sift_ht_upsert_wide(
@@ -370,14 +350,12 @@ pub unsafe fn sift_ht_upsert_wide(
     nulls: u64,
     found: *mut bool,
 ) -> *mut CSiftAggSlot64 {
-    let mut out = ptr::null_mut();
-    // SAFETY: runs under `pg_rs_call`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_ht_upsert_wide(ht, hash, key, len, nulls, false, found, &mut out, eb)
-        });
-    }
-    out
+    // SAFETY: The caller supplies live table storage and valid arguments for this operation.
+    pg_run(ptr::null_mut(), || unsafe {
+        let mut out = ptr::null_mut();
+        table::upsert_wide(ht, hash, key.cast(), len, nulls, false, found, &mut out)?;
+        Ok(out)
+    })
 }
 
 pub unsafe fn sift_ht_upsert_wide_lazy(
@@ -388,14 +366,12 @@ pub unsafe fn sift_ht_upsert_wide_lazy(
     nulls: u64,
     found: *mut bool,
 ) -> *mut CSiftAggSlot64 {
-    let mut out = ptr::null_mut();
-    // SAFETY: runs under `pg_rs_call`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_ht_upsert_wide(ht, hash, key, len, nulls, true, found, &mut out, eb)
-        });
-    }
-    out
+    // SAFETY: The caller supplies live table storage and valid arguments for this operation.
+    pg_run(ptr::null_mut(), || unsafe {
+        let mut out = ptr::null_mut();
+        table::upsert_wide(ht, hash, key.cast(), len, nulls, true, found, &mut out)?;
+        Ok(out)
+    })
 }
 
 pub unsafe fn sift_ht_upsert_str(
@@ -411,7 +387,7 @@ pub unsafe fn sift_ht_upsert_str(
                 msg: "sift: sift_ht_upsert_str on a table not made by sift_ht_init_str".into(),
             });
         }
-        host_try(|e| sift_rs_ht_upsert_str(ht, v, found, &mut out, e))
+        table::upsert_str(&mut *ht, &*v, found, &mut out)
     });
     out
 }
@@ -423,14 +399,13 @@ pub unsafe fn sift_ht_upsert_batch(
     n: u32,
     out: *mut *mut CSiftAggSlot64,
 ) -> u32 {
-    let mut created = 0u32;
-    // SAFETY: runs under `pg_rs_call`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_ht_upsert_batch(ht, hashes, keys, n, out, &mut created, eb)
-        });
-    }
-    created
+    // SAFETY: The caller supplies live table storage and valid arguments for this operation.
+    pg_run(0, || unsafe {
+        let t = &mut *ht;
+        let before = t.count;
+        table::upsert_batch(t, hashes, keys, n, out)?;
+        Ok(t.count - before)
+    })
 }
 
 // ============================================================================
@@ -443,12 +418,8 @@ pub unsafe extern "C" fn sift_tlht_init(
     shape: *const CSiftRadixShape,
     min_slots: u32,
 ) {
-    // SAFETY: runs under `pg_rs_call`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_tlht_init(tl, shape, min_slots, eb)
-        })
-    };
+    // SAFETY: The caller supplies live table storage and valid arguments for this operation.
+    pg_run_void(|| unsafe { twolevel::init(tl, shape, min_slots) });
 }
 
 pub unsafe fn sift_tlht_init_from_ht(
@@ -456,18 +427,14 @@ pub unsafe fn sift_tlht_init_from_ht(
     shape: *const CSiftRadixShape,
     src: *mut CSiftSaltedHT,
 ) {
-    // SAFETY: runs under `pg_rs_call`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_tlht_init_from_ht(tl, shape, src, eb)
-        });
-    }
+    // SAFETY: The caller supplies live table storage and valid arguments for this operation.
+    pg_run_void(|| unsafe { twolevel::init_from_ht(tl, shape, src) });
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tlht_convert(tl: *mut CSiftTwoLevelHT) {
-    // SAFETY: runs under `pg_rs_call`.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_tlht_convert(tl, eb)) };
+    // SAFETY: The caller supplies live table storage and valid arguments for this operation.
+    pg_run_void(|| unsafe { twolevel::convert(&mut *tl) });
 }
 
 #[unsafe(no_mangle)]
@@ -477,14 +444,12 @@ pub unsafe extern "C" fn sift_tlht_upsert(
     key: *const [u64; 2],
     found: *mut bool,
 ) -> *mut CSiftAggSlot64 {
-    let mut out = ptr::null_mut();
-    // SAFETY: runs under `pg_rs_call`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_tlht_upsert(tl, hash, key, found, &mut out, eb)
-        });
-    }
-    out
+    // SAFETY: The caller supplies live table storage and valid arguments for this operation.
+    pg_run(ptr::null_mut(), || unsafe {
+        let mut out = ptr::null_mut();
+        twolevel::upsert(&mut *tl, hash, key, found, &mut out)?;
+        Ok(out)
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -495,12 +460,8 @@ pub unsafe extern "C" fn sift_tlht_upsert_batch(
     n: u32,
     slots: *mut *mut CSiftAggSlot64,
 ) {
-    // SAFETY: runs under `pg_rs_call`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_tlht_upsert_batch(tl, hashes, keys, n, slots, eb)
-        });
-    }
+    // SAFETY: The caller supplies live table storage and valid arguments for this operation.
+    pg_run_void(|| unsafe { twolevel::upsert_batch(&mut *tl, hashes, keys, n, slots) });
 }
 
 #[unsafe(no_mangle)]
@@ -509,25 +470,30 @@ pub unsafe extern "C" fn sift_tlht_evict_coldest(
     sp: *mut c_void,
     target_bytes: u64,
 ) -> u32 {
-    let mut nb = 0u32;
-    // SAFETY: runs under `pg_rs_call`.
-    pg_run_void(|| unsafe {
+    crate::common::pg_run(0, || unsafe {
         let mut buckets = [0u32; SIFT_TWOLEVEL_BUCKETS];
-        host_try(|e| sift_rs_tlht_plan_evict(tl, target_bytes, buckets.as_mut_ptr(), &mut nb, e))?;
-        for &b in buckets.iter().take(nb as usize) {
-            let mut a = SiftCoreBArgs {
-                p0: sp,
-                p1: (&raw mut (*tl).buckets[b as usize]).cast::<c_void>(),
-                u0: u64::from(b),
-                b0: true,
-                ..SiftCoreBArgs::default()
-            };
-            cb_core(CB_GSPILL_PUT, &mut a)?;
-            sift_rs_tlht_finish_evict_bucket(tl, b, true);
+        let count = plan_evict(&mut *tl, target_bytes, &mut buckets)?;
+        for &b in &buckets[..count] {
+            spill_bucket(tl, sp, b, true)?;
         }
-        Ok(())
-    });
-    nb
+        Ok(count as u32)
+    })
+}
+
+unsafe fn spill_bucket(
+    tl: *mut CSiftTwoLevelHT,
+    sp: *mut c_void,
+    b: u32,
+    eviction: bool,
+) -> Result<(), SiftError> {
+    unsafe {
+        let bucket = &raw mut (*tl).buckets[b as usize];
+        if (*bucket).count > 0 {
+            c_try(|| crate::host::sift_gspill_put_bucket_ht(sp, b, bucket.cast()))?;
+        }
+        sift_rs_tlht_finish_evict_bucket(tl, b, eviction);
+    }
+    Ok(())
 }
 
 #[unsafe(no_mangle)]
@@ -541,13 +507,7 @@ pub unsafe extern "C" fn sift_tlht_flush_to_spill(
         let t = &mut *tl;
         if !t.two_level {
             if !only_spilled && t.single.count > 0 {
-                let mut a = SiftCoreBArgs {
-                    p0: sp,
-                    p1: (&raw mut t.single).cast::<c_void>(),
-                    b0: false,
-                    ..SiftCoreBArgs::default()
-                };
-                cb_core(CB_GSPILL_PUT, &mut a)?;
+                c_try(|| crate::host::sift_gspill_put_ht(sp, (&raw mut t.single).cast()))?;
                 sift_ht_clear(&raw mut t.single);
                 t.count = 0;
             }
@@ -561,17 +521,7 @@ pub unsafe extern "C" fn sift_tlht_flush_to_spill(
             if only_spilled && !spilled {
                 continue;
             }
-            if t.buckets[b].count > 0 {
-                let mut a = SiftCoreBArgs {
-                    p0: sp,
-                    p1: (&raw mut t.buckets[b]).cast::<c_void>(),
-                    u0: b as u64,
-                    b0: true,
-                    ..SiftCoreBArgs::default()
-                };
-                cb_core(CB_GSPILL_PUT, &mut a)?;
-            }
-            sift_rs_tlht_finish_evict_bucket(tl, b as u32, false);
+            spill_bucket(t, sp, b as u32, false)?;
         }
         Ok(())
     });
@@ -588,53 +538,7 @@ pub unsafe fn sift_rec_flush_ht(
     put: *const c_void,
     arg: *mut c_void,
 ) {
-    // SAFETY: runs under `pg_rs_call`.
-    pg_run_void(|| unsafe {
-        if !(*sh).flush.is_null() {
-            let mut a = SiftCoreBArgs {
-                p0: sh.cast_mut().cast::<c_void>(),
-                p1: ht.cast_mut().cast::<c_void>(),
-                p2: buf.cast::<c_void>(),
-                p3: put.cast_mut(),
-                p4: arg,
-                u0: 1,
-                ..SiftCoreBArgs::default()
-            };
-            return cb_core(CB_REC_CB, &mut a);
-        }
-        let mut st = CSiftRecFlushState {
-            slot_idx: 0,
-            in_dist: false,
-            dist_pos: 0,
-        };
-        let mut hash = 0u64;
-        let mut len = 0u32;
-        let mut has_rec = false;
-        let mut recs = 0u32;
-        loop {
-            host_try(|e| {
-                sift_rs_rec_flush_next(ht, sh, buf, &mut st, &mut hash, &mut len, &mut has_rec, e)
-            })?;
-            if !has_rec {
-                break;
-            }
-            recs = recs.wrapping_add(1);
-            if (recs & 1023) == 0 {
-                host_try(|e| sift_host_check_interrupts(e))?;
-            }
-            let mut a = SiftCoreBArgs {
-                p0: put.cast_mut(),
-                p1: arg,
-                p2: (*buf).p.cast::<c_void>(),
-                u0: 2,
-                u1: hash,
-                u2: u64::from(len),
-                ..SiftCoreBArgs::default()
-            };
-            cb_core(CB_REC_CB, &mut a)?;
-        }
-        Ok(())
-    });
+    pg_run_void(|| unsafe { rec::flush(ht, sh, buf, put, arg) });
 }
 
 pub unsafe fn sift_rec_distinct_count(
@@ -643,71 +547,15 @@ pub unsafe fn sift_rec_distinct_count(
     count: u64,
 ) {
     // SAFETY: runs under `pg_rs_call`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_rec_distinct_count(m, slot, count, eb)
-        });
-    }
-}
-
-unsafe fn rec_shape_invoke(
-    kind: u64,
-    m: *mut CSiftRecMerge,
-    act: *mut CSiftRecMergeAction,
-    rec: *const u8,
-) -> Result<(), SiftError> {
-    let mut a = SiftCoreBArgs {
-        p0: m.cast::<c_void>(),
-        p1: act.cast::<c_void>(),
-        p2: rec.cast_mut().cast::<c_void>(),
-        u0: kind,
-        ..SiftCoreBArgs::default()
-    };
-    cb_core(CB_REC_CB, &mut a)
+    pg_run_void(|| unsafe { rec::set_distinct_count(&*m, slot, count) });
 }
 
 pub unsafe fn sift_rec_merge_state(m: *mut CSiftRecMerge, rec: *const u8) -> *mut CSiftAggSlot64 {
-    let mut slot = ptr::null_mut();
-    // SAFETY: runs under `pg_rs_call`.
-    pg_run_void(|| unsafe {
-        let mut act = MaybeUninit::<CSiftRecMergeAction>::zeroed();
-        host_try(|e| sift_rs_rec_merge_state_prep(m, rec, act.as_mut_ptr(), e))?;
-        let mut act = act.assume_init();
-        let sh = &*(*m).shape;
-        if act.action == 2 && !sh.init.is_null() {
-            rec_shape_invoke(3, m, &mut act, rec)?;
-        }
-        if (act.action == 2 || act.action == 3) && act.has_merge && !sh.merge.is_null() {
-            rec_shape_invoke(4, m, &mut act, rec)?;
-        }
-        slot = act.slot;
-        Ok(())
-    });
-    slot
+    crate::common::pg_run(ptr::null_mut(), || unsafe {
+        rec::merge_state(&mut *m, rec)
+    })
 }
 
 pub unsafe fn sift_rec_merge(m: *mut CSiftRecMerge, rec: *const u8) {
-    // SAFETY: runs under `pg_rs_call`.
-    pg_run_void(|| unsafe {
-        let mut act = MaybeUninit::<CSiftRecMergeAction>::zeroed();
-        host_try(|e| sift_rs_rec_merge_step(m, rec, act.as_mut_ptr(), e))?;
-        let mut act = act.assume_init();
-        let sh = &*(*m).shape;
-        if act.action == 1 {
-            rec_shape_invoke(5, m, &mut act, rec)?;
-        } else if act.action == 2 || act.action == 3 {
-            if act.action == 2 && !sh.init.is_null() {
-                rec_shape_invoke(3, m, &mut act, rec)?;
-            }
-            if act.has_merge && !sh.merge.is_null() {
-                rec_shape_invoke(4, m, &mut act, rec)?;
-            }
-        } else if act.action == 4 {
-            if !sh.init.is_null() {
-                rec_shape_invoke(3, m, &mut act, rec)?;
-            }
-            host_try(|e| sift_rs_rec_merge_distinct_finish(m, act.slot, rec, e))?;
-        }
-        Ok(())
-    });
+    pg_run_void(|| unsafe { rec::merge(m, rec) });
 }

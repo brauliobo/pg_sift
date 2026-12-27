@@ -1,5 +1,6 @@
 //! Live Rust C-ABI cutover for `src/agg/group/rows.c` (replay, tuplesort, hold, free).
 
+use crate::group::abi::CSiftAggGroup;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::SIFT_VEC_LEN;
@@ -118,35 +119,26 @@ unsafe fn slot_add(sl: &mut RowSlot, r: u16, inp: &RowInput, err: *mut SiftErrBu
                 } else {
                     ptr::copy_nonoverlapping(p, s.prefix.as_mut_ptr(), 4);
                     s.u = sl.bytes.len as u64;
-                    let st = sift_r3_sp_hbytes_put(
+                    crate::try_status!(sift_r3_sp_hbytes_put(
                         (&raw mut sl.bytes).cast(),
                         p.cast(),
                         len as usize,
                         err,
-                    );
-                    if st != SiftStatus::Ok {
-                        return st;
-                    }
+                    ));
                 }
             } else if t == (SVEC_DATUM as i32) {
                 let dst = sl.data.cast::<usize>().add(r as usize);
                 if sl.typbyval {
                     ptr::copy_nonoverlapping(p, dst.cast::<u8>(), core::mem::size_of::<usize>());
                 } else {
-                    let st = sift_r3_rw_hbytes_align((&raw mut sl.bytes).cast(), err);
-                    if st != SiftStatus::Ok {
-                        return st;
-                    }
+                    crate::try_status!(sift_r3_rw_hbytes_align((&raw mut sl.bytes).cast(), err));
                     *dst = sl.bytes.len;
-                    let st = sift_r3_sp_hbytes_put(
+                    crate::try_status!(sift_r3_sp_hbytes_put(
                         (&raw mut sl.bytes).cast(),
                         p.cast(),
                         len as usize,
                         err,
-                    );
-                    if st != SiftStatus::Ok {
-                        return st;
-                    }
+                    ));
                 }
             } else {
                 ptr::copy_nonoverlapping(p, sl.data.add((r as usize) * width), width);
@@ -195,14 +187,14 @@ unsafe fn slot_end(sl: &mut RowSlot, n: u16) {
     }
 }
 
-unsafe fn batch_run(g: *mut c_void, rs: *mut AggRows, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn batch_run(g: *mut CSiftAggGroup, rs: *mut AggRows, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: g and rs are valid.
     unsafe {
         if (*rs).n == 0 {
             return SiftStatus::Ok;
         }
-        let spec: *const c_void = rd(g, G_SPEC);
-        let nkeys: i32 = rd(spec, SPEC_NKEYS);
+        let spec = (*g).spec;
+        let nkeys = (*spec).nkeys;
         for i in 0..(*rs).nslots {
             let sl = &mut *(*rs).slot.add(i as usize);
             let v = if sl.tag != 0 {
@@ -217,17 +209,21 @@ unsafe fn batch_run(g: *mut c_void, rs: *mut AggRows, err: *mut SiftErrBuf) -> S
                 *(*rs).argvec.add((i - nkeys) as usize) = v;
             }
         }
-        let st = sift_r3_rw_update_set(g, (*rs).set, (*rs).n, (*rs).keyvec, (*rs).argvec, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(sift_r3_rw_update_set(
+            g.cast(),
+            (*rs).set,
+            (*rs).n,
+            (*rs).keyvec,
+            (*rs).argvec,
+            err
+        ));
         (*rs).n = 0;
         SiftStatus::Ok
     }
 }
 
 unsafe fn batch_add(
-    g: *mut c_void,
+    g: *mut CSiftAggGroup,
     rs: *mut AggRows,
     row: *const u8,
     len: u32,
@@ -244,7 +240,7 @@ unsafe fn batch_add(
             p = row_input(p, inp);
             same &= slot_is(&*(*rs).slot.add(i as usize), &inp.head);
         }
-        let budget: u64 = rd(g, G_BUDGET);
+        let budget = (*g).budget;
         let replay_cap = if budget == u64::MAX {
             256 * 1024
         } else {
@@ -255,10 +251,7 @@ unsafe fn batch_add(
                 || (*rs).batch_bytes + len as u64 > replay_cap
                 || !same)
         {
-            let st = batch_run(g, rs, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(batch_run(g, rs, err));
             (*rs).batch_bytes = 0;
         }
         if (*rs).n == 0 {
@@ -273,10 +266,12 @@ unsafe fn batch_add(
         for i in 0..(*rs).nslots {
             let inp = &*(*rs).input.add(i as usize);
             if inp.head.tag != 0 {
-                let st = slot_add(&mut *(*rs).slot.add(i as usize), (*rs).n, inp, err);
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(slot_add(
+                    &mut *(*rs).slot.add(i as usize),
+                    (*rs).n,
+                    inp,
+                    err
+                ));
             }
         }
         (*rs).n += 1;
@@ -293,78 +288,60 @@ unsafe fn rewind_and_walk_recs(
 ) -> SiftStatus {
     // SAFETY: caller guarantees `rs`, `f`, and `err` are valid.
     unsafe {
-        let st = sift_host_buffile_seek(f.cast(), 0, 0, 0, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(sift_host_buffile_seek(f.cast(), 0, 0, 0, err));
         loop {
             let (mut got, mut len) = (false, 0u32);
-            let st = sift_r3_rw_buffile_read_rec(
+            crate::try_status!(sift_r3_rw_buffile_read_rec(
                 f,
                 (&raw mut (*rs).in_buf).cast(),
                 &mut got,
                 &mut len,
                 err,
-            );
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            ));
             if !got {
                 break;
             }
-            let st = on_rec((*rs).in_buf.buf, len);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(on_rec((*rs).in_buf.buf, len));
         }
     }
     SiftStatus::Ok
 }
 
 unsafe fn file_replay(
-    g: *mut c_void,
+    g: *mut CSiftAggGroup,
     rs: *mut AggRows,
     f: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: g, rs, and f are valid.
     unsafe {
-        let st = rewind_and_walk_recs(rs, f, err, |buf, len| {
+        crate::try_status!(rewind_and_walk_recs(rs, f, err, |buf, len| {
             let st = batch_add(g, rs, buf, len, err);
             if st != SiftStatus::Ok {
                 return st;
             }
             sift_host_check_interrupts(err)
-        });
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let st = batch_run(g, rs, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        }));
+        crate::try_status!(batch_run(g, rs, err));
         (*rs).batch_bytes = 0;
         SiftStatus::Ok
     }
 }
 
 unsafe fn row_sort_begin(
-    g: *mut c_void,
+    g: *mut CSiftAggGroup,
     rs: *mut AggRows,
     f: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: g, rs, and f are valid.
     unsafe {
-        let work_kb = (rd::<u64>(g, G_BUDGET) / 1024).max(64) as c_int;
+        let work_kb = ((*g).budget / 1024).max(64) as c_int;
         let mut sort: *mut c_void = ptr::null_mut();
-        let st = sift_r3_rw_sort_begin((*rs).cx, work_kb, &mut sort, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(sift_r3_rw_sort_begin((*rs).cx, work_kb, &mut sort, err));
         (*rs).sort = sort;
         let mut ord: u64 = 0;
-        let st = rewind_and_walk_recs(rs, f, err, |buf, len| {
+        crate::try_status!(rewind_and_walk_recs(rs, f, err, |buf, len| {
             let mut hash: u64 = 0;
             ptr::copy_nonoverlapping(buf.add(ROW_HASH), (&raw mut hash).cast::<u8>(), 8);
             let header = [hash.to_be(), ord.to_be()];
@@ -400,23 +377,21 @@ unsafe fn row_sort_begin(
                 return st;
             }
             sift_host_check_interrupts(err)
-        });
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        }));
         sift_r3_rw_sort_perform((*rs).sort, err)
     }
 }
 
-unsafe fn row_sort_replay(g: *mut c_void, rs: *mut AggRows, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn row_sort_replay(
+    g: *mut CSiftAggGroup,
+    rs: *mut AggRows,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     // SAFETY: g and rs are valid.
     unsafe {
         let mut row = (*rs).next_sorted;
         if row.is_null() {
-            let st = sift_r3_rw_sort_get_bytea((*rs).sort, &mut row, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(sift_r3_rw_sort_get_bytea((*rs).sort, &mut row, err));
         }
         if row.is_null() {
             return SiftStatus::Ok;
@@ -426,18 +401,9 @@ unsafe fn row_sort_replay(g: *mut c_void, rs: *mut AggRows, err: *mut SiftErrBuf
         loop {
             let mut len: u32 = 0;
             ptr::copy_nonoverlapping(row.add(SORT_HEAD), (&raw mut len).cast::<u8>(), 4);
-            let st = batch_add(g, rs, row.add(SORT_HEAD), len, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
-            let st = sift_host_check_interrupts(err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
-            let st = sift_r3_rw_sort_get_bytea((*rs).sort, &mut row, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(batch_add(g, rs, row.add(SORT_HEAD), len, err));
+            crate::try_status!(sift_host_check_interrupts(err));
+            crate::try_status!(sift_r3_rw_sort_get_bytea((*rs).sort, &mut row, err));
             if row.is_null() {
                 break;
             }
@@ -448,10 +414,7 @@ unsafe fn row_sort_replay(g: *mut c_void, rs: *mut AggRows, err: *mut SiftErrBuf
             }
         }
         (*rs).next_sorted = row;
-        let st = batch_run(g, rs, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(batch_run(g, rs, err));
         (*rs).batch_bytes = 0;
         SiftStatus::Ok
     }
@@ -460,9 +423,10 @@ unsafe fn row_sort_replay(g: *mut c_void, rs: *mut AggRows, err: *mut SiftErrBuf
 /// # Safety
 /// `g` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn group_rows_sorting(g: *const c_void) -> bool {
+    let g = g.cast::<CSiftAggGroup>();
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
-        let rs: *const AggRows = rd(g, G_ROWS);
+        let rs: *const AggRows = (*g).rows.cast();
         !rs.is_null() && !(*rs).sort.is_null()
     }
 }
@@ -502,18 +466,12 @@ unsafe fn out_seal(rs: *mut AggRows, err: *mut SiftErrBuf) -> SiftStatus {
         for p in (0..(*rs).nparts as usize).rev() {
             if !(*rs).out[p].file.is_null() {
                 let mut file = (*rs).out[p];
-                let st = stage_flush(rs, p, err);
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(stage_flush(rs, p, err));
                 sift_host_free((*rs).stage[p].cast());
                 (*rs).stage[p] = ptr::null_mut();
                 file.level = (*rs).level + 1;
                 file.sort = file.level >= ROW_MAX_LEVEL || file.rows >= input_rows - input_rows / 4;
-                let st = pending_push(rs, file, err);
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(pending_push(rs, file, err));
                 (*rs).out[p] = RowFile::default();
             }
         }
@@ -527,23 +485,18 @@ pub unsafe extern "C" fn sift_rs_group_rows_drain(
     g: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let g = g.cast::<CSiftAggGroup>();
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
-        let rs: *mut AggRows = rd(g, G_ROWS);
-        if !rd::<bool>(g, G_SPILLED) || rs.is_null() {
+        let rs: *mut AggRows = (*g).rows.cast();
+        if !(*g).spilled || rs.is_null() {
             return SiftStatus::Ok;
         }
-        let st = out_seal(rs, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(out_seal(rs, err));
         while (*rs).npending > 0 {
             (*rs).npending -= 1;
             let f = (*(*rs).pending.add((*rs).npending as usize)).file;
-            let st = file_replay(g, rs, f, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(file_replay(g, rs, f, err));
             sift_host_buffile_close(f.cast());
         }
         SiftStatus::Ok
@@ -557,31 +510,26 @@ pub unsafe fn sift_rs_group_rows_replay(
     out_more: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let g = g.cast::<CSiftAggGroup>();
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
-        let rs: *mut AggRows = rd(g, G_ROWS);
+        let rs: *mut AggRows = (*g).rows.cast();
         if rs.is_null() {
             *out_more = false;
             return SiftStatus::Ok;
         }
-        let st = out_seal(rs, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(out_seal(rs, err));
         if !(*rs).sort.is_null() && (*rs).next_sorted.is_null() {
-            let st = sift_r3_rw_sort_end((*rs).sort, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(sift_r3_rw_sort_end((*rs).sort, err));
             (*rs).sort = ptr::null_mut();
         }
         if (*rs).sort.is_null() && (*rs).npending == 0 {
             *out_more = false;
             return SiftStatus::Ok;
         }
-        let old = crate::shared::externs::sift_cpg_mcxt_switch(rd::<*mut c_void>(g, G_CX).cast());
+        let old = crate::shared::externs::sift_cpg_mcxt_switch((*g).cx.cast());
         let st = (|| {
-            let st = sift_rs_group_reset_state(g, AGG_RESET_RECYCLE as i32, err);
+            let st = sift_rs_group_reset_state(g.cast(), AGG_RESET_RECYCLE as i32, err);
             if st != SiftStatus::Ok {
                 return st;
             }
@@ -607,7 +555,7 @@ pub unsafe fn sift_rs_group_rows_replay(
                     return st;
                 }
             }
-            sift_r3_rw_group_finish(g, err)
+            sift_r3_rw_group_finish(g.cast(), err)
         })();
         crate::shared::externs::sift_cpg_mcxt_switch(old);
         if st != SiftStatus::Ok {
@@ -639,31 +587,29 @@ pub unsafe extern "C" fn sift_rs_group_rows_hold(
     out_held: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let g = g.cast::<CSiftAggGroup>();
     // SAFETY: Caller supplies valid pointers.
     unsafe {
-        let rs: *mut AggRows = rd(g, G_ROWS);
+        let rs: *mut AggRows = (*g).rows.cast();
         if rs.is_null() {
             *out_held = false;
             return SiftStatus::Ok;
         }
         if (*rs).hold == 0 {
-            let may_raise = rd::<bool>(g, G_MAY_OVERFLOW) || rd::<bool>(g, G_MERGE_RAISES);
-            let need = (!rd::<*const c_void>(g, G_GEN).is_null() || may_raise) && rows_deferred(rs);
+            let may_raise = (*g).may_overflow || (*g).merge_raises;
+            let need = (!(*g).r#gen.is_null() || may_raise) && rows_deferred(rs);
             (*rs).hold = if need { 1 } else { -1 };
             if (*rs).hold > 0 {
                 let mut slot: *mut c_void = ptr::null_mut();
-                let st = sift_r3_rw_hold_groups(
-                    g,
+                crate::try_status!(sift_r3_rw_hold_groups(
+                    g.cast(),
                     (*rs).cx,
                     (&raw mut (*rs).held).cast(),
                     &mut slot,
                     values,
                     isnull,
                     err,
-                );
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                ));
                 (*rs).held_slot = slot;
             }
         }
@@ -681,9 +627,10 @@ pub unsafe extern "C" fn sift_rs_group_rows_held_next(
     out_got: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let g = g.cast::<CSiftAggGroup>();
     // SAFETY: Caller supplies valid pointers.
     unsafe {
-        let rs: *mut AggRows = rd(g, G_ROWS);
+        let rs: *mut AggRows = (*g).rows.cast();
         sift_r3_rw_held_next(
             (&raw mut (*rs).held).cast(),
             (*rs).held_slot,
@@ -701,9 +648,10 @@ pub unsafe extern "C" fn sift_rs_group_rows_free(
     g: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let g = g.cast::<CSiftAggGroup>();
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
-        let rs: *mut AggRows = rd(g, G_ROWS);
+        let rs: *mut AggRows = (*g).rows.cast();
         if rs.is_null() {
             return SiftStatus::Ok;
         }
@@ -716,17 +664,15 @@ pub unsafe extern "C" fn sift_rs_group_rows_free(
             sift_host_buffile_close((*(*rs).pending.add(i)).file.cast());
         }
         if !(*rs).sort.is_null() {
-            let st = sift_r3_rw_sort_end((*rs).sort, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(sift_r3_rw_sort_end((*rs).sort, err));
         }
-        let st =
-            sift_r3_rw_free_resources((*rs).held_slot, (&raw mut (*rs).held).cast(), (*rs).cx, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        wr::<*mut c_void>(g, G_ROWS, ptr::null_mut());
+        crate::try_status!(sift_r3_rw_free_resources(
+            (*rs).held_slot,
+            (&raw mut (*rs).held).cast(),
+            (*rs).cx,
+            err
+        ));
+        (*g).rows = ptr::null_mut();
         SiftStatus::Ok
     }
 }

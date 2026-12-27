@@ -307,20 +307,7 @@ pub unsafe fn sift_host_alloc_huge(
 }
 
 #[cfg(feature = "host-pg")]
-#[inline]
-pub unsafe fn sift_host_realloc_huge(
-    ptr: *mut c_void,
-    new_bytes: usize,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    unsafe { crate::abi::handles::sift_host_realloc_huge(ptr, new_bytes, err) }
-}
-
-#[cfg(feature = "host-pg")]
-#[inline]
-pub unsafe fn sift_host_mem_release_os(bytes: u64) {
-    crate::abi::handles::sift_host_mem_release_os(bytes);
-}
+pub use crate::abi::handles::sift_host_realloc_huge;
 
 #[cfg(not(feature = "host-pg"))]
 #[allow(unused_imports)]
@@ -354,18 +341,23 @@ pub unsafe fn host_alloc_huge(
     zero: bool,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let mut local_eb = SiftErrBuf::zeroed();
-    let eb_ptr = if err.is_null() { &mut local_eb } else { err };
-    // SAFETY: `sift_host_alloc_huge` wraps PG allocation in `SIFT_HOST_TRY`.
-    let p = unsafe { sift_host_alloc_huge(cx, bytes, align, zero, eb_ptr) };
-    if p.is_null() {
-        // SAFETY: `eb_ptr` is valid and written by `sift_host_alloc_huge` on failure.
-        let raw = unsafe { (*eb_ptr).status };
-        let st = SiftStatus::from_u32(raw);
-        Err(if st.is_ok() { SiftStatus::ErrOom } else { st })
-    } else {
-        Ok(p)
+    unsafe { allocate(cx, bytes, align, zero).map_err(|e| crate::guard::write_error(err, &e)) }
+}
+
+#[cfg(feature = "host-pg")]
+pub(crate) unsafe fn allocate(
+    cx: *mut HostMemCtx,
+    bytes: usize,
+    align: usize,
+    zero: bool,
+) -> Result<*mut c_void, sift_host::SiftError> {
+    use crate::abi::pg_leaves::{MemoryContextAllocAligned, c_try, mcxt_alloc_huge, mcxt_cur};
+    let target = if cx.is_null() { mcxt_cur() } else { cx };
+    if align <= 8 {
+        return mcxt_alloc_huge(target, bytes, zero);
     }
+    let flags = 1 | if zero { 4 } else { 0 };
+    unsafe { c_try(|| MemoryContextAllocAligned(target, bytes, align, flags)) }
 }
 
 /// Reallocates `ptr` to `new_bytes` with `MCXT_ALLOC_HUGE`.
@@ -379,18 +371,15 @@ pub unsafe fn host_realloc_huge(
     new_bytes: usize,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let mut local_eb = SiftErrBuf::zeroed();
-    let eb_ptr = if err.is_null() { &mut local_eb } else { err };
-    // SAFETY: `sift_host_realloc_huge` wraps PG `repalloc_huge` in `SIFT_HOST_TRY`.
-    let p = unsafe { sift_host_realloc_huge(ptr, new_bytes, eb_ptr) };
-    if p.is_null() {
-        // SAFETY: `eb_ptr` is valid and written on failure.
-        let raw = unsafe { (*eb_ptr).status };
-        let st = SiftStatus::from_u32(raw);
-        Err(if st.is_ok() { SiftStatus::ErrOom } else { st })
-    } else {
-        Ok(p)
-    }
+    unsafe { resize(ptr, new_bytes).map_err(|e| crate::guard::write_error(err, &e)) }
+}
+
+#[cfg(feature = "host-pg")]
+pub(crate) unsafe fn resize(
+    ptr: *mut c_void,
+    new_bytes: usize,
+) -> Result<*mut c_void, sift_host::SiftError> {
+    unsafe { crate::abi::pg_leaves::c_try(|| crate::abi::pg_sys::repalloc_huge(ptr, new_bytes)) }
 }
 
 #[inline]

@@ -12,9 +12,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::abi::agg::CAggAcc;
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
 use crate::c_host::{sift_host_free, sift_host_limit_get};
-use crate::common::{
-    agg_col_class, alloc_pg_bytes, realloc_pg_bytes, set_err, vec_int_at, vec_is_valid,
-};
+use crate::common::{agg_col_class, alloc_pg_bytes, realloc_pg_bytes, vec_int_at, vec_is_valid};
 use crate::shared::exec_abi_vec::CSiftVec;
 
 use crate::abi::spec::{CSiftAggCall, agg_col_same};
@@ -65,12 +63,10 @@ pub unsafe fn sift_r3_dt_note_group(
 }
 
 pub use crate::leaf::{
-    group_row_takes_c, sift_fused_spill_free, sift_fused_spill_stats, sift_r3_dt_fused_add_batch,
-    sift_r3_dt_fused_create, sift_r3_dt_fused_emit_mask_to_dist, sift_r3_dt_fused_finish_one,
-    sift_r3_dt_fused_flush_to_dist, sift_r3_dt_fused_spill_finish, sift_r3_dt_fused_spill_of,
-    sift_r3_dt_fused_spill_put_pfx, sift_r3_dt_gflat_emit, sift_r3_dt_row_to_dist,
-    sift_r3_dt_tiered_add_nan, sift_r3_dt_tiered_add_slow, sift_r3_dt_tiered_drain_slot,
-    sift_r3_dt_tiered_finalize, sift_r3_dt_tiered_try_inline, sift_r3_fmasks_rows,
+    group_row_takes_c, sift_fused_spill_free, sift_fused_spill_stats,
+    sift_r3_dt_fused_emit_mask_to_dist, sift_r3_dt_row_to_dist, sift_r3_dt_tiered_add_nan,
+    sift_r3_dt_tiered_add_slow, sift_r3_dt_tiered_drain_slot, sift_r3_dt_tiered_finalize,
+    sift_r3_dt_tiered_try_inline, sift_r3_fmasks_rows,
 };
 
 #[inline]
@@ -163,6 +159,13 @@ pub unsafe fn ensure_fused_arrays(
     set: *mut CAggSet,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    unsafe { crate::common::status(try_ensure_fused_arrays(g, set), err) }
+}
+
+pub(crate) unsafe fn try_ensure_fused_arrays(
+    g: *mut CSiftAggGroup,
+    set: *mut CAggSet,
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: allocates `dstate.{fused,fused_spill,fused_moved}` in `g->cx`.
     unsafe {
         let ds = &mut (*set).dstate;
@@ -170,18 +173,16 @@ pub unsafe fn ensure_fused_arrays(
         if ds.fused.is_null() && nfused > 0 {
             let cx = (*g).cx;
             let n = nfused as usize;
-            let p1 = alloc_pg_bytes(cx, n * size_of::<*mut c_void>(), 8, true, err);
-            let p2 = alloc_pg_bytes(cx, n * size_of::<*mut c_void>(), 8, true, err);
-            let p3 = alloc_pg_bytes(cx, n * size_of::<bool>(), 1, true, err);
-            if p1.is_null() || p2.is_null() || p3.is_null() {
-                return SiftStatus::ErrOom;
-            }
+            let p1 = crate::abi::vec::allocate(cx, n * size_of::<*mut c_void>(), 8, true)?;
+            let p2 = crate::abi::vec::allocate(cx, n * size_of::<*mut c_void>(), 8, true)?;
+            let p3 = crate::abi::vec::allocate(cx, n * size_of::<bool>(), 1, true)?;
+
             ds.fused = p1.cast();
             ds.fused_spill = p2.cast();
             ds.fused_moved = p3.cast();
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
 
 #[inline]
@@ -370,10 +371,7 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
 ) -> SiftStatus {
     // SAFETY: inserts batch rows into Tier 0/1/2 distinct state, flushing to dist on overflow.
     unsafe {
-        let st = ensure_tiered_arrays(g, set, err);
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(ensure_tiered_arrays(g, set, err));
         let a = (*(*g).spec).agg.add(j as usize);
         let v = &**argvec.add(j as usize);
         let slot = *(*g).dslot.add(j as usize) as u32;
@@ -422,7 +420,7 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
                 continue;
             }
             let mut added = false;
-            let st = sift_r3_dt_tiered_add_slow(
+            crate::try_status!(sift_r3_dt_tiered_add_slow(
                 cx,
                 avail,
                 tiered_arr.add(slot as usize),
@@ -432,15 +430,9 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
                 val,
                 &mut added,
                 err,
-            );
-            if !st.is_ok() {
-                return st;
-            }
+            ));
             if !added {
-                let st = sift_r3_dt_tiered_drain_slot(g, set, slot, err);
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(sift_r3_dt_tiered_drain_slot(g, set, slot, err));
                 *(*set).dstate.tier.add(slot as usize) = DIST_TIER_MOVED;
                 return fallback_rows_to_dist(
                     g, set, j, a, v, argvec, sel, slots, k, n as usize, err,
@@ -471,35 +463,32 @@ unsafe fn fallback_rows_to_dist(
             let r = *sel.add(k);
             if !row_takes_value(g, set, a, v, k, j as usize) {
                 if crate::group::dist_ops::group_dist_groups_in_pairs(g, set) {
-                    let st = sift_r3_dt_note_group(g, set, *slots.add(k), err);
-                    if !st.is_ok() {
-                        return st;
-                    }
+                    crate::try_status!(sift_r3_dt_note_group(g, set, *slots.add(k), err));
                 }
                 continue;
             }
-            let st = sift_r3_dt_row_to_dist(g, set, j, argvec, r, *slots.add(k), err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(sift_r3_dt_row_to_dist(
+                g,
+                set,
+                j,
+                argvec,
+                r,
+                *slots.add(k),
+                err
+            ));
         }
     }
     SiftStatus::Ok
 }
 
-/// Rust entrypoint for `group_dist_flush_set`.
-///
-/// # Safety
-/// `g`, `set`, `err` must be valid pointers.
-pub unsafe fn sift_rs_group_dist_flush_set(
+pub(crate) unsafe fn group_dist_flush_set(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: flushes tiered and fused stores into exact/parallel distinct sinks.
     unsafe {
         if (*g).dist_done {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let aggs = (*(*g).spec).agg;
         let nd = (*g).ndist;
@@ -511,10 +500,7 @@ pub unsafe fn sift_rs_group_dist_flush_set(
         for k in 0..(nd as usize) {
             let a = &*aggs.add(*dagg.add(k) as usize);
             if *dfused.add(k) < 0 && call_fusable(a) {
-                let st = sift_r3_dt_tiered_drain_slot(g, set, k as u32, err);
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::leaf::dist_tiered::dt_tiered_drain_slot(g, set, k as u32)?;
             }
             if has_put && !tier.is_null() {
                 *tier.add(k) = DIST_TIER_IDLE;
@@ -526,10 +512,7 @@ pub unsafe fn sift_rs_group_dist_flush_set(
         if !fused.is_null() {
             for f in 0..nfused {
                 if !(*fused.add(f as usize)).is_null() {
-                    let st = sift_r3_dt_fused_flush_to_dist(g, set, f, err);
-                    if !st.is_ok() {
-                        return st;
-                    }
+                    crate::leaf::dist_tiered::dt_fused_flush_to_dist(g, set, f)?;
                 }
                 if has_put && !fused_moved_arr.is_null() {
                     *fused_moved_arr.add(f as usize) = false;
@@ -537,7 +520,7 @@ pub unsafe fn sift_rs_group_dist_flush_set(
             }
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
 
 /// Rust entrypoint for `group_dist_gflat_emit`.
@@ -551,23 +534,29 @@ pub unsafe fn sift_rs_group_dist_gflat_emit(
     by_gid_io: *mut *mut *const CSiftAggSlot64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    unsafe { crate::common::status(group_dist_gflat_emit(g, set, k, by_gid_io), err) }
+}
+
+pub(crate) unsafe fn group_dist_gflat_emit(
+    g: *mut CSiftAggGroup,
+    set: *mut CAggSet,
+    k: i32,
+    by_gid_io: *mut *mut *const CSiftAggSlot64,
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: drains `gflat[k]` counts into group accumulators.
     unsafe {
         let gflat = (*set).dstate.gflat;
         if gflat.is_null() || (*gflat.add(k as usize)).is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let gf = *gflat.add(k as usize);
         let avail = avail_dist_budget(g, sift_du64g_bytes(gf));
-        let st = sift_r3_dt_gflat_emit(g, set, k, by_gid_io, avail, err);
-        if !st.is_ok() {
-            return st;
-        }
+        crate::leaf::dist_tiered::dt_gflat_emit(g, set, k, by_gid_io, avail)?;
         group_dist_note_peak(g.cast());
         sift_du64g_free(gf);
         *gflat.add(k as usize) = ptr::null_mut();
     }
-    SiftStatus::Ok
+    Ok(())
 }
 
 /// Rust entrypoint for `group_dist_tiered_finish`.
@@ -579,10 +568,17 @@ pub unsafe fn sift_rs_group_dist_tiered_finish(
     set: *mut CAggSet,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    unsafe { crate::common::status(group_dist_tiered_finish(g, set), err) }
+}
+
+pub(crate) unsafe fn group_dist_tiered_finish(
+    g: *mut CSiftAggGroup,
+    set: *mut CAggSet,
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: finalizes inline tiered states, gflat sets, fused tables, and fused spills.
     unsafe {
         if (*g).dist_put.is_some() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let aggs = (*(*g).spec).agg;
         let nd = (*g).ndist;
@@ -597,7 +593,7 @@ pub unsafe fn sift_rs_group_dist_tiered_finish(
         let ht: *const CSiftSaltedHT = &raw const (*set).ht;
         let mut by_gid: *mut *const CSiftAggSlot64 = ptr::null_mut();
 
-        let mut fail = SiftStatus::Ok;
+        let mut fail = Ok(());
         'done: {
             for k in 0..(nd as usize) {
                 let j = *dagg.add(k) as usize;
@@ -605,12 +601,9 @@ pub unsafe fn sift_rs_group_dist_tiered_finish(
                     continue;
                 }
                 if phase != DIST_PHASE_FAST && !tier.is_null() && *tier.add(k) == DIST_TIER_ACTIVE {
-                    set_err(
-                        err,
-                        SiftStatus::ErrInvariant,
-                        "count distinct: a spilled set holds pairs by group number",
-                    );
-                    fail = SiftStatus::ErrInvariant;
+                    fail = Err(sift_host::SiftError::Invariant {
+                        msg: "count distinct: a spilled set holds pairs by group number".into(),
+                    });
                     break 'done;
                 }
                 if !tier.is_null() && *tier.add(k) == DIST_TIER_ACTIVE {
@@ -626,7 +619,7 @@ pub unsafe fn sift_rs_group_dist_tiered_finish(
                     }
                 }
                 if !gflat.is_null() {
-                    let st = sift_rs_group_dist_gflat_emit(g, set, k as i32, &mut by_gid, err);
+                    let st = group_dist_gflat_emit(g, set, k as i32, &mut by_gid);
                     if !st.is_ok() {
                         fail = st;
                         break 'done;
@@ -647,16 +640,19 @@ pub unsafe fn sift_rs_group_dist_tiered_finish(
                         continue;
                     }
                     if fused_moved(set, f) {
-                        set_err(
-                            err,
-                            SiftStatus::ErrInvariant,
-                            "count distinct: a fused set whose pairs moved holds pairs",
-                        );
-                        fail = SiftStatus::ErrInvariant;
+                        fail = Err(sift_host::SiftError::Invariant {
+                            msg: "count distinct: a fused set whose pairs moved holds pairs".into(),
+                        });
                         break 'done;
                     }
                     let avail = avail_dist_budget(g, sift_fused_bytes(fd.cast()));
-                    let st = sift_r3_dt_fused_finish_one(g, set, f, &mut by_gid, avail, err);
+                    let st = crate::leaf::dist_tiered::dt_fused_finish_one(
+                        g,
+                        set,
+                        f,
+                        &mut by_gid,
+                        avail,
+                    );
                     if !st.is_ok() {
                         fail = st;
                         break 'done;
@@ -674,7 +670,7 @@ pub unsafe fn sift_rs_group_dist_tiered_finish(
                         continue;
                     }
                     let avail = avail_dist_budget(g, 0);
-                    let st = sift_r3_dt_fused_spill_finish(g, set, f, fs, avail, err);
+                    let st = crate::leaf::dist_tiered::dt_fused_spill_finish(g, set, f, fs, avail);
                     if !st.is_ok() {
                         fail = st;
                         break 'done;

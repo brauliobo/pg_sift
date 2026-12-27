@@ -27,7 +27,6 @@ unsafe extern "C" {
 }
 // ---- Order / BlockSort / RankSort opcodes ----
 
-const ORD_CTX_MEM: u32 = 2;
 const ORD_BUFFILE_TELL: u32 = 4;
 const ORD_BUFFILE_CREATE: u32 = 5;
 const ORD_PHASE_VISIT: u32 = 6;
@@ -79,8 +78,7 @@ pub unsafe fn mcxt_pfree(ptr: *mut c_void) {
 #[inline]
 pub unsafe fn mcxt_reset(cx: *mut c_void) {
     if !cx.is_null() {
-        let mut io = CTgvIo::default();
-        io.p[0] = cx;
+        let mut io = CTgvIo::default().pointers(&[cx]);
         let _ = unsafe { sift_tgv_order_op(25, &mut io, ptr::null_mut()) };
     }
 }
@@ -88,20 +86,14 @@ pub unsafe fn mcxt_reset(cx: *mut c_void) {
 #[inline]
 pub unsafe fn mcxt_delete(cx: *mut c_void) {
     if !cx.is_null() {
-        let mut io = CTgvIo::default();
-        io.p[0] = cx;
+        let mut io = CTgvIo::default().pointers(&[cx]);
         let _ = unsafe { sift_tgv_order_op(26, &mut io, ptr::null_mut()) };
     }
 }
 
 #[inline]
 pub unsafe fn ord_ctx_mem(cx: *mut c_void, recurse: bool) -> u64 {
-    let mut io = CTgvIo::default();
-    io.p[0] = cx;
-    io.b[0] = recurse;
-    // SAFETY: `ORD_CTX_MEM` does not throw and writes allocated bytes into `io.u[0]`.
-    let _ = unsafe { sift_tgv_order_op(ORD_CTX_MEM, &mut io, ptr::null_mut()) };
-    io.u[0]
+    unsafe { crate::pg::externs::MemoryContextMemAllocated(cx.cast(), recurse) as u64 }
 }
 
 #[inline]
@@ -109,19 +101,20 @@ pub unsafe fn ord_work_mem_bytes() -> usize {
     let mut io = CTgvIo::default();
     // SAFETY: `ORD_WORK_MEM_BYTES` reads PG `work_mem`.
     let _ = unsafe { sift_tgv_order_op(ORD_WORK_MEM_BYTES, &mut io, ptr::null_mut()) };
-    io.u[0] as usize
+    let [work_mem_bytes, ..] = io.u;
+    work_mem_bytes as usize
 }
 
 #[inline]
 pub unsafe fn ord_buffile_tell(f: *mut HostBufFile, fileno: *mut c_int, offset: *mut i64) {
-    let mut io = CTgvIo::default();
-    io.p[0] = f.cast::<c_void>();
+    let mut io = CTgvIo::default().pointers(&[f.cast::<c_void>()]);
     // SAFETY: `ORD_BUFFILE_TELL` calls `BufFileTell`.
     let _ = unsafe { sift_tgv_order_op(ORD_BUFFILE_TELL, &mut io, ptr::null_mut()) };
     // SAFETY: output pointers are writable.
     unsafe {
-        *fileno = io.i[0] as c_int;
-        *offset = io.i[1];
+        let [file_number, position, ..] = io.i;
+        *fileno = file_number as c_int;
+        *offset = position;
     }
 }
 
@@ -131,21 +124,22 @@ pub unsafe fn ord_buffile_create(
     out: *mut *mut HostBufFile,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut io = CTgvIo::default();
-    io.p[0] = cx;
+    let mut io = CTgvIo::default().pointers(&[cx]);
     // SAFETY: `ORD_BUFFILE_CREATE` runs under `SIFT_HOST_TRY`.
     let st = unsafe { sift_tgv_order_op(ORD_BUFFILE_CREATE, &mut io, err) };
     if st == SiftStatus::Ok {
         // SAFETY: `out` is writable.
-        unsafe { *out = io.p[1].cast::<HostBufFile>() };
+        unsafe {
+            let [_, file, ..] = io.p;
+            *out = file.cast::<HostBufFile>()
+        };
     }
     st
 }
 
 #[inline]
 pub unsafe fn ord_phase_visit(which: u32) {
-    let mut io = CTgvIo::default();
-    io.u[0] = u64::from(which);
+    let mut io = CTgvIo::default().unsigned(&[u64::from(which)]);
     // SAFETY: `ORD_PHASE_VISIT` invokes `sift_phase_visit`.
     let _ = unsafe { sift_tgv_order_op(ORD_PHASE_VISIT, &mut io, ptr::null_mut()) };
 }

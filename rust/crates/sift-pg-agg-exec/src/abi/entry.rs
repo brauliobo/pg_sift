@@ -20,8 +20,8 @@ use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::group::cells::{sift_rs_cells_dist_update, sift_rs_cells_update};
 use crate::group::dist::sift_rs_group_dist_init;
 use crate::group::fast::{
-    CSiftWideBatch, sift_rs_str_batch_upsert, sift_rs_wide_batch_build, sift_rs_wide_batch_init,
-    sift_rs_wide_batch_upsert, sift_rs_wide_dict_upsert,
+    CSiftWideBatch, str_batch_upsert, wide_batch_build, wide_batch_init, wide_batch_upsert,
+    wide_dict_upsert,
 };
 use crate::group::rec::{CSiftAggAccIn, CSiftAggStrIn};
 use crate::group::topk::{
@@ -29,8 +29,8 @@ use crate::group::topk::{
     sift_rs_gtopk_put,
 };
 use crate::leaf::grp_compact::{
-    sift_rs_group_compact_any, sift_rs_group_compact_batch_run, sift_rs_group_compact_next,
-    sift_rs_group_gid_fold_slice_run, sift_rs_group_sets_settle,
+    group_sets_settle_rs, sift_rs_group_compact_any, sift_rs_group_compact_batch_run,
+    sift_rs_group_compact_next, sift_rs_group_gid_fold_slice_run,
 };
 use crate::leaf::grp_rec_out::{
     sift_rs_group_agg_datum, sift_rs_group_bulk_any, sift_rs_group_bulk_next,
@@ -52,13 +52,10 @@ use crate::topn::topk_run::{
     sift_rs_topk_run_offer_groups,
 };
 use crate::two::fold::{
-    TwoFold, sift_rs_two_fold_arm, sift_rs_two_fold_cell, sift_rs_two_fold_finish,
-    sift_rs_two_fold_outer_spec, sift_rs_two_run_raw,
+    TwoFold, sift_rs_two_fold_finish, sift_rs_two_fold_outer_spec, sift_rs_two_run_raw,
 };
-use crate::two::hash::{
-    CTwoHash, sift_rs_two_hash_new, sift_rs_two_hash_next, sift_rs_two_hash_probe,
-};
-use crate::two::hash_spill::sift_rs_two_hash_put_cell;
+use crate::two::hash::{CTwoHash, sift_rs_two_hash_next, sift_rs_two_hash_probe};
+
 use crate::win::stream_abi::{CSiftWindowExec, CSiftWindowSpec, WinEmitFn, WinNextFn, WinSkipFn};
 use crate::win::stream_step::{sift_rs_window_create, sift_rs_window_step};
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -306,23 +303,22 @@ pub unsafe extern "C" fn sift_gtopk_new(
     items: *const CSiftAggTopKItem,
     ties: bool,
 ) -> *mut CSiftGTopK {
-    let mut out = ptr::null_mut();
+    // SAFETY: The caller supplies live Top-K state and matching tuple storage.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_gtopk_new(cx, k, td, nitems, items, ties, &raw mut out, eb)
-        });
+        crate::abi::pg_leaves::pwt_pg_entry(|| sift_rs_gtopk_new(cx, k, td, nitems, items, ties))
     }
-    out
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gtopk_put(t: *mut CSiftGTopK, v: *const u64, n: *const bool) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_gtopk_put(t, v, n, eb)) };
+    // SAFETY: The caller supplies live Top-K state and matching tuple storage.
+    unsafe { crate::abi::pg_leaves::pwt_pg_entry(|| sift_rs_gtopk_put(t, v, n)) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gtopk_finish(t: *mut CSiftGTopK) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_gtopk_finish(t, eb)) };
+    // SAFETY: The caller supplies live Top-K state and matching tuple storage.
+    unsafe { crate::abi::pg_leaves::pwt_pg_entry(|| sift_rs_gtopk_finish(t)) }
 }
 
 #[unsafe(no_mangle)]
@@ -331,13 +327,17 @@ pub unsafe extern "C" fn sift_gtopk_next(
     v: *mut *const u64,
     n: *mut *const bool,
 ) -> bool {
-    let mut got = false;
+    // SAFETY: The caller supplies live Top-K state and matching tuple storage.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_gtopk_next(t, v, n, &raw mut got, eb)
-        });
+        crate::abi::pg_leaves::pwt_pg_entry(|| {
+            let Some((values, nulls)) = sift_rs_gtopk_next(t)? else {
+                return Ok(false);
+            };
+            *v = values;
+            *n = nulls;
+            Ok(true)
+        })
     }
-    got
 }
 
 #[unsafe(no_mangle)]
@@ -346,13 +346,8 @@ pub unsafe extern "C" fn sift_agg_topk_run_new(
     sp: *const CSiftAggSpec,
     td: *mut c_void,
 ) -> *mut CSiftAggTopKRun {
-    let mut out = ptr::null_mut();
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_topk_run_new(cx, sp, td, &raw mut out, eb)
-        });
-    }
-    out
+    // SAFETY: The caller supplies live Top-K state and matching tuple storage.
+    unsafe { crate::abi::pg_leaves::pwt_pg_entry(|| sift_rs_topk_run_new(cx, sp, td)) }
 }
 
 #[unsafe(no_mangle)]
@@ -361,13 +356,8 @@ pub unsafe extern "C" fn sift_agg_topk_run_next(
     v: *mut u64,
     n: *mut bool,
 ) -> bool {
-    let mut got = false;
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_topk_run_next(r, v, n, &raw mut got, eb)
-        });
-    }
-    got
+    // SAFETY: The caller supplies live Top-K state and matching tuple storage.
+    unsafe { crate::abi::pg_leaves::pwt_pg_entry(|| sift_rs_topk_run_next(r, v, n)) }
 }
 
 #[unsafe(no_mangle)]
@@ -379,13 +369,10 @@ pub unsafe extern "C" fn sift_agg_topk_run_groups(
     sl: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            let st = sift_rs_topk_run_offer_groups(r, g, q, ec, sl, eb);
-            if !st.is_ok() {
-                return st;
-            }
-            sift_rs_topk_run_finish(r, eb)
-        });
+        crate::abi::pg_leaves::pwt_pg_entry(|| {
+            sift_rs_topk_run_offer_groups(r, g, q, ec, sl)?;
+            sift_rs_topk_run_finish(r)
+        })
     }
 }
 
@@ -467,22 +454,6 @@ pub unsafe fn sift_agg_rows_skip(r: *mut CSiftAggRows, n: i64) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_agg_rows_skip(r, n, eb)) };
 }
 
-pub unsafe fn sift_two_hash_new(
-    dim: *mut c_void,
-    ps: *mut c_void,
-    ec: *mut c_void,
-    cx: *mut HostMemCtx,
-    allow_spill: bool,
-) -> *mut CTwoHash {
-    let mut out = ptr::null_mut();
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_two_hash_new(dim, ps, ec, cx, allow_spill, &raw mut out, eb)
-        });
-    }
-    out
-}
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_hash_probe(h: *mut CTwoHash, cell: *mut c_void) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_two_hash_probe(h, cell, eb)) };
@@ -497,26 +468,6 @@ pub unsafe extern "C" fn sift_two_hash_next(h: *mut CTwoHash) -> *mut c_void {
         });
     }
     out
-}
-
-pub unsafe fn sift_two_hash_put_cell(h: *mut CTwoHash, cell: *mut c_void) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_rs_two_hash_put_cell(h, cell, eb));
-    }
-}
-
-pub unsafe fn sift_two_fold_cell(f: *mut TwoFold, cell: *mut c_void, spine: *mut c_void) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_two_fold_cell(f, cell, spine, eb)
-        });
-    }
-}
-
-pub unsafe fn sift_two_fold_arm(f: *mut TwoFold, arm: *mut c_void, hash: *mut c_void) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_rs_two_fold_arm(f, arm, hash, eb));
-    }
 }
 
 pub unsafe fn sift_two_fold_finish(f: *mut TwoFold) -> *mut c_void {
@@ -644,9 +595,7 @@ pub unsafe extern "C" fn sift_agg_tid_mask(
 
 pub unsafe fn sift_wide_batch_init(wb: *mut CSiftWideBatch, cx: *mut HostMemCtx, rows: u16) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_wide_batch_init(wb, cx, rows, eb)
-        });
+        crate::common::pg_run_void(|| wide_batch_init(wb, cx, rows));
     }
 }
 
@@ -659,9 +608,7 @@ pub unsafe fn sift_wide_batch_build(
     n: u16,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_wide_batch_build(wb, ki, nk, kv, sl, n, eb)
-        });
+        crate::common::pg_run_void(|| wide_batch_build(wb, ki, nk, kv, sl, n));
     }
 }
 
@@ -672,9 +619,7 @@ pub unsafe fn sift_wide_batch_upsert(
     sl: *mut *mut CSiftAggSlot64,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_wide_batch_upsert(ht, wb, n, sl, eb)
-        });
+        crate::common::pg_run_void(|| wide_batch_upsert(ht, wb, n, sl));
     }
 }
 
@@ -692,8 +637,8 @@ pub unsafe fn sift_wide_dict_upsert(
 ) -> bool {
     let mut handled = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_wide_dict_upsert(wb, cx, ht, ki, nk, kv, sl, n, h, s, &raw mut handled, eb)
+        crate::common::pg_run_void(|| {
+            wide_dict_upsert(wb, cx, ht, ki, nk, kv, sl, n, h, s, &raw mut handled)
         });
     }
     handled
@@ -708,14 +653,12 @@ pub unsafe fn sift_str_batch_upsert(
     s: *mut *mut CSiftAggSlot64,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_str_batch_upsert(ht, kv, sl, n, h, s, eb)
-        });
+        crate::common::pg_run_void(|| str_batch_upsert(ht, kv, sl, n, h, s));
     }
 }
 
 pub unsafe fn group_sets_settle(g: *mut CSiftAggGroup) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_group_sets_settle(g, eb)) };
+    unsafe { crate::common::pg_run_void(|| group_sets_settle_rs(g)) };
 }
 
 pub unsafe fn group_compact_batch(

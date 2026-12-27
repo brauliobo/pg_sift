@@ -1,19 +1,19 @@
 //! `SiftCoreBArgs` leaf dispatch shared by the execution leaves (`agg_exec_pg_core_b.c`).
 
 use core::ffi::c_void;
-use core::ptr;
+
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::guard::host_try;
-use crate::pipe::{callbacks, direct};
+use crate::pipe::callbacks;
 #[cfg(feature = "host-pg")]
 use crate::scan::direct as scan_direct;
 
 /// Uniform C-ABI argument/result block exchanged with `SIFT_HOST_TRY` PG leaf
 /// dispatchers in `src/host_pg/agg_exec_pg_core_b.c`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Default, Copy, Clone, Debug)]
 pub struct SiftCoreBArgs {
     pub p0: *mut c_void,
     pub p1: *mut c_void,
@@ -29,28 +29,6 @@ pub struct SiftCoreBArgs {
     pub d1: f64,
     pub b0: bool,
     pub b1: bool,
-}
-
-impl Default for SiftCoreBArgs {
-    #[inline]
-    fn default() -> Self {
-        Self {
-            p0: ptr::null_mut(),
-            p1: ptr::null_mut(),
-            p2: ptr::null_mut(),
-            p3: ptr::null_mut(),
-            p4: ptr::null_mut(),
-            i0: 0,
-            i1: 0,
-            u0: 0,
-            u1: 0,
-            u2: 0,
-            d0: 0.0,
-            d1: 0.0,
-            b0: false,
-            b1: false,
-        }
-    }
 }
 
 unsafe extern "C" {
@@ -73,8 +51,6 @@ pub const CB_INVOKE_DICTSEEN_EMIT: u32 = 5;
 pub const CB_TOURN_OPS_CALL: u32 = 6;
 pub const CB_TOURN_PROGRESS: u32 = 7;
 pub const CB_COLL_INFO: u32 = 8;
-pub const CB_GSPILL_PUT: u32 = 9;
-pub const CB_REC_CB: u32 = 10;
 pub const CB_DETOAST_VARLENA: u32 = 11;
 pub const CB_NUMERIC_OP: u32 = 12;
 pub const CB_VEXPR_RAISE_SPECIAL: u32 = 13;
@@ -117,16 +93,6 @@ pub fn cb_explain(op: u32, a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
         return res;
     }
     cb_call(sift_cb_explain_op, op, a)
-}
-
-#[inline]
-pub fn cb_pipe(op: u32, a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    if let Some(res) = direct::try_cb_pipe(op, a) {
-        return res;
-    }
-    Err(SiftError::Invariant {
-        msg: format!("unknown cb_pipe op {op}"),
-    })
 }
 
 #[inline]

@@ -206,10 +206,9 @@ unsafe fn hash_offer(
 ) -> SiftStatus {
     let mut hash = 0u32;
     // SAFETY: computes hash of `slot` in `row_cx`.
-    let st = unsafe { sift_r3_first_row_hash(f.pg_state, &f.k, slot, p.level, &mut hash, err) };
-    if !st.is_ok() {
-        return st;
-    }
+    crate::try_status!(unsafe {
+        sift_r3_first_row_hash(f.pg_state, &f.k, slot, p.level, &mut hash, err)
+    });
     let mut found_idx: Option<usize> = None;
     if p.cap > 0 {
         let mask = p.cap - 1;
@@ -223,12 +222,9 @@ unsafe fn hash_offer(
             if e.hash == hash {
                 let mut same = false;
                 // SAFETY: compares `slot` against `e.tup`.
-                let st = unsafe {
+                crate::try_status!(unsafe {
                     sift_r3_first_same_group_held(f.pg_state, &f.k, slot, e.tup, &mut same, err)
-                };
-                if !st.is_ok() {
-                    return st;
-                }
+                });
                 if same {
                     found_idx = Some(i as usize);
                     break;
@@ -247,10 +243,7 @@ unsafe fn hash_offer(
         }
         let mut new_tup = ptr::null_mut();
         // SAFETY: copies minimal tuple into `p.cx`.
-        let st = unsafe { sift_r3_first_copy_min_tup(p.cx, slot, &mut new_tup, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(unsafe { sift_r3_first_copy_min_tup(p.cx, slot, &mut new_tup, err) });
         // SAFETY: replaces winner tuple and frees old tuple.
         unsafe {
             let e = &mut *p.tab.add(idx);
@@ -276,17 +269,11 @@ unsafe fn hash_offer(
     }
     if p.cap == 0 || (u64::from(p.n) + 1) * 10 > u64::from(p.cap) * 7 {
         // SAFETY: grows hash table.
-        let st = unsafe { tab_grow(p, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(unsafe { tab_grow(p, err) });
     }
     let mut tup = ptr::null_mut();
     // SAFETY: copies minimal tuple into `p.cx`.
-    let st = unsafe { sift_r3_first_copy_min_tup(p.cx, slot, &mut tup, err) };
-    if !st.is_ok() {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_r3_first_copy_min_tup(p.cx, slot, &mut tup, err) });
     // SAFETY: inserts entry into `p.tab`.
     unsafe { tab_insert(p.tab, p.cap, FirstEntry { hash, tup }) };
     p.n += 1;
@@ -375,10 +362,13 @@ pub unsafe fn sift_rs_agg_first_new(
         f.desc = tupdesc;
         f.k = *keys;
         f.budget = budget;
-        let st = sift_r3_first_init_pg(cx, tupdesc, keys, &mut f.pg_state, err);
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(sift_r3_first_init_pg(
+            cx,
+            tupdesc,
+            keys,
+            &mut f.pg_state,
+            err
+        ));
         *out = f_ptr;
     }
     SiftStatus::Ok
@@ -398,10 +388,7 @@ pub unsafe fn sift_rs_agg_first_offer(
         let f = &mut *f_ptr;
         if f.cur.is_null() {
             let mut p = ptr::null_mut();
-            let st = pass_new(f, 0, &mut p, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(pass_new(f, 0, &mut p, err));
             f.cur = p;
         }
         f.st.rows += 1;
@@ -430,10 +417,7 @@ pub unsafe fn sift_rs_agg_first_next(
                 return SiftStatus::Ok;
             }
             let cur = f.cur;
-            let st = pass_park_partitions(f, &mut *cur, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(pass_park_partitions(f, &mut *cur, err));
         }
         while !f.cur.is_null() {
             let cur_ptr = f.cur;

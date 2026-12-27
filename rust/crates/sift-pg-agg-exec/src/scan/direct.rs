@@ -422,11 +422,10 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
             let info = css_info(a.p0);
             let desc = slot_desc(u64_p(info[1]));
             if sp.nparts == 0 && sp.ext.is_null() && sp.text_indexoid == 0 {
-                let mut ca = crate::shared::plan_node::CoreAArgs::default();
-                ca.p[0] = a.p0;
-                crate::host::ca_op(35, &mut ca)?;
-                let has_qual = !ca.p[6].is_null();
-                let plan_rows = crate::abi::pg_leaves::node_fields(15, ca.p[1])
+                let [_, plan, _, _, _, _, qual, ..] =
+                    crate::host::ca_call(35, 0, 0, a.p0, core::ptr::null_mut())?.p;
+                let has_qual = !qual.is_null();
+                let plan_rows = crate::abi::pg_leaves::node_fields(15, plan)
                     .map_or(0.0, |r| f64::from_bits(r[5]));
                 let s0 = &*st.sources;
                 st.group = c_try(|| {

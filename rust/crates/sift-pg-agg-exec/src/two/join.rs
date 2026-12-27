@@ -5,67 +5,10 @@ use core::ffi::{c_char, c_int, c_void};
 use core::slice;
 
 use sift_agg_two::cohort::{
-    ExplainRouteKey, build_pair_elem_map, dedup_explain_routes, format_two_io_memory,
-    pair_elem_mask_equal, partition_arm_cohorts,
+    build_pair_elem_map, format_two_io_memory, pair_elem_mask_equal, partition_arm_cohorts,
 };
 
 use crate::common::opt_slice;
-
-/// C-ABI route key passed by `sift_two_explain_routes`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CExplainRouteKey {
-    pub eff_oid: u32,
-    pub ord: u32,
-    pub once: bool,
-    pub has_router: bool,
-    pub kept: u64,
-    pub total: u64,
-}
-
-impl From<CExplainRouteKey> for ExplainRouteKey {
-    #[inline]
-    fn from(k: CExplainRouteKey) -> Self {
-        Self {
-            eff_oid: k.eff_oid,
-            ord: k.ord,
-            once: k.once,
-            has_router: k.has_router,
-            kept: k.kept,
-            total: k.total,
-        }
-    }
-}
-
-/// Deduplicates scope routes and writes selected indices into `out_idx[..max_out]`.
-///
-/// # Safety
-/// `keys[..n]` and `out_idx[..max_out]` must be valid.
-pub unsafe fn sift_rs_two_dedup_routes(
-    keys: *const CExplainRouteKey,
-    n: c_int,
-    analyze: bool,
-    max_out: c_int,
-    out_idx: *mut c_int,
-) -> c_int {
-    let nu = n.max(0) as usize;
-    let mu = max_out.max(0) as usize;
-    // SAFETY: caller guarantees `keys` covers `nu` elements.
-    let rkeys: Vec<ExplainRouteKey> = unsafe { opt_slice(keys, nu) }
-        .iter()
-        .copied()
-        .map(ExplainRouteKey::from)
-        .collect();
-    let sel = dedup_explain_routes(&rkeys, analyze, mu);
-    if !out_idx.is_null() {
-        // SAFETY: `out_idx` has room for `sel.len() <= mu` elements.
-        let dst = unsafe { slice::from_raw_parts_mut(out_idx, sel.len()) };
-        for (d, &idx) in dst.iter_mut().zip(&sel) {
-            *d = idx as c_int;
-        }
-    }
-    sel.len() as c_int
-}
 
 /// Formats `"I/O and Memory"` text into NUL-terminated `buf[..buf_len]`.
 ///

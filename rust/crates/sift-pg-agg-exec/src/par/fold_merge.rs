@@ -603,7 +603,13 @@ unsafe extern "C" fn par_loffer(loc: *mut c_void, tk: *mut c_void) {
     unsafe {
         pwt_pg_entry(|| {
             let g = (*loc.cast::<CParLocal>()).g;
-            sift_agg_topk_run_offer_groups(tk, g, ptr::null_mut(), ptr::null_mut(), ptr::null_mut())
+            sift_agg_topk_run_offer_groups(
+                tk.cast(),
+                g,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )
         });
     }
 }

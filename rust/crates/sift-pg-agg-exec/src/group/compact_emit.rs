@@ -4,16 +4,13 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::slice;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_group::keytab_ops::{
     compact_inline_upsert_key, compact_next_occupied_slot, compact_strk_slot_key,
 };
-use sift_ht::hash::{hash_bytes, hash1};
 
-use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
+use crate::abi::vec::CSiftAggSlot64;
 use crate::c_host::sift_host_free;
 use crate::group::cmp::{CSiftCompact, cmp_bytes, cmp_free_all};
-use crate::hash::table::{sift_rs_ht_reserve, sift_rs_ht_upsert_batch, sift_rs_ht_upsert_wide};
 
 use crate::abi::agg::CAggAcc;
 use crate::abi::agg::{CAggSet, CSiftAggGroup};
@@ -184,111 +181,46 @@ pub unsafe extern "C" fn sift_rs_compact_slot_text(
     }
 }
 
-unsafe fn hbytes_put(
-    hb: &mut crate::abi::agg::CSiftHugeBytes,
-    data: *const u8,
-    len: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: delegates to shared `hbytes_put_rec`.
-    unsafe { crate::group::rec::hbytes_put_rec(hb, data, len, err) }
-}
-
-/// Upserts one compact slot's key into `set->ht` (`sift_rs_compact_upsert`).
-///
-/// # Safety
-/// `g_raw`, `set_raw`, `c_raw`, `slot`, `out_slot`, and `err` must be valid pointers.
-pub unsafe fn sift_rs_compact_upsert(
-    g_raw: *mut c_void,
-    set_raw: *mut c_void,
-    c_raw: *const CSiftCompact,
+pub(crate) unsafe fn compact_upsert(
+    g: *mut CSiftAggGroup,
+    set: *mut CAggSet,
+    c: &CSiftCompact,
     slot: *const u64,
-    out_slot: *mut *mut CSiftAggSlot64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `g_raw`, `set_raw`, and `c_raw` are valid.
-    let (g, set, c) = unsafe {
-        (
-            &mut *g_raw.cast::<CSiftAggGroup>(),
-            &mut *set_raw.cast::<CAggSet>(),
-            &*c_raw,
-        )
-    };
-    let ht: *mut CSiftSaltedHT = &mut set.ht;
-    // SAFETY: reserves 1 slot in `ht`.
-    let st = unsafe { sift_rs_ht_reserve(ht, 1, err) };
-    if !st.is_ok() {
-        return st;
-    }
-    if c.strk < 0 {
-        // SAFETY: `slot` has at least `c.kw` readable words.
-        let (s0, s1_raw) = unsafe { (*slot, if c.kw > 1 { *slot.add(1) } else { 0 }) };
-        let (u64s, h) =
-            compact_inline_upsert_key(c.kw, c.cnt_hi, slot == c.null_group.as_ptr(), s0, s1_raw);
-        let key = CSiftInlineKey16 { u64s };
-        let mut created = 0u32;
-        // SAFETY: upserts single inline key into `ht`.
-        return unsafe {
-            sift_rs_ht_upsert_batch(
-                ht,
-                &h,
-                ptr::from_ref(&key).cast(),
-                1,
-                out_slot,
-                &mut created,
-                err,
-            )
-        };
-    }
-
-    let kbuf = &mut g.kbuf;
-    kbuf.len = 0;
-    let nk = set.nk;
-    let mut nulls = 0u64;
-    for i in 0..nk {
-        let mut x = 0i64;
-        // SAFETY: extracts key `i` from `slot`.
-        if !unsafe { sift_rs_compact_slot_key(c_raw, slot, i, &mut x) } {
-            nulls |= 1u64 << (i as u32);
-        } else if i == c.strk {
-            let mut p: *const c_char = ptr::null();
-            let mut slen = 0u32;
-            // SAFETY: extracts text slice.
-            unsafe { sift_rs_compact_slot_text(c_raw, slot, x, &mut p, &mut slen) };
-            // SAFETY: appends length + bytes to `kbuf`.
-            let st = unsafe { hbytes_put(kbuf, slen.to_ne_bytes().as_ptr(), 4, err) };
-            if !st.is_ok() {
-                return st;
-            }
-            // SAFETY: appends string bytes.
-            let st = unsafe { hbytes_put(kbuf, p.cast(), slen as usize, err) };
-            if !st.is_ok() {
-                return st;
-            }
-        } else {
-            // SAFETY: appends 8-byte integer key.
-            let st = unsafe { hbytes_put(kbuf, x.to_ne_bytes().as_ptr(), 8, err) };
-            if !st.is_ok() {
-                return st;
+) -> Result<*mut CSiftAggSlot64, sift_host::SiftError> {
+    use crate::hash::table::{reserve, upsert_batch};
+    unsafe {
+        let ht = &mut (*set).ht;
+        reserve(ht, 1)?;
+        if c.strk < 0 {
+            let second = if c.kw > 1 { *slot.add(1) } else { 0 };
+            let (key, hash) = compact_inline_upsert_key(
+                c.kw,
+                c.cnt_hi,
+                slot == c.null_group.as_ptr(),
+                *slot,
+                second,
+            );
+            let mut result = ptr::null_mut();
+            upsert_batch(ht, &hash, &key, 1, &mut result)?;
+            return Ok(result);
+        }
+        let buf = &raw mut (*g).kbuf;
+        (*buf).len = 0;
+        let mut nulls = 0;
+        for i in 0..(*set).nk {
+            let mut value = 0;
+            if !sift_rs_compact_slot_key(c, slot, i, &mut value) {
+                nulls |= 1u64 << i;
+            } else if i == c.strk {
+                let mut text = ptr::null();
+                let mut len = 0;
+                sift_rs_compact_slot_text(c, slot, value, &mut text, &mut len);
+                crate::leaf::append_text_key(buf, text.cast(), len)?;
+            } else {
+                crate::leaf::append_bytes(buf, &value.to_ne_bytes())?;
             }
         }
-    }
-    // SAFETY: hashes `kbuf` bytes and upserts wide key.
-    let gh = hash1(hash_bytes(unsafe { slice::from_raw_parts(kbuf.buf, kbuf.len) }) ^ nulls);
-    let mut found = false;
-    // SAFETY: upserts wide key into `ht`.
-    unsafe {
-        sift_rs_ht_upsert_wide(
-            ht,
-            gh,
-            kbuf.buf.cast(),
-            kbuf.len as u32,
-            nulls,
-            false,
-            &mut found,
-            out_slot,
-            err,
-        )
+        crate::spill::group::insert_wide(ht, &*buf, nulls)
     }
 }
 

@@ -141,28 +141,31 @@ impl GpuQueryBox {
         eb: *mut SiftErrBuf,
     ) -> Result<c_int, SiftStatus> {
         let opf = if !self.index.is_null() {
-            let mut io = CTgvIo::default();
-            io.p[0] = self.index;
-            io.i[0] = i64::from(attno);
+            let mut io = CTgvIo::default()
+                .pointers(&[self.index])
+                .integers(&[i64::from(attno)]);
             // SAFETY: reads `index->rd_opfamily[attno - 1]`.
             let st = unsafe { sift_tgv_gpu_op(GPU_OP_INDEX_OPFAMILY, &mut io, eb) };
             if st != SiftStatus::Ok {
                 return Err(st);
             }
-            io.u[0] as u32
+            let [operator_id, ..] = io.u;
+            operator_id as u32
         } else {
             // SAFETY: `attno` indexes `att_opfamily`.
             unsafe { *self.q.sch.att_opfamily.add(attno as usize) }
         };
-        let mut cio = CTgvIo::default();
-        cio.u[0] = u64::from(opno);
-        cio.u[1] = u64::from(opf);
+        let mut cio = CTgvIo::default().unsigned(&[u64::from(opno), u64::from(opf)]);
         // SAFETY: queries `get_op_opfamily_strategy(opno, opf)` and negator strategy.
         let st = unsafe { sift_tgv_gpu_op(GPU_OP_CMP_STRAT, &mut cio, eb) };
         if st != SiftStatus::Ok {
             return Err(st);
         }
-        Ok(sift_rs_gpu_cmp_op(cio.i[0] as c_int, cio.i[1] as c_int))
+        let [strategy_value, comparison, ..] = cio.i;
+        Ok(sift_rs_gpu_cmp_op(
+            strategy_value as c_int,
+            comparison as c_int,
+        ))
     }
 
     #[inline]
@@ -196,18 +199,23 @@ impl GpuQueryBox {
         node: *const c_void,
         eb: *mut SiftErrBuf,
     ) -> Result<Option<(c_int, CTgvIo)>, SiftStatus> {
-        let mut vc = CTgvIo::default();
-        vc.i[0] = kind;
-        vc.p[0] = node.cast_mut();
+        let mut vc = CTgvIo::default()
+            .integers(&[kind])
+            .pointers(&[node.cast_mut()]);
         // SAFETY: inspects OpExpr/ScalarArrayOpExpr(Var, non-null Const).
         let st = unsafe { sift_tgv_gpu_op(GPU_OP_VAR_CONST, &mut vc, eb) };
         if st != SiftStatus::Ok {
             return Err(st);
         }
-        if !vc.b[0] || (kind == 1 && !vc.b[1]) {
+        let [matched, valid_constant, ..] = vc.b;
+        if !matched || (kind == 1 && !valid_constant) {
             return Ok(None);
         }
-        let attno = unsafe { self.qual_attno(vc.p[1], vc.i[1] as i16) };
+        let attno = unsafe {
+            let [_, attribute, ..] = vc.i;
+            let [_, variable, ..] = vc.p;
+            self.qual_attno(variable, attribute as i16)
+        };
         if attno <= 0 {
             return Ok(None);
         }
@@ -222,11 +230,19 @@ impl GpuQueryBox {
         let Some((attno, vc)) = unsafe { self.inspect_var_const(0, op_node, eb) }? else {
             return Ok(ptr::null());
         };
-        let opno = vc.u[0] as u32;
-        let collid = vc.u[1] as u32;
-        let vartype = vc.u[2] as u32;
-        let consttype = vc.u[3] as u32;
-        let constval = vc.u[4];
+        let [
+            operator_id,
+            collation_id,
+            variable_type,
+            constant_type,
+            constant_value,
+            ..,
+        ] = vc.u;
+        let opno = operator_id as u32;
+        let collid = collation_id as u32;
+        let vartype = variable_type as u32;
+        let consttype = constant_type as u32;
+        let constval = constant_value;
         let cmp = unsafe { self.cmp_op_of(opno, attno, eb) }?;
         if sift_rs_gpu_is_text(vartype) {
             if (cmp != SCMP_EQ && cmp != SCMP_NE)
@@ -236,32 +252,35 @@ impl GpuQueryBox {
             {
                 return Ok(ptr::null());
             }
-            let mut ci = CTgvIo::default();
-            ci.u[0] = u64::from(collid);
+            let mut ci = CTgvIo::default().unsigned(&[u64::from(collid)]);
             // SAFETY: checks `get_collation_isdeterministic(collid)`.
             let cs = unsafe { sift_tgv_vx_op(VX_OP_COLL_INFO, &mut ci, eb) };
             if cs != SiftStatus::Ok {
                 return Err(cs);
             }
-            if !ci.b[1] {
+            let [_, collation_ok, ..] = ci.b;
+            if !collation_ok {
                 return Ok(ptr::null());
             }
             let col = unsafe { self.node_column(attno, vartype, SVEC_I64, eb) }?;
             if col.is_null() {
                 return Ok(ptr::null());
             }
-            let mut tp = CTgvIo::default();
-            tp.u[0] = constval;
+            let mut tp = CTgvIo::default().unsigned(&[constval]);
             // SAFETY: detoasts text constant.
             let ts = unsafe { sift_tgv_vx_op(VX_OP_TEXT_PARTS, &mut tp, eb) };
             if ts != SiftStatus::Ok {
                 return Err(ts);
             }
-            let slen = tp.u[1] as u32;
+            let [_, text_len, ..] = tp.u;
+            let slen = text_len as u32;
             let dst = unsafe { pg_alloc_cx(self.cx, slen as usize, false, eb) }?.cast::<u8>();
             if slen > 0 {
                 // SAFETY: copies text bytes into `self.cx`.
-                unsafe { ptr::copy_nonoverlapping(tp.p[0].cast::<u8>(), dst, slen as usize) };
+                unsafe {
+                    let [text_bytes, ..] = tp.p;
+                    ptr::copy_nonoverlapping(text_bytes.cast::<u8>(), dst, slen as usize)
+                };
             }
             let code_node = unsafe { self.node_const(INT8OID, SVEC_I64, 0, eb) }?;
             let idx = self.dict.n as usize;
@@ -314,24 +333,31 @@ impl GpuQueryBox {
         let Some((attno, vc)) = unsafe { self.inspect_var_const(1, sa_node, eb) }? else {
             return Ok(false);
         };
-        if unsafe { self.cmp_op_of(vc.u[0] as u32, attno, eb) }? != SCMP_EQ {
+        if unsafe {
+            let [operator_id, ..] = vc.u;
+            self.cmp_op_of(operator_id as u32, attno, eb)
+        }? != SCMP_EQ
+        {
             return Ok(false);
         }
-        let mut uio = CTgvIo::default();
-        uio.u[0] = vc.u[4]; // constvalue
+        let [_, _, count, _, constant_value, ..] = vc.u;
+        let mut uio = CTgvIo::default().unsigned(&[constant_value]); // constvalue
         // SAFETY: unpacks array elements.
         let ust = unsafe { sift_tgv_gpu_op(GPU_OP_INLIST_UNPACK, &mut uio, eb) };
         if ust != SiftStatus::Ok {
             return Err(ust);
         }
-        let elemtype = uio.u[1] as u32;
-        let n = uio.i[0] as usize;
-        if !sift_rs_gpu_in_list_ok(vc.u[2] as u32, elemtype, self.q.nin) || n == 0 {
+        let [_, variable_type, ..] = uio.u;
+        let elemtype = variable_type as u32;
+        let [element_type, ..] = uio.i;
+        let n = element_type as usize;
+        if !sift_rs_gpu_in_list_ok(count as u32, elemtype, self.q.nin) || n == 0 {
             return Ok(false);
         }
         let vals = unsafe { pg_alloc_cx(self.cx, n * size_of::<i64>(), false, eb) }?.cast::<i64>();
-        let elems = uio.p[0].cast::<u64>();
-        let nulls = uio.p[1].cast::<bool>();
+        let [elements_value, null_flags, ..] = uio.p;
+        let elems = elements_value.cast::<u64>();
+        let nulls = null_flags.cast::<bool>();
         for i in 0..n {
             // SAFETY: `elems` and `nulls` cover `n` elements.
             if unsafe { *nulls.add(i) } {
@@ -363,60 +389,67 @@ impl GpuQueryBox {
     ) -> Result<bool, SiftStatus> {
         let mut root: *const CSiftVexprNode = ptr::null();
         self.zones = scan;
-        let mut li = CTgvIo::default();
-        li.p[0] = quals.cast_mut();
+        let mut li = CTgvIo::default().pointers(&[quals.cast_mut()]);
         // SAFETY: queries `list_length(quals)`.
         let lst = unsafe { sift_tgv_vx_op(VX_OP_LIST_LEN, &mut li, eb) };
         if lst != SiftStatus::Ok {
             return Err(lst);
         }
-        let nq = li.i[0] as c_int;
+        let [qual_count, ..] = li.i;
+        let nq = qual_count as c_int;
         for i in 0..nq {
-            let mut ni = CTgvIo::default();
-            ni.p[0] = quals.cast_mut();
-            ni.i[0] = i64::from(i);
+            let mut ni = CTgvIo::default()
+                .pointers(&[quals.cast_mut()])
+                .integers(&[i64::from(i)]);
             // SAFETY: fetches `list_nth(quals, i)`.
             let nst = unsafe { sift_tgv_vx_op(VX_OP_LIST_NTH, &mut ni, eb) };
             if nst != SiftStatus::Ok {
                 return Err(nst);
             }
-            let qual = ni.p[1];
-            let mut ti = CTgvIo::default();
-            ti.p[0] = qual;
+            let [_, qual_node, ..] = ni.p;
+            let qual = qual_node;
+            let mut ti = CTgvIo::default().pointers(&[qual]);
             // SAFETY: classifies node tag (1=ScalarArrayOpExpr, 2=OpExpr, 3=NullTest).
             let tst = unsafe { sift_tgv_gpu_op(GPU_OP_NODE_TAG_GPU, &mut ti, eb) };
             if tst != SiftStatus::Ok {
                 return Err(tst);
             }
-            let n = if ti.i[0] == 1 {
+            let [node_kind, ..] = ti.i;
+            let n = if node_kind == 1 {
                 if !scan || !unsafe { self.add_in_list(qual, eb) }? {
                     return Ok(false);
                 }
                 continue;
-            } else if ti.i[0] == 2 {
+            } else if node_kind == 2 {
                 unsafe { self.compile_compare(qual, eb) }?
-            } else if ti.i[0] == 3 {
-                let mut nti = CTgvIo::default();
-                nti.p[0] = qual;
+            } else if node_kind == 3 {
+                let mut nti = CTgvIo::default().pointers(&[qual]);
                 // SAFETY: inspects NullTest(Var).
                 let nt_st = unsafe { sift_tgv_gpu_op(GPU_OP_NULLTEST_VAR, &mut nti, eb) };
                 if nt_st != SiftStatus::Ok {
                     return Err(nt_st);
                 }
-                if !nti.b[0] {
+                let [is_var, ..] = nti.b;
+                if !is_var {
                     ptr::null()
                 } else {
-                    let attno = unsafe { self.qual_attno(nti.p[1], nti.i[0] as i16) };
+                    let attno = unsafe {
+                        let [_, variable, ..] = nti.p;
+                        let [attribute, ..] = nti.i;
+                        self.qual_attno(variable, attribute as i16)
+                    };
                     if attno <= 0 {
                         ptr::null()
                     } else {
-                        let vt = nti.u[0] as u32;
+                        let [variable_type, ..] = nti.u;
+                        let vt = variable_type as u32;
                         let col =
                             unsafe { self.node_column(attno, vt, sift_rs_gpu_vec_type(vt), eb) }?;
                         if col.is_null() {
                             ptr::null()
                         } else {
-                            let kind = if nti.b[1] {
+                            let [_, is_null_test, ..] = nti.b;
+                            let kind = if is_null_test {
                                 SVX_IS_NULL
                             } else {
                                 SVX_IS_NOT_NULL

@@ -322,10 +322,36 @@ pub struct CSiftAggDerived {
 }
 
 #[cfg(feature = "host-pg")]
+pub(crate) unsafe fn bind_filters(
+    cx: *mut sift_abi::HostMemCtx,
+    spec: *const crate::abi::spec::CSiftAggSpec,
+    message: &str,
+) -> Result<*mut CSiftClause, sift_host::SiftError> {
+    use crate::abi::pg_leaves::{c_try, invariant_check, list_nth_ptr, mcxt_alloc};
+    unsafe {
+        let n = (*spec).nfilters;
+        let clauses =
+            mcxt_alloc(cx, n as usize * core::mem::size_of::<CSiftClause>())?.cast::<CSiftClause>();
+        for f in 0..n {
+            let q = list_nth_ptr((*spec).filter, f);
+            let ok = c_try(|| {
+                crate::host::sift_agg_clause_bind(
+                    cx.cast(),
+                    q,
+                    spec.cast(),
+                    clauses.add(f as usize).cast(),
+                )
+            })?;
+            invariant_check(ok, message)?;
+        }
+        Ok(clauses)
+    }
+}
+
+#[cfg(feature = "host-pg")]
 pub unsafe fn group_filter_init(g_raw: *mut c_void) {
-    use crate::abi::pg_leaves::{c_try, invariant_check, list_nth_ptr, mcxt_alloc, pwt_pg_entry};
+    use crate::abi::pg_leaves::{c_try, pwt_pg_entry};
     use crate::filter::pivot::sift_fmasks_create;
-    use crate::host::sift_agg_clause_bind;
 
     unsafe {
         pwt_pg_entry(|| {
@@ -336,26 +362,12 @@ pub unsafe fn group_filter_init(g_raw: *mut c_void) {
                 return Ok(());
             }
             g.fmasks = c_try(|| sift_fmasks_create(g.cx, g.nfilters))?.cast();
-            g.clause = mcxt_alloc(
+            g.clause = bind_filters(
                 g.cx,
-                (g.nfilters as usize) * core::mem::size_of::<CSiftClause>(),
+                g.spec.cast(),
+                "the FILTER clause of the aggregate scan is not compiled",
             )?
             .cast();
-            for f in 0..g.nfilters {
-                let q = list_nth_ptr(sp.filter, f);
-                let ok = c_try(|| {
-                    sift_agg_clause_bind(
-                        g.cx.cast(),
-                        q,
-                        g.spec.cast(),
-                        g.clause.cast::<CSiftClause>().add(f as usize).cast(),
-                    )
-                })?;
-                invariant_check(
-                    ok,
-                    "the FILTER clause of the aggregate scan is not compiled",
-                )?;
-            }
             group_derive_init(g_raw);
             Ok(())
         });

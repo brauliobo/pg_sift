@@ -24,7 +24,7 @@ use crate::consts::*;
 use crate::shared::exec::CSiftAggBudget;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::plan_bridge_ast::{OP_BMS_NEXT, PgAstBridge};
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::pg_rs_call_out;
 use sift_pg_core::sys::simd::agg_kern::SiftAggKernels;
 
 pub use crate::host::sift_cache_delete_context;
@@ -62,20 +62,15 @@ pub struct CSiftOwnedHandle<T> {
 /// live `Drop` values cross `sift_pg_raise_status` and zero nested `unsafe` warnings.
 #[inline]
 pub fn pg_run<T: Copy, F: FnOnce() -> Result<T, SiftError>>(default: T, f: F) -> T {
-    let mut out = default;
-    let mut slot = Some(f);
-    // SAFETY: `run_ffi` drops the closure inside `take()` before `pg_rs_call` can diverge.
+    // SAFETY: run_ffi consumes and drops the closure before PostgreSQL may raise.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_rs_call_out(ptr::null_mut(), default, |out, eb| {
             crate::guard::run_ffi(eb, || {
-                if let Some(func) = slot.take() {
-                    out = func()?;
-                }
+                *out = f()?;
                 Ok(())
             })
-        });
+        })
     }
-    out
 }
 
 /// Executes a void fallible Rust closure under `pg_rs_call`.
@@ -498,4 +493,29 @@ pub const fn ht_bytes(ht: &crate::abi::vec::CSiftSaltedHT) -> u64 {
 #[inline]
 pub fn set_err(err: *mut SiftErrBuf, status: sift_abi::SiftStatus, msg: &str) {
     crate::abi::vec::write_err_buf(err, status, msg, None, None);
+}
+
+pub(crate) fn copy_prefix<T: Copy>(target: &mut [T], values: &[T]) {
+    target[..values.len()].copy_from_slice(values);
+}
+
+pub(crate) unsafe fn status(result: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus {
+    result.map_or_else(
+        |e| unsafe { crate::guard::write_error(err, &e) },
+        |()| SiftStatus::Ok,
+    )
+}
+
+#[inline]
+pub(crate) unsafe fn ht_next_occupied(ht: &crate::abi::vec::CSiftSaltedHT, mut pos: u32) -> u32 {
+    while pos < ht.capacity {
+        // SAFETY: The control array has a mirrored group after the final slot.
+        let word = unsafe { ht.ctrl.add(pos as usize).cast::<u64>().read_unaligned() };
+        let occupied = u64::from_le(word) & 0x8080_8080_8080_8080;
+        if occupied != 0 {
+            return (pos + occupied.trailing_zeros() / 8).min(ht.capacity);
+        }
+        pos += 8;
+    }
+    ht.capacity
 }

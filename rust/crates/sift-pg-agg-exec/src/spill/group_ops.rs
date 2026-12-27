@@ -1,33 +1,13 @@
 //! Live Rust C-ABI cutover for `src/agg/group/spill.c` (spill triggers, TLHT, iterators).
 
-use crate::spill::rows_abi::G_BUDGET;
-use crate::spill::rows_abi::G_FOLD;
-use crate::spill::rows_abi::G_FROZEN;
-use crate::spill::rows_abi::G_GEN;
-use crate::spill::rows_abi::G_GKEYS;
-use crate::spill::rows_abi::G_MAY_OVERFLOW;
-use crate::spill::rows_abi::G_MERGE_RAISES;
-use crate::spill::rows_abi::G_NDIST;
-use crate::spill::rows_abi::G_NSETS;
-use crate::spill::rows_abi::G_OWN_RECS;
-use crate::spill::rows_abi::G_SPEC;
-use crate::spill::rows_abi::G_SPILLED;
-use crate::spill::rows_abi::G_TX;
-use crate::spill::rows_abi::GDICT_OFF;
-use crate::spill::rows_abi::HT_COUNT;
-use crate::spill::rows_abi::HT_LOCK_AT;
-use crate::spill::rows_abi::SET_HT;
-use crate::spill::rows_abi::SET_KIDX;
-use crate::spill::rows_abi::SET_NK;
-use crate::spill::rows_abi::SET_TLHT;
-use crate::spill::rows_abi::SPEC_NAGGS;
-use crate::spill::rows_abi::TARENA_CAP;
+use crate::abi::vec::CSiftSaltedHT;
+use crate::group::abi::{CAggSet, CSiftAggGroup};
 use core::ffi::c_void;
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::spill::group::{group_group_bytes, values_reset};
+use crate::spill::group::group_group_bytes;
 use crate::spill::group_abi::*;
 
 pub use group_batch_chunk_cap as sift_rs_group_batch_chunk_cap;
@@ -38,7 +18,7 @@ pub use group_spill_own as sift_rs_group_spill_own;
 /// `g` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn group_states_spill(g: *const c_void) -> bool {
     // SAFETY: g points to a valid SiftAggGroup.
-    unsafe { states_spill_impl(g) }
+    unsafe { states_spill_impl(g.cast()) }
 }
 
 /// # Safety
@@ -48,16 +28,18 @@ pub unsafe extern "C" fn group_presize_room(
     set: *const c_void,
     max_presize: u64,
 ) -> u64 {
+    let set = set.cast::<CAggSet>();
+    let g = g.cast::<CSiftAggGroup>();
     // SAFETY: g and set are valid pointers.
     unsafe {
         let sbytes = SIZEOF_SLOT64 + 1;
-        let inline_ext: bool = rd(fp(set, SET_HT), HT_INLINE_EXT);
-        let stride: u32 = rd(g, G_STRIDE);
+        let inline_ext = (*set).ht.inline_ext;
+        let stride = (*g).stride;
         let per_group = sbytes + if inline_ext { 0 } else { stride as u64 };
-        let budget: u64 = rd(g, G_BUDGET);
-        let dist_budget: u64 = rd(g, G_DIST_BUDGET);
+        let budget = (*g).budget;
+        let dist_budget = (*g).dist_budget;
         let avail = budget.saturating_sub(dist_budget);
-        let nsets = (rd::<i32>(g, G_NSETS) as u64).max(1);
+        let nsets = ((*g).nsets as u64).max(1);
         let cap_bytes = if budget == u64::MAX {
             u64::MAX
         } else if states_spill_impl(g) && avail >= 1024 * 1024 {
@@ -86,7 +68,7 @@ pub unsafe extern "C" fn sift_rs_group_mem_begin(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: g points to a valid SiftAggGroup.
-    unsafe { sift_r3_sp_mem_begin(g, states_spill_impl(g), err) }
+    unsafe { sift_r3_sp_mem_begin(g, states_spill_impl(g.cast()), err) }
 }
 
 /// # Safety
@@ -96,36 +78,43 @@ pub unsafe extern "C" fn sift_rs_group_mem_check(
     exact: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    unsafe { crate::common::status(native_group_mem_check(g.cast(), exact), err) }
+}
+
+pub(crate) unsafe fn native_group_mem_check(
+    g: *mut CSiftAggGroup,
+    exact: bool,
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
-        let dist_put: *const c_void = rd(g, G_DIST_PUT);
-        if !dist_put.is_null() {
-            return SiftStatus::Ok;
+        if (*g).dist_put.is_some() {
+            return Ok(());
         }
-        sift_r3_sp_mem_check(fpm(g, G_MT), exact, err)
+        crate::leaf::spill_stream::sift_r3_sp_mem_check((&raw mut (*g).mt).cast::<c_void>(), exact)
     }
 }
 
 /// # Safety
 /// `g` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn group_spill_own(g: *mut c_void) {
+    let g = g.cast::<CSiftAggGroup>();
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
-        let spec: *const c_void = rd(g, G_SPEC);
-        let gkeys: *const c_void = rd(g, G_GKEYS);
-        let agen: *const c_void = rd(g, G_GEN);
+        let spec = (*g).spec;
+        let gkeys = (*g).gkeys;
+        let agen = (*g).r#gen;
         let mut values = !gkeys.is_null() || !agen.is_null();
-        let naggs: i32 = rd(spec, SPEC_NAGGS);
+        let naggs = (*spec).naggs;
         for j in 0..naggs {
             values |= is_text_slot(call_at(spec, j));
         }
         if !values || (!agen.is_null() && !states_spill_impl(g)) {
             return;
         }
-        wr::<bool>(g, G_OWN_RECS, true);
-        let nsets: i32 = rd(g, G_NSETS);
+        (*g).own_recs = true;
+        let nsets = (*g).nsets;
         for s in 0..nsets {
-            sift_r3_sp_install_own_cbs(set_at_mut(g, s));
+            sift_r3_sp_install_own_cbs(set_at_mut(g, s).cast());
         }
     }
 }
@@ -134,257 +123,214 @@ pub unsafe extern "C" fn group_spill_own(g: *mut c_void) {
 /// `g` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn group_batch_chunk_cap(g: *const c_void) -> u16 {
     // SAFETY: g points to a valid SiftAggGroup.
-    unsafe { batch_chunk_cap_impl(g) }
+    unsafe { batch_chunk_cap_impl(g.cast()) }
 }
 
-unsafe fn tlht_eligible(g: *const c_void, set: *const c_void) -> bool {
+unsafe fn tlht_eligible(g: *const CSiftAggGroup, set: *const CAggSet) -> bool {
     // SAFETY: g and set are valid pointers.
     unsafe {
-        let budget: u64 = rd(g, G_BUDGET);
-        let dist_budget: u64 = rd(g, G_DIST_BUDGET);
+        let budget = (*g).budget;
+        let dist_budget = (*g).dist_budget;
         let avail = budget.saturating_sub(dist_budget);
-        let inline_ext: bool = rd(fp(set, SET_SHAPE), SHAPE_INLINE_EXT);
-        let stride: u32 = rd(g, G_STRIDE);
+        let inline_ext = (*set).shape.inline_ext;
+        let stride = (*g).stride;
         let per_slot = SIZEOF_SLOT64 + 1 + if inline_ext { 0 } else { stride as u64 };
         let min_bytes =
             SIFT_TWOLEVEL_BUCKETS as u64 * SIFT_HT_MIN_SLOTS as u64 * per_slot + SIZEOF_TLHT;
-        let spec: *const c_void = rd(g, G_SPEC);
-        rd::<i32>(g, G_NSETS) == 1
-            && rd::<i32>(set, SET_NK) > 0
-            && !rd::<bool>(set, SET_WIDE)
-            && rd::<u32>(fp(set, SET_HT), HT_LOCK_AT) == 0
-            && rd::<*const c_void>(set, SET_CMP).is_null()
-            && !rd::<bool>(g, G_OWN_RECS)
-            && rd::<i32>(g, G_NDIST) == 0
-            && rd::<*const c_void>(g, G_GEN).is_null()
-            && !rd::<bool>(g, G_FROZEN)
-            && rd::<*const c_void>(g, G_GKEYS).is_null()
-            && !rd::<bool>(g, G_MAY_OVERFLOW)
-            && !rd::<bool>(g, G_MERGE_RAISES)
-            && rd::<i32>(spec, SPEC_PAR_STRATEGY) == 0
-            && rd::<*const c_void>(fp(set, SET_SHAPE), SHAPE_FLUSH).is_null()
+        let spec = (*g).spec;
+        (*g).nsets == 1
+            && (*set).nk > 0
+            && !(*set).wide
+            && (*set).ht.lock_at == 0
+            && (*set).cmp.is_null()
+            && !(*g).own_recs
+            && (*g).ndist == 0
+            && (*g).r#gen.is_null()
+            && !(*g).frozen
+            && (*g).gkeys.is_null()
+            && !(*g).may_overflow
+            && !(*g).merge_raises
+            && (*spec).par_strategy == 0
+            && (*set).shape.flush.is_null()
             && budget != u64::MAX
             && avail >= min_bytes * 2
     }
 }
 
-unsafe fn group_try_twolevel(g: *mut c_void, set: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn group_try_twolevel(
+    g: *mut CSiftAggGroup,
+    set: *mut CAggSet,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { crate::common::status(native_group_try_twolevel(g, set), err) }
+}
+
+pub(crate) unsafe fn native_group_try_twolevel(
+    g: *mut CSiftAggGroup,
+    set: *mut CAggSet,
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: g and set are valid pointers.
     unsafe {
-        let budget: u64 = rd(g, G_BUDGET);
-        let dist_budget: u64 = rd(g, G_DIST_BUDGET);
+        let budget = (*g).budget;
+        let dist_budget = (*g).dist_budget;
         let avail = budget.saturating_sub(dist_budget);
-        if !rd::<*const c_void>(set, SET_TLHT).is_null() || !tlht_eligible(g, set) {
-            return SiftStatus::Ok;
+        if !(*set).tlht.is_null() || !tlht_eligible(g, set) {
+            return Ok(());
         }
-        let ht = fp(set, SET_HT);
-        let count: u32 = rd(ht, HT_COUNT);
+        let ht = &raw const (*set).ht;
+        let count = (*ht).count;
         if count < 4096 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        if (count as u64) < SIFT_TWOLEVEL_THRESHOLD as u64 && ht_bytes(ht) < avail / 3 {
-            return SiftStatus::Ok;
+        if (count as u64) < SIFT_TWOLEVEL_THRESHOLD as u64 && ht_bytes(&*ht) < avail / 3 {
+            return Ok(());
         }
-        let st = sift_r3_sp_tlht_promote(g, set, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        wr::<bool>(g, G_USED_TWOLEVEL, true);
-        group_note_peak(g);
-        SiftStatus::Ok
+        crate::leaf::spill_stream::sift_r3_sp_tlht_promote(g, set)?;
+        (*g).used_twolevel = true;
+        group_note_peak(g.cast());
+        Ok(())
     }
 }
 
-unsafe fn group_spill_twolevel(
-    g: *mut c_void,
-    set: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn group_spill_twolevel(
+    g: *mut CSiftAggGroup,
+    set: *mut CAggSet,
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: g and set are valid pointers.
     unsafe {
         let target = spill_cache_budget(g) / 2;
-        group_note_peak(g);
-        if rd::<*const c_void>(set, SET_SPILL).is_null() {
-            let st = sift_r3_sp_gspill_ensure(g, set, spill_io_budget(g), err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+        group_note_peak(g.cast());
+        if (*set).spill.is_null() {
+            crate::leaf::spill_stream::sift_r3_sp_gspill_ensure(g, set, spill_io_budget(g))?;
         }
-        let st = sift_r3_sp_tlht_evict(set, target, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        wr::<bool>(g, G_SPILLED, true);
-        SiftStatus::Ok
+        crate::leaf::spill_stream::sift_r3_sp_tlht_evict(set, target)?;
+        (*g).spilled = true;
+        Ok(())
     }
 }
 
-unsafe fn release_set_text(g: *mut c_void, ht: *const c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn release_set_text(
+    g: *mut CSiftAggGroup,
+    ht: *const CSiftSaltedHT,
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: g and ht are valid pointers.
     unsafe {
-        let spec: *const c_void = rd(g, G_SPEC);
-        let naggs: i32 = rd(spec, SPEC_NAGGS);
-        let off: *const u32 = rd(g, G_OFF);
-        let cap: u32 = rd(ht, HT_CAPACITY);
-        let slots: *const u8 = rd(ht, HT_SLOTS);
-        let tx = fpm(g, G_TX);
+        let spec = (*g).spec;
+        let naggs = (*spec).naggs;
+        let off: *const u32 = (*g).off;
+        let cap = (*ht).capacity;
+        let slots = (*ht).slots;
+        let tx = (&raw mut (*g).tx).cast::<c_void>();
         for j in 0..naggs {
             if !is_text_slot(call_at(spec, j)) {
                 continue;
             }
             let jo = *off.add(j as usize) as usize;
-            let mut i = ht_next_occupied(ht, 0);
+            let mut i = ht_next_occupied(&*ht.cast(), 0);
             while i < cap {
-                let s = slots
-                    .add((i as usize) * (SIZEOF_SLOT64 as usize))
-                    .cast::<c_void>();
-                let ts = ptr::read(ht_ext(ht, s).add(jo).cast::<SiftTextSlot>());
+                let s = slots.add(i as usize).cast::<c_void>();
+                let ts = ptr::read(ht_ext(ht.cast(), s.cast()).add(jo).cast::<SiftTextSlot>());
                 if ts.n > 0 && (ts.pad & SIFT_TSLOT_INLINE as i64) == 0 {
-                    let st = sift_r3_sp_tarena_resize(
+                    crate::leaf::spill_stream::sift_r3_sp_tarena_resize(
                         tx,
                         ts.v0 as usize as *mut c_void,
                         (ts.pad >> 8) as usize,
                         0,
-                        err,
-                    );
-                    if st != SiftStatus::Ok {
-                        return st;
-                    }
+                    )?;
                 }
-                i = ht_next_occupied(ht, i + 1);
+                i = ht_next_occupied(&*ht.cast(), i + 1);
             }
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 
-/// # Safety
-/// `g`, `set`, `err` must be valid per the C-ABI contract.
-pub unsafe extern "C" fn sift_rs_group_spill_set(
-    g: *mut c_void,
-    set: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn native_group_spill_set(
+    g: *mut CSiftAggGroup,
+    set: *mut CAggSet,
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: g and set are valid pointers.
     unsafe {
         let cap = spill_local_cap(g);
-        group_note_peak(g);
-        let tlht: *const c_void = rd(set, SET_TLHT);
+        group_note_peak(g.cast());
+        let tlht = (*set).tlht;
         if !tlht.is_null() {
-            if rd::<u64>(tlht, TLHT_COUNT) == 0 {
-                return SiftStatus::Ok;
+            if (*tlht.cast::<crate::abi::vec::CSiftTwoLevelHT>()).count == 0 {
+                return Ok(());
             }
-            if rd::<*const c_void>(set, SET_SPILL).is_null() {
-                let st = sift_r3_sp_gspill_ensure(g, set, spill_io_budget(g), err);
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+            if (*set).spill.is_null() {
+                crate::leaf::spill_stream::sift_r3_sp_gspill_ensure(g, set, spill_io_budget(g))?;
             }
-            let st = sift_r3_sp_tlht_flush(set, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
-            wr::<bool>(g, G_SPILLED, true);
-            return SiftStatus::Ok;
+            crate::leaf::spill_stream::sift_r3_sp_tlht_flush(set)?;
+            (*g).spilled = true;
+            return Ok(());
         }
-        let ht = fpm(set, SET_HT);
-        if rd::<i32>(set, SET_NK) == 0 || rd::<u32>(ht, HT_LOCK_AT) != 0 {
-            return SiftStatus::Ok;
+        let ht = &raw mut (*set).ht;
+        if (*set).nk == 0 || (*ht).lock_at != 0 {
+            return Ok(());
         }
-        if rd::<u32>(ht, HT_COUNT) == 0 {
-            if rd::<u32>(ht, HT_CAPACITY) > cap {
-                return sift_r3_sp_ht_shrink_to(ht, cap, err);
+        if (*ht).count == 0 {
+            if (*ht).capacity > cap {
+                return crate::hash::table::shrink_to(&mut *ht, cap);
             }
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        let st = sift_r3_sp_dist_enter_spill(g, set, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        if !group_dist_groups_in_pairs(g.cast(), set.cast()) {
-            if rd::<*const c_void>(set, SET_SPILL).is_null() {
-                let st = sift_r3_sp_gspill_ensure(g, set, spill_io_budget(g), err);
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+        crate::group::dist_ops::group_dist_enter_spill(g, set)?;
+        if !group_dist_groups_in_pairs(g, set) {
+            if (*set).spill.is_null() {
+                crate::leaf::spill_stream::sift_r3_sp_gspill_ensure(g, set, spill_io_budget(g))?;
             }
-            if rd::<bool>(g, G_MAY_OVERFLOW) {
+            if (*g).may_overflow {
                 let mut any = false;
-                let st = sift_r3_sp_ht_any_overflow(g, rd(set, SET_MASK), ht, &mut any, err);
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::leaf::spill_stream::sift_r3_sp_ht_any_overflow(
+                    g,
+                    (*set).mask,
+                    ht,
+                    &mut any,
+                )?;
                 if any {
-                    wr::<bool>(g, G_SPILL_OVERFLOW, true);
+                    (*g).spill_overflow = true;
                 }
             }
-            let spill: *mut c_void = rd(set, SET_SPILL);
-            let st = sift_r3_sp_gspill_put_ht(spill, ht, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            let spill = (*set).spill;
+            crate::leaf::spill_stream::sift_r3_sp_gspill_put_ht(spill, ht)?;
         }
-        let st = release_set_text(g, ht, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let st = sift_r3_sp_ht_clear(ht, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let st = sift_r3_sp_ht_shrink_to(ht, cap, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        wr::<bool>(g, G_SPILLED, true);
-        SiftStatus::Ok
+        release_set_text(g, ht)?;
+        crate::hash::table::sift_ht_clear(ht.cast());
+        crate::hash::table::shrink_to(&mut *ht, cap)?;
+        (*g).spilled = true;
+        Ok(())
     }
 }
 
-/// # Safety
-/// `g`, `err` must be valid per the C-ABI contract.
-pub unsafe extern "C" fn sift_rs_group_spill_sets(
-    g: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn native_group_spill_sets(
+    g: *mut CSiftAggGroup,
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
-        let fold_owed: bool = rd(g, G_FOLD_OWED);
-        let fold_off: bool = rd(g, G_FOLD_OFF);
-        let nsets: i32 = rd(g, G_NSETS);
+        let fold_owed = (*g).fold_owed;
+        let fold_off = (*g).fold_off;
+        let nsets = (*g).nsets;
         if fold_owed && !fold_off {
             let cap = spill_local_cap(g);
-            let fold: i32 = rd(g, G_FOLD);
-            let st = sift_rs_group_spill_set(g, set_at_mut(g, fold), err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            let fold = (*g).fold;
+            native_group_spill_set(g, set_at_mut(g, fold))?;
             for s in 0..nsets {
                 if s == fold {
                     continue;
                 }
                 let set = set_at_mut(g, s);
-                let ht = fpm(set, SET_HT);
-                if rd::<i32>(set, SET_NK) > 0
-                    && rd::<u32>(ht, HT_LOCK_AT) == 0
-                    && rd::<u32>(ht, HT_COUNT) == 0
-                    && rd::<u32>(ht, HT_CAPACITY) > cap
-                {
-                    let st = sift_r3_sp_ht_shrink_to(ht, cap, err);
-                    if st != SiftStatus::Ok {
-                        return st;
-                    }
+                let ht = &raw mut (*set).ht;
+                if (*set).nk > 0 && (*ht).lock_at == 0 && (*ht).count == 0 && (*ht).capacity > cap {
+                    crate::hash::table::shrink_to(&mut *ht, cap)?;
                 }
             }
-            SiftStatus::Ok
+            Ok(())
         } else {
             for s in 0..nsets {
-                let st = sift_rs_group_spill_set(g, set_at_mut(g, s), err);
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                native_group_spill_set(g, set_at_mut(g, s))?;
             }
-            SiftStatus::Ok
+            Ok(())
         }
     }
 }
@@ -395,35 +341,34 @@ pub unsafe extern "C" fn sift_rs_group_spill_all(
     g: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    unsafe { crate::common::status(native_group_spill_all(g.cast()), err) }
+}
+
+pub(crate) unsafe fn native_group_spill_all(
+    g: *mut CSiftAggGroup,
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
-        let st = sift_rs_group_spill_sets(g, err);
-        if st != SiftStatus::Ok {
-            return st;
+        native_group_spill_sets(g)?;
+        if (*g).own_recs {
+            return crate::spill::group::native_values_reset(g);
         }
-        if rd::<bool>(g, G_OWN_RECS) {
-            return values_reset(g, err);
-        }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 
-unsafe fn group_payload(g: *const c_void) -> u64 {
+unsafe fn group_payload(g: *const CSiftAggGroup) -> u64 {
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
-        let mut bytes = if rd::<bool>(g, G_OWN_RECS) {
-            values_held(g)
-        } else {
-            0
-        };
-        let nsets: i32 = rd(g, G_NSETS);
+        let mut bytes = if (*g).own_recs { values_held(g) } else { 0 };
+        let nsets = (*g).nsets;
         for s in 0..nsets {
             let set = set_at(g, s);
-            if rd::<i32>(set, SET_NK) > 0 {
-                let ht = fp(set, SET_HT);
-                let ext_cap: u32 = rd(ht, HT_EXT_CAP);
-                let ext_stride: u32 = rd(ht, HT_EXT_STRIDE);
-                let arena_cap: u64 = rd(ht, HT_ARENA_CAP);
+            if (*set).nk > 0 {
+                let ht = &raw const (*set).ht;
+                let ext_cap = (*ht).ext_cap;
+                let ext_stride = (*ht).ext_stride;
+                let arena_cap = (*ht).arena_cap;
                 bytes += (ext_cap as u64) * (ext_stride as u64) + arena_cap;
             }
         }
@@ -431,15 +376,15 @@ unsafe fn group_payload(g: *const c_void) -> u64 {
     }
 }
 
-unsafe fn arena_full(g: *const c_void) -> bool {
+unsafe fn arena_full(g: *const CSiftAggGroup) -> bool {
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let limit = sift_r3_sp_arena_limit();
         if limit < MAX_ALLOC_SIZE as u64 / 2 {
-            let nsets: i32 = rd(g, G_NSETS);
+            let nsets = (*g).nsets;
             for s in 0..nsets {
                 let set = set_at(g, s);
-                if rd::<i32>(set, SET_NK) > 0 && rd::<u64>(fp(set, SET_HT), HT_ARENA_CAP) >= limit {
+                if (*set).nk > 0 && (*set).ht.arena_cap >= limit {
                     return true;
                 }
             }
@@ -448,28 +393,28 @@ unsafe fn arena_full(g: *const c_void) -> bool {
     }
 }
 
-unsafe fn in_local_tables(g: *const c_void) -> bool {
+unsafe fn in_local_tables(g: *const CSiftAggGroup) -> bool {
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let cap = spill_local_cap(g);
         let chunk = batch_chunk_cap_impl(g) as u32;
-        let nsets: i32 = rd(g, G_NSETS);
+        let nsets = (*g).nsets;
         for s in 0..nsets {
             let set = set_at(g, s);
-            if rd::<i32>(set, SET_NK) == 0 {
+            if (*set).nk == 0 {
                 continue;
             }
-            let tlht: *const c_void = rd(set, SET_TLHT);
+            let tlht = (*set).tlht;
             if !tlht.is_null() {
                 if sift_tlht_bytes(tlht.cast()) > spill_cache_budget(g) {
                     return false;
                 }
                 continue;
             }
-            let ht = fp(set, SET_HT);
-            let hcap: u32 = rd(ht, HT_CAPACITY);
-            let hcnt: u32 = rd(ht, HT_COUNT);
-            let grow: u32 = rd(ht, HT_GROW_AT);
+            let ht = &raw const (*set).ht;
+            let hcap = (*ht).capacity;
+            let hcnt = (*ht).count;
+            let grow = (*ht).grow_at;
             if hcap > cap || (hcap >= cap && hcnt + chunk > grow) {
                 return false;
             }
@@ -481,54 +426,51 @@ unsafe fn in_local_tables(g: *const c_void) -> bool {
 /// # Safety
 /// `g`, `err` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_group_spill_if_over(g: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { crate::common::status(native_group_spill_if_over(g.cast()), err) }
+}
+
+pub(crate) unsafe fn native_group_spill_if_over(
+    g: *mut CSiftAggGroup,
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
-        group_note_peak(g);
-        let st = sift_rs_group_mem_check(g, false, err);
-        if st != SiftStatus::Ok {
-            return st;
+        group_note_peak(g.cast());
+        native_group_mem_check(g, false)?;
+        if (*g).dist_put.is_some() || (*g).frozen || group_rows_sorting(g) {
+            return Ok(());
         }
-        if !rd::<*const c_void>(g, G_DIST_PUT).is_null()
-            || rd::<bool>(g, G_FROZEN)
-            || group_rows_sorting(g)
-        {
-            return SiftStatus::Ok;
-        }
-        let nsets: i32 = rd(g, G_NSETS);
+        let nsets = (*g).nsets;
         if nsets == 1 {
-            let st = group_try_twolevel(g, set_at_mut(g, 0), err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            native_group_try_twolevel(g, set_at_mut(g, 0))?;
         }
         if nsets == 1 {
             let set0 = set_at_mut(g, 0);
-            let tlht: *const c_void = rd(set0, SET_TLHT);
+            let tlht: *const c_void = (*set0.cast::<CAggSet>()).tlht;
             if !tlht.is_null() {
                 if sift_tlht_bytes(tlht.cast()) > spill_cache_budget(g) {
-                    return group_spill_twolevel(g, set0, err);
+                    return group_spill_twolevel(g, set0);
                 }
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
-        if rd::<bool>(g, G_SPILLED) {
+        if (*g).spilled {
             if in_local_tables(g) {
-                return SiftStatus::Ok;
+                return Ok(());
             }
-        } else if !(arena_full(g) || group_group_bytes(g) > spill_avail(g)) {
-            return SiftStatus::Ok;
+        } else if !(arena_full(g) || group_group_bytes(g.cast()) > spill_avail(g)) {
+            return Ok(());
         }
         if !group_can_freeze(g) {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        if !rd::<*const c_void>(g, G_GEN).is_null() && !states_spill_impl(g) {
-            return sift_r3_sp_group_freeze(g, err);
+        if !(*g).r#gen.is_null() && !states_spill_impl(g) {
+            return crate::spill::group_abi::native_sp_group_freeze(g);
         }
-        if rd::<bool>(g, G_FOLD_OWED) && !rd::<bool>(g, G_FOLD_OFF) {
-            let fold: i32 = rd(g, G_FOLD);
-            sift_rs_group_spill_set(g, set_at_mut(g, fold), err)
+        if (*g).fold_owed && !(*g).fold_off {
+            let fold = (*g).fold;
+            native_group_spill_set(g, set_at_mut(g, fold))
         } else {
-            sift_rs_group_spill_all(g, err)
+            native_group_spill_all(g)
         }
     }
 }
@@ -540,40 +482,35 @@ pub unsafe extern "C" fn sift_rs_group_rows_if_over(
     arena_cap: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let g = g.cast::<CSiftAggGroup>();
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
-        let lim = rd::<u64>(g, G_BUDGET).wrapping_sub(rd::<u64>(g, G_DIST_BUDGET));
-        if !rd::<*const c_void>(g, G_DIST_PUT).is_null() {
+        let lim = (*g).budget.wrapping_sub((*g).dist_budget);
+        if (*g).dist_put.is_some() {
             return SiftStatus::Ok;
         }
-        if rd::<bool>(g, G_FROZEN) {
-            let st = sift_r3_sp_rows_spill_if_grown(g, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
-            return sift_rs_group_mem_check(g, false, err);
+        if (*g).frozen {
+            crate::try_status!(sift_r3_sp_rows_spill_if_grown(g.cast(), err));
+            return sift_rs_group_mem_check(g.cast(), false, err);
         }
-        if rd::<i32>(g, G_NSETS) == 1 && !group_rows_sorting(g) {
-            let st = group_try_twolevel(g, set_at_mut(g, 0), err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+        if (*g).nsets == 1 && !group_rows_sorting(g) {
+            crate::try_status!(group_try_twolevel(g, set_at_mut(g, 0), err));
         }
-        group_note_peak(g);
-        let bytes = group_group_bytes(g);
-        let tx_cap: u64 = rd(fp(g, G_TX), TARENA_CAP);
+        group_note_peak(g.cast());
+        let bytes = group_group_bytes(g.cast());
+        let tx_cap = (*g).tx.cap;
         let growth = tx_cap - tx_cap.min(arena_cap);
         let set0 = set_at(g, 0);
         if !group_rows_sorting(g)
-            && rd::<*const c_void>(set0, SET_TLHT).is_null()
+            && (*set0.cast::<CAggSet>()).tlht.is_null()
             && bytes.wrapping_sub(growth) > lim
             && bytes <= lim.saturating_add(lim / 2)
             && !arena_full(g)
             && group_rows_cheaper(g)
         {
-            sift_r3_sp_group_freeze(g, err)
+            sift_r3_sp_group_freeze(g.cast(), err)
         } else {
-            sift_rs_group_spill_if_over(g, err)
+            sift_rs_group_spill_if_over(g.cast(), err)
         }
     }
 }
@@ -584,33 +521,30 @@ pub unsafe extern "C" fn sift_rs_group_spill_open(
     g: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let g = g.cast::<CSiftAggGroup>();
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
-        group_note_peak(g);
-        let nsets: i32 = rd(g, G_NSETS);
-        let iter_budget = rd::<u64>(g, G_BUDGET) / 4 * 3;
+        group_note_peak(g.cast());
+        let nsets = (*g).nsets;
+        let iter_budget = (*g).budget / 4 * 3;
         for s in 0..nsets {
             let set = set_at_mut(g, s);
-            if rd::<i32>(set, SET_NK) > 0 {
-                if !rd::<*const c_void>(set, SET_TLHT).is_null() {
-                    let st = sift_r3_sp_tlht_free(set, err);
-                    if st != SiftStatus::Ok {
-                        return st;
-                    }
+            if (*set).nk > 0 {
+                if !(*set).tlht.is_null() {
+                    crate::try_status!(sift_r3_sp_tlht_free(set.cast(), err));
                 } else {
-                    let st = sift_r3_sp_ht_destroy(fpm(set, SET_HT), err);
-                    if st != SiftStatus::Ok {
-                        return st;
-                    }
+                    crate::try_status!(sift_r3_sp_ht_destroy((&raw mut (*set).ht).cast(), err));
                 }
-                let spill: *mut c_void = rd(set, SET_SPILL);
+                let spill = (*set).spill;
                 if !spill.is_null() {
                     let mut it: *mut c_void = ptr::null_mut();
-                    let st = sift_r3_sp_gspill_iter_begin(spill, iter_budget, &mut it, err);
-                    if st != SiftStatus::Ok {
-                        return st;
-                    }
-                    wr(set, SET_IT, it);
+                    crate::try_status!(sift_r3_sp_gspill_iter_begin(
+                        spill,
+                        iter_budget,
+                        &mut it,
+                        err
+                    ));
+                    (*set).it = it;
                 }
             }
         }
@@ -630,34 +564,35 @@ unsafe fn vec_row_bytes(
             *out = 0;
             return SiftStatus::Ok;
         }
-        let all_valid: bool = rd(v, VEC_ALL_VALID);
+        let all_valid: bool = (*v.cast::<crate::spill::rows_abi::SiftVec>()).all_valid;
         let valid = if all_valid {
             true
         } else {
-            let vp: *const u64 = rd(v, VEC_VALID);
+            let vp: *const u64 = (*v.cast::<crate::spill::rows_abi::SiftVec>()).valid;
             ((*vp.add((r >> 6) as usize) >> (r & 63)) & 1) != 0
         };
         if !valid {
             *out = 0;
             return SiftStatus::Ok;
         }
-        let vtype: i32 = rd(v, VEC_TYPE);
-        let data: *const u8 = rd(v, VEC_DATA);
+        let vtype: i32 = (*v.cast::<crate::spill::rows_abi::SiftVec>()).vtype;
+        let data: *const u8 = (*v.cast::<crate::spill::rows_abi::SiftVec>()).data.cast();
         if vtype == (SVEC_STRVIEW as i32) {
             let len: u32 = ptr::read(data.add((r as usize) * 16).cast::<u32>());
             *out = 4 + len as u64;
             return SiftStatus::Ok;
         }
         if vtype == (SVEC_DICT32 as i32) {
-            let dict: *const c_void = rd(v, SPILL_VEC_DICT_OFFSET);
-            let off: *const u32 = rd(dict, GDICT_OFF);
+            let dict: *const c_void = (*v.cast::<crate::spill::rows_abi::SiftVec>()).dict;
+            let off: *const u32 = (*dict.cast::<crate::abi::vec::CSiftGranuleDict>()).off;
             let c: u32 = ptr::read(data.add((r as usize) * 4).cast::<u32>());
             *out = 4 + (*off.add(c as usize + 1) - *off.add(c as usize)) as u64;
             return SiftStatus::Ok;
         }
-        if vtype == (SVEC_DATUM as i32) && !rd::<bool>(v, VEC_TYPBYVAL) {
+        if vtype == (SVEC_DATUM as i32) && !(*v.cast::<crate::spill::rows_abi::SiftVec>()).typbyval
+        {
             let d: usize = ptr::read(data.add((r as usize) * 8).cast::<usize>());
-            let typlen: i16 = rd(v, VEC_TYPLEN);
+            let typlen: i16 = (*v.cast::<crate::spill::rows_abi::SiftVec>()).typlen;
             return sift_r3_sp_datum_size(d, typlen, out, err);
         }
         *out = 8;
@@ -676,32 +611,33 @@ pub unsafe extern "C" fn sift_rs_group_wide_row_bytes(
     out_bytes: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let set = set.cast::<CAggSet>();
+    let g = g.cast::<CSiftAggGroup>();
     // SAFETY: Caller supplies valid pointers to SiftAggGroup, AggSet, and vector arrays.
     unsafe {
         let mut bytes: u64 = 0;
-        if rd::<bool>(set, SET_WIDE) {
-            let nk: i32 = rd(set, SET_NK);
-            let kidx = fp(set, SET_KIDX).cast::<i32>();
+        if (*set).wide {
+            let nk = (*set).nk;
+            let kidx = (*set).kidx.as_ptr();
             for i in 0..nk {
                 let mut b: u64 = 0;
-                let st = vec_row_bytes(*keyvec.add(*kidx.add(i as usize) as usize), r, &mut b, err);
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(vec_row_bytes(
+                    *keyvec.add(*kidx.add(i as usize) as usize),
+                    r,
+                    &mut b,
+                    err
+                ));
                 bytes += b;
             }
         }
-        if rd::<bool>(g, G_OWN_RECS) {
-            let spec: *const c_void = rd(g, G_SPEC);
-            let naggs: i32 = rd(spec, SPEC_NAGGS);
+        if (*g).own_recs {
+            let spec = (*g).spec;
+            let naggs = (*spec).naggs;
             for j in 0..naggs {
                 let call = call_at(spec, j);
                 if is_text_slot(call) || is_gen_call(call) {
                     let mut b: u64 = 0;
-                    let st = vec_row_bytes(*argvec.add(j as usize), r, &mut b, err);
-                    if st != SiftStatus::Ok {
-                        return st;
-                    }
+                    crate::try_status!(vec_row_bytes(*argvec.add(j as usize), r, &mut b, err));
                     bytes += b;
                 }
             }
@@ -718,19 +654,22 @@ pub unsafe fn sift_rs_group_spill_next(
     out_ht: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: set points to a valid AggSet.
+    // SAFETY: The planner passes a live set and writable output.
+    unsafe { crate::common::status(spill_next(set.cast()).map(|ht| *out_ht = ht.cast()), err) }
+}
+
+pub(crate) unsafe fn spill_next(
+    set: *mut CAggSet,
+) -> Result<*const CSiftSaltedHT, sift_host::SiftError> {
+    // SAFETY: The iterator belongs to set and is valid until its next advance.
     unsafe {
-        wr::<u64>(set, SET_EMIT_AT, 0);
-        let it: *mut c_void = rd(set, SET_IT);
-        let mut out: *const c_void = ptr::null();
-        if !it.is_null() {
-            let st = sift_r3_sp_gspill_iter_next(it, &mut out, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
-        }
-        wr(set, SET_OUT, out);
-        *out_ht = out;
-        SiftStatus::Ok
+        (*set).emit_at = 0;
+        let it = (*set).it;
+        (*set).out = if it.is_null() {
+            ptr::null()
+        } else {
+            crate::abi::pg_leaves::c_try(|| crate::host::sift_gspill_iter_next(it))?.cast()
+        };
+        Ok((*set).out)
     }
 }

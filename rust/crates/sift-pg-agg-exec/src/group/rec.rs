@@ -9,22 +9,17 @@ use core::mem::size_of;
 use core::ptr;
 use core::slice;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::par::threads_pack::fsum_of_double as safe_fsum_of_double;
-use sift_ht::hash::{hash_bytes, hash1};
 
-use crate::abi::vec::{CSiftSaltedHT, CSiftTwoLevelHT, PG_MAX_ALLOC_SIZE};
-use crate::hash::table::{sift_rs_ht_reserve, sift_rs_ht_upsert_batch, sift_rs_ht_upsert_wide};
-use crate::hash::twolevel::sift_rs_tlht_upsert_batch;
+use crate::abi::vec::{CSiftTwoLevelHT, PG_MAX_ALLOC_SIZE};
 
+use crate::abi::agg::CAggAcc;
 use crate::abi::agg::CSiftAggGroup;
-use crate::abi::agg::{CAggAcc, CSiftHugeBytes};
 use crate::abi::spec::CSiftAggCall;
-use crate::common::{agg_class_of_oid, alloc_pg_bytes, realloc_pg_bytes, set_err};
+use crate::common::agg_class_of_oid;
 use crate::consts::{
     SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_SUM, SAGG_SUM_DISTINCT,
 };
-use crate::group::fast::{CSiftInlineKey16, sift_pack_key};
 
 use crate::group::dist_tiered::sift_ht_ext_ptr;
 
@@ -104,230 +99,40 @@ pub unsafe extern "C" fn sift_rs_group_acc_of_in(
     unsafe { *out = acc };
 }
 
-pub unsafe fn hbytes_put_rec(
-    hb: &mut CSiftHugeBytes,
-    data: *const u8,
-    len: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let need = hb.len + len;
-    if need > hb.cap {
-        let mut new_cap = hb.cap.max(256);
-        while new_cap < need {
-            new_cap = new_cap.saturating_mul(2);
-        }
-        let p = if hb.buf.is_null() {
-            // SAFETY: allocates in `hb.cx`.
-            unsafe { alloc_pg_bytes(hb.cx, new_cap, 8, false, err) }
-        } else {
-            // SAFETY: reallocates `hb.buf`.
-            unsafe { realloc_pg_bytes(hb.buf.cast(), new_cap, err) }
-        };
-        if p.is_null() {
-            set_err(err, SiftStatus::ErrOom, "out of memory growing key buffer");
-            return SiftStatus::ErrOom;
-        }
-        hb.buf = p.cast();
-        hb.cap = new_cap;
-    }
-    if len > 0 {
-        // SAFETY: `hb.buf + hb.len` has `len` writable bytes.
-        unsafe { ptr::copy_nonoverlapping(data, hb.buf.add(hb.len), len) };
-    }
-    hb.len = need;
-    SiftStatus::Ok
-}
-
-/// Upserts a record's key into set 0's table (`ht` or `tlht`) and returns its state pointer
-/// (`sift_rs_group_rec_state`). Caller must have called `group_table_only` if `set->nk > 0`.
-///
-/// # Safety
-/// All pointers must be valid.
-pub unsafe fn sift_rs_group_rec_state(
-    g_raw: *mut c_void,
+pub(crate) unsafe fn group_rec_state(
+    g: *mut CSiftAggGroup,
     key: *const i64,
-    str_in: *const CSiftAggStrIn,
-    key_nulls: u64,
-    state_out: *mut *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: caller guarantees `g_raw` and `g->set[0]` are valid.
-    let (g, set) = unsafe {
-        let g = &mut *g_raw.cast::<CSiftAggGroup>();
-        let set = &mut *g.set;
-        (g, set)
-    };
-    let nk = set.nk as usize;
-    if nk == 0 {
-        // SAFETY: `state_out` is writable.
-        unsafe { *state_out = set.plain.cast::<u8>() };
-        return SiftStatus::Ok;
-    }
-    let tlht = set.tlht.cast::<CSiftTwoLevelHT>();
-    let packed = set.packed;
-    let wide = set.wide;
-    let ghash = g.hash.as_mut_ptr();
-    let gikey = g.ikey.as_mut_ptr();
-    let gslots = g.slots.as_mut_ptr();
-
-    if !tlht.is_null() {
-        if packed {
-            let mut x = [0i64; 12];
-            for (i, xi) in x.iter_mut().enumerate().take(nk) {
-                // SAFETY: reads `key[set.kidx[i]]`.
-                *xi = unsafe { *key.add(set.kidx[i] as usize) };
-            }
-            // SAFETY: packs key into `g->ikey[0]`.
-            unsafe {
-                *ghash = sift_pack_key(&set.pack, x.as_ptr(), key_nulls, gikey);
-            }
+    strings: *const CSiftAggStrIn,
+    nulls: u64,
+) -> Result<*mut u8, sift_host::SiftError> {
+    use crate::spill::group::{group_slot_of, prepare_inline_key};
+    unsafe {
+        let set = (*g).set;
+        if (*set).nk == 0 {
+            return Ok((*set).plain.cast());
+        }
+        let tl = (*set).tlht.cast::<CSiftTwoLevelHT>();
+        if tl.is_null() {
+            let ht = &raw mut (*set).ht;
+            let slot = group_slot_of(g, set, ht, key, strings.cast(), nulls)?;
+            return Ok(sift_ht_ext_ptr(ht, slot));
+        }
+        prepare_inline_key(g, set, key, nulls);
+        crate::hash::twolevel::upsert_batch(
+            &mut *tl,
+            (*g).hash.as_ptr(),
+            (*g).ikey.as_ptr().cast(),
+            1,
+            (*g).slots.as_mut_ptr(),
+        )?;
+        let slot = (*g).slots[0];
+        let ht = if (*tl).two_level {
+            &(*tl).buckets[((*slot).hash64 >> 56) as usize]
         } else {
-            let is_null = (key_nulls & 1) != 0;
-            let x = if is_null {
-                0
-            } else {
-                // SAFETY: reads `key[set.kidx[0]]`.
-                unsafe { *key.add(set.kidx[0] as usize) }
-            };
-            // SAFETY: writes `g->ikey[0]` and `g->hash[0]`.
-            unsafe {
-                *gikey = CSiftInlineKey16 {
-                    u64s: [x as u64, u64::from(is_null)],
-                };
-                *ghash = hash1(x as u64);
-            }
-        }
-        // SAFETY: upserts single key into `tlht`.
-        let st = unsafe { sift_rs_tlht_upsert_batch(tlht, ghash, gikey.cast(), 1, gslots, err) };
-        if !st.is_ok() {
-            return st;
-        }
-        // SAFETY: reads ext pointer from `tlht`.
-        let slot = unsafe { *gslots };
-        // SAFETY: `tlht` is valid.
-        let t = unsafe { &*tlht };
-        let ext = if !t.two_level {
-            // SAFETY: `t.single` owns `slot`.
-            unsafe { sift_ht_ext_ptr(&t.single, slot) }
-        } else {
-            // SAFETY: `slot->hash64` selects bucket.
-            let b = (unsafe { (*slot).hash64 } >> 56) as usize;
-            // SAFETY: `t.buckets[b]` owns `slot`.
-            unsafe { sift_ht_ext_ptr(&t.buckets[b], slot) }
+            &(*tl).single
         };
-        // SAFETY: `state_out` is writable.
-        unsafe { *state_out = ext };
-        return SiftStatus::Ok;
+        Ok(sift_ht_ext_ptr(ht, slot))
     }
-
-    let ht: *mut CSiftSaltedHT = &mut set.ht;
-    // SAFETY: reserves 1 slot.
-    let st = unsafe { sift_rs_ht_reserve(ht, 1, err) };
-    if !st.is_ok() {
-        return st;
-    }
-    let slot = if packed {
-        let mut x = [0i64; 12];
-        for (i, xi) in x.iter_mut().enumerate().take(nk) {
-            // SAFETY: reads `key[set.kidx[i]]`.
-            *xi = unsafe { *key.add(set.kidx[i] as usize) };
-        }
-        let mut created = 0u32;
-        // SAFETY: packs key and upserts single inline key.
-        let st = unsafe {
-            *ghash = sift_pack_key(&set.pack, x.as_ptr(), key_nulls, gikey);
-            sift_rs_ht_upsert_batch(ht, ghash, gikey.cast(), 1, gslots, &mut created, err)
-        };
-        if !st.is_ok() {
-            return st;
-        }
-        // SAFETY: reads `g->slots[0]`.
-        unsafe { *gslots }
-    } else if wide {
-        let kbuf = &mut g.kbuf;
-        kbuf.len = 0;
-        for i in 0..nk {
-            if ((key_nulls >> i) & 1) != 0 {
-                continue;
-            }
-            let ki = set.kidx[i] as usize;
-            let s_opt = if !str_in.is_null() {
-                // SAFETY: `str_in` covers `ki`.
-                let si = unsafe { &*str_in.add(ki) };
-                if !si.p.is_null() { Some(si) } else { None }
-            } else {
-                None
-            };
-            if let Some(si) = s_opt {
-                // SAFETY: appends length-prefixed string.
-                let st = unsafe { hbytes_put_rec(kbuf, si.len.to_ne_bytes().as_ptr(), 4, err) };
-                if !st.is_ok() {
-                    return st;
-                }
-                // SAFETY: appends string bytes.
-                let st = unsafe { hbytes_put_rec(kbuf, si.p, si.len as usize, err) };
-                if !st.is_ok() {
-                    return st;
-                }
-            } else {
-                // SAFETY: appends 8-byte integer key.
-                let v = unsafe { *key.add(ki) };
-                // SAFETY: writes 8 bytes into `kbuf`.
-                let st = unsafe { hbytes_put_rec(kbuf, v.to_ne_bytes().as_ptr(), 8, err) };
-                if !st.is_ok() {
-                    return st;
-                }
-            }
-        }
-        // SAFETY: hashes wide key bytes.
-        let gh =
-            hash1(hash_bytes(unsafe { slice::from_raw_parts(kbuf.buf, kbuf.len) }) ^ key_nulls);
-        let mut found = false;
-        let mut out_slot = ptr::null_mut();
-        // SAFETY: upserts wide key.
-        let st = unsafe {
-            sift_rs_ht_upsert_wide(
-                ht,
-                gh,
-                kbuf.buf.cast(),
-                kbuf.len as u32,
-                key_nulls,
-                false,
-                &mut found,
-                &mut out_slot,
-                err,
-            )
-        };
-        if !st.is_ok() {
-            return st;
-        }
-        out_slot
-    } else {
-        let is_null = (key_nulls & 1) != 0;
-        let x = if is_null {
-            0
-        } else {
-            // SAFETY: reads `key[set.kidx[0]]`.
-            unsafe { *key.add(set.kidx[0] as usize) }
-        };
-        let mut created = 0u32;
-        // SAFETY: upserts single inline key.
-        let st = unsafe {
-            *gikey = CSiftInlineKey16 {
-                u64s: [x as u64, u64::from(is_null)],
-            };
-            *ghash = hash1(x as u64);
-            sift_rs_ht_upsert_batch(ht, ghash, gikey.cast(), 1, gslots, &mut created, err)
-        };
-        if !st.is_ok() {
-            return st;
-        }
-        // SAFETY: reads `g->slots[0]`.
-        unsafe { *gslots }
-    };
-    // SAFETY: returns state block pointer.
-    unsafe { *state_out = sift_ht_ext_ptr(ht, slot) };
-    SiftStatus::Ok
 }
 
 #[inline]

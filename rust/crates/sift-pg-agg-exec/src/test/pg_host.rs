@@ -2,7 +2,7 @@
 //! (`sift_rs_test_sql_dispatch`) for all 35 `sift._test_*` SQL functions (`testing` only).
 
 use core::ffi::{CStr, c_char, c_void};
-use core::ptr;
+
 use std::ffi::CString;
 
 use sift_abi::pg::{BOOLOID, FLOAT8OID, INT4OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID};
@@ -26,7 +26,7 @@ use crate::test::vexpr::{run_vexpr, run_vexpr_compiles};
 use crate::test::win::{run_window, run_window_stats};
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Default, Copy, Clone, Debug)]
 pub struct SiftTestPgArgs {
     pub p0: *mut c_void,
     pub p1: *mut c_void,
@@ -44,29 +44,6 @@ pub struct SiftTestPgArgs {
     pub f1: f64,
     pub b0: bool,
     pub b1: bool,
-}
-
-impl Default for SiftTestPgArgs {
-    fn default() -> Self {
-        Self {
-            p0: ptr::null_mut(),
-            p1: ptr::null_mut(),
-            p2: ptr::null_mut(),
-            p3: ptr::null_mut(),
-            u0: 0,
-            u1: 0,
-            u2: 0,
-            u3: 0,
-            i0: 0,
-            i1: 0,
-            n0: 0,
-            n1: 0,
-            f0: 0.0,
-            f1: 0.0,
-            b0: false,
-            b1: false,
-        }
-    }
 }
 
 unsafe extern "C" {

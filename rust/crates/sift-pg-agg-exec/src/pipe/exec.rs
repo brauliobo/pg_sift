@@ -19,13 +19,13 @@ use sift_agg_vexpr::pipe_ops::{
 use sift_host::SiftError;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
+use crate::abi::pg_leaves::check_interrupts;
 use crate::abi::spec::{
     CSiftAggPipe, CSiftAggPipeBatch, CSiftAggPipeGate, CSiftAggSpec, SIFT_STAR_MAX_DIMS,
     SIFT_STAR_MAX_KEYS,
 };
 use crate::abi::vec::CSiftBatchSel;
-use crate::c_host::sift_host_check_interrupts;
-use crate::filter::eval::{CSiftClause, sift_clause_eval, sift_clause_pred_reach};
+use crate::filter::eval::{sift_clause_eval, sift_clause_pred_reach};
 use crate::guard::host_try;
 use crate::host::sift_rs_pipe_run_pure;
 use crate::host::{pipe_is_pure, sift_agg_vec_fclause};
@@ -37,7 +37,7 @@ use crate::shared::plan_join_series::CSiftSeriesIn;
 use crate::shared::plan_node_pipe::CPipePgArgs;
 use sift_planner::join_exec::CSiftSeriesCursor;
 
-use crate::abi::core_args::{SiftCoreBArgs, cb_pipe};
+use super::direct;
 use crate::common::{pg_alloc_in, pg_base_type, pg_list_len, pg_list_nth, pg_run_void};
 use crate::pg::externs::sift_host_pg_mcxt_delete;
 
@@ -70,25 +70,6 @@ static NO_GATE: SyncGate = SyncGate(CSiftAggPipeGate {
     derive_on: ptr::null(),
 });
 
-// `sift_cb_pipe_op` opcodes (flat PG leaves only)
-pub const PIPE_OP_KEY_EXPR_NEW: u32 = 1;
-pub const PIPE_OP_KEY_EXPR_RESET: u32 = 2;
-pub const PIPE_OP_KEY_EXPR_DERIVE: u32 = 3;
-pub const PIPE_OP_KEY_EXPR_RESTYPE: u32 = 4;
-pub const PIPE_OP_GET_TYPLENBYVAL: u32 = 6;
-pub const PIPE_OP_RESID_NEW: u32 = 9;
-pub const PIPE_OP_RESID_COND_DIM: u32 = 10;
-pub const PIPE_OP_EXEC_JOINED_GET: u32 = 11;
-pub const PIPE_OP_CLAUSE_BIND_ALL: u32 = 12;
-pub const PIPE_OP_GATE_OP: u32 = 13;
-pub const PIPE_OP_DERIVE_ROW_BEGIN: u32 = 14;
-pub const PIPE_OP_DERIVE_ROW_STEP: u32 = 15;
-pub const PIPE_OP_DERIVE_ROW_END: u32 = 16;
-pub const PIPE_OP_REACH_SINK_GROUP: u32 = 17;
-pub const PIPE_OP_TMP_MCXT_NEW: u32 = 18;
-pub const PIPE_OP_RESID_FILTER: u32 = 19;
-pub const PIPE_OP_RESID_FREE: u32 = 20;
-
 #[repr(C)]
 struct PipeSeriesCur {
     r#in: CSiftSeriesIn,
@@ -97,23 +78,6 @@ struct PipeSeriesCur {
 }
 
 const _: () = assert!(core::mem::size_of::<PipeSeriesCur>() <= 16 * 8);
-
-fn derive_kexpr(
-    p: *mut CSiftAggPipe,
-    ke: *mut c_void,
-    b: *mut CSiftAggPipeBatch,
-    bs: *mut CSiftBatchSel,
-) -> Result<*mut CSiftVec, SiftError> {
-    let mut a = SiftCoreBArgs {
-        p0: p.cast::<c_void>(),
-        p1: ke,
-        p2: b.cast::<c_void>(),
-        p3: bs.cast::<c_void>(),
-        ..SiftCoreBArgs::default()
-    };
-    cb_pipe(PIPE_OP_KEY_EXPR_DERIVE, &mut a)?;
-    Ok(a.p4.cast::<CSiftVec>())
-}
 
 /// Direct Rust handler replacing C `sift_agg_pipe_pg_host` for `the planner's pipe host`.
 ///
@@ -130,18 +94,13 @@ pub unsafe fn pipe_pg_host_rs(op: u32, a: &mut CPipePgArgs) -> Result<(), SiftEr
                 let b = a.ptr_a.cast::<CSiftAggPipeBatch>();
                 let sc = &mut *a.ptr_b.cast::<PipeSeriesCur>();
                 if pr.series_b.is_null() {
-                    let mut nb = ptr::null_mut();
-                    let p_c = p.cast();
-                    crate::guard::host_try(|eb| {
-                        crate::pipe::payload::sift_rs_agg_pipe_batch_new(p_c, 0, &raw mut nb, eb)
-                    })?;
-                    pr.series_b = nb.cast();
+                    pr.series_b = crate::pipe::payload::batch_new(p.cast(), 0)?.cast();
                 }
                 sc.nb = pr.series_b;
                 sc.cur = core::mem::zeroed();
                 sc.r#in = sift_series_in(xs.r#type, xs.step, xs.left);
-                sc.r#in.lo = derive_kexpr(p, pr.series_lo, b, (*b).bs)?;
-                sc.r#in.hi = derive_kexpr(p, pr.series_hi, b, (*b).bs)?;
+                sc.r#in.lo = direct::key_expr_derive(p, pr.series_lo, b, (*b).bs)?;
+                sc.r#in.hi = direct::key_expr_derive(p, pr.series_hi, b, (*b).bs)?;
                 sc.r#in.active = (*(*b).bs).mask.as_ptr();
                 sc.r#in.n = (*(*b).bs).n_raw;
                 Ok(())
@@ -163,7 +122,7 @@ pub unsafe fn pipe_pg_host_rs(op: u32, a: &mut CPipePgArgs) -> Result<(), SiftEr
                 );
                 a.ptr_c = ptr::null_mut();
                 if m > 0 {
-                    host_try(|eb| sift_host_check_interrupts(eb))?;
+                    check_interrupts()?;
                     sift_agg_pipe_pairs_of(p, sc.nb, b, pr.nfact, pr.series_row, m);
                     *nb.vec.add(s) = CSiftVec {
                         data: (*nb.data.add(s)).cast::<c_void>(),
@@ -194,16 +153,7 @@ pub unsafe fn pipe_pg_host_rs(op: u32, a: &mut CPipePgArgs) -> Result<(), SiftEr
                 } else {
                     (*b).bs
                 };
-                let mut ra = SiftCoreBArgs {
-                    p0: p.cast::<c_void>(),
-                    p1: b.cast::<c_void>(),
-                    p2: target.cast::<c_void>(),
-                    i0: i64::from(a.i32_a),
-                    i1: i64::from(a.i32_b),
-                    b0: op == 3,
-                    ..SiftCoreBArgs::default()
-                };
-                cb_pipe(PIPE_OP_RESID_FILTER, &mut ra)?;
+                direct::resid_filter(p, b, target, a.i32_a, a.i32_b, op == 3)?;
                 let (act, all) =
                     sift_agg_vexpr::pipe_ops::count_active(&(*target).mask, (*target).n_raw);
                 (*target).n_active = act;
@@ -212,30 +162,15 @@ pub unsafe fn pipe_pg_host_rs(op: u32, a: &mut CPipePgArgs) -> Result<(), SiftEr
                 a.u32_a = u32::from(act);
                 Ok(())
             }
-            5..=8 => {
-                let mut ga = SiftCoreBArgs {
-                    p0: p.cast::<c_void>(),
-                    p1: a.ptr_a,
-                    i0: i64::from(a.i32_a),
-                    u0: u64::from(op - 4),
-                    ..SiftCoreBArgs::default()
-                };
-                cb_pipe(PIPE_OP_GATE_OP, &mut ga)
-            }
+            5..=8 => direct::gate_op(p, a.ptr_a, a.i32_a, op - 4),
             9 => pg_check_filter_raises_rs(p, a.ptr_a.cast::<CSiftAggPipeBatch>()),
             10 => pg_reach_groups_rs(p, a.ptr_a.cast::<CSiftAggPipeBatch>(), a.flag_a),
             11 => {
                 let b = a.ptr_b.cast::<CSiftAggPipeBatch>();
-                a.ptr_c = derive_kexpr(p, a.ptr_a, b, (*b).bs)?.cast::<c_void>();
+                a.ptr_c = direct::key_expr_derive(p, a.ptr_a, b, (*b).bs)?.cast::<c_void>();
                 Ok(())
             }
-            12 => {
-                let mut fa = SiftCoreBArgs {
-                    p0: p.cast::<c_void>(),
-                    ..SiftCoreBArgs::default()
-                };
-                cb_pipe(PIPE_OP_RESID_FREE, &mut fa)
-            }
+            12 => direct::resid_free(p),
             _ => Ok(()),
         }
     }
@@ -304,11 +239,7 @@ unsafe fn init_null_joined_vec(
     j: usize,
     s: usize,
 ) -> Result<(), SiftError> {
-    let mut rt = SiftCoreBArgs {
-        p0: unsafe { *p.joined.add(j) },
-        ..SiftCoreBArgs::default()
-    };
-    cb_pipe(PIPE_OP_KEY_EXPR_RESTYPE, &mut rt)?;
+    let restype = unsafe { direct::key_expr_restype(*p.joined.add(j)) };
     // SAFETY: `b.valid` and `b.vec` are allocated for `p.nslots`.
     unsafe {
         let valid_ptr = b.valid.add(s * VEC_WORDS);
@@ -324,7 +255,7 @@ unsafe fn init_null_joined_vec(
             all_valid: false,
             r#type: *p.r#type.add(s),
             scale: 0,
-            typid: rt.u0 as u32,
+            typid: restype,
             typlen: *p.typlen.add(s),
             typbyval: *p.typbyval.add(s),
         };
@@ -348,12 +279,8 @@ pub unsafe fn pg_check_filter_raises_rs(
         if sp.nfilters == 0 {
             return Ok(());
         }
-        let mut ca = SiftCoreBArgs {
-            p0: p.cast::<c_void>(),
-            ..SiftCoreBArgs::default()
-        };
-        cb_pipe(PIPE_OP_CLAUSE_BIND_ALL, &mut ca)?;
-        let clauses = ca.p1.cast::<CSiftClause>();
+        let clauses = direct::clause_bind_all(p)?;
+
         if clauses.is_null() {
             return Ok(());
         }
@@ -363,7 +290,7 @@ pub unsafe fn pg_check_filter_raises_rs(
             let off = !gate.joined_off.is_null() && *gate.joined_off.add(j);
             if !off {
                 let dst_slot = pr.pay_slot[SIFT_AGG_JOINED_DIM] as usize + j;
-                *br.vec.add(dst_slot) = *derive_kexpr(p, *pr.joined.add(j), b, br.bs)?;
+                *br.vec.add(dst_slot) = *direct::key_expr_derive(p, *pr.joined.add(j), b, br.bs)?;
             }
         }
         let fvec = spec_fvec(sp);
@@ -400,13 +327,7 @@ pub unsafe fn pg_check_filter_raises_rs(
                     bits.as_mut_ptr(),
                 );
                 if mask_any_active(&bits, &bs.mask, bs.n_raw) {
-                    let mut ra = SiftCoreBArgs {
-                        p0: p.cast::<c_void>(),
-                        i0: i64::from(col),
-                        u0: 1,
-                        ..SiftCoreBArgs::default()
-                    };
-                    cb_pipe(PIPE_OP_GATE_OP, &mut ra)?;
+                    direct::gate_op(p, ptr::null_mut(), col, 1)?;
                 }
             }
             for v in 0..fvec {
@@ -422,13 +343,7 @@ pub unsafe fn pg_check_filter_raises_rs(
                         bits.as_mut_ptr(),
                     );
                     if mask_any_active(&bits, &bs.mask, bs.n_raw) {
-                        let mut ra = SiftCoreBArgs {
-                            p0: p.cast::<c_void>(),
-                            i0: i64::from(*gate.filter_col.add(v)),
-                            u0: 1,
-                            ..SiftCoreBArgs::default()
-                        };
-                        cb_pipe(PIPE_OP_GATE_OP, &mut ra)?;
+                        direct::gate_op(p, ptr::null_mut(), *gate.filter_col.add(v), 1)?;
                     }
                 }
             }
@@ -463,11 +378,7 @@ pub unsafe fn pg_reach_groups_rs(
                     init_null_joined_vec(pr, br, bs, j, s)?;
                     *pr.joined_valid.add(j) = false;
                 } else {
-                    let mut ba = SiftCoreBArgs {
-                        p0: *pr.joined.add(j),
-                        ..SiftCoreBArgs::default()
-                    };
-                    cb_pipe(PIPE_OP_DERIVE_ROW_BEGIN, &mut ba)?;
+                    direct::derive_row_begin(*pr.joined.add(j))?;
                     *pr.joined_valid.add(j) = bs.all_active;
                 }
             }
@@ -482,29 +393,22 @@ pub unsafe fn pg_reach_groups_rs(
                         if off {
                             continue;
                         }
-                        let mut sa = SiftCoreBArgs {
-                            p0: p.cast::<c_void>(),
-                            p1: *pr.joined.add(j),
-                            p2: b.cast::<c_void>(),
-                            p3: pr.joined_valid.add(j).cast::<c_void>(),
-                            u0: u64::from(r),
-                            ..SiftCoreBArgs::default()
-                        };
-                        cb_pipe(PIPE_OP_DERIVE_ROW_STEP, &mut sa)?;
+                        direct::derive_row_step(
+                            p,
+                            *pr.joined.add(j),
+                            b,
+                            pr.joined_valid.add(j),
+                            r,
+                        )?;
                     }
                 }
             }
             for j in 0..njoined {
                 let off = !gate.joined_off.is_null() && *gate.joined_off.add(j);
                 if !off {
-                    let mut ea = SiftCoreBArgs {
-                        p0: *pr.joined.add(j),
-                        p1: br.bs.cast::<c_void>(),
-                        b0: *pr.joined_valid.add(j),
-                        ..SiftCoreBArgs::default()
-                    };
-                    cb_pipe(PIPE_OP_DERIVE_ROW_END, &mut ea)?;
-                    *br.vec.add(jbase + j) = *ea.p2.cast::<CSiftVec>();
+                    let derived =
+                        direct::derive_row_end(*pr.joined.add(j), br.bs, *pr.joined_valid.add(j))?;
+                    *br.vec.add(jbase + j) = *derived;
                 }
             }
         } else {
@@ -514,37 +418,15 @@ pub unsafe fn pg_reach_groups_rs(
                 if off {
                     init_null_joined_vec(pr, br, bs, j, s)?;
                 } else {
-                    *br.vec.add(s) = *derive_kexpr(p, *pr.joined.add(j), b, br.bs)?;
+                    *br.vec.add(s) = *direct::key_expr_derive(p, *pr.joined.add(j), b, br.bs)?;
                 }
             }
         }
         bind_batch_vecs(pr, br);
-        let mut ra = SiftCoreBArgs {
-            p0: p.cast::<c_void>(),
-            p1: b.cast::<c_void>(),
-            ..SiftCoreBArgs::default()
-        };
-        cb_pipe(PIPE_OP_REACH_SINK_GROUP, &mut ra)?;
+        direct::reach_sink_group(p, b)?;
         pr.rows_out += u64::from(bs.n_active);
         Ok(())
     }
-}
-
-unsafe fn key_expr_new_inner(
-    cx: *mut c_void,
-    ps: *mut c_void,
-    x: *const c_void,
-    e: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftCoreBArgs {
-        p0: cx,
-        p1: ps,
-        p2: x.cast_mut(),
-        p3: e,
-        ..SiftCoreBArgs::default()
-    };
-    cb_pipe(PIPE_OP_KEY_EXPR_NEW, &mut a)?;
-    Ok(a.p4)
 }
 
 /// Compiles a join key expression (`sift_agg_key_expr_new`).
@@ -561,7 +443,7 @@ pub unsafe extern "C" fn sift_agg_key_expr_new(
     let mut out = ptr::null_mut();
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
-        out = key_expr_new_inner(cx, ps, x, e)?;
+        out = direct::key_expr_new(cx, ps, x.cast(), e)?;
         Ok(())
     });
     out
@@ -576,13 +458,7 @@ pub unsafe fn sift_agg_key_expr_reset(ke: *mut c_void) {
         return;
     }
     // SAFETY: runs under `pg_rs_call`.
-    pg_run_void(|| {
-        let mut a = SiftCoreBArgs {
-            p0: ke,
-            ..SiftCoreBArgs::default()
-        };
-        cb_pipe(PIPE_OP_KEY_EXPR_RESET, &mut a)
-    });
+    pg_run_void(|| unsafe { direct::key_expr_reset(ke) });
 }
 
 /// Returns whether group key `i` accepts NaN (`sift_agg_key_takes_nan`).
@@ -669,8 +545,8 @@ pub unsafe fn pipe_new_inner(
             *pr.r#type.add(pr.pay_slot[PIPE_SERIES_DIM] as usize) = SVEC_I64;
             let lo_e = pg_list_nth((*x).kexpr, ((*x).series.lo - 1) as usize)?;
             let hi_e = pg_list_nth((*x).kexpr, ((*x).series.hi - 1) as usize)?;
-            pr.series_lo = key_expr_new_inner(cx, ptr::null_mut(), x.cast(), lo_e)?;
-            pr.series_hi = key_expr_new_inner(cx, ptr::null_mut(), x.cast(), hi_e)?;
+            pr.series_lo = direct::key_expr_new(cx, ptr::null_mut(), x.cast(), lo_e)?;
+            pr.series_hi = direct::key_expr_new(cx, ptr::null_mut(), x.cast(), hi_e)?;
             pr.series_row = pg_alloc_in::<u32>(cx, VEC_LEN, 0, false)?;
         }
         for d in 0..ndims {
@@ -684,13 +560,9 @@ pub unsafe fn pipe_new_inner(
                 );
                 *pr.r#type.add(s) = vt;
                 if vt == SVEC_DATUM {
-                    let mut ta = SiftCoreBArgs {
-                        u0: u64::from(typid),
-                        ..SiftCoreBArgs::default()
-                    };
-                    cb_pipe(PIPE_OP_GET_TYPLENBYVAL, &mut ta)?;
-                    *pr.typlen.add(s) = ta.i0 as i16;
-                    *pr.typbyval.add(s) = ta.b0;
+                    let (length, by_value) = direct::type_layout(typid)?;
+                    *pr.typlen.add(s) = length;
+                    *pr.typbyval.add(s) = by_value;
                 }
             }
         }
@@ -701,25 +573,15 @@ pub unsafe fn pipe_new_inner(
         }
         for j in 0..njoined {
             let s = pr.pay_slot[SIFT_AGG_JOINED_DIM] as usize + j;
-            let mut ea = SiftCoreBArgs {
-                p0: sp.exec,
-                i0: j as i64,
-                ..SiftCoreBArgs::default()
-            };
-            cb_pipe(PIPE_OP_EXEC_JOINED_GET, &mut ea)?;
-            let ke = if !ea.p1.is_null() {
-                ea.p1
+            let ke = if let Some(joined) = direct::joined_key(sp.exec.cast(), j) {
+                joined
             } else {
                 let expr = pg_list_nth((*x).jexpr, j)?;
-                key_expr_new_inner(cx, ptr::null_mut(), x.cast(), expr)?
+                direct::key_expr_new(cx, ptr::null_mut(), x.cast(), expr)?
             };
             *pr.joined.add(j) = ke;
-            let mut rt = SiftCoreBArgs {
-                p0: ke,
-                ..SiftCoreBArgs::default()
-            };
-            cb_pipe(PIPE_OP_KEY_EXPR_RESTYPE, &mut rt)?;
-            let restype = rt.u0 as u32;
+            let restype = direct::key_expr_restype(ke);
+
             let vt = if sift_agg_type_native(restype) {
                 sift_agg_result_vec_type(restype)
             } else {
@@ -727,13 +589,9 @@ pub unsafe fn pipe_new_inner(
             };
             *pr.r#type.add(s) = vt;
             if vt == SVEC_DATUM {
-                let mut ta = SiftCoreBArgs {
-                    u0: u64::from(restype),
-                    ..SiftCoreBArgs::default()
-                };
-                cb_pipe(PIPE_OP_GET_TYPLENBYVAL, &mut ta)?;
-                *pr.typlen.add(s) = ta.i0 as i16;
-                *pr.typbyval.add(s) = ta.b0;
+                let (length, by_value) = direct::type_layout(restype)?;
+                *pr.typlen.add(s) = length;
+                *pr.typbyval.add(s) = by_value;
             }
         }
         let nkeys = (sp.nkeys.max(0) as usize).max(1);
@@ -743,26 +601,16 @@ pub unsafe fn pipe_new_inner(
         pr.keyvec = pg_alloc_in::<*mut CSiftVec>(cx, nkeys, 0, false)?;
         pr.argvec = pg_alloc_in::<*mut CSiftVec>(cx, nvec, 0, false)?;
 
-        let mut ra = SiftCoreBArgs {
-            p0: cx,
-            p1: x.cast::<c_void>(),
-            ..SiftCoreBArgs::default()
-        };
-        cb_pipe(PIPE_OP_RESID_NEW, &mut ra)?;
-        pr.resid = ra.p2;
+        let resid = direct::resid_new(cx, x)?;
+        pr.resid = resid;
 
         if !x.is_null() && !(*x).resid.is_null() && stop_dim > 0 {
             let nc = pg_list_len((*x).resid)?;
             let mut cdims = vec![0i32; nc];
             for (ci, slot) in cdims.iter_mut().enumerate().take(nc) {
                 let expr = pg_list_nth((*x).resid, ci)?;
-                let mut ca = SiftCoreBArgs {
-                    p0: x.cast::<c_void>(),
-                    p1: expr,
-                    ..SiftCoreBArgs::default()
-                };
-                cb_pipe(PIPE_OP_RESID_COND_DIM, &mut ca)?;
-                *slot = ca.i0 as c_int;
+                let dimension = direct::resid_cond_dim(x, expr)?;
+                *slot = dimension;
             }
             let sd = stop_dim.min(PIPE_MAX_DIMS);
             let below = compute_resid_below(sd, &dim_modes[..sd], &cdims);
@@ -773,7 +621,7 @@ pub unsafe fn pipe_new_inner(
             for k in 0..nk.min(SIFT_STAR_MAX_KEYS) {
                 if (*x).dim[d].kx[k] > 0 {
                     let expr = pg_list_nth((*x).kexpr, ((*x).dim[d].kx[k] - 1) as usize)?;
-                    pr.kexpr[d][k] = key_expr_new_inner(cx, ptr::null_mut(), x.cast(), expr)?;
+                    pr.kexpr[d][k] = direct::key_expr_new(cx, ptr::null_mut(), x.cast(), expr)?;
                 }
             }
         }
@@ -890,19 +738,11 @@ pub unsafe extern "C" fn sift_agg_pipe_eval_expr(
 ) {
     // SAFETY: runs under `pg_rs_call`; deletes `tmp` context on both Ok and Err.
     pg_run_void(|| unsafe {
-        let mut ta = SiftCoreBArgs::default();
-        cb_pipe(PIPE_OP_TMP_MCXT_NEW, &mut ta)?;
-        let tmp = ta.p0;
+        let tmp = direct::tmp_mcxt_new()?;
+
         let eval_res = (|| {
-            let ke = key_expr_new_inner(tmp, ptr::null_mut(), (*(*p).spec).ext.cast(), e)?;
-            let mut da = SiftCoreBArgs {
-                p0: p.cast::<c_void>(),
-                p1: ke,
-                p2: b.cast::<c_void>(),
-                p3: (*b).bs.cast::<c_void>(),
-                ..SiftCoreBArgs::default()
-            };
-            cb_pipe(PIPE_OP_KEY_EXPR_DERIVE, &mut da)
+            let ke = direct::key_expr_new(tmp, ptr::null_mut(), (*(*p).spec).ext.cast(), e)?;
+            direct::key_expr_derive(p, ke, b, (*b).bs).map(|_| ())
         })();
         let del_res = host_try(|err| sift_host_pg_mcxt_delete(tmp.cast(), err));
         eval_res?;

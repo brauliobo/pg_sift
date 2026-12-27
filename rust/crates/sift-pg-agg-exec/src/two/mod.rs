@@ -14,6 +14,8 @@ pub mod disjoint;
 #[cfg(feature = "host-pg")]
 pub mod exec;
 #[cfg(feature = "host-pg")]
+mod explain;
+#[cfg(feature = "host-pg")]
 pub mod fold;
 #[cfg(feature = "host-pg")]
 pub mod hash;

@@ -24,17 +24,18 @@ use crate::group::out::{
     CGroupKeyCol, group_call_may_overflow, sift_rs_group_decode_keys, sift_rs_grouping_value,
 };
 use crate::group::rec::{
-    CSiftAggAccIn, CSiftAggStrIn, group_bulk_free, sift_rs_group_acc_of_in,
+    CSiftAggAccIn, CSiftAggStrIn, group_bulk_free, group_rec_state, sift_rs_group_acc_of_in,
     sift_rs_group_bulk_alloc_slot, sift_rs_group_bulk_needs_flush, sift_rs_group_bulk_pop,
-    sift_rs_group_bulk_view, sift_rs_group_rec_state,
+    sift_rs_group_bulk_view,
 };
 use crate::group::summary::sift_rs_group_tlht_next_slot;
 use crate::host::sift_rs_group_merge_acc;
 use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use crate::spill::group_ops::sift_rs_group_spill_if_over;
 
-use crate::leaf::first_cells::sift_r3_cstring_to_text_in;
-use crate::leaf::{LOP_DIST_CALLBACK_OP, LOP_GROUP_DATUM_OP, SiftAggLeafArgs, leaf_op};
+use crate::abi::pg_leaves::c_try;
+use crate::leaf::{LOP_DIST_CALLBACK_OP, LOP_GROUP_DATUM_OP, SiftAggLeafArgs};
+use sift_host::SiftError;
 
 use crate::consts::AGG_KEYS_ALL;
 
@@ -46,154 +47,93 @@ pub unsafe fn group_key_datums_rs(
     values: *mut u64,
     isnull: *mut bool,
     want: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
+    // SAFETY: The decoder writes no more than SIFT_AGG_MAX_KEYS and valid key indexes.
     unsafe {
-        let mut cols = [CGroupKeyCol {
-            kidx: 0,
-            is_null: false,
-            is_text: false,
-            _pad: [0; 2],
-            typid: 0,
-            slen: 0,
-            ival: 0,
-            sptr: ptr::null(),
-        }; SIFT_AGG_MAX_KEYS];
+        let mut cols = [CGroupKeyCol::default(); SIFT_AGG_MAX_KEYS];
         let nc = sift_rs_group_decode_keys(g.cast(), set.cast(), ht, s, want, cols.as_mut_ptr());
-        for col in cols.iter().take(nc) {
+        for col in &cols[..nc] {
             let k = col.kidx as usize;
             *isnull.add(k) = col.is_null;
-            if col.is_null {
-                *values.add(k) = 0;
+            *values.add(k) = if col.is_null {
+                0
             } else if col.is_text {
-                let st = sift_r3_cstring_to_text_in(
-                    ptr::null_mut(),
-                    col.sptr.cast(),
-                    col.slen,
-                    values.add(k),
-                    err,
-                );
-                if !st.is_ok() {
-                    return st;
-                }
+                text_datum(col.sptr.cast(), col.slen)?
             } else {
-                let st = group_int_datum_rs(col.typid, col.ival, values.add(k), err);
-                if !st.is_ok() {
-                    return st;
-                }
-            }
+                int_datum(col.typid, col.ival)?
+            };
         }
-        crate::leaf::resolve_genkeys_if_any((*g).gkeys, values, isnull, want, err)
+        crate::leaf::resolve_genkeys_if_any((*g).gkeys, values, isnull, want)
     }
 }
 
-pub unsafe fn group_int_datum_rs(
-    typid: u32,
-    x: i64,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    match typid {
-        INT2OID => {
-            unsafe { *out = (x as i16 as u16) as u64 };
-            SiftStatus::Ok
-        }
-        INT4OID | DATEOID => {
-            unsafe { *out = (x as i32 as u32) as u64 };
-            SiftStatus::Ok
-        }
-        BOOLOID => {
-            unsafe { *out = u64::from(x != 0) };
-            SiftStatus::Ok
-        }
-        NUMERICOID => {
-            let mut a = SiftAggLeafArgs::default();
-            a.u[0] = 6; // int64_to_numeric
-            a.i[0] = x;
-            let st = unsafe { leaf_op(LOP_GROUP_DATUM_OP, &mut a, err) };
-            if st.is_ok() {
-                unsafe { *out = a.u[1] };
-            }
-            st
-        }
-        _ => {
-            unsafe { *out = x as u64 };
-            SiftStatus::Ok
-        }
+pub(super) unsafe fn text_datum(bytes: *const u8, len: u32) -> Result<u64, SiftError> {
+    // SAFETY: PostgreSQL copies len bytes into the current result context.
+    unsafe {
+        c_try(|| {
+            crate::abi::pg_sys::cstring_to_text_with_len(bytes.cast_mut().cast(), len as i32)
+                as usize as u64
+        })
     }
 }
 
-pub unsafe fn group_agg_datum_rs(
+pub(super) fn int_datum(typid: u32, x: i64) -> Result<u64, SiftError> {
+    Ok(match typid {
+        INT2OID => x as u16 as u64,
+        INT4OID | DATEOID => x as u32 as u64,
+        BOOLOID => u64::from(x != 0),
+        // SAFETY: The input is a by-value integer.
+        NUMERICOID => unsafe { c_try(|| crate::abi::pg_sys::int64_to_numeric(x) as usize as u64)? },
+        _ => x as u64,
+    })
+}
+
+pub(crate) unsafe fn agg_datum(
     g: *const CSiftAggGroup,
     a: *const CSiftAggCall,
     acc: *const CAggAcc,
     mask: u32,
-    val_out: *mut u64,
-    isnull_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(u64, bool), SiftError> {
+    // SAFETY: The accumulator and grouping mask match this call in the live group.
     unsafe {
-        let spec = (*g).spec;
-        *isnull_out = false;
         let kind = (*a).kind;
-        if kind == SAGG_GROUPING {
-            *val_out = sift_rs_grouping_value(spec.cast(), (*a).arg.attno, mask) as u32 as u64;
-            return SiftStatus::Ok;
-        }
-        if kind == SAGG_COUNT_STAR || kind == SAGG_COUNT || kind == SAGG_COUNT_DISTINCT {
-            *val_out = acc_count(&*a, &*acc) as u64;
-            return SiftStatus::Ok;
-        }
-        if kind == SAGG_ARG_MAX || kind == SAGG_ARG_MIN {
-            let nul = (*acc).n == 0 || (*acc).aux != 0;
-            *isnull_out = nul;
-            if nul {
-                *val_out = 0;
-                return SiftStatus::Ok;
+        let datum = match kind {
+            SAGG_GROUPING => {
+                sift_rs_grouping_value((*g).spec.cast(), (*a).arg.attno, mask) as u32 as u64
             }
-            return group_int_datum_rs((*a).arg.typid, (*acc).v1, val_out, err);
-        }
-        if agg_is_ext(kind, (*a).arg.typid) {
-            let (mut iv, mut fv, mut p, mut len) = (0i64, 0.0f64, ptr::null(), 0u32);
-            let tag = sift_rs_group_ext_final(a.cast(), acc, &mut iv, &mut fv, &mut p, &mut len);
-            if tag < 0 {
-                set_err(err, SiftStatus::ErrRange, "value out of range: overflow");
-                return SiftStatus::ErrRange;
+            SAGG_COUNT_STAR | SAGG_COUNT | SAGG_COUNT_DISTINCT => acc_count(&*a, &*acc) as u64,
+            SAGG_ARG_MAX | SAGG_ARG_MIN => {
+                if (*acc).n == 0 || (*acc).aux != 0 {
+                    return Ok((0, true));
+                }
+                int_datum((*a).arg.typid, (*acc).v1)?
             }
-            *isnull_out = tag == 0;
-            return match tag {
-                0 => {
-                    *val_out = 0;
-                    SiftStatus::Ok
+            _ if agg_is_ext(kind, (*a).arg.typid) => {
+                let (mut iv, mut fv, mut p, mut len) = (0i64, 0.0f64, ptr::null(), 0u32);
+                match sift_rs_group_ext_final(a.cast(), acc, &mut iv, &mut fv, &mut p, &mut len) {
+                    tag if tag < 0 => return Err(SiftError::range("value out of range: overflow")),
+                    0 => return Ok((0, true)),
+                    1 => iv as u64,
+                    2 => fv.to_bits(),
+                    3 => u64::from(iv != 0),
+                    _ => text_datum(p.cast(), len)?,
                 }
-                1 => {
-                    *val_out = iv as u64;
-                    SiftStatus::Ok
-                }
-                2 => {
-                    *val_out = fv.to_bits();
-                    SiftStatus::Ok
-                }
-                3 => {
-                    *val_out = u64::from(iv != 0);
-                    SiftStatus::Ok
-                }
-                _ => sift_r3_cstring_to_text_in(ptr::null_mut(), p.cast(), len, val_out, err),
-            };
-        }
-        // Delegate generic agg / numeric / float8 / scaled numeric conversion to leaf op 8
-        let mut la = SiftAggLeafArgs::default();
-        la.u[0] = 8;
-        la.p[0] = g.cast_mut().cast();
-        la.p[1] = a.cast_mut().cast();
-        la.p[2] = acc.cast_mut().cast();
-        la.u[1] = u64::from(mask);
-        let st = leaf_op(LOP_GROUP_DATUM_OP, &mut la, err);
-        if st.is_ok() {
-            *val_out = la.u[2];
-            *isnull_out = la.u[3] != 0;
-        }
-        st
+            }
+            _ => {
+                let args = SiftAggLeafArgs::new(
+                    &[
+                        g.cast_mut().cast(),
+                        a.cast_mut().cast(),
+                        acc.cast_mut().cast(),
+                    ],
+                    &[8, u64::from(mask)],
+                    &[],
+                );
+                let [_, _, value, null_flag, ..] = args.dispatch(LOP_GROUP_DATUM_OP)?.u;
+                return Ok((value, null_flag != 0));
+            }
+        };
+        Ok((datum, false))
     }
 }
 
@@ -212,10 +152,16 @@ pub unsafe fn sift_rs_group_tlht_next(
             *acc_out = ptr::null();
             return SiftStatus::Ok;
         }
-        let st = group_key_datums_rs(g, set, bht, s, values, isnull, AGG_KEYS_ALL, err);
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(sift_rs_group_key_datums(
+            g,
+            set,
+            bht,
+            s,
+            values,
+            isnull,
+            AGG_KEYS_ALL,
+            err
+        ));
         *acc_out = sift_ht_ext_ptr(bht, s).cast();
         SiftStatus::Ok
     }
@@ -231,12 +177,12 @@ unsafe fn rec_state_rs(
 ) -> SiftStatus {
     unsafe {
         if (*(*g).set).nk > 0 {
-            let st = sift_rs_group_table_only(g, (*g).set, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(sift_rs_group_table_only(g, (*g).set, err));
         }
-        sift_rs_group_rec_state(g.cast(), key, str_in.cast(), key_nulls, out, err)
+        crate::common::status(
+            group_rec_state(g, key, str_in.cast(), key_nulls).map(|state| *out = state),
+            err,
+        )
     }
 }
 
@@ -314,16 +260,15 @@ pub unsafe fn sift_rs_group_bulk_next(
             if nul {
                 *values.add(k) = 0;
             } else {
-                let st =
-                    group_int_datum_rs((*spec.key.add(k)).typid, *key.add(k), values.add(k), err);
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(crate::common::status(
+                    int_datum((*spec.key.add(k)).typid, *key.add(k)).map(|v| *values.add(k) = v),
+                    err
+                ));
             }
         }
         for j in 0..spec.naggs as usize {
             let dst = spec.nkeys as usize + j;
-            let st = group_agg_datum_rs(
+            crate::try_status!(sift_rs_group_agg_datum(
                 g,
                 spec.agg.add(j),
                 acc.add(j),
@@ -331,10 +276,7 @@ pub unsafe fn sift_rs_group_bulk_next(
                 values.add(dst),
                 isnull.add(dst),
                 err,
-            );
-            if !st.is_ok() {
-                return st;
-            }
+            ));
         }
         *got_out = true;
         SiftStatus::Ok
@@ -354,17 +296,14 @@ pub unsafe fn sift_rs_group_bulk_any(
         let mask = (*(*g).set).mask;
         for r in 0..n as usize {
             let mut hit = false;
-            let st = crate::leaf::call_group_acc_fn(
+            crate::try_status!(crate::leaf::call_group_acc_fn(
                 fn_cb,
                 g.cast(),
                 accs.add(r * naggs).cast(),
                 mask,
                 &mut hit,
                 err,
-            );
-            if !st.is_ok() {
-                return st;
-            }
+            ));
             if hit {
                 *found_out = true;
                 return SiftStatus::Ok;
@@ -477,7 +416,12 @@ pub unsafe fn sift_rs_group_key_datums(
     want: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { group_key_datums_rs(g, set, ht, s, values, isnull, want, err) }
+    unsafe {
+        crate::common::status(
+            group_key_datums_rs(g, set, ht, s, values, isnull, want),
+            err,
+        )
+    }
 }
 
 pub unsafe fn sift_rs_group_agg_datum(
@@ -489,7 +433,12 @@ pub unsafe fn sift_rs_group_agg_datum(
     isnull_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { group_agg_datum_rs(g, a, acc, mask, val_out, isnull_out, err) }
+    unsafe {
+        crate::common::status(
+            agg_datum(g, a, acc, mask).map(|v| (*val_out, *isnull_out) = v),
+            err,
+        )
+    }
 }
 
 pub unsafe fn sift_rs_group_raise_overflow(
@@ -503,11 +452,10 @@ pub unsafe fn sift_rs_group_raise_overflow(
         for j in 0..spec.naggs as usize {
             let a = spec.agg.add(j);
             if group_call_may_overflow(a.cast()) {
-                let (mut v, mut nul) = (0u64, false);
-                let st = group_agg_datum_rs(g, a, acc.add(j), mask, &mut v, &mut nul, err);
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(crate::common::status(
+                    agg_datum(g, a, acc.add(j), mask).map(|_| ()),
+                    err
+                ));
             }
         }
         SiftStatus::Ok
@@ -522,6 +470,16 @@ pub unsafe fn sift_rs_group_ht_any(
     found_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    unsafe { crate::common::status(native_group_ht_any(g, mask, ht, fn_cb, found_out), err) }
+}
+
+pub(crate) unsafe fn native_group_ht_any(
+    g: *const CSiftAggGroup,
+    mask: u32,
+    ht: *const CSiftSaltedHT,
+    fn_cb: *mut c_void,
+    found_out: *mut bool,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let h = &*ht;
         for i in 0..h.capacity as usize {
@@ -530,17 +488,13 @@ pub unsafe fn sift_rs_group_ht_any(
             }
             let acc = sift_ht_ext_ptr(ht, h.slots.add(i));
             let mut hit = false;
-            let st =
-                crate::leaf::call_group_acc_fn(fn_cb, g.cast(), acc.cast(), mask, &mut hit, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::leaf::native_call_group_acc_fn(fn_cb, g.cast(), acc.cast(), mask, &mut hit)?;
             if hit {
                 *found_out = true;
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         *found_out = false;
-        SiftStatus::Ok
+        Ok(())
     }
 }

@@ -1,10 +1,6 @@
 //! Live C-ABI replacement for `src/agg/pipe_payload.c` (110 LOC).
 //!
 //! Thread-safe payload gather and pair-batch materialization for `SiftAggPipe`.
-//! Allocation paths (`batch_new`, `level_of` on miss) use `alloc_pg_bytes` so
-//! zero `siglongjmp` unwinds cross Rust frames; already-allocated cloned pipes
-//! used on compute threads never touch PostgreSQL.
-
 use crate::host::{sift_star_gather_bits, sift_star_gather_datum, sift_star_gather_str};
 use crate::scan::gather::{sift_gather_width, sift_vec_gather, sift_vec_gather_nan};
 use crate::spill::rows_abi::SIFT_VEC_ALIGN;
@@ -16,81 +12,56 @@ use sift_pg_base::abi::consts::SSC_STR;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
+use crate::abi::vec::allocate;
 use crate::abi::vec::{SVEC_DATUM, SVEC_STRVIEW};
-use crate::common::alloc_pg_bytes;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::plan_abi_star::CSiftStarDim;
+use sift_host::SiftError;
 
 use crate::abi::spec::{CSiftAggPipe, CSiftAggPipeBatch};
 
-#[inline]
-unsafe fn sift_agg_pipe_level_of(p: *mut CSiftAggPipe, l: i32) -> *mut CSiftAggPipeBatch {
-    unsafe { crate::abi::handles::sift_agg_pipe_level_of(p.cast(), l).cast() }
-}
-
-/// Rust entrypoint for `sift_agg_pipe_batch_new`.
-///
-/// # Safety
-/// `p` and `out` must be valid; `err` valid or null.
-pub unsafe fn sift_rs_agg_pipe_batch_new(
+use crate::abi::handles::sift_agg_pipe_level_of;
+pub(crate) unsafe fn batch_new(
     p: *mut CSiftAggPipe,
     own_from: i32,
-    out: *mut *mut CSiftAggPipeBatch,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `p` points to a valid `SiftAggPipe` and allocations live in `p.cx`.
+) -> Result<*mut CSiftAggPipeBatch, SiftError> {
     unsafe {
         let p = &*p;
         let cx = p.cx;
-        let nslots = p.nslots as usize;
-        let types = p.r#type;
-
-        let alloc_z = |bytes: usize, align: usize| -> Result<*mut u8, SiftStatus> {
-            let ptr = alloc_pg_bytes(cx, bytes, align, true, err).cast::<u8>();
-            if ptr.is_null() {
-                Err(SiftStatus::ErrOom)
-            } else {
-                Ok(ptr)
-            }
-        };
-        let Ok(b_raw) = alloc_z(
+        let n = p.nslots as usize;
+        let zero = |bytes: usize| allocate(cx, bytes.max(1), 8, true);
+        let b = allocate(
+            cx,
             size_of::<CSiftAggPipeBatch>(),
             align_of::<CSiftAggPipeBatch>(),
-        ) else {
-            return SiftStatus::ErrOom;
-        };
-        let b = b_raw.cast::<CSiftAggPipeBatch>();
-        let Ok(vec) = alloc_z(nslots * size_of::<CSiftVec>(), 8) else {
-            return SiftStatus::ErrOom;
-        };
-        let Ok(valid) = alloc_z(nslots * VEC_WORDS * size_of::<u64>(), 8) else {
-            return SiftStatus::ErrOom;
-        };
-        let Ok(nan) = alloc_z(nslots * VEC_WORDS * size_of::<u64>(), 8) else {
-            return SiftStatus::ErrOom;
-        };
-        let Ok(data_raw) = alloc_z(nslots * size_of::<*mut u8>(), 8) else {
-            return SiftStatus::ErrOom;
-        };
-        let data = data_raw.cast::<*mut u8>();
-        (*b).vec = vec.cast();
-        (*b).valid = valid.cast();
-        (*b).nan = nan.cast();
-        (*b).data = data;
-
-        for s in (own_from.max(0) as usize)..nslots {
-            let t = *types.add(s);
-            let w = sift_gather_width(t);
-            let buf = alloc_pg_bytes(cx, VEC_LEN * w + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false, err);
-            if buf.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            *data.add(s) = buf.cast();
+            true,
+        )?
+        .cast::<CSiftAggPipeBatch>();
+        (*b).vec = zero(n * size_of::<CSiftVec>())?.cast();
+        let bitmap = n * VEC_WORDS * size_of::<u64>();
+        (*b).valid = zero(bitmap)?.cast();
+        (*b).nan = zero(bitmap)?.cast();
+        (*b).data = zero(n * size_of::<*mut u8>())?.cast();
+        for slot in own_from.max(0) as usize..n {
+            let width = sift_gather_width(*p.r#type.add(slot));
+            *(*b).data.add(slot) =
+                allocate(cx, VEC_LEN * width + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?.cast();
         }
         (*b).bs = &raw mut (*b).own;
-        *out = b;
+        Ok(b)
     }
-    SiftStatus::Ok
+}
+pub(crate) unsafe fn level_of(
+    p: *mut CSiftAggPipe,
+    l: i32,
+) -> Result<*mut CSiftAggPipeBatch, SiftError> {
+    unsafe {
+        let idx = l as usize;
+        if (*p).lvl[idx].is_null() {
+            (*p).lvl[idx] = batch_new(p, if l == 0 { (*p).nfact } else { 0 })?;
+        }
+        Ok((*p).lvl[idx])
+    }
 }
 
 /// Rust entrypoint for `sift_agg_pipe_level_of`.
@@ -103,24 +74,7 @@ pub unsafe fn sift_rs_agg_pipe_level_of(
     out: *mut *mut CSiftAggPipeBatch,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `l` is a valid pipe level index in `0..=SIFT_STAR_MAX_DIMS`.
-    unsafe {
-        let idx = l as usize;
-        let cur = (*p).lvl[idx];
-        if !cur.is_null() {
-            *out = cur;
-            return SiftStatus::Ok;
-        }
-        let own_from = if l == 0 { (*p).nfact } else { 0 };
-        let mut nb = ptr::null_mut();
-        let st = sift_rs_agg_pipe_batch_new(p, own_from, &mut nb, err);
-        if !st.is_ok() {
-            return st;
-        }
-        (*p).lvl[idx] = nb;
-        *out = nb;
-    }
-    SiftStatus::Ok
+    unsafe { crate::common::status(level_of(p, l).map(|batch| *out = batch), err) }
 }
 
 /// Gathers payload columns of dimension `d` into batch `b` (thread-safe).

@@ -8,7 +8,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::abi::spec::CSiftAggSpec;
 use crate::shared::externs::{sift_tgv_two_op, sift_tgv_two_state_tail};
-use crate::shared::pg_host::{CTgvIo, TWO_OP_BMS, TWO_OP_CAT, TWO_OP_LIST, TWO_OP_NODE};
+use crate::shared::pg_host::{CTgvIo, TWO_OP_CAT, TWO_OP_NODE};
 
 pub const TWO_DIM_INNER: c_int = 0;
 pub const TWO_DIM_SPINE_LEFT: c_int = 1;
@@ -170,17 +170,9 @@ pub unsafe fn state_tail<'a>(st: *mut c_void) -> &'a mut CTwoStateTail {
 
 #[inline]
 pub unsafe fn two_call(op: u32, io: &mut CTgvIo, eb: *mut SiftErrBuf) -> Result<(), SiftStatus> {
-    #[cfg(feature = "host-pg")]
-    if let Some(res) = unsafe { crate::two::ops::try_two_direct(op, io, eb) } {
-        return res;
-    }
     // SAFETY: `sift_tgv_two_op` wraps all PG calls in `SIFT_HOST_TRY`.
     let st = unsafe { sift_tgv_two_op(op, io, eb) };
-    if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        Err(st)
-    }
+    check(st)
 }
 
 // ---- Compact PG List / BMS / Node helpers reusing `sift_agg_root_pg_cb` ----
@@ -196,74 +188,8 @@ unsafe fn root_call(
     let mut out = [0u64; 8];
     // SAFETY: `sift_agg_root_pg_cb` wraps all PG operations in `SIFT_HOST_TRY`.
     let st = unsafe { crate::host::sift_agg_root_pg_cb(op, a, b, c, out.as_mut_ptr(), eb) };
-    if st == SiftStatus::Ok {
-        Ok(out[0])
-    } else {
-        Err(st)
-    }
-}
-
-pub unsafe fn pg_list_len(l: *const c_void, eb: *mut SiftErrBuf) -> Result<c_int, SiftStatus> {
-    if l.is_null() {
-        return Ok(0);
-    }
-    Ok(unsafe {
-        root_call(
-            crate::shared::plan_bridge_ast::OP_LIST_LEN,
-            l as usize as u64,
-            0,
-            0,
-            eb,
-        )
-    }? as c_int)
-}
-
-pub unsafe fn pg_list_nth(
-    l: *const c_void,
-    idx: c_int,
-    eb: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
-    Ok(unsafe {
-        root_call(
-            crate::shared::plan_bridge_ast::OP_LIST_NTH,
-            l as usize as u64,
-            idx as u64,
-            0,
-            eb,
-        )
-    }? as usize as *mut c_void)
-}
-
-pub unsafe fn pg_list_nth_int(
-    l: *const c_void,
-    idx: c_int,
-    eb: *mut SiftErrBuf,
-) -> Result<c_int, SiftStatus> {
-    Ok(unsafe {
-        root_call(
-            crate::shared::plan_bridge_ast::OP_LIST_NTH_INT,
-            l as usize as u64,
-            idx as u64,
-            0,
-            eb,
-        )
-    }? as c_int)
-}
-
-pub unsafe fn pg_list_nth_oid(
-    l: *const c_void,
-    idx: c_int,
-    eb: *mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
-    Ok(unsafe {
-        root_call(
-            crate::shared::plan_bridge_ast::OP_LIST_NTH_OID,
-            l as usize as u64,
-            idx as u64,
-            0,
-            eb,
-        )
-    }? as u32)
+    check(st)?;
+    Ok(out[0])
 }
 
 pub unsafe fn pg_lappend(
@@ -287,12 +213,9 @@ pub unsafe fn pg_lappend_int(
     val: c_int,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let mut io = CTgvIo::default();
-    io.i[0] = 5;
-    io.p[0] = l;
-    io.i[1] = i64::from(val);
-    unsafe { two_call(TWO_OP_LIST, &mut io, eb) }?;
-    Ok(io.p[0])
+    let list =
+        unsafe { super::ops::append_int(l, val).map_err(|e| crate::guard::write_error(eb, &e)) }?;
+    Ok(list)
 }
 
 pub unsafe fn pg_lappend_oid(
@@ -300,12 +223,9 @@ pub unsafe fn pg_lappend_oid(
     val: u32,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let mut io = CTgvIo::default();
-    io.i[0] = 6;
-    io.p[0] = l;
-    io.u[0] = u64::from(val);
-    unsafe { two_call(TWO_OP_LIST, &mut io, eb) }?;
-    Ok(io.p[0])
+    let list =
+        unsafe { super::ops::append_oid(l, val).map_err(|e| crate::guard::write_error(eb, &e)) }?;
+    Ok(list)
 }
 
 pub unsafe fn pg_list_copy(
@@ -358,12 +278,11 @@ pub unsafe fn pg_list_member(
     datum: *const c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut io = CTgvIo::default();
-    io.i[0] = 10;
-    io.p[0] = l.cast_mut();
-    io.p[1] = datum.cast_mut();
-    unsafe { two_call(TWO_OP_LIST, &mut io, eb) }?;
-    Ok(io.b[0])
+    let contains = unsafe {
+        super::ops::list_contains(l.cast_mut(), datum.cast_mut())
+            .map_err(|e| crate::guard::write_error(eb, &e))
+    }?;
+    Ok(contains)
 }
 
 pub unsafe fn pg_bms_is_member(x: c_int, a: *const c_void) -> bool {
@@ -399,13 +318,16 @@ pub unsafe fn pg_bms_add_member(
     }? as usize as *mut c_void)
 }
 
-pub unsafe fn pg_bms_del_member(a: *mut c_void, x: c_int) -> *mut c_void {
-    let mut io = CTgvIo::default();
-    io.i[0] = 2;
-    io.i[1] = i64::from(x);
-    io.p[0] = a;
-    let _ = unsafe { two_call(TWO_OP_BMS, &mut io, ptr::null_mut()) };
-    io.p[0]
+pub unsafe fn pg_bms_del_member(
+    members: *mut c_void,
+    member: c_int,
+    err: *mut SiftErrBuf,
+) -> Result<*mut c_void, SiftStatus> {
+    // SAFETY: The caller owns the bitmap, which PostgreSQL may replace on removal.
+    unsafe {
+        crate::abi::pg_leaves::c_try(|| crate::shared::externs::bms_del_member(members, member))
+            .map_err(|e| crate::guard::write_error(err, &e))
+    }
 }
 
 pub unsafe fn pg_bms_num_members(a: *const c_void) -> c_int {
@@ -488,16 +410,17 @@ pub unsafe fn pg_expr_type_info(
     n: *const c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<(u32, u32, i32, u32), SiftStatus> {
-    let mut io = CTgvIo::default();
-    io.i[0] = 2; // exprType, getBaseType(exprType), exprTypmod, exprCollation
-    io.p[0] = n.cast_mut();
-    unsafe { two_call(TWO_OP_NODE, &mut io, eb) }?;
-    Ok((
-        io.u[0] as u32,
-        io.u[1] as u32,
-        io.i[1] as i32,
-        io.u[2] as u32,
-    ))
+    use crate::abi::pg_sys::{exprCollation, exprType, exprTypmod, getBaseType};
+    unsafe {
+        crate::abi::pg_leaves::c_try(|| {
+            let expr = n.cast_mut();
+            let ty = exprType(expr);
+            let base = getBaseType(ty);
+            let collation = exprCollation(expr);
+            (ty, base, exprTypmod(expr), collation)
+        })
+        .map_err(|e| crate::guard::write_error(eb, &e))
+    }
 }
 
 pub unsafe fn pg_strip_relabel(
@@ -519,11 +442,10 @@ pub unsafe fn pg_strip_nulling(
     n: *const c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let mut io = CTgvIo::default();
-    io.i[0] = 4;
-    io.p[0] = n.cast_mut();
+    let mut io = CTgvIo::default().integers(&[4]).pointers(&[n.cast_mut()]);
     unsafe { two_call(TWO_OP_NODE, &mut io, eb) }?;
-    Ok(io.p[1])
+    let [_, stripped, ..] = io.p;
+    Ok(stripped)
 }
 
 pub unsafe fn pg_cat_op(
@@ -532,10 +454,7 @@ pub unsafe fn pg_cat_op(
     u1: u64,
     eb: *mut SiftErrBuf,
 ) -> Result<CTgvIo, SiftStatus> {
-    let mut io = CTgvIo::default();
-    io.i[0] = sub;
-    io.u[0] = u0;
-    io.u[1] = u1;
+    let mut io = CTgvIo::default().integers(&[sub]).unsigned(&[u0, u1]);
     unsafe { two_call(TWO_OP_CAT, &mut io, eb) }?;
     Ok(io)
 }
@@ -545,9 +464,7 @@ pub unsafe fn pg_node_op(
     n: *const c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<CTgvIo, SiftStatus> {
-    let mut io = CTgvIo::default();
-    io.i[0] = sub;
-    io.p[0] = n.cast_mut();
+    let mut io = CTgvIo::default().integers(&[sub]).pointers(&[n.cast_mut()]);
     unsafe { two_call(TWO_OP_NODE, &mut io, eb) }?;
     Ok(io)
 }
@@ -557,29 +474,45 @@ pub unsafe fn pg_pull_vars(
     include_aggs: bool,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    Ok(unsafe { pg_node_op(if include_aggs { 11 } else { 5 }, n, eb) }?.p[1])
+    let layout = sift_pg_base::sys::pg_layout();
+    let flags = layout.pvc_recurse_placeholders
+        | if include_aggs {
+            layout.pvc_include_aggregates
+        } else {
+            layout.pvc_recurse_aggregates | layout.pvc_recurse_windowfuncs
+        };
+    unsafe {
+        crate::abi::pg_leaves::c_try(|| crate::abi::pg_sys::pull_var_clause(n.cast_mut(), flags))
+            .map_err(|e| crate::guard::write_error(eb, &e))
+    }
 }
 
 pub unsafe fn pg_exec_proc_node(
     arm: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<Option<*mut c_void>, SiftStatus> {
-    let mut pio = CTgvIo::default();
-    pio.i[0] = 4;
-    pio.p[0] = arm;
+    let mut pio = CTgvIo::default().integers(&[4]).pointers(&[arm]);
     unsafe { two_call(crate::shared::pg_host::TWO_OP_EXEC, &mut pio, eb) }?;
-    Ok(pio.b[0].then_some(pio.p[1]))
+    let [_, tuple_slot, ..] = pio.p;
+    let [has_row, ..] = pio.b;
+    Ok(has_row.then_some(tuple_slot))
+}
+
+pub(super) fn check(status: SiftStatus) -> Result<(), SiftStatus> {
+    if status.is_ok() { Ok(()) } else { Err(status) }
+}
+
+pub(super) fn output<T>(f: impl FnOnce(&mut *mut T) -> SiftStatus) -> Result<*mut T, SiftStatus> {
+    let mut ptr = ptr::null_mut();
+    check(f(&mut ptr))?;
+    Ok(ptr)
 }
 
 pub unsafe fn pg_hash_next(
     hash: *mut crate::two::hash::CTwoHash,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let mut nio = CTgvIo::default();
-    nio.i[0] = 8;
-    nio.p[0] = hash.cast();
-    unsafe { two_call(crate::shared::pg_host::TWO_OP_EXEC, &mut nio, eb) }?;
-    Ok(nio.p[1])
+    output(|out| unsafe { super::hash::sift_rs_two_hash_next(hash, out, eb) })
 }
 
 pub unsafe fn pg_hash_probe_each<F>(
@@ -591,11 +524,7 @@ pub unsafe fn pg_hash_probe_each<F>(
 where
     F: FnMut(*mut c_void) -> Result<(), SiftStatus>,
 {
-    let mut hio = CTgvIo::default();
-    hio.i[0] = 7;
-    hio.p[0] = hash.cast();
-    hio.p[1] = cell;
-    unsafe { two_call(crate::shared::pg_host::TWO_OP_EXEC, &mut hio, eb) }?;
+    check(unsafe { super::hash::sift_rs_two_hash_probe(hash, cell, eb) })?;
     loop {
         let sp = unsafe { pg_hash_next(hash, eb) }?;
         if sp.is_null() {

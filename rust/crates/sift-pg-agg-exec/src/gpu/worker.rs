@@ -391,10 +391,13 @@ pub unsafe fn sift_rs_gpu_worker_read_wire(
         let mut off = first as u64;
         while off < total {
             let mut handed = false;
-            let st = sift_rs_gpu_slot_handoff(s, gen_id, SIFT_GPU_S_REQ_PAGE, &mut handed, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(sift_rs_gpu_slot_handoff(
+                s,
+                gen_id,
+                SIFT_GPU_S_REQ_PAGE,
+                &mut handed,
+                err
+            ));
             if !handed {
                 *ok_out = false;
                 return SiftStatus::Ok;
@@ -458,11 +461,13 @@ pub unsafe fn sift_rs_gpu_worker_write_result(
                     used += n;
                     if used == stage_cap && left > 0 {
                         let mut handed = false;
-                        let st =
-                            sift_rs_gpu_slot_handoff(s, gen_id, SIFT_GPU_S_PAGE, &mut handed, err);
-                        if !st.is_ok() {
-                            return st;
-                        }
+                        crate::try_status!(sift_rs_gpu_slot_handoff(
+                            s,
+                            gen_id,
+                            SIFT_GPU_S_PAGE,
+                            &mut handed,
+                            err
+                        ));
                         if !handed {
                             return SiftStatus::Ok;
                         }
@@ -606,10 +611,7 @@ pub unsafe fn sift_rs_gpu_submit(
         sift_gpu_slot_set(s, gen_id, SIFT_GPU_S_SUBMITTED);
         sift_r3_gpu_set_latch((*shm).worker_procno);
         let mut st_out = 0u32;
-        let wst = sift_rs_gpu_slot_wait(shm, s, gen_id, &mut st_out, err);
-        if !wst.is_ok() {
-            return wst;
-        }
+        crate::try_status!(sift_rs_gpu_slot_wait(shm, s, gen_id, &mut st_out, err));
         if st_out != SIFT_GPU_S_FREE {
             *ok_out = true;
             return SiftStatus::Ok;
@@ -657,10 +659,7 @@ pub unsafe fn sift_rs_gpu_submit_paged(
 
         loop {
             let mut st_out = 0u32;
-            let wst = sift_rs_gpu_slot_wait(shm, s, gen_id, &mut st_out, err);
-            if !wst.is_ok() {
-                return wst;
-            }
+            crate::try_status!(sift_rs_gpu_slot_wait(shm, s, gen_id, &mut st_out, err));
             if st_out == SIFT_GPU_S_FREE {
                 write_cstr_buf(err_buf, err_cap, b"the GPU worker is gone");
                 *ok_out = false;

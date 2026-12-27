@@ -16,8 +16,7 @@ use sift_ht::sip::{
     SIP_FLAG_EMPTY, SIP_FLAG_HAS_BLOOM, SIP_FLAG_HAS_EXACT, SIP_FLAG_READY, exact_keys_insert,
     sbbf_insert_words, sbbf_measure_fpr, sbbf_probe_words, sip_adapt_finish_granule,
     sip_adapt_update_batch, sip_blocks_for, sip_budget_for_kb, sip_filter_bits, sip_finalize_flags,
-    sip_mask_and_valid, sip_mask_popcount, sip_probe_granule_eval, sip_probe_hashes_mask,
-    sip_probe_ints_mask,
+    sip_mask_and_valid, sip_mask_popcount, sip_probe_granule_eval, sip_probe_ints_mask,
 };
 use sift_sketches::sbbf::SBBF_BLOCK_BYTES;
 use sift_vec::VEC_LEN;
@@ -451,46 +450,6 @@ pub unsafe extern "C" fn sift_sip_probe_vec(
             |r| xs[r],
         )
     };
-    record_rows(st_opt, rows_in, left)
-}
-
-/// Probes precomputed `hashes[0..n]` against `sip` (`sift_sip_probe_hashes`).
-///
-/// # Safety
-/// `sip`, `hashes`, and `io_mask` must be valid; `st` must be null or valid writable storage.
-pub unsafe extern "C" fn sift_sip_probe_hashes(
-    sip: *const CSiftSipFilter,
-    hashes: *const u64,
-    io_mask: *mut u64,
-    n: u16,
-    st: *mut CSiftSipStats,
-) -> u16 {
-    // SAFETY: null-checked pointers.
-    let (Some(f), st_opt) = (unsafe { sip.as_ref() }, unsafe { st.as_mut() }) else {
-        return 0;
-    };
-    if io_mask.is_null() {
-        return 0;
-    }
-    let len = usize::from(n).min(VEC_LEN);
-    let nw = len.div_ceil(64);
-    // SAFETY: `io_mask` covers `nw` writable words.
-    let mask = unsafe { opt_slice_mut(io_mask, nw) };
-    let rows_in = sip_mask_popcount(mask);
-    let flags = f.state_flags.load(Ordering::Acquire);
-    if (flags & SIP_FLAG_READY) == 0 {
-        return record_rows(st_opt, rows_in, rows_in);
-    }
-    if (flags & SIP_FLAG_EMPTY) != 0 {
-        mask.fill(0);
-        return record_rows(st_opt, rows_in, 0);
-    }
-    if (flags & SIP_FLAG_HAS_BLOOM) == 0 || hashes.is_null() {
-        return record_rows(st_opt, rows_in, rows_in);
-    }
-    // SAFETY: `hashes` holds `len` readable `u64`s and `sip` holds `f.n_blocks` blocks.
-    let (hs, blocks) = unsafe { (opt_slice(hashes, len), sip_blocks_slice(sip, f.n_blocks)) };
-    let left = sip_probe_hashes_mask(blocks, f.n_blocks, hs, mask, len);
     record_rows(st_opt, rows_in, left)
 }
 

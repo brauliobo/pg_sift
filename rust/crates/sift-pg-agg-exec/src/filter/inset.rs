@@ -1,7 +1,6 @@
 //! Thin C-ABI wrappers for integer `column = ANY(array)` set indexing and filtering
 //! backed by `#![forbid(unsafe_code)]` `sift_agg_exec::inset`.
 
-use core::ffi::c_void;
 use core::ptr;
 use core::slice;
 
@@ -189,10 +188,4 @@ pub unsafe extern "C" fn sift_rs_agg_inset_sort_dedup(vals: *mut i64, len: i32) 
 /// Validates whether `arr_elem` and `vartype` are compatible integer/date/timestamp types.
 pub extern "C" fn sift_rs_agg_inset_types_ok(arr_elem: u32, vartype: u32) -> bool {
     inset_types_ok(arr_elem, vartype)
-}
-
-/// Helper kept for shared FFI pointer conversions.
-#[allow(dead_code)]
-pub fn ptr_nonnull<T>(p: *const T) -> *const c_void {
-    p.cast()
 }

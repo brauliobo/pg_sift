@@ -75,10 +75,7 @@ unsafe fn row_visible(
         v.vm_blk = blk;
         let mut vis = false;
         // SAFETY: trampoline wraps `VM_ALL_VISIBLE` in `SIFT_HOST_TRY`.
-        let st = unsafe { sift_r3_vet_vm_all_visible(v, blk, &mut vis, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(unsafe { sift_r3_vet_vm_all_visible(v, blk, &mut vis, err) });
         v.vm_visible = vis;
     }
     *vis_out = v.vm_visible;
@@ -110,10 +107,7 @@ unsafe fn collect_dirty(
             let mut skip = false;
             if vm {
                 // SAFETY: `v` and `err` are valid.
-                let st = unsafe { row_visible(v, addr, &mut skip, err) };
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(unsafe { row_visible(v, addr, &mut skip, err) });
                 if skip {
                     *vm_used = true;
                 }
@@ -189,7 +183,7 @@ pub unsafe fn sift_rs_agg_vet_mask(
         // SAFETY: `v_ref.snap` is a valid PG snapshot.
         let is_mvcc = unsafe { sift_r3_vet_is_mvcc(v_ref.snap) };
         // SAFETY: `tid` covers `off..off+n`.
-        let st = unsafe {
+        crate::try_status!(unsafe {
             collect_dirty(
                 v_ref,
                 tid,
@@ -202,22 +196,18 @@ pub unsafe fn sift_rs_agg_vet_mask(
                 &mut vm_used,
                 err,
             )
-        };
-        if !st.is_ok() {
-            return st;
-        }
+        });
     }
     if vm_used && let Some(trust_fn) = v_ref.vm_trusted {
         let mut trusted = false;
         // SAFETY: trampoline wraps `trust_fn` in `SIFT_HOST_TRY`.
-        let st = unsafe { sift_r3_vet_vm_trusted(trust_fn, v_ref.vm_arg, &mut trusted, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(unsafe {
+            sift_r3_vet_vm_trusted(trust_fn, v_ref.vm_arg, &mut trusted, err)
+        });
         if !trusted {
             fenced = true;
             // SAFETY: re-collect every active row without VM pruning.
-            let st = unsafe {
+            crate::try_status!(unsafe {
                 collect_dirty(
                     v_ref,
                     tid,
@@ -230,10 +220,7 @@ pub unsafe fn sift_rs_agg_vet_mask(
                     &mut vm_used,
                     err,
                 )
-            };
-            if !st.is_ok() {
-                return st;
-            }
+            });
         }
     }
 
@@ -271,10 +258,9 @@ pub unsafe fn sift_rs_agg_vet_mask(
         }
         let mut found = false;
         // SAFETY: trampoline wraps `table_index_fetch_tuple` in `SIFT_HOST_TRY`.
-        let st = unsafe { sift_r3_vet_fetch_blkoff(v_ref, r.blk, r.off, &mut found, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(unsafe {
+            sift_r3_vet_fetch_blkoff(v_ref, r.blk, r.off, &mut found, err)
+        });
         if !found {
             let row = usize::from(r.row);
             bs_ref.mask[row >> 6] &= !(1u64 << (row & 63));

@@ -511,10 +511,7 @@ unsafe fn push_pair_buf_inner(
 ) -> SiftStatus {
     if buf.is_full() {
         // SAFETY: flushes full buffer via `SIFT_HOST_TRY`-wrapped C callback.
-        let st = unsafe { flush_pair_buf_inner(buf, cb_ctx, flush_fn, err) };
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(unsafe { flush_pair_buf_inner(buf, cb_ctx, flush_fn, err) });
     }
     if k == UNNEST_GATHER_NONE {
         buf.push_none(row);
@@ -549,10 +546,7 @@ unsafe fn push_pair_buf_inner(
             let orig = unsafe { *src.data.cast::<u64>().add(ku) };
             let mut cp = 0u64;
             // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C `datumCopy` trampoline.
-            let st = unsafe { copy_fn(cb_ctx, c as c_int, orig, &mut cp, err) };
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(unsafe { copy_fn(cb_ctx, c as c_int, orig, &mut cp, err) });
             copied_datums[c] = cp.to_ne_bytes();
             copied_mask |= 1u32 << c;
         } else {
@@ -654,23 +648,14 @@ pub unsafe fn sift_rs_un_emit_chunk_batched(
     for k in 0..nel_u {
         if late_s.is_some_and(|l| !l[k].is_null()) {
             // SAFETY: flushes via `SIFT_HOST_TRY`-wrapped C trampoline.
-            let st = unsafe { flush_pair_buf_inner(buf, cb_ctx, flush_fn, err) };
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(unsafe { flush_pair_buf_inner(buf, cb_ctx, flush_fn, err) });
             // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C `emit_late_pair` trampoline.
-            let st2 = unsafe { late_fn(cb_ctx, k as u32, err) };
-            if !st2.is_ok() {
-                return st2;
-            }
+            crate::try_status!(unsafe { late_fn(cb_ctx, k as u32, err) });
         } else if keep_s.is_none_or(|b| ((b[k >> 6] >> (k & 63)) & 1) != 0) {
             // SAFETY: pushes into `buf` with `SIFT_HOST_TRY`-wrapped callbacks.
-            let st = unsafe {
+            crate::try_status!(unsafe {
                 push_pair_buf_inner(buf, ev, row, k as u32, cb_ctx, flush_fn, copy_fn, err)
-            };
-            if !st.is_ok() {
-                return st;
-            }
+            });
         }
     }
     if !count_out.is_null() {

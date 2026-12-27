@@ -135,10 +135,7 @@ unsafe fn eval_nav(
         return SiftStatus::Ok;
     }
     // SAFETY: `target >= 0` is within `0..fb.nrows`.
-    let st = unsafe { load_row(fb, target as u64, scratch, rcx, err) };
-    if !st.is_ok() {
-        return st;
-    }
+    crate::try_status!(unsafe { load_row(fb, target as u64, scratch, rcx, err) });
     // SAFETY: `scratch` holds loaded row.
     let cell = unsafe { *frame_row_cell_ptr(scratch, f) };
     if cell.null {
@@ -298,10 +295,7 @@ unsafe fn init_ntile(
             while pos < fb.nrows && (*frame_row_cell_ptr(cur, f)).null {
                 pos += 1;
                 if pos < fb.nrows {
-                    let st = load_row_meta(fb, pos, cur, err);
-                    if !st.is_ok() {
-                        return st;
-                    }
+                    crate::try_status!(load_row_meta(fb, pos, cur, err));
                 }
             }
             let ff = &mut *fb.func.add(f);
@@ -350,24 +344,18 @@ pub unsafe extern "C" fn sift_rs_win_frame_finish(
         let row0 = fb.cur;
         let scratch = fb.scratch;
         let part_cx = fb.part_cx;
-        let st = load_row(fb, 0, row0, part_cx, err);
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(load_row(fb, 0, row0, part_cx, err));
         let nf = fb.spec.n_funcs as usize;
         for f in 0..nf {
             let fn_spec = *fb.spec.funcs.add(f);
             let fr = effective_frame(&fb.spec, &fn_spec);
             if fn_spec.kind == SWIN_NTILE {
-                let st = init_ntile(fb, f, &fn_spec, row0, err);
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(init_ntile(fb, f, &fn_spec, row0, err));
             }
             if is_full_partition_agg(fr, &fn_spec) {
                 let mut val = CSiftWinVal::default();
                 let mut isnull = false;
-                let st = eval_agg_range(
+                crate::try_status!(eval_agg_range(
                     fb,
                     f,
                     &fn_spec,
@@ -380,10 +368,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_finish(
                     &mut val,
                     &mut isnull,
                     err,
-                );
-                if !st.is_ok() {
-                    return st;
-                }
+                ));
                 let ff = &mut *fb.func.add(f);
                 ff.full_val = val;
                 ff.full_null = isnull;
@@ -407,10 +392,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_next(
     unsafe {
         let fb = &mut *fb_ptr;
         if !fb.finished {
-            let st = sift_rs_win_frame_finish(fb_ptr, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(sift_rs_win_frame_finish(fb_ptr, err));
         }
         let p = fb.nrows;
         if fb.emit_pos >= p {
@@ -425,10 +407,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_next(
         let cur = fb.cur;
         let scratch = fb.scratch;
         let rcx = if fb.spilled { fb.emit_cx } else { fb.part_cx };
-        let st = load_row(fb, r, cur, rcx, err);
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(load_row(fb, r, cur, rcx, err));
         let g = frame_row_peer_grp(cur);
         *out_row.cast::<u64>() = frame_row_tag(cur);
         *out_row.add(8).cast::<u64>() = r;
@@ -473,7 +452,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_next(
                             val = fn_spec.default_val;
                         }
                     } else {
-                        let st = eval_nav(
+                        crate::try_status!(eval_nav(
                             fb,
                             f,
                             (r - off) as i64,
@@ -483,10 +462,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_next(
                             &mut isnull,
                             &mut isnan_res,
                             err,
-                        );
-                        if !st.is_ok() {
-                            return st;
-                        }
+                        ));
                     }
                 }
                 SWIN_LEAD => {
@@ -497,7 +473,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_next(
                             val = fn_spec.default_val;
                         }
                     } else {
-                        let st = eval_nav(
+                        crate::try_status!(eval_nav(
                             fb,
                             f,
                             (r + off) as i64,
@@ -507,17 +483,14 @@ pub unsafe extern "C" fn sift_rs_win_frame_next(
                             &mut isnull,
                             &mut isnan_res,
                             err,
-                        );
-                        if !st.is_ok() {
-                            return st;
-                        }
+                        ));
                     }
                 }
                 SWIN_FIRST_VALUE => {
                     let fr = effective_frame(&fb.spec, &fn_spec);
                     let (lo, hi) = frame_bounds(fb, fr, r, g);
                     let target = kth_included(fb, fr.exclude, lo, hi, r, g, 0);
-                    let st = eval_nav(
+                    crate::try_status!(eval_nav(
                         fb,
                         f,
                         target,
@@ -527,16 +500,13 @@ pub unsafe extern "C" fn sift_rs_win_frame_next(
                         &mut isnull,
                         &mut isnan_res,
                         err,
-                    );
-                    if !st.is_ok() {
-                        return st;
-                    }
+                    ));
                 }
                 SWIN_LAST_VALUE => {
                     let fr = effective_frame(&fb.spec, &fn_spec);
                     let (lo, hi) = frame_bounds(fb, fr, r, g);
                     let target = last_included(fb, fr.exclude, lo, hi, r, g);
-                    let st = eval_nav(
+                    crate::try_status!(eval_nav(
                         fb,
                         f,
                         target,
@@ -546,10 +516,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_next(
                         &mut isnull,
                         &mut isnan_res,
                         err,
-                    );
-                    if !st.is_ok() {
-                        return st;
-                    }
+                    ));
                 }
                 SWIN_NTH_VALUE => {
                     let cell = *frame_row_cell_ptr(cur, f);
@@ -579,7 +546,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_next(
                         let fr = effective_frame(&fb.spec, &fn_spec);
                         let (lo, hi) = frame_bounds(fb, fr, r, g);
                         let target = kth_included(fb, fr.exclude, lo, hi, r, g, (n_val - 1) as u64);
-                        let st = eval_nav(
+                        crate::try_status!(eval_nav(
                             fb,
                             f,
                             target,
@@ -589,10 +556,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_next(
                             &mut isnull,
                             &mut isnan_res,
                             err,
-                        );
-                        if !st.is_ok() {
-                            return st;
-                        }
+                        ));
                     }
                 }
                 _ => {
@@ -603,7 +567,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_next(
                         isnull = ff.full_null;
                     } else {
                         let (lo, hi) = frame_bounds(fb, fr, r, g);
-                        let st = eval_agg_range(
+                        crate::try_status!(eval_agg_range(
                             fb,
                             f,
                             &fn_spec,
@@ -616,10 +580,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_next(
                             &mut val,
                             &mut isnull,
                             err,
-                        );
-                        if !st.is_ok() {
-                            return st;
-                        }
+                        ));
                     }
                 }
             }

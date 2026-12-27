@@ -322,7 +322,7 @@ pub unsafe fn sift_rs_agg_rows_new(
         r.by_code = by_code(spec_ref);
 
         let mut tupdesc = ptr::null_mut();
-        let st = sift_r3_rows_init_pg(
+        crate::try_status!(sift_r3_rows_init_pg(
             cx,
             spec,
             r.base_typid.as_mut_ptr(),
@@ -337,15 +337,12 @@ pub unsafe fn sift_rs_agg_rows_new(
             &mut r.out_slot,
             &mut r.tmp,
             err,
-        );
-        if !st.is_ok() {
-            return st;
-        }
+        ));
         if spec_ref.topk != SIFT_AGG_ROWS_ALL {
-            let st = sift_rs_topk_run_new(cx, spec, tupdesc, &mut r.run, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(crate::common::status(
+                sift_rs_topk_run_new(cx, spec, tupdesc).map(|run| r.run = run),
+                err
+            ));
         }
         if r.bounded || r.by_code {
             r.bound = CSiftF2Bound {
@@ -607,7 +604,7 @@ pub unsafe fn sift_rs_agg_rows_finish(
         if !r.sort.is_null() {
             sift_r3_rows_sort_finish(r.sort, err)
         } else {
-            sift_rs_topk_run_finish(r.run, err)
+            crate::common::status(sift_rs_topk_run_finish(r.run), err)
         }
     }
 }
@@ -648,12 +645,10 @@ pub unsafe fn sift_rs_agg_rows_next(
         let r = &mut *r_ptr;
         let nkeys = (*r.spec).nkeys as usize;
         let mut got = false;
-        let st = if r.sort.is_null() {
-            sift_rs_topk_run_next(
-                r.run,
-                r.values.as_mut_ptr(),
-                r.isnull.as_mut_ptr(),
-                &mut got,
+        crate::try_status!(if r.sort.is_null() {
+            crate::common::status(
+                sift_rs_topk_run_next(r.run, r.values.as_mut_ptr(), r.isnull.as_mut_ptr())
+                    .map(|next| got = next),
                 err,
             )
         } else {
@@ -666,10 +661,7 @@ pub unsafe fn sift_rs_agg_rows_next(
                 &mut got,
                 err,
             )
-        };
-        if !st.is_ok() {
-            return st;
-        }
+        });
         if !got {
             *got_out = false;
             return SiftStatus::Ok;
@@ -700,20 +692,15 @@ pub unsafe fn sift_rs_agg_rows_skip(
         while n > 0 {
             n -= 1;
             let mut got = false;
-            let st = sift_rs_topk_run_next(
-                r.run,
-                r.values.as_mut_ptr(),
-                r.isnull.as_mut_ptr(),
-                &mut got,
+            let st = crate::common::status(
+                sift_rs_topk_run_next(r.run, r.values.as_mut_ptr(), r.isnull.as_mut_ptr())
+                    .map(|next| got = next),
                 err,
             );
             if !st.is_ok() || !got {
                 return st;
             }
-            let st = sift_host_check_interrupts(err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(sift_host_check_interrupts(err));
         }
     }
     SiftStatus::Ok

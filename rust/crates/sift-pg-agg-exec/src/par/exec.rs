@@ -49,7 +49,7 @@ thread_local! {
 
 #[repr(C)]
 pub struct CSiftAggParTopK {
-    run: *mut c_void,
+    run: *mut crate::topn::topk_run::CSiftAggTopKRun,
     drained: bool,
 }
 
@@ -70,7 +70,7 @@ pub unsafe fn sift_agg_par_topk_new(
 
 pub unsafe fn sift_agg_par_topk_heap(t: *const CSiftAggParTopK) -> *mut c_void {
     // SAFETY: `t` is valid.
-    unsafe { (*t).run }
+    unsafe { (*t).run.cast() }
 }
 
 pub unsafe fn sift_agg_par_topk_next(
@@ -101,7 +101,7 @@ pub unsafe fn sift_agg_par_topk_next(
 
 pub unsafe fn sift_agg_par_topk_end(t: *mut CSiftAggParTopK) {
     // SAFETY: `t` is valid.
-    unsafe { sift_agg_topk_run_end((*t).run.cast()) };
+    unsafe { sift_agg_topk_run_end((*t).run) };
 }
 
 /* ---- 2. Barrier, Budget, Lifecycle, Guard ---- */

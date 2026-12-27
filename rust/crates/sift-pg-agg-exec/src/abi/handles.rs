@@ -5,21 +5,21 @@
 
 use crate::abi::pg_sys::proc_exit_inprogress;
 use crate::pg::externs::InterruptPending;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::externs::sift_rs_own;
 use crate::abi::pg_leaves::{
-    c_try, ereport_err, invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0,
-    mcxt_create_small, mcxt_switch, pwt_pg_entry,
+    c_try, invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0, mcxt_create_small,
+    mcxt_switch, pwt_pg_entry,
 };
 use crate::abi::pg_sys::repalloc;
 use crate::abi::vec::CSiftBatchSel;
-use crate::guard::host_try;
+
 use crate::par::group::CSiftRadixOut;
 use crate::par::group_key::{CSiftParGroupRow, CSiftParGroupSpec};
 use crate::par::gsink::{sift_rs_gsink_emit, sift_rs_gsink_parse_next, sift_rs_gsink_records};
@@ -34,17 +34,15 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::set::{
     sift_rs_spill_create, sift_rs_spill_drop, sift_rs_spill_drop_mem, sift_rs_spill_drop_part,
     sift_rs_spill_nparts_of, sift_rs_spill_part_bytes, sift_rs_spill_part_records,
-    sift_rs_spill_rewind, sift_rs_spill_total_bytes,
+    sift_rs_spill_total_bytes, spill_rewind,
 };
 use crate::win::carry::{
     CSiftAggBatch, CSiftWinCarrySpec, sift_rs_win_carry_create, sift_rs_win_carry_drop,
     sift_rs_win_carry_put, sift_rs_win_carry_take, sift_rs_win_carry_type_ok,
 };
 use crate::win::datebin::{CSiftWinxBatch, CSiftWinxSpec, CSiftWinxStats, CSiftWinxVal};
-use crate::win::winx_exports::{
-    sift_rs_winx_batch_ptr, sift_rs_winx_create, sift_rs_winx_drop, sift_rs_winx_drop_mem,
-    sift_rs_winx_set_eof, sift_rs_winx_stats, sift_rs_winx_step,
-};
+use crate::win::winx::RsWinx;
+use crate::win::winx_exports::{Step, sift_rs_winx_drop, sift_rs_winx_drop_mem, step};
 use sift_pg_base::abi::consts::SIFT_ARENA_ALIGN;
 use sift_pg_base::abi::consts::SIFT_PAR_MAX_THREADS;
 use sift_pg_core::sys::runtime::arena::sift_arena_create;
@@ -125,13 +123,17 @@ pub unsafe extern "C" fn sift_spill_drop(s: *mut CSiftSpillSet, part: u32) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spill_rewind(s: *mut CSiftSpillSet, part: u32) {
-    unsafe {
-        let old = mcxt_switch((*s).cx);
-        let st = host_try(|eb| sift_rs_spill_rewind((*s).rs, part, eb));
+    // SAFETY: The wrapper and its Rust state belong to the same live spill set.
+    unsafe { pwt_pg_entry(|| (*s).rewind(part)) }
+}
+
+impl CSiftSpillSet {
+    pub(crate) unsafe fn rewind(&mut self, part: u32) -> Result<(), SiftError> {
+        let old = mcxt_switch(self.cx);
+        // SAFETY: The owner retains the spill set throughout the operation.
+        let result = unsafe { spill_rewind(self.rs, part) };
         mcxt_switch(old);
-        if let Err(e) = st {
-            pwt_pg_entry::<()>(|| Err(e));
-        }
+        result
     }
 }
 
@@ -218,8 +220,7 @@ pub unsafe fn sift_winx_create(
     unsafe {
         pwt_pg_entry(|| {
             let w = mcxt_alloc0(cx, size_of::<CSiftWinx>())?.cast::<CSiftWinx>();
-            let mut rs = ptr::null_mut();
-            host_try(|eb| sift_rs_winx_create(spec, &raw mut rs, eb))?;
+            let rs = Box::into_raw(crate::win::winx_exports::create(&*spec)?).cast();
             (*w).rs = rs;
             (*w).own = c_try(|| sift_rs_own(cx, rs, winx_drop_cb))?;
             (*w).next = next;
@@ -235,51 +236,33 @@ pub unsafe fn sift_winx_step(w: *mut CSiftWinx) -> bool {
     unsafe {
         pwt_pg_entry(|| {
             loop {
-                let mut eb = SiftErrBuf::zeroed();
-                let mut tag = 0u64;
-                let mut res: *const CSiftWinxVal = ptr::null();
-                let rc = sift_rs_winx_step((*w).rs, &raw mut tag, &raw mut res, &raw mut eb);
-                if rc == 1 {
-                    if let Some(emit) = (*w).emit {
-                        c_try(|| emit((*w).emit_arg, tag, res))?;
+                let state = &mut *(*w).rs.cast::<RsWinx>();
+                match step(state)? {
+                    Step::Done => return Ok(false),
+                    Step::Emit(tag, values) => {
+                        if let Some(emit) = (*w).emit {
+                            c_try(|| emit((*w).emit_arg, tag, values.as_ptr()))?;
+                        }
+                        return Ok(true);
                     }
-                    return Ok(true);
-                }
-                if rc == 0 {
-                    return Ok(false);
-                }
-                if rc == 2 {
-                    let b = sift_rs_winx_batch_ptr((*w).rs);
-                    check_interrupts()?;
-                    let got = if let Some(next) = (*w).next {
-                        c_try(|| next((*w).src, b))?
-                    } else {
-                        false
-                    };
-                    if !got {
-                        sift_rs_winx_set_eof((*w).rs);
+                    Step::NeedBatch => {
+                        state.batch.n = 0;
+                        state.pos = 0;
+                        check_interrupts()?;
+                        state.eof = match (*w).next {
+                            Some(next) => !c_try(|| next((*w).src, &mut state.batch))?,
+                            None => true,
+                        };
                     }
-                    continue;
+                    Step::CheckInterrupts => check_interrupts()?,
                 }
-                if rc == 3 {
-                    check_interrupts()?;
-                    continue;
-                }
-                let msg = if eb.msg[0] != 0 {
-                    core::ffi::CStr::from_ptr(eb.msg.as_ptr().cast())
-                        .to_str()
-                        .unwrap_or("window execution error")
-                } else {
-                    "window execution error"
-                };
-                return Err(ereport_err(3, msg, None, None));
             }
         })
     }
 }
 
 pub unsafe fn sift_winx_stats(w: *const CSiftWinx) -> *const CSiftWinxStats {
-    unsafe { sift_rs_winx_stats((*w).rs) }
+    unsafe { &raw const (*(*w).rs.cast::<RsWinx>()).st }
 }
 
 pub unsafe fn sift_winx_free(w: *mut CSiftWinx) {
@@ -472,24 +455,33 @@ pub unsafe extern "C" fn sift_tarena_resize(
     room: usize,
     need: usize,
 ) -> *mut c_void {
+    // SAFETY: The C caller owns the arena and its previous allocation.
+    unsafe { pwt_pg_entry(|| resize_text(&mut *ar, p, room, need)) }
+}
+
+pub(crate) unsafe fn resize_text(
+    ar: &mut CSiftTextArena,
+    p: *mut c_void,
+    room: usize,
+    need: usize,
+) -> Result<*mut c_void, SiftError> {
+    // SAFETY: Non-null chunks belong to this arena and are resized in their owning context.
     unsafe {
-        pwt_pg_entry(|| {
-            (*ar).cap = (*ar)
-                .cap
-                .wrapping_sub(room as u64)
-                .wrapping_add(need as u64);
-            if need == 0 {
-                c_try(|| pfree(p))?;
-                return Ok(ptr::null_mut());
-            }
-            if !p.is_null() {
-                return c_try(|| repalloc(p, need));
-            }
-            if (*ar).chunks.is_null() {
-                (*ar).chunks = mcxt_create_small((*ar).cx, c"Sift aggregate state chunks")?;
-            }
-            mcxt_alloc((*ar).chunks, need)
-        })
+        ar.cap = (*ar)
+            .cap
+            .wrapping_sub(room as u64)
+            .wrapping_add(need as u64);
+        if need == 0 {
+            c_try(|| pfree(p))?;
+            return Ok(ptr::null_mut());
+        }
+        if !p.is_null() {
+            return c_try(|| repalloc(p, need));
+        }
+        if ar.chunks.is_null() {
+            ar.chunks = mcxt_create_small(ar.cx, c"Sift aggregate state chunks")?;
+        }
+        mcxt_alloc(ar.chunks, need)
     }
 }
 
@@ -517,13 +509,15 @@ pub unsafe fn group_dist_bytes(g: *const c_void) -> u64 {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vexpr_dup(cx: *mut HostMemCtx, q: *const u8) -> *mut c_void {
-    let mut out = ptr::null_mut();
+    // SAFETY: q covers one expression. The destination is a fresh allocation in cx.
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
-            crate::batch::source::sift_rs_agg_vexpr_dup(cx, q, &raw mut out, eb)
-        });
+        pwt_pg_entry(|| {
+            let bytes = size_of::<crate::abi::agg::CSiftAggVexpr>();
+            let dst = crate::abi::vec::allocate(cx, bytes, 8, false)?;
+            ptr::copy_nonoverlapping(q, dst.cast(), bytes);
+            Ok(dst)
+        })
     }
-    out
 }
 
 #[unsafe(no_mangle)]
@@ -554,13 +548,8 @@ pub unsafe extern "C" fn sift_agg_vexpr_cover(
 }
 
 pub unsafe extern "C" fn sift_agg_par_admit(sh: *mut c_void, plan_window: usize) -> usize {
-    let mut out = 0usize;
-    unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
-            crate::par::dsm::sift_rs_agg_par_admit(sh, plan_window, &raw mut out, eb)
-        });
-    }
-    out
+    // SAFETY: sh is the planner's exclusive parallel aggregate shape.
+    unsafe { pwt_pg_entry(|| crate::par::dsm::admit(&mut *sh.cast(), plan_window)) }
 }
 
 pub unsafe fn sift_agg_pipe_level_of(
@@ -572,11 +561,7 @@ pub unsafe fn sift_agg_pipe_level_of(
         if !cur.is_null() {
             return cur;
         }
-        let mut out = ptr::null_mut();
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
-            crate::pipe::payload::sift_rs_agg_pipe_level_of(p, l, &raw mut out, eb)
-        });
-        out
+        crate::common::pg_run(ptr::null_mut(), || crate::pipe::payload::level_of(p, l))
     }
 }
 
@@ -721,26 +706,8 @@ pub unsafe extern "C" fn sift_host_alloc_huge(
     zero: bool,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    use crate::abi::pg_sys::MemoryContextAllocAligned;
-    use crate::pg::externs::{CurrentMemoryContext, MemoryContextAllocExtended};
-    let mut out = ptr::null_mut();
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
-            let target = if cx.is_null() {
-                CurrentMemoryContext
-            } else {
-                cx.cast()
-            };
-            let flags = 1 | if zero { 4 } else { 0 };
-            out = if align > 8 {
-                c_try(|| MemoryContextAllocAligned(target.cast(), bytes, align, flags))?
-            } else {
-                c_try(|| MemoryContextAllocExtended(target, bytes, flags))?
-            };
-            Ok(())
-        })
-    };
-    if st.is_ok() { out } else { ptr::null_mut() }
+    unsafe { crate::abi::vec::host_alloc_huge(cx.cast(), bytes, align, zero, err) }
+        .unwrap_or(ptr::null_mut())
 }
 
 #[unsafe(no_mangle)]
@@ -749,19 +716,7 @@ pub unsafe extern "C" fn sift_host_realloc_huge(
     new_bytes: usize,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let mut out = ptr::null_mut();
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
-            out = c_try(|| crate::abi::pg_sys::repalloc_huge(p, new_bytes))?;
-            Ok(())
-        })
-    };
-    if st.is_ok() { out } else { ptr::null_mut() }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_release_os(bytes: u64) {
-    crate::host::sift_mem_release_os(bytes as usize);
+    unsafe { crate::abi::vec::host_realloc_huge(p, new_bytes, err) }.unwrap_or(ptr::null_mut())
 }
 
 #[unsafe(no_mangle)]
@@ -774,10 +729,4 @@ pub extern "C" fn group_int_datum(typid: u32, x: i64) -> u64 {
         NUMERICOID => unsafe { crate::abi::pg_sys::int64_to_numeric(x) as usize as u64 },
         _ => x as u64,
     }
-}
-
-/* ---- Anchor unused helper imports ---- */
-pub fn _keep_handles_imports() -> usize {
-    let _ = (size_of::<SiftStatus>(), size_of::<c_char>());
-    0
 }

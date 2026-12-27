@@ -818,10 +818,9 @@ pub unsafe fn sift_rs_gpu_drive_topn(
             let mut dst_ptr: *mut CSiftGpuCand = core::ptr::null_mut();
             if driver.run.used && n > 0 {
                 // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C `palloc` trampoline.
-                let st = unsafe { (vtbl_ref.alloc_cands)(host_ctx, n, &mut dst_ptr, err) };
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(unsafe {
+                    (vtbl_ref.alloc_cands)(host_ctx, n, &mut dst_ptr, err)
+                });
                 // SAFETY: `dst_ptr` holds `n` writable `CSiftGpuCand`s.
                 let dst = unsafe { slice::from_raw_parts_mut(dst_ptr, n as usize) };
                 for (d, src) in dst.iter_mut().zip(cands) {
@@ -911,17 +910,14 @@ pub unsafe fn sift_rs_gpu_explain(
         let mut tbuf = text.into_bytes();
         tbuf.push(0);
         // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C `ExplainPropertyText` trampoline.
-        let st = unsafe {
+        crate::try_status!(unsafe {
             emit_cb(
                 cb_ctx,
                 lbuf.as_ptr().cast::<c_char>(),
                 tbuf.as_ptr().cast::<c_char>(),
                 err,
             )
-        };
-        if !st.is_ok() {
-            return st;
-        }
+        });
     }
     SiftStatus::Ok
 }

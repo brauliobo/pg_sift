@@ -13,8 +13,7 @@ use sift_vec::VEC_LEN;
 use crate::abi::agg::{CAggAcc, CSiftKeyDict};
 use crate::abi::vec::SVEC_DICT32;
 use crate::common::{
-    agg_class_of_oid, agg_col_class, agg_kind_distinct, alloc_pg_bytes, set_err, vec_int_at,
-    vec_is_valid,
+    agg_class_of_oid, agg_col_class, agg_kind_distinct, alloc_pg_bytes, vec_int_at, vec_is_valid,
 };
 use crate::consts::{
     SAGG_AVG_DISTINCT, SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT_DISTINCT,
@@ -54,15 +53,13 @@ pub type AggDistKeyFn = unsafe extern "C" fn(*mut c_void, u32, u32, *const c_voi
 pub use crate::leaf::{
     sift_distinct_bytes, sift_distinct_count, sift_distinct_free, sift_distinct_reset,
     sift_distinct_set_budget, sift_distinct_stats, sift_r3_dist_add_dkey, sift_r3_dist_add_raw,
-    sift_r3_dist_add_u64, sift_r3_dist_create_for_set, sift_r3_dist_dict_batch,
-    sift_r3_dist_dict_create, sift_r3_dist_dict_drain_one, sift_r3_dist_dict_exact,
-    sift_r3_dist_dict_part, sift_r3_dist_dict_rows, sift_r3_dist_finish_add_fn,
-    sift_r3_dist_finish_d, sift_r3_dist_flat_add_u64, sift_r3_dist_flat_create,
-    sift_r3_dist_flat_move, sift_r3_dist_fold_value_pg, sift_r3_dist_genkeys_equal,
+    sift_r3_dist_add_u64, sift_r3_dist_dict_batch, sift_r3_dist_dict_create,
+    sift_r3_dist_dict_exact, sift_r3_dist_dict_part, sift_r3_dist_dict_rows,
+    sift_r3_dist_finish_add_fn, sift_r3_dist_finish_d, sift_r3_dist_flat_add_u64,
+    sift_r3_dist_flat_create, sift_r3_dist_flat_move, sift_r3_dist_fold_value_pg,
     sift_r3_dist_genkeys_is, sift_r3_dist_gflat_add_batch, sift_r3_dist_gflat_create,
-    sift_r3_dist_gflat_move, sift_r3_dist_group_state, sift_r3_dist_hash_budget,
-    sift_r3_dist_plain_row, sift_r3_dist_put_slot_prefix_pg, sift_r3_dist_row_to_dist_pg,
-    sift_r3_dist_spill_if_over,
+    sift_r3_dist_gflat_move, sift_r3_dist_hash_budget, sift_r3_dist_plain_row,
+    sift_r3_dist_row_to_dist_pg,
 };
 
 #[inline]
@@ -210,19 +207,14 @@ pub unsafe fn sift_rs_group_dist_init(g: *mut CSiftAggGroup, err: *mut SiftErrBu
     }
 }
 
-/// Rust entrypoint for `group_dist_emit_mask`.
-///
-/// # Safety
-/// `g`, `set`, `fg`, `prefix`, `err` must be valid pointers.
-pub unsafe fn sift_rs_group_dist_emit_mask(
+pub(crate) unsafe fn group_dist_emit_mask(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     fg: *const CAggFusedGroup,
     prefix: *const u8,
     plen: u32,
     mut mask: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: increments `v0` for every arm set in `mask`.
     unsafe {
         let nk = (*set).nk;
@@ -230,7 +222,7 @@ pub unsafe fn sift_rs_group_dist_emit_mask(
             (*set).plain.cast::<u8>()
         } else {
             let mut st_ptr = ptr::null_mut();
-            let st = sift_r3_dist_group_state(set, prefix, plen, &mut st_ptr, err);
+            let st = crate::leaf::dist::dist_group_state(set, prefix, plen, &mut st_ptr);
             if !st.is_ok() {
                 return st;
             }
@@ -246,10 +238,10 @@ pub unsafe fn sift_rs_group_dist_emit_mask(
             mask &= mask - 1;
         }
         if nk > 0 {
-            return sift_r3_dist_spill_if_over(g, err);
+            return crate::leaf::dist::dist_spill_if_over(g);
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
 
 /// Extracts precomputed hash from a grouped generic distinct key.
@@ -261,90 +253,62 @@ pub unsafe extern "C" fn group_dist_key_hash(key: *const u8) -> u64 {
     unsafe { ptr::read_unaligned(key.cast::<DistKeyHdr>()).hash }
 }
 
-/// Rust entrypoint for `group_dist_key_equal`.
-///
-/// # Safety
-/// `arg`, `a`, `b`, `eq_out`, `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_group_dist_key_equal(
-    arg: *mut c_void,
-    a: *const u8,
-    alen: u32,
-    b: *const u8,
-    blen: u32,
-    eq_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: compares grouped generic distinct keys `(plen, nulls, hash, keys, value)`.
+pub(crate) unsafe fn group_key_equal(
+    set: *const CAggSet,
+    a: &[u8],
+    b: &[u8],
+) -> Result<bool, sift_host::SiftError> {
+    if a == b {
+        return Ok(true);
+    }
     unsafe {
-        let set = &*arg.cast::<CAggSet>();
+        let Some(set) = set.as_ref() else {
+            return Ok(false);
+        };
         let g = &*set.owner;
-        let ha = ptr::read_unaligned(a.cast::<DistKeyHdr>());
-        let hb = ptr::read_unaligned(b.cast::<DistKeyHdr>());
-        let aplen = ha.plen + 4;
-        let bplen = hb.plen + 4;
-        let va_len = (alen - aplen) as usize;
-        let vb_len = (blen - bplen) as usize;
-        if va_len != vb_len
-            || core::slice::from_raw_parts(a.add(aplen as usize), va_len)
-                != core::slice::from_raw_parts(b.add(bplen as usize), vb_len)
-        {
-            *eq_out = false;
-            return SiftStatus::Ok;
+        let ha = a.as_ptr().cast::<DistKeyHdr>().read_unaligned();
+        let hb = b.as_ptr().cast::<DistKeyHdr>().read_unaligned();
+        if ha.nulls != hb.nulls || a[ha.plen as usize + 4..] != b[hb.plen as usize + 4..] {
+            return Ok(false);
         }
-        let anulls = ha.nulls;
-        if anulls != hb.nulls {
-            *eq_out = false;
-            return SiftStatus::Ok;
-        }
-        let mut pa = a.add(size_of::<DistKeyHdr>());
-        let mut pb = b.add(size_of::<DistKeyHdr>());
-        let nk = set.nk as usize;
-        let gkeys = g.gkeys;
-        let keys = (*g.spec).key;
-
-        for i in 0..nk {
-            if ((anulls >> i) & 1) != 0 {
+        let mut pa = a.as_ptr().add(size_of::<DistKeyHdr>());
+        let mut pb = b.as_ptr().add(size_of::<DistKeyHdr>());
+        for (i, &k) in set.kidx[..set.nk as usize].iter().enumerate() {
+            if ha.nulls & (1 << i) != 0 {
                 continue;
             }
-            let k = set.kidx[i];
-            if sift_r3_dist_genkeys_is(gkeys, k) {
-                let mut eq = false;
-                let st = sift_r3_dist_genkeys_equal(gkeys, k, &mut pa, &mut pb, &mut eq, err);
-                if !st.is_ok() {
-                    return st;
-                }
-                if !eq {
-                    *eq_out = false;
-                    return SiftStatus::Ok;
+            if sift_r3_dist_genkeys_is(g.gkeys, k) {
+                if !crate::leaf::direct::try_pg(|| {
+                    crate::host::sift_agg_genkeys_equal(
+                        g.gkeys.cast(),
+                        k,
+                        (&raw mut pa).cast(),
+                        (&raw mut pb).cast(),
+                    )
+                })? {
+                    return Ok(false);
                 }
                 continue;
             }
-            let typid = (*keys.add(k as usize)).typid;
+            let typid = (*(*g.spec).key.add(k as usize)).typid;
             let len = if agg_class_of_oid(typid) == SAGG_C_TEXT {
-                let la = ptr::read_unaligned(pa.cast::<u32>());
-                let lb = ptr::read_unaligned(pb.cast::<u32>());
-                if la != lb {
-                    *eq_out = false;
-                    return SiftStatus::Ok;
+                let len = pa.cast::<u32>().read_unaligned();
+                if len != pb.cast::<u32>().read_unaligned() {
+                    return Ok(false);
                 }
-                pa = pa.add(4);
-                pb = pb.add(4);
-                la as usize
+                4 + len as usize
             } else {
-                8usize
+                8
             };
             if core::slice::from_raw_parts(pa, len) != core::slice::from_raw_parts(pb, len) {
-                *eq_out = false;
-                return SiftStatus::Ok;
+                return Ok(false);
             }
             pa = pa.add(len);
             pb = pb.add(len);
         }
-        *eq_out = true;
+        Ok(true)
     }
-    SiftStatus::Ok
 }
-
 /// Rust entrypoint for `group_dist_dist_of`.
 ///
 /// # Safety
@@ -355,31 +319,33 @@ pub unsafe fn sift_rs_group_dist_dist_of(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    unsafe { crate::common::status(group_dist_dist_of(g, set, out), err) }
+}
+
+pub(crate) unsafe fn group_dist_dist_of(
+    g: *mut CSiftAggGroup,
+    set: *mut CAggSet,
+    out: *mut *mut c_void,
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: lazily creates `set->dstate.dist`.
     unsafe {
         let ds = &mut (*set).dstate;
         if !ds.dist.is_null() {
             *out = ds.dist;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if ds.phase == DIST_PHASE_FINISHED {
-            set_err(
-                err,
-                SiftStatus::ErrInvariant,
-                "count distinct: a pair came after the counts reached the groups",
-            );
-            return SiftStatus::ErrInvariant;
+            return Err(sift_host::SiftError::Invariant {
+                msg: "count distinct: a pair came after the counts reached the groups".into(),
+            });
         }
         let budget = dist_set_budget(g, set);
         let mut d = ptr::null_mut();
-        let st = sift_r3_dist_create_for_set(g, set, budget, &mut d, err);
-        if !st.is_ok() {
-            return st;
-        }
+        crate::leaf::dist::dist_create_for_set(g, set, budget, &mut d)?;
         (*set).dstate.dist = d;
         *out = d;
     }
-    SiftStatus::Ok
+    Ok(())
 }
 
 pub unsafe fn flat_add(
@@ -395,16 +361,13 @@ pub unsafe fn flat_add(
         let cx = (*g).cx;
         let nd = (*g).ndist as usize;
         let ds = &mut (*set).dstate;
-        let st = crate::group::dist_ops::ensure_dist_slot_pair(
+        crate::try_status!(crate::group::dist_ops::ensure_dist_slot_pair(
             cx,
             &mut ds.flat,
             &mut ds.flat_moved,
             nd,
             err,
-        );
-        if !st.is_ok() {
-            return st;
-        }
+        ));
         let flat_arr = (*set).dstate.flat;
         let moved_arr = (*set).dstate.flat_moved;
         let mut done = 0u32;
@@ -413,33 +376,23 @@ pub unsafe fn flat_add(
             if (*fslot).is_null() {
                 let db = (*g).dist_budget;
                 let nsets = (*g).nsets as u64;
-                let st = sift_r3_dist_flat_create(cx, db / (nsets * (nd as u64)), fslot, err);
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(sift_r3_dist_flat_create(
+                    cx,
+                    db / (nsets * (nd as u64)),
+                    fslot,
+                    err
+                ));
             }
-            let st = sift_r3_dist_flat_add_u64(*fslot, vals, n, &mut done, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(sift_r3_dist_flat_add_u64(*fslot, vals, n, &mut done, err));
             if done == n {
                 return SiftStatus::Ok;
             }
-            let st = sift_r3_dist_flat_move(g, set, slot, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(sift_r3_dist_flat_move(g, set, slot, err));
         }
         let mut d = ptr::null_mut();
-        let st = sift_rs_group_dist_dist_of(g, set, &mut d, err);
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(sift_rs_group_dist_dist_of(g, set, &mut d, err));
         for i in (done as usize)..(n as usize) {
-            let st = sift_r3_dist_add_u64(d, slot, *vals.add(i), err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(sift_r3_dist_add_u64(d, slot, *vals.add(i), err));
         }
     }
     SiftStatus::Ok
@@ -486,10 +439,7 @@ unsafe fn dict_slot(
 ) -> SiftStatus {
     // SAFETY: initializes `ds->seen` when null.
     unsafe {
-        let st = dict_slot_of(g, set, slot, out, err);
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(dict_slot_of(g, set, slot, out, err));
         let ent = &mut **out;
         if ent.seen.is_null() {
             let cx = (*g).cx;
@@ -501,10 +451,12 @@ unsafe fn dict_slot(
             let nsets = (*g).nsets as u64;
             let nd = (*g).ndist as u64;
             let mut seen = ptr::null_mut();
-            let st = sift_r3_dist_dict_create(cx, base / (nsets * nd), &mut seen, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(sift_r3_dist_dict_create(
+                cx,
+                base / (nsets * nd),
+                &mut seen,
+                err
+            ));
             ent.seen = seen;
         }
     }
@@ -563,14 +515,8 @@ pub unsafe fn sift_rs_group_dist_dict_part(
         for j in 0..naggs {
             if (*aggs.add(j)).arg.attno == attno {
                 let mut ds = ptr::null_mut();
-                let st = dict_slot(g, set0, *dslot.add(j) as u32, &mut ds, err);
-                if !st.is_ok() {
-                    return st;
-                }
-                let st = sift_r3_dist_dict_part(ds, src, err);
-                if !st.is_ok() {
-                    return st;
-                }
+                crate::try_status!(dict_slot(g, set0, *dslot.add(j) as u32, &mut ds, err));
+                crate::try_status!(sift_r3_dist_dict_part(ds, src, err));
             }
         }
     }
@@ -587,6 +533,14 @@ pub unsafe fn sift_rs_group_dist_dict_drain(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    unsafe { crate::common::status(group_dist_dict_drain(g, fn_cb, arg), err) }
+}
+
+pub(crate) unsafe fn group_dist_dict_drain(
+    g: *mut CSiftAggGroup,
+    fn_cb: AggDistKeyFn,
+    arg: *mut c_void,
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: drains all non-direct dictionary-seen stores across sets.
     unsafe {
         let nsets = (*g).nsets as usize;
@@ -600,15 +554,12 @@ pub unsafe fn sift_rs_group_dist_dict_drain(
             for k in 0..nd {
                 let ent = dict.add(k);
                 if !(*ent).seen.is_null() && !(*ent).direct {
-                    let st = sift_r3_dist_dict_drain_one(ent, fn_cb, arg, err);
-                    if !st.is_ok() {
-                        return st;
-                    }
+                    crate::leaf::dist_rows::dist_dict_drain_one(ent, fn_cb, arg)?;
                 }
             }
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
 
 /// Returns total entries currently tracked in dictionary-seen stores.
@@ -677,18 +628,12 @@ pub unsafe fn sift_rs_group_dist_plain(
 
         let mut d = ptr::null_mut();
         if !has_put {
-            let st = sift_rs_group_dist_dist_of(g, set, &mut d, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(sift_rs_group_dist_dist_of(g, set, &mut d, err));
         }
         let nxcols = a.nxcols;
         if v.r#type == SVEC_DICT32 && nxcols == 0 {
             let mut ds = ptr::null_mut();
-            let st = dict_slot(g, set, slot, &mut ds, err);
-            if !st.is_ok() {
-                return st;
-            }
+            crate::try_status!(dict_slot(g, set, slot, &mut ds, err));
             let kd = &*v.dict.cast::<CSiftKeyDict>();
             let src = CSiftDictSrc {
                 r#gen: kd.gen_id,
@@ -705,24 +650,22 @@ pub unsafe fn sift_rs_group_dist_plain(
             }
         }
         let mut ds = ptr::null_mut();
-        let st = dict_slot_of(g, set, slot, &mut ds, err);
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(dict_slot_of(g, set, slot, &mut ds, err));
         (*ds).mixed = true;
 
-        let st = crate::group::dist_ops::for_each_mask_bit(take, usize::from(n_raw), |r| {
-            if nxcols == 0 && !vec_is_valid(v, r) {
-                return SiftStatus::Ok;
+        crate::try_status!(crate::group::dist_ops::for_each_mask_bit(
+            take,
+            usize::from(n_raw),
+            |r| {
+                if nxcols == 0 && !vec_is_valid(v, r) {
+                    return SiftStatus::Ok;
+                }
+                if !has_put && !row_key {
+                    return sift_r3_dist_add_u64(d, slot, vec_int_at(v, r) as u64, err);
+                }
+                sift_r3_dist_plain_row(g, set, j, slot, row_key, argvec, r as u16, err)
             }
-            if !has_put && !row_key {
-                return sift_r3_dist_add_u64(d, slot, vec_int_at(v, r) as u64, err);
-            }
-            sift_r3_dist_plain_row(g, set, j, slot, row_key, argvec, r as u16, err)
-        });
-        if !st.is_ok() {
-            return st;
-        }
+        ));
     }
     SiftStatus::Ok
 }
