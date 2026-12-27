@@ -386,6 +386,7 @@ pub(super) unsafe fn par_wrk_begin(
 ) -> SiftStatus {
     unsafe {
         let w = &mut *a_p0.cast::<CSiftParWorker>();
+        st_try!(pg::sift_crt_pg_worker_activity(a_p1, err));
         let toc = a_p1;
         ptr::write_bytes(w, 0, 1);
         w.toc = toc;

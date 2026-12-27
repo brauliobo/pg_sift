@@ -11,13 +11,14 @@ use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
 use crate::f2::manifest::common::CSiftPartTailView;
+use crate::f2::manifest::core_f2_leaf::sift_vm_rmgr_active;
 use crate::f2::manifest::mf_io::CSiftManifestEdit;
 use crate::f2::manifest::mf_rt_aux::part_tail_commit_heads_inner;
 use crate::f2::manifest::mf_rt_tail::part_tail_read_inner;
 use crate::f2::manifest::mf_rt_write::commit_many_inner;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::build::bl_pg::{SiftF2BlReq, bl_op, bl_op_res, l0_batch_rows};
-use crate::f2::storage::build::du_pg::{SiftF2DuReq, du_fast, unit_to_status};
+use crate::f2::storage::build::du_pg::unit_to_status;
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::batch_codec::sift_l0_encode_batches;
 use crate::f2::storage::l0::delvec_wire::sift_l0_slab_sum_ok;
@@ -158,12 +159,6 @@ struct SlabChain {
     live: bool,
 }
 
-unsafe fn vm_rmgr_active() -> bool {
-    let mut r = SiftF2DuReq::default().with_i32s([1]);
-    unsafe { du_fast(1, &mut r) };
-    r.i32s[1] != 0
-}
-
 unsafe fn slab_add_page(
     x: *mut u8,
     guard: *mut u8,
@@ -182,7 +177,7 @@ unsafe fn slab_add_page(
     let mut fr: u32 = 0;
     unsafe { sift_l0_slab_eff_limits(&mut mp, &mut fr) };
     let seal = ((c.pages + 1) as u32) >= mp || nr >= fr;
-    if c.reverse && unsafe { vm_rmgr_active() } {
+    if c.reverse && unsafe { sift_vm_rmgr_active() } {
         let (buf, _) =
             unsafe { crate::f2::storage::build::bl_pg::bl_blk_open(rel, blk, 0, false, 0, 0)? };
         let xr = unsafe {
@@ -285,7 +280,7 @@ unsafe fn slab_place_or_add(
         unsafe { sift_l0_slab_eff_limits(&mut mp, &mut fr) };
         let nr = c.rows + b_nrows;
         let seal = (c.pages as u32) >= mp || nr >= fr;
-        if unsafe { vm_rmgr_active() } {
+        if unsafe { sift_vm_rmgr_active() } {
             unsafe { crate::f2::storage::build::bl_pg::bl_xlog_cmd(rel, x, 5, 0, false)? };
             let xr = unsafe {
                 crate::f2::storage::l0::ops::xlog::sift_r3_l0_xlog_append(

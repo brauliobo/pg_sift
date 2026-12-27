@@ -55,11 +55,9 @@ unsafe fn wt_bulk_write_buf(
     page: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let ba_p0: *mut c_void = bulk;
-    let ba_p1: *mut c_void = page;
-    let ba_u0: u64 = blk;
-
-    unsafe { pg::sift_crt_pg_bulk_write(ba_p0, ba_p1, ba_u0, err) }
+    st_try!(unsafe { pg::sift_crt_pg_bulk_write(bulk, page, blk, err) });
+    crate::crt::progress_ops::sift_progress_build_pages(1);
+    SiftStatus::Ok
 }
 
 unsafe fn wt_fill_layout_pages(wt: &CSiftWriteTarget, meta_pg: *mut u8, dir_pg: *mut u8) {

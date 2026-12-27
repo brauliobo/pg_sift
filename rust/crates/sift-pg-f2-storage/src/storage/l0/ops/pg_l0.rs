@@ -159,10 +159,7 @@ pub unsafe fn sift_r3_l0_xlog_redo_try(xr: *mut c_void) -> Result<(), SiftError>
             Ok(())
         })();
         if buf > 0 {
-            let mut ur = crate::f2::storage::build::du_pg::SiftF2DuReq::default();
-            ur.i32s[0] = 2;
-            ur.i32s[1] = buf;
-            unsafe { crate::f2::storage::build::du_pg::du_fast(1, &mut ur) };
+            unsafe { crate::f2::storage::build::du_pg::unlock_release_buf(buf) };
         }
         step_res
     })()

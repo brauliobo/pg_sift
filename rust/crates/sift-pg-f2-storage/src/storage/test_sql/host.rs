@@ -403,7 +403,6 @@ pub struct TestRelationInfo {
     pub locator_ptr: *mut c_void,
     pub name: String,
     pub is_col_index: bool,
-    pub col_format_major: i64,
     pub resolved_major: i64,
 }
 
@@ -430,7 +429,6 @@ pub fn rel_info(rel: *mut HostRel, resolve_major: bool) -> Result<TestRelationIn
         locator_ptr: c.p[1],
         name,
         is_col_index: c.b[1],
-        col_format_major: c.i[1],
         resolved_major: c.i[2],
     })
 }

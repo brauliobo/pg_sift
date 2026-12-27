@@ -234,6 +234,7 @@ pg_actions! {
     sift_crt_pg_drop_snapshot(p0: *mut c_void, out_ret: *mut u64);
     sift_crt_pg_exit_parallel(out_ret: *mut u64);
     sift_crt_pg_enter_parallel(out_ret: *mut u64);
+    sift_crt_pg_worker_activity(toc: *mut c_void);
     sift_crt_pg_worker_snapshot(u0: u64, out_ret: *mut u64);
     sift_crt_pg_push_snapshot(out_ret: *mut u64);
     sift_crt_pg_serialize_snapshot(p0: *mut c_void, p1: *mut c_void, out_ret: *mut u64);

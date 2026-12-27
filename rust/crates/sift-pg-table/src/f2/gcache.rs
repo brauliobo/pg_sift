@@ -149,6 +149,11 @@ pub(super) fn drop_b_slot(slot: Option<HostBSlot>) {
     }
 }
 
+fn retained_granule_bytes(cache_limit: usize) -> usize {
+    let scan_budget = (cache_limit / 2).min(sift_cache_scan_bytes());
+    scan_budget / 2
+}
+
 fn g_evict_to(limit: usize, extra: usize, keep: Option<&GranuleCacheKey>) {
     loop {
         if sift_cache_limit_bytes() == 0 {
@@ -188,7 +193,7 @@ pub unsafe fn sift_rs_gc_granule_idle(key_ptr: &GKey, idle: bool) {
         if idle {
             gc_g_release_hold(c_entry);
         }
-        let lim = (sift_cache_limit_bytes() / 2).min(sift_cache_scan_bytes());
+        let lim = retained_granule_bytes(sift_cache_limit_bytes());
         (now, lim)
     };
     GC.with(|c| {
@@ -357,7 +362,7 @@ pub unsafe fn sift_rs_f2_gcache_get(
             gc_g_init();
         }
         let cl = sift_cache_limit_bytes();
-        let lim = (cl / 2).min(sift_cache_scan_bytes());
+        let lim = retained_granule_bytes(cl);
         gc_g_key(
             rel,
             store,
@@ -393,6 +398,7 @@ pub unsafe fn sift_rs_f2_gcache_get(
         }
     }
 
+    g_evict_to(limit, 0, None);
     let (gb, entry_bytes) = unsafe { gc_g_load_lazy_try(rel, store, pin, g) }?;
 
     g_evict_to(limit, entry_bytes, None);

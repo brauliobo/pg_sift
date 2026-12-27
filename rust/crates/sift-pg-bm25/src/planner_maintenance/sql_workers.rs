@@ -37,6 +37,7 @@ use crate::planner_maintenance::pg_syms::{
     index_close, index_open, pg_try, pg_verifymbstr, relation_close, sift_rel_must_exist,
     sift_vacuum_delay_point, table_close, table_open, try_relation_open, unpack_sql_state,
 };
+use sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use sift_pg_base::abi::engine::CSiftMaintInputs;
 
 use sift_pg_base::abi::consts::{RELKIND_INDEX, SIFT_FORMAT_MAJOR};
@@ -179,7 +180,7 @@ pub(super) fn begin_step(oid: u64, block: u64) -> Result<BeginStep, SiftError> {
         bm25_pg_start_xact_cmd();
         let cx = sift_mem_allocset_create(pg_mcxt_current(), c"sift maintenance step".as_ptr());
         let old = pg_mcxt_switch(cx);
-        let bud = sift_mem_budget_bytes(1, 1, 1);
+        let bud = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
         let mt = host::worker_tracker(cx, bud as u64);
         let idx = sift_try_open_index(oid, ROW_EXCLUSIVE_LOCK);
         let mut is_bm = false;
@@ -276,7 +277,7 @@ pub(super) fn merge_context(bulk: bool) -> Result<MergeContext, SiftError> {
             sift_mem_allocset_create(pg_mcxt_current(), c"sift segment stream merge".as_ptr())
         };
         let old = pg_mcxt_switch(cx);
-        let bud = sift_mem_budget_bytes(1, 1, 1);
+        let bud = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
         let mt = host::inner_tracker(cx, bud as u64);
         let strat = if bulk {
             GetAccessStrategy(BAS_BULKREAD)
@@ -338,7 +339,7 @@ pub(super) fn begin_promotion(
     pg_try(|| unsafe {
         let cx = sift_mem_allocset_create(pg_mcxt_current(), c"sift promote".as_ptr());
         let old = pg_mcxt_switch(cx);
-        let bud = sift_mem_budget_bytes(1, 1, 1);
+        let bud = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
         let aux = host::promote_tracker(cx, bud as u64);
         sift_vacuum_delay_point();
         sift_lane_flag_sealed(index, entry.cast());
@@ -385,7 +386,7 @@ pub(super) fn begin_merge(
         let (idx, wt, in_segs, n, need_dt) = (index, writer, entries, count as c_int, need_docs);
         let cx = sift_mem_allocset_create(pg_mcxt_current(), c"sift merge".as_ptr());
         let old = pg_mcxt_switch(cx);
-        let bud = sift_mem_budget_bytes(1, 1, 1);
+        let bud = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
         let aux = host::merge_tracker(idx, cx, bud as u64);
         let mi_ptr = aux.inputs.cast::<CSiftMaintInputs>();
         *mi_ptr = sift_maint_inputs(idx, in_segs.cast(), n);

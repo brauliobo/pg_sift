@@ -4,7 +4,7 @@
 #include "postgres.h"
 #include "core/f2/col_delta/col_delta.h"
 #include "core/store/ops.h"
-#include "table/ffi.h"
+#include "table/f2/access.h"
 #include "access/xlogreader.h"
 #include "lib/stringinfo.h"
 #include "utils/rel.h"

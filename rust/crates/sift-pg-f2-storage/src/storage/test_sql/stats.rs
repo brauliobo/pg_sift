@@ -527,10 +527,17 @@ pub fn sql_hold_track_meta(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
 fn track_read_us(index: *mut HostRel, heap: *mut HostRel) -> Result<i64, SiftError> {
     let snap = pg_xact_ctx(8)?.snap;
     let start = Instant::now();
-    let mut c = F2tCall::default().ptrs((index, heap, snap));
-    host_call(105, &mut c)?;
+    let ready = unsafe {
+        crate::f2::storage::root::dml::track::track_readiness_ver(
+            index,
+            heap,
+            snap,
+            ptr::null_mut(),
+            ptr::null_mut(),
+        )?
+    } == crate::f2::consts::SIFT_SCOPE_READY;
     let us = start.elapsed().as_micros() as i64;
-    Ok(if c.b[0] { 1 } else { -1 } * (1 + us))
+    Ok(if ready { 1 } else { -1 } * (1 + us))
 }
 
 fn open_index_and_heap(

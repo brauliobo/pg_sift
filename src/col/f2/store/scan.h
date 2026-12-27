@@ -24,7 +24,7 @@
 #include "col/granule/filter.h"
 #include "col/skip/skip.h"
 #include "table/f2/col_delta/ffi.h"
-#include "table/ffi.h"
+#include "table/f2/access.h"
 
 struct SiftTidBridge;
 struct SiftScopeRouter;

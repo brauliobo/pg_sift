@@ -113,13 +113,24 @@ typedef struct SiftPageMatch
 	bool		recheck;
 } SiftPageMatch;
 
+typedef struct SiftMatchIter SiftMatchIter;
+
+/* The matches of an unranked iteration of a text plan as keys, in heap order: a SiftHybridHitFn (hybrid.h) over a SiftMatchKeys that sift_iter_begin filled in */
+typedef struct SiftMatchKeys
+{
+	SiftMatchIter *it;
+	SiftPageMatch pm;
+	int			word;
+} SiftMatchKeys;
+
+/* The next match of a page in heap order, taken off the page from *word on (the next page starts at word 0) */
+extern bool sift_match_page_next(SiftPageMatch *pm, int *word, SiftKey *key);
+
 static inline bool
 sift_page_sure(const SiftPageMatch *pm, int off)
 {
 	return pm->sure[(off - 1) / 64] >> ((off - 1) % 64) & 1;
 }
-
-typedef struct SiftMatchIter SiftMatchIter;
 
 /*
  * A parallel scan visits the superblock ranges [lo, hi) that next hands out,

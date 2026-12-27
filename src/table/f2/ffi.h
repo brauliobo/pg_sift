@@ -5,7 +5,7 @@
 #include "lib/stringinfo.h"
 #include "utils/rel.h"
 #include "col/f2/gbuf/gbuf.h"
-#include "table/ffi.h"
+#include "table/f2/access.h"
 #include "storage/itemptr.h"
 #include "core/runtime.h"
 #include "col/f2/tid/hash.h"

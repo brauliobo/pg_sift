@@ -22,6 +22,7 @@
 #include "agg/star/ffi.h"
 #include "agg/unnest/ffi.h"
 #include "agg/win/ffi.h"
+#include "bm25/eval/int.h"
 #include "col/scope/ffi.h"
 #include "core/runtime.h"
 #include "core/ffi.h"

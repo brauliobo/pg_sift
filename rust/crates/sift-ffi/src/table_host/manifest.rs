@@ -42,14 +42,14 @@ pub(super) static TABLE: ManifestHost = ManifestHost {
     #[cfg(feature = "host-pg")]
     sift_bulk_end: |w| {
         // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f2::manifest::rt_bulk::sift_bulk_end(w.cast()) }
+        unsafe { crate::f2::manifest::rt_bulk::bulk_end_inner(&mut *w.cast()) }
     },
     #[cfg(feature = "host-pg")]
-    sift_bulk_extend: crate::f2::manifest::rt_bulk::sift_bulk_extend,
+    sift_bulk_extend: crate::f2::manifest::rt_bulk::bulk_extend_inner,
     #[cfg(feature = "host-pg")]
     sift_bulk_page: |w, blk| {
         // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f2::manifest::rt_bulk::sift_bulk_page(w.cast(), blk) }
+        unsafe { crate::f2::manifest::rt_bulk::bulk_page_inner(&mut *w.cast(), blk) }
     },
     #[cfg(feature = "host-pg")]
     sift_bulk_run_abort: |run| {
@@ -59,12 +59,14 @@ pub(super) static TABLE: ManifestHost = ManifestHost {
     #[cfg(feature = "host-pg")]
     sift_bulk_run_begin: |rel, ext, next| {
         // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f2::manifest::rt_bulk::sift_bulk_run_begin(rel, ext, next).cast() }
+        unsafe {
+            crate::f2::manifest::rt_bulk::bulk_run_begin_inner(rel, ext, next).map(|p| p.cast())
+        }
     },
     #[cfg(feature = "host-pg")]
     sift_bulk_run_end: |run| {
         // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f2::manifest::rt_bulk::sift_bulk_run_end(run.cast()) }
+        unsafe { crate::f2::manifest::rt_bulk::bulk_run_end_inner(run.cast()) }
     },
     #[cfg(feature = "host-pg")]
     sift_bulk_run_fresh: |run, blk| {
@@ -74,12 +76,12 @@ pub(super) static TABLE: ManifestHost = ManifestHost {
     #[cfg(feature = "host-pg")]
     sift_bulk_run_page: |run| {
         // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f2::manifest::rt_bulk::sift_bulk_run_page(run.cast()) }
+        unsafe { crate::f2::manifest::rt_bulk::bulk_run_page_inner(run.cast()) }
     },
     #[cfg(feature = "host-pg")]
     sift_bulk_run_write: |run, blk, page| {
         // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f2::manifest::rt_bulk::sift_bulk_run_write(run.cast(), blk, page) }
+        unsafe { crate::f2::manifest::rt_bulk::bulk_run_write_inner(run.cast(), blk, page) }
     },
     #[cfg(feature = "host-pg")]
     sift_cdi_walk_group: crate::f2::manifest::fm_entry::sift_cdi_walk_group,

@@ -828,11 +828,14 @@ pub unsafe extern "C" fn sift_preagg_family_meta_read(
 /// # Safety
 /// `index` must be valid.
 pub(crate) unsafe fn sift_preagg_family_meta_ensure_compat(index: *mut HostRel) {
+    use sift_f2_wire::caps::SIFT_F24_CUBE_FAMILY_META;
     // SAFETY: delegates metapage check/upgrade to PG leaf.
     unsafe {
         let meta = sift_col_meta_read(index);
-        if meta.format_minor < SIFT_F2_FMT_2_4 || (meta.compat_flags & (1u64 << 28)) == 0 {
-            sift_col_meta_upgrade_minor(index, SIFT_F2_FMT_2_4, 1u64 << 28);
+        if meta.format_minor < SIFT_F2_FMT_2_4
+            || (meta.compat_flags & SIFT_F24_CUBE_FAMILY_META) == 0
+        {
+            sift_col_meta_upgrade_minor(index, SIFT_F2_FMT_2_4, SIFT_F24_CUBE_FAMILY_META);
         }
     };
 }

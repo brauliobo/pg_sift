@@ -47,7 +47,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_begin(
             w.mcxt = mcxt;
             w.rf = *rf;
             w.positions = positions;
-            w.pool.budget = budget / 4;
+            w.pool.budget = crate::runs::runs_api::merge_writer_bytes(budget);
             status_ok(seg_sw_begin(wt, seg_gen, &raw mut w.sw, err))?;
             let mut om: *mut c_void = ptr::null_mut();
             status_ok(pg_alloc(mcxt, OFFMASK_BYTES, true, false, &raw mut om, err))?;

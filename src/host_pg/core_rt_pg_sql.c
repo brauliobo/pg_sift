@@ -8,7 +8,9 @@
 #include "executor/instrument.h"
 #include "storage/lock.h"
 #include "storage/proc.h"
+#include "tcop/tcopprot.h"
 #include "utils/acl.h"
+#include "utils/backend_status.h"
 #include "utils/lsyscache.h"
 #include "utils/typcache.h"
 #include "access/heapam.h"
@@ -573,15 +575,24 @@ CRT_BEGIN(SiftStatus sift_crt_pg_parallel_create(const char *p0, int64 i1, uint6
 	*out_u1 = sizeof(BufferUsage) * i1;
 	*out_ret = (uint64) (uintptr_t) CreateParallelContext("pg_sift", p0, (int) i1);
 CRT_END
+#define SIFT_PAR_QUERY_TEXT UINT64CONST(0x5100000000000006)
 extern SiftStatus sift_crt_pg_parallel_init(void *p0, void *p1, uint64 u0, int64 i1, uint64 *out_ret, SiftErrBuf *err);
 SiftStatus sift_crt_pg_parallel_init(void *p0, void *p1, uint64 u0, int64 i1, uint64 *out_ret, SiftErrBuf *err)
 {
 	CRT_TRY ParallelContext *pcxt = p0;
 		Size *sz = p1;
+		Size query_len = debug_query_string ? strlen(debug_query_string) + 1 : 0;
 		for (int i = 0; i < (int) i1; i++)
 			shm_toc_estimate_chunk(&pcxt->estimator, sz[i]);
-		shm_toc_estimate_keys(&pcxt->estimator, (int) u0);
+		if (query_len)
+			shm_toc_estimate_chunk(&pcxt->estimator, query_len);
+		shm_toc_estimate_keys(&pcxt->estimator, (int) u0 + (query_len != 0));
 		InitializeParallelDSM(pcxt);
+		if (pcxt->seg && query_len) {
+			char *query = shm_toc_allocate(pcxt->toc, query_len);
+			memcpy(query, debug_query_string, query_len);
+			shm_toc_insert(pcxt->toc, SIFT_PAR_QUERY_TEXT, query);
+		}
 		*out_ret = pcxt->seg != NULL; CRT_FINISH
 }
 CRT_BEGIN(SiftStatus sift_crt_pg_toc_insert(ParallelContext *p0, uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err))
@@ -597,6 +608,10 @@ CRT_ACTION(SiftStatus sift_crt_pg_pop_snapshot(uint64 *out_ret, SiftErrBuf *err)
 CRT_ACTION(SiftStatus sift_crt_pg_drop_snapshot(Snapshot p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = ((IsMVCCSnapshot(p0) ? (UnregisterSnapshot(p0), (uint64) 0) : 0));)
 CRT_ACTION(SiftStatus sift_crt_pg_exit_parallel(uint64 *out_ret, SiftErrBuf *err), *out_ret = ((ExitParallelMode(), (uint64) 0));)
 CRT_ACTION(SiftStatus sift_crt_pg_enter_parallel(uint64 *out_ret, SiftErrBuf *err), *out_ret = ((EnterParallelMode(), (uint64) 0));)
+CRT_BEGIN(SiftStatus sift_crt_pg_worker_activity(shm_toc *toc, SiftErrBuf *err))
+	debug_query_string = shm_toc_lookup(toc, SIFT_PAR_QUERY_TEXT, true);
+	pgstat_report_activity(STATE_RUNNING, debug_query_string);
+CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_worker_snapshot(uint64 u0, uint64 *out_ret, SiftErrBuf *err), *out_ret = ((uint64) (uintptr_t) (u0 ? RegisterSnapshot(GetTransactionSnapshot()) : SnapshotAny));)
 CRT_ACTION(SiftStatus sift_crt_pg_push_snapshot(uint64 *out_ret, SiftErrBuf *err), *out_ret = ((!ActiveSnapshotSet() ? (PushActiveSnapshot(GetTransactionSnapshot()), (uint64) 1) : 0));)
 CRT_ACTION(SiftStatus sift_crt_pg_serialize_snapshot(Snapshot p0, void *p1, uint64 *out_ret, SiftErrBuf *err), *out_ret = ((SerializeSnapshot(p0, (char *) p1), (uint64) 0));)

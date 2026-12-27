@@ -694,6 +694,136 @@ pub fn run_agg_check(
     Ok((str_to_text_datum(&verdict, err)?, false))
 }
 
+fn heap_value(
+    row: *mut c_void,
+    desc: *mut c_void,
+    att: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<Option<u64>> {
+    let mut a = SiftTestPgArgs {
+        p0: row,
+        p1: desc,
+        n0: 8,
+        n1: att,
+        ..Default::default()
+    };
+    pg_op(14, &mut a, err)?;
+    Ok((!a.b0).then_some(a.u0))
+}
+
+fn filter_ids(
+    input: &crate::shared::plan_expr_lower::CSiftAggInput,
+    prog: *const c_void,
+    tcx: *mut c_void,
+    table: &SiftTestPgArgs,
+    id_att: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<Vec<u64>> {
+    use crate::abi::pg_leaves::c_try;
+    use crate::vexpr::dkey::sift_vexpr_ctx_new;
+    use crate::vexpr::eval::CSiftVexprMaskIn;
+    use sift_abi::agg::SVEC_DATUM;
+    use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
+
+    let fail = |e| unsafe { crate::guard::write_error(err, &e) };
+    let ctx = unsafe { c_try(|| sift_vexpr_ctx_new(tcx.cast())) }.map_err(fail)?;
+    let cols = &input.col[..input.ncols as usize];
+    let masks = &input.mask[..input.nmasks as usize];
+    let mut vecs = Vec::with_capacity(cols.len());
+    for col in cols {
+        let mut v = CSiftVec::empty_typed(col.r#type);
+        v.data = pg_palloc_aligned((VEC_LEN + VEC_PAD) * 8, VEC_ALIGN, true, err)?;
+        v.valid = pg_palloc_aligned(VEC_WORDS * 8, VEC_ALIGN, true, err)?.cast();
+        v.scale = col.scale;
+        if col.r#type == SVEC_DATUM {
+            v.typid = col.typid;
+            v.typlen = -1;
+            v.typbyval = false;
+        }
+        vecs.push(v);
+    }
+    let mut bools = vec![([0u64; VEC_WORDS], [0u64; VEC_WORDS]); masks.len()];
+    let rows =
+        unsafe { core::slice::from_raw_parts(table.p1.cast::<*mut c_void>(), table.u1 as usize) };
+    let mut ids = Vec::new();
+    for chunk in rows.chunks(VEC_LEN) {
+        let attr =
+            |row, key: i16| heap_value(row, table.p3, input.keys[key as usize - 1].into(), err);
+        for (v, col) in vecs.iter_mut().zip(cols) {
+            v.len = chunk.len() as u16;
+            let valid = unsafe { core::slice::from_raw_parts_mut(v.valid, VEC_WORDS) };
+            valid.fill(0);
+            for (r, &row) in chunk.iter().enumerate() {
+                let Some(d) = attr(row, col.attno)? else {
+                    continue;
+                };
+                valid[r / 64] |= 1 << (r % 64);
+                let value = match col.r#type {
+                    SVEC_F64 if col.typid == FLOAT4OID => {
+                        unsafe { crate::host::sift_f4_datum_wide(d as usize) }.to_bits()
+                    }
+                    SVEC_NUM64 => {
+                        unsafe { crate::win::winx_glue::numeric_scaled(d, col.scale.into()) }
+                            .map_err(fail)?
+                            .ok_or_else(|| pg_raise(0, "invalid scaled numeric", err))?
+                            as u64
+                    }
+                    _ if col.typid == INT2OID => d as i16 as u64,
+                    _ => d,
+                };
+                unsafe {
+                    if col.r#type == SVEC_I32 {
+                        *v.data.cast::<i32>().add(r) = value as i32;
+                    } else {
+                        *v.data.cast::<u64>().add(r) = value;
+                    }
+                }
+            }
+        }
+        for ((bits, valid), m) in bools.iter_mut().zip(masks) {
+            bits.fill(0);
+            valid.fill(0);
+            for (r, &row) in chunk.iter().enumerate() {
+                if let Some(d) = attr(row, m.attno)? {
+                    valid[r / 64] |= 1 << (r % 64);
+                    if d != 0 {
+                        bits[r / 64] |= 1 << (r % 64);
+                    }
+                }
+            }
+        }
+        let mb: Vec<_> = bools
+            .iter()
+            .map(|(bits, valid)| CSiftVexprMaskIn {
+                bits: bits.as_ptr(),
+                valid: valid.as_ptr(),
+            })
+            .collect();
+        let mut batch: CStoreBatch = unsafe { core::mem::zeroed() };
+        batch.n = chunk.len() as u16;
+        batch.col = vecs.as_ptr();
+        batch.masks = mb.as_ptr().cast();
+        let mut selected = [0u64; VEC_WORDS];
+        unsafe {
+            c_try(|| {
+                crate::host::sift_agg_vexpr_filter(
+                    ctx.cast(),
+                    prog,
+                    (&raw const batch).cast(),
+                    selected.as_mut_ptr(),
+                )
+            })
+        }
+        .map_err(fail)?;
+        for (r, &row) in chunk.iter().enumerate() {
+            if selected[r / 64] & (1 << (r % 64)) != 0 {
+                ids.extend(heap_value(row, table.p3, id_att, err)?);
+            }
+        }
+    }
+    Ok(ids)
+}
+
 pub fn run_agg_filter(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
@@ -742,23 +872,7 @@ pub fn run_agg_filter(
         ..Default::default()
     };
     pg_op(14, &mut la, err)?;
-    let rows_ptr = la.p1.cast::<*mut c_void>();
-    let nrows = la.u1 as usize;
-    let tdesc = la.p3;
-    let mut ids: Vec<u64> = Vec::new();
-    for r in 0..nrows {
-        let mut ga = SiftTestPgArgs {
-            p0: unsafe { *rows_ptr.add(r) },
-            p1: tdesc,
-            n0: 8,
-            n1: id_att,
-            ..Default::default()
-        };
-        pg_op(14, &mut ga, err)?;
-        if !ga.b0 {
-            ids.push(ga.u0);
-        }
-    }
+    let ids = filter_ids(unsafe { &*in_buf.cast() }, prog_buf, tcx, &la, id_att, err)?;
     pg_op(
         9,
         &mut SiftTestPgArgs {

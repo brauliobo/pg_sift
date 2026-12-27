@@ -17,6 +17,8 @@ use crate::f2::cube::pool::{sift_scpool_close, sift_scpool_close_unwind, sift_sc
 use super::chunk_cow::{CScopeCowDir, CScopeCowSpan, sift_rs_f2b_cow_encode};
 use super::chunk_cow_plan::{sift_rs_f2b_cow_plan, sift_rs_f2b_cow_write};
 use super::chunk_pack_main::sift_rs_f2b_ctree_pack_impl;
+#[cfg(feature = "testing")]
+use super::chunk_tree_types::sift_f2_scope_chunk_stats;
 use super::chunk_tree_types::{CScopeChunkReader, CScopeChunkTreeHdr};
 use super::cow_packed_rt::{
     PackedOut, enable_meas_only, file_read_fill_cb, fits_inl, pappend_cb, part_cost, pmark_cb,
@@ -26,8 +28,6 @@ use super::dj_rt::sift_pg_col_meta_upgrade_minor;
 use super::pack_open::CSiftManifestScopeRef;
 #[cfg(feature = "testing")]
 use super::pg_leaf::sift_pg_chunk_stats_add;
-#[cfg(feature = "testing")]
-use super::pg_leaf::sift_pg_debug1;
 use super::pg_leaf::{
     sift_host_current_mcxt, sift_pg_col_meta_caps, sift_pg_maint_can_write_since,
     sift_pg_manifest_new_gen, sift_pg_part_write_cost,
@@ -307,9 +307,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                                     unsafe {
                                         sift_pg_chunk_stats_add(13, pk.phys_len);
                                         sift_pg_chunk_stats_add(7, rd.nbytes);
-                                        sift_pg_debug1(
-                                            c"scope derived cow write complete".as_ptr(),
-                                        );
+                                        log_cow_stats();
                                     }
                                 }
                             }
@@ -430,4 +428,25 @@ fn hdr_sec_input(file: *mut c_void, bytes: *const u8, len: u64) -> CSecInput {
         },
         fill_arg: file,
     }
+}
+
+#[cfg(feature = "testing")]
+fn log_cow_stats() {
+    let s = unsafe { &*sift_f2_scope_chunk_stats.as_ptr() };
+    super::pg_leaf::debug1_str(&format!(
+        "scope derived cow: clean_reencoded={} early_spans={} late_spans={} \
+         em_reused={} em_rebuilt={} em_cubes_reencoded={} packed_temp={} written={} \
+         reused_chunks={} total_chunks={} rewritten_chunks={}",
+        s.clean_payload_bytes_reencoded,
+        s.cow_spans_reused_early,
+        s.cow_spans_deduped_late,
+        s.em_spans_reused_early,
+        s.em_spans_rebuilt,
+        s.em_cubes_reencoded,
+        s.packed_temp_bytes,
+        s.cow_bytes_written,
+        s.last_reused_chunks,
+        s.last_total_chunks,
+        s.scope_chunks_rewritten
+    ));
 }

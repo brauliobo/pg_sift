@@ -50,8 +50,8 @@ unsafe extern "C" {
 }
 
 pub(super) fn slab_spec(rel: *mut HostRel) -> Result<CSiftPartSpec, SiftError> {
-    let info = rel_info(rel, false)?;
-    if info.is_col_index && info.col_format_major == F2T_FORMAT2_MAJOR {
+    let info = rel_info(rel, true)?;
+    if info.is_col_index && info.resolved_major == F2T_FORMAT2_MAJOR {
         let mut c = F2tCall::default().p(0, rel).with_i([1]);
         host_call(110, &mut c)?;
         // SAFETY: `sift_f2_rel` returns a valid `CSiftF2Rel`.

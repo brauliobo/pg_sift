@@ -208,7 +208,6 @@ f2t_host_exec(int32 op, F2tCall *c)
 		c->p[1] = &rel->rd_locator;
 		c->p[2] = (void *) RelationGetRelationName(rel);
 		c->b[1] = sift_col_is_index(rel);
-		c->i[1] = c->b[1] ? sift_col_format_major(rel) : 0;
 		c->i[2] = c->b[2] ? sift_meta_resolve_major(rel) : 0;
 	}
 	else if (op == 23 && c->i[0] <= 2)
@@ -453,8 +452,6 @@ f2t_host_exec(int32 op, F2tCall *c)
 	}
 	else if (op == 100)
 		(void) sift_preagg_part_open(rel, (const SiftPart *) c->p[1]);
-	else if (op == 105)
-		c->b[0] = sift_f2_deletes_heard(rel, (Relation) c->p[1], (Snapshot) c->p[2]);
 	else if (op == 106)
 	{
 		sift_vis_f2_begin((SiftVisF2Guard *) (c->p[1] = palloc0(sizeof(SiftVisF2Guard))), rel, c->u[0]);

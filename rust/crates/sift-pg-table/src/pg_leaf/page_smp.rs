@@ -244,10 +244,11 @@ pub unsafe fn blob_spill_rows_try(
             };
             let mut w_buf = [0u8; 256];
             unsafe { sift_bulk_begin(w_buf.as_mut_ptr().cast(), rel) };
-            let run = unsafe { sift_bulk_run_begin(rel, ext.as_ptr().cast(), ne) };
+            let mut run = ptr::null_mut();
             let spill_res = (|| -> Result<(), SiftError> {
+                run = unsafe { sift_bulk_run_begin(rel, ext.as_ptr().cast(), ne) }?;
                 if run.is_null() {
-                    unsafe { sift_bulk_extend(rel, ext.as_ptr().cast(), ne) };
+                    unsafe { sift_bulk_extend(rel, ext.as_ptr().cast(), ne) }?;
                 }
                 let (mut ei, mut off) = (0i32, 0u32);
                 for v in &mut ctx.vals {
@@ -285,9 +286,9 @@ pub unsafe fn blob_spill_rows_try(
                             let blk = e.start + b;
                             let fr = !run.is_null() && unsafe { sift_bulk_run_fresh(run, blk) };
                             let pg = if fr {
-                                unsafe { sift_bulk_run_page(run) }
+                                unsafe { sift_bulk_run_page(run)? }
                             } else {
-                                unsafe { sift_bulk_page(w_buf.as_mut_ptr().cast(), blk) }
+                                unsafe { sift_bulk_page(w_buf.as_mut_ptr().cast(), blk)? }
                             };
                             let nn = (total - done).min(SIFT_PAGE_PAYLOAD as u64) as u32;
                             unsafe {
@@ -300,7 +301,7 @@ pub unsafe fn blob_spill_rows_try(
                                 *pg.byte_add(12).cast::<u16>() =
                                     (SIFT_PAGE_HDR_SIZE + nn as usize) as u16;
                                 if fr {
-                                    sift_bulk_run_write(run, blk, pg);
+                                    sift_bulk_run_write(run, blk, pg)?;
                                 }
                             }
                             done += u64::from(nn);
@@ -309,9 +310,9 @@ pub unsafe fn blob_spill_rows_try(
                 }
                 unsafe {
                     sift_f2_pg_point(c"sift-table-blob-buffered".as_ptr());
-                    sift_bulk_end(w_buf.as_mut_ptr().cast());
+                    sift_bulk_end(w_buf.as_mut_ptr().cast())?;
                     if !run.is_null() {
-                        sift_bulk_run_end(run);
+                        sift_bulk_run_end(run)?;
                     }
                 }
                 Ok(())

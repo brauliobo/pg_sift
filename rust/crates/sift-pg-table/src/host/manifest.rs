@@ -75,19 +75,19 @@ rs_safe fn read_parts_vec(
 ) -> Result<Option<Vec<sift_f2_manifest::wire::SiftPartDesc>>, sift_host::SiftError>;
 rs_unsafe fn sift_bulk_abort(w: *mut c_void, holdoff: u32);
 rs_unsafe fn sift_bulk_begin(w: *mut c_void, rel: *mut HostRel);
-rs_unsafe fn sift_bulk_end(w: *mut c_void);
-c_unsafe fn sift_bulk_extend(rel: *mut HostRel, ext: *const CSiftExtent, next: c_int);
-rs_unsafe fn sift_bulk_page(w: *mut c_void, blk: u32) -> *mut u8;
+rs_unsafe fn sift_bulk_end(w: *mut c_void) -> Result<(), sift_host::SiftError>;
+rs_unsafe fn sift_bulk_extend(rel: *mut HostRel, ext: *const CSiftExtent, next: c_int) -> Result<(), sift_host::SiftError>;
+rs_unsafe fn sift_bulk_page(w: *mut c_void, blk: u32) -> Result<*mut u8, sift_host::SiftError>;
 rs_unsafe fn sift_bulk_run_abort(run: *mut c_void);
 rs_unsafe fn sift_bulk_run_begin(
     rel: *mut HostRel,
     ext: *const CSiftExtent,
     next: c_int,
-) -> *mut c_void;
-rs_unsafe fn sift_bulk_run_end(run: *mut c_void);
+) -> Result<*mut c_void, sift_host::SiftError>;
+rs_unsafe fn sift_bulk_run_end(run: *mut c_void) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_bulk_run_fresh(run: *const c_void, blk: u32) -> bool;
-rs_unsafe fn sift_bulk_run_page(run: *mut c_void) -> *mut u8;
-rs_unsafe fn sift_bulk_run_write(run: *mut c_void, blk: u32, page: *mut u8);
+rs_unsafe fn sift_bulk_run_page(run: *mut c_void) -> Result<*mut u8, sift_host::SiftError>;
+rs_unsafe fn sift_bulk_run_write(run: *mut c_void, blk: u32, page: *mut u8) -> Result<(), sift_host::SiftError>;
 c_unsafe fn sift_cdi_walk_group(
     p: *const sift_pg_base::abi::sift_types::CSiftColDeltaPatch,
     fn_ptr: SiftCdGroupCellFn,

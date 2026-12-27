@@ -71,12 +71,12 @@ pub(super) use crate::host_ops::pg_mcxt_allocated;
 
 #[inline]
 pub(super) fn merge_reader_bytes(budget: usize) -> usize {
-    (budget / 3).max(1)
+    budget / 2
 }
 
 #[inline]
-pub(super) fn merge_writer_bytes(budget: usize) -> usize {
-    budget.saturating_sub(merge_reader_bytes(budget))
+pub(crate) fn merge_writer_bytes(budget: usize) -> usize {
+    budget / 4
 }
 
 /// # Safety
