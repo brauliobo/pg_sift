@@ -23,75 +23,96 @@ pub fn u2p(v: u64) -> *mut c_void {
     v as usize as *mut c_void
 }
 pub use crate::pg::p2u;
+const SCOPE_AST_MAP: [u8; 62] = {
+    let mut t = [0u8; 62];
+    t[6] = 1;
+    t[7] = 2;
+    t[9] = 3;
+    t[10] = 4;
+    t[14] = 5;
+    t[11] = 6;
+    t[12] = 7;
+    t[15] = 8;
+    t[8] = 9;
+    t[30] = 10;
+    t[31] = 11;
+    t[33] = 12;
+    t[18] = 13;
+    t[16] = 14;
+    t[13] = 15;
+    t[32] = 16;
+    t[38] = 17;
+    t[39] = 18;
+    t[27] = 19;
+    t[28] = 20;
+    t[17] = 21;
+    t[29] = 22;
+    t[22] = 23;
+    t[21] = 24;
+    t[60] = 25;
+    t[61] = 26;
+    t[1] = 27;
+    t[20] = 28;
+    t[52] = 29;
+    t[53] = 29;
+    t[54] = 29;
+    t[46] = 30;
+    t[37] = 31;
+    t[4] = 32;
+    t[3] = 33;
+    t[2] = 34;
+    t[44] = 39;
+    t[40] = 40;
+    t[34] = 41;
+    t[50] = 42;
+    t[36] = 43;
+    t[35] = 44;
+    t[51] = 45;
+    t[58] = 46;
+    t[59] = 47;
+    t[5] = 48;
+    t[19] = 49;
+    t
+};
+
+const SCOPE_PLAN_MAP: [u8; 32] = {
+    let mut t = [0u8; 32];
+    t[7] = 50;
+    t[21] = 51;
+    t[22] = 52;
+    t[23] = 53;
+    t[24] = 54;
+    t[3] = 55;
+    t[1] = 56;
+    t[2] = 57;
+    t[17] = 58;
+    t[31] = 59;
+    t[18] = 60;
+    t[19] = 61;
+    t[25] = 62;
+    t[26] = 63;
+    t[27] = 64;
+    t[20] = 65;
+    t
+};
+
+#[inline]
 fn scope_code(ast: u8, plan: u8, path: u8) -> u64 {
-    match ast {
-        6 | 7 => u64::from(ast - 5),
-        9 | 10 => u64::from(ast - 6),
-        14 => 5,       // ScalarArrayOpExpr
-        11 => 6,       // NullTest
-        12 => 7,       // BoolExpr
-        15 => 8,       // SubLink
-        8 => 9,        // Param
-        30 => 10,      // CaseExpr
-        31 => 11,      // CaseWhen
-        33 => 12,      // CoerceViaIO
-        18 => 13,      // CoalesceExpr
-        16 => 14,      // RelabelType
-        13 => 15,      // BooleanTest
-        32 => 16,      // CaseTestExpr
-        38 => 17,      // DistinctExpr
-        39 => 18,      // NullIfExpr
-        27 => 19,      // SubPlan
-        28 => 20,      // AlternativeSubPlan
-        17 => 21,      // Aggref
-        29 => 22,      // WindowFunc
-        22 => 23,      // GroupingFunc
-        21 => 24,      // PlaceHolderVar
-        60 => 25,      // CurrentOfExpr
-        61 => 26,      // NextValueExpr
-        1 => 27,       // Query
-        20 => 28,      // List
-        52..=54 => 29, // IntList / OidList / XidList
-        46 => 30,      // ArrayExpr
-        37 => 31,      // SubscriptingRef
-        4 => 32,       // JoinExpr
-        3 => 33,       // FromExpr
-        2 => 34,       // RangeTblRef
-        44 => 39,      // MinMaxExpr
-        40 => 40,      // RowCompareExpr
-        34 => 41,      // CoerceToDomain
-        50 => 42,      // CollateExpr
-        36 => 43,      // FieldSelect
-        35 => 44,      // ArrayCoerceExpr
-        51 => 45,      // RowExpr
-        58 => 46,      // ConvertRowtypeExpr
-        59 => 47,      // NamedArgExpr
-        5 => 48,       // SetOperationStmt
-        19 => 49,      // TargetEntry
-        _ => match plan {
-            7 => 50,  // SubqueryScan
-            21 => 51, // Append
-            22 => 52, // MergeAppend
-            23 => 53, // BitmapAnd
-            24 => 54, // BitmapOr
-            3 => 55,  // NestLoop
-            1 => 56,  // HashJoin
-            2 => 57,  // MergeJoin
-            17 => 58, // SeqScan
-            31 => 59, // SampleScan
-            18 => 60, // IndexScan
-            19 => 61, // IndexOnlyScan
-            25 => 62, // BitmapHeapScan
-            26 => 63, // TidScan
-            27 => 64, // TidRangeScan
-            20 => 65, // CustomScan
-            _ => match path {
-                10 => 35, // CustomPath
-                20 => 36, // GatherPath
-                11 => 37, // NestPath
-                _ => 38,
-            },
-        },
+    if let Some(&v) = SCOPE_AST_MAP.get(ast as usize)
+        && v != 0
+    {
+        return u64::from(v);
+    }
+    if let Some(&v) = SCOPE_PLAN_MAP.get(plan as usize)
+        && v != 0
+    {
+        return u64::from(v);
+    }
+    match path {
+        10 => 35,
+        20 => 36,
+        11 => 37,
+        _ => 38,
     }
 }
 pub fn node_tag(a: u64, b: u64) -> Result<[u64; 4], SiftError> {

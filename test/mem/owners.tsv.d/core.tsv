@@ -68,7 +68,7 @@ postgres/am/col/ixscan.c	loop	sift_cm_foreign_key sift_r3_ixscan_fetch_heap sift
 postgres/am/table/catalog.c	allocate*3	SIFT_PG_LEAF
 postgres/ast/walk.c	loop*3	sift_pgexpr_eval_mask
 postgres/ast/node.c		sift_tourn_note_add sift_tourn_note_frontier sift_tourn_note_push sift_tourn_note_tokens sift_tourn_note_winners
-postgres/ast/node.c	allocate*2	ap_make_or_copy
+postgres/ast/alloc_fast.c	allocate*2	sift_ap_make_or_copy
 postgres/ast/node.c	loop	sift_ap_method_flags
 postgres/ast/rank.c		sift_ord_phase_visit
 postgres/ast/rank.c	allocate	sift_pg_ps_init_datum_col

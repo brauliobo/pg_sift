@@ -192,9 +192,7 @@ pub fn sift_agg_spec_part_info(spec: *const c_void, k: c_int) -> (u32, bool) {
 #[inline]
 pub fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
-            crate::guard::run_ffi(eb, || f())
-        });
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), f);
     }
 }
 #[inline]

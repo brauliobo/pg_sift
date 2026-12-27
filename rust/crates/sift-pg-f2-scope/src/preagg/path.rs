@@ -1,5 +1,6 @@
 use super::decl::{
-    SiftColDef, SiftColSchema, c_col_to_safe, c_schema_to_safe, cstr_str, host_alloc_cstr,
+    SIFT_COLK_GROUP, SiftColDef, SiftColSchema, c_col_to_safe_meta, c_schema_to_safe, cstr_str,
+    host_alloc_cstr,
 };
 use super::soa_pack::SiftPreaggSketchSpec;
 use crate::guard::{opt_slice, opt_slice_mut};
@@ -9,7 +10,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_f2_preagg::path::{
     ListLookupDecl, MeasureFn, PreaggPathMeasure, PreaggPathSpec, dimension_kind, filter_kind,
-    find_group, validate_paths, validate_sketch_path,
+    validate_paths, validate_sketch_path,
 };
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_DIMS;
 /// C-ABI mirror of `SiftListLookupDecl` in `src/col/api/predicate.h`.
@@ -89,24 +90,45 @@ pub unsafe fn sift_preagg_find_group(base: *const SiftColSchema, name: *const c_
         if name.is_null() {
             return -1;
         }
-        let (Some(schema), nm) = (c_schema_to_safe(base), cstr_str(name)) else {
+        let Some(sr) = base.as_ref() else {
             return -1;
         };
-        find_group(&schema, nm).map_or(-1, |idx| idx as c_int)
+        let nm = cstr_str(name);
+        let wildcard_prefix = nm.strip_suffix(".*");
+        let cols_c = opt_slice(sr.cols, sr.ncols.max(0) as usize);
+        let mut array = -1;
+        for (i, leaf) in cols_c.iter().enumerate() {
+            if leaf.kind != SIFT_COLK_GROUP || leaf.path.is_null() {
+                continue;
+            }
+            let path = cstr_str(leaf.path);
+            if path.is_empty() {
+                continue;
+            }
+            if path == nm || path.strip_suffix("[]") == Some(nm) {
+                return i as c_int;
+            }
+            if let Some(prefix) = wildcard_prefix
+                && path.strip_suffix("[]") == Some(prefix)
+            {
+                array = i as c_int;
+            }
+        }
+        array
     }
 }
 pub unsafe fn sift_preagg_dimension_kind(d: *const SiftColDef) -> u32 {
     let Some(dr) = (unsafe { d.as_ref() }) else {
         return 0;
     };
-    let col = c_col_to_safe(dr);
+    let col = c_col_to_safe_meta(dr);
     dimension_kind(&col).map_or(0, |k| k as u32)
 }
 pub(crate) unsafe extern "C" fn sift_preagg_filter_kind(d: *const SiftColDef) -> u32 {
     let Some(dr) = (unsafe { d.as_ref() }) else {
         return 0;
     };
-    let col = c_col_to_safe(dr);
+    let col = c_col_to_safe_meta(dr);
     filter_kind(&col).map_or(0, |k| k as u32)
 }
 #[unsafe(no_mangle)]

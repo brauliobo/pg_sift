@@ -333,9 +333,11 @@ pub(crate) fn try_visit_expr_children<E>(
     if node == 0 {
         return Ok(Some(false));
     }
-    let ast = node_tags(node as *const _, false).1;
+    use crate::plan::host::fields::*;
+    let np = node as *const c_void;
+    let ast = node_tags(np, false).1;
     let stopped = match ast {
-        2 | 6 | 7 | 8 | 32 => false,
+        2 | 6 | 7 | 8 | 32 | 41 | 60 | 61 | 62 => false,
         20 => {
             let mut hit = false;
             for &item in ptr_list_slice(node as *const _) {
@@ -369,37 +371,43 @@ pub(crate) fn try_visit_expr_children<E>(
             emit_node(read::sublink_test(node), mutate, &mut visit)?
                 || emit_node(read::sublink_select(node), mutate, &mut visit)?
         }
-        14 => emit_list(
-            fd_get(node as *const _, crate::plan::cte::leaf::FD_SCALAR_ARR_ARGS),
-            mutate,
-            &mut visit,
-        )?,
-        18 => emit_list(
-            fd_get(
-                node as *const _,
-                crate::plan::host::fields::FD_COALESCEEXPR_ARGS,
-            ),
-            mutate,
-            &mut visit,
-        )?,
-        21 => emit_node(
-            fd_get(
-                node as *const _,
-                crate::plan::host::fields::FD_PLACEHOLDERVAR_PHEXPR,
-            ),
-            mutate,
-            &mut visit,
-        )?,
+        14 | 18 | 22 | 46 | 51 => {
+            let fd = match ast {
+                14 => crate::plan::cte::leaf::FD_SCALAR_ARR_ARGS,
+                18 => FD_COALESCEEXPR_ARGS,
+                22 => FD_GROUPINGFUNC_ARGS,
+                46 => FD_ARRAYEXPR_ELEMENTS,
+                _ => FD_ROWEXPR_ARGS,
+            };
+            emit_list(fd_get(np, fd), mutate, &mut visit)?
+        }
+        21 | 33 | 36 | 50 => {
+            let fd = match ast {
+                21 => FD_PLACEHOLDERVAR_PHEXPR,
+                33 => FD_COERCEVIAIO_ARG,
+                36 => FD_FIELDSELECT_ARG,
+                _ => FD_COLLATEEXPR_ARG,
+            };
+            emit_node(fd_get(np, fd), mutate, &mut visit)?
+        }
+        25 | 42 if !mutate => {
+            let fd = if ast == 25 {
+                FD_COMMONTABLEEXPR_CTEQUERY
+            } else {
+                FD_RESTRICTINFO_CLAUSE
+            };
+            emit_node(fd_get(np, fd), false, &mut visit)?
+        }
+        29 if !mutate => {
+            emit_list(fd_get(np, FD_WINDOWFUNC_ARGS), false, &mut visit)?
+                || emit_node(fd_get(np, FD_WINDOWFUNC_AGGFILTER), false, &mut visit)?
+        }
         30 => {
-            use crate::plan::host::fields::*;
-            let np = node as *const c_void;
             emit_node(fd_get(np, FD_CASEEXPR_ARG), mutate, &mut visit)?
                 || emit_list(fd_get(np, FD_CASEEXPR_ARGS), mutate, &mut visit)?
                 || emit_node(fd_get(np, FD_CASEEXPR_DEFRESULT), mutate, &mut visit)?
         }
         31 => {
-            use crate::plan::host::fields::*;
-            let np = node as *const c_void;
             emit_node(fd_get(np, FD_CASEWHEN_EXPR), mutate, &mut visit)?
                 || emit_node(fd_get(np, FD_CASEWHEN_RESULT), mutate, &mut visit)?
         }

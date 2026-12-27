@@ -12,94 +12,112 @@ use crate::plan::host::fields::*;
 use crate::plan::host::inlines::read_fields;
 use crate::plan::host::inspect;
 use core::ffi::c_void;
+const PB_AST_MAP: [u8; 67] = {
+    let mut t = [0u8; 67];
+    t[6] = 1;
+    t[7] = 2;
+    t[8] = 3;
+    t[9] = 4;
+    t[10] = 5;
+    t[14] = 6;
+    t[11] = 7;
+    t[12] = 8;
+    t[13] = 9;
+    t[16] = 10;
+    t[17] = 11;
+    t[22] = 12;
+    t[29] = 13;
+    t[15] = 14;
+    t[27] = 15;
+    t[21] = 16;
+    t[37] = 17;
+    t[30] = 18;
+    t[39] = 19;
+    t[1] = 20;
+    t[23] = 21;
+    t[4] = 22;
+    t[3] = 23;
+    t[42] = 24;
+    t[20] = 25;
+    t[65] = 26;
+    t[66] = 27;
+    t
+};
+
+const PB_PATH_MAP: [u8; 37] = {
+    let mut t = [0u8; 37];
+    t[22] = 30;
+    t[20] = 31;
+    t[21] = 32;
+    t[10] = 33;
+    t[2] = 34;
+    t[3] = 35;
+    t[36] = 36;
+    t[8] = 37;
+    t[24] = 38;
+    t[25] = 39;
+    t[18] = 40;
+    t[28] = 41;
+    t[19] = 42;
+    t[11] = 43;
+    t[12] = 44;
+    t[13] = 45;
+    t[17] = 46;
+    t
+};
+
+const PB_PLAN_MAP: [u8; 49] = {
+    let mut t = [0u8; 49];
+    t[20] = 50;
+    t[7] = 51;
+    t[21] = 52;
+    t[22] = 53;
+    t[23] = 54;
+    t[24] = 55;
+    t[18] = 56;
+    t[19] = 57;
+    t[33] = 58;
+    t[25] = 59;
+    t[9] = 60;
+    t[28] = 61;
+    t[3] = 62;
+    t[1] = 63;
+    t[2] = 64;
+    t[10] = 65;
+    t[47] = 66;
+    t[5] = 67;
+    t[6] = 68;
+    t[30] = 69;
+    t[8] = 70;
+    t[11] = 71;
+    t[48] = 72;
+    t[42] = 73;
+    t[12] = 74;
+    t[13] = 75;
+    t[14] = 76;
+    t[41] = 77;
+    t[4] = 78;
+    t[17] = 79;
+    t
+};
+
+#[inline]
 pub fn map_pb_tag(p: *const c_void) -> u64 {
     if p.is_null() {
         return 0;
     }
     let (_, ast, plan, path, _) = node_tags(p, false);
-    match ast {
-        6 => return 1,   // Var
-        7 => return 2,   // Const
-        8 => return 3,   // Param
-        9 => return 4,   // OpExpr
-        10 => return 5,  // FuncExpr
-        14 => return 6,  // ScalarArrayOpExpr
-        11 => return 7,  // NullTest
-        12 => return 8,  // BoolExpr
-        13 => return 9,  // BooleanTest
-        16 => return 10, // RelabelType
-        17 => return 11, // Aggref
-        22 => return 12, // GroupingFunc
-        29 => return 13, // WindowFunc
-        15 => return 14, // SubLink
-        27 => return 15, // SubPlan
-        21 => return 16, // PlaceHolderVar
-        37 => return 17, // SubscriptingRef
-        30 => return 18, // CaseExpr
-        39 => return 19, // NullIfExpr
-        1 => return 20,  // Query
-        23 => return 21, // RangeTblEntry
-        4 => return 22,  // JoinExpr
-        3 => return 23,  // FromExpr
-        42 => return 24, // RestrictInfo
-        20 => return 25, // List
-        65 => return 26, // SelectStmt
-        66 => return 27, // ExecuteStmt
-        _ => {}
+    if let Some(&v) = PB_AST_MAP.get(ast as usize)
+        && v != 0
+    {
+        return u64::from(v);
     }
-    match path {
-        22 => return 30, // ProjectionPath
-        20 => return 31, // GatherPath
-        21 => return 32, // GatherMergePath
-        10 => return 33, // CustomPath
-        2 => return 34,  // IndexPath
-        3 => return 35,  // BitmapHeapPath
-        36 => return 36, // LimitPath
-        8 => return 37,  // SubqueryScanPath
-        24 => return 38, // SortPath
-        25 => return 39, // IncrementalSortPath
-        18 => return 40, // MemoizePath
-        28 => return 41, // AggPath
-        19 => return 42, // UniquePath
-        11 => return 43, // NestPath
-        12 => return 44, // MergePath
-        13 => return 45, // HashPath
-        17 => return 46, // MaterialPath
-        _ => {}
+    if let Some(&v) = PB_PATH_MAP.get(path as usize)
+        && v != 0
+    {
+        return u64::from(v);
     }
-    match plan {
-        20 => 50, // CustomScan
-        7 => 51,  // SubqueryScan
-        21 => 52, // Append
-        22 => 53, // MergeAppend
-        23 => 54, // BitmapAnd
-        24 => 55, // BitmapOr
-        18 => 56, // IndexScan
-        19 => 57, // IndexOnlyScan
-        33 => 58, // BitmapIndexScan
-        25 => 59, // BitmapHeapScan
-        9 => 60,  // CteScan
-        28 => 61, // FunctionScan
-        3 => 62,  // NestLoop
-        1 => 63,  // HashJoin
-        2 => 64,  // MergeJoin
-        10 => 65, // Agg
-        5 => 67,  // Sort
-        6 => 68,  // IncrementalSort
-        30 => 69, // Limit
-        8 => 70,  // Result
-        11 => 71, // WindowAgg
-        42 => 73, // Unique
-        12 => 74, // Material
-        13 => 75, // Gather
-        14 => 76, // GatherMerge
-        41 => 77, // Memoize
-        4 => 78,  // Hash
-        17 => 79, // SeqScan
-        47 => 66, // Group
-        48 => 72, // ProjectSet
-        _ => 0,
-    }
+    PB_PLAN_MAP.get(plan as usize).copied().map_or(0, u64::from)
 }
 pub fn guc_snapshot(p0: *mut c_void) {
     let g0 = crate::plan::host::snapshot::planner_settings();

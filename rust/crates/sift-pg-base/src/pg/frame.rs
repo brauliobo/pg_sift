@@ -89,8 +89,9 @@ unsafe fn pg_result_raw(
 ) {
     let mut frame = CSiftFfiFrame::empty();
     let mut eb_slot = core::mem::MaybeUninit::<sift_abi::SiftErrBufUninit>::uninit();
-    let eb_ptr = init_err_header(&mut eb_slot);
-    // SAFETY: pushes frame, catches panics/errors into header-init `SiftErrBuf`, pops, then raises.
+    let eb_ptr = eb_slot.as_mut_ptr().cast::<SiftErrBuf>();
+    // SAFETY: pushes frame, catches panics/errors into `eb_ptr` (only written on Err/panic by
+    // `write_error`/`report_panic`, which fully initialize header + NUL-terminated fields), pops, then raises.
     let st = unsafe {
         sift_ffi_frame_push(&mut frame, rel);
         let st = crate::guard::run_ffi_raw(eb_ptr, data, call);

@@ -38,9 +38,15 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
         let mut out = [0u64; 4];
         match op {
             1 => return jpg4(500, a, c as u64, 3, &[]),
-            3 => out[0] = jpg(1, a, 0, 0)?,
-            4 => out[0] = jpg(1, a, c as u64, 1)?,
-            5 => out[0] = jpg(1, a, c as u64, 2)?,
+            3 => out[0] = sift_pg_sys::pg_list_len(a as *const _) as u64,
+            4 => {
+                out[0] = sift_pg_sys::pg_list_nth_cell(a as *const _, c as usize)
+                    .map_or(0, |cell| sift_pg_sys::pg_cell_ptr(cell) as u64)
+            }
+            5 => {
+                out[0] = sift_pg_sys::pg_list_nth_cell(a as *const _, c as usize)
+                    .map_or(0, |cell| sift_pg_sys::pg_cell_int(cell) as u64)
+            }
             6 => out[0] = jpg(11, a, b, 0)?,
             7 => out[0] = jpg(10, a, 0, 0)?,
             8 => {

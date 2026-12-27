@@ -22,7 +22,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::ast::PgAstHost;
 use sift_agg_vexpr::lateral_keys::LateralKeysHost;
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_rs_call_out;
+use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_core::sys::simd::agg_kern::SiftAggKernels;
 #[inline]
 pub const fn pg_sqlstate(a: u8, b: u8, c: u8, d: u8, e: u8) -> u32 {
@@ -47,11 +47,9 @@ pub struct CSiftOwnedHandle<T> {
 #[inline]
 pub fn pg_run<T: Copy, F: FnOnce() -> Result<T, SiftError>>(default: T, f: F) -> T {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), default, |out, eb| {
-            crate::guard::run_ffi(eb, || {
-                *out = f()?;
-                Ok(())
-            })
+        pg_result_out(ptr::null_mut(), default, |out| {
+            *out = f()?;
+            Ok(())
         })
     }
 }

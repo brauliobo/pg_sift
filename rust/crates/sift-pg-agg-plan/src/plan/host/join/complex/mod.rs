@@ -14,6 +14,41 @@ pub fn jpg_scan_path_tag(p: *const c_void, pt: u8) -> bool {
     matches!(pt, 1 | 2 | 3 | 6 | 7 | 8 | 9 | 16 | 30)
         || (pt == 10 && fd_get(p, FD_CUSTOMPATH_CUSTOM_PATHS) == 0)
 }
+const JPG_PATH_CODE: [u8; 37] = {
+    let mut t = [0u8; 37];
+    t[11] = 2;
+    t[13] = 3;
+    t[12] = 4;
+    t[14] = 5;
+    t[15] = 6;
+    t[18] = 7;
+    t[36] = 8;
+    t[34] = 9;
+    t[35] = 10;
+    t[32] = 11;
+    t[33] = 12;
+    t[10] = 13;
+    t[8] = 14;
+    t[24] = 15;
+    t[28] = 16;
+    t[19] = 17;
+    t[22] = 18;
+    t[21] = 19;
+    t[2] = 20;
+    t[3] = 21;
+    t[4] = 22;
+    t[5] = 23;
+    t[20] = 24;
+    t[17] = 25;
+    t[26] = 26;
+    t[29] = 27;
+    t[31] = 28;
+    t[25] = 29;
+    t[23] = 30;
+    t
+};
+
+#[inline]
 pub fn jpg_path_tag_and_sub(p: *const c_void) -> (u64, u64, bool) {
     let pt = node_tags(p, false).3;
     let scan = jpg_scan_path_tag(p, pt);
@@ -27,37 +62,11 @@ pub fn jpg_path_tag_and_sub(p: *const c_void) -> (u64, u64, bool) {
         5 => fd_get(p, FD_BITMAPORPATH_BITMAPQUALS),
         _ => 0,
     };
-    let code = match pt {
-        11 => 2,  // NestPath
-        13 => 3,  // HashPath
-        12 => 4,  // MergePath
-        14 => 5,  // AppendPath
-        15 => 6,  // MergeAppendPath
-        18 => 7,  // MemoizePath
-        36 => 8,  // LimitPath
-        34 => 9,  // LockRowsPath
-        35 => 10, // ModifyTablePath
-        32 => 11, // SetOpPath
-        33 => 12, // RecursiveUnionPath
-        10 => 13, // CustomPath
-        8 => 14,  // SubqueryScanPath
-        24 => 15, // SortPath
-        28 => 16, // AggPath
-        19 => 17, // UniquePath
-        22 => 18, // ProjectionPath
-        21 => 19, // GatherMergePath
-        2 => 20,  // IndexPath
-        3 => 21,  // BitmapHeapPath
-        4 => 22,  // BitmapAndPath
-        5 => 23,  // BitmapOrPath
-        20 => 24, // GatherPath
-        17 => 25, // MaterialPath
-        26 => 26, // GroupPath
-        29 => 27, // GroupingSetsPath
-        31 => 28, // WindowAggPath
-        25 => 29, // IncrementalSortPath
-        23 => 30, // ProjectSetPath
-        _ => u64::from(scan),
+    let mapped = JPG_PATH_CODE.get(pt as usize).copied().unwrap_or(0);
+    let code = if mapped != 0 {
+        u64::from(mapped)
+    } else {
+        u64::from(scan)
     };
     (code, sub, scan)
 }

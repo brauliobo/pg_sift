@@ -296,60 +296,20 @@ static Node * ap_mut_buf_cb(Node *n, ApTreeBuf *m) {
 static Node * ap_cb_mut(Node *n, ApCbCtx *mc) { return mc->st != SIFT_STATUS_OK ? n : (Node *) ((void *(*) (void *, void *, SiftStatus *, SiftErrBuf *)) mc->cb)(n, mc->ctx, &mc->st, mc->err); }
 static bool ap_cb_walk(Node *n, ApCbCtx *wc) { return wc->st != SIFT_STATUS_OK ? true : ((bool (*) (void *, void *, SiftStatus *, SiftErrBuf *)) wc->cb)(n, wc->ctx, &wc->st, wc->err); }
 
-static void *
-ap_make_or_copy(uint32 k, const void *src)
-{
-	static const Size sz[] = {
-		0, sizeof(Query), sizeof(RangeTblEntry), sizeof(RangeTblRef), sizeof(FromExpr), sizeof(JoinExpr),
-		sizeof(CommonTableExpr), sizeof(SortGroupClause), sizeof(Param), sizeof(NullTest), sizeof(BooleanTest),
-		sizeof(CaseExpr), sizeof(CaseWhen), sizeof(CoalesceExpr), sizeof(BoolExpr), sizeof(RowCompareExpr),
-		sizeof(JsonExpr), sizeof(JsonBehavior), sizeof(ScalarArrayOpExpr), sizeof(SubLink), sizeof(Aggref),
-		sizeof(CustomPath), sizeof(CustomScan), sizeof(WindowAggPath), sizeof(SubqueryScanPath),
-		sizeof(IndexOptInfo), sizeof(RelOptInfo), sizeof(AggPath), sizeof(GroupPath), sizeof(GroupingSetsPath),
-		sizeof(ProjectionPath), sizeof(PathTarget), sizeof(SetOperationStmt), sizeof(CaseTestExpr),
-		sizeof(CoerceViaIO), sizeof(PlannerInfo), sizeof(RelabelType), sizeof(RestrictInfo), sizeof(GroupingFunc), sizeof(PlannerGlobal), sizeof(JoinDomain), sizeof(AggState)
-	};
-	static const NodeTag tg[] = {
-		0, T_Query, T_RangeTblEntry, T_RangeTblRef, T_FromExpr, T_JoinExpr,
-		T_CommonTableExpr, T_SortGroupClause, T_Param, T_NullTest, T_BooleanTest,
-		T_CaseExpr, T_CaseWhen, T_CoalesceExpr, T_BoolExpr, T_RowCompareExpr,
-		T_JsonExpr, T_JsonBehavior, T_ScalarArrayOpExpr, T_SubLink, T_Aggref,
-		T_CustomPath, T_CustomScan, T_WindowAggPath, T_SubqueryScanPath,
-		T_IndexOptInfo, T_RelOptInfo, T_AggPath, T_GroupPath, T_GroupingSetsPath,
-		T_ProjectionPath, T_PathTarget, T_SetOperationStmt, T_CaseTestExpr,
-		T_CoerceViaIO, T_PlannerInfo, T_RelabelType, T_RestrictInfo, T_GroupingFunc, T_PlannerGlobal, T_JoinDomain, T_AggState
-	};
-	void	   *dst;
-	if (k == 0 || k >= lengthof(sz))
-		return src ? copyObjectImpl(src) : NULL;
-	if (src != NULL)
-		return memcpy(palloc(sz[k]), src, sz[k]);
-	dst = palloc0(sz[k]);
-	((Node *) dst)->type = tg[k];
-	return dst;
-}
-AP_PG_CALL(sift_ap_make_or_copy, (uint64 kind, const void *src, void **out, SiftErrBuf *err), *out = ap_make_or_copy((uint32) kind, src))
+/* `sift_ap_make_or_copy`, `sift_ap_list1..5`, `sift_ap_int_list`, `sift_ap_oid_list`,
+ * `sift_ap_copy_list`, `sift_ap_copy_head`, `sift_ap_copy_tail`, `sift_ap_delete_ptr`,
+ * `sift_ap_delete_last`, `sift_ap_truncate`, `sift_ap_free_deep`, `sift_ap_bms_singleton`,
+ * `sift_ap_bms_del_member`, `sift_ap_bms_del_members`, `sift_ap_alloc`, `sift_ap_duplicate`,
+ * `sift_ap_duplicate_n`, `sift_ap_context_alloc`, `sift_ap_context_zero`, `sift_ap_allocated`,
+ * and `sift_ap_ast_ands_implicit` live in `postgres/ast/alloc_fast.c`. */
 AP_PG_CALL(sift_ap_prepend, (List *list, void *item, List **out, SiftErrBuf *err), *out = lcons(item,list))
-AP_PG_CALL(sift_ap_list1, (void *a, List **out, SiftErrBuf *err), *out = list_make1(a))
-AP_PG_CALL(sift_ap_list2, (void *a, void *b, List **out, SiftErrBuf *err), *out = list_make2(a,b))
-AP_PG_CALL(sift_ap_list3, (void *a, void *b, void *c, List **out, SiftErrBuf *err), *out = list_make3(a,b,c))
-AP_PG_CALL(sift_ap_list4, (void *a, void *b, void *c, void *d, List **out, SiftErrBuf *err), *out = list_make4(a,b,c,d))
-AP_PG_CALL(sift_ap_list5, (void *a, void *b, void *c, void *d, void *e, List **out, SiftErrBuf *err), *out = list_make5(a,b,c,d,e))
-AP_PG_CALL(sift_ap_int_list, (int64 index, List **out, SiftErrBuf *err), *out = list_make1_int((int)index))
-AP_PG_CALL(sift_ap_oid_list, (uint64 oid, List **out, SiftErrBuf *err), *out = list_make1_oid((Oid)oid))
-AP_PG_CALL(sift_ap_copy_list, (List *list, List **out, SiftErrBuf *err), *out = list_copy(list))
-AP_PG_CALL(sift_ap_copy_head, (List *list, int64 index, List **out, SiftErrBuf *err), *out = list_copy_head(list,(int)index))
-AP_PG_CALL(sift_ap_copy_tail, (List *list, int64 index, List **out, SiftErrBuf *err), *out = list_copy_tail(list,(int)index))
 AP_PG_CALL(sift_ap_concat, (List *list, List *other, List **out, SiftErrBuf *err), *out = list_concat(list,other))
 AP_PG_CALL(sift_ap_concat_copy, (List *list, List *other, List **out, SiftErrBuf *err), *out = list_concat_copy(list,other))
 AP_PG_CALL(sift_ap_concat_unique, (List *list, List *other, List **out, SiftErrBuf *err), *out = list_concat_unique_ptr(list,other))
 AP_PG_CALL(sift_ap_unique_ptr, (List *list, void *item, List **out, SiftErrBuf *err), *out = list_append_unique_ptr(list,item))
 AP_PG_CALL(sift_ap_unique_oid, (List *list, uint64 oid, List **out, SiftErrBuf *err), *out = list_append_unique_oid(list,(Oid)oid))
 AP_PG_CALL(sift_ap_insert, (List *list, int64 index, void *item, List **out, SiftErrBuf *err), *out = list_insert_nth(list,(int)index,item))
-AP_PG_CALL(sift_ap_delete_ptr, (List *list, void *item, List **out, SiftErrBuf *err), *out = list_delete_ptr(list,item))
-AP_PG_CALL(sift_ap_delete_last, (List *list, List **out, SiftErrBuf *err), *out = list_delete_last(list))
 AP_PG_CALL(sift_ap_difference, (List *list, List *other, List **out, SiftErrBuf *err), *out = list_difference_ptr(list,other))
-AP_PG_CALL(sift_ap_truncate, (List *list, int64 index, List **out, SiftErrBuf *err), *out = list_truncate(list,(int)index))
 #define AP_PG_NULL_CALL(fn, args, ret0, body) \
 	SiftStatus fn args \
 	{ \
@@ -361,17 +321,13 @@ AP_PG_CALL(sift_ap_truncate, (List *list, int64 index, List **out, SiftErrBuf *e
 		return st; \
 	}
 /* `sift_ap_free_list`, `sift_ap_bms_free`, `sift_ap_free`, `sift_ap_ast_copy` live in `fast.c`. */
-AP_PG_CALL(sift_ap_free_deep, (List *list, List **out, SiftErrBuf *err), *out = (list_free_deep(list), list))
 AP_PG_CALL(sift_ap_sort_paths, (List *list, List **out, SiftErrBuf *err), *out = (list_sort(list,ap_path_cost_cmp), list))
 AP_PG_CALL(sift_ap_append_unique, (List *list, void *item, List **out, SiftErrBuf *err), *out = list_append_unique(list,item))
-AP_PG_CALL(sift_ap_bms_singleton, (int64 member, Bitmapset **out, SiftErrBuf *err), *out = bms_make_singleton((int)member))
-AP_PG_CALL(sift_ap_bms_del_member, (Bitmapset *set, int64 member, Bitmapset **out, SiftErrBuf *err), *out = bms_del_member(set,(int)member))
 AP_PG_CALL(sift_ap_bms_add_range, (Bitmapset *set, int64 member, int64 last, Bitmapset **out, SiftErrBuf *err), *out = bms_add_range(set,(int)member,(int)last))
 AP_PG_CALL(sift_ap_bms_union, (Bitmapset *set, const Bitmapset *other, Bitmapset **out, SiftErrBuf *err), *out = bms_union(set,other))
 AP_PG_CALL(sift_ap_bms_add_members, (Bitmapset *set, const Bitmapset *other, Bitmapset **out, SiftErrBuf *err), *out = bms_add_members(set,other))
 AP_PG_CALL(sift_ap_bms_intersect, (Bitmapset *set, const Bitmapset *other, Bitmapset **out, SiftErrBuf *err), *out = bms_intersect(set,other))
 AP_PG_CALL(sift_ap_bms_difference, (Bitmapset *set, const Bitmapset *other, Bitmapset **out, SiftErrBuf *err), *out = bms_difference(set,other))
-AP_PG_CALL(sift_ap_bms_del_members, (Bitmapset *set, const Bitmapset *other, Bitmapset **out, SiftErrBuf *err), *out = bms_del_members(set,other))
 SiftStatus
 sift_ap_bms_copy(Bitmapset *set, Bitmapset **out, SiftErrBuf *err)
 {
@@ -403,7 +359,6 @@ sift_ap_bms_copy(Bitmapset *set, Bitmapset **out, SiftErrBuf *err)
 AP_PG_CALL(sift_ap_make_bitmap, (const uint64 *values, uint64 count, Bitmapset **out, SiftErrBuf *err), *out = NULL; for (uint64 k=0;k<count;k++) *out = bms_add_member(*out,(int)values[k]))
 AP_PG_CALL(sift_ap_make_list, (const uint64 *values, uint64 count, List **out, SiftErrBuf *err), *out = NIL; for (uint64 k=0;k<count;k++) *out = lappend(*out,(void *)(uintptr_t)values[k]))
 AP_PG_CALL(sift_ap_make_ints, (const uint64 *values, uint64 count, List **out, SiftErrBuf *err), *out = NIL; for (uint64 k=0;k<count;k++) *out = lappend_int(*out,(int)values[k]))
-AP_PG_CALL(sift_ap_alloc, (uint64 bytes, void **out, SiftErrBuf *err), *out = palloc(bytes))
 extern SiftStatus sift_ile_alloc(MemoryContext ctx, uint64 size, bool zero, uint64 *out, SiftErrBuf *err);
 SiftStatus
 sift_ap_alloc_zero(uint64 bytes, void **out, SiftErrBuf *err)
@@ -415,10 +370,6 @@ sift_ap_alloc_zero(uint64 bytes, void **out, SiftErrBuf *err)
 	return st;
 }
 AP_PG_CALL(sift_ap_resize, (void *value, uint64 bytes, void **out, SiftErrBuf *err), *out = repalloc(value,bytes))
-AP_PG_CALL(sift_ap_duplicate, (const char *value, void **out, SiftErrBuf *err), *out = pstrdup(value))
-AP_PG_CALL(sift_ap_duplicate_n, (const char *value, uint64 bytes, void **out, SiftErrBuf *err), *out = pnstrdup(value,bytes))
-AP_PG_CALL(sift_ap_context_alloc, (MemoryContext context, uint64 bytes, void **out, SiftErrBuf *err), MemoryContext cx = context ? context : CurrentMemoryContext; *out = MemoryContextAlloc(cx,bytes))
-AP_PG_CALL(sift_ap_context_zero, (MemoryContext context, uint64 bytes, void **out, SiftErrBuf *err), MemoryContext cx = context ? context : CurrentMemoryContext; *out = MemoryContextAllocZero(cx,bytes))
 AP_PG_CALL(sift_ap_aligned,
 		   (MemoryContext context, uint64 bytes, uint64 align, int64 flags, void **out, SiftErrBuf *err),
 		   MemoryContext cx = context ? context : CurrentMemoryContext;
@@ -435,7 +386,6 @@ AP_PG_CALL(sift_ap_on_reset, (MemoryContext context, void *callback, void *arg, 
 		   cb->arg = arg ? arg : cx;
 		   MemoryContextRegisterResetCallback(cx, cb); *out = context)
 AP_PG_CALL(sift_ap_huge_zero, (MemoryContext context, uint64 bytes, void **out, SiftErrBuf *err), MemoryContext cx = context ? context : CurrentMemoryContext; *out = MemoryContextAllocExtended(cx,bytes,MCXT_ALLOC_HUGE|MCXT_ALLOC_ZERO))
-AP_PG_CALL(sift_ap_allocated, (MemoryContext context, uint64 recurse, uint64 *out, SiftErrBuf *err), MemoryContext cx = context ? context : CurrentMemoryContext; *out = MemoryContextMemAllocated(cx,recurse!=0))
 AP_PG_CALL(sift_ap_small_context, (MemoryContext context, const char *label, void **out, SiftErrBuf *err), MemoryContext cx = context ? context : CurrentMemoryContext; *out = AllocSetContextCreateInternal(cx,label,ALLOCSET_SMALL_SIZES))
 
 extern SiftStatus sift_pg_plan_equal(void *p_0, void *p_1, uint64 *u_0, SiftErrBuf *err);
@@ -517,7 +467,6 @@ AP_PG_CALL(sift_ap_ast_refuted, (Node *n, void *other, uint64 first, uint64 *out
 #undef AP_PG_NULL_CALL
 AP_PG_CALL(sift_ap_ast_negate, (Node *n, void **out, SiftErrBuf *err), *out = (void *) negate_clause(n))
 AP_PG_CALL(sift_ap_ast_eval_const, (Node *n, void *other, void **out, SiftErrBuf *err), *out = (void *) eval_const_expressions((PlannerInfo *) other, n))
-AP_PG_CALL(sift_ap_ast_ands_implicit, (Node *n, void **out, SiftErrBuf *err), *out = (void *) make_ands_implicit((Expr *) n))
 AP_PG_CALL(sift_ap_ast_ands_explicit, (Node *n, void **out, SiftErrBuf *err), *out = (void *) make_ands_explicit((List *) n))
 AP_PG_CALL(sift_ap_ast_make_and, (Node *n, void **out, SiftErrBuf *err), *out = (void *) make_andclause((List *) n))
 AP_PG_CALL(sift_ap_ast_make_or, (Node *n, void **out, SiftErrBuf *err), *out = (void *) make_orclause((List *) n))
@@ -696,20 +645,7 @@ SiftStatus sift_ap_mutate_expr_buffer(Node *node, uint64 *buffer, size_t capacit
 	SIFT_HOST_CATCH();
 	return st;
 }
-SiftStatus sift_ap_walk_expr_children(Node *node, List **out, SiftErrBuf *err) {
-	SiftStatus st;
-	if (node == NULL || IsA(node, Var) || IsA(node, Const) || IsA(node, Param)) {
-		*out = NIL;
-		return SIFT_STATUS_OK;
-	}
-	SIFT_HOST_TRY(err, st) {
-		List *kids = NIL;
-		expression_tree_walker(node, ap_collect_child_cb, &kids);
-		*out = kids;
-	}
-	SIFT_HOST_CATCH();
-	return st;
-}
+/* `sift_ap_walk_expr_children` lives in `postgres/ast/alloc_fast.c`. */
 extern bool sift_ap_walk_expr_fast(Node *node, bool (*cb) (Node *, void *), void *ctx, bool *out);
 
 extern SiftStatus sift_ap_walk_expr(Node *node, void *callback, void *context, uint64 *out, SiftErrBuf *err);

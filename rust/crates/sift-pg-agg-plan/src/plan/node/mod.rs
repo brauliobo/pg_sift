@@ -31,7 +31,6 @@ pub use crate::abi::consts::{
     RECORDOID, SAGG_SRC_ATTR, SIFT_STAR_MAX_DIMS, SIFT_VEC_ALIGN, SIFT_VEC_PAD, SVD_PG_EXPR,
 };
 use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
-use crate::guard::run_ffi;
 use crate::hooks::pg_op;
 pub use crate::plan::consts::{
     DEFAULT_COLLATION_OID, FIRST_NORMAL_OBJECT_ID, PG_CATALOG_NAMESPACE,
@@ -56,7 +55,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::sift_host_mcxt_register_cb;
 pub use sift_pg_agg_exec::consts::{SIFT_AGG_MAX_KEYS, SSO_SCAN};
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::pg_result;
 use std::ffi::CString;
 pub(crate) mod ca;
 pub fn reset_expr(ctx: *mut c_void) -> Result<(), SiftError> {
@@ -109,17 +108,15 @@ pub fn exec_slot_meta(
 }
 #[inline]
 pub fn rs_void<F: FnOnce() -> Result<(), SiftError>>(f: F) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| run_ffi(eb, f)) };
+    unsafe { pg_result(ptr::null_mut(), f) };
 }
 #[inline]
 pub fn rs_out<T: Copy + Default, F: FnOnce() -> Result<T, SiftError>>(f: F) -> T {
     let mut out = T::default();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            run_ffi(eb, || {
-                out = f()?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = f()?;
+            Ok(())
         });
     }
     out

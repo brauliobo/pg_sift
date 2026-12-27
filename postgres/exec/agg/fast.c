@@ -179,6 +179,80 @@ static bool collect_expr_fields(Node *n, ChildBuf *b) {
 		collect_child_cb(child, b);
 	return true;
 }
+static bool
+collect_rte_fields(RangeTblEntry *rte, int flags, ChildBuf *b)
+{
+	if (rte == NULL)
+		return true;
+	if (flags & QTW_EXAMINE_RTES_BEFORE)
+		collect_child_cb((Node *) rte, b);
+	switch (rte->rtekind)
+	{
+		case RTE_RELATION:
+			collect_child_cb((Node *) rte->tablesample, b);
+			break;
+		case RTE_SUBQUERY:
+			if (!(flags & QTW_IGNORE_RT_SUBQUERIES))
+				collect_child_cb((Node *) rte->subquery, b);
+			break;
+		case RTE_JOIN:
+			if (!(flags & QTW_IGNORE_JOINALIASES))
+				collect_child_cb((Node *) rte->joinaliasvars, b);
+			break;
+		case RTE_FUNCTION:
+			collect_child_cb((Node *) rte->functions, b);
+			break;
+		case RTE_TABLEFUNC:
+			collect_child_cb((Node *) rte->tablefunc, b);
+			break;
+		case RTE_VALUES:
+			collect_child_cb((Node *) rte->values_lists, b);
+			break;
+		case RTE_CTE:
+		case RTE_NAMEDTUPLESTORE:
+		case RTE_RESULT:
+			break;
+		default:
+			return false;
+	}
+	collect_child_cb((Node *) rte->securityQuals, b);
+	if (flags & QTW_EXAMINE_RTES_AFTER)
+		collect_child_cb((Node *) rte, b);
+	return true;
+}
+
+static bool
+collect_query_fields(Query *q, int flags, ChildBuf *b)
+{
+	if (q->commandType != CMD_SELECT || (q->hasGroupRTE && !(flags & QTW_IGNORE_GROUPEXPRS)))
+		return false;
+	collect_child_cb((Node *) q->targetList, b);
+	collect_child_cb((Node *) q->jointree, b);
+	collect_child_cb(q->setOperations, b);
+	collect_child_cb(q->havingQual, b);
+	collect_child_cb(q->limitOffset, b);
+	collect_child_cb(q->limitCount, b);
+	collect_child_cb((Node *) q->groupingSets, b);
+	collect_child_cb((Node *) q->windowClause, b);
+	if (flags & QTW_EXAMINE_SORTGROUP)
+	{
+		collect_child_cb((Node *) q->distinctClause, b);
+		collect_child_cb((Node *) q->groupClause, b);
+		collect_child_cb((Node *) q->sortClause, b);
+	}
+	if (!(flags & QTW_IGNORE_CTE_SUBQUERIES))
+		collect_child_cb((Node *) q->cteList, b);
+	if (!(flags & QTW_IGNORE_RANGE_TABLE))
+	{
+		foreach_ptr(RangeTblEntry, rte, q->rtable)
+		{
+			if (!collect_rte_fields(rte, flags, b))
+				return false;
+		}
+	}
+	return true;
+}
+
 SiftStatus sift_agg_pg_children(uint64 node, int kind, int flags, bool skip_const_list, uint64 *out, int cap, int *n_out, SiftErrBuf *err) {
 	SiftStatus st = SIFT_STATUS_OK;
 	Node *n = P(Node, node);
@@ -186,20 +260,33 @@ SiftStatus sift_agg_pg_children(uint64 node, int kind, int flags, bool skip_cons
 	*n_out = 0;
 	if (n == NULL || (kind == 0 && (IsA(n, Var) || IsA(n, Const) || IsA(n, Param))) || (skip_const_list && sift_const_list(n)))
 		return SIFT_STATUS_OK;
-	if (kind == 0 && !InterruptPending && !stack_is_too_deep() && collect_expr_fields(n, &b)) {
-		*n_out = b.n;
-		return SIFT_STATUS_OK;
-	}
-	if (kind == 2 && !InterruptPending && !stack_is_too_deep()) {
-		RangeTblEntry *rte = (RangeTblEntry *) n;
-		if (rte->rtekind == RTE_RELATION && rte->tablesample == NULL && rte->securityQuals == NIL) {
-			*n_out = 0;
+	if (!InterruptPending && !stack_is_too_deep()) {
+		if (kind == 0 && collect_expr_fields(n, &b)) {
+			*n_out = b.n;
 			return SIFT_STATUS_OK;
 		}
-		if (rte->rtekind == RTE_CTE && rte->securityQuals == NIL) {
-			*n_out = 0;
+		if (kind == 1 && collect_query_fields((Query *) n, flags, &b)) {
+			*n_out = b.n;
 			return SIFT_STATUS_OK;
 		}
+		if (kind == 2 && collect_rte_fields((RangeTblEntry *) n, flags, &b)) {
+			*n_out = b.n;
+			return SIFT_STATUS_OK;
+		}
+		if (kind == 3) {
+			bool ok = true;
+			foreach_ptr(RangeTblEntry, rte, (List *) n) {
+				if (!collect_rte_fields(rte, flags, &b)) {
+					ok = false;
+					break;
+				}
+			}
+			if (ok) {
+				*n_out = b.n;
+				return SIFT_STATUS_OK;
+			}
+		}
+		b.n = 0;
 	}
 	SIFT_HOST_TRY(err, st) {
 		CHECK_FOR_INTERRUPTS();

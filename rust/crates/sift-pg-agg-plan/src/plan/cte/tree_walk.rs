@@ -18,19 +18,25 @@ pub enum WalkCtrl {
     Stop,
 }
 
-struct Visitor<'a, F> {
-    f: &'a mut F,
+type WalkFn<'a> = &'a mut dyn FnMut(u64) -> Result<WalkCtrl, SiftError>;
+
+struct DynVisitor<'a> {
+    f: WalkFn<'a>,
     failed: Option<std::thread::Result<SiftError>>,
 }
 
+struct DeepWalkState<'a> {
+    f: WalkFn<'a>,
+    target: u64,
+    skip_const_list: bool,
+    err: Option<SiftError>,
+}
+
 /// # Safety
-/// `cx` must be the `Visitor<F>` that `deep_walk` handed to the C walker.
-unsafe extern "C" fn visit<F>(node: *mut c_void, cx: *mut c_void) -> u32
-where
-    F: FnMut(u64) -> Result<WalkCtrl, SiftError>,
-{
-    // SAFETY: caller contract; the walker never re-enters the same `Visitor`.
-    let cx = unsafe { &mut *cx.cast::<Visitor<'_, F>>() };
+/// `cx` must be the `DynVisitor` that `deep_walk_dyn` handed to the C walker.
+unsafe extern "C" fn visit_dyn(node: *mut c_void, cx: *mut c_void) -> u32 {
+    // SAFETY: caller contract; the walker never re-enters the same `DynVisitor`.
+    let cx = unsafe { &mut *cx.cast::<DynVisitor<'_>>() };
     let failed = match catch_unwind(AssertUnwindSafe(|| (cx.f)(node as usize as u64))) {
         Ok(Ok(ctrl)) => return ctrl as u32,
         Ok(Err(e)) => Ok(e),
@@ -40,64 +46,292 @@ where
     WalkCtrl::Stop as u32
 }
 
-/// Runs `f` over an expression tree directly in Rust for all common AST nodes,
-/// falling back to C `expression_tree_walker` only for rare node tags or depth > 64.
-fn deep_walk_rs<F>(
-    node: u64,
-    target: u64,
-    skip_const_list: bool,
-    depth: u32,
-    f: &mut F,
-) -> Result<bool, SiftError>
-where
-    F: FnMut(u64) -> Result<WalkCtrl, SiftError>,
-{
+#[inline]
+fn walk_list_rs(list: u64, depth: u32, cx: &mut DeepWalkState<'_>) -> bool {
+    if list == 0 {
+        return false;
+    }
+    for &item in crate::plan::host::client::ptr_list_slice(list as *const _) {
+        if item != 0 && deep_walk_rs(item, depth, cx) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Runs `cx.f` over an expression tree directly in Rust for all common AST nodes,
+/// returning `bool` in a register (storing any error in `cx.err`) and reading `node_tags`
+/// once per node. Falls back to C `expression_tree_walker` only for rare tags or depth > 64.
+fn deep_walk_rs(node: u64, depth: u32, cx: &mut DeepWalkState<'_>) -> bool {
+    use crate::plan::host::client::{fd_get, read};
+    use crate::plan::host::fields::*;
+
     if node == 0 {
-        return Ok(false);
+        return false;
     }
     let (raw_tag, ast, _) = node_tags(node);
-    if skip_const_list
-        && raw_tag == sift_pg_base::sys::pg_layout().t_arrayexpr as u32
-        && pg::ast_const_list(node as *mut _) != 0
-    {
-        return Ok(false);
+    if cx.skip_const_list && ast == 46 && pg::ast_const_list(node as *mut _) != 0 {
+        return false;
     }
-    if target == 0
+    if cx.target == 0
         || ast == NK_QUERY
         || ast == NK_RTE
-        || sift_pg_sys::pg_rewrite_tag_code(raw_tag as usize) == target
+        || sift_pg_sys::pg_rewrite_tag_code(raw_tag as usize) == cx.target
     {
-        match f(node)? {
-            WalkCtrl::Stop => return Ok(true),
-            WalkCtrl::Skip => return Ok(false),
-            WalkCtrl::Recurse => {}
+        match (cx.f)(node) {
+            Ok(WalkCtrl::Stop) => return true,
+            Ok(WalkCtrl::Skip) => return false,
+            Ok(WalkCtrl::Recurse) => {}
+            Err(e) => {
+                cx.err = Some(e);
+                return true;
+            }
         }
     }
     if depth <= 64 {
-        if let Some(hit) =
-            crate::plan::host::client::try_visit_expr_children(node, false, |child| {
-                deep_walk_rs(child, target, skip_const_list, depth + 1, f)
-            })?
-        {
-            return Ok(hit);
+        let next = depth + 1;
+        let np = node as *const c_void;
+        match ast {
+            2 | 6 | 7 | 8 | 32 | 41 | 60 | 61 | 62 => return false,
+            20 => return walk_list_rs(node, next, cx),
+            9 | 38 | 39 => return walk_list_rs(read::op_args(node), next, cx),
+            10 => return walk_list_rs(read::func_args(node), next, cx),
+            12 => return walk_list_rs(read::bool_args(node), next, cx),
+            19 => return deep_walk_rs(read::tle_expr(node), next, cx),
+            16 => {
+                // SAFETY: node is a live RelabelType.
+                let arg = unsafe { sift_pg_sys::pg_relabel_arg(node as *const _) as u64 };
+                return deep_walk_rs(arg, next, cx);
+            }
+            11 => return deep_walk_rs(read::null_arg(node), next, cx),
+            13 => return deep_walk_rs(read::boolean_arg(node), next, cx),
+            3 => {
+                return walk_list_rs(read::from_list(node), next, cx)
+                    || deep_walk_rs(read::from_quals(node), next, cx);
+            }
+            4 => {
+                return deep_walk_rs(read::join_left(node), next, cx)
+                    || deep_walk_rs(read::join_right(node), next, cx)
+                    || deep_walk_rs(read::join_quals(node), next, cx);
+            }
+            15 => {
+                return deep_walk_rs(read::sublink_test(node), next, cx)
+                    || deep_walk_rs(read::sublink_select(node), next, cx);
+            }
+            14 => {
+                return walk_list_rs(
+                    fd_get(np, crate::plan::cte::leaf::FD_SCALAR_ARR_ARGS),
+                    next,
+                    cx,
+                );
+            }
+            18 => return walk_list_rs(fd_get(np, FD_COALESCEEXPR_ARGS), next, cx),
+            21 => return deep_walk_rs(fd_get(np, FD_PLACEHOLDERVAR_PHEXPR), next, cx),
+            22 => return walk_list_rs(fd_get(np, FD_GROUPINGFUNC_ARGS), next, cx),
+            25 => return deep_walk_rs(fd_get(np, FD_COMMONTABLEEXPR_CTEQUERY), next, cx),
+            29 => {
+                return walk_list_rs(fd_get(np, FD_WINDOWFUNC_ARGS), next, cx)
+                    || deep_walk_rs(fd_get(np, FD_WINDOWFUNC_AGGFILTER), next, cx);
+            }
+            30 => {
+                return deep_walk_rs(fd_get(np, FD_CASEEXPR_ARG), next, cx)
+                    || walk_list_rs(fd_get(np, FD_CASEEXPR_ARGS), next, cx)
+                    || deep_walk_rs(fd_get(np, FD_CASEEXPR_DEFRESULT), next, cx);
+            }
+            31 => {
+                return deep_walk_rs(fd_get(np, FD_CASEWHEN_EXPR), next, cx)
+                    || deep_walk_rs(fd_get(np, FD_CASEWHEN_RESULT), next, cx);
+            }
+            33 => return deep_walk_rs(fd_get(np, FD_COERCEVIAIO_ARG), next, cx),
+            36 => return deep_walk_rs(fd_get(np, FD_FIELDSELECT_ARG), next, cx),
+            42 => return deep_walk_rs(fd_get(np, FD_RESTRICTINFO_CLAUSE), next, cx),
+            46 => return walk_list_rs(fd_get(np, FD_ARRAYEXPR_ELEMENTS), next, cx),
+            50 => return deep_walk_rs(fd_get(np, FD_COLLATEEXPR_ARG), next, cx),
+            51 => return walk_list_rs(fd_get(np, FD_ROWEXPR_ARGS), next, cx),
+            17 => {
+                return walk_list_rs(read::agg_directargs(node), next, cx)
+                    || walk_list_rs(read::agg_args(node), next, cx)
+                    || walk_list_rs(read::agg_order(node), next, cx)
+                    || walk_list_rs(read::agg_distinct(node), next, cx)
+                    || deep_walk_rs(read::agg_filter(node), next, cx);
+            }
+            _ => {}
         }
     }
-    let mut cx = Visitor { f, failed: None };
-    let hit = pg::deep_expr_children(
+    let mut dcx = DynVisitor {
+        f: cx.f,
+        failed: None,
+    };
+    let hit = match pg::deep_expr_children(
         node as *mut _,
-        visit::<F> as *mut c_void,
-        (&raw mut cx).cast(),
+        visit_dyn as *mut c_void,
+        (&raw mut dcx).cast(),
+        cx.skip_const_list,
+        cx.target,
+    ) {
+        Ok(v) => v,
+        Err(e) => {
+            cx.err = Some(e);
+            return true;
+        }
+    };
+    match dcx.failed {
+        Some(Ok(e)) => {
+            cx.err = Some(e);
+            true
+        }
+        Some(Err(panic)) => resume_unwind(panic),
+        None => hit != 0,
+    }
+}
+
+/// Pure-Rust equivalent of PostgreSQL `query_tree_walker_impl` + `range_table_walker_impl`
+/// for `CMD_SELECT` queries without `GROUP` RTEs (falling back to C for DML/DDL/GROUP RTE).
+fn walk_query_rs(q: u64, flags: i32, cx: &mut DeepWalkState<'_>) -> Option<bool> {
+    use crate::plan::consts::{
+        QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES_INT, QTW_IGNORE_JOINALIASES_INT,
+        QTW_IGNORE_RANGE_TABLE_INT, QTW_IGNORE_RT_SUBQUERIES_INT,
+    };
+    use crate::plan::host::client::{fd_get, ptr_list_slice, read};
+    use crate::plan::host::fields::{
+        FD_QUERY_HASGROUPRTE, FD_RANGETBLENTRY_TABLEFUNC, FD_RANGETBLENTRY_TABLESAMPLE,
+    };
+
+    const QTW_EXAMINE_RTES_AFTER: i32 = 0x20;
+    const QTW_EXAMINE_SORTGROUP: i32 = 0x80;
+    const QTW_IGNORE_GROUPEXPRS: i32 = 0x100;
+
+    if read::query_command_type(q) != 1 {
+        return None;
+    }
+    if fd_get(q as *const _, FD_QUERY_HASGROUPRTE) != 0 && (flags & QTW_IGNORE_GROUPEXPRS) == 0 {
+        return None;
+    }
+
+    macro_rules! walk {
+        ($n:expr) => {{
+            let child = $n;
+            if child != 0 && deep_walk_rs(child, 1, cx) {
+                return Some(true);
+            }
+        }};
+    }
+
+    walk!(read::query_target_list(q));
+    walk!(read::query_jointree(q));
+    walk!(read::query_set_operations(q));
+    walk!(read::query_having_qual(q));
+    walk!(read::query_limit_offset(q));
+    walk!(read::query_limit_count(q));
+    walk!(read::query_grouping_sets(q));
+    walk!(read::query_window_clause(q));
+    if (flags & QTW_EXAMINE_SORTGROUP) != 0 {
+        walk!(read::query_distinct_clause(q));
+        walk!(read::query_group_clause(q));
+        walk!(read::query_sort_clause(q));
+    }
+    if (flags & QTW_IGNORE_CTE_SUBQUERIES_INT) == 0 {
+        walk!(read::query_cte_list(q));
+    }
+    if (flags & QTW_IGNORE_RANGE_TABLE_INT) == 0 {
+        for &rte in ptr_list_slice(read::query_rtable(q) as *const _) {
+            if rte == 0 {
+                continue;
+            }
+            if (flags & QTW_EXAMINE_RTES_BEFORE) != 0 {
+                match (cx.f)(rte) {
+                    Ok(WalkCtrl::Stop) => return Some(true),
+                    Ok(_) => {}
+                    Err(e) => {
+                        cx.err = Some(e);
+                        return Some(true);
+                    }
+                }
+            }
+            match read::rte_kind(rte) {
+                0 => walk!(fd_get(rte as *const _, FD_RANGETBLENTRY_TABLESAMPLE)),
+                1 => {
+                    if (flags & QTW_IGNORE_RT_SUBQUERIES_INT) == 0 {
+                        walk!(read::rte_subquery(rte));
+                    }
+                }
+                2 => {
+                    if (flags & QTW_IGNORE_JOINALIASES_INT) == 0 {
+                        walk!(read::rte_joinaliasvars(rte));
+                    }
+                }
+                3 => walk!(read::rte_functions(rte)),
+                4 => walk!(fd_get(rte as *const _, FD_RANGETBLENTRY_TABLEFUNC)),
+                5 => walk!(read::rte_values_lists(rte)),
+                _ => {}
+            }
+            walk!(read::rte_security_quals(rte));
+            if (flags & QTW_EXAMINE_RTES_AFTER) != 0 {
+                match (cx.f)(rte) {
+                    Ok(WalkCtrl::Stop) => return Some(true),
+                    Ok(_) => {}
+                    Err(e) => {
+                        cx.err = Some(e);
+                        return Some(true);
+                    }
+                }
+            }
+        }
+    }
+    Some(false)
+}
+
+fn deep_walk_dyn(
+    node: u64,
+    flags: Option<i32>,
+    target: u64,
+    skip_const_list: bool,
+    f: WalkFn<'_>,
+) -> Result<bool, SiftError> {
+    if node == 0 {
+        return Ok(false);
+    }
+    let mut cx = DeepWalkState {
+        f,
+        target,
+        skip_const_list,
+        err: None,
+    };
+    let Some(flags) = flags else {
+        let hit = deep_walk_rs(node, 0, &mut cx);
+        return match cx.err {
+            Some(e) => Err(e),
+            None => Ok(hit),
+        };
+    };
+    if let Some(hit) = walk_query_rs(node, flags, &mut cx) {
+        return match cx.err {
+            Some(e) => Err(e),
+            None => Ok(hit),
+        };
+    }
+    let mut dcx = DynVisitor {
+        f: cx.f,
+        failed: None,
+    };
+    let hit = pg::deep_query(
+        node as *mut _,
+        visit_dyn as *mut c_void,
+        (&raw mut dcx).cast(),
         skip_const_list,
         target,
+        flags,
     )?;
-    match cx.failed {
+    match dcx.failed {
         Some(Ok(e)) => Err(e),
         Some(Err(panic)) => resume_unwind(panic),
         None => Ok(hit != 0),
     }
 }
 
-/// Runs `f` over a tree: pure Rust for expression trees, single `SIFT_HOST_TRY` for queries.
+/// Runs `f` over a tree: pure Rust for expression trees and SELECT queries,
+/// falling back to C `SIFT_HOST_TRY` only for DML/DDL queries or rare node tags.
+#[inline]
 pub(crate) fn deep_walk<F>(
     node: u64,
     flags: Option<i32>,
@@ -108,26 +342,7 @@ pub(crate) fn deep_walk<F>(
 where
     F: FnMut(u64) -> Result<WalkCtrl, SiftError>,
 {
-    if node == 0 {
-        return Ok(false);
-    }
-    let Some(flags) = flags else {
-        return deep_walk_rs(node, target, skip_const_list, 0, f);
-    };
-    let mut cx = Visitor { f, failed: None };
-    let hit = pg::deep_query(
-        node as *mut _,
-        visit::<F> as *mut c_void,
-        (&raw mut cx).cast(),
-        skip_const_list,
-        target,
-        flags,
-    )?;
-    match cx.failed {
-        Some(Ok(e)) => Err(e),
-        Some(Err(panic)) => resume_unwind(panic),
-        None => Ok(hit != 0),
-    }
+    deep_walk_dyn(node, flags, target, skip_const_list, f)
 }
 
 struct MutVisitor<'a, F> {

@@ -13,8 +13,8 @@ use crate::plan::pb::backend;
 use crate::plan::pb::backend::query;
 use crate::plan::pb::{
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, bms_next_member,
-    list_len, list_nth, node_tag, pg_expr_walk, pg_lappend, pg_list_make3, pg_mcxt_switch,
-    pg_pstrdup, pg_pstrdup_c,
+    list_len, list_nth, node_tag, pg_lappend, pg_list_make3, pg_mcxt_switch, pg_pstrdup,
+    pg_pstrdup_c,
 };
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -329,6 +329,33 @@ pub fn plan_shape_rs(
     Ok((rte_stored && !inh)
         || (relkind == RELKIND_PARTITIONED_TABLE && inh && !part_scheme.is_null()))
 }
+#[inline]
+fn list_has_member(list: *mut c_void, node: *mut c_void) -> Result<bool, SiftError> {
+    if list.is_null() {
+        return Ok(false);
+    }
+    let target = node as usize as u64;
+    let target_tag = if target != 0 {
+        crate::plan::host::client::read::node_tag(target)
+    } else {
+        0
+    };
+    let mut need_equal = false;
+    for &elem in crate::plan::host::client::ptr_list_slice(list.cast()) {
+        if elem == target {
+            return Ok(true);
+        }
+        if elem != 0 && target != 0 && crate::plan::host::client::read::node_tag(elem) == target_tag
+        {
+            need_equal = true;
+        }
+    }
+    if !need_equal {
+        return Ok(false);
+    }
+    Ok(pg::list_member(list, node)? != 0)
+}
+
 fn dependent_cols_walk(
     node: *mut c_void,
     keys: &mut *mut sift_abi::PgList,
@@ -337,33 +364,36 @@ fn dependent_cols_walk(
     if node.is_null() {
         return Ok(false);
     }
-    if pg::list_member((*keys).cast(), node)? != 0 {
-        return Ok(false);
-    }
-    let tag = node_tag(node);
-    if tag == TAG_AGGREF || tag == TAG_GROUPINGFUNC || tag == TAG_WINDOWFUNC {
-        return Ok(false);
-    }
-    let is_top_var = if tag == TAG_VAR {
-        let vi = query::var_info(node);
-        vi.levelsup == 0 // varlevelsup == 0
-    } else {
-        false
-    };
-    let is_grouped_var = if !is_top_var {
-        if pg::list_member(grouped, node)? != 0 {
-            pg::ast_has_vars(node)? != 0
+    crate::plan::cte::tree::walk_expr(node as usize as u64, false, &mut |cur| {
+        let p = cur as usize as *mut c_void;
+        if list_has_member((*keys).cast(), p)? {
+            return Ok(crate::plan::cte::tree::WalkCtrl::Skip);
+        }
+        let tag = node_tag(p);
+        if tag == TAG_AGGREF || tag == TAG_GROUPINGFUNC || tag == TAG_WINDOWFUNC {
+            return Ok(crate::plan::cte::tree::WalkCtrl::Skip);
+        }
+        let is_top_var = if tag == TAG_VAR {
+            let vi = query::var_info(p);
+            vi.levelsup == 0 // varlevelsup == 0
         } else {
             false
+        };
+        let is_grouped_var = if !is_top_var {
+            if list_has_member(grouped, p)? {
+                pg::ast_has_vars(p)? != 0
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if is_top_var || is_grouped_var {
+            *keys = pg_lappend((*keys).cast(), p)?.cast();
+            return Ok(crate::plan::cte::tree::WalkCtrl::Skip);
         }
-    } else {
-        false
-    };
-    if is_top_var || is_grouped_var {
-        *keys = pg_lappend((*keys).cast(), node)?.cast();
-        return Ok(false);
-    }
-    pg_expr_walk(node, &mut |child| dependent_cols_walk(child, keys, grouped))
+        Ok(crate::plan::cte::tree::WalkCtrl::Recurse)
+    })
 }
 pub fn group_exprs_of_rs(root: *mut sift_abi::HostPlannerInfo) -> Result<*mut c_void, SiftError> {
     let pi = query::planner_info(root);

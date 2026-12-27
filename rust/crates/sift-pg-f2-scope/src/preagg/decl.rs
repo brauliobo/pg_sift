@@ -58,8 +58,16 @@ pub(crate) unsafe fn cstr_str<'a>(p: *const c_char) -> &'a str {
     let b = unsafe { cstr_bytes(p) };
     core::str::from_utf8(b).unwrap_or("")
 }
-pub(crate) fn c_col_to_safe(d: &SiftColDef) -> ColDef {
-    let (name_b, path_b) = unsafe { (cstr_bytes(d.name), cstr_bytes(d.path)) };
+#[inline]
+fn bytes_to_string(b: &[u8]) -> String {
+    match core::str::from_utf8(b) {
+        Ok(s) => s.to_owned(),
+        Err(_) => String::from_utf8_lossy(b).into_owned(),
+    }
+}
+
+#[inline]
+pub(crate) fn c_col_to_safe_meta(d: &SiftColDef) -> ColDef {
     let mut flags = 0u32;
     if (d.flags & C_COLD_DERIVED) != 0 {
         flags |= PATH_FLAG_DERIVED;
@@ -71,8 +79,8 @@ pub(crate) fn c_col_to_safe(d: &SiftColDef) -> ColDef {
         flags |= PATH_FLAG_WIDE;
     }
     ColDef {
-        name: String::from_utf8_lossy(name_b).into_owned(),
-        path: (!path_b.is_empty()).then(|| String::from_utf8_lossy(path_b).into_owned()),
+        name: String::new(),
+        path: None,
         parent: (d.parent >= 0).then_some(d.parent as usize),
         kind: if d.kind == SIFT_COLK_GROUP {
             ColKind::Group
@@ -107,6 +115,14 @@ pub(crate) fn c_col_to_safe(d: &SiftColDef) -> ColDef {
         flags,
         is_map_key: false,
     }
+}
+
+pub(crate) fn c_col_to_safe(d: &SiftColDef) -> ColDef {
+    let (name_b, path_b) = unsafe { (cstr_bytes(d.name), cstr_bytes(d.path)) };
+    let mut col = c_col_to_safe_meta(d);
+    col.name = bytes_to_string(name_b);
+    col.path = (!path_b.is_empty()).then(|| bytes_to_string(path_b));
+    col
 }
 pub(crate) unsafe fn c_schema_to_safe(s: *const SiftColSchema) -> Option<ColSchema> {
     unsafe {

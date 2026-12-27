@@ -12,7 +12,7 @@ use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::pg_result;
 pub const OID_INT4RANGE: u32 = 3904;
 pub use crate::plan::consts::{OID_DATERANGE, OID_TSRANGE, OID_TSTZRANGE};
 pub const OID_INT8RANGE: u32 = 3926;
@@ -137,17 +137,15 @@ where
 }
 #[inline]
 pub fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| run_ffi(eb, f)) };
+    unsafe { pg_result(ptr::null_mut(), f) };
 }
 #[inline]
 pub fn pg_call_ret<T: Copy>(default: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
     let mut ret = default;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            run_ffi(eb, || {
-                ret = f()?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            ret = f()?;
+            Ok(())
         });
     }
     ret
