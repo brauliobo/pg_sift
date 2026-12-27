@@ -76,17 +76,33 @@ sift_ast_type(const Node *node, uint64 *out, SiftErrBuf *err)
 
     switch (node ? nodeTag(node) : T_Invalid)
     {
-        case T_Var: *out = ((const Var *) node)->vartype; break;
-        case T_Const: *out = ((const Const *) node)->consttype; break;
-        case T_Param: *out = ((const Param *) node)->paramtype; break;
-        case T_Aggref: *out = ((const Aggref *) node)->aggtype; break;
-        case T_FuncExpr: *out = ((const FuncExpr *) node)->funcresulttype; break;
-        case T_OpExpr: *out = ((const OpExpr *) node)->opresulttype; break;
-        case T_RelabelType: *out = ((const RelabelType *) node)->resulttype; break;
+        case T_Var:
+            *out = ((const Var *) node)->vartype;
+            break;
+        case T_Const:
+            *out = ((const Const *) node)->consttype;
+            break;
+        case T_Param:
+            *out = ((const Param *) node)->paramtype;
+            break;
+        case T_Aggref:
+            *out = ((const Aggref *) node)->aggtype;
+            break;
+        case T_FuncExpr:
+            *out = ((const FuncExpr *) node)->funcresulttype;
+            break;
+        case T_OpExpr:
+            *out = ((const OpExpr *) node)->opresulttype;
+            break;
+        case T_RelabelType:
+            *out = ((const RelabelType *) node)->resulttype;
+            break;
         case T_BoolExpr:
         case T_ScalarArrayOpExpr:
         case T_NullTest:
-        case T_BooleanTest: *out = BOOLOID; break;
+        case T_BooleanTest:
+            *out = BOOLOID;
+            break;
         default:
             SIFT_HOST_TRY(err, st)
             {

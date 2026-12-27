@@ -712,18 +712,36 @@ ap_mut_fields(Node *node, ApTreeBuf *tb)
 			return true;
 		case T_OpExpr:
 		case T_DistinctExpr:
-		case T_NullIfExpr: child = (Node *) ((OpExpr *) node)->args; break;
-		case T_FuncExpr: child = (Node *) ((FuncExpr *) node)->args; break;
-		case T_BoolExpr: child = (Node *) ((BoolExpr *) node)->args; break;
-		case T_ScalarArrayOpExpr: child = (Node *) ((ScalarArrayOpExpr *) node)->args; break;
-		case T_TargetEntry: child = (Node *) ((TargetEntry *) node)->expr; break;
-		case T_RelabelType: child = (Node *) ((RelabelType *) node)->arg; break;
-		case T_NullTest: child = (Node *) ((NullTest *) node)->arg; break;
-		case T_BooleanTest: child = (Node *) ((BooleanTest *) node)->arg; break;
+		case T_NullIfExpr:
+			child = (Node *) ((OpExpr *) node)->args;
+			break;
+		case T_FuncExpr:
+			child = (Node *) ((FuncExpr *) node)->args;
+			break;
+		case T_BoolExpr:
+			child = (Node *) ((BoolExpr *) node)->args;
+			break;
+		case T_ScalarArrayOpExpr:
+			child = (Node *) ((ScalarArrayOpExpr *) node)->args;
+			break;
+		case T_TargetEntry:
+			child = (Node *) ((TargetEntry *) node)->expr;
+			break;
+		case T_RelabelType:
+			child = (Node *) ((RelabelType *) node)->arg;
+			break;
+		case T_NullTest:
+			child = (Node *) ((NullTest *) node)->arg;
+			break;
+		case T_BooleanTest:
+			child = (Node *) ((BooleanTest *) node)->arg;
+			break;
 		case T_RangeTblRef:
 		case T_SortGroupClause:
-		case T_CaseTestExpr: return true;
-		default: return false;
+		case T_CaseTestExpr:
+			return true;
+		default:
+			return false;
 	}
 	ap_mut_buf_cb(child, tb);
 	return true;
