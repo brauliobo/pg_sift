@@ -636,8 +636,6 @@ sift_pag_bin_dist(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp, in
 
 #include "col/f2/preagg/v2_compact.h"
 
-/* ---- writing ---- */
-
 #define SIFT_PREAGG_MAX_RLEAVES	16	/* the leaves of the elements a rollup declares, dimensions or measures */
 #define SIFT_PAG_DECLARED_GROUPS	4096	/* the most cells a declared cube has in a granule */
 
@@ -679,8 +677,6 @@ extern const char *sift_preagg_buckets_parse(const char *opt, const struct SiftC
 /* The option declares something of the parts: cubes, rollups or buckets */
 extern bool sift_preagg_decl_any(const SiftPreaggDecl *decl);
 extern bool sift_preagg_decl_distinct(const SiftPreaggDecl *decl, int leaf);
-
-struct SiftColDef;
 
 /* The cubes a part is written with: the columns of the rows it holds (a declaration of the rows, else chosen from the data) */
 typedef struct SiftPreaggPlan
@@ -766,14 +762,11 @@ extern void *sift_preagg_v2_assemble_packed(int ncubes, const SiftPreaggCubeDesc
 											const SiftPartBuf *dist, uint64 *len);
 extern void sift_preagg_gran_nulls_add(SiftPreaggGranNulls *out, uint16 mask);
 
-extern bool sift_preagg_same_cube(const SiftPreaggCubeDesc *a, const SiftPreaggCubeDesc *b);
 extern bool sift_preagg_rollup_elide(const SiftPreaggCubeDesc *full, const uint32 *ffirst, const SiftPartBuf *fcells,
 									 const SiftPreaggCubeDesc *cd, const uint32 *first, const SiftPartBuf *cells, uint32 ng,
 									 const SiftPartBuf *dist, SiftPartBuf *out, uint32 *out_first);
 extern uint32 sift_preagg_rollup_fill(const SiftPreaggCubeDesc *cd, const char *full, uint32 nfull,
 									  const char *stored, uint32 nstored, char *out);
-
-/* ---- joining ---- */
 
 struct SiftPart;
 /* The same from the bytes of the cells of each cube */

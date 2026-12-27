@@ -40,14 +40,6 @@ extern void sift_agg_sweep_done(SiftAggSweep *w, SiftAggGroup *g);
 extern uint64 sift_agg_sweep_spills(const SiftAggSweep *w);
 extern void sift_agg_sweep_end(SiftAggSweep *w);
 
-/* The lead of a column of the index of format integer: a column, or a bin of one, of int2, int4, int8, date, timestamp or timestamptz */
-extern bool sift_agg_sweep_lead_col(const SiftAggSpec *spec, const SiftAggCol *c, int key, SiftAggSweepLead *lead);
-
-/*
- * agg/sweep_dist.c: the groups of a statement of one COUNT(DISTINCT) of an integer column into *g by a sweep in the order of the zones of the column; false when it is not to be had, or when
- * the groups outgrew hash memory and it was given up (*g is then a new table, for the plain scan)
- */
-extern bool sift_agg_dist_sweep(SiftAggGroup **g, MemoryContext gcx, const SiftAggSpec *spec, const SiftAggScanSrc *src, int nsources, Snapshot snap, SiftAggScanStats *stats, TupleDesc desc);
 /* Distinct: the units of the sweep and whether it was given up */
 extern void sift_agg_explain_dist_sweep(const SiftAggScanStats *stats, ExplainState *es);
 

@@ -58,64 +58,6 @@ typedef struct RankKey
 	Size		hash_bytes;
 } RankKey;
 
-typedef struct RankExec
-{
-	CustomScanState css;
-	int			nkeys;
-	RankKey    *key;
-	MemoryContext pcxt;			/* what lives as long as the node */
-	MemoryContext cxt;			/* the rows and their keys of one pass */
-	MemoryContext tupcxt;		/* bump context holding MinimalTuples of one pass */
-	MemoryContext rowcxt;		/* transient per-row / per-compare workspace */
-	MinimalTuple *tup;
-	uint64		nrows;
-	uint64		cap;
-	Size		bytes;
-	Size		key_bytes;
-	uint32	   *perm;
-	int			prefix_keys;	/* leading non-RK_RAW keys packed in Phase 1 */
-	uint64		ntie_groups;	/* tie-groups with m > 1 sorted in Phase 2 */
-	bool		done;			/* the rows are sorted */
-	SiftBlockSort *ts;			/* the tuplesort they went to */
-	const char *why;			/* ... and why */
-	bool		random;			/* backward, mark and restore: the plan needs a sort that can */
-	uint64		current;
-	bool		eof;
-	uint64		mark;
-	bool		mark_eof;
-	Size		mem;
-} RankExec;
-
-typedef struct KeyPackMeta
-{
-	RankKeyKind kind;
-	bool		has_null;
-	bool		nulls_first;
-	uint8		null_bits;		/* 0 or 1 */
-	uint8		val_bits;		/* 0 .. 64 */
-	uint32		min_r;			/* RK_RANKED offset */
-	uint64		min_u;			/* RK_DIRECT_* offset */
-	const uint32 *ids;
-	const uint32 *u32;
-	const uint64 *u64;
-	const uint64 *nullbits;
-} KeyPackMeta;
-
-/* the ranks of a row packed into one 64-bit integer, the first key in the high bits */
-typedef struct PackedRow
-{
-	uint64		key;
-	uint32		row;
-} PackedRow;
-
-/* ... or two 64-bit integers when total bits exceed 64 */
-typedef struct PackedRow128
-{
-	uint64		hi;
-	uint64		lo;
-	uint32		row;
-} PackedRow128;
-
 static inline bool
 rank_direct_isnull(const RankKey *k, uint32 row)
 {
@@ -160,7 +102,5 @@ rank_varlena_eq(Datum a, Datum b)
 	la = VARSIZE_ANY_EXHDR(pa);
 	return la == VARSIZE_ANY_EXHDR(pb) && memcmp(VARDATA_ANY(pa), VARDATA_ANY(pb), la) == 0;
 }
-
-extern void rank_direct_put(RankExec *ex, RankKey *k, uint64 row, Datum d, bool isnull);
 
 #endif							/* SIFT_AGG_ORDER_RANK_INT_H */

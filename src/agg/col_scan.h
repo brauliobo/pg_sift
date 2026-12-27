@@ -12,6 +12,4 @@
 extern PGDLLIMPORT const CustomScanMethods sift_agg_col_scan_plan_methods;
 extern const CustomPathMethods sift_agg_col_scan_path_methods;
 
-extern void sift_agg_col_scan_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte);
-
 #endif							/* SIFT_AGG_COL_SCAN_H */

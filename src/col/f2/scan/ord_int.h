@@ -7,7 +7,6 @@
 
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/scan/par_int.h"
-#include "col/f2/scan/rescan_cache.h"
 
 typedef struct OrdRow
 {
@@ -96,7 +95,7 @@ typedef struct SiftOrdStream
 	const SiftF2Rel *f;
 	const SiftColSchema *schema;
 	const SiftPendDelIndex *staged_px;
-	SiftRescanScan *rc;			/* not NULL: the granules of a part are read decoded (scan/rescan_cache.c) */
+	struct SiftRescanScan *rc;			/* not NULL: the granules of a part are read decoded (scan/rescan_cache.c) */
 	int			nkey;
 	int			key_leaf[SIFT_BOUND_COMPS];
 	bool		nulls_first[SIFT_BOUND_COMPS];

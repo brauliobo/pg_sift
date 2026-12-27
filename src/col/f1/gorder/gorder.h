@@ -231,8 +231,6 @@ typedef int (*SiftCStrCmp) (const char *a, uint32 la, const char *b, uint32 lb, 
 extern SiftCStrCmp sift_cgord_strcmp;
 /* The order of the strings of a text block: the collation, then the bytes (what the b-tree of the column does) */
 extern int sift_cgord_str_order(const char *a, uint32 la, const char *b, uint32 lb, uint32 collid);
-/* The rank of each code among the strings in the order of `order` (nstr of them, palloc'd): what the keys of the entries of the block are mapped to when they are sealed */
-extern int64 *sift_cgord_text_ranks(const uint32 *order, uint32 nstr);
 /* Where the decode of a front coded block of strings stands: the next string to decode, its place in the block, and the bytes of the string before it, which out holds */
 typedef struct SiftCStrPos
 {
@@ -273,18 +271,6 @@ typedef struct SiftCGOrdPay
 	double		bytes;			/* the bytes the complete block would take */
 	bool		complete;		/* saved > bytes */
 } SiftCGOrdPay;
-extern void sift_cgord_pay(const SiftCGOrdZones *z, SiftCGOrdPay *out);
-
-/* Does the leaf get a block: a plain integer, date or timestamp attribute of the top level whose key is the integer itself (what the scan reads back as the value) */
-extern bool sift_cgord_leaf_ok(const SiftColSchema *s, const SiftColDef *d);
-/* ... or a text one of the top level (version 3): the leaves order_array_columns names */
-extern bool sift_cgord_leaf_array_ok(const SiftColSchema *s, const SiftColDef *d);
-/* The value of order_layout into want[column]; s NULL: the syntax only. NULL, or why it is not valid */
-extern const char *sift_cgord_layout_parse(const char *opt, const SiftColSchema *s, const char *const *names, uint8 *want);
-/* a text leaf: its block is version 3 */
-extern bool sift_cgord_leaf_text(const SiftColDef *d);
-/* a date or a timestamp: the leaves whose order is read by a range or an ORDER BY .. LIMIT */
-extern bool sift_cgord_leaf_time(const SiftColDef *d);
 
 /* The groups of a version 2 block, checked as they are read in windows of any size, in order: the state between two windows */
 typedef struct SiftCGOrdGrpRun
@@ -294,12 +280,6 @@ typedef struct SiftCGOrdGrpRun
 	int64		prev;
 	bool		started;
 } SiftCGOrdGrpRun;
-
-/*
- * Decodes the first w entries (all m when w >= m) of a chunk of m from its two blobs (kb, klen) and (ab, alen) into key[0..w) and addr[0..w) (heap addresses); both need
- * SIFT_CGORD_CAP slots. A chunk of NULL rows gives 0 for every key. False when the blobs are malformed.
- */
-extern bool sift_cgord_decode(MemoryContext mcxt, const uint8 *kb, uint32 klen, const uint8 *ab, uint32 alen, uint32 pad, uint32 m, int64 first, uint32 w, int64 *key, uint64 *addr);
 
 /* A seekable chunk parsed: the fences (the first key of each sub-block) and where the sub-blocks are; the keys and addresses of a sub-block decode from here alone */
 typedef struct SiftCGOrdSeek

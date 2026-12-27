@@ -55,22 +55,12 @@ extern uint64 sift_conn_enable(Relation parent_heap, Relation parent_index, bool
  * which drops the child index, and so that a dump makes the parent first) and the parent's journal (sift_conn_enable).
  */
 extern void sift_conn_connect(Relation child_index, Relation parent_heap, Relation parent_index);
-/* Only the dependency of the first half: the journal is made when the child has read its table (sift_conn_start) */
-/*
- * The build of a parent index (CREATE INDEX, REINDEX, the copy of REINDEX CONCURRENTLY or pg_repack, which the swap puts in the place of an index that has children) makes its journal
- * when children are connected to the index it is or replaces, so that a parent with a connected child never loses it. The writers are out (the lock of the build) or cannot see the
- * index yet (a concurrent build before it is ready); whether the log is complete is the vouch's question, not this one's.
- */
-extern void sift_conn_build(Relation parent_heap, Relation parent_index);
 
 /*
  * The stamp of a derivation that is about to read the parent's entries under resolve (an MVCC snapshot): X = resolve->xmin and the lineage of the journal. Not OK when
  * the parent cannot vouch now (the derivation then needs no stamp: it is read by the join path). gen, when not NULL, is the generation at the stamp.
  */
 extern SiftConnWhy sift_conn_take(Relation parent_heap, Relation parent_index, Snapshot resolve, SiftConnStamp *stamp, SiftConnGen *gen);
-
-/* The generation now (a read of the header page); false when the parent keeps no journal */
-extern bool sift_conn_gen(Relation parent_index, SiftConnGen *gen);
 
 /*
  * changed(S, X) for the stamp: SIFT_CONN_OK with out filled (n may be 0), or the reason it cannot be told. cap bounds the keys returned (more: SIFT_CONN_OVERFLOW,
@@ -110,7 +100,6 @@ typedef struct SiftConnTags
 extern SiftConnTags *sift_conn_tags(AttrNumber att, const int64 *keys, uint32 nkeys, SiftKeyMap *km);
 /* Tags of no key yet: fill(tags, arg) adds them (sift_conn_tags_add) when a record of a tag is first looked at */
 extern SiftConnTags *sift_conn_tags_lazy(AttrNumber att, void (*fill) (SiftConnTags *tags, void *arg), void *arg);
-extern void sift_conn_tags_add(SiftConnTags *tags, const int64 *keys, uint32 nkeys);
 extern SiftConnWhy sift_conn_changed_by(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool adds, SiftConnTags *tags, SiftConnKeys *out);
 
 /*
@@ -133,18 +122,6 @@ extern SiftConnWhy sift_conn_vouches(Relation parent_heap, Relation parent_index
  */
 extern int	sift_conn_leaves(Relation child_index, SiftColDef *defs, int n, int max, int *found, int *nconn);
 extern PGDLLIMPORT int sift_col_connect_refresh_pct;
-/*
- * The journals of the parents of a connected child, made when the build of the child has read its table: the writers of a parent table are held out from here to the end of the
- * statement, not for the whole scan of a large child. A parent that has a connected child already is not locked at all.
- */
-extern void sift_conn_start(Relation child_heap, Relation child_index);
-extern void sift_conn_alter(Relation child_index);
-
-/*
- * The connection of the child index from its column fk (an attribute of the index) to the key of a parent table: its number, the leaf of its flag that the parent row was
- * found and the sift_col index of the parent that serves it. -1 when the index has no such connection.
- */
-extern int	sift_conn_find(Relation heap, Relation index, AttrNumber fk, Oid parent_relid, AttrNumber parent_key, int *found, Oid *parent_index);
 
 /*
  * ---- the found flags of a segment ----
@@ -163,8 +140,6 @@ extern void sift_conn_fill_end(struct SiftColFill *fill);
 
 /* What a fill prices its two ways to know the keys of a table with: its estimated rows, and whether asking its btree for `rows` keys is cheaper than reading it (the connection fill and the scope fill) */
 extern double sift_conn_rows_of(Relation rel);
-extern Size sift_fill_list_limit(void);
-extern bool sift_conn_probe_cheaper(uint64 rows, double parent_rows);
 
 /* The keys of a parent table under a snapshot (col/f1/conn/keys.c): the least memory exact membership takes (a bitmap of a dense range, else a sorted array) */
 typedef struct SiftConnKeySet SiftConnKeySet;
@@ -175,12 +150,5 @@ extern bool sift_conn_slot_word(TupleTableSlot *slot, AttrNumber att, int64 *w);
 typedef void (*SiftConnKeyFn) (void *arg, int64 k, int64 k2);
 /* ... with km1 and km2 the maps of the columns key and key2 (NULL: an integer column): the values of a mapped column are handed to f as its codes */
 extern void sift_conn_scan_pairs(Relation rel, Oid pred_index, AttrNumber key, SiftKeyMap *km1, AttrNumber key2, SiftKeyMap *km2, Snapshot snap, SiftConnKeyFn f, void *arg);
-
-/*
- * Refresh: is a segment of a connected index worth a rewrite for what its stamps say? For a connection whose parent journal vouches now, a segment is stale when it was never filled
- * (lineage 0), when the parent index was rebuilt since, or when the keys changed since its stamp are sift.col_connect_refresh_pct
- * percent of the parent's rows (below that the reader patches them: a few keys cost less than the rewrite) or the journal cannot tell. NULL from begin: the index has no connection.
- */
-struct SiftColSegment;
 
 #endif							/* SIFT_COL_CONN_H */

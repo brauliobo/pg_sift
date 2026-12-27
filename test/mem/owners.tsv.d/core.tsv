@@ -13,7 +13,6 @@ core/f1/store/store.h	allocate	sift_extlist_add sift_extlist_init
 core/f1/store/store.h	loop	sift_extents_block sift_extents_pagestart
 core/f1/tomb/tomb.h	loop*2	sift_tomb_hot_roots
 core/f2/col_delta/col_delta.h	loop*2	sift_col_delta_patch_next
-core/f2/col_delta/ordinals.h	loop	sift_excl_union_u16
 core/f2/fsm/int.h	loop*2	sift_fsm_next_slab_blocks
 core/maint/pool.h	loop	sift_maint_worker_by_pid
 core/scan_types.h	loop	sift_scan_mask_empty sift_scan_mask_intersect

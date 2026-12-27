@@ -18,16 +18,10 @@ extern PGDLLIMPORT const CustomScanMethods sift_agg_asof_plan_methods;
 extern void sift_agg_materialize_inner(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra);
 extern void sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra);
 extern bool sift_agg_join_path_info(const CustomPath *cp, JoinType *jointype, List **restrictlist);
-extern void sift_agg_asof_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra);
-/* The distinct right side of a semi join that PostgreSQL joins as an inner join (JOIN_UNIQUE_INNER, JOIN_UNIQUE_OUTER) as a group-by of the scan (join/semi.c) */
-extern void sift_agg_semi_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra);
 
 /* Has a base relation among relids an index of the format of Sift Aggregate? The joins are offered for those statements only */
 extern bool sift_agg_rels_have_index(PlannerInfo *root, Relids relids);
 /* Does a relation of the statement belong to the library (a sift_table, or a table with a sift or sift_col index): a statement that has none is no concern of its hooks */
 extern bool sift_query_touches_sift(PlannerInfo *root);
-
-/* The paths of a base relation under an index of format major 2 (agg/cost/cost.c): its rows from the statistics of the index when they are trusted, then the scan with the filter of its join */
-extern void sift_agg_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte);
 
 #endif							/* SIFT_AGG_JOIN_JOIN_H */

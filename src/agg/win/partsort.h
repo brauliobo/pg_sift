@@ -39,10 +39,4 @@ typedef struct SiftWinPsSpec
 	uint64		keep;
 } SiftWinPsSpec;
 
-/* the bytes of a cell of a column of a type */
-extern size_t sift_win_ps_elem_size(SiftVecType t);
-
-/* the types a column may have to be held: false for others (the planner leaves the window to PostgreSQL) */
-extern bool sift_win_ps_type_ok(SiftVecType t);
-
 #endif							/* SIFT_AGG_WIN_PARTSORT_H */

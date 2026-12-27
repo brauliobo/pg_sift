@@ -34,24 +34,7 @@ typedef struct SiftStarRadix
 	MemoryContext pend_cx;
 } SiftStarRadix;
 
-extern SiftStarRadix *sift_star_radix_new(MemoryContext cx);
-extern void sift_star_radix_free(SiftStarRadix *rx);
-
-/* Open the radix partition set (nparts >= 1) and drain all rows already in dim into it */
-extern void sift_star_radix_spill_dim(SiftStarRadix *rx, const SiftStarDim *dim, uint32 nparts);
-
-/* Serialize one SiftStarRow into the radix partition set (is_null=false) or null-key spill set (is_null=true) */
-extern void sift_star_radix_put(SiftStarRadix *rx, const SiftStarShape *sh, const SiftStarRow *row, bool is_null);
-
-/* Load a full partition, distinct-keys pass, or one streamed chunk from rx->parts[part] into dim */
-extern bool sift_star_radix_load(SiftStarRadix *rx, uint32 part, const SiftStarShape *sh, SiftStarDim *dim,
-								 bool chunked, bool rewind, bool in_keys, bool *chunk_more);
-/* Load partition part, repartitioning rx from local BufFiles (zero ExecReScan) on pass 0 when needed */
-extern bool sift_star_radix_fit(SiftStarRadix *rx, uint32 part, const SiftStarShape *sh, SiftStarDim *dim,
-								uint32 max_parts, bool can_repart, uint32 *nparts_io, bool *chunk_more);
-
 /* Stream NULL-key rows from rx->nulls BufFile in budget-sized batches into emit callback (zero ExecReScan) */
 typedef void (*SiftStarUnmatchedFn) (void *ctx, int d, const SiftStarDim *batch);
-extern void sift_star_radix_stream_nulls(SiftStarRadix *rx, const SiftStarShape *sh, int d, SiftStarUnmatchedFn emit, void *ctx);
 
 #endif							/* SIFT_AGG_STAR_RADIX_H */

@@ -154,61 +154,6 @@ typedef struct SiftCPaggSpec
 } SiftCPaggSpec;
 
 /*
- * Leaves that can be a dim (a scalar INT or STR leaf, not a float, of the top level or of a list of the top level) and a measure of it (a scalar INT
- * or float leaf, not a date/time/bool, of the same list or the top level)
- */
-extern bool sift_cpagg_dim_ok(const SiftColSchema *s, const SiftColDef *d);
-/* The list of an option that the build may choose ('auto: a, b'): the text after the word, and whether the word is there */
-extern const char *sift_cpagg_auto_list(const char *opt, bool *autolist);
-
-/*
- * Adds to a default spec the calendar dim of every date, timestamp and timestamptz leaf of the top level, with the measures of a default dim: a unit then
- * stores, for the leaf, the groups of its days, else of its months, else of its years (the finest that fits the cell limit and the byte budget), and every
- * key that is a function of the cell (date_trunc, extract, ::date) is a histogram of the unit (docs/COL-PREAGG.md 2). A timestamptz is stored as UTC days.
- * A sift_table has no index option to ask for it, so its writer adds it to the default; column format minor 8.
- */
-extern void sift_cpagg_spec_calendar(const SiftColSchema *s, SiftCPaggSpec *spec);
-/* The first day (days since 2000-01-01) of the cell of a grain that holds a day */
-extern int64 sift_cpagg_cal_cell(int grain, int64 day);
-/* Can a stored cell key of a leaf of this type (SIFT_COLT_*) be one: the first day of a cell of the grain, a day the type holds */
-extern bool sift_cpagg_cal_key_ok(int type, int grain, int64 key);
-/* The date, timestamp and timestamptz leaves of the top level with no calendar dim in spec, in leaf order, at most max of them in out; returns how many there are */
-extern int	sift_cpagg_cal_missing(const SiftColSchema *s, const SiftCPaggSpec *spec, int *out, int max);
-
-/* 'default': every top level dim candidate with up to SIFT_PAGG_DEF_MEAS measures (numeric and floats first, then integers), and the rollup of every list. Never fails */
-extern void sift_cpagg_spec_default(const SiftColSchema *s, SiftCPaggSpec *spec);
-/*
- * The option: "" / "default", "off", or "cube(dim: m1, m2; dim2: m3; dim3)" for the top level and "rollup(d1, d2: m1, m2; ...)" for lists (one entry per list,
- * its dims then its measures), either or both, with leaf names (an attribute name or a shredder path; names[leaf]). A clause replaces the default of its kind and writes exactly
- * what it names (no byte budget); the kind that is not named keeps the default.
- * Returns NULL, or an error message (palloc'd) for an unknown or unsuitable name.
- */
-extern const char *sift_cpagg_spec_parse(const char *opt, const SiftColSchema *s, const char *const *names, SiftCPaggSpec *spec);
-/* Cheap syntax check for the reloption validator (no schema yet) */
-extern const char *sift_cpagg_syntax(const char *opt);
-/* Makes spec a spec of segments that keep values of the leaves with kept[] set only: what asks for anything of another leaf is taken out */
-extern void sift_cpagg_spec_keep(SiftCPaggSpec *spec, const SiftColSchema *s, const bool *kept);
-/*
- * The `rollup` option: "off", or "leaf, leaf, ..." the dims of the rollups (leaves of array elements or map values, as the names of paths; the
- * rollup of each list is these exactly, its measures are the numeric leaves of the list). Replaces the rollups of spec, which preagg built.
- * Same returns as sift_cpagg_spec_parse; apply with an empty option changes nothing.
- */
-extern const char *sift_cpagg_rollup_apply(const char *opt, const SiftColSchema *s, const char *const *names, SiftCPaggSpec *spec);
-extern const char *sift_cpagg_rollup_syntax(const char *opt);
-/*
- * The `rollup_columns` option: "a, b" or "a, b: m1, m2" (top-level scalar leaves; the measures are the integer and numeric top-level leaves when none are named): the
- * rollup of the rows of every unit, a cell per distinct combination of the dims (list -1 of spec). "" / "off": none. Same returns as sift_cpagg_rollup_apply.
- */
-extern const char *sift_cpagg_rows_apply(const char *opt, const SiftColSchema *s, const char *const *names, SiftCPaggSpec *spec);
-extern const char *sift_cpagg_rows_syntax(const char *opt);
-/*
- * The `calendar_columns` option: "a, b" or "all" (date, timestamp and timestamptz columns of the top level): the calendar dims of sift_cpagg_spec_calendar for
- * these columns only. Refused for a schema with JSON path leaves. "" / "off": none. Same returns as sift_cpagg_rollup_apply.
- */
-extern const char *sift_cpagg_calendar_apply(const char *opt, const SiftColSchema *s, const char *const *names, SiftCPaggSpec *spec);
-extern const char *sift_cpagg_calendar_syntax(const char *opt);
-
-/*
  * The spec that builds, over other rows of a unit, the dims and rollups the unit's cube blob and element blob hold (same leaves, measures and calendar grains, no
  * byte budget, no minimum and maximum): the exceptions of a unit (docs/COL-PREAGG.md 11). false when a blob does not decode.
  */
@@ -310,25 +255,6 @@ typedef struct SiftCRollupNeed
 	}			meas[SIFT_PAGG_MAX_MEAS];
 } SiftCRollupNeed;
 
-/* false when the bytes are not a rollup of this schema; the arrays are palloc'd in mcxt; need NULL: every column */
-extern bool sift_cpagg_rollup_decode(const SiftColSchema *s, const uint8 *blob, uint32 len, MemoryContext mcxt, SiftCRollup *r);
-extern bool sift_cpagg_rollup_decode_need(const SiftColSchema *s, const uint8 *blob, uint32 len, MemoryContext mcxt, const SiftCRollupNeed *need, SiftCRollup *r);
-/* The rollup added up by one of its dims: the histogram of that leaf over the elements (false: the rollup lacks the dim) */
-extern bool sift_cpagg_rollup_dim(const SiftColSchema *s, const SiftCRollup *r, int leaf, MemoryContext mcxt, SiftCHistDim *out);
-
-/* false when the bytes are not a cube of this schema; the arrays are palloc'd in mcxt */
-extern bool sift_cpagg_decode(const SiftColSchema *s, const uint8 *blob, uint32 len, MemoryContext mcxt, SiftCHist *h);
-/*
- * Decodes only the dim of this leaf, and of its measures those of need (NULL: all; a histogram has no dims to ask for, and its sums are always read): 1 found (out set),
- * 0 the unit has none (the cap, the byte budget, an overflow), -1 the bytes are not a cube of this schema
- */
-extern int	sift_cpagg_decode_dim(const SiftColSchema *s, const uint8 *blob, uint32 len, MemoryContext mcxt, int leaf, const SiftCRollupNeed *need, SiftCHistDim *out);
-/* The rollup of the list group (-1: of the rows) in an element blob (NULL: none, or the bytes are not an element blob of this schema: *len is then UINT32_MAX) */
-extern const uint8 *sift_cpagg_elem_cube(const SiftColSchema *s, const uint8 *eblob, uint32 elen, int group, uint32 *len);
-/* The dim with this leaf, NULL if the unit has none (the cap, the budget, an overflow) */
-/* The measure slot of leaf m in the dim, -1 if it is not stored */
-extern int	sift_cpagg_meas_slot(const SiftCHistDim *d, int m);
-
 /*
  * What the stored sidecar of the units of a segment holds, against what the spec of the index writes now (sift_col_refresh, the planner's share of the
  * units that have a section). Read from the headers of the blobs only. dim[i], mm[i] and roll[i] count the units that hold the dim of spec dim i (with
@@ -344,10 +270,6 @@ typedef struct SiftCPaggCensus
 	uint32		mm[SIFT_PAGG_MAX_DIMS];
 	uint32		roll[SIFT_PAGG_MAX_ROLLUPS];
 } SiftCPaggCensus;
-
-/* Adds one unit (blobs of length 0: none) */
-extern void sift_cpagg_census(const SiftColSchema *s, const SiftCPaggSpec *spec, bool minmax, const uint8 *blob, uint32 len, const uint8 *eblob, uint32 elen,
-							  SiftCPaggCensus *c);
 
 /*
  * The id sets by calendar month of a key group (col/f1/preagg/dsets.c): the bitmaps of the values of the 32-bit integer leaves leaf[nleaf] in each month of the date or timestamp leaf cal, from

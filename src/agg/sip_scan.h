@@ -27,10 +27,4 @@ extern PGDLLIMPORT const CustomScanMethods sift_agg_sip_plan_methods;
 extern void sift_agg_sip_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte);
 extern Plan *sift_agg_sip_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
-/*
- * The scan of the source with the filter applied to its batches: the rows whose key (the column key_slot of the input) the filter cannot hold leave the mask of the batch, and a batch with no
- * row left is not given. The filter is probed under the adaptive state of sip.h (stopped while nearly every row passes). The source is closed with the wrapper.
- */
-extern SiftAggSource *sift_agg_sip_wrap(MemoryContext cxt, SiftAggSource *inner, const SiftSipFilter *sip, int key_slot, SiftSipStats *stats);
-
 #endif							/* SIFT_AGG_SIP_SCAN_H */

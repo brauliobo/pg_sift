@@ -137,30 +137,13 @@ typedef struct SiftTxnStage
 	SubTransactionId sub_max;	/* no row or delete of the stage is of a later subtransaction: one that ends after it started changes none of them */
 } SiftTxnStage;
 
-extern void sift_stage_define_gucs(void);
-
 /* A new gen for a spec just built: sift_stage_get takes a stage of the same gen as made for it without comparing the specs */
 extern void sift_part_spec_stamp(SiftPartSpec *spec);
 /* The stage of the relation in this transaction (made when there is none); the spec is copied */
 extern SiftTxnStage *sift_stage_get(Relation rel, const SiftPartSpec *spec);
 
-/*
- * A bulk insert (COPY, CTAS, INSERT ... SELECT, col/f2/batch.h): the buffer of a partition is written as one part of level 1, written once and whole (the codecs of the warm tier, its pages through smgr_bulk_write), when it holds
- * flush_rows rows, and the largest buffer when all of them hold budget_bytes; a buffer of fewer rows than a granule keeps the rule of a small write. Set for the rest of the transaction.
- */
-extern void sift_stage_set_bulk(SiftTxnStage *st, uint32 flush_rows, uint64 budget_bytes);
-
 /* The bytes the buffers of all partitions of a bulk stage may hold: a quarter of the maintenance memory, at least work_mem */
 extern uint64 sift_stage_bulk_budget(void);
-
-/*
- * The host of the stage holds bytes of its own now: they count with the rows of every stage of the transaction, which together keep within twice the budget of a bulk insert. The other stages
- * are written to keep it: the host may not have marked yet what it just staged in st (the row lock of an UPDATE), and st bounds its own records before it adds one.
- */
-extern void sift_stage_host_staged(SiftTxnStage *st, uint64 bytes);
-
-/* The host holds bytes now after a subtransaction rolled back what it staged: no stage is written for it (the stages of the transaction are walked, and the write that failed may be what is rolled back) */
-extern void sift_stage_host_dropped(SiftTxnStage *st, uint64 bytes);
 
 /*
  * Stages the delete of a row of the index (track_changes): held in memory until the transaction is about to commit, when the deletes are written for the partitions after the rows
@@ -169,19 +152,7 @@ extern void sift_stage_host_dropped(SiftTxnStage *st, uint64 bytes);
  */
 extern void sift_stage_delete(SiftTxnStage *st, const uint8 *key, uint64 tid, SiftStageBy by);
 
-/* The delete of the address the transaction still holds in memory (not one it has written): true with who deleted it, when, and the version that replaced it */
-extern bool sift_stage_find_delete(Relation rel, uint64 tid, TransactionId *xmax, CommandId *cmax, bool *has_succ, uint64 *succ);
-
-/* The open subtransaction whose staged delete deletes tid, InvalidSubTransactionId where none is staged */
-extern SubTransactionId sift_stage_delete_sub(const SiftTxnStage *st, uint64 tid);
-
 extern uint64 *sift_stage_dead(Relation rel, Snapshot snap, int *n);
-
-/* held[i] is set for each tids[i] that is a row the transaction staged: its insert is not in the relation yet */
-extern void sift_stage_rows_among(Relation rel, const uint64 *tids, int n, bool *held);
-
-/* What the transaction staged for the relation so far (NULL: nothing) */
-extern const SiftTxnStage *sift_stage_peek(Relation rel);
 
 /* Writes everything the transaction staged for the relation; the rows staged afterwards start a new stage */
 extern void sift_stage_flush(Relation rel);
@@ -189,9 +160,6 @@ extern void sift_stage_flush(Relation rel);
 extern uint64 sift_stage_flushes;
 extern uint64 sift_stage_sub_scans;		/* the stages whose rows and deletes the end of a subtransaction read */
 #endif
-
-/* Writes everything the transaction staged, for every relation: before a worker, which has no stage of its own, reads the indexes */
-extern void sift_stage_flush_all(void);
 
 /* A number that changes when a stage is made or goes: what keeps a pointer to a stage knows it is still the one of the transaction */
 extern uint64 sift_stage_epoch(void);

@@ -493,6 +493,5 @@ extern uint64 sift_manifest_new_gen(Relation rel, uint32 n);
 
 /* Walks the whole manifest and checks it: ranges tile the key space, counts and sums match the metapage; ERROR otherwise */
 extern uint64 sift_manifest_check(Relation rel);
-extern void sift_mf_combine_init(void);
 
 #endif							/* SIFT_MANIFEST_H */

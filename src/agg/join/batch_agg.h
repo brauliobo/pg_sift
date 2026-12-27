@@ -21,7 +21,4 @@ extern PGDLLIMPORT const CustomScanMethods sift_agg_batch_agg_plan_methods;
 extern void sift_agg_batch_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel,
 									 GroupPathExtraData *extra);
 
-/* Does path p contain an actual vectorized Sift operator (CustomPath or CTE with Sift CustomScan)? */
-extern bool sift_agg_path_has_sift_op(PlannerInfo *root, const Path *p);
-
 #endif							/* SIFT_AGG_JOIN_BATCH_AGG_H */

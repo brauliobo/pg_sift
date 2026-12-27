@@ -164,15 +164,7 @@ sift_ht_match16_fast(const uint8 *ctrl, uint8 b)
 extern void sift_ht_init(SiftSaltedHT *ht, uint32 min_slots);
 /* The same, with wide keys and/or a state block of ext_stride bytes (rounded up to 16) per group, a SiftDistSet pointer at ext_dist_off of it or SIFT_HT_NO_EXT */
 extern void sift_ht_init_ex(SiftSaltedHT *ht, uint32 min_slots, bool wide_key, uint32 ext_stride, uint32 ext_dist_off);
-/*
- * A wide-key table of the strings of a column of collation collid, grouped by their bytes. A deterministic collation makes two strings equal exactly when their bytes
- * are, so the bytes are the group; a nondeterministic one (an ICU collation of case or accent insensitive comparison) equates strings of different bytes, and
- * grouping them by bytes would split groups PostgreSQL has as one: 0A000. A caller decides before it builds a table with sift_text_bytes_equal.
- */
-extern void sift_ht_init_str(SiftSaltedHT *ht, uint32 min_slots, Oid collid, uint32 ext_stride, uint32 ext_dist_off);
 extern bool sift_text_bytes_equal(Oid collid);
-/* Whether the scan orders (total_order) or groups the values of a column of type typid and collation collid by its raw bytes as PostgreSQL does: non-collatable types (not bpchar), or text/varchar with C (total_order) or deterministic collation */
-extern bool sift_agg_col_order_ok(Oid typid, Oid collid, bool total_order);
 extern void sift_ht_destroy(SiftSaltedHT *ht);
 /* The bytes the table holds: its slots, its state blocks and its arena (not the distinct sets of its groups) */
 static inline uint64
@@ -184,23 +176,12 @@ sift_ht_bytes(const SiftSaltedHT *ht)
 extern void sift_ht_shrink_to(SiftSaltedHT *ht, uint32 min_slots);
 /* Room for n more groups without growing: the slots a batch of upserts returns stay valid */
 extern void sift_ht_reserve(SiftSaltedHT *ht, uint32 n);
-extern void sift_ht_reserve_batch(SiftSaltedHT *ht, uint32 n);
 /* Room for n groups in the slots at once, so that a scan that meets about n groups does not rehash slots early; ext_slab grows lazily on demand */
 extern void sift_ht_presize(SiftSaltedHT *ht, uint32 n);
 /* The slot of the key (found = true), or a new one with the hash and key set, flags 0, ext_idx SIFT_HT_NO_EXT (a zeroed state block if the table has them) and the aggregates zero; grows when full. Inline-key tables only */
 extern SiftAggSlot64 *sift_ht_upsert(SiftSaltedHT *ht, uint64 hash, const SiftInlineKey16 *key, bool *found);
-/* The same for a wide-key table: the key is len bytes and its column null flags (part of the key) */
-extern SiftAggSlot64 *sift_ht_upsert_wide(SiftSaltedHT *ht, uint64 hash, const void *key, uint32 len, uint64 nulls, bool *found);
-/* The same, growing the table only when the key is new and the load limit is reached (the caller finds the slots it holds again when ht->gen changes) */
-extern SiftAggSlot64 *sift_ht_upsert_wide_lazy(SiftSaltedHT *ht, uint64 hash, const void *key, uint32 len, uint64 nulls, bool *found);
 /* The slot of the key, NULL when the table has no such group; never changes the table */
 extern SiftAggSlot64 *sift_ht_find(const SiftSaltedHT *ht, uint64 hash, const SiftInlineKey16 *key);
-/*
- * out[i] = the slot of keys[i] for i < n (hashes[i]); software prefetch of the group and the slot SIFT_HT_PREFETCH rows ahead. The table grows only when a key is new and the
- * load limit is reached, and the slots of the rows before it are then found again: the slots are valid when the call returns, and a batch of keys already there grows nothing.
- * Returns the groups created.
- */
-extern uint32 sift_ht_upsert_batch(SiftSaltedHT *ht, const uint64 *hashes, const SiftInlineKey16 *keys, uint32 n, SiftAggSlot64 **out);
 
 /* The hash of len bytes (a wide key); the same bytes give the same hash at every level and on every host */
 extern uint64 sift_hash_bytes(const void *p, uint32 len);
@@ -211,9 +192,6 @@ sift_strview_bytes(const SiftStrView *v)
 {
 	return v->len <= 12 ? (const uint8 *) v + offsetof(SiftStrView, prefix) : (const uint8 *) v->u.ptr;
 }
-
-/* The slot of a string, in a table of sift_ht_init_str: its bytes are the key, whatever the length of the view */
-extern SiftAggSlot64 *sift_ht_upsert_str(SiftSaltedHT *ht, const SiftStrView *v, bool *found);
 
 /*
  * The staged prefetch of a probe loop: the control group of the hash SIFT_HT_PREFETCH rows ahead, the first slot its salt matches, or else the first empty one (that slot, not the first of the group, is where the key is or goes)

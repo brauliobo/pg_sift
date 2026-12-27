@@ -63,31 +63,9 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftL0GroupCommit
 StaticAssertDecl(sizeof(SiftPartStripe) == PG_CACHE_LINE_SIZE, "SiftPartStripe must occupy exactly one 128 B cache line");
 StaticAssertDecl(sizeof(SiftL0GroupCommit) == sizeof(SiftCombPool) + SIFT_L0_GC_SLOTS * 4096, "SiftL0GroupCommit is the lines of the pool and 1 MB of slots");
 
-typedef struct SiftL0GcReq
-{
-	RelFileLocator locator;
-	uint64		part_id;
-	uint16		shard_id;
-	BlockNumber expect_slab_blk;
-	BlockNumber expect_pd_blk;
-	const void *rec;
-	uint32		rec_bytes;
-	const SiftL0GcDel *dels;
-	uint16		ndels;
-} SiftL0GcReq;
-
 /* Under the stripe lock: places items[0..n) (one shard of one partition) and sets items[i]->h.hdr.result to SIFT_L0_GC_*; one WAL record per page set */
 typedef void (*SiftL0GcApplyFn) (void *ctx, SiftL0GcSlot *const *items, uint32 n);
 
-
 extern void sift_l0_gc_init(SiftL0GroupCommit *gc);
-
-/* Returns SIFT_L0_GC_APPLIED, or SIFT_L0_GC_STALE when the writer's anchor is not the partition's any more (read the manifest entry again and retry) */
-extern uint32 sift_l0_gc_submit(SiftL0GroupCommit *gc, const SiftL0GcReq *req, SiftL0GcApplyFn apply, void *ctx);
-
-/* The stripes of shards 0..nshards-1 of a partition, deduplicated and locked in ascending order (a slab flush); returns how many are held in held[] */
-extern uint32 sift_l0_gc_lock_shards(SiftL0GroupCommit *gc, const RelFileLocator *loc, uint64 part_id, uint32 nshards,
-									 uint32 *held);
-extern void sift_l0_gc_unlock_shards(SiftL0GroupCommit *gc, const uint32 *held, uint32 nheld);
 
 #endif							/* SIFT_L0_GROUP_COMMIT_H */

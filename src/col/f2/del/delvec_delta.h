@@ -92,9 +92,6 @@ extern SiftDv *sift_dvd_deserialize(const char *bytes, uint32 len, uint64 part_g
 
 /* The parts of sift_dvd_deserialize that a reader of one granule at a time uses; each returns NULL, or what is wrong with the stream */
 
-/* The header against the part and the generation, and the checksum; *base_len is the stream without its delta tail */
-extern const char *sift_dvd_check_stream(const char *bytes, uint32 len, uint64 part_gen, uint64 dv_gen, uint32 *base_len);
-
 /* The checksum a stream with a delta tail keeps: the base, the words that appends change read as zero */
 extern uint32 sift_dvd_base_crc(const char *bytes, uint32 base_len);
 
@@ -146,33 +143,17 @@ extern void sift_dv_write_streams(Relation rel, uint32 part_id, const SiftDvStre
 
 /* Extents occupied by a deletion vector (1 extent for single-extent vectors, 1 + nextents for multi-extent vectors); palloc'd in *out */
 extern int	sift_dv_extents(Relation rel, const SiftPartDesc *d, SiftExtent **out);
-extern void sift_dv_extents_push(Relation rel, const SiftPartDesc *d, SiftExtent **v, int *n);
-
-/* The vector of the part has a delete to settle before the horizon (an unknown greatest deleter is one) */
-extern bool sift_dv_settle_due(const SiftPartDesc *d, FullTransactionId horizon);
-
-/*
- * Settles the vector of the part into d for the commit of its partition: a new vector with a new dv_gen, or none where no dead row is left; every extent of the old one is pushed on
- * release (sift_dv_extents_push), for the commit to free with the descriptor that names them
- */
-extern void sift_dv_settle_part(Relation rel, uint32 part_id, SiftPartDesc *d, FullTransactionId horizon, SiftExtent **release, int *nrelease);
 
 /* The bytes of the vector at dv_blk, its delta tail included: what a cache of the decoded vector compares, as a delta changes them and not the generation */
 extern uint32 sift_dv_stream_len(Relation rel, BlockNumber dv_blk);
 /* *len: the bytes of the vector; false when a delta tail follows its base */
 extern bool sift_dv_stream_untailed(Relation rel, BlockNumber dv_blk, uint32 *len);
 
-/* The words of the page of the vector that a delta changes (its length, the dead rows, the greatest deleter, the LSN of the page): what a cache of what the vector means compares */
-extern SiftChainStamp sift_dv_stamp(Relation rel, BlockNumber dv_blk);
-
 /* The dead rows of a part: its vector's count, which the marks of a delta tail are in and the descriptor does not hold until the vector is rewritten */
 extern uint64 sift_dv_part_ndead(Relation rel, const SiftPartDesc *d);
 extern uint32 sift_dv_refresh_desc(Relation rel, SiftPartDesc *d);
 /* Marks the granules with live entries in the part's deletion vector into dirty_bits (if non-NULL) and returns their count */
 extern uint32 sift_dv_dirty_granules(Relation rel, const SiftPartDesc *d, const uint16 *granule_rows, uint32 ngranules, uint64 *dirty_bits);
-
-/* Folds the delta tails of the parts of the partition into whole vectors (one manifest commit) before a compaction counts the dead rows: how many were folded */
-extern int	sift_dv_consolidate(Relation rel, uint64 part_id, const uint8 *key_lo);
 
 #endif							/* !SIFT_HREF_STANDALONE */
 

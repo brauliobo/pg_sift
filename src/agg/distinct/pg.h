@@ -10,10 +10,7 @@
 
 #include "agg/distinct/distinct.h"
 
-extern bool sift_distinct_collation_ok(Oid collid);
 /* Numeric wire bytes with display scale zeroed so 1.0 and 1.00 have identical bytes; caller pfree()s. */
 extern bytea *sift_distinct_numeric_wire(Datum d);
-/* The columns of one row, in order: a NULL column is part of the key (the equality of two rows says a NULL equals a NULL) */
-extern void sift_distinct_row_key(SiftDistinctKey *k, int ncols, const Oid *typids, const Datum *values, const bool *nulls);
 
 #endif							/* SIFT_AGG_DISTINCT_PG_H */

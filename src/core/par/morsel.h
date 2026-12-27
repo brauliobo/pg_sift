@@ -77,8 +77,6 @@ extern Size sift_morsel_size(uint32 n_parts);
 extern void sift_morsel_init(SiftMorselQueue *q, uint32 n_parts, const uint32 *granules, uint32 n_participants);
 /* Like sift_morsel_init, but partitions lanes by cumulative estimated work instead of raw granule count (work == NULL: uniform per granule) */
 extern void sift_morsel_init_weighted(SiftMorselQueue *q, uint32 n_parts, const uint32 *granules, const uint64 *work, uint32 n_participants);
-/* Re-partitions q's lanes using explicit monotonic end offsets lane_ends[0 .. q->n_lanes - 1] (last equals q->total) */
-extern void sift_morsel_set_lanes(SiftMorselQueue *q, const uint32 *lane_ends);
 
 typedef struct SiftMorselLanePlan
 {
@@ -91,18 +89,8 @@ typedef struct SiftMorselLanePlan
 	uint32		ends[SIFT_MORSEL_LANES];
 } SiftMorselLanePlan;
 
-extern void sift_morsel_lane_plan_init(SiftMorselLanePlan *p, uint32 n_lanes, uint32 total, uint64 total_work);
-extern void sift_morsel_lane_plan_add(SiftMorselLanePlan *p, uint32 ngranules, uint64 work);
-extern void sift_morsel_lane_plan_finish(SiftMorselLanePlan *p, SiftMorselQueue *q);
 /* The next run of granules for the participant (0 .. n_participants - 1), false when the list is consumed */
 extern bool sift_morsel_claim(SiftMorselQueue *q, uint32 participant, SiftMorsel *m);
-/* Atomically consume all unclaimed granules across every lane and return how many were drained */
-extern uint32 sift_morsel_drain(SiftMorselQueue *q);
-/* The bound shared by a Top-N tournament: 0 until a participant has K rows; sift_morsel_theta_raise keeps the larger of the stored and the given bits */
-extern uint64 sift_morsel_theta_load(SiftMorselQueue *q);
-extern void sift_morsel_theta_raise(SiftMorselQueue *q, uint64 bits);
-
-/* ---- the driver of the threads of a backend ---- */
 
 /* The memory of each thread, made by the leader before the run and freed with its context */
 typedef struct SiftParThreadArenas

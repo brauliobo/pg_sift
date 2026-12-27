@@ -78,16 +78,6 @@ typedef struct Tail
 	int			cap;
 } Tail;
 
-/* How much of one partition list a locked window takes (sift_f2_wire::tail_pass::admit) */
-typedef struct SiftF2rsTailList
-{
-	uint32		parts;
-	int			listed;
-	BlockNumber highest, tail, head_block;
-	bool		head_packed;
-	uint32		page_parts;
-} SiftF2rsTailList;
-
 extern bool sift_tail_relist(Relation rel, const SiftPartitionEntry *e, uint64 version);
 extern bool sift_tail_rehome_manifest(Relation rel, BlockNumber lo, const Tail *t);
 extern BlockNumber sift_tail_slab_run_start(Relation rel, BlockNumber high_water);
@@ -100,7 +90,6 @@ typedef enum PiecesMove
 	PIECES_SKIPPED				/* the part is busy, gone or not one to move */
 } PiecesMove;
 
-extern uint64 sift_f2_reclaimable_blocks(Relation rel, const SiftColMetaPageData *meta, BlockNumber top);
 extern bool sift_f2_tail_rehome_run(Relation rel, bool *lock_skipped);
 extern Tail sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo, uint8 *key, TailResume *resume);
 

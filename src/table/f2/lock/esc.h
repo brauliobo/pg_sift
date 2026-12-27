@@ -86,65 +86,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftRowLockShmLayout
 
 StaticAssertDecl(sizeof(SiftRowLockShmLayout) % PG_CACHE_LINE_SIZE == 0, "SiftRowLockShmLayout must end on a cache line");
 
-/*
- * What a row lock of the mode takes of the relation and partition locks, in two page locks: the row block holds the intention and coarse modes that arbitrate Share, NoKeyExclusive and
- * Exclusive, the key block the ones that tell a KeyShare holder from a NoKeyExclusive one (both are RowExclusive on the row block, and only Exclusive conflicts with KeyShare). A lock of the
- * mode takes its modes on the key block first, then on the row block. NoLock: the block is not taken. The conflicts of the four modes are those of the heap's tuple locks:
- *
- *	held \ asked		KeyShare	Share		NoKeyExcl	Exclusive
- *	KeyShare			-			-			-			conflict
- *	Share				-			-			conflict	conflict
- *	NoKeyExclusive		-			conflict	conflict	conflict
- *	Exclusive			conflict	conflict	conflict	conflict
- */
-typedef struct SiftEscModes
-{
-	LOCKMODE	row;
-	LOCKMODE	key;
-} SiftEscModes;
-
 /* A transition of the locks of a (sub)transaction, to undo when it rolls back: what the relation or partition held before it */
-
-/* Tier 1 gives back the entries the (sub)transaction owns in the partition (SIFT_ESC_PART_ALL: all partitions of the relation) once a coarse lock holds them */
-typedef void (*SiftTier1ReleaseCb) (const RelFileLocator *loc, uint64 part_id, SubTransactionId subxid);
-
-/* Tier 1 for row.c: the entries of the (sub)transaction in the partition go back to tier 1 once a coarse lock holds them (a SiftTier1ReleaseCb), and the entry a request took of a row it found changed is given back */
-extern void sift_rowlock_release_tier1(const RelFileLocator *loc, uint64 part_id, SubTransactionId subxid);
-extern void sift_rowlock_release_new(Relation rel, uint64 tid, uint64 part_id);
-
-/* The stripe of the directory of the partition (SIFT_ESC_PART_ALL: the relation) of a relation, which also counts its coarse locks */
-extern uint32 sift_esc_stripe_of(const RelFileLocator *loc, uint64 part_id);
-
-/* The table in shared memory of this backend; NULL where /dev/shm has no room, and the whole of the locking is in the lock manager of the server */
-extern SiftRowLockShmLayout *sift_lock_shm_attach(void);
-/* Attaches to the shared row lock table only if it already exists, without creating it */
-extern SiftRowLockShmLayout *sift_lock_shm_find(void);
-
-/* Whether the request holds the partition or the relation now: a threshold, a mode over the one held, a full stripe, or the lock manager alone */
-extern bool sift_esc_should_escalate(const RelFileLocator *loc, uint64 part_id, LockTupleMode mode, bool stripe_full);
-
-/* An entry was taken for a row of the partition (new_row: the (sub)transaction did not hold it before) or released: the counts the thresholds are tested by */
-extern void sift_esc_note_tier1_acquire(const RelFileLocator *loc, uint64 part_id, LockTupleMode mode, bool new_row);
-extern void sift_esc_note_tier1_release(const RelFileLocator *loc, uint64 part_id, uint32 count);
-
-/* Whether a prepared transaction may hold row locks of the relation in the lock manager (f2_lock_2pc.h): asked once for each transaction and relation, and not at all without prepared transactions */
-extern bool sift_esc_prepared_locks_possible(Relation rel);
-
-/* The ids of the lock manager of the relation that a row the transaction holds by entry belongs to; *first: PREPARE has not marked the relation yet (asked once for each relation) */
-extern bool sift_esc_prepared_ids(const RelFileLocator *loc, Oid *dbid, Oid *relid, bool *first);
-extern bool sift_esc_rel_is_escalated(const RelFileLocator *loc);
-
-/* The transaction is about to prepare: partitions past its share of the lock manager that nobody else is in are held coarsely (their entries go), the holders it keeps are marked prepared */
-extern void sift_esc_pre_prepare(SiftTier1ReleaseCb release_cb);
-/* The rows of the transaction that prepares are held in the lock manager too: a backend that found no prepared transaction asks again */
-extern void sift_esc_prepared(void);
-extern void sift_esc_xact_end(XactEvent event);
-extern void sift_esc_subxact_event(SubXactEvent event, SubTransactionId mysubid, SubTransactionId parentsubid);
-extern void sift_esc_drop_rel(const RelFileLocator *loc);
-extern void sift_esc_drop_db(Oid db);
-
-/* The holder in the way of a request for the mode of the partition, or InvalidTransactionId */
-extern TransactionId sift_esc_find_conflicting_xid(const RelFileLocator *loc, uint64 part_id, LockTupleMode mode);
 
 /*
  * The directory of the coarse holders (esc.c) as fast_intent.c reads it with no lock of a stripe held while it asks whether a transaction runs: sift_esc_in_the_way is a transaction of another

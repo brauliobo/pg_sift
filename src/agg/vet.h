@@ -29,8 +29,6 @@ typedef struct SiftAggVet
 } SiftAggVet;
 
 extern void sift_agg_vet_begin(SiftAggVet *v, Relation heap, Snapshot snap, SiftAggScanStats *stats);
-/* The map is trusted for the rows of a batch only when trusted(arg) says so after it was read: else every row is fetched */
-extern void sift_agg_vet_fence(SiftAggVet *v, bool (*trusted) (void *arg), void *arg);
 extern void sift_agg_vet_end(SiftAggVet *v);
 /* bs->mask holds the n rows to keep if the heap shows them, at tid[off + r] (none is looked at when why is SIFT_VET_NONE: the page of every row is all-visible): the others are cleared; sets the counts of bs. Returns the rows left */
 extern uint16 sift_agg_vet_mask(SiftAggVet *v, const uint64 *tid, int off, SiftVetWhy why, int n, SiftBatchSel *bs);

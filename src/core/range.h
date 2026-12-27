@@ -44,12 +44,6 @@ typedef struct SiftRange
 } SiftRange;
 
 extern void sift_bound_clear(SiftBound *b);
-/*
- * Add a component or the address: false (the bound unchanged) when it holds SIFT_BOUND_COMPS components, or already has an address, or the address is above SIFT_BOUND_TID_MAX.
- * The _key forms put the component as its key column is ordered (SIFT_KEY_*): the integer with its bits reversed for DESC, a tag for NULLS FIRST that sorts before the integers'. The
- * plain forms are those of ASC, NULLS LAST. A bound whose columns are ordered otherwise holds their encodings: sift_bound_comp gives the integer back for ASC only.
- */
-extern bool sift_bound_push_i64(SiftBound *b, int64_t v);
 extern bool sift_bound_push_key_i64(SiftBound *b, int64_t v, unsigned flags);
 extern bool sift_bound_push_key_null(SiftBound *b, unsigned flags);
 extern bool sift_bound_push_tid(SiftBound *b, uint64_t tid);
@@ -67,10 +61,6 @@ typedef enum SiftComp
 	SIFT_COMP_VALUE,
 	SIFT_COMP_NULL
 } SiftComp;
-
-extern SiftComp sift_bound_comp(const SiftBound *b, uint32_t i, int64_t *v);
-/* The address of a bound, when it has one */
-extern bool sift_bound_tid(const SiftBound *b, uint64_t *tid);
 
 /* The order of two bounds: below zero, zero, above zero */
 extern int	sift_bound_cmp(const SiftBound *a, const SiftBound *b);

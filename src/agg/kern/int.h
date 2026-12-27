@@ -5,7 +5,6 @@
 #define SIFT_AGGKERN_INT_H
 
 #include "agg/kern/kern.h"
-#include "agg/scalar.h"
 #include "core/popcount.h"
 
 extern const SiftAggKernels sift_aggkern_avx512;

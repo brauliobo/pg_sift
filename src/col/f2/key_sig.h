@@ -15,9 +15,6 @@
 /* The key the spec writes its parts in; 0 for the spec of a sift_col index */
 extern uint32 sift_f2_spec_key_sig(const SiftPartSpec *spec);
 
-/* The key the part was written in, from its SEC_SCHEMA; 0 for a part that names no attribute */
-extern uint32 sift_f2_part_key_sig(Relation rel, const SiftPart *part);
-
 /* The least generation of a part that is in the key sig: 0 when every part is, PG_UINT64_MAX when none is; 0 for sig 0 */
 extern uint64 sift_f2_key_trusted_gen(Relation rel, uint32 sig);
 

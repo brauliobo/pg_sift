@@ -96,20 +96,6 @@ typedef struct SiftStoreScanOpts
 	SiftF2PartDictSink part_dict_sink;	/* a sift_table: offered the part dictionaries of an all-visible, unpatched whole part before its granules are read (sift_f2_scan_set_part_dict_sink) */
 } SiftStoreScanOpts;
 
-struct SiftF2PartPin;
-struct SiftPredSet;
-struct SiftVariantExcSummary;
-struct SiftColDeltaGranMap;
-/* Whether a row of granule g of the pinned part, of nrows rows, may pass the zone test z over the leaves of schema, the exceptions of the part those of exc; phys maps the leaves to those of the part (NULL: the same) */
-extern bool sift_f2_zone_admits(Relation rel, const struct SiftColSchema *schema, struct SiftF2PartPin *pin, const SiftColPrune *z, uint32 g, uint32 nrows,
-								const struct SiftVariantExcSummary *exc, int nexc, const int16 *phys);
-extern void sift_f2_prune_leaves(const SiftColPrune *zones, int nzones, bool *leaves);
-extern SiftZone **sift_f2_prune_preload_zones(Relation rel, const SiftColPrune *zones, int nzones, const SiftPart *part,
-											  const SiftSecDirEntry *zs, SiftZone **zone_by_leaf);
-extern bool sift_f2_prune_exclude_part(Relation rel, const SiftColPrune *zones, int nzones, const struct SiftColSchema *schema, const SiftPart *part,
-									   const SiftSecDirEntry *zs, const SiftZone *const *zone_by_leaf, uint32 g, uint32 nrows,
-									   const struct SiftVariantExcSummary *exc, int nexc);
-
 /* The rows of the relation to the sink: granules of up to 8192 rows, as sift_f2_scan_sink hands them */
 extern void sift_f2_store_scan_sink(const SiftStoreScanOpts *opts, SiftF2Sink sink, void *sink_arg);
 
@@ -179,10 +165,5 @@ typedef struct SiftStoreTimeWindow
 	int64		lo;
 	int64		hi;
 } SiftStoreTimeWindow;
-
-extern bool sift_store_time_may_hold(const SiftStoreTimeWindow *w, bool bounds_valid, int64 tmin, int64 tmax, bool dirty);
-
-/* Whether the parts of generation gen are left out (gens ascending) */
-extern bool sift_store_gen_skipped(const uint64 *gens, int n, uint64 gen);
 
 #endif							/* SIFT_F2_STORE_SCAN_H */

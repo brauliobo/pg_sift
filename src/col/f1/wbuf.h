@@ -37,26 +37,10 @@ typedef struct SiftCWbufKeys
 	int64		hi;
 } SiftCWbufKeys;
 
-extern int sift_cwbuf_key_leaf(Relation index);
 #ifdef SIFT_TESTING
 /* a test that runs the buffers on an index of another access method (col/f1/wbuf_test.c) names the leaf the pages hold the range of: -1 none, -2 the index's own */
 extern int sift_test_wbuf_key_leaf;
-extern void sift_cwbuf_key_reads_reset(void);
 #endif
-
-/*
- * The leaves a write buffer holds an overflow value of (a value the leaf cannot store, SiftColValue.overflow): a bit mask in the reserved word
- * of the buffer's directory entry, bit i for leaf i and bit 31 for every leaf from 31 on. An appender sets the bits of its row before the row
- * goes in and, when that changes the entry, invalidates the plans of the table: a plan made before the value was written must not read it with
- * the scan, and the planner of a later one sees the mask (docs/COL-PLAN.md). The mask stays until the buffer is promoted, whose zones then say it.
- */
-extern uint32 sift_cwbuf_overflow(const SiftDirSnapshot *dir);
-
-/* The cached plans of the table are invalid in every session at once (a scan that met a value its plan did not know of calls it too) */
-extern void sift_cwbuf_invalidate_plans(Oid heapoid);
-
-/* The leaves a write buffer holds a JSON null of (SIFT_COL_OVF_BIT), in the sum_dl word of its directory entry, kept as the overflow mask is; only a cast of it before PostgreSQL 18 needs it */
-extern uint32 sift_cwbuf_jnull(const SiftDirSnapshot *dir);
 
 /*
  * Appends the row to the open write buffer (creating it when none; lane MyProcNumber % SIFT_LANES, other lanes when the tail is
@@ -85,7 +69,6 @@ extern PGDLLIMPORT bool sift_col_wbuf_key_range;
 extern bool sift_cwbuf_pend(Relation index, SiftCWbufHint *hint, const SiftColSchema *schema, const SiftColRow *row, TransactionId xmin, bool ref, bool *crossed);
 extern bool sift_cwbuf_flush(Relation index);
 extern bool sift_cwbuf_pending(Oid *index);
-extern void sift_cwbuf_discard(Oid index);
 
 /*
  * Provided by the maintenance of the index AM, the counterpart of sift_maint_make_room: waits for the maintenance lock and merges until the
@@ -95,49 +78,21 @@ extern bool sift_col_maint_make_room(Relation index);
 
 /* The slots of the write buffer arena (col/f1/wbuf/arena.c): given back when no row finds one; called after a row is written, with no lock held */
 extern bool sift_cwbuf_arena_gc_wanted(void);
-extern bool sift_cwbuf_arena_asked_back(Relation index);
 extern void sift_cwbuf_arena_gc(void);
-/* The buffer of generation gen is promoted: its arena slot is free */
-extern void sift_cwbuf_arena_drop(Relation index, uint64 gen);
-/* The index is dropped or rebuilt: the slots of all its buffers are free */
-extern void sift_cwbuf_arena_forget(Oid indexoid);
-/* The index is rebuilt: the batches and lookup leaves this backend keeps of its buffers are not used again */
-extern void sift_cwbuf_batches_forget(Relation index);
-extern void sift_cwbuf_lookup_forget(Relation index);
 
 /* Seals the active segment (only above write_buffer_limit unless force) and opens a fresh one; returns the sealed gen or 0 (sift_wbuf_seal) */
 extern uint64 sift_cwbuf_seal(Relation index, bool force);
 extern uint64 sift_cwbuf_seal_vacuum(Relation index);
 extern uint64 sift_cwbuf_rotate(Relation index);
-extern void sift_cwbuf_flag_sealed(Relation index, const SiftSegEntry *entry);
 
 /* Reader: the records of a write buffer, deleted ones flagged */
 typedef struct SiftCWbufReader SiftCWbufReader;
-/* Next record (a row split in pieces is joined); row and its strings are valid until the next call; false at the end */
-extern void sift_cwbuf_close(SiftCWbufReader *r);
-
-/*
- * All live rows of the segment, sorted by key (a repeated TID keeps its first record), as batches, one per superblock, ascending, in
- * mcxt. *n = the number of batches (0 for none). stamp (may be NULL): who inserted them (col/f1/xstamp.h: sift_xstamp_make says what a segment made of them is stamped with).
- */
-/* How many live records of the write buffer entry come from a transaction at or after x that did not abort (or from one that says nothing of itself)? Reads the headers of the records */
-extern uint64 sift_cwbuf_inserted_since(Relation index, const SiftSegEntry *entry, const SiftColSchema *schema, TransactionId x);
 
 /*
  * The live rows of a sealed write buffer as the batches sift_cwbuf_batches makes, one at a time and in memory of maintenance_work_mem and not of the rows: the records are read and sorted once at the open
  * (stamp: who inserted them, as sift_cwbuf_batches), and next fills b with the rows of the next superblock, false at the end. A repeated address is written once (its first record).
  */
 typedef struct SiftCWbufStream SiftCWbufStream;
-extern SiftCWbufStream *sift_cwbuf_stream_open(Relation index, const SiftSegEntry *entry, const SiftColSchema *schema, SiftXWait *stamp);
-extern int sift_cwbuf_stream_batches(const SiftCWbufStream *s);
-extern uint64 sift_cwbuf_stream_rows(const SiftCWbufStream *s);
-/* Whether every row keeps its kinds (a segment written from them may say so) */
-extern bool sift_cwbuf_stream_kinds_exact(const SiftCWbufStream *s);
-extern bool sift_cwbuf_stream_next(SiftCWbufStream *s, SiftColBatch *b);
-/* Starts again at the first superblock */
-extern void sift_cwbuf_stream_rewind(SiftCWbufStream *s);
-/* All the batches at once, in mcxt, for a write that sorts the rows of the whole segment; the stream is rewound */
-extern void sift_cwbuf_stream_close(SiftCWbufStream *s);
 
 /*
  * What a scan was given of a kept set: the set (a serial, never reused) and the rows added to it in place since it was made. A cache of the scan that
@@ -150,10 +105,6 @@ typedef struct SiftCWbufToken
 	uint32		fills;
 } SiftCWbufToken;
 
-/* VACUUM: calls cb for every live record and flags the ones it reports dead; returns the rows removed (maintenance lock held) */
-extern int64 sift_cwbuf_bulkdelete(Relation index, const SiftSegEntry *entry, const SiftColSchema *schema, IndexBulkDeleteCallback cb,
-								  void *cbstate, IndexBulkDeleteResult *stats);
-
 #ifdef SIFT_TESTING
 typedef struct SiftWbufSetStats
 {
@@ -164,7 +115,6 @@ typedef struct SiftWbufSetStats
 				kept,
 				batches;
 } SiftWbufSetStats;
-extern void sift_cwbuf_last_set(SiftWbufSetStats *out);
 #endif
 
 /*
@@ -183,12 +133,7 @@ typedef struct SiftDvMove
 	uint32		unit2;			/* the unit of gen2 that the first unit of the run is */
 } SiftDvMove;
 
-/* Extents (header and data pages) for release after promotion; records, rows (deleted included) and pages */
-extern SiftExtent *sift_cwbuf_pages(Relation index, const SiftSegEntry *entry, int *n);
 extern void sift_cwbuf_summary(Relation index, const SiftSegEntry *entry, uint64 *nrows, uint64 *npages);
-
-/* Structural check of every page and record; ERRCODE_INDEX_CORRUPTED. Returns live rows */
-extern uint64 sift_cwbuf_verify(Relation index, const SiftSegEntry *entry, const SiftColSchema *schema);
 
 #ifdef SIFT_TESTING
 /* Test hook: the append of a row fails after this many page links (once, then 0) so that a torn row is left behind */

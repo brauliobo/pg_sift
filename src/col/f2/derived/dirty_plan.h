@@ -71,9 +71,6 @@ typedef enum SiftDerivedPartDisp
 	SIFT_DPART_REBUILD
 } SiftDerivedPartDisp;
 
-struct SiftBlockSort;
-extern void sift_derived_split_dirty_part(Relation base_rel, const SiftDerivedPartPlan *pp, int part_idx,
-										  const SiftDerivedLedger *previous, uint64 att_bloom, SiftPreaggSplitOut *out);
 extern void sift_derived_note_prev_tail(const SiftDerivedLedger *previous, int pos,
 										uint64 last_prev_gen, SiftDerivedBuild *build);
 

@@ -36,12 +36,4 @@ typedef struct SiftDistinct SiftDistinct;
 /* The key of a row of several columns */
 typedef SiftBytes SiftDistinctKey;
 
-extern void sift_dkey_null(SiftDistinctKey *k);
-extern void sift_dkey_i64(SiftDistinctKey *k, int64 v);
-/* A value of a type the set takes as datums (sift_dkey_datum_type): bytes that are equal exactly when the values are, a numeric without the trailing zeros of its scale (1.0 is 1.00) */
-extern bool sift_dkey_datum_type(Oid typid);
-/* The value of a row of a vector (SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_BOOL, SVEC_F64, SVEC_UUID, SVEC_STRVIEW, SVEC_DICT32 whose dict is a SiftKeyDict / SiftGranuleDict, SVEC_DATUM of a
- * sift_dkey_datum_type; slab is the base for long string offsets, or NULL for pointers); a NULL is sift_dkey_null */
-extern void sift_dkey_vec(SiftDistinctKey *k, const SiftVec *v, uint32 row, const char *slab);
-
 #endif							/* SIFT_AGG_DISTINCT_DISTINCT_H */

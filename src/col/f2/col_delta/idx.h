@@ -25,14 +25,10 @@
 #include "core/xid_cache.h"
 #include "table/f2/col_delta/col_delta.h"
 
-/* ---- the records ---- */
-
 /* Decode one cell from a whole-leaf replacement payload; returns false on truncated/corrupt input. */
 typedef void (*SiftCdGroupCellFn) (uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem_idx, uint32 elem_count, const SiftCell *cell, void *ctx);
 
 extern void sift_cdi_walk_group(const SiftColDeltaPatch *p, SiftCdGroupCellFn fn, void *ctx);
-
-/* ---- the address changes of a chain ---- */
 
 typedef struct SiftCdRemap
 {
@@ -76,8 +72,6 @@ typedef struct SiftCdRemapMap
 #define SIFT_CD_REMAP_HASH_MIN	16
 
 /* The live published row of an index that still holds tid (skipping rows whose address already moved in a column delta chain) */
-struct SiftF2Loc;
-struct SiftF2Store;
 
 #ifndef SIFT_S49_STANDALONE
 struct F2Scan;
@@ -105,7 +99,6 @@ extern bool sift_cdi_map_patch(const SiftColDeltaPartMap *map, const struct Sift
 
 /* The addresses of granule g as the snapshot sees them, for a decision taken before any column is decoded; whether the chain moved a row of g, so that the range of addresses of g is not the range of its rows */
 extern void sift_cdi_map_remap_tids(const SiftColDeltaPartMap *map, uint32 g, uint64 *tids, int n);
-extern bool sift_cdi_map_remaps(const SiftColDeltaPartMap *map, uint32 g);
 /* The column deltas of granule g of the part map, NULL when none changes a value of it */
 extern const SiftColDeltaGranMap *sift_cdi_map_granule(const SiftColDeltaPartMap *map, uint32 g);
 
@@ -118,7 +111,6 @@ extern bool sift_cdi_stage_update(bool queued, const SiftF2DiffEnv *env, struct 
 extern void sift_cdi_flush_remapped_delete(Relation index, struct SiftTxnStage *st, uint64 tid);
 
 /* A concurrent validation's lookups of the addresses the index holds, for the reference snapshot: the moves it sees, kept per partition within work_mem until end */
-struct SiftCdRemapCache;
 typedef struct SiftCdiValidation SiftCdiValidation;
 extern SiftCdiValidation *sift_cdi_validation_begin(Snapshot snapshot);
 extern void sift_cdi_validation_end(SiftCdiValidation *c);
@@ -143,8 +135,6 @@ typedef struct SiftDeltaPart
 } SiftDeltaPart;
 
 extern const SiftDeltaOps sift_f2_delta_ops;
-extern SiftColDeltaPartMap *sift_cdi_part_map(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part,
-											  SiftXidCache *xc, const SiftColDeltaMapObserver *observer);
 
 /* The part context owns the returned map until the scan advances. */
 static inline SiftColDeltaPartMap *
@@ -159,8 +149,6 @@ sift_cdi_snapshot_map(SiftDeltaPart part)
 /* The address changes of the committed writers and the transaction itself in the partition's chain; NULL when the partition has none (f2_col_delta_srv.c) */
 extern SiftCdRemapMap *sift_cdi_remap_load(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 snap_manifest_ver);
 #endif
-
-/* ---- what a scan lays over a part ---- */
 
 /*
  * The cells and addresses of the n rows of a granule a scan decoded, patched with what the snapshot sees of the granule: tids[row] is the new address, the decoded leaves (views[leaf].isnull

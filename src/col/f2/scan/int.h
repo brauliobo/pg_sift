@@ -25,7 +25,6 @@
 #include "col/granule/filter.h"
 #include "col/skip/skip.h"
 #include "col/f2/scan/ord_stream.h"
-#include "core/popcount.h"
 #include "core/tidbridge.h"
 
 #ifdef SIFT_TESTING
@@ -192,11 +191,6 @@ typedef struct PartPreds
 	int64		sub_time_hi;
 } PartPreds;
 
-extern void sift_f2_scan_stride_begin(Relation rel, const F2Scan *s, SiftF2PartPin *pin, PartPreds *pp);
-extern void sift_f2_scan_stride_mask(Relation rel, const SiftPart *part, const PartPreds *pp, uint32 g, int nrows, uint64 *active);
-extern struct SiftPointCands *sift_f2_scan_point(Relation rel, const F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin,
-												bool patched, struct SiftPointCands *cands);
-
 extern const SiftLfOps sift_f2_granule_filter_ops;
 extern void load_rest(Relation rel, const F2Scan *s, const SiftColSchema *schema, SiftLazyGranule *lg, const bool *decided, bool need_tids);
 /* The rows of the granule that pass every predicate the chunks could tell, and the predicates they decided */
@@ -204,34 +198,8 @@ extern uint32 sift_f2_filter_chunks(Relation rel, F2Scan *s, uint32 g, SiftLazyG
 
 #define SIFT_F2_HEAP_DECIDE_ROWS	64
 
-/* col/f2/scan/zones.c: the leaves the zone tests of the scan read are set in leaves (the patches of a column delta on them are exceptions of their zones); granule g of the pinned part, of nrows rows, holds no row that passes one of the zone tests of the scan */
-extern void sift_f2_zones_leaves(const F2Scan *s, bool *leaves);
-extern bool sift_f2_zones_exclude(Relation rel, const F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin, uint32 g, uint32 nrows, const SiftVariantExcSummary *exc, int nexc);
-extern bool sift_f2_zones_exclude_part(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftSecDirEntry *zs,
-									   const SiftZone *const *zone_by_leaf, uint32 g, uint32 nrows,
-									   const SiftVariantExcSummary *exc, int nexc);
-extern bool *sift_f2_zones_filter_batch(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftSecDirEntry *zs,
-									   const SiftZone *const *zone_by_leaf, const uint32 *gids, const SiftGranuleDesc *gds, uint32 ng,
-									   const SiftVariantExcSummary *exc, int nexc);
-
-/* col/f2/scan/verdict.c */
-extern Verdict sift_f2_heap_verdict(const F2Scan *s, const bool *decided);
-extern bool sift_f2_scan_few_rows(const uint64 *active, int n);
-extern uint32 sift_f2_scan_window(F2Scan *s, uint64 *active, int n);
-extern int	sift_f2_scan_rows_to(const uint64 *active, int n);
-extern Verdict sift_f2_row_verdict(const SiftColSchema *schema, const F2Scan *s, const ColView *views, const bool *decided, int r);
 extern void sift_f2_sink_verdict(const F2Scan *s, Verdict v, uint64 *live, uint64 *maybe, int r);
 
-/* col/f2/scan/bridge.c */
-extern bool sift_f2_scan_bridge_part_skip(F2Scan *s, bool has_col_delta, const SiftPartDesc *d);
-/* the match set of the bridge has no TID in the span of granule g: counted as pruned by the search */
-extern bool sift_f2_scan_bridge_granule_miss(F2Scan *s, const struct SiftColDeltaPartMap *cd_map, uint32 g, const SiftTidIndexEntry *tix);
-extern bool sift_f2_scan_tid_part_skip(const F2Scan *s, bool has_col_delta, const SiftPartDesc *d);
-extern bool sift_f2_scan_tid_granule_miss(const F2Scan *s, const struct SiftColDeltaPartMap *cd_map, uint32 g, const SiftTidIndexEntry *tix);
-/* the rows of granule g the match set keeps in active (all n of them without a bridge); the granule counts as scanned, or as pruned by the search when it keeps none */
-extern int	sift_f2_scan_bridge_probe(Relation rel, F2Scan *s, const struct SiftColDeltaPartMap *cd_map, uint32 g, SiftLazyGranule *lg, const SiftGranuleView *v, const SiftDvGran *dg, const SiftPendDelIndex *px, bool pend_hit,
-									  Snapshot snap, uint64 *active, uint64 **tids_out, uint64 *dead_out, bool *any_dead_out, bool *dv_done_out);
-extern uint64 *sift_f2_scan_slab_bridge(F2Scan *s, const uint64 *tids, int n);
 extern int	sift_f2_scan_append_ext(F2Scan *s, int kept);
 
 /* The predicates that run on a chunk as it is stored, for the dictionaries of one part: cf (the compiled predicates of the scan, copied) gets the caches of the part; false when a predicate rules out every row of the part */
@@ -240,45 +208,14 @@ extern bool sift_f2_part_cfilt(Relation rel, const SiftPart *part, const SiftCol
 extern void sift_f2_seed_filter(Relation rel, const SiftPart *part, const SiftPartDesc *d, const SiftColPred *preds, int npreds, SiftAdaptiveFilter *af);
 extern bool sift_f2_cfilt_apply_res(SiftCfiltResult res, uint64 *mask, const uint64 *recheck, bool has_recheck,
 									uint32 nrows, uint64 *active, uint32 *nactive, bool *decided);
-extern int	sift_f2_scan_active_rows(const uint64 *active, uint32 live, int n, uint16 *rows);
-extern bool sift_f2_scan_bitmap_answers(const F2Scan *s, const bool *decided, bool pend_hit, bool few);
 
 /* col/f2/scan/sparse_part.c */
 extern bool sift_f2_select_entry(const SiftPartitionEntry *e, const SiftPartTailView *tv,
 								 const SiftF2KeySet *keys, const SiftF2TimeWin *time, SiftF2TimeWin *win);
-extern bool sift_f2_entry_meets_keys(const SiftPartitionEntry *e, const SiftF2KeySet *ks);
 extern bool sift_f2_slab_wanted(Relation rel, const F2Scan *s, const SiftPartitionEntry *e, const SiftPartTailView *tv);
-extern void sift_f2_sparse_preload_zones(Relation rel, const SiftPart *part, const SiftSecDirEntry *zs, const SiftColSchema *schema,
-										 const SiftColPred *preds, int npreds, const uint32 *gids, uint32 ng, SiftZone *pred_z, bool *has_pred_z);
-
-/* Two-stage view decoding for late materialization: undecided predicate leaves first, then payload leaves for surviving rows */
-extern void sift_f2_scan_decode_pred_views(const F2Scan *s, const SiftColSchema *schema, const SiftGranuleView *v, const bool *decided, int n, const uint16 *rows, int nrows, ColView *views);
-extern uint64 sift_f2_colview_decoded_bytes(const ColView *cv, int n, const uint16 *rows, int nrows);
-extern void sift_f2_scan_decode_payload_views(const F2Scan *s, const SiftColSchema *schema, const SiftGranuleView *v, int n, const uint16 *rows, int nrows, ColView *views);
 
 extern void sift_f2_scan_prepare(IndexScanDesc scan, F2Scan *s);
-extern void sift_f2_call_sink(F2Scan *s, const SiftF2Batch *b);
 extern bool sift_f2_call_part_sink(F2Scan *s, const SiftPartDesc *d, bool clean, bool *tids_unneeded);
-typedef struct F2DeferredLoadCtx
-{
-	Relation	rel;
-	F2Scan	   *s;
-	const SiftPart *part;
-	const PartPreds *pp;
-	const SiftColSchema *schema;
-	SiftLazyGranule *lg;
-	const SiftGranuleView *v;
-	uint32		g;
-	ColView	   *views;
-	const uint64 *live;
-	const uint64 *maybe;
-	int			n;
-	bool		has_cdi;
-	MemoryContext gcx;
-	MemoryContext outer_cx;
-} F2DeferredLoadCtx;
-extern void sift_f2_deferred_load_elems(void *ctx, int leaf, const uint16 *elems, int nelems);
-extern bool sift_f2_deferred_leaf_zone(void *ctx, int leaf, SiftZone *zone_out, uint32 *nrows_out);
 typedef struct GranuleWindow
 {
 	bool		skipped[SIFT_PF_WINDOW_GRANULES];
@@ -286,12 +223,6 @@ typedef struct GranuleWindow
 	bool	   *exceptions;		/* SIFT_PF_WINDOW_GRANULES rows of npreds */
 	uint32		base, end;
 } GranuleWindow;
-extern void sift_f2_prefetch_window(Relation rel, F2Scan *s, SiftF2PartPin *pin, const PartPreds *pp, const SiftColSchema *schema, const SiftGranuleDesc *dir,
-									const SiftZone *const *zones, const SiftZone *bound_zones, uint32 g0, GranuleWindow *w,
-									const SiftTidIndexEntry *tix, Snapshot snap,
-									const SiftZone **offer_zones, bool *offer_exc, const SiftPendDelIndex *px);
-extern bool sift_f2_part_dicts_answer(Relation rel, F2Scan *s, const SiftPartitionEntry *e, bool has_col_delta, SiftF2PartPin *pin, const SiftPendDelIndex *px);
-extern bool sift_f2_zones_answer(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftPartitionEntry *e, bool has_col_delta, const SiftPartDesc *d, const SiftPendDelIndex *px);
 extern void sift_f2_scan_collect(IndexScanDesc scan, F2Scan *s);
 extern const struct SiftPlanSnapshot *sift_f2_scan_plan_get(Relation rel, const F2Scan *s);
 extern void sift_f2_scan_count(IndexScanDesc scan);

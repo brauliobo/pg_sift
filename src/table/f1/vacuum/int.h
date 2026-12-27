@@ -36,11 +36,9 @@
 
 #include "col/f1/seg/seg.h"
 #include "core/f1/lane.h"
-#include "core/ops.h"
 #include "core/maint/maint.h"
 #include "table/f1/table.h"
 #include "table/f1/seg_int.h"
-#include "core/cmp.h"
 
 #define VACUUM_CLOSE_PAGES 8
 #define DEFRAG_RELOCATE_BYTES ((uint64) 32 << 20)

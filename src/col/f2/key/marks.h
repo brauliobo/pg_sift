@@ -62,9 +62,6 @@ typedef struct SiftKeyMarks
 
 /* The size of the section of n granules */
 
-/* Checks the section against the spec of the key and the granules the part has (ngranules); NULL when it is sound, else what is wrong with it */
-extern const char *sift_key_marks_open(const void *blob, uint64 len, const SiftKeySpec *spec, uint32 ngranules, SiftKeyMarks *km);
-
 /* sift_key_marks_open and sift_key_marks_check of a section: NULL when it is sound, else what is wrong with it */
 extern const char *sift_key_marks_verify(const void *blob, uint64 len, const SiftKeySpec *spec, uint32 ngranules);
 

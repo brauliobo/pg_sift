@@ -6,7 +6,6 @@
 #ifndef SIFT_COL_F2_L0_HOT_INT_H
 #define SIFT_COL_F2_L0_HOT_INT_H
 
-#include "core/errctx.h"
 #include "core/shm/budget.h"
 #include "core/host.h"
 

@@ -23,9 +23,6 @@
  */
 extern bool sift_gpu_part_eligible(const SiftPartDesc *d, FullTransactionId snap_xmin, SiftVisClass *cls, const char **why);
 
-/* The granule of a part whose inserters are not all settled needs no test of each row when they are settled for the snapshot: its deleters are in the mask of dead rows whatever they are */
-extern bool sift_gpu_granule_eligible(const SiftPartDesc *d, const SiftGranuleDesc *g, FullTransactionId snap_xmin);
-
 /*
  * The blob of the codec (from its magic, blen bytes) as the device reads it: when a node of it is wrapped in zstd, which the device does not unwrap, the blob with the node replaced by what it
  * holds is appended to out (empty out: the blob is read as it is). False, and why, for a node the device does not take.

@@ -84,7 +84,6 @@ sift_mc_queue_index(const RelFileLocator *rel)
 }
 
 extern void sift_mc_init(SiftManifestCommitCombiner *mc, int tranche_id);
-
 /* Returns the manifest_version the batch of this delta published */
 extern uint64 sift_mc_commit(SiftManifestCommitCombiner *mc, const RelFileLocator *rel, const SiftManifestEntryDelta *delta,
 							 SiftMcPublishFn publish, void *ctx);

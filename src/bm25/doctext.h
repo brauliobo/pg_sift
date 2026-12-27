@@ -54,12 +54,4 @@ typedef struct DocText
 	uint32		wmax;			/* the docs of the next window: it doubles while the texts of a window take less than half of what they may, and halves when they take more */
 } DocText;
 
-extern bool sift_doc_next(DocCursor *c);
-extern DocText *sift_doctext_open(Relation index, bool settle, bool windowed);
-extern void sift_doctext_close(DocText *d);
-extern bool sift_doctext_writers_busy(Relation index);
-extern bool sift_doctext_exists(DocText *d, const ItemPointerData *tid);
-extern void sift_doctext_prime(DocText *d, DocCursor *c);
-extern bool sift_doctext_terms(DocText *d, const ItemPointerData *tid, SiftTermFreq **terms, int *nterms, uint32 *dl, int *len);
-
 #endif

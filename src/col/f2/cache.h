@@ -16,7 +16,6 @@
 #include "core/shm/manifest.h"
 
 extern SiftShmIndexMeta sift_f2_manifest_meta(Relation rel);
-extern SiftShmIndexMeta sift_f2_manifest_meta_plan(Relation rel);
 
 typedef struct SiftPlanPartList
 {
@@ -29,7 +28,6 @@ typedef struct SiftPlanPartList
 struct SiftScopeMapMeasures;
 struct SiftPlanScopeMap;
 struct SiftPlanPreagg;
-struct SiftPreaggCubeDesc;
 
 /* A part a card view sampled: a part that moves keeps its generation, so its header block is part of what the view may open again */
 typedef struct SiftPlanCardPart
@@ -90,12 +88,6 @@ typedef struct SiftPlanSnapshot
 	uint64		parts_fp, visibility_fp;
 } SiftPlanSnapshot;
 
-/*
- * The snapshot of the index as of Block 0 now, valid until mcxt is reset: the newest entry of the cache, shared with the backend's later statements (the budget drops the oldest others for
- * it), or private to mcxt when it alone passes the budget. A snapshot a statement still pins when the manifest moves leaves the cache to it, and a new one takes its place.
- */
-extern SiftManifestRead sift_plan_cache_directory(Relation rel);
-extern uint64 sift_plan_cache_l0_count(Relation rel, uint32 *npartitions);
 extern bool sift_plan_cache_open_cached(Relation rel);
 extern bool sift_plan_cache_matches(Relation rel, const SiftShmIndexMeta *meta);
 extern bool sift_plan_cache_peek_route(Relation rel, const uint8 *key, SiftManifestRoute *route);
@@ -117,7 +109,6 @@ typedef struct SiftPlanPartStats
 	uint64		tails;
 } SiftPlanPartStats;
 
-extern bool sift_plan_cache_nparts(Relation rel, uint64 version, SiftPlanPartStats *out);
 extern const SiftPlanSnapshot *sift_plan_cache_get_meta(Relation rel, const SiftShmIndexMeta *meta, MemoryContext mcxt);
 extern const SiftPlanSnapshot *sift_plan_cache_get(Relation rel, MemoryContext mcxt);
 extern const SiftPlanSnapshot *sift_plan_cache_get_plan(Relation rel);
@@ -136,15 +127,6 @@ struct SiftF2ScopeLayout;
 struct SiftScopeBaseBins;
 extern bool sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, struct SiftScopeMapMeasures *out, struct SiftF2ScopeLayout *dims_out, bool *has_base_bins_out, struct SiftScopeBaseBins *base_bins_out);
 extern void sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 schema_hash, const struct SiftScopeMapMeasures *maps, const struct SiftF2ScopeLayout *dims, bool has_base_bins, const struct SiftScopeBaseBins *base_bins);
-
-/* Cached preagg cube descriptors & per-cube granule coverage for the best preagg part of snap */
-extern bool sift_plan_preagg_get(const SiftPlanSnapshot *snap, uint64 part_gen, BlockNumber header_blk, uint32 schema_hash,
-								 int nphys, int *ncubes, const struct SiftPreaggCubeDesc **cubes, const int16 **phys,
-								 uint64 *cov_loaded, const double **cov);
-extern void sift_plan_preagg_put(const SiftPlanSnapshot *snap, uint64 part_gen, BlockNumber header_blk, uint32 schema_hash,
-								 int ncubes, const struct SiftPreaggCubeDesc *cubes, const int16 *phys, int nphys,
-								 uint64 cov_loaded, const double *cov);
-extern void sift_plan_preagg_set_cov(const SiftPlanSnapshot *snap, uint64 part_gen, BlockNumber header_blk, uint32 schema_hash, int cube, double cov);
 
 /* Drops every snapshot nobody pins */
 extern void sift_plan_cache_evict_all(void);

@@ -138,12 +138,8 @@ extern bool sift_f1_src_fetch(SiftAggSource *base, uint64 tag, const AttrNumber 
 /* The heap row of tag into fslot: the version the snapshot sees of the chain an index entry names, or the row of a sift_table; false when it sees none */
 extern bool sift_f1_src_fetch_row(SiftF1Src *s, uint64 tag);
 
-extern bool sift_f1_src_fetch_doc(SiftF1Src *s, uint64 tag, int att, Datum *doc, bool *isnull);
-
 /* The text bridge of the scan, which names a row of a sift_table by the root of its HOT chain (col/f1_engine/store_ops_bridge.c) */
 extern void sift_f1_src_bridge_begin(SiftF1Src *s, const SiftTidBridge *bridge);
-/* Narrows the mask of b to the rows the bridge holds, the scores of its hits in the score column; false when none is left */
-extern bool sift_f1_src_bridge_narrow(SiftF1Src *s, SiftAggBatch *b);
 /* The unit in hand may hold a row of the bridge (always without one); false counts it in units_search */
 extern bool sift_f1_src_bridge_unit(SiftF1Src *s);
 
@@ -151,9 +147,6 @@ extern bool sift_f1_src_bridge_unit(SiftF1Src *s);
 extern bool sift_f1_src_tid_narrow(SiftF1Src *s, SiftAggBatch *b);
 /* The pages of the blocks of the ctid range (of the heap, or of the addresses of a table), every offset of each, in the source's context: the units with no row on them are not read */
 extern const SiftFilter *sift_f1_src_tid_pages(SiftF1Src *s);
-
-/* Narrows the mask of b to the rows of the unit (from vet_from) the snapshot sees, read from the heap for the pages that are not all-visible (col/f1_engine/store_ops_vet.c); false when none is left */
-extern bool sift_f1_src_vet(SiftF1Src *s, SiftAggBatch *b);
 
 /* The jsonb documents of the rows the batch keeps, read from the heap row of each (col/f1_engine/store_ops_heap.c) */
 extern void sift_f1_src_fill_docs(SiftF1Src *s, const SiftAggBatch *b);

@@ -30,9 +30,6 @@ typedef enum SiftCostClass
 	SIFT_CC_STR_BLOCK			/* a string tested by its bytes, a regular expression */
 } SiftCostClass;
 
-/* Nanoseconds a row costs a conjunct of the class before anything is measured */
-extern double sift_cost_class_ns(SiftCostClass c);
-
 typedef struct SiftConjunctInit
 {
 	int			col;			/* the column it reads: conjuncts of one column share the read */
@@ -71,28 +68,5 @@ typedef struct SiftAdaptiveFilter
 	uint32		window;			/* a bit for each of the last SIFT_AFILT_WINDOW granules: 1 where a row survived every conjunct */
 	SiftConjunctState *st;
 } SiftAdaptiveFilter;
-
-/* n conjuncts in the order of the query; they are ranked by their priors, within the groups the barriers leave */
-extern void sift_afilt_init(SiftAdaptiveFilter *af, const SiftConjunctInit *init, int n, bool io_cold);
-
-/* The order to test the conjuncts of the next granule in */
-extern const int *sift_afilt_order(const SiftAdaptiveFilter *af);
-
-/* Whether the time of the conjuncts of the granule about to be scanned should be read: the first granules and then every SIFT_AFILT_SAMPLE-th, so that the clock costs under 0.1% */
-extern bool sift_afilt_sample_cpu(const SiftAdaptiveFilter *af);
-
-/* What a conjunct did in a granule of granule_rows rows: rows_in rows given, rows_out passed, cpu_ns spent (ignored unless the granule was sampled), io_bytes of its column read (0: already read) */
-extern void sift_afilt_record(SiftAdaptiveFilter *af, int slot, uint32 rows_in, uint32 rows_out, double cpu_ns, uint32 io_bytes, uint32 granule_rows);
-
-/* A conjunct that no row reached in a granule (an earlier one passed none) */
-extern void sift_afilt_skipped(SiftAdaptiveFilter *af, int slot);
-
-/* The granule is done, survived: a row passed every conjunct. The order changes here when it is time. */
-extern void sift_afilt_granule_done(SiftAdaptiveFilter *af, bool survived);
-
-/* Whether the next granule is better read whole, one request for its record: half of the last SIFT_AFILT_WINDOW granules kept a row (before 32 granules have been seen the window starts at half) */
-extern bool sift_afilt_dense(const SiftAdaptiveFilter *af);
-
-/* The rank of the conjunct in position pos of the order: what it costs for each row it removes, with the read charged when no conjunct before it reads its column */
 
 #endif							/* SIFT_FILTER_ADAPT_H */

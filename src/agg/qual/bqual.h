@@ -39,7 +39,6 @@ extern int64 sift_agg_bq_step(const Expr *clause);
 
 /* The clause is one PostgreSQL's executor evaluates row by row (agg/qual/pg.h): neither a text qual of the bytes nor one the machine runs */
 extern bool sift_agg_bq_runs_pg(const SiftAggInput *in, const Expr *clause);
-extern List *sift_agg_bq_pg_clauses(const IndexOptInfo *ix, const List *vqual);
 
 /* The vector of a column of the input for the batches of the scan, or NULL when the scan does not decode it */
 typedef const SiftVec *(*SiftAggBqCol) (void *arg, const SiftAggInCol *col);
@@ -55,7 +54,5 @@ extern void sift_agg_bq_filter(SiftAggBq *bq, SiftBatchSel *bs);
 
 /* Only the safe prefix and the residual scan quals after the batch quals can prune via the dictionary. */
 extern void sift_agg_bq_limit_text_pruning(SiftAggBq *bq, int safe_prefix, int nquals);
-struct SiftTextQual;
-extern const struct SiftTextQual *sift_agg_bq_text(const SiftAggBq *bq, int *next, AttrNumber *attno);
 
 #endif							/* SIFT_AGG_QUAL_BQUAL_H */

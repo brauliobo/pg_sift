@@ -30,13 +30,4 @@ typedef enum HybridColKind
 	HC_SCORE
 } HybridColKind;
 
-typedef struct HybridCol
-{
-	HybridColKind kind;
-	int			attno;				/* heap column of a HC_VAR */
-	Oid			typid;
-	int			scale;
-	int			leaf;				/* B: its leaf in the store, -1 when the store does not give the column back */
-} HybridCol;
-
 #endif							/* SIFT_HYBRID_STATE_H */

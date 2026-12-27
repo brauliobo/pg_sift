@@ -33,14 +33,6 @@ typedef struct SiftLookupPartImpact
 	bool		reusable;
 } SiftLookupPartImpact;
 
-typedef struct SiftLookupPlanner
-{
-	SiftDerivedListBuildView view;
-	struct SiftJournalVerdict *verdict;
-	bool		ready;
-	bool		owns_locks;
-} SiftLookupPlanner;
-
 struct SiftLookupDirtyView;
 
 typedef struct SiftLookupPlanCtx

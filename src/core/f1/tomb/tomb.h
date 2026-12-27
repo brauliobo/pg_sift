@@ -79,10 +79,7 @@ typedef struct SiftTombPage
 
 #define SIFT_TOMB_HDR(page) \
 	((SiftTombHdr *) (SiftPageGetData(page) + MAXALIGN(sizeof(SiftWbufHeaderData))))
-#define SIFT_TOMB_PAGE(page)	((SiftTombPage *) SiftPageGetData(page))
 #define SIFT_TOMB_PAGE_INIT		MAXALIGN(sizeof(SiftTombPage))
-#define SIFT_TOMB_ENTS(page)	((SiftTomb *) (SiftPageGetData(page) + SIFT_TOMB_PAGE_INIT))
-
 typedef enum SiftTombKind
 {
 	SIFT_TOMB_DELETE = 1,		/* the version (an index: the entry) is not live from the entry's transaction on */
@@ -309,25 +306,17 @@ extern const SiftTomb *sift_journal_next(SiftJournalWalk *walk);
 
 /* The log of a relation that has none yet: cxt holds what it caches, dir is the owner's directory copy */
 extern void sift_tomb_init(SiftTombLog *t, MemoryContext cxt, SiftDirSnapshot **dir);
-/* Is the directory entry the tombstone segment */
-extern bool sift_tomb_is_seg(const SiftSegEntry *e);
 /* The directory entry of the log segment in a directory copy (NULL when the relation has none) */
 extern const SiftSegEntry *sift_tomb_find_seg(const SiftDirSnapshot *dir);
 /* A new empty log segment of the kind and segment format the relation keeps it as (a table: WBUF_OPEN, an index: SIFT_SEG_TOMB): its directory entry, to be added by the caller's directory change */
 extern SiftSegEntry sift_tomb_new_segment(Relation rel, SiftSegKind kind, uint8 format);
 /* Forgets what was read (the cache of the log follows the log of the directory now) */
 extern void sift_tomb_forget(SiftTombLog *t);
-/* The end of a transaction: a log longer than a backend keeps in memory (its older entries in runs on temp files) is read again from its first entry, so that no temporary file outlives the transaction that read it */
-extern void sift_tomb_xact_end(SiftTombLog *t);
 extern void sift_tomb_sync(Relation rel, SiftTombLog *t);
 /* ... the generation, completeness and key journal records of the header only: no entry is read, so the memory of the log stays what it was (for what asks what the log vouches for, not what it holds) */
 extern void sift_tomb_sync_header(Relation rel, SiftTombLog *t);
-extern void sift_tomb_sync_at(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir);
 /* ... for what consumes the log (VACUUM, its worker): bound by no limit */
 extern void sift_tomb_sync_all(Relation rel, SiftTombLog *t);
-/* A log of that many entries is more than a backend keeps / a quarter of it, when a worker is asked for to drop the cleared ones */
-extern bool sift_tomb_over(uint64 entries);
-extern bool sift_tomb_pressure(uint64 entries);
 /* The entries appended to the log so far, from its header page alone: no page of the log is read and no entry sorted */
 extern uint64 sift_tomb_entries(Relation rel, const SiftDirSnapshot *dir);
 /* Writes the completeness record of the header */
@@ -336,8 +325,6 @@ extern void sift_tomb_set_chan(Relation rel, SiftTombLog *t, const SiftTombChan 
 extern void sift_tomb_set_keys(Relation rel, SiftTombLog *t, const SiftTombKeys *k);
 /* Raises the segment format of the log in the directory (an older release refuses a format it does not know) */
 extern void sift_tomb_set_format(Relation rel, uint8 format);
-/* The header page's journal record and the entries appended so far, read alone (no entry is read): false when the header does not cover it */
-extern bool sift_tomb_peek_keys(Relation rel, const SiftDirSnapshot *dir, SiftTombKeys *k, uint64 *nentries);
 typedef struct SiftTombAppend
 {
 	Buffer		head;
@@ -397,10 +384,6 @@ typedef struct SiftTombEach
 extern void sift_tomb_each_begin(SiftTombEach *e, const SiftTombLog *t, MemoryContext cxt);
 extern const SiftTomb *sift_tomb_each_next(SiftTombEach *e, uint32 *n);
 extern void sift_tomb_each_end(SiftTombEach *e);
-/* Does the log hold no entry, in memory or in a run */
-extern bool sift_tomb_empty(const SiftTombLog *t);
-/* Does the log have a member of a HOT chain, in memory or in a run */
-extern bool sift_tomb_has_hot(const SiftTombLog *t);
 
 /*
  * The entries of one key, one at a time, in no order across the sources (each run oldest first, then the arrays): nothing is copied, so the memory of the walk is one block
@@ -419,10 +402,6 @@ extern void sift_tomb_key_begin(SiftTombKeyWalk *w, const SiftTombLog *t, uint64
 extern const SiftTomb *sift_tomb_key_next(SiftTombKeyWalk *w);
 extern void sift_tomb_key_end(SiftTombKeyWalk *w);
 
-/* The entries of key (sorted by log position), n of them; NULL when none: a copy of all of them, for a key that holds few (a heap address) */
-extern const SiftTomb *sift_tomb_find(const SiftTombLog *t, uint64 key, int *n);
-/* Is there a tombstone entry for a key between lo and hi? */
-extern bool sift_tomb_any(const SiftTombLog *t, uint64 lo, uint64 hi);
 /* Is the version a member of a chain (the next of a HOT update: no index has an entry for it); *pred: the version the update was of */
 extern bool sift_tomb_hot_pred(const SiftTombLog *t, uint64 key, uint64 *pred);
 
@@ -437,13 +416,6 @@ sift_tomb_hot_roots(const SiftTombLog *t, const uint64 *tag, int n, uint64 *out)
 			;
 	return out;
 }
-/*
- * The offsets of the rows of block a HOT update entry names, as bits (SIFT_OFFMASK_WORDS words). pos: two indexes (the main and the recent array of the log)
- * of a walk over ascending blocks, zeroed at its start; NULL looks each block up alone
- */
-extern void sift_tomb_hot_offsets(Relation rel, const SiftTombLog *t, BlockNumber block, uint32 *pos, uint64 *mask);
-/* Does the tombstone e (not a LOCK) delete its row for the snapshot? Dirty snapshots also learn of an in-progress deleter */
-extern bool sift_tomb_deletes(Snapshot snapshot, const SiftTomb *e);
 
 /*
  * What became of a transaction, as far as the commit log still says. The log is truncated up to the oldest xid every table is frozen up to, and an index (unlike a heap)
@@ -476,14 +448,6 @@ typedef struct SiftTombMemo
 	uint8		verdict[SIFT_TOMB_MEMO];		/* SiftTombVerdict */
 	SiftRing	ring;
 } SiftTombMemo;
-/*
- * Do tombstones delete rows of the blocks [first, first + nblocks) for the snapshot (an MVCC one): sets the bit (block - first) of mask (nblocks / 64 rounded up words, zeroed
- * by the caller) for each such block, and for each block with a tombstone of a transaction beyond the commit log; mask NULL stops at the first. MEMO (NULL: none) belongs to one snapshot. A row of such a block is to be checked in the heap, any other is not deleted for the snapshot
- */
-extern bool sift_tomb_deleted_blocks(const SiftTombLog *t, Snapshot snapshot, BlockNumber first, uint32 nblocks, uint64 *mask, SiftTombMemo *memo);
-/* Sets the bit of the offset of each row of block that a tombstone deletes for the snapshot (an MVCC one): the page's tombstones are read once, where a lookup bisects the log for each row. false, mask unusable, when the page has more than budget entries or a tombstone of a transaction beyond the commit log */
-extern bool sift_tomb_deleted_in(const SiftTombLog *t, Snapshot snapshot, BlockNumber first, uint32 nblocks, const uint64 *pages, SiftTombMemo *memo);
-extern bool sift_tomb_deleted_offsets(Relation rel, const SiftTombLog *t, Snapshot snapshot, BlockNumber block, uint32 budget, uint64 *mask, SiftTombMemo *memo);
 
 #ifdef SIFT_TESTING
 /* Test only: transactions older than this (not 0) are taken for older than the commit log keeps */

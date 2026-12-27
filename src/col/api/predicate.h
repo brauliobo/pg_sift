@@ -115,8 +115,6 @@ typedef struct SiftCTest
  */
 #define SIFT_CSTRSET_MIN	8
 typedef struct SiftCStrSet SiftCStrSet;
-/* Whether key is one of the keys a test of an integer leaf (RANGE, SET, NONE...) holds, as the units' filter decides it */
-extern bool sift_ctest_key(const SiftCTest *t, int64 key);
 
 /* dict: the segment's dictionary of the leaf (STR; may be NULL for the other stores). Allocates the LUT in CurrentMemoryContext. */
 extern void sift_ctest_make(const SiftColDef *def, SiftCDict *dict, const SiftColPred *p, SiftCTest *t);

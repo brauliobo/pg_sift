@@ -29,18 +29,9 @@ StaticAssertDecl(offsetof(SiftWbufPageHeaderData, next) == offsetof(SiftLanePage
 #define SiftLaneRoom(page)		(SIFT_PAGE_PAYLOAD - SiftPageGetUsed(page))
 
 extern void sift_lane_init_page(Page page, Size hdrsize);
-/* The header page of a segment whose first nlanes lanes are the consecutive pages first.. (the other lanes are empty: no head) */
-extern void sift_lane_init_header(Page page, uint64 gen, BlockNumber first, int nlanes);
 extern uint32 sift_lane_npages(const SiftWbufHeaderData *hdr);
 extern Buffer sift_lane_read_locked(Relation index, BlockNumber blk, int mode);
 extern void sift_lane_read_header(Relation index, const SiftSegEntry *e, SiftWbufHeaderData *hdr);
-
-/*
- * The active segment's header block, generation, directory format and lane tails, creating the segment when there is none (make_room: called when the
- * directory is full; false when nothing can be merged). format and flags are the owner's directory format and entry flags for a fresh buffer. hash is checked against meta->analyzer_hash when the index holds a segment (sift_dir_layout_differs), and an index with none takes it with its first segment; what names it in the error.
- */
-extern void sift_lane_refresh(Relation index, uint32 hash, const char *what, Size hdrsize, uint16 format, uint16 flags, bool (*make_room) (Relation),
-							  uint64 *gen, BlockNumber *hdr_blk, uint16 *seg_format, BlockNumber *tail);
 
 /*
  * Seals the active segment, when it has records (has_records) and, unless force, has limit pages; opens a fresh one. Returns the sealed
@@ -48,17 +39,7 @@ extern void sift_lane_refresh(Relation index, uint32 hash, const char *what, Siz
  */
 extern uint64 sift_lane_seal(Relation index, bool force, Size hdrsize, uint16 format, uint16 flags, uint32 limit, bool (*has_records) (Relation, const SiftSegEntry *));
 
-/* Seals the active segment whatever it holds, so that a promotion frees its pages: a buffer in the way of a shrink */
-extern uint64 sift_lane_seal_ex(Relation index, bool force, Size hdrsize, uint16 format, uint16 flags, uint32 limit, bool (*has_records) (Relation, const SiftSegEntry *), SiftSegEntry *sealed_out);
 extern uint64 sift_lane_rotate(Relation index, Size hdrsize, uint16 format, uint16 flags);
-extern uint64 sift_lane_rotate_ex(Relation index, Size hdrsize, uint16 format, uint16 flags, SiftSegEntry *sealed_out);
-
-/* Sets the sealed flag on the true tail of every lane */
-extern void sift_lane_flag_sealed(Relation index, const SiftSegEntry *entry);
-/* The same on every page of every lane, for records that go to any page of the chain, not just its tail (sift_table) */
-extern void sift_lane_flag_sealed_pages(Relation index, const SiftSegEntry *entry);
-/* Directory edit that opens a fresh active segment: the segment `sealed` (0 for none) becomes SEALED, fresh is added */
-extern void sift_lane_swap_active(SiftDirectoryData *dir, uint64 sealed, const SiftSegEntry *fresh);
 
 /*
  * Exclusively locks the tail of a lane of segment gen (tail[] as last seen), trying the lanes after MyProcNumber % SIFT_LANES without
@@ -81,8 +62,6 @@ extern Buffer sift_lane_grow(Relation index, uint64 gen, BlockNumber hdr_blk, in
  * (searches and the appenders of the other lanes hold it); else the next link of the lane, or the seal, counts it. The header's tails and counts may lag the chains, never lead them.
  */
 typedef void (*SiftLaneLinkFill) (Page cur, Page np, void *arg);
-extern Buffer sift_lane_link(Relation index, uint64 gen, BlockNumber hdr_blk, int lane, Buffer cur, Size hdrsize, uint32 limit,
-							 SiftLaneLinkFill fill, void *arg, bool *crossed);
 
 /*
  * An append to locked pages, logged as the generic WAL record (RM_GENERIC_ID) the change of the pages would be, without the copy of a
@@ -153,11 +132,5 @@ extern int64 sift_lane_bulkdelete(Relation index, const SiftSegEntry *entry, Siz
 extern BlockNumber *sift_lane_blocks(Relation index, const SiftSegEntry *entry, int *n);
 /* The same plus the header page, as sorted extents, for release after promotion */
 extern SiftExtent *sift_lane_extents(Relation index, const SiftSegEntry *entry, int *n);
-/* The nb blocks of blks (freed) and header as extents of one block each, by block */
-extern SiftExtent *sift_blocks_to_extents(BlockNumber *blks, int nb, BlockNumber header, int *n);
-
-/* Structural walk: the header, every lane's chain (check: called with a copy of each page); ERRCODE_INDEX_CORRUPTED */
-extern void sift_lane_verify(Relation index, const SiftSegEntry *entry, Size hdrsize,
-							 void (*check) (void *arg, Page page, BlockNumber blk), void *arg);
 
 #endif							/* SIFT_F1_LANE_H */

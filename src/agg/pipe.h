@@ -48,12 +48,8 @@ typedef struct SiftAggPipeGate
 	const bool *derive_on;		/* the derivations of the caller computed for the pairs (agg/unnest/pairs.h; NULL: all) */
 } SiftAggPipeGate;
 
-/* A pair of a raising row the gate runs may reach the value: a condition of the join or the groups read it */
-extern bool sift_agg_gate_reads(const SiftAggPipeGate *g);
-
 /* An expression of the columns of the pairs (SiftAggExt.rcol): a key a dimension is probed by, or an expression of the joined rows; ps: the node, when it runs a sub-plan */
 extern SiftAggKeyExpr *sift_agg_key_expr_new(MemoryContext cx, PlanState *ps, const SiftAggExt *x, Expr *e);
-extern void sift_agg_key_expr_reset(SiftAggKeyExpr *ke);
 /* Evaluate a temporary rewritten jexpr on the active pairs of batch b (for lazy raising in exact PG short-circuit order) */
 extern void sift_agg_pipe_eval_expr(SiftAggPipe *p, SiftAggPipeBatch *b, Expr *e);
 
@@ -124,9 +120,6 @@ extern bool sift_agg_key_takes_nan(const SiftAggSpec *spec, int i);
 extern int	sift_agg_vec_fclause(const SiftAggSpec *spec, int v);
 /* The slot of the payload column of a dimension, of an expression of the joined rows (SIFT_AGG_JOINED_DIM) or of the value of the series (SIFT_AGG_SERIES_DIM) */
 extern int	sift_agg_pipe_dim_slot(const SiftAggPipe *p, int dim, int pay);
-/* An EXISTS over the elements: slot is the number of the fact row of each pair, and each batch of rows starts with sift_agg_pipe_semi_reset. A last dimension of a RIGHT or FULL join
- * is probed by the row once its pair passed: the conditions of the join must not read it (the planner keeps them below it) */
-extern void sift_agg_pipe_semi(SiftAggPipe *p, int slot);
 extern void sift_agg_pipe_semi_reset(SiftAggPipe *p);
 /* One batch of the fact side: fact[i] is slot i; bs gives its rows. The vectors must live until the call returns */
 extern void sift_agg_pipe_run(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs);
@@ -134,11 +127,6 @@ extern void sift_agg_pipe_run(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel
 extern void sift_agg_pipe_gated(SiftAggPipe *p, const SiftAggPipeGate *g, void (*run) (void *), void *arg);
 /* sift_agg_pipe_run of one batch gated by g */
 extern void sift_agg_pipe_run_gated(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs, const SiftAggPipeGate *g);
-/*
- * The cells of a pre-aggregate bs keeps, a batch of the fact side that skips the dimensions: fact[i] is slot i, acc[c * naggs + j] the state of aggregate j of cell c (sift_agg_group_update_cells).
- * A pipe with dimensions takes them only from rows the caller proved join each dimension once, of which the statement reads nothing (agg/unnest/cells.h)
- */
-extern void sift_agg_pipe_cells(SiftAggPipe *p, SiftVec *const *fact, const SiftBatchSel *bs, const AggAcc *acc);
 /* The fact side has ended: the rows of the dimensions of a RIGHT or FULL join that no row matched go through the dimensions after them, with a NULL fact side */
 extern void sift_agg_pipe_finish(SiftAggPipe *p);
 /* The rows of dim, a table of dimension d of a RIGHT or FULL join, that no row matched go through the dimensions after d, with a NULL fact side */

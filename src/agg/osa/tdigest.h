@@ -8,9 +8,6 @@
 
 #include "core/host.h"
 
-#define SIFT_TDIGEST_DEFAULT_COMPRESSION	200.0
-#define SIFT_TDIGEST_BUF_MIN				256
-
 typedef struct SiftTDigestCentroid
 {
 	double		mean;

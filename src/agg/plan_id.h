@@ -23,7 +23,6 @@ extern bool sift_is_scope_scan(const CustomScan *cs);
 extern Oid	sift_agg_proj_sort_derived_oid(const CustomScan *scan);
 extern bool sift_has_agg_spec(const CustomScan *cs);
 #define SIFT_AGG_ARM_SINGLE		"single"
-#define SIFT_AGG_ARM_TOPN		"topn"
 #define SIFT_AGG_ARM_TWO_LEVEL	"two_level"
 
 typedef enum SiftAggPlanArm

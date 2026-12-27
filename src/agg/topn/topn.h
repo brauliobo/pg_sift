@@ -80,26 +80,8 @@ extern PGDLLIMPORT const CustomScanMethods sift_agg_topn_plan_methods;
 
 extern void sift_agg_topn_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 
-/* EXPLAIN of a Top-N: the first nkeys sort keys of the statement ("total DESC, id") and the rows the scan holds for its LIMIT and OFFSET */
-extern List *sift_agg_topn_desc(PlannerInfo *root, int nkeys);
 extern int64 sift_agg_topn_bound(const Node *limit, const Node *offset);
 /* offset + limit as the planner costs them when a parameter gives them: its value is not known, a typical page of results is */
 #define SIFT_AGG_PARAM_ROWS	100
-extern void sift_agg_topn_explain(ExplainState *es, const List *keys, int64 bound, bool prefix, bool ties);
-extern void sift_agg_topn_explain_fetches(ExplainState *es, uint64 n);
-
-/* The keys are columns whose int64 the tournament orders (an expression key, and a key of Format 1 sift_table, sort the rows instead) */
-extern bool sift_agg_topn_tournament_keys_ok(const SiftAggTopNSpec *spec);
-/* The leading key reads in the order of the parts, or in the reverse of it */
-extern bool sift_agg_topn_leading_key_ordered(const SiftAggTopNSpec *spec);
-/* The value of a count; false: it is NULL (LIMIT ALL, no offset). A parameter has the value of this execution */
-extern bool sift_agg_topn_count_value(const ParamListInfo params, const Node *n, int64 *out);
-
-extern SiftAggTopNSpec *sift_agg_topn_spec_unpack(const List *l);
-
-/* Tournament source over a sift_table backed by sift_agg_rel_open (agg/topn/tbl_src.c) */
-extern bool sift_agg_topn_table_open(EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst);
-
-/* The tournament over the source: the winners in order (valid until sift_tourn_free of *tp) */
 
 #endif							/* SIFT_AGG_TOPN_TOPN_H */

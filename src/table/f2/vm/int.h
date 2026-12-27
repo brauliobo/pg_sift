@@ -19,13 +19,6 @@ typedef struct Span
 	const SiftPartDesc *part;	/* of a clean span: the part, to count its rows */
 } Span;
 
-typedef struct Spans
-{
-	Span	   *v;
-	int			n;
-	int			cap;
-} Spans;
-
 typedef struct VmPartial
 {
 	BlockNumber vblock;
@@ -33,17 +26,5 @@ typedef struct VmPartial
 	bool		frozen;
 	bool		publish;
 } VmPartial;
-
-typedef struct VmOrphanSweep
-{
-	const VmPartial *entries;
-	uint32		n;
-	uint64	   *live;			/* n * SIFT_TBL_OFFMASK_WORDS */
-	SiftVmClearRange *gaps;
-	int			ngaps;
-} VmOrphanSweep;
-
-/* Marks that the relation may have orphans; it never turns the map on, which a server without the resource manager could not log */
-extern void sift_vm_mark_orphans(Relation rel);
 
 #endif

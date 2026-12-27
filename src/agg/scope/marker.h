@@ -13,8 +13,6 @@
 
 #include "agg/engine.h"
 
-struct AggPlan;
-
 typedef struct SiftAggMarker
 {
 	int			ord;			/* the scope the marker reads (-1: none) */
@@ -28,15 +26,10 @@ typedef struct SiftAggMarker
 	int64		units_skipped;
 } SiftAggMarker;
 
-/* The marker of a clause of the relation taken into p->spec.marker (true: the scan decides the clause), or the reason it stays a filter; the reasons of the markers of the joins of the relation */
-extern bool sift_agg_marker_take(struct AggPlan *p, const RestrictInfo *ri);
-extern void sift_agg_marker_joins(struct AggPlan *p);
-
 extern List *sift_agg_marker_pack(const SiftAggMarker *m);
 extern SiftAggMarker *sift_agg_marker_unpack(const List *l);
 
 /* The run: the members of the keys as a qual of spec->indexqual and the router of the scan (NULL: none; agg/scope/route.h sift_agg_scope_router) */
 extern void sift_agg_marker_begin(SiftAggSpec *spec, EState *estate, int eflags);
-extern void sift_agg_marker_explain(const SiftAggMarker *m, Oid indexoid, ExplainState *es);
 
 #endif							/* SIFT_AGG_SCOPE_MARKER_H */

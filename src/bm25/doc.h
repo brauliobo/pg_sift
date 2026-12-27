@@ -29,10 +29,8 @@ typedef struct SiftDocKeys
 
 extern void sift_bm25_doc_keys(Relation index, SiftDocKeys *keys, MemoryContext cx);
 extern text *sift_bm25_keys_doc(SiftDocKeys *keys, const Datum *values, const bool *isnull, MemoryContext cx);
-extern bool sift_bm25_keys_unique(SiftDocKeys *keys, const Datum *values, const bool *isnull, uint64 *key);
 
 #define SIFT_UNIQUE_TERM_BYTES 9
-extern void sift_bm25_unique_term(uint64 key, char term[SIFT_UNIQUE_TERM_BYTES]);
 
 /*
  * The terms of a document with the term of its unique key added. A NUL byte is in no text, so no word is the key's term, and it does not count in
@@ -40,18 +38,6 @@ extern void sift_bm25_unique_term(uint64 key, char term[SIFT_UNIQUE_TERM_BYTES])
  * The result is valid until the next call.
  */
 extern int	sift_bm25_unique_terms(SiftAnalyzer *an, const SiftTermFreq *terms, int nterms, uint64 key, uint32 *dl, SiftTermFreq **out);
-
-/*
- * The insert of a row with a unique key (bm25/unique.c): looks for a live row with the same key, an error (ERRCODE_UNIQUE_VIOLATION) when there is
- * one, false when one may be (UNIQUE_CHECK_PARTIAL: the check is made again at commit). Returns holding the lock of the key, which
- * serializes the inserts of one key until the row's own posting is written, and sift_bm25_unique_release lets go; UNIQUE_CHECK_EXISTING, the
- * recheck of a row already inserted, writes nothing and does not hold it.
- */
-typedef struct SiftUniqueProbe SiftUniqueProbe;
-extern SiftUniqueProbe *sift_bm25_unique_probe(Relation heap, Relation index, MemoryContext cx);
-extern bool sift_bm25_unique_check(SiftUniqueProbe *p, const Datum *values, const bool *isnull,
-								   ItemPointer tid, IndexUniqueCheck check, uint64 key, uint32 layout);
-extern void sift_bm25_unique_release(Relation index, uint64 key);
 
 /* The keys of the rows a UNIQUE index build has seen, to refuse a duplicate before anything is written */
 typedef struct SiftUniqueBuild SiftUniqueBuild;

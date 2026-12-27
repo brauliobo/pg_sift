@@ -9,7 +9,6 @@
 
 #include "col/f2/cache.h"
 #include "col/f2/cube/mask.h"
-#include "col/f2/cube/span.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/scope/xstats.h"
@@ -36,7 +35,7 @@ typedef struct SiftF2ScopeCfg
 	RelFileLocator summary;
 	Relation	owner;
 	const SiftScopeSpec *spec;
-	struct SiftF2Mem *mem;		/* the codes of a text, varchar or uuid member (f2_scope_mem.h), NULL for an integer member */
+	struct SiftF2Mem *mem;		/* the codes of a text, varchar or uuid member, NULL for an integer member */
 	int			member_leaf;
 	int			time_leaf;
 	int64		time_unit;
@@ -355,23 +354,10 @@ extern void sift_f2s_storage_cfg(const SiftScopeStorage *storage, const SiftF2St
 extern bool sift_f2s_delta_only(Relation base, Relation index, const SiftScopeMeta *meta, const SiftPlanSnapshot *plan);
 extern Bitmapset *sift_f2s_index_attrs(Relation base, const SiftF2Store *store, const SiftF2ScopeCfg *cfg);
 extern bool sift_f2s_int_type(Oid type);
-/* km: the map of the codes of the scope key (NULL: an integer key), the statement's own for a read; intern: km is a writer's (the build, the refresh), which gives the keys the store lacks a code */
-extern SiftScopePairMap *sift_f2s_build_pairs(Relation heap, Relation rel, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km);
 extern SiftScopePairMap *sift_f2s_merge_pairs(SiftScopePairMap *base, const SiftScopePairMap *edits, const SiftConnKeys *changed, bool multiset);
 /* The map of the codes of the key of the scope: NULL for an integer key */
 struct SiftColDeltaGranMap;
 struct SiftF2PartDiff;
-
-typedef struct SiftV3DiffPlan
-{
-	bool	   *mr_dirty;
-	ScopeGenerationRunV3 *runs;
-	uint32		nruns;
-	SiftGenMap	named;
-	uint32		dirty_parts;
-	uint32		skipped_parts;
-	uint32		dirty_nman;
-} SiftV3DiffPlan;
 
 extern SiftF2ScopeParts *sift_f2s_refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, Snapshot snap,
 												SiftScopePairMap *pm, const SiftManifestRead *mr, const SiftScopeMeta *old, const struct SiftF2PartDiff *diff);
@@ -379,7 +365,6 @@ extern SiftF2ScopeParts *sift_f2s_refresh_parts(Relation heap, Relation rel, Sif
 /* Does every part read as the cubes need: each leaf of the cubes in a chunk of its own form (leaf_direct), and no value the column could not hold; of an index always */
 extern const SiftGranuleDesc *sift_f2s_slot_gdesc(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g);
 
-extern SiftF2ScopeSlot *sift_f2s_slot_of(SiftF2ScopeParts *p, uint32 gidx, uint32 *g);
 /* The part's exceptions of leaves (SEC_VARIANT_EXC), read once; NULL: none */
 extern SiftGranuleView sift_f2s_build_view(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftGranuleDesc *gd);
 extern void sift_f2s_project(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftGranuleView *v, bool *want);
@@ -444,10 +429,6 @@ extern void sift_f2s_added_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p
 								const SiftPendDelIndex *px, uint32 buf, uint32 g, const uint16 *rows, uint32 n);
 /* The lead keys the rows the read adds may have (the time span, or the members of its keys, the pairs loaded first when it has parts, slabs or pending deletes to prune):
  * false with no set to prune by; *empty: none can be */
-struct SiftSlabCacheKey;
-struct SiftDvDeltaEntry;
-
-struct SiftScopeRefreshBudget;
 
 typedef struct SiftScopeMultiKeyList
 {

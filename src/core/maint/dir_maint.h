@@ -59,13 +59,6 @@ extern void sift_maint_replace_partitions(Relation index, const uint64 *old, int
 extern void sift_maint_promote_n(Relation index, uint64 sealed, uint32 records, const SiftSegEntry *neu, int nneu, SiftExtent *release, int nrelease,
 								 const char *what, TimestampTz start, int64 docs);
 
-/*
- * VACUUM's space step (core/f1/store/store.h P7): the free blocks of the relation are worth giving back (a heap's thresholds), AccessExclusiveLock is
- * free right now, and then, with that lock keeping every reader and writer out and every released extent reusable at once
- * (sift_store_space_exclusive), the segments that end the file are written again into the free blocks below them (at most sift.vacuum_rewrite_limit megabytes in all, so the writes under the lock are bounded) and the free end of the file is cut.
- * The caller holds the maintenance lock exclusively. Reports at elevel what it did.
- */
-extern void sift_maint_space(Relation rel, SiftRelocatePage relocate_page, int elevel);
 extern BlockNumber sift_maint_space_budget(Relation rel, SiftRelocatePage relocate_page, int elevel, uint64 budget);
 extern void sift_maint_space_rounds(Relation rel, SiftRelocatePage relocate_page, int elevel, uint64 budget);
 

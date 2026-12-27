@@ -32,8 +32,4 @@ extern bool sift_f2_jsonb_float8_paths_bounded(Relation rel, bool is_table, cons
 extern int	sift_f2_jsonb_member_leaf(Oid relid, int att, const List *path);
 extern bool sift_f2_jsonb_path_declared(Oid relid, bool is_table, int att, const List *path);
 
-/* The device plan (f2_gpu_plan.c) */
-extern SiftGpuPlan *sift_gpu_f2_plan(const SiftGpuQuery *q, MemoryContext mcxt);
-extern bool sift_gpu_f2_load(SiftGpuPlan *p, uint32 g0, uint32 gmax, uint64 max_bytes, const uint8 *resident, uint32 *g1, const char **why);
-
 #endif							/* SIFT_COL_F2_STORE_OPS_INT_H */

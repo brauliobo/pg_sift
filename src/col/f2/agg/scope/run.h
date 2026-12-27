@@ -10,7 +10,7 @@
 #include "utils/tuplestore.h"
 
 #include "agg/engine.h"
-#include "col/f2/agg/scope/lookup.h"
+#include "col/f2/agg/scope/topn_ext.h"
 #include "col/f2/scope/xstats.h"
 #include "core/memtrack.h"
 
@@ -56,7 +56,7 @@ typedef struct ScopeState
 	SiftF2Scope *sc;			/* active summary during read_summary for dim_run */
 	SiftScopeDimExec dx;		/* prepared dim join keys & dict codes */
 	SiftScopeDimExt dim_ext;	/* extended dim filters, output dim join map, F8<->numeric */
-	SiftScopeLookupState *lookup;	/* period-invariant deferred lookup tables for one scope_run */
+	struct SiftScopeLookupState *lookup;	/* period-invariant deferred lookup tables for one scope_run */
 	ScopeTimeGrain time_grain;	/* month / year / day when spec->by_month is set */
 	int			period;			/* the period being read, whose labels its tuples carry */
 	uint64		heap_fetches;	/* the rows of a ring fetched by their unique key */

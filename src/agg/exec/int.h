@@ -75,7 +75,6 @@ extern void exec_agg_explain(CustomScanState *node, List *ancestors, ExplainStat
 extern void exec_agg_scan(SiftAggState *st, Snapshot snap);
 extern bool exec_agg_path_avgs_ok(SiftAggState *st, Snapshot snap);
 extern void exec_agg_use_postgres(SiftAggState *st);
-extern void exec_agg_bind_params(SiftAggState *st);
 extern void exec_agg_par_initialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate);
 extern void exec_agg_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate);
 extern void exec_agg_par_worker(CustomScanState *node, shm_toc *toc, void *coordinate);
@@ -84,6 +83,5 @@ extern void exec_agg_shutdown(CustomScanState *node);
 extern bool exec_next_part(SiftAggState *st);
 
 extern void exec_agg_enter_sources(SiftAggState *st, EState *estate);
-extern void sift_agg_exec_detach_bypassed(PlanState *ps);
 
 #endif							/* SIFT_AGG_EXEC_INT_H */

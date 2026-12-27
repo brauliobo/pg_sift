@@ -11,7 +11,6 @@
 #include "agg/budget.h"
 #include "agg/dim_cache.h"
 #include "agg/star/first_row.h"
-#include "agg/star/leaves.h"
 #include "agg/star/radix.h"
 #include "agg/star/run.h"
 #include "core/memtrack.h"
@@ -34,7 +33,7 @@ struct SiftAggStarRun
 	CustomScanState *css;		/* parent scan state for lazy-initializing worker dim plans */
 	SiftAggFirstRow *first;		/* the fact rows PostgreSQL reads when a dimension has no row (agg/star/first_row.h) */
 	PlanState  *ps[SIFT_STAR_MAX_DIMS];
-	SiftAggDimLeaves *leaves[SIFT_STAR_MAX_DIMS];	/* the rows of the plan from the leaves of an index of its table (agg/star/leaves.h); NULL: from the plan */
+	struct SiftAggDimLeaves *leaves[SIFT_STAR_MAX_DIMS];	/* the rows of the plan from the leaves of an index of its table; NULL: from the plan */
 	SiftStarDim dim[SIFT_STAR_MAX_DIMS];
 	bool		have[SIFT_STAR_MAX_DIMS];
 	StarPassDim pass[SIFT_STAR_MAX_DIMS];
@@ -66,21 +65,5 @@ struct SiftAggStarRun
 	MemoryContext rowcx;		/* one row of a plan */
 	SiftMemTracker mt;			/* agg_lookup: the tables of the pass, held to half of hash_mem */
 };
-
-extern bool sift_agg_star_try_scope_probe(SiftAggStarRun *r, int d, uint64 budget);
-
-/* sift_planner::star_run_plan */
-typedef struct StarDimRunInfo
-{
-	uint32		mode;
-	int32		nkeys;
-	bool		has_on;
-	bool		has_found;
-	uint32		nrows;
-	uint32		nnull;
-	uint32		nparts;
-	uint32		chunk;
-	bool		streams_nulls;
-} StarDimRunInfo;
 
 #endif							/* SIFT_AGG_STAR_RUN_INT_H */

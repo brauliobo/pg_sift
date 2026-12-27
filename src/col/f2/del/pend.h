@@ -88,8 +88,6 @@ typedef struct SiftXlPdAppend
 
 StaticAssertDecl(sizeof(SiftXlPdAppend) == 40, "SiftXlPdAppend must be 40 bytes");
 
-extern int sift_pd_encode(const SiftPendDelRec *recs, int n, int room, int have, SiftPendDelRec *out, int *held);
-extern void sift_pd_range_meta(const SiftPendDelRec *recs, SiftXlPdAppend *rec);
 extern void sift_pd_apply(Page page, const SiftXlPdAppend *rec, const SiftPendDelRec *enc);
 extern Buffer sift_pd_lock_page(Relation rel, BlockNumber blk, uint32 part_id, int lockmode);
 extern void sift_pd_xlog_append(Relation rel, Buffer buf, const SiftXlPdAppend *rec, const SiftPendDelRec *enc);
@@ -110,8 +108,6 @@ typedef enum SiftPendDelScope
 	SIFT_PD_CHAIN_ALL,
 	SIFT_PD_CHAIN_UNSETTLED
 } SiftPendDelScope;
-
-extern SiftChainStamp sift_pend_del_stamp(Relation rel, uint64 part_id, BlockNumber head, SiftPendDelScope scope);
 
 /* The records of the chain at head, in order, and the blocks of its pages */
 extern SiftPendDelRec *sift_pend_del_read(Relation rel, uint64 part_id, BlockNumber head, int *n, BlockNumber **pages, int *npages);
@@ -134,14 +130,9 @@ typedef struct SiftPendDelSnap
 
 /* Whether a fold of the chain of the partition would resolve a plain delete or drop a pair: false while every record is a pair whose deleter some snapshot may still wait for */
 extern uint16 sift_pend_del_wait_reason(Relation rel, bool slab_busy);
-extern bool sift_pend_del_chain_ready_at(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, Page head_page, int min_normal, int growing, bool may_flush_slab, bool urgent, BlockNumber *blocked_slab);
-extern bool sift_pend_del_foldable(Relation rel, uint64 part_id, const uint8 *key_lo, int growing, bool may_flush_slab, BlockNumber *blocked_slab);
-extern bool sift_pend_del_worker_ready(Relation rel, const SiftPartitionEntry *e, bool urgent);
 extern void sift_pend_del_request_ready(Relation rel, uint64 part_id, const uint8 *key_lo);
 extern void sift_pend_del_request_ready_at(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, bool head_ready);
 
-/* Unsettled records chained above below before committing the manifest, avoiding a crash window between clearing old pending deletes and re-appending waiting ones */
-extern void sift_pend_del_release_until(Relation rel, uint64 part_id, BlockNumber head, BlockNumber stop);
 #ifdef SIFT_TESTING
 extern uint64 sift_pend_del_reads;
 #endif
@@ -182,9 +173,6 @@ extern SiftPendDelIndex *sift_pdel_idx_build(const uint64 *tids, int n);
 
 /* The set of the addresses of disk, added to parent: parent itself when disk is empty (NULL when both are); the envelope of the set is that of both */
 extern SiftPendDelIndex *sift_pdel_idx_chain(const uint64 *disk, int ndisk, const SiftPendDelIndex *parent);
-
-/* The set and its table, not its parent; NULL is no set */
-extern void sift_pdel_idx_free(SiftPendDelIndex *px);
 
 /* Frees px unless it is the parent that sift_pdel_idx_chain gave back */
 extern void sift_pdel_idx_release(SiftPendDelIndex *px, const SiftPendDelIndex *parent);

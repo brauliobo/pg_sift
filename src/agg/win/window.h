@@ -21,7 +21,6 @@
 #include "agg/vexpr.h"
 
 struct SiftAggWinx;
-struct SiftWinCarry;
 
 typedef struct SiftAggWindowSpec
 {
@@ -48,28 +47,12 @@ extern PGDLLIMPORT const CustomScanMethods sift_agg_window_plan_methods;
 
 extern void sift_agg_window_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 
-/* A finished plan node (after set_plan_refs): of a Sift Window, the scan tlist with each WindowFunc as a call EXPLAIN prints (agg/win/tlist.c) */
-extern void sift_agg_window_finish_tlist(Plan *plan);
-
 /*
  * The spec of the plan's private list (the oid of the source, rti, mode, run condition function, range frame, how the partitions are made, the source is a sift_table, order flags; partition Vars; order Vars; function nodes; run condition bound), its columns added to in; false when the engine
  * does not run it. The planner and the executor make the spec by this one function. params: the values of this execution, NULL when the plan is made (a parameter bound
  * is taken as 1 then).
  */
 
-/* A spec that sorts partitions, once every column of the input is known (the surrogate columns of the sorted source follow them): the keys of the engine become the surrogates */
-extern void sift_agg_window_alloc(SiftAggWindowSpec *spec, int npart, int nord, int nfuncs);
-extern void sift_agg_window_partsort(SiftAggWindowSpec *spec, const SiftAggInput *in);
-
-/* The result f of the engine as the Datum of its PostgreSQL type: a sum or a count that leaves int8 raises what PostgreSQL raises */
-extern Datum sift_agg_window_datum(const SiftAggWindowSpec *spec, int f, const SiftWinVal *v);
-
 typedef struct SiftAggWindowRun SiftAggWindowRun;
-
-/* The engine over the source (which gives the rows that pass the WHERE clauses, sorted by the keys), in the memory context cxt: each step emits at most one row and returns whether it did */
-extern SiftAggWindowRun *sift_agg_window_open(MemoryContext cxt, const SiftAggWindowSpec *spec, SiftAggSource *src, struct SiftWinCarry *carry, SiftWinEmit emit, void *emit_arg);
-extern bool sift_agg_window_step(SiftAggWindowRun *r);
-extern const SiftWinStats *sift_agg_window_stats(const SiftAggWindowRun *r);
-extern void sift_agg_window_close(SiftAggWindowRun *r);
 
 #endif							/* SIFT_AGG_WIN_WINDOW_H */

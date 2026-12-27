@@ -39,12 +39,6 @@ typedef struct SiftAggFoundFact
 	Snapshot	snap;
 } SiftAggFoundFact;
 
-/* Plan time: may the found flag of the fact index answer dimension d of x, read by child (the executor proves it, or reads the dimension): the node then pays no read of it */
-extern bool sift_agg_found_planned(PlannerInfo *root, const SiftStoreOps *ops, Oid fact_index, const SiftAggExt *x, int d, const Path *child);
-/* Does the scan of spec over the fact read its rows through a fold the flags can join */
-extern bool sift_agg_found_serves(const SiftAggSpec *spec, const SiftAggFoundFact *fact);
-/* The answer for dimension d of x, read by the plan ps, in cx; NULL when the flags do not answer it (stats->why says why when they could have) */
-extern SiftAggFound *sift_agg_found_open(const SiftAggFoundFact *fact, const SiftAggExt *x, int d, PlanState *ps, MemoryContext cx, SiftAggFoundStats *stats);
 /* The column of the fact scan that holds the flag */
 extern SiftAggCol sift_agg_found_col(const SiftAggFound *f);
 /* Clears from the rows of bs those the join does not keep: flag is the column of sift_agg_found_col, key the probing key of the dimension */

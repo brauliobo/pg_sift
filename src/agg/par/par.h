@@ -56,8 +56,6 @@ typedef enum SiftAggParStrategy
 	SAGG_P_ROWS = 4
 } SiftAggParStrategy;
 
-/* ---- the planner's decision: numbers in, a strategy out (agg/par/plan.c) ---- */
-
 typedef struct SiftAggParInput
 {
 	bool		parallel_scan;		/* sift.parallel_scan */
@@ -80,8 +78,6 @@ typedef struct SiftAggParInput
 	int			(*cost_workers) (void *arg, int max_by_granules);
 	void	   *cost_arg;
 } SiftAggParInput;
-
-/* ---- the records ---- */
 
 #define AGGREC_WIDE		0x0001		/* the key is the bytes after the accumulators */
 #define AGGREC_PLAIN		0x0002		/* the state of a set of no keys */
@@ -130,8 +126,6 @@ typedef struct SiftAggRecSink
 	SiftAggRecRoom room;				/* NULL: every record is put */
 	void	   *arg;
 } SiftAggRecSink;
-
-/* ---- the engine: what a participant folds rows into and what finishes a group; group.c for the node ---- */
 
 typedef struct SiftAggParWorkerStats
 {
@@ -195,8 +189,6 @@ typedef struct SiftAggParWorkerStats
 /* the counters of the participants are an array in the shared block, each a whole number of cache lines; a run is palloc'd, so the type has no alignment of its own */
 StaticAssertDecl(sizeof(SiftAggParWorkerStats) % PG_CACHE_LINE_SIZE == 0, "a participant's counters do not share a cache line with another's");
 
-extern void sift_agg_par_fold_stats(SiftAggParWorkerStats *st, const SiftAggScanStats *cur, const SiftAggScanStats *seen);
-
 typedef struct SiftAggTopKRun SiftAggTopKRun;
 
 static inline uint32
@@ -248,8 +240,6 @@ typedef struct SiftAggParEngine
 	 * spilled: its tables and files are gone, and the caller makes another */
 	bool		(*local_reset) (void *local);
 } SiftAggParEngine;
-
-/* ---- the shared block ---- */
 
 /* The counters of the two-stage strategy's merge that EXPLAIN prints: the records that went through the chunks and their bytes */
 typedef struct SiftParPartialRing
@@ -326,12 +316,6 @@ typedef struct SiftAggParShape
 	uint32		consumers;
 } SiftAggParShape;
 
-extern uint32 sift_agg_par_chunks(SiftAggParStrategy strategy, double expected_bytes);
-extern uint32 sift_agg_par_radix_parts(SiftAggParStrategy strategy, int nworkers);
-extern int	sift_agg_par_fit_workers(int workers, bool rows, bool distinct);
-extern bool sift_agg_par_admit_fits(const SiftAggParShape *sh, Size plan_window);
-extern Size sift_agg_par_admit(SiftAggParShape *sh, Size plan_window);
-extern Size sift_agg_par_dsm_size(const SiftAggParShape *sh);
 /* Lays the block out in raw (sift_agg_par_dsm_size bytes) and initializes every shared word; granules[p] is the granules of part p */
 extern SiftAggParDsmHdr *sift_agg_par_dsm_init(void *raw, dsm_segment *seg, const SiftAggParShape *sh, const uint32 *granules);
 extern SiftAggParDsmHdr *sift_agg_par_dsm_block(void *chunk);
@@ -363,8 +347,6 @@ sift_agg_par_dist_total(SiftAggParDsmHdr *h, uint32 s)
 {
 	return &((SiftAggParDistTotal *) ((char *) h + h->dist_off))[s].v;
 }
-
-/* ---- the run of one participant ---- */
 
 typedef enum SiftAggParStage
 {
@@ -404,18 +386,11 @@ typedef struct SiftAggParRun
 /* The hash memory share of one participant after accounting for the DSM chunk pool, and its export threshold (at most SIFT_PAR_LOCAL_BYTES) */
 extern uint64 sift_agg_par_worker_budget(const SiftAggParDsmHdr *hdr);
 extern uint64 sift_agg_par_share(const SiftAggParDsmHdr *hdr);
-extern SiftAggParRun *sift_agg_par_run_new(SiftAggParDsmHdr *hdr, const SiftAggParEngine *eng, SiftAggTopKRun *topk);
 /* The next finished group of this participant, false when it has no more; the first call runs the scan */
 extern bool sift_agg_par_next(SiftAggParRun *r, Datum *values, bool *isnull);
-extern uint64 sift_agg_par_local_cap(const void *env, uint64 budget);
-extern void sift_agg_par_run_end(SiftAggParRun *r);
 
-extern void sift_agg_par_scan(SiftAggParRun *r, void (*relief) (void *r));
 #ifdef SIFT_TESTING
 extern void sift_agg_test_checkpoint(const SiftAggParRun *r, bool handoff);
 #endif
-extern void sift_agg_par_export(SiftAggParRun *r);
-extern void sift_agg_par_finish_stages(SiftAggParRun *r);
-extern void sift_agg_par_merge_part_keep(SiftAggParRun *r, void *into, uint32 part, bool keep);
 
 #endif							/* SIFT_AGG_PAR_PAR_H */

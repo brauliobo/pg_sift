@@ -125,7 +125,6 @@ StaticAssertDecl(offsetof(GranuleDirPage, crc32c) == SIFT_PAGE_CRC_OFF, "granule
 #define DIR_HEADER			offsetof(GranuleDirPage, entries)
 #define LEAF_CAP			((SIFT_PAGE_PAYLOAD - DIR_HEADER) / sizeof(SiftDerivedRecord))
 #define V4_LEAF_PAYLOAD		(SIFT_PAGE_PAYLOAD - DIR_HEADER - sizeof(DerivedV4LeafHeader))
-#define V4_ROOT_LEAF_PAYLOAD (SIFT_PAGE_PAYLOAD - DIR_HEADER - sizeof(DerivedRootV4) - sizeof(DerivedV4LeafHeader))
 #define V4_LEAF_CAP			(V4_LEAF_PAYLOAD / sizeof(SiftDerivedSliceRecord))
 #define V4_LEAF_LZ4_CAP		576
 #define CERT_ROOT_LEAF_CAP	((SIFT_PAGE_PAYLOAD - DIR_HEADER - sizeof(SiftDerivedWatermark) - LOOKUP_CERT_BYTES) / sizeof(SiftDerivedRecord))

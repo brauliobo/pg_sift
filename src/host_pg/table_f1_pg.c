@@ -46,7 +46,6 @@
 #include "core/damage.h"
 #include "core/derived.h"
 #include "core/inspect.h"
-#include "core/maint/vacuum.h"
 #include "core/meta_peek.h"
 #include "core/owner_sql.h"
 #include "core/restrict.h"
@@ -55,11 +54,8 @@
 #include "table/dispatch.h"
 #include "table/f1/table.h"
 #include "table/fetch_price.h"
-#include "table/options_int.h"
 #include "table/rmgr_id.h"
-#include "table/utility/build.h"
 #include "nodes/pg_list.h"
-#include "table/utility/validate.h"
 #include "table/wal.h"
 
 typedef struct SiftTblLeafArgs {

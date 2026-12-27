@@ -2,7 +2,7 @@
  * agg/plan/cte/ - a CTE that several readers share, or that the statement writes MATERIALIZED, planned inline when that puts the readers in the aggregate scan: PostgreSQL keeps such a
  * CTE as one shared copy (a CTE Scan), which no scan of the index reads. The statement is planned both ways and the inline plan stays when it runs the scan and costs less. An IN
  * sub-select of the inlined body that aggregates and reads nothing of the query around it would run once per copy: it becomes a MATERIALIZED CTE of the same WITH, computed once;
- * one that restates the condition the CTE it reads keeps its rows by drops it (agg/plan/lineage.h).
+ * one that restates the condition the CTE it reads keeps its rows by drops it.
  */
 #ifndef SIFT_AGG_PLAN_CTE_INT_H
 #define SIFT_AGG_PLAN_CTE_INT_H
@@ -37,9 +37,6 @@
 #include "agg/plan/cte_scope.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/lateral_union.h"
-#include "agg/plan/lineage.h"
-#include "agg/plan/union_buckets.h"
-#include "agg/plan/union_collapse.h"
 #include "agg/join/batch_agg.h"
 #include "agg/order/order.h"
 #include "agg/refuse.h"
@@ -56,14 +53,6 @@
 #define CTE_COST_FUZZ	1.01
 #define CTE_PROPAGATE_SINGLE	1U
 #define CTE_PROPAGATE_SCOPE		2U
-
-typedef struct CteTrial
-{
-	PlannedStmt *stmt;
-	MemoryContext cx;
-	void	   *saved;
-	bool		has_agg, has_family, has_scope, has_par_append;
-} CteTrial;
 
 extern planner_hook_type cte_prev_planner_hook;
 

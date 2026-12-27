@@ -17,7 +17,6 @@
 
 #define META(page)	((SiftMetaPageData *) SiftPageGetData(page))
 #define DIR(page)	((SiftDirectoryData *) SiftPageGetData(page))
-#define FL(page)	((SiftFreeListData *) SiftPageGetData(page))
 #define ULL(x)		((unsigned long long) (x))
 
 #define corrupt SIFT_CORRUPT
@@ -46,15 +45,6 @@ struct SiftWriteTarget
 #endif
 };
 
-/* Records to add to the free list, and where they go */
-typedef struct FreePlan
-{
-	SiftFreeExtent *ext;
-	int			n;
-	Buffer		flbuf;			/* existing page with room, locked */
-	BlockNumber newhead;		/* or new pages, already logged */
-} FreePlan;
-
 static inline Buffer
 read_share_locked(Relation index, BlockNumber blkno)
 {
@@ -76,14 +66,10 @@ extern uint64 space_written;
 
 /* store.c */
 extern Buffer lock_meta(Relation index, int mode);
-extern void invalidate_mapping(Relation index);
 extern void store_update(Relation index, const SiftDirChange *chg, bool publish, SiftWriteTarget *published);
 
 /* freelist.c */
 extern BlockNumber alloc_blocks(Relation index, Buffer metabuf, uint32 want, uint32 min, uint32 *got);
 extern BlockNumber alloc_blocks_below(Relation index, Buffer metabuf, uint32 want, uint32 min, BlockNumber limit, uint32 *got);
-extern void prepare_free(Relation index, Buffer metabuf, const SiftExtent *release, int nrelease,
-						 FullTransactionId safexid, FreePlan *plan);
-extern void apply_free(SiftMetaPageData *meta, Page flpage, const FreePlan *plan);
 
 #endif

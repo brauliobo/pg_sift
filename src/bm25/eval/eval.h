@@ -61,8 +61,6 @@ typedef struct SiftQuerySrc
 	bool		any;
 } SiftQuerySrc;
 
-extern SiftQuery *sift_state_query_any(SiftIndexState *st, text *const *texts, int n);
-
 #define SIFT_BIND_SCORE		0x01	/* weigh the leaves for the ranker (idf from all segments) */
 #define SIFT_BIND_CAPPED	0x02	/* stop expanding at the limit instead of raising (estimates) */
 #define SIFT_BIND_NO_READS	0x04	/* the walk of the write buffers is no read of a search: it is not noted for their promotion (the lookup of a key of a UNIQUE index) */
@@ -77,8 +75,6 @@ typedef struct SiftPlan SiftPlan;
  * sift.max_expansions a leaf is wide (one term, see bm25/prefix.h).
  */
 extern SiftPlan *sift_plan_bind(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags);
-/* Bind with candidate TIDs in place before accumulating write buffer matches. */
-extern SiftPlan *sift_plan_bind_bridge(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags, const SiftTidBridge *bridge);
 
 /*
  * Restricts the ranked search to the tuples the filter keeps, a superset of those that pass the
@@ -87,18 +83,6 @@ extern SiftPlan *sift_plan_bind_bridge(SiftIndexState *st, SiftQuery **queries, 
  * ignore it.
  */
 extern void sift_plan_set_filter(SiftPlan *plan, const SiftFilter *filter);
-
-/*
- * The same for the TIDs a structured scan kept (core/tidbridge.h), a finalized bridge that must outlive the ranker. Only its superblocks are units; a segment
- * superblock whose docmap pages the bridge has none of is not read, and the offsets of a block are cut to the bridge's before the documents are scored. The match
- * iterator also restricts matches to the bridge. A lossy page keeps every offset of the page: the caller's own verification stays the judge of a tuple.
- */
-extern void sift_plan_set_tidbridge(SiftPlan *plan, const SiftTidBridge *bridge);
-/* Tests of INCLUDE columns the ranker applies to the docs of a block; they must outlive the plan */
-extern void sift_plan_set_attrs(SiftPlan *plan, const SiftAttrTest *tests, int n);
-
-/* The documents the bound query is expected to match (the estimate of sift_eval_estimate_src, from the bound dictionaries) */
-extern double sift_plan_docs(const SiftPlan *plan);
 
 /* The version of the directory the plan read (sift_vis_begin) */
 extern uint32 sift_plan_dir_version(const SiftPlan *plan);
@@ -114,7 +98,6 @@ extern void *sift_plan_export(const SiftPlan *plan, Size *len);
 extern const SiftDirSnapshot *sift_shared_dir(const void *shared);
 extern void *sift_dir_export(const SiftDirSnapshot *dir, Size *len);
 extern void *sift_index_dir_export(Relation index, Size *len);
-extern SiftIndexState *sift_state_open_shared(Relation index, MemoryContext mcxt, const void *shared);
 extern SiftPlan *sift_plan_bind_shared(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags,
 									   const void *shared);
 
@@ -134,15 +117,9 @@ typedef struct SiftPlanStats
 	float4		theta;
 } SiftPlanStats;
 
-extern const SiftPlanStats *sift_plan_stats(const SiftPlan *plan);
-
-/* Does the text of one document match every query of the plan, and what does it score (a plan bound with SIFT_BIND_SCORE), by the text alone: the tuple of an EvalPlanQual recheck */
-extern bool sift_plan_eval_doc(SiftPlan *plan, text *doc, float4 *score);
-
 /* Phrase recheck of a heap-order candidate's text; needed when the plan has a phrase */
 extern bool sift_plan_recheck(SiftPlan *plan, text *doc);
 extern bool sift_plan_recheck_needed(const SiftPlan *plan);
-extern bool sift_plan_recheck_possible(const SiftPlan *plan);
 
 /*
  * Unordered matches in heap order, one page per call: offmask holds matched
@@ -175,7 +152,6 @@ typedef struct SiftMatchIter SiftMatchIter;
 typedef bool (*SiftNextRangeFn) (void *arg, uint32 *lo, uint32 *hi);
 
 extern SiftMatchIter *sift_iter_begin(SiftPlan *plan);
-extern void sift_iter_ranges(SiftMatchIter *it, SiftNextRangeFn next, void *arg);
 extern bool sift_iter_next(SiftMatchIter *it, SiftPageMatch *out);
 extern void sift_iter_end(SiftMatchIter *it);
 
@@ -200,55 +176,13 @@ typedef struct SiftRanker SiftRanker;
 extern PGDLLIMPORT int sift_test_rank_mode;
 extern PGDLLIMPORT bool sift_test_block_tf_check;
 
-/* What the ranker did instead of the default walk (sift._test_read_stats) */
-typedef struct SiftRankStats
-{
-	uint64		inverted_segs;	/* segments whose units are the superblocks of a bridge */
-	uint64		bridge_docmap_skips;	/* superblocks whose docmap was not read for want of a page of the bridge */
-	uint64		tail_settled;	/* searches of deferred wide leaves whose top terms decided every result */
-	uint64		tail_widened;	/* ... and those that went again on the terms that could change one */
-	uint64		tail_direct;	/* segments of a leaf that went again on those terms as they are */
-	uint64		tail_unioned;	/* ... and on the one union of them */
-	uint64		tail_trimmed;	/* ... of which left terms out */
-	uint64		zone_drops;
-	uint64		floor_searches;	/* first searches that started above the k-th score the scans of the other partitions raised */
-	uint64		bmw_window_skips;	/* 8-group windows skipped by window max_score_bound */
-	uint64		bmw_unit_skips;		/* units skipped by scoring-block bounds before root-child payload decode */
-	uint64		bmw_kid_skips;		/* OR-root children skipped before payload decode */
-} SiftRankStats;
 #endif
 
 extern SiftRanker *sift_rank_begin(SiftPlan *plan, int64 k, SiftVerifyFn verify, void *arg);
 extern bool sift_rank_next(SiftRanker *r, ItemPointer tid, float4 *score);
 /* The tuple at tid is dead to every snapshot, not only to the one of the statement: the ranker leaves its doc out of the next searches (bm25/deadkeys.h) */
 extern void sift_rank_dead_tid(SiftRanker *r, ItemPointer tid);
-extern float4 sift_rank_max_score(SiftRanker *r);	/* best verified score, runs the search */
 extern void sift_rank_end(SiftRanker *r);
-
-/*
- * The consumer is an incremental sort under a LIMIT of k rows (call before the first sift_rank_next; k > 0): the first search keeps, with the k
- * best hits, every hit that ties with the k-th one, and then the scan is at its end, as the sort needs no row after its group. A consumer
- * that drops a hit calls sift_rank_reopen: the ranker goes on as without ties, with the next search.
- */
-extern void sift_rank_ties(SiftRanker *r);
-extern bool sift_rank_tied(const SiftRanker *r);	/* still in that mode: no sift_rank_reopen left it */
-
-/*
- * The scan is one of the partitions under a MergeAppend under a LIMIT of k rows, each of which searches its k best: cell holds the k-th best
- * score of the searches done so far (-infinity: none). The first search starts above it and, once it holds k hits, raises it.
- */
-extern void sift_rank_group_floor(SiftRanker *r, float4 *cell);
-extern void sift_rank_reopen(SiftRanker *r);
-
-/* The k of the search after one of k hits that was not enough: it grows fast while the hits are few, slowly beyond */
-extern int64 sift_rank_next_k(int64 k);
-
-/*
- * The consumer drops hits of its own (quals checked on the rows it takes). It tells how many hits it has read, how many it kept and
- * how many rows it still wants; a search that falls short is followed by one that asks for the hits that many rows take at the rate
- * it kept (with a margin), not for 16 times as many.
- */
-extern void sift_rank_feedback(SiftRanker *r, int64 read, int64 kept, int64 want);
 
 /*
  * Makes the ranker one of the participants of a parallel search (call before
@@ -289,27 +223,14 @@ typedef struct SiftGroupCounts
 } SiftGroupCounts;
 
 /*
- * Heap fallback for grouped count: verifies visibility, residual quals and (when want_doc)
- * returns the indexed text in *doc; on success fills keys[0..nkeys-1] (0 when NULL) and *nullmask.
- */
-typedef bool (*SiftGroupVerifyFn) (void *arg, ItemPointer tid, bool want_doc, text **doc,
-								   int64 *keys, uint8 *nullmask);
-
-extern int64 sift_eval_count_grouped(SiftPlan *plan, SiftVis *vis, const int *gcols, int ngcols,
-									 SiftGroupVerifyFn verify, void *arg, SiftGroupCounts *gc);
-
-/*
  * The visible matches page by page in heap order, what sift_eval_count counts: fn gets the offsets
  * (bit off-1) that survive visibility and the phrase recheck of every page with any. Returns the
  * total.
  */
 typedef void (*SiftPageFn) (void *arg, BlockNumber blk, const uint64 *offmask);
-typedef bool (*SiftPageStepFn) (void *arg, BlockNumber blk, const uint64 *offmask);
 
 extern int64 sift_eval_pages(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg,
 							 SiftPageFn fn, void *fnarg);
-extern int64 sift_eval_pages_ranges(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg,
-									SiftPageStepFn fn, void *fnarg, SiftNextRangeFn next, void *next_arg);
 
 /*
  * Planner estimate from term statistics only: matching documents under
@@ -329,6 +250,5 @@ typedef struct SiftEstimate
 
 /* The postings a bound plan reads, as sift_eval_estimate_src's: for a caller that has bound it already */
 extern double sift_plan_est_postings(const SiftPlan *plan);
-extern void sift_eval_estimate_src(Relation index, const SiftQuerySrc *srcs, int nqueries, SiftEstimate *est);
 
 #endif							/* SIFT_BM25_EVAL_H */

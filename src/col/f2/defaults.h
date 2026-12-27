@@ -97,21 +97,10 @@ typedef struct SiftSchemaDefaults
 
 extern uint32 sift_crc32c(const void *data, Size len);
 
-extern SiftSchemaDefaults *sift_defaults_new(void);
 extern void sift_defaults_free(SiftSchemaDefaults *d);
-
-/* Attributes are added in ascending order, each once; a string value is copied */
-extern SiftDefaultsStatus sift_defaults_add(SiftSchemaDefaults *d, const SiftDefaultVal *v);
-extern SiftDefaultsStatus sift_defaults_add_dropped(SiftSchemaDefaults *d, int16 attnum);
-
-/* The section as bytes (palloc'd); sets d->stamp */
-extern SiftDefaultsStatus sift_defaults_encode(SiftSchemaDefaults *d, uint8 **out, uint64 *len);
 
 /* Checks every byte of the section and decodes it; *out is NULL unless OK */
 extern SiftDefaultsStatus sift_defaults_decode(const uint8 *buf, uint64 len, SiftSchemaDefaults **out);
-
-/* What the part holds against what the catalog says today (both as SiftSchemaDefaults): MISMATCH with the first attribute whose default differs or that the part dropped and the catalog did not. A default the catalog no longer has (a rewrite clears them) or an attribute the catalog dropped since is fine */
-extern SiftDefaultsStatus sift_defaults_check(const SiftSchemaDefaults *part, const SiftSchemaDefaults *catalog, int16 *bad_attnum);
 
 extern const char *sift_defaults_status_text(SiftDefaultsStatus st);
 

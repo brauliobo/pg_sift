@@ -98,9 +98,6 @@ typedef struct SiftAnalyzer SiftAnalyzer;
 typedef void (*SiftTextRead)(void *arg, int offset, uint8 *dst, int len);
 typedef void (*SiftTermEmit)(void *arg, const char *term, int len, uint32 pos, bool positioned);
 
-extern uint32 sift_analyze_source(SiftAnalyzer *a, int len, SiftTextRead read, void *source,
-								 uint8 *buf, int capacity, SiftTermEmit emit, void *arg);
-
 /* A distinct term of a document with its frequency */
 typedef struct SiftTermFreq
 {
@@ -137,9 +134,6 @@ extern int	sift_analyzer_field(const SiftAnalyzer *a, const char *name, int len)
 extern int	sift_analyzer_nfields(const SiftAnalyzer *a);
 extern const char *sift_analyzer_field_names(const SiftAnalyzer *a);
 
-/* Do the analyzers answer every query alike? The prefix terms only speed short prefixes up */
-extern bool sift_analyzer_config_agrees(const SiftAnalyzerConfig *a, const SiftAnalyzerConfig *b);
-
 /*
  * The term of the word (n bytes) in a field: the field byte and the word, or, when that exceeds a term, the field byte and the
  * word as a term of SIFT_TERM_HEAD - 1 bytes of its start, U+FFFF and its hash. Writes at most SIFT_MAX_TERM_BYTES to dst; returns them.
@@ -154,9 +148,7 @@ extern void sift_analyze_validate_fields(const char *names);
 extern void sift_analyzer_config_default(SiftAnalyzerConfig *cfg);
 extern void sift_analyzer_config_from_options(const SiftOptions *opts, SiftAnalyzerConfig *cfg);
 extern SiftTermFreq *sift_analyzer_spare_terms(SiftAnalyzer *a, size_t n);
-extern int	sift_analyzer_expand_prefixes(SiftAnalyzer *a, const SiftTermFreq *in, int nterms, SiftTermFreq **out);
 extern void sift_analyzer_config_from_index(Relation index, SiftAnalyzerConfig *cfg);
-extern void sift_analyzer_config_with_fields(const SiftOptions *opts, const char *fields, SiftAnalyzerConfig *cfg);
 
 /*
  * The dictionaries of a text search configuration for words (PostgreSQL parser token types asciiword, word, numword). sift_ts_stem
@@ -167,9 +159,6 @@ typedef struct SiftTsStem SiftTsStem;
 extern SiftTsStem *sift_ts_open(const char *config, MemoryContext mcxt);
 extern void sift_ts_begin(SiftTsStem *ts);
 extern int	sift_ts_stem(SiftTsStem *ts, char *w, int len);
-
-/* Reloption validator form of sift_analyze_stemmer */
-extern void sift_analyze_validate_stemmer(const char *name);
 
 /*
  * The analyzer owns reusable buffers allocated in mcxt. Results of the

@@ -14,11 +14,7 @@
 #include "core/maint/sched.h"
 #include "core/f2/col_delta_anchor.h"
 
-struct SiftManifestRead;
-struct SiftPartDesc;
-struct SiftPartSpec;
 struct SiftPartitionEntry;
-struct SiftXidHorizonCache;
 
 typedef struct SiftVacSealable
 {
@@ -26,21 +22,7 @@ typedef struct SiftVacSealable
 	BlockNumber header_blk;
 } SiftVacSealable;
 
-extern void sift_f2_vac_settle_or_seal_parts(Relation rel, const struct SiftPartitionEntry *cand,
-											 bool all, const uint64 *gens, int ngens, bool settle_dv,
-											 FullTransactionId dv_horizon, struct SiftXidHorizonCache *seal_hc,
-											 const SiftVacSealable *prechecked, int nprechecked);
-
 extern bool sift_f2_fold_due(Relation rel, SiftColDeltaAnchor anchor, uint64 bytes);
-extern uint64 sift_f2_vac_output_budget(void);
-
-extern bool sift_f2_vac_can_rewrite(uint64 output, int nparts);
-
-extern bool sift_f2_vac_compact_group(Relation rel, const struct SiftPartSpec *spec,
-									  const struct SiftPartitionEntry *e,
-									  const uint64 *gens, int ngens, SiftCompactAction action, bool keep_level, bool keep_dead, bool scoped,
-									  FullTransactionId horizon, struct SiftCompactCut cut,
-									  MemoryContext cx, struct SiftCompactResult *res, bool *progress);
 
 /*
  * What a run does. CLEANUP, the cleanup of a vacuum: the stage is written, the matured extents are given back, the slabs that are due become parts and the settled parts are sealed; the rewriting is
@@ -68,7 +50,6 @@ extern void sift_f2_maint_request_settle(Relation rel, uint64 part_id, const uin
 extern SiftCompactPolicy sift_f2_compact_policy(Relation rel);
 extern void sift_f2_queue_refresh(Relation index, Oid base, SiftRefreshPolicy policy);
 extern void sift_f2_queue_refresh_wake(Relation index, Oid base, SiftRefreshPolicy policy);
-extern bool sift_f2_maint_request_tier(Relation rel, SiftMaintKind kind, int tier, uint64 part_id, const uint8 *key_lo);
 extern bool sift_f2_maint_wake(Relation rel, SiftMaintKind kind, uint64 part_id, const uint8 *key_lo);
 
 /*
@@ -81,7 +62,6 @@ extern void sift_f2_maint_note_flushes(Relation rel, const struct SiftPartitionE
 /* Whether the directory of rel is crowded with parts of level 0 (sift_compact_l0_crowded) */
 extern bool sift_f2_l0_crowded(Relation rel);
 extern bool sift_f2_request_tail_if_due(Relation rel);
-extern bool sift_f2_maint_queue_rewrites(Relation rel, const struct SiftManifestRead *mr, bool backpressure);
 extern void sift_f2_rescan_rel(Relation rel);
 
 #endif							/* SIFT_COL_F2_VACUUM_RUN_H */

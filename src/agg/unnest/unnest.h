@@ -43,14 +43,4 @@ typedef struct SiftUnnestCursor
 	bool		emitted;		/* the parent has given a pair already */
 } SiftUnnestCursor;
 
-/*
- * The pairs, at most cap of them, resumed from the cursor: parent_idx[k] and elem_idx[k] (an index of the columns of the elements, SIFT_UNNEST_NONE for the NULL of a left join). The parents of poison
- * are not given: their bits are set in fallback (n_parents bits, the caller clears them). Returns how many pairs.
- */
-extern uint32 sift_unnest_expand(const SiftUnnestIn *in, SiftUnnestCursor *cur, uint32 *parent_idx, uint32 *elem_idx, uint32 cap, uint64 *fallback);
-extern bool sift_unnest_done(const SiftUnnestIn *in, const SiftUnnestCursor *cur);
-
-/* The bits of bits set in [lo, hi); NULL: all of them */
-extern uint32 sift_unnest_count_bits(const uint64 *bits, uint32 lo, uint32 hi);
-
 #endif							/* SIFT_AGG_UNNEST_UNNEST_H */

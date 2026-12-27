@@ -242,15 +242,11 @@ typedef enum SiftShredTarget
 	SIFT_SHRED_T_OBJECT
 } SiftShredTarget;
 
-extern void sift_shred_in_row(SiftShred *sh);
 extern void sift_shred_null(SiftShred *sh);
 extern void sift_shred_bool(SiftShred *sh, bool b);
 extern void sift_shred_string(SiftShred *sh, const char *s, int len);
 extern void sift_shred_number(SiftShred *sh, const char *text, int len);
 extern void sift_shred_finish(SiftShred *sh);
-
-/* The payload of the OVERFLOW slot (key: a column, or -(1 + group) for the list of a group) of this document: NULL when the driver kept none */
-extern const char *sift_shred_pay(const SiftShredDoc *doc, int32 key, uint32 slot, uint32 *len, uint8 *tag);
 
 /* parent[i] for the n elements of group g (n = doc->grp[g].n): the ordinal of the parent element each belongs to (sift_colk->expand_parents; parent has room for SIFT_COL_PAD bytes more) */
 extern void sift_shred_expand_parents(const SiftShredDoc *doc, int g, uint32 *parent);

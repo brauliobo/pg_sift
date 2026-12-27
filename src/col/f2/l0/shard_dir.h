@@ -56,8 +56,6 @@ StaticAssertDecl(sizeof(SiftL0SlabPageData) + sizeof(SiftL0ShardDirData) <= SIFT
 
 #define SIFT_L0_SL(pg)		((SiftL0SlabPageData *) ((char *) (pg) + SIFT_L0_PAGE_DATA_OFFSET))
 #define SIFT_L0_PD(pg)		((SiftPendDelPageData *) ((char *) (pg) + SIFT_L0_PAGE_DATA_OFFSET))
-#define SIFT_L0_DIR(pg)		((SiftL0ShardDirData *) ((char *) (pg) + SIFT_L0_PAGE_DATA_OFFSET + sizeof(SiftL0SlabPageData)))
-
 static inline uint32
 sift_l0_shard_of(int procno, uint32 nshards)
 {
@@ -111,14 +109,6 @@ typedef struct SiftL0HotTable
 
 extern void sift_l0_hot_init(SiftL0HotTable *t, int tranche);
 
-/* The entry of the partition, held, NULL when it has none (no lock is taken) */
-extern SiftL0ShardShm *sift_l0_hot_find(SiftL0HotTable *t, const RelFileLocator *loc, uint64 part_id);
-
-/* The entry of the partition, held, made when it has none; NULL when every entry of the probe is held by others */
-extern SiftL0ShardShm *sift_l0_hot_claim(SiftL0HotTable *t, const RelFileLocator *loc, uint64 part_id);
-
-extern void sift_l0_hot_unpin(SiftL0ShardShm *e);
-
 /* page and the payload callbacks run under the shared page lock. after_page runs after unlocking. */
 typedef struct SiftL0ScanVisitor
 {
@@ -137,14 +127,8 @@ typedef struct SiftL0ScanVisitor
 /* Whether the page is a directory, and a copy of it */
 extern bool sift_l0_page_is_dir(const char *pg);
 
-/* The partition is cold: no writer goes to the shards any more (one that is on its way finds its anchor stale) */
-extern void sift_l0_shm_unload(SiftL0ShardShm *shm);
-
 /* Reads the anchor (a directory or a cold single slab) and every chain it reaches; follow_draining adds the sealed directory a flush is still writing out */
 extern void sift_l0_scan(const SiftL0PageIO *io, BlockNumber anchor, const SiftL0ScanVisitor *v, bool follow_draining);
-
-/* Releases every page the scan of the anchor reaches */
-extern void sift_l0_dir_release(const SiftL0PageIO *io, BlockNumber anchor, bool follow_draining);
 
 typedef struct SiftL0Totals
 {
@@ -152,9 +136,6 @@ typedef struct SiftL0Totals
 	uint32		pages;
 	uint32		pd_pages;
 } SiftL0Totals;
-
-/* The pages and rows under the directory, and under those it drains when follow_draining: it reads only the tail of each shard, whose writers must be paused */
-extern SiftL0Totals sift_l0_dir_totals(const SiftL0PageIO *io, BlockNumber anchor, SiftL0ShardDirData dir, bool follow_draining);
 
 typedef void (*SiftL0AnchorFn) (void *ctx, BlockNumber new_anchor, SiftL0Totals totals);
 
@@ -169,11 +150,6 @@ typedef struct SiftL0Flush
 	FullTransactionId floor;
 	uint32 flush_now_pages;
 } SiftL0Flush;
-
-extern uint64 sift_l0_flush_epoch(SiftL0Flush *f);
-extern bool sift_l0_flush_pause(SiftL0Flush *f, BlockNumber dir, const uint64 *epoch);
-extern void sift_l0_flush_resume(SiftL0Flush *f, BlockNumber dir);
-extern void sift_l0_flush_retire(SiftL0Flush *f);
 
 #ifndef SIFT_HREF_STANDALONE
 
@@ -213,27 +189,10 @@ typedef enum SiftL0Route
 	SIFT_L0_REFUSED
 } SiftL0Route;
 
-/*
- * Places the references, or the batch records, through the group commit of the partition's directory, with no lock of the partition: *applied of them are placed on return. SIFT_L0_GC_APPLIED when all
- * are (a writer whose apply found no pages fills its spare pages under no lock and submits again), SIFT_L0_GC_STALE when a flush changed the directory (the caller goes on past *applied), SIFT_L0_NOT_HOT when the partition has none, and SIFT_L0_OTHER_KIND when the directory
- * takes the other kind (references vs batch records). SIFT_L0_HOT_MOVED means the staged range changed before submission.
- */
-extern bool sift_l0_hot_active(Relation rel, uint64 part_id);
-
 /* Whether the lock of the partition is held by another backend now (a probe that takes it and lets it go when it is free) */
-
-/* The lock of the partition and its entry e, while the manifest has it with the range [key_lo, key_hi) the writer routed rows by (key_hi NULL: unbounded); false, and no lock, once a split or a merge changed it */
-extern bool sift_l0_lock_range(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, SiftPartitionEntry *e);
-
-/* Whether the block is a directory */
-extern bool sift_l0_slab_is_dir(Relation rel, uint64 part_id, BlockNumber blk);
 
 /* Calls visit for every block a directory owns, its own, its slab and pending delete pages, and those of the directory it drains; ctx and the page as the scan has it share-locked */
 extern void sift_l0_dir_pages(Relation rel, uint64 part_id, BlockNumber anchor, void (*visit) (void *ctx, BlockNumber blk, const char *pg), void *ctx);
-
-#ifdef SIFT_TESTING
-extern uint32 sift_l0_hot_test_holders(Relation rel, uint64 part_id);
-#endif
 
 /* The flushes of the slabs of this backend, counted by a testing build only (l0/stats_test.c): a cond of SIFT_L0_NOTE_IF is not evaluated in a release build */
 typedef enum SiftL0Event

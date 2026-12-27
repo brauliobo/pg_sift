@@ -46,17 +46,11 @@ typedef enum SiftShapeVerdict
 	SSV_DATEBIN_ORIGIN			/* an infinite origin */
 } SiftShapeVerdict;
 
-/* ---- FILTER ---- */
-
 typedef struct SiftFilterReg SiftFilterReg;
 
 extern SiftFilterReg *sift_freg_create(MemoryContext cx);
 /* The number of the clause whose canonical bytes are given (the same bytes: the same number), -1 when it would be the 65th distinct clause */
 extern int	sift_freg_add(SiftFilterReg *r, const void *canon, uint32 len);
-extern int	sift_freg_count(const SiftFilterReg *r);
-extern void sift_freg_truncate(SiftFilterReg *r, int n);
-
-/* ---- Grace join ---- */
 
 typedef enum SiftShapeJoinType
 {
@@ -79,12 +73,6 @@ typedef struct SiftJoinShape
 	double		build_width;
 	uint64		hash_mem_bytes;
 } SiftJoinShape;
-
-/* The bytes a hash table of the build side takes: what the planner compares with half of the hash memory */
-extern uint64 sift_shape_build_bytes(double rows, double width);
-extern SiftShapeVerdict sift_shape_join(const SiftJoinShape *s, SiftJoinType *type);
-
-/* ---- ASOF ---- */
 
 typedef enum SiftAsofCmp
 {
@@ -111,10 +99,6 @@ typedef struct SiftAsofShape
 	bool		types_ok;		/* k and ts of dim and fact: the same type, one of int2, int4, int8, date, timestamp, timestamptz */
 } SiftAsofShape;
 
-extern SiftShapeVerdict sift_shape_asof(const SiftAsofShape *s, SiftAsofSpec *spec);
-
-/* ---- date_bin ---- */
-
 typedef struct SiftDateBinShape
 {
 	bool		stride_const;
@@ -125,10 +109,6 @@ typedef struct SiftDateBinShape
 	SiftInterval16 stride;
 	int64		origin;
 } SiftDateBinShape;
-
-extern SiftShapeVerdict sift_shape_datebin(const SiftDateBinShape *s, SiftDateBin *out);
-
-/* ---- windows ---- */
 
 typedef struct SiftWinShapeFunc
 {
@@ -146,8 +126,5 @@ typedef struct SiftWinShape
 	bool		window_mode;	/* a window, not DISTINCT ON */
 	bool		topk;			/* a run condition (WHERE rn <= K): the executor of agg/window.h stops the partition there */
 } SiftWinShape;
-
-/* SSV_OK: SiftWinx runs the window (a function has a FILTER or a numeric argument); SSV_WIN_NO_NEED: the executor of agg/window.h does */
-extern SiftShapeVerdict sift_shape_winx(const SiftWinShape *s);
 
 #endif							/* SIFT_AGG_PLAN_SHAPE_H */

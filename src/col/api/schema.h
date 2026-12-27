@@ -22,7 +22,6 @@ typedef struct SiftColSchema
 	uint32		hash;			/* of ids, kinds, stores, type OIDs, attnos, parents, paths (not flags) */
 } SiftColSchema;
 
-
 /* c is each child leaf of the group leaf g of schema s, k its place in the index */
 
 extern SiftColSchema *sift_rs_cschema_create(MemoryContext mcxt, const SiftColDef *defs, int n, SiftErrBuf *err);
@@ -42,8 +41,6 @@ sift_cschema_create(MemoryContext mcxt, const SiftColDef *defs, int n)
 	return s;
 }
 
-/* The SCHEMA section of a segment: magic 'COLS', ncols, hash, per leaf a fixed part and the path */
-extern int	sift_cschema_nconn(const SiftColSchema *s);
 extern int	sift_cschema_nscope(const SiftColSchema *s);
 extern void sift_cschema_serialize(const SiftColSchema *s, StringInfo out);
 /* NULL if the bytes are not a schema (the caller raises ERRCODE_INDEX_CORRUPTED) */

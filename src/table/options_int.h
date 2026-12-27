@@ -6,6 +6,5 @@
 typedef void (*SiftTblOptionVisit)(const char *name, const char *value, void *arg);
 
 extern void sift_tbl_read_rows(Oid relid, bool missing_index_ok, SiftTblOptionVisit visit, void *arg);
-extern Datum sift_tbl_option_names_array(const char *const *names, int n);
 
 #endif

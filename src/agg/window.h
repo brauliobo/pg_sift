@@ -196,10 +196,6 @@ typedef struct SiftWindowExec SiftWindowExec;
 /* max_bytes bounds the ring of held rows (work_mem / 4 by the caller) over what the window holds whatever its input (the column buffers and the first ring, which a LEAD sizes by its offset); a frame the ring cannot hold is an error */
 extern SiftWindowExec *sift_window_create(MemoryContext cxt, const SiftWindowSpec *spec, uint64 max_bytes, SiftWinNext next, SiftWinSkip skip, void *src,
 										  SiftWinEmit emit, void *emit_arg);
-/* Emits one row, pulling input as needed. False when no more rows are wanted or available. */
-extern bool sift_window_step(SiftWindowExec *w);
-/* Steps to the end of the input, or until offset + limit rows are out */
-extern void sift_window_free(SiftWindowExec *w);
 
 /* The zone of a granule of the order key within one partition: the order of the rows of the partition is ascending, the NULLs last */
 typedef struct SiftWinZone

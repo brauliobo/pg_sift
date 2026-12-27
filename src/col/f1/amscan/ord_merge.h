@@ -41,12 +41,6 @@ typedef struct SiftOrdBound
 	const int64 *in;
 } SiftOrdBound;
 
-/* The string of the entry the last sift_ordm_next gave, of a text key (collid not 0 at the open): the key is then a rank in its source, not comparable with another's */
-extern const char *sift_ordm_str(const SiftOrdMerge *g, uint32 *len);
-/* The sift_ordm_next just made dropped an entry that repeated the one it gave before */
-extern bool sift_ordm_repeated(const SiftOrdMerge *g);
-/* The source of the entry sift_ordm_next gave last, and the values of an integer leaf at the addresses of exact entries of the sources (sift_col_gorder_values) */
-extern int	sift_ordm_src(const SiftOrdMerge *g);
 /* An entry sift_ordm_skip took off the front that the heap has to confirm: the address, and its key when the block has it exactly (check) */
 typedef struct SiftOrdPend
 {
@@ -55,12 +49,5 @@ typedef struct SiftOrdPend
 	bool		check;
 	int			cur;			/* a text key: the source of the entry, whose string the key is the rank of (sift_ordm_pend_str) */
 } SiftOrdPend;
-/* The string of the pending entry of a text key, valid until the next call */
-extern const SiftOrdPend *sift_ordm_pending(const SiftOrdMerge *g, uint32 *n);
-extern void sift_ordm_pending_done(SiftOrdMerge *g);
-/* A source of the ends went through its last entry while the segment has more after it: the entries given so far are the order's, those it would give next are not known */
-extern bool sift_ordm_short(const SiftOrdMerge *g);
-/* The leaf the arrays are grouped by, whose pinned value the scan reads the entries of; -1 when they are not grouped */
-extern int	sift_ordm_group(const SiftOrdMerge *g);
 
 #endif

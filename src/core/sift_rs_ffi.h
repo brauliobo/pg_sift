@@ -289,28 +289,6 @@ int			sift_rs_freg_count(const SiftRsFilterReg *r);
 void		sift_rs_freg_truncate(SiftRsFilterReg *r, int n);
 const char *sift_rs_refuse_candidate_label(const char *arm);
 
-/* PG-version-independent Planner Bridge (`QueryIr` / `PlanDecision` / `CteTrialDriver`) */
-typedef struct SiftRsPbPlannerConfig
-{
-	bool		enable_agg;
-	bool		enable_scope;
-	bool		enable_star;
-	bool		enable_unnest;
-	bool		enable_hybrid;
-	bool		enable_fuse;
-	bool		enable_cte_rewrite;
-	bool		enable_adaptive_keys;
-	bool		force_agg;
-} SiftRsPbPlannerConfig;
-
-typedef struct SiftRsPlanDiagnostics
-{
-	uint32_t	card_estimates;
-	uint32_t	scope_checks;
-	uint32_t	cte_variants_tried;
-	uint32_t	paths_emitted;
-} SiftRsPlanDiagnostics;
-
 typedef struct SiftRsPlanActionSummary
 {
 	uint32_t	action_kind;

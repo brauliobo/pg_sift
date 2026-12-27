@@ -7,6 +7,7 @@
 #include "optimizer/pathnode.h"
 #include "storage/lock.h"
 #include "storage/proc.h"
+#include "utils/acl.h"
 #include "utils/timestamp.h"
 #include <stdarg.h>
 
@@ -45,7 +46,6 @@
 #include "core/extlock.h"
 #include "core/f1/store/int.h"
 #include "core/f2/inspect.h"
-#include "core/inspect.h"
 #include "core/maint/maint.h"
 #include "core/manifest_combiner.h"
 #include "core/owner_sql.h"

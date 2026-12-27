@@ -9,8 +9,6 @@
 
 #include "agg/ext.h"
 
-struct PlanState;
-struct SiftAggScanSrc;
 struct SiftStarDim;
 struct SiftStarProbe;
 
@@ -18,7 +16,5 @@ typedef struct SiftStarLazy SiftStarLazy;
 
 extern uint32 sift_star_lazy_probe(struct SiftStarDim *d, const struct SiftStarProbe *p, uint32 *match);
 extern void sift_star_lazy_close(SiftStarLazy *lz);
-extern bool sift_star_lazy_same(const SiftStarLazy *a, const SiftStarLazy *b);
-extern bool sift_star_lazy_same_pay(const SiftStarLazy *a, int pa, const SiftStarLazy *b, int pb);
 
 #endif							/* SIFT_AGG_STAR_LAZY_H */

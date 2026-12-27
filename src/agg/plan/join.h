@@ -15,15 +15,6 @@ struct AggPlan;
 
 /* The base relations of a join relation: its relids without the joins of the query */
 extern Relids sift_agg_plan_base_relids(PlannerInfo *root, RelOptInfo *rel);
-/* The path of a join: child_paths are the plans of the dimensions, whose cost and that of the join come on top of the scan's */
-extern void sift_agg_add_join_path(struct AggPlan *p, List *group_exprs, List *having, List *child_paths, Cost extra_startup, Cost extra_total, double pg_rows);
-extern double sift_agg_reported_groups(const struct AggPlan *p, List *group_exprs, double groups);
-extern double sift_agg_sets_groups(const struct AggPlan *p, List *group_exprs, double rows, bool use_card);
-
-/* The columns the planners of joins answer for plan.c: false when the expression is not one of theirs */
-extern bool sift_agg_star_column(struct AggPlan *p, const Expr *e, SiftAggCol *out);
-extern bool sift_agg_star_joined_col(struct AggPlan *p, Expr *e, bool key, SiftAggCol *out);
-extern Path *sift_agg_dim_project_pexprs(struct AggPlan *p, int d, RelOptInfo *dim_rel, Path *child);
 
 typedef struct SiftAggCompileSnap
 {
@@ -49,8 +40,6 @@ typedef struct SiftAggCompileSnap
 } SiftAggCompileSnap;
 
 extern SiftAggCompileSnap sift_agg_compile_snap(const struct AggPlan *p);
-extern void sift_agg_compile_restore(struct AggPlan *p, const SiftAggCompileSnap *s);
-extern int	sift_agg_group_key_resno(const PlannerInfo *root, int idx);
 /* the class equates expressions of the query: a sort key (GROUP BY, ORDER BY) is a class of its one expression, which joins nothing */
 extern bool sift_agg_ec_equates(const EquivalenceClass *ec);
 extern bool sift_agg_std_ec_ops(const EquivalenceClass *ec);
@@ -68,7 +57,5 @@ extern const OpExpr *sift_agg_join_key_op(const RestrictInfo *ri, bool *null_saf
 extern void sift_agg_join_key_prune_one(struct AggPlan *p, const Var *fvar, RelOptInfo *dim_rel, const Var *dvar);
 extern double sift_agg_join_charge_and_lift(const RelOptInfo *fact, RelOptInfo *output_rel, double guess, double skew, double input_rows, double *charge);
 extern void sift_agg_join_add_result(struct AggPlan *p, uint32 topk, GroupPathExtraData *extra, List *group_exprs, List *children, Cost startup, Cost total, double input_rows);
-extern void sift_agg_star_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs, double *charge, Relids cut);
-extern void sift_agg_star_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k, Relids cut);
 
 #endif							/* SIFT_AGG_PLAN_JOIN_H */

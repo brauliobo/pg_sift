@@ -19,9 +19,6 @@ typedef struct SiftScopeRowHits
 	uint32		cap;
 } SiftScopeRowHits;
 
-/* The same keys with their changed members, one entry for each key ascending */
-extern uint32 sift_spm_diff(const SiftScopePairMap *a, const SiftScopePairMap *b, SiftScopeDirty **dirty);
-
 /* The keys of old whose summary may hold one of the members, or whose pairs in pm now list one, each with the members that may touch it: the dirty set of a refresh */
 extern uint32 sift_scope_dirty_rows(const SiftScopeMeta *old, SiftScopePairMap *pm, const int64 *members, uint32 nm,
 								   const SiftScopeRowHit *held, uint32 nh, bool whole, SiftScopeDirty **out);

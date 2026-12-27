@@ -118,7 +118,7 @@ typedef struct SiftGpuWireJob
 
 typedef struct SiftGpuSlot
 {
-	pg_atomic_uint64 word;		/* generation << 32 | SiftGpuSlotState (agg/gpu/slot.h) */
+	pg_atomic_uint64 word;		/* generation << 32 | SiftGpuSlotState */
 	pg_atomic_uint32 cancelled;	/* the generation whose backend left: the worker drops the job and frees the slot */
 	uint32		owner_gen;		/* the generation owner_pid is of, written after it */
 	int32		owner_pid;
@@ -158,12 +158,8 @@ typedef struct SiftGpuShm
 /* The entry of the worker, as the postmaster finds it by name in the library */
 extern PGDLLEXPORT void sift_gpu_worker_main(Datum main_arg);
 
-/* ---- the side of a backend ---- */
-
 typedef struct SiftGpuConn SiftGpuConn;
 
-/* The device of the backend's own (gpu_local.c): opened for the session, NULL and why when there is none */
-extern SiftVk *sift_gpu_local_open(const char **why);
 /* resident[i] = 1 when the chunk of keys[i] is on the device now, once its cache is sized for jobs whose tables take `tables` bytes (SiftVkJob.tables) */
 typedef enum SiftGpuResPart
 {
@@ -171,7 +167,5 @@ typedef enum SiftGpuResPart
 	SIFT_GPU_PART_CAND,
 	SIFT_GPU_PART_RETRY
 } SiftGpuResPart;
-
-extern void sift_gpu_wire_layout(SiftGpuWireJob *wj, const SiftVkJob *job);
 
 #endif							/* SIFT_AGG_GPU_SHM_H */

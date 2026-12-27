@@ -256,8 +256,6 @@ typedef struct SiftAggExt
 	List	   *test_inits;		/* SubPlans (InitPlans) adopted from EXISTS sub-selects during planning, moved onto CustomScan.initPlan by sift_agg_plan_path */
 } SiftAggExt;
 
-extern SiftAggExt *sift_agg_ext_new(void);
-
 /* The rows of the scan go through the pipe (agg/pipe.h): to the dimensions of a star join, or to the values of a series */
 static inline bool
 sift_agg_ext_piped(const SiftAggExt *x)
@@ -308,8 +306,5 @@ sift_agg_xdim_key_is_col(const SiftAggXDim *xd, int k)
 {
 	return xd->kx[k] == 0;
 }
-/* The Ext of a spec as a list: [ints, where, elem_where, elem_names, heap_where, resid, kexpr]; NIL for none */
-/* The positions of the key and payload columns of every dimension in the output of its plan (custom_plans of the node), from the attributes the planner chose */
-extern void sift_agg_ext_resolve(SiftAggExt *x, const List *custom_plans);
 
 #endif							/* SIFT_AGG_EXT_H */

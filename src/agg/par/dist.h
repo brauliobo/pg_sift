@@ -12,11 +12,6 @@
 #include "agg/group/int.h"
 #include "agg/par/par.h"
 
-/* every COUNT(DISTINCT) of the spec is of one integer column of a plain GROUP BY: the shapes this path carries */
-extern bool sift_agg_par_dist_lean(const SiftAggSpec *spec);
-
-/* ---- a participant that scans ---- */
-
 typedef struct SiftAggParDistOut SiftAggParDistOut;
 
 /*
@@ -25,23 +20,9 @@ typedef struct SiftAggParDistOut SiftAggParDistOut;
  */
 /* share: the bytes the participant holds before it hands them over (sift_agg_par_share) */
 extern SiftAggParDistOut *sift_agg_par_dist_out_new(SiftAggGroup *g, uint64 share, SiftAggRecPut put, void *put_arg);
-/* The bytes of the retained sets including the next batch resize */
-extern uint64 sift_agg_par_dist_load(const SiftAggParDistOut *o);
 /* Everything it holds as records, which are then gone from it */
 extern void sift_agg_par_dist_export(SiftAggParDistOut *o, SiftAggRecPut put, void *arg);
 
-/* ---- the owner of a partition ---- */
-
 typedef struct SiftAggParDist SiftAggParDist;
-
-extern SiftAggParDist *sift_agg_par_dist_new(SiftAggGroup *g);
-/* Takes the record rec (AGGREC_DIST_INT) */
-extern void sift_agg_par_dist_add(SiftAggParDist *d, const uint8 *rec);
-/* The records taken so far are in the sets of the state (the group's finish takes the counts from there) */
-extern void sift_agg_par_dist_flush(SiftAggParDist *d);
-/* The distinct values of aggregate slot of the set of no keys, final */
-extern uint64 sift_agg_par_dist_count(SiftAggParDist *d, uint32 slot);
-/* The sets are empty for the records of the next partition */
-extern void sift_agg_par_dist_reset(SiftAggParDist *d);
 
 #endif							/* SIFT_AGG_PAR_DIST_H */

@@ -56,7 +56,6 @@
 #include "core/inspect.h"
 #include "core/maint/dir_maint.h"
 #include "core/maint/maint.h"
-#include "core/maint/sched.h"
 #include "core/maint/vacuum.h"
 #include "core/parbuild.h"
 #include "core/reads.h"

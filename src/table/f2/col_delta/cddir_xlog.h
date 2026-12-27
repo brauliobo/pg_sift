@@ -50,22 +50,7 @@ typedef struct SiftXlCddirNewHdr
 
 StaticAssertDecl(offsetof(SiftXlCddirNewHdr, prefix) == 16, "legacy directory WAL header must be 16 bytes");
 
-
-extern void sift_cddir_xlog_append(Relation rel, Buffer dbuf, Buffer tbuf, const SiftXlCddirAppend *rec,
-								   const SiftXlCddirNewHdr *newhdr, const SiftColDeltaDirEntry *ents,
-								   const SiftCdCoverage *cov, uint32 ncov);
-
 extern void sift_cddir_xlog_append_redo(XLogReaderState *r);
 extern void sift_cddir_xlog_append_desc(StringInfo buf, XLogReaderState *r);
-
-struct SiftPartitionEntry;
-struct SiftPlanSnapshot;
-struct SiftPartTailView;
-extern const char *sift_col_delta_safe_cddir_open(Relation rel, const struct SiftPartitionEntry *entry,
-												  SiftColDeltaAnchor *anchor_out, SiftColDeltaDirEntry **entries,
-												  BlockNumber **dir_blks, int *ndir, bool *has_out);
-extern const struct SiftPartTailView *sift_col_delta_view_tail(const struct SiftPlanSnapshot *view, const struct SiftPartitionEntry *entry);
-extern bool sift_col_delta_load_chain_view(Relation rel, const struct SiftPartitionEntry *entry, const struct SiftPartTailView *tv,
-										   const SiftColDeltaPageReader *reader, const SiftColDeltaPrune *prune, uint64 snap_manifest_ver, SiftColDeltaChain *chain, const char **why_out, bool *recycled_out);
 
 #endif							/* SIFT_TABLE_F2_COL_DELTA_CDDIR_XLOG_H */

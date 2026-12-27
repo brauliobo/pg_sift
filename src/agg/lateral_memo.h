@@ -39,24 +39,4 @@ typedef struct SiftAggLatKeyedPlan
 	Cost		run_cost;
 } SiftAggLatKeyedPlan;
 
-extern bool sift_agg_lat_levels_walker(Node *n, SiftAggLatLevels *r);
-extern SiftAggLatLevels sift_agg_lat_levels_of(Node *n);
-extern Node *sift_agg_lat_lift_columns(Node *n, SiftAggLatLift *l);
-
-extern bool sift_agg_lateral_memo_find_dim(PlannerInfo *root, const Query *dq, Oid ix_oid,
-										   const Bitmapset *attrs, bool unread, bool ranked,
-										   SiftAggLatSupersetFn build_sup, void *sup_arg,
-										   SiftAggLatDimPlan *out, bool *ok_out);
-extern void sift_agg_lateral_memo_put_dim(PlannerInfo *root, const Query *dq, Oid ix_oid,
-										  const Bitmapset *attrs, bool unread, bool ranked,
-										  bool ok, const SiftAggLatDimPlan *plan);
-extern bool sift_agg_lateral_memo_plan_keyed(PlannerInfo *root, Query *kq, const Query *keys,
-											 const Bitmapset *attrs, const char *aliasname,
-											 SiftAggLatSupersetFn build_sup, void *sup_arg,
-											 SiftAggLatKeyedPlan *out);
-
-#ifdef SIFT_TESTING
-extern void sift_agg_lateral_memo_note_dim_plan(void);
-#endif
-
 #endif							/* SIFT_AGG_LATERAL_MEMO_H */

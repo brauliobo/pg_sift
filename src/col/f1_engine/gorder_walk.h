@@ -14,7 +14,6 @@
 #include "utils/snapshot.h"
 
 #include "agg/engine.h"
-#include "col/f1_engine/gorder_cursor.h"
 
 /* The sort of a Top-N over the columns of an index */
 typedef struct SiftF1GWalkShape
@@ -45,11 +44,5 @@ typedef struct SiftF1GWinners
 	uint64		examined;		/* the entries of the order read */
 	uint64		fetched;		/* the heap rows read */
 } SiftF1GWinners;
-
-/* Estimated entries read when the plain or pinned group order can answer the Top-N at selectivity sel, else -1 */
-extern double sift_f1_gwalk_rows(const SiftF1GWalkShape *sh, Relation heap, Relation index, const List *indexqual, double sel);
-
-/* The winners of the order, as the snapshot sees them, in cx; false: the order cannot answer (a key or a condition it cannot read, a segment without the order, a walk past its budget) */
-extern bool sift_f1_gwalk(MemoryContext cx, const SiftF1GWalkShape *sh, Relation heap, Relation index, Snapshot snap, SiftF1GOrdKeep *keep, SiftF1GWinners *w);
 
 #endif							/* SIFT_COL_F1_ENGINE_GORDER_WALK_H */

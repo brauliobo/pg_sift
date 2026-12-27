@@ -18,6 +18,5 @@ extern void sift_agg_define_gucs(void);
 
 /* sift.agg_force: the price of a path of the aggregate scan against the normal plan's */
 extern void sift_agg_force_price(Path *p);
-extern Cost sift_agg_unforced(Cost c);
 
 #endif							/* SIFT_AGG_SETTINGS_H */

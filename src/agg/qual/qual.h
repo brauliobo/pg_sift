@@ -16,9 +16,6 @@
 /* COL_STRAT_NE or COL_STRAT_NOT_LIKE when opno is the negator of an equality or of LIKE of the opfamily, else 0 */
 extern int	sift_agg_qual_private_strategy(Oid opno, Oid opfamily);
 
-/* Whether the pattern of a LIKE is '%literal%' (no other wildcard, a literal of at least SIFT_LIKE_INFIX_MIN bytes) in an encoding where the leaf's bytes decide it */
-extern bool sift_agg_qual_like_exact(const Const *pattern);
-
 /*
  * The scan keys of the quals (clauses of the form index var op constant, over INDEX_VAR attributes of index) of the aggregate scan, as an index scan holds them, then those of the jsonb quals
  * (SiftAggSpec.jsonqual), in one array: the keys that read a parameter are in rtkeys, which point into it
@@ -33,20 +30,10 @@ extern void sift_agg_json_append_scankeys(List *jsonqual, Oid reloid, bool is_ta
 #define JQ_TYPE		2
 #define JQ_LENGTH	3
 
-struct SiftAggRel;
 struct SiftAggSpec;
 
 /* Fast AST check: whether n mentions any jsonb value or virtual/system Var attribute. */
 extern bool sift_agg_expr_has_jsonb(Node *n);
-
-/*
- * Match a 2-arm OR clause of the form ($n IS [NOT] NULL OR other) (in either arm order) on a PARAM_EXTERN with !argisrow.
- * Returns the non-guard arm (and stores the NullTest in *guard_out when non-NULL), or NULL.
- */
-extern Expr *sift_agg_qual_optional_param(const Expr *clause, NullTest **guard_out);
-
-/* Evaluate a NullTest over a Const or PARAM_EXTERN against params; returns true and writes *result when decidable. */
-extern bool sift_agg_qual_eval_null_test(const NullTest *guard, ParamListInfo params, bool *result);
 
 /*
  * Specialize bound optional-parameter OR clauses (e.g. ($1 IS NULL OR col = ANY($1))) in the leading non-raising prefix of spec->vqual (before vqual_prune_n):
@@ -60,8 +47,5 @@ extern bool sift_agg_qual_specialize_optional(struct SiftAggSpec *spec, Relation
  * so derived preagg costing can see the resulting index quals for generic plans.
  */
 extern bool sift_agg_qual_plan_optional(const struct SiftAggSpec *spec, Relation index, List **indexqual_out, List **vqual_out, int *prune_n_out);
-
-/* jsonb_array_length of a declared list compared with an int4 constant, as an element of jsonqual (agg/qual/jsonb_len.c); NIL: the clause is no such comparison */
-extern List *sift_agg_json_length_qual(const struct SiftAggRel *rel, const Expr *clause);
 
 #endif							/* SIFT_AGG_QUAL_QUAL_H */

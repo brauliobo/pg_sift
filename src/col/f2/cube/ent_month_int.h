@@ -7,7 +7,6 @@
 
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/wire.h"
-#include "core/hash.h"
 
 typedef struct EmKey
 {

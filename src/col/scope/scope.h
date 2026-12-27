@@ -48,7 +48,6 @@ typedef struct SiftScopeSpecs
 
 /* Parses the option text without the catalog; NULL with *err set to what is wrong */
 extern SiftScopeSpecs *sift_scope_parse(const char *text, const char **err);
-extern const char *sift_table_scope_option(Relation rel);
 /* The scopes an index declares, or a sift_table (its option scope as its store holds it): ERROR for text that does not parse, NULL when it declares none */
 extern const char *sift_scope_am_pairs(Relation index);
 extern SiftScopeSpecs *sift_scope_specs(Relation index);
@@ -112,16 +111,11 @@ typedef struct SiftScopeLeg
 	Oid			via_btree;
 	List	   *via_pred;
 } SiftScopeLeg;
-/* Are the pairs of the scope (of one path) a multiset: its recorded btree is not unique (or none is recorded), so a join counts a fact once for each row of a pair */
-extern bool sift_scope_pairs_multiset(Relation index, const SiftScopeSpec *s);
 /* The legs of scope ordinal scope of the index: 1 (the pairs relation) or 2 (the pairs relation and the joined path); returns their number */
 extern int	sift_scope_legs(Relation index, int scope, SiftScopeLeg legs[2]);
-/* The same, found in the catalogs (not kept) */
-extern int	sift_scope_legs_find(Relation index, int scope, SiftScopeLeg legs[2]);
 
 /* The cut of the units of the segments of a scope: cut[] (SIFT_COL_CUT_MAX leaves) gets its derived key and the time column of the index if it has one; returns their number */
 struct SiftColRel;
-extern int	sift_scope_cut(const struct SiftColRel *r, int scope, int *cut);
 
 /*
  * The journal of the scope relation (col/scope/journal.c, INTERFACE.md section 5): a sift_col index of the relation with track_changes = 'ctid' whose first column is the member key and
@@ -136,9 +130,6 @@ extern int	sift_scope_cut(const struct SiftColRel *r, int scope, int *cut);
 #define sift_scope_njournals(s) ((s)->joined != NULL ? SIFT_SCOPE_JOURNALS : 1)
 /* The journal index of the relation for the pairs defined by pair_btree: a plain index, or one whose predicate the predicate of pair_btree implies (every pair is in it); InvalidOid when it has none */
 extern List *sift_scope_index_predicate(Oid indexoid);
-extern Oid	sift_scope_journal_index(Relation rel, AttrNumber member, AttrNumber scope_key, Oid pair_btree);
-/* ... of relation hop of the declaration (0 the pairs relation, 1 the joined one, 2 the via one) with the columns (a, b) it names and the btree that defines its rows: the journaled column is a, and b for the via relation (its member) */
-extern Oid	sift_scope_hop_journal(Relation rel, int hop, AttrNumber a, AttrNumber b, Oid btree);
 extern bool sift_scope_has_journal(Relation index, int scope);
 /* Does the index declare a scope keyed by a date, timestamp or timestamptz column: only format major 2 holds it */
 extern bool sift_scope_stamp_key(Relation index);
@@ -176,19 +167,7 @@ extern void sift_scope_stale_end(SiftScopeStale *st);
  * The fill: the writer of a build, promotion or merge expands each batch of fact rows by the scope keys of their fk under one stamp of the scope relation (col/f1/scope/fill.c).
  * expand: for the nrows of the batch, the number of scope entries of each row (out_n[row]); the pairs are then taken in order by scope_fill_keys (n entries, row[i], key[i]).
  */
-struct SiftScopeFill;
-extern struct SiftScopeFill *sift_scope_fill_begin(Relation index, MemoryContext mcxt, uint64 rows);
-/* A fill that expands nothing and gives the scopes of the index the stamps it is told (the writers of a merge); sift_scope_stamp_older: the stamp of a merge of segments stamped a and b */
-extern SiftConnStamp sift_scope_stamp_older(SiftConnStamp a, SiftConnStamp b);
-/* The leaf of the fact index that holds the member key of the scope */
-extern int	sift_scope_fill_fk_leaf(const struct SiftScopeFill *f, int scope);
 /* The fill the writers of segments of the index are given: its stamps are those of the connections (conn, nconn of them: NULL and 0 for none, whose fill it also fills and ends) and then those of the scopes */
-struct SiftColFill;
-extern struct SiftColFill *sift_scope_fill_hook(struct SiftScopeFill *f, struct SiftColFill *conn, int nconn);
-/* The scope entries of the first nrows fk values (nulls: bit set = NULL): fills row[] (index of the fact row in the batch) and key[] with the pairs, returns their number; *cap is grown through repalloc */
-extern int64 sift_scope_fill_member(struct SiftScopeFill *f, int scope, Oid type, Datum d);
-extern const int64 *sift_scope_fill_members(struct SiftScopeFill *f, int scope, const struct SiftColBatch *b);
-extern uint32 sift_scope_fill_expand(struct SiftScopeFill *f, int scope, const int64 *fk, const uint64 *nulls, uint32 nrows, uint32 **row, int64 **key, uint32 *cap);
 
 /*
  * The floor of the stamps of the index (col/f1/scope/floor.c): the oldest journal positions its scope entries, and the rows that have none, are exact as of, kept in the metapage so that it does not
@@ -200,16 +179,11 @@ typedef struct SiftScopeStamps
 	int			nj[SIFT_SCOPE_MAX];
 	SiftConnStamp stamp[SIFT_SCOPE_MAX][SIFT_SCOPE_JOURNALS];
 } SiftScopeStamps;
-extern void sift_scope_fill_stamps(const struct SiftScopeFill *f, SiftScopeStamps *out);
 /* The floor of scope in the metapage of a directory read (lineage 0: not filled) */
 extern void sift_scope_floor_get(const struct SiftMetaPageData *meta, int scope, SiftConnStamp *out);
 extern bool sift_scope_am_stamps(Relation summary, SiftConnStamp *stamps, int max_stamps);
 extern bool sift_scope_f2_stamps(Relation user, int scope, SiftConnStamp *stamps, int max_stamps);
 /* In the switch of the directory of a refill that read the entity segments ents and wrote every scope segment under mine */
-struct SiftDirectoryData;
-extern void sift_scope_floor_raise(struct SiftMetaPageData *meta, const struct SiftDirectoryData *dir, const SiftScopeStamps *mine, const uint64 *ents, int nents);
-/* The end of a build: the oldest stamp of the segments it wrote (that of a fill now for none) */
-extern void sift_scope_floor_after_build(Relation index);
 
 /* A pair of the scope relation: the member key and the scope key */
 typedef struct SiftScopePair
@@ -217,8 +191,6 @@ typedef struct SiftScopePair
 	int64		member;
 	int64		key;
 } SiftScopePair;
-/* Sorts the pairs by (member, key) and keeps each once: the one place that turns the rows of a scope relation, which may hold a pair in several rows, into pairs; returns how many there are */
-extern uint64 sift_scope_pairs_distinct(SiftScopePair *p, uint64 n);
 
 /*
  * What a read of a scope key costs, in instructions of the backend (execution of a prepared statement, warm, median of 3, sum(amount) and count(*) by kind, the scope read forced; the fits are by relative least squares).
@@ -271,38 +243,6 @@ extern uint64 sift_scope_pairs_distinct(SiftScopePair *p, uint64 n);
  * keys, 1 to 5 lists; the 15 of 10 to 50 keys of an earlier table, 217 instructions an entry for 10 keys over the 67 of one, held) */
 #define SIFT_SCOPE_DEDUPE_INSTR		15
 
-/*
- * The counts the price of a read of a scope key takes. The executor (scope_open) has them from the read it made: the units and entries from the zones and set summaries as the scan prunes them, the changed members and the pairs the read
- * listed, the entity rows of the members to patch (the changed members that have a pair with a key), the delta and the members the relation lists. The planner can know at plan time: nkeys and once (its estimate of nkeys, or the real count
- * once the keys are evaluated), the units and entries as nkeys times those a key holds (the directory's), pairs as the reltuples of the relation of pairs, key_pairs as nkeys times the pairs of the average key and path_rows as the rows of the entity
- * segments the members of the keys may hold and path_units as the units of them; changed, patch_units, patch_scan_rows and delta_rows are 0 until the journal and the write buffers are read (the upper bound of delta_rows is the rows of the buffers in the directory times nkeys).
- * A zero count is the least the read costs: a struct of counts that names none of the last four prices the clean read, one that names no preagg reads every unit row by row.
- */
-typedef struct SiftScopeCounts
-{
-	uint32		nkeys;
-	bool		once;			/* a row counts once though its member has pairs with several keys: with several keys the read lists the pairs of the keys and its units cannot be answered from their pre-aggregates */
-	uint32		drops;			/* with once: the keys that have a drop list, 0 where the read has not been made: the least the units cost */
-	uint64		units;			/* the scope units of the keys */
-	uint64		entries;		/* the rows of the scope units of the keys */
-	double		group_frac;		/* the share of the units that key groups with the rollup of the rows answer, each group in the place of group_units of them (0: none) */
-	double		group_units;
-	double		preagg;			/* the share of the units their pre-aggregates answer (0..1, the planner's: 0 for a read of several keys counted once), the rest are read row by row */
-	bool		topn;			/* a top-N: the units are walked from the end of the sort key, the units the keys have are probed by their zones and walk_units of them are read */
-	uint64		walk_units;		/* ... the units whose zone reaches the n-th best row of the keys (a bound: the walk reads these at most) */
-	double		skip;			/* the share of the entries read that the statement's conditions leave out: the source tests them and nothing aggregates them (0: none, the least the filters save); a read with changed members goes through every entry row by row, and its entries cost what the units of a read of the keys do */
-	double		entry_instr;	/* the instructions the aggregation of an entry costs on top of reading it (the operators of the model a row has, which the join pays too: SiftAggScope.entry_instr) */
-	uint64		key_pairs;		/* with once and several keys: the pairs of the keys the read lists to dedupe them */
-	uint64		changed;		/* the members whose pairs changed since the stamp: their stored entries are left out of the units */
-	uint64		patch_units;	/* the units of the entity segments the rows of the changed members that have a pair now are read from */
-	uint64		patch_scan_rows;	/* the entity rows looked at to find them (no point directory of the member leaf tells where they are) */
-	uint64		delta_rows;		/* the copies of the rows of the buffers and of the members to patch the delta reads */
-	uint64		pairs;			/* the pairs of the relations whose journal index lists them (the leaves hold only pairs), which the entity path lists the members of the keys from and a read of several keys counted once reads whole to list those of its keys */
-	uint64		scan_pairs;		/* ... and the rows of those whose pairs only their btree lists (a partial btree over a plain journal index) */
-	uint64		path_rows;		/* the entity rows that may hold a member the relation lists for the keys */
-	uint64		path_units;		/* ... and the units of the entity segments they are in */
-} SiftScopeCounts;
-
 #define MAINT_WAL_BYTE		600.0
 #define MAINT_BLOCK_READ	20000.0
 #define SIFT_SCOPE_REFRESH_ROW_INSTR	1500
@@ -311,16 +251,12 @@ typedef struct SiftScopeCounts
 #define SIFT_SCOPE_CHANGED_SPREAD	1.8
 
 extern uint64 sift_scope_paid(Relation index, const struct SiftMetaPageData *meta, int ord);
-extern void sift_scope_paid_flush(Relation index);
-extern bool sift_scope_paid_pending(Oid index);
 /* The columns of the index the scope segments of key_name keep values of, of all its columns (EXPLAIN "Scope Columns") */
 extern void sift_scope_columns(Relation index, const char *key_name, int *kept, int *all);
 /* The groups (via values) the joined relation lists under snap for the keys (sorted, distinct), of a scope of two paths */
 extern int64 *sift_scope_groups(Relation heap, Relation index, int ord, SiftKeyMap *km, Snapshot snap, const int64 *keys, uint32 nkeys, uint32 *n);
 /* The member keys that have a pair with one of the keys under the snapshot (keys NULL: with any), ascending, each once */
 extern int64 *sift_scope_members(Relation heap, Relation index, const char *key_name, SiftKeyMap *km, Snapshot snap, const int64 *keys, int nkeys, uint32 *n);
-/* The pairs (member, key) with one of the keys under snap (keys NULL: with any), ascending by member then key, each once */
-extern SiftScopePair *sift_scope_key_pairs(Relation heap, Relation index, const char *key_name, SiftKeyMap *km, Snapshot snap, const int64 *keys, int nkeys, uint32 *n);
 /* The code of a value of a scope key column (an integer, or a text, varchar or uuid value as the code of km), the value of a code, and the scan key of a btree on the column for a value (col/scope/keys.c) */
 extern bool sift_scope_word_type(Oid typid);
 extern int64 sift_scope_key_code(Oid typid, SiftKeyMap *km, Datum d);
@@ -334,8 +270,6 @@ extern PGDLLIMPORT int sift_col_scope_refresh_pct;
 /* Refuses a scope of more than limit entries a row; estimated: the figures are those of a sample (scope_sample.c), before and added are the bytes of the index and of the scope segments, 0 before the build */
 extern void sift_scope_report(Relation index, const struct SiftColRel *r, int s, uint64 rows, uint64 entries, uint64 before, uint64 added);
 extern void sift_scope_refuse(const char *what, double limit, uint64 entries, uint64 rows, bool estimated, double before, double added);
-/* Before the build of an index with a scope: refuses a table whose sample is clearly above the limit */
-extern void sift_scope_precheck(Relation heap, Relation index);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_scope_sample_blocks;
 /* The journals of a scope opened with an ERROR raised before the fail_at-th open and closed again (sift._test_scope_journals_open) */

@@ -109,11 +109,8 @@ sift_cddir_upgrade(Page page)
 							  sift_cddir_widen(0, sift_cddir_page_entries(page), h->nentries) : PG_UINT32_MAX);
 }
 
-extern bool sift_cddir_entry_wanted(const SiftColDeltaDirEntry *e, const SiftColDeltaPrune *prune);
-
 /* The entry of a page of the chain the batch is for (blk) or that is on disk (the records read back) */
 extern SiftColDeltaDirEntry sift_cddir_entry_of_page(BlockNumber blk, const char *page);
-
 extern void sift_cddir_page_widen_last(Page page, const SiftColDeltaBatch *b);
 extern void sift_cddir_page_init(Page page, uint64 gen, uint32 part_id, BlockNumber next_dir_blk, uint32 pages_before);
 extern void sift_cddir_page_append_batch(Page page, const SiftColDeltaDirEntry *ents, int n, uint32 expect_prev_total, FullTransactionId min_xid, FullTransactionId max_xid);
@@ -125,9 +122,6 @@ extern const char *sift_cddir_read_selected(const SiftColDeltaDirEntry *ent, int
 											const SiftColDeltaPageReader *reader, SiftColDeltaChain *out);
 extern const char *sift_cddir_read_entries(const SiftColDeltaDirEntry *ent, int n, const SiftColDeltaPageReader *reader, const SiftColDeltaPrune *prune, SiftColDeltaChain *out);
 extern const char *sift_cddir_chain_read(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, const SiftColDeltaPrune *prune, SiftColDeltaChain *out);
-
-typedef void (*SiftColDeltaReversePage) (void *arg, const char *page, int depth);
-extern const char *sift_col_delta_walk_reverse(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, SiftColDeltaReversePage visit, void *arg);
 
 /* The blocks of the directory pages of the chain, newest first, down to the one that holds entry start (zero-based, oldest first) */
 
@@ -152,36 +146,6 @@ typedef struct SiftColDeltaDiskReader
 
 extern uint32 sift_col_delta_head_mask(SiftColDeltaDiskReader *d, const SiftPartTailView *tv);
 extern SiftColDeltaPageReader sift_col_delta_disk_reader(SiftColDeltaDiskReader *d);
-
-typedef struct SiftColDeltaDiskChain
-{
-	Relation	rel;
-	const SiftPartitionEntry *entry;
-	SiftColDeltaAnchor *capture;	/* the anchor is the caller's to publish */
-	BlockNumber tail_blk;		/* PartTail block if tail-backed and already initialized */
-	bool		tail_committed;	/* true when dir_add atomically updated PartTail via CDDIR_APPEND */
-	uint32		chain_mask;
-	uint64		gen_next;		/* generations reserved ahead for the pages of all the batches of a chain */
-	uint32		gen_left;
-	SiftNewPageLog new_pages;
-	BlockNumber *alloc_blks;
-	int			nalloc;
-	int			alloc_cap;
-	BlockNumber *replace_blks;	/* superseded directory pages released when the anchor commits */
-	int			nreplace;
-	int			replace_cap;
-	volatile bool committed;
-} SiftColDeltaDiskChain;
-
-/* The protocol's host for a chain on disk, under the partition lock; the pages are written with generic WAL and the anchor is the manifest's, or the caller's to publish (capture) */
-extern SiftColDeltaWriter sift_col_delta_disk_writer(SiftColDeltaDiskChain *d);
-extern void sift_col_delta_disk_abort(SiftColDeltaDiskChain *d);
-extern void sift_col_delta_disk_finish(SiftColDeltaDiskChain *d);
-extern void sift_col_delta_chain_out_seal(SiftColDeltaChainOut *o);
-extern SiftColDeltaDiskChain *sift_col_delta_chain_out_disk(SiftColDeltaChainOut *o);
-
-/* All the records of b appended in place to the newest page of the chain of anchor a, which they leave as it is (its flags, its pages); false, and nothing written, when they would change it */
-extern bool sift_col_delta_disk_append_in_place(SiftColDeltaDiskChain *d, const SiftColDeltaAnchor *a, SiftColDeltaBatch *b, FullTransactionId next);
 
 /* The directory pages on disk (generic WAL, the partition lock held) */
 

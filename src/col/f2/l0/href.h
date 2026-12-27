@@ -58,21 +58,4 @@ sift_l0_href_room(const char *pg)
 	return SIFT_L0_HEAPREF_CAP - sift_l0_href_rows(pg);
 }
 
-/*
- * The page as the host initialized it (type, partition and generation in the special space, pd_special == pd_upper), empty: a reverse chain page that follows prev, open.
- * chain_pages and chain_rows are what the chain holds with the page.
- */
-extern void sift_l0_href_format(char *pg, BlockNumber prev, uint16 chain_pages, uint32 chain_rows);
-
-/* Appends k <= sift_l0_href_room(pg) references past pd_lower: nothing else of the page changes but page_rows, chain_rows, max_xid, min_xid (first row) and pd_lower */
-extern void sift_l0_href_add(char *pg, const SiftL0HeapRef *refs, uint32 k);
-
-/* Seals the page: SIFT_L0_SLAB_SEALED, SIFT_L0_SLAB_NOCRC_OPEN cleared, the checksum made once over the 676 references */
-extern void sift_l0_href_seal(char *pg);
-
-/* Why the page is not a page of a heap-reference chain, NULL when it is: the open page by its structure (its checksum is 0), the sealed one by its checksum too */
-
-/* The full id of an inserter of a page written now */
-extern FullTransactionId sift_l0_href_fxid(TransactionId xid);
-
 #endif							/* SIFT_L0_HREF_H */

@@ -19,17 +19,4 @@
 
 StaticAssertDecl(SIFT_F2_ROW_2PC_LOCK_BLKNO > 0xFFFFF803U && SIFT_F2_ROW_2PC_LOCK_BLKNO < 0xFFFFFC00U, "the 2PC row lock block is between the F2 locks and the compaction locks");
 
-/* The tuple lock for the row of the packed address in the mode, taken for the transaction that prepares, and the page lock of the relation that says there is one */
-
-struct SiftTouched;
-
-/* The row stays held after the prepare: the lock manager gets the tuple lock that a restart finds again (its entry is marked SIFT_ROWLOCK_PREPARE_HELD once the prepare succeeded) */
-extern void sift_lock_2pc_prepare_row(const struct SiftTouched *t);
-
-/*
- * The prepare succeeded: the rows the transaction still holds are marked held by a prepared transaction (SIFT_ROWLOCK_PREPARE_HELD), whose end another backend makes, so that a full stripe
- * reclaims them once it ended. A prepare that fails before this point aborts in its backend, which settles its rows and leaves no mark.
- */
-extern void sift_lock_2pc_mark_prepared(void);
-
 #endif

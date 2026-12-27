@@ -58,20 +58,6 @@ typedef struct SiftPreaggContribChild
 	SiftPreaggKeyBound key_hi;
 } SiftPreaggContribChild;
 
-typedef struct SiftPreaggContribSecHdr
-{
-	uint32		magic;
-	uint16		version;
-	uint16		fanout;
-	uint32		level;
-	uint32		nchildren;
-	uint32		ncubes;
-	uint32		nmeasures;
-	uint32		stream_caps;
-	uint32		meas_caps[SIFT_PREAGG_MAX_MEAS];
-	SiftPreaggContribDesc self;
-} SiftPreaggContribSecHdr;
-
 struct SiftPreaggIndexSpec;
 
 typedef struct SiftContribTreeOut

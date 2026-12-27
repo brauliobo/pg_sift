@@ -61,9 +61,5 @@ typedef struct QuarShm
 extern QuarEntry sift_quar_local[QUAR_LOCAL];
 
 extern QuarShm *sift_quar_table(void);
-extern int	sift_quar_entries(void);
-extern void sift_quar_publish(QuarShm *q);
-extern bool sift_quar_is_sift_index(Relation rel);
-extern bool sift_quar_is_spilled(Relation index);
 
 #endif

@@ -23,18 +23,6 @@ typedef struct SiftHrefVis
 	bool		(*pend_deleted) (void *ctx, const SiftL0HeapRef *ref);
 } SiftHrefVis;
 
-/* The references sorted by (block, offset), one for each address (of two, the one with the earlier inserter): the count left */
-extern uint32 sift_href_sort_dedup(SiftL0HeapRef *refs, uint32 n);
-
-/* The distinct blocks of references sorted by address, ascending: the count (out has room for n) */
-extern uint32 sift_href_unique_blocks(const SiftL0HeapRef *refs, uint32 n, BlockNumber *out);
-
-/*
- * Drops, in place and in order, the references no heap read is worth: an inserter that aborted, one a snapshot does not see (drop_unseen: a reader; a flush keeps the
- * transactions still running), and an address a pending delete the reader sees names. The inserter's own transaction is never dropped here: its tuples are told by their command id.
- */
-extern uint32 sift_href_prefilter(SiftL0HeapRef *refs, uint32 n, const SiftHrefVis *vis, bool drop_unseen);
-
 /* What the heap tells of the tuple found for a reference: it is frozen; the command that made it (for the inserter's own transaction) */
 typedef struct SiftHrefTuple
 {
@@ -76,16 +64,6 @@ typedef struct SiftHrefIo
 } SiftHrefIo;
 
 extern void sift_href_io_init(SiftHrefIo *h, Relation rel, uint32 part_id);
-/* After SIFT_L0_GC_NO_PAGES, under no lock: the spare pages of h filled for any apply (the bare ones numbered), and the relation extended to them */
-extern void sift_href_io_spare_fill(SiftHrefIo *h);
-/* The spare and bare pages h did not use go back to the allocator */
-extern void sift_href_io_spare_release(SiftHrefIo *h);
-
-/*
- * The rows of the references: dropped as above, sorted by heap block, fetched through a read stream of the blocks, the columns of each tuple formed as the index's and added to rb
- * with the inserter and the command. snap NULL: a flush's resolution (every tuple a vacuum would keep). px: the pending deletes the snapshot sees (NULL: none). refs is consumed.
- */
-extern void sift_href_rows(Relation index, Snapshot snap, const SiftPendDelIndex *px, SiftL0HeapRef *refs, uint32 n, SiftRowBuf *rb, const bool *want_cols);
 
 #endif							/* !SIFT_HREF_STANDALONE */
 

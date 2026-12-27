@@ -21,10 +21,6 @@ extern SiftAggTopKRun *sift_agg_topk_run_new(MemoryContext cx, const SiftAggSpec
  * as tuples.
  */
 extern void sift_agg_topk_run_groups(SiftAggTopKRun *r, SiftAggGroup *g, ExprState *qual, ExprContext *ec, TupleTableSlot *slot);
-/* The sort a heap past work_mem moved to ends with its files; the rest goes with the memory context */
-extern void sift_agg_topk_run_end(SiftAggTopKRun *r);
-/* The candidates offered that are not among the best K: refused, or pushed out by a better one */
-extern uint64 sift_agg_topk_run_dropped(const SiftAggTopKRun *r);
 /* The next best tuple; false after the last */
 extern bool sift_agg_topk_run_next(SiftAggTopKRun *r, Datum *values, bool *isnull);
 

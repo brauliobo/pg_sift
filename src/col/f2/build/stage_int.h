@@ -146,14 +146,7 @@ extern StageSliceCursor *sift_f2_stage_cursor_open(MemoryContext merge_cx, const
 												   uint32 io_cap, const void *mem_base, BufFile *spill_file, bool owns_file,
 												   StringInfo comp_scratch);
 extern void sift_f2_stage_cursor_close(StageSliceCursor *cur);
-extern int	sift_f2_stage_cursor_cmp_tail(const StageSliceCursor *a, const StageSliceCursor *b, bool keys_cover_order);
-extern void sift_f2_stage_cursor_emit(StageSliceCursor *cur, SiftRowBuf *dst_rb, SiftF2StageDel *del_out, bool *has_del_out);
 extern bool sift_f2_stage_cursor_advance(StageSliceCursor *cur);
-
-extern SiftLoserTree *sift_loser_tree_create(MemoryContext cx, StageSliceCursor **cursors, int k, bool keys_cover_order,
-											  const SiftCompactCut *cut);
-extern StageSliceCursor *sift_loser_tree_winner(const SiftLoserTree *lt);
-extern void sift_loser_tree_advance(SiftLoserTree *lt, int *exhausted_idx);
 
 /* The two temp files the merges of a participant wider than their fan-in reduce into, pass after pass, and where each pass of a partition ends */
 typedef struct StageReduce

@@ -52,24 +52,12 @@ StaticAssertDecl(sizeof(SiftParCdViewHdr) == 16, "SiftParCdViewHdr must be 16 by
 struct SiftColDeltaDirEntry;
 struct SiftPartTailView;
 
-extern bool sift_cddir_page_is_v2(const char *page);
-extern const SiftCdCovHdr *sift_cddir_cov_page_hdr(const char *page);
-extern const SiftCdCoverage *sift_cddir_cov_page_items(const char *page);
 extern const char *sift_cddir_cov_page_check(const char *page);
 
 extern uint32 sift_cddir_cov_sort_merge(SiftCdCoverage *cov, uint32 n);
 extern uint32 sift_cddir_cov_extract_records(const uint8 *bytes, uint32 nbytes, uint16 page_ordinal,
 											 SiftCdCoverage *out, uint32 cap);
-extern uint32 sift_cddir_cov_extract_page(const char *page, uint16 page_ordinal,
-										  SiftCdCoverage *out, uint32 cap);
 
-extern void sift_cddir_cov_page_init(Page page, uint64 gen, uint32 part_id,
-									 BlockNumber next_dir_blk, uint32 pages_before);
-extern bool sift_cddir_cov_page_room(const char *page, int add_entries, uint32 add_cov);
-extern void sift_cddir_cov_page_append(Page page, const struct SiftColDeltaDirEntry *ents, int n,
-									   const SiftCdCoverage *cov, uint32 ncov,
-									   uint32 expect_prev_total,
-									   FullTransactionId min_xid, FullTransactionId max_xid);
 extern bool sift_cddir_cov_can_widen_last(const char *page, const SiftColDeltaBatch *b);
 extern void sift_cddir_cov_page_widen_last(Page page, const SiftColDeltaBatch *b);
 
@@ -83,7 +71,6 @@ extern int sift_cddir_cov_mark_pages(const SiftCdCoverage *cov, uint32 ncov,
 									 uint8 *page_wanted, int npages);
 
 extern uint32 sift_par_cdview_append(StringInfo shared, const struct SiftPartTailView *tv);
-extern void sift_par_cdview_attach(const void *base, uint32 off, struct SiftPartTailView *tv);
 
 extern SiftCdCoverage *sift_cddir_cov_batches_extract(Relation rel, const BlockNumber *blks,
 													  const SiftColDeltaBatch *parts, int n,

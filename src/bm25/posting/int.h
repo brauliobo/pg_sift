@@ -80,9 +80,6 @@ struct SiftPostingCursor
 	MemoryContext mcxt;
 };
 
-extern bool sift_posblk_open(SiftPosBlk *bk, const uint8 *b, uint32 len, uint32 k);
-extern bool sift_posblk_record(SiftPosBlk *bk, uint32 i, SiftPosBytes *out);
-
 /* The keys of a term, as deltas in a spool (bm25/posting/keys.c) */
 typedef struct SiftKeySpool
 {

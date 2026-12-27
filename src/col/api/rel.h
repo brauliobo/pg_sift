@@ -60,9 +60,6 @@ typedef struct SiftColRel
 extern bool sift_col_row_key_on(Relation index);
 extern bool sift_col_track_ctid(Relation index);
 extern bool sift_col_track_on(Relation index);
-extern Oid	sift_col_repack_origin(Relation rel);
-extern void sift_col_row_key_check(Relation index);
-extern void sift_col_row_key_prepare(Relation heap, Relation index);
 extern bool sift_col_row_key_notnull(Relation heap, AttrNumber att);
 extern Oid sift_col_primary_key(Relation heap, AttrNumber *pk);
 extern Oid sift_col_row_key_unique(Relation heap, AttrNumber att);
@@ -73,7 +70,6 @@ extern void sift_list_lookup_check_type(Oid heap, const char *col);
 /* The option track_changes (col/f1/track/track.c): why the table is one a statement trigger cannot hear, the triggers and the baseline, their removal, the reconcile after ALTER INDEX, and whether the log may be taken for complete */
 extern const char *sift_col_track_deaf(Relation heap);
 extern bool sift_col_track_awaits_update(void);
-extern void sift_col_track_init(void);
 extern void sift_col_track_dropping(Oid indexoid, Oid heapoid, bool concurrent);
 typedef struct SiftColTrackEntry
 {
@@ -93,14 +89,9 @@ extern SiftColTrackEntry *sift_col_track_entry(Oid trigger);
 extern Oid sift_col_track_trigger_index(Oid trigger);
 extern bool sift_col_track_index_live(Oid indexoid);
 extern void sift_col_track_orphan_fired(void);
-extern void sift_col_track_orphans_main(Datum main_arg);
 extern void sift_col_track_delete_trigger(Oid trigger);
-extern const char *sift_col_row_key_why(Relation heap, Relation index, AttrNumber *pk);
-extern bool sift_col_track_incomplete(Relation index);
 extern void sift_col_track_check(Relation heap, Relation index);
-extern void sift_col_track_install(Relation heap, Relation index, bool concurrent);
 extern void sift_col_drain_writers(Oid relid, LOCKMODE mode);
-extern void sift_col_ric_record(Oid copy, Oid am);
 extern Oid sift_col_ric_origin(Relation index);
 extern Oid sift_col_swap_origin(Relation heap, Relation index, bool triggered);
 extern void sift_col_track_reconcile(Relation index);
@@ -110,13 +101,9 @@ extern Datum sift_col_f1_track_old_rows(PG_FUNCTION_ARGS);
 extern void sift_col_track_made(Oid index);
 extern bool sift_col_track_made_before(Oid index, Snapshot snap);
 extern bool sift_col_track_rebaseline(Relation index, Relation heap);
-extern void sift_col_track_worker_main(Datum main_arg);
 /* An UPDATE wrote the version at newtid with these index values: the tombstones of the entries of the key that it replaces (col/f1/supersede.c); speculative_stmt: the statement has an ON CONFLICT clause */
 extern bool sift_col_updates_supersede(void);
-extern bool sift_col_writing(void);
-extern bool sift_col_ends_rows(Oid heapoid);
 extern CommandId sift_col_stmt_cid(void);
-extern bool sift_col_is_speculative(Relation heap, ItemPointer newtid);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT bool sift_test_no_supersede;
 extern PGDLLIMPORT bool sift_test_tombs_at_once;
@@ -153,16 +140,13 @@ extern void sift_col_option_error(const char *option, const char *value, const c
 extern const char *sift_col_final_name(Relation index);
 extern const char *sift_col_index_ref(Relation index);	/* quoted where it needs it, for a statement in a hint */
 extern void sift_col_caps(Relation index, SiftChoiceFn add, void *ctx);
-extern char *sift_col_key_cut_note(Relation index);
 /* The default of key_columns (col/f1/keycols/keycols.c): before a build, the columns chosen and written to the option (true: the build keeps the choice and says so); after it, those that hold a key list or bitmap in half of the units, and a NOTICE */
 #define SIFT_COL_AUTO_KEEP_PCT	50		/* a column that holds no key list or bitmap in this share of the units, or more, is not kept; the cube answers a column it holds in as many */
-extern bool sift_col_auto_keys(Relation heap, Relation index);
 extern bool sift_col_options_key_order_auto(Relation index);
 /* The column is the key of a foreign key of the table, or alone unique (not a partial index) */
 extern bool sift_attr_is_fk(Relation heap, AttrNumber attno);
 extern bool sift_attr_is_unique(Relation heap, AttrNumber attno);
 extern bool sift_col_key_order_auto_pending(Relation index);
-extern bool sift_col_paths_unresolved(Relation index);
 
 typedef struct SiftColSampleRow
 {
@@ -194,30 +178,15 @@ extern bool sift_col_options_key_cut_auto(Relation index);
 /* paths = 'auto' (col/f1/keycols/keycols.c, col/suggest.c): before a build, the paths read from a sample of the jsonb documents and written to the option as 'auto: spec' */
 #define SIFT_COL_AUTO_PATHS_SAMPLE	2000
 extern void sift_col_auto_paths(Relation heap, Relation index, const SiftColSample *sample);
-/* preagg = 'auto' or none (col/f1/keycols/keycols.c): before a build of an index with more plain columns than the cube holds, the columns ranked by data and written to the option as 'auto: a, b' */
-extern void sift_col_auto_cube(Relation heap, Relation index);
-/* rollup_columns = 'auto' (col/f1/keycols/keycols.c): the columns whose combinations fit the rollup of the rows of a unit, written to the option as 'auto: a, b' */
-extern void sift_col_auto_rows(Relation heap, Relation index);
-/* array_lengths = auto (col/f1/keycols/keycols.c): written as on for an index with an array column, before the build */
-extern void sift_col_auto_arrlen(Relation index);
-/* Before a build with order_array_columns unset or 'auto': the columns that get the global order array, written to the option */
-extern void sift_col_auto_gorder(Relation heap, Relation index, bool layout);
-extern const char *sift_col_group_reason(Relation heap, Relation index, const char *name);
-extern void sift_col_auto_point(Relation heap, Relation index);
 extern bool sift_col_list_has(const char *list, const char *name);	/* an option list of column names ('a, b' or 'auto: a, b') names the column */
 extern void sift_col_set_option(Relation index, const char *name, const char *value);
 extern void sift_col_set_options(Relation index, List *defs);
 extern bool sift_cschema_same_leaves(const SiftColSchema *old, const SiftColSchema *cur, TupleDesc desc);
-extern bool sift_col_rekey(Relation index, int attno, const char *from, const char *to);
 extern char *sift_col_suggest_spec(Relation heap, AttrNumber attno, const char *col, int count, int *ncols, int *ngroups, const SiftColSample *sample);
 extern const char *sift_col_options_paths_raw(Relation index);
-extern bool sift_col_paths_auto(const char *opt);
 extern bool sift_col_paths_redecide(Relation index);
-extern void sift_col_auto_keys_report(Relation index);
 /* The statistics of column hatt of the heap: distinct values, |correlation| with the order of the rows (1 without that statistic), width; false without statistics (col/f1/keycols/stats.c) */
 extern bool keycols_col_stats(Relation heap, AttrNumber hatt, double *ndistinct, double *corr, int32 *width);
-/* The first column of an index on a table shaped like a denormalised copy (a tenant or group key before the entity it was copied by): the key the build cuts and orders by, or NULL (col/f1/keycols/keycols.c) */
-extern const char *sift_col_scope_key(Relation heap, Relation index, bool build);
 #ifdef SIFT_TESTING
 extern int	sift_test_col_rollup_panic;
 extern int	sift_test_col_rollup_panic_armed;
@@ -239,9 +208,6 @@ typedef struct SiftKeyOrderItem
 	uint8		flags;
 } SiftKeyOrderItem;
 
-extern const char *sift_skip_index_syntax(const char *value);
-/* Whether attribute a (leaves of it, a shredded jsonb or not) is a text, varchar or uuid column a tuple scan can return */
-extern bool sift_col_returns_str(TupleDesc desc, int a, int nleaves, bool json);
 /* Raises ERRCODE_INVALID_PARAMETER_VALUE unless value is a compression option ("policy" or "policy; column=policy; ...") */
 extern void sift_col_validate_compression(const char *value);
 /* The storage class of a type the table AM holds as one leaf (false: not natively); the scale of a numeric(p, s) leaf that is one INT leaf, p <= 18 and 0 <= s <= 18 (false: it is not) */
@@ -398,7 +364,6 @@ extern PGDLLIMPORT bool sift_test_col_gkept_fail;	/* sift.test_col_gkept_fail: e
 extern bool sift_col_plan_begin(void);
 extern void sift_col_plan_end(bool started);
 extern MemoryContext sift_col_plan_memo(uint64 *plan);
-extern MemoryContext sift_col_plan_cache_memo(uint64 *epoch);
 
 static inline HTAB *
 sift_col_plan_memo_htab(HTAB **table, uint64 *epoch, MemoryContext cx, uint64 plan,

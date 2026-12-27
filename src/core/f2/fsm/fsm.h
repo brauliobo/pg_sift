@@ -229,22 +229,12 @@ extern void sift_fsm_release(Relation rel, const SiftExtent *ext, int n, FullTra
 
 /* The remaining ownership is updated before each committed batch gives up its buffers. */
 extern void sift_fsm_release_unpublished(Relation rel, SiftExtent *ext, int *n);
-extern void sift_fsm_release_unpublished_quiet(Relation rel, SiftExtent *ext, int *n);
 extern void sift_fsm_release_unpublished_blocks(Relation rel, const BlockNumber *blocks, int *n);
 extern void sift_fsm_release_unpublished_blocks_quiet(Relation rel, const BlockNumber *blocks, int *n);
 
 /* Error-safe quiet release for unwind paths: catches any secondary error, flushes it, and notes orphans so the caller's original error is never masked */
 extern void sift_fsm_release_blocks_quiet(Relation rel, const BlockNumber *blks, int n);
 
-/*
- * The same inside the record of a manifest commit (P2): sift_fsm_prepare_release makes room at the head of the queue for n <= SIFT_FSM_QUEUE_CAP extents (its own record, under block 0 of its own:
- * it may grow the metadata slabs, extend the relation and reclaim) before the commit takes block 0; under it, sift_fsm_release_room tells whether the room is still there (no other release took it
- * meanwhile) and sift_fsm_release_in adds the extents to x, where the commit registered block 0 (the root and the tail page, no other).
- */
-extern bool sift_fsm_prepare_struct_release(Relation rel, int n);
-
-/* Moves the extents whose safexid has passed the horizon to the free lists, coalesced and cut into classes again; returns the blocks that became free */
-extern void sift_fsm_reclaim_maintenance(Relation rel);
 extern uint64 sift_fsm_reclaim(Relation rel);
 
 /*
@@ -360,7 +350,6 @@ extern SiftTailCoarse sift_fsm_tail_coarse(Relation rel, BlockNumber hw, BlockNu
 extern bool sift_fsm_tail_coarse_eligible(const SiftTailCoarse *coarse, BlockNumber hw, bool relocated);
 extern uint64 sift_fsm_tail_pending_meta_blocks(Relation rel, BlockNumber end);
 extern uint64 sift_fsm_suffix_blocks(Relation rel, BlockNumber nblocks, uint64 *matured);
-extern SiftTailShrinkResult sift_fsm_tail_shrink(Relation rel, bool relocated);
 /* A scan or cursor of this backend has the relation open besides its caller: the AccessExclusiveLock of an exclusive cut, which never conflicts with the backend's own locks, keeps no reader of an older manifest out then */
 extern bool sift_fsm_scanned_here(Relation rel);
 

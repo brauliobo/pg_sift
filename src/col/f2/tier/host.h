@@ -81,21 +81,4 @@ extern int64 sift_tier_cutoff(const SiftF2Store *store, int slot, TimestampTz no
  */
 extern void sift_tier_check_remote(Relation rel);
 
-/* The descriptor of the part of generation gen in parts, or NULL */
-
-/*
- * What a change to the parts of a partition does as compaction does: it holds the compaction lock of the partition while it works (false: a compaction of the partition runs, try the next
- * one), and the partition lock from the read of the parts it changes to the end of its commit, so that no delete or flush lands in between.
- */
-extern bool sift_tier_lock_compaction(Relation rel, uint64 part_id);
-extern void sift_tier_unlock_compaction(Relation rel, uint64 part_id);
-extern void sift_tier_lock_part(Relation rel, uint64 part_id);
-extern void sift_tier_unlock_part(Relation rel, uint64 part_id);
-
-/*
- * The extents a commit releases for the parts of the generations gens (found in parts): the blocks of each part that is not in object storage and, with dropped, the extents of its deletion vector
- * and the packed pages no part that stays is a slot of. A part that moves to object storage releases its blocks only. Returns the count; *out is palloc'd.
- */
-extern int	sift_tier_release_extents(Relation rel, uint64 part_id, const SiftPartDesc *parts, int nparts, const uint64 *gens, int ngens, bool dropped, SiftExtent **out);
-
 #endif							/* SIFT_F2_TIER_HOST_H */

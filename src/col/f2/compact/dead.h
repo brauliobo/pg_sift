@@ -24,8 +24,6 @@ typedef struct SiftCompactDead
 	bool unsettled;
 } SiftCompactDead;
 
-extern SiftCompactDead sift_compact_bits_of(Relation rel, const SiftPartDesc *d, uint32 ngranules, const uint16 *grows, SiftXidHorizonCache *hc);
-
 /* One input of a compaction (inputs.c) */
 typedef struct SiftCompactIn
 {
@@ -41,10 +39,5 @@ typedef struct SiftCompactIn
 	const SiftColRemap *remap;
 	bool		share;			/* a share of a parallel compaction: the leader releases the blocks of the part */
 } SiftCompactIn;
-
-/* The parts of the generations gens (or ngens descriptors read from source) as inputs of a compaction of the partition */
-extern SiftCompactIn *sift_compact_read_inputs(Relation rel, uint64 part_id, const SiftPartDesc *parts, int nparts, const uint64 *gens, int ngens, SiftXidHorizonCache *hc,
-											   SiftSpool *source);
-extern bool sift_compact_any_packed_slot(const SiftCompactIn *in, int ngens);
 
 #endif

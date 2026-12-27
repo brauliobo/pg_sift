@@ -29,8 +29,6 @@ typedef struct SiftVexprPat
 	text	   *pat_text;		/* original PG text pattern (regex or LIKE fallback) */
 } SiftVexprPat;
 
-/* Runtime helpers (ext_exec.c) */
-extern Datum vx_ext_numeric_from_i128(SiftI128 v, int scale);
 extern void vx_ext_num_arith(MemoryContext bcx, SiftVec *d, uint64 *buf, const SiftVec *a, const SiftVec *b, SiftVecOpCode code, const uint64 *chk, uint16 n, Fail *f);
 extern void vx_ext_cast_to_datum(MemoryContext bcx, SiftVec *d, const SiftVec *a, SiftVecType from, int scale_from, const uint64 *chk, uint16 n);
 extern void vx_ext_cmp_str(const SiftVec *a, const SiftVec *b, const SiftStrView *bc, bool bk, SiftCmpOp cmp, Oid collid, const uint64 *act, uint16 n, uint64 *true_out);

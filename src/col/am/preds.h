@@ -47,9 +47,6 @@ extern int	sift_col_shape_op(const SiftColDef *def, StrategyNumber s);
 /* The constant of a key as a predicate value of the leaf (an integer, date, timestamp, boolean, float, text, char(n) or uuid) */
 extern void key_value(Oid argtype, int32 typmod, Datum d, SiftColValue *v);
 
-/* `column = constant` (an OpExpr whose second argument is a Const) as the predicate p of the leaf, its value in v; false when the leaf cannot decide it (a nondeterministic collation) */
-extern bool sift_col_eq_pred(int leaf, const OpExpr *eq, SiftColPred *p, SiftColValue *v);
-
 extern bool xtime_pair(Oid coltype, Oid argtype);
 
 /* Both are integer types, whose stored values are int64 whatever the width: a comparison across them is exact */
@@ -63,8 +60,6 @@ extern int	xtime_bound(Oid coltype, Oid argtype, Datum d, int *strat, int64 *v);
 
 /* A pattern with no literal prefix but a literal run of this many bytes is a substring test of the leaf when ColKeys.infix */
 #define SIFT_LIKE_INFIX_MIN	3
-/* The longest run of literal bytes between the wildcards of a LIKE pattern, into best: the string every match holds; 0 for a pattern that ends in a backslash */
-extern int	sift_like_longest_run(const char *pat, int len, char *best);
 /* The literal prefix of a LIKE pattern into buf: its bytes up to its first % or _ (a backslash escapes), how many, and in *rest where the first wildcard is (len: none); -1 for a pattern that ends in a
  * backslash and for any pattern in an encoding where a wildcard byte can be part of a character */
 

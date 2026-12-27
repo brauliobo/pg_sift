@@ -56,16 +56,6 @@ typedef struct SiftJoinParDsm
 	/* followed by MAXALIGN'd payload bytes of serialized build records */
 } SiftJoinParDsm;
 
-extern Size sift_jpar_dsm_estimate(uint64 est_build_bytes, int nworkers);
-extern void sift_jpar_dsm_init(void *coordinate, uint64 est_build_bytes, int nworkers);
-extern uint64 sift_jpar_worker_work_mem(const SiftJoinParDsm *dsm);
-extern bool sift_jpar_buf_append(SiftJoinParDsm *dsm, const void *key, uint32 klen, bool key_null,
-								 const void *payload, uint32 plen);
 typedef void (*SiftJparBuildFn) (void *arg, bool to_dsm, bool *dsm_ok);
-extern void sift_jpar_run_build(SiftJoinParDsm *dsm, SiftGraceJoin *gj, MemoryContext cx,
-								SiftJparBuildFn build_fn, void *arg, bool *is_builder);
-extern void sift_jpar_record_stats(SiftJoinParDsm *dsm, const SiftGraceStats *st, bool is_builder);
-extern SiftJoinParDsm *sift_jpar_worker_attach(void *coordinate);
-extern void sift_jpar_finish_stats(const SiftJoinParDsm *dsm, SiftGraceStats *out);
 
 #endif							/* SIFT_AGG_JOIN_PAR_H */

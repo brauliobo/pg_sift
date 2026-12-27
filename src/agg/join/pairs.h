@@ -78,18 +78,6 @@ sift_agg_join_merge_sorts_outer(const MergePath *m)
 {
 	return m->outersortkeys != NIL && sift_merge_outer_presorted(m) == 0;
 }
-/* Fact reads for a star with raising quals, including relations that must be physically empty to skip fact. */
-extern SiftAggEmptyReads sift_agg_join_fact_empty_reads(PlannerInfo *root, RelOptInfo *out, Relids cut, const RelOptInfo *fact,
-														const struct SiftAggJoinShape *sh, Relids *none_rels, bool *cut_equi_only);
-/* A condition of a relation of rels, or what its sub-select, VALUES, function or CTE computes, may raise: the node reads a dimension before the first fact row, where PostgreSQL may never read it */
-extern bool sift_agg_join_dim_quals_raise(PlannerInfo *root, Relids rels);
-extern bool sift_agg_join_eclasses_raise(PlannerInfo *root, Relids rels);
-extern Node *sift_agg_join_fact_probe_quals(const PlannerInfo *root, const SiftAggJoinShape *sh);
-extern bool sift_agg_join_dim_raises(PlannerInfo *root, const SiftAggJoinDim *d, Node *pquals);
-extern bool sift_agg_join_rel_raises(PlannerInfo *root, const RelOptInfo *rel, Relids rels);
-extern bool sift_agg_join_path_always_read_first(PlannerInfo *root, Path *p, Relids dim_rels, bool need_block);
-/* Every PG path of out executes the single base relation dim_rels strictly first and in full before any other relation */
-extern bool sift_agg_join_dim_always_read(PlannerInfo *root, RelOptInfo *out, Relids dim_rels);
 typedef struct SiftAggGuardDim
 {
 	Relids		rels;

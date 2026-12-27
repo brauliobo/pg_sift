@@ -163,16 +163,11 @@ extern AttrNumber sift_f2_journal_consumer_key(Oid journal_oid, Relation heap);
 /* The writes of the transaction: old is a version of a row of the table that a statement ended, att the column of the table that is the key of the index (sift_f2_journal_key); a row was inserted. Held until sift_f2_journal_flush */
 extern Oid sift_f2_journal_key(Relation heap, Relation index, AttrNumber *key);
 extern void sift_f2_journal_added(Relation index, Relation heap, const Datum *values, const bool *isnull, ItemPointer heap_tid);
-/* Writes what the transaction holds (at its commit and before it reads a journal) */
-extern void sift_f2_journal_flush(void);
 extern SiftConnWhy sift_f2_journal_take(Relation heap, Relation index, Snapshot snap, bool latest, SiftConnStamp *stamp);
 extern uint32 sift_f2_journal_capture_maps(Relation heap, Oid index, HeapTuple old, HeapTuple replacement, uint64 attrs,
 										   uint64 *spec64_out, bool *complete_out);
 extern SiftConnWhy sift_f2_journal_dirty(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint64 attrs,
 										 uint32 spec_sig, uint64 spec64, SiftJournalDirty *out);
-
-/* VACUUM and maintenance: drops the records of aborted transactions and those older than SIFT_KJ_AGE_MAX, raising the trim first */
-extern bool sift_f2_journal_trim(Relation index);
 
 /* sift.check: the header and every record page are what they should be */
 extern void sift_f2_journal_check(Relation index);

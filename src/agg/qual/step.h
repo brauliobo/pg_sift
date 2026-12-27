@@ -27,9 +27,6 @@ typedef struct SiftAggStep
  */
 extern int64 sift_agg_calendar_step(const Node *e, Index relid, const Var **col, bool *local);
 
-/* The step of e as sift_agg_calendar_step finds it, the zone opened in cx when it is on the session's clock; false when e has none */
-extern bool sift_agg_step_open(MemoryContext cx, const Node *e, Index relid, SiftAggStep *out, const Var **col);
-
 /*
  * The runs of the active rows of bs over the timestamps v: heads the first row of each (the rows of bs in heads->mask), head_of[r] the head of row r's run. A run is the rows in a row of one
  * step and, on the session's clock, of one offset; a NULL or an infinite timestamp is a run of its own.
@@ -38,9 +35,6 @@ extern void sift_agg_step_runs(const SiftAggStep *st, const SiftVec *v, const Si
 
 /* The zone PostgreSQL reads the name as (DecodeTimezoneName): a fixed-offset abbreviation (CET is +01:00 all year), the zone of a dynamic one, else the zone of that name; NULL: none */
 extern pg_tz *sift_agg_resolve_tz(const char *name);
-
-/* e is a constant zone name that PostgreSQL reads now as a zone of offset 0 at every instant: an abbreviation (from PostgreSQL 18 the session zone's first) of offset 0, else a zone of UTC */
-extern bool sift_agg_utc_zone(const Node *e);
 
 /* EXPLAIN: " (per day)", " (per hour)" .. " (per 900 seconds)" for a step */
 extern const char *sift_agg_step_text(int64 us);

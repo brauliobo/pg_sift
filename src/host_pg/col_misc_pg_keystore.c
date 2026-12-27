@@ -11,7 +11,6 @@
 #include "catalog/pg_operator_d.h"
 #include "catalog/storage.h"
 #include "col/am/conn_route.h"
-#include "col/am/preds.h"
 #include "col/keystore/keystore.h"
 #include "col/scope/journal_fill.h"
 #include "commands/comment.h"

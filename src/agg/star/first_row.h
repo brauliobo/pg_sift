@@ -20,7 +20,4 @@ typedef struct SiftAggFirstRow
 	ExprState  *qual;
 } SiftAggFirstRow;
 
-/* A pass a dimension of no row empties: SSO_SCAN where PostgreSQL reads every fact row, else SSO_EMPTY once the rows it reads (none, or up to the first its quals keep) are tested */
-extern SiftStarOpen sift_agg_first_row_open(const SiftAggExt *x, SiftAggFirstRow *f);
-
 #endif							/* SIFT_AGG_STAR_FIRST_ROW_H */

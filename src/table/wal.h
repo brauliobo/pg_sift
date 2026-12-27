@@ -33,12 +33,6 @@ extern bool sift_vm_rmgr_active(void);
 extern Datum sift_tbl_rmgr_registered(PG_FUNCTION_ARGS);
 /* True when changes to rel must be logged for decoding; 0A000 when they must but pg_sift is not preloaded */
 extern bool sift_tbl_check_publication(Relation rel);
-/* Is the table named by a publication (wal_level = logical): what pgoutput sends; a slot of another plugin decodes the table without one */
-extern bool sift_tbl_published(Relation rel);
-/* Are the changes of the table decoded: sift_tbl_check_publication without the error for a missing resource manager */
-extern bool sift_tbl_decoded(Relation rel);
-/* newrow: the row after the change (NULL for DELETE); old: the row before it (NULL for INSERT), reduced to its replica identity */
-extern void sift_tbl_log_change(Relation rel, SiftTblOp op, MinimalTuple newrow, HeapTuple old);
 extern void sift_tbl_log_key(Relation rel, SiftTblOp op, MinimalTuple newrow, HeapTuple key);
 /* The same for the slot of the old row, without forming a tuple of all its columns first (a wide value the identity does not name is never copied); always a new tuple, or NULL */
 extern HeapTuple sift_tbl_slot_old_key(Relation rel, TupleTableSlot *old);

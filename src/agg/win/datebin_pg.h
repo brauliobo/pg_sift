@@ -17,7 +17,5 @@ sift_agg_datebin(const SiftAggBin *bin)
 
 /* The ERROR (message and SQLSTATE) of timestamp_bin for the status; returns for SDB_OK */
 extern void sift_datebin_raise(SiftDateBinStatus s);
-/* The numeric of the average (numeric_in of its text: the display scale is the scale of the value); not ok: the caller runs numeric_div itself */
-extern Datum sift_numavg_datum(const SiftNumAvg *a);
 
 #endif							/* SIFT_AGG_WIN_DATEBIN_PG_H */

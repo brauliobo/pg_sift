@@ -457,15 +457,8 @@ typedef struct SiftExcReader
 	bool		open;
 } SiftExcReader;
 
-extern void sift_exc_reader_open(const SiftGranuleView *v, int col, SiftExcReader *er);
-/* The SIFT_COLTAG_* of the row: 0 for a row that is no exception */
-extern uint8 sift_exc_reader_tag(SiftExcReader *er, uint32 row);
-extern void sift_exc_reader_close(SiftExcReader *er);
-
 /* The payload of the exception of value i of a column (*len bytes, valid as long as the view); NULL when the value is no exception or kept none */
 extern const char *sift_granule_exc_payload(const SiftGranuleView *v, int col, int i, uint32 *len);
-/* The same for values of the column in ascending order: the chunk is decompressed once, into er (zeroed before the first value, closed with sift_exc_reader_close after the last) */
-extern const char *sift_granule_exc_payload_in(const SiftGranuleView *v, int col, int i, SiftExcReader *er, uint32 *len);
 
 /* What the strings of a chunk were decoded into, to free with the cursor that holds them */
 typedef struct SiftStrOwn
@@ -510,15 +503,12 @@ extern void sift_vec_cursor_decode(SiftGranVecCursor *cur, uint32 row_off, uint1
 extern void sift_vec_cursor_open_key_present(const SiftGranuleView *v, int col, SiftGranVecCursor *cur);
 extern SiftMaskState sift_vec_cursor_key_present(SiftGranVecCursor *cur, uint16 row_off, uint16 nrows, uint64 *out_mask);
 extern void sift_vec_cursor_close(SiftGranVecCursor *cur);
-/* dictionary views for dict->n entries in cx, and slice-aware range materialization of [lo, hi) codes into out */
-extern uint32 sift_granule_dict_materialize_range(SiftVec *v, uint32 lo, uint32 hi, uint32 n, const SiftStrView *dict_sv, SiftStrView *out);
 
 /* The lengths of an array column as the layout the array kernels read (one block of 64 parent rows after the other), an empty one when no row holds an array; false when the chunk holds no lengths */
 extern bool sift_granule_array_layout(const SiftGranuleView *v, int col, SiftArrayLayout *out);
 extern bool sift_granule_array_layout_valid(const SiftGranuleView *v, int col, SiftArrayLayout *out, uint64 *doc_valid);
 /* The layout of n arrays of the lengths given (isnull: no array); damaged data when a length is negative or the elements overflow 32 bits */
 extern void sift_array_layout_from_lengths(const int64 *len, const bool *isnull, uint32 n, SiftArrayLayout *out);
-extern int	sift_array_layout_runs(const SiftArrayLayout *lay, const uint64 *mask, int off, int n, uint32 (*runs)[2], int max_runs);
 
 typedef struct SiftStrCell
 {
@@ -528,7 +518,6 @@ typedef struct SiftStrCell
 } SiftStrCell;
 
 extern void sift_granule_strs(const SiftGranuleView *v, int col, SiftStrCell *out);
-extern void sift_granule_strs_range(const SiftGranuleView *v, int col, int from, int to, SiftStrCell *out);
 /* The strings of the ascending rows; out[j] is of rows[j] (isnull set), the strings point into the record or into a scratch of the current context */
 extern void sift_granule_point_strs(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, SiftStrCell *out);
 
@@ -540,13 +529,10 @@ extern uint32 sift_granule_dict_code(int64 v, const SiftGranuleDict *d);
 
 /* The code of each row of a column held as a dictionary of strings, with isnull per row and the dictionary the codes name (valid with the granule); false, with nothing written, when the chunk is not coded */
 extern bool sift_granule_str_codes(const SiftGranuleView *v, int col, uint32 *codes, bool *isnull, SiftGranuleDict *dict);
-/* Same as sift_granule_str_codes, decoding in-place with zero temporary buffer when cap >= SIFT_CC_CAP32(nnonnull) */
-extern bool sift_granule_str_codes_cap(const SiftGranuleView *v, int col, uint32 *codes, uint32 cap, bool *isnull, SiftGranuleDict *dict);
 /* Same as sift_granule_str_codes, decoding only the ascending element runs [runs[k][0], runs[k][1]) and setting their bits in valid */
 extern bool sift_granule_str_codes_runs(const SiftGranuleView *v, int col, const uint32 (*runs)[2], int nruns,
 										uint32 *codes, uint64 *valid, SiftGranuleDict *dict);
 
-struct SiftF2KllBuild;
 struct SiftF2KllCols;
 
 typedef struct SiftGranuleSource
@@ -641,14 +627,6 @@ extern const SiftPartDict *sift_granule_part_dict(const SiftGranuleView *v, int 
 extern const SiftPartDict *sift_part_dict_load(Relation rel, const SiftPart *part, int col, SiftDictKind kind);
 extern void sift_granule_prepare_dicts(SiftGranuleView *v, const bool *want);
 
-/* The dictionary directory of a part (SEC_DICTS), cached with the part; NULL when it has none */
-extern const SiftPartDicts *sift_part_dicts(Relation rel, const SiftPart *part);
-/* Every dictionary of the part decoded from its pages and not from a cache: the strings distinct and in byte order, the tables of symbols and the zstd dictionaries loaded */
-extern void sift_part_dicts_verify(Relation rel, const SiftPart *part);
-extern const SiftPartDicts *sift_part_codec_dicts(Relation rel, const SiftPart *part);
-
-/* The number of rows from `from` that make one granule: SIFT_GRANULE_ROWS, or fewer when an array column would hold more elements than that */
-extern int	sift_rows_granule_len(const SiftRows *rows, int from);
 /* ERROR (program limit) for a row whose array holds n elements, more than a granule can: n <= SIFT_GRANULE_ROWS passes */
 
 /* Writes a part of format major 2 from the rows: granules, directory, TID index, zones and (unless every row is frozen) the version vectors; the descriptor for the manifest */
@@ -659,9 +637,6 @@ typedef struct SiftPartRowsWriter SiftPartRowsWriter;
 
 /* The same part of level 0 and generation 0 made in memory and written nowhere: what a standby reads the rows of a micro-slab from (col/f2/slab_view.c) */
 extern SiftPart *sift_part_rows_in_memory(Relation rel, uint32 part_id, SiftCompressTier tier, const SiftRows *rows, SiftPartDesc *d);
-
-/* The directory entry of granule g of an opened part, read without the others */
-extern SiftGranuleDesc sift_part_read_gdesc(Relation rel, const SiftPart *part, uint32 g);
 
 /* Granule g of an opened part: the record (palloc'd) and its directory entry */
 extern char *sift_part_read_granule(Relation rel, const SiftPart *part, uint32 g, SiftGranuleDesc *desc);
@@ -703,23 +678,12 @@ extern uint64 *sift_part_read_tids(Relation rel, const SiftPart *part, const Sif
 
 /* The same for granules [g0, g0 + n), in windows of at most SIFT_TID_VISIT_BATCH_GRANULES: the reads of a window go together, so a stream of the blocks looks ahead over them instead of one read after another */
 typedef void (*SiftGranuleTidsVisit) (void *arg, uint32 granule, const uint64 *tids, uint16 nrows);
-extern void sift_part_visit_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g0, uint32 n,
-								 SiftIoMode mode, SiftGranuleTidsVisit visit, void *arg);
 
 /* The directory of the granules of an opened part (ngranules entries) */
 extern SiftGranuleDesc *sift_part_granule_dir(Relation rel, const SiftPart *part);
 #ifdef SIFT_TESTING
 extern uint64 sift_test_granule_dir_loads;	/* the granule directories this backend read: a test resets it */
 #endif
-
-/*
- * Parts that can be joined as they are: the same schema and dictionaries, rows frozen or one part with a proven-committed inserter. sift_part_write_joined writes one part whose granules are those of the
- * parts in the order given (their keys ascend from one to the next), copied with their zones, address index, time strides and exceptions, and their pre-aggregates within the budget of one
- * part (preagg_decl: what the option preagg declares, whose cubes have none; NULL: nothing); *granules is how many. The granules are read from the parts and written
- * one page at a time, so what the writer holds is the metadata of the sections and one granule, *writer_bytes of them.
- */
-extern SiftPartDesc sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftPart *const *src, const SiftPartDesc *sdesc, int n, bool freeze, const struct SiftPreaggDecl *preagg_decl,
-										  struct SiftF2KllBuild *kll, uint64 *granules, uint64 *writer_bytes);
 
 /* The inserter transactions of the rows of granule g (xmin, cmin per row; a granule of one transaction and command keeps none in SEC_VERS and is made from its entry), or NULL when the granule is frozen */
 typedef struct SiftRowVer
@@ -764,8 +728,6 @@ typedef struct SiftVariantExcSummary
 } SiftVariantExcSummary;
 
 StaticAssertDecl(sizeof(SiftVariantExcSummary) == 16, "SiftVariantExcSummary is 16 bytes");
-
-extern uint16 sift_exc_classify_col(const SiftColIn *c, int nv, uint32 *n_entries);
 
 /* Per column and granule: the least and the greatest of an integer column and the rows without a value of any column of the rows */
 typedef struct SiftZone

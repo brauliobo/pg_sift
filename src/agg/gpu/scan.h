@@ -55,14 +55,6 @@ typedef struct SiftAggStrIn
  */
 extern void sift_agg_group_fold_rec(SiftAggGroup *g, const int64 *key, const SiftAggStrIn *str, uint64 key_nulls, const SiftAggAccIn *acc);
 
-/*
- * The records that follow, up to `records` of them, are groups no two of which have a key alike (the groups of a parallel run): they are kept as they come and read as they are, not folded into the
- * table, unless the table has groups of its own when the groups are asked for. False (nothing changes: the records are folded one by one) for a statement whose groups the table must hold. The records
- * all come before the end call.
- */
-extern bool sift_agg_group_bulk_begin(SiftAggGroup *g, uint64 records);
-extern void sift_agg_group_bulk_end(SiftAggGroup *g);
-
 /* column [NOT] IN (set of integers without NULL) */
 typedef struct SiftGpuIn
 {
@@ -114,8 +106,6 @@ typedef struct SiftGpuQuery
 	const struct SiftGpuDictQual *dict;	/* the comparisons of a text column the scan makes: its programs hold a code for each (agg/gpu/dict.h), NULL for none */
 } SiftGpuQuery;
 
-/* ---- the parts on the device (col/f2/gpu/plan.c) ---- */
-
 struct SiftGpuPlanPriv;
 
 typedef struct SiftGpuPlan
@@ -140,10 +130,6 @@ typedef struct SiftGpuPlan
 	const SiftGpuOps *ops;		/* the format that made the plan */
 	struct SiftGpuPlanPriv *priv;
 } SiftGpuPlan;
-
-/* The parts the device reads, their chunks and where a granule is in its part: SiftGpuOps of the format (core/store/ops.h), reached through SiftGpuPlan.ops */
-
-/* ---- one scan ---- */
 
 typedef struct SiftGpuRun
 {

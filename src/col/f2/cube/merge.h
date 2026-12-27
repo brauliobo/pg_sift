@@ -36,10 +36,4 @@ typedef struct SiftScopeMergeJob
 	void	   *range_arg;
 } SiftScopeMergeJob;
 
-static inline uint8
-sift_need_dset_mask(SiftScopeNeedMask n)
-{
-	return n.dset_mask != 0 ? n.dset_mask : (n.distinct ? UINT8_MAX : 0);
-}
-
 #endif							/* SIFT_COL_SCOPE_MERGE_H */

@@ -119,7 +119,6 @@ typedef struct SiftMaintOps
 
 /* The kinds of index that have this maintenance (registered when the library loads), and the one an index is of; NULL for another kind */
 extern void sift_mops_register(const SiftMaintOps *ops);
-extern const SiftMaintOps *sift_mops_of(Relation index);
 extern void sift_bm25_maint_init(void);
 
 /* Called by aminsert after an append crossed write_buffer_limit */
@@ -160,7 +159,6 @@ extern Datum sift_mops_sql_merge(const SiftMaintOps *ops, PG_FUNCTION_ARGS);
  * (sift.col_maintain, the merge that ends a parallel build): no worker and no VACUUM does. Returns the merges made, -1 when nothing was due or the lock was busy.
  */
 extern int	sift_mops_rewrite(const SiftMaintOps *ops, Relation index);
-extern int	sift_mops_rewrite_ex(const SiftMaintOps *ops, Relation index, int *promoted);
 
 /* Like sift_maint_request_worker, but a request is not dropped for coming within the naptime of another: the worker itself leaves when it has nothing to do */
 extern bool sift_maint_register_worker(Relation index, SiftWorkerKind kind);
@@ -168,12 +166,6 @@ extern bool sift_maint_register_worker(Relation index, SiftWorkerKind kind);
 /* Returns blocks returned to the free list */
 extern int64 sift_maint_orphan_sweep(Relation index);
 
-/*
- * Truncation of the free blocks at the end of the file (core/f1/store/store.h P7), if they are worth it and
- * AccessExclusiveLock on the index can be had without waiting. Holds the maintenance lock exclusively.
- * Reports at elevel what it did.
- */
-extern void sift_maint_truncate(Relation index, int elevel);
 /* Why the last cut of the file left blocks that the shrink target leaves out (the metapage keeps it for sift.col_space) */
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT bool sift_test_cut_with_standby;
@@ -189,18 +181,9 @@ extern bool sift_maint_file_is_new(Relation rel);
 
 extern uint64 sift_maint_shrink(Relation rel, int elevel);
 extern bool sift_maint_buffer_above_shrink(Relation rel);
-extern bool sift_maint_cut_lock_busy(void);
 extern void sift_maint_online_fallback(bool on);
-extern void sift_maint_cut_nowait(bool on);
 extern void sift_maint_report_fallback(Relation index, int elevel, uint64 moved, BlockNumber freed);
 extern BlockNumber sift_maint_shrink_target(Relation rel, int64 *movable);
 extern BlockNumber sift_maint_cut_released(Relation rel, int elevel);
-extern bool sift_maint_space_worth(int64 blocks, BlockNumber nblocks);
-
-/* Worker entry point, resolved by name from pg_sift.so; main_arg = index OID */
-extern void sift_maint_worker_main(Datum main_arg);
-extern void sift_read_promote_worker_main(Datum main_arg);
-
-extern bool sift_maint_wbuf_read_due(Relation index);
 
 #endif							/* SIFT_MAINT_H */

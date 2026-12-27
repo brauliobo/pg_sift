@@ -25,8 +25,6 @@
 #include "bm25/query/query.h"
 #include "core/f1/store/store.h"
 
-#define ALIGN4(x)		(((uint64) (x) + 3) & ~(uint64) 3)	/* the alignment of the streams of a segment */
-
 #define SIFT_DICT_BLOCK			32
 #define SIFT_DICT_BLOCK_MAX_BYTES	PG_UINT16_MAX	/* the length of a block is the first two bytes of it */
 #define SIFT_DICT_ROOT_FANOUT	256
@@ -73,23 +71,6 @@ typedef struct SiftTermInfo
 	int32		slot;			/* of the term in the segment's dead-postings table, -1 for an inline term (see sift_dict_track_slots) */
 } SiftTermInfo;
 
-/* On-disk DICTIDX entry (formats 1..9) */
-typedef struct SiftDictIdx
-{
-	uint64		prefix;			/* first term's first 8 bytes, big-endian, zero padded */
-	uint32		block_off;		/* from the DICT section start */
-	uint32		slot_base;		/* terms with a slot before the block (0 before segment format 2) */
-} SiftDictIdx;
-
-/* On-disk DICTIDX entry (Format 2.1: 64-bit block_off) */
-typedef struct SiftDictIdx64
-{
-	uint64		prefix;
-	uint64		block_off;
-	uint32		slot_base;
-	uint32		pad;
-} SiftDictIdx64;
-
 /*
  * Writer: terms must arrive in strictly increasing byte order, right after
  * their postings (term blobs back to back from the stream position at
@@ -117,8 +98,6 @@ extern void sift_dict_scan(SiftDict *d, const char *lo, int lolen, const char *h
 typedef struct SiftDictIter SiftDictIter;
 
 typedef bool (*SiftDictSkip) (void *arg, const char *term, int len, const char **next, int *nextlen);
-extern SiftDictIter *sift_dict_iter(SiftDict *d, const char *lo, int lolen, MemoryContext mcxt);
-extern bool sift_dict_iter_next(SiftDictIter *it, const char **term, int *len, SiftTermInfo *info);
 
 /*
  * Calls fn for the first term of about max_samples blocks of the dictionary, evenly spaced, with the offset of the postings that start

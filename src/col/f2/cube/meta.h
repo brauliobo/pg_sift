@@ -13,7 +13,6 @@
 #ifndef SIFT_COL_SCOPE_META_H
 #define SIFT_COL_SCOPE_META_H
 #include "core/host.h"
-#include "core/f2/col_delta/ordinals.h"
 #include "core/popcount.h"
 #include "col/f2/part/tags.h"
 #include "col/f2/cube/list_meas.h"
@@ -373,12 +372,9 @@ sift_scope_scale_time(int64 v, int64 unit)
 	return v < PG_INT64_MIN / unit ? PG_INT64_MIN : v > PG_INT64_MAX / unit ? PG_INT64_MAX : v * unit;
 }
 
-/* A bucket that holds PG_INT64_MIN or PG_INT64_MAX holds no finite timestamp: its start is DT_NOBEGIN or DT_NOEND, the value of its rows */
-extern int32 sift_scope_month_of(int64 pg_timestamp);
 /* A month's start is its label (date_trunc's, the base of its days): +infinity for the month of +infinity, whose first instant is finite; its end holds +infinity (sift_scope_ends_by) */
 extern int64 sift_scope_month_first(int32 month_id);
 extern int64 sift_scope_month_start(int32 month_id);
-extern int64 sift_scope_month_end(int32 month_id);
 extern int32 sift_scope_day_of(int64 pg_timestamp);
 /* Month cells are UTC months: a read by local month of a timestamptz asks sift_scope_monthmap_tz_safe(zoned, tz_is_utc) first, and when it is false takes only the cells sift_scope_months_inside gives and scans the rest. The ring/month map of ORDER BY ts LIMIT needs no guard */
 extern void sift_scube_init(SiftScopeCubeAcc *a, SiftScopeShape shape);

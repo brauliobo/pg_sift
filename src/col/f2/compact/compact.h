@@ -103,11 +103,6 @@ typedef struct SiftDictMerge
 /* Off, a compaction reads the strings of every column (what the tests compare the remapped codes with) */
 extern PGDLLIMPORT bool sift_compact_dict_remap;
 
-/* keep_strings (per leaf, NULL for none): the columns whose strings the compaction reads as strings, because its host writes values into them. The dictionaries of the columns that are merged
- * hold at most max_bytes together (what the parts' dictionaries and the maps of their codes take): the columns after that are read as strings */
-extern SiftDictMerge *sift_dict_merge_plan_from(Relation rel, uint32 part_id, const SiftPartDesc *const *at, SiftPart *const *opened, int nparts, const SiftPartSpec *spec,
-												 const bool *keep_strings, const SiftColRemap *const *remaps, Size max_bytes);
-
 struct SiftLineageFoldBuf;
 struct SiftExtVec;
 
@@ -126,14 +121,6 @@ typedef struct SiftCompactRowFilter
 	bool		keep_dead;
 } SiftCompactRowFilter;
 
-extern bool sift_compact_filter_row(SiftRowBuf *one, int r, void *arg);
-
-/* An input of a compaction opened in a context of its own that the caller deletes: of all the inputs only the one that is read is held */
-extern SiftPart *sift_compact_open_input(Relation rel, const SiftPartDesc *d, uint32 part_id, MemoryContext *cx);
-extern const SiftPartDicts *sift_compact_adopt_part_dicts(Relation rel, const SiftPartDesc *d, uint32 part_id, MemoryContext parent, MemoryContext *cx);
-extern SiftPartSpec sift_dict_merge_spec(const SiftDictMerge *m, const SiftPartSpec *spec);
-extern void sift_dict_merge_finish(const SiftDictMerge *m, const SiftRowBuf *rb, SiftColIn *cols, SiftCompactResult *res);
-
 /* The parts one compaction takes: of one level, all together, they become one part of the level above (unless keep_level stays at the input level) */
 typedef struct SiftCompactGroup
 {
@@ -144,35 +131,6 @@ typedef struct SiftCompactGroup
 	bool		drain_l1;
 	bool		keep_level;		/* rewrite at the input level without promoting or pulling large L2 overlaps */
 } SiftCompactGroup;
-
-/* True when src/at can be concatenated zero-copy without merging micro-granules or derived-list sections. */
-extern bool sift_compact_parts_joinable(Relation rel, SiftPart *const *src, const SiftPartDesc *const *at, int n, bool freeze);
-
-/* The blocks of a part, added to those a commit releases: its deletion vector is not among them, the commit releases the one the manifest holds when it is made */
-extern void sift_compact_release_part(const SiftPart *part, SiftExtent **rel_ext, int *nrel);
-
-/* The output parts given back at once, as no manifest ever held them; the deletion vector an output carried over, which is replaced */
-extern void sift_compact_release_outputs(Relation rel, uint64 part_id, SiftPartDesc *out, int nout);
-extern void sift_compact_release_outputs_quiet(Relation rel, uint64 part_id, SiftPartDesc *out, int nout);
-/* The compaction gives up under its locks: the outputs and what the fold wrote go back, nothing was committed; false */
-extern void sift_compact_release_outputs_dv(Relation rel, const SiftPartDesc *out);
-
-/* The slack of the cubes of the outputs of the parts gens: the share of SIFT_PAG_BUDGET_SLACK their live rows are of the partition's (col/f2/preagg/v2.h) */
-extern uint64 sift_compact_preagg_slack(const SiftPartDesc *parts, int nparts, const uint64 *gens, int ngens);
-
-/*
- * The parts at[0 .. n) as one part of the level above, their granules copied as they are, the blocks of the parts added to *rel_ext: possible when no row is dead, the parts follow one
- * another, share a schema and their dictionaries and have all rows frozen (so that the horizon has nothing to drop or freeze). false: nothing is written and the rows have to be read.
- */
-extern bool sift_compact_part_follows(const SiftPartDesc *a, const SiftPartDesc *b);
-extern bool sift_compact_join_parts_at_level(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon,
-											 bool keep_level, SiftExtent **rel_ext, int *nrel, SiftCompactResult *res, SiftPartDesc *out);
-
-struct SiftMemTracker;
-extern int sift_compact_output_row_cap(const struct SiftMemTracker *mem);
-extern void sift_compact_join_outputs(Relation rel, uint64 part_id, SiftPartDesc *out, const int *slots, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold,
-									   FullTransactionId horizon, SiftCompactResult *res);
-extern void sift_compact_drop_dead_outputs(SiftPartDesc *out, int *nout, int from, SiftEpochSink *es);
 
 /* The parts of a partition whose dead rows are at least sift.dead_rewrite_pct of their rows: their generations, in the order of the list */
 extern uint64 *sift_compact_candidates(const SiftPartDesc *parts, int nparts, int *n);
@@ -199,9 +157,6 @@ typedef enum SiftCompactMode
 } SiftCompactMode;
 
 typedef struct SiftCompactRanges SiftCompactRanges;
-
-extern SiftCompactRanges *sift_compact_ranges_begin(Relation rel, uint32 part_id, const SiftPartSpec *spec, const SiftPartDesc *parts, int n);
-extern void sift_compact_ranges_end(SiftCompactRanges *ranges);
 
 typedef struct SiftCompactPolicy
 {
@@ -243,8 +198,6 @@ sift_compact_dead_due(uint64 dead, uint64 rows, double scale)
 {
 	return dead > 0 && (double) dead / rows >= scale;
 }
-
-extern bool sift_compact_dead_l0(const SiftPartDesc *part, double scale);
 /* Whether the group takes parts of level 0 only (dead_only: dead ones only) and joins none */
 extern int64 sift_compact_limit_eff(int which);
 
@@ -314,14 +267,6 @@ typedef enum SiftCompactAction
  */
 extern bool sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec,
 										SiftCompactCut cut, FullTransactionId horizon, SiftCompactAction action, bool keep_level, bool keep_dead, bool scoped, SiftCompactResult *res);
-
-/*
- * Neighbouring partitions that hold less than SIFT_PARTITION_MERGE_BYTES together and have no slab and no pending deletes become one partition (the manifest keeps the lower one), the
- * parts of both in it: a partition that compaction and VACUUM left small is not kept apart. Returns the partitions that went.
- */
-extern int	sift_compact_merge_neighbours(Relation rel);
-extern bool sift_compact_merge_due(Relation rel, const SiftPartitionEntry *e);
-extern bool sift_compact_neighbours_due(const SiftManifestRead *mr);
 
 /* Packs the tiny parts of the index into shared pages (col/f2/pack.c); the parts moved */
 extern int	sift_compact_pack_tails(Relation rel);

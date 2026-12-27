@@ -45,28 +45,6 @@ typedef struct SealWriter {
 	Size budget;
 } SealWriter;
 
-extern void sift_rs_f1_gcache_drop(void *st);
-extern void *sift_rs_f1_gcache_schema_by_gen(const void *st, uint64 gen);
-extern void *sift_rs_f1_gcache_schema_by_hash(const void *st, uint64 hash);
-extern void sift_rs_f1_gcache_schema_put(const void *st, uint64 gen, uint64 hash, void *schema);
-extern bool sift_rs_f1_gcache_vg_get(const void *st, uint64 gen, uint32 *nsb_out, const uint32 **sbs_out, const SiftColVerSum **sums_out);
-extern uint32 sift_rs_f1_gcache_vg_copy(const void *st, uint64 gen, uint32 *sbs_dst, SiftColVerSum *sums_dst, uint32 cap);
-extern void sift_rs_f1_gcache_vg_put(const void *st, uint64 gen, const uint32 *sbs, const SiftColVerSum *sums, uint32 nsb);
-extern void sift_rs_f1_gcache_vg_retain(const void *st, const uint64 *live_gens, int n);
-extern bool sift_rs_f1_pwb_needs_page(const void *st, uint64 gen, uint32 page_idx, uint16 nrows, int ncols);
-extern void sift_rs_f1_pwb_finish_page(const void *st, uint64 gen, uint32 page_idx, uint16 nrows, const bool *ovf, const bool *jnull, int ncols);
-extern void sift_rs_f1_pwb_merge(const void *st, uint64 gen, bool *wovf, bool *wjnull, int ncols);
-extern void sift_rs_f1_pwb_retain(const void *st, const uint64 *live_gens, int n);
-extern bool sift_rs_f1_fcache_valid(const void *st, uint32 dir_version, TransactionId tx_xmin, uint32 (*live_ver_cb)(void *), void *rel);
-extern void *sift_rs_f1_fcache_find(const void *st, uint32 sb);
-extern int sift_rs_f1_fcache_drain_all(const void *st, void **dst, int cap);
-extern void sift_rs_f1_fcache_slots(const void *st, void **dst);
-extern int sift_rs_f1_fcache_pick(const void *st, const uint64 *bytes, uint64 budget, bool begin);
-extern void *sift_rs_f1_fcache_take(const void *st, int idx);
-extern void sift_rs_f1_fcache_install(const void *st, int idx, void *scan, uint32 sb, uint32 dir_version, TransactionId tx_xmin);
-extern void sift_rs_f1_fcache_push_dropped(const void *st, void *scan);
-extern void sift_rs_f1_fcache_sweep_dropped(const void *st, bool all, bool (*can_free)(void *), void (*free_cb)(void *));
-
 extern const SiftTblLayout *layout_of(Relation rel, SiftTblRel *st);
 extern SiftColSchema *schema_of(Relation rel, SiftTblRel *st, const SiftSegEntry *e);
 

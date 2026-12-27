@@ -21,53 +21,6 @@ typedef struct TblPart
 	SiftSrcZoneTests zones;		/* the zone tests of the prune entries of the last begin, on this schema's leaves */
 } TblPart;
 
-typedef struct TblWbatch
-{
-	uint32		sb;
-	MemoryContext cxt;
-} TblWbatch;
-
-typedef struct SiftF1Tbl
-{
-	Relation	rel;
-	SiftTblRel *st;
-	Snapshot	snapshot;
-	MemoryContext cxt;
-	SiftDirSnapshot *dir;
-	SiftTblVers *vers;			/* the groups of dir with unfrozen rows */
-	SiftTblSeg *wbuf;			/* private copies of the write buffers */
-	int			nwbuf;
-	SiftTblScanState ss;		/* what the page filter reads of the table: the copies above */
-	uint32		wbuf_lo;		/* the superblocks that hold write buffer rows: [wbuf_lo, wbuf_hi] */
-	uint32		wbuf_hi;
-	struct TblWbatch *wb;		/* the superblocks of the last begin whose write buffer rows are in the source: each batch has a context of its own */
-	int			nwb;
-	int			wbcap;
-	uint32		range_hi;		/* the end of the range of the last begin, and of the window being read (win_hi): a begin reads the write buffer rows one superblock at a time */
-	uint32		win_hi;
-	const SiftSrcPrune *prune;	/* what the begin was asked with, for its next windows */
-	int			nprune;
-	SiftSrcLayout *lay;
-	TblPart    *part;
-	int			nparts;
-	int			last;			/* the part of the unit returned last, -1 at the start */
-	SiftSrcDict *dict;			/* per leaf: the dictionary of the last read */
-	MemoryContext hcx;			/* the arrays of the last histogram or rollup, and their dictionaries */
-	SiftSrcDict hdict;
-	SiftSrcDict rdict[SIFT_SRC_MAX_RDIMS];
-	SiftSrcDict *adict;			/* per leaf: the dictionary of its default in the segments that lack the column */
-	SiftSrcConst *absent;		/* per leaf: its value in the segments that lack the column (sift_f1_tbl_absent) */
-	SiftSrcLeafBuf *buf;		/* per leaf */
-	SiftSrcSel	sel;			/* the match set the units are restricted to */
-	bool	   *raw;			/* per leaf: an image leaf read as the codes of its stored dictionary */
-	MemoryContext *wcxt;		/* per wide leaf: the dictionary of its last read */
-	uint64		wseq;			/* the id of the next wide dictionary */
-	/* begins the source of part k of the window [sb_lo, sb_hi) (NULL: with the zone tests of prune) */
-	void		(*begin_part) (struct SiftF1Tbl *t, int k, uint32 sb_lo, uint32 sb_hi);
-} SiftF1Tbl;
-
-/* t is zeroed storage the caller owns; the reader's allocations live in mcxt. view: what sift_f1_tbl_view_export wrote for another reader of the statement, NULL: read the table now */
-
 extern SiftSrcLayout *sift_f1_tbl_layout(Relation rel);
 extern void sift_f1_tbl_stats(Relation rel, SiftSrcStats *st);
 extern void sift_f1_tbl_preagg(Relation rel, SiftSrcPreagg *pa);

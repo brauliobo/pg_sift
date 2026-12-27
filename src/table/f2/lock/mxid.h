@@ -45,23 +45,12 @@ typedef struct SiftMxMembers
 	int			n;
 } SiftMxMembers;
 
-/* Whether s holds the members of mx */
-extern bool sift_mx_has(const SiftMxMembers *s, MultiXactId mx);
-
-/* A member runs: one of this transaction, or one the server knows in progress; ignore_own leaves out the ones of this transaction (it ends) */
-extern bool sift_mx_live(const SiftMxMembers *s, bool ignore_own);
-
 /* The first running member of another transaction whose mode is in the set of modes (1 << LockTupleMode) that conflict with the request, or InvalidTransactionId */
-
-/* The strongest LockTupleMode of the members that are this transaction's, -1 for none */
-extern int	sift_mx_held_mode(const SiftMxMembers *s);
 
 /* The MultiXactId of base with xid added in the mode; without a base, of first and xid. Makes the multixact: not under a stripe lock */
 
 /* The MultiXactId of the members of s with the member of xid gone, or kept in keep_mode (-1: none): s->mx itself where xid holds nothing above keep_mode. Makes the multixact: not under a stripe lock */
 extern MultiXactId sift_mx_lowered(const SiftMxMembers *s, TransactionId xid, int keep_mode);
-
-/* ---- what a try under a stripe lock does not ask of the server ---- */
 
 #define SIFT_ASK_MAX	32
 #define SIFT_ASK_ROUNDS	4		/* the tries of one request that wait for their questions to be answered; the ones after go on with what they know */
@@ -79,20 +68,6 @@ typedef struct SiftXidAsk
 	FullTransactionId gone_fxid;	/* answered for gone_fxid: gone */
 	bool		gone;
 } SiftXidAsk;
-
-/* Whether the transaction runs: one of this transaction, or one answered so; asked when there is no answer. NULL asks nothing */
-extern bool sift_ask_running(SiftXidAsk *a, TransactionId xid);
-
-/* The transaction that does not run committed */
-extern bool sift_ask_committed(const SiftXidAsk *a, TransactionId xid);
-
-/* No snapshot can still see the transaction run (GlobalVis of a->rel): false, and asked, when there is no answer */
-extern bool sift_ask_gone(SiftXidAsk *a, FullTransactionId fxid);
-
-/* The try asked a question that the next one waits for */
-extern bool sift_ask_must(const SiftXidAsk *a);
-
-/* ---- the holders of an entry: those it has room for, and the MultiXactId of the rest ---- */
 
 /*
  * What an acquire learns of the MultiXactId of an entry, and makes for a new holder, with no stripe lock held, and what it asks to be done outside the lock before it tries again. The holders past the
@@ -119,22 +94,5 @@ sift_hold_asks(const SiftHoldOutside *o)
 {
 	return MultiXactIdIsValid(o->read) || o->grow || o->answer;
 }
-
-extern bool sift_hold_overflow_live(const SiftRowLockEntry *e, const SiftMxMembers *seen);
-extern void sift_hold_drop_ended(SiftRowLockEntry *e, SiftXidAsk *a);
-
-/* Asks what judging the entry for the mode needs of its holders: the ones in the way of the mode, and all of them for an entry that is full or of a prepared transaction */
-extern void sift_hold_ask(const SiftRowLockEntry *e, LockTupleMode mode, SiftXidAsk *a);
-extern TransactionId sift_hold_conflict(SiftRowLockEntry *e, LockTupleMode mode, const SiftMxMembers *seen, SiftXidAsk *a);
-extern bool sift_hold_add(SiftRowLockEntry *e, LockTupleMode mode, SiftHoldOutside *o);
-
-/* What the try asked, done with no stripe lock held; grow is the grow lock of the stripe, and sift_hold_done lets it go and frees what the request read */
-extern int	sift_hold_held_mode(const SiftRowLockEntry *e);
-
-/*
- * The relminmxid VACUUM of rel may write: the oldest MultiXactId that an entry of the row locks of rel still names for a holder that runs, or oldest_mxact where there is none. The MultiXactIds
- * of holders that all ended are given up on the way, so that no entry keeps one that the truncation of the multixact SLRU has removed.
- */
-extern MultiXactId sift_tbl_rowlock_vacuum_mxid(Relation rel, MultiXactId oldest_mxact);
 
 #endif

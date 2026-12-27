@@ -39,7 +39,6 @@
 #include "col/f2/scope/impact.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/lineage.h"
-#include "col/f2/scope/mem.h"
 #include "col/f2/scope/members.h"
 #include "col/f2/scope/plan_synopsis.h"
 #include "col/f2/scope/scope.h"
@@ -47,7 +46,6 @@
 #include "col/f2/store/store.h"
 #include "core/bounds.h"
 #include "core/catalog.h"
-#include "core/cmp.h"
 #include "core/dispatch.h"
 #include "core/explain.h"
 #include "core/f2/fsm/fsm.h"
@@ -92,44 +90,6 @@ typedef struct CPlanSynopsisKeyRow
 	int64		time_min;
 	int64		time_max;
 } CPlanSynopsisKeyRow;
-
-typedef struct CPlanSynopsisBuildRaw
-{
-	bool		eligible;
-	bool		ready;
-	bool		has_root;
-	bool		has_entity_month;
-	bool		has_em_day_masks;
-	bool		has_dsets;
-	bool		has_map_meas;
-	bool		has_list_meas;
-	bool		has_list_cube;
-	bool		has_base_bins;
-	bool		base_bins_ok;
-	bool		clustered;
-	bool		layout_ok;
-	uint8		njournals;
-	uint8		nrings;
-	bool		multi_topk;
-	uint8		ndims;
-	uint8		nrollups;
-	uint16		topk;
-	int16		time_leaf;
-	int16		ring_leaf[3];
-	int16		dim_leaf[SIFT_SCOPE_LAYOUT_DIMS];
-	uint8		dim_kind[SIFT_SCOPE_LAYOUT_DIMS];
-	SiftScopeLayoutRollup rollups[SIFT_SCOPE_LAYOUT_ROLLUPS];
-	uint32		base_bin_meas;
-	double		base_bin_cut[SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS][2];
-	SiftDerivedLinkHeader link_hdr;
-	uint64		covered_base_rows;
-	uint64		summary_gen;
-	uint64		schema_hash;
-	uint64		total_granules;
-	SiftScopeStampImage stamps[3];
-	uint32		nkeys;
-	CPlanSynopsisKeyRow *keys_ptr;
-} CPlanSynopsisBuildRaw;
 
 typedef struct CParBgPolicyEnv
 {
@@ -185,7 +145,6 @@ StaticAssertDecl(sizeof(SiftHandoffReader) == 1456, "SiftHandoffReader Rust ABI 
 #endif
 
 /* Wave 3A ABI asserts + entrypoints + hooks (hot_cache, tid_memo, over_cache, probe_cache) */
-#include "col/f2/scope/hot_cache_layout.h"
 #include "col/f2/tid/hash.h"
 #include "core/cache_slot.h"
 #include "core/cachebudget.h"
@@ -196,19 +155,6 @@ StaticAssertDecl(sizeof(SiftDvDeltaKey) == 136, "SiftDvDeltaKey Rust ABI parity"
 StaticAssertDecl(sizeof(SiftSlabCacheKey) == 216, "SiftSlabCacheKey Rust ABI parity");
 StaticAssertDecl(sizeof(SiftLiveCubeKey) == 128, "SiftLiveCubeKey Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopeSpan) == 24, "SiftScopeSpan Rust ABI parity");
-
-typedef struct CGonePartsKey
-{
-	RelFileLocator locator;
-	RelFileLocator summary;
-	uint64		version;
-	uint64		gen_id;
-	int32		ord;
-	int32		leaf;
-	SiftMeasMask path_meas;
-	SiftScopeNeedMask need;
-	Snapshot	snap;
-} CGonePartsKey;
 
 typedef struct CProbeEnv
 {

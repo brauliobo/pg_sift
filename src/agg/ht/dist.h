@@ -29,9 +29,4 @@ typedef struct SiftDistSet
 	MemoryContext cxt;
 } SiftDistSet;
 
-/* An empty set in the current memory context */
-extern SiftDistSet *sift_dist_new(void);
-/* True when v was not in the set. v must be the value itself, never the hash of a wider value: use sift_dist_add_bytes for those */
-extern bool sift_dist_add(SiftDistSet *s, uint64 v);
-
 #endif							/* SIFT_AGG_GROUP_DIST_H */

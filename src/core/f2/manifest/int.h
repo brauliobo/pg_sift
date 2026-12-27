@@ -81,10 +81,6 @@ typedef struct Change
 	volatile bool *committed;	/* set to true as soon as WAL commit succeeds */
 } Change;
 
-#define PLIST(p)	((SiftPartListPageData *) SiftPageGetData(p))
-#define PDIR(p)		((SiftPartDirPageData *) SiftPageGetData(p))
-#define LEAF(p)		((SiftPartitionEntry *) (SiftPageGetData(p) + sizeof(SiftPartDirPageData)))
-
 static const uint8 sift_mf_zero_bound[SIFT_BOUND_BYTES];
 
 static inline bool
@@ -122,11 +118,6 @@ sift_mf_older_active(FullTransactionId a, FullTransactionId xid)
 	return FullTransactionIdIsNormal(xid) && (!FullTransactionIdIsValid(a) || FullTransactionIdPrecedes(xid, a)) ? xid : a;
 }
 
-typedef void (*BuildFn) (Relation rel, Tree *t, Change *ch, BlkVec *created, void *arg);
-
-/* Builds the change under the locks of the partitions lock_ids (none: the caller holds them) and publishes it, again from a fresh read of the directory when another commit came first */
-extern uint64 sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn build, void *arg, const uint8 *path_key, bool combine);
-
 /* The time bounds of a partition without a part: every range is empty, so that no query that names a time meets it */
 extern Page sift_mf_read_image(Relation rel, BlockNumber blk, SiftPageType type, uint32 magic, uint64 gen, uint32 part_id, Page copy);
 extern Page sift_mf_read_page(Relation rel, BlockNumber blk, SiftPageType type, uint32 magic, uint64 gen, uint32 part_id, int *pages);
@@ -135,9 +126,6 @@ extern uint64 sift_mf_recheck_version(const SiftStructRead *read);
 /* log.c: Format 2.1 log-structured manifest deltas and compact custom-RMGR manifest page WAL */
 extern void sift_mf_xlog_init_page(Relation rel, BlockNumber blk, const char *image);
 
-extern bool sift_mf_anchor_get(const RelFileLocator *loc, const SiftPartitionEntry *entry, SiftColDeltaAnchor *out);
-extern void sift_mf_anchor_put(const RelFileLocator *loc, const SiftPartitionEntry *entry, SiftColDeltaAnchor a);
-extern bool sift_mf_anchor_evict(void);
 extern bool sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uint64 *version,
 							volatile SiftManifestPublish *publish);
 extern void sift_mf_batch_owners(Change *ch);

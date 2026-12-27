@@ -93,8 +93,6 @@ extern bool sift_agg_totals_validate(const void *sec, uint64 len, uint32 ngranul
 extern const char *sift_agg_totals_check(const void *sec, uint64 len, uint32 ngranules, uint16 part_ncols);
 /* Binary search for column descriptor by physical leaf; NULL if absent */
 extern const SiftAggTotalsCol *sift_agg_totals_find(const SiftAggTotalsHdr *hdr, const SiftAggTotalsCol *cols, uint16 leaf);
-/* Return verified pointer to SiftGranSum[ngranules] for col, or NULL on CRC mismatch */
-extern const SiftGranSum *sift_agg_totals_col_sums(const void *sec, uint64 len, const SiftAggTotalsHdr *hdr, const SiftAggTotalsCol *col);
 
 /* Splice SEC_AGG_TOTALS from n joined parts; returns NULL if any input lacks compatible SEC_AGG_TOTALS */
 extern void *sift_part_agg_totals_join(Relation rel, SiftPart *const *src, int n, uint32 total_ng, uint64 *len_out);

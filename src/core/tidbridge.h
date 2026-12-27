@@ -159,9 +159,6 @@ extern void sift_tidbridge_reset(SiftTidBridge *br);
 /* Adds a TID (a duplicate changes nothing); keys in any order; the offset is 1..SIFT_TIDB_MAX_OFFSET */
 extern void sift_tidbridge_add_tid(SiftTidBridge *br, SiftKey key);
 
-/* Adds all set offsets of one heap page (SIFT_OFFMASK_WORDS words) directly into a bitmap page (no side payload) */
-extern void sift_tidbridge_add_page_mask(SiftTidBridge *br, BlockNumber blk, const uint64 *offmask);
-
 /* Adds a TID and its score (the last score of a key wins); the bridge has SIFT_TBR_HAS_SCORES. The score of a page that goes lossy is dropped */
 extern void sift_tidbridge_add_score(SiftTidBridge *br, SiftKey key, float4 score);
 

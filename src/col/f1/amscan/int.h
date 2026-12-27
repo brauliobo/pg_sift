@@ -68,8 +68,4 @@ typedef struct ColScanOpaque
 	struct SiftTombLog *log;	/* the tombstone log of an index with track_changes, as of the start of the scan, when the snapshot is an MVCC one and the log has entries (amscan.c, col_tomb_hides) */
 } ColScanOpaque;
 
-/* ordered.c: the scan in the order of the first column, told by the direction of the scan; ordpath.c offers it to the planner */
-extern bool sift_col_ordered_type(Oid type);
-extern void sift_col_add_ordered_paths(PlannerInfo *root, RelOptInfo *rel);
-
 #endif

@@ -24,10 +24,6 @@ typedef struct SiftAggElemEval SiftAggElemEval;
 
 /* The quals (SiftAggExt.elem_where) over the element columns, in their order; they compiled when the statement was planned */
 extern SiftAggElemEval *sift_agg_elem_eval_open(MemoryContext cx, const List *quals);
-/* Some of the quals are PostgreSQL's to evaluate: the executor's own functions, which only the backend that runs the statement can call (no compute thread) */
-extern bool sift_agg_elem_eval_pg(const SiftAggElemEval *ee);
-/* Bit c: the quals read element column c */
-extern uint64 sift_agg_elem_eval_cols(const SiftAggElemEval *ee);
 /* Compute a 6-bit bin mask when every qual in ee only reads col and pred_mask matches every predicate */
 extern bool sift_agg_elem_eval_where_mask(const SiftAggElemEval *ee, int col,
 										  bool (*pred_mask) (const struct SiftPred *p, const void *ctx, uint8 *mask_out),

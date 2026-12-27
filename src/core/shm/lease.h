@@ -19,8 +19,6 @@
 
 #include "storage/block.h"
 
-#include "core/locator.h"
-
 #define SIFT_LEASE_SLOTS			4096
 #define SIFT_LEASE_PROBES			32
 #define SIFT_LEASE_GEN_CHUNK		1024

@@ -22,8 +22,6 @@ typedef struct SiftKeyDict
 	uint64		gen;
 } SiftKeyDict;
 
-/* ---- packed keys ---- */
-
 #define SIFT_PACK_MAX_BYTES		12
 #define SIFT_PACK_MAX_KEYS		12
 
@@ -35,20 +33,12 @@ typedef struct SiftPackSpec
 	uint8		shift[SIFT_PACK_MAX_KEYS];
 } SiftPackSpec;
 
-/* Whether the keys (the width of each in bytes: 1 bool, 2 int2, 4 int4 and date, 8 int8 and timestamps; sign: whether it is signed) fit a packed key; fills the spec */
-extern bool sift_pack_plan(const uint8 *width, const bool *sign, int nk, SiftPackSpec *ps);
-/* Key i of a packed key: false when it is NULL */
-extern bool sift_pack_get(const SiftPackSpec *ps, const SiftInlineKey16 *k, int i, int64 *x);
 /* The hash of a packed key */
 static inline uint64
 sift_pack_hash(const SiftInlineKey16 *k)
 {
 	return sift_aggk_hash1(k->u64[0] ^ sift_aggk_hash1(k->u64[1]));
 }
-/* The packed key of the values (a NULL key has bit i of nulls set and its value ignored), and its hash */
-extern uint64 sift_pack_key(const SiftPackSpec *ps, const int64 *x, uint64 nulls, SiftInlineKey16 *k);
-
-/* ---- keys as bytes, a batch at a time ---- */
 
 typedef struct SiftWideDictCache SiftWideDictCache;
 
@@ -63,18 +53,5 @@ typedef struct SiftWideBatch
 	uint16		cap_rows;
 	SiftWideDictCache *dcache;
 } SiftWideBatch;
-
-extern void sift_wide_batch_init(SiftWideBatch *wb, MemoryContext cx, uint16 rows);
-/* The key bytes of rows sel[0 .. n-1] (per column of kidx: 4 bytes of length and the bytes for a string, else 8 bytes; a NULL has none and a bit of the nulls) and their hashes */
-extern void sift_wide_batch_build(SiftWideBatch *wb, const int *kidx, int nk, SiftVec *const *keyvec, const uint16 *sel, uint16 n);
-/* slots[k] for the key of row k, in a wide table that has room for n groups (sift_ht_reserve) */
-extern void sift_wide_batch_upsert(SiftSaltedHT *ht, const SiftWideBatch *wb, uint16 n, SiftAggSlot64 **slots);
-
-/* slots[k] for composite keys with at least one SVEC_DICT32 key (2..4 keys, no SVEC_STRVIEW); returns false if ineligible */
-extern bool sift_wide_dict_upsert(SiftWideBatch *wb, MemoryContext cx, SiftSaltedHT *ht, const int *kidx, int nk,
-								  SiftVec *const *keyvec, const uint16 *sel, uint16 n, uint64 *hash, SiftAggSlot64 **slots);
-
-/* slots[k] for the row sel[k] of the string vector kv, the one key of a wide table that has room for n groups (sift_ht_reserve): the bytes of a row are hashed where they are, and copied only when its group is new */
-extern void sift_str_batch_upsert(SiftSaltedHT *ht, const SiftVec *kv, const uint16 *sel, uint16 n, uint64 *hash, SiftAggSlot64 **slots);
 
 #endif							/* SIFT_AGG_GROUP_FAST_H */

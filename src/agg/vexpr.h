@@ -30,23 +30,13 @@
 
 /* The format that owns a relation is the one the registry finds (core/store/ops.h); these ask it and give NULL, false or -1 where it keeps no such capability */
 extern bool sift_agg_rel_owned(Oid relid, bool is_table);
-/* the owner of the relation keeps its parts in an order (core/store/ops.h SiftOrderOps): the operators that read the order of the parts, and the Top-N tournament, are planned over it */
-extern bool sift_agg_rel_ordered(Oid relid, bool is_table);
 /* the relation of the input holds attribute att, of the class, in one leaf the scan decodes as it is stored (SAGG_C_NONE: a jsonb document read for the presence of a key) */
 extern bool sift_agg_input_holds(const SiftAggInput *in, int att, SiftAggClass cls);
-/* the parts of the index are sorted by the attributes atts[0 .. n-1], each ascending, NULLs last */
-extern bool sift_agg_rel_sorted_by(Oid relid, bool is_table, const int *atts, int n);
 /* the statistics the index or the sift_table folded when its parts were written (agg/cost/card_est.h), NULL when it has none, and the leaf of them that holds column col (0-based) of an index, -1 when it has none */
 extern const SiftCardStatsView *sift_agg_rel_card_view(Oid reloid, bool is_table);
 extern int	sift_agg_rel_card_leaf(Oid indexoid, int col);
-/* The share of the rows of a sift_table its store keeps as rows, which a scan decodes and vets whatever its quals prune (SiftStoreStats.row_frac) */
-extern double sift_agg_rel_row_frac(Oid relid);
-/* The share of the rows of an index a delete or a column delta may hit, whose addresses a scan decodes (SiftStoreStats.addr_frac) */
-extern double sift_agg_index_addr_frac(Oid indexoid);
 /* the batches of the input over the snapshot of the estate: only the rows that pass quals (NULL: all), in the order of the index columns (ascending, NULLs last) when sorted is set */
 extern SiftAggSource *sift_agg_rel_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted);
-extern bool sift_agg_rel_par_ok(Oid relid, bool is_table);
-extern void sift_agg_rel_par_plan(EState *estate, const SiftAggInput *in, SiftParPlan *out);
 
 #define SIFT_AGG_MAX_BOUNDS	8
 
@@ -94,9 +84,6 @@ struct SiftAggVexpr
 	SiftAggRangeSet set[SIFT_AGG_MAX_SETS];
 };
 
-/* The decoding of a column of the type of the Var: false for a type the engine does not decode (SiftAggClass SAGG_C_NONE) or a numeric without a precision of at most 38 digits */
-extern bool sift_agg_vec_type(Oid typid, int32 typmod, SiftAggInCol *out);
-
 /* Starts an input over the index, as the planner sees it and as the executor opened it */
 extern void sift_agg_input_init_info(SiftAggInput *in, const IndexOptInfo *ix);
 extern void sift_agg_input_init_rel(SiftAggInput *in, Relation index);
@@ -130,9 +117,6 @@ extern void sift_agg_array_elems(ArrayType *a, Datum **elems, bool **nulls, int 
  */
 extern bool sift_agg_array_ints(MemoryContext keep, const Node *arr, Oid vartype, ParamListInfo params, EState *estate, bool allow_unbound,
 								const int64 **vals, int *n);
-
-/* The SiftCmpOp of the operator name (= <> < <= > >=); false for any other */
-extern bool sift_agg_cmp_op_of(const char *name, int *op);
 
 /* The value this execution gives the parameter; false while the path is made (no parameters) or when it is not of the type the plan was made for */
 extern bool sift_agg_param_value(ParamListInfo params, const Param *p, Datum *value, bool *isnull);
@@ -172,12 +156,10 @@ extern bool sift_agg_vexpr_quals(MemoryContext cxt, const List *clauses, Index r
 extern void sift_agg_explain_index(ExplainState *es, Oid relid, bool is_table);
 extern void sift_agg_explain_count(ExplainState *es, const char *label, int64 value);
 
-
 /* The planner keeps the target of an upper stage in root->upper_targets and sets it on the stage's rel only after the hooks ran: the operators read and add their paths with it */
 extern void sift_agg_stage_target(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *output_rel);
 
 extern Path *sift_agg_postgres_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, PathTarget *target, List *having, double groups);
-extern Path *sift_agg_postgres_serial_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, PathTarget *target, List *having, double groups);
 /* A path of the operator: the cost, the order it keeps, the private list the plan callback reads; added to output_rel. custom_paths are the plans of the relations it reads besides its own scan (the dimensions of a join) */
 extern void sift_agg_add_path(RelOptInfo *output_rel, const CustomPathMethods *methods, double startup, double total, double rows, List *pathkeys, List *custom_private, List *custom_paths);
 /* The same path, not added: for the operator above that takes it as its input */

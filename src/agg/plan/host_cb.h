@@ -17,24 +17,15 @@
 
 /* AST passes (plan rewrites, CTE and join engines) */
 #define SIFT_AST_CB_PARAMS void *ctx, uint32 op, uint64 a, uint64 b, int c
-#define SIFT_AST_EXT_PARAMS \
-	SIFT_AST_CB_PARAMS, const uint64 *in_u64, int n_u64, const int32 *in_i32, int n_i32, uint8 *io_u8, int n_u8, uint64 *out
 
 typedef SiftStatus (*SiftPtPgCb) (SIFT_PT_CB_PARAMS, uint64 *out, SiftErrBuf *err);
 typedef SiftStatus (*SiftPtExtCb) (SIFT_PT_EXT_PARAMS, SiftErrBuf *err);
-typedef SiftStatus (*SiftAstCb) (SIFT_AST_CB_PARAMS, uint64 *out, SiftErrBuf *err);
-typedef SiftStatus (*SiftAstExtCb) (SIFT_AST_EXT_PARAMS, SiftErrBuf *err);
 
 extern SiftStatus sift_pt_pg_cb(void *ctx, uint32 op, uint64 a, uint64 b, uint64 c, int d,
 								const uint64 *in_u64, int n_u64, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_cte_pg_cb(SIFT_AST_CB_PARAMS, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_plan_bridge_cb(void *ctx, uint32 op, uint64 a, uint64 b, int c,
-									  const uint64 *in_u64, int n_u64, const int32 *in_i32, int n_i32,
-									  uint8 *io_u8, int n_u8, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_rs_pt_run(uint32 entry, void *ctx, SiftPtPgCb pg_cb, SiftPtExtCb ext_cb,
 								 const uint64 *args, int n_args, uint64 *out, int out_cap, SiftErrBuf *err);
-extern SiftStatus sift_rs_plan_rewrite_run(uint32 entry, void *ctx, SiftAstCb pg_cb, SiftAstExtCb br_cb, SiftAstExtCb ext_cb,
-										   const uint64 *args, int n_args, uint64 *out, int out_cap, SiftErrBuf *err);
 
 /* The body that follows runs inside SIFT_HOST_TRY and may return early. */
 #define SIFT_HOST_EXT_CB(name, params, args, ...) \

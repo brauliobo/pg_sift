@@ -8,6 +8,7 @@
 /* check-memory: allow-allocs leaf allocations mirror PG runtime contexts */
 #include "postgres.h"
 #include "utils/typcache.h"
+#include "core/spool.h"
 #include "core/steps.h"
 #include "access/detoast.h"
 #include "access/relation.h"
@@ -19,7 +20,6 @@
 #include "col/compress.h"
 #include "col/f2/agg/colstat.h"
 #include "col/f2/agg/proj/key.h"
-#include "col/f2/compact/wide.h"
 #include "col/f2/del/delvec_v2.h"
 #include "col/f2/derived/proj.h"
 #include "col/f2/l0/shard_dir.h"

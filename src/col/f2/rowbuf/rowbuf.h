@@ -171,15 +171,6 @@ sift_spec_int_keys(const SiftPartSpec *spec)
 	return n;
 }
 
-/* The 40 bytes that route a row to its partition and order it: its sort cells then its address; all zero for an unkeyed spec */
-extern void sift_row_key(const SiftPartSpec *spec, const SiftCell *cells, uint64 tid, uint8 *key);
-
-/* Row r moves to the address tid: its key follows when it holds the address (a key of more columns than a bound holds does not) */
-extern void sift_rowbuf_set_tid(SiftRowBuf *rb, int r, uint64 tid);
-
-/* The same bytes without the address: the sort cells only, the order a part keeps whatever order it gives rows that tie (sift_rowbuf_cluster) */
-extern void sift_row_key_prefix(const SiftPartSpec *spec, const SiftCell *cells, uint8 *key);
-
 /* The least and greatest key (sift_row_key) and sort cells (sift_row_key_prefix) of some rows */
 typedef struct SiftGranuleKeyRange
 {
@@ -190,12 +181,6 @@ typedef struct SiftGranuleKeyRange
 } SiftGranuleKeyRange;
 
 /*
- * The key range of the rows of a granule: rows that tie on the sort cells are in any order of their addresses (sift_rowbuf_cluster), so the least and the greatest key are not those of its
- * first and last row, and the range of a run of granules is that of every granule whose sort cells tie with its first or last row's
- */
-extern void sift_granule_key_range(const SiftPartSpec *spec, const SiftGranuleView *v, SiftGranuleKeyRange *out);
-
-/*
  * A string column of the rows that is held as the integer codes of a dictionary (the kind of its column in the spec of the buffer is SIFT_CELL_INT): what the codes of the dictionary of
  * the part a granule is of are in that dictionary. to == NULL (or no map): the column is read as it is.
  */
@@ -204,9 +189,6 @@ typedef struct SiftCodeMap
 	const uint32 *to;
 	uint32		n;
 } SiftCodeMap;
-
-/* Rows [0, n) of a decoded granule appended with the given inserter for each (vers: NULL for a frozen granule) and the key their cells make; code_map: per column, or NULL for none */
-extern void sift_rowbuf_add_granule(SiftRowBuf *rb, const SiftGranuleView *v, const SiftRowVer *vers, const SiftPartSpec *spec, const SiftCodeMap *code_map);
 
 /*
  * A part written under another tuple descriptor than the table has now (ALTER TABLE ADD or DROP COLUMN): current column c is chunk phys[c] of the part, or, with phys[c] < 0, a column the
@@ -224,14 +206,6 @@ typedef struct SiftColRemap
 	bool		incomplete;
 } SiftColRemap;
 
-/* Rows [r0, r1) of the granule through a remap (NULL: the part has the columns of the spec); code_map is indexed by the current column */
-extern void sift_rowbuf_add_granule_mapped(SiftRowBuf *rb, const SiftGranuleView *v, const SiftRowVer *vers, const SiftPartSpec *spec, const SiftCodeMap *code_map, const SiftColRemap *remap,
-										   int r0, int r1);
-
-/* Rows [r0, r1) of a decoded granule (frozen, the columns of the spec); a column whose want is false (want: NULL for all) is not decoded and its cells are NULL */
-extern void sift_rowbuf_add_granule_rows(SiftRowBuf *rb, const SiftGranuleView *v, const SiftPartSpec *spec, int r0, int r1, const bool *want);
-extern void sift_rowbuf_add_granule_cols(SiftRowBuf *rb, const SiftGranuleView *v, const SiftPartSpec *spec, const SiftColRemap *remap, int r0, int r1, const bool *want);
-
 /* Removes the rows for which drop(rb, r, arg) says so (it may change the rows it keeps); returns the rows removed */
 typedef bool (*SiftRowDrop) (SiftRowBuf *rb, int r, void *arg);
 
@@ -239,9 +213,6 @@ typedef bool (*SiftRowDrop) (SiftRowBuf *rb, int r, void *arg);
 extern SiftCell sift_rowbuf_cell(const SiftRowBuf *rb, int c, int r);
 
 extern bool sift_rowbuf_sort(SiftRowBuf *rb, const SiftPartSpec *spec);
-
-/* The order of the (non-null) values of column c of rows r1 and r2: -1, 0 or 1 */
-extern int	sift_rowbuf_cmp_val(const SiftRowBuf *rb, int c, int r1, int r2);
 
 /*
  * Rows of a part at the level of warm and cold that tie on their sort columns (or all of them, with no sort column) put next to each other when they share a few low-cardinality columns
@@ -262,14 +233,6 @@ typedef struct SiftClusterGate
 } SiftClusterGate;
 
 extern bool sift_rowbuf_cluster_gated(SiftRowBuf *rb, const SiftPartSpec *spec, SiftCompressTier tier, SiftClusterGate *gate);
-
-/*
- * Compaction-time clustering: extends sift_rowbuf_cluster with optional 2D/3D 64-bit Morton ordering on multi-granule unkeyed parts and sort-key tie runs, choosing among identity,
- * snake and Morton by a combined pruning, chunk-byte and row-address score. orig_kinds (NULL: rb->kinds) distinguishes true numeric columns from dict-merged string codes; when
- * cross_granule_out is non-NULL, sets whether any row moved across a granule boundary.
- */
-extern bool sift_rowbuf_cluster_compact(SiftRowBuf *rb, const SiftPartSpec *spec, SiftCompressTier tier,
-										const SiftCellKind *orig_kinds, bool *cross_granule_out);
 
 /* The rows as the view a part is written from (the arrays are the buffer's) */
 extern SiftRows sift_rowbuf_rows(SiftRowBuf *rb, SiftColIn *cols, const SiftPartSpec *spec);

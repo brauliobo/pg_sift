@@ -41,9 +41,6 @@ extern SiftParWords *sift_par_words_new(MemoryContext cx, const SiftParWordShape
 extern void sift_par_words_reset(SiftParWords *w);
 /* The SiftAggBatchFn of the pipe: its arg is the SiftParWords */
 extern void sift_par_words_sink(void *w, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec);
-/* The item ended or a batch of it was refused: false with err filled (SIFT_ERR_SERIAL, SIFT_ERR_ARENA_FULL), or the words of the rows of the item */
-extern bool sift_par_words_halted(const SiftParWords *w);
-extern bool sift_par_words_refused(const SiftParWords *w, SiftErr *err);
 extern void sift_par_words_out(const SiftParWords *w, SiftParGroupBatch *out);
 
 #endif							/* SIFT_AGG_PAR_WORDSINK_H */

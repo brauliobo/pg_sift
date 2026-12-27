@@ -322,12 +322,7 @@ struct SiftLineageFoldBuf;
 struct SiftLineageLog;
 struct SiftU64Set;
 
-extern bool sift_transform_needed(Relation rel);
-extern bool sift_transform_has_preagg(Relation rel);
-extern void sift_transform_preagg_caps(Relation rel, bool *need_str_dicts, bool *granule_only);
 extern bool sift_transform_inline_ok(Relation rel, bool need_bridge, const char *inputs, Size stride, int nold);
-extern void *sift_transform_encode_inline(SiftTransformDraft *d, uint32 ngranules, uint64 *len_out);
-extern bool sift_transform_read_part_event(Relation rel, const SiftPart *part, SiftTransformEventView *out);
 extern int	sift_transform_collect_inline_inputs(Relation rel, const char *inputs, Size stride, int nold, SiftTransformDraft **out_drafts);
 struct SiftColMetaPageData;
 extern bool sift_transform_find_lineage_ref(Relation rel, const struct SiftColMetaPageData *meta, SiftManifestScopeRef *out);
@@ -341,11 +336,6 @@ extern void sift_transform_draft_capture_full(SiftTransformDraft *d, Relation re
 											  const SiftPartDesc *const *at, const uint32 *src_ngranules, int ngens,
 											  const SiftDictMerge *dm, void *fold, bool whole_parts, bool concat,
 											  const SiftPartDesc *out_desc, uint64 out_nrows);
-extern void *sift_transform_capture_inline_full(SiftTransformDraft *d, MemoryContext cx, Relation rel,
-												const SiftPartSpec *spec, const SiftPartDesc *const *at,
-												const uint32 *src_ngranules, int ngens, const SiftDictMerge *dm,
-												void *fold, bool whole_parts, bool concat, uint64 part_gen,
-												uint64 out_nrows, uint64 *len_out);
 extern void sift_transform_draft_capture_generic(SiftTransformDraft *d, Relation rel, uint64 part_id,
 												 const char *inputs, Size stride, int nold,
 												 const SiftPartDesc *outputs, int nnew,
@@ -354,24 +344,14 @@ extern void sift_transform_draft_capture_generic(SiftTransformDraft *d, Relation
 												 const struct SiftLineageFoldBuf *fold_buf);
 extern void sift_transform_draft_add_folds(SiftTransformDraft *d, const struct SiftLineageFoldBuf *fold_buf);
 extern SiftTransformDraft sift_transform_draft_clone(const SiftTransformDraft *src);
-extern void sift_transform_draft_free(SiftTransformDraft *d);
 
 extern SiftTransformPrepared sift_transform_prepare_batch(Relation rel, const SiftTransformDraft *drafts, int ndrafts);
-extern void sift_transform_dep_hint_begin(Relation rel);
-extern void sift_transform_dep_hint_end(void);
-extern void sift_transform_commit(Relation rel, SiftTransformPrepared *prep);
-extern void sift_transform_abort(Relation rel, SiftTransformPrepared *prep);
 
 extern bool sift_transform_read_root(Relation rel, SiftTransformRootView *out);
 extern void sift_transform_root_free(SiftTransformRootView *v);
 extern bool sift_transform_root_cache_install(Relation rel, uint64 scope_dir_gen, BlockNumber scope_dir_blk,
 											  const SiftManifestScopeRef *ref, const void *raw, uint64 raw_len,
 											  const SiftExtent *root_ext, int nroot_ext, SiftTransformRootView *pin_out);
-extern void sift_transform_root_cache_invalidate(const RelFileLocator *locator);
-extern void sift_transform_root_cache_repoint(Relation rel, const SiftManifestScopeRef *old_ref,
-											  const SiftManifestScopeRef *new_ref);
-extern void sift_transform_root_pin_release(void *cache_pin);
-extern void sift_transform_event_free(SiftTransformEventView *v);
 extern int	sift_transform_find_output(const SiftTransformRootView *rv, uint64 out_gen, uint32 *dst_idx_out);
 
 extern bool sift_transform_part_blocks(Relation rel, const SiftPart *part, const SiftPart *keep,
@@ -396,13 +376,6 @@ extern uint64 sift_transform_max_seq_at_version(Relation rel, uint64 max_manifes
 extern bool sift_transform_resolve_preagg(Relation base_rel, const SiftPart *part,
 										  const struct SiftDerivedLedger *previous,
 										  struct SiftCompactLineageView *out);
-extern bool sift_transform_resolve_preagg_desc(Relation base_rel, const SiftPartDesc *desc,
-											   const struct SiftDerivedLedger *previous,
-											   struct SiftCompactLineageView *out);
-extern bool sift_transform_read_preagg_corrs(Relation base_rel, const SiftPart *part,
-											 const struct SiftDerivedLedger *previous,
-											 SiftTransformPreaggCorrs *out);
-extern void sift_transform_preagg_corrs_free(SiftTransformPreaggCorrs *c);
 extern bool sift_transform_source_gens(Relation base_rel, const SiftPart *part, struct SiftU64Set *gens);
 extern bool sift_transform_to_scope_log(Relation rel, struct SiftLineageLog *log);
 extern bool sift_transform_has_folded(Relation rel, const uint64 *retired, uint32 nretired, bool deltas_only, uint64 *rows);

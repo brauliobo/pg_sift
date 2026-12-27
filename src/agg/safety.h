@@ -15,8 +15,6 @@
 #include "nodes/primnodes.h"
 #include "utils/lsyscache.h"
 
-struct Plan;
-struct PlannedStmt;
 struct PlanState;
 struct SiftAggScanSrc;
 
@@ -26,13 +24,8 @@ extern bool agg_rte_has_rls(PlannerInfo *root, const RangeTblEntry *rte);
 /* The relation is read with no policy, barrier or security level on it: none of its clauses (rel->baserestrictinfo) is one the planner keeps behind a clause of a lower level, the way it keeps the clause of the user of a view behind those of the view */
 extern bool agg_rel_security_ok(PlannerInfo *root, RelOptInfo *rel);
 
-/* The same for an entry of the range table of q (a sub-select of the query), whose permission info is q's, for the role PostgreSQL applies the policies of (the owner of the view the entry is read through) alone: for a read of a scope, which scans no column of the table */
-extern bool agg_query_rte_has_rls(const Query *q, const RangeTblEntry *rte);
-
 /* Any entry of the query, of its sub-selects, CTEs and sub-links, is one of those, or the rewriter marked the query as one that has row security; a query without a parse tree has */
 extern bool agg_query_has_rls(PlannerInfo *root);
-/* Does the query read a relation with row-level security, or a security barrier view, at any level */
-extern bool agg_query_reads_rls(const Query *q);
 /* Does relation relid have row-level security enabled for the current session (not RLS_NONE)? */
 extern bool agg_relid_has_rls(Oid relid);
 
@@ -78,10 +71,6 @@ extern int	agg_op_strategy(Oid opno, Oid type);
 extern bool agg_node_has_extern_param(const Node *node);
 /* Same, descending into nested Query nodes as well */
 extern bool agg_query_has_extern_param(const Node *node);
-/* An expression or Query references a Var/Aggref/GroupingFunc/PlaceHolderVar/RTE_CTE above depth */
-extern bool agg_node_has_outer_ref(const Node *node, int depth);
-extern bool agg_query_has_outer_refs(const Query *q);
-extern bool agg_planned_query_has_outer_refs(PlannerInfo *root);
 /* A node evaluates the tree by itself, and as often as it likes: no volatile function, no sub-select, no value of an initplan or of an outer row */
 extern bool agg_node_alone(Node *node);
 /* A PARAM_EXEC is in the tree: an initplan's or a correlated outer value, which only the node of the plan that owns it evaluates, and that changes on rescan */
@@ -94,46 +83,17 @@ extern bool agg_node_may_raise(Node *n);
 extern bool agg_unplanned_node_may_raise(Node *n);
 /* Non-volatile, no sub-plans, and cannot raise */
 extern bool agg_node_quiet(Node *n);
-extern bool sift_agg_subplan_is_quiet(const struct PlannedStmt *planned, const struct Plan *plan);
 extern bool agg_lookup_skip_unsafe(const struct PlanState *state, bool probed, const struct SiftAggScanSrc *fact);
-/* The same for the query of a CTE, whose scans of the CTEs of the levels above it the caller walks itself (agg/plan/cte.c); agg_node_may_raise takes those for raising */
-extern bool agg_cte_query_may_raise(Node *n);
-extern bool agg_cte_query_may_raise_except(Node *n, const List *quiet_ctes);
-/* The same for n, an expression of q computed for the rows its WHERE keeps (a key of its groups or its order, an argument of an aggregate, an output) */
-extern bool agg_query_expr_may_raise(Query *q, Node *n);
-/* A WHERE or JOIN predicate of q may run before its sibling predicates. */
-extern bool agg_query_qual_may_raise(Query *q, Node *n);
-/* Inside a CTE body, use_quals means PostgreSQL evaluates the expression only after the body WHERE. */
-extern bool agg_cte_body_expr_may_raise_stack(const List *parents_top_first, Query *body, Node *n, const List *quiet_ctes, bool use_quals);
 /* The same for n, an expression computed for rows kept by WHERE, where the parameter of an init plan of it raises as its sub-select does, a correlated one never, and a sub-plan through its sub-select */
 extern bool agg_planned_expr_may_raise(PlannerInfo *root, Node *n);
 extern bool agg_planned_qual_may_raise(PlannerInfo *root, Node *n);
-extern bool agg_planned_expr_may_raise_after(PlannerInfo *root, Node *n, Node *quals);
-/* The same for n with virtual/renumbered Vars (INDEX_VAR, INNER_VAR, SIFT_AGG_PGX_RELID, rcol): checks initplans/subplans via root without resolving Vars against root->parse->rtable */
-extern bool agg_planned_virtual_expr_may_raise(PlannerInfo *root, Node *n);
-extern bool agg_planned_virtual_expr_may_raise_after(PlannerInfo *root, Node *n, Node *quals);
 extern bool agg_planned_virtual_expr_may_raise_opt(PlannerInfo *root, Node *n, bool ignore_bc_trunc);
-/* The same for n, an expression of q of a LATERAL a rewrite drops before PostgreSQL plans it, which would plan (and fold) it and run it: a volatile call has an effect */
-extern bool agg_query_dropped_may_raise(Query *q, Node *n);
-/* The same for n, an expression of a dimension the query root plans, computed for rows of it PostgreSQL may never read: a volatile call has an effect */
-extern bool agg_planned_dim_may_raise(PlannerInfo *root, Node *n);
 /* The same for the query root plans of a dimension, whole */
 extern bool agg_planned_query_may_raise(PlannerInfo *root);
-/* An aggregate of q may raise for the rows it folds: PostgreSQL folds the rows of every group before it gives the first, so the rows of no group may be left unread */
-extern bool agg_query_aggs_may_raise(Query *q);
-extern bool agg_query_one_row(const Query *q);
-extern bool agg_limit_raises(Node *l);
 /* A condition (RestrictInfo, other than a pseudo-constant) may raise (agg_node_may_raise): PostgreSQL tests those of a table on every row of it before a join drops one, so no key of a joined
  * table may narrow the rows ahead of them */
 extern bool agg_rinfos_may_raise(const List *rinfos);
-/* The same for the conditions of a relation root plans, where a sub-plan raises only through its sub-select (as a SubLink does) */
-extern bool agg_planned_rinfos_may_raise(PlannerInfo *root, const List *rinfos);
-/* The same for clauses of root, pseudo-constants too */
-/* The support function fid that PostgreSQL calls by fmgr on args (never inlined or folded) may raise, in the query root plans; one it does not find raises */
-extern bool agg_planned_support_call_may_raise(PlannerInfo *root, Oid fid, List *args, Oid type, Oid inputcollid);
 
-/* The expression may be non-NULL, or raise, where its columns are NULL: contain_nonstrict_functions, and the JSON queries and domain coercions it takes for strict */
-extern bool agg_node_nonstrict(Node *n);
 /* The expression reads a column of the query (not a placeholder of constants alone) and is NULL whenever its columns are: an outer join that nulls them nulls it */
 extern bool agg_node_null_on_null(Node *n);
 
@@ -142,8 +102,6 @@ extern bool lut_subplan_ok(PlannerInfo *root, SubPlan *sp);
 
 /* The output of an uncorrelated InitPlan of the same kind: an ARRAY sub-select, or a scalar one that gives one row whatever the data */
 extern bool initplan_ok(PlannerInfo *root, Param *prm);
-/* The init plan of the query root plans that sets the parameter; NULL for another parameter */
-extern SubPlan *initplan_of(PlannerInfo *root, const Param *prm);
 
 /* The executor flags of a node that is scanned again, backwards or from a mark (SCROLL cursors, merge joins, rescans): what it gives must be kept to be given again */
 extern bool agg_eflags_rescannable(int eflags);

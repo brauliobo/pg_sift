@@ -83,26 +83,15 @@ extern void sift_tbl_v2_init(void);
 /* The hook of ALTER TABLE and SET SCHEMA on a table of a format that has callbacks for them */
 extern void sift_tbl_utility_init(void);
 
-/* The sift_table that an ALTER TABLE, VACUUM FULL or CLUSTER running now rewrites into rel (the new heap of make_new_heap), InvalidOid when rel is no such heap */
-extern Oid	sift_tbl_rewrite_source(Relation rel);
-
 /* The table of the relation, and of a format major */
 extern const SiftTableFormatOps *sift_tbl_ops(Relation rel);
 extern const SiftTableFormatOps *sift_tbl_ops_of_major(uint16 major);
-/* A sift_table is dropped in this transaction: tells every format that has a dropping callback, and forgets the catalog rows of a temporary one */
-extern void sift_tbl_dropping(Oid relid, bool temp);
-/* Deletes the rows of the table in sift.table_option_values, sift.table_paths, sift.ttl_policies and, with tier, sift.tier_policies */
-extern void sift_tbl_forget_catalogs(Oid relid, bool tier);
 
 /* The table of the relations a CREATE TABLE or TRUNCATE makes (core/meta_peek.h: sift_new_relation_format_major) */
 extern const SiftTableFormatOps *sift_tbl_ops_for_new(void);
 
-extern bool sift_tbl_bulk_load_pending(Oid relid);
-extern void sift_tbl_bulk_load_publish(Oid relid);
-
 extern const TableAmRoutine *sift_tbl_routine(void);
 extern bool sift_tbl_is_table(Relation rel);
-extern bool sift_tbl_is_f2(Relation rel);
 
 static inline Datum
 sift_tbl_slot_getattr(Relation rel, TupleTableSlot *slot, int attnum, bool *isnull)

@@ -1,7 +1,6 @@
 #ifndef SIFT_SCOPE_ACC_H
 #define SIFT_SCOPE_ACC_H
 
-#include "agg/agg.h"
 #include "col/f2/scope/int.h"
 
 typedef struct ScopeAggAcc

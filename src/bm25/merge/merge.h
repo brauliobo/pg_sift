@@ -27,7 +27,6 @@ typedef struct SiftMergeQueue
 	uint64		cap;
 } SiftMergeQueue;
 
-extern void sift_merge_exclude(SiftMergeQueue *q, int i);
 extern void sift_merge_replace(SiftMergeQueue *q, SiftDirSnapshot *snap, int n, const SiftSegEntry *out);
 
 typedef struct SiftMergePolicy
@@ -55,8 +54,5 @@ extern bool	sift_merge_same_tier(const SiftMergePolicy *policy, const SiftSegEnt
 
 /* Only the last of those: the first segment (smallest first) of which dead_pct percent or more of the documents are dead, else 0. */
 extern int	sift_merge_pick_dead(Relation index, const SiftMergePolicy *policy, const SiftDirSnapshot *snap, SiftSegEntry *sel);
-
-/* Immutable segments in snap that cannot pair with any other immutable segment within max_merge_bytes (0 when uncapped). */
-extern int	sift_merge_irreducible(const SiftDirSnapshot *snap, uint64 max_merge_bytes);
 
 #endif							/* SIFT_MERGE_H */

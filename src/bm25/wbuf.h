@@ -10,8 +10,6 @@
 #include "bm25/analyze/analyze.h"
 #include "core/f1/store/store.h"
 
-extern void sift_wbuf_init(void);
-
 /*
  * Appends one doc to the open write buffer (creating it if none) on
  * lane MyProcNumber % SIFT_LANES, falling back to other lanes when the tail

@@ -17,6 +17,7 @@
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
 #include "utils/spccache.h"
+#include "agg/par/unnest.h"
 #include "agg/cost/derived_preagg.h"
 #include "agg/cscan.h"
 #include "agg/par/gsink.h"

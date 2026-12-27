@@ -55,7 +55,6 @@ extern bool sift_maint_f1_has_sealed(Relation index);
 extern bool in_backoff(const SiftMetaPageData *meta);
 extern bool sift_maint_in_kind_backoff(const SiftMetaPageData *meta, bool p0_drain);
 extern void sift_maint_schedule_f1_retry(Relation index, TimestampTz not_before);
-extern SiftMaintStep sift_mops_f1_step(const SiftMaintOps *ops, Relation index);
 extern int promote_locked(const SiftMaintOps *ops, Relation index, bool seal_active, bool propagate);
 extern uint64 online_shrink(const SiftMaintOps *ops, Relation index, int elevel);
 extern void online_fallback(const SiftMaintOps *ops, Relation index, int elevel);
@@ -70,9 +69,6 @@ typedef enum CutSkip
 	SKIP_SNAPSHOT,
 	SKIP_FALLBACK
 } CutSkip;
-extern SiftShrinkBlock sift_cut_say_skipped(Relation rel, const char *what, int elevel, CutSkip why, int64 blocks, int waited, int64 more);
-extern void sift_cut_say_truncated(Relation rel, const char *what, int elevel, BlockNumber freed, bool online);
-extern void sift_cut_say_relocated(Relation rel, int elevel, uint64 bytes);
 extern int	merge_locked(Relation index, bool force);
 extern SiftStepResult merge_next(Relation index, bool force, SiftMergeGoal goal, bool propagate, uint64 *busy);
 extern void sift_bm25_report_exhaustion(Relation index);

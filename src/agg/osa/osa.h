@@ -9,7 +9,5 @@
 
 /* the shapes of WITHIN GROUP the scan runs: one sort column for mode, percentile_disc and percentile_cont, as many as the call has arguments for a hypothetical-set aggregate */
 extern bool sift_agg_osa_eligible(const Aggref *a);
-/* does the input take part in the aggregate: a percentile or mode leaves NULLs out, a hypothetical-set aggregate counts them */
-extern bool agg_osa_takes(const AggGenAgg *ga, const bool *nulls);
 
 #endif							/* SIFT_AGG_OSA_OSA_H */

@@ -22,10 +22,8 @@
 #include "core/bounds.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/horizon.h"
-#include "core/limits.h"
 #include "core/maint/pace.h"
 #include "core/maint/sched.h"
-#include "core/part_lock.h"
 #include "core/u64set.h"
 #include "host_pg/ffi_pg.h"
 

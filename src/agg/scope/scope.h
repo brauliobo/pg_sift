@@ -375,7 +375,6 @@ typedef struct ScopePlan
 
 /* the equality of ec compares a member of type type as the scope keys it */
 extern bool sift_agg_scope_runtime_stable_expr(Node *r);
-extern bool sift_agg_scope_bin_filter(ScopePlan *p, const Node *n, int *meas, int *mask);
 
 /* match.c: the pairs side and the scope of the relation that summarizes it */
 typedef struct SiftScopeSemi
@@ -386,35 +385,19 @@ typedef struct SiftScopeSemi
 	AttrNumber	folded_att;		/* > 0 when folded requires runtime subset proof M(K) subset D(folded) */
 } SiftScopeSemi;
 
-extern bool sift_agg_scope_index_usable(ScopePlan *p, const IndexOptInfo *ix);
-extern bool sift_agg_scope_candidate(ScopePlan *p, RelOptInfo *rel, IndexOptInfo *ix);
-extern void sift_agg_scope_open(ScopePlan *p);
-extern void sift_agg_scope_close(ScopePlan *p);
-extern int sift_agg_scope_count(const ScopePlan *p);
 /* A sub-select or CTE with some form that sets the pairs of scope key K: the first path with its predicate, on its own; NULL and why it is not (*why NULL: no reason of its form). once: the
  * statement counts a member once (IN, EXISTS), so a UNION ALL of the paths is their pairs too */
 
 struct ArrayType;
 struct SiftAggScanSrc;
 extern void sift_agg_scope_member_key(ScanKey key, AttrNumber col, struct ArrayType *members);
-extern bool sift_agg_par_shareable(const SiftAggSpec *spec);
 /* members NULL: the scan keys hold no member array, the scope weights of the spec pick the rows; *why: the reason it launched no worker (NULL: none to tell) */
 extern int sift_agg_par_run(const struct SiftAggScanSrc *src, SiftAggGroup *group, struct ArrayType *members, AttrNumber member_col, Snapshot snap, SiftAggScanStats *stats, const char **why);
 
 /* path.c; sift_agg_scope_parts_kept: the partitions of a scope node the steps that prune them keep as it begins, by their place (every one without steps; NULL: none) */
 extern Bitmapset *sift_agg_scope_parts_kept(const CustomScan *cs, PlanState *ps, int eflags);
 
-/* plan.c */
-extern int	sift_agg_scope_index_col(const ScopePlan *p, const Var *v);
-extern List *sift_agg_scope_spec_pack(const ScopeSpec *s);
 extern ScopeSpec *sift_agg_scope_spec_unpack(const List *ints);
-
-/* periods.c: the windows of a VALUES join or of an OR of the time leaf, a read each, and the labels that tell their tuples apart */
-extern int	sift_agg_scope_period_col(ScopePlan *p, const Node *n);
-
-/* dim_compose.c: non-BOOL scope dims, rollups, and small-dim join composition */
-extern List *sift_agg_scope_dim_pack(const ScopeSpec *s);
-extern void sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s);
 
 /* Checked custom_plans/custom_ps and custom_exprs spans derived purely from ScopeSpec. */
 typedef struct SiftScopeSlice
@@ -448,15 +431,6 @@ typedef struct SiftScopeInputLayout
 extern void sift_agg_scope_input_layout(const ScopeSpec *sp, int n_ps, int n_exprs, SiftScopeInputLayout *out);
 
 extern void sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
-extern void sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
-/* The scope of the index ix of the facts that summarizes the pairs relation the statement joins by member (fact column fact_att = pairs column pairs_att) and binds to integer keys: its ordinal
- * and the expression of the keys (one key, or an array of them) */
-extern bool sift_agg_scope_route_key(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord,
-									 Expr **keys, Oid *summary);
-extern bool sift_agg_scope_route_member(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dim, IndexOptInfo *ix, AttrNumber fact_att, int *ord, Oid *summary);
-
-/* rewrite.c: the statement with ARRAY(SELECT ..) over a scope relation as IN and a table of keys as an array of them, rewritten in place; false when it has neither */
-extern List *sift_scope_read_indexes(Relation heap);
 
 /* show.c: the EXPLAIN lines of a node of the scope aggregate: its relation and spec, the expression of its keys (NULL: none named), the keys of its run (-1: not run), why it ran the join (NULL: it did not) */
 typedef struct ScopeShow
@@ -469,20 +443,10 @@ typedef struct ScopeShow
 } ScopeShow;
 
 struct ExplainState;
-/* The keys a constant names: one, or the distinct elements of an array that are not NULL */
-extern int	sift_agg_scope_const_keys(const Const *c);
 extern const char *sift_agg_scope_repair_reason(bool distinct, bool minmax, bool updated);
 extern void sift_agg_scope_show(const ScopeShow *s, PlanState *ps, List *ancestors, struct ExplainState *es);
 /* The lines of a member scan that ran: its workers, the rows it checked against the heap, and with EXPLAIN (SIFT) its granules and why it ran in one process */
 extern void sift_agg_scope_show_scan(const SiftAggScanStats *stats, int workers, const char *serial_because, bool unnest, struct ExplainState *es);
-
-/* unread.c: why the statement, which holds a relation of a scope of an index of a table it scans, reads no scope summary (NULL: it reads one, or holds none) */
-extern const char *sift_agg_scope_unread(const PlannedStmt *ps);
-/* unread.c: why the statement reads no scope when the plan reads its scope relation where the planner of the scope does not see it (a sub-plan, a lateral sub-select, partitions); NULL: none */
-extern const char *sift_agg_scope_placed(const PlannedStmt *ps);
-/* unread.c: does the plan read a scope summary (a node of the scope aggregate, or a scan its scope route prunes) */
-extern bool sift_agg_scope_planned(const PlannedStmt *ps);
-extern bool sift_agg_scope_scan_planned(const PlannedStmt *ps);
 
 /* shape.c: why a join of more than two relations that holds a scope relation reads no scope (NULL: no reason about the scope); the reason a sub-select of the scope relation gives */
 extern const char *const sift_agg_scope_why_subselect;
@@ -516,9 +480,5 @@ typedef struct SiftScopeUnionProbe
 
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_union_semi_probe_methods;
 extern void sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra);
-extern bool sift_agg_scope_union_probe_open(SiftScopeUnionProbe *pr, Oid scope_ix, int32 scope_ord, int64 target_key);
-extern bool sift_agg_scope_union_probe_has_member(const SiftScopeUnionProbe *pr, int64 member, ExprContext *econtext, Snapshot snap);
-extern bool sift_agg_scope_union_probe_has_via_key(const SiftScopeUnionProbe *pr, int64 via_key, Snapshot snap);
-extern void sift_agg_scope_union_probe_close(SiftScopeUnionProbe *pr);
 
 #endif							/* SIFT_AGG_SCOPE_SCOPE_H */

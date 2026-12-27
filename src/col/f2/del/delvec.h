@@ -123,23 +123,7 @@ typedef struct SiftDv
 	SiftDvGran *gran;			/* ascending granule_id */
 } SiftDv;
 
-extern const SiftDvGran *sift_dv_granule(const SiftDv *dv, uint32 granule);
-extern bool sift_dv_granule_equal(const SiftDv *left, uint32 lg, const SiftDv *right, uint32 rg);
-extern uint64 sift_dv_ndead(const SiftDv *dv);
-
-/* The deleter of a dead row: its entry in the granule, or NULL when the row is not dead */
-extern const SiftDvXmaxEntry *sift_dv_find(const SiftDvGran *g, uint16 row, bool *dead);
-
 /* Whether the snapshot xc stands for sees a deletion of the row (xc NULL: any deletion it keeps) */
-struct SiftXidCache;
-extern bool sift_dv_row_deleted(const SiftDvGran *g, uint16 row, struct SiftXidCache *xc);
-
-/* The deleter of a row, or NULL for a live row. Lookups in ascending order walk the dead rows once. */
-typedef struct SiftDvCursor
-{
-	const SiftDvGran *gran;
-	int			pos;
-} SiftDvCursor;
 
 #define SIFT_DV_MASK_WORDS		(SIFT_GRANULE_ROWS / 64)
 
@@ -156,12 +140,6 @@ extern uint16 sift_dv_visible_rows(const SiftDvGran *g, Snapshot snap, uint16 *o
 extern void sift_dv_conflict_out(const SiftDvGran *g, Relation rel, Snapshot snap);
 
 /* The serialized form and back (the checksum of the stream is checked) */
-
-/*
- * Settles the vector: a delete that committed before the horizon is kept as a plain dead row, one that aborted before it is dropped; returns the new vector. *stripped is the
- * greatest of the deleters it made plain (invalid when none): the snapshots that precede it have lost what told them the row alive, which a standby has to be told (core/wal_conflict.h)
- */
-extern SiftDv *sift_dv_settle(const SiftDv *dv, FullTransactionId horizon, FullTransactionId *stripped);
 
 /*
  * The dead rows of the vector of a part one granule at a time, ascending, the delta tail merged: what a reader that needs each granule once holds is the stream and one granule, not
@@ -183,23 +161,11 @@ typedef struct SiftDvWalk
 	bool		patched;
 } SiftDvWalk;
 
-extern void sift_dv_walk_begin(SiftDvWalk *w, Relation rel, const SiftPartDesc *desc, const uint16 *granule_rows);
-extern bool sift_dv_walk_next(SiftDvWalk *w, SiftDvGran *g);
-extern void sift_dv_walk_end(SiftDvWalk *w);
-extern void sift_dv_gran_free(SiftDvGran *g);
-
 /*
  * The vector of a part as the stream it was read from, a granule decoded when asked: what a delete merges its marks into, so that what it holds is the stream (a few bytes for a granule that
  * is all dead or has one deleter) and not the rows it stands for. The rows of an aborted delete are alive in it (a delete that follows marks them again): *unaborted says whether there were any.
  */
 typedef struct SiftDvImage SiftDvImage;
-extern const SiftDvHeaderData *sift_dv_image_header(const SiftDvImage *image);
-
-extern SiftDvImage *sift_dv_image_read(Relation rel, const SiftPartDesc *desc, const uint16 *granule_rows, bool *unaborted);
-extern bool sift_dv_image_dead(const SiftDvImage *img, uint32 granule, uint16 row);
-
-/* The stream of the vector on the image (may be NULL), the granules no mark names copied as they are; *len its bytes */
-extern char *sift_dv_image_merge(const SiftDvImage *img, const SiftDvMark *marks, int n, uint64 part_gen, uint64 dv_gen, uint32 ngranules, const uint16 *granule_rows, uint32 *len);
 
 extern SiftDv *sift_dv_read(Relation rel, const SiftPartDesc *desc, uint32 part_id, const uint16 *granule_rows);
 
@@ -208,8 +174,5 @@ typedef struct SiftDvMask
 	const uint64 *bits;
 	int			ndead;
 } SiftDvMask;
-
-/* The same, with the length of the stream it read: the one a later sift_dv_stream_len is compared with */
-extern SiftDv *sift_dv_read_stream(Relation rel, const SiftPartDesc *desc, uint32 part_id, const uint16 *granule_rows, uint32 *stream_len);
 
 #endif							/* SIFT_DELVEC_H */

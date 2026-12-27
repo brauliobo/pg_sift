@@ -23,22 +23,6 @@ extern void sift_agg_lookup_mark(const SiftStarDim *d, const uint32 *dim_row, ui
 /* The rows (1-based) of the dimension no pair matched, at most cap of them from *next (0 at the first call); returns how many, 0 when there are no more */
 extern uint32 sift_agg_lookup_unmatched(const SiftStarDim *d, uint32 *next, uint32 *dim_row, uint32 cap);
 
-/*
- * The tables of the dimensions are shared between the nodes of one statement: a dimension that is a plain or index scan of a table (the arms of a UNION ALL, a CTE read several times, a self join
- * each join the same small table) is read once into a table that lives as long as the statement, and the node that finds it there uses it. The rows must be the same: the same relation and
- * conditions of the scan, the same keys, and every payload column the node reads. The mode of the join is the node's own: an inner, semi, anti or left join probes the same table (a dimension a
- * RIGHT or FULL join keeps is marked by its own node, and is not shared).
- */
-typedef struct SiftAggSharedDim SiftAggSharedDim;
-
-/* NULL when the dimension of plan ps cannot be shared or *hit: *dim is then the table another node read, as this node's shape reads it; else nothing was read yet, into sift_agg_shared_dim_cx of the result */
-extern SiftAggSharedDim *sift_agg_shared_dim_open(const PlanState *ps, const SiftAggXDim *xd, const SiftStarShape *sh, SiftStarDim *dim, bool *hit);
-extern MemoryContext sift_agg_shared_dim_cx(const SiftAggSharedDim *h);
-/* The table was read in that context: the next node of the statement finds it */
-extern void sift_agg_shared_dim_publish(SiftAggSharedDim *h, const SiftStarDim *dim);
-/* The table was not read (it does not fit): the context goes */
-extern void sift_agg_shared_dim_abort(SiftAggSharedDim *h);
-
 typedef struct SiftAggResid SiftAggResid;
 
 /* The evaluators of x->resid and x->on, in cx; NULL when the join has no such condition */

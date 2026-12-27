@@ -43,31 +43,10 @@ typedef struct SiftDvRec
 	uint8		data[SIFT_DV_DATA_MAX];
 } SiftDvRec;
 
-/*
- * Appends to *out (grown in cxt, *n slots used, *cap allocated) the records of rows (ascending positions of the part, n of them, nrows in the part) ended by xid at cid: as many as the
- * rows need, none for no row. Returns the slots appended.
- */
-extern uint32 sift_dv_encode(SiftTomb **out, uint32 *nout, uint32 *cap, MemoryContext cxt, uint64 gen, uint32 part, TransactionId xid, CommandId cid, const uint32 *rows, uint32 n);
-
 /* The slots of the record whose head is at e[0]; 0 when the slots do not describe one */
 extern uint32 sift_dv_slots_of(const SiftTomb *e, uint32 avail);
 
-/* The rows the record whose head is at e names (the descriptor is the slot after it) */
-extern uint32 sift_dv_head_rows(const SiftTomb *e);
-
-/* Makes the n slots of a record (copied from the log) the record of part in generation gen: the key of every slot, the generation of the head and the part of the descriptor */
-extern void sift_dv_rekey_slots(SiftTomb *slots, uint32 n, uint64 gen, uint32 part);
-
 /* Reads the record at e (slots_of(e) slots) */
 extern void sift_dv_decode(const SiftTomb *e, uint32 nslots, SiftDvRec *r);
-
-/* The next record of the entries of one key, in the order they come: false at the end. The walk is the one of sift_tomb_key_begin */
-extern bool sift_dv_next(SiftTombKeyWalk *w, SiftDvRec *r);
-
-/* Sets the bit of each row the record names in bits (the part's rows) */
-extern void sift_dv_or_bits(const SiftDvRec *r, uint64 *bits);
-
-/* The rows the record names, ascending, into rows (r->desc.count of them) */
-extern void sift_dv_rows(const SiftDvRec *r, uint32 *rows);
 
 #endif							/* SIFT_CORE_TOMB_DV_H */

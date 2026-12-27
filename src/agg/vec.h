@@ -181,7 +181,6 @@ typedef struct SiftArrayLayout
 
 /* The kind of a member of an element of an array of objects, as the vector (SVEC_I64) of the members of a leaf gives it: it holds a value of the leaf's type, it is a JSON null, or it is missing; a member of another JSON type is no kind, the rows that have one are the consumer's to read from the heap */
 #define SIFT_ELEM_KIND_ABSENT	0
-#define SIFT_ELEM_KIND_VALUE	1
 #define SIFT_ELEM_KIND_JNULL	7
 
 #endif							/* SIFT_AGG_VEC_H */

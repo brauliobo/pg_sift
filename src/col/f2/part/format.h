@@ -90,8 +90,6 @@ StaticAssertDecl(sizeof(SiftSecBlockDesc) == 24, "SiftSecBlockDesc must be 24 by
 #define SIFT_PART_FLAG_HAS_TIME0 (UINT32_C(1) << 7)	/* SiftPartDesc.time_min[0] and time_max[0] are valid */
 #define SIFT_PART_FLAG_HAS_TIME1 (UINT32_C(1) << 8)	/* SiftPartDesc.time_min[1] and time_max[1] are valid */
 #define SIFT_PART_FLAG_HAS_TIME(slot) ((slot) == 0 ? SIFT_PART_FLAG_HAS_TIME0 : SIFT_PART_FLAG_HAS_TIME1)
-/* The part has rows in a range of time column slot: one whose time column is all null has the flag and an empty range (time_min > time_max), which a union of ranges ignores */
-#define sift_part_has_time(d, slot) (((d)->flags & SIFT_PART_FLAG_HAS_TIME(slot)) && (d)->time_min[slot] <= (d)->time_max[slot])
 /* Of the descriptor in the manifest only (the header of a part is immutable): sift_part_try_seal sets them without rewriting a page of the part */
 #define SIFT_PART_FLAG_ALL_VISIBLE (UINT32_C(1) << 9)	/* every inserter of the part is frozen or known committed: that it is older than a snapshot says it is there for it */
 #define SIFT_PART_FLAG_DV_SETTLED (UINT32_C(1) << 10)	/* every deleter of the deletion vector is committed (SIFT_DV_FLAG_ALL_SETTLED): its rows are dead for the snapshots past dv_max_xid */
@@ -255,16 +253,8 @@ extern void sift_part_release_preferred(Relation rel);
 /* One block of the preferred extents for a page of the manifest; false when none is preferred (the allocator is then asked) */
 extern bool sift_part_take_preferred_page(Relation rel, BlockNumber *blk);
 
-/* Whether extents of the relation file are preferred, and up to *want of their blocks in extents of at most chunk blocks (col/f2/part/preferred.c) */
-extern bool sift_part_preferred_of(Relation rel);
-extern int	sift_part_take_preferred(Relation rel, uint64 *want, uint64 chunk, SiftExtent *out);
-
-/* The extents preferred for the relation file are forgotten, not released: the file they are blocks of is gone (core/f2/fsm/cache.c) */
-extern void sift_part_discard_preferred(const RelFileLocator *locator);
-
 /* Writes the stream, the extent list and the header page of a part; fills in the descriptor of everything but the sort key range and returns the header block in it */
 extern SiftPartDesc sift_part_write(Relation rel, const SiftPartIn *in);
-extern uint64 sift_part_write_cost(Relation rel, uint64 pages, uint32 ninline);
 
 /*
  * A part of at most SIFT_PACKED_SLOT_MAX_BYTES with every section inline is a slot of a SIFT_PT_PACKED_PART page: the bytes of its header page payload, kept next to those of up to 15 others
@@ -412,13 +402,11 @@ extern void sift_part_read_bytes(Relation rel, const SiftPart *part, uint64 off,
 
 /* Logical length, after validating and decoding a compressed section. */
 extern uint64 sift_part_section_length(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec);
-extern uint64 sift_part_decoded_size(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec);
 extern char *sift_part_decompress_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
 										const char *stored, MemoryContext cx, uint64 *len);
 typedef struct SiftSecBlockDir SiftSecBlockDir;
 
 extern SiftSecBlockDir *sift_part_blocked_dir_open(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, MemoryContext cx);
-extern uint64 sift_part_blocked_dir_raw_len(const SiftSecBlockDir *dir);
 extern char *sift_part_blocked_decompress_all(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
 											  SiftSecBlockDir *dir, MemoryContext cx, uint64 *len);
 #ifdef SIFT_TESTING
@@ -431,11 +419,7 @@ typedef struct SiftBlockedSecStats
 	uint64		cache_hits;
 } SiftBlockedSecStats;
 
-extern const SiftBlockedSecStats *sift_blocked_sec_stats(void);
-extern void sift_blocked_sec_stats_reset(void);
 #endif
-extern void sift_part_read_section_prefix(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 len, void *dst);
-extern const void *sift_part_view_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec);
 /* A slice in logical section coordinates. Uncompressed slices do not checksum the rest of the section. */
 extern void sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, void *dst);
 
@@ -449,8 +433,6 @@ typedef struct SiftByteRange
 
 /* The ranges read together: every block they touch is read once, by one stream, and each range copied from it into dst_base + dst_off */
 extern void sift_part_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *ranges, int n, char *dst_base, SiftIoMode mode);
-/* the page reads (returned: how many) and the copies out of them of n byte ranges in order of offset */
-extern uint32 sift_part_slice_ranges(const SiftPart *part, const SiftByteRange *sorted, int n, SiftBlockReq *reqs, SiftCopySlice *slices);
 
 /* The blocks the part owns, for the release of a dropped part: header page, extent-list pages and the extents of the stream (none for a packed part or a part in object storage) */
 extern SiftExtent *sift_part_blocks(const SiftPart *part, int *n);
@@ -469,10 +451,6 @@ typedef struct SiftPartMove
 	SiftExtent *freed;
 	int			nfreed;
 } SiftPartMove;
-
-struct SiftUncommittedGuard;
-extern SiftPartMove sift_part_move_tail_guarded(Relation rel, const SiftPart *part, BlockNumber cut, const SiftExtent *to, int nto, struct SiftUncommittedGuard *guard);
-extern SiftPartMove sift_part_move_tail(Relation rel, const SiftPart *part, BlockNumber cut, const SiftExtent *to, int nto);
 
 /* A huge-allocation byte buffer for sections and wide granules that can exceed the 1 GiB StringInfo limit */
 typedef struct SiftPartBuf

@@ -28,14 +28,7 @@ extern struct SiftTombLog *sift_col_log_header(Relation index);
 extern void sift_col_log_create(Relation index);
 /* The log to append to (made when the index has none): no read of the directory, for the writer of many tombstones */
 extern struct SiftTombLog *sift_col_log_appender(Relation index);
-/* The tombstones of the replaced entries that a statement holds back (col/f1/supersede.c): written before the log is read, before commit and before a savepoint starts, dropped when the transaction or the savepoint aborts */
-extern void sift_col_supersede(Relation index, Relation heap, const Datum *values, const bool *isnull, ItemPointer newtid, bool speculative_stmt);
-extern void sift_col_batch_hook(void);
 extern void sift_col_tomb_hold_tid(Relation index, ItemPointer tid);
-extern void sift_col_tomb_hold_rec(Relation index, const SiftTomb *rec);
-extern void sift_col_tombs_flush(void);
-extern bool sift_col_track_ok_log(Relation index, Relation heap, Snapshot snap, SiftTombLog *log);
-extern bool sift_col_track_own(const struct SiftTombLog *log);
 /* Tombstones for the addresses the unique index lists for key that no version is live for (col/f1/rowkey.c) */
 extern void sift_col_track_old_keys(Relation index, Relation heap, Relation old_rel, struct Tuplestorestate *old_rows, bool tombstone);
 
@@ -68,7 +61,6 @@ sift_col_int_cut_leaf(const SiftColRel *r)
 	return def->parent < 0 && def->kind == SIFT_COLK_SCALAR && def->store == SIFT_COLS_INT ? r->f1->cut[0] : -1;
 }
 
-extern uint32 sift_colk_unit_rows(uint32 aim);
 extern uint32 sift_colk_run_rows(Relation index, SiftColBatch *const *in, int n);
 /* the rows of a unit of a key that fills at least two such units and is sorted by a second leaf (below ~2,000 the per-unit bytes outgrow what a narrower zone saves) */
 #define SIFT_COLK_SECOND_ROWS	4096
@@ -81,7 +73,6 @@ extern uint64 sift_colk_heap_sbs(Relation index);
  * open: the row after the unit has the value of the first key leaf the unit ends with, so a cut here splits a value between two segments
  */
 typedef SiftColSegWriter *(*SiftColCutFn) (void *arg, SiftColSegWriter *w, bool open);
-extern int	sift_colk_write(SiftColSegWriter *w, SiftColBatch *const *in, int nin, const SiftColSchema *schema, const int *leaf, int nleaf, uint32 unit_rows, MemoryContext cx, uint32 unit_base);
 /*
  * A window of the key range of a merge: the rows of the inputs flagged in bounded that are below lo (when has_lo) or from hi on (when has_hi) of the first leaf of the
  * cut are left out, for another merge to write; the rows of the other inputs are all taken. unit_base: the number of its first unit.
@@ -96,10 +87,7 @@ typedef struct SiftColWindow
 	uint32		unit_base;
 } SiftColWindow;
 
-typedef struct SiftColSorter SiftColSorter;
-
 /* col/f1/widescan.c: the hooks of the column source for wide integers (two INT lanes): the pair test of a predicate, and the zone pruning of one */
-struct SiftColSegment;
 
 /*
  * Merges the segments in[0..n) (written for schema; all of the page store rel, an index or a table) into one, dropping their dead rows.
@@ -107,8 +95,6 @@ struct SiftColSegment;
  */
 extern void sift_col_merge_segments(Relation rel, const SiftColSchema *schema, const SiftCcPolicy *policy, const SiftCPaggSpec *pagg,
 									const SiftSegEntry *in, int n, int format, SiftColFreezeFn freeze, void *freeze_arg);
-/* Is more than half of the segment's rows dead (the merge policy's "mostly dead" test) */
-extern bool sift_col_mostly_dead(Relation rel, const SiftSegEntry *e);
 extern void sift_col_maint_after_seal(Relation index);
 extern bool sift_col_maint_make_room(Relation index);
 /* A maintenance step counts at half the price of what the reads owe for it (the weighted formula): a step is asked for when the reads owe half of its cost */
@@ -120,42 +106,19 @@ extern void sift_col_reads_flush(Relation index);
 struct SiftColSource;
 extern void sift_col_scan_note(Relation index, const struct SiftColSource *src);
 extern bool sift_col_fold_tick(Relation index);
-extern void sift_col_maint_worker_main(Datum main_arg);
-extern void sift_col_read_promote_worker_main(Datum main_arg);
-extern void sift_col_rollup_worker_main(Datum main_arg);
 /* sift.col_auto_merge* (col/am/am.c): the promotions and merges the worker makes when the churn has scattered the index (col/f1/maint/maint.c) */
 extern PGDLLIMPORT int sift_col_unit_rows;	/* sift.col_unit_rows */
-extern BlockNumber sift_col_build_gap(Relation heap, Relation index);
-extern void sift_col_build_merge(Relation index, BlockNumber gap, uint32 gapn, int workers);
 extern Size sift_col_merge_writer_budget(int nparticipants);
 extern void sift_col_merge_slice(Relation index, const SiftSegEntry *in, int n, int i, int nslices, int nparticipants, int nmax, SiftSegEntry *out);
 /* The merge of the build of a REINDEX: in[0..nfrom) are segments of the relation from, in[nfrom..n) of the index; returns the *nout segments written, which are not in the directory */
 extern SiftSegEntry *sift_col_merge_from(Relation index, Relation from, const SiftSegEntry *in, int n, int nfrom, int *nout);
-/* Records the partitions of a key-cut index that no step has (an index of 5.0): one directory update, no segment written, no generation changed. Under the maintenance lock; whether it recorded any */
-extern bool sift_col_adopt_partitions(Relation index);
 extern void sift_col_merge_switch(Relation index, const SiftSegEntry *in, int n, const SiftSegEntry *out, int nout, TimestampTz start, int part_first, int part_n, const SiftBound *lo0,
 								 const uint8 (*known)[SIFT_BOUND_BYTES]);
 /* A statement that touched an index writes the reads it noted and, once per naptime, asks for the promotion or the fold the reads and writes paid for (col/f1/maint/tick.c) */
 extern void sift_col_maint_tick(Oid indexoid, int64 dirty_rows);
 extern bool sift_col_promote_tick(Relation index);
-extern void sift_col_maint_init(void);
 
 #ifdef SIFT_TESTING
-typedef struct SiftCDictCacheStats
-{
-	uint64		loads;			/* dictionaries parsed from a segment */
-	uint64		hits;			/* dictionaries found in the cache */
-	uint64		head_loads;		/* segment heads (schema, unit directory) read from a segment */
-	uint64		head_hits;		/* segment heads found in the cache */
-	uint64		zone_loads;		/* zone arrays of a leaf read from a segment */
-	uint64		zone_hits;		/* zone arrays found in the cache */
-} SiftCDictCacheStats;
-typedef struct SiftStreamDictStats
-{
-	uint64		parsed;			/* dictionaries parsed for a maintenance read (sift_cseg_dict_stream) */
-	uint64		live;			/* ... that a segment holds now */
-	uint64		peak;			/* the most held at once since the reset */
-} SiftStreamDictStats;
 extern Size sift_cdict_cache_bytes(void);
 #endif
 

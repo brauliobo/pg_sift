@@ -22,11 +22,6 @@
  */
 typedef struct SiftFilterMasks SiftFilterMasks;
 
-extern SiftFilterMasks *sift_fmasks_create(MemoryContext cx, int nfilters);
 extern const uint64 *sift_fmasks_bits(const SiftFilterMasks *m, int f);
-extern const uint64 *sift_fmasks_rows(SiftFilterMasks *m);
-extern void sift_fmasks_union_rows(const SiftFilterMasks *m, uint64 clauses, const SiftBatchSel *bs, SiftBatchSel *out);
-
-/* out[r] bit f = in[f] bit r, for 64 filters and 64 rows (the transposition of a 64 x 64 bit matrix) */
 
 #endif							/* SIFT_AGG_FILTER_PIVOT_H */

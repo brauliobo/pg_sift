@@ -108,8 +108,6 @@ typedef struct PartBind
 } PartBind;
 
 extern SiftGranuleView sift_agg_correction_view(const SiftF2GranOffer *o, const bool *want);
-extern bool sift_agg_preagg_row_dim(const SiftColDef *d);
-extern bool sift_agg_preagg_compile_qual(const Node *clause, SiftPreaggQual *q, int *nleaves);
 
 /* preagg_filter.c: the vectors of the columns of the FILTER clauses for a batch of cells, NULL for a statement with no FILTER */
 typedef struct SiftPreaggFcols SiftPreaggFcols;
@@ -174,8 +172,6 @@ extern const char *sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer
 									 const SiftColDeltaGranMap *prior_patch, SiftPreaggGran *gran, uint32 base_cells,
 									 uint32 *work_cap, SiftDeltaStats *cost);
 
-/* Every column the clauses of spec read is a plain column a cube may hold */
-extern bool sift_agg_preagg_fcols_cubeable(const SiftAggSpec *spec);
 /* n cells into the groups of g, using per-measure provenance from pb */
 extern void sift_agg_preagg_cells_to(SiftAggGroup *g, SiftPreaggFcols *f, const PartBind *pb, SiftVec *const *keys, const AggAcc *acc, uint16 n);
 /* The keys of v (the keys of cells) binned into out, which v then reads */

@@ -310,8 +310,6 @@ set_ones(uint64 *bits, uint32 n)
 		bits[n / 64] = (UINT64CONST(1) << (n % 64)) - 1;
 }
 
-extern void seg_test(SiftColSource *src, SiftColSegment *seg, const SiftColDef *def, const SiftColPred *p, SiftCTest *t);
-
 static inline void
 make_test(SiftColSource *src, const SiftColDef *def, SiftCDict *dict, const SiftColPred *p, SiftCTest *t)
 {
@@ -330,10 +328,6 @@ dict_id(const ColUnit *cu, int col)
 /* col/f1/delta.c */
 extern bool unit_pages_allvisible(ColUnit *cu);
 
-/* Opens the log of the source (before its first liveness read) */
-extern void col_hf_open(SiftColSource *src);
-/* Attaches the deletion records of that log to the segments the source opened (scan/dvec.c) */
-extern void col_dv_open(SiftColSource *src);
 /* What the log says of a heap block, kept by the scan for the blocks it asks about again (scan_hfblocks.c) */
 #define HF_GONE		1
 #define HF_ANY		2
@@ -346,8 +340,5 @@ typedef struct PruneRange
 	uint64	   *setcut;
 	ColCursor  *top;			/* the cursor of the segment, for the predicates that all rows must pass (not those of an OR): a point directory may answer one */
 } PruneRange;
-
-extern void	segments_pin(SiftColSource *src, uint32 flags);
-extern bool scan_view_load(SiftColSource *src, Relation heap, const void *view, const SiftKeyRange *keys);
 
 #endif

@@ -49,7 +49,6 @@ extern void f2t_key(int64 v, uint8 *out);
 extern void f2t_check_compact_locks(Relation rel, uint64 part_id);
 extern const uint8 *f2t_arg_bound(FunctionCallInfo fcinfo, int n, uint8 *buf);
 extern uint64 *f2t_arg_gens(FunctionCallInfo fcinfo, int argno, int *ng);
-extern uint16 *f2t_dir_rows(Relation rel, const SiftPart *p);
 
 static inline void
 f2t_require_nonnull(FunctionCallInfo fcinfo, int argno, const char *what)

@@ -23,7 +23,6 @@
 #include "agg/test_gucs.h"
 #include "agg/unnest/cells_int.h"
 #include "col/f2/agg/card_int.h"
-#include "col/f2/agg/map_preagg_contract.h"
 #include "col/f2/agg/map_preagg_int.h"
 #include "col/f2/agg/map_preagg_month_day.h"
 #include "col/f2/agg/preagg_cost_hdr.h"

@@ -16,8 +16,6 @@
 
 extern PGDLLIMPORT const CustomScanMethods sift_agg_push_plan_methods;
 
-/* the relation is one whose join column the push makes the key list of the scan: a table of few rows */
-extern void sift_agg_join_push_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 /* The methods of the paths of the scan a join pushes its keys into (agg/plan/order.c orders them) */
 extern const CustomPathMethods *sift_agg_push_methods(void);
 

@@ -104,8 +104,6 @@ struct SiftHybridOutGran;
 
 extern bool sift_compact_lineage_read_for_ledger(Relation rel, const SiftPart *part,
 												 const struct SiftDerivedLedger *previous, SiftCompactLineageView *out);
-extern bool sift_compact_lineage_read_desc(Relation rel, const SiftPartDesc *desc, uint32 part_id,
-										   const struct SiftDerivedLedger *previous, SiftCompactLineageView *out);
 struct SiftU64Set;
 extern void sift_compact_lineage_source_gens(Relation rel, const SiftPart *part, struct SiftU64Set *gens);
 extern const uint32 *sift_compact_lineage_dict_map(const SiftCompactLineageView *v, uint32 src_idx, uint16 leaf,

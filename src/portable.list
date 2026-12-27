@@ -66,7 +66,6 @@ core/range.h
 core/ring.h
 core/sift.h
 core/sift_rs_ffi.h
-core/simd_isa.h
 core/span.h
 core/spill_gate.h
 core/spool.h

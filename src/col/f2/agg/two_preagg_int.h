@@ -17,7 +17,6 @@
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_elem.h"
-#include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/pred/pred.h"
 #include "core/memtrack.h"
@@ -257,48 +256,6 @@ two_shared_dist_unref(TwoSharedDist *d)
 	if (d != NULL && --d->refs == 0)
 		two_pfree_pair(d->sets, d->values, d);
 }
-
-typedef struct TwoFoldGran
-{
-	MemoryContext cx;
-	TwoPartBind bind;
-	TwoCompIndex comp;
-	TwoSharedComp *shared_comp;
-	TwoSharedSel *shared_sel;
-	SiftPreaggGran gran;
-	SiftGranuleDesc gd;
-	uint32		g;
-	uint32		nmatch;
-	uint32	   *matches;
-	bool		use_month_cells;
-	bool		has_const_month;
-	int64		const_month;
-	bool	   *pass;
-	uint32	   *sel;
-	uint32		nsel;
-	uint64	   *null_sub_zero_mask;
-	bool		reduced;
-	uint64		dist_off;
-	const uint8 *dist_bytes;
-	AggAcc	   *acc;
-	bool	   *acc_ok;
-	uint32	   (*lookup)[SIFT_STAR_MAX_DIMS];
-	uint32	   *month_rows;
-	uint32	   *month_count;
-	uint32		month_stride;
-	uint32		key_mask;
-	int			nkeys;
-	uint32	   *key_valid;
-	bool	   *key_ok;
-	TwoKeyValue *keys;
-	TwoSharedDim *shared_dim[SIFT_AGG_MAX_KEYS];
-	TwoDistSet *sets;
-	int64	   *values;
-	int			nsets;
-	int8		set_slot[SIFT_PREAGG_MAX_DIST][TWO_DIST_BINS];
-	TwoDistInput input[SIFT_PREAGG_MAX_DIST * TWO_DIST_BINS];
-	TwoSharedDist *shared_dist[SIFT_PREAGG_MAX_DIST * TWO_DIST_BINS];
-} TwoFoldGran;
 
 typedef struct TwoPreaggBatch TwoPreaggBatch;
 typedef struct TwoSharedScan TwoSharedScan;

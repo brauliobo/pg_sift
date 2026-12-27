@@ -62,10 +62,6 @@ extern bool sift_f2_scope_validate(Relation heap, Relation rel);
 /* A refresh asked of the maintenance queue when a summary is due (P2) or urgent (P1); false when the queue is not there */
 extern bool sift_f2_scope_request_refresh(Relation rel);
 
-/* After a compaction, an insert or an edit of the pairs: the summaries that no longer describe the parts or the pairs are built again; the number of them. A table the summary of whose scope cannot be built now (no journal of its pairs, a column delta, a part of another schema) is left as it is */
-extern int	sift_f2_scope_refresh(Relation rel);
-extern int	sift_f2_scope_refresh_merged(Relation rel);
-
 /* A compaction names the summaries again in its own commit: for the edit e (part_id, drop_gens, add_parts and the rest set), the summaries that name a part it drops are refreshed against the parts the commit leaves, and e gets them as update_scopes and the extents of the ones they replace in release; call it before sift_manifest_commit(rel, e), with the partition locked. A summary that needs no refresh, or cannot be built now, is left as it is */
 
 /* The summary of scope ord written again as it is into the extents sift_part_prefer_extents holds, the blocks it was in released: the move of the part that holds the end of the file */
@@ -183,17 +179,7 @@ typedef struct SiftF2ScopeRefreshes
 extern void sift_f2_scope_note_qual(void);
 extern void sift_f2_scope_note(const char *mode, bool built);
 extern void sift_f2_scope_note_validated(void);
-extern void sift_f2_scope_note_fallback_reason(const char *reason);
-extern void sift_f2_scope_note_full_build(const char *reason);
-extern void sift_f2_scope_note_decoded(uint64 part_id, uint64 nrows);
-extern void sift_f2_scope_note_metadata_swap(void);
-extern void sift_f2_scope_note_folded_rows(uint64 nrows);
-extern void sift_f2_scope_note_rebuilt_partitions(uint64 nparts);
-extern void sift_f2_scope_note_dirty(uint64 nkeys, uint64 nmembers);
-extern void sift_f2_scope_note_lineage_replay(uint64 nevents);
-extern void sift_f2_scope_note_par_workers(int nworkers);
 extern void sift_f2_scope_note_map_sort_put(void);
-extern void sift_f2_scope_note_granule_visits(uint64 n);
 #define SIFT_SCOPE_NOTE_VALIDATED() sift_f2_scope_note_validated()
 #define SIFT_SCOPE_NOTE_MAP_SORT_PUT() sift_f2_scope_note_map_sort_put()
 #else
@@ -238,7 +224,5 @@ typedef struct SiftF2ScopeLayout
 	uint8		nlist_cubes;
 	SiftScopeLayoutListCube list_cubes[SIFT_SCOPE_LAYOUT_LIST_CUBES];
 } SiftF2ScopeLayout;
-
-extern bool sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out);
 
 #endif							/* SIFT_F2_SCOPE_H */

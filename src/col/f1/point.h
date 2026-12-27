@@ -65,10 +65,6 @@ typedef struct SiftCPackPar
 	uint32		zero1;
 } SiftCPackPar;
 
-/* A table is for a plain integer-like, text or uuid column of the top level (the leaves a small-set summary takes) */
-extern const char *sift_cpoint_spec_parse(const char *opt, const SiftColSchema *s, const char *const *names, bool *leaf);
-extern const char *sift_cpoint_syntax(const char *opt);
-
 /* The slots of a table of n keys, at most 3/4 full: exactly enough (exact), or the next power of two */
 
 /* A slot is the fingerprint (the low 32 bits of the hash) over the row of a key with one row, or SIFT_CPOINT_LIST and the word offset of its list; it starts at the position the high 32 bits give */
@@ -80,15 +76,5 @@ extern const char *sift_cpoint_syntax(const char *opt);
  * the units), or over SIFT_CPOINT_TID_LIST and the word offset of its list; a list is {u32 count (2 or more), u32 bytes, the bytes: the first address as a code
  * (block << 9 | offset) in LEB128, then the differences of the addresses after it}, padded to a word. A lookup returns addresses, so no unit is read.
  */
-
-/*
- * Appends the leaf's block for the n entries (key, row) to out, rows ascending in each key: the table (nslots * 8 bytes), then the lists, each {u32 count (2 or
- * more), u32 rows[count]} (words * 4 bytes, padded to 8), for the keys with more than one row. nkeys is the distinct keys. A key with more than `dense` rows
- * (0: no limit) has the payload SIFT_CPOINT_DENSE and no list; nrows is the rows the lists hold, a dense key counting one. With dense > 0 the table is of the
- * values of a list (SIFT_CPOINT_MODE_ZROWS): the lists are those of the table of addresses, and the rows of each key are listed once.
- */
-extern void sift_cpoint_build(const int64 *key, const uint32 *row, uint32 n, uint32 dense, bool exact, bool packed, SiftCPackPar *par, StringInfo out, uint32 *nslots, uint32 *nkeys, uint32 *words, uint32 *nrows);
-
-/* The heap address (block << 16 | offset) of a payload code of a table of addresses */
 
 #endif

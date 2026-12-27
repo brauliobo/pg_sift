@@ -24,7 +24,4 @@ typedef struct SiftTextQual
 /* clause is `column op 'literal'` over a text or varchar column of relid (the literal is not NULL): its qual, in the current memory context, and the column */
 extern bool sift_text_qual_of(const Node *clause, Index relid, SiftTextQual *q, const Var **column);
 
-/* the string p[0 .. len - 1] passes (a NULL string passes no qual: the caller drops it) */
-extern bool sift_text_qual_holds(const SiftTextQual *q, const uint8 *p, uint32 len);
-
 #endif							/* SIFT_AGG_TEXT_QUAL_H */

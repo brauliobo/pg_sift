@@ -98,10 +98,6 @@ sift_agg_preagg_any_month_dim(uint8 kind)
 	return sift_preagg_is_month_dim((SiftPreaggDimKind) kind);
 }
 
-extern int32 sift_agg_preagg_cell_month(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int dim);
-extern bool sift_agg_preagg_cal_value(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int dim,
-									  int64 stride, Oid typid, bool date_source, bool check_tz, int64 *out);
-
 struct SiftPredSet;
 struct SiftStarDim;
 
@@ -139,118 +135,12 @@ typedef struct SiftPreaggMonthPlan
 	int32	   *months;
 } SiftPreaggMonthPlan;
 
-extern bool sift_agg_preagg_find_date_span(const SiftColPred *preds, int npred,
-										   const SiftColSchema *schema,
-										   int *lo_idx_out, int *hi_idx_out,
-										   int *date_leaf_out,
-										   SiftPreaggMonthDaySplit *split_out);
-extern bool sift_agg_preagg_cube_is_month_for_leaf(const SiftPreaggCubeDesc *cd, int date_leaf);
-extern bool sift_agg_preagg_cube_is_day_for_leaf(const SiftPreaggCubeDesc *cd, int date_leaf);
-extern bool sift_agg_preagg_cube_has_month_dim(const SiftPreaggCubeDesc *cd);
-extern bool sift_agg_preagg_date_bounds_month_viable(const struct SiftStarDim *rdim,
-													 int range_leaf,
-													 const SiftColPred *preds, int npred,
-													 int date_leaf, bool allow_partial,
-													 bool *decided);
-
-/* preagg_elem.c: predicate binding & per-cell evaluation on cube dimensions (including SIFT_PDIM_MONTH) */
-extern bool sift_agg_preagg_preds_pass_dims(const SiftF2GranOffer *o, MemoryContext pcx,
-											const SiftColPred *preds, int npred,
-											struct SiftPredSet *psets, const int *pred_dim,
-											const SiftPreaggCubeDesc *cd, SiftPreaggPredBind *pb);
-extern SiftPreaggPredPass sift_agg_preagg_preds_pass_or_partial(const SiftF2GranOffer *o, MemoryContext pcx,
-																const SiftColPred *preds, int npred,
-																struct SiftPredSet *psets, const int *pred_dim,
-																const SiftPreaggCubeDesc *cd, SiftPreaggPredBind *pb,
-																bool allow_partial, int *month_dim_out, int *date_leaf_out);
-extern bool sift_agg_preagg_preds_unusable_in_part(const SiftF2GranOffer *o, MemoryContext pcx,
-												   const SiftColPred *preds, int npred,
-												   struct SiftPredSet *psets, const int *pred_dim,
-												   const SiftPreaggCubeDesc *cd, SiftPreaggPredBind *pb);
-extern bool sift_agg_preagg_preds_unusable_in_part_ex(const SiftF2GranOffer *o, MemoryContext pcx,
-													  const SiftColPred *preds, int npred,
-													  struct SiftPredSet *psets, const int *pred_dim,
-													  const SiftPreaggCubeDesc *cd, SiftPreaggPredBind *pb,
-													  bool allow_partial);
-extern bool sift_agg_preagg_load_range_zone(const SiftF2GranOffer *o, MemoryContext pcx, int phys, SiftPreaggPredBind *pb,
-											SiftZone *part_z, const SiftZone **z_out, bool *empty_out);
-extern bool sift_agg_preagg_partial_months(const SiftF2GranOffer *o, MemoryContext pcx,
-										   const SiftPreaggCubeDesc *cd, const SiftColPred *preds, int npred,
-										   const int *pred_dim, const struct SiftStarDim *rdim, int range_leaf,
-										   bool distinct_pay, const int *rpay, int nkeys,
-										   SiftPreaggPredBind *pb, const SiftPreaggElemBind *eb,
-										   int month_dim, int date_leaf,
-										   uint32 **match_rows, uint32 *match_cap,
-										   SiftPreaggMonthPlan *out);
-
 /* preagg_elem.c: month-bucket period range matching and DateADT timezone/month helpers */
 extern bool sift_agg_preagg_range_month_aligned(const struct SiftStarDim *dim);
-extern bool sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx,
-											  const struct SiftStarDim *dim, int range_leaf,
-											  const SiftPreaggCubeDesc *cd, int month_dim,
-											  SiftPreaggPredBind *pb, bool distinct_pay,
-											  const int *rpay, int nkeys, bool *use_month_cells,
-											  uint32 **match_rows, uint32 *match_cap, uint32 *nmatch);
-extern bool sift_agg_preagg_cell_range_matches(const struct SiftStarDim *dim, const SiftPreaggCubeDesc *cd,
-											   const SiftPreaggGroupHdr *grp, int range_dim,
-											   bool distinct_pay, const int *rpay, int nkeys,
-											   uint32 *match_rows, uint32 *nmatch);
-extern void sift_agg_preagg_range_set_period_row(const struct SiftStarDim *dim, uint32 row, const int *rpay,
-												 int nkeys, SiftVec *rvec, uint64 **rvalid, uint32 pos);
-extern int32 sift_agg_preagg_month_start_date(int32 month_id, bool *ok);
-extern int32 sift_agg_preagg_cal_start_date(int32 d0, int64 stride, bool *ok);
 
-/* preagg_pred.c: OR-of-ANDs date/time vqual compilation, implication proof, and zone/month verdicts */
-extern SiftPreaggVqual *sift_agg_preagg_vqual_compile(const SiftAggSpec *spec, const SiftF2GranOffer *o);
 extern bool sift_agg_preagg_map_vqual_bind(SiftPreaggElemBind *eb, const SiftAggSpec *spec, const SiftF2GranOffer *o,
 										  const struct SiftStarDim *rdim, int range_leaf, int npred,
 										  const List *vqual_exact, MemoryContext pcx);
 extern ZoneVerdict sift_agg_preagg_vqual_absence(const SiftPreaggVqual *vq, const SiftF2GranOffer *o);
-
-/* preagg_dist.c: shared part/granule/cell binding for map_preagg.c and two_preagg.c */
-extern bool sift_agg_preagg_elem_bind_init(SiftPreaggElemBind *eb, const SiftAggSpec *spec, const SiftF2GranOffer *o,
-										   const struct SiftStarDim *rdim, int range_leaf, int npred);
-extern bool sift_agg_preagg_dim_keys_ok(const struct SiftStarDim *dim, const int *fslots, int slot);
-extern bool sift_agg_preagg_dim_filter_ok(const struct SiftStarDim *dim, const int *fslots, int slot,
-										  int raw_leaf, const SiftColPred *preds, int npred,
-										  bool allow_eq, SiftPreaggFilterDim *fdims, int *nfdims);
-extern bool sift_agg_preagg_elem_bind_fdims(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
-											const SiftPreaggFilterDim *fdims, int nfdims,
-											SiftPreaggElemBind *eb);
-extern void sift_agg_preagg_elem_bind_cube(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
-										   const SiftColPred *preds, int npred, const SiftPreaggPredBind *pbind,
-										   int range_leaf, int month_leaf, SiftPreaggElemBind *eb, int *score_io);
-extern bool sift_agg_preagg_elem_cal_ok(const SiftF2GranOffer *o, MemoryContext pcx, int month_leaf,
-										const SiftPreaggPredBind *pbind, SiftPreaggElemBind *eb,
-										bool *has_const_month, int64 *const_month);
-extern bool sift_agg_preagg_elem_post_vis_ok(const SiftF2GranOffer *o, MemoryContext pcx, const SiftPreaggCubeDesc *cd,
-											 const struct SiftStarDim *rdim, int range_leaf, int month_leaf,
-											 bool distinct_pay, const int *rpay, int nkeys,
-											 const SiftPreaggPredBind *pbind, SiftPreaggElemBind *eb,
-											 bool *use_vq_cells, bool *use_month_cells,
-											 bool *has_const_month, int64 *const_month, bool *pruned,
-											 uint32 **match_rows, uint32 *match_cap, uint32 *nmatch);
-extern bool sift_agg_preagg_elem_cell_passes(const SiftF2GranOffer *o, const SiftColPred *preds, int npred,
-											 const SiftPreaggCubeDesc *cd, const SiftKeyDict *dicts,
-											 const SiftPreaggGroupHdr *grp, const SiftPreaggPredBind *pbind,
-											 const SiftPreaggElemBind *eb, struct SiftPredSet *psets,
-											 int key_dim, bool is_per_fact, bool use_vq_cells);
-extern bool sift_agg_preagg_elem_verify_cells(const SiftF2GranOffer *o, const SiftColPred *preds, int npred,
-											  const SiftPreaggCubeDesc *cd, const SiftKeyDict *dicts,
-											  const SiftPreaggGran *gran, const SiftPreaggPredBind *pbind,
-											  const SiftPreaggElemBind *eb, struct SiftPredSet *psets,
-											  int key_dim, bool is_per_fact, bool use_vq_cells, bool check_month_tz);
-extern void sift_agg_preagg_dist_dvals_grow(MemoryContext cx, int64 **dvals, uint32 *cap, uint32 need);
-extern void sift_agg_preagg_month_vec_put(void *data, uint64 *valid, bool i32, const SiftPreaggCubeDesc *cd,
-										  const SiftPreaggElemBind *eb, bool has_const, int64 const_month,
-										  const SiftPreaggGroupHdr *grp, uint32 n);
-extern void sift_agg_preagg_pred_bind_alloc(SiftPreaggPredBind *pbind, int npred, bool zones);
-
-struct SiftAggElemEval;
-extern bool sift_agg_preagg_mapped_masks_pass(const int *cdim, uint64 notnull_mask, uint64 null_mask,
-											  const SiftPreaggGroupHdr *grp);
-extern bool sift_agg_preagg_elem_where_passes(const SiftPreaggGroupHdr *grp, const int *cdim,
-											  const SiftKeyDict *dict, const SiftVec *ev,
-											  struct SiftAggElemEval *eev, uint64 eev_cols);
 
 #endif							/* SIFT_COL_F2_AGG_PREAGG_ELEM_H */

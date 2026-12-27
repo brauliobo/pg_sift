@@ -124,9 +124,7 @@ extern void sift_f2s_lineage_attach_run(Relation rel, uint64 part_id, SiftTransf
 										uint64 dead_dropped, uint64 aborted_dropped, bool folded_deltas,
 										const SiftLineageFoldBuf *fold_buf, SiftLineagePrepared *prep,
 										SiftManifestEdit *edit, SiftExtent **rel_ext, int *nrel);
-extern void sift_f2s_lineage_abort(Relation rel, SiftLineagePrepared *prep);
 extern bool sift_f2s_lineage_parse_bytes(char *raw, uint64 len, SiftLineageLog *log);
-extern void sift_f2s_commit_lineage_cas(Relation rel, SiftManifestScopeRef *new_ref, const SiftManifestScopeRef *old_ref, SiftExtent *rel_ext, int nrel);
 
 typedef struct SiftScopeGenSwap
 {

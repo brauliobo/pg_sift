@@ -161,17 +161,10 @@ extern SiftColMetaPageData sift_col_meta_read(Relation rel);
 extern bool sift_col_meta_read_now(Relation rel, SiftColMetaPageData *meta);
 /* Per-planner Block 0 cache: avoids re-reading Block 0 across hooks within one planner() call */
 extern void sift_col_meta_plan_cache_invalidate(const RelFileLocator *locator);
-extern bool sift_col_meta_plan_cache_peek(const RelFileLocator *locator, SiftMetaPeek *out);
-extern void sift_col_meta_plan_cache_put_peek(const RelFileLocator *locator, SiftMetaPeek peek);
-extern void sift_col_meta_plan_put_page(const RelFileLocator *locator, Page page);
-extern bool sift_col_meta_plan_get_meta(const RelFileLocator *locator, SiftColMetaPageData *out);
-extern bool sift_col_meta_plan_get_inline(const RelFileLocator *locator, SiftColMetaPageData *meta_out,
-										  SiftPartitionEntry **inline_entries, int *n);
 
 /* The parts of the relation may count the rows at the extremes of their pre-aggregate measures (SIFT_ROCOMPAT_PREAGG_EXTREMA) */
 extern bool sift_col_meta_preagg_extrema(Relation rel);
 
-extern void sift_f2_track_defer_seal(Relation index, uint32 witness, bool reindex);
 /* Records that every pre-trigger dead row of the index has been probed against the heap for the given trigger witness */
 extern void sift_col_meta_set_probed(Relation rel, uint32 witness, TransactionId xid);
 
@@ -181,19 +174,13 @@ extern void sift_col_meta_set_probed(Relation rel, uint32 witness, TransactionId
  * writes no record of block 0 each
  */
 #define SIFT_META_OK_BURST_US	(5 * USECS_PER_SEC)
-extern void sift_col_meta_note_ok(Relation rel, SiftJob job, TimestampTz start, bool burst);
 extern void sift_col_meta_note_failure(Relation rel, const ErrorData *err);
 
-/* The metapage and the partition entries its inline summary keeps, in one read of block 0; *inline_entries is NULL, *n 0, when it keeps none */
-extern const SiftPartitionEntry *sift_col_meta_inline(Page page);
 extern void sift_col_meta_copy_inline(Page page, SiftPartitionEntry **inline_entries, int *n);
 extern SiftColMetaPageData sift_col_meta_read_inline(Relation rel, SiftPartitionEntry **inline_entries, int *n);
 extern SiftColMetaPageData sift_col_meta_read_tail(Relation rel, void *tail_buf, Size tail_cap, Size *tail_len_out);
 extern SiftColMetaPageData sift_col_meta_read_tail_inline(Relation rel, SiftPartitionEntry **inline_entries, int *n,
 														  void *tail_buf, Size tail_cap, Size *tail_len_out);
-
-/* Puts the entries (at most SIFT_META_INLINE_MAX_PARTS, in key order) in the inline summary of the page being logged, or takes the summary away when n < 0 */
-extern void sift_col_meta_set_inline(Page p0, const SiftPartitionEntry *ents, int n);
 
 /*
  * Builds an index of format major 2 in the relation: block 0, the empty partition directory (one leaf), the allocator root and the first metadata slab in one record.
@@ -211,14 +198,7 @@ extern void sift_col_meta_upgrade_minor(Relation rel, uint16 target_minor, uint6
 /* Progressively upgrades eligible Format 2.1-2.3 relations to 2.4 during routine maintenance when permitted by sift.format_write_ceiling */
 extern void sift_col_meta_maybe_upgrade_24(Relation rel);
 
-/*
- * The metapage of an index a scan, an insert or a vacuum is about to use, as a copy in *out: an index of column format major 1 (pg_sift 5.x) is refused with
- * ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE and the hint to REINDEX it, a damaged page is SIFT_CORRUPT.
- */
-extern const SiftColMetaPageData *sift_col_open_meta(Relation rel, SiftColMetaPageData *out);
 extern void sift_col_meta_tail_apply(Page page, uint64 set_flag, uint64 clear_mask,
 									 void *wire, Size syn_bytes, Size crc_off, Size crc_from);
-extern bool sift_col_meta_tail_check_hdr(const SiftColMetaPageData *meta, uint64 flag,
-										 const void *tail, Size tail_len, Size hdr_len, void *hdr_out);
 
 #endif							/* SIFT_COL_META_H */

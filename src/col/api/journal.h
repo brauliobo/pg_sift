@@ -23,8 +23,6 @@ typedef enum SiftConnWhy
 	SIFT_CONN_AGED,				/* the stamp is too old to compare with a current transaction id (wrap-around guard) */
 	SIFT_CONN_OVERFLOW			/* more changed keys than the caller's cap: no keys are returned */
 } SiftConnWhy;
-/* The distinct values of a[0..n), ascending: sorts in place and returns how many */
-extern uint32 sift_conn_keys_sort_unique(int64 *a, uint32 n);
 
 /* The changed keys of changed(S, X): sorted, unique, as int64 (the value of the parent key column widened) */
 typedef struct SiftConnKeys
@@ -40,9 +38,6 @@ typedef struct SiftConnKeys
 /* Is key in the set (binary search) */
 extern bool sift_conn_has(const SiftConnKeys *k, int64 key);
 extern void sift_conn_keys_free(SiftConnKeys *k);
-
-/* Short words for EXPLAIN and the tests */
-extern const char *sift_conn_why_name(SiftConnWhy why);
 
 /*
  * ---- the declaration: WITH (connect = 'fk -> [schema.]parent(key); fk2 -> parent2(key)') ----
@@ -66,8 +61,6 @@ typedef struct SiftConnSpecs
 	SiftConnSpec *c[SIFT_CONN_MAX_CONNECTIONS];
 } SiftConnSpecs;
 
-/* Parses the option text without the catalog (after an 'auto:'); NULL with *err set to what is wrong */
-extern SiftConnSpecs *sift_conn_parse(const char *text, const char **err);
 /* What the declarations of connect and scope (col/scope/scope.h) share: the name and blank readers of their grammar, the column of the index of a table column, the integer types, and the oid of a named table */
 extern AttrNumber sift_conn_index_column(Relation index, AttrNumber heap_att);
 /* The column the records of the journal of the index are tagged by (0: none) */
@@ -119,8 +112,6 @@ extern void sift_conn_auto(Relation child_heap, Relation child_index);
 extern PGDLLIMPORT bool sift_col_auto_connect;
 /* The btree probe of the keys of a batch (col/f1/conn/probe.c): the other way to know whether the parent has one visible row for a key */
 typedef struct SiftConnProbe SiftConnProbe;
-extern SiftConnProbe *sift_conn_probe_begin(MemoryContext cx, Relation parent, AttrNumber key, Snapshot snap);
-extern void sift_conn_probe_batch(SiftConnProbe *p, const int64 *keys, const uint64 *nulls, uint32 nrows, bool *one);
 
 typedef struct SiftKeyMap SiftKeyMap;
 struct SiftCDict;
@@ -172,7 +163,6 @@ extern PGDLLIMPORT int sift_test_member_hash_bits;
 #endif
 /* A map with no store, for the values of a column that are known by their codes for the length of the map (the members of a scope) */
 extern SiftKeyMap *sift_keymap_transient(Relation rel, AttrNumber att);
-extern uint32 sift_keymap_transient_n(const SiftKeyMap *m);
 /* Drops the transient codes of a reader's map: a new run of the statement names its values anew */
 extern void sift_keymap_forget(SiftKeyMap *m);
 extern SiftKeyMap *sift_keymap_open(Relation rel, AttrNumber att, bool write);
@@ -186,7 +176,6 @@ extern void sift_keymap_release(SiftKeyMap *m);
 extern bool sift_keymap_code(SiftKeyMap *m, Datum d, int64 *code);
 /* The bytes of the value of a transient code (a map with no store), and the journal word of the value of any code */
 extern const char *sift_keymap_bytes(SiftKeyMap *m, int64 code, uint32 *len);
-extern uint64 sift_keymap_member_hash(SiftKeyMap *m, int64 code);
 extern bool sift_keymap_find_bytes(SiftKeyMap *m, const char *s, uint32 len, int64 *code);
 extern Datum sift_keymap_datum(SiftKeyMap *m, int64 code);
 

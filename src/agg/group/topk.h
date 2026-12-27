@@ -18,8 +18,6 @@ typedef int (*SiftTopKCompare) (void *ctx, int item, Datum worst, bool isnull, S
 
 typedef struct SiftGTopK SiftGTopK;
 
-extern Size sift_gtopk_row_bytes(int ncols, Size copied);
-
 /* desc: the columns of a row; items: its sort columns and their order; ties: every row that ties the K-th stays too (after the K, in no order of their own) */
 extern SiftGTopK *sift_gtopk_new(MemoryContext cx, uint32 k, TupleDesc desc, int nitems, const SiftAggTopKItem *items, bool ties);
 /* the row (copied) in place of the worst row, or added; only after sift_gtopk_wants said true for it */

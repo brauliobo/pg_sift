@@ -10,7 +10,6 @@
 #include "core/cmp.h"
 #include "col/f2/cube/meta.h"
 #include "col/f2/cube/extrema.h"
-#include "col/f2/cube/leaf_f8.h"
 
 /* dim.c: the group tables of a cube; every reader in key order calls sift_sdim_sort first */
 typedef void (*SiftGroupFn) (const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk);
@@ -387,8 +386,6 @@ typedef struct SiftKeySubState
 	SiftScopeShape l1_sh;
 } SiftKeySubState;
 
-struct SiftEmitStream;
-
 /* A max-heap over key ordinals 0..nkeys by size[ordinal] (the owner updates size, then calls set); top is UINT32_MAX when it is empty */
 typedef struct SiftMaxHeap
 {
@@ -482,5 +479,4 @@ sift_scope_internal_rebuild(SiftScopeBuildStats *stats, const char *reason)
 }
 #endif
 
-extern void sift_em_set_part(SiftEntityMonthAcc *a, uint64 part_id);
 #endif							/* SIFT_COL_SCOPE_INT_H */

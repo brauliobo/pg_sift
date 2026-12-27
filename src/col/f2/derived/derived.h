@@ -256,7 +256,6 @@ extern bool sift_derived_schedule(Relation heap, Relation index, const SiftDeriv
 								  const IndexInfo *info, SiftDerivedBuild *build);
 extern bool sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase *base, const IndexInfo *info,
 										const SiftDerivedSourcePart *parts, int n, const void *spec, SiftDerivedBuild *build);
-struct SiftDerivedDirtyPlan;
 #define SIFT_DERIVED_PART_ID 1
 #define SIFT_DERIVED_CONTRIB_GEN_BASE (UINT64_C(1) << 62)
 #define SIFT_DERIVED_GLOBAL_GEN UINT64_MAX
@@ -348,7 +347,6 @@ typedef struct SiftDerivedPreReclaim
 
 extern bool sift_derived_next_record(const SiftDerivedLedger *ledger, uint64 gen, int *pos, SiftDerivedRecord *record);
 extern const SiftDerivedRecord *sift_derived_record(const SiftDerivedLedger *ledger, uint64 src_gen);
-extern const SiftDerivedRecord *sift_derived_granule_record(const SiftDerivedLedger *ledger, uint64 src_gen, uint32 g);
 extern SiftDerivedRecord *sift_derived_get(const SiftDerivedLedger *ledger, int i, SiftDerivedRecord *r);
 extern int sift_derived_lower(const SiftDerivedLedger *ledger, uint64 gen);
 
@@ -477,8 +475,6 @@ sift_derived_part_needs_repack(const SiftDerivedLedger *previous, uint64 part_ge
 }
 
 extern bool sift_derived_wants_restart(Relation index);
-extern bool sift_derived_has_preagg(Relation base);
-struct SiftTblVis;
 extern bool sift_derived_same_records(const SiftDerivedLedger *a, const SiftDerivedLedger *b);
 extern void sift_derived_carry_records(const SiftDerivedLedger *previous, const SiftDerivedSourcePart *s,
 									   int *pos, SiftDerivedBuild *build);

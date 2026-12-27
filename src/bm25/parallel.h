@@ -109,32 +109,8 @@ extern void sift_par_attach(SiftPar *par);
 /* Range scans: the next superblock range [lo, hi); the SiftNextRangeFn of the iterator */
 extern bool sift_par_next_range(void *arg, uint32 *lo, uint32 *hi);
 
-/* Ranked: single winner builds and sorts Unit[] directly in DSA; others attach to the shared pointer */
-extern bool sift_par_units_claim(SiftPar *par);
-extern void *sift_par_units_grow(SiftPar *par, int64 ncur, int64 ncap, Size width);
-extern void sift_par_units_publish(SiftPar *par, int64 nunit);
-extern void *sift_par_units_attach(SiftPar *par, int64 *nunit);
-
 /* Ranked: the next morsel of units [lo, hi) of nunit; false when all are claimed */
 extern bool sift_par_next_units(SiftPar *par, int64 nunit, int64 *lo, int64 *hi);
-
-/* Format 2.1: per-segment/superblock-range parallel ranked dispatch (no serial Unit[] materialization) */
-extern bool sift_par_next_task(SiftPar *par, int64 ntasks, int64 *task);
-
-/* Ranked: units claimed so far, at most nunit */
-extern int64 sift_par_units_claimed(const SiftPar *par, int64 nunit);
-
-/* Ranked: true for the one participant that scores the write buffers' matches */
-extern bool sift_par_claim_wbuf(SiftPar *par);
-
-/* The pushed down filter: true for the one participant that must build it and publish it; the others attach to it */
-extern bool sift_par_filter_claim(SiftPar *par);
-extern void sift_par_filter_publish(SiftPar *par, const SiftFilter *filter);
-/* Waits for the published filter; its masks stay in the area (the filter is read only) */
-extern SiftFilter *sift_par_filter_attach(SiftPar *par, MemoryContext mcxt);
-
-extern float4 sift_par_theta(const SiftPar *par);
-extern void sift_par_raise_theta(SiftPar *par, float4 theta);
 
 /* Ranked: publishes this participant's hits; then finish says whether it is the one to emit */
 extern void sift_par_publish(SiftPar *par, const SiftParHit *hits, int64 n);
@@ -146,6 +122,5 @@ extern SiftParHit *sift_par_collect(SiftPar *par, int64 *n);
 /* Streaming spilled hits between workers and emitter without reloading all ties into RAM/DSA */
 typedef int (*SiftParNextFn) (void *arg, SiftParHit *buf, int max);
 typedef bool (*SiftParEmitFn) (void *arg, const SiftParHit *hit);
-extern bool sift_par_needs_stream(const SiftPar *par, int64 max_hits);
 
 #endif							/* SIFT_PARALLEL_H */

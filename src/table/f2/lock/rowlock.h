@@ -93,12 +93,6 @@ typedef struct SiftRowLockResult
 	int			prev_mode;		/* the mode its holder had before the request, -1 for none: below the mode asked for, the request raised it */
 } SiftRowLockResult;
 
-/* The holder of the current (sub)transaction of the row goes back to the mode it had before a request that raised it (-1: it goes) */
-extern void sift_tbl_rowlock_lower(Relation rel, uint64 tid, int prev_mode);
-
-/* The row is changed in place by a column delta of the current transaction: the entry keeps its address, the writer and the delta count */
-extern void sift_tbl_rowlock_mark_col_delta(Relation rel, uint64 tid, CommandId cid);
-
 /* What the entry of the row says to its system columns: the transaction that last locked it, and the writer of a column delta that did not commit yet (then the row has no xmax) */
 typedef struct SiftRowLockPeek
 {
@@ -106,32 +100,5 @@ typedef struct SiftRowLockPeek
 	TransactionId delta_xid;
 	CommandId	delta_cid;
 } SiftRowLockPeek;
-
-extern SiftRowLockPeek sift_tbl_rowlock_peek(Relation rel, uint64 tid);
-
-/* VACUUM FREEZE: the xmax a lock left on the rows of the relation is cleared */
-extern void sift_tbl_rowlock_clear_lockers(Relation rel);
-extern bool sift_tbl_rowlock_set_staged(Relation rel, uint64 tid, uint32 token);
-/* The rows lo..hi the (sub)transaction xid of subtransaction sub staged and has not written, held until it ends: a unique check of another transaction waits for it */
-extern bool sift_tbl_rowlock_set_staged_range(Relation rel, uint64 lo, uint64 hi, TransactionId xid, SubTransactionId sub);
-/*
- * What a dirty snapshot learns of a row it sees from its entry: the token of a speculative insert, and the deleter or updater that runs while its change is still in its stage (the xmax to wait
- * for). A row without an entry may be one whose locks escalated: a running transaction that holds its partition (entry; NULL: the relation) in a mode that deletes is the xmax then.
- */
-struct SiftPartitionEntry;
-extern void sift_tbl_rowlock_dirty_probe(Relation rel, uint64 tid, const struct SiftPartitionEntry *entry, Snapshot snap);
-
-/* The speculative insert of the row ended (table/f2/spec.h): true when a probe asked for the stage that holds it to be written; the stage was written; what a dirty probe of an address no part holds learns */
-extern bool sift_tbl_rowlock_spec_done(Relation rel, uint64 tid, bool succeeded);
-extern void sift_tbl_rowlock_staged_flushed(Relation rel, uint64 tid);
-
-/* The marks of the rows of the relation that this transaction staged and the stage wrote since go: a unique check finds those rows in their parts */
-extern void sift_tbl_rowlock_staged_written(Relation rel);
-
-/* The transaction holds a partition or the relation, not row by row (f2_lock_esc.h) */
-extern bool sift_tbl_rowlock_is_escalated(Relation rel);
-extern void sift_tbl_rowlock_drop_rel(const RelFileLocator *loc);
-extern void sift_tbl_rowlock_drop_db(Oid db);
-extern void sift_tbl_rowlock_xact_callback(XactEvent event, void *arg);
 
 #endif							/* SIFT_TBL_F2_ROWLOCK_H */

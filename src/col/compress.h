@@ -33,15 +33,7 @@ extern Size sift_colz_bound(int alg, Size n);
  */
 extern Size sift_colz_compress(int alg, int level, const void *src, Size n, void *dst, Size cap);
 
-/* Decompresses exactly rawlen bytes into dst from clen bytes; false on any error, including a stream that does not produce exactly rawlen */
-extern bool sift_colz_decompress_prefix(int alg, const void *src, Size clen, void *dst, Size len);
 extern bool sift_colz_decompress(int alg, const void *src, Size clen, void *dst, Size rawlen);
-
-/*
- * Frees the zstd contexts the calling thread made (one for each thread that compressed or decompressed, kept for the life of the thread).
- * A thread of a pool calls init when it starts (it has no memory context) and fini before it exits; the backend thread keeps its own.
- */
-extern void sift_colz_thread_init(void);
 
 /* Frees the compression context of the calling thread: the backend gives its workspace back to the cache budget at the end of every transaction */
 extern void sift_colz_cctx_release(void);

@@ -93,7 +93,6 @@ sift_tid_hash_fp(uint64 tid)
 
 /* The bytes of the section of a part of level, whose rows are in key order or whose SEC_ROW_PACK is built (rpack), of a sift_table that has an index, or false when it has none */
 extern SiftTidHashHdr *sift_tid_hash_alloc(uint64 nrows, uint32 ng, bool rpack, uint64 *len);
-
 extern char *sift_tid_hash_build(const SiftRows *rows, uint16 level, const int *gstart, int ng, bool rpack, uint64 *len);
 
 /* The section of a part whose addresses come granule after granule in the order of the rows (compaction, a join of parts): begin, add the addresses of each granule, end with the
@@ -110,21 +109,11 @@ extern void sift_tid_hash_build_begin(SiftTidHashBuild *b, uint64 nrows, uint32 
 extern void sift_tid_hash_build_add(SiftTidHashBuild *b, const uint64 *tids, uint32 n);
 extern char *sift_tid_hash_build_end(SiftTidHashBuild *b, const SiftGranuleDesc *dir, uint32 ng);
 
-/* The rows of the part that may hold the address, ascending: *hits is a palloc'd array of them (n), from the two pages of the section the address names. A version 2 section names the rows whose tag is the address's; a version 1 section names the granules of a bucket (no row) */
-/* The bytes of one entry of a directory of that version */
-extern uint64 sift_tid_hash_slot_bytes(uint16 version);
-
-extern int	sift_tid_hash_find(Relation rel, const SiftPart *part, uint64 nrows, uint64 tid, SiftTidHashHdr *cached, SiftTidHashHit **hits);
-
 typedef struct SiftTidHashProbe
 {
 	SiftTidHashHdr hdr;
 	uint32		granule;
 	uint64	   *tids;
 } SiftTidHashProbe;
-
-typedef void (*SiftTidHashMatch) (void *arg, uint32 granule, uint16 row);
-extern void sift_tid_hash_probe(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint64 nrows, uint64 tid,
-							   SiftTidHashProbe *probe, SiftTidHashMatch match, void *arg);
 
 #endif							/* SIFT_F2_TID_HASH_H */

@@ -129,45 +129,13 @@ typedef struct AggGen
 } AggGen;
 
 /* planner side (agg/gen/gen.c): the generic aggregate of the spec, its argument columns in order, and the Aggref the groups run, whose columns are attributes 1.. of p->gen_vars; NULL when the scan cannot run it */
-struct AggPlan;
-extern Aggref *sift_agg_gen_compile(struct AggPlan *p, Aggref *a, SiftAggCall *out);
-/* the groups the planner expects fit the group table, for a spec whose aggregates never spill */
-extern bool sift_agg_gen_fits(const SiftAggSpec *spec, double groups);
-extern bool sift_agg_spec_has_gen(const SiftAggSpec *spec);
 
-/* executor side (agg/gen/gen.c) */
-extern AggGen *agg_gen_new(const SiftAggSpec *spec, MemoryContext cx, uint64 limit);
-extern void agg_gen_free(AggGen *gen);
 /* aggregate j of a group takes row r of the batch whose vectors are argvec: the group's state is acc */
 extern void agg_gen_fold(AggGen *gen, int j, AggAcc *acc, SiftVec *const *argvec, uint16 r);
-/* the state s of another table joins the state d of the same group */
-extern void agg_gen_combine(AggGen *gen, int j, AggAcc *d, const AggAcc *s);
 /* the result of the group of state acc, in the current memory context */
 extern Datum agg_gen_datum(AggGen *gen, int j, AggAcc *acc, bool *isnull);
-/* the scan has ended: the inputs of the sorted aggregates go through the transition functions, group by group, and each group has its result */
-extern void agg_gen_finish(AggGen *gen, SiftAggGroup *g);
-/* the partial state of group j as the bytes that follow the accumulators of its record in a parallel run (none when it has no value), and a state that came that way joining dst */
-extern bool agg_gen_state_stream(AggGen *gen, int j, const AggAcc *acc, AggAcc *out, SiftHugeBytes *buf, bool first);
-extern void agg_gen_state_put(AggGen *gen, int j, const AggAcc *acc, SiftHugeBytes *buf);
-extern const char *agg_gen_state_take(AggGen *gen, int j, AggAcc *dst, const AggAcc *src, const char *tail);
-/* the inputs of the sorted aggregates of a participant leave with the records of its groups: held as their pairs, the inputs start over */
-extern void agg_gen_hold(AggGen *gen);
-/* every state of every group is dropped: the groups went elsewhere */
-extern void agg_gen_release(AggGen *gen);
-/* the same after the scan has ended: the sorts of the sorted aggregates begin again, for the groups of the rows of another table */
-extern void agg_gen_restart(AggGen *gen);
-/* a participant of a parallel run holds what it holds until it hands its groups over */
-extern void agg_gen_unbound(AggGen *gen);
-/* why the aggregate a of the statement cannot run in workers, naming it (NULL: it does not sort its inputs, has a combine function and, for an internal state, serial and deserial functions, and all are parallel safe) */
-extern const char *sift_agg_gen_serial_why(PlannerInfo *root, const Aggref *a);
-/* the memory the states and the results of all groups hold */
-extern uint64 agg_gen_bytes(AggGen *gen);
 
 /* the AggState the functions are called with names the aggregate (or its final function) they run for */
 extern void agg_gen_keep_result(AggGen *gen, AggGenAgg *ga, AggAcc *acc, Datum value, bool isnull);
-
-/* vectorized HLL fast path (agg/approx.c) */
-extern bool sift_approx_vec_ok(const AggGenAgg *ga);
-extern void sift_approx_fold_vec_row(AggGenAgg *ga, AggAcc *acc, const SiftVec *v, uint16 r);
 
 #endif							/* SIFT_AGG_GEN_GEN_H */

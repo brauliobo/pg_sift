@@ -171,10 +171,6 @@ struct SiftCWbufReader
 #define XST_OPEN		2
 #define XST_ABORTED		3
 
-extern uint8 wbuf_xst_of(TransactionId x);
-
-extern uint32	wbuf_encode_row(StringInfo buf, const SiftColSchema *schema, const SiftColRow *row, uint32 *jnull);
-
 /* col/f1/wbuf/arena.c */
 typedef enum ArenaPut
 {
@@ -192,14 +188,6 @@ typedef enum ArenaRebuild
 
 #define ARENA_GONE		PG_UINT32_MAX	/* the length of the entry of a record whose tuple is gone for good */
 
-extern ArenaPut	wbuf_arena_put(Relation index, uint64 gen, const ItemPointerData *tid, TransactionId xmin, const char *vals, Size len, Size limit);
-
-extern bool	wbuf_arena_full(Relation index, uint64 gen, Size limit);
-
 extern void	wbuf_put_piece(Page page, const ItemPointerData *tid, uint16 flags, const char *payload, Size len, const WbufKey *key);
-
-extern uint64	wbuf_count_rows(Relation index, const SiftSegEntry *entry, bool first_only);
-
-/* What an empty page of the buffer the index opens holds: a pending row over it is written at once, in pieces, and a run of pending rows over it is flushed */
 
 #endif

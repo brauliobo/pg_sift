@@ -19,8 +19,6 @@
 #include "agg/acc_type.h"
 #include "agg/acc_wide.h"
 #include "agg/fsum.h"
-#include "agg/scalar.h"
-
 
 /* How an aggregate combines: the operation is chosen once per aggregate of the statement, from its kind and the class of its argument */
 typedef enum AggAccOp

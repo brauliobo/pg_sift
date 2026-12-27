@@ -87,8 +87,6 @@ extern void sift_ios_end(SiftExtentReadStream *ios);
 extern void sift_ios_exec_slices(Relation rel, const SiftBlockReq *reqs, uint32 nreqs, const SiftCopySlice *slices, char *dst_base, SiftPageType expect_type, uint64 expect_gen,
 								 uint32 expect_part_id, SiftIoMode mode);
 
-/* ---- Format 2.1 wide column-stream block-read stats & shared block-cache seam (core/shm/block_cache.h) ---- */
-
 #define SIFT_WIDE_STREAM_HDR	UINT32_MAX	/* stream_id for non-column metadata / granule headers */
 #define SIFT_WIDE_BLOCK_SIZE	65536U		/* 64 KB compressed block unit */
 
@@ -121,9 +119,8 @@ extern void sift_ios_wide_read_block(const SiftBlockCacheKey *key, uint32 slice_
 									 SiftBlockLoadFn loader, void *loader_arg);
 extern void sift_ios_wide_note_stream(void);
 extern void sift_ios_wide_note_disk(uint64 bytes);
-extern const SiftWideIoStats *sift_ios_wide_stats(void);
-extern void sift_ios_wide_stats_reset(void);
 
+extern const SiftWideIoStats *sift_ios_wide_stats(void);
 #ifdef SIFT_TESTING
 /* sift.test_io_read_stream: off, every block is read with ReadBuffer in the order a stream would ask for it (the answers are the same) */
 extern PGDLLIMPORT bool sift_test_io_read_stream;

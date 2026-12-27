@@ -29,7 +29,7 @@ typedef enum SiftF1PredKind
 	SF1P_ANY,					/* leaf = ANY (set) */
 	SF1P_AND,					/* the n tests of kid, all of the leaf */
 	SF1P_OR,
-	SF1P_CAL					/* a test of the leaf through calendar calls (extract(month FROM d) = 3), made on a group or a cell (col/f1_engine/store_ops_cal.h) */
+	SF1P_CAL					/* a test of the leaf through calendar calls (extract(month FROM d) = 3), made on a group or a cell */
 } SiftF1PredKind;
 
 typedef enum SiftF1CmpOp
@@ -56,16 +56,11 @@ typedef struct SiftF1Pred
 	struct SiftF1CalTest *cal;	/* SF1P_CAL */
 } SiftF1Pred;
 
-/* The test a clause of the statement makes on one leaf of host (an index or a sift_table); false for any other clause. An OR of ANDs of the tests of one leaf is one test */
-extern bool sift_f1_pred_of(Relation host, const SiftSrcLayout *lay, const Node *clause, SiftF1Pred *p);
-
 /*
  * The tests of quals (clauses over the columns of the table of host) the zones of a unit decide: NULL when one is not such a test. What the zones of a unit unit_rows answers for say of them:
  * every row passes them all (-1), or all but the one test `leaf IS NULL` they leave undecided (its leaf: the rows the unit's exceptions of it answer for, SiftF1ReaderOps.unit_except), or
  * SIFT_F1_ZONE_READ; and whether the unit keeps exceptions of the leaf of a test `leaf IS NULL`
  */
 #define SIFT_F1_ZONE_READ	(-2)
-typedef struct SiftF1ZoneTests SiftF1ZoneTests;
-extern SiftF1ZoneTests *sift_f1_zone_tests(Relation host, const SiftSrcLayout *lay, const List *quals);
 
 #endif							/* SIFT_F1_STORE_OPS_PREAGG_PRED_H */

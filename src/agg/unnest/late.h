@@ -15,10 +15,6 @@
 #include "agg/unnest/jsonb.h"
 #include "agg/unnest/test.h"
 
-/* A key, ON condition or residual condition of the join of x reads a column of the element computed late (SiftAggExt.late_joined) */
-extern bool sift_agg_late_col(const SiftAggExt *x, SiftAggSrc src, int slot);
-extern bool sift_agg_late_key(const SiftAggExt *x, const SiftAggXDim *d, int k);
-
 typedef struct SiftAggLateProbe SiftAggLateProbe;
 
 /* The items and the quals of the element (SiftAggExt.late_where) over the members of rec, the evaluation of the function of the rows read from the heap */

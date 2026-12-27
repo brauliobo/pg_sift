@@ -8,29 +8,10 @@
 #define SIFT_AGGKERN_AVX512_H
 
 #include "agg/kern/int.h"
-#include "core/simd_isa.h"
 
 #if defined(__x86_64__)
 
 #include <immintrin.h>
-
-#define F5 static SIFT_TARGET_AVX512
-
-/* The indexes sel[i..i+8) as 32-bit lanes */
-
-/* Four int64 of the active rows s[0..4) (a gather is slower than loads on the cores that have it microcoded) */
-
-/* Eight int64 of the active rows i..i+8 */
-
-/* Eight int32 of the active rows i..i+8, widened */
-
-/* Four 16 byte values of the active rows s[0..4) as one register */
-
-/* The low and the high halves of eight 16 byte values of the active rows i..i+8 */
-
-/* The float8 key (ak_f8_key) of eight doubles: -0.0 as 0, every NaN the quiet NaN, then the low 63 bits flipped for a negative number */
-
-/* Eight doubles with every NaN the quiet NaN (ak_canon_nan) */
 
 /* The slots of the level that its other files define (declared for them and for the table) */
 #define AK_OTHER_AVX512(X) \

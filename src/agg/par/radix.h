@@ -114,9 +114,6 @@ StaticAssertDecl(offsetof(SiftParCoord, next_free_chunk) - offsetof(SiftParCoord
 				 offsetof(SiftParCoord, parts) % PG_CACHE_LINE_SIZE == 0,
 				 "the hot words of the coordinator are on lines of their own");
 
-/* The shared memory of a coordinator for n_workers workers and max_chunks chunks, and the number of chunks the memory budget allows */
-extern Size sift_par_coord_size(uint32 max_chunks, int n_workers);
-extern uint32 sift_par_budget_chunks(void);
 /*
  * Initializes the coordinator in the shared memory of seg, at raw (sift_par_coord_size() bytes, any alignment), and returns it: the
  * coordinator is on the first cache line boundary of raw, and it is the one the workers are given. The leader is the receiver of
@@ -124,65 +121,26 @@ extern uint32 sift_par_budget_chunks(void);
  */
 extern SiftParCoord *sift_par_coord_init(void *raw, dsm_segment *seg, uint32 max_chunks, int n_workers, uint32 total_granules,
 										 uint32 local_cap);
-/*
- * The coordinator of a node that emits its finished groups itself, through the Gather above it, and has no queue: n_parts_radix partitions (a power of 2 in [SIFT_MIN_RADIX_PARTS, SIFT_MAX_RADIX_PARTS])
- * and max_chunks chunks. The records are the caller's: len in the first 4 bytes, the hash that picks the partition at offset 8, len a multiple of 8 (a record over a chunk goes to the files of the participant).
- */
-extern Size sift_par_coord_size_custom(uint32 max_chunks);
 extern SiftParCoord *sift_par_coord_init_custom(void *raw, dsm_segment *seg, uint32 n_parts_radix, uint32 max_chunks, int n_workers, uint32 local_cap);
 /* The coordinator as it was after the init, for a rescan: the partitions and the pool empty, the barrier fresh, the files of the scan before it gone */
 extern void sift_par_coord_reset(SiftParCoord *c);
-/* A participant wrote a block of some partition to its file: the pool of chunks was too small for the records */
-extern bool sift_par_coord_spilled(SiftParCoord *c);
-extern uint32 sift_par_coord_parts_spilled(SiftParCoord *c);
 /* A worker joins: the file set of the spills and the queue to the leader */
 extern shm_mq_handle *sift_par_worker_attach(SiftParCoord *c, dsm_segment *seg);
-/* The same for a coordinator made by sift_par_coord_init_custom: the file set only */
-extern void sift_par_worker_attach_custom(SiftParCoord *c, dsm_segment *seg);
 /* The leader's handles of the queues of the workers launched, once they are */
 extern shm_mq_handle **sift_par_leader_queues(SiftParCoord *c, dsm_segment *seg, ParallelContext *pcxt);
 
 /* The participant id: the leader 0, worker w w + 1 */
 
-/* Phase 1: the next morsel of granules [*first, *first + *n) of the flat list of the scan (core/par/morsel.h), false when there is none */
-extern bool sift_par_next_morsel(SiftParCoord *c, uint32 *first, uint32 *n);
-
-/* Joins the barrier; returns the phase: 0 when there is a scan to do */
-extern int	sift_radix_join(SiftParCoord *c);
-/* Ends the participant's scan: waits for every other participant's */
-extern void sift_radix_scan_done(SiftParCoord *c);
-extern void sift_radix_leave(SiftParCoord *c);
-
 /* The local table of a participant in Phase 1 */
 typedef struct SiftRadixLocal SiftRadixLocal;
 
-extern SiftRadixLocal *sift_radix_local_new(SiftParCoord *c, const SiftRadixShape *shape);
-/* The stages of a participant with no table of its own: the caller keeps its groups and puts their records */
-extern SiftRadixLocal *sift_radix_local_new_raw(SiftParCoord *c);
 extern void sift_radix_put(SiftRadixLocal *l, uint64 hash, const void *rec, uint32 len);
-/* The slot of an inline key (found = false: a new group, in its init state): valid until the next call, which may empty the table into the partitions */
-extern SiftAggSlot64 *sift_radix_local_upsert(SiftRadixLocal *l, uint64 hash, const SiftInlineKey16 *key, bool *found);
-extern SiftAggSlot64 *sift_radix_local_upsert_wide(SiftRadixLocal *l, uint64 hash, const void *key, uint32 len, uint64 nulls,
-												   bool *found);
-extern uint8 *sift_radix_local_ext(SiftRadixLocal *l, SiftAggSlot64 *slot);
-/* Adds a value to the distinct set of the group (the shape has one) */
-extern void sift_radix_local_dist_add(SiftRadixLocal *l, SiftAggSlot64 *slot, uint64 v);
-/* Empties the table and the stages into the partitions and closes the spill files; the local table is freed */
-extern void sift_radix_local_finish(SiftRadixLocal *l);
-/* Closes any open spill file and frees local state without flushing or publishing to shared coord or spill_dir */
-extern void sift_radix_local_abort(SiftRadixLocal *l);
 
-/* Phase 2: claims the next partition, false when none is left */
-extern bool sift_par_next_part(SiftParCoord *c, uint32 *part);
 typedef struct SiftRadixSpillReader SiftRadixSpillReader;
 
-extern SiftRadixSpillReader *sift_radix_spill_reader_new(void);
-extern void sift_radix_spill_reader_free(SiftRadixSpillReader *sr);
 /* Calls fn for each block of whole records of the partition (the chunks, then the files of the participants, each deleted once read unless keep, for a partition scanned more than once): the records of a
  * block are at its offsets of their lengths */
 typedef void (*SiftRadixBlockFn) (void *arg, const uint8 *block, uint32 len);
-extern void sift_radix_scan_part_with(SiftParCoord *c, SiftRadixSpillReader *sr, uint32 part, bool keep, SiftRadixBlockFn fn, void *arg);
-extern void sift_radix_scan_part(SiftParCoord *c, uint32 part, bool keep, SiftRadixBlockFn fn, void *arg);
 
 /* The output of a participant: a record at a time, to the consumer (the leader) or to its queue (a worker) */
 typedef void (*SiftRadixConsume) (void *arg, const void *rec, uint32 len);

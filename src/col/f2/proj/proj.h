@@ -33,8 +33,6 @@ typedef struct SiftProjParts
 	int			nlinks;
 } SiftProjParts;
 
-/* ---- the columns of the relation a spec names ---- */
-
 typedef struct SiftProjColumn
 {
 	const char *name;
@@ -50,8 +48,6 @@ typedef struct SiftProjColumns
 	int			n;
 	const SiftProjColumn *col;
 } SiftProjColumns;
-
-/* ---- the spec ---- */
 
 typedef enum SiftProjOp
 {
@@ -83,8 +79,6 @@ typedef struct SiftProjSpec
 	int16		include[SIFT_PROJ_MAX_COLS];
 } SiftProjSpec;
 
-/* ---- the columns of the parts of a projection ---- */
-
 typedef enum SiftProjRole
 {
 	SPR_KEY = 0,
@@ -99,8 +93,6 @@ typedef struct SiftProjLayoutCol
 } SiftProjLayoutCol;
 
 #define SIFT_PROJ_LAYOUT_MAX	(4 * SIFT_PROJ_MAX_COLS + 2)
-
-/* ---- which base parts a projection stands for ---- */
 
 typedef enum SiftProjServe
 {
@@ -168,8 +160,6 @@ typedef struct SiftProjPartSpec
 
 extern void sift_proj_part_spec(const struct SiftF2Store *store, const SiftProjSpec *s, const SiftProjColumns *cols, SiftProjPartSpec *out);
 
-struct SiftPart;
-
 typedef struct SiftProjCursor SiftProjCursor;
 typedef struct SiftProjRead SiftProjRead;
 extern SiftProjRead *sift_proj_read_open(Relation rel, const SiftPartDesc *d, uint32 part_id);
@@ -180,11 +170,6 @@ extern void sift_proj_cursor_close(SiftProjCursor *c);
 struct SiftKeySpec;
 struct SiftKeyPlan;
 extern bool sift_proj_cursor_seek(SiftProjCursor *c, const struct SiftKeySpec *ks, const struct SiftKeyPlan *plan);
-extern void sift_proj_cursor_window(SiftProjCursor *c, int64 lo, int64 hi);
-extern void sift_proj_cursor_columns(SiftProjCursor *c, const bool *want);
-extern void sift_proj_cursor_remap(SiftProjCursor *c, const SiftColRemap *remap);
-extern void sift_proj_cursor_reverse(SiftProjCursor *c);
 extern void sift_proj_cursor_progressive(SiftProjCursor *c);
-extern void sift_proj_cursor_stats(const SiftProjCursor *c, uint32 *skipped, uint32 *read);
 
 #endif							/* SIFT_F2_PROJ_H */

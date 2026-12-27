@@ -34,8 +34,6 @@
 /* The name of a subphase for ambuildphasename (NULL for none) */
 extern char *sift_f2_ambuildphasename(int64 phase);
 
-/* ---- CREATE INDEX and REINDEX ---- */
-
 /* What the options say the build chooses from the data; read before the build writes the choices down */
 extern SiftF2Choices sift_f2_choices(Relation index);
 
@@ -48,9 +46,7 @@ extern void sift_f2_progress_heap(Relation heap);
 extern void sift_f2_progress_parts(Relation index, uint64 rows, int parts);
 
 #ifdef SIFT_TESTING
-extern void sift_f2_build_set_derived_parts(int32 partitions, int32 parts_written);
 extern void sift_f2_build_add_derived_temp(uint64 bytes);
-extern void sift_f2_build_set_derived_workers(int32 workers_launched);
 #endif
 
 /* The rows a participant has read, counted for the whole build whoever the participant is */
@@ -75,8 +71,6 @@ extern void sift_f2_progress_scopes_done(Relation heap, Relation index);
 /* The line after the build: rows are those the index holds; start the time the build began at */
 extern void sift_f2_say_build(Relation heap, Relation index, TimestampTz start, uint64 rows, SiftF2Choices choices);
 
-/* ---- the file of an index ---- */
-
 /* The parts and granules of the relation, and with deep the codecs of the first granule of each of the first parts */
 
 typedef enum SiftF2CodecClass
@@ -89,8 +83,6 @@ typedef enum SiftF2CodecClass
 } SiftF2CodecClass;
 
 extern SiftF2CodecClass sift_f2_codec_class(const SiftChunkRef *ref);
-
-/* ---- VACUUM and maintenance of an index ---- */
 
 typedef struct SiftF2Trace
 {
@@ -105,28 +97,13 @@ typedef struct SiftF2Trace
 /* A job that reports in sift.progress (SIFT_JOB_NONE: none), and the file as it is when census is asked for (what the line after it compares with) */
 extern void sift_f2_trace_begin(SiftF2Trace *t, Relation index, SiftJob job, bool census);
 extern void sift_f2_trace_phase(const SiftF2Trace *t, const char *phase);
-extern void sift_f2_trace_phase_total(const SiftF2Trace *t, const char *phase, uint64 total);
 extern void sift_f2_trace_step(int64 done, uint64 bytes);
 extern void sift_f2_trace_end(SiftF2Trace *t);
-
-/* The INFO line of a VACUUM (VERBOSE); nothing at any other level of message */
-extern void sift_f2_say_vacuum(const SiftF2Trace *t, int elevel, double tuples_removed, bool shrink_deferred);
 
 /* The NOTICE line of a maintenance that took long enough to be noticed */
 extern void sift_f2_say_maintain(const SiftF2Trace *t);
 
-/* ---- VACUUM of a table ---- */
-
-/* The VACUUM starts and ends its row of pg_stat_progress_vacuum; the table has no heap blocks to scan, so the blocks of its file are shared evenly among its partitions */
-extern void sift_f2_vacuum_progress_begin(Relation rel);
 extern void sift_f2_vacuum_progress_total(Relation rel);
-extern void sift_f2_vacuum_progress_scanned(int done, int nunits);
-extern void sift_f2_vacuum_progress_phase(int phase);
-
-/* The addresses of dead rows the VACUUM holds for the indexes (ids, and the bytes of them against what maintenance_work_mem allows) and the cycles of the indexes it has made */
-extern void sift_f2_vacuum_progress_dead(uint64 ids, uint64 bytes, uint64 max_bytes, uint32 cycles);
-extern void sift_f2_vacuum_progress_indexes(int nindexes, int processed);
-extern void sift_f2_vacuum_progress_end(void);
 
 /* The INFO line of a VACUUM (VERBOSE) of a table; the facts are taken as the VACUUM begins and ends */
 typedef struct SiftF2TableTrace

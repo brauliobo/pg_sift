@@ -212,11 +212,6 @@ extern SiftPostingCursor *sift_post_open(SiftStreamReader *sr, const SiftTermInf
 
 /* As sift_post_open, for a segment a maintenance pass reads once: the blob and the bounds of the term are in mcxt, not kept by the backend (bm25/segcache.c) */
 extern SiftPostingCursor *sift_post_open_stream(SiftStreamReader *sr, const SiftTermInfo *info, MemoryContext mcxt);
-extern SiftPostingCursor *sift_post_open_uncached(SiftStreamReader *sr, const SiftTermInfo *info,
-												  MemoryContext mcxt);
-
-/* A cursor over a blob of sift_postw_end_term_mem (not copied: it must outlive the cursor) */
-extern SiftPostingCursor *sift_post_open_blob(const SiftTermInfo *info, const uint8 *blob, MemoryContext mcxt);
 
 /* As sift_post_open, for sift.verify: the codec blob's lengths and offsets are validated first, so corrupt postings raise instead of overrunning */
 extern SiftPostingCursor *sift_post_open_verified(SiftStreamReader *sr, const SiftTermInfo *info,
@@ -227,12 +222,6 @@ extern sift_cur *sift_post_cursor(SiftPostingCursor *c);
 
 /* Repositions the codec cursor before the first group */
 extern void sift_post_rewind(SiftPostingCursor *c);
-
-/* Groups of a GROUPED term and how many of them carry a block bound row (0, 0 for the others): the byte accounting of sift_seg_walk */
-extern void sift_post_group_stats(const SiftPostingCursor *c, uint32 *ng, uint32 *nrows);
-/* Format 2.1: 128-doc BMW exact (max_tf, min_dl) upper bound over posting ranks [rank_lo, rank_hi), or -1 if absent */
-extern float4 sift_post_bmw128_ub(SiftPostingCursor *c, uint32 rank_lo, uint32 rank_hi,
-								  float4 k1, float4 b, float4 avgdl, float4 w_scale);
 
 #define SIFT_POST_WINDOW 8
 
@@ -253,7 +242,6 @@ typedef struct SiftGroupBounds
  * every group from its first to its last without reading the postings.
  */
 extern const SiftGroupBounds *sift_post_bounds(SiftPostingCursor *c, int *n);
-extern const SiftGroupBounds *sift_post_window_bound(SiftPostingCursor *c, uint32 i);
 extern uint32 sift_post_window_seek(SiftPostingCursor *c, uint32 start, uint32 gid);
 
 /*
@@ -261,9 +249,6 @@ extern uint32 sift_post_window_seek(SiftPostingCursor *c, uint32 start, uint32 g
  * the group's n entries plus SIFT_KERN_PAD bytes.
  */
 extern void sift_post_group_tf(SiftPostingCursor *c, uint8 *tf);
-
-/* Is tf 1 for every posting of the cursor's current group (the scorers then take no tf stream at all) */
-extern bool sift_post_group_all_tf1(SiftPostingCursor *c);
 
 /* Does the term carry positions */
 extern bool sift_post_has_positions(const SiftPostingCursor *c);

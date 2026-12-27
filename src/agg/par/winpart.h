@@ -32,9 +32,6 @@ typedef struct SiftParWinSpec
 	SiftWinFuncSpec *func;
 } SiftParWinSpec;
 
-/* The kinds and types of the arguments this file computes: false for others, which stay with agg/window.c */
-extern bool sift_par_win_func_ok(const SiftWinFuncSpec *fn);
-
 typedef struct SiftParWinItem
 {
 	uint32		n;				/* the rows */

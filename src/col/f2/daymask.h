@@ -60,7 +60,4 @@ typedef struct SiftDaymaskBuilder SiftDaymaskBuilder;
 extern SiftDaymaskBuilder *sift_daymask_begin(uint16 col, bool is_usec);
 extern void sift_daymask_add_granule(SiftDaymaskBuilder *b, const SiftColIn *col, int nrows);
 
-struct SiftSecInput;
-extern void sift_daymask_add_section(SiftDaymaskBuilder **bp, struct SiftSecInput *secs, int *nsec);
-
 #endif							/* SIFT_COL_F2_DAYMASK_H */

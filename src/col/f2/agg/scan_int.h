@@ -268,8 +268,6 @@ typedef struct F2MorselCursor
 	uint64		base;
 } F2MorselCursor;
 
-/* The place among the scan's columns of the first sort column of a row Top-N, -1 when the sort key is computed from a column (a date bin) and no column of the scan holds its values */
-extern int sift_f2_agg_rows_bound_leaf(const AggScan *s);
 #define SC_DICT_COLS	(SIFT_AGG_MAX_KEYS + 16)
 
 /* Per column of the scan: a text the sink takes as the codes of a granule's dictionary when the chunk has one */
@@ -279,7 +277,6 @@ extern void sift_f2_agg_configure_scan(AggScan *s, IndexScanDesc scan, Relation 
 									   bool *dict_leaves, bool (*part_sink) (void *, const SiftPartDesc *, bool, bool *));
 extern void sift_f2_agg_sink(void *arg, const SiftF2Batch *b);
 /* zones.c: the OR quals of the spec, and its equalities of a periodic calendar step, as zone tests of the granules of the index (*n of them; the second kind counted in stats) */
-struct SiftF2Store;
 extern const SiftColPrune *sift_f2_agg_zone_tests(const SiftAggSpec *spec, Relation host, const struct SiftAggStarRun *star, int *n, SiftAggScanStats *stats);
 extern void sift_f2_agg_ext_preds(const SiftAggSpec *spec, Relation rel, const SiftColSchema *schema, const int *first, SiftColPred **out, int *nout);
 /* The granules the scan counted since the last call, added to its stats */
@@ -291,7 +288,6 @@ extern uint16 sift_f2_agg_vet_slice(AggScan *s, const SiftPartDesc *part, const 
 extern void sift_f2_agg_fold_slice(AggScan *s, const ColView *views, const float4 *score, const uint64 *tid, uint64 part_gen, int off, int n);
 extern bool sift_f2_agg_batch_visible(const AggScan *s, const SiftF2Batch *b);
 /* col/f2/agg/scan_table.c */
-struct SiftScopeWeights;
 
 /* col/f2/agg/scan_fill.c: the vectors of the columns of a batch from the decoded views of its leaves */
 /* The view of the text of row of the column: the bytes stay where the view of the store holds them */

@@ -44,7 +44,6 @@
 #include "agg/fuse/keys.h"
 #include "agg/fuse/safety_int.h"
 #include "agg/gen/sort.h"
-#include "agg/gpu/scan.h"
 #include "agg/group/compact.h"
 #include "agg/int_bounds.h"
 #include "agg/join/batch_pipe.h"

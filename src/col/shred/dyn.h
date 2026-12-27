@@ -118,7 +118,6 @@ extern void sift_dyn_builder_put_jbv(SiftDynBuilder *b, const char *ks, uint32 k
 
 /* Portable row/KV ingestion (also usable in standalone C unit tests) */
 extern void sift_dyn_builder_begin_row(SiftDynBuilder *b);
-extern void sift_dyn_builder_put_null(SiftDynBuilder *b, const char *key, uint32 klen);
 extern void sift_dyn_builder_put_bool(SiftDynBuilder *b, const char *key, uint32 klen, bool v);
 extern void sift_dyn_builder_put_i64(SiftDynBuilder *b, const char *key, uint32 klen, int64 v);
 extern void sift_dyn_builder_put_f64(SiftDynBuilder *b, const char *key, uint32 klen, double v);
@@ -132,7 +131,6 @@ extern void sift_dyn_part_free(SiftDynPart *p);
 
 /* Introspection & stats */
 extern SiftDynStats sift_dyn_part_stats(const SiftDynPart *p);
-extern int16 sift_dyn_part_attno(const SiftDynPart *p);
 extern int	sift_dyn_find_subcol(const SiftDynPart *p, const char *key, uint32 klen);
 extern uint16 sift_dyn_subcol_type_mask(const SiftDynPart *p, int subcol);
 extern const SiftDynZone *sift_dyn_subcol_zone(const SiftDynPart *p, int subcol, uint32 g);

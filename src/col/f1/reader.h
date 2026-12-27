@@ -101,37 +101,8 @@ typedef struct SiftF1ReaderOps
 extern const SiftF1ReaderOps sift_f1_idx_reader;
 extern const SiftF1ReaderOps sift_f1_tbl_reader;
 
-/* Adds the units the zones and the set summaries of a column source ruled out, and the rows it checked against the heap, to out */
-extern void sift_f1_units_pruned(const SiftColSource *src, SiftAggGranCounts *out);
-
-/* The leaf of column def i of a shredded attribute (a sift_col index, or the declared paths of a sift_table): its place in the group tree, its path below the attribute, its kind and vector type; desc names the attribute and gives its type */
-extern void sift_src_def_leaf(const SiftColDef *cols, int i, TupleDesc desc, SiftSrcLeaf *l);
-/* The numbers of SiftSrcStats of the leaves of cols from the zones and dictionaries; wovf[i], wjnull[i]: a write buffer holds an overflow value, a JSON null, of leaf i */
-extern void sift_src_leaf_stats(const SiftColDef *cols, int ncols, const SiftColLeafStats *ls, const bool *wovf, const bool *wjnull, SiftSrcStats *st);
-
-/* What a stored unit answers (col/f1/reader_unit.c); def is the definition of col in the unit's schema, the maps translate the leaves of the source and the columns of the schema (NULL: the same) */
-extern int	sift_f1_unit_rows(SiftColUnit *unit);
-/* The want best keys of leaf col of a stored unit with no dead row on all-visible pages, and the heap addresses of their rows, from the head of its sorted run (col/f1/runs.h): the high end
- * best first when desc; false when the unit is of a group, has no head (a NULL or an overflowed row), or the head holds fewer than want at that end */
-extern bool sift_f1_unit_head(const SiftColUnit *unit, int col, bool desc, uint32 want, SiftCHeadEnt *out);
-extern bool sift_f1_unit_agg(const SiftColUnit *unit, int col, const SiftColDef *def, SiftSrcUnitAgg *agg);
-extern bool sift_f1_unit_hist(const SiftColUnit *unit, int col, const SiftColDef *def, MemoryContext mcxt, const int *col_of_leaf, const int *leaf_of_col, const SiftSrcRollupNeed *need,
-							  SiftSrcDict *hdict, SiftSrcHist *h);
-/* The rollup of list (-1: the rows) of a stored unit, the leaves of need translated as for sift_f1_unit_hist; rdict holds the dictionaries of its string dims */
-extern bool sift_f1_unit_rollup(const SiftColUnit *unit, int list, MemoryContext mcxt, const int *col_of_leaf, const int *leaf_of_col, const SiftSrcRollupNeed *need, SiftSrcDict *rdict,
-								SiftSrcRollup *r);
-/* The histogram of col over every row of the stored segment of the unit, from its key table, the measures translated by leaf_of_col (NULL: the same); false: none, or a unit of it is not exact */
-extern bool sift_f1_seg_hist(const SiftColUnit *unit, int col, const int *leaf_of_col, SiftSrcHist *h);
-extern bool sift_f1_unit_presence(const SiftColUnit *unit, int col, MemoryContext mcxt, SiftSrcPresence *p);
-
-/* The histograms a spec writes, as the planner sees them */
-extern void sift_src_preagg_spec(const SiftCPaggSpec *spec, SiftSrcPreagg *pa);
-extern void sift_f1_idx_preagg(Relation index, SiftSrcPreagg *pa);
-extern int	sift_f1_idx_key_leaf(Relation index);
 /* The column source of an index reader (sift_f1_idx_reader.open): what the global order of a leaf is read through (col/api/source.h) */
 extern SiftColSource *sift_f1_idx_colsource(void *impl);
-/* sift_f1_idx_reader.open confined to the partitions of the key_cut that may hold keys (NULL: all of them) */
-extern void *sift_f1_idx_open_keys(Relation heap, Relation index, Snapshot snapshot, MemoryContext mcxt, const void *view, const SiftKeyRange *keys);
 
 extern SiftSrcLayout *sift_f1_idx_layout(Relation index);
 extern void sift_f1_idx_stats(Relation index, SiftSrcStats *st);

@@ -32,21 +32,8 @@ typedef struct SiftAggCostIn
 extern double sift_agg_range_join_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec, const SiftCardStatsView *view, double granules);
 extern Cost sift_agg_open_cost(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, Oid relid, bool is_table);
 extern void sift_agg_scan_cost(const SiftAggCostIn *in, Cost *startup, Cost *total);
-/* What the OFFSET adds to the heap of the best k of n rows that come in no order, over the heap of the page rows it gives: the rows that enter the heap and come out of it in order
- * (a page is priced by the scan's own terms) */
-extern Cost sift_agg_topk_offset_cost(double n, double k, double page);
-
-/* per row that reaches the aggregates (of the relation, or of its join), what folding it costs beyond the counts and sums of the kernels: the transition function of each generic aggregate,
- * and the distinct values; the same whichever relation the scan reads */
-extern Cost sift_agg_aggs_row_cost(PlannerInfo *root, const SiftAggSpec *spec);
-extern Cost sift_agg_distinct_sort_cost(PlannerInfo *root, double group_rows);
-extern Cost sift_agg_two_shared_savings(const List *arm_paths);
-extern Cost sift_agg_two_dim_cost(const List *arm_paths);
 
 /* The number of attributes of the host the spec reads: the keys, the arguments of the aggregates, the columns of the FILTER clauses and of the quals */
 extern int	sift_agg_spec_ncols_read(const SiftAggSpec *spec);
-
-/* The selectivity of conditions a scan prices: the planner's own for a RestrictInfo it estimated, the scan's own estimate for any other (qual_selectivity_estimated counts those) */
-extern Selectivity sift_agg_quals_sel(PlannerInfo *root, List *quals, int var_relid);
 
 #endif							/* SIFT_AGG_COST_COST_H */

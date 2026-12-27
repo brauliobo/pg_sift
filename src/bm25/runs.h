@@ -71,24 +71,11 @@ struct SiftRun
  * the segments written from the buffer keep.
  */
 extern SiftInvBuf *sift_inv_create(Size budget, MemoryContext mcxt, bool positions);
-/* An index build: the buffer fills to fill bytes, its participant holds bytes at most (budget sizes its runs and writes) */
-extern void sift_inv_f21(SiftInvBuf *buf, bool f21);
 
-/*
- * Adds a document (nterms = 0 and dl = 0 for text without tokens: it still
- * counts in N); keys must be strictly ascending (the heap build sorts each
- * page, promotion sorts its records). Term bytes are copied. Returns whether the buffer is full now.
- */
-/* The docs of the buffer have the length of each of nfields fields, which sift_inv_add takes from the field words of their terms (sift_field_dl) and the segments written from it keep; before the first doc */
-extern void sift_inv_fields(SiftInvBuf *buf, int nfields);
 extern bool sift_inv_add(SiftInvBuf *buf, ItemPointer tid, SiftTermFreq *terms,
 						 int nterms, uint32 dl);
 /* sift_inv_add with the terms that sift_inv_admit looked up, the buffer unchanged since */
 extern bool sift_inv_full(const SiftInvBuf *buf);
-
-/* Can a doc of nterms terms (from textlen bytes of text) be added? Spill first if not; only docs of sift_inv_small_doc bytes or more need to ask */
-extern bool sift_inv_fits(const SiftInvBuf *buf, int nterms, Size textlen);
-extern Size sift_inv_small_doc(const SiftInvBuf *buf);
 
 /* Do the doc's terms fit in available bytes? Looks them up for sift_inv_add_attrs */
 extern bool sift_inv_empty(const SiftInvBuf *buf);
@@ -115,9 +102,6 @@ extern SiftRun *sift_run_from_segment(SiftSegment *seg, const SiftScoreRef *ref,
 extern void sift_runs_write(SiftRun **runs, int nruns, SiftWriteTarget *wt, uint64 gen,
 							const SiftScoreRef *ref, SiftSegEntry *entry);
 
-extern void sift_runs_write_tracked(SiftRun **runs, int nruns, Size budget, SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref,
-									SiftSegEntry *entry, SiftWriteProgress progress, void *arg);
-
 /* Where the runs a build participant writes go: temporary files, or a fileset the leader reads */
 typedef struct RunHome
 {
@@ -143,13 +127,6 @@ typedef struct SiftSegReadPlan
 	Size		inputs;
 } SiftSegReadPlan;
 
-extern void sift_seg_read_plan_add(SiftSegReadPlan *plan, const SiftSegEntry *seg);
-extern bool sift_seg_read_plan_fits(const SiftSegReadPlan *plan, Size budget);
-/* Admits segs[0..n-1] under overlap-aware memory budget: reduces workers before fan-in, sets *stream when even the minimum group exceeds direct-read budget. */
-extern int	sift_seg_read_plan_admit(const SiftSegEntry *segs, int n, int max_workers,
-									 Size (*budget_for) (int nparticipants),
-									 int *out_workers, bool *out_stream);
-
 /*
  * The segment of a group of runs written by several processes, each a range of the terms (the build of a parallel CREATE INDEX): the
  * runs hold samples of their terms, which cut the terms of the group into ranges of about the same bytes. The process of the segment
@@ -163,9 +140,6 @@ typedef struct SiftTermCut
 } SiftTermCut;
 
 #define MAX_RANGES		64
-
-/* Whether the runs hold the samples of their terms and are files of a fileset (the processes of a build open them by name) */
-extern bool sift_runs_splittable(SiftRun **runs, int nruns);
 
 typedef struct SiftRunPlan
 {
@@ -186,39 +160,5 @@ typedef struct SiftRunPlan
 
 /* Writes one row of physical run offsets per range, starting with the first terms. */
 extern int	sift_runs_cuts(SiftRun **runs, int nruns, uint64 min_bytes, int target, SiftRunPlan *plan, const char *name);
-
-/* Starts the segment of the runs with all their docs; the terms come from the ranges */
-extern SiftSegmentWriter *sift_runs_write_docs(SiftRun **runs, int nruns, Size budget, SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref,
-											   MemoryContext mcxt, SiftWriteProgress progress, void *arg);
-
-/* The terms from lo (NULL: the first) up to, not including, hi (NULL: the last) of the runs into the range writer */
-extern void sift_runs_write_range(SiftRun **runs, int nruns, Size budget, const uint64 *starts,
-								  const SiftTermCut *lo, const SiftTermCut *hi, SiftSegmentWriter *rw);
-
-/*
- * The same for a merge of segments that need no runs: the readers are cursors over their live docs and postings. The segments are the
- * ones with a live doc (sift_seg_live_stats); the position records are kept when every one has them.
- */
-extern int	sift_segs_cuts(SiftSegment **segs, int nsegs, uint64 min_bytes, int target, SiftTermCut *cuts);
-extern SiftSegmentWriter *sift_segs_write_docs(SiftSegment **segs, int nsegs, Size budget, SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref,
-											   MemoryContext mcxt);
-extern void sift_segs_write_range(SiftSegment **segs, int nsegs, Size budget, const SiftTermCut *lo, const SiftTermCut *hi, SiftSegmentWriter *rw);
-/* The whole segment by this process: the docs, then every term, of cursors over the segments (no run is written) */
-extern void sift_segs_write(SiftSegment **segs, int nsegs, Size budget, SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, SiftSegEntry *entry);
-
-/* Closes the runs of a segment that was written in ranges */
-extern void sift_runs_close(SiftRun **runs, int nruns);
-
-extern const char *sift_run_file(int worker, int run);
-extern int	sift_merge_fanin(Size budget);
-extern Size sift_runs_reader_mem(int nruns);
-extern SiftRun *sift_merge_to_run(SiftRun **runs, int nruns, Size budget, RunHome *home);
-extern uint64 sift_shrink_work(SiftRun **runs, int nruns, int target, Size budget);
-extern int	sift_shrink_runs(SiftRun **runs, int nruns, int target, Size budget, RunHome *home);
-
-/* Postings of the largest term of a segment that fit its memory budget (the posting writer takes about 10 bytes of each) */
-extern uint64 sift_seg_postings(Size budget);
-/* The memory from which a term a merge writes is staged in files (sift_segw_spool) */
-extern Size sift_merge_term_bytes(Size budget);
 
 #endif							/* SIFT_RUNS_H */

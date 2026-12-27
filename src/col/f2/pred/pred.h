@@ -8,7 +8,6 @@
 #include "col/am.h"
 #include "core/scan_types.h"
 #include "col/like/simd.h"
-#include "core/collation.h"
 
 typedef enum Verdict
 {
@@ -16,9 +15,6 @@ typedef enum Verdict
 	V_YES,
 	V_MAYBE
 } Verdict;
-
-/* The order of the floats (a NaN is the greatest and equal to itself) and of the bytes (then the length) */
-extern int	sift_f2_str_cmp(const char *a, uint32 alen, const char *b, uint32 blen);
 
 /* The constants of an IN or NOT IN predicate with many of them, hashed on the first row that is tested (one probe instead of a walk of the list); lists of fewer than SIFT_PRED_SET_MIN_VALS are walked */
 #define SIFT_PRED_SET_MIN_VALS	9
@@ -39,14 +35,6 @@ typedef struct SiftPredSet
 	SiftLikeNeedle needle;		/* compiled once for CONTAINS / NOTCONTAINS / ICONTAINS */
 } SiftPredSet;
 
-/* What the predicate p on the leaf d says of row r of the stored values cv (and of the views after it, sift_f2_pred_nleaves): yes, no, or undecided for the heap (ps: its set of constants, or NULL); the one verdict of every scan of the format */
-extern Verdict sift_f2_pred_row(const SiftColDef *d, const SiftColPred *p, SiftPredSet *ps, const ColView *cv, int r);
-
-/* The rows of sel (of n) that p refuses on the stored values cv leave it, as sift_f2_pred_row says V_NO of them: a comparison of an integer leaf without tags is made in the loop */
-extern void sift_f2_pred_refuse(const SiftColDef *d, const SiftColPred *p, SiftPredSet *ps, const ColView *cv, int n, uint64 *sel);
-/* Exact integer comparisons clear rejected rows in sel. Other predicates leave sel alone and return false. */
-extern bool sift_f2_pred_int_refuse(const SiftColDef *d, const SiftColPred *p, const ColView *cv, int n, uint64 *sel);
-
 /* The leaves from p->col on whose views sift_f2_pred_row reads: a test of a range or a network (SIFT_COLOP_SHAPE) reads its lanes, which follow its head */
 static inline int
 sift_f2_pred_nleaves(const SiftColDef *defs, const SiftColPred *p)
@@ -65,21 +53,8 @@ extern SiftPredSet *sift_f2_pred_sets_new(MemoryContext cx, int n);
 
 /* Whether a comparison that gave c satisfies op */
 
-/* Whether the string satisfies a predicate on a string leaf (the vals of the predicate are the constants) */
-extern bool sift_f2_str_pred(const SiftColPred *p, const char *s, uint32 len);
-
-/* Whether the collation of a string predicate keeps the bytes from deciding it (a nondeterministic collation; a range under a collation that does not order by bytes): the heap decides */
-extern bool sift_f2_collation_undecided(const SiftColPred *p);
-/* Exact locale-aware case-insensitive substring test for a non-ASCII row under collid (nd->bytes is already lowercased ASCII) */
-extern bool sift_f2_icontains_utf8(Oid collid, const SiftLikeNeedle *nd, const char *s, uint32 len);
-
 /* The leaf of cardinality(x) of an array that keeps its lengths: a plain integer leaf, exact for the predicates on it */
 
-/* What a predicate of any operator says of a string leaf's stored bytes: the verdicts of sift_f2_str_pred, and MAYBE for what the bytes of an array image or of a case folded string cannot decide (col/f2/pred/ext.h) */
-extern SiftLikeVerdict sift_f2_str_verdict(const SiftColPred *p, const char *s, uint32 len);
-
-/* A value the leaf holds in a form the test cannot judge (a wide number, the image of an array or a range, a pattern that folds case): the heap decides */
-extern bool sift_f2_undecided(const SiftColDef *d, const SiftColPred *p);
 /* After the n predicates, the lane predicates every row a network's containment or equality test (SIFT_COLOP_SHAPE, col/shape.c) passes passes too, which the zones, the skipping indexes
  * and the rows decide as integers: room for SIFT_COL_SHAPE_PREDS more for each; the predicates in all. The test stays for the rows the lanes leave. A range is not: a bound that does not fit leaves its lanes NULL */
 extern int	sift_f2_net_lane_preds(const SiftColDef *defs, SiftColPred *preds, int n);

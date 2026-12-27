@@ -38,14 +38,6 @@
 #define BATCH			1024
 #define ULL(x)			((unsigned long long) (x))
 
-typedef struct BuildText
-{
-	BufFile *file;
-	char *buf;
-	int cap;
-	int len;
-} BuildText;
-
 typedef struct PageDoc
 {
 	ItemPointerData tid;
@@ -217,8 +209,6 @@ typedef struct SiftBuildPart
 
 #ifdef SIFT_TESTING
 extern void mem_watch(MemoryContext cxt);
-extern void mem_track(SiftBuildShared *shared, int slot);
-extern void mem_clear(void);
 struct SiftMemTracker;
 extern void mem_watch_tracker(struct SiftMemTracker *tracker);
 #define TEST_PHASE_GATE(phase)	sift_test_phase_wait(phase)
@@ -256,13 +246,5 @@ build_group_docs(const BuildState *bs)
 
 	return scan <= BUILD_SMALL_SCAN ? scan / 64 : PG_UINT64_MAX;
 }
-
-typedef struct SegLimits
-{
-	uint64		docs;
-	uint64		df;
-	uint64		blob;
-	uint64		dict;
-} SegLimits;
 
 #endif

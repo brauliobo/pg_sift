@@ -188,30 +188,9 @@ typedef struct DocCache
 	SBDocs	   *spare;			/* the SB read last that the set had no room for */
 } DocCache;
 
-/* The header of the LIVE run, and the region of one SB (its live offsets as a group of bitmaps) read last */
-typedef struct Live2
-{
-	SiftLive2HeaderData h;
-	bool		rok;			/* grp holds the region of SB rsb */
-	uint32		rsb;
-	uint64		rstart;			/* byte of the run where that region starts */
-	Size		rcap;
-	uint8	   *rbuf;			/* the region from byte 24, so that its rows start at 64 */
-	sift_grp	grp;
-	bool		bounds_loaded;
-	uint32		nbounds;
-	SiftLive2BoundEntry *bounds;	/* sorted by (post_off, sb), in seg->mcxt */
-} Live2;
-
 /* segment.c: the docmap of the reader */
 extern SIFT_INTERNAL DocMap *docmap(SiftSegment *seg);
-extern SIFT_INTERNAL void load_sb(SiftSegment *seg, DocMap *dm, int64 i);
 extern SIFT_INTERNAL DocMap *loaded(SiftSegment *seg, const SiftDocChunk *dc);
 extern SIFT_INTERNAL DocMap *indexed(SiftSegment *seg, const SiftDocChunk *dc);
-
-/* liveness.c: the format 2 liveness rows and the dead postings */
-extern SIFT_INTERNAL Live2 *live2(SiftSegment *seg);
-extern SIFT_INTERNAL const sift_grp *live2_rows(SiftSegment *seg, uint32 sb);
-extern SIFT_INTERNAL void count_dead(SiftSegment *seg, const SiftLive2HeaderData *h, uint32 *dead);
 
 #endif							/* SIFT_SEGMENT_INT_H */

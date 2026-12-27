@@ -37,7 +37,6 @@
 #include "agg/vexpr.h"
 #include "agg/vexpr/str.h"
 #include "col/f1/store_ops.h"
-#include "core/errctx.h"
 #include "core/memtrack.h"
 
 StaticAssertDecl(SIFT_F1_MAX_ELEM_COLS == SIFT_AGG_XELEM_COLS, "the element columns of a source are those of the unnest");

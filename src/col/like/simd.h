@@ -43,9 +43,6 @@ extern void sift_like_needle_borrow(SiftLikeNeedle *nd, const uint8 *folded, uin
 /* The offset of the first occurrence of the needle in hay (the empty needle is at 0), or -1 */
 extern int64 sift_like_find(const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen);
 
-/* Whether a string holds the needle */
-extern SiftLikeVerdict sift_like_test(const SiftLikeNeedle *nd, const uint8 *s, uint32 len);
-
 /*
  * The entries of a dictionary of n strings (off: n + 1 offsets into bytes) that hold the needle, as the bits of match, and those that may (maybe; NULL when none is wanted): ceil(n / 64) words
  * each, written whole. The bytes of all the entries are scanned once, and an occurrence that lies across two entries is not one. Returns how many entries match or may.
@@ -72,9 +69,6 @@ typedef enum SiftLikeShape
 } SiftLikeShape;
 
 extern SiftLikeShape sift_like_parse(const uint8 *pat, uint32 len, uint8 *lit, uint32 *litlen);
-
-/* Whether the string s[0 .. len - 1] matches a pattern of the shape whose literal is the needle (not case folded) */
-extern bool sift_like_shape_holds(SiftLikeShape shape, const SiftLikeNeedle *lit, const uint8 *s, uint32 len);
 
 typedef struct SiftLikeSimdOps
 {

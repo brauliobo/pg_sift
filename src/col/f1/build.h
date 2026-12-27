@@ -31,9 +31,6 @@ extern void sift_col_build_define_gucs(void);
 
 typedef struct ColBuild ColBuild;
 
-extern Size sift_colb_budget(int nslots);
-extern void sift_colb_init_meta(Relation index);
-
 /*
  * A segment is cut when its writer holds more than budget bytes. segs: NULL, the build keeps its segments in an array that grows; else the entries of a participant of a parallel build,
  * segcap of them (sift_colb_segs_bound). shared: a participant of a parallel build, which writes through a SHARED target and takes the generations of its
@@ -46,15 +43,6 @@ typedef struct ColScanAcc
 	slock_t		mutex;
 	SiftCcScanSum sum[SIFT_SCAN_KINDS][SIFT_COL_SCAN_LEAVES][2];
 } ColScanAcc;
-
-/* The segments the build wrote, in the order of the directory: valid until it is freed */
-extern int sift_colb_segs_bound(Relation index, uint32 nsbs);
-/*
- * Publishes the segments of a build in the directory, ordered by their first superblock. stamped: the build ran under the lock that holds the writers out
- * (not CONCURRENTLY) of an index with track_changes, so every transaction that inserted a row it read has finished: the segments say that every inserter is before the
- * next xid (SIFT_SEG_XSTAMP). A row the building transaction itself inserted is of an xid below it too, and no snapshot has an xmin above that xid before it commits.
- */
-extern void sift_colb_publish(Relation index, SiftSegEntry *segs, int nsegs, bool stamped);
 
 /* The merge of the segments of a parallel build by the participants, each a slice of the key range (col/f1/build_par.c); false: no worker could be launched, the caller merges alone */
 extern bool sift_colp_merge(Relation index, const SiftSegEntry *in, int n, int nworkers, int nslices, TimestampTz start, bool partitions);

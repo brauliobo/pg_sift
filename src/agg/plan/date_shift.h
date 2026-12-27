@@ -10,15 +10,6 @@
 
 #include "agg/plan/int.h"
 
-/* Construct OpExpr date_pli(base, shift) returning DATEOID. */
-extern Expr *sift_agg_make_date_pli(Expr *base, Expr *shift);
-
-/*
- * Check whether all `narms` union arm expressions are pure-day constant shifts of one common DATE base.
- * If so, fills shifts[0..narms-1] with INT4 Const deltas and sets *base_out to the common base.
- */
-extern bool sift_agg_union_day_shifts(Expr **exprs, int narms, Expr **shifts, Expr **base_out);
-
 /*
  * Place an injective date-shift GROUP BY key after the day reduction when safe.
  * Returns true if compiled via underlying DATE base (and optional VALUES shift Var).

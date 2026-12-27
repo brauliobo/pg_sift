@@ -75,14 +75,4 @@ typedef struct SiftUniqHits
 	SiftUniqHit *hit;			/* palloc'd in the current context */
 } SiftUniqHits;
 
-/* A key of ncols columns of the unique index with that locator and key hash; then each column in order, by its type's length and by value, with its 64-bit hash */
-extern void sift_uniq_key_begin(SiftUniqKey *k, const RelFileLocator *locator, uint32 hash, int ncols);
-extern void sift_uniq_key_add(SiftUniqKey *k, Datum value, bool isnull, int16 typlen, bool typbyval, uint64 hash64);
-
-/* An entry for the key and the row; false where its stripe and the spares have no free entry: the caller flushes the stage and releases its entries of the index (sift_uniq_shm_release) */
-extern bool sift_uniq_shm_reserve(const SiftUniqKey *k, TransactionId xid, ItemPointer tid);
-
-/* The entries of this backend for the index let go: its rows are in the partitions (the stage was flushed and the manifest published) */
-extern void sift_uniq_shm_release(const RelFileLocator *locator);
-
 #endif							/* SIFT_F2_UNIQ_SHM_H */

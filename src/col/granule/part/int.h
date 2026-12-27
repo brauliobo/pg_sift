@@ -42,7 +42,6 @@ typedef struct SiftPartCodecs
 
 /* adopt: the dictionaries of a part the rows come mostly from, whose tables are kept for the columns where they still pay */
 extern SiftPartCodecs *sift_part_codecs_train(const SiftRows *rows, SiftCompressTier tier, SiftDictEnc *const *dicts, const SiftColPromo *promos, const SiftPartDicts *adopt);
-extern void sift_part_codecs_free(SiftPartCodecs *pc);
 
 /* The bytes of the header of a granule of the part: its chunk table holds the _tid and every column */
 static inline uint32
@@ -50,9 +49,6 @@ sift_part_granule_hdrlen(const SiftPart *part)
 {
 	return offsetof(SiftGranuleHeader, chunks) + (part->hdr.ncols + 1) * sizeof(SiftChunkRef);
 }
-
-/* The record of a granule lies inside SEC_GRANULES, holds the header and has the rows of a granule */
-extern bool sift_part_granule_fits(const SiftPart *part, const SiftSecDirEntry *gs, const SiftGranuleDesc *gd);
 /* The record of a granule starts with a header of the part and of the rows of its directory entry */
 extern bool sift_part_granule_head_ok(const SiftPart *part, const char *rec, const SiftGranuleDesc *gd);
 

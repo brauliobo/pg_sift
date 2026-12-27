@@ -18,7 +18,6 @@ typedef struct SiftMaintWindow
 	uint64		written[SIFT_MAINT_WINDOW];
 } SiftMaintWindow;
 
-extern bool sift_maint_window(Relation rel, SiftMaintWindow *window);
 extern bool sift_maint_index_window(Relation rel, SiftMaintWindow *window, const SiftPartitionEntry *entries, int remaining);
 /* Serializes cross-partition commits (lineage/split page locks) across participants of a parallel maintenance lock group. */
 extern bool sift_maint_par_commit_lock(void);

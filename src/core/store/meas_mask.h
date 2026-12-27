@@ -38,18 +38,4 @@ sift_mm_any(SiftMeasMask m)
 	return (m.w[0] | m.w[1]) != 0;
 }
 
-static inline bool
-sift_mm_eq(SiftMeasMask a, SiftMeasMask b)
-{
-	return a.w[0] == b.w[0] && a.w[1] == b.w[1];
-}
-
-static inline SiftMeasMask
-sift_mm_and(SiftMeasMask a, SiftMeasMask b)
-{
-	SiftMeasMask r = {{a.w[0] & b.w[0], a.w[1] & b.w[1]}};
-
-	return r;
-}
-
 #endif

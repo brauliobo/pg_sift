@@ -26,7 +26,6 @@ typedef enum SiftOnCorruption
 
 extern PGDLLIMPORT int sift_on_corruption;
 
-extern void sift_quarantine_define_gucs(void);
 /* The planner hook that leaves a quarantined index out of the index list of its relation (core/quarantine/plan.c); first of the planner hooks of sift to be installed */
 extern void sift_quarantine_plan_init(void);
 
@@ -43,8 +42,6 @@ extern void sift_quarantine_planned(Relation index);
 extern bool sift_quarantine_cost(Relation index, double index_pages, Cost *startup, Cost *total, Selectivity *selectivity, double *correlation, double *pages);
 /* The first cause that this server recorded for the index being out of service (what sift.quarantine says), a copy in the current memory context; NULL when none is recorded: a flag in the metapage that no backend met */
 extern char *sift_quarantine_reason(Relation index);
-/* A function that has no result without the index (sift.facets): refused with a hint while the index is out of service */
-extern void sift_quarantine_require(Relation index, const char *what);
 /* The same for a caller that read the metapage already (meta_flags) */
 extern bool sift_index_out(Relation index, uint32 meta_flags);
 
@@ -68,10 +65,6 @@ extern bool sift_damage_caught(const ErrorData *e);
 extern void sift_quarantine_stopped(Relation index, SiftQuarSkip kind);
 /* The entry of a write or a VACUUM into an index of any format: true, after the work was counted and said as stopped, when the index is out of service (a plain index or a table never is) */
 extern bool sift_quarantine_skips(Relation index, SiftQuarSkip kind);
-/* Records an index as quarantined with the given reason (e.g. repeated maintenance crashes) and flags its metapage in the caller's transaction */
-extern void sift_quarantine_for_crash(Relation index, const char *reason);
-/* Whether a quarantined index still needs SIFT_MK_QUARANTINE_MARK (confirmed in QuarShm/spill, !persisted, !unflaggable, and metapage not yet flagged) */
-extern bool sift_quarantine_needs_mark(Relation index);
 extern bool sift_quarantine_run(Relation index, SiftQuarSkip kind, SiftGuarded fn, void *arg);
 
 /*

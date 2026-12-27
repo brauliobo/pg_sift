@@ -20,9 +20,6 @@ typedef enum SiftAdaptiveBranch
 	SIFT_ADAPTIVE_LARGE
 } SiftAdaptiveBranch;
 
-/* Branch role while planning an adaptive key-route Query (fast false outside adaptive planning). */
-extern SiftAdaptiveBranch sift_agg_adaptive_branch(const PlannerInfo *root);
-
 /*
  * When a multi-arm aggregate over a materialized key CTE was collapsed to a one-pass
  * Sift Aggregate alternative that lost to the original probe plan on estimated cost,

@@ -178,6 +178,5 @@ struct SiftPartStreamWriter
 /* stream_aux.c */
 extern void sift_stream_skip_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, int cnt);
 extern bool sift_stream_skip_finish(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftPartBuf *out);
-extern void sift_stream_point_free(SiftPartStreamWriter *w);
 
 #endif							/* SIFT_F2_BUILD_STREAM_INT_H */

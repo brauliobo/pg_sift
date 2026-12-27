@@ -44,8 +44,6 @@ extern void sift_agg_vis_fence(AggVisMap *m, Relation index, Snapshot snap, uint
 extern void sift_agg_vis_open(AggVisMap *m, SiftAggVet *v, Relation index);
 /* The part the next rows are of (NULL: the slab of a partition) */
 extern void sift_agg_vis_part(AggVisMap *m, const SiftPartDesc *d);
-/* Called after the map was read for the rows of the part: whether what it said holds (never for a map that sift_agg_vis_fence did not fence) */
-extern bool sift_agg_vis_trusted(void *m);
 extern void sift_agg_vis_set_sparse(AggVisMap *m, bool sparse);
 /* Whether every heap block of the addresses [tid_min, tid_max] of rows of part d is all-visible; never for a part whose rows a column delta moved off its addresses */
 extern bool sift_agg_vis_range_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d, uint64 tid_min, uint64 tid_max, BlockNumber sparse_max);
@@ -54,8 +52,6 @@ extern bool sift_agg_vis_part_all_visible(AggVisMap *m, Relation heap, const Sif
 /* No row of the part needs a look at the heap: its inserts settled before the snapshot, or the visibility map has every page of its rows all-visible */
 extern bool sift_agg_vis_part_visible(AggVisMap *m, const SiftAggVet *v, const SiftPartDesc *d);
 extern void sift_agg_vis_free(AggVisMap *m);
-/* Asks the index whether it was told of every delete the snapshot of the vet sees (SiftColFormatOps.deletes_heard) */
-extern void sift_agg_vis_ask_index(SiftAggVet *v, Relation index);
 extern uint64 sift_agg_vis_ask_index_ver(SiftAggVet *v, Relation index);
 /* The rows of the part (NULL: a slab, which has none to say) are as the heap shows them to the snapshot, but for the deletes the index holds: its inserters ended before the snapshot and every delete was told to the index */
 extern bool sift_agg_vis_part_settled(const SiftAggVet *v, const SiftPartDesc *d);
@@ -66,7 +62,5 @@ typedef struct AggColStat AggColStat;
 
 /* The totals kept of the parts of the file go: a file truncated in place names its new parts by the generations and blocks of the old ones */
 extern void sift_agg_colstat_forget(const RelFileLocator *rel);
-/* A batch of the part last offered: when that part is read whole its live rows (their count is returned) go into its totals, which reach the group when the part is over; UINT64_MAX: the caller folds the batch */
-extern uint64 sift_agg_colstat_note(AggColStat *cs, const SiftF2Batch *b);
 
 #endif							/* SIFT_COL_F2_AGG_COLSTAT_H */

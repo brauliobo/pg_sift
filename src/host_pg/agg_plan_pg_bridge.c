@@ -28,13 +28,11 @@
 #include "agg/refuse/int.h"
 #include "agg/scope/ffi.h"
 #include "agg/session.h"
-#include "agg/source_quals.h"
 #include "bm25/planner/int.h"
 #include "col/scope/memo.h"
 #include "core/catmemo.h"
 #include "core/catname.h"
 #include "core/int_key.h"
-#include "core/sql/api.h"
 #include "host_pg/agg_plan_pg.h"
 #include "host_pg/plan_bridge.h"
 

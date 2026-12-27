@@ -10,7 +10,6 @@
 
 #include "core/host.h"
 #include "core/f2/col_delta/col_delta.h"
-#include "core/f2/col_delta/ordinals.h"
 
 #include "col/f2/del/delvec.h"
 #include "col/f2/sink/sink.h"
@@ -48,7 +47,6 @@ sift_preagg_part_delta_ok(uint64 nrows, uint64 ndead)
 	return ndead <= Min(cap, nrows * SIFT_PREAGG_DEAD_PCT / 100);
 }
 
-extern bool sift_preagg_has_pending_row(const SiftF2GranOffer *o);
 extern bool sift_preagg_pending_mask(const SiftF2GranOffer *o, uint64 *dead);
 
 struct SiftPartDict;

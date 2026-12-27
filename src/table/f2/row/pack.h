@@ -98,13 +98,8 @@ typedef struct SiftRowPackBlk
 
 extern SiftRowPackBlk *sift_row_pack_read_block(Relation rel, const SiftPart *part, uint32 blk);
 
-/* Whether the row of the block holds the address (the tag of the hash is no proof of it) */
-extern bool sift_row_pack_holds(const SiftRowPackBlk *b, uint32 row, uint64 tid);
-
 /* One row of a block, copied to the current memory context with its columns and the places of its values */
 typedef struct SiftRowPackRow SiftRowPackRow;
-
-extern SiftRowPackRow *sift_row_pack_row(const SiftRowPackBlk *b, uint32 row);
 
 typedef enum SiftRowPackCell
 {
@@ -112,8 +107,5 @@ typedef enum SiftRowPackCell
 	SIFT_RPACK_VALUE,
 	SIFT_RPACK_EXTERNAL			/* a cell of SEC_GRANULES */
 } SiftRowPackCell;
-
-/* The value of column col of the part (an integer, a float or a string, in cell), as the row has it; a string points into the row */
-extern SiftRowPackCell sift_row_pack_cell(const SiftRowPackRow *r, int col, SiftF2Cell *cell);
 
 #endif							/* SIFT_TBL_F2_ROW_PACK_H */

@@ -14,9 +14,6 @@ typedef struct SiftVacOrphanBatch
 	bool		deferred;
 } SiftVacOrphanBatch;
 
-extern uint64 sift_tbl_vacuum_tid_limit(uint64 cap, int nindexes);
-extern void sift_tbl_vacuum_orphan_batch_init(SiftVacOrphanBatch *batch, uint64 limit);
 extern bool sift_tbl_vacuum_orphan_batch_take(SiftVacOrphanBatch *batch, ItemPointer itemptr);
-extern void sift_tbl_vacuum_orphan_batch_free(SiftVacOrphanBatch *batch);
 
 #endif

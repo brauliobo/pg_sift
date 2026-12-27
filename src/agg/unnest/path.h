@@ -17,14 +17,6 @@
 #include "agg/plan/int.h"
 #include "agg/unnest/jsonb.h"
 
-/*
- * The members of the object pattern of doc @> '{..}' (constant <@ doc) that are lists of strings, each as the call (doc -> 'key') @> '[..]', and in rest the containment of the other members (NULL
- * when none is left): the clause is true exactly when all of them are. NIL: the clause is no such containment, or no member is a list of strings
- */
-extern List *sift_agg_unnest_path_members(const Node *clause, Expr **rest);
-/* the document of the containment doc @> '{..}' (constant <@ doc); NULL: the clause is none */
-extern const Expr *sift_agg_unnest_path_doc(const Node *clause);
-
 /* float8 jsonpath boundary comparisons whose matching rows must be rechecked from the heap */
 typedef struct SiftAggPathBound
 {
@@ -34,6 +26,5 @@ typedef struct SiftAggPathBound
 } SiftAggPathBound;
 
 extern List *sift_agg_unnest_path_bounds(const SiftAggExt *x);
-extern void sift_agg_unnest_path_recheck_rows(uint64 *held, uint32 nrows, const double *values, const uint64 *valid, const uint32 *offsets, double bound);
 
 #endif							/* SIFT_AGG_UNNEST_PATH_H */

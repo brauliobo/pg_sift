@@ -38,61 +38,24 @@ typedef struct SiftAggElemRte
 	List	   *kinds;			/* SAGG_E_PATH: whether the column is the kind of the member (SIFT_ELEM_KIND_*) and not its value, as int cells */
 } SiftAggElemRte;
 
-/* the same for a relation that other relations join (a lookup keyed by its columns): the join clauses are the caller's to read */
-extern bool sift_agg_unnest_rte_joined(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *elem_rel, SiftAggElemRte *out);
 /* the function of a lateral function scan, over the column v: unnest of an array, or jsonb_to_recordset of a jsonb one with the columns it declares */
 extern bool sift_agg_unnest_rte_function(const RangeTblFunction *rtf, const Expr *v, SiftAggElemRte *out);
 /* rte is the function scan of the sub-select of the EXISTS sp, which takes an array of the fact table (an expression of the parameters sp passes); false for any other. out->array is that array in the terms of the fact table */
 extern bool sift_agg_unnest_exists_rte(const RangeTblEntry *rte, const SubPlan *sp, SiftAggElemRte *out);
 /* e reads the fact table alone: one of its columns or an expression of them */
 extern bool sift_agg_unnest_array_ok(PlannerInfo *root, const RelOptInfo *fact, const Expr *e);
-/* The Ext of the unnest, p->xseed: the leaves of the column of the index or the table the function takes apart, false when an index does not keep all of them as columns */
-extern bool sift_agg_unnest_seed(AggPlan *p, RelOptInfo *elem_rel, const SiftAggElemRte *rte, bool left);
-/* A comparison, an IN list or a null test of a column of the element with constants, over the virtual attribute of the column; NULL when the clause is not one */
-extern Expr *sift_agg_unnest_elem_qual(const AggPlan *p, Node *clause);
-/* e reads the value of jsonb_each with the same read and type as the element's vread */
-extern bool sift_agg_each_value_read(const AggPlan *p, const Expr *e);
 /* The column of the statement a virtual attribute of the element is: the vector the pairs of the unnest bring of it */
 extern SiftAggCol sift_agg_elem_vatt_col(int attno, Oid typid);
-/* e with each read of the element that is no column of the lateral relation (the cast of the value of jsonb_each) as a Var of that relation at the virtual attribute of its slot */
-extern Expr *sift_agg_elem_reads_as_vars(AggPlan *p, Expr *e);
 
-/* The leaf holds the values of a vector of type typid (text, an integer, a boolean or a float) as they are stored */
-extern bool sift_agg_leaf_holds(Oid typid, int32 typmod, const SiftColDef *d);
 /* The group leaf of the list of attribute att (the document itself, or its key `key`): its lengths, whose children are its elements or the keys of its objects (-1: none) */
 extern int	sift_agg_unnest_group_of(const SiftAggLeaves *r, int att, const char *key);
 
-/*
- * agg/unnest/array_elem.c, SAGG_E_ELEMS_TEXT: jsonb_array_elements_text(doc) or (doc -> 'key') over a list of strings the index keeps shredded (`doc.key[] text`: a group leaf of its lengths and a
- * text leaf of its elements). rte: the function of a lateral relation. seed: the group and the element leaf of attribute att, the one column `value` (of SAGG_E_ELEMS_INT, the integers of an integer
- * leaf, `doc.key[] int4`). fn_oid: the PostgreSQL function the rows the leaves cannot hold (a document that is no list of strings) are read with.
- */
-extern bool sift_agg_elems_rte(const RangeTblFunction *rtf, const Expr *v, SiftAggElemRte *out);
-extern bool sift_agg_elems_seed(const SiftAggLeaves *r, SiftAggXElem *e, const char *key, int att, List **names);
-/* the leaf of the elements of group (a list of scalars: the child the list itself names; an array of objects has one child per key instead), -1: none */
-extern int	sift_agg_elems_leaf(const SiftAggLeaves *r, int att, int group);
-extern Oid	sift_agg_elem_fn_oid(SiftAggElemFn fn);
-
-/* The type of the values a leaf holds, among those an element column has (InvalidOid: none) */
-extern Oid	sift_agg_leaf_oid(const SiftColDef *d);
-extern bool sift_agg_elem_late(const SiftAggXElem *e, int slot);
-/* The bits of the integer type of element column c of e, which the store reads as the cast of its float8 leaf gives it (sift_unnest_int_cells); 0: none */
-extern int	sift_agg_elem_int_bits(const SiftAggXElem *e, int c);
-/* The type the scan reads element column c of e as from its leaf: its own, the float8 of an integer cast, or the type of the leaf of a column read for its NULLs only (SiftAggXElem.col_valid_type) */
-extern bool sift_agg_elem_null_cast_raises(const SiftAggXElem *e, int c);
-extern Oid	sift_agg_elem_read_type(const SiftAggXElem *e, int c);
 /* Element column c of n elements as the statement reads it (type): the values decoded, or, for a column read for its NULLs only, empty texts (in cx) with the validity of its leaf */
 extern SiftVec sift_agg_elem_col_vec(const SiftAggXElem *e, int c, SiftVecType type, const void *data, const uint64 *valid, uint32 n, MemoryContext cx);
-/* agg/unnest/table_elems.c: the elements of rte over a column of the sift_table of p that no declared leaves hold, which the scan takes apart from each row; elem_type: a column of them may have the type t */
-extern bool sift_agg_table_elems_seed(const AggPlan *p, SiftAggXElem *e, const SiftAggElemRte *rte, List **names);
-/* the leaf of the key `name` of the objects of the group of attribute att (-1: none) */
-extern int	sift_agg_unnest_member_leaf(const SiftAggLeaves *r, int att, int group, const char *name);
 
 /* the array of a row is `array` (a column of the table, an expression of it the index holds as a column, or the key of such a document): its place in rte */
 extern void sift_agg_unnest_array_rte(const Expr *array, SiftAggElemRte *out);
 
-/* doc ->> 'key' = 'constant' of a shredded text key of a jsonb column of the fact table, as a comparison of the virtual attribute of the key's leaf (agg/qual/jsonb.c); NULL when it is not one */
-extern Expr *sift_agg_json_text_qual(const SiftAggRel *rel, const OpExpr *op);
 /* no number, boolean or document has s as its `->>` text */
 extern bool sift_agg_json_text_unambiguous(const char *s);
 

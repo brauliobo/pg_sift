@@ -146,9 +146,6 @@ extern struct SiftScopeAbsorbed *sift_f2s_absorb(struct SiftF2ScopeParts *p, Rel
 extern void sift_f2s_absorb_deltas(struct SiftF2ScopeParts *p, struct SiftScopeAbsorbed *a, FullTransactionId horizon, SiftScopeRowHits *hits);
 extern void sift_f2s_moved(struct SiftF2ScopeParts *p, struct SiftF2ScopeSlot *s, uint64 *rows, uint32 n, SiftScopeRowHits *hits);
 
-/* Writes one scope summary part through the BAS_BULKWRITE ring and registers it for orphan reclaim on abort */
-extern SiftManifestScopeRef sift_f2s_write_sections(Relation rel, int ord, const SiftSecInput *sec, int nsec,
-												   uint64 gen, uint32 nkeys, SiftPartDesc *part);
 struct SiftDerivedLedger;
 struct SiftUncommittedGuard;
 extern bool sift_scope_relocate_tail(Relation index, const struct SiftDerivedLedger *previous,

@@ -12,8 +12,6 @@
 
 #include "core/host.h"
 
-#define SIFT_KLL_MAGIC			0x4B4C4C31U		/* "KLL1" */
-#define SIFT_KLL_VERSION		1
 #define SIFT_KLL_K_MIN			64
 #define SIFT_KLL_K_DEFAULT		200
 #define SIFT_KLL_K_MAX			1024
@@ -22,10 +20,6 @@
 #define SIFT_KLL_WIRE_HDR		56
 #define SIFT_KLL_WIRE_MAX		(SIFT_KLL_WIRE_HDR + 2 * SIFT_KLL_MAX_LEVELS + 8 + 8 * (3 * SIFT_KLL_K_MAX + SIFT_KLL_MIN_LEVEL_CAP * SIFT_KLL_MAX_LEVELS))
 
-#define SIFT_KLL_SEC_MAGIC		0x31534C4BU		/* "KLS1" */
-#define SIFT_KLL_SEC_VERSION	1
-#define SIFT_KLL_SEC_HDR		16
-#define SIFT_KLL_SEC_ENTRY		24
 #define SIFT_KLL_SEC_MAX_ENTRIES 4096
 #define SIFT_KLL_COLUMNS_PER_PART 256
 #define SIFT_KLL_WHOLE_PART		UINT32_MAX		/* the granule of an entry that sketches the column of the whole part */
@@ -58,11 +52,6 @@ extern void sift_kll_free(SiftKll *s);
 extern bool sift_kll_add(SiftKll *s, double v);
 /* src into dst, which keeps the largest input k and its generator; src is not changed */
 extern void sift_kll_merge(SiftKll *dst, const SiftKll *src);
-/* A stored sketch into dst; false (dst unchanged) when it is not well formed */
-extern bool sift_kll_merge_wire(SiftKll *dst, const uint8 *blob, uint32 len);
-
-/* Whether dirty rows of rows are at most ppm per million, in integers: the share of the rows a sketch may miss (dead, pending, not in a part) and still answer */
-extern bool sift_kll_dirty_ok(uint64 rows, uint64 dirty, uint32 ppm);
 
 /* The weight of the items: n by construction, which a test asserts */
 extern uint64 sift_kll_weight(const SiftKll *s);
@@ -82,9 +71,6 @@ typedef struct SiftKllSecIn
 extern uint32 sift_kll_encode(const SiftKll *s, uint8 *out, uint32 cap);
 extern bool sift_kll_check(const uint8 *blob, uint32 len);
 extern bool sift_kll_decode(SiftKll *s, const uint8 *blob, uint32 len, MemoryContext cxt);
-
-/* The stored sketch of (col, granule) of a checked section, and its value count */
-extern bool sift_kll_sec_find(const uint8 *sec, uint32 len, uint16 col, uint32 granule, const uint8 **blob, uint32 *bloblen, uint64 *n);
 
 /* The option sketches = 'hll(a, b); kll(c, d(k=100))': the columns of its kll groups, by name (pointers into the option, not terminated) */
 typedef struct SiftKllSpecCol

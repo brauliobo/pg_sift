@@ -68,16 +68,9 @@ extern Node *sift_create_scan_state(CustomScan *cscan);
 /* An INCLUDE value of an integer-like type as the int64 a segment holds, and back to a Datum (bm25/attr.c) */
 extern int64 sift_attr_datum(Oid type, Datum d);
 extern Datum sift_attr_to_datum(Oid type, int64 value);
-extern int sift_attr_array_set(Datum d, int max_n, int64 **out_set, bool *any_null);
 
 /* true if expr (a Var or an expression, RelabelTypes ignored) is the key of the sift index */
 extern bool sift_index_matches_key(IndexOptInfo *index, Node *expr);
-
-/*
- * Is expr the text a sift index holds: its one key column, or sift.sections of all the key columns of one on several? keys[k] is the column of
- * key k, 0 for the next of exprs, the expressions of the index as for range table entry relid
- */
-extern bool sift_key_is_whole(int nkey, const int *keys, const List *exprs, Index relid, Node *expr);
 
 /*
  * Clause recognition shared by hooks, amcostestimate and support functions:
@@ -92,12 +85,6 @@ extern bool sift_match_clause(Node *clause, IndexOptInfo *index, Expr **query);
  * which the BM25 scan of the table computes; elsewhere they raise for each row
  */
 extern bool sift_bm25_call_quiet(Oid fid, List *args, const Query *in);
-
-/* Does the index answer queries as the analyzer of index `analyzer` (InvalidOid: the default one) does? */
-extern bool sift_index_serves(Oid indexoid, Oid analyzer);
-
-/* The name of the junk column of an UPDATE or DELETE that carries a score its RETURNING reads, followed by the order of the score in RETURNING */
-#define SIFT_RETURNING_SCORE	"sift_returning_score_"
 
 /* bm25/planner/post.c: the finished plan, node by node (scans: the ones of the planner hook too; a plan made without the hook only has the first kind of fix) */
 extern void sift_finish_plan(PlannedStmt *stmt, bool scans);

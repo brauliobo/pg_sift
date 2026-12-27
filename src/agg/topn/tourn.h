@@ -100,7 +100,6 @@ typedef struct SiftTournOps
 	void		(*scan) (void *src, SiftTournament *t, const SiftTopNSchedTok *tok);
 } SiftTournOps;
 
-extern bool sift_tourn_fits(uint64 rows, uint64 budget);
 extern SiftTournament *sift_tourn_create(MemoryContext cxt, const SiftTournSpec *spec, uint64 max_bytes, SiftMorselQueue *queue);
 extern void sift_tourn_free(SiftTournament *t);
 extern void sift_tourn_page_frontier(SiftTournament *t, uint32 capacity);
@@ -111,14 +110,10 @@ extern bool sift_tourn_push(SiftTournament *t, SiftTournKind kind, uint32 part_s
 /* Offers a row; false when it cannot be among the best rows (the caller may skip decoding what is left of it) */
 extern bool sift_tourn_offer(SiftTournament *t, const SiftTopNWinRow *row);
 
-/* Whether n + m rows are held, and then the leading key of the worst: a row whose leading key is worse than it (in the order of the key, NULLs by NULLS FIRST or LAST) cannot win */
-extern bool sift_tourn_theta(const SiftTournament *t, int64 *key0, bool *null0);
-
 extern void sift_tourn_run(SiftTournament *t, const SiftTournOps *ops, void *src);
 
 /* The rows to output, in ORDER BY order, past the offset: at most limit of them, and with WITH TIES every row that ties the last (valid until the next call) */
 extern void sift_tourn_finish(SiftTournament *t);
-extern void sift_tourn_rewind(SiftTournament *t, uint64 skip);
 extern bool sift_tourn_next(SiftTournament *t, SiftTopNWinRow *row);
 
 typedef struct SiftTournStats
@@ -143,8 +138,6 @@ typedef struct SiftTournStats
 	uint64		strides_skipped;	/* kept by the source */
 	bool		early_terminated;
 } SiftTournStats;
-
-extern SiftTournStats *sift_tourn_stats(SiftTournament *t);
 
 /* float8 to int64 in the order of PostgreSQL: -Infinity < numbers < +Infinity < NaN, and -0 = 0 */
 static inline int64

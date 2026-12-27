@@ -44,9 +44,6 @@ typedef void (*SiftF2Sink) (void *arg, const SiftF2Batch *b);
 /* Runs the scan of the index (its keys given to the rescan) with every accepted row sent to the sink, whose leaves are decoded for it */
 extern void sift_f2_scan_sink(IndexScanDesc scan, SiftF2Sink sink, void *arg, const int *leaves, int nleaves);
 
-/* The same for a consumer that takes the rows the stored values cannot decide (SiftF2Batch.maybe) and decides them on the relation's own row; sift_f2_scan_sink raises an error for one */
-extern void sift_f2_scan_sink_maybe(IndexScanDesc scan, SiftF2Sink sink, void *arg, const int *leaves, int nleaves);
-
 /*
  * A scan with no predicate offers each part to its consumer before a byte of it is read, one with predicates offers each part it will read granules of (countable is then false), and then hands
  * it the batches of the part with the descriptor in SiftF2Batch.part. countable: no key
@@ -151,14 +148,7 @@ sift_f2_zone_ordered_range(const SiftZone *z, int64 *lo, int64 *hi)
 	return true;
 }
 
-extern void sift_f2_scan_set_bound(IndexScanDesc scan, int sink_leaf, const SiftF2Bound *bound);
-/* Whether no row of a granule with this zone sorts before the bound (nor ties with it, when a later sort column can tell them apart): a NULL cannot, unless NULLs sort first; a leaf a patch changed
- * (exceptions) is not what the zone says */
-extern bool sift_f2_bound_excludes(const SiftF2Bound *b, const SiftZone *z, bool exceptions);
-
 /* Zone tests beyond the predicates of the keys (an OR of ranges, col/api/source.h), which must outlive the scan: a granule one of them rules out is not read; call it before the scan runs */
-struct SiftDynPred;
-extern void sift_f2_scan_set_dyn_preds(IndexScanDesc scan, const struct SiftDynPred *preds, int npreds);
 
 /* The granules a scan read, and those the zones and the skipping indexes ruled out before it read them (EXPLAIN of the aggregate scan) */
 typedef struct SiftF2GranCounts
@@ -184,23 +174,15 @@ typedef struct SiftF2GranCounts
 } SiftF2GranCounts;
 
 /* The granules the scan would filter and decode go to the window instead, which the compute threads of the backend work through (col/f2/pin_win.h): call it before the scan runs */
-struct SiftPinWin;
 
 extern void sift_f2_par_plan_build(IndexScanDesc scan, SiftParPlan *out);
 /* A participant: the sink and the leaves it reads, as for sift_f2_scan_sink; then the runs of granules [first, first + n) of a unit, any number of times */
 extern void sift_f2_scan_morsel_begin(IndexScanDesc scan, SiftF2Sink sink, void *arg, const int *leaves, int nleaves, const struct SiftPendDelIndex *staged);
-extern void sift_f2_scan_morsel_set_view(IndexScanDesc scan, const uint64 *view);
-extern void sift_f2_scan_morsel_set_cdview(IndexScanDesc scan, SiftParCdViewRead read_fn, void *arg);
 extern void sift_f2_scan_morsel(IndexScanDesc scan, const SiftParPartRef *ref, uint32 first, uint32 n);
 
-/* A sink of sift_f2_scan_sink_maybe with a bridge: a granule that the bridge leaves a few rows of is not decoded for the predicates the chunks did not decide: its rows go to the sink undecided */
-extern void sift_f2_scan_set_heap_decide(IndexScanDesc scan);
-
 /* A hybrid scan: the granules the bridge misses are skipped and the rows not in it dropped before any column is decoded; seen and skipped count the granules */
-struct SiftTidBridge;
 
 /* The parts of the generations given (ascending; they must outlive the scan) are not read: the slabs, the pending deletes and every other part are as in any scan. Call it after the rescan. */
-struct SiftScanRowMask;
 
 /* The scan reads the manifest of the plan given (which must outlive it) and flushes no stage: the caller made the plan after its own flush, so the parts it left out and the rows the scan reads are one version of the relation, whatever commits meanwhile (and a hot standby has nothing to flush) */
 struct SiftPlanSnapshot;
@@ -208,6 +190,5 @@ extern void sift_f2_scan_set_plan(IndexScanDesc scan, const struct SiftPlanSnaps
 
 /* The predicates of a hybrid scan that no index qual makes (SIFT_COLOP_IS_EXT: lower(col) LIKE 'p%', array && and @>) join those of the index quals; *parts_skipped counts the parts the bridge's key envelope rules out */
 struct SiftColPred;
-extern void sift_f2_scan_set_ext_preds(IndexScanDesc scan, const struct SiftColPred *preds, int npreds, uint64 *parts_skipped);
 
 #endif							/* SIFT_COL_F2_SINK_H */

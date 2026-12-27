@@ -51,7 +51,6 @@
 #include "core/cachebudget.h"
 #include "core/catalog.h"
 #include "core/code_id.h"
-#include "core/cpu.h"
 #include "core/dispatch.h"
 #include "core/extlock.h"
 #include "core/f1/store/store.h"

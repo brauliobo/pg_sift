@@ -131,8 +131,6 @@ typedef struct SiftPointDir
 	SiftPointCol cols[SIFT_POINT_MAX_COLS];
 } SiftPointDir;
 
-extern SiftPointDir *sift_point_dir_open(Relation rel, const SiftPart *part, MemoryContext cx);
-
 /* The rows a scan for the values of one predicate has to look at: refs ascending and unique, empty when no row can hold a value */
 typedef struct SiftPointCands
 {
@@ -147,14 +145,5 @@ typedef struct SiftPointCands
 
 /* False when no key of the directory is one the predicates of the scan name by an equality or a short list of values on each of its columns; else the rows of the part that may satisfy it, from the pages of the section it needs */
 extern bool sift_point_dir_cands(Relation rel, const SiftPart *part, const SiftPointDir *pd, const SiftColSchema *schema, const SiftColPred *preds, int npreds, MemoryContext cx, SiftPointCands *pc);
-
-/* The rows of granule g among the candidates, ascending, into rows (cap of them); -1 when there are more than cap */
-extern int	sift_point_cands_rows(const SiftPointCands *pc, uint32 g, uint16 *rows, int cap);
-
-/* Of the rows of a granule the directory named, those whose value the predicate accepts, read from the chunk; rows (n of them) is compacted, and the count is returned */
-extern int	sift_point_cands_verify(const SiftPointCands *pc, const SiftGranuleView *v, uint16 *rows, int n);
-
-/* The first granule at or after g that has a candidate, or UINT32_MAX */
-extern uint32 sift_point_cands_next(const SiftPointCands *pc, uint32 g);
 
 #endif							/* SIFT_F2_POINT_DIR_H */

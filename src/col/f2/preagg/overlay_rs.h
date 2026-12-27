@@ -28,14 +28,6 @@ typedef struct SiftCondLiteral
 	size_t		len;
 } SiftCondLiteral;
 
-typedef struct SiftGlobalTally
-{
-	uint64		total_nrows;
-	uint64		largest;
-	int			retained;
-	int			added;
-} SiftGlobalTally;
-
 typedef enum SiftGlobalStep
 {
 	SIFT_GLOBAL_DROP = 0,

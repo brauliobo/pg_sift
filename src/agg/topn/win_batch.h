@@ -29,12 +29,6 @@ typedef struct SiftTopNWinBatch
 	bool		eof;
 } SiftTopNWinBatch;
 
-extern void sift_topn_win_batch_init(SiftTopNWinBatch *b, MemoryContext parent);
-extern void sift_topn_win_batch_reset(SiftTopNWinBatch *b);
-extern void sift_topn_win_batch_end(SiftTopNWinBatch *b);
-extern bool sift_topn_win_batch_next(SiftTopNWinBatch *b, SiftTournament *tourn, const SiftAggTopNSource *src,
-									 const AttrNumber *attnos, int nattrs, Oid indexoid, TupleTableSlot *slot);
-
 /* Bounded batch of SiftAggRows winners with block-ordered fact & dim row-ref heap fetches */
 typedef struct SiftAggRowBatch SiftAggRowBatch;
 

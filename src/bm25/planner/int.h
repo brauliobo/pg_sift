@@ -18,43 +18,11 @@ typedef struct IndexWork
 	bool		known;
 } IndexWork;
 
-typedef struct ScanCand
-{
-	IndexOptInfo *index;
-	List	   *queries;			/* operands of the sift quals */
-	List	   *residual;			/* RestrictInfos the scan evaluates itself */
-	int64		late_k;				/* > 0: the scan checks them on the rows it hands out, asked for this many hits (SIFT_PRIV_LATE) */
-	int64		late_rows;			/* ... to take this many rows */
-	List	   *attr;				/* SIFT_PRIV_ATTR: tests of INCLUDE columns among the residual quals, which stay there to be rechecked */
-	List	   *attr_params;		/* SIFT_EXPR_ATTR_PARAMS: Param operands referenced by SIFT_PRIV_ATTR */
-	double		attr_sel;			/* the fraction of the rows they keep */
-	List	   *semi;				/* SIFT_PRIV_SEMI: tables of the join the scan reads the keys of, to test the INCLUDE column they are joined on */
-	Relids		semi_rels;			/* ... and their rels: the rows the join keeps of the scan's are then the scan's own */
-	bool		attr_all;			/* they are every residual qual: nothing is checked late */
-	int			ngroup_cols;		/* grouped count: distinct int-like INCLUDE group keys (0: scalar count) */
-	int			group_col[SIFT_ATTR_MAXCOLS];
-	AttrNumber	group_attno[SIFT_ATTR_MAXCOLS];
-	Oid			group_type[SIFT_ATTR_MAXCOLS];
-	List	   *group_exprs;		/* raw GROUP BY expressions for estimate_num_groups */
-} ScanCand;
-
 typedef struct ScoreRefs
 {
 	Index		relid;
 	List	   *found;
 } ScoreRefs;
-
-/*
- * The query's leading sort keys that its rel can sort by, and the order a scan that sorts by them delivers:
- * the keys, then the score that breaks their ties when it is the next sort key. keyops are what the executor
- * sorts with (operator, collation, NULLS FIRST of each key); exprs read the rel's columns.
- */
-typedef struct KeyedOrder
-{
-	List	   *pathkeys;
-	List	   *exprs;
-	List	   *keyops;
-} KeyedOrder;
 
 /* Matching documents, the index work, and what verifying a candidate costs per heap tuple */
 typedef struct ScanCost
@@ -66,13 +34,6 @@ typedef struct ScanCost
 	Cost		page;			/* per page of a fetch in heap order */
 	double		pass;			/* fraction of the fetched tuples that pass the scan's own quals */
 } ScanCost;
-
-/* The estimates the paths of one index share: the matches and their cost, and what the filter bitmap keeps and where */
-typedef struct ScanEst
-{
-	ScanCost	sc;
-	SiftFilterEst fe;
-} ScanEst;
 
 /* bm25/planner/match.c */
 extern bool score_walker(Node *node, ScoreRefs *refs);

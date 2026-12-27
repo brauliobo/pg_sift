@@ -87,18 +87,6 @@ typedef struct SiftLiveAudit
 } SiftLiveAudit;
 
 /*
- * Reads the whole run without checking the special spaces and fills *a. ERRCODE_INDEX_CORRUPTED when a page has an invalid layout or a size that is not its
- * share of the run (what no repair restores).
- */
-extern void sift_live_audit(const SiftLive *l, const SiftLiveUnit *units, uint32 nunits, SiftLiveAudit *a);
-
-/*
- * Makes the run what sift_live_clear keeps it: the special space of every page, the dirty bit of every unit that has a cleared bit, the header's count of the cleared bits.
- * One generic WAL record a page that differs, the first page first; running it again finds nothing to write. The caller holds the maintenance lock. *a is what the audit found.
- */
-extern void sift_live_repair(const SiftLive *l, const SiftLiveUnit *units, uint32 nunits, SiftLiveAudit *a);
-
-/*
  * Writes the LIVE run of a new segment of format 2, all docs live and no SB dirty: reg[nsb + 1] are the region starts and the end
  * (reg[nsb] bytes long), rows the spool holding the regions (closed after), nslots the terms with a slot (their counters are zero)
  */

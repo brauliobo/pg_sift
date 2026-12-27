@@ -32,12 +32,8 @@
  * cut by the scope key and the time, so their zones and sections are not those of the entity units.
  */
 extern const SiftColLeafStats *sift_col_leaf_stats(Relation index, bool scope);
-/* The chunks of the order blocks of leaf over the segments with a flag of flags in the pad word of the directory (SIFT_CGORD_*), read from the directories (the statistics only say which blocks have a compact one) */
-extern double sift_col_gorder_chunks(Relation index, int leaf, uint32 flags, bool complete_only);
 /* The sample of the unit zones of the integer leaves (same memo and validity as sift_col_leaf_stats) */
 extern const SiftColZones *sift_col_zones(Relation index, bool scope);
-/* Both from one memo lookup so a concurrent directory bump between two calls cannot free the first pointer */
-extern void sift_col_leaf_stats_zones(Relation index, bool scope, const SiftColLeafStats **ls, const SiftColZones **z);
 
 /*
  * How many units of the immutable segments hold the sections the options ask now (same memo as the leaf statistics, which a change of the options
@@ -56,10 +52,6 @@ typedef struct SiftColPreStats
 	double		sgroups;
 } SiftColPreStats;
 extern const SiftColPreStats *sift_col_pre_stats(Relation index, bool scope);
-#ifdef SIFT_TESTING
-/* folds the statistics with the shared ring (*incremental: the segments opened) and without it (*full), and tells whether they are the same bytes */
-extern bool sift_col_leaf_fold_check(Relation index, int *incremental, int *full);
-#endif
 /* What the planner takes of an index with its meta (sift_col_index_meta): the memos of the two functions above for the directory it read */
 typedef struct SiftColLeafMemo
 {

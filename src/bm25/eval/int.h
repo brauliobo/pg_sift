@@ -54,13 +54,6 @@ typedef struct EvalLeaf
 	HTAB	   *mtab;			/* scoring: df of the leaf's terms in the write buffer docs (WbufTermEnt) */
 } EvalLeaf;
 
-/* A term of a scoring leaf found in write buffer docs, zero padded */
-typedef struct WbufTermEnt
-{
-	char		term[SIFT_MAX_TERM_BYTES + 1];
-	uint32		df;
-} WbufTermEnt;
-
 /* What a scoring plan keeps of a write buffer doc to score it once the weights are known: its lengths and the best tf of each scoring leaf it has */
 typedef struct WbufTfs
 {
@@ -178,22 +171,6 @@ struct SiftPlan
 	SiftBm25	bmf[SIFT_MAX_FIELDS];
 	SiftPlanStats stats;
 };
-
-/* What follows the header: the directory snapshot (dir_len bytes), then nmhit SharedHit, then for every leaf a count and that many WbufTermEnt */
-typedef struct SharedBind
-{
-	Size		dir_len;
-	uint64		seg_ndocs;
-	uint64		seg_sum_dl;
-	uint64		wbuf_ndocs;
-	uint64		wbuf_sum_dl;
-	uint64		seg_fdocs;
-	uint64		seg_fsum[SIFT_MAX_FIELDS];
-	uint64		wbuf_fdocs;
-	uint64		wbuf_fsum[SIFT_MAX_FIELDS];
-	int64		nmhit;
-	int			nleaves;
-} SharedBind;
 
 /*
  * Decides the required phrases of a doc from the positions of their terms. The caller points the
@@ -453,14 +430,8 @@ cursor_buf(MemoryContext cx)
 	return MemoryContextAllocAligned(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN, 0);
 }
 
-extern SIFT_INTERNAL void bind_field_params(SiftPlan *p, float4 k1, float4 b);
-
 /* The most terms a wide leaf reads one by one: the ones its weighing keeps, and the ones a search widens it to before it reads them as one union */
 #define WIDE_TOP_MAX	64
-
-extern SIFT_INTERNAL const LeafTerm *leaf_weighed(const EvalLeaf *l, const char *term, int len);
-
-extern float4 sift_leaf_ub_weight(const SiftPlan *p, const EvalLeaf *l, int s, float4 weight);
 
 /*
  * The factor that makes a double sum of the non-negative leaf bounds an upper bound of their float4 left-to-right sum: each

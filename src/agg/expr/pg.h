@@ -21,7 +21,6 @@
 #include "agg/plan/rewrite.h"
 
 #define SIFT_AGG_PGX_RELID		1
-#define SIFT_VAL_CACHE_INIT_CAP		64
 #define SIFT_VAL_CACHE_MAX_ENTRIES	4096
 #define SIFT_VAL_CACHE_MAX_CAP		8192	/* <= 50% load at MAX_ENTRIES */
 #define SIFT_VAL_CACHE_MAX_KEY_LEN	256
@@ -118,13 +117,6 @@ struct SiftAggDerived
  * So is an external parameter, which the spec of the node has the value of (sift_agg_spec_unpack)
  */
 extern bool sift_agg_pgexpr_plan_ok(PlannerInfo *root, const Expr *e);
-/* the same for a batch qual, whose $n the node binds as constants before it opens it (sift_agg_bind_params) */
-extern bool sift_agg_pgexpr_plan_ok_bound(PlannerInfo *root, const Expr *e);
-
-/* CASE WHEN pred THEN res END (sum: CASE WHEN pred THEN 1 ELSE 0 END of integers), which counts the rows pred holds for: pred and res; NULL: e is no such CASE */
-extern const Node *sift_agg_case_count_pred(const Node *e, bool sum, const Node **res);
-/* Unwrap no-op zero-interval additions like (d + interval '0 day')::date or ts + interval '0 day' */
-extern const Node *sift_agg_strip_zero_interval(const Node *e);
 
 /* The expression starts a sub-plan or reads an executor parameter: only the node that runs the scan can evaluate it */
 extern bool sift_agg_pgexpr_exec(const Node *e);
@@ -137,26 +129,13 @@ extern void sift_agg_pgexpr_reset_cache(SiftAggPgExpr *x);
 extern void sift_agg_pgexpr_eval(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs);
 extern void sift_agg_pgexpr_eval_one(SiftAggPgExpr *x, const SiftVec *const *in, uint16 r);
 
-/* agg/expr/coal.c: COALESCE vector fast paths & row-wise derive entrypoints */
-extern void sift_agg_coal_derive(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs, SiftVxOut *out);
 extern void sift_agg_pgexpr_resolve(SiftAggPgExpr *x);
 
 /* The same, as the vector of the expression's result: native when its type has a native vector, else a SVEC_DATUM */
 extern void sift_agg_pgexpr_derive(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs, SiftVxOut *out);
-/* Row-ordered derivation when multiple expressions may raise: begin once per batch, derive_row per active row in order, end once per batch */
-extern void sift_agg_pgexpr_derive_begin(SiftAggPgExpr *x, SiftVxOut *out);
-extern void sift_agg_pgexpr_derive_row(SiftAggPgExpr *x, const SiftVec *const *in, uint16 r, SiftVxOut *out, bool *all_valid);
-extern void sift_agg_pgexpr_derive_end(SiftAggPgExpr *x, const SiftBatchSel *bs, bool all_valid, SiftVxOut *out);
 
 /* The evaluator of the derivation d of a spec: col gives the vector of each column it reads (the scan decodes them), put in in[0 ..] */
 extern SiftAggPgExpr *sift_agg_pgexpr_bind(MemoryContext cx, const SiftAggSpec *s, const SiftAggDerive *d, SiftAggBqCol col, void *arg, const SiftVec **in);
-
-/*
- * The derivation of a key or an argument the scan evaluates with these: e is an expression (not a column) of at most SIFT_AGG_MAX_COLS columns of the range table entry relid, each one a
- * column rs resolves, and PostgreSQL can run it as it is (sift_agg_pgexpr_plan_ok of root). d is SVD_PG_EXPR with the first column as its source and the place of its item in *items as aux, *restype the base type of
- * the result. An item is the renumbered expression and the ints (result type, then attno, type and scale of each column).
- */
-extern bool sift_agg_pgexpr_derive_of(PlannerInfo *root, const SiftAggResolver *rs, Index relid, Expr *e, bool needs_column, SiftAggDerive *d, Oid *restype, List **items);
 
 typedef struct SiftAggPgItem
 {
@@ -173,18 +152,9 @@ extern SiftAggPgExpr *sift_agg_pgexpr_of(MemoryContext cx, const SiftAggSpec *s,
 extern bool sift_agg_pgexpr_sourceless(const SiftAggSpec *s, const SiftAggDerive *d);
 /* The item of the derivation d (SVD_PG_EXPR) of a spec, or the at-th of its items, and the type of the vector its result is in */
 extern void sift_agg_pgexpr_item(const SiftAggSpec *s, const SiftAggDerive *d, SiftAggPgItem *out);
-extern SiftVecType sift_agg_pgexpr_vec_type(const SiftAggSpec *s, const SiftAggDerive *d);
 /* The type of the vector a derivation d of the spec gives, for those whose vector has one type for the whole scan (SVD_NUM_EXPR's is a NUM64 or a NUM128 by the batch, SVD_ARITH's an unnest's) */
 extern SiftVecType sift_agg_derive_vec_type(const SiftAggSpec *s, const SiftAggDerive *d);
 extern void sift_agg_pgexpr_item_at(const SiftAggSpec *s, int at, SiftAggPgItem *out);
-extern bool sift_agg_has_float_sum_avg(const SiftAggSpec *spec);
-extern List *sift_agg_ext_exprs(const struct SiftAggExt *ext);
-/* Why the workers of a parallel scan cannot run the statement (NULL: they can): its PostgreSQL expressions are parallel safe, and its groups are bytes the leader merges (a generic key's codes are the state of one backend, a constant group is a row of the one that read some, a percentile_cont's values are offsets into the arena of one backend) */
-extern const char *sift_agg_spec_serial_why(PlannerInfo *root, const SiftAggSpec *s);
-extern const char *sift_agg_spec_expr_serial_why(PlannerInfo *root, const SiftAggSpec *s);
-/* The spec has derivations or batch quals PostgreSQL evaluates: the text columns they read are given as strings, never as the codes of a dictionary */
-/* The columns the derivations of the spec read, the room the scan's column array needs for them */
-extern int	sift_agg_spec_pg_inputs(const SiftAggSpec *s);
 
 /* The Vars of e of the range table entries relid and elem_relid (0: none), each once in the order met: their attnos and types; false when there are more than SIFT_AGG_MAX_COLS or e names a column of another range table entry */
 extern bool sift_agg_pgexpr_vars(const Expr *e, Index relid, Index elem_relid, List **vars);

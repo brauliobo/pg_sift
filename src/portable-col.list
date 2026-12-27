@@ -10,7 +10,6 @@ agg/kern/avx512.h
 agg/kern/cases.h
 agg/kern/cases_sbbf.h
 agg/kern/int.h
-agg/scalar.h
 agg/stream_exec.h
 agg/vec.h
 agg/vexpr/vexpr.h

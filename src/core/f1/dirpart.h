@@ -23,13 +23,9 @@ typedef struct SiftDirParts
 	int			max;
 } SiftDirParts;
 
-/* Reads the partitions of the chain whose entries are old; the mutator of the update that follows works on them (sift_dirpart_mutate) */
-extern void sift_dirpart_open(SiftDirParts *e, const SiftDirChain *chain, const SiftSegEntry *old);
 /* Runs the mutator of chg with e as the partitions its sift_dir_part_replace calls edit; they edit none once it returns or raises */
 extern void sift_dirpart_mutate(SiftDirParts *e, const SiftDirChange *chg, SiftMetaPageData *meta, SiftDirectoryData *dir, Page extra);
 extern void sift_dirpart_leave(SiftDirParts *e);
-/* The entries of no partition first, then each partition's, by bound; the partitions as the chain keeps them. Returns their number */
-extern int	sift_dirpart_arrange(Relation index, const SiftDirParts *e, SiftSegEntry *segs, int n, SiftDirPart **parts);
 
 /* The partitions the directory of index has as snap read it, in directory order (palloc'd), and the entries they are of: none, and the entries of snap, when it is not chained */
 extern int	sift_dir_parts_read(Relation index, const SiftDirSnapshot *snap, SiftSegEntry **segs, SiftDirPart **parts);

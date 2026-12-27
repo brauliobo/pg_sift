@@ -99,15 +99,11 @@ typedef struct ParKind
 	bool		merges;
 } ParKind;
 
-extern int	par_add_leaf(ParShape *sh, int leaf, bool codes);
 static inline int
 par_leaf_of(const int *first, const SiftAggCol *c)
 {
 	return first != NULL ? first[c->attno] : 0;
 }
-
-/* A column that reads as itself: no derivation, no JSON key, no scale */
-extern bool par_plain_col(const SiftAggCol *c);
 
 /* The rows of a granule that a thread folds, and their leaves decoded */
 typedef struct ParLoad
@@ -118,10 +114,6 @@ typedef struct ParLoad
 	uint64	   *active;			/* the bitmap of the rows that pass */
 	ColView    *cv;
 } ParLoad;
-
-/* qual.c: whether the quals of the spec that no scan key says are ones a thread runs (added to sh, with their leaves), and the rows of ld they leave */
-extern bool par_quals_of(const SiftAggSpec *sp, const int *first, ParShape *sh, ParQual *quals);
-extern bool par_quals_apply(const ParShape *sh, ParLoad *ld, SiftArena *scratch, SiftErr *err);
 
 static inline SiftStrRef
 par_str_at(const ParLoad *ld, const ColView *cv, uint32 r)

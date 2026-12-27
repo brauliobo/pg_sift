@@ -86,16 +86,6 @@ typedef struct Bm25aSupportInfo
 	Oid idx_oid, idx_collation;
 } Bm25aSupportInfo;
 
-typedef struct Bm25aRunMeta
-{
-	uint64 ndocs, sum_dl, trailer, maxdf, maxblob, dict;
-	int32 level;
-	int id, worker, nfields;
-	bool is_spilled;
-	Size resident_bytes;
-	uint64 sum_fdl[SIFT_MAX_FIELDS];
-} Bm25aRunMeta;
-
 typedef struct Bm25aSharedInfo
 {
 	int nparticipants;
@@ -144,14 +134,6 @@ typedef struct Bm25aColDesc
 {
 	int kind, attno, gidx;
 } Bm25aColDesc;
-
-typedef struct Bm25aScanStats
-{
-	bool has_plan;
-	int64 searches, sb_scanned, blocks_scored, blocks_skipped, candidates, verified, heap_checks, heap_pages;
-	bool has_filter;
-	int64 filter_sbs, filter_exact, filter_lossy;
-} Bm25aScanStats;
 
 typedef struct Bm25aHybridBatch
 {

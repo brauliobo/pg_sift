@@ -105,14 +105,10 @@ typedef struct ScanDiscovery
 	bool		has_cte;
 } ScanDiscovery;
 
-extern MemoryContext sift_cte_enter_proof_cx(CteWalk *w);
-extern void sift_cte_move_readers(Query *q);
 extern HTAB *sift_cte_scan_memo_table(const char *name, Size key, Size entry);
 extern bool sift_cte_discover_scans(Node *n, ScanDiscovery *d);
 extern bool sift_cte_reads_scannable_walker(Node *n, ScanWalk *w);
-extern bool sift_cte_plan_has_repeated_lateral_work(const PlannedStmt *stmt, ScanMemo *memo);
 extern bool sift_cte_lateral_share_eligible(const CommonTableExpr *cte, const Query *owner, const Query *top,
 											const CteRead *read);
-extern double sift_cte_tuplestore_cost(const PlannedStmt *stmt, const List *shared_names);
 
 #endif							/* SIFT_AGG_PLAN_CTE_SCAN_H */

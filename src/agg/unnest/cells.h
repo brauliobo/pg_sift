@@ -23,12 +23,6 @@ struct SiftAggElemEval;
 extern bool sift_agg_elem_cells_ok(const SiftAggSpec *spec, const SiftAggElemEval *ee, uint64 *dims);
 extern bool sift_agg_elem_cells_ok_f2(const SiftAggSpec *spec, const SiftAggElemEval *ee, uint64 *dims,
 									  bool allow_vqual, bool allow_month);
-/*
- * Of the element columns sift_agg_elem_cells_ok found, bit c: column c is read by FILTER clauses as it is and by nothing else of the statement (a key, a derivation, a qual of the element), so
- * that cells whose values of it are known to fall in classes the clauses cannot tell apart answer it with one value of each class
- */
-extern uint64 sift_agg_elem_filter_only(const SiftAggSpec *spec, const SiftAggElemEval *ee);
-extern int sift_agg_dist_notnull_elem(const SiftAggSpec *spec, int fclause);
 extern int sift_agg_cells_vqual_absent_leaf(const Node *clause);
 extern const Var *sift_agg_cells_vqual_dict_var(const Node *clause);
 
@@ -41,11 +35,7 @@ typedef enum SiftMonthUnit
 	SIFT_MUNIT_WEEK = 4
 } SiftMonthUnit;
 
-extern int64 sift_agg_month_unit_stride(SiftMonthUnit unit);
-extern bool sift_agg_shift_interval_ok(const Interval *iv);
 extern bool sift_agg_shift_date(int32 d0, const Interval *iv, int32 *out);
-
-/* ---- two-level post-cube re-aggregation over per-fact element cubes ---- */
 
 #define SIFT_TWO_CELLS_MAX_AGGS	64
 #define SIFT_TWO_BIN_MAX_CLAUSES 4

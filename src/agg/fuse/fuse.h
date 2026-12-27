@@ -80,10 +80,6 @@ typedef struct SiftAggFuseReg
 
 /* The window of both: the time columns every arm narrows, from the least lower bound to the greatest upper one; false when the gap that leaves between the arms is more than a quarter of what they ask for */
 
-/* Partition list signature and equality check for SiftAggFuse cohorts over partitioned tables */
-extern uint64 sift_agg_fuse_parts_sig(const struct SiftAggSpec *spec, int nsources);
-extern bool sift_agg_fuse_same_parts(const struct SiftAggSpec *a, int na, const struct SiftAggSpec *b, int nb);
-
 typedef struct SiftAggFuseRunScope
 {
 	struct SiftAggFuseRunScope *prev;
@@ -112,9 +108,6 @@ extern SiftAggFuseCohort *sift_agg_fuse_lead(EState *estate, SiftAggFuseArm *arm
 
 /* Keep the arms of a candidate cohort that share the pass. A cohort with fewer than two arms is discarded. */
 extern bool sift_agg_fuse_keep(SiftAggFuseCohort *c, const Bitmapset *keep);
-
-/* Exclude an unstarted arm from fusion. */
-extern void sift_agg_fuse_detach(SiftAggFuseArm *arm);
 
 /* Fused Arms, Fused Role (leader, follower), Fused Keys and Shared Rows Vetted of an arm of a cohort; nothing for a node that scans alone */
 struct ExplainState;

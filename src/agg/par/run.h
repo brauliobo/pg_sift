@@ -19,9 +19,6 @@ typedef struct SiftAggParScan SiftAggParScan;
 /* Fewer granules than this are not worth the start of the threads (a granule is a few hundred microseconds of work, the start about a millisecond): the scan replays them itself */
 #define SIFT_PAR_ITEMS_MIN	16
 
-/* Whether the threads of the backend run the statement (its shape, and the backend has threads): the planner then leaves the statement to the serial node, which starts them */
-extern bool sift_agg_par_wanted(const SiftAggSpec *spec);
-
 /*
  * The scan of the index (first: the leaf of each attribute) hands its granules over: NULL when the statement is not of the shape the threads run, the backend has no threads for it, or the memory
  * the threads need is more than work_mem allows. The answer goes to g, or to rows for the Top-N of rows (exactly one of them).

@@ -16,8 +16,6 @@
 
 /* Filters (the quals of the scan: the index's and the batches') and Search (the text query of a sift index) of the scan of heap, read through index (NULL for a sift_table) */
 extern void sift_agg_explain_reads(const SiftAggSpec *spec, Relation heap, Relation index, ExplainState *es);
-/* Group Keys: the columns the groups are of, when the statement names them as they are, and the keys the scan computes from a column as `column: expression`, with the calendar step a key keeps its value over */
-extern void sift_agg_explain_grouping(const SiftAggSpec *spec, List *keys, ExplainState *es);
 extern void sift_agg_explain_group_keys(CustomScanState *css, List *ancestors, const SiftAggSpec *spec, ExplainState *es);
 /* EXPLAIN ANALYZE: the grouping sets summed from the one the scan updates (agg/group/sets.c) */
 extern void sift_agg_explain_sets(const SiftAggSpec *spec, ExplainState *es);
@@ -29,11 +27,6 @@ extern void sift_agg_explain_stream_keys(const List *ints, const List *keys, Exp
 extern void sift_agg_explain_pushed_aggs(CustomScanState *css, List *ancestors, ExplainState *es);
 /* Lookup Joins: the relations the plans of the dimensions of a star join read; rows_shared: the rows of their tables the leader of a parallel scan shared with its workers */
 extern void sift_agg_explain_lookup_joins(CustomScanState *css, const SiftAggExt *ext, uint64 rows_shared, ExplainState *es);
-/* the Lookup Joins line of a node whose children are the plans of its lookups, all joined as mode */
-extern void sift_agg_explain_join_names(List *children, SiftAggJoinMode mode, ExplainState *es);
-
-/* an expression of a statement being planned as the statement names its relations: the columns of every relation of its range table (prefix: qualified by their relation) */
-extern char *sift_agg_deparse_planning(PlannerInfo *root, Node *e, bool prefix);
 
 /* Top-N: the sort keys and the limit of the groups (the spec of the aggregate scan, when it gives the best groups in order) */
 extern void sift_agg_explain_topn_groups(const SiftAggSpec *spec, ExplainState *es);
@@ -74,10 +67,7 @@ typedef struct SiftAggExplainStats
 	uint64		dict_mat_elems, xtest_elems_tested, dim_probes;	/* VERBOSE: unnest work counters */
 } SiftAggExplainStats;
 
-extern const char *sift_agg_explain_parallel_strategy(int strategy);
 extern void sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *simd, int workers_launched, int workers_planned);
-/* the counters of a scan (the granules it read, pruned and answered, the rows a point directory named and those it vetted with the heap) as EXPLAIN (ANALYZE) prints them */
-extern void sift_agg_explain_scan_stats(const SiftAggScanStats *s, SiftAggExplainStats *ex);
 /* EXPLAIN (SIFT): the heap blocks, dead rows and reasons of the rows a scan checked against the heap, as the property Heap Checks (text) or one property each */
 extern void sift_agg_explain_heap_checks(ExplainState *es, uint64 blocks, uint64 dead, const uint64 *why);
 

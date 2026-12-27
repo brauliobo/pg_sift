@@ -86,10 +86,6 @@ sift_chunk_open_col(const SiftGranuleView *v, int col, SiftChunk *c)
 
 /* Frees the buffers a chunk owns (idempotent); the release for strings keeps the decompressed bytes when the strings point into them */
 extern void sift_chunk_close(SiftChunk *c);
-extern void sift_chunk_release_strs(SiftChunk *c);
-
-/* How many of the rows [0, target_row) hold a value, from the state of the ascending calls before it (*cur_word, *cur_rank: start at 0; a target before the word of the state starts over) */
-extern int	sift_chunk_rank_advance(const SiftChunk *c, int *cur_word, int *cur_rank, int target_row);
 
 static inline bool
 sift_chunk_row_valid(const SiftChunk *c, int row)
@@ -98,7 +94,6 @@ sift_chunk_row_valid(const SiftChunk *c, int row)
 		return false;
 	return c->validity == NULL || ((c->validity[row >> 3] >> (row & 7)) & 1);
 }
-
 /* How many of the rows [0, row) hold a value */
 extern int	sift_chunk_rank(const SiftChunk *c, int row);
 
@@ -117,17 +112,8 @@ extern void sift_chunk_f8_sel(const SiftChunk *c, const uint32 *idx, int m, doub
 extern void sift_fsst_chunk_range(const SiftChunk *c, int k0, int k1, const char **out, uint32 *len, void **own);
 extern void sift_chunk_strs(const SiftChunk *c, int k0, int k1, const char **p, uint32 *len);
 
-/* The same, keeping what it allocated for the strings in own, which sift_str_own_free frees */
-extern void sift_chunk_strs_own(const SiftChunk *c, int k0, int k1, const char **p, uint32 *len, SiftStrOwn *own);
-extern void sift_str_own_free(SiftStrOwn *own);
-
 /* The dictionary of a DICT_CODE chunk: its strings, and where its codes are (a cascade at *codes, *codes_len bytes) */
 extern void sift_chunk_dict(const SiftChunk *c, SiftGranuleDict *d, const char **codes, uint32 *codes_len);
-
-/* The values of a cascade held in the body at p (nvals of them), indexes [k0, k1) */
-extern void sift_cc_blob_ints(const char *p, uint32 avail, uint32 nvals, int k0, int k1, int64 *out);
-
-#define SIFT_TID_OFFS_GUESSED	UINT8_C(1)	/* the offsets are the miss of the row after the one before on the same page */
 
 typedef struct SiftTidBlockHeader
 {
@@ -178,8 +164,6 @@ typedef struct SiftChunkSplices
 	uint64		bytes;
 } SiftChunkSplices;
 
-/* The bytes of the strings and of the payloads of the tags of the n values of a column */
-extern uint64 sift_chunk_payload(const SiftColIn *col, int n);
 /* The strings with a value alone are too wide for a StringInfo: such a chunk is held inline */
 extern void sift_chunk_put_tids(StringInfo s, const uint64 *tid, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
 
@@ -198,7 +182,6 @@ typedef struct SiftPromoPrefix
 	char		prefix[SIFT_PROMO_PREFIX_MAX + 1];
 } SiftPromoPrefix;
 
-extern bool sift_prefix_derive(const SiftColIn *col, int n, SiftPromoPrefix *cx);
 extern void sift_prefix_put_head(StringInfo s, const SiftPromoPrefix *cx);
 extern Size sift_prefix_get_head(const char *b, const char *end, SiftPromoPrefix *cx);
 extern bool sift_promo_prefix_infer(const SiftColIn *col, int n, const SiftDictEnc *dict, SiftColPromo *out);
@@ -213,8 +196,6 @@ extern uint32 sift_part_dict_max(uint64 nn);
 #define SIFT_DICT_PART_MAX (1 << 20)
 
 extern SiftDictEnc *sift_dict_enc_build(const SiftColIn *col, int n);
-/* the code of a string in the dictionary, PG_UINT32_MAX when it is not there; sift_dict_code raises instead */
-extern uint32 sift_dict_find(const SiftDictEnc *d, const char *s, uint32 len);
 extern uint32 sift_dict_code(const SiftDictEnc *d, const char *s, uint32 len);
 
 #endif							/* SIFT_GRANULE_INT_H */

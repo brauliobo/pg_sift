@@ -12,19 +12,7 @@
 
 #include "agg/group/int.h"
 
-/* The rows of a batch of a set into its compact table (made with the first batch when the set fits); false when it cannot take them, with its groups moved to the group table: the caller goes on there */
-extern bool group_compact_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec);
-/* The groups of the table into the group table of the set, and no compact table again */
-extern uint64 group_compact_bytes(const AggSet *set);
-
-/* A group of the table: its slot, in words */
-extern const AggAcc *group_compact_next(SiftAggGroup *g, AggSet *set, Datum *values, bool *isnull);
 /* fn on the states of each group of the table until it returns true (group_ht_any) */
 extern bool group_compact_any(const SiftAggGroup *g, const AggSet *set, GroupAccFn fn);
-/* The state of each aggregate (g->spec->naggs of them) of the group of a slot, as the group table would hold it */
-extern void group_compact_acc(const SiftAggGroup *g, const AggSet *set, const uint64 *slot, AggAcc *acc);
-
-/* Vectorized per-group folding over SiftAggGroup and SiftCompact slots via sift_aggk->*_gid_* kernels */
-extern void group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *argvec);
 
 #endif							/* SIFT_AGG_GROUP_COMPACT_H */

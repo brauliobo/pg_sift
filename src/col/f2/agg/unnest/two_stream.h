@@ -27,25 +27,6 @@ typedef struct StreamArm
 	int pay[SIFT_STAR_MAX_DIMS][SIFT_STAR_MAX_PAY];
 } StreamArm;
 
-typedef struct StreamPlan
-{
-	const SiftAggSpec *outer;
-	StreamArm *arm;
-	StreamArm *base;
-	int narms;
-	int nout;
-	bool residual;
-	int nroots;
-	int nchildren;
-	int8 rollup_parent[32];
-	uint8 roots[32];
-	uint8 children[32];
-	List *resid;
-	SiftClause filter[STREAM_MAX_AGGS];
-} StreamPlan;
-
-struct SiftAggPipe;
-
 extern bool sift_two_stream_arm(StreamArm *arm, PlanState *node, int id_attno, int nout);
 extern bool sift_two_stream_specs(const SiftAggSpec *const *specs, int n);
 

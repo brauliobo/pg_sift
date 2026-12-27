@@ -23,9 +23,6 @@ typedef struct SiftGroupSpill SiftGroupSpill;
 extern SiftGroupSpill *sift_gspill_new(const SiftRadixShape *shape, uint64 buffer_budget);
 /* Flush every group of ht into the partitioned single spill file; ht is unchanged */
 extern void sift_gspill_put_ht(SiftGroupSpill *sp, const SiftSaltedHT *ht);
-/* Flush a single pre-partitioned bucket table (bucket 0..255) into sp */
-extern void sift_gspill_put_bucket_ht(SiftGroupSpill *sp, uint32 bucket, const SiftSaltedHT *ht);
-extern void sift_gspill_flush(SiftGroupSpill *sp);
 
 /* Bucket inspection for two-level combining cache */
 extern uint32 sift_gspill_nparts(const SiftGroupSpill *sp);

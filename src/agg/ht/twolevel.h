@@ -47,7 +47,6 @@ sift_tlht_ext(const SiftTwoLevelHT *tl, const SiftAggSlot64 *slot)
 }
 
 extern void sift_tlht_init(SiftTwoLevelHT *tl, const SiftRadixShape *shape, uint32 min_slots);
-extern void sift_tlht_init_from_ht(SiftTwoLevelHT *tl, const SiftRadixShape *shape, SiftSaltedHT *src);
 extern void sift_tlht_convert(SiftTwoLevelHT *tl);
 extern SiftAggSlot64 *sift_tlht_upsert(SiftTwoLevelHT *tl, uint64 hash, const SiftInlineKey16 *key, bool *found);
 extern void sift_tlht_upsert_batch(SiftTwoLevelHT *tl, const uint64 *hashes, const SiftInlineKey16 *keys,

@@ -36,7 +36,6 @@
 #include "core/progress.h"
 #include "core/shm/struct_epoch.h"
 #include "core/subxact.h"
-#include "core/test_guc.h"
 #include "core/test_phase.h"
 #include "host_pg/ffi_pg.h"
 #include "table/f2/row/pack.h"

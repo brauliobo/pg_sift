@@ -10,7 +10,4 @@
 extern PGDLLIMPORT const CustomPathMethods sift_fallback_path_methods;
 extern PGDLLIMPORT const CustomScanMethods sift_fallback_plan_methods;
 
-/* The rel's only path: a scan of the heap that scores the rows it keeps */
-extern void sift_fallback_publish(PlannerInfo *root, RelOptInfo *rel);
-
 #endif							/* SIFT_SCORE_FALLBACK_H */

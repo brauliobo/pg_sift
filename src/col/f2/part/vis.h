@@ -36,8 +36,6 @@ extern SiftVisClass sift_vis_granule_class(const SiftPartDesc *d, const SiftGran
 
 /* The inserters of every row of the part are known committed and older than the snapshot: its version vector need not be read */
 extern bool sift_vis_part_inserts_settled(const SiftPartDesc *d, FullTransactionId snap_xmin);
-/* The same for one granule: its inserters are known committed and older than the snapshot */
-extern bool sift_vis_granule_inserts_settled(const SiftPartDesc *d, const SiftGranuleDesc *g, FullTransactionId snap_xmin);
 
 /*
  * The row of the inserter (xmin, cmin) is visible to the snapshot (a frozen row always is); a snapshot that is not MVCC judges it as heapam does (sift_xid_nonmvcc_sees).
@@ -59,9 +57,6 @@ extern bool sift_part_inserts_visible(Relation rel, const SiftPart *part, Snapsh
  * a row was not yet there. False when the part is sealed, frozen already, too young or holds a row of an inserter that is running or aborted.
  */
 extern bool sift_part_try_seal(Relation rel, uint32 part_id, SiftPartDesc *d, SiftXidHorizonCache *hc);
-
-/* Whether the part is not sealed and its writers all ended before horizon: the only parts sift_part_try_seal reads */
-extern bool sift_part_seal_due(const SiftPartDesc *d, FullTransactionId horizon);
 
 typedef struct SiftVisStats
 {

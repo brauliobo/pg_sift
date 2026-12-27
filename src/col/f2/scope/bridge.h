@@ -27,13 +27,10 @@ extern void sift_f2s_bridge_finish(int slot, bool committed);
 /* Keep the retired extents until the active summaries no longer name any input of the bridge. */
 extern bool sift_f2s_bridge_fence(Relation rel, BlockNumber start, uint32 nblocks, FullTransactionId release);
 extern bool sift_f2s_bridge_needed(Relation rel);
-extern void sift_f2s_bridge_prune(Relation rel);
 extern int	sift_f2s_bridge_build_begin(Relation rel);
 extern void sift_f2s_bridge_build_end(int slot, bool defer_to_xact);
 
 /* Active concurrent CREATE INDEX / REINDEX lineage consumer registry. */
-struct SiftScopeMeta;
-extern bool sift_f2s_lineage_has_consumers(Relation base);
 
 struct SiftPendDelIndex;
 
@@ -50,7 +47,5 @@ typedef struct SiftBridgeDeletes
 	uint32		n;
 	uint32		cap;
 } SiftBridgeDeletes;
-
-struct SiftGenMap;
 
 #endif							/* SIFT_F2_SCOPE_BRIDGE_H */

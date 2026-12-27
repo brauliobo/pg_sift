@@ -83,24 +83,9 @@ typedef struct SiftRefusalNote
 	double		linked_ratio;
 } SiftRefusalNote;
 
-/* a planner of the aggregate leaves its path out for the refusal why of the registry: a row of sift.explain_why for the arm, a notice, a count of sift.stats() (scan 0 and normal < 0: no costs) */
-extern void sift_agg_refuse(const char *arm, AggRefusal why, const char *detail, double scan, double normal);
-
-/*
- * For sift.explain_why, the row of an arm of the aggregate: it added a path of cost scan beside the normal plan of cost normal (< 0: none), and the plan takes it (sift_agg_arm_used)
- * or not (cost); an arm that added no path says why (the first reason; _by names what it refused, which is worth making only when sift_agg_arms_noted)
- */
-extern void sift_agg_arm_priced(const char *arm, double scan, double normal);
-/*
- * the same for a path whose cost holds spill for the groups it cannot hold in memory (detail: the bytes of the groups and of the memory): the arm left for that spill is refused for group_memory;
- * rows: those of the table it scans (0: not named)
- */
-extern void sift_agg_arm_priced_spill(const char *arm, double rows, double scan, double normal, double spill, const char *detail);
 extern void sift_agg_arm_used(int level, const char *arm);
 /* the cheapest path of rel that no arm of the aggregate added, once a LIMIT stops it after k rows (k < 0: all of them); -1: none */
 extern double sift_agg_normal_cost(const RelOptInfo *rel, double k);
-/* snapshot the cheapest normal path of rel before aggregate/scope paths added to it can evict it */
-extern void sift_agg_note_normal(const RelOptInfo *rel);
 typedef enum SiftAggRefusalCat
 {
 	SAGG_RCAT_SHAPE = 0,
@@ -109,20 +94,13 @@ typedef enum SiftAggRefusalCat
 	SAGG_RCAT_CHILD_UNAVAIL
 } SiftAggRefusalCat;
 
-extern void sift_agg_arm_refused_by(const char *arm, AggRefusal why, const char *detail);
 extern void sift_agg_arm_refused_cat(const char *arm, AggRefusal why, SiftAggRefusalCat cat, const char *detail);
-/* the same for the scan of a table of rows rows: its reason outranks a later reason about a smaller one, and the cost of the scans of smaller tables the arm priced (rows: those of priced_spill) */
-extern void sift_agg_arm_refused_rows(const char *arm, AggRefusal why, const char *detail, double rows);
 /* the same, for a reason about the shape of the form of the statement being planned: one that a planning of another form of it names (agg/plan/cte.c) replaces */
 extern void sift_agg_arm_candidate_priced(const char *arm, const SiftRefusalCandidate *cand, double scan, double normal);
 extern void sift_agg_arm_candidate_refused(const char *arm, const SiftRefusalCandidate *cand, AggRefusal why, const char *detail, bool of_shape);
 extern void *sift_agg_arms_save(void);
 extern void sift_agg_arms_restore(void *saved, const char *cost_arm, unsigned propagate_mask, double scan_cost, double normal_cost);
 extern bool sift_agg_arms_noted(void);
-/* true when p is a Sift Aggregate candidate path (CustomPath with sift_is_agg_path, optionally under Projection/Gather) */
-extern bool sift_agg_path_is_agg(const Path *p);
-extern int	sift_agg_refuse_enter_level(int level);
-extern void sift_agg_refuse_leave_level(int prev);
 
 extern bool sift_explain_refusals;
 
@@ -137,8 +115,5 @@ struct PlannedStmt;
 extern void agg_explain_planned(const struct PlannedStmt *ps);
 extern List *agg_explain_take(void);
 extern void sift_agg_note_preagg_used(Oid index_oid);
-extern bool sift_agg_refusal_row(int i, const char **slug, const char **text, const char **action, bool *limit);
-
-extern void sift_agg_refuse_init(void);
 
 #endif

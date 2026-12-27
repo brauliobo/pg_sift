@@ -13,19 +13,10 @@
 #include "agg/engine.h"
 #include "agg/fuse/fuse.h"
 
-struct SiftClause;
 struct SiftAggScanSrc;
-
-/* Plan-time check: true when no expression, key, aggregate, derivation, or join/unnest item in spec may raise */
-extern bool sift_agg_fuse_plan_ok(PlannerInfo *root, const SiftAggSpec *spec, bool *date_range_raises);
 
 /* Plan-time fuse path safety flags stored on SiftAggSpec.fuse_paths_flags */
 #define SIFT_FUSE_PATHS_DONE		0x01
-
-/* Compute plan-time float8/exact path safety for fuse and store it on spec->fuse_paths_flags */
-extern void sift_agg_fuse_plan_paths(SiftAggSpec *spec);
-
-extern bool sift_agg_group_order_may_raise(const SiftAggSpec *spec);
 
 #define FUSE_RAISE_OTHER	0x08
 

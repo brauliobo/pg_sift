@@ -17,14 +17,6 @@ typedef struct SiftF2AsPgReq
 	bool		b[6];
 } SiftF2AsPgReq;
 
-#define F2AGG_TRY(err, stmt) \
-	do { \
-		SiftStatus _st = SIFT_STATUS_OK; \
-		SIFT_HOST_TRY((err), _st) { stmt; } \
-		SIFT_HOST_CATCH(); \
-		return _st; \
-	} while (0)
-
 #define F2AGG_TRY_RET(err, ty, defval, stmt) \
 	do { \
 		ty volatile _res = (defval); \

@@ -94,14 +94,9 @@ typedef struct SiftMStats
 /* Deterministic 64-bit hash for string/byte values (shared by writer and planner) */
 extern uint64 sift_mstats_hash_bytes(const void *p, uint32 len);
 
-/* 256-register mergeable HLL operations */
-extern void sift_mstats_ndv_merge(SiftMStatsNdv *dst, const SiftMStatsNdv *src);
-extern uint64 sift_mstats_ndv_estimate(const SiftMStatsNdv *s);
-
 /* Reader */
 extern const char *sift_mstats_open(const void *blob, uint64 len, uint16 ncols, uint32 ngranules, SiftMStats *ms);
 extern SiftMStatsCol sift_mstats_col_get(const SiftMStats *ms, int c);
-extern bool sift_mstats_col_ndv(const SiftMStats *ms, int c, SiftMStatsNdv *out);
 extern int	sift_mstats_col_mcvs(const SiftMStats *ms, int c, SiftMStatsMcv *out, int max_out);
 extern int	sift_mstats_col_hist(const SiftMStats *ms, int c, int64 *fences_out);
 
@@ -124,7 +119,6 @@ typedef struct SiftMStatsBuilder SiftMStatsBuilder;
 
 extern SiftMStatsBuilder *sift_mstats_begin(uint16 ncols);
 extern void sift_mstats_add_int(SiftMStatsBuilder *b, int c, int64 v, uint64 repeat);
-extern void sift_mstats_set_ndv_exact(SiftMStatsBuilder *b, int c, uint32 ndv);
 extern void *sift_mstats_finish(SiftMStatsBuilder *b, uint32 ngranules, uint64 total_rows, uint64 *len);
 extern void sift_mstats_free(SiftMStatsBuilder *b);
 

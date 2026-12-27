@@ -10,7 +10,6 @@
 #include "executor/executor.h"
 #include "utils/sortsupport.h"
 
-#include "agg/star/int.h"
 #include "agg/star/lazy.h"
 #include "agg/star/row.h"
 
@@ -107,15 +106,5 @@ struct SiftStarLazy
 	int8		shared_pay_map[SIFT_STAR_MAX_PAY];
 	uint32		shared_pay_mask;
 };
-
-extern const Var *sift_star_lazy_resolve_ios_var(PlanState *scan_ps, const Var *v);
-extern Node *sift_star_lazy_rewrite_ios_expr(Node *node, void *ctx);
-extern bool sift_star_lazy_match_index_keys_at(Relation ix, int offset, int nkeys, const AttrNumber *key_attnum,
-											   const Oid *key_typid, const Oid *key_coll,
-											   AttrNumber *idx_col, RegProcedure *eq_proc);
-extern bool sift_star_lazy_match_const_col(Relation ix, int col, const Node *ix_expr, Index scanrelid,
-										   List *static_quals, ScanKeyData *skey_out);
-extern void sift_star_lazy_set_index(SiftStarLazy *lz, Relation ix, const AttrNumber *idx_col, const RegProcedure *eq_proc,
-									 int nconst, const ScanKeyData *const_skey, ScanDirection dir);
 
 #endif							/* SIFT_AGG_STAR_LAZY_INT_H */

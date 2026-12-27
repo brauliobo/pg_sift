@@ -17,8 +17,6 @@
 #include <math.h>
 #include <string.h>
 
-/* ---- moments ---- */
-
 typedef struct SiftMom
 {
 	int64		n;
@@ -116,8 +114,6 @@ sift_mom_final(SiftMomFinal kind, const SiftMom *a, double *out)
 	return true;
 }
 
-/* ---- text ---- */
-
 typedef struct SiftTextSlot
 {
 	int64		n;				/* the non-NULL values folded */
@@ -140,7 +136,6 @@ typedef struct SiftTextArena
 } SiftTextArena;
 
 extern void *sift_tarena_resize(SiftTextArena *ar, void *p, Size room, Size need);
-extern void sift_tarena_reset(SiftTextArena *ar);
 
 /* the order of two values under the collation (NULL: bytewise, which is C's, and the order of memcmp that PostgreSQL's text compare gives for a deterministic collation only where it is the same) */
 typedef int (*SiftTextCmpFn) (void *arg, const char *a, uint32 alen, const char *b, uint32 blen);

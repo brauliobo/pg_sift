@@ -141,12 +141,6 @@ extern SiftStorePrune sift_store_granule_prune(SiftStorePart *p, uint32 g, bool 
 /* scan.c */
 extern bool sift_store_granule_answered(SiftStorePart *p, uint32 g);
 
-/* prefetch.c */
-extern void sift_store_prefetch_window(SiftStorePart *p, uint32 cur_g);
-extern void sift_store_prefetch_morsel(SiftStorePart *p, uint32 g_lo, uint32 g_hi);
-extern void sift_store_prefetch_advance(SiftStorePart *p, uint32 cur_g);
-extern void sift_store_prefetch_close(SiftStorePart *p);
-
 typedef struct SiftPruneLeaf
 {
 	uint64		att_bit;

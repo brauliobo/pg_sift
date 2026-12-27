@@ -133,15 +133,9 @@ StaticAssertDecl(sizeof(SiftWideAdaptiveMark) == 24, "SiftWideAdaptiveMark must 
 /* Runtime opened wide part state attached to SiftPart.wide */
 typedef struct SiftWidePart SiftWidePart;
 
-/* Whether a part write should use Format 2.1 wide column-stream storage */
-extern bool sift_wide_should_write(Relation rel, const SiftPartIn *in, const SiftSecInput *secs, int nsec,
-								   uint16 hdr_ver, bool inline_stream, uint64 stream_bytes);
-
 /* Open a Format 2.1 wide part from its inline SEC_WIDE_STREAMS section and WAL-logged extents */
 
 /* Column-major reads through core/f2/io_stream.h over WAL-logged extents */
 extern void sift_wide_read_bytes(Relation rel, const SiftPart *part, uint64 off, uint64 len, void *dst);
-
-extern uint64 sift_wide_disk_bytes(const SiftWidePart *wp);
 
 #endif							/* SIFT_F2_PART_WIDE_H */

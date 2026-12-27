@@ -14,8 +14,6 @@ enum
 	SIFT_SIP_PRIV_DIM_QUALS = 2
 };
 
-extern int sift_agg_sip_add_key_col(SiftAggInput *in, const Var *v);
-extern bool sift_agg_sip_covered(SiftAggInput *in, Index relid, Oid heapoid, const AttrNumber *atts, int n, int *slots);
 extern int sift_agg_sip_read_attrs(Relation heap, const List *exprs, Index relid, AttrNumber *atts);
 extern CustomScan *sift_agg_sip_plan_init(RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses,
 										  const CustomScanMethods *methods, int priv_a, int priv_b);

@@ -51,8 +51,6 @@ typedef struct SiftColStats
 extern uint64 sift_col_stats_size(uint16 ncols, bool with_nulls);
 extern const char *sift_col_stats_open(const void *blob, uint64 len, uint16 ncols, uint32 ngranules, SiftColStats *cs);
 
-/* ---- the distinct count: a sketch of 1,024 one byte registers ---- */
-
 #define SIFT_NDV_REGISTERS		1024
 
 typedef struct SiftNdvSketch
@@ -60,18 +58,9 @@ typedef struct SiftNdvSketch
 	uint8		reg[SIFT_NDV_REGISTERS];
 } SiftNdvSketch;
 
-/* ---- the writer ---- */
-
 typedef struct SiftColStatsBuilder SiftColStatsBuilder;
 
 extern SiftColStatsBuilder *sift_col_stats_begin(uint16 ncols);
-
-/* The chunk of column c of one granule: its rows, the NULL ones, the bytes it takes, the encoding it is in, and its SiftF2CodecClass */
-extern void sift_col_stats_granule(SiftColStatsBuilder *b, int c, uint32 nrows, uint32 nnull, uint32 chunk_bytes, uint16 enc, uint8 codec_class);
-
-extern void *sift_col_stats_finish(SiftColStatsBuilder *b, uint32 ngranules, uint64 *len);
-
-/* ---- what a scan expects of a predicate from the statistics ---- */
 
 typedef enum SiftPredShape
 {

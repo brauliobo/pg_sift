@@ -16,8 +16,6 @@
 #include "col/am.h"
 #include "core/store/ops.h"
 
-struct SiftAggRelSource;
-
 /* The leaves an unnest reads the arrays of a relation by: those of a sift_col index, or of the store of a sift_table whose format reads its elements (SiftJsonbOps.table_elems); schema NULL: none.
  * Attribute att (of the index or the table) is held by the leaves that name it among the nleaves[att] from first[att] (SiftStoreSchema); json[att]: it is a jsonb document */
 typedef struct SiftAggLeaves
@@ -105,65 +103,23 @@ typedef struct AggPlan
 
 /* An index of format major 2 with no expression; usable also has no predicate (a partial index serves a statement that implies it, which only plan.c judges) */
 extern bool sift_agg_index_owned(const IndexOptInfo *ix);
-extern bool sift_agg_index_usable(const IndexOptInfo *ix);
-extern Path *sift_agg_postgres_join_path(AggPlan *p);
-/* The copies of the unordered serial group paths of out that leave their groups sorted for the window, the DISTINCT or the ORDER BY of the statement (agg/plan/order.c) */
-extern void sift_agg_order_paths(PlannerInfo *root, RelOptInfo *out);
-/* The push path of a join in the orders the statement and the GroupAggregate of its own plan sort the groups by */
-extern void sift_agg_order_push_paths(PlannerInfo *root, RelOptInfo *out, const CustomPath *cp);
-/* Adds the distinct-aggregate per-group sort cost to PostgreSQL's own AggPaths on the grouping relation */
-extern void sift_agg_price_distinct_sorts(PlannerInfo *root, RelOptInfo *out);
 
 /* Compiles the keys, aggregates and quals of the statement against p->index; false when the index does not hold what they read */
 extern bool sift_agg_compile_on(AggPlan *p, GroupPathExtraData *extra, List *group_exprs);
-/*
- * Whether a plan that read members (p->members) is compiled again without them: the format reads the member of a row its leaves cannot hold from the document (no SiftJsonbOps.exact_values), and
- * the plan failed with members or integer casts of keys, or a member read may raise before a batch qual, a FILTER, a join or a text bridge can exclude its row
- */
-/* The group path of the statement over one source: compiled with the members of a map as columns of the scan, and again without them when the plan drops rows after the source (plan_hybrid.c) */
-extern void sift_agg_source_group_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, const struct SiftAggRelSource *s, GroupPathExtraData *extra, List *group_exprs);
-extern bool sift_agg_compile_head(AggPlan *p, GroupPathExtraData *extra, List *group_exprs);
-extern bool sift_agg_outputs_as_written(const AggPlan *p, const Node *having);
 extern SiftAggExt *sift_agg_spec_ext(AggPlan *p);
 
-/* plan_hybrid.c */
-extern bool sift_agg_score_col(AggPlan *p, const Expr *e, SiftAggCol *out);
-extern bool sift_agg_reads_other_score(PlannerInfo *root, Index relid);
-extern bool sift_agg_text_qual(AggPlan *p, RestrictInfo *ri);
-extern bool sift_agg_compile_text(AggPlan *p);
 extern bool sift_agg_plan_shape(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
 extern List *sift_agg_group_exprs_of(PlannerInfo *root);
 
 extern void sift_agg_scan_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs);
-extern void sift_agg_distinct_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
-extern void sift_agg_add_group_path(AggPlan *p, RelOptInfo *output_rel, List *group_exprs, List *having);
 
 /* The plan of a sift_table or of an open index */
 extern bool sift_agg_plan_table(AggPlan *p, Oid relid);
 extern void sift_agg_plan_index(AggPlan *p, Relation irel);
 
-/* The relation of the plan as the scan reads it, and the operator family of an attribute of the host */
-extern Bitmapset *sift_agg_plan_rows_notnull(const AggPlan *p);
 extern SiftAggRel sift_agg_plan_rel(const AggPlan *p);
-extern Oid sift_agg_plan_opfamily(const AggPlan *p, int att);
-extern void sift_agg_single_refused(AggPlan *p);
 
-extern bool sift_agg_float_factor_sum(const Aggref *a);
-extern bool sift_agg_agg_kind_with_constant(const Aggref *a, SiftAggCall *g);
-extern bool sift_agg_compile_agg_native(AggPlan *p, Aggref *a);
-
-/* plan/cols.c */
-extern bool sift_agg_plan_column(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *out);
-extern bool sift_agg_plan_expr_column(AggPlan *p, const Expr *e, SiftAggCol *out);
-extern bool sift_agg_kind_takes_col(const SiftAggCall *a, bool check_path_avg);
-extern bool sift_agg_read_numeric_path(AggPlan *p, const Expr *e, SiftAggCol *out);
-extern bool sift_agg_read_of(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *out);
-extern bool sift_agg_derived_col(AggPlan *p, Expr *e, bool key, SiftAggCol *col);
-extern bool sift_agg_piped_keeps_fact(const AggPlan *p);
-extern bool sift_agg_gen_raises(const List *aggs);
 extern bool sift_agg_resolve_column(void *ctx, const Expr *e, bool numeric_ok, SiftAggCol *out);
-extern bool sift_agg_plan_read_column(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *out);
-extern bool sift_agg_pg_derived_col(AggPlan *p, Expr *e, bool key, SiftAggCol *col);
 
 static inline bool
 agg_refused_at(AggPlan *p, AggRefusal why, Node *e)
@@ -175,10 +131,5 @@ agg_refused_at(AggPlan *p, AggRefusal why, Node *e)
 	}
 	return false;
 }
-
-extern bool sift_agg_plan_query_ok(PlannerInfo *root, RelOptInfo *output_rel);
-extern bool sift_agg_plan_fact_ok(PlannerInfo *root, RelOptInfo *rel);
-extern bool sift_agg_mapped_distinct_cells(const AggPlan *p);
-extern void sift_agg_plan_scan_cost(AggPlan *p, double groups, Cost *startup, Cost *total);
 
 #endif							/* SIFT_AGG_PLAN_INT_H */

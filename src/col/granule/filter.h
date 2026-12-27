@@ -70,8 +70,6 @@ typedef struct SiftFsstPredCache
 	uint32		ht_mask;
 } SiftFsstPredCache;
 
-extern SiftFsstPredCache *sift_fsst_pred_prepare(const struct SiftFsst *fsst, const SiftColPred *p);
-
 /* A chunk of SIFT_CENC_STR_FSST opened for a filter: the table, the coded lengths as a cascade, and (sift_fsst_chunk_offsets) as a list with the offset of each string in the coded bytes */
 typedef struct SiftFsstChunk
 {

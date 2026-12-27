@@ -27,11 +27,6 @@ extern void sift_keystore_ensure_all(List *needs, Relation index);
 extern Oid	sift_keystore_find(Relation heap, AttrNumber attno);
 /* Whether a relation is a scope key store */
 extern bool sift_keystore_is_store(Oid relid);
-/* Drops the stores of the table that no index depends on any more */
-/* The owner of the stores of the table follows the table's */
-extern void sift_keystore_follow_owner(Oid heapoid);
-/* The stores of a table take the names its name and schema give them */
-extern void sift_keystore_follow_names(Oid heapoid);
 
 /* The hooks of src/core/ops.c: the library loads (the transaction callback that drops a store with its last index), an index is being dropped */
 typedef struct SiftDropStats
@@ -49,7 +44,6 @@ typedef struct SiftDropStats
 } SiftDropStats;
 
 extern SiftDropStats sift_drop_stats;
-extern void sift_keystore_init(void);
 extern void sift_keystore_note_drop(Oid heapoid);
 extern bool sift_keystore_finish_drops(void);
 

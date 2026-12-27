@@ -23,7 +23,6 @@ agg/scope/ffi.h	allocate*2 loop	sift_scope_rti_pool_add
 agg/sip_cases.h	allocate*2	batch_init
 agg/sip_cases.h	allocate*2 loop*10	sip_case
 agg/sip_cases.h	loop	count_bits has_key_in
-agg/star/int.h	loop	sift_star_hash_bytes64
 agg/star/star.h	loop	sift_star_row_null_key sift_star_rows_equal
 agg/vexpr/test_parse.h	loop	parse_expr skip_ws
 agg/vexpr/test_parse.h	loop*6	parse_list

@@ -5,6 +5,4 @@
 
 #define STAR_MAX_PARTS	(1 << 16)
 
-extern Cost sift_agg_star_pass_cost(const SiftAggExt *x, List *children, Cost scan, double *passes);
-
 #endif

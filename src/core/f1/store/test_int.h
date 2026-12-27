@@ -20,7 +20,6 @@
 #include "core/maint/maint.h"
 #include "core/f1/dirpart.h"
 #include "core/f1/store/store.h"
-#include "core/testrng.h"
 #include "core/sql/sql.h"
 
 #define PAYLOAD			SIFT_PAGE_PAYLOAD

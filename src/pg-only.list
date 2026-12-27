@@ -43,7 +43,6 @@ agg/gpu/dict.h
 agg/gpu/emit.h
 agg/gpu/scan.h
 agg/gpu/shm.h
-agg/gpu/slot.h
 agg/group/
 agg/ht/
 agg/hybrid/arrays.bounds.def
@@ -119,7 +118,6 @@ bm25/build/
 bm25/cscan/int.h
 bm25/doc.h
 bm25/doctext.h
-bm25/estimate.h
 bm25/facet/f2_facet.h
 bm25/facet/recheck.h
 bm25/facet/reduce.bounds.def
@@ -166,10 +164,7 @@ col/f1/track/index_retire.bounds.def
 col/f1/wbuf.h
 col/f1/wbuf/
 col/f1/xstamp.h
-col/f1_engine/gorder_cursor.h
 col/f1_engine/gorder_walk.h
-col/f1_engine/store_ops_cal.h
-col/f1_engine/store_ops_preagg_ext.h
 col/f1_engine/store_ops_preagg_pred.h
 col/f1_engine/store_ops_unnest.h
 col/f2/agg/bridge.h
@@ -179,7 +174,6 @@ col/f2/agg/colstat.h
 col/f2/agg/format.h
 col/f2/agg/late_stats.h
 col/f2/agg/map_preagg.h
-col/f2/agg/map_preagg_contract.h
 col/f2/agg/map_preagg_int.h
 col/f2/agg/map_preagg_month_day.h
 col/f2/agg/preagg.h
@@ -211,7 +205,6 @@ col/f2/agg/scan_schedule.bounds.def
 col/f2/agg/scope/acc.h
 col/f2/agg/scope/buffer.bounds.def
 col/f2/agg/scope/int.h
-col/f2/agg/scope/lookup.h
 col/f2/agg/scope/map.bounds.def
 col/f2/agg/scope/run.h
 col/f2/agg/scope/topn_ext.h
@@ -224,7 +217,6 @@ col/f2/agg/two_preagg_int.h
 col/f2/agg/two_scope.h
 col/f2/agg/two_scope/stage.bounds.def
 col/f2/agg/unnest/int.h
-col/f2/agg/unnest/par.h
 col/f2/agg/unnest/run.h
 col/f2/agg/unnest/schedule.bounds.def
 col/f2/agg/unnest/stream_specs.bounds.def
@@ -244,7 +236,6 @@ col/f2/build/validate.bounds.def
 col/f2/cache.h
 col/f2/cache_int.h
 col/f2/check_aux.h
-col/f2/check_int.h
 col/f2/col_delta/delta_lookup.bounds.def
 col/f2/col_delta/diff.h
 col/f2/col_delta/idx.h
@@ -260,7 +251,6 @@ col/f2/compact/plan.bounds.def
 col/f2/compact/publish.bounds.def
 col/f2/compact/transform_log.bounds.def
 col/f2/compact/transform_log.h
-col/f2/compact/wide.h
 col/f2/connect.h
 col/f2/cube/access.h
 col/f2/cube/cut.bounds.def
@@ -270,7 +260,6 @@ col/f2/cube/ent_month_int.h
 col/f2/cube/extrema.h
 col/f2/cube/flat.bounds.def
 col/f2/cube/int.h
-col/f2/cube/leaf_f8.h
 col/f2/cube/list_cube.h
 col/f2/cube/list_meas.h
 col/f2/cube/map_meas.h
@@ -291,7 +280,6 @@ col/f2/cube/part_contrib.bounds.def
 col/f2/cube/part_contrib.h
 col/f2/cube/probe.h
 col/f2/cube/record.h
-col/f2/cube/span.h
 col/f2/cube/windows.bounds.def
 col/f2/cube/wire.bounds.def
 col/f2/cube/wire.h
@@ -408,7 +396,6 @@ col/f2/scan/ord_int.h
 col/f2/scan/ord_stream.h
 col/f2/scan/ordered.bounds.def
 col/f2/scan/par_int.h
-col/f2/scan/rescan_cache.h
 col/f2/scan/stream.h
 col/f2/scope/absorb.bounds.def
 col/f2/scope/bridge.bounds.def
@@ -421,11 +408,9 @@ col/f2/scope/dims.h
 col/f2/scope/dims_int.h
 col/f2/scope/f2b_hooks_int.h
 col/f2/scope/f2b_rs_ffi.h
-col/f2/scope/f2b_rs_plan_ffi.h
 col/f2/scope/fold.bounds.def
 col/f2/scope/handoff.h
 col/f2/scope/hot_cache.h
-col/f2/scope/hot_cache_layout.h
 col/f2/scope/impact.h
 col/f2/scope/incremental.bounds.def
 col/f2/scope/int.h
@@ -434,7 +419,6 @@ col/f2/scope/lineage.h
 col/f2/scope/list_meas.h
 col/f2/scope/lz4file.h
 col/f2/scope/map_dispatch.h
-col/f2/scope/mem.h
 col/f2/scope/members.h
 col/f2/scope/members_lookup.bounds.def
 col/f2/scope/members_sort.bounds.def
@@ -541,7 +525,6 @@ core/explain.h
 core/extlock.h
 core/f1/dirchain/dirchain.h
 core/f1/dirpart.h
-core/f1/freelist/int.h
 core/f1/lane.h
 core/f1/store/int.h
 core/f1/store/test_int.h
@@ -556,7 +539,6 @@ core/f2/bulk_run.h
 core/f2/chain_io.h
 core/f2/col_delta/batch_enc.h
 core/f2/col_delta/col_delta.h
-core/f2/col_delta/ordinals.h
 core/f2/col_delta_anchor.h
 core/f2/extent.h
 core/f2/fsm/directory.bounds.def
@@ -596,7 +578,6 @@ core/horizon.h
 core/host.h
 core/inspect.h
 core/int_key.h
-core/locator.h
 core/maint/dir_maint.h
 core/maint/history.h
 core/maint/int.h

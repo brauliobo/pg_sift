@@ -34,12 +34,8 @@ sift_agg_rte_stored(const RangeTblEntry *rte)
 	return rte->rtekind == RTE_RELATION && (rte->relkind == RELKIND_RELATION || rte->relkind == RELKIND_MATVIEW);
 }
 
-/* The base relation is a sift_table a store format scans, or has an index of one: an operator has something to scan */
-extern bool sift_agg_rel_has_source(PlannerInfo *root, RelOptInfo *rel);
-
 /* The relation holds the rows of an aggregate scan: a sift_table or a table with a sift_col index, or a partitioned table with such a partition */
 extern bool sift_agg_rel_scannable(Oid relid);
-
 /* The plan of an operator over the sources of a relation: the relation is a plain table read as a base relation, and has one */
 extern bool sift_agg_base_rel_ok(PlannerInfo *root, RelOptInfo *rel);
 
@@ -54,8 +50,6 @@ extern void sift_agg_source_filter_price(PlannerInfo *root, RelOptInfo *rel, con
 
 /* The attribute of the sift_table relid that sorts its rows first (0: none) */
 extern AttrNumber sift_agg_table_lead(Oid relid);
-/* Per row decoded, what the quals vqual of a scan of the sift_table relid cost where PostgreSQL's executor evaluates them */
-extern Cost sift_agg_table_qual_cost(PlannerInfo *root, Oid relid, const List *vqual);
 /* The price of the compiled statement over the sift_table relid as its aggregate scan runs it: the columns of spec decoded over the granules the quals of rel leave, into groups */
 extern void sift_agg_table_spec_cost(PlannerInfo *root, RelOptInfo *rel, Oid relid, const SiftAggSpec *spec, double groups, Cost *startup, Cost *total);
 
@@ -65,8 +59,5 @@ extern SiftAggRelSource *sift_agg_rel_sources_alloc(PlannerInfo *root, RelOptInf
 /* The relation of a source: the table or the index, with its input made when in_out is given; closed by sift_agg_source_close with the kind it was opened as */
 extern Relation sift_agg_source_open(Oid reloid, bool is_table, LOCKMODE lockmode, SiftAggInput *in_out);
 extern void sift_agg_source_close(Relation rel, bool is_table, LOCKMODE lockmode);
-
-/* Binds the plan to a source of its relation, opened as rel: its oid, index and the format that owns it; false when no format scans it, or the index is not one of Format 2.0 (the format of a test may own others) */
-extern bool sift_agg_plan_bind(AggPlan *p, const SiftAggRelSource *s, Relation rel);
 
 #endif							/* SIFT_AGG_SOURCE_REL_H */

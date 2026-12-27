@@ -6,6 +6,7 @@
 #include "executor/instrument.h"
 #include "storage/lock.h"
 #include "storage/proc.h"
+#include "utils/acl.h"
 #include "utils/typcache.h"
 
 #include "access/heapam.h"
@@ -34,7 +35,6 @@
 #include "core/explain.h"
 #include "core/f1/store/int.h"
 #include "core/f2/vm_xlog.h"
-#include "core/inspect.h"
 #include "core/phase.h"
 #include "core/quarantine/int.h"
 #include "core/shm/dsa_attach.h"
@@ -44,7 +44,6 @@
 #include "core/steps.h"
 #include "table/dispatch.h"
 #ifdef SIFT_TESTING
-#include "core/test_guc.h"
 #include "agg/filter/pivot.h"
 #include "agg/first/first.h"
 #include "agg/par/rows.h"

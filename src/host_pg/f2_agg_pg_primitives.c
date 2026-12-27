@@ -18,6 +18,7 @@
 #include "pgstat.h"
 #include "utils/datum.h"
 #include "utils/formatting.h"
+#include "utils/syscache.h"
 #include "agg/int_bounds.h"
 #include "agg/qual/qual.h"
 #include "agg/safety.h"

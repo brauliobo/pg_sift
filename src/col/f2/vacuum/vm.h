@@ -37,12 +37,8 @@ sift_vm_blk_bit(BlockNumber blk)
 	return UINT64CONST(1) << ((blk * UINT64CONST(0x9E3779B97F4A7C15)) >> 58);
 }
 
-/* An empty set for a heap of nheap_blocks blocks: no block is dirty yet, and a block past them always is */
-extern void sift_vm_dirty_init(SiftVmDirtySet *ds, BlockNumber nheap_blocks);
-
 /* The words of the map for the blocks [base, base + 32 * nwords): the blocks whose all-visible bit is clear are added; base is a multiple of 32 */
 extern void sift_vm_dirty_scan_words(SiftVmDirtySet *ds, BlockNumber base, const uint64 *words, int nwords);
-
 extern void sift_vm_dirty_free(SiftVmDirtySet *ds);
 
 /* Whether any block of [lo, hi] may hold a dead item: false is the proof that none does */

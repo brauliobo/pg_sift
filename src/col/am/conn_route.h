@@ -28,10 +28,6 @@ extern Datum sift_conn_fill_none(Relation index, FunctionCallInfo fcinfo);
 extern bool sift_jrnl_on(Relation index);
 extern bool sift_jrnl_covers_rows(Relation heap, Relation index);
 extern SiftConnWhy sift_jrnl_take(Relation heap, Relation index, Snapshot snap, SiftConnStamp *stamp);
-extern SiftConnWhy sift_jrnl_vouches(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap);
-extern uint64 sift_jrnl_inserted_rows(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap);
-/* heap_rows also includes heap changes that did not end a row key or replace an index entry. */
-extern SiftConnWhy sift_jrnl_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool heap_rows, SiftConnKeys *out);
 extern SiftConnStamp sift_scope_journal_read_stamp(Relation rel, const SiftConnStamp *stamp, Snapshot snap);
 /* A NULL stamp means the caller has no dependency on the journal contents. */
 extern bool sift_jrnl_unchanged(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap);
@@ -47,7 +43,6 @@ extern int sift_conn_parents(Relation heap, Relation index, const SiftConnSpecs 
 /* The same, InvalidOid when no index of the parent serves it in that format now (another format's, or none): what a report of the index tells without stopping at it */
 extern Oid	sift_conn_route_serving(Relation heap, Relation index, const SiftConnSpec *s, Relation *parent);
 
-extern Oid sift_col_repack_index_oid(const char *name);
 /* ERROR unless every parent index the connections of the index name is of the format major of the index */
 extern void sift_conn_route_check_parents(Relation heap, Relation index, uint16 major);
 

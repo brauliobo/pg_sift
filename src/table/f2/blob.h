@@ -44,22 +44,4 @@ typedef struct SiftTblBlobRef
 
 StaticAssertDecl(offsetof(SiftTblBlobRef, ext) == 32, "SiftTblBlobRef header is 32 bytes");
 
-struct SiftExtVec;
-struct SiftF2Store;
-struct SiftGranuleView;
-
-/* Writes the wide values the rows hold raw into extents and turns their cells into references; called when a stage is written, before its parts */
-extern void sift_tbl_blob_spill_rows(Relation rel, SiftRowBuf *rb);
-
-/* Releases any wide blob extents already spilled into rb when the stage write fails before manifest commit */
-
-/* The raw value of a stored reference as a datum of the type, in dst_cx */
-extern Datum sift_tbl_blob_read(Relation rel, const char *ref_bytes, uint32 ref_len, Oid typid, int16 typlen, MemoryContext dst_cx);
-
-/* The extents of one stored reference appended to release */
-extern void sift_tbl_blob_release_ref(Relation rel, const char *ref_bytes, uint32 ref_len, struct SiftExtVec *release);
-
-/* The extents of the references of the rows dropped (a bit of dropped_mask each) appended to release */
-extern void sift_tbl_blob_reclaim(Relation rel, const struct SiftF2Store *store, const struct SiftGranuleView *v, const uint64 *dropped_mask, struct SiftExtVec *release);
-
 #endif							/* SIFT_TBL_F2_BLOB_H */

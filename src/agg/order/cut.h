@@ -37,10 +37,6 @@ typedef struct SiftCut
 extern SiftCut sift_agg_cut_of(const Aggref *a);
 /* a carries the cut */
 extern void sift_agg_cut_mark(Aggref *a, SiftCut cut);
-/* the aggregates of exprs and having the statement reads only as slices, as copies that carry their cut */
-extern List *sift_agg_slice_cuts(Node *exprs, Node *having);
-/* the copy of cuts that is a, or a itself */
-extern Aggref *sift_agg_cut_find(List *cuts, Aggref *a);
 /* the cut as EXPLAIN shows it after the aggregate: [1:n], [rank <= n], [dense_rank <= n] */
 extern void sift_agg_cut_desc(StringInfo buf, const Aggref *a);
 

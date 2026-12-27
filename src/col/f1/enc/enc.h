@@ -105,15 +105,9 @@ typedef struct SiftColBatch
 	uint32		ndead;
 } SiftColBatch;
 
-/* Legacy write-buffer values carry UNSURE in memory; a writer must not certify them as complete kinds. */
-extern bool sift_cbatch_kinds_exact(const SiftColBatch *b);
 extern SiftColBatch *sift_cbatch_create(MemoryContext mcxt, const SiftColSchema *schema);
 /* Empties the batch (memory kept) for superblock sb; the dictionaries restart */
 extern void sift_cbatch_reset(SiftColBatch *b, uint32 sb);
-extern void sift_cbatch_trim(SiftColBatch *b);
-extern void sift_cbatch_release(SiftColBatch *b);
-extern void sift_cbatch_reserve(SiftColBatch *b, uint32 rows);
-extern Size sift_cbatch_bytes(const SiftColBatch *b);
 
 /* The found flags of a connected index in a view of a batch (col/f1/batch/batch.c): the view shares the batch but for those leaves, which are empty and the view's own; put appends a value to a leaf (rows in order); done after the view was used */
 typedef struct SiftColFoundView SiftColFoundView;
@@ -616,8 +610,6 @@ sift_cunit_page_offsets_all(const SiftCUnitView *v)
 	sift_f1_enc_raise(sift_rs_cunit_page_offsets_all(v, &eb), &eb);
 }
 
-extern uint32 sift_cunit_find_rows(const SiftCUnitView *v, uint32 sb, const SiftKey *keys, uint32 n, uint32 *rows);
-
 /*
  * The heap addresses of a statement (ascending, once each) indexed by heap block, for finding them in many units: the first address of each block from the first to the last that holds
  * one. A unit looks the block of each of its pages up in a step, where the walk of its pages and of the addresses steps over those it does not share with the other (the units of a key_cut
@@ -671,8 +663,6 @@ sift_cunit_page_offmask(const SiftCUnitView *v, uint32 p, uint64 *offmask)
 	sift_f1_enc_raise(sift_rs_cunit_page_offmask(v, p, offmask, &eb), &eb);
 }
 
-extern uint32 sift_cunit_page_sparse_len(const SiftCUnitView *v, uint32 p);
-
 static inline void
 sift_cunit_page_offmask_at(const SiftCUnitView *v, uint32 p, uint32 soff, uint64 *offmask)
 {
@@ -694,7 +684,6 @@ sift_cunit_row_page(const SiftCUnitView *v, uint32 row)
 }
 
 extern uint32 sift_cunit_row_page_from(const SiftCUnitView *v, uint32 p, uint32 row);
-
 extern SiftStatus sift_rs_cunit_decode(const SiftCUnitView *v, uint32 sb, SiftCDict *const *dicts, const uint64 *live, const uint32 *rows, uint32 m, const bool *want, SiftColBatch *dst, SiftErrBuf *err);
 static inline void
 sift_cunit_decode(const SiftCUnitView *v, uint32 sb, SiftCDict *const *dicts, const uint64 *live, const bool *want, SiftColBatch *dst)
@@ -713,7 +702,5 @@ sift_cchunk_zone(const SiftCChunk *c, SiftColStore store, SiftCZone *z)
 
 	sift_f1_enc_raise(sift_rs_cchunk_zone(c, store, z, &eb), &eb);
 }
-/* ... of keys that are not in a chunk (the live rows of a unit) */
-extern void sift_cchunk_zone_keys(const int64 *key, const uint64 *nulls, const uint64 *ovf, uint32 n, SiftColStore store, SiftCZone *z);
 
 #endif							/* SIFT_COL_ENC_H */

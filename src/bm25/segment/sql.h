@@ -8,7 +8,6 @@
 #include "funcapi.h"
 #include "core/catname.h"
 #include "core/inspect.h"
-#include "core/ops.h"
 #include "bm25/segment/segment.h"
 
 /* col_use: the function of a sift_col index that does what the caller does for a sift index (NULL: none) */

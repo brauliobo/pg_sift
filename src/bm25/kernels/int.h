@@ -15,8 +15,6 @@ extern const SiftKernels sift_kernels_neon;
 /* The scalar kernels the NEON table keeps for the slots it has no kernel for (expand and vm_allvisible are above) */
 extern void sift_kern_ub_accum(float4 *ub, const uint8 *bounds, float4 w, int n);
 
-/* 256 rows of a table of 8 bytes, row m from F(m, lane) */
-#define R4(F, m)	F(m), F(m + 1), F(m + 2), F(m + 3)
 #define BELOW(m, j)	__builtin_popcount((m) & ((1 << (j)) - 1))
 
 #define SIFT_KERN_WORDS(npages)	((npages) * SIFT_OFFMASK_WORDS)
@@ -33,7 +31,5 @@ sift_kern_ld64(const void *p)
 }
 
 /* 64 bits of a bit stream starting at bit pos; reads 9 bytes */
-
-/* Bits [pos, pos + n) of a word array, n <= 64; reads the next word only if needed */
 
 #endif							/* SIFT_KERNELS_INT_H */

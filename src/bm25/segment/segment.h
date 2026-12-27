@@ -66,7 +66,6 @@ extern SiftAttrSrc *sift_attr_src(SiftWriteTarget *wt, MemoryContext mcxt);
  * the terms' postings carry position records (SIFT_SEG_POSITIONS).
  */
 typedef struct SiftSegmentWriter SiftSegmentWriter;
-typedef void (*SiftWriteProgress) (void *arg, uint64 docs);
 
 #ifdef SIFT_TESTING
 /* sift.test_segfmt: the segment format a build, promotion or merge writes (0 = the build's own, SIFT_WRITE_SEGFMT) */
@@ -80,44 +79,9 @@ extern SiftSegmentWriter *sift_segw_begin(SiftWriteTarget *wt, uint64 gen,
 										  const SiftScoreRef *ref, MemoryContext mcxt, bool positions, Size budget);
 /* fdl: the lengths of the fields of each doc (nfields each, see sift_segw_fields), NULL for a segment without */
 extern void sift_segw_add_docs(SiftSegmentWriter *w, const SiftKey *keys, const uint16 *dl, const uint16 *fdl, int n);
-/* The segment keeps the length of each of nfields fields of its docs (format SIFT_SEGFMT_FIELDDL); before the first doc */
-extern void sift_segw_fields(SiftSegmentWriter *w, int nfields);
-/* The values of the INCLUDE columns of the docs that follow are fetched from src when an SB is flushed; before the first doc */
-extern void sift_segw_use_arena(SiftSegmentWriter *w, SiftSpoolArena *arena);
-extern void sift_segw_finish_docs(SiftSegmentWriter *w);
-extern void sift_segw_attrs(SiftSegmentWriter *w, const SiftAttrSrc *src);
-extern void sift_segw_track(SiftSegmentWriter *w, SiftWriteProgress progress, void *arg);
-extern void sift_segw_captured_attrs(SiftSegmentWriter *w, uint16 layout);
-extern void sift_segw_add_docs_attrs(SiftSegmentWriter *w, const SiftKey *keys, const uint16 *dl, const uint16 *fdl,
-									const int64 *values, const uint8 *nulls, int n);
 
-/* Terms that take more than term_bytes in memory are staged in temporary files as they arrive (sift_postw_spool), before the first term */
-extern void sift_segw_spool(SiftSegmentWriter *w, Size term_bytes);
-
-/* Returns the posting writer for this term; finish it with sift_segw_end_term */
-extern SiftScoreRef sift_segw_score_ref(const SiftSegmentWriter *w);
 extern SiftPostingWriter *sift_segw_begin_term(SiftSegmentWriter *w, const char *term, int len);
 extern void sift_segw_end_term(SiftSegmentWriter *w);
-
-/*
- * The segment written by several processes: each writes a range of the terms into a writer that has a stream of its own for the term
- * blobs (post: its offsets count from 0) and the dictionary entries of the terms in the file ent. The writer of the docs then appends the ranges in
- * term order (avgdl: what the ranges were scored with, which the docs must come to): the blobs of a range after the padding to 4 bytes the stream of a single writer has, the entries to the dictionary with
- * the offsets of the blobs moved to where they landed. The segment is the one a single writer makes, byte for byte.
- */
-extern SiftSegmentWriter *sift_segw_begin_range(SiftStreamWriter *post, SiftSpool *ent, const SiftScoreRef *ref, MemoryContext mcxt, bool f21);
-typedef void (*SiftEmitTerm)(void *arg, const char *term, int len, const SiftTermInfo *info);
-typedef void (*SiftReadTerm)(void *arg, void *out, Size len);
-extern SiftSegmentWriter *sift_segw_begin_emit(SiftStreamWriter *sw, SiftEmitTerm emit, void *arg, const SiftScoreRef *ref, MemoryContext mcxt, bool f21);
-extern void sift_segw_receive_term(SiftSegmentWriter *w, const char *term, int len, SiftTermInfo *info, SiftReadTerm read, void *arg);
-extern void sift_segw_external_fst(SiftSegmentWriter *w);
-extern void sift_segw_adopt_fst(SiftSegmentWriter *w, SiftSpool *sp, uint64 estimate);
-extern int sift_segw_range_entry(SiftSpool *ent, char *term, SiftTermInfo *info);
-extern uint64 sift_segw_range_terms(const SiftSegmentWriter *w);
-#ifdef SIFT_TESTING
-extern uint64 sift_segw_range_postings(const SiftSegmentWriter *w);
-#endif
-extern void sift_segw_adopt_range(SiftSegmentWriter *w, SiftSpool *post, SiftSpool *ent, uint64 nterms, const SiftScoreRef *ref);
 
 /* Writes sections, LIVE pages (all live) and the header; fills the directory entry */
 extern void sift_segw_finish(SiftSegmentWriter *w, SiftSegEntry *entry);
@@ -141,9 +105,6 @@ typedef struct SiftSegment
 
 /* Reads the header and the dictionary root; ERRCODE_INDEX_CORRUPTED on format errors */
 extern SiftSegment *sift_seg_open(Relation index, const SiftSegEntry *entry, MemoryContext mcxt);
-extern void sift_seg_init(void);
-/* As sift_seg_open, for a segment that a merge or a VACUUM reads once and then deletes: its blobs, directories and sums stay in mcxt */
-extern SiftSegment *sift_seg_open_once(Relation index, const SiftSegEntry *entry, MemoryContext mcxt);
 extern void sift_seg_close(SiftSegment *seg);	/* releases buffers only */
 
 typedef struct SiftDocChunk
@@ -154,12 +115,6 @@ typedef struct SiftDocChunk
 	uint64		rank_base;		/* segment rank of the SB's first doc */
 	bool		dirty;			/* some doc in this SB was vacuumed */
 } SiftDocChunk;
-
-/* The fields of the index the segment is of (what a merge writes for its docs: those of the segment's own trailer when it has one) */
-extern int	sift_seg_index_nfields(SiftSegment *seg);
-
-/* The columns of INCLUDE a segment holds values of (0 for a segment of an older format) */
-extern int	sift_seg_attr_ncols(SiftSegment *seg);
 
 /* One column of the pages of a block (SIFT_BLK_PAGES pages) set in want that have docs: the rows of their slots, NULL for the others */
 typedef struct SiftAttrBlock
@@ -173,9 +128,6 @@ typedef struct SiftAttrBlock
 } SiftAttrBlock;
 
 extern void sift_seg_block_attr(SiftSegment *seg, const SiftDocChunk *dc, int block, uint32 want, int col, SiftAttrBlock *out);
-
-/* Docs of one SB; false when the segment has none there */
-extern bool sift_seg_docs(SiftSegment *seg, uint32 sb, SiftDocChunk *dc);
 
 /*
  * The SB directory of the segment's docmap (nsb entries) and the doc rank where each SB starts (nsb + 1),
@@ -206,8 +158,6 @@ extern bool sift_segcache_get(const SiftStreamReader *sr, int kind, uint64 id, S
 /* Is what sift_segcache_get would return already there and filled: no entry made, nothing pinned */
 extern bool sift_segcache_has(const SiftStreamReader *sr, int kind, uint64 id, Size size);
 extern void sift_segcache_ready(void *handle);
-/* The index file is built again in place: what the backend keeps of its segments names the contents before */
-extern void sift_segcache_drop_file(const RelFileLocator *loc);
 
 /* sift_post_open of a term of the segment, uncached when it is read once */
 #ifdef SIFT_TESTING
@@ -218,7 +168,6 @@ typedef struct SiftSegCacheStats
 	uint64		refused;
 } SiftSegCacheStats;
 extern SiftSegCacheStats sift_segcache_stats;
-extern Size sift_segcache_bytes(void);
 #endif
 
 #ifdef SIFT_TESTING
@@ -257,11 +206,6 @@ extern bool sift_seg_sb_dirty(SiftSegment *seg, uint32 sb);
  * of one page among a mask's. They read the SB's docs only in format 1; format 2 keeps the live offsets of the SB's pages in its liveness run
  */
 extern int	sift_seg_live_mask(SiftSegment *seg, uint32 sb, int page, uint64 *mask);
-
-/* The live docs of an SB as a group of bitmaps, a row per page with live docs (legacy is its storage for old segments); NULL for an SB without */
-extern const sift_grp *sift_seg_live_rows(SiftSegment *seg, uint32 sb, sift_grp *legacy);
-
-extern bool sift_seg_lookup(SiftSegment *seg, const char *term, int len, SiftTermInfo *info);
 
 /*
  * VACUUM: calls cb for every live doc; clears liveness bits and sets dirty
@@ -378,16 +322,10 @@ typedef struct SiftSegCursor SiftSegCursor;
  */
 typedef struct SiftSegReaders SiftSegReaders;
 
-extern SiftSegReaders *sift_seg_readers(Size budget, int depth);
-/* What a merge holds for an input of nsb SBs, and more for each input that reads a term */
-extern Size sift_seg_input_bytes(void);
-extern Size sift_seg_term_bytes(void);
-extern Size sift_seg_sb_bytes(void);
 /* readers: NULL for a cursor of the docs */
 extern SiftSegCursor *sift_seg_cursor(SiftSegment *seg, SiftSegReaders *readers, const char *lo, int lolen);
 /* fdl: the lengths of the fields of the doc (sift_seg_cursor_nfields of them), valid until the next call; NULL for none */
 extern bool sift_seg_cursor_doc(SiftSegCursor *c, SiftKey *key, uint16 *dl, const uint16 **fdl);
-extern int	sift_seg_cursor_nfields(const SiftSegCursor *c);
 extern void sift_seg_cursor_close(SiftSegCursor *c);
 
 #endif							/* SIFT_SEGMENT_H */

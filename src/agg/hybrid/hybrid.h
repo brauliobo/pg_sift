@@ -79,9 +79,6 @@ extern bool sift_hybrid_beats(double cost, const SiftHybridCosts *costs);
 /* The direction that beats the standard plan by the margin of SIFT_HYB_WIN, SIFT_HYB_NONE when none does; costs (when not NULL) tells why */
 extern SiftHybridDir sift_hybrid_choose(const SiftHybridEst *est, SiftHybridCosts *costs);
 
-/* SIFT_HYB_ADAPTIVE resolved with the selectivities of the bound query (the document frequencies of its dictionaries, the size of the key set): the cheaper of the two directions that apply */
-extern SiftHybridDir sift_hybrid_pick(const SiftHybridEst *est);
-
 /* What EXPLAIN (ANALYZE) shows */
 typedef struct SiftHybridStats
 {

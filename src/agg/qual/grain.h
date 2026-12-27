@@ -9,10 +9,6 @@
 
 #include "nodes/primnodes.h"
 
-#define SIFT_AGG_CELL_DAY		0x1
-#define SIFT_AGG_CELL_MONTH		0x2
-#define SIFT_AGG_CELL_YEAR		0x4
-
 /*
  * The cells (SIFT_AGG_CELL_*) every value e takes is constant over: each Var of relid it reads is one date, timestamp or timestamptz column, read only through calendar calls on the clock its
  * cells are counted on (the days of a date or a timestamp; the UTC days of a timestamptz, read AT TIME ZONE or in a zone of UTC); 0 for any other expression

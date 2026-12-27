@@ -57,8 +57,6 @@
 #define SIFT_TBL_OFFMASK_WORDS		((SIFT_TBL_ROWS_PER_VBLOCK + 64) / 64)
 #define SIFT_TBL_SCAN_UNIT_GRANULES	16
 
-/* ---- addresses ---- */
-
 static inline uint64
 sift_tbl_tid_pack(const ItemPointerData *tid)
 {
@@ -100,18 +98,13 @@ typedef struct SiftTblF2Extra
 	SiftSchemaDefaults *defaults;	/* the fast defaults and the dropped attributes of the tuple descriptor (f2_defaults_tbl.c); NULL: none */
 } SiftTblF2Extra;
 
-/* ---- the declared paths of the jsonb columns (f2_paths.c) ---- */
-
 extern void sift_tbl_f2_paths_check(Relation rel, AttrNumber attno, const char *spec);
-extern void sift_tbl_f2_paths_check_opt(Relation rel, const char *value);
 
 /* The declaration of paths of the table changes (table/dispatch.h): the slabs and the stage, written under the old layout, become parts, and the stores are replaced */
 extern void sift_tbl_f2_paths_changed(Relation rel);
 
 /* Whether every part of the table has every leaf of its declared paths: until a rewrite has taken the parts written before the declaration out, a scan of the paths would read leaves they lack */
 extern bool sift_tbl_f2_paths_ready(Relation rel, SiftF2Store *store);
-
-/* ---- schema evolution (f2_ddl.c) ---- */
 
 typedef enum SiftColMapMode
 {
@@ -143,12 +136,8 @@ sift_cmap_direct_col(const SiftF2ColMap *map, int leaf)
 	return map == NULL ? leaf : map->mode[leaf] == SIFT_CMAP_DIRECT ? map->phys_col[leaf] : -1;
 }
 
-extern SiftF2ColMap *sift_tbl_f2_build_col_map(const SiftF2Store *store, Relation rel, const SiftPart *part, MemoryContext cx);
-
 /* The same map as the columns a compaction reads a part through (SiftF2HostOps.build_col_remap): NULL when the part has the columns of the store; checks the defaults of the part against the catalog first */
 extern const SiftColRemap *sift_tbl_f2_build_col_remap(const SiftF2Store *store, Relation rel, const SiftPart *part, MemoryContext cx);
-
-/* ---- fast defaults and dropped columns of a part (f2_defaults_tbl.c, col/f2/defaults.h) ---- */
 
 /* SEC_SCHEMA_DEFAULTS of a part decoded (ERROR, data corrupted, when it is damaged); NULL when the part has none */
 
@@ -164,16 +153,10 @@ extern const SiftPartColIdentity *sift_tbl_f2_schema_identities(const char *sche
 extern void sift_tbl_f2_ddl_before(Relation rel, AlterTableStmt *stmt);
 extern void sift_tbl_f2_ddl_after(Relation rel, Node *parsetree);
 
-/* This backend wrote rows of the table in the transaction (table/f2/dml.c) */
-extern bool sift_tbl_tid_written(Oid relid);
-
-/* ---- options (f2_options.c) ---- */
-
 #define SIFT_TBL_F2_OPTIONS			13
 #define SIFT_TBL_F2_HIDDEN_OPTIONS	13	/* of Format 1, accepted so that the scripts and the dumps of a table that was upgraded keep running */
 
 extern const char *const sift_tbl_f2_hidden_option_names[];
-extern void sift_tbl_f2_load_options(Relation rel, SiftF2Store *store, MemoryContext cx);
 extern void sift_tbl_f2_apply_key_order(Relation rel, SiftF2Store *store);
 
 #ifdef SIFT_TESTING
@@ -190,14 +173,8 @@ extern bool sift_tbl_f2_option_known(const char *name);
 extern Datum sift_tbl_f2_option_names_array(void);
 extern char *sift_tbl_f2_option_default(const char *name, const char **setting);
 
-/* ---- addresses and vblocks (f2_dml.c) ---- */
-
-extern void sift_tbl_f2_tid_reset(SiftF2Store *store);
-
 /* Room for nrows addresses in the reserved range, taking twice the vblocks of the rows, at most SIFT_TBL_VBLOCK_BULK_RESERVE, from the metapage when it has not (once for a bulk insert call, not for a row) */
 extern void sift_tbl_f2_tid_ensure(Relation rel, SiftF2Store *store, uint64 nrows);
-
-/* ---- bulk insert (f2_bulk_ins.c) ---- */
 
 /* The rows of a rewrite as one staged batch, each with the inserter it keeps (FrozenTransactionId: a row every snapshot sees); add returns the address and the routing key of the row */
 typedef struct SiftTblF2Bulk
@@ -208,13 +185,7 @@ typedef struct SiftTblF2Bulk
 	uint64		nrows;
 } SiftTblF2Bulk;
 
-/* ---- granules and parts (col/f2/gbuf/gbuf.h, f2_scan.c) ---- */
-
 typedef struct SiftTblVis SiftTblVis;
-
-/* The cursor of a scan, for ANALYZE: the granules a block of the sample stands for (false when it has none), then the next visible row of them, with the rows they hold that are dead added to *deadrows */
-
-/* ---- visibility (f2_mvcc.c) ---- */
 
 struct SiftTblVis
 {
@@ -229,35 +200,13 @@ struct SiftTblVis
 
 extern void sift_tbl_f2_vis_begin(SiftTblVis *v, Relation rel, Snapshot snap);
 
-/* The rows of the granule the snapshot sees, as a bitmap of the granule's rows in sel; returns how many. pdel: the pending deletes of the partition the snapshot sees (or NULL) */
-extern uint16 sift_tbl_f2_vis_granule(SiftTblVis *v, SiftF2GranuleBuf *gb, const SiftPendDelIndex *pdel, uint64 *sel);
-
-extern bool sift_tbl_f2_vis_row(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPendDelIndex *pdel);
-
 /* The pending deletes of the partition the snapshot sees, as an index (NULL: none) */
 extern SiftPendDelIndex *sift_tbl_f2_pending_index_head(Relation rel, uint64 part_id, BlockNumber pd_head, Snapshot snap);
-
-/* SERIALIZABLE */
-extern void sift_tbl_f2_predicate_scan(Relation rel, Snapshot snap);
-
-/* The column delta (xmin, cid) is there for the snapshot of the visibility (f2_col_delta.h); the same rule as for the insert of a row, a snapshot of any kind */
-extern bool sift_tbl_f2_delta_visible(SiftTblVis *v, TransactionId xmin, CommandId cid);
 
 /* The rows of the virtual block whose offsets are set in offmask that the snapshot does not see are cleared from it (a BM25 index asks before it scores a row) */
 
 extern int sift_tbl_f2_fetch_filter_page(IndexFetchTableData *fetch, Snapshot snap, BlockNumber vblock, uint64 *offmask);
 extern uint64 sift_tbl_f2_nvblocks(Relation rel);
-
-/* ---- locks (f2_lock.c) ---- */
-
-extern void sift_tbl_f2_locks_init(void);
-/* *waited: the row was waited for or locked at a coarser level than its own entry, so what was read of it before the call may be old */
-extern TM_Result sift_tbl_f2_lock_for_modify(Relation rel, uint64 tid, LockTupleMode mode, bool wait, Snapshot snap, CommandId cid, TM_FailureData *tmfd, const SiftF2Loc *initial, bool *waited, SiftF2Loc *locked);
-extern void sift_tbl_f2_record_update(Relation rel, uint64 old_tid, uint64 new_tid, TransactionId xid, CommandId cid);
-/* The deleter of a row on disk and whether it was found: the xmax that VACUUM and the index deletion compare with the horizon */
-extern void sift_tbl_f2_record_delete(Relation rel, uint64 tid, CommandId cid, bool changing_part);
-
-/* ---- the callbacks of the table access method ---- */
 
 extern const TableAmRoutine sift_tbl_v2_methods;
 extern const SiftTableFormatOps sift_tbl_v2_ops;
@@ -277,11 +226,7 @@ extern void sift_tbl_f2_index_validate_scan(Relation table_rel, Relation index_r
 extern TableScanDesc sift_tbl_f2_scan_begin(Relation rel, Snapshot snapshot, int nkeys, struct ScanKeyData *key, ParallelTableScanDesc pscan, uint32 flags);
 extern void sift_tbl_f2_scan_end(TableScanDesc scan);
 extern void sift_tbl_f2_scan_rescan(TableScanDesc scan, struct ScanKeyData *key, bool set_params, bool allow_strat, bool allow_sync, bool allow_pagemode);
-extern SiftF2Loc sift_tbl_f2_scan_location(TableScanDesc scan);
 extern bool sift_tbl_f2_scan_getnextslot(TableScanDesc scan, ScanDirection direction, TupleTableSlot *slot);
-/* The rows a scan that has not read a row yet returns are judged by snapshot too: sift_tbl_f2_scan_row_alive says whether it sees the row the last getnextslot returned */
-extern void sift_tbl_f2_scan_judge_alive(TableScanDesc scan, Snapshot snapshot);
-extern bool sift_tbl_f2_scan_row_alive(TableScanDesc scan);
 extern void sift_tbl_f2_scan_set_tidrange(TableScanDesc scan, ItemPointer mintid, ItemPointer maxtid);
 extern bool sift_tbl_f2_scan_getnextslot_tidrange(TableScanDesc scan, ScanDirection direction, TupleTableSlot *slot);
 extern Size sift_tbl_f2_parallelscan_estimate(Relation rel);
@@ -292,7 +237,6 @@ extern void sift_tbl_f2_index_fetch_reset(struct IndexFetchTableData *data);
 extern void sift_tbl_f2_index_fetch_end(struct IndexFetchTableData *data);
 extern bool sift_tbl_f2_index_fetch_tuple(struct IndexFetchTableData *scan, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot, bool *call_again, bool *all_dead);
 extern uint64 sift_tbl_f2_fetch_order(struct IndexFetchTableData *scan, const ItemPointerData *tid);
-extern bool sift_tbl_f2_store_locked_row(Relation rel, SiftF2Store *store, SiftF2Loc *loc, TupleTableSlot *slot);
 
 extern bool sift_tbl_f2_fetch_row_scoped(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot);
 extern bool sift_tbl_f2_tuple_tid_valid(TableScanDesc scan, ItemPointer tid);
@@ -305,10 +249,6 @@ extern bool sift_tbl_f2_scan_bitmap_next_tuple(TableScanDesc scan, TupleTableSlo
 extern bool sift_tbl_f2_scan_sample_next_block(TableScanDesc scan, struct SampleScanState *scanstate);
 extern bool sift_tbl_f2_scan_sample_next_tuple(TableScanDesc scan, struct SampleScanState *scanstate, TupleTableSlot *slot);
 
-/* The scan read a part of a partition that has column deltas */
-extern bool sift_tbl_f2_scan_saw_col_delta(TableScanDesc scan);
-/* A row the (sub)transaction of by staged at tid is made findable by the checks of the unique indexes and exclusion constraints of other transactions (token: of a speculative insert) */
-extern void sift_tbl_f2_publish_staged(Relation rel, SiftF2Store *store, uint64 tid, SiftStageBy by, uint32 token);
 extern void sift_tbl_f2_tuple_insert(Relation rel, TupleTableSlot *slot, CommandId cid, SiftTamOptions options, struct BulkInsertStateData *bistate);
 extern void sift_tbl_f2_tuple_insert_speculative(Relation rel, TupleTableSlot *slot, CommandId cid, SiftTamOptions options, struct BulkInsertStateData *bistate, uint32 specToken);
 extern void sift_tbl_f2_tuple_complete_speculative(Relation rel, TupleTableSlot *slot, uint32 specToken, bool succeeded);
@@ -327,12 +267,8 @@ extern void sift_tbl_f2_fold_col_deltas(Relation rel, const char *operation);
 extern bool sift_tbl_f2_scan_analyze_next_block(TableScanDesc scan, ReadStream *stream);
 extern bool sift_tbl_f2_scan_analyze_next_tuple(TableScanDesc scan, SIFT_TAM_ANALYZE_XMIN double *liverows, double *deadrows, TupleTableSlot *slot);
 
-extern void sift_tbl_f2_vacuum_dead_tids(void *vac_ctx, const uint64 *tids, uint32 ntids);
-
 /* The versions of OldTable (any format) that a snapshot may still read, written into the empty NewTable under an exclusive lock (sift.upgrade_table); returns their number */
 extern double sift_tbl_f2_rewrite_rows(Relation OldTable, Relation NewTable, TransactionId OldestXmin);
-
-/* ---- sift.upgrade_table (f2_upgrade.c) ---- */
 
 extern Datum sift_upgrade_table(PG_FUNCTION_ARGS);
 

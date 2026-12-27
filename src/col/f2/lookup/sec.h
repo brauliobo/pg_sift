@@ -91,7 +91,6 @@ typedef struct SiftDerivedListPart
 	bool		deps_loaded;
 } SiftDerivedListPart;
 
-extern SiftDerivedListPart *sift_derived_list_open(Relation rel, const SiftPart *part);
 extern SiftDerivedListPart *sift_derived_list_open_query(Relation rel, const SiftPart *part);
 extern SiftDerivedListPart *sift_derived_list_open_plan(Relation rel, const SiftPart *part);
 extern void sift_derived_list_load_deps(SiftDerivedListPart *dlp);
@@ -106,9 +105,7 @@ sift_derived_list_link_flags(const void *section)
 
 struct SiftDerivedListCache;
 extern bool sift_derived_list_refs_match(const SiftDerivedListPart *dlp, uint32 g, struct SiftDerivedListCache *cache, bool *route_changed);
-extern bool sift_derived_list_granule_dependent(const SiftDerivedListPart *dlp, uint32 g);
 extern bool sift_derived_list_mvcc_bypass(const SiftDerivedListPart *dlp, Snapshot snap);
-struct SiftColSchema;
 
 extern bool sift_derived_list_mvcc_ok(const SiftDerivedListPart *dlp, Snapshot snap);
 extern void sift_derived_list_unlock(const SiftDerivedListPart *dlp);

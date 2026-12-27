@@ -35,21 +35,6 @@ typedef struct SiftCSet
 } SiftCSet;
 
 /*
- * The option key_columns: 'off' or empty (none), 'auto' (the build chooses: none until it has), 'auto: a, b' (what it chose, which a rebuild keeps)
- * or 'a, b' (named by the user). Resolved against a schema and the names of its leaves (the attribute name or the shredder path) into
- * spec->set (the leaves that keep their keys), spec->pres (those of them that can keep a key list or a bitmap: top-level int2, int4 and date columns,
- * whose keys are the 32-bit values count(DISTINCT) adds) and spec->keyauto. NULL, or why it is not valid; s NULL: the syntax only.
- */
-extern const char *sift_cset_keys_parse(const char *opt, const SiftColSchema *s, const char *const *names, SiftCPaggSpec *spec);
-extern const char *sift_cset_keys_syntax(const char *opt);
-
-/*
- * The distinct non-NULL, non-overflow keys of a leaf's chunk, ascending, in out (room for c->n); returns how many. The same rule builds a unit's
- * summary and verifies it.
- */
-extern uint32 sift_cset_keys(const SiftCPaggCol *c, int64 *out);
-
-/*
  * Appends the summary of the nd keys (ascending, distinct) to out and returns true, or appends nothing and returns false when it would tell
  * no more than the zone: fewer than two keys, or every integer between the smallest and the largest.
  */

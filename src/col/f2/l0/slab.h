@@ -77,13 +77,6 @@ typedef enum SiftL0Append
 	SIFT_L0_MOVED
 } SiftL0Append;
 
-extern void sift_l0_bounds_set_keys(SiftL0Bounds *b, uint32 key_sig, const uint8 *lo, const uint8 *hi);
-extern SiftL0Bounds sift_l0_bounds_from_cells(const SiftPartSpec *spec, const uint8 *key, const SiftCell *cells);
-extern SiftL0Bounds sift_l0_bounds_empty_known(const SiftPartSpec *spec);
-
-/* Batch i of a slab page (data: its payload, used bytes of it), at byte off of the payload: a batch that is not whole in the page is damage */
-extern const SiftL0BatchHeader *sift_l0_page_batch_at(Relation rel, BlockNumber blk, int i, const char *data, uint32 used, uint32 off);
-
 /* The rows of the chain at head, from the headers of its pages: one page read for each page of the chain, no batch decoded */
 extern uint64 sift_l0_slab_rows(Relation rel, uint64 part_id, BlockNumber head);
 
@@ -97,6 +90,5 @@ extern bool sift_l0_slab_read_cols(Relation rel, uint64 part_id, BlockNumber hea
 /* Sorts the slab of the partition into an L0 part and commits it, the chain released; false when the partition has no slab (or, for _at, when its anchor is no longer expect_head) */
 extern bool sift_l0_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec);
 extern bool sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber expect_head);
-extern void sift_l0_slab_eff_limits(uint32 *max_pages, uint32 *flush_rows);
 
 #endif							/* SIFT_L0_SLAB_H */

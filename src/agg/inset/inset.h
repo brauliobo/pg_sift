@@ -8,8 +8,6 @@
 
 #include "agg/vec.h"
 
-#define SIFT_AGG_INSET_PLAIN	16		/* the values searched as they are: a set of more has an index */
-
 typedef struct SiftAggInSet
 {
 	int			slot;			/* the column of the input */
@@ -24,8 +22,6 @@ typedef struct SiftAggInSet
 	uint32		table_mask;
 	bool		has_empty;		/* the value that marks a free slot is in the set */
 } SiftAggInSet;
-
-#define SIFT_AGG_INSET_EMPTY	PG_INT64_MIN
 
 /* the index of a set of vals[0 .. n) (ascending, distinct) in the memory context keep; a set whose table would not fit work_mem has none, and its values are searched */
 extern void sift_agg_inset_index(MemoryContext keep, SiftAggInSet *s);

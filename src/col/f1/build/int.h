@@ -101,50 +101,6 @@ typedef struct BtCosts
 	bool		measured;
 } BtCosts;
 
-typedef struct BtPlan
-{
-	Oid			btree;
-	char	   *name;
-	BtCosts		cost;
-	double		heap_blocks,	/* the blocks of the heap */
-				seq_blocks,		/* the blocks it reads in order: the stretches of the heap and the btree's own pages */
-				degree,			/* the participants' share of the time of one */
-				reads,
-				random_reads,
-				btree_us,
-				spool_us,
-				spool_mb,
-				break_even_us,	/* the cost of a random read at which both paths take as long */
-				room_mb;		/* what the temporary files may take (-1: any size) */
-	bool		no_room;		/* the key ranges' files do not fit it: the build would be refused */
-	uint64		entries;
-	int			nbound;
-	BtBound    *bound;
-} BtPlan;
-
-/* The rows of the btree to scan: [lo, hi) of the first column, or its NULLs; the units it numbers are unit_base up to unit_limit (0: no limit) */
-typedef struct BtRange
-{
-	bool		has_lo,
-				has_hi,
-				nulls;
-	Datum		lo,
-				hi;
-	uint32		unit_base,
-				unit_limit;
-} BtRange;
-
-/* What the walks of the btrees were costed at, once one was walkable: the disk's read costs and the bytes a row takes in the key ranges' files */
-typedef struct BtPricing
-{
-	bool		costed,
-				files_priced;
-	BtCosts		cost;
-	double		row_bytes,
-				old_us,			/* in: what the build from the index a REINDEX replaces costs (DBL_MAX: none), and the heap read at its least, whose files are priced only if neither wins */
-				heap_floor_us;
-} BtPricing;
-
 /*
  * The CPU of a row in each path of a build, in microseconds: the instructions of a row of 13 columns and four path sets (300,000 rows, 3 alternating rounds, perf stat -e
  * instructions:u: 98.9 k, 56.7 k and 27.3 k) over the 11.7 G instructions a second of the lab host (docs/SIZING.md). The heap read with the key ranges' files, the heap read

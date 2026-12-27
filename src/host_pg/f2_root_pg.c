@@ -38,7 +38,6 @@
 #include "core/catname.h"
 #include "core/extlock.h"
 #include "core/f2/gate.h"
-#include "core/f2/inspect.h"
 #include "core/inspect.h"
 #include "core/quarantine/quarantine.h"
 #include "core/restrict.h"

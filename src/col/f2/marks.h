@@ -17,10 +17,6 @@
 #include "col/f2/lazy.h"
 #include "col/f2/prefetch/prefetch.h"
 
-/* The spec of the marks from the cells and the chunk hints of the key columns (flags: SIFT_KEY_*, NULL: ascending); the same for the writer and the scan */
-extern bool sift_f2_key_spec(const SiftCellKind *kinds, const uint8 *hints, const uint8 *flags, int n, SiftKeySpec *spec);
-/* The spec of the marks of the rows a part spec sorts (the order a part's SEC_SCHEMA records, or the one the relation asks for now) */
-extern bool sift_f2_part_key_spec(const SiftPartSpec *ps, SiftKeySpec *spec);
 extern bool sift_f2_rel_key_spec(const SiftF2Rel *f, SiftKeySpec *spec);
 
 /* The relation as the shared functions of the index scan read it: leaves, kinds, the key and the time columns, all of the store's */
@@ -56,8 +52,6 @@ extern void *sift_f2_col_stats_finish(SiftColStatsBuilder *b, int nc, SiftDictEn
  */
 extern void sift_f2_seed_filter(Relation rel, const SiftPart *part, const SiftPartDesc *d, const SiftColPred *preds, int npreds, SiftAdaptiveFilter *af);
 
-/* The read ahead of the pages of the granules [spans) of a part (col/f2/prefetch/prefetch.h): the pages asked of the storage */
-extern uint64 sift_f2_prefetch_spans(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const uint32 spans[][2], int nspans);
 /* Column-projected read ahead: prefetches only the pages of wanted chunks (want[c] for column c, plus _tid when want_tids; want == NULL delegates to sift_f2_prefetch_spans). */
 extern uint64 sift_f2_prefetch_cols(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const uint32 spans[][2], int nspans, const bool *want, bool want_tids);
 extern SiftKeyVal sift_f2_marks_cell_val(const SiftColIn *c, int row);

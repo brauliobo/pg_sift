@@ -28,9 +28,4 @@ typedef struct StarRead
 	TypeCacheEntry *range_tc;
 } StarRead;
 
-extern void sift_star_shape_of(const SiftAggExt *x, int d, uint64 budget, SiftStarShape *sh);
-extern void sift_star_read_of(const SiftAggExt *x, int d, uint64 budget, StarRead *rd);
-extern bool sift_star_take_row(const SiftAggExt *x, int d, const StarRead *rd, TupleTableSlot *slot, bool preserve_nulls, SiftStarRow *row);
-extern void sift_star_put_cell(const StarCell *c, Datum v, bool isnull, bool is_key, bool date_to_ts, int64 *i, const char **p, uint32 *len, bool *null);
-
 #endif							/* SIFT_AGG_STAR_ROW_H */

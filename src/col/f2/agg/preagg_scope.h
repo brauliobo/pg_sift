@@ -29,11 +29,6 @@ typedef struct SiftPreaggScopeBind
 	const SiftScopeWeights *weights;
 } SiftPreaggScopeBind;
 
-extern bool sift_agg_preagg_scope_bind(const SiftScopeWeights *weights,
-									   const SiftF2GranOffer *o,
-									   const SiftPreaggCubeDesc *cd,
-									   int raw_leaf,
-									   SiftPreaggScopeBind *out);
 extern uint32 sift_agg_preagg_scope_cell_mult(const SiftPreaggScopeBind *sb,
 											  const SiftPreaggCubeDesc *cd,
 											  const SiftKeyDict *dicts,

@@ -197,12 +197,6 @@ typedef struct SiftMemberPostBlock
 	uint16		flags;
 } SiftMemberPostBlock;
 
-typedef struct SiftScopeBaseBinsHdr
-{
-	uint32		bin_meas;
-	uint32		pad;
-} SiftScopeBaseBinsHdr;
-
 #define SIFT_DAYBLOCK_LZ4		(UINT8_C(1) << 0)
 #define SIFT_DAYBLOCK_SPARSE	(UINT8_C(1) << 1)	/* single-month block with compact singleton/mixed day encoding */
 #define SIFT_DAYBLOCK_KEY_PACK	(UINT8_C(1) << 2)	/* multi-month key-packed block: month_id=first_mo, day_mask=last_mo-first_mo */
@@ -499,7 +493,6 @@ typedef struct SiftScopeL2ExtraTopK
 	uint16		extra_count[3];	/* the entries of ring 1..3 that are set */
 	uint16		extra_flags;	/* SIFT_L2X_* */
 } SiftScopeL2ExtraTopK;
-
 
 #define SIFT_ENT_ROUTE_MAGIC		0x45525436U
 #define SIFT_ENT_ROUTE_VER			1

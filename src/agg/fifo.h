@@ -24,6 +24,5 @@ extern void sift_agg_fifo_put(SiftAggFifo *f, TupleDesc desc, const Datum *value
 extern TupleTableSlot *sift_agg_fifo_get(SiftAggFifo *f, TupleTableSlot *slot);
 /* Drops the tuples that are not taken */
 extern void sift_agg_fifo_clear(SiftAggFifo *f);
-extern void sift_agg_fifo_close(SiftAggFifo *f);
 
 #endif							/* SIFT_AGG_FIFO_H */

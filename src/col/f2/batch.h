@@ -23,18 +23,6 @@ typedef enum SiftBatchRoute
 	SIFT_BATCH_STAGED_TRIGGERS
 } SiftBatchRoute;
 
-/* published and row_triggers are looked at once for the call, never for a row */
-extern SiftBatchRoute sift_batch_route(int nslots, bool published, bool row_triggers);
-
-/* Rows of the buffer of a partition that a budget of bytes holds at row_bytes each: a multiple of a granule, two to eight granules, and under a granule (down to SIFT_BATCH_RESET_ROWS) when the budget holds fewer */
-extern uint32 sift_batch_flush_rows(uint64 budget_bytes, uint64 row_bytes);
-
-/* The bytes a row of columns of the kinds takes in a buffer: a fixed width for each, string_bytes for each string column; the bookkeeping of a row included */
-extern uint64 sift_batch_row_bytes(int ncols, int nstr, uint32 string_bytes);
-
-/* The virtual blocks that hold nrows rows, rounded up to a multiple of the reservation unit */
-extern uint64 sift_batch_vblocks(uint64 nrows, uint64 unit);
-
 /* Strings copied into 256 KiB chunks: one allocation per chunk, not per string; a string over a quarter of a chunk gets a chunk of its own */
 typedef struct SiftStrChunk SiftStrChunk;
 
@@ -47,8 +35,6 @@ typedef struct SiftStrArena
 	uint64		nchunks;
 	uint64		bytes;
 } SiftStrArena;
-
-extern void sift_str_arena_init(SiftStrArena *a, MemoryContext cx);
 
 /* len + 1 bytes copied from s and a terminating zero */
 extern char *sift_str_arena_copy(SiftStrArena *a, const char *s, uint32 len);

@@ -23,8 +23,6 @@
 #include "core/xid_cache.h"
 #include "col/f2/gbuf/gbuf.h"
 
-/* ---- policy: constants, no setting ---- */
-
 #define SIFT_COL_DELTA_MIN_LIVE_ATTRS	2		/* a table of one column writes a row about as small as a patch */
 #define SIFT_COL_DELTA_MAX_RATIO_NUM	3		/* widened admission: changed columns : live columns up to 3 : 4 */
 #define SIFT_COL_DELTA_MAX_RATIO_DEN	4
@@ -49,8 +47,6 @@ extern PGDLLIMPORT bool sift_test_col_delta;
 #else
 #define SIFT_COL_DELTA_ENABLED()		true
 #endif
-
-/* ---- the page ---- */
 
 #define SIFT_COL_DELTA_MAGIC			0x43444C54U		/* "CDLT" */
 #define SIFT_COL_DELTA_VERSION			1
@@ -109,8 +105,6 @@ sift_cd_tid_bit(uint64 tid)
 {
 	return sift_tid_block_bit(tid);
 }
-
-/* ---- the record ---- */
 
 #define SIFT_CDENT_FLAG_SUBXID			(UINT8_C(1) << 0)	/* xmin is the xid of a subtransaction (a flush before the commit) */
 #define SIFT_CDENT_FLAG_NOOP			(UINT8_C(1) << 1)	/* no column: an UPDATE that changed nothing still orders itself against the other writers of the row */
@@ -203,7 +197,6 @@ sift_col_delta_hdr_tid(const SiftColDeltaEntryHdr *h)
 {
 	return ((uint64) h->tid_blk << 16) | h->tid_off;
 }
-
 /* The bytes of a record's columns (headers and values, no padding) and the whole record (padded to 8) */
 extern uint32 sift_col_delta_payload_bytes(const SiftColDeltaCol *cols, int ncols);
 
@@ -215,8 +208,6 @@ extern const uint8 *sift_col_delta_decode_col(const uint8 *p, const uint8 *end, 
 
 /* NULL when the avail bytes at rec start a whole record of the format, else why they do not */
 extern const char *sift_col_delta_rec_check(const uint8 *rec, uint32 avail);
-
-/* ---- a batch of records for one partition, and the pages ---- */
 
 typedef struct SiftColDeltaBatch
 {
@@ -291,8 +282,6 @@ sift_col_delta_record_cut(const char *page, const uint8 *rec_end)
 	return pgen == 0 ? 0 : ((pgen << 16) | (uint64) pos);
 }
 
-/* ---- the chain in memory ---- */
-
 typedef struct SiftColDeltaPageReader
 {
 	/* Copies block blk, a page of the chain checked as such, to dst (BLCKSZ bytes); NULL why on success */
@@ -347,8 +336,6 @@ typedef struct SiftColDeltaOps
 	bool		(*in_progress) (void *ctx, TransactionId xid);
 	bool		(*is_aborted) (void *ctx, TransactionId xid);
 } SiftColDeltaOps;
-
-/* ---- the overlay of a part: what one snapshot sees of the chain ---- */
 
 typedef struct SiftColDeltaGranMap
 {
@@ -482,14 +469,6 @@ sift_col_delta_patch_next(SiftColDeltaPatchIter *it)
 
 extern const SiftColDeltaPatch *sift_col_delta_find_row(const SiftColDeltaGranMap *gm, int16 attnum, uint16 row);
 
-/* A patch of a numeric column taken as a scaled integer of scale (a part written before ALTER TABLE .. TYPE widened the column) made the numeric the column keeps now; others are left */
-extern void sift_col_delta_patch_widen(SiftColDeltaPatch *p, uint8 scale);
-
-/* The patches of the granule buffer over the numerics the scan widened from its scaled integers of scale (the rows of the arrays, allocated in the current context) */
-extern void sift_col_delta_patch_widened(const SiftF2GranuleBuf *gb, int16 attnum, uint8 scale, bool *isnull, const char **s, uint32 *slen);
-
-/* ---- what a modify meets: the latest patch of a row ---- */
-
 typedef struct SiftColDeltaLast
 {
 	bool		found;
@@ -506,11 +485,6 @@ typedef struct SiftColDeltaWriters
 
 /* EvalPlanQual: the transaction acknowledged the latest patch it fetched for a row, so that the retry of the update does not meet the same patch again */
 extern bool sift_epq_ack_matches(const RelFileLocator *loc, uint64 tid, CommandId cid, const SiftColDeltaLast *last);
-extern void sift_epq_ack_drop(const RelFileLocator *loc, uint64 tid, CommandId cid);
-extern void sift_epq_ack_drop_unscoped(const RelFileLocator *loc, uint64 tid, CommandId cid);
-extern void sift_epq_ack_on_mvcc_fetch(Relation rel, Snapshot snap, uint64 tid);
-extern uint64 sift_epq_ack_scope_id(void);
-extern void sift_epq_ack_record(const RelFileLocator *loc, uint64 tid, CommandId cid, const SiftColDeltaLast *seen);
 extern void sift_epq_init(void);
 
 typedef struct SiftColDeltaVerdict
@@ -520,8 +494,6 @@ typedef struct SiftColDeltaVerdict
 	CommandId	cmax;
 	bool		acked;
 } SiftColDeltaVerdict;
-
-/* ---- the stage of a transaction ---- */
 
 /* A record the transaction made and has not written: staged, so that a rollback leaves nothing on disk */
 typedef struct SiftStageColDelta
@@ -565,8 +537,6 @@ extern uint32 sift_col_delta_merge_records(uint8 *dst, uint32 cap, const uint8 *
 /* Before the commit: the records of one row of the transaction become one; the count of the records folded away */
 struct SiftColDeltaStage;
 
-/* ---- admission ---- */
-
 typedef enum SiftColDeltaReason
 {
 	SIFT_CD_OK = 0,
@@ -580,8 +550,6 @@ typedef enum SiftColDeltaReason
 	SIFT_CD_PAYLOAD_TOO_LARGE,
 	SIFT_CD_CHAIN_FULL
 } SiftColDeltaReason;
-
-/* ---- the fold into a compaction (f2_col_delta_compact.c) ---- */
 
 /* What a compaction asks of the transaction of a record: its status as of the horizon, and the full id of its writer */
 typedef struct SiftColDeltaHorizon
@@ -605,12 +573,6 @@ typedef enum SiftColDeltaClass
  */
 typedef struct SiftColDeltaPass SiftColDeltaPass;
 
-extern SiftColDeltaPass *sift_col_delta_pass_begin(const uint64 *gens, int ngens, const uint64 *live, int nlive, const SiftColDeltaHorizon *hz, uint32 fold_limit);
-
-/* The class of the record at rec, the seq-th of the chain; settled: its writer committed before the horizon, fxid: the writer's full id (set unless the record is of a part that is gone) */
-extern SiftColDeltaClass sift_col_delta_pass_class(SiftColDeltaPass *pass, const uint8 *rec, uint32 seq, bool *settled, FullTransactionId *fxid);
-extern void sift_col_delta_pass_end(SiftColDeltaPass *pass);
-
 /* What a plan holds of the records of a chain: a nibble for each, by its place in it (whether it stays, whether its address changes, whether its writer committed before the horizon) */
 typedef struct SiftColDeltaCompactPlan
 {
@@ -633,32 +595,15 @@ typedef struct SiftColDeltaPageSource
 	uint32		skip;			/* the first records of page 0 that are not of the source (an earlier plan took them) */
 } SiftColDeltaPageSource;
 
-/* Classifies the records of the chain the source gives: the fate of each is held as bits, never the record. A record every attribute of which a later one of its row writes again is dropped (of the rows
- * a bounded table remembers: a row it forgot keeps its records) */
-extern void sift_col_delta_compact_stream(const SiftColDeltaPageSource *src, const uint64 *gens, int ngens, const uint64 *live, int nlive, const SiftColDeltaHorizon *hz, uint32 fold_limit,
-										  SiftColDeltaCompactPlan *plan);
-
-/* Settle the writers of the records that stay in an index's chain. */
-extern void sift_col_delta_freeze_plan(const SiftColDeltaPageSource *src, const uint64 *live, int nlive, const SiftColDeltaHorizon *hz, SiftColDeltaCompactPlan *plan);
-
-extern void sift_col_delta_compact_plan_free(SiftColDeltaCompactPlan *plan);
-
 /* The patches a compaction folds, by part (gen: its place in the parts rewritten, ascending) and granule, loaded a bounded granule window at a time */
 typedef struct SiftColDeltaFoldIdx SiftColDeltaFoldIdx;
 typedef const char *(*SiftColDeltaFoldPageFn) (void *ctx, int i, uint32 *first_seq, uint32 *nrecords);
-extern SiftColDeltaFoldIdx *sift_col_delta_fold_idx_new(const uint64 *gens, int ngens, int npages);
-extern bool sift_col_delta_fold_idx_has_part(const SiftColDeltaFoldIdx *x, int gen);
 /* The value of a patch as a cell digest takes it: 0 for a NULL, the bits of an int64 or a float8, a hash of the bytes of a string */
 extern int64 sift_col_delta_patch_bits(const SiftColDeltaPatch *p);
 /* The digest of the cells the records of the part that fold leave, addresses aside (sift_col_delta_cell_digest) */
 extern uint64 sift_col_delta_fold_idx_part_digest(SiftColDeltaFoldIdx *x, int gen, SiftColDeltaFoldPageFn page_fn, void *page_ctx, int npages, uint32 nrecords);
-extern void sift_col_delta_fold_idx_reset(SiftColDeltaFoldIdx *x);
-extern const SiftColDeltaGranMap *sift_col_delta_fold_idx_gran(SiftColDeltaFoldIdx *x, int gen, uint32 granule_id, SiftColDeltaFoldPageFn page_fn, void *page_ctx, int npages, uint32 nrecords, bool tid_remap_only);
 struct SiftGranuleColDigest;
 extern bool sift_col_delta_fold_idx_gran_state(SiftColDeltaFoldIdx *x, int gen, uint32 granule_id, SiftColDeltaFoldPageFn page_fn, void *page_ctx, int npages, uint32 nrecords, uint64 *delta_cut, uint64 *hash_lo, uint64 *hash_hi, struct SiftGranuleColDigest **cols_out, uint32 *ncols_out);
-
-/* One fold written over the row of a granule's buffer (leaf: the column of the attribute there); true when it replaced a wide value, whose reference is left in old_ref */
-extern bool sift_col_delta_fold_apply(SiftRowBuf *rb, int leaf, const SiftColDeltaPatch *p, const char **old_ref, uint32 *old_ref_len);
 
 /* Where a row of a part that was rewritten is now */
 typedef struct SiftColDeltaRemap
@@ -667,18 +612,7 @@ typedef struct SiftColDeltaRemap
 	bool		(*locate) (void *ctx, uint64 tid, uint64 *part_gen, uint32 *granule_id, uint16 *row_ordinal);	/* false: the row is gone */
 } SiftColDeltaRemap;
 
-/* A page of records the carry made: the taker writes it and frees it */
-typedef void (*SiftColDeltaEmit) (void *ctx, SiftColDeltaBatch *page);
-
-/* The records that stay, read again from the source, as pages of records in the order of the chain, those of the rewritten parts remapped (a row that is gone takes its records with it); remap
- * may be NULL when the plan moves none */
-extern void sift_col_delta_compact_carry(const SiftColDeltaCompactPlan *plan, const SiftColDeltaPageSource *src, FullTransactionId next, const SiftColDeltaRemap *remap, SiftColDeltaEmit emit, void *ctx);
-
 /* The same in steps: the records that stay of each plan fed, in the order fed, go on the pages of one carry (a later plan's records that name a row an earlier one moved follow it) */
 typedef struct SiftColDeltaCarry SiftColDeltaCarry;
-extern SiftColDeltaCarry *sift_col_delta_carry_begin(SiftColDeltaEmit emit, void *ctx);
-extern void sift_col_delta_carry_feed(SiftColDeltaCarry *c, const SiftColDeltaCompactPlan *plan, const SiftColDeltaPageSource *src, FullTransactionId next, const SiftColDeltaRemap *remap);
-extern void sift_col_delta_carry_end(SiftColDeltaCarry *c);
-extern void sift_col_delta_carry_free(SiftColDeltaCarry *c);
 
 #endif

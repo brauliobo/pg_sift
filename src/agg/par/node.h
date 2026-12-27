@@ -65,14 +65,7 @@ typedef struct SiftAggParSummary
 /* star: the lookup tables of the joins of the scan (NULL: none), which the leader reads once and the workers map from the shared block */
 extern SiftAggParNode *sift_agg_par_node_begin(const SiftAggSpec *spec, TupleDesc desc, const SiftAggScanSrc *sources, int nsources, struct SiftAggStarRun *star, Snapshot snap, MemoryContext mcx,
 											 MemoryContext tuple_cx);
-/* false: there is no shared block (a Gather with no workers makes none), or the leader runs the scan alone (SiftAggParDsmHdr.alone): the node runs as a serial one */
-extern bool sift_agg_par_node_attached(const SiftAggParNode *pn);
-extern void sift_agg_par_node_set_alone(SiftAggParNode *pn, bool alone);
 extern Size sift_agg_par_node_estimate(SiftAggParNode *pn, ParallelContext *pcxt);
-extern void sift_agg_par_node_initialize(SiftAggParNode *pn, ParallelContext *pcxt, void *chunk);
-extern void sift_agg_par_node_reinitialize(SiftAggParNode *pn, ParallelContext *pcxt, void *chunk);
-extern void sift_agg_par_node_worker(SiftAggParNode *pn, void *chunk);
-extern void sift_agg_par_node_shutdown(SiftAggParNode *pn);
 extern bool sift_agg_par_node_next(SiftAggParNode *pn, Datum *values, bool *isnull);
 extern void sift_agg_par_node_rows(SiftAggParNode *pn, struct SiftAggRows *rows, SiftAggScanStats *stats);
 extern void sift_agg_par_node_end(SiftAggParNode *pn);

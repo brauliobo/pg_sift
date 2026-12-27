@@ -111,9 +111,6 @@ extern List *sift_preagg_stored_open_shared(Relation heap, Relation base, const 
 											const List *const *vetos, int nvetos);
 extern void sift_preagg_stored_close_list(List *stored);
 
-extern bool sift_preagg_bind_same_layout(const SiftPreaggBindLayout *layout, const SiftPreaggPart *pp);
-extern void sift_preagg_bind_save_layout(SiftPreaggBindLayout *layout, const SiftPreaggPart *pp);
-
 typedef struct SiftPreaggCovReq
 {
 	const SiftColPred *preds;
@@ -131,9 +128,7 @@ typedef struct SiftPreaggCovReq
 
 extern bool sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, Oid indexoid, const List *fact_quals, int group_leaf);
 extern void sift_preagg_stored_note_open(SiftPreaggStored *stored);
-extern bool sift_preagg_stored_ensure_ledger(SiftPreaggStored *stored);
 extern void sift_preagg_stored_sort(List *stored, Oid preferred, Relation heap, Relation base, const SiftPreaggCovReq *req);
-extern const SiftAggSpec *sift_preagg_stored_residual(const SiftPreaggStored *stored, const SiftAggSpec *spec);
 extern Bitmapset *sift_preagg_stored_implied_preds(const SiftPreaggStored *stored, Relation base,
 												 const SiftColSchema *schema, const SiftColPred *pred, int npred);
 extern void sift_preagg_stored_close(SiftPreaggStored *stored);
@@ -170,8 +165,6 @@ typedef enum SiftPreaggFallbackReason
 } SiftPreaggFallbackReason;
 
 extern const SiftDerivedRecord *sift_preagg_stored_part(SiftPreaggStored *stored, const SiftPartDesc *desc);
-extern uint16 sift_preagg_record_section(const SiftPreaggStored *stored, const SiftDerivedRecord *record,
-										 const SiftF2GranOffer *o);
 extern SiftPreaggPart *sift_preagg_record_open(const SiftPreaggStored *stored, Relation rel, const SiftPart *part,
 											   const SiftDerivedRecord *record, const SiftF2GranOffer *o);
 extern const SiftDerivedRecord *sift_preagg_elem_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o);
@@ -307,8 +300,6 @@ sift_preagg_note_elem_hit(SiftPreaggStored *stored, const SiftF2GranOffer *o, in
 	}
 }
 
-extern bool sift_preagg_cube_has_cal_leaf(const SiftPreaggCubeDesc *cd, int leaf, int64 target_stride, bool date_source);
-
 struct SiftPredSet;
 typedef bool (*SiftPreaggCubeFilterFn) (const SiftPreaggCubeDesc *cd, void *arg);
 
@@ -326,10 +317,5 @@ typedef struct SiftPreaggPlanPredQuery
 	SiftPreaggCubeFilterFn cube_ok;		/* optional calendar check callback */
 	void	   *cube_arg;
 } SiftPreaggPlanPredQuery;
-
-extern bool sift_preagg_cube_covers_preds(const SiftPreaggCubeDesc *cd, const SiftF2GranOffer *o,
-										  const SiftColSchema *schema, const SiftColPred *preds, int npred,
-										  const Bitmapset *implied, struct SiftPredSet *psets,
-										  int *uncovered_out, bool *decided_ok_out);
 
 #endif

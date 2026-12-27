@@ -36,16 +36,11 @@ typedef struct SiftSpoolRef
 extern Size sift_spool_arena_size(Size budget);
 extern void sift_spool_arena_init(SiftSpoolArena *arena, Size budget);
 extern Size sift_spool_arena_used(SiftSpoolArena *arena);
-extern Size sift_spool_arena_free(SiftSpoolArena *arena);
 extern SiftSpool *sift_spool_budget(Size budget);
 extern SiftSpool *sift_spool_pool(SiftSpoolPool *pool);
 extern SiftSpool *sift_spool_shared(SiftSpoolArena *arena, FileSet *fs, const char *name);
-extern Size sift_spool_resident(SiftSpoolRef ref);
-extern void sift_spool_limit_resident(SiftSpool *sp, Size bytes);
 extern SiftSpool *sift_spool_open(SiftSpoolArena *arena, FileSet *fs, const char *name, SiftSpoolRef ref);
-extern SiftSpoolRef sift_spool_export(SiftSpool *sp);
 extern void sift_spool_delete(SiftSpoolArena *arena, FileSet *fs, const char *name, SiftSpoolRef ref);
-extern void sift_spool_seek(SiftSpool *sp, uint64 pos);
 
 /* An empty spool in the current memory context */
 extern SiftSpool *sift_spool_begin(void);

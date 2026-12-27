@@ -28,8 +28,6 @@
 #include "agg/batch.h"
 #include "agg/win/x_var.h"
 
-/* ---- date_bin ---- */
-
 typedef enum SiftDateBinStatus
 {
 	SDB_OK = 0,
@@ -49,7 +47,6 @@ typedef struct SiftDateBin
 	SiftDateBinStatus stride_status;	/* what the stride and the origin raise for any finite source */
 } SiftDateBin;
 
-extern void sift_datebin_init(SiftDateBin *b, const SiftInterval16 *stride, int64 origin);
 extern SiftDateBinStatus sift_datebin_one(const SiftDateBin *b, int64 ts, int64 *out);
 /* The active rows of the batch whose input is not NULL into out[row]; on an error *err_row is the first row that raised it and the rest of the batch is not computed */
 extern SiftDateBinStatus sift_datebin_batch(const SiftDateBin *b, const SiftBatchSel *bs, const SiftVec *in, int64 *out, uint32 *err_row);
@@ -58,8 +55,6 @@ extern const char *sift_datebin_message(SiftDateBinStatus s);
 #define SIFT_DATEBIN_MONTH_DAY_MIN	(-2451000)
 #define SIFT_DATEBIN_MONTH_DAY_MAX	106751000
 
-/* ---- the average of a numeric ---- */
-
 typedef struct SiftNumAvg
 {
 	bool		ok;
@@ -67,12 +62,6 @@ typedef struct SiftNumAvg
 	SiftWinU128 mag;		/* the value is (neg ? -1 : 1) * mag * 10^-scale */
 	int32		scale;
 } SiftNumAvg;
-
-/* sum: the scaled integer of the numeric values (sum_scale digits after the point); count > 0 */
-extern bool sift_numavg_exact(SiftI128 sum, uint64 count, int sum_scale, SiftNumAvg *out);
-/* The decimal text of the value ("-12.3400", "0.50", "7"): what numeric_in reads back */
-
-/* ---- SiftWinx ---- */
 
 typedef enum SiftWinxKind
 {
@@ -145,9 +134,6 @@ typedef struct SiftWinxBatch
 	const uint64 *mask;			/* the rows taken, NULL = all n */
 } SiftWinxBatch;
 
-typedef bool (*SiftWinxNext) (void *src, SiftWinxBatch *out);
-typedef void (*SiftWinxEmit) (void *arg, uint64 tag, const SiftWinxVal *res);
-
 typedef struct SiftWinxStats
 {
 	uint64		rows;
@@ -157,14 +143,5 @@ typedef struct SiftWinxStats
 } SiftWinxStats;
 
 typedef struct SiftWinx SiftWinx;
-
-/* The pending rows of the functions of the spec that max_bytes holds */
-extern uint64 sift_winx_max_pending(const SiftWinxSpec *spec, uint64 max_bytes);
-/* The rows that wait for a LEAD fit the bytes of max_pending rows: the planner leaves the window to PostgreSQL when they do not */
-extern bool sift_winx_lead_fits(const SiftWinxSpec *spec);
-extern SiftWinx *sift_winx_create(MemoryContext cx, const SiftWinxSpec *spec, SiftWinxNext next, void *src, SiftWinxEmit emit, void *emit_arg);
-extern bool sift_winx_step(SiftWinx *w);
-extern const SiftWinxStats *sift_winx_stats(const SiftWinx *w);
-extern void sift_winx_free(SiftWinx *w);
 
 #endif							/* SIFT_AGG_WIN_DATEBIN_H */

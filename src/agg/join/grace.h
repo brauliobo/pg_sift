@@ -56,17 +56,4 @@ typedef struct SiftJoinPair
 /* Optional residual join-qual predicate evaluated on key-matched candidate pairs before recording a match */
 typedef bool (*SiftJoinMatchFn) (void *ctx, const SiftJoinPair *pair);
 
-/* The build side takes half of hash_mem_bytes. est_build_bytes is zero when unknown. */
-extern SiftGraceJoin *sift_gjoin_create(MemoryContext cx, SiftJoinType type, uint64 hash_mem_bytes, uint64 est_build_bytes);
-extern void sift_gjoin_set_filter(SiftGraceJoin *j, SiftJoinMatchFn fn, void *ctx);
-extern void sift_gjoin_build(SiftGraceJoin *j, const void *key, uint32 klen, bool key_null, const void *payload, uint32 plen);
-/* Every build row is in: the probe rows may come */
-extern void sift_gjoin_build_done(SiftGraceJoin *j);
-extern void sift_gjoin_probe(SiftGraceJoin *j, const void *key, uint32 klen, bool key_null, const void *payload, uint32 plen);
-/* Exhaust each probe before giving the next. A pair is valid until the next call. */
-extern bool sift_gjoin_probe_next(SiftGraceJoin *j, SiftJoinPair *pair);
-extern bool sift_gjoin_next(SiftGraceJoin *j, SiftJoinPair *pair);
-extern const SiftGraceStats *sift_gjoin_stats(const SiftGraceJoin *j);
-extern void sift_gjoin_free(SiftGraceJoin *j);
-
 #endif							/* SIFT_AGG_JOIN_GRACE_H */

@@ -61,16 +61,10 @@ sift_f2_rel_has_embedded_preagg(Relation rel)
 /* Clone declarations and schema metadata into cx. The caller owns the leaf layout. */
 extern SiftPartSpec sift_part_spec_clone_options(const SiftPartSpec *src, MemoryContext cx);
 extern const char *sift_f2_scope_key_order(Relation index, const SiftColRel *r);
-/* The types of the member and of the key of a pair a summary is made of */
-extern bool sift_f2s_pair_types(Oid member, Oid key);
 
 /* The leaf of the key of the jsonb attribute attno that jsonb_exists(document, key) is answered from (-1: none keeps it) */
 extern int	sift_f2_key_leaf(const SiftF2Rel *f, int attno, const char *key, int len);
 
-/* What a leaf definition makes of its cells: their kind and the hint of their chunk, and the key it is the leaf of at the top of its jsonb document (NULL path or not a top-level key: false) */
-extern SiftCellKind sift_f2_def_kind(const SiftColDef *d);
-extern uint8 sift_f2_def_hint(const SiftColDef *d);
-extern bool sift_f2_def_map_key(const SiftColDef *d);
 extern bool sift_f2_def_top_key(const SiftColDef *d, const char **key, int *len);
 
 /* Whether the index holds a row: a part, a slab or pending deletes in a partition, or a row its transaction staged */
@@ -89,10 +83,6 @@ extern void sift_f2_write_row(Relation index, SiftF2Rel *f, MemoryContext rowcxt
 /* The key of the row an index entry was made for, from the values of the index columns of its tuple (the key columns only: the row is not shredded); cells: f->ncols zeroed cells the keys' leaves are written to */
 extern void sift_f2_key_of(const SiftColRel *r, const SiftF2Rel *f, SiftCell *cells, const ItemPointerData *tid, const Datum *values, const bool *isnull, uint8 *key);
 
-/* The row trigger of track_changes of an index of format major 2 (track_f2.c): the one AFTER UPDATE OR DELETE trigger of the table; the version of a row a statement ended, at the address of
- * the root of its chain, is a delete of the index at the commit. The triggers of an index follow its option (col/track.c); a NOTICE when the table is held and they are left to ALTER INDEX */
-extern Datum sift_f2_track_trigger(PG_FUNCTION_ARGS);
-extern void sift_f2_track_reconcile(Relation index);
 extern void sift_f2_track_install(Relation heap, Relation index, bool concurrent);
 extern bool sift_f2_track_swap_witness(Relation heap, Relation index, uint32 witness[2]);
 
@@ -143,8 +133,6 @@ extern SiftF2ScanStats sift_f2_scan_stats;
 /* The key set of the predicates on rel; false when no row can satisfy them */
 extern SiftF2KeyRange sift_f2_scan_lead_range(Relation index, const ScanKeyData *keys, int nkeys);
 extern void sift_f2_key_set_union(const SiftF2Rel *f, const SiftScanSpans *ranges, SiftF2KeySet *keys, MemoryContext cx);
-/* Whether a numeric NaN, which a numeric(p <= 18, s) column holds as a NULL above every number, satisfies a predicate of the op whatever its constant */
-extern bool sift_f2_nan_passes(SiftColOp op);
 extern bool sift_f2_key_set(Relation rel, const SiftF2Rel *f, const SiftColPred *preds, int npreds, SiftF2KeySet *ks);
 
 /* The time window of the predicates; false when no row can satisfy them */
@@ -164,17 +152,9 @@ struct SiftF2Store;
 
 /* VACUUM, after its compactions: what pins the high-water mark above the free space under it (a part, a scope summary, a projection part, the pages of a projection directory) is rewritten into that space, so that the cut of the file can take its old place (f2_tail.c) */
 extern void sift_f2_tail_relocate(Relation rel, const struct SiftF2Store *store, FullTransactionId horizon, int64 hot_cut);
-extern bool sift_f2_tail_relocate_ex(Relation rel, const struct SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead, uint64 skip_gen_from, bool *lock_skipped);
-extern bool sift_f2_tail_rehome_settled(Relation rel);
 extern void sift_tail_write_preferred(Relation rel, const SiftExtent *ext, int n, void (*write_fn)(void *arg), void *arg);
-extern bool sift_tail_write_below_cut(Relation rel, uint64 want_blocks, BlockNumber cut, struct SiftUncommittedGuard *guard, void (*write_fn)(void *arg), void *arg);
 
-/* May a part hold a key of one of the ranges (by the exact bounds of its keys) */
-extern bool sift_f2_entry_overlaps(const SiftPartitionEntry *e, const SiftF2KeySet *ks);
-extern int sift_f2_key_partitions(const SiftPartitionEntry *entries, int n, const SiftF2KeyRange *range, int *end);
-extern bool sift_f2_key_range_meets(const SiftPartDesc *d, const SiftF2KeyRange *k);
 struct SiftKeyPlan;
-extern bool sift_f2_key_range_plan(const SiftF2Rel *f, const SiftF2KeyRange *range, struct SiftKeyPlan *plan);
 extern bool sift_f2_part_overlaps(const SiftPartDesc *d, const SiftF2KeySet *ks);
 
 struct SiftKeyPlan;
@@ -195,20 +175,11 @@ sift_f2_spans_release(SiftF2Spans *spans)
 /* The ascending disjoint spans of granules the key marks or lead zones leave. */
 extern int	sift_f2_granule_spans(Relation rel, const SiftPart *part, const SiftF2Rel *f, const SiftF2KeySet *ks, const struct SiftKeyPlan *plan, SiftF2Spans *out, MemoryContext cx);
 
-/* The addresses a snapshot sees deleted by the pending deletes of a partition, ascending (NULL: none) */
-extern uint64 *sift_f2_pending_dead_head(Relation rel, uint64 part_id, BlockNumber pd_head, Snapshot snap, int *n);
 struct SiftPendDelIndex;
 extern struct SiftPendDelIndex *sift_f2_staged_index(const uint64 *staged, int nstaged);
 extern struct SiftPendDelIndex *sift_f2_pending_index_head(Relation index, uint64 part_id, BlockNumber pd_head, Snapshot snap, const struct SiftPendDelIndex *staged_px);
 
-/* The manifest with the slabs of the partitions written out as parts and the delta tails of their deletion vectors folded into the vectors */
-extern bool sift_f2_try_settled_manifest(Relation rel, const SiftPartSpec *spec, uint64 budget, SiftManifestRead *out);
-extern SiftManifestRead sift_f2_settled_manifest(Relation rel, const SiftPartSpec *spec);
-
-/* The SQL functions of the file of the index (f2_maint.c) */
-extern Datum sift_col_v2_sql(SiftColSqlFn fn, FunctionCallInfo fcinfo);
 extern Datum sift_f2_col_clustering(PG_FUNCTION_ARGS);
-extern void sift_f2_check(struct SiftCheck *ck, Oid indexoid, bool heapallindexed);
 extern void sift_f2_check_relation(struct SiftCheck *ck, Relation rel);
 extern void sift_f2_check_heap(Relation index);
 
@@ -230,14 +201,10 @@ extern PGDLLIMPORT int sift_test_check_rechecks;
 #endif
 
 extern IndexBuildResult *sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info);
-extern void sift_f2_ambuildempty(Relation index);
 /* The row of a heap tuple in the stage of the transaction (col/f2/l0/stage.h) */
 extern void sift_f2_stage_row(Relation index, const Datum *values, const bool *isnull, ItemPointer heap_tid, SiftStageBy by);
 extern void sift_f2_href_row_bounds(Relation index, const Datum *values, const bool *isnull, const uint8 *key, SiftL0Bounds *row_b);
 extern void sift_f2_href_tuple_bounds(Relation index, Relation heap, HeapTuple tup, const uint8 *key, SiftL0Bounds *row_b);
-extern bool sift_f2_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid, Relation heap, IndexUniqueCheck checkUnique, bool indexUnchanged, IndexInfo *indexInfo);
-extern IndexBulkDeleteResult *sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDeleteCallback callback, void *callback_state);
-extern IndexBulkDeleteResult *sift_f2_amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats);
 /* The steps of a VACUUM on the index, without the heap's: the slab, the compaction, the summaries, the end of the file; the table held in ShareUpdateExclusiveLock */
 extern void sift_f2_amcostestimate(struct PlannerInfo *root, struct IndexPath *path, double loop_count, Cost *indexStartupCost, Cost *indexTotalCost, Selectivity *indexSelectivity,
 								   double *indexCorrelation, double *indexPages);

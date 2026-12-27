@@ -13,7 +13,6 @@
 #include "agg/pipe.h"
 #include "agg/unnest/unnest.h"
 
-#define SIFT_UN_BATCH		1024
 #define SIFT_UN_ELEMS_MAX	16
 
 typedef struct SiftUnPairs SiftUnPairs;
@@ -32,14 +31,6 @@ typedef struct SiftUnDeriveIns
 	const int  *in[SIFT_AGG_MAX_DERIVE];
 } SiftUnDeriveIns;
 
-/*
- * The gate of the pair of a row whose reads raised (read[c]: the error of column c of the row, NULL: none; read[ncols]: of the function of its lateral relation, which its columns read), which goes through the join only to raise: the error of the first column the keys
- * of a dimension read, when the pair reaches it, of the column the first condition of the join that reads one reads first, when the pair reaches it, else of the first the groups read when they read one
- * (raise_groups). on[k]: derivation k is computed for the pair, as a key or a condition of the join reads it, and it reads no column that raised
- */
-/* on[k] &= derivation k reads no column of the row whose read raised (with the derivations it reads) */
-extern void sift_un_derive_clear(const SiftUnDeriveIns *di, ErrorData *const *read, bool *on);
-extern SiftAggPipeGate sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, const bool *lazy, bool *on, bool *lazy_out);
 /* Where PostgreSQL runs a function of the row whose error its pair holds */
 typedef enum SiftUnFnAt
 {
@@ -47,9 +38,6 @@ typedef enum SiftUnFnAt
 	SIFT_UN_FN_EXISTS,			/* of an EXISTS the join reads: after the keys and ON clauses of the join, before the conditions on the pairs, which are those of the EXISTS */
 	SIFT_UN_FN_GROUPS,			/* of an EXISTS of FILTER clauses alone: when the pair reaches the groups, after the values of the row they read */
 } SiftUnFnAt;
-
-/* The error of the function of a row read from the heap is held for its pair: of an EXISTS, or of a lateral relation beside dimensions that keep no row of their own */
-extern bool sift_un_fn_late(const SiftAggExt *x);
 
 /* Arithmetic over pair slots (SVD_ARITH): the pair slots read, and whether each is a float8 */
 typedef struct SiftUnArith
@@ -117,9 +105,7 @@ extern SiftVec sift_un_month_column(SiftUnEmit *em, int i, const SiftVec *src, i
 
 extern void sift_un_emit_arith_pairs(const SiftUnEmit *em, int k, uint32 m);
 extern void sift_un_emit_pg_pairs(const SiftUnEmit *em, int k);
-extern void sift_un_emit_row_numbers(const SiftUnEmit *em, uint32 m);
 extern void sift_un_emit_derive_pairs(const SiftUnEmit *em, uint32 m);
-extern SiftUnDeriveIns sift_un_emit_derive_ins(const SiftUnEmit *em);
 extern void sift_un_emit_pairs(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *elems, uint32 m);
 extern void sift_un_emit_cells(const SiftUnEmit *em, const SiftVec *ev, const uint64 *keep, const AggAcc *acc, uint32 m);
 extern void sift_un_emit_late_row(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, uint32 row, ErrorData *const *read, ErrorData *err, SiftUnFnAt at);
@@ -136,7 +122,6 @@ typedef struct SiftUnPairBuf
 	int16		typlen[SIFT_AGG_XELEM_COLS];
 } SiftUnPairBuf;
 
-extern void sift_un_pair_buf_free(SiftUnPairBuf *buf);
 extern void sift_un_pair_buf_flush(SiftUnPairBuf *buf, const SiftUnEmit *em, const SiftVec *fact);
 extern void sift_un_pair_buf_push(SiftUnPairBuf *buf, const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, uint32 row, uint32 k);
 extern uint32 sift_un_emit_chunk_batched(SiftUnPairBuf *buf, const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, const uint64 *keep, uint32 nel, uint32 row, ErrorData *const *late);

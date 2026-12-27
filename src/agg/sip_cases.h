@@ -1,8 +1,8 @@
 #ifndef SIFT_SIP_CASES_H
 #define SIFT_SIP_CASES_H
 
-#include "agg/scalar.h"
 #include "agg/sip.h"
+#include "core/cmp.h"
 #include "core/testrng.h"
 
 static SiftRng rng;

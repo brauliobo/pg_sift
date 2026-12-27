@@ -40,7 +40,6 @@
 #include "core/horizon.h"
 #include "core/inspect.h"
 #include "core/maint/maint.h"
-#include "core/page_io.h"
 #include "core/quarantine/quarantine.h"
 #include "core/sql/api.h"
 #include "core/sql/sql.h"

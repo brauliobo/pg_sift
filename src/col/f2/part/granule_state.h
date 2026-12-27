@@ -65,18 +65,8 @@ StaticAssertDecl(offsetof(SiftGranuleStateSec, entries) == 16, "SiftGranuleState
 #define SIFT_GSTATE_HASH_SEED0		UINT64CONST(0x9e3779b97f4a7c15)
 #define SIFT_GSTATE_HASH_SEED1		UINT64CONST(0xbf58476d1ce4e5b9)
 
-extern void sift_granule_state_digest_patch(uint64 *h0, uint64 *h1, const SiftColDeltaPatch *p);
-extern void sift_granule_state_digest_col_patch(SiftGranuleColDigest **cols, uint32 *ncols,
-												uint32 *cap, const SiftColDeltaPatch *p);
-extern void sift_granule_state_digest_finish(bool any, uint64 *h0, uint64 *h1);
-extern bool sift_granule_state_project_digest(const SiftGranuleStateSec *sec, const SiftGranuleState *st,
-											  uint64 att_bloom, uint64 *h0_out, uint64 *h1_out);
-extern void *sift_granule_state_serialize_cols(const SiftGranuleState *entries, uint32 count,
-											   const SiftGranuleColDigest *cols, uint32 col_count,
-											   uint16 hdr_flags, uint64 *len_out);
 extern void *sift_granule_state_serialize(const SiftGranuleState *entries, uint32 count, uint16 hdr_flags, uint64 *len_out);
 extern SiftGranuleStateSec *sift_granule_state_read(Relation rel, const SiftPart *part);
 extern const SiftGranuleState *sift_granule_state_find(const SiftGranuleStateSec *sec, uint32 slot);
-extern void sift_granule_state_ensure_compat(Relation rel);
 
 #endif

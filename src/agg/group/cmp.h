@@ -75,20 +75,6 @@ typedef struct SiftCompact
 	uint64		null_group[CMP_MAX_WORDS];	/* kw 1: the group of the rows whose key is NULL */
 } SiftCompact;
 
-/* The rows of a count, and the sums, into the group of a slot: what a partial aggregate of the same group adds */
-
-/* ---- memory ---- */
-
 /* n bytes at align, zeroed when zero; NULL when the arena has no room */
-
-/* An arena keeps what it gave: it is rewound, not freed */
-
-/* ---- the layout, and the table ---- */
-
-/* ---- one text key (strm) ---- */
-
-/* The slot of the string of a code, whose place in the arena is known */
-/* The bytes of a new string in the arena of the strings: false when the memory has no room */
-extern bool sstr_put(SiftCompact *c, const char *p, uint32 len);
 
 #endif							/* SIFT_AGG_GROUP_CMP_H */

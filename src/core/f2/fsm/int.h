@@ -30,8 +30,6 @@ typedef struct SiftQueueDirectory
 StaticAssertDecl(sizeof(SiftQueueDirectory) <= 3 * sizeof(SiftFsmExtent), "queue directory fits its trailer");
 
 #define FSMM(page)	((SiftFsmMetaPageData *) SiftPageGetData(page))
-#define SLABS(page)	((SiftFsmSlabTable *) (SiftPageGetData(page) + SIFT_FSM_SLABS_OFF))
-
 /* STOR[STOR-F2-03]: FSM small-index meta reserve and multi-extent fallback (cuts EOF growth) */
 #define SIFT_FSM_META_RESERVE	16	/* free metadata blocks kept for ordinary writes and slab recycling */
 #define SIFT_FSM_SMALL_META_RESERVE	8
@@ -78,7 +76,6 @@ extern void sift_fsm_ctx_horizon(FsmCtx *c);
 extern void sift_fsm_ctx_close(FsmCtx *c);
 extern void sift_fsm_ctx_try(FsmCtx *c, void (*fn)(FsmCtx *, void *), void *arg, uint32 holdoff);
 typedef struct ReclaimArg { BlockNumber *new_hw; uint64 freed; } ReclaimArg;
-extern BlockNumber sift_fsm_high_water(FsmCtx *c);
 /* The PG_CATCH of a record x under the ctx (x where a longjmp keeps it): its pages but block 0 go, holdoff the count before the first of them was locked */
 extern void sift_fsm_reclaim_batch(FsmCtx *c);
 extern void sift_fsm_queue_summarize(SiftFsmPageData *page);

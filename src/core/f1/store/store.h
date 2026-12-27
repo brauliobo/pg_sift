@@ -103,9 +103,6 @@ extern PGDLLIMPORT bool sift_test_run_gap;
 extern void sift_store_test_init(void);
 #endif
 
-/* sift.standby_conflicts: reuse of released blocks is logged as a recovery conflict (log_reuse in core/f1/freelist/freelist.c) */
-extern void sift_wal_flush_inserted(void);
-
 /*
  * ERROR (ERRCODE_INDEX_CORRUPTED, or serialization failure on a standby) on
  * mismatch. buf must be locked and be the only buffer lock the caller holds:
@@ -171,8 +168,6 @@ sift_dir_bytes(const SiftDirSnapshot *dir)
 extern uint32 sift_store_meta_flags(Relation index);
 /* Whether the metapage holds the flag, read as it is: a page that is not a metapage holds none, and no error is raised for it (the report of the flags of an index that may be damaged) */
 extern bool sift_store_meta_has_flag(Relation index, uint32 flag);
-/* Atomically sets SIFT_META_BM25_64BIT and raises format_minor monotonically to SIFT_FORMAT_MINOR_BM25_F21 without rewriting existing 1.x segments; returns true if upgraded */
-extern bool sift_store_meta_upgrade_bm25_f21(Relation index);
 /* Returns the F1 metapage format_minor (0 if empty or not F1). */
 /* Atomically raises the F1 metapage format_minor to at least target_minor; returns true if upgraded. */
 extern SiftDirSnapshot *sift_dir_read(Relation index);
@@ -187,8 +182,6 @@ extern SiftDirSnapshot *sift_dir_copy(const SiftDirSnapshot *snap);
 extern void sift_dir_free(SiftDirSnapshot *snap);
 typedef struct SiftIndexStats SiftIndexStats;
 extern void sift_bm25_stats_snap(Relation index, const SiftDirSnapshot *snap, SiftIndexStats *st);
-/* Replaces the snapshot a long-lived owner keeps in *slot (NULL at first) by a fresh read, kept in cxt */
-extern void sift_dir_reload(Relation index, SiftDirSnapshot **slot, MemoryContext cxt);
 extern bool sift_store_meta_peek(Relation index, uint32 *hash, uint32 *flags);
 extern void sift_store_rekey_layout(Relation index, uint32 hash);
 
@@ -201,9 +194,6 @@ extern Buffer sift_dir_pin(Relation index);
 extern uint32 sift_dir_version_peek(Buffer dirbuf);
 /* sift_dir_read, or the copy this backend kept of the directory when block 1 is still at its version (core/f1/store/dirmemo.c): for a reader that opens the index for each statement; no lock of block 0 or 1 */
 extern SiftDirSnapshot *sift_dir_read_memo(Relation index);
-extern bool sift_dir_corpus_stats(Relation index, uint64 *ndocs, uint64 *sum_dl, uint64 *seg_bytes);
-/* The metapage of the index is written anew, in a truncated file whose directory versions start again: the copy kept of the directory before goes */
-extern void sift_dir_memo_drop(Relation index);
 
 /* The directory's version alone, read under its share lock: bumped by every directory update */
 extern uint32 sift_dir_version(Relation index);
@@ -265,13 +255,6 @@ extern uint64 sift_store_new_gen(Relation index);
 /* Is xid older than every snapshot (the heap's GlobalVis horizon)? */
 extern bool sift_store_removable(Relation index, FullTransactionId xid);
 
-/*
- * While on, every extent released is reusable at once and every free record counts as reusable: for a caller that holds AccessExclusiveLock on
- * the relation (VACUUM's space step, sift_maint_space), which no scan, write buffer appender or other step can hold at the same time (P7).
- * The caller turns it off again before it releases the lock, also on error.
- */
-extern void sift_store_space_exclusive(Relation index, bool on);
-
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_space_crash;
 extern PGDLLIMPORT bool sift_test_space_error;
@@ -288,7 +271,6 @@ extern void sift_store_dir_test_chain_point(void);
 #define SIFT_DIR_TEST_CHAIN_POINT() sift_store_dir_test_chain_point()
 extern void sift_store_dir_test_enter(void);
 extern void sift_store_dir_test_leave(bool publish);
-extern void sift_store_dir_test_books(void);
 extern void sift_store_dir_test_unlocked(void);
 #define SIFT_DIR_TEST_UNLOCKED() sift_store_dir_test_unlocked()
 #define SIFT_DIR_TEST_ENTER() sift_store_dir_test_enter()
@@ -306,7 +288,6 @@ extern void sift_store_clear_test_point(void);
 #define SIFT_DIR_TEST_UNLOCKED() ((void) 0)
 #define SIFT_CLEAR_TEST_POINT() ((void) 0)
 #endif
-extern uint64 sift_store_space_written(void);
 
 /* A host's extra physical links in a copied lane page. Edits only this page; no allocation or IO. */
 /* Where each block of the runs a relocation reads from goes: old[i] is copied to fresh[i], and a block is found by its place in the runs sorted by start */
@@ -318,27 +299,12 @@ typedef struct SiftRelocMap
 	int		   *by_start;
 } SiftRelocMap;
 
-extern BlockNumber sift_store_relocated_block(BlockNumber blk, const SiftRelocMap *map);
-
-/* Copy through a tracked SHARED target into exact free runs below limit, within budget; zero if they do not fit. Publish with sift_wt_publish. */
-extern uint64 sift_store_relocate(Relation rel, SiftWriteTarget *wt, const SiftSegEntry *entry, const SiftExtent *old, int n,
-								 BlockNumber limit, uint64 budget, SiftSegEntry *fresh, SiftRelocatePage relocate_page);
-
-/* Moves the highest runs of an immutable segment of an index, up to budget, into free runs below them; the header page is written again at the lowest free block. Zero if no free run lies below. Publish the entry and the released runs together with sift_wt_publish. */
-extern uint64 sift_store_shift(Relation rel, SiftWriteTarget *wt, const SiftSegEntry *entry, uint64 budget, SiftSegEntry *fresh,
-							   SiftExtent **release, int *nrelease);
-
-/* The online shrink: moves what an immutable segment holds above keep, up to budget, into the reusable free runs below it (no exclusive lock, the allocator asked run by run); the header page is written again below as well. Zero if nothing moved. Publish the entry and the released runs together with sift_wt_publish. */
-extern uint64 sift_store_shrink(Relation rel, SiftWriteTarget *wt, const SiftSegEntry *entry, BlockNumber keep, uint64 budget, SiftSegEntry *fresh,
-								SiftExtent **release, int *nrelease);
-
 typedef struct SiftSbRange
 {
 	uint32		lo, hi;
 } SiftSbRange;
 
 extern uint64 sift_dir_shared_sbs(const SiftDirSnapshot *snap, SiftSbRange **ranges_out, int *nranges_out, uint64 *listed_out);
-
 typedef struct SiftCheck SiftCheck;
 typedef struct SiftErrCtx SiftErrCtx;
 typedef struct SiftF1VerifyOps
@@ -384,11 +350,9 @@ typedef struct SiftFreeStats
 } SiftFreeStats;
 
 extern SiftFreeStats sift_store_free_stats(Relation index);
-extern int64 sift_store_free_below(Relation index, BlockNumber limit, uint32 min_run);
 
 /* The reusable runs of at least min_run blocks, read once: the bisection of the space step probes it for the blocks free below a limit without a walk of the list each time */
 typedef struct SiftFreeProfile SiftFreeProfile;
-extern SiftFreeProfile *sift_store_free_profile(Relation index, uint32 min_run);
 
 /*
  * Initializes metapage + empty directory (ambuild, ambuildempty) via a BULK
@@ -413,8 +377,6 @@ extern void sift_store_init_meta_ex(SiftWriteTarget *wt, float4 k1, float4 b, ui
 #define SIFT_ALLOC_MAX_LOCKED	32
 
 extern Buffer sift_alloc_page(Relation index, SiftPageType type, uint64 gen);
-extern BlockNumber sift_alloc_extent(Relation index, uint32 nblocks, SiftPageType type,
-									 uint64 gen, Buffer *bufs);
 
 /*
  * Clears the safexid of free-list records past the horizon and coalesces
@@ -422,19 +384,6 @@ extern BlockNumber sift_alloc_extent(Relation index, uint32 nblocks, SiftPageTyp
  * Allocation also checks the horizon itself, so this only speeds it up.
  */
 extern int	sift_recycle(Relation index);
-
-/*
- * Blocks at the end of the file that sift_store_truncate would give back (an estimate: the free
- * list can change before the caller has the lock).
- */
-extern BlockNumber sift_store_tail_blocks(Relation index);
-
-/*
- * Gives back the blocks at the end of the relation that are free (and reusable) and the file past
- * high_water (P7); returns how many. The caller holds AccessExclusiveLock on the index and the
- * maintenance lock exclusively. Frees the list's own pages as well when they are in the way.
- */
-extern BlockNumber sift_store_truncate(Relation index);
 
 /*
  * Write targets (allocate in CurrentMemoryContext):

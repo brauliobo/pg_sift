@@ -20,7 +20,6 @@
 #include "col/granule/part/range_zone.h"
 
 struct SiftPartCodecs;
-struct SiftAuxBudget;
 struct SiftTransformColDigest;
 
 typedef struct SiftHybridIn
@@ -162,50 +161,5 @@ typedef struct SiftHybClassItem
 } SiftHybClassItem;
 
 extern void sift_hyb_class_close(SiftHybClassItem *items, uint32 n, uint8 kb);
-extern bool sift_compact_hybrid_parts_disjoint(const SiftPartDesc *const *at, int ngens);
-extern void sift_hybrid_row_key_bytes(const SiftHybridCtx *hx, const SiftRowBuf *rb, int r, uint8 *out, bool *cut_out);
-extern void sift_hybrid_encode_slice(SiftHybridCtx *hx, SiftRowBuf *rb, int from, int to, int64 epoch_id, SiftHybridOutGran *og);
-extern void sift_hybrid_granule_key_bounds(const SiftHybridCtx *hx, const SiftHybridIn *in, uint32 g, uint8 *lo, uint8 *hi);
-
-extern bool sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *const *at, SiftPart *const *parts_in,
-									  const SiftColRemap *const *remaps, const SiftCompactDead *deads, int ngens,
-									  const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold,
-									  SiftXidHorizonCache *hc, uint64 slack, SiftMemTracker *mem, void *fold, SiftDerivedListBuildView *derived, bool copy_only,
-									  struct SiftTransformDraft *draft,
-									  SiftCompactResult *res, SiftExtent **rel_ext, int *nrel,
-									  SiftPartDesc **out, int *nout);
-
-extern void sift_hybrid_pass_freeze_gd(const SiftHybridCtx *hx, SiftGranuleDesc *gd, SiftCompactResult *res);
-extern void sift_hybrid_emit_side(SiftHybridCtx *hx, SiftHybridOutGran *grans, uint32 ng, int64 epoch_id,
-								  SiftCompactResult *res, SiftPartDesc **out, int *nout);
-
-extern uint32 *sift_hybrid_encode_col_dcodes(const SiftDictEnc *d, const SiftColIn *sl, int nv);
-extern bool sift_hybrid_build_dict_plan(SiftHybridCtx *hx, const SiftHybEpochs *he, bool dom_has_pass,
-										const bool *part_has_pass);
-extern uint32 sift_hybrid_union_code(const SiftHybridCtx *hx, int p, int c, uint64 code);
-extern bool sift_hybrid_remap_pass_granule(const SiftHybridCtx *hx, int p, uint32 g,
-										   SiftGranuleDesc *gd_out, uint32 *tid_end_out,
-										   char **rec_out, SiftCompactResult *res);
-
-extern SiftPartBuf sift_dicts_section(const SiftDictEnc *const *dicts, int nc, int compress_alg, const SiftHybridDictPlan *codecs);
-extern SiftPartBuf sift_hybrid_build_dicts_section(const SiftHybridCtx *hx);
-extern char *sift_hybrid_tid_hash_single_pass(const SiftHybridCtx *hx, const SiftHybridOutGran *grans,
-											  const SiftGranuleDesc *dir, uint32 ng, uint64 nrows, uint64 *len);
-extern bool sift_hybrid_same_cubes(const SiftPreaggPart *a, const SiftPreaggPart *b);
-extern void sift_hybrid_lookup_open(SiftHybridCtx *hx, SiftHybridIn *in);
-extern void sift_hybrid_lookup_encode(const SiftHybridCtx *hx, const SiftColIn *cols, SiftHybridOutGran *og);
-extern void *sift_hybrid_lookup_splice(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, uint64 *len);
-extern bool sift_derived_list_assemble(SiftDerivedListHdr hdr, const char *where, SiftDictEnc *const *derived_dicts,
-									   const void *pa, uint64 pa_len, SiftSecInput *sec_out);
-
-extern void *sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, SiftGranuleDesc *dir, uint64 *len);
-extern bool sift_hybrid_rebuild_point_dir(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
-										  uint64 nrows, uint64 part_bytes, SiftPartBuf *out);
-
-extern bool sift_col_lineage_write_allowed(Relation rel);
-extern struct SiftTransformColDigest *sift_col_digest_cols(Relation rel, const SiftColIn *cols, int ncols, int nrows);
-extern struct SiftTransformColDigest *sift_col_digest_rowbuf(Relation rel, SiftRowBuf *rb, const SiftPartSpec *spec);
-extern void sift_hybrid_match_col_lineage(const SiftHybridCtx *hx, const SiftHybClassItem *items, uint32 total,
-										  int64 epoch_id, SiftHybridOutGran *out, uint32 ng);
 
 #endif							/* SIFT_COMPACT_HYBRID_H */

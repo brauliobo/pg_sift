@@ -41,16 +41,6 @@ typedef struct SiftAggLateralDim
  * names in root; unread: one with no row, which a LEFT JOIN whose outputs no one reads keeps every row through. false when the sub-select is not of the shape above.
  */
 
-/*
- * The same as dimension at in sh: the keys probe the columns of the relations before it (a column of the fact table, of the element or of an earlier dimension), or an expression of them. A
- * LEFT JOIN whose outputs no one reads has a dimension of no row; the dimension of one whose keys are columns of those relations may be read by probes for the keys their rows hold
- */
-extern bool sift_agg_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftAggJoinShape *sh, int at);
-extern bool sift_agg_lateral_join_exists_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftAggJoinShape *sh, int at,
-											 const SubPlan *sp, int outer_resid_len, int ndims);
-
-/* Register the subroots used by the dimension plans for set_plan_references. */
-extern void sift_agg_lateral_adopt(PlannerInfo *root, const List *dim_paths, const List *dim_plans);
 extern void sift_agg_lateral_register(PlannerInfo *root, RelOptInfo *dim, Plan *plan);
 
 #endif							/* SIFT_AGG_LATERAL_PLAN_H */

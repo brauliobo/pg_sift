@@ -227,10 +227,6 @@ typedef struct ZoneArrays
 	bool		any_inl;		/* some unit flags SIFT_COLZ_INLINE: its min and max are prefix keys, not codes */
 } ZoneArrays;
 
-/* The leaf statistics of one leaf from its zone arrays (what sift_cseg_leaf_stats adds up), and for a leaf the sample holds (lo not NULL) the zones of the units sampled (sift_lst_nsample): lo and hi have sift_lst_nsample(nsb) entries */
-extern uint32 sift_lst_nsample(uint32 nsb);
-
-#define DICT_PARSE_AFTER	32	/* tests of a dictionary searched in the stream, over the queries of a backend, before it is parsed and cached */
 /*
  * A dictionary the backend searches in the stream with the bisection cache is parsed and kept once the searches have cost about what the parse costs (ski rental: DICT_PARSE_COST
  * instructions a string, measured; a search is counted in the cache entry by the buffer reads, DICT_READ_COST each, and the blocks decompressed, DICT_ZSTD_COST each, that the
@@ -665,7 +661,5 @@ seg_gord_dir_first(const GOrdLeaf *g, uint32 c)
 			sift_pg_raise_status(&_sift_frame, _sift_st, &_sift_eb); \
 		} \
 	} while (0)
-
-#define SEG_RS_CALL(seg, call_expr) SEG_GEN_RS_CALL((seg)->index, (seg)->entry.gen, (call_expr))
 
 #endif
